@@ -73,6 +73,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Claude Code (via `claude` CLI) --
   {
     ...CLAUDE_BASE,
+    id: 'claude-opus-5.5',
+    label: 'Opus 5.5',
+    model: 'claude-opus-5-5'
+  },
+  {
+    ...CLAUDE_BASE,
     id: 'claude-opus-5',
     label: 'Opus 5',
     model: 'claude-opus-5'
@@ -243,6 +249,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
     model: 'gpt-5.4-mini'
   },
   // -- Cursor (via `agent` CLI) — Claude models --
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-opus-5.5',
+    label: 'Opus 5.5',
+    model: 'claude-opus-5-5'
+  },
   {
     ...CURSOR_AGENT_BASE,
     id: 'cursor-opus-5',

@@ -259,7 +259,7 @@
           variant="soft"
           size="md"
         />
-        <p class="text-xs text-muted mt-2">Built with love by Michael DeLally</p>
+        <p class="text-xs text-muted mt-2">Built with ❤️ by Thought Reactor</p>
       </div>
     </template>
     <template #footer>

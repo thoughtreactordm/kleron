@@ -22,7 +22,7 @@ export interface OpenRouterModelInfo {
  */
 export const OPENROUTER_FEATURED_MODELS: readonly string[] = [
   // Anthropic
-  'anthropic/claude-opus-5',
+  'anthropic/claude-opus-5.5',
   'anthropic/claude-sonnet-5',
   // OpenAI
   'openai/gpt-6-astra',
