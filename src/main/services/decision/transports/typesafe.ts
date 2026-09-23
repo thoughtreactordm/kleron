@@ -8,6 +8,7 @@ import {
   type TransportRequest,
   type TransportResponse
 } from '../types'
+import { transportModelId } from './modelIds'
 import {
   JEV_INPUT_USD_PER_TOKEN,
   nativeUsage,
@@ -45,12 +46,13 @@ export class TypesafeTransport implements DecisionTransport {
     if (!apiKey)
       throw new DecisionError('auth', 'TypeSafe API key is not configured', { transport: this.id })
 
+    const model = transportModelId(this.id, req.model)
     const res = await this.fetchImpl(`${this.baseUrl}/v1/systemone`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         state: req.state,
-        model: req.model,
+        model,
         questions: serializeNativeQuestions(req.questions)
       }),
       signal: req.signal
@@ -62,7 +64,7 @@ export class TypesafeTransport implements DecisionTransport {
     const usage = nativeUsage(body?.usage)
     return {
       answers: normalizeNativeAnswers(req.questions, body?.answers),
-      model: typeof body?.model === 'string' ? body.model : req.model,
+      model: typeof body?.model === 'string' ? body.model : model,
       ...(usage ? { usage, costUsd: usage.inputTokens * JEV_INPUT_USD_PER_TOKEN } : {})
     }
   }

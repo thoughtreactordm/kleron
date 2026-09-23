@@ -19,20 +19,25 @@ export interface OpenRouterProviderConfig {
 
 const catalog = createCatalogCache()
 
+/** Bearer auth + the optional ranking headers. Shared with the Jev decision transport. */
+export function openRouterAuthHeaders(config: OpenRouterProviderConfig): Record<string, string> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${config.apiKey}`
+  }
+  const referer = config.referer?.trim()
+  const title = config.title?.trim()
+  if (referer) headers['HTTP-Referer'] = referer
+  if (title) headers['X-Title'] = title
+  return headers
+}
+
 export class OpenRouterProvider extends OpenAiCompatProvider {
   constructor(config: OpenRouterProviderConfig) {
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${config.apiKey}`
-    }
-    const referer = config.referer?.trim()
-    const title = config.title?.trim()
-    if (referer) headers['HTTP-Referer'] = referer
-    if (title) headers['X-Title'] = title
     super({
       id: 'openrouter',
       baseUrl: config.baseUrl,
       chatPath: '/chat/completions',
-      authHeaders: headers
+      authHeaders: openRouterAuthHeaders(config)
     })
   }
 

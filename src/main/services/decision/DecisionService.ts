@@ -6,6 +6,14 @@
 // combined with the caller's AbortSignal. There is deliberately NO generic
 // fallback — when nothing succeeds it throws DecisionUnavailableError and the
 // consumer runs its own (the router's is the heuristic profiler).
+//
+// Circuit breaker (WS23-3, in-memory): after `failureThreshold` consecutive
+// breaker-worthy failures a transport is skipped for `cooldownMs`; an auth
+// error opens it at once. When the cooldown lapses the next call is a trial —
+// success closes the breaker, another failure re-opens it straight away.
+// Timeouts, oversize and 4xx usage errors don't count: Jev's latency is
+// bimodal (WS23-1), so counting timeouts would keep the breaker open for good,
+// and a bad request says nothing about the transport's health.
 
 import type {
   DecisionRequest,
@@ -35,17 +43,32 @@ export interface DecisionServiceOptions {
   /** Read on every decide() so settings changes apply without a rebuild. */
   getConfig: () => DecisionServiceConfig
   now?: () => number
+  breaker?: { failureThreshold?: number; cooldownMs?: number }
+}
+
+export const BREAKER_FAILURE_THRESHOLD = 3
+export const BREAKER_COOLDOWN_MS = 5 * 60_000
+
+interface BreakerState {
+  failures: number
+  /** Skip the transport until this time; 0 = closed. */
+  openUntil: number
 }
 
 export class DecisionService {
   private readonly transports: Map<DecisionTransportId, DecisionTransport>
   private readonly getConfig: () => DecisionServiceConfig
   private readonly now: () => number
+  private readonly failureThreshold: number
+  private readonly cooldownMs: number
+  private readonly breakers = new Map<DecisionTransportId, BreakerState>()
 
   constructor(opts: DecisionServiceOptions) {
     this.transports = new Map(opts.transports.map((t) => [t.id, t]))
     this.getConfig = opts.getConfig
     this.now = opts.now ?? Date.now
+    this.failureThreshold = opts.breaker?.failureThreshold ?? BREAKER_FAILURE_THRESHOLD
+    this.cooldownMs = opts.breaker?.cooldownMs ?? BREAKER_COOLDOWN_MS
   }
 
   /** Transports decide() would try, in order. */
@@ -83,7 +106,19 @@ export class DecisionService {
     const causes: Array<{ transport: DecisionTransportId; error: DecisionError }> = []
 
     for (const transport of this.ordered(config)) {
+      const openUntil = this.breakers.get(transport.id)?.openUntil ?? 0
       const started = this.now()
+      if (openUntil > started) {
+        causes.push({
+          transport: transport.id,
+          error: new DecisionError(
+            'circuit-open',
+            `${transport.id} skipped after repeated failures; retrying in ${Math.ceil((openUntil - started) / 1000)} s`,
+            { transport: transport.id }
+          )
+        })
+        continue
+      }
       try {
         const res = await this.attempt(
           transport,
@@ -92,6 +127,7 @@ export class DecisionService {
           req.signal
         )
         const answers = validateAnswers(req.questions, res.answers, transport.id)
+        this.breakers.delete(transport.id)
         return {
           answers,
           transport: transport.id,
@@ -103,10 +139,21 @@ export class DecisionService {
       } catch (err) {
         const error = toDecisionError(err, transport.id)
         if (error.code === 'aborted') throw error
+        this.recordFailure(transport.id, error)
         causes.push({ transport: transport.id, error })
       }
     }
     throw new DecisionUnavailableError(causes)
+  }
+
+  private recordFailure(id: DecisionTransportId, error: DecisionError): void {
+    if (!tripsBreaker(error)) return
+    const state = this.breakers.get(id) ?? { failures: 0, openUntil: 0 }
+    state.failures += 1
+    if (error.code === 'auth' || state.failures >= this.failureThreshold) {
+      state.openUntil = this.now() + this.cooldownMs
+    }
+    this.breakers.set(id, state)
   }
 
   private ordered(config: DecisionServiceConfig): DecisionTransport[] {
@@ -157,6 +204,22 @@ export class DecisionService {
       clearTimeout(timer)
       callerSignal?.removeEventListener('abort', onCallerAbort)
     }
+  }
+}
+
+/**
+ * Breaker-worthy: auth, malformed answers, network failures, 5xx and 429.
+ * Not: timeouts, oversize, other 4xx (a bad request, not a sick transport).
+ */
+function tripsBreaker(error: DecisionError): boolean {
+  switch (error.code) {
+    case 'auth':
+    case 'invalid-answer':
+      return true
+    case 'http':
+      return error.status === undefined || error.status >= 500 || error.status === 429
+    default:
+      return false
   }
 }
 

@@ -1,26 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { DecisionQuestion } from '../../../../shared/decision/types'
 import { DecisionService } from '../DecisionService'
 import { JEV_INPUT_USD_PER_TOKEN } from '../transports/native'
 import { TypesafeTransport } from '../transports/typesafe'
 import { DecisionError, type TransportRequest } from '../types'
+import { fetchReturning, questionsFromWire } from './fixtureQuestions'
 import fixture from './fixtures/typesafe.json'
 
-// The WS23-1 probe sent native wire questions; rebuild them as DecisionQuestions
-// (score `criteria: [...]` → `levels`) so serialization must round-trip exactly.
-const wireQuestions = fixture.request.body.questions as Record<string, Record<string, unknown>>
-const QUESTIONS: Record<string, DecisionQuestion> = Object.fromEntries(
-  Object.entries(wireQuestions).map(([id, q]) => [
-    id,
-    q.type === 'score'
-      ? { type: 'score', instructions: q.instructions as string, levels: q.criteria as string[] }
-      : (q as unknown as DecisionQuestion)
-  ])
+const QUESTIONS = questionsFromWire(
+  fixture.request.body.questions as Record<string, Record<string, unknown>>
 )
-
-function fetchReturning(status: number, body: unknown): ReturnType<typeof vi.fn> {
-  return vi.fn(async () => new Response(JSON.stringify(body), { status }))
-}
 
 function request(overrides: Partial<TransportRequest> = {}): TransportRequest {
   return {

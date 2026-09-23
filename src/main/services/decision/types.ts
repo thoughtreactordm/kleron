@@ -41,6 +41,8 @@ export type DecisionErrorCode =
   | 'auth'
   | 'timeout'
   | 'aborted'
+  /** Skipped without a call: the transport's circuit breaker is open. */
+  | 'circuit-open'
   /** Any other non-2xx response or network failure. */
   | 'http'
 
