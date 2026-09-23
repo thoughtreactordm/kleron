@@ -31,7 +31,7 @@
       "description": "Panel system, layout presets, and panel chrome. Dockview edge-group preset persistence bug, reworked default layout presets (5 new replacing the old 4), Preview-webview-off-screen-on-Mac bug, new Media panel (audio/image/video), AgentsPanel responsive pass, in-panel tab normalization (→ UTabs, Wiki-styled, close icon visible), and relocating the add-tab '+' to cap the tab row.",
       "color": "green",
       "order": 8,
-      "cardCounter": 9
+      "cardCounter": 13
     },
     {
       "tag": "WS10",
@@ -47,7 +47,7 @@
       "description": "Agent/model infrastructure and surfacing. Claude context-% accuracy fix, cross-brand usage parity (best-effort per brand, from stream parsing), ACP (Agent Client Protocol) research spike, MCP-marketplace keep/retool decision (lean: cross-agent MCP manager), and upgrading all model/agent pickers to a shared UPopover + command palette grouped by provider with capability badges.",
       "color": "indigo",
       "order": 10,
-      "cardCounter": 6
+      "cardCounter": 8
     },
     {
       "tag": "WS12",
@@ -146,6 +146,25 @@
       "color": "lime",
       "order": 21,
       "cardCounter": 4
+    },
+    {
+      "tag": "WS23",
+      "name": "Delegator Router",
+      "description": "Auto-routing for the delegator: an orchestrator calls `kleron_delegate` without naming a model, a cheap typed-decision call (TypeSafe Jev) profiles the task, and a deterministic 4-tier ladder (local → cheap → standard → strong) picks the delegate. Two layers: (1) a generic main-process DecisionService — `decide(state, questions) → typed answers` over three Jev transports (TypeSafe direct, Vercel AI Gateway, OpenRouter) with validation and a circuit breaker; (2) the Delegator Router as its first consumer — multi-question profile (taskClass + complexity + needsWrite/Vision/LongCtx), heuristic fallback when Jev is unavailable, bias-up on low confidence, one-hop escalation on failure, peer cap below the orchestrator's tier, prefer-local-first, session/daily budgets, a minimal SQLite route log, and a tier badge on job rows. Widens the roster with HTTP (OpenRouter/Vercel) and Codex/Cursor delegate runners plus catalog pricing/context enrichment. Depends on WS11-7 (catalog generalization) and WS11-8 (Vercel Gateway brand). Spec: [[jev-decision-model-integration]].",
+      "color": "yellow",
+      "order": 22,
+      "cardCounter": 12,
+      "dependsOn": [
+        "WS11"
+      ]
+    },
+    {
+      "tag": "WS24",
+      "name": "Experience Modes",
+      "description": "Three entry-level default layers (Lite / Nimble / Advanced) that tune Kleron's feature surface for end users, instead of a separate lite installer. A mode is a layer of defaults, never a write: effective value = user override ?? mode default ?? base default, so overrides survive mode switches and anything a mode turns off can be turned back on. Advanced adds no layer (it is today's defaults). Lite = Chat Mode only, one open chat, Explorer/Markdown/Wiki/Artifacts/Kanban/Media/Wellbeing. Nimble adds the dev panels and mode switching but keeps Ouro, Panel Widgets and agent preview control off. The mode is the first, required onboarding step and a hard gate: until a mode is picked, only the welcome chat works, projects and Settings are blocked, and agents refuse project and feature tools (except setting the mode). Governance: every feature flag and panel declares a minTier, enforced by a test. Existing installs migrate to Advanced. Spec: [[spec-experience-modes]].",
+      "color": "pink",
+      "order": 23,
+      "cardCounter": 8
     }
   ],
   "config": {
