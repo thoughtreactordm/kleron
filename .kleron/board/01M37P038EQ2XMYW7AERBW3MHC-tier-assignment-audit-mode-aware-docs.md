@@ -13,10 +13,13 @@ dependsOn:
   - 01M37NYMQ61EXPDW0ZKSRNB4B3
   - 01M37NYXAD2299VKAYW1X9MGYE
   - 01M37NZ7MKWM7PSBDP617AJHYX
+  - 01M37R44GZFKZEFJSY12MCTCYK
+  - 01M37R4ESHNGRY1DRQFPMZ1640
+  - 01M37R5HXGBZWHJXR0WG5FY3DR
 effort: medium
 order: 37
 created: '2026-09-23T17:46:13.644Z'
-updated: '2026-09-23T17:46:13.644Z'
+updated: '2026-09-23T18:24:28.007Z'
 ---
 **Goal:** A full pass after the mechanics land, making every existing feature flag, panel, and relevant non-boolean setting sit in the right mode, and documenting the model for users and agents. Spec: [[spec-experience-modes]] § 3.
 

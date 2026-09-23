@@ -161,10 +161,10 @@
     {
       "tag": "WS24",
       "name": "Experience Modes",
-      "description": "Three entry-level default layers (Lite / Nimble / Advanced) that tune Kleron's feature surface for end users, instead of a separate lite installer. A mode is a layer of defaults, never a write: effective value = user override ?? mode default ?? base default, so overrides survive mode switches and anything a mode turns off can be turned back on. Advanced adds no layer (it is today's defaults). Lite = Chat Mode only, one open chat, Explorer/Markdown/Wiki/Artifacts/Kanban/Media/Wellbeing. Nimble adds the dev panels and mode switching but keeps Ouro, Panel Widgets and agent preview control off. The mode is the first, required onboarding step and a hard gate: until a mode is picked, only the welcome chat works, projects and Settings are blocked, and agents refuse project and feature tools (except setting the mode). Governance: every feature flag and panel declares a minTier, enforced by a test. Existing installs migrate to Advanced. Spec: [[spec-experience-modes]].",
+      "description": "Three entry-level default layers (Lite / Nimble / Advanced) that tune Kleron's feature surface for end users, instead of a separate lite installer. A mode is a layer of defaults, never a write: effective value = user override ?? mode default ?? base default, so overrides survive mode switches and anything a mode turns off can be turned back on. Advanced adds no layer (it is today's defaults). Lite = Chat Mode only, one open chat, Explorer/Markdown/Wiki/Artifacts/Kanban/Media/Wellbeing, with every chat safely bounded: FAFO hidden (always worktree-isolated, git init offered for non-git folders), effort picker hidden with a medium ceiling, and no Auto permission mode. Nimble adds the dev panels and mode switching but keeps Ouro, Panel Widgets, multi-folder workspaces and agent preview control off. Also reworks landing worktree changes (all modes): an inline Changes card with Apply (squash into the checkout, staged not committed) / Discard, gated on leaving the chat. The mode is the first, required onboarding step and a hard gate: until a mode is picked, only the welcome chat works and agents can only set the mode. Governance: every feature flag and panel declares a minTier, enforced by a test. Existing installs migrate to Advanced. Spec: [[spec-experience-modes]].",
       "color": "pink",
       "order": 23,
-      "cardCounter": 8
+      "cardCounter": 13
     }
   ],
   "config": {
