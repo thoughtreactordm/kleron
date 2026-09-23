@@ -7,8 +7,9 @@
 // right runner by parsed delegate id.
 // WS7-2's `DelegateJobService` calls `runDelegate`. See [[delegator-design]] (Q1, Q2).
 
+import { app } from 'electron'
 import { promises as fs } from 'fs'
-import { isAbsolute, relative, resolve, sep } from 'path'
+import { isAbsolute, join, relative, resolve, sep } from 'path'
 import { settingsService } from '../SettingsService'
 import { getCurrentProjectPath } from '../projectState'
 import { wikiService } from '../WikiService'
@@ -24,6 +25,8 @@ import { parseDelegateId, pickDelegateId } from './delegateId'
 import { DelegateJobService } from './DelegateJobService'
 import {
   runClaudeDelegate,
+  runCodexDelegate,
+  runCursorDelegate,
   runKraDelegate,
   runAntigravityDelegate,
   type DelegateRunResult,
@@ -171,7 +174,7 @@ function delegateNumCtx(): number | undefined {
 /**
  * Run one bounded delegate job end-to-end and return its structured result.
  * Resolves the brand-qualified id, assembles the tool catalog + preloaded
- * context, and dispatches to the Claude, Antigravity, or KRA (HTTP) runner.
+ * context, and dispatches to the Claude, Codex, Cursor, Antigravity, or KRA (HTTP) runner.
  * Never throws — an invalid id or provider error becomes a `{ success: false, error }`.
  */
 export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRunResult> {
@@ -196,15 +199,23 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   const preload = await buildPreload(cwd, opts.files, opts.wikiDocs)
   const allowBash = delegateAllowBash()
 
+  const oneShot = {
+    model: target.model,
+    prompt: opts.prompt,
+    preload,
+    allowBash,
+    cwd,
+    timeoutMs,
+    signal: opts.signal
+  }
   if (target.brand === 'claude') {
-    return runClaudeDelegate({
-      model: target.model,
-      prompt: opts.prompt,
-      preload,
-      allowBash,
-      cwd,
-      timeoutMs,
-      signal: opts.signal
+    return runClaudeDelegate(oneShot)
+  } else if (target.brand === 'codex') {
+    return runCodexDelegate(oneShot)
+  } else if (target.brand === 'cursor') {
+    return runCursorDelegate({
+      ...oneShot,
+      configDir: join(app.getPath('userData'), 'cursor-delegate')
     })
   } else if (target.brand === 'antigravity') {
     return runAntigravityDelegate({

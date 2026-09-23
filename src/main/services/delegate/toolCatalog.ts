@@ -134,3 +134,89 @@ export function claudeDelegatePermissionArgs(allowBash: boolean): string[] {
   if (!allowBash) args.push('--disallowedTools', BASH_TOOL_CLI)
   return args
 }
+
+/**
+ * `codex exec` args for a delegate one-shot (codex-cli 0.153, smoke-tested).
+ * The chat adapter's `--dangerously-bypass-approvals-and-sandbox` is NOT reused:
+ *
+ * - `--sandbox workspace-write` + `approval_policy="never"` confine writes to
+ *   `-C <cwd>`: an out-of-root `apply_patch` is rejected, and a shell write
+ *   hits a read-only filesystem. workspace-write also makes `/tmp` and
+ *   `$TMPDIR` writable by default, so both are excluded (a delegate wrote
+ *   `/tmp/elsewhere` in testing until they were).
+ * - `allowBash: false` → `--disable shell_tool --disable unified_exec` removes
+ *   the shell tools, leaving `apply_patch`. Codex reads files through the
+ *   shell, so a shell-less delegate sees only its preloaded context.
+ * - Web search and image generation are off; the delegate catalog has neither.
+ * - `--ephemeral` keeps one-shots out of the user's Codex session history.
+ * - The prompt (preload included) comes in on stdin (`-`).
+ */
+export function codexDelegateArgs(model: string, allowBash: boolean, cwd?: string): string[] {
+  const args = [
+    'exec',
+    '--json',
+    '--ephemeral',
+    '--skip-git-repo-check',
+    '--sandbox',
+    'workspace-write',
+    '-c',
+    'approval_policy="never"',
+    '-c',
+    'sandbox_workspace_write.exclude_slash_tmp=true',
+    '-c',
+    'sandbox_workspace_write.exclude_tmpdir_env_var=true',
+    '-c',
+    'web_search="disabled"',
+    '--disable',
+    'image_generation',
+    '-m',
+    model
+  ]
+  if (!allowBash) args.push('--disable', 'shell_tool', '--disable', 'unified_exec')
+  if (cwd) args.push('-C', cwd)
+  args.push('-')
+  return args
+}
+
+/**
+ * `agent` (Cursor CLI) args for a delegate one-shot (2026.09, smoke-tested).
+ * The chat adapter's `--force` (run every command) is NOT reused. Without it,
+ * `-p` still auto-applies file edits, and the CLI itself rejects writes outside
+ * `--workspace`. `--sandbox enabled` also confines shell commands' writes when
+ * the shell is allowed. The prompt comes in on stdin: a 200 KB preload would
+ * exceed Linux's 128 KB single-argument limit as argv.
+ *
+ * Cursor has no flag to withhold the shell. That lives in `cli-config.json`
+ * (see `cursorDelegateConfig`), which the runner writes to a Kleron-owned
+ * `CURSOR_CONFIG_DIR`.
+ */
+export function cursorDelegateArgs(model: string, cwd?: string): string[] {
+  const args = [
+    '-p',
+    '--output-format',
+    'json',
+    '--trust',
+    '--sandbox',
+    'enabled',
+    '--model',
+    model
+  ]
+  if (cwd) args.push('--workspace', cwd)
+  return args
+}
+
+/**
+ * The Cursor CLI config a delegate runs under. The user's own config can't be
+ * trusted to gate the shell: its allowlist (e.g. `Shell(ls)`) still applies in
+ * `-p` mode. So `allowBash: false` denies `Shell(*)` outright
+ * ("Command blocked by permissions configuration" in testing), and
+ * `allowBash: true` allows it under the sandbox. Auth is not stored here, so a
+ * fresh dir stays logged in.
+ */
+export function cursorDelegateConfig(allowBash: boolean): Record<string, unknown> {
+  return {
+    version: 1,
+    permissions: allowBash ? { allow: ['Shell(*)'], deny: [] } : { allow: [], deny: ['Shell(*)'] },
+    approvalMode: 'allowlist'
+  }
+}

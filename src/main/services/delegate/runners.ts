@@ -10,6 +10,8 @@
 //     (persistent/broadcast-only) never exposed.
 //   • Claude one-shot runner — a `claude -p --output-format json` subprocess
 //     yielding `.result`, `.usage`, and `.total_cost_usd`.
+//   • Codex / Cursor one-shot runners (WS23-6) — `codex exec --json` and
+//     `agent -p --output-format json`, on the same one-shot spawn helper.
 //
 // This module is deliberately electron-import-free so it is unit-testable (vitest
 // has no electron stub — see [[vitest-no-electron-stub]]). The electron-bound
@@ -18,6 +20,8 @@
 // `runTool` into the KRA runner. See [[delegator-design]] (Q1, Q2).
 
 import { spawn } from 'child_process'
+import { promises as fs } from 'fs'
+import { join } from 'path'
 import { AntigravityServerManager } from '../../adapters/antigravity/AntigravityServerManager'
 import { AntigravityCascadeClient } from '../../adapters/antigravity/AntigravityCascadeClient'
 import {
@@ -30,7 +34,13 @@ import { isToolRejection, providerErrorPayload } from '../../adapters/http-agent
 import { flattenToolHistory } from '../../adapters/http-agentic/request'
 import { coreMarkerGrammarLines } from '../../adapters/http-agentic/tools/markerVerbTools'
 import { resolveLoginShellPATH } from '../shells'
-import { claudeDelegatePermissionArgs, delegateMarkerTool } from './toolCatalog'
+import {
+  claudeDelegatePermissionArgs,
+  codexDelegateArgs,
+  cursorDelegateArgs,
+  cursorDelegateConfig,
+  delegateMarkerTool
+} from './toolCatalog'
 import type { HttpProvider } from '../../adapters/http-agentic/providers/types'
 import type { ChatMessage, ToolCall, ToolDefinition } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
@@ -54,6 +64,11 @@ export interface DelegateRunResult {
    * from tokens — Ollama and cost-less responses leave it undefined.
    */
   costUsd?: number
+  /**
+   * The run cost real money but the CLI reports no USD figure (Codex, Cursor
+   * subscriptions). Budgets (WS23-9) treat it as unknown spend rather than $0.
+   */
+  costUnknown?: boolean
   durationMs: number
   /** Present when success is false: a surfaced, human-readable reason. */
   error?: string
@@ -358,19 +373,151 @@ function lastAssistantText(messages: ChatMessage[]): string {
   return ''
 }
 
-// ── Claude one-shot runner ───────────────────────────────────────────────────
+// ── One-shot CLI runners (Claude, Codex, Cursor) ─────────────────────────────
 
-export interface ClaudeDelegateParams {
+/** What a one-shot's output parser returns: a result, or the failure reason. */
+export type OneShotOutcome =
+  | ({ ok: true; text: string } & Pick<
+      DelegateRunResult,
+      'inputTokens' | 'outputTokens' | 'costUsd' | 'costUnknown'
+    >)
+  | { ok: false; error: string }
+
+interface OneShotSpec {
+  /** Executable name, also used in error messages. */
+  command: string
+  args: string[]
+  model: string
+  stdin: string
+  cwd?: string
+  env?: Record<string, string>
+  timeoutMs?: number
+  signal?: AbortSignal
+  /** Interprets a completed run; only called when not timed out/cancelled. */
+  parse(stdout: string, stderr: string, code: number | null): OneShotOutcome
+}
+
+/**
+ * Spawn a one-shot CLI with the prompt on stdin, bounded by the delegate
+ * timeout and the caller's signal (both SIGKILL the child), and hand its output
+ * to `spec.parse`. Never throws: spawn, timeout, cancel and parse failures all
+ * become `{ success:false }`.
+ */
+function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
+  const timeoutMs = resolveTimeoutMs(spec.timeoutMs)
+  const loginPath = resolveLoginShellPATH()
+  const env = { ...process.env, ...(loginPath ? { PATH: loginPath } : {}), ...spec.env }
+  const startedAt = Date.now()
+
+  const fail = (error: string): DelegateRunResult => ({
+    success: false,
+    text: '',
+    model: spec.model,
+    durationMs: Date.now() - startedAt,
+    error
+  })
+
+  if (spec.signal?.aborted) return Promise.resolve(fail('Delegate was cancelled.'))
+
+  return new Promise<DelegateRunResult>((resolve) => {
+    let proc: ReturnType<typeof spawn>
+    try {
+      proc = spawn(spec.command, spec.args, { env, cwd: spec.cwd })
+    } catch (err) {
+      resolve(
+        fail(
+          `Failed to launch ${spec.command}: ${err instanceof Error ? err.message : String(err)}`
+        )
+      )
+      return
+    }
+
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    const done = (result: DelegateRunResult): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      spec.signal?.removeEventListener('abort', onAbort)
+      resolve(result)
+    }
+
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      proc.kill('SIGKILL')
+    }, timeoutMs)
+    const onAbort = (): void => {
+      proc.kill('SIGKILL')
+    }
+    spec.signal?.addEventListener('abort', onAbort, { once: true })
+
+    proc.stdout?.on('data', (chunk) => {
+      stdout += chunk.toString()
+    })
+    proc.stderr?.on('data', (chunk) => {
+      stderr += chunk.toString()
+    })
+    proc.on('error', (err) => {
+      done(fail(`${spec.command} failed: ${err.message}`))
+    })
+    proc.on('close', (code) => {
+      if (timedOut) {
+        done(fail(`Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`))
+        return
+      }
+      if (spec.signal?.aborted) {
+        done(fail('Delegate was cancelled.'))
+        return
+      }
+      const outcome = spec.parse(stdout, stderr, code)
+      if (!outcome.ok) {
+        done(fail(outcome.error))
+        return
+      }
+      done({
+        success: true,
+        text: outcome.text,
+        model: spec.model,
+        inputTokens: outcome.inputTokens,
+        outputTokens: outcome.outputTokens,
+        ...(outcome.costUsd !== undefined && { costUsd: outcome.costUsd }),
+        ...(outcome.costUnknown && { costUnknown: true }),
+        durationMs: Date.now() - startedAt
+      })
+    })
+
+    // A CLI that exits before draining stdin raises EPIPE here; `close` still
+    // reports the real outcome.
+    proc.stdin?.on('error', () => {})
+    proc.stdin?.end(spec.stdin)
+  })
+}
+
+/** Shared params for every one-shot CLI runner. */
+export interface OneShotDelegateParams {
   model: string
   prompt: string
   preload?: PreloadDoc[]
-  /** Shell access granted (`agents.delegator.allowBash`) — adds `Bash` to the allowlist. */
+  /** Shell access granted (`agents.delegator.allowBash`). */
   allowBash?: boolean
-  /** Project root the one-shot runs in; writes resolve against it. */
+  /** Project root the one-shot runs in; writes are confined to it. */
   cwd?: string
   timeoutMs?: number
   signal?: AbortSignal
 }
+
+/** `code N: <first 300 chars of stderr, else stdout>`, for exits with no parsed error. */
+function exitError(command: string, code: number | null, stderr: string, stdout: string): string {
+  const detail = (stderr.trim() || stdout.trim()).slice(0, 300)
+  return `${command} exited with code ${code}${detail ? `: ${detail}` : ''}`
+}
+
+// Claude
+
+/** Params for the Claude runner. `allowBash` adds `Bash` to the allowlist. */
+export type ClaudeDelegateParams = OneShotDelegateParams
 
 /** The subset of `claude -p --output-format json` output we consume. */
 interface ClaudeJsonResult {
@@ -385,6 +532,40 @@ interface ClaudeJsonResult {
   }
 }
 
+export function parseClaudeOutput(
+  stdout: string,
+  stderr: string,
+  code: number | null
+): OneShotOutcome {
+  if (code !== 0)
+    return { ok: false, error: `claude exited with code ${code}: ${stderr.trim().slice(0, 300)}` }
+  let parsed: ClaudeJsonResult
+  try {
+    parsed = JSON.parse(stdout) as ClaudeJsonResult
+  } catch {
+    return {
+      ok: false,
+      error: `claude produced unparseable output: ${stdout.trim().slice(0, 200)}`
+    }
+  }
+  const text = (parsed.result ?? '').trim()
+  if (parsed.is_error || !text) return { ok: false, error: text || 'claude produced no result.' }
+  const usage = parsed.usage
+  return {
+    ok: true,
+    text,
+    // `input_tokens` excludes cached prompt tokens — the preloaded context
+    // lands in the cache fields, so sum all three for the real input size.
+    inputTokens: usage
+      ? (usage.input_tokens ?? 0) +
+        (usage.cache_creation_input_tokens ?? 0) +
+        (usage.cache_read_input_tokens ?? 0)
+      : undefined,
+    outputTokens: usage?.output_tokens,
+    costUsd: parsed.total_cost_usd
+  }
+}
+
 /**
  * Run a Claude CLI one-shot (`claude -p --output-format json --model <m>`) and
  * return its result + real token/cost usage. The permission flags
@@ -392,116 +573,211 @@ interface ClaudeJsonResult {
  * pre-approved, `Bash` denied outright unless `allowBash` — the CLI's default
  * headless permissions decline every write, so without them a "writeable
  * delegate" could not write (WS14-10; this is the permission answer
- * [[delegator-design]] left open). Never throws — spawn/timeout/parse failures
- * become `{ success:false }`.
+ * [[delegator-design]] left open). Never throws.
  */
 export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<DelegateRunResult> {
-  const timeoutMs = resolveTimeoutMs(params.timeoutMs)
-  const stdin = formatPreload(params.preload) + params.prompt
-  const args = [
-    '-p',
-    '--output-format',
-    'json',
-    '--model',
-    params.model,
-    ...claudeDelegatePermissionArgs(params.allowBash === true)
-  ]
-  const loginPath = resolveLoginShellPATH()
-  const env = { ...process.env, ...(loginPath ? { PATH: loginPath } : {}) }
-  const startedAt = Date.now()
-
-  const fail = (error: string): DelegateRunResult => ({
-    success: false,
-    text: '',
+  return runOneShotCli({
+    command: 'claude',
+    args: [
+      '-p',
+      '--output-format',
+      'json',
+      '--model',
+      params.model,
+      ...claudeDelegatePermissionArgs(params.allowBash === true)
+    ],
     model: params.model,
-    durationMs: Date.now() - startedAt,
-    error
+    stdin: formatPreload(params.preload) + params.prompt,
+    cwd: params.cwd,
+    timeoutMs: params.timeoutMs,
+    signal: params.signal,
+    parse: parseClaudeOutput
   })
+}
 
-  return new Promise<DelegateRunResult>((resolve) => {
-    let proc: ReturnType<typeof spawn>
+// Codex
+
+const CODEX_COMMAND = process.platform === 'win32' ? 'codex.cmd' : 'codex'
+
+/**
+ * Parse `codex exec --json` JSONL. The answer is the LAST `agent_message` item
+ * (earlier ones narrate progress). Usage comes from `turn.completed`, where
+ * `input_tokens` already includes `cached_input_tokens` and `output_tokens`
+ * includes reasoning. A `turn.failed` or top-level `error` event is fatal. An
+ * `item.completed` of type `error` is only a warning (e.g. missing model
+ * metadata). Codex reports no USD cost, so successes carry `costUnknown`.
+ */
+export function parseCodexOutput(
+  stdout: string,
+  stderr: string,
+  code: number | null
+): OneShotOutcome {
+  let text = ''
+  let failure: string | undefined
+  let inputTokens: number | undefined
+  let outputTokens: number | undefined
+  for (const line of stdout.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('{')) continue
+    let ev: {
+      type?: string
+      item?: { type?: string; text?: string }
+      usage?: { input_tokens?: number; output_tokens?: number }
+      error?: { message?: string }
+      message?: string
+    }
     try {
-      proc = spawn('claude', args, { env, cwd: params.cwd })
-    } catch (err) {
-      resolve(fail(`Failed to launch claude: ${err instanceof Error ? err.message : String(err)}`))
-      return
+      ev = JSON.parse(trimmed)
+    } catch {
+      continue
     }
-
-    let stdout = ''
-    let stderr = ''
-    let settled = false
-    const done = (result: DelegateRunResult): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      params.signal?.removeEventListener('abort', onAbort)
-      resolve(result)
+    if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && ev.item.text) {
+      text = ev.item.text
+    } else if (ev.type === 'turn.completed' && ev.usage) {
+      inputTokens = (inputTokens ?? 0) + (ev.usage.input_tokens ?? 0)
+      outputTokens = (outputTokens ?? 0) + (ev.usage.output_tokens ?? 0)
+    } else if (ev.type === 'turn.failed') {
+      failure = codexErrorMessage(ev.error?.message) ?? failure
+    } else if (ev.type === 'error') {
+      failure ??= codexErrorMessage(ev.message)
     }
+  }
+  if (failure) return { ok: false, error: `codex: ${failure}` }
+  if (code !== 0) return { ok: false, error: exitError('codex', code, stderr, stdout) }
+  text = text.trim()
+  if (!text) return { ok: false, error: 'codex produced no result.' }
+  return { ok: true, text, inputTokens, outputTokens, costUnknown: true }
+}
 
-    let timedOut = false
-    const timer = setTimeout(() => {
-      timedOut = true
-      proc.kill('SIGKILL')
-    }, timeoutMs)
-    const onAbort = (): void => {
-      proc.kill('SIGKILL')
+/** Codex wraps API errors as a JSON string; surface the inner message when it does. */
+function codexErrorMessage(message: string | undefined): string | undefined {
+  if (!message) return undefined
+  try {
+    const inner = JSON.parse(message) as { error?: { message?: string } }
+    return inner.error?.message ?? message
+  } catch {
+    return message
+  }
+}
+
+/** Runs a Codex one-shot. Flags and sandboxing are in `codexDelegateArgs`. Never throws. */
+export function runCodexDelegate(params: OneShotDelegateParams): Promise<DelegateRunResult> {
+  return runOneShotCli({
+    command: CODEX_COMMAND,
+    args: codexDelegateArgs(params.model, params.allowBash === true, params.cwd),
+    model: params.model,
+    stdin: formatPreload(params.preload) + params.prompt,
+    cwd: params.cwd,
+    timeoutMs: params.timeoutMs,
+    signal: params.signal,
+    parse: parseCodexOutput
+  })
+}
+
+// Cursor
+
+export interface CursorDelegateParams extends OneShotDelegateParams {
+  /**
+   * Kleron-owned directory the runner points `CURSOR_CONFIG_DIR` at. Its
+   * `bash-on` / `bash-off` subdir gets a fresh `cli-config.json`
+   * (`cursorDelegateConfig`) before every run.
+   */
+  configDir: string
+}
+
+/** The subset of `agent -p --output-format json` output we consume. */
+interface CursorJsonResult {
+  type?: string
+  subtype?: string
+  is_error?: boolean
+  result?: string
+  usage?: {
+    inputTokens?: number
+    outputTokens?: number
+    cacheReadTokens?: number
+    cacheWriteTokens?: number
+  }
+}
+
+/**
+ * Parse `agent -p --output-format json`: one `{type:'result'}` object. Input
+ * tokens exclude the cache fields, so all three are summed, as for Claude.
+ * Startup failures (e.g. an unknown model) print plain text and exit 1. No USD
+ * cost is reported, so successes carry `costUnknown`.
+ */
+export function parseCursorOutput(
+  stdout: string,
+  stderr: string,
+  code: number | null
+): OneShotOutcome {
+  let parsed: CursorJsonResult | undefined
+  try {
+    parsed = JSON.parse(stdout) as CursorJsonResult
+  } catch {
+    parsed = undefined
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    return {
+      ok: false,
+      error:
+        code !== 0
+          ? exitError('cursor agent', code, stderr, stdout)
+          : `cursor agent produced unparseable output: ${stdout.trim().slice(0, 200)}`
     }
-    params.signal?.addEventListener('abort', onAbort, { once: true })
+  }
+  const text = (parsed.result ?? '').trim()
+  if (parsed.is_error || parsed.subtype !== 'success' || !text) {
+    return { ok: false, error: text || exitError('cursor agent', code, stderr, '') }
+  }
+  const usage = parsed.usage
+  return {
+    ok: true,
+    text,
+    inputTokens: usage
+      ? (usage.inputTokens ?? 0) + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
+      : undefined,
+    outputTokens: usage?.outputTokens,
+    costUnknown: true
+  }
+}
 
-    proc.stdout?.on('data', (chunk) => {
-      stdout += chunk.toString()
-    })
-    proc.stderr?.on('data', (chunk) => {
-      stderr += chunk.toString()
-    })
-    proc.on('error', (err) => {
-      done(fail(`claude failed: ${err.message}`))
-    })
-    proc.on('close', (code) => {
-      if (timedOut) {
-        done(fail(`Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`))
-        return
-      }
-      if (params.signal?.aborted) {
-        done(fail('Delegate was cancelled.'))
-        return
-      }
-      if (code !== 0) {
-        done(fail(`claude exited with code ${code}: ${stderr.trim().slice(0, 300)}`))
-        return
-      }
-      let parsed: ClaudeJsonResult
-      try {
-        parsed = JSON.parse(stdout) as ClaudeJsonResult
-      } catch {
-        done(fail(`claude produced unparseable output: ${stdout.trim().slice(0, 200)}`))
-        return
-      }
-      const text = (parsed.result ?? '').trim()
-      const usage = parsed.usage
-      // `input_tokens` excludes cached prompt tokens — the preloaded context
-      // lands in the cache fields, so sum all three for the real input size.
-      const inputTokens = usage
-        ? (usage.input_tokens ?? 0) +
-          (usage.cache_creation_input_tokens ?? 0) +
-          (usage.cache_read_input_tokens ?? 0)
-        : undefined
-      if (parsed.is_error || !text) {
-        done(fail(text || 'claude produced no result.'))
-        return
-      }
-      done({
-        success: true,
-        text,
-        model: params.model,
-        inputTokens,
-        outputTokens: parsed.usage?.output_tokens,
-        costUsd: parsed.total_cost_usd,
-        durationMs: Date.now() - startedAt
-      })
-    })
-
-    proc.stdin?.end(stdin)
+/**
+ * Run a Cursor CLI one-shot. Flags are in `cursorDelegateArgs`. The shell gate
+ * is the `cli-config.json` written here, because Cursor has no flag for it. If
+ * that config can't be written, the run is refused rather than run on the
+ * user's own (unrestricted) config. Never throws.
+ */
+export async function runCursorDelegate(params: CursorDelegateParams): Promise<DelegateRunResult> {
+  const allowBash = params.allowBash === true
+  // Separate dirs per policy: concurrent jobs never rewrite each other's gate.
+  const configDir = join(params.configDir, allowBash ? 'bash-on' : 'bash-off')
+  try {
+    await fs.mkdir(configDir, { recursive: true })
+    await fs.writeFile(
+      join(configDir, 'cli-config.json'),
+      JSON.stringify(cursorDelegateConfig(allowBash), null, 2)
+    )
+  } catch (err) {
+    return {
+      success: false,
+      text: '',
+      model: params.model,
+      durationMs: 0,
+      error: `Refusing to run the Cursor delegate: could not write its permissions config (${
+        err instanceof Error ? err.message : String(err)
+      }).`
+    }
+  }
+  return runOneShotCli({
+    command: 'agent',
+    args: cursorDelegateArgs(params.model, params.cwd),
+    model: params.model,
+    stdin: formatPreload(params.preload) + params.prompt,
+    cwd: params.cwd,
+    env: { CURSOR_CONFIG_DIR: configDir },
+    timeoutMs: params.timeoutMs,
+    signal: params.signal,
+    parse: parseCursorOutput
   })
 }
 

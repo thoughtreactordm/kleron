@@ -22,6 +22,17 @@ describe('parseDelegateId', () => {
     })
   })
 
+  it('parses the Codex and Cursor CLI brands', () => {
+    expect(parseDelegateId('codex:gpt-5.3-codex')).toEqual({
+      brand: 'codex',
+      model: 'gpt-5.3-codex'
+    })
+    expect(parseDelegateId('cursor:composer-2.5')).toEqual({
+      brand: 'cursor',
+      model: 'composer-2.5'
+    })
+  })
+
   it('still rejects HTTP brands without a wired delegate provider', () => {
     expect(() => parseDelegateId('kimi:kimi-k2')).toThrow(DelegateIdError)
   })

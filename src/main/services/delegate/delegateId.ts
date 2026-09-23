@@ -13,13 +13,16 @@
 
 /**
  * Brands a delegate can run on. The HTTP-agentic ones (`ollama`, `openrouter`,
- * `vercel-gateway`) share the KRA runner; Kimi joins once its provider is wired.
+ * `vercel-gateway`) share the KRA runner; `claude`, `codex` and `cursor` are
+ * one-shot CLI runners. Kimi joins once its provider is wired.
  */
 export const DELEGATE_BRANDS = [
   'ollama',
   'openrouter',
   'vercel-gateway',
   'claude',
+  'codex',
+  'cursor',
   'antigravity'
 ] as const
 export type DelegateBrand = (typeof DELEGATE_BRANDS)[number]
