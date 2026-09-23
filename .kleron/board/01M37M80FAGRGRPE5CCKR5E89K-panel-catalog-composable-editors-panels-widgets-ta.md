@@ -3,7 +3,7 @@ taskId: 01M37M80FAGRGRPE5CCKR5E89K
 title: >-
   Panel catalog composable: Editors/Panels/Widgets taxonomy, stable order, 1–9
   numbering
-status: todo
+status: in-review
 priority: medium
 labels:
   - layout
@@ -12,9 +12,9 @@ labels:
 workstream: WS9
 workstreamId: WS9-10
 effort: medium
-order: 27
+order: 0
 created: '2026-09-23T17:15:35.785Z'
-updated: '2026-09-23T17:15:35.785Z'
+updated: '2026-09-23T18:52:27.621Z'
 ---
 **Goal:** Pull the add-panel list logic out of `PanelTabAdd.vue` into one pure, testable composable that yields the categorized, ordered, numbered catalog the new picker renders. Spec: [[spec-panel-picker]] § Taxonomy, D2–D6, D9, § Architecture.
 
