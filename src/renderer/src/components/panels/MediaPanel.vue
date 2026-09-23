@@ -7,9 +7,14 @@
       to="body"
       :disabled="!isFullscreen"
     >
+      <!-- Explorer (or Git changes) file drags drop in here, filling the panel. -->
       <div
         class="panel-body"
-        :class="{ 'is-fullscreen': isFullscreen }"
+        :class="{ 'is-fullscreen': isFullscreen, 'ring-2 ring-inset ring-primary/50': isDragOver }"
+        @dragenter="onDragEnter"
+        @dragover="onDragOver"
+        @dragleave="onDragLeave"
+        @drop="onDrop"
       >
         <!-- File couldn't be read (missing / outside project) -->
         <div
@@ -199,16 +204,12 @@
           />
         </div>
 
-        <!-- Nothing bound (e.g. opened directly, not via a file) -->
+        <!-- Nothing bound (picker "New Media", or restored empty) -->
         <div
           v-else
           class="media-stage"
         >
-          <PanelEmpty
-            icon="i-lucide-image"
-            title="No media open"
-            description="Open an image, audio, or video file from the Explorer."
-          />
+          <MediaEmptyState :instance-id="instanceId" />
         </div>
       </div>
     </Teleport>
@@ -220,8 +221,16 @@ import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import type { DockviewPanelApi } from 'dockview-core'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
+import MediaEmptyState from './media/MediaEmptyState.vue'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { getMediaEntry, ensureMediaLoaded } from '@renderer/composables/useMediaPanel'
+import { dockviewApi } from '@renderer/stores/layout'
+import {
+  getMediaEntry,
+  ensureMediaLoaded,
+  isMediaPath,
+  openMediaIn
+} from '@renderer/composables/useMediaPanel'
+import { CONTEXT_CARD_MIME, type ContextCard } from '@shared/contextCards'
 
 const props = defineProps<{
   params: {
@@ -310,10 +319,13 @@ function onImgPointerUp(e: PointerEvent): void {
 }
 
 // Persist zoom into the panel's layout params so it survives reopen / restore.
+// Spread the live params, not the mount-time props: a panel filled in place
+// gained its `path` after mount, and a stale spread would drop it.
 watch(imageZoom, (z) => {
   const api = props.params?.api
   if (!api) return
-  api.updateParameters({ ...(props.params.params ?? {}), imageZoom: z })
+  const live = dockviewApi.value?.getPanel(api.id)?.params ?? props.params.params ?? {}
+  api.updateParameters({ ...live, imageZoom: z })
 })
 
 // ── Audio / video: transport ───────────────────────────────────────────────
@@ -503,6 +515,79 @@ function onWaveformPointer(e: PointerEvent): void {
 // Redraw on progress + resolution changes.
 watch([progressRatio, waveformResolution], () => drawWaveform())
 
+// The canvas only exists once audio is bound — which, for a panel filled in
+// place or switched from an image, is after mount.
+watch(waveformCanvas, (el) => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  if (!el) return
+  resizeObserver = new ResizeObserver(() => drawWaveform())
+  resizeObserver.observe(el)
+})
+
+// ── Drop a file in from the Explorer ─────────────────────────────────────────
+// Explorer rows (and Git changes) drag a file context card; its `filePath` is
+// what we open. Only the MIME type is readable until the drop lands, so a
+// non-media file is rejected on drop rather than while hovering.
+const toast = useToast()
+const dragDepth = ref(0)
+const isDragOver = ref(false)
+
+function isCardDrag(dt: DataTransfer | null): boolean {
+  return !!dt && dt.types.includes(CONTEXT_CARD_MIME)
+}
+
+function resetDragState(): void {
+  dragDepth.value = 0
+  isDragOver.value = false
+}
+
+function onDragEnter(e: DragEvent): void {
+  if (!isCardDrag(e.dataTransfer)) return
+  e.preventDefault()
+  dragDepth.value++
+  isDragOver.value = true
+}
+
+function onDragOver(e: DragEvent): void {
+  if (!isCardDrag(e.dataTransfer)) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+}
+
+function onDragLeave(): void {
+  if (--dragDepth.value <= 0) resetDragState()
+}
+
+function droppedFilePath(dt: DataTransfer): string | null {
+  try {
+    const parsed = JSON.parse(dt.getData(CONTEXT_CARD_MIME)) as ContextCard | ContextCard[]
+    const card = Array.isArray(parsed) ? parsed[0] : parsed
+    const path = card?.source?.metadata?.filePath
+    return typeof path === 'string' ? path : null
+  } catch {
+    return null
+  }
+}
+
+function onDrop(e: DragEvent): void {
+  if (!isCardDrag(e.dataTransfer)) return
+  e.preventDefault()
+  resetDragState()
+  const path = e.dataTransfer ? droppedFilePath(e.dataTransfer) : null
+  if (!path) return
+  if (!isMediaPath(path)) {
+    toast.add({
+      title: 'Not a media file',
+      description: 'Drop an image, audio, or video file to open it here.',
+      color: 'warning',
+      icon: 'i-lucide-alert-triangle'
+    })
+    return
+  }
+  void openMediaIn(instanceId.value, path)
+}
+
 // ── Lifecycle: react to the bound entry changing ────────────────────────────
 // `resetImageView` is false on the first bind so a zoom restored from persisted
 // params survives; a genuine path change (new file) resets the view.
@@ -543,18 +628,15 @@ onMounted(async () => {
   }
   await bindEntry()
 
-  if (waveformCanvas.value) {
-    resizeObserver = new ResizeObserver(() => drawWaveform())
-    resizeObserver.observe(waveformCanvas.value)
-  }
-
   window.addEventListener('keydown', onFsKeydown)
+  document.addEventListener('dragend', resetDragState)
 })
 
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   resizeObserver = null
   window.removeEventListener('keydown', onFsKeydown)
+  document.removeEventListener('dragend', resetDragState)
 })
 </script>
 
