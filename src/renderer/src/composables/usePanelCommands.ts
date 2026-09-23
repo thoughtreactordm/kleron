@@ -81,6 +81,11 @@ export function usePanelCommands(): void {
     openSettingsSection('adapter')
   })
 
+  // The router block sits in the Runtime Adapter section's Delegator group.
+  registerAction('settings:open-delegator-router', () => {
+    openSettingsSection('adapter')
+  })
+
   registerAction('settings:open-project-management', () => {
     openSettingsSection('projectManagement')
   })

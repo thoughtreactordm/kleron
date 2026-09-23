@@ -879,6 +879,47 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Delegator delegate bash shell commands allow write edit files project root builds tests git runtime adapter'
   },
   {
+    id: 'agents.delegator.router.enabled',
+    section: 'adapter',
+    label: 'Smart Routing',
+    description:
+      'Delegator router smart routing auto route omit model tier ladder Jev decision profile runtime adapter'
+  },
+  {
+    id: 'agents.delegator.router.ladder',
+    section: 'adapter',
+    label: 'Tier Ladder',
+    description:
+      'Delegator router tier ladder local cheap standard strong models ordered suggest from catalog ollama claude openrouter vercel codex cursor runtime adapter'
+  },
+  {
+    id: 'agents.delegator.router.confidenceThreshold',
+    section: 'adapter',
+    label: 'Confidence Threshold',
+    description:
+      'Delegator router confidence threshold bump tier up low confidence profile policy runtime adapter'
+  },
+  {
+    id: 'agents.delegator.router.preferLocal',
+    section: 'adapter',
+    label: 'Prefer Local Models',
+    description: 'Delegator router prefer local ollama cheap tier offline free runtime adapter'
+  },
+  {
+    id: 'agents.delegator.router.peerCap',
+    section: 'adapter',
+    label: 'Peer Cap',
+    description:
+      'Delegator router peer cap one tier below orchestrator calling agent ceiling maxTier runtime adapter'
+  },
+  {
+    id: 'agents.delegator.router.escalateOnFailure',
+    section: 'adapter',
+    label: 'Escalate on Failure',
+    description:
+      'Delegator router escalate retry failure timeout next model higher tier once runtime adapter'
+  },
+  {
     id: 'agents.preview.control',
     section: 'adapter',
     label: 'Let Agents Drive the Preview',

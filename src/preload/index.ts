@@ -407,6 +407,15 @@ const api = {
       ipcRenderer.removeListener('secrets:changed', handler)
     }
   },
+  // Delegator router settings (WS23-11): ladder row status + "Suggest from catalog".
+  delegatorLadderStatus: (ladder: import('../shared/delegate/route').TierLadder) =>
+    ipcRenderer.invoke('delegator:ladderStatus', ladder) as Promise<
+      import('../shared/delegate/route').LadderStatus
+    >,
+  delegatorSuggestLadder: () =>
+    ipcRenderer.invoke('delegator:suggestLadder') as Promise<
+      import('../shared/delegate/route').TierLadder
+    >,
   // Jev decisions (WS23-3): one sample decision, all transports in order or just one.
   decisionTest: (transport?: import('../shared/decision/types').DecisionTransportId) =>
     ipcRenderer.invoke('decision:test', transport) as Promise<

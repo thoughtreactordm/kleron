@@ -161,6 +161,11 @@
             :disabled="!delegatorEnabled"
           />
         </UFormField>
+
+        <SettingsDelegatorRouter
+          :filter="filter"
+          :delegator-enabled="delegatorEnabled"
+        />
       </div>
     </UCard>
   </SettingsSection>
@@ -172,6 +177,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import type { DelegatorAssertiveness } from '@shared/settings/types'
 import SettingsSection from './SettingsSection.vue'
+import SettingsDelegatorRouter from './SettingsDelegatorRouter.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null

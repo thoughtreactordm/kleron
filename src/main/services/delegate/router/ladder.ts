@@ -1,13 +1,14 @@
 // ladder.ts — structural validation of the user's tier ladder.
 
-import { TIERS, type Tier, type TierLadder } from '../../../../shared/delegate/route'
+import {
+  TIERS,
+  type LadderIssue,
+  type Tier,
+  type TierLadder
+} from '../../../../shared/delegate/route'
 import { DelegateIdError, parseDelegateId } from '../delegateId'
 
-export interface LadderIssue {
-  tier: Tier
-  id: string
-  message: string
-}
+export type { LadderIssue }
 
 /**
  * Every ladder id must parse as a delegate id, `local` only accepts `ollama:*`,

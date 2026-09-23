@@ -394,6 +394,12 @@ const AGENT_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-messages-square'
   },
   {
+    id: 'agents:toggle-delegator-routing',
+    label: 'Delegator: Toggle Smart Routing',
+    category: 'Agent',
+    icon: 'i-lucide-route'
+  },
+  {
     id: 'agents:clear-always-allowed',
     label: 'Clear Always-Allowed Agent Tools',
     category: 'Agent',
@@ -844,6 +850,12 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     label: 'Settings: Open Runtime Adapter',
     category: 'Panels',
     icon: 'i-lucide-plug-zap'
+  },
+  {
+    id: 'settings:open-delegator-router',
+    label: 'Delegator: Open Router Settings',
+    category: 'Panels',
+    icon: 'i-lucide-route'
   },
   {
     id: 'settings:open-project-management',

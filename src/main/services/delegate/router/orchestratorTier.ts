@@ -17,6 +17,16 @@ const KNOWN_ORCHESTRATORS: ReadonlyArray<[RegExp, Tier]> = [
 ]
 
 /**
+ * The tier of a well-known model family by name (`claude-haiku-4.5` → cheap,
+ * `gpt-5` → strong), else undefined. Accepts a bare model or `brand:model`.
+ */
+export function knownModelTier(id: string): Tier | undefined {
+  const colon = id.indexOf(':')
+  const model = colon >= 0 ? id.slice(colon + 1) : id
+  return KNOWN_ORCHESTRATORS.find(([pattern]) => pattern.test(model))?.[1]
+}
+
+/**
  * Resolve the caller's `brand:model` to a tier: its ladder tier when the exact
  * id is in the ladder, else the built-in map, else `strong` (unknown callers
  * get the most permissive peer cap: `standard`).
@@ -30,10 +40,5 @@ export function resolveOrchestratorTier(
   for (const tier of TIERS) {
     if (ladder[tier]?.includes(id)) return tier
   }
-  const colon = id.indexOf(':')
-  const model = colon >= 0 ? id.slice(colon + 1) : id
-  for (const [pattern, tier] of KNOWN_ORCHESTRATORS) {
-    if (pattern.test(model)) return tier
-  }
-  return 'strong'
+  return knownModelTier(id) ?? 'strong'
 }

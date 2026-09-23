@@ -8,6 +8,7 @@ import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
 import { registerDecisionHandlers } from './ipc/decisionHandlers'
+import { registerDelegatorHandlers } from './ipc/delegatorHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerHttpAgenticHandlers } from './ipc/httpAgenticHandlers'
 import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
@@ -160,6 +161,7 @@ app.whenReady().then(() => {
   registerSettingsHandlers(() => getMainWindow())
   registerSecretsHandlers()
   registerDecisionHandlers()
+  registerDelegatorHandlers()
   registerOllamaHandlers()
   registerHttpAgenticHandlers()
   registerAntigravityHandlers()

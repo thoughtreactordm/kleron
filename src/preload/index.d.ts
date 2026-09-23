@@ -215,6 +215,11 @@ declare global {
       onSecretsChanged: (
         callback: (status: import('../shared/settings/secrets').SecretsStatus) => void
       ) => () => void
+      // Delegator router settings (WS23-11)
+      delegatorLadderStatus: (
+        ladder: import('../shared/delegate/route').TierLadder
+      ) => Promise<import('../shared/delegate/route').LadderStatus>
+      delegatorSuggestLadder: () => Promise<import('../shared/delegate/route').TierLadder>
       // Jev decisions (WS23-3)
       decisionTest: (
         transport?: import('../shared/decision/types').DecisionTransportId

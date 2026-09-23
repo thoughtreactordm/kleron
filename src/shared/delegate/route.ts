@@ -9,6 +9,9 @@
 // read-only policy table without an IPC round-trip.
 // ---------------------------------------------------------------------------
 
+import type { AgentBrand } from '../adapters/types'
+import type { CatalogModelPricing } from '../httpAgentic'
+
 /** Cheapest first. Order matters: tier math indexes into this array. */
 export const TIERS = ['local', 'cheap', 'standard', 'strong'] as const
 export type Tier = (typeof TIERS)[number]
@@ -85,6 +88,34 @@ export interface DelegateRouteInfo {
   hops: RouteHop[]
 }
 
+/** A structural problem with one ladder entry (see `validateLadder`). */
+export interface LadderIssue {
+  tier: Tier
+  id: string
+  message: string
+}
+
+/** The ladder editor's view: per-id status plus structural issues. */
+export interface LadderStatus {
+  entries: LadderEntryStatus[]
+  issues: LadderIssue[]
+}
+
+/**
+ * Whether one ladder id can run right now, and what it can do — the settings
+ * ladder editor's row badges. Capability fields undefined = unknown.
+ */
+export interface LadderEntryStatus {
+  id: string
+  runnable: boolean
+  /** Why it can't run (no key, not installed, CLI missing, …). */
+  reason?: string
+  tools?: boolean
+  vision?: boolean
+  contextLength?: number
+  pricing?: CatalogModelPricing
+}
+
 /** Ordered delegate ids per tier. `local` may only hold `ollama:*`. */
 export type TierLadder = Record<Tier, string[]>
 
@@ -102,3 +133,17 @@ export const ROUTING_POLICY: Readonly<Record<TaskClass, readonly Tier[]>> = Obje
 })
 
 export const DEFAULT_ROUTER_CONFIDENCE_THRESHOLD = 0.6
+
+/**
+ * Chat agent brand → delegate id prefix, for the brands that can also run as
+ * a delegate (Codex chats are brand `openai`, its delegates `codex:`).
+ */
+export const DELEGATE_BRAND_OF_AGENT: Partial<Record<AgentBrand, string>> = {
+  ollama: 'ollama',
+  openrouter: 'openrouter',
+  'vercel-gateway': 'vercel-gateway',
+  claude: 'claude',
+  openai: 'codex',
+  cursor: 'cursor',
+  antigravity: 'antigravity'
+}

@@ -21,17 +21,18 @@ import type { ToolCall } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
 import type { SubagentStep } from '../../../shared/streamEvents'
 import { buildDelegateTools, refuseDelegateTool, WIKI_READ, WIKI_SEARCH } from './toolCatalog'
-import { parseDelegateId, type DelegateBrand } from './delegateId'
+import { parseDelegateId } from './delegateId'
 import { DelegateJobService } from './DelegateJobService'
-import { ollamaService } from '../OllamaService'
 import { agentSessionService } from '../AgentSessionService'
-import { getDecisionService } from '../decision'
+import { routeDeps } from './roster'
 import { resolveDelegate, type DelegateResolution } from './router/resolveDelegate'
-import type { ModelCapabilities, PreloadManifest, RouteDeps, RouterConfig } from './router/types'
+import type { PreloadManifest, RouterConfig } from './router/types'
 import type { RouteHints, TierLadder } from '../../../shared/delegate/route'
-import { DEFAULT_ROUTER_CONFIDENCE_THRESHOLD, TIERS } from '../../../shared/delegate/route'
-import type { CatalogModelInfo } from '../../../shared/httpAgentic'
-import type { AgentBrand } from '../../../shared/adapters/types'
+import {
+  DEFAULT_ROUTER_CONFIDENCE_THRESHOLD,
+  DELEGATE_BRAND_OF_AGENT,
+  TIERS
+} from '../../../shared/delegate/route'
 import type { SettingsSchema } from '../../../shared/settings/types'
 import {
   runClaudeDelegate,
@@ -47,6 +48,7 @@ export type { DelegateRunResult } from './runners'
 export { DELEGATE_DEFAULTS } from './runners'
 export { parseDelegateId, DelegateIdError, DELEGATE_BRANDS } from './delegateId'
 export type { DelegateResolution } from './router/resolveDelegate'
+export { ladderStatus, suggestRouterLadder } from './roster'
 
 /** Everything a caller (WS7-2) supplies to run one delegate job. */
 export interface RunDelegateOptions {
@@ -343,85 +345,12 @@ async function preloadManifest(
   return manifest
 }
 
-/**
- * Eligibility and capabilities for the ladder's models, from the lists Kleron
- * already keeps: CLI brands always have a runner; HTTP brands need a key and,
- * once their (cached) catalog loads, a listed model; Ollama models must be
- * installed. Only the brands the ladder names are looked up.
- */
-async function routeDeps(ladder: TierLadder): Promise<RouteDeps> {
-  const byBrand = new Map<DelegateBrand, Set<string>>()
-  for (const id of TIERS.flatMap((t) => ladder[t])) {
-    try {
-      const { brand, model } = parseDelegateId(id)
-      byBrand.set(brand, (byBrand.get(brand) ?? new Set()).add(model))
-    } catch {
-      // The router reports structurally invalid entries itself.
-    }
-  }
-
-  const runnable = new Set<string>()
-  const caps = new Map<string, ModelCapabilities>()
-  await Promise.all(
-    [...byBrand].map(async ([brand, models]) => {
-      if (brand === 'ollama') {
-        const installed = new Set(
-          await ollamaService.listModels().then(
-            (ms) => ms.map((m) => m.name),
-            () => []
-          )
-        )
-        for (const model of models) {
-          if (!installed.has(model)) continue
-          runnable.add(`ollama:${model}`)
-          const probe = await ollamaService.probeModel(model)
-          caps.set(`ollama:${model}`, { tools: probe.tools, contextLength: probe.contextLength })
-        }
-        return
-      }
-      if (brand === 'openrouter' || brand === 'vercel-gateway') {
-        let catalog: CatalogModelInfo[] | null
-        try {
-          const provider = resolveProvider(brand) // throws without a key
-          catalog = await provider.listModels().catch(() => null)
-        } catch {
-          return
-        }
-        for (const model of models) {
-          const info = catalog?.find((m) => m.id === model)
-          if (catalog && !info) continue
-          runnable.add(`${brand}:${model}`)
-          if (info) {
-            caps.set(`${brand}:${model}`, {
-              tools: info.tools,
-              vision: info.vision,
-              contextLength: info.contextLength
-            })
-          }
-        }
-        return
-      }
-      // claude / codex / cursor / antigravity: a one-shot CLI runner exists.
-      for (const model of models) runnable.add(`${brand}:${model}`)
-    })
-  )
-
-  return {
-    decisions: getDecisionService(),
-    isRunnable: (id) => runnable.has(id),
-    capabilities: (id) => caps.get(id)
-  }
-}
-
-/** Session brands whose delegate id prefix differs. */
-const DELEGATE_BRAND_OF: Partial<Record<AgentBrand, DelegateBrand>> = { openai: 'codex' }
-
 /** The calling conversation's `brand:model`, for the peer cap; undefined = unknown. */
 function orchestratorOf(conversationId?: string): string | undefined {
   if (!conversationId) return undefined
   const agent = agentSessionService.getAgent(conversationId)
   if (!agent?.model) return undefined
-  return `${DELEGATE_BRAND_OF[agent.brand] ?? agent.brand}:${agent.model}`
+  return `${DELEGATE_BRAND_OF_AGENT[agent.brand] ?? agent.brand}:${agent.model}`
 }
 
 export interface ResolveDelegateModelOptions {

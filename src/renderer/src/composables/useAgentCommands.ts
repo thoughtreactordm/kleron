@@ -211,6 +211,20 @@ export function useAgentCommands(): void {
     })
   })
 
+  registerAction('agents:toggle-delegator-routing', () => {
+    const next = !(settingsStore.get('agents.delegator.router.enabled') as boolean)
+    void settingsStore.set('agents.delegator.router.enabled', next)
+    toast.add({
+      title: `Delegator smart routing ${next ? 'enabled' : 'disabled'}`,
+      description:
+        next && !(settingsStore.get('agents.delegator.enabled') as boolean)
+          ? 'The Delegator itself is off — enable it in Runtime Adapter settings.'
+          : undefined,
+      icon: 'i-lucide-route',
+      color: next ? 'success' : 'neutral'
+    })
+  })
+
   registerAction('agents:clear-always-allowed', () => {
     const cleared = chatStore.clearAlwaysAllowTools()
     toast.add({
