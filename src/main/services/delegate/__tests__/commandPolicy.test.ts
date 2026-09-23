@@ -133,6 +133,30 @@ describe('decideDelegateCommand — hard denials', () => {
   })
 })
 
+describe('decideDelegateCommand — path confinement', () => {
+  // Tier 1 permits `.` and `/` so commands can name files; without this tier an
+  // allowlisted command still reaches outside the project root.
+  it.each([
+    ['parent traversal', 'npx prettier --write ../../../'],
+    ['traversal mid-path', 'npx vitest run src/../../other'],
+    ['bare ..', 'npx vitest run ..'],
+    ['windows drive', 'npx prettier --write C:/Users/steph/Documents'],
+    ['posix absolute', 'npx vitest run /etc/passwd'],
+    ['npm --prefix escape', 'npm run lint --prefix ../..']
+  ])('refuses %s', (_label, command) => {
+    expect(refusalFor(command)).toMatch(/points outside the project/)
+  })
+
+  it.each([
+    'npx vitest run ./src/main',
+    'npx vitest run src/main/services/delegate/commandPolicy.test.ts',
+    'npx prettier --check src/main/foo.bar.ts',
+    'npm run typecheck:node'
+  ])('still allows the relative path %s', (command) => {
+    expect(decideDelegateCommand(command)).toEqual({ allow: true })
+  })
+})
+
 describe('decideDelegateCommand — deny by default', () => {
   it.each([
     ['unlisted binary path', './node_modules/.bin/vitest'],

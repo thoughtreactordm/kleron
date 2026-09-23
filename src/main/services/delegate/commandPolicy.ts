@@ -35,6 +35,20 @@ export type DelegateCommandDecision = { allow: true } | { allow: false; reason: 
 const ALLOWED_CHARS = /^[A-Za-z0-9 _./:@=,+*-]+$/
 
 /**
+ * Path arguments that escape the project root. Tier 1 permits `.` and `/`
+ * because real invocations name files, but that alone lets an allowlisted
+ * command reach outside the project: `npx prettier --write ../../../` rewrites
+ * the parent tree, and `npm run lint --prefix ../..` runs a different package's
+ * script entirely. `spawn` sets `cwd` to the project root, so confining
+ * arguments to relative, non-`..` paths keeps the blast radius equal to what
+ * `write_file`/`edit_file` already have via `resolveInCwd`.
+ *
+ * Matches a `..` path segment, a POSIX absolute path, or a Windows drive
+ * prefix. Deliberately not `.` alone — `./foo` and `foo.ts` are fine.
+ */
+const ESCAPING_PATH = /(^|\/)\.\.(\/|$)|^\/|^[A-Za-z]:/
+
+/**
  * Executables a delegate may never run, matched on the first token. These stay
  * denied even if an allowlist entry would otherwise permit them — the tier-2
  * equivalent of the artifact policy's loopback refusal.
@@ -245,6 +259,16 @@ export function decideDelegateCommand(
     return {
       allow: false,
       reason: `Refused: '${deniedPhrase}' is never available to delegates. ${allowedSuffix(allowlist)}`
+    }
+  }
+  const escaping = tokens.find((token) => ESCAPING_PATH.test(token))
+  if (escaping) {
+    return {
+      allow: false,
+      reason:
+        `Refused: '${escaping}' points outside the project. Use paths relative to the ` +
+        'project root, with no `..` segments and no absolute paths. ' +
+        allowedSuffix(allowlist)
     }
   }
   const inlineFlag = tokens.find((token) => INLINE_CODE_FLAGS.has(token))
