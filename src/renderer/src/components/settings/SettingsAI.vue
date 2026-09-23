@@ -208,6 +208,42 @@
     </SettingsSection>
 
     <SettingsSection
+      label="Vercel AI Gateway"
+      description="HTTP model gateway. API key is stored encrypted via the OS keyring when available."
+    >
+      <UCard>
+        <div class="space-y-4">
+          <div v-show="vis('vercelGateway.apiKey')">
+            <label class="block type-item-title mb-1">API Key</label>
+            <SecretInput secret-key="vercelGateway.apiKey" />
+            <p class="text-xs text-muted mt-1">
+              From your Vercel dashboard →
+              <a
+                href="https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai%2Fapi-keys"
+                class="underline underline-offset-2"
+                @click.prevent="
+                  openKeysPage('https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai%2Fapi-keys')
+                "
+                >AI Gateway → API Keys</a
+              >. Never shown back after save.
+            </p>
+          </div>
+          <div v-show="vis('vercelGateway.baseUrl')">
+            <label class="block type-item-title mb-1">Base URL</label>
+            <UInput
+              :model-value="settingsStore.get('vercelGateway.baseUrl') as string"
+              size="sm"
+              type="url"
+              placeholder="https://ai-gateway.vercel.sh/v1"
+              @update:model-value="settingsStore.set('vercelGateway.baseUrl', $event)"
+            />
+            <p class="text-xs text-muted mt-1">Default: https://ai-gateway.vercel.sh/v1</p>
+          </div>
+        </div>
+      </UCard>
+    </SettingsSection>
+
+    <SettingsSection
       label="Kimi"
       description="Direct Moonshot API. API key is stored encrypted via the OS keyring when available."
     >

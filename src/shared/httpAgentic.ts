@@ -6,6 +6,7 @@
 import type { AgentBrand } from './adapters/types'
 import type { SecretSettingKey } from './settings/secrets'
 import { OPENROUTER_FEATURED_MODELS } from './openrouter'
+import { VERCEL_GATEWAY_FEATURED_MODELS } from './vercelGateway'
 
 /** A selectable model from a provider's catalog endpoint. */
 export interface CatalogModelInfo {
@@ -33,7 +34,8 @@ export interface CatalogBrandSpec {
 
 /** Key-gated catalog brands surfaced in the agent picker. */
 export const CATALOG_BRANDS: Partial<Record<AgentBrand, CatalogBrandSpec>> = {
-  openrouter: { secretKey: 'openrouter.apiKey', featured: OPENROUTER_FEATURED_MODELS }
+  openrouter: { secretKey: 'openrouter.apiKey', featured: OPENROUTER_FEATURED_MODELS },
+  'vercel-gateway': { secretKey: 'vercelGateway.apiKey', featured: VERCEL_GATEWAY_FEATURED_MODELS }
 }
 
 export function catalogBrands(): AgentBrand[] {

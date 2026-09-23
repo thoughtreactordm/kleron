@@ -558,6 +558,10 @@ export interface SettingsSchema {
   'openrouter.referer': string
   /** Optional X-Title / app title for OpenRouter app attribution */
   'openrouter.title': string
+  /** Vercel AI Gateway API key (encrypted at rest) */
+  'vercelGateway.apiKey': string
+  /** Vercel AI Gateway base URL */
+  'vercelGateway.baseUrl': string
   /** Moonshot / Kimi API key (encrypted at rest) */
   'kimi.apiKey': string
   /** Moonshot API base URL (cn default; use https://api.moonshot.ai/v1 for intl) */

@@ -20,7 +20,7 @@ const SECTION_LABELS: Record<string, string> = {
   contextCards: 'Context Cards',
   chat: 'Chat',
   insights: 'Insights Console Network Storage',
-  ai: 'Ollama Local Models AI OpenRouter Kimi Providers Keys',
+  ai: 'Ollama Local Models AI OpenRouter Vercel AI Gateway Kimi Providers Keys',
   adapter: 'Kleron Runtime Adapter Agent Bridge MCP',
   ouro: 'Ouro Loop Builder Guards Budget Alarm',
   mcp: 'MCP Model Context Protocol Tools Servers Claude Codex Project Global',
@@ -1105,7 +1105,7 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'ai',
     label: 'Chat Agent Temperature',
     description:
-      'Ollama OpenRouter Kimi local chat agent sampling temperature deterministic tool use'
+      'Ollama OpenRouter Vercel Gateway Kimi local chat agent sampling temperature deterministic tool use'
   },
   {
     id: 'ollama.numCtx',
@@ -1136,6 +1136,18 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'ai',
     label: 'OpenRouter App Title',
     description: 'OpenRouter X-Title app name attribution Kleron'
+  },
+  {
+    id: 'vercelGateway.apiKey',
+    section: 'ai',
+    label: 'Vercel AI Gateway API Key',
+    description: 'Vercel AI Gateway API key encrypted keyring secret provider'
+  },
+  {
+    id: 'vercelGateway.baseUrl',
+    section: 'ai',
+    label: 'Vercel AI Gateway Base URL',
+    description: 'Vercel AI Gateway API base URL https://ai-gateway.vercel.sh/v1'
   },
   {
     id: 'kimi.apiKey',

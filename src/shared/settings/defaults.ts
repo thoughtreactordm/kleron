@@ -271,6 +271,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'openrouter.baseUrl': 'https://openrouter.ai/api/v1',
   'openrouter.referer': '',
   'openrouter.title': 'Kleron',
+  'vercelGateway.apiKey': '',
+  'vercelGateway.baseUrl': 'https://ai-gateway.vercel.sh/v1',
   'kimi.apiKey': '',
   'kimi.baseUrl': 'https://api.moonshot.cn/v1',
   'antigravity.overrideIdeVersion': '',

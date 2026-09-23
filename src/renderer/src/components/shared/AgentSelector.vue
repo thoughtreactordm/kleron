@@ -121,6 +121,7 @@ import { useAntigravityModels } from '@renderer/composables/useAntigravityModels
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import { AGENT_BRAND_LABELS, agentBrandLabel, agentBrandIcon } from '@shared/agentBrands'
 import { featuredCatalogModels } from '@shared/httpAgentic'
+import { isHttpAgenticBrand } from '@shared/adapters'
 import type { AgentConfig } from '@renderer/types'
 import AgentSelectorTrailing, {
   type AgentSelectorBadge,
@@ -148,6 +149,7 @@ const BRAND_ORDER: string[] = [
   'openai',
   'cursor',
   'openrouter',
+  'vercel-gateway',
   'ollama',
   'kimi',
   'antigravity',
@@ -259,9 +261,7 @@ function capabilityBadges(agent: AgentConfig): AgentSelectorBadge[] {
   const tools =
     cap?.supportsToolUse ??
     agent.supportsToolUse ??
-    (agent.brand === 'ollama' || agent.brand === 'openrouter' || agent.brand === 'kimi'
-      ? false
-      : agent.brand != null)
+    (isHttpAgenticBrand(agent.brand) ? false : agent.brand != null)
   if (tools) {
     badges.push({
       key: 'tools',

@@ -18,6 +18,7 @@ const ALL_BRANDS: readonly AgentBrand[] = [
   'ollama',
   'openai',
   'openrouter',
+  'vercel-gateway',
   'kimi',
   'antigravity'
 ]

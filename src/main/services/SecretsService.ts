@@ -70,6 +70,7 @@ export class SecretsService {
       usingPlaintextFallback: !encryptionAvailable && plaintextFallbackAllowed,
       configured: {
         'openrouter.apiKey': this.isConfigured('openrouter.apiKey'),
+        'vercelGateway.apiKey': this.isConfigured('vercelGateway.apiKey'),
         'kimi.apiKey': this.isConfigured('kimi.apiKey')
       }
     }

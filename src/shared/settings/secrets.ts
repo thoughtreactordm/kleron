@@ -4,7 +4,11 @@
 // redact these to ''. Main-process consumers decrypt through SecretsService.
 // ---------------------------------------------------------------------------
 
-export const SECRET_SETTING_KEYS = ['openrouter.apiKey', 'kimi.apiKey'] as const
+export const SECRET_SETTING_KEYS = [
+  'openrouter.apiKey',
+  'vercelGateway.apiKey',
+  'kimi.apiKey'
+] as const
 
 export type SecretSettingKey = (typeof SECRET_SETTING_KEYS)[number]
 

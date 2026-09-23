@@ -7,7 +7,7 @@
 //   - claude                     → ClaudeStreamSessionService (persistent NDJSON stream)
 //   - openai                     → CodexExecSession           (re-spawn-per-turn `codex exec resume`)
 //   - cursor                     → CursorExecSession          (re-spawn-per-turn `agent --resume`)
-//   - ollama/openrouter/kimi     → HttpAgenticSession         (in-process HTTP-agentic runtime)
+//   - ollama/openrouter/kimi/vercel-gateway → HttpAgenticSession (in-process HTTP-agentic runtime)
 //
 // The brand for a conversation is recorded at start() and consulted for every
 // later call (sendUser/interrupt/…), which only carry a conversationId.
@@ -23,6 +23,7 @@ import { cursorExecSession } from '../adapters/cursor/session'
 import { httpAgenticSession } from '../adapters/http-agentic/session'
 import { antigravitySession } from '../adapters/antigravity/session'
 import type { AgentBrand } from '../../shared/adapters/types'
+import { isHttpAgenticBrand } from '../../shared/adapters'
 import type { AgentImageBlock } from '@shared/agentImages'
 import { onBroadcast } from './windowBroadcast'
 import { TurnJournal } from './TurnJournal'
@@ -31,9 +32,6 @@ import {
   type ActiveTurnSnapshot,
   type StreamEvent
 } from '@shared/streamEvents'
-
-/** Brands served by the in-process HTTP-agentic runtime (no CLI process). */
-const HTTP_AGENTIC_BRANDS: ReadonlySet<AgentBrand> = new Set(['ollama', 'openrouter', 'kimi'])
 
 export interface AgentSessionStartOpts extends StreamSessionStartOpts {
   /** Selected agent brand — decides the transport. Defaults to 'claude'. */
@@ -85,7 +83,7 @@ export class AgentSessionService {
     if (brand === 'openai') return codexExecSession
     if (brand === 'cursor') return cursorExecSession
     if (brand === 'antigravity') return antigravitySession
-    if (HTTP_AGENTIC_BRANDS.has(brand)) return httpAgenticSession
+    if (isHttpAgenticBrand(brand)) return httpAgenticSession
     return claudeStreamSessionService
   }
 

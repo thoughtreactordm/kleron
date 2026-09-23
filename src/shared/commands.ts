@@ -876,6 +876,12 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-refresh-cw'
   },
   {
+    id: 'vercel-gateway:refresh-models',
+    label: 'Vercel AI Gateway: Refresh Models',
+    category: 'Panels',
+    icon: 'i-lucide-refresh-cw'
+  },
+  {
     id: 'ollama:pull-model',
     label: 'Ollama: Pull a Model…',
     category: 'Panels',

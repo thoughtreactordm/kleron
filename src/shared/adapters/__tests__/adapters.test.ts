@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ADAPTERS, getAdapter } from '../index'
+import { ADAPTERS, getAdapter, isHttpAgenticBrand } from '../index'
 import type { AgentBrand, KleronMcpEndpoint } from '../types'
 import { BRAND_CAPABILITY } from '../../capabilities'
 
@@ -12,7 +12,15 @@ const ENDPOINT: KleronMcpEndpoint = {
 
 describe('adapter registry', () => {
   it('covers every brand and round-trips through getAdapter', () => {
-    const brands: AgentBrand[] = ['claude', 'openai', 'cursor', 'ollama', 'openrouter', 'kimi']
+    const brands: AgentBrand[] = [
+      'claude',
+      'openai',
+      'cursor',
+      'ollama',
+      'openrouter',
+      'vercel-gateway',
+      'kimi'
+    ]
     for (const brand of brands) {
       expect(getAdapter(brand)).toBe(ADAPTERS[brand])
       expect(ADAPTERS[brand].brand).toBe(brand)
@@ -23,11 +31,7 @@ describe('adapter registry', () => {
     for (const adapter of Object.values(ADAPTERS)) {
       // HTTP-agentic brands are model-gated, not CLI-gated (BRAND_CAPABILITY
       // omits them).
-      if (
-        adapter.brand === 'ollama' ||
-        adapter.brand === 'openrouter' ||
-        adapter.brand === 'kimi'
-      ) {
+      if (isHttpAgenticBrand(adapter.brand)) {
         expect(adapter.capabilityId).toBeUndefined()
         continue
       }
@@ -92,7 +96,7 @@ describe('cursor injection recipe', () => {
 
 describe('brands without MCP attachment', () => {
   it('return empty injection args', () => {
-    for (const brand of ['ollama', 'openrouter', 'kimi'] as const) {
+    for (const brand of ['ollama', 'openrouter', 'vercel-gateway', 'kimi'] as const) {
       expect(ADAPTERS[brand].mcpInjection.kind).toBe('none')
       expect(ADAPTERS[brand].mcpInjection.buildArgs(ENDPOINT)).toEqual([])
     }

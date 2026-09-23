@@ -22,6 +22,7 @@ export const AGENT_BRAND_LABELS: Record<AgentBrand, string> = {
   ollama: 'Ollama',
   openai: 'OpenAI',
   openrouter: 'OpenRouter',
+  'vercel-gateway': 'Vercel AI Gateway',
   kimi: 'Kimi',
   antigravity: 'Google'
 }
@@ -33,6 +34,7 @@ export const AGENT_BRAND_ICONS: Record<AgentBrand, string> = {
   ollama: 'simple-icons:ollama',
   openai: 'simple-icons:openai',
   openrouter: 'simple-icons:openrouter',
+  'vercel-gateway': 'simple-icons:vercel',
   kimi: 'i-lucide-bot',
   antigravity: 'simple-icons:google'
 }

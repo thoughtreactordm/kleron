@@ -37,6 +37,7 @@ export type UsageSource =
   | 'ollama'
   | 'openai'
   | 'openrouter'
+  | 'vercel-gateway'
   | 'kimi'
   | 'antigravity'
 

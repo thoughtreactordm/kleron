@@ -99,6 +99,9 @@ export function usePanelCommands(): void {
   registerAction('openrouter:refresh-models', () => {
     void useCatalogModels('openrouter').listModels(true)
   })
+  registerAction('vercel-gateway:refresh-models', () => {
+    void useCatalogModels('vercel-gateway').listModels(true)
+  })
 
   registerAction('picker:open', () => useProjectPicker().openProjectPicker())
 

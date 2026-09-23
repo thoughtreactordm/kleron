@@ -20,6 +20,7 @@ export type AgentBrand =
   | 'ollama'
   | 'openai'
   | 'openrouter'
+  | 'vercel-gateway'
   | 'kimi'
   | 'antigravity'
 

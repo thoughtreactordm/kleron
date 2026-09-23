@@ -51,6 +51,18 @@ describe('SecretsService', () => {
     expect(secrets.status().configured['openrouter.apiKey']).toBe(true)
   })
 
+  it('reports each provider key independently in status()', () => {
+    const settings = memorySettings()
+    const secrets = new SecretsService({ crypto: mockCrypto(true), settings })
+    secrets.set('vercelGateway.apiKey', 'vck-test')
+    expect(secrets.get('vercelGateway.apiKey')).toBe('vck-test')
+    expect(secrets.status().configured).toMatchObject({
+      'openrouter.apiKey': false,
+      'vercelGateway.apiKey': true,
+      'kimi.apiKey': false
+    })
+  })
+
   it('falls back to prefixed plaintext when encryption is unavailable', () => {
     const settings = memorySettings({ 'secrets.allowPlaintextFallback': true })
     const secrets = new SecretsService({ crypto: mockCrypto(false), settings })
@@ -88,10 +100,12 @@ describe('secret settings helpers', () => {
     const redacted = redactSecrets({
       'openrouter.apiKey': 'enc:v1:abc',
       'kimi.apiKey': 'plain:v1:xyz',
+      'vercelGateway.apiKey': 'enc:v1:def',
       'ollama.baseUrl': 'http://localhost:11434'
     })
     expect(redacted['openrouter.apiKey']).toBe('')
     expect(redacted['kimi.apiKey']).toBe('')
+    expect(redacted['vercelGateway.apiKey']).toBe('')
     expect(redacted['ollama.baseUrl']).toBe('http://localhost:11434')
   })
 

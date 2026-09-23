@@ -1637,6 +1637,22 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
   {
+    key: 'vercelGateway.apiKey',
+    valueType: 'string',
+    default: '',
+    description:
+      'Vercel AI Gateway API key. Stored encrypted via the OS keyring when available; never shown back in the UI.',
+    group: 'ai',
+    secret: true
+  },
+  {
+    key: 'vercelGateway.baseUrl',
+    valueType: 'string',
+    default: 'https://ai-gateway.vercel.sh/v1',
+    description: 'Vercel AI Gateway API base URL',
+    group: 'ai'
+  },
+  {
     key: 'kimi.apiKey',
     valueType: 'string',
     default: '',
