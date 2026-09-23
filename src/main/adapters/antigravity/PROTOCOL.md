@@ -237,15 +237,25 @@ Both types are declared on `CascadeStep` in `AntigravityCascadeClient.ts` for
 when a server build ever emits them typed; every code path that reads them
 ALSO has a generic-text fallback for today's actual (untyped) wire shape.
 
-**Inference**: the on-disk log shows the background-launch GENERIC steps
-(step 34, step 74) with `status: RUNNING` at launch time, but Kleron's poll
-loop parks on ANY non-terminal step at the cursor rather than consuming it
--- and the steps immediately after them (the `SYSTEM_MESSAGE`s, the next
-`PLANNER_RESPONSE`) were reachable in the same on-disk log. That is only
-possible if those launch steps transition to a terminal status (`DONE`) over
-the RPC, which is what licenses `mapCascadeStepToEvents` parsing their
-`tool_result` text for the launch pattern at all -- a launch step stuck at
-`RUNNING` would never reach the code that looks for it.
+**Confirmed live (2026-09-22, session `47f00c38` probe)**: The earlier hypothesis
+that background launch steps transition to `DONE` over RPC was disproven. Steps
+that hand work off to background tasks (`run_command`, `schedule`) stay
+`status: RUNNING` permanently on disk and on the wire (steps 1971 and 1977). The
+server does NOT wait for them to transition to `DONE` before advancing — it
+immediately invokes the model for the next `PLANNER_RESPONSE` (step 1972) and
+subsequent steps.
+
+Consequently, `AntigravityCascadeProtocol`'s poll loop must recognize launch
+steps with `status: CORTEX_STEP_STATUS_RUNNING` as completed launches, advance
+the cursor past them, and yield `tool_result` and `background_task_started`.
+Treating `CORTEX_STEP_STATUS_RUNNING` as non-terminal without checking for
+launch patterns halts the consumption loop prematurely.
+
+Furthermore, `detectBackgroundTaskLaunch` must be strictly gated on
+launchable tool calls (`run_command`, `schedule`). Evaluating it on arbitrary
+tools causes `view_file` calls that inspect documentation or logs containing
+task banners to emit false-positive `background_task_started` events with
+phantom labels like `view_file` or `npm run`.
 
 **How Kleron handles it now**: `isCascadeTurnTerminal`'s semantics are
 UNCHANGED -- the model's own turn really is over at that `PLANNER_RESPONSE`,

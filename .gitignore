@@ -45,3 +45,5 @@ resources/voices/
 resources/whisper/
 
 /test-media/*
+# Agent worktrees
+.claude/worktrees/
