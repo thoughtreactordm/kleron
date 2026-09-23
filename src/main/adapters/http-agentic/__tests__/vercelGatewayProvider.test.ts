@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { VercelGatewayProvider, parseVercelGatewayModels } from '../providers/vercelGateway'
+import {
+  VercelGatewayProvider,
+  failedUpstreams,
+  parseToolUpstreams,
+  parseVercelGatewayModels
+} from '../providers/vercelGateway'
+import { ProviderHttpError } from '../providerErrors'
 import { invalidateAllCatalogs } from '../providers/catalogCache'
 // Rows captured from the live `GET https://ai-gateway.vercel.sh/v1/models`
 // (2026-09-23), descriptions stripped.
@@ -100,5 +106,113 @@ describe('VercelGatewayProvider', () => {
   it('surfaces a catalog HTTP error', async () => {
     stubCatalogFetch(undefined, 401)
     await expect(provider().listModels()).rejects.toThrow(/HTTP 401/)
+  })
+})
+
+// Error body shape per the Gateway routing docs; the upstream that rejected
+// tools is the failed providerAttempt.
+function rejectionBody(failed: string): string {
+  return JSON.stringify({
+    error: { message: `Tool calling is not supported for model: x`, type: 'AI_APICallError' },
+    providerMetadata: {
+      gateway: {
+        routing: {
+          originalModelId: 'meta/llama-4-maverick',
+          resolvedProvider: failed,
+          modelAttempts: [
+            {
+              modelId: `${failed}:x`,
+              success: false,
+              providerAttempts: [{ provider: failed, success: false, error: 'Tool calling…' }]
+            }
+          ]
+        }
+      }
+    }
+  })
+}
+
+// Trimmed from the live `GET /v1/models/meta/llama-4-maverick/endpoints` (2026-09-23).
+const MAVERICK_ENDPOINTS = {
+  data: {
+    id: 'meta/llama-4-maverick',
+    endpoints: [
+      { provider_name: 'bedrock', supported_parameters: ['max_tokens', 'tools', 'tool_choice'] },
+      { provider_name: 'deepinfra', supported_parameters: ['max_tokens', 'tools', 'tool_choice'] },
+      { provider_name: 'plain-host', supported_parameters: ['max_tokens'] }
+    ]
+  }
+}
+
+describe('Gateway tool rerouting helpers', () => {
+  it('reads failed upstreams from providerAttempts', () => {
+    expect(failedUpstreams(rejectionBody('deepinfra'))).toEqual(['deepinfra'])
+  })
+
+  it('falls back to resolvedProvider and tolerates non-JSON bodies', () => {
+    const body = JSON.stringify({
+      providerMetadata: { gateway: { routing: { resolvedProvider: 'deepinfra' } } }
+    })
+    expect(failedUpstreams(body)).toEqual(['deepinfra'])
+    expect(failedUpstreams('Method Not Allowed')).toEqual([])
+  })
+
+  it('keeps only endpoints that advertise tools', () => {
+    expect(parseToolUpstreams(MAVERICK_ENDPOINTS)).toEqual(['bedrock', 'deepinfra'])
+    expect(parseToolUpstreams({ data: 'nope' })).toEqual([])
+  })
+})
+
+describe('VercelGatewayProvider.recoverToolRejection', () => {
+  const MODEL = 'meta/llama-4-maverick'
+  const provider = (): VercelGatewayProvider =>
+    new VercelGatewayProvider({ baseUrl: 'https://ai-gateway.vercel.sh/v1', apiKey: 'vck-test' })
+  const req = {
+    model: MODEL,
+    messages: [],
+    tools: [{ type: 'function' as const, function: { name: 't' } }]
+  }
+
+  function stubEndpoints(): void {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL) => {
+        expect(String(url)).toBe(`https://ai-gateway.vercel.sh/v1/models/${MODEL}/endpoints`)
+        return new Response(JSON.stringify(MAVERICK_ENDPOINTS), { status: 200 })
+      })
+    )
+  }
+
+  it('pins tool requests to the remaining tool-capable upstreams', async () => {
+    stubEndpoints()
+    const p = provider()
+    const err = new ProviderHttpError(405, 'vercel-gateway', rejectionBody('deepinfra'))
+    expect(await p.recoverToolRejection(MODEL, err)).toBe(true)
+    expect(p.buildBody(req)).toMatchObject({ providerOptions: { gateway: { only: ['bedrock'] } } })
+    // Tool-less requests (marker mode) are left to the Gateway's own routing.
+    expect(p.buildBody({ ...req, tools: [] })).not.toHaveProperty('providerOptions')
+  })
+
+  it('gives up once every tool-capable upstream has rejected', async () => {
+    stubEndpoints()
+    const p = provider()
+    await p.recoverToolRejection(
+      MODEL,
+      new ProviderHttpError(405, 'vercel-gateway', rejectionBody('deepinfra'))
+    )
+    const second = new ProviderHttpError(405, 'vercel-gateway', rejectionBody('bedrock'))
+    expect(await p.recoverToolRejection(MODEL, second)).toBe(false)
+    expect(p.buildBody(req)).not.toHaveProperty('providerOptions')
+  })
+
+  it('cannot reroute when the error names no upstream', async () => {
+    stubEndpoints()
+    const err = new ProviderHttpError(
+      405,
+      'vercel-gateway',
+      '{"error":{"message":"Tool calling is not supported"}}'
+    )
+    expect(await provider().recoverToolRejection(MODEL, err)).toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
   })
 })

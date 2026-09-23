@@ -8,6 +8,7 @@ import type { NormalizedDelta, StreamState } from '../stream'
 import type { ModelCapabilities } from '../capabilities'
 import type { AgentBrand } from '../../../../shared/adapters/types'
 import type { CatalogModelInfo } from '../../../../shared/httpAgentic'
+import type { ProviderHttpError } from '../providerErrors'
 
 /** A selectable model exposed by a provider's model-list endpoint. */
 export type ModelInfo = CatalogModelInfo
@@ -30,4 +31,11 @@ export interface HttpProvider {
   listModels(): Promise<ModelInfo[]>
   /** Drop any cached catalog so the next probe/list hits the network. */
   invalidateCatalog?(): void
+  /**
+   * An upstream rejected native tool calling for `model` despite the catalog
+   * advertising it. Adjust routing (e.g. pin to other upstreams) and resolve
+   * true when re-sending the same request may succeed; false to give up (the
+   * session then drops to the marker grammar).
+   */
+  recoverToolRejection?(model: string, err: ProviderHttpError): Promise<boolean>
 }

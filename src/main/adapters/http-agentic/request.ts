@@ -44,6 +44,33 @@ export interface NormalizedRequest {
 }
 
 /**
+ * Rewrite native tool exchanges as plain text, in place, for a session that
+ * just dropped to the marker grammar: without `tools[]` on the request, many
+ * upstreams reject `tool_calls` / `tool`-role messages. Assistant tool requests
+ * become a bracketed note on the assistant turn; tool results become a user turn
+ * (the same channel the marker loop feeds results through).
+ */
+export function flattenToolHistory(messages: ChatMessage[]): void {
+  const names = new Map<string, string>()
+  const out: ChatMessage[] = []
+  for (const m of messages) {
+    if (m.role === 'assistant' && m.tool_calls?.length) {
+      const calls = m.tool_calls.map((tc) => {
+        names.set(tc.id, tc.function.name)
+        return `[called ${tc.function.name} ${tc.function.arguments}]`
+      })
+      out.push({ role: 'assistant', content: [m.content, ...calls].filter(Boolean).join('\n') })
+    } else if (m.role === 'tool') {
+      const name = (m.tool_call_id && names.get(m.tool_call_id)) || 'tool'
+      out.push({ role: 'user', content: `[${name} result]\n${m.content}` })
+    } else {
+      out.push(m)
+    }
+  }
+  messages.splice(0, messages.length, ...out)
+}
+
+/**
  * Build an OpenAI-compatible streaming `/chat/completions` request body.
  * Streaming is always on; `stream_options.include_usage` asks OpenAI-compat
  * servers (including Ollama's `/v1` shim) to emit a terminal usage chunk.

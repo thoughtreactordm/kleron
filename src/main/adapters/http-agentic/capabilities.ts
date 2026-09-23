@@ -40,6 +40,14 @@ function applyProbe(base: AdapterCapabilities, probe: ModelCapabilities): Adapte
 }
 
 /**
+ * Capabilities after an upstream rejected native tools mid-session: the static
+ * floor, forced onto the marker grammar so the session never re-sends `tools[]`.
+ */
+export function toolLessCapabilities(brand: AgentBrand): AdapterCapabilities {
+  return { ...getAdapter(brand).capabilities, usesMarkerFallback: true }
+}
+
+/**
  * Resolve the EFFECTIVE capabilities for a brand's selected model. Probes the
  * provider for native tool support and layers the result on the static
  * descriptor. On probe failure, returns the static floor unchanged so the

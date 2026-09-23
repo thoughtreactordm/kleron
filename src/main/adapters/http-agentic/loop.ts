@@ -17,6 +17,7 @@
 // maps it to a clean turn end.
 
 import { createStreamState } from './stream'
+import { isToolRejection, ProviderHttpError } from './providerErrors'
 import {
   flushMarkerScan,
   initialMarkerScanState,
@@ -105,7 +106,7 @@ async function streamOnce(
 
   if (!res.ok || !res.body) {
     const detail = await res.text().catch(() => res.statusText)
-    throw new Error(`HTTP ${res.status} from ${provider.id}: ${detail.slice(0, 500)}`)
+    throw new ProviderHttpError(res.status, provider.id, detail)
   }
 
   const reader = res.body.getReader()
@@ -144,12 +145,11 @@ async function streamOnce(
 export async function runLoop(args: RunLoopArgs): Promise<void> {
   if (args.runMarkerDirective) return runMarkerLoop(args)
 
-  const { provider, model, messages, tools, temperature, numCtx, signal, emit, runTool } = args
+  const { messages, emit, runTool } = args
   const maxIterations = args.maxIterations ?? DEFAULT_MAX_ITERATIONS
 
   for (let iteration = 0; iteration < maxIterations; iteration++) {
-    const body = provider.buildBody({ model, messages, tools, temperature, numCtx })
-    const { text, toolCalls, usage } = await streamOnce(provider, body, signal, emit)
+    const { text, toolCalls, usage } = await streamWithReroute(args)
     if (usage) emit.usage(usage)
 
     if (toolCalls.length === 0) {
@@ -167,6 +167,34 @@ export async function runLoop(args: RunLoopArgs): Promise<void> {
   }
 
   emitIterationLimit(emit, messages, maxIterations)
+}
+
+/** Upstream reroutes attempted per provider call before giving up on native tools. */
+const MAX_TOOL_REROUTES = 3
+
+/**
+ * One native-tools provider call. When an upstream rejects `tools[]` and the
+ * provider can steer around it (`recoverToolRejection` — e.g. Vercel AI Gateway
+ * pinning the model to other upstreams), re-issue the same request. Safe to
+ * retry: a 4xx arrives before any text streams. Otherwise the rejection
+ * propagates and the session drops to the marker grammar.
+ */
+async function streamWithReroute(args: RunLoopArgs): Promise<OnceResult> {
+  const { provider, model, messages, tools, temperature, numCtx, signal, emit } = args
+  for (let attempt = 0; ; attempt++) {
+    const body = provider.buildBody({ model, messages, tools, temperature, numCtx })
+    try {
+      return await streamOnce(provider, body, signal, emit)
+    } catch (err) {
+      const reroute =
+        attempt < MAX_TOOL_REROUTES &&
+        tools.length > 0 &&
+        isToolRejection(err) &&
+        provider.recoverToolRejection !== undefined &&
+        (await provider.recoverToolRejection(model, err))
+      if (!reroute) throw err
+    }
+  }
 }
 
 /** A `scanMarkers`-backed TextScanner that accumulates directives into `sink`. */

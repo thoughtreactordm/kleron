@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildChatBody } from '../request'
+import { buildChatBody, flattenToolHistory, type ChatMessage } from '../request'
 
 const base = { model: 'm', messages: [{ role: 'user' as const, content: 'hi' }] }
 
@@ -18,5 +18,33 @@ describe('buildChatBody', () => {
     // unset / non-finite must NOT override the provider/model default
     expect('temperature' in buildChatBody({ ...base, temperature: undefined })).toBe(false)
     expect('temperature' in buildChatBody({ ...base, temperature: NaN })).toBe(false)
+  })
+})
+
+describe('flattenToolHistory', () => {
+  it('rewrites tool exchanges as plain text and leaves other turns alone', () => {
+    const messages: ChatMessage[] = [
+      { role: 'system', content: 'sys' },
+      { role: 'user', content: 'read a' },
+      {
+        role: 'assistant',
+        content: 'Reading.',
+        tool_calls: [
+          { id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a"}' } }
+        ]
+      },
+      { role: 'tool', tool_call_id: 'c1', content: 'file body' },
+      { role: 'assistant', content: 'Done.' }
+    ]
+    const ref = messages
+    flattenToolHistory(messages)
+    expect(messages).toBe(ref) // in place — the loop holds this array
+    expect(messages).toEqual([
+      { role: 'system', content: 'sys' },
+      { role: 'user', content: 'read a' },
+      { role: 'assistant', content: 'Reading.\n[called read_file {"path":"a"}]' },
+      { role: 'user', content: '[read_file result]\nfile body' },
+      { role: 'assistant', content: 'Done.' }
+    ])
   })
 })
