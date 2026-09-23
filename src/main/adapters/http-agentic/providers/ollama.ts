@@ -73,7 +73,14 @@ export class OllamaProvider implements HttpProvider {
   async listModels(): Promise<ModelInfo[]> {
     const { ollamaService } = await import('../../../services/OllamaService')
     const models = await ollamaService.listModels()
-    return models.map((m) => ({ id: m.name, label: m.name }))
+    // Local = free, so no pricing; context window comes from the cached probe.
+    return Promise.all(
+      models.map(async (m) => ({
+        id: m.name,
+        label: m.name,
+        contextLength: (await ollamaService.probeModel(m.name)).contextLength
+      }))
+    )
   }
 }
 

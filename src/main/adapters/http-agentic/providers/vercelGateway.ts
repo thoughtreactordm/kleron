@@ -14,6 +14,7 @@
 
 import { OpenAiCompatProvider } from './openaiCompat'
 import { createCatalogCache } from './catalogCache'
+import { parseContextLength, parsePricingPerM } from './catalogFields'
 import { buildChatBody, type NormalizedRequest } from '../request'
 import type { ModelInfo } from './types'
 import type { ModelCapabilities } from '../capabilities'
@@ -213,6 +214,12 @@ function parseVercelGatewayModelRow(row: unknown): ModelInfo | null {
   const supported = rec.supported_parameters
   const tools = Array.isArray(supported) && supported.includes('tools')
   const label = typeof rec.name === 'string' && rec.name.trim() ? rec.name : id
+  const contextLength = parseContextLength(rec.context_window)
+  const price =
+    rec.pricing && typeof rec.pricing === 'object'
+      ? (rec.pricing as Record<string, unknown>)
+      : undefined
+  const pricing = price && parsePricingPerM(price.input, price.output)
 
-  return { id, label, tools, vision }
+  return { id, label, tools, vision, contextLength, pricing }
 }

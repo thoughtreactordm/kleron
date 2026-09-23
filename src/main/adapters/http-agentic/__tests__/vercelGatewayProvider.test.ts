@@ -57,13 +57,27 @@ describe('parseVercelGatewayModels', () => {
       id: 'anthropic/claude-sonnet-5',
       label: 'Claude Sonnet 5',
       tools: true,
-      vision: true
+      vision: true,
+      contextLength: 1000000,
+      pricing: { promptPerM: 2, completionPerM: 10 }
     })
     expect(models.find((m) => m.id === 'alibaba/qwen-3-14b')).toMatchObject({
       tools: true,
       vision: false
     })
     expect(models.find((m) => m.id === 'inference-net/schematron-v2-small')?.tools).toBe(false)
+  })
+
+  it('maps context_window and per-token input/output pricing to per-M units', () => {
+    const models = parseVercelGatewayModels(sampleCatalog)
+    expect(models.find((m) => m.id === 'alibaba/qwen-3-14b')).toMatchObject({
+      contextLength: 40960,
+      pricing: { promptPerM: 0.12, completionPerM: 0.24 }
+    })
+    expect(models.find((m) => m.id === 'inference-net/schematron-v2-small')).toMatchObject({
+      contextLength: 128000,
+      pricing: { promptPerM: 0.05, completionPerM: 0.23 }
+    })
   })
 
   it('falls back to the id when name is missing, and returns [] for a malformed payload', () => {
@@ -73,6 +87,8 @@ describe('parseVercelGatewayModels', () => {
       ]
     })
     expect(row).toEqual({ id: 'lab/model', label: 'lab/model', tools: false, vision: false })
+    expect(row.contextLength).toBeUndefined()
+    expect(row.pricing).toBeUndefined()
     expect(parseVercelGatewayModels(null)).toEqual([])
     expect(parseVercelGatewayModels({ data: 'nope' })).toEqual([])
   })

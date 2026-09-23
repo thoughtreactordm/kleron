@@ -13,7 +13,9 @@ const sampleCatalog = {
       id: 'openai/gpt-4o',
       name: 'OpenAI: GPT-4o',
       architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
-      supported_parameters: ['tools', 'temperature']
+      supported_parameters: ['tools', 'temperature'],
+      context_length: 128000,
+      pricing: { prompt: '0.0000025', completion: '0.00001' }
     },
     {
       id: 'meta-llama/llama-3.2-3b-instruct',
@@ -59,9 +61,30 @@ describe('parseOpenRouterModels', () => {
       id: 'openai/gpt-4o',
       label: 'OpenAI: GPT-4o',
       tools: true,
-      vision: true
+      vision: true,
+      contextLength: 128000,
+      pricing: { promptPerM: 2.5, completionPerM: 10 }
     })
     expect(models.find((m) => m.id === 'meta-llama/llama-3.2-3b-instruct')?.tools).toBe(false)
+  })
+
+  it('leaves contextLength/pricing undefined when absent or unusable', () => {
+    const [bare] = parseOpenRouterModels({ data: [{ id: 'lab/bare' }] })
+    expect(bare.contextLength).toBeUndefined()
+    expect(bare.pricing).toBeUndefined()
+    // `-1` is OpenRouter's variable-price sentinel (openrouter/auto); a half price is unknown.
+    const [auto, half, free] = parseOpenRouterModels({
+      data: [
+        { id: 'a/auto', context_length: 0, pricing: { prompt: '-1', completion: '-1' } },
+        { id: 'b/half', pricing: { prompt: '0.000001' } },
+        { id: 'c/free', context_length: '32768', pricing: { prompt: '0', completion: '0' } }
+      ]
+    })
+    expect(auto.contextLength).toBeUndefined()
+    expect(auto.pricing).toBeUndefined()
+    expect(half.pricing).toBeUndefined()
+    expect(free.contextLength).toBe(32768)
+    expect(free.pricing).toEqual({ promptPerM: 0, completionPerM: 0 })
   })
 
   it('returns [] for a malformed payload', () => {

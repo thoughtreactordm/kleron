@@ -16,6 +16,15 @@ export interface CatalogModelInfo {
   tools?: boolean
   /** Image input; undefined when the catalog doesn't advertise it. */
   vision?: boolean
+  /** Context window in tokens; undefined = unknown (never read as 0). */
+  contextLength?: number
+  /** Price in USD per million tokens; undefined = unknown (local models omit it). */
+  pricing?: CatalogModelPricing
+}
+
+export interface CatalogModelPricing {
+  promptPerM: number
+  completionPerM: number
 }
 
 export type CatalogListResult =
