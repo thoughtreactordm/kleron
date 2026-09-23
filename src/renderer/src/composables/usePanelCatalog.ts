@@ -1,11 +1,12 @@
-import { computed, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue'
+import { computed, ref, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue'
+import type { DockviewGroupPanel } from 'dockview-core'
 import { PANEL_METADATA } from '@shared/panels'
 import type { ShortcutAction } from '@shared/shortcuts'
 import { widgetHasPanelSurface, type WidgetManifest } from '@shared/widgets'
 import { widgetPanelId } from '@shared/panelId'
 import type { DynamicTimerConfig } from '@shared/wellbeing'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useLayoutStore } from '@renderer/stores/layout'
+import { dockviewApi, useLayoutStore } from '@renderer/stores/layout'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { useChatStore } from '@renderer/stores/chat'
 import { useShortcuts } from './useShortcuts'
@@ -195,7 +196,6 @@ export function buildPanelCatalog(input: PanelCatalogInput): PanelCatalogEntry[]
 interface CatalogPanel {
   id: string
   group?: { id: string }
-  focus?: () => void
 }
 
 export interface CatalogContainerApi {
@@ -204,54 +204,68 @@ export interface CatalogContainerApi {
   getPanel?: (id: string) => CatalogPanel | undefined
 }
 
+export interface PanelCatalog {
+  entries: ComputedRef<PanelCatalogEntry[]>
+  /**
+   * Re-read open state. Dockview's panel list isn't reactive, so call this when
+   * the picker opens — otherwise `Open` badges reflect the last read.
+   */
+  refresh: () => void
+}
+
 export function usePanelCatalog(
   containerApi: MaybeRefOrGetter<CatalogContainerApi | undefined>,
-  groupId: MaybeRefOrGetter<string>,
-  /** Panel new tabs stack beside ("within"); defaults to Dockview's placement. */
-  activePanelId?: MaybeRefOrGetter<string | undefined>
-): ComputedRef<PanelCatalogEntry[]> {
+  groupId: MaybeRefOrGetter<string>
+): PanelCatalog {
   const settingsStore = useSettingsStore()
   const layout = useLayoutStore()
   const widgetStore = useWidgetStore()
   const { resolve } = useShortcuts()
+  const version = ref(0)
 
   const findPanel = (panelId: string): CatalogPanel | undefined => {
     const api = toValue(containerApi)
     return api?.getPanel?.(panelId) ?? api?.panels.find((p) => p.id === panelId)
   }
 
-  /** Focus the panel if docked, else add it as a tab within the active panel. */
+  /** New tabs land inside the group the picker was opened on (D8). */
+  const here = (): { referenceGroup: DockviewGroupPanel; direction: 'within' } | undefined => {
+    const id = toValue(groupId)
+    const group = dockviewApi.value?.groups.find((g) => g.id === id)
+    return group && { referenceGroup: group, direction: 'within' }
+  }
+
+  /** Move the panel here if docked (D5), else add it as a tab in this group. */
   function openHere(
     panelId: string,
     options: { component: string; title: string; params?: Record<string, unknown> }
   ): void {
     const api = toValue(containerApi)
     if (!api) return
-    const existing = findPanel(panelId)
-    if (existing) {
-      existing.focus?.()
+    if (findPanel(panelId)) {
+      layout.movePanelToGroup(panelId, toValue(groupId))
       return
     }
-    const referencePanel = toValue(activePanelId)
+    const position = here()
     api.addPanel({
       id: panelId,
       tabComponent: 'panelTab',
       ...options,
-      ...(referencePanel && { position: { referencePanel, direction: 'within' } })
+      ...(position && { position })
     })
   }
 
   const spawners: CatalogSpawners = {
     instance(baseId) {
-      const referenceId = toValue(activePanelId)
+      const position = here()
       if (baseId === 'terminal') {
-        layout.addTerminalGroupPanel({ referenceId })
+        layout.addTerminalGroupPanel({ ...position })
       } else if (baseId === 'chat') {
         void useChatStore()
           .createConversation()
-          .then((id) => layout.openConversationPanel(id))
+          .then((id) => layout.openConversationPanel(id, here()))
       } else {
-        layout.addInstancePanel(baseId, { referenceId })
+        layout.addInstancePanel(baseId, { ...position })
       }
     },
     panel(panelId) {
@@ -285,8 +299,9 @@ export function usePanelCatalog(
 
   const widgets = computed(() => panelSurfaceWidgets(widgetStore.activeWidgets))
 
-  return computed(() =>
-    buildPanelCatalog({
+  const entries = computed(() => {
+    void version.value
+    return buildPanelCatalog({
       groupId: toValue(groupId),
       groupOf: (id) => {
         const panel = findPanel(id)
@@ -298,5 +313,12 @@ export function usePanelCatalog(
       resolveShortcut: resolve,
       spawners
     })
-  )
+  })
+
+  return {
+    entries,
+    refresh: () => {
+      version.value++
+    }
+  }
 }

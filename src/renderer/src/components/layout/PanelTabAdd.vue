@@ -4,12 +4,11 @@
       v-if="!isChatGroup"
       class="flex items-center h-full px-0.5"
     >
-      <UDropdownMenu
-        :items="menuItems"
-        size="sm"
+      <UPopover
+        v-model:open="open"
         :modal="false"
-        :content="{ align: 'start', side: isEdgeGroup ? 'top' : 'bottom' }"
-        :ui="{ content: 'min-w-36' }"
+        :content="{ align: 'start', side: isEdgeGroup ? 'top' : 'bottom', sideOffset: 4 }"
+        :ui="{ content: 'w-[min(22rem,calc(100vw-2rem))] p-0 overflow-hidden' }"
       >
         <UTooltip text="Add panel">
           <UButton
@@ -20,31 +19,139 @@
             square
           />
         </UTooltip>
-      </UDropdownMenu>
+
+        <template #content>
+          <!-- Capture phase so a quick-pick digit is swallowed before the input sees it. -->
+          <div @keydown.capture="onQuickPick">
+            <UCommandPalette
+              v-model:search-term="searchTerm"
+              :groups="groups"
+              placeholder="Search panels…"
+              preserve-group-order
+              :fuse="{
+                fuseOptions: {
+                  ignoreLocation: true,
+                  threshold: 0.2,
+                  keys: ['label', 'suffix', 'keywords']
+                },
+                resultLimit: 40,
+                matchAllWhenSearchEmpty: true
+              }"
+              :ui="{
+                root: 'min-h-0',
+                input: '[&>input]:text-sm',
+                viewport: 'max-h-96',
+                item: 'py-1.5',
+                footer: 'px-2 py-1.5'
+              }"
+            >
+              <template #item-leading="{ item: raw }">
+                <span
+                  v-if="!searching"
+                  class="flex w-5 shrink-0 justify-center"
+                >
+                  <UKbd
+                    v-if="pickerItem(raw).number"
+                    :value="String(pickerItem(raw).number)"
+                    size="sm"
+                  />
+                </span>
+                <UIcon
+                  :name="pickerItem(raw).icon"
+                  class="size-4 shrink-0 text-muted"
+                />
+              </template>
+
+              <template #item-trailing="{ item: raw }">
+                <span class="flex items-center gap-1.5 shrink-0">
+                  <UBadge
+                    v-if="pickerItem(raw).openState !== 'closed'"
+                    :label="pickerItem(raw).openState === 'here' ? 'Open · here' : 'Open'"
+                    :color="pickerItem(raw).openState === 'here' ? 'primary' : 'neutral'"
+                    variant="subtle"
+                    size="sm"
+                  />
+                  <span
+                    v-if="pickerItem(raw).shortcutKbds.length"
+                    class="flex items-center gap-0.5 text-dimmed"
+                  >
+                    <UKbd
+                      v-for="key in pickerItem(raw).shortcutKbds"
+                      :key="key"
+                      :value="key"
+                      variant="subtle"
+                      size="sm"
+                    />
+                  </span>
+                </span>
+              </template>
+
+              <template #empty>
+                <div class="flex flex-col items-center justify-center py-8 gap-1 text-muted">
+                  <UIcon
+                    name="i-lucide-search-x"
+                    class="size-5"
+                  />
+                  <span class="text-sm">No panels match</span>
+                </div>
+              </template>
+
+              <template #footer>
+                <div class="flex items-center gap-3 px-1 text-[11px] text-dimmed leading-none">
+                  <span class="flex items-center gap-1">
+                    <UKbd value="1" />–<UKbd value="9" />
+                    <span>quick pick</span>
+                  </span>
+                  <span class="flex items-center gap-1">
+                    <UKbd value="arrowup" />
+                    <UKbd value="arrowdown" />
+                    <span>navigate</span>
+                  </span>
+                  <span class="flex items-center gap-1">
+                    <UKbd value="enter" />
+                    <span>open</span>
+                  </span>
+                </div>
+              </template>
+            </UCommandPalette>
+          </div>
+        </template>
+      </UPopover>
     </div>
   </DockviewProviders>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { DropdownMenuItem } from '@nuxt/ui'
+import { computed, ref, watch } from 'vue'
+import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import { useLayoutStore } from '@renderer/stores/layout'
 import {
   usePanelCatalog,
   type CatalogContainerApi,
-  type PanelCatalogKind
+  type PanelCatalogEntry,
+  type PanelCatalogKind,
+  type PanelOpenState
 } from '@renderer/composables/usePanelCatalog'
+import { bindingToKbds } from '@renderer/composables/useShortcuts'
 import DockviewProviders from '../panels/DockviewProviders.vue'
 
 interface ContainerApi extends CatalogContainerApi {
   groups?: Array<{ id: string; api: { location?: { type: string } } }>
 }
 
+interface PanelPickerItem extends CommandPaletteItem {
+  id: string
+  icon: string
+  number?: number
+  openState: PanelOpenState
+  shortcutKbds: string[]
+  keywords: string
+}
+
 const props = defineProps<{
   params: {
     containerApi: ContainerApi
     group: { id: string }
-    activePanel?: { id: string; group: { id: string } }
   }
 }>()
 
@@ -61,19 +168,65 @@ const isEdgeGroup = computed(() => {
   return group?.api?.location?.type === 'edge'
 })
 
-const catalog = usePanelCatalog(
+const { entries, refresh } = usePanelCatalog(
   () => props.params?.containerApi,
-  () => props.params.group.id,
-  () => props.params.activePanel?.id
+  () => props.params.group.id
 )
 
-const KIND_ORDER: PanelCatalogKind[] = ['editor', 'panel', 'widget']
+const open = ref(false)
+const searchTerm = ref('')
+const searching = computed(() => searchTerm.value.trim().length > 0)
 
-const menuItems = computed<DropdownMenuItem[][]>(() =>
-  KIND_ORDER.map((kind) =>
-    catalog.value
+watch(open, (isOpen) => {
+  if (!isOpen) return
+  searchTerm.value = ''
+  refresh()
+})
+
+const GROUPS: Array<{ kind: PanelCatalogKind; label: string }> = [
+  { kind: 'editor', label: 'Editors' },
+  { kind: 'panel', label: 'Panels' },
+  { kind: 'widget', label: 'Widgets' }
+]
+
+/** Slot items come back as the base palette item type. */
+const pickerItem = (item: CommandPaletteItem): PanelPickerItem => item as PanelPickerItem
+
+function pick(entry: PanelCatalogEntry): void {
+  open.value = false
+  entry.spawn()
+}
+
+const groups = computed<CommandPaletteGroup[]>(() =>
+  GROUPS.map(({ kind, label }) => ({
+    id: kind,
+    label,
+    items: entries.value
       .filter((entry) => entry.kind === kind)
-      .map((entry) => ({ label: entry.label, icon: entry.icon, onSelect: entry.spawn }))
-  ).filter((group) => group.length > 0)
+      .map<PanelPickerItem>((entry) => ({
+        id: entry.id,
+        label: entry.label,
+        icon: entry.icon,
+        // While searching, the suffix names the category (D9); the category is
+        // also indexed so "widget" lists every widget.
+        suffix: searching.value ? label : undefined,
+        keywords: [...entry.keywords, label].join(' '),
+        number: entry.number,
+        openState: entry.openState,
+        shortcutKbds: entry.shortcut ? bindingToKbds(entry.shortcut) : [],
+        onSelect: () => pick(entry)
+      }))
+  })).filter((group) => group.items.length > 0)
 )
+
+/** D6 — a bare 1–9 on an empty query picks that entry; the digit never reaches the input. */
+function onQuickPick(e: KeyboardEvent): void {
+  if (searchTerm.value || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+  if (!/^[1-9]$/.test(e.key)) return
+  const entry = entries.value.find((candidate) => candidate.number === Number(e.key))
+  if (!entry) return
+  e.preventDefault()
+  e.stopPropagation()
+  pick(entry)
+}
 </script>

@@ -1146,6 +1146,26 @@ export const useLayoutStore = defineStore('layout', () => {
     syncChatZoneConvId(api)
   }
 
+  /**
+   * Bring a docked panel into `groupId` and focus it (panel picker D5). Already
+   * in that group → just focus. Moving the last panel out of an edge group
+   * drops the emptied rail, as `unpinFromEdge` does.
+   */
+  function movePanelToGroup(panelId: string, groupId: string): void {
+    const api = dockviewApi.value
+    if (!api) return
+    const panel = api.getPanel(panelId)
+    const group = api.groups.find((g) => g.id === groupId)
+    if (!panel || !group) return
+
+    const source = panel.group
+    if (source !== group) {
+      panel.api.moveTo({ group })
+      if (source?.api.location.type === 'edge') cleanupEmptyEdgeGroups(api)
+    }
+    panel.api.setActive()
+  }
+
   /** Close a spawned instance panel by id. */
   function closeInstancePanel(id: string): void {
     const api = dockviewApi.value
@@ -1576,6 +1596,7 @@ export const useLayoutStore = defineStore('layout', () => {
     replaceChatZoneConversation,
     swapConversationPanel,
     closeInstancePanel,
+    movePanelToGroup,
     addTerminalGroupPanel,
     focusPanel,
     ensurePanel,
