@@ -1548,6 +1548,56 @@ export const useLayoutStore = defineStore('layout', () => {
     return !!zone && zone.api.id === groupId
   }
 
+  // ── Panel picker (keyboard) ─────────────────────────────────────────────
+  // A shortcut can't reach into a specific group's PanelTabAdd popover, so it
+  // bumps this nonce carrying the target group id; the matching "+" opens.
+  const panelPickerRequest = ref<{ groupId: string | null; nonce: number }>({
+    groupId: null,
+    nonce: 0
+  })
+  /** Last active group that could host the picker — the chat-zone fallback. */
+  let lastStandardGroupId: string | null = null
+
+  /** A group whose "+" is mounted and reachable: not the chat zone, not popped out. */
+  function isPickerGroup(api: DockviewApi, group: DockviewGroupPanel): boolean {
+    return (
+      group !== chatZoneGroup(api) && !group.header.hidden && group.api.location.type !== 'popout'
+    )
+  }
+
+  /** PanelHost feeds `onDidActiveGroupChange` here. */
+  function noteActiveGroup(group: DockviewGroupPanel | undefined): void {
+    const api = dockviewApi.value
+    if (api && group && isPickerGroup(api, group)) lastStandardGroupId = group.api.id
+  }
+
+  /**
+   * Open the add-panel picker on `groupId`, or on the resolved target: the
+   * active group if standard, else the last active standard group, else the
+   * first standard group. Toasts when no group can host it.
+   */
+  function requestPanelPicker(groupId?: string): void {
+    const api = dockviewApi.value
+    const byId = (id: string | null): DockviewGroupPanel | undefined =>
+      api?.groups.find((g) => g.api.id === id)
+    let target = groupId ? byId(groupId) : undefined
+    if (api && !target) {
+      target = [api.activeGroup, byId(lastStandardGroupId), ...api.groups].find(
+        (g): g is DockviewGroupPanel => !!g && isPickerGroup(api, g)
+      )
+    }
+    if (!target) {
+      useToast().add({
+        title: 'No panel group to add to',
+        description: 'Split or open a panel outside the chat zone first.',
+        color: 'neutral',
+        icon: 'i-lucide-square-plus'
+      })
+      return
+    }
+    panelPickerRequest.value = { groupId: target.api.id, nonce: panelPickerRequest.value.nonce + 1 }
+  }
+
   /** Capability policy for a panel in the live dockview (open panels otherwise). */
   function capabilitiesFor(panelId: string): PanelCapabilities {
     const api = dockviewApi.value
@@ -1612,6 +1662,9 @@ export const useLayoutStore = defineStore('layout', () => {
     handlePopoutClosed,
     isPoppedOut,
     isChatZoneGroup,
+    panelPickerRequest,
+    noteActiveGroup,
+    requestPanelPicker,
     capabilitiesFor,
     syncChatZoneConvId,
     setWorkspaceMode,

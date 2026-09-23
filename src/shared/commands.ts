@@ -184,6 +184,15 @@ const FOCUS_PANEL_SEEDS: CommandSeed[] = Object.values(PANEL_METADATA)
     icon: meta.icon
   }))
 
+const PANEL_PICKER_SEEDS: CommandSeed[] = [
+  {
+    id: 'panel:add-to-group',
+    label: 'Panels: Add Panel to Group…',
+    category: 'Panels',
+    icon: 'i-lucide-square-plus'
+  }
+]
+
 // ---------------------------------------------------------------------------
 // Preset switching seeds — palette-only
 // ---------------------------------------------------------------------------
@@ -927,6 +936,7 @@ const ONBOARDING_SEEDS: CommandSeed[] = [
 export const COMMAND_SEED: CommandSeed[] = [
   ...buildCommandSeed(),
   ...FOCUS_PANEL_SEEDS,
+  ...PANEL_PICKER_SEEDS,
   ...PRESET_SEEDS,
   ...MODE_SEEDS,
   ...CONTEXT_SEEDS,
@@ -990,6 +1000,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'panel:previousTab': 'panel.previousTab',
   'panel:nextGroup': 'panel.nextGroup',
   'panel:previousGroup': 'panel.previousGroup',
+  'panel:add-to-group': 'panel.addToGroup',
   // Layout presets
   'layout:preset-orchestration': 'preset.orchestration',
   'layout:preset-minimal': 'preset.minimal',

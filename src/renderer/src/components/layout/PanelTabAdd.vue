@@ -122,7 +122,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import { useLayoutStore } from '@renderer/stores/layout'
 import {
@@ -136,7 +136,10 @@ import { bindingToKbds } from '@renderer/composables/useShortcuts'
 import DockviewProviders from '../panels/DockviewProviders.vue'
 
 interface ContainerApi extends CatalogContainerApi {
-  groups?: Array<{ id: string; api: { location?: { type: string } } }>
+  groups?: Array<{
+    id: string
+    api: { location?: { type: string }; isCollapsed(): boolean; expand(): void }
+  }>
 }
 
 interface PanelPickerItem extends CommandPaletteItem {
@@ -161,12 +164,10 @@ const layout = useLayoutStore()
 // not the bare `'chat'` id.
 const isChatGroup = computed(() => layout.isChatZoneGroup(props.params.group.id))
 
-const isEdgeGroup = computed(() => {
-  const api = props.params?.containerApi
-  if (!api?.groups) return false
-  const group = api.groups.find((g) => g.id === props.params.group.id)
-  return group?.api?.location?.type === 'edge'
-})
+const thisGroup = (): NonNullable<ContainerApi['groups']>[number] | undefined =>
+  props.params?.containerApi?.groups?.find((g) => g.id === props.params.group.id)
+
+const isEdgeGroup = computed(() => thisGroup()?.api?.location?.type === 'edge')
 
 const { entries, refresh } = usePanelCatalog(
   () => props.params?.containerApi,
@@ -176,6 +177,22 @@ const { entries, refresh } = usePanelCatalog(
 const open = ref(false)
 const searchTerm = ref('')
 const searching = computed(() => searchTerm.value.trim().length > 0)
+
+// Keyboard entry (panel.addToGroup): the layout store bumps a nonce carrying the
+// target group id; only that group's "+" opens. A collapsed auto-hide edge is
+// expanded first so the popover anchors on a visible button.
+watch(
+  () => layout.panelPickerRequest,
+  async (req) => {
+    if (req.groupId !== props.params.group.id || isChatGroup.value) return
+    const group = thisGroup()
+    if (group?.api.isCollapsed()) {
+      group.api.expand()
+      await nextTick()
+    }
+    open.value = true
+  }
+)
 
 watch(open, (isOpen) => {
   if (!isOpen) return

@@ -265,6 +265,11 @@ function onReady(event: DockviewReadyEvent): void {
   // so without this the very first active panel isn't recorded until a switch.
   layout.setActivePanel(event.api.activePanel?.id ?? null)
 
+  // Tracks the last standard group so the panel-picker shortcut has a target
+  // when fired from the chat zone.
+  event.api.onDidActiveGroupChange((group) => layout.noteActiveGroup(group))
+  layout.noteActiveGroup(event.api.activeGroup)
+
   // Safety net: ensure a chat-zone occupant in Chat Mode if the chat panel was
   // removed programmatically. Editor Mode has no chat zone, so this does nothing.
   event.api.onDidRemovePanel((removed) => {

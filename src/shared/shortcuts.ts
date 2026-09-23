@@ -23,6 +23,7 @@ export type ShortcutAction =
   | 'panel.previousTab'
   | 'panel.nextGroup'
   | 'panel.previousGroup'
+  | 'panel.addToGroup'
   | 'project.open'
   | 'project.openAlt'
   | 'settings.toggle'
@@ -111,6 +112,9 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'panel.previousTab': 'ctrl_pageup',
   'panel.nextGroup': 'alt_pagedown',
   'panel.previousGroup': 'alt_pageup',
+  // Opens the add-panel picker on the target group; chain a digit to quick-pick
+  // (e.g. then `2` for a terminal). Sits in the ctrl_k ctrl_t new-terminal family.
+  'panel.addToGroup': 'ctrl_k ctrl_n',
   'project.open': 'ctrl_o',
   'project.openAlt': 'ctrl_shift_n',
   'settings.toggle': 'ctrl_,',
