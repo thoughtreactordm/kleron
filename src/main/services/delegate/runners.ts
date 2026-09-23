@@ -323,7 +323,12 @@ interface ClaudeJsonResult {
   result?: string
   is_error?: boolean
   total_cost_usd?: number
-  usage?: { input_tokens?: number; output_tokens?: number }
+  usage?: {
+    input_tokens?: number
+    output_tokens?: number
+    cache_creation_input_tokens?: number
+    cache_read_input_tokens?: number
+  }
 }
 
 /**
@@ -419,6 +424,14 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
         return
       }
       const text = (parsed.result ?? '').trim()
+      const usage = parsed.usage
+      // `input_tokens` excludes cached prompt tokens — the preloaded context
+      // lands in the cache fields, so sum all three for the real input size.
+      const inputTokens = usage
+        ? (usage.input_tokens ?? 0) +
+          (usage.cache_creation_input_tokens ?? 0) +
+          (usage.cache_read_input_tokens ?? 0)
+        : undefined
       if (parsed.is_error || !text) {
         done(fail(text || 'claude produced no result.'))
         return
@@ -427,7 +440,7 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
         success: true,
         text,
         model: params.model,
-        inputTokens: parsed.usage?.input_tokens,
+        inputTokens,
         outputTokens: parsed.usage?.output_tokens,
         costUsd: parsed.total_cost_usd,
         durationMs: Date.now() - startedAt
