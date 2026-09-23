@@ -137,7 +137,15 @@ export function makeRunTool(
     // itself still has to clear the policy, because `shell: true` means the
     // string reaches cmd.exe/sh intact (see `./commandPolicy`).
     if (name === BASH_TOOL) {
-      const decision = decideDelegateCommand(String(input.command ?? ''))
+      const command = String(input.command ?? '')
+      const decision = decideDelegateCommand(command)
+      // Plain console on purpose: main's diagnostics tee already records these
+      // to `userData/logs/diagnostics.jsonl`, so every delegate shell decision
+      // is reviewable after the fact without a second logging path. Greppable
+      // by the `[delegate-policy]` prefix.
+      const line = `[delegate-policy] ${decision.allow ? 'allow' : 'refuse'} ${JSON.stringify(command)}`
+      if (decision.allow) console.info(line)
+      else console.warn(`${line} — ${decision.reason}`)
       if (!decision.allow) return { content: decision.reason, isError: true }
     }
     try {
