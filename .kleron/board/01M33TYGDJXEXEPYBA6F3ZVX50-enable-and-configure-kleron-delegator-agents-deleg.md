@@ -1,7 +1,7 @@
 ---
 taskId: 01M33TYGDJXEXEPYBA6F3ZVX50
 title: Enable and configure Kleron Delegator (agents.delegator.enabled)
-status: todo
+status: in-review
 priority: medium
 labels:
   - delegator
@@ -9,9 +9,9 @@ labels:
   - mcp
 workstream: WS11
 workstreamId: WS11-6
-order: 12
+order: 4
 created: '2026-09-22T05:55:46.731Z'
-updated: '2026-09-23T15:10:21.294Z'
+updated: '2026-09-23T20:14:39.035Z'
 ---
 **Goal:** Enable and verify the Kleron Delegator tool family (`kleron_delegate`, `kleron_delegate_await`, `kleron_delegate_status`) so orchestrating agents like Claude Opus 5 or Gemini can offload bounded subtasks to cheaper delegate models (e.g., `claude:haiku` or `ollama:qwen3:8b`).
 
