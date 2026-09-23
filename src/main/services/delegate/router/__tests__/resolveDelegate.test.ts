@@ -1,0 +1,147 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { TierLadder } from '../../../../../shared/delegate/route'
+import { DelegateIdError } from '../../delegateId'
+import { DecisionUnavailableError } from '../../../decision/types'
+import { resolveDelegate, type ResolveDelegateEnv } from '../resolveDelegate'
+import type { RouteDeps, RouterConfig } from '../types'
+
+const LADDER: TierLadder = {
+  local: ['ollama:qwen3:8b'],
+  cheap: ['claude:haiku'],
+  standard: ['claude:sonnet'],
+  strong: ['claude:opus']
+}
+
+const ROUTER: RouterConfig & { escalateOnFailure: boolean } = {
+  ladder: LADDER,
+  confidenceThreshold: 0.6,
+  preferLocal: true,
+  peerCap: true,
+  escalateOnFailure: true
+}
+
+/** Every ladder model runnable; Jev unavailable, so the heuristic profiles. */
+function deps(runnable: (id: string) => boolean = () => true): RouteDeps {
+  return {
+    decisions: { decide: () => Promise.reject(new DecisionUnavailableError([])) },
+    isRunnable: runnable,
+    capabilities: () => ({ tools: true, contextLength: 200_000 })
+  }
+}
+
+function env(overrides: Partial<ResolveDelegateEnv> = {}): ResolveDelegateEnv {
+  return {
+    defaultDelegate: 'claude:haiku',
+    router: ROUTER,
+    prepare: async () => ({ preload: { files: [], wikiDocs: [] }, deps: deps() }),
+    ...overrides
+  }
+}
+
+const SUMMARIZE = 'Summarize the attached notes in three bullets.'
+
+describe('resolveDelegate', () => {
+  it('explicit id wins untouched, and never routes', async () => {
+    const prepare = vi.fn()
+    const got = await resolveDelegate(
+      { explicit: ' ollama:qwen3:8b ', prompt: SUMMARIZE, hints: { minTier: 'strong' } },
+      env({ prepare })
+    )
+    expect(got).toEqual({ id: 'ollama:qwen3:8b', source: 'explicit' })
+    expect(prepare).not.toHaveBeenCalled()
+  })
+
+  it('a malformed explicit id throws DelegateIdError', async () => {
+    await expect(resolveDelegate({ explicit: 'nope', prompt: 'x' }, env())).rejects.toBeInstanceOf(
+      DelegateIdError
+    )
+  })
+
+  it('router off → the default delegate, or null when none is set', async () => {
+    const prepare = vi.fn()
+    expect(await resolveDelegate({ prompt: SUMMARIZE }, env({ router: null, prepare }))).toEqual({
+      id: 'claude:haiku',
+      source: 'default'
+    })
+    expect(
+      await resolveDelegate({ prompt: SUMMARIZE }, env({ router: null, defaultDelegate: '' }))
+    ).toBeNull()
+    expect(prepare).not.toHaveBeenCalled()
+  })
+
+  it('router on → the router pick, with its route and escalation target', async () => {
+    const got = await resolveDelegate({ prompt: SUMMARIZE, orchestrator: 'claude:opus' }, env())
+    expect(got?.source).toBe('router')
+    expect(got?.id).toBe('ollama:qwen3:8b')
+    expect(got?.route?.tier).toBe('local')
+    // Peer cap under an Opus orchestrator stops the path at standard.
+    expect(got?.route?.escalationPath).toEqual(['claude:haiku', 'claude:sonnet'])
+    expect(got?.escalation).toEqual({ model: 'claude:haiku', tier: 'cheap' })
+  })
+
+  it('router on passes hints through', async () => {
+    const got = await resolveDelegate(
+      {
+        prompt: 'Implement a parser for the config file and write tests.',
+        hints: { taskClass: 'codegen', minTier: 'standard', needs: ['write'] },
+        orchestrator: 'claude:opus'
+      },
+      env()
+    )
+    expect(got).toMatchObject({ id: 'claude:sonnet', source: 'router' })
+    expect(got?.route?.tier).toBe('standard')
+    // Standard is the peer-capped ceiling: nothing left to escalate to.
+    expect(got?.escalation).toBeUndefined()
+  })
+
+  it('escalateOnFailure off → no escalation target', async () => {
+    const got = await resolveDelegate(
+      { prompt: SUMMARIZE },
+      env({ router: { ...ROUTER, escalateOnFailure: false } })
+    )
+    expect(got?.source).toBe('router')
+    expect(got?.escalation).toBeUndefined()
+  })
+
+  it('router yields nothing → falls back to the default, then to null', async () => {
+    const onRouteFailed = vi.fn()
+    const empty = env({
+      prepare: async () => ({ preload: { files: [], wikiDocs: [] }, deps: deps(() => false) }),
+      onRouteFailed
+    })
+    expect(await resolveDelegate({ prompt: SUMMARIZE }, empty)).toEqual({
+      id: 'claude:haiku',
+      source: 'default'
+    })
+    expect(onRouteFailed).toHaveBeenCalledOnce()
+    expect(onRouteFailed.mock.calls[0][0].join(' ')).toMatch(/not runnable/)
+
+    expect(
+      await resolveDelegate({ prompt: SUMMARIZE }, { ...empty, defaultDelegate: '' })
+    ).toBeNull()
+  })
+
+  it('an empty ladder falls back the same way', async () => {
+    const got = await resolveDelegate(
+      { prompt: SUMMARIZE },
+      env({
+        router: { ...ROUTER, ladder: { local: [], cheap: [], standard: [], strong: [] } }
+      })
+    )
+    expect(got).toEqual({ id: 'claude:haiku', source: 'default' })
+  })
+
+  it('rethrows when aborted mid-route instead of falling back', async () => {
+    const controller = new AbortController()
+    const got = resolveDelegate(
+      { prompt: SUMMARIZE, signal: controller.signal },
+      env({
+        prepare: async () => {
+          controller.abort()
+          throw new Error('aborted')
+        }
+      })
+    )
+    await expect(got).rejects.toThrow('aborted')
+  })
+})

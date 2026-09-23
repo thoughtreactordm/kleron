@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
+import { DEFAULT_ROUTER_CONFIDENCE_THRESHOLD } from '../delegate/route'
 import type { SettingMetadata } from './types'
 
 export const SETTINGS_METADATA: readonly SettingMetadata[] = [
@@ -1277,6 +1278,57 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       'Let delegates run shell commands (builds, tests, git) via the `bash` tool. Off → `bash` is refused with an explanatory message. Delegates can always read, create and edit files, but those are confined to the project root; a shell is not, which is why it is opt-in.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.enabled',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Smart routing: when a kleron_delegate call omits `model`, profile the task and pick a delegate from the tier ladder. Explicit model ids are never rerouted. Off → the default delegate is used, as before.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.ladder',
+    valueType: 'record',
+    default: { local: [], cheap: [], standard: [], strong: [] },
+    description:
+      'Ordered delegate ids per tier (local, cheap, standard, strong), e.g. { "local": ["ollama:qwen3:8b"], "cheap": ["claude:haiku"] }. The router takes the first runnable, capable model in the chosen tier. `local` may only hold ollama:* ids.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.confidenceThreshold',
+    valueType: 'number',
+    default: DEFAULT_ROUTER_CONFIDENCE_THRESHOLD,
+    min: 0,
+    max: 1,
+    step: 0.05,
+    description:
+      'When the task profile is less confident than this, the router moves the task up one tier to be safe.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.preferLocal',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Send local- or cheap-tier tasks to a local (Ollama) model whenever one in the ladder can take them.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.peerCap',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Keep auto-routed delegates at least one tier below the calling agent, so a Sonnet orchestrator never auto-delegates to another Sonnet-class model. A maxTier hint on the call lifts it.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.escalateOnFailure',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'When an auto-routed delegate fails or times out, rerun it once on the next model up the ladder (within the same tier limits) before reporting the failure.',
     group: 'ai'
   },
   {

@@ -30,6 +30,11 @@ export interface DelegatorGuidanceOptions {
    * `force` level.
    */
   disabledNativeSubagentTool?: string
+  /**
+   * `agents.delegator.router.enabled`: append the steer to omit `model` and
+   * let the router pick (WS23-8). Off → the text is byte-identical to before.
+   */
+  routerEnabled?: boolean
 }
 
 const ENCOURAGE_GUIDANCE =
@@ -74,6 +79,17 @@ const FORCE_GUIDANCE_AVAILABLE =
   'full capability (reasoning, writing code, multi-step judgment).'
 
 /**
+ * Appended when smart routing is on. An orchestrator left to its priors names
+ * a model on every call, which bypasses the router entirely.
+ */
+const ROUTER_GUIDANCE =
+  'Smart routing is ON: call kleron_delegate WITHOUT `model` and Kleron picks a model sized to ' +
+  'the task (and retries once on a stronger one if it fails). Steer it with optional hints ' +
+  'instead: `taskClass` (read-digest | search | codegen | review | writing | reasoning), ' +
+  '`minTier`/`maxTier` (local | cheap | standard | strong) and `needs` (write | vision | ' +
+  'long-context). Pass `model` only when the user asked for a specific one.'
+
+/**
  * The steer text for one assertiveness level. Never call this for `suggest`
  * — that level injects nothing, by design, at every call site.
  */
@@ -81,9 +97,13 @@ export function delegatorGuidance(
   level: Exclude<DelegatorAssertiveness, 'suggest'>,
   opts: DelegatorGuidanceOptions = {}
 ): string {
-  if (level === 'encourage') return ENCOURAGE_GUIDANCE
-  if (level === 'insist') return INSIST_GUIDANCE
-  return opts.disabledNativeSubagentTool
-    ? forceGuidanceDisabled(opts.disabledNativeSubagentTool)
-    : FORCE_GUIDANCE_AVAILABLE
+  const base =
+    level === 'encourage'
+      ? ENCOURAGE_GUIDANCE
+      : level === 'insist'
+        ? INSIST_GUIDANCE
+        : opts.disabledNativeSubagentTool
+          ? forceGuidanceDisabled(opts.disabledNativeSubagentTool)
+          : FORCE_GUIDANCE_AVAILABLE
+  return opts.routerEnabled ? `${base} ${ROUTER_GUIDANCE}` : base
 }

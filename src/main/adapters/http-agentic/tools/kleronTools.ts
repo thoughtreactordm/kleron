@@ -51,7 +51,12 @@ import { kanbanService, KanbanService } from '../../../services/KanbanService'
 import { wikiService } from '../../../services/WikiService'
 import { searchMessages } from '../../../services/ChatDatabase'
 import { workstreamService } from '../../../services/WorkstreamService'
-import { delegateJobService, resolveDelegateModel } from '../../../services/delegate'
+import {
+  delegateJobService,
+  resolveDelegateModel,
+  type DelegateResolution
+} from '../../../services/delegate'
+import { TASK_CLASSES, TIERS } from '../../../../shared/delegate/route'
 import { DelegateIdError } from '../../../services/delegate/delegateId'
 import {
   getBindingForConversation,
@@ -2476,7 +2481,9 @@ const delegate = defineTool({
     'Settings → Delegator → Allow Shell Commands, so do not rely on builds or tests running. ' +
     'Give it a precise, self-contained brief — a cheap model will not infer intent — and say ' +
     'which file to write when you want output on disk. Start several jobs and await each to run ' +
-    'them in parallel. Preload files/wikiDocs to seed its context.',
+    'them in parallel. Preload files/wikiDocs to seed its context. When smart routing is on, ' +
+    'omit `model` and Kleron picks a model sized to the task (retrying once on a stronger one ' +
+    'if it fails); steer it with taskClass, minTier/maxTier and needs instead.',
   inputSchema: {
     prompt: z
       .string()
@@ -2487,8 +2494,26 @@ const delegate = defineTool({
       .string()
       .optional()
       .describe(
-        'Brand-qualified delegate id (e.g. "ollama:qwen3:8b", "openrouter:anthropic/claude-haiku-4.5" or "claude:haiku"); overrides the configured default'
+        'Brand-qualified delegate id (e.g. "ollama:qwen3:8b", "openrouter:anthropic/claude-haiku-4.5" or "claude:haiku"); overrides smart routing and the configured default. Omit it to let Kleron choose'
       ),
+    taskClass: z
+      .enum(TASK_CLASSES)
+      .optional()
+      .describe('Routing hint: the kind of work. Ignored when model is set'),
+    minTier: z
+      .enum(TIERS)
+      .optional()
+      .describe('Routing hint: the cheapest tier allowed (local < cheap < standard < strong)'),
+    maxTier: z
+      .enum(TIERS)
+      .optional()
+      .describe(
+        'Routing hint: the strongest tier allowed; may go above the usual one-tier-below-you cap'
+      ),
+    needs: z
+      .array(z.enum(['write', 'vision', 'long-context']))
+      .optional()
+      .describe('Routing hint: hard capability requirements. Ignored when model is set'),
     files: z
       .array(z.string())
       .optional()
@@ -2501,20 +2526,33 @@ const delegate = defineTool({
   },
   gate: gateDelegator,
   async handler(args, ctx) {
-    let model: string | null
+    let resolved: DelegateResolution | null
     try {
-      model = resolveDelegateModel(args.model)
+      resolved = await resolveDelegateModel({
+        explicit: args.model,
+        prompt: args.prompt,
+        files: args.files,
+        wikiDocs: args.wikiDocs,
+        hints: {
+          ...(args.taskClass && { taskClass: args.taskClass }),
+          ...(args.minTier && { minTier: args.minTier }),
+          ...(args.maxTier && { maxTier: args.maxTier }),
+          ...(args.needs && { needs: args.needs })
+        },
+        conversationId: ctx.conversationId
+      })
     } catch (err) {
       if (err instanceof DelegateIdError) return textResult(err.message, true)
       return textResult(errMessage(err), true)
     }
-    if (!model) {
+    if (!resolved) {
       return textResult(
-        'No delegate model is configured. Pass model (e.g. "ollama:qwen3:8b" or "claude:haiku") ' +
-          'or set a default in Settings → agents.delegator.defaultDelegate.',
+        'No delegate model is configured. Pass model (e.g. "ollama:qwen3:8b" or "claude:haiku"), ' +
+          'set a default in Settings → agents.delegator.defaultDelegate, or fill the router ladder.',
         true
       )
     }
+    const model = resolved.id
     const jobId = delegateJobService.start({
       conversationId: ctx.conversationId,
       emit: ctx.emit,
@@ -2522,7 +2560,9 @@ const delegate = defineTool({
       prompt: args.prompt,
       files: args.files,
       wikiDocs: args.wikiDocs,
-      timeoutSeconds: args.timeoutSeconds
+      timeoutSeconds: args.timeoutSeconds,
+      ...(resolved.route && { route: resolved.route }),
+      ...(resolved.escalation && { escalation: resolved.escalation })
     })
     return textResult(JSON.stringify({ jobId, model, status: 'started' }))
   }

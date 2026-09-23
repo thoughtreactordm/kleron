@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
+import { DEFAULT_ROUTER_CONFIDENCE_THRESHOLD } from '../delegate/route'
 import type { SettingsSchema } from './types'
 
 /**
@@ -212,6 +213,12 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.delegator.defaultDelegate': '',
   'agents.delegator.assertiveness': 'insist',
   'agents.delegator.allowBash': false,
+  'agents.delegator.router.enabled': false,
+  'agents.delegator.router.ladder': { local: [], cheap: [], standard: [], strong: [] },
+  'agents.delegator.router.confidenceThreshold': DEFAULT_ROUTER_CONFIDENCE_THRESHOLD,
+  'agents.delegator.router.preferLocal': true,
+  'agents.delegator.router.peerCap': true,
+  'agents.delegator.router.escalateOnFailure': true,
   'agents.preview.control': true,
   'agents.preview.allowEvaluate': false,
   'agents.preview.allowInput': false,

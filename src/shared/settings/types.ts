@@ -7,6 +7,7 @@ import type { TerminalShellId } from '../terminalShell'
 import type { PreviewBuildConfig } from '../previewConfig'
 import type { KanbanCardDensity, WorkstreamNumberingModel } from '../kanban'
 import type { DecisionTransportId } from '../decision/types'
+import type { TierLadder } from '../delegate/route'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -452,6 +453,18 @@ export interface SettingsSchema {
   'agents.delegator.assertiveness': DelegatorAssertiveness
   /** Let delegates run shell commands (`bash`); off → refused. Writes/edits are always allowed, confined to the project root */
   'agents.delegator.allowBash': boolean
+  /** Auto-route `kleron_delegate` calls that omit `model` through the tier ladder (WS23-8) */
+  'agents.delegator.router.enabled': boolean
+  /** Ordered delegate ids per tier; `local` may only hold `ollama:*` */
+  'agents.delegator.router.ladder': TierLadder
+  /** Profile confidence below this bumps the policy tier +1 */
+  'agents.delegator.router.confidenceThreshold': number
+  /** Route a local/cheap task to a qualifying local model first */
+  'agents.delegator.router.preferLocal': boolean
+  /** Keep auto-routing at least one tier below the calling agent */
+  'agents.delegator.router.peerCap': boolean
+  /** Rerun a failed or timed-out routed job once on the next model up the ladder */
+  'agents.delegator.router.escalateOnFailure': boolean
   /** Let agents observe/drive the live preview — navigate it within the dev-server origin, screenshot it, read its console/network (WS18) */
   'agents.preview.control': boolean
   /** Let agents run arbitrary JS in the preview page (kleron_preview_evaluate). Triple-gated: needs preview.control on, this on, and a per-session grant. Default off (WS18-3) */

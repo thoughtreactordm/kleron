@@ -56,6 +56,8 @@ interface AgentSessionImpl {
 export class AgentSessionService {
   /** conversationId → brand, set at start(), retained until the next start(). */
   private brandOf = new Map<string, AgentBrand>()
+  /** conversationId → model the session started with (undefined = brand default). */
+  private modelOf = new Map<string, string | undefined>()
   private readonly journal = new TurnJournal()
   private tapped = false
 
@@ -95,6 +97,7 @@ export class AgentSessionService {
     this.ensureTapped()
     const brand = opts.brand ?? 'claude'
     this.brandOf.set(opts.conversationId, brand)
+    this.modelOf.set(opts.conversationId, opts.model?.trim() || undefined)
     return this.implFor(brand).start(opts)
   }
 
@@ -126,6 +129,12 @@ export class AgentSessionService {
 
   getSessionId(conversationId: string): string | undefined {
     return this.resolve(conversationId).getSessionId(conversationId)
+  }
+
+  /** The brand and model a conversation's session was started with, if any. */
+  getAgent(conversationId: string): { brand: AgentBrand; model?: string } | undefined {
+    const brand = this.brandOf.get(conversationId)
+    return brand ? { brand, model: this.modelOf.get(conversationId) } : undefined
   }
 
   stopAll(): void {

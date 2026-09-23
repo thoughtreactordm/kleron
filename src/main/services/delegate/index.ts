@@ -21,8 +21,18 @@ import type { ToolCall } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
 import type { SubagentStep } from '../../../shared/streamEvents'
 import { buildDelegateTools, refuseDelegateTool, WIKI_READ, WIKI_SEARCH } from './toolCatalog'
-import { parseDelegateId, pickDelegateId } from './delegateId'
+import { parseDelegateId, type DelegateBrand } from './delegateId'
 import { DelegateJobService } from './DelegateJobService'
+import { ollamaService } from '../OllamaService'
+import { agentSessionService } from '../AgentSessionService'
+import { getDecisionService } from '../decision'
+import { resolveDelegate, type DelegateResolution } from './router/resolveDelegate'
+import type { ModelCapabilities, PreloadManifest, RouteDeps, RouterConfig } from './router/types'
+import type { RouteHints, TierLadder } from '../../../shared/delegate/route'
+import { DEFAULT_ROUTER_CONFIDENCE_THRESHOLD, TIERS } from '../../../shared/delegate/route'
+import type { CatalogModelInfo } from '../../../shared/httpAgentic'
+import type { AgentBrand } from '../../../shared/adapters/types'
+import type { SettingsSchema } from '../../../shared/settings/types'
 import {
   runClaudeDelegate,
   runCodexDelegate,
@@ -36,6 +46,7 @@ import {
 export type { DelegateRunResult } from './runners'
 export { DELEGATE_DEFAULTS } from './runners'
 export { parseDelegateId, DelegateIdError, DELEGATE_BRANDS } from './delegateId'
+export type { DelegateResolution } from './router/resolveDelegate'
 
 /** Everything a caller (WS7-2) supplies to run one delegate job. */
 export interface RunDelegateOptions {
@@ -262,22 +273,204 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   }
 }
 
-/**
- * Resolve the delegate model for a call: an explicit per-call id wins, else the
- * configured `agents.delegator.defaultDelegate`, else null (the tool then returns
- * a helpful "not configured" error). The chosen id is validated structurally —
- * `parseDelegateId` throws `DelegateIdError` on a malformed/unknown-brand id,
- * which the caller surfaces. Availability validation (installed models) is the
- * settings UI's job (WS7-3). See [[delegator-design]] (Q6).
- */
-export function resolveDelegateModel(explicit?: string): string | null {
-  let configured = ''
+// ── Model resolution (router wiring, WS23-8) ─────────────────────────────────
+
+function setting<K extends keyof SettingsSchema>(
+  key: K,
+  fallback: SettingsSchema[K]
+): SettingsSchema[K] {
   try {
-    configured = (settingsService.get('agents.delegator.defaultDelegate') as string) ?? ''
+    return settingsService.get(key) ?? fallback
   } catch {
-    configured = ''
+    return fallback
   }
-  return pickDelegateId(explicit, configured)
+}
+
+/** Router settings, or null when the router is off. */
+function routerSettings(): (RouterConfig & { escalateOnFailure: boolean }) | null {
+  if (setting('agents.delegator.router.enabled', false) !== true) return null
+  const raw: Partial<TierLadder> = setting('agents.delegator.router.ladder', {
+    local: [],
+    cheap: [],
+    standard: [],
+    strong: []
+  })
+  const ladder = Object.fromEntries(
+    TIERS.map((t) => [
+      t,
+      Array.isArray(raw[t]) ? raw[t].filter((id) => typeof id === 'string') : []
+    ])
+  ) as TierLadder
+  return {
+    ladder,
+    confidenceThreshold: setting(
+      'agents.delegator.router.confidenceThreshold',
+      DEFAULT_ROUTER_CONFIDENCE_THRESHOLD
+    ),
+    preferLocal: setting('agents.delegator.router.preferLocal', true),
+    peerCap: setting('agents.delegator.router.peerCap', true),
+    escalateOnFailure: setting('agents.delegator.router.escalateOnFailure', true)
+  }
+}
+
+/** Names and sizes of the call's preload (never contents), confined like `buildPreload`. */
+async function preloadManifest(
+  cwd: string,
+  files?: string[],
+  wikiDocs?: string[]
+): Promise<PreloadManifest> {
+  const manifest: PreloadManifest = { files: [], wikiDocs: [] }
+  for (const path of files ?? []) {
+    const abs = confine(cwd, path)
+    const bytes = abs
+      ? await fs.stat(abs).then(
+          (st) => st.size,
+          () => 0
+        )
+      : 0
+    manifest.files.push({ path, bytes })
+  }
+  for (const name of wikiDocs ?? []) {
+    let bytes = 0
+    try {
+      const doc = wikiService.read(name)
+      bytes = doc ? Buffer.byteLength(doc.body, 'utf8') : 0
+    } catch {
+      bytes = 0
+    }
+    manifest.wikiDocs.push({ name, bytes })
+  }
+  return manifest
+}
+
+/**
+ * Eligibility and capabilities for the ladder's models, from the lists Kleron
+ * already keeps: CLI brands always have a runner; HTTP brands need a key and,
+ * once their (cached) catalog loads, a listed model; Ollama models must be
+ * installed. Only the brands the ladder names are looked up.
+ */
+async function routeDeps(ladder: TierLadder): Promise<RouteDeps> {
+  const byBrand = new Map<DelegateBrand, Set<string>>()
+  for (const id of TIERS.flatMap((t) => ladder[t])) {
+    try {
+      const { brand, model } = parseDelegateId(id)
+      byBrand.set(brand, (byBrand.get(brand) ?? new Set()).add(model))
+    } catch {
+      // The router reports structurally invalid entries itself.
+    }
+  }
+
+  const runnable = new Set<string>()
+  const caps = new Map<string, ModelCapabilities>()
+  await Promise.all(
+    [...byBrand].map(async ([brand, models]) => {
+      if (brand === 'ollama') {
+        const installed = new Set(
+          await ollamaService.listModels().then(
+            (ms) => ms.map((m) => m.name),
+            () => []
+          )
+        )
+        for (const model of models) {
+          if (!installed.has(model)) continue
+          runnable.add(`ollama:${model}`)
+          const probe = await ollamaService.probeModel(model)
+          caps.set(`ollama:${model}`, { tools: probe.tools, contextLength: probe.contextLength })
+        }
+        return
+      }
+      if (brand === 'openrouter' || brand === 'vercel-gateway') {
+        let catalog: CatalogModelInfo[] | null
+        try {
+          const provider = resolveProvider(brand) // throws without a key
+          catalog = await provider.listModels().catch(() => null)
+        } catch {
+          return
+        }
+        for (const model of models) {
+          const info = catalog?.find((m) => m.id === model)
+          if (catalog && !info) continue
+          runnable.add(`${brand}:${model}`)
+          if (info) {
+            caps.set(`${brand}:${model}`, {
+              tools: info.tools,
+              vision: info.vision,
+              contextLength: info.contextLength
+            })
+          }
+        }
+        return
+      }
+      // claude / codex / cursor / antigravity: a one-shot CLI runner exists.
+      for (const model of models) runnable.add(`${brand}:${model}`)
+    })
+  )
+
+  return {
+    decisions: getDecisionService(),
+    isRunnable: (id) => runnable.has(id),
+    capabilities: (id) => caps.get(id)
+  }
+}
+
+/** Session brands whose delegate id prefix differs. */
+const DELEGATE_BRAND_OF: Partial<Record<AgentBrand, DelegateBrand>> = { openai: 'codex' }
+
+/** The calling conversation's `brand:model`, for the peer cap; undefined = unknown. */
+function orchestratorOf(conversationId?: string): string | undefined {
+  if (!conversationId) return undefined
+  const agent = agentSessionService.getAgent(conversationId)
+  if (!agent?.model) return undefined
+  return `${DELEGATE_BRAND_OF[agent.brand] ?? agent.brand}:${agent.model}`
+}
+
+export interface ResolveDelegateModelOptions {
+  /** Per-call id; wins over routing and the default. */
+  explicit?: string
+  prompt: string
+  files?: string[]
+  wikiDocs?: string[]
+  hints?: RouteHints
+  /** The calling conversation — its model sets the peer cap. */
+  conversationId?: string
+  cwd?: string
+  signal?: AbortSignal
+}
+
+/**
+ * Resolve the delegate for a call: an explicit per-call id wins; with the
+ * router off, `agents.delegator.defaultDelegate`; with it on, the router's
+ * pick, falling back to the default when routing yields nothing. Null → the
+ * caller's "not configured" error. Throws `DelegateIdError` on a malformed id.
+ * See [[delegator-design]] (Q6) and [[jev-decision-model-integration]].
+ */
+export async function resolveDelegateModel(
+  opts: ResolveDelegateModelOptions
+): Promise<DelegateResolution | null> {
+  const router = opts.explicit?.trim() ? null : routerSettings()
+  return resolveDelegate(
+    {
+      explicit: opts.explicit,
+      prompt: opts.prompt,
+      hints: opts.hints,
+      orchestrator: router ? orchestratorOf(opts.conversationId) : undefined,
+      signal: opts.signal
+    },
+    {
+      defaultDelegate: setting('agents.delegator.defaultDelegate', ''),
+      router,
+      prepare: async () => ({
+        preload: await preloadManifest(
+          opts.cwd ?? getCurrentProjectPath() ?? process.cwd(),
+          opts.files,
+          opts.wikiDocs
+        ),
+        deps: await routeDeps(router!.ladder)
+      }),
+      onRouteFailed: (reasons) =>
+        console.warn(`[delegate] router found no model, using the default: ${reasons.join('; ')}`)
+    }
+  )
 }
 
 /**

@@ -64,6 +64,27 @@ export interface RouteDecision {
   decision?: { transport: string; durationMs: number; costUsd?: number }
 }
 
+/** One run of a routed delegate job: the first attempt, then any escalation. */
+export interface RouteHop {
+  model: string
+  tier: Tier
+  /** Set when this run failed. */
+  error?: string
+}
+
+/**
+ * The route carried on a routed job's `BackgroundTask` (the WS23-10 badge).
+ * `model`/`tier` are the model running now: after an escalation they are the
+ * hop's, not the original pick. Absent for explicit-id and default-delegate jobs.
+ */
+export interface DelegateRouteInfo {
+  tier: Tier
+  model: string
+  source: RouteDecision['source']
+  confidence?: number
+  hops: RouteHop[]
+}
+
 /** Ordered delegate ids per tier. `local` may only hold `ollama:*`. */
 export type TierLadder = Record<Tier, string[]>
 

@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DelegateJobService, type DelegateEmit, type DelegateRunner } from '../DelegateJobService'
 import type { DelegateRunResult } from '../runners'
 import type { StreamEvent, SubagentStep } from '../../../../shared/streamEvents'
+import type { RouteDecision } from '../../../../shared/delegate/route'
 
 const ok = (text: string): DelegateRunResult => ({
   success: true,
@@ -307,5 +308,170 @@ describe('DelegateJobService — subagent activity events', () => {
       'agent:task-updated',
       'agent:task-done'
     ])
+  })
+})
+
+// ── Routed jobs: escalation + route on task events (WS23-8) ─────────────────
+
+const ROUTE: RouteDecision = {
+  model: 'ollama:qwen3:8b',
+  tier: 'local',
+  baseTier: 'local',
+  source: 'heuristic',
+  profile: {
+    taskClass: 'read-digest',
+    complexity: 1,
+    needsWrite: false,
+    needsVision: false,
+    needsLongCtx: false,
+    confidence: 0.65
+  },
+  reasons: [],
+  escalationPath: ['claude:haiku']
+}
+
+const fail = (error: string): DelegateRunResult => ({
+  success: false,
+  text: '',
+  model: 'x',
+  durationMs: 5,
+  costUsd: 0.01,
+  error
+})
+
+const routed = (
+  emit: DelegateEmit = noopEmit,
+  escalation: Parameters<DelegateJobService['start']>[0]['escalation'] | null = {
+    model: 'claude:haiku',
+    tier: 'cheap'
+  }
+): Parameters<DelegateJobService['start']>[0] => ({
+  conversationId: 'c1',
+  emit,
+  model: ROUTE.model,
+  prompt: 'summarize',
+  route: ROUTE,
+  ...(escalation && { escalation })
+})
+
+describe('DelegateJobService — escalation', () => {
+  it('succeeds on the first run: one hop, no escalation', async () => {
+    const ids: string[] = []
+    const events: StreamEvent[] = []
+    const svc = new DelegateJobService(async (o) => {
+      ids.push(o.id)
+      return ok('digest')
+    })
+    const jobId = svc.start(routed((e) => events.push(e as StreamEvent)))
+    const result = await svc.await('c1', jobId)
+    expect(result?.success).toBe(true)
+    expect(ids).toEqual(['ollama:qwen3:8b'])
+    const done = events.find((e) => e.type === 'agent:task-done')
+    expect(done?.backgroundTask?.route).toEqual({
+      tier: 'local',
+      model: 'ollama:qwen3:8b',
+      source: 'heuristic',
+      confidence: 0.65,
+      hops: [{ model: 'ollama:qwen3:8b', tier: 'local' }]
+    })
+  })
+
+  it('fail → hop → success: reruns once on the escalation model and records both hops', async () => {
+    const ids: string[] = []
+    const events: StreamEvent[] = []
+    const svc = new DelegateJobService(async (o) => {
+      ids.push(o.id)
+      return o.id === 'ollama:qwen3:8b'
+        ? fail('timed out')
+        : { ...ok('better'), model: 'haiku', costUsd: 0.02 }
+    })
+    const jobId = svc.start(routed((e) => events.push(e as StreamEvent)))
+    const result = await svc.await('c1', jobId)
+
+    expect(ids).toEqual(['ollama:qwen3:8b', 'claude:haiku'])
+    expect(result).toMatchObject({ success: true, text: 'better', model: 'haiku' })
+    // The failed run's time and spend are kept.
+    expect(result?.durationMs).toBe(6)
+    expect(result?.costUsd).toBeCloseTo(0.03)
+    expect(svc.status('c1', jobId)).toMatchObject({ model: 'claude:haiku', status: 'done' })
+
+    const hop = events.find(
+      (e) => e.type === 'agent:task-updated' && e.backgroundTask?.route?.model === 'claude:haiku'
+    )
+    expect(hop?.backgroundTask?.label).toContain('claude:haiku')
+    const done = events.find((e) => e.type === 'agent:task-done')
+    expect(done?.backgroundTask?.route).toMatchObject({
+      tier: 'cheap',
+      model: 'claude:haiku',
+      hops: [
+        { model: 'ollama:qwen3:8b', tier: 'local', error: 'timed out' },
+        { model: 'claude:haiku', tier: 'cheap' }
+      ]
+    })
+  })
+
+  it('fail → hop → fail: returns the escalated failure, never a third run', async () => {
+    const ids: string[] = []
+    const svc = new DelegateJobService(async (o) => {
+      ids.push(o.id)
+      return fail(`${o.id} broke`)
+    })
+    const events: StreamEvent[] = []
+    const jobId = svc.start(routed((e) => events.push(e as StreamEvent)))
+    const result = await svc.await('c1', jobId)
+    expect(ids).toEqual(['ollama:qwen3:8b', 'claude:haiku'])
+    expect(result).toMatchObject({ success: false, error: 'claude:haiku broke' })
+    const done = events.find((e) => e.type === 'agent:task-done')
+    expect(done?.backgroundTask?.status).toBe('failed')
+    expect(done?.backgroundTask?.route?.hops).toHaveLength(2)
+  })
+
+  it('escalation disabled (no target): a failure is returned as-is', async () => {
+    const ids: string[] = []
+    const svc = new DelegateJobService(async (o) => {
+      ids.push(o.id)
+      return fail('nope')
+    })
+    const jobId = svc.start(routed(noopEmit, null))
+    const result = await svc.await('c1', jobId)
+    expect(ids).toEqual(['ollama:qwen3:8b'])
+    expect(result?.error).toBe('nope')
+  })
+
+  it('cancelled mid-run: does not escalate', async () => {
+    const { runner, settle, calls } = deferredRunner()
+    const svc = new DelegateJobService(runner)
+    const jobId = svc.start(routed())
+    svc.cancel('c1', jobId)
+    settle(0, fail('Delegate was cancelled.'))
+    const result = await svc.await('c1', jobId)
+    expect(result?.error).toBe('Delegate was cancelled.')
+    expect(calls()).toBe(1)
+  })
+
+  it('cancelled mid-hop: the escalated run is aborted and its failure returned', async () => {
+    const { runner, settle, calls } = deferredRunner()
+    const signals: AbortSignal[] = []
+    const svc = new DelegateJobService((o) => {
+      if (o.signal) signals.push(o.signal)
+      return runner(o)
+    })
+    const jobId = svc.start(routed())
+    settle(0, fail('timed out'))
+    await vi.waitFor(() => expect(calls()).toBe(2))
+    svc.cancel('c1', jobId)
+    expect(signals[1].aborted).toBe(true)
+    settle(1, fail('Delegate was cancelled.'))
+    const result = await svc.await('c1', jobId)
+    expect(result).toMatchObject({ success: false, error: 'Delegate was cancelled.' })
+    expect(calls()).toBe(2)
+  })
+
+  it('explicit/default jobs carry no route', async () => {
+    const events: StreamEvent[] = []
+    const svc = new DelegateJobService(async () => ok('x'))
+    const jobId = svc.start(params('c1', 'x', (e) => events.push(e as StreamEvent)))
+    await svc.await('c1', jobId)
+    expect(events.every((e) => e.backgroundTask?.route === undefined)).toBe(true)
   })
 })
