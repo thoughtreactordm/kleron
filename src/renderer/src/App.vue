@@ -504,6 +504,9 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
   'terminal.newPanel': () => {
     layoutStore.addTerminalGroupPanel()
   },
+  'panel.addToGroup': () => {
+    layoutStore.requestPanelPicker()
+  },
   'preview.togglePicker': () => {
     const previewStore = usePreviewStore()
     if (previewStore.pickerActive) previewStore.exitPickerMode()
@@ -562,6 +565,17 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   // pop-outs register identical bindings. Checked first (before the rest of the
   // capture-phase shortcuts) to preserve the prior ordering.
   if (handlePaletteKeydown(e)) return
+
+  // Chord-family actions the user has rebound to a single key.
+  for (const [action, handler] of Object.entries(chordActionHandlers)) {
+    const key = resolve(action as ShortcutAction)
+    if (key && !key.includes(' ') && matchesNuxtShortcut(e, key)) {
+      e.preventDefault()
+      e.stopPropagation()
+      handler()
+      return
+    }
+  }
 
   // Context cards & preview — capture phase so they work inside the editor/xterm
   const ccClearKey = resolve('contextCards.clearAll')

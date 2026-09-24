@@ -33,3 +33,22 @@ export function useShortcuts(): { resolve: (action: ShortcutAction) => string } 
 
   return { resolve }
 }
+
+/**
+ * Binding → kbds array for `UKbd` / UCommandPalette items. Single bindings split
+ * into individual key names (e.g. ['ctrl', 'shift', 'p']); chord bindings yield
+ * one formatted string per segment (e.g. ['Ctrl+K', 'Ctrl+P']).
+ */
+export function bindingToKbds(binding: string): string[] {
+  if (!binding) return []
+  const segments = binding.split(' ')
+  if (segments.length > 1) {
+    return segments.map((seg) =>
+      seg
+        .split('_')
+        .map((k) => k.charAt(0).toUpperCase() + k.slice(1))
+        .join('+')
+    )
+  }
+  return binding.split('_')
+}

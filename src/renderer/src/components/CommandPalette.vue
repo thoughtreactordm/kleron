@@ -193,6 +193,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, watchEffect, nextTick, useTemplateRef } from 'vue'
 import { useCommandRegistry } from '../composables/useCommandRegistry'
+import { bindingToKbds } from '../composables/useShortcuts'
 import { useFileOpen } from '../composables/useFileOpen'
 import { useAgentConfig } from '../composables/useAgentConfig'
 import { useAntigravityModels } from '../composables/useAntigravityModels'
@@ -227,26 +228,6 @@ import type { AgentConfig } from '@renderer/types'
 import type { ArtifactMeta } from '@shared/artifacts'
 import type { WikiSearchResult, WikiDoc } from '@shared/wiki'
 import type { KanbanCard } from '@shared/kanban'
-
-// ---------------------------------------------------------------------------
-// Binding → kbds array for UCommandPalette items.
-// Single bindings split into individual key names (e.g. ['ctrl', 'shift', 'p']).
-// Chord bindings yield one formatted string per segment (e.g. ['Ctrl+K', 'Ctrl+P']).
-// ---------------------------------------------------------------------------
-
-function bindingToKbds(binding: string): string[] {
-  if (!binding) return []
-  const segments = binding.split(' ')
-  if (segments.length > 1) {
-    return segments.map((seg) =>
-      seg
-        .split('_')
-        .map((k) => k.charAt(0).toUpperCase() + k.slice(1))
-        .join('+')
-    )
-  }
-  return binding.split('_')
-}
 
 // ---------------------------------------------------------------------------
 // Fuzzy match — returns a score > 0 on match, 0 on miss.

@@ -85,6 +85,8 @@ export interface PanelMeta {
    * instead (WS3-5).
    */
   internal?: boolean
+  /** Search aliases for the add-panel picker (matched alongside the title). */
+  keywords?: string[]
 }
 
 export const PANEL_METADATA: Record<string, PanelMeta> = {
@@ -92,6 +94,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'chat',
     title: 'Chat',
     icon: 'i-lucide-message-square',
+    keywords: ['conversation', 'agent', 'message'],
     defaultSlot: 'center',
     singleton: true,
     closeable: false,
@@ -103,6 +106,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'explorer',
     title: 'Explorer',
     icon: 'i-lucide-folder-tree',
+    keywords: ['files', 'tree', 'folder', 'sidebar'],
     defaultSlot: 'left',
     minWidth: 160
   },
@@ -110,6 +114,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'terminal',
     title: 'Terminal',
     icon: 'i-lucide-terminal',
+    keywords: ['shell', 'console', 'pty'],
     defaultSlot: 'bottom',
     multiInstance: true,
     minHeight: 100
@@ -118,6 +123,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'agents',
     title: 'Agents',
     icon: 'i-lucide-bot',
+    keywords: ['subagents', 'swarm', 'orchestration'],
     defaultSlot: 'right',
     minWidth: 360
   },
@@ -125,6 +131,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'git',
     title: 'Git',
     icon: 'i-lucide-git-branch',
+    keywords: ['source control', 'scm', 'commit', 'branch'],
     defaultSlot: 'right',
     minWidth: 200
   },
@@ -132,6 +139,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'markdown',
     title: 'Markdown',
     icon: 'i-lucide-file-text',
+    keywords: ['notes', 'md', 'document'],
     defaultSlot: 'right',
     minWidth: 240
   },
@@ -139,6 +147,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'wiki',
     title: 'Wiki',
     icon: 'i-lucide-book-open-text',
+    keywords: ['docs', 'knowledge', 'notes'],
     defaultSlot: 'right',
     multiInstance: true,
     minWidth: 320
@@ -147,6 +156,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'editor',
     title: 'Editor',
     icon: 'i-lucide-code',
+    keywords: ['code', 'file'],
     defaultSlot: 'right',
     multiInstance: true,
     minWidth: 280
@@ -155,6 +165,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'preview',
     title: 'Preview',
     icon: 'i-lucide-monitor',
+    keywords: ['browser', 'web', 'app'],
     defaultSlot: 'right',
     minWidth: 280
   },
@@ -162,6 +173,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'media',
     title: 'Media',
     icon: 'i-lucide-image',
+    keywords: ['image', 'video', 'viewer'],
     defaultSlot: 'right',
     multiInstance: true,
     minWidth: 280
@@ -170,6 +182,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'artifact',
     title: 'Artifact',
     icon: 'i-lucide-shapes',
+    keywords: ['html', 'render', 'canvas'],
     defaultSlot: 'right',
     multiInstance: true,
     minWidth: 320
@@ -178,6 +191,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'insights',
     title: 'Insights',
     icon: 'i-lucide-zap',
+    keywords: ['devtools', 'network', 'console'],
     defaultSlot: 'right',
     minWidth: 200
   },
@@ -185,12 +199,14 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'wellbeing',
     title: 'Wellbeing',
     icon: 'i-lucide-heart-pulse',
+    keywords: ['breaks', 'health', 'timer'],
     defaultSlot: 'right'
   },
   settings: {
     id: 'settings',
     title: 'Settings',
     icon: 'i-lucide-settings',
+    keywords: ['preferences', 'config', 'options'],
     defaultSlot: 'right',
     singleton: true
   },
@@ -198,6 +214,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'kanban',
     title: 'Kanban',
     icon: 'i-lucide-layout-dashboard',
+    keywords: ['board', 'tasks', 'cards'],
     defaultSlot: 'right',
     singleton: true,
     minWidth: 480
@@ -206,6 +223,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'ouro',
     title: 'Ouro',
     icon: 'i-lucide-orbit',
+    keywords: ['loop', 'automation'],
     defaultSlot: 'right',
     singleton: true,
     minWidth: 420

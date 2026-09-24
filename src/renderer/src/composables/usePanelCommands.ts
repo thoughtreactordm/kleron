@@ -38,6 +38,8 @@ export function usePanelCommands(): void {
     registerAction(`panel:focus-${id}`, () => layoutStore.focusPanel(id))
   }
 
+  registerAction('panel:add-to-group', () => layoutStore.requestPanelPicker())
+
   // Terminal panel duplication
   registerAction('terminal:new-panel', () => layoutStore.addTerminalGroupPanel())
 

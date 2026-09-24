@@ -1,7 +1,10 @@
-import { reactive } from 'vue'
-import { dockviewApi, resolvePosition } from '@renderer/stores/layout'
+import { reactive, type Ref } from 'vue'
+import type { DockviewApi } from 'dockview-core'
+import { dockviewApi, useLayoutStore } from '@renderer/stores/layout'
 import { useAppStore } from '@renderer/stores/app'
 import { resolveProjectFilePath } from '@renderer/utils/resolveProjectFilePath'
+import { createProjectRecents } from '@renderer/composables/useProjectRecents'
+import { panelKind } from '@shared/panelId'
 
 /**
  * Media panel routing (WS9-3).
@@ -12,7 +15,9 @@ import { resolveProjectFilePath } from '@renderer/utils/resolveProjectFilePath'
  * format support is bounded by Electron/Chromium codecs, so playback failures
  * degrade to a graceful message in the panel rather than a blank pane.
  *
- * Rich controls (zoom, scrub, waveform) are the WS9-8 follow-on.
+ * A panel spawned empty (picker "New Media", or restored without a `path`)
+ * offers recent media and accepts an Explorer drop; the next Explorer open
+ * fills it in place rather than spawning another tab (WS9-14).
  */
 
 export type MediaKind = 'image' | 'audio' | 'video'
@@ -64,6 +69,13 @@ const MIME: Record<string, string> = {
 /** instanceId → loaded media entry. Module-scoped so opener and panel share it. */
 const entries = reactive(new Map<string, MediaEntry>())
 
+/** Absolute paths the media panels have shown, per project, newest first. */
+const mediaRecents = createProjectRecents('kleron-media-recents', 20)
+
+export function useMediaRecents(): Ref<string[]> {
+  return mediaRecents.use()
+}
+
 /** Classify a file extension as image/audio/video, or null if not media. */
 export function mediaKindForExt(ext: string): MediaKind | null {
   const e = ext.toLowerCase()
@@ -107,13 +119,13 @@ function mediaTabLabel(name: string): string {
 }
 
 /**
- * Read `resolved` into a fresh blob URL and store it under `instanceId`,
- * revoking any URL previously held by that instance. No-op for non-media paths.
+ * Read `resolved` into a fresh blob URL. Returns null for non-media paths; a
+ * read failure comes back as an entry carrying `error` rather than a throw.
  */
-async function loadInto(instanceId: string, resolved: string): Promise<void> {
+async function readMedia(resolved: string): Promise<MediaEntry | null> {
   const ext = resolved.split('.').pop()?.toLowerCase() ?? ''
   const kind = mediaKindForExt(ext)
-  if (!kind) return
+  if (!kind) return null
 
   let url: string | null = null
   let error: string | null = null
@@ -123,18 +135,97 @@ async function loadInto(instanceId: string, resolved: string): Promise<void> {
   } catch (e) {
     error = e instanceof Error ? e.message : 'Failed to read file'
   }
-
-  const prev = entries.get(instanceId)
-  if (prev?.url) URL.revokeObjectURL(prev.url)
-  entries.set(instanceId, { path: resolved, name: basename(resolved), kind, url, error })
+  return { path: resolved, name: basename(resolved), kind, url, error }
 }
 
-/** Pick the lowest unused `media-<n>` id, avoiding panels restored from layout. */
-function nextInstanceId(): string {
+/** Store `entry` under `instanceId`, revoking any URL that instance held. */
+function commit(instanceId: string, entry: MediaEntry): void {
+  const prev = entries.get(instanceId)
+  if (prev?.url) URL.revokeObjectURL(prev.url)
+  entries.set(instanceId, entry)
+}
+
+async function loadInto(instanceId: string, resolved: string): Promise<void> {
+  const entry = await readMedia(resolved)
+  if (entry) commit(instanceId, entry)
+}
+
+/** The instance already showing `resolved`, if any. */
+function instanceShowing(resolved: string): string | null {
+  for (const [id, entry] of entries) {
+    if (entry.path === resolved) return id
+  }
+  return null
+}
+
+/**
+ * Media panels with nothing bound — no live entry and no persisted `path` a
+ * restore would still hydrate. Most recently active first, so the active one
+ * wins when there are several.
+ */
+function emptyInstances(api: DockviewApi): string[] {
+  const mru = useLayoutStore().panelMru
+  const rank = (id: string): number => {
+    const i = mru.indexOf(id)
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i
+  }
+  return api.panels
+    .filter(
+      (p) => panelKind(p.id) === 'media' && !entries.has(p.id) && typeof p.params?.path !== 'string'
+    )
+    .map((p) => p.id)
+    .sort((a, b) => rank(a) - rank(b))
+}
+
+/**
+ * Load `resolved` into an existing panel and bind it there: title, persisted
+ * `path` (so layout restore rehydrates it) and focus. With `forgetOnError` a
+ * read failure leaves the panel as it was and drops the path from recents —
+ * the empty state's rows must not turn into error screens.
+ */
+async function fillInstance(
+  instanceId: string,
+  resolved: string,
+  forgetOnError: boolean
+): Promise<boolean> {
+  const panel = dockviewApi.value?.getPanel(instanceId)
+  if (!panel) return false
+  const entry = await readMedia(resolved)
+  if (!entry) return false
+  if (entry.error && forgetOnError) {
+    mediaRecents.forget(resolved)
+    return false
+  }
+  commit(instanceId, entry)
+  panel.api.updateParameters({ ...(panel.params ?? {}), path: resolved })
+  panel.api.setTitle(mediaTabLabel(entry.name))
+  panel.api.setActive()
+  if (!entry.error) mediaRecents.record(resolved)
+  return true
+}
+
+/**
+ * Open `filepath` in a specific media panel — the empty state's rows and drops
+ * onto the panel. A file already showing in another panel is focused there
+ * instead of being opened twice. Resolves false when nothing was opened.
+ */
+export async function openMediaIn(
+  instanceId: string,
+  filepath: string,
+  opts?: { forgetOnError?: boolean }
+): Promise<boolean> {
   const api = dockviewApi.value
-  let n = 1
-  while (api?.getPanel(`media-${n}`)) n++
-  return `media-${n}`
+  if (!api) return false
+  const resolved = resolveProjectFilePath(filepath, useAppStore().currentProject?.path)
+  if (!isMediaPath(resolved)) return false
+
+  const showing = instanceShowing(resolved)
+  if (showing === instanceId) return true
+  if (showing) {
+    api.getPanel(showing)?.api.setActive()
+    return true
+  }
+  return fillInstance(instanceId, resolved, opts?.forgetOnError ?? false)
 }
 
 /**
@@ -157,6 +248,7 @@ export function useMediaPanel(): {
   openMedia: (filepath: string) => Promise<void>
 } {
   const appStore = useAppStore()
+  const layout = useLayoutStore()
 
   async function openMedia(filepath: string): Promise<void> {
     const api = dockviewApi.value
@@ -166,23 +258,28 @@ export function useMediaPanel(): {
     if (!isMediaPath(resolved)) return
 
     // Reuse an existing tab for the same file.
-    for (const [id, entry] of entries) {
-      if (entry.path === resolved) {
-        api.getPanel(id)?.api.setActive()
-        return
-      }
+    const showing = instanceShowing(resolved)
+    if (showing) {
+      api.getPanel(showing)?.api.setActive()
+      return
     }
 
-    const instanceId = nextInstanceId()
-    api.addPanel({
-      id: instanceId,
-      component: 'mediaPanel',
+    // Fill an empty panel before spawning another tab.
+    const empty = emptyInstances(api)[0]
+    if (empty) {
+      await fillInstance(empty, resolved, false)
+      return
+    }
+
+    // Same spawn path as the picker's "New Media", so both agree on id
+    // numbering and params (`instanceId`, plus `path` here).
+    const instanceId = layout.addInstancePanel('media', {
       title: mediaTabLabel(basename(resolved)),
-      tabComponent: 'panelTab',
-      params: { path: resolved },
-      position: resolvePosition(api, 'right')
+      extraParams: { path: resolved }
     })
+    if (!instanceId) return
     await loadInto(instanceId, resolved)
+    if (!entries.get(instanceId)?.error) mediaRecents.record(resolved)
     api.getPanel(instanceId)?.api.setActive()
   }
 
