@@ -31,8 +31,8 @@ import {
   WIKI_READ,
   WIKI_SEARCH
 } from './toolCatalog'
-import { decideDelegateCommand } from './commandPolicy'
-import { parseDelegateId } from './delegateId'
+import { enforceDelegateCommand } from './commandPolicy'
+import { parseDelegateId, type DelegateBrand } from './delegateId'
 import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService'
 import { buildRouteRow, getBudgetState } from './routeLog'
 import { routeLogStore } from './routeLogDb'
@@ -121,7 +121,8 @@ function delegateAllowBash(): boolean {
 export function makeRunTool(
   cwd: string,
   signal: AbortSignal,
-  allowBash: boolean
+  allowBash: boolean,
+  brand: DelegateBrand
 ): (call: ToolCall) => Promise<ToolResult> {
   return async (call) => {
     const name = call.function.name
@@ -138,14 +139,10 @@ export function makeRunTool(
     // string reaches cmd.exe/sh intact (see `./commandPolicy`).
     if (name === BASH_TOOL) {
       const command = String(input.command ?? '')
-      const decision = decideDelegateCommand(command)
-      // Plain console on purpose: main's diagnostics tee already records these
-      // to `userData/logs/diagnostics.jsonl`, so every delegate shell decision
-      // is reviewable after the fact without a second logging path. Greppable
-      // by the `[delegate-policy]` prefix.
-      const line = `[delegate-policy] ${decision.allow ? 'allow' : 'refuse'} ${JSON.stringify(command)}`
-      if (decision.allow) console.info(line)
-      else console.warn(`${line} — ${decision.reason}`)
+      // The decision and its logging both live in `enforceDelegateCommand`
+      // now, so every runner (this dispatcher and Antigravity's) records the
+      // same `[delegate-policy]` line with its own brand tag.
+      const decision = enforceDelegateCommand(command, { brand })
       if (!decision.allow) return { content: decision.reason, isError: true }
     }
     try {
@@ -310,7 +307,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       preload,
       tools: buildDelegateTools(allowBash),
       useMarkers: capabilities.usesMarkerFallback,
-      runTool: makeRunTool(cwd, controller.signal, allowBash),
+      runTool: makeRunTool(cwd, controller.signal, allowBash, target.brand),
       allowBash,
       numCtx: target.brand === 'ollama' ? delegateNumCtx() : undefined,
       timeoutMs,

@@ -32,7 +32,7 @@ const { makeRunTool } = await import('../index')
 
 /** Invoke the delegate tool dispatcher with a `bash` call, allowBash on. */
 async function runBash(command: string): Promise<{ content: string; isError?: boolean }> {
-  const runTool = makeRunTool('/project', new AbortController().signal, true)
+  const runTool = makeRunTool('/project', new AbortController().signal, true, 'ollama')
   return runTool({
     id: 'call_1',
     type: 'function',
@@ -70,7 +70,7 @@ describe('makeRunTool — command policy enforcement', () => {
   })
 
   it('still refuses bash outright when the setting is off, before the policy runs', async () => {
-    const runTool = makeRunTool('/project', new AbortController().signal, false)
+    const runTool = makeRunTool('/project', new AbortController().signal, false, 'ollama')
     const result = await runTool({
       id: 'call_1',
       type: 'function',
@@ -82,7 +82,7 @@ describe('makeRunTool — command policy enforcement', () => {
   })
 
   it('leaves non-shell tools untouched by the policy', async () => {
-    const runTool = makeRunTool('/project', new AbortController().signal, true)
+    const runTool = makeRunTool('/project', new AbortController().signal, true, 'ollama')
     const result = await runTool({
       id: 'call_1',
       type: 'function',
@@ -93,7 +93,7 @@ describe('makeRunTool — command policy enforcement', () => {
   })
 
   it('refuses a bash call whose arguments are not valid JSON', async () => {
-    const runTool = makeRunTool('/project', new AbortController().signal, true)
+    const runTool = makeRunTool('/project', new AbortController().signal, true, 'ollama')
     const result = await runTool({
       id: 'call_1',
       type: 'function',
@@ -101,5 +101,16 @@ describe('makeRunTool — command policy enforcement', () => {
     })
     expect(result.isError).toBe(true)
     expect(dispatchToolCall).not.toHaveBeenCalled()
+  })
+
+  it('logs the brand tag when a bash call is refused', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await runBash('git push --force')
+      const lines = warnSpy.mock.calls.map((call) => String(call[0]))
+      expect(lines.some((line) => line.includes('brand=ollama'))).toBe(true)
+    } finally {
+      warnSpy.mockRestore()
+    }
   })
 })

@@ -2,8 +2,15 @@
 // tests that matter are the bypass attempts: every one of them starts with an
 // allowlisted phrase and would pass a naive prefix match.
 
-import { describe, expect, it } from 'vitest'
-import { decideDelegateCommand, DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../commandPolicy'
+import path from 'node:path'
+
+import { describe, expect, it, vi } from 'vitest'
+import {
+  decideDelegateCommand,
+  DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
+  enforceDelegateCommand,
+  isWithinProjectRoot
+} from '../commandPolicy'
 
 /** Assert a refusal and hand back the reason for message assertions. */
 function refusalFor(command: string): string {
@@ -178,5 +185,76 @@ describe('decideDelegateCommand — deny by default', () => {
       allow: true
     })
     expect(decideDelegateCommand('npm run lint', ['npm run seed:jumbo']).allow).toBe(false)
+  })
+})
+
+describe('isWithinProjectRoot', () => {
+  // Platform-neutral: `path.resolve` gives `C:\project` on win32 and
+  // `/project` on posix, so these assertions hold in CI on either OS.
+  const root = path.resolve('/project')
+  const outside = path.resolve('/elsewhere')
+
+  it('allows a relative child path', () => {
+    expect(isWithinProjectRoot(root, 'src/x')).toBe(true)
+  })
+
+  it.each(['.', ''])('treats %p as the root itself', (candidate) => {
+    expect(isWithinProjectRoot(root, candidate)).toBe(true)
+  })
+
+  it('refuses a bare ..', () => {
+    expect(isWithinProjectRoot(root, '..')).toBe(false)
+  })
+
+  it('refuses a relative path that escapes the root', () => {
+    expect(isWithinProjectRoot(root, '../sibling')).toBe(false)
+  })
+
+  it('refuses an absolute path outside the root', () => {
+    expect(isWithinProjectRoot(root, outside)).toBe(false)
+  })
+
+  it('allows an absolute path inside the root', () => {
+    expect(isWithinProjectRoot(root, path.join(root, 'src'))).toBe(true)
+  })
+
+  it.runIf(process.platform === 'win32')(
+    'allows a case-differing absolute path inside the root on win32',
+    () => {
+      expect(isWithinProjectRoot(root, path.join(root.toUpperCase(), 'src'))).toBe(true)
+    }
+  )
+})
+
+describe('enforceDelegateCommand', () => {
+  it('logs an allowed command via console.info with the brand tag', () => {
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const decision = enforceDelegateCommand('npm run lint', { brand: 'ollama' })
+      expect(decision).toEqual(decideDelegateCommand('npm run lint'))
+      expect(infoSpy).toHaveBeenCalledWith('[delegate-policy] allow brand=ollama "npm run lint"')
+      expect(warnSpy).not.toHaveBeenCalled()
+    } finally {
+      infoSpy.mockRestore()
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('logs a refused command via console.warn with the brand tag and reason', () => {
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const decision = enforceDelegateCommand('git status', { brand: 'antigravity' })
+      expect(decision).toEqual(decideDelegateCommand('git status'))
+      expect(warnSpy).toHaveBeenCalledTimes(1)
+      const line = warnSpy.mock.calls[0][0] as string
+      expect(line.startsWith('[delegate-policy] refuse brand=antigravity "git status"')).toBe(true)
+      expect(line).toContain(' — ')
+      expect(infoSpy).not.toHaveBeenCalled()
+    } finally {
+      infoSpy.mockRestore()
+      warnSpy.mockRestore()
+    }
   })
 })

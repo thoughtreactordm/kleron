@@ -22,6 +22,10 @@
 // and the hard tier holds no matter what the allowlist says. `./index` owns the
 // wiring — it enforces this in `makeRunTool`, beside `refuseDelegateTool`.
 
+import path from 'node:path'
+
+import type { DelegateBrand } from './delegateId'
+
 /** The verdict for one delegate shell command. */
 export type DelegateCommandDecision = { allow: true } | { allow: false; reason: string }
 
@@ -311,4 +315,46 @@ export function decideDelegateCommand(
 /** The "here is what you may run instead" tail shared by every refusal. */
 function allowedSuffix(allowlist: readonly string[]): string {
   return `Allowed commands: ${allowlist.join(', ')}.`
+}
+
+/** Which delegate runner is asking. Mirrors `DelegateBrand` in `./delegateId`. */
+export interface DelegateCommandContext {
+  brand: DelegateBrand
+}
+
+/**
+ * The single enforcement seam every runner calls: decides via
+ * `decideDelegateCommand` and records the decision to main's console, which
+ * the diagnostics tee persists to `userData/logs/diagnostics.jsonl`. Greppable
+ * by the `[delegate-policy]` prefix; `brand=` lets the review tooling split
+ * runners. Pure apart from the console call; no electron import.
+ */
+export function enforceDelegateCommand(
+  command: string,
+  ctx: DelegateCommandContext,
+  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+): DelegateCommandDecision {
+  const decision = decideDelegateCommand(command, allowlist)
+  const line = `[delegate-policy] ${decision.allow ? 'allow' : 'refuse'} brand=${ctx.brand} ${JSON.stringify(command)}`
+  if (decision.allow) console.info(line)
+  else console.warn(`${line} — ${decision.reason}`)
+  return decision
+}
+
+/**
+ * True when `candidate` (absolute or relative to `root`) resolves inside
+ * `root`. Case-insensitive on win32. Used to confine a runner-supplied
+ * working directory (Cascade's `run_command` takes its own `Cwd`), matching
+ * what `resolveInCwd` already does for delegate file writes.
+ */
+export function isWithinProjectRoot(root: string, candidate: string): boolean {
+  if (!candidate.trim()) return true
+  // Fold case before resolving on win32, where the filesystem is
+  // case-insensitive — a candidate that differs from `root` only in case
+  // (`C:\Proj` vs `c:\proj`) still resolves inside it.
+  const foldedRoot = process.platform === 'win32' ? root.toLowerCase() : root
+  const foldedCandidate = process.platform === 'win32' ? candidate.toLowerCase() : candidate
+  const abs = path.resolve(foldedRoot, foldedCandidate)
+  const rel = path.relative(foldedRoot, abs)
+  return !(rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel))
 }
