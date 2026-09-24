@@ -20,7 +20,8 @@
 // Mirrors `artifactNetworkPolicy.ts`: `decideDelegateCommand` is deliberately
 // pure so it can be unit-tested without electron (see [[vitest-no-electron-stub]]),
 // and the hard tier holds no matter what the allowlist says. `./index` owns the
-// wiring — it enforces this in `makeRunTool`, beside `refuseDelegateTool`.
+// wiring — it enforces this in `makeRunTool`, beside `refuseDelegateTool`. The
+// Antigravity runner enforces it too, in `policyShellInteractionHandler` (`./runners`).
 
 import path from 'node:path'
 
