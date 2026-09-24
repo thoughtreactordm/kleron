@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
+import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist'
 import { DEFAULT_ROUTER_CONFIDENCE_THRESHOLD } from '../delegate/route'
 import type { SettingMetadata } from './types'
 
@@ -1277,7 +1278,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Let delegates run shell commands (builds, tests, git) via the `bash` tool. Off → `bash` is refused with an explanatory message. Delegates can always read, create and edit files, but those are confined to the project root; a shell is not, which is why it is opt-in.',
+      "Let delegates run shell commands via the `bash` tool (or Cascade's native `run_command` for Antigravity delegates). Off → every command is refused with an explanatory message. On → commands are still governed by the delegate command policy: only the allowlist below, one plain command per call, no shell operators, no paths outside the project, and never git, rm, curl, interpreters or package installs. Delegates can always read, create and edit files, confined to the project root.",
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.commandAllowlist',
+    valueType: 'string[]',
+    default: [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST],
+    description:
+      'Commands a delegate shell may run, matched as a prefix at a token boundary (e.g. "npx vitest run" allows "npx vitest run src/foo.test.ts"). Tune this to your risk tolerance: add scripts delegates should be able to run, or remove the ones that rewrite files ("npm run format", "npx prettier --write"). The hard denials (git, gh, rm, curl, wget, node, python, shells, npm install and friends), the no-shell-operator rule and the in-project-path rule still apply on top of anything listed here, because they are what stop an allowlisted command from doing more than it says. An empty list allows nothing.',
     group: 'ai'
   },
   {

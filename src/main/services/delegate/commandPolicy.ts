@@ -25,7 +25,12 @@
 
 import path from 'node:path'
 
+import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../../../shared/delegate/commandAllowlist'
 import type { DelegateBrand } from './delegateId'
+
+// Re-exported so existing importers (and the tests) keep one source of truth;
+// the list itself lives in `shared/` because the settings layer needs it too.
+export { DEFAULT_DELEGATE_COMMAND_ALLOWLIST }
 
 /** The verdict for one delegate shell command. */
 export type DelegateCommandDecision = { allow: true } | { allow: false; reason: string }
@@ -172,39 +177,19 @@ const INLINE_CODE_FLAGS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The built-in allowlist: verify-and-report commands, which is all the delegate
- * workflow needs. Matched as a token-boundary prefix, so trailing paths and
- * flags are permitted — tier 1 has already guaranteed they cannot do anything
- * but name files.
- *
- * Deliberately absent: `npm test` and `npm run test` (vitest watch mode, which
- * never exits), and every `npm run build*` / `dev*` script (they spawn electron
- * and run `postinstall`).
- */
-export const DEFAULT_DELEGATE_COMMAND_ALLOWLIST: readonly string[] = [
-  'npm run lint',
-  'npm run format',
-  'npm run typecheck',
-  'npm run typecheck:node',
-  'npm run typecheck:web',
-  'npm run test:run',
-  'npm run audit:typography',
-  'npx vitest run',
-  'npx prettier --check',
-  'npx prettier --write',
-  'npx eslint',
-  'npx tsc --noEmit'
-]
-
-/**
  * One-paragraph statement of what the governed delegate shell permits. Shared
  * by the `bash` tool description and the delegate system prompt so the two
- * can never drift from each other or from the allowlist.
+ * can never drift from each other or from the allowlist in force. Takes the
+ * effective allowlist (the user's `agents.delegator.commandAllowlist`, or the
+ * default) so the model is told what it can actually run.
  */
-export function governedShellSummary(): string {
+export function governedShellSummary(
+  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+): string {
+  const list = allowlist.length ? allowlist.join(', ') : '(none — the allowlist is empty)'
   return (
     'You may run ONLY these allowlisted verification commands, one per call, in the ' +
-    `project directory: ${DEFAULT_DELEGATE_COMMAND_ALLOWLIST.join(', ')}. ` +
+    `project directory: ${list}. ` +
     'Everything else is refused, including git, gh, rm, curl, package installs, and any ' +
     'command that chains, pipes, redirects or substitutes (&&, ||, ;, |, $(...), backticks, >). ' +
     'Use relative forward-slash paths only: no `..`, no absolute paths. If a command is ' +

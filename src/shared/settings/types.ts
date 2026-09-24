@@ -453,6 +453,8 @@ export interface SettingsSchema {
   'agents.delegator.assertiveness': DelegatorAssertiveness
   /** Let delegates run shell commands (`bash`); off → refused. Writes/edits are always allowed, confined to the project root */
   'agents.delegator.allowBash': boolean
+  /** Commands a delegate shell may run (token-boundary prefixes). Hard denials (git, rm, curl, interpreters, package installs) and the no-metacharacter / in-project-path rules still apply on top */
+  'agents.delegator.commandAllowlist': string[]
   /** Auto-route `kleron_delegate` calls that omit `model` through the tier ladder (WS23-8) */
   'agents.delegator.router.enabled': boolean
   /** Ordered delegate ids per tier; `local` may only hold `ollama:*` */

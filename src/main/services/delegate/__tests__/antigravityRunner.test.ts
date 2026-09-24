@@ -286,6 +286,41 @@ describe('runAntigravityDelegate', () => {
       expect(protocolInstances[0].opts.interactionHandler).toBeTypeOf('function')
     })
 
+    it('honours a caller-supplied commandAllowlist (the user setting) instead of the default', async () => {
+      vi.spyOn(console, 'info').mockImplementation(() => {})
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      nextRunEvents.push(async function* () {
+        yield { type: 'complete', cursor: 0 }
+      })
+
+      await runAntigravityDelegate({
+        model: 'm',
+        prompt: 'x',
+        allowBash: true,
+        commandAllowlist: ['npm run audit:deps']
+      })
+
+      const handler = protocolInstances[0].opts.interactionHandler as CascadeInteractionHandler
+      const req = (target: string): CascadeInteractionRequest =>
+        ({
+          kind: 'permission',
+          requestedInteraction: { permission: { resource: { action: 'command', target } } },
+          step: { generic: { args: { CommandLine: target } } }
+        }) as unknown as CascadeInteractionRequest
+
+      // In the custom list → allowed.
+      expect(await handler(req('npm run audit:deps'))).toEqual({ permission: { allow: true } })
+      // In the built-in default but not the custom list → refused.
+      const refused = await handler(req('npm run lint'))
+      expect(refused).toMatchObject({ permission: { allow: false } })
+      // The system prompt advertises the custom list, not the default.
+      const runParams = protocolInstances[0].run.mock.calls[0][0] as CascadeTurnParams
+      expect(runParams.systemPrompt).toContain('npm run audit:deps')
+      expect(runParams.systemPrompt).not.toContain('npm run lint')
+      // Hard denials survive even a permissive custom list.
+      expect(await handler(req('git status'))).toMatchObject({ permission: { allow: false } })
+    })
+
     describe('allowBash:true — policy-governed handler', () => {
       // Platform-neutral, matching commandPolicy.test.ts's isWithinProjectRoot suite:
       // `path.resolve` gives `C:\project` on win32 and `/project` on posix, so the

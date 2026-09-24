@@ -21,7 +21,7 @@ import { CORE_TOOLS } from '../../adapters/http-agentic/tools/coreTools'
 import { MARKER_VERB_TO_TOOL } from '../../adapters/http-agentic/tools/markerVerbTools'
 import type { ToolDefinition } from '../../adapters/http-agentic/request'
 import type { MarkerVerb } from '../../../shared/adapters/markerGrammar'
-import { governedShellSummary } from './commandPolicy'
+import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST, governedShellSummary } from './commandPolicy'
 
 /** Delegate-private wiki tool names (read-only; not the kleron MCP registry). */
 export const WIKI_READ = 'wiki_read'
@@ -45,11 +45,11 @@ export const BASH_REFUSAL =
  * The delegate-facing `bash` description. The setting grants a *governed* shell,
  * not a general one, so the advertised contract names the allowlist up front.
  */
-function delegateBashDescription(): string {
+function delegateBashDescription(allowlist: readonly string[]): string {
   return (
     'Run ONE allowlisted verification command in the project directory and return its ' +
     'combined stdout/stderr and exit code. ' +
-    governedShellSummary()
+    governedShellSummary(allowlist)
   )
 }
 
@@ -64,7 +64,10 @@ function isDelegateTool(name: string, mutating: boolean, allowBash: boolean): bo
  * list_dir, grep), the confined write tools, `bash` when explicitly allowed, plus
  * wiki read/search.
  */
-export function buildDelegateTools(allowBash: boolean): ToolDefinition[] {
+export function buildDelegateTools(
+  allowBash: boolean,
+  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+): ToolDefinition[] {
   const tools: ToolDefinition[] = CORE_TOOLS.filter((t) =>
     isDelegateTool(t.name, t.mutating, allowBash)
   ).map((t) => ({
@@ -74,7 +77,7 @@ export function buildDelegateTools(allowBash: boolean): ToolDefinition[] {
       // The shared core description promises a general shell; for a delegate the
       // command still has to clear `./commandPolicy`, so advertise the real
       // contract rather than letting the model discover it through refusals.
-      description: t.name === BASH_TOOL ? delegateBashDescription() : t.description,
+      description: t.name === BASH_TOOL ? delegateBashDescription(allowlist) : t.description,
       parameters: t.parameters
     }
   }))

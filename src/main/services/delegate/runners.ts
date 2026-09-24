@@ -40,7 +40,12 @@ import { isToolRejection, providerErrorPayload } from '../../adapters/http-agent
 import { flattenToolHistory } from '../../adapters/http-agentic/request'
 import { coreMarkerGrammarLines } from '../../adapters/http-agentic/tools/markerVerbTools'
 import { resolveLoginShellPATH } from '../shells'
-import { enforceDelegateCommand, governedShellSummary, isWithinProjectRoot } from './commandPolicy'
+import {
+  DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
+  enforceDelegateCommand,
+  governedShellSummary,
+  isWithinProjectRoot
+} from './commandPolicy'
 import {
   claudeDelegatePermissionArgs,
   codexDelegateArgs,
@@ -124,14 +129,20 @@ export function preloadBudgetBytes(numCtx?: number): number {
  * Tool-less models (`useMarkers`) are also taught the core marker grammar — the
  * only way they can act.
  */
-export function delegateSystemPrompt(allowBash: boolean, useMarkers = false): string {
+export function delegateSystemPrompt(
+  allowBash: boolean,
+  useMarkers = false,
+  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+): string {
   const base =
     'You are a delegate sub-agent handling one bounded task for another agent. Use the ' +
     'tools to gather exactly what you need, then reply with a single concise, self-contained ' +
     'answer to the request. Do not ask clarifying questions — work with what is available. ' +
     'You may read, create and edit files, but only inside the project directory — paths ' +
     'outside it are rejected. ' +
-    (allowBash ? governedShellSummary() : 'You cannot run shell commands — do not attempt it.') +
+    (allowBash
+      ? governedShellSummary(allowlist)
+      : 'You cannot run shell commands — do not attempt it.') +
     ' When the task asks for a file to be written, write it and then report what you did ' +
     'rather than pasting the whole file back.'
   if (!useMarkers) return base
@@ -200,6 +211,8 @@ export interface KraDelegateParams {
   preload?: PreloadDoc[]
   /** Shell access granted (`agents.delegator.allowBash`) — reflected in the system prompt. */
   allowBash?: boolean
+  /** Effective command allowlist (`agents.delegator.commandAllowlist`); default when omitted. */
+  commandAllowlist?: readonly string[]
   temperature?: number
   numCtx?: number
   timeoutMs?: number
@@ -245,9 +258,10 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   params.signal?.addEventListener('abort', onExternalAbort, { once: true })
 
   const allowBash = params.allowBash === true
+  const commandAllowlist = params.commandAllowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
   let useMarkers = params.useMarkers === true
   const messages: ChatMessage[] = [
-    { role: 'system', content: delegateSystemPrompt(allowBash, useMarkers) }
+    { role: 'system', content: delegateSystemPrompt(allowBash, useMarkers, commandAllowlist) }
   ]
   const preloadBlock = formatPreload(params.preload, preloadBudgetBytes(params.numCtx))
   messages.push({ role: 'user', content: preloadBlock + params.prompt })
@@ -365,7 +379,10 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       if (useMarkers || controller.signal.aborted || !isToolRejection(err)) throw err
       useMarkers = true
       flattenToolHistory(messages)
-      messages[0] = { role: 'system', content: delegateSystemPrompt(allowBash, true) }
+      messages[0] = {
+        role: 'system',
+        content: delegateSystemPrompt(allowBash, true, commandAllowlist)
+      }
       outcome = await runLoop(loopArgs(true))
     }
     const text = lastAssistantText(messages)
@@ -857,6 +874,8 @@ export interface AntigravityDelegateParams {
    * (`enforceDelegateCommand`); when off, every command is denied outright.
    */
   allowBash?: boolean
+  /** Effective command allowlist (`agents.delegator.commandAllowlist`); default when omitted. */
+  commandAllowlist?: readonly string[]
   cwd?: string
   timeoutMs?: number
   signal?: AbortSignal
@@ -908,6 +927,7 @@ function readCommandLine(req: CascadeInteractionRequest): string | null {
 function policyShellInteractionHandler(opts: {
   allowBash: boolean
   cwd: string
+  allowlist: readonly string[]
 }): CascadeInteractionHandler {
   return async (req) => {
     if (req.kind !== 'permission') return null
@@ -943,7 +963,7 @@ function policyShellInteractionHandler(opts: {
       return { permission: { allow: false, userDenyInstruction: reason } }
     }
 
-    const decision = enforceDelegateCommand(command, { brand: 'antigravity' })
+    const decision = enforceDelegateCommand(command, { brand: 'antigravity' }, opts.allowlist)
     if (!decision.allow) {
       return { permission: { allow: false, userDenyInstruction: decision.reason } }
     }
@@ -995,6 +1015,7 @@ export async function runAntigravityDelegate(
   params.signal?.addEventListener('abort', onExternalAbort, { once: true })
 
   const allowBash = params.allowBash === true
+  const commandAllowlist = params.commandAllowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
   const cwd = params.cwd ?? process.cwd()
   let cascadeId: string | undefined
   let completed = false
@@ -1012,11 +1033,15 @@ export async function runAntigravityDelegate(
 
     const protocol = new AntigravityCascadeProtocol({
       cascadeClient: client,
-      interactionHandler: policyShellInteractionHandler({ allowBash, cwd })
+      interactionHandler: policyShellInteractionHandler({
+        allowBash,
+        cwd,
+        allowlist: commandAllowlist
+      })
     })
 
     const userMessage = formatPreload(params.preload) + params.prompt
-    const systemPrompt = delegateSystemPrompt(allowBash)
+    const systemPrompt = delegateSystemPrompt(allowBash, false, commandAllowlist)
 
     let text = ''
     let sawError: string | null = null
