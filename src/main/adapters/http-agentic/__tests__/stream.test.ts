@@ -110,6 +110,18 @@ describe('parseOllamaNdjsonChunk (native fallback)', () => {
     expect(b.done).toBe(true)
     expect(b.usage).toEqual({ inputTokens: 7, outputTokens: 3 })
   })
+
+  it('keeps thinking-model reasoning separate from the answer text', () => {
+    const state = createStreamState()
+    const delta = parseOllamaNdjsonChunk(
+      '{"message":{"content":"","thinking":"17*23 is "}}\n' +
+        '{"message":{"content":"","thinking":"391."}}\n' +
+        '{"message":{"content":"391"}}\n',
+      state
+    )
+    expect(delta.thinkingDelta).toBe('17*23 is 391.')
+    expect(delta.textDelta).toBe('391')
+  })
 })
 
 describe('buildChatBody', () => {

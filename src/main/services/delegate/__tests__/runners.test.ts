@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { OllamaProvider } from '../../../adapters/http-agentic/providers/ollama'
 import { OpenAiCompatProvider } from '../../../adapters/http-agentic/providers/openaiCompat'
 import { OpenRouterProvider } from '../../../adapters/http-agentic/providers/openrouter'
 import { VercelGatewayProvider } from '../../../adapters/http-agentic/providers/vercelGateway'
@@ -15,7 +16,14 @@ vi.mock('../../../adapters/antigravity/serverConfig', () => ({
   applyAntigravityServerConfig: vi.fn()
 }))
 
-import { delegateSystemPrompt, formatPreload, resolveTimeoutMs, runKraDelegate } from '../runners'
+import {
+  delegateSystemPrompt,
+  formatPreload,
+  preloadBudgetBytes,
+  requireAnswer,
+  resolveTimeoutMs,
+  runKraDelegate
+} from '../runners'
 
 /** A fetch that returns each queued SSE body once, in order. */
 function stubFetchSequence(bodies: string[]): void {
@@ -101,7 +109,7 @@ describe('runKraDelegate', () => {
     expect(result.text).toBe('')
   })
 
-  it('stops at the iteration cap and reports the limit marker as its text', async () => {
+  it('fails at the iteration cap instead of returning the limit marker as an answer', async () => {
     const toolTurn =
       'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","type":"function","function":{"name":"grep","arguments":"{}"}}]}}]}\n' +
       'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n'
@@ -116,8 +124,64 @@ describe('runKraDelegate', () => {
       maxIterations: 2
     })
 
-    expect(result.success).toBe(true)
-    expect(result.text).toMatch(/2-iteration tool limit/)
+    expect(result.success).toBe(false)
+    expect(result.error).toMatch(/2-iteration tool limit without a final answer/)
+    expect(result.text).toBe('')
+  })
+
+  it('fails an empty final answer so a routed job escalates', async () => {
+    stubFetchSequence(['data: {"choices":[{"delta":{"content":"   "}}]}\ndata: [DONE]\n'])
+    const result = await runKraDelegate({
+      provider,
+      model: 'm',
+      prompt: 'x',
+      tools: [],
+      runTool: async () => ({ content: '', isError: false })
+    })
+    expect(result.success).toBe(false)
+    expect(result.error).toBe('Delegate returned an empty answer.')
+  })
+
+  it('names reasoning-only output when an Ollama thinking model gives no reply', async () => {
+    stubFetchSequence([
+      '{"message":{"content":"","thinking":"Let me check the menus..."}}\n' +
+        '{"message":{"content":"","thinking":" wait, re-check."},"done":true,"prompt_eval_count":9,"eval_count":810}\n'
+    ])
+    const result = await runKraDelegate({
+      provider: new OllamaProvider('http://x'),
+      model: 'qwen3.5',
+      prompt: 'x',
+      tools: [],
+      runTool: async () => ({ content: '', isError: false })
+    })
+    expect(result.success).toBe(false)
+    expect(result.error).toMatch(/spent its output on reasoning \(41 chars of thinking/)
+    expect(result.outputTokens).toBe(810)
+  })
+
+  it('shrinks the preload to fit a fixed Ollama context window', async () => {
+    stubFetchSequence(['{"message":{"content":"ok"},"done":true}\n'])
+    const fetchMock = vi.mocked(fetch)
+    await runKraDelegate({
+      provider: new OllamaProvider('http://x'),
+      model: 'gemma4',
+      prompt: 'digest',
+      preload: [
+        { label: 'a.ts', content: 'a'.repeat(20_000) },
+        { label: 'b.ts', content: 'b'.repeat(20_000) }
+      ],
+      tools: [],
+      runTool: async () => ({ content: '', isError: false }),
+      numCtx: 16_384 // (16384 − 8192) × 3 = 24 576-byte budget
+    })
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as {
+      messages: Array<{ role: string; content: string }>
+      options: { num_ctx: number }
+    }
+    const user = body.messages.find((m) => m.role === 'user')!.content
+    expect(body.options.num_ctx).toBe(16_384)
+    expect(user).toContain('…(truncated)') // b.ts cut to what fits
+    expect(user.length).toBeLessThan(26_000)
   })
 
   it('fails cleanly when the external signal is already aborted', async () => {
@@ -196,8 +260,47 @@ describe('formatPreload', () => {
       ],
       100
     )
-    expect(out).toContain('first')
-    expect(out).not.toContain('second')
+    expect(out).toContain('--- first ---')
+    expect(out).not.toContain('--- second ---')
+    expect(out).not.toContain('y'.repeat(10))
+    // Named, so the delegate can fetch it with its tools instead of working blind.
+    expect(out).toMatch(/Not preloaded .*: second\)/)
+  })
+
+  it('names every doc when none fit at all', () => {
+    const out = formatPreload([{ label: 'a.ts', content: 'x' }], 0)
+    expect(out).not.toContain('Reference material')
+    expect(out).toMatch(/Not preloaded .*: a\.ts\)/)
+  })
+})
+
+describe('preloadBudgetBytes', () => {
+  it('keeps the flat cap when the context window is unknown', () => {
+    expect(preloadBudgetBytes(undefined)).toBe(200_000)
+    expect(preloadBudgetBytes(0)).toBe(200_000)
+  })
+
+  it('fits the budget inside a fixed window, net of the reserve', () => {
+    expect(preloadBudgetBytes(32_768)).toBe((32_768 - 8192) * 3)
+    expect(preloadBudgetBytes(4096)).toBe(0)
+    expect(preloadBudgetBytes(262_144)).toBe(200_000) // never above the flat cap
+  })
+})
+
+describe('requireAnswer', () => {
+  const base = { model: 'claude:haiku', durationMs: 1 }
+
+  it('fails an empty or whitespace-only success', () => {
+    const out = requireAnswer({ ...base, success: true, text: ' \n' })
+    expect(out.success).toBe(false)
+    expect(out.error).toBe('Delegate returned an empty answer.')
+  })
+
+  it('passes real answers and existing failures through untouched', () => {
+    const ok = { ...base, success: true, text: 'done' }
+    const failed = { ...base, success: false, text: '', error: 'timed out' }
+    expect(requireAnswer(ok)).toBe(ok)
+    expect(requireAnswer(failed)).toBe(failed)
   })
 })
 

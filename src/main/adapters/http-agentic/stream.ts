@@ -23,6 +23,11 @@ export interface TurnUsage {
 export interface NormalizedDelta {
   /** Assistant text appended this chunk. */
   textDelta?: string
+  /**
+   * Reasoning appended this chunk (Ollama-native `message.thinking`). Thinking
+   * models stream it separately from the answer; it never enters history.
+   */
+  thinkingDelta?: string
   /** Fully-assembled tool calls — emitted on the chunk that ends the turn. */
   toolCalls?: ToolCall[]
   /** Usage totals, present on the terminal chunk. */
@@ -67,7 +72,7 @@ interface OllamaNativeToolCall {
 }
 
 interface OllamaNdjsonChunk {
-  message?: { content?: string; tool_calls?: OllamaNativeToolCall[] }
+  message?: { content?: string; thinking?: string; tool_calls?: OllamaNativeToolCall[] }
   done?: boolean
   prompt_eval_count?: number
   eval_count?: number
@@ -75,6 +80,9 @@ interface OllamaNdjsonChunk {
 
 function append(merged: NormalizedDelta, part: NormalizedDelta): void {
   if (part.textDelta) merged.textDelta = (merged.textDelta ?? '') + part.textDelta
+  if (part.thinkingDelta) {
+    merged.thinkingDelta = (merged.thinkingDelta ?? '') + part.thinkingDelta
+  }
   if (part.usage) merged.usage = { ...merged.usage, ...part.usage }
   if (part.toolCalls) merged.toolCalls = [...(merged.toolCalls ?? []), ...part.toolCalls]
   if (part.done) merged.done = true
@@ -181,6 +189,8 @@ export function parseOllamaNdjsonChunk(raw: string, state: StreamState): Normali
     }
     const content = obj.message?.content
     if (typeof content === 'string' && content) append(merged, { textDelta: content })
+    const thinking = obj.message?.thinking
+    if (typeof thinking === 'string' && thinking) append(merged, { thinkingDelta: thinking })
     // Ollama-native returns complete tool_calls in one message (no fragments)
     // with object-valued arguments and no id — normalize to the OpenAI shape.
     const nativeCalls = obj.message?.tool_calls

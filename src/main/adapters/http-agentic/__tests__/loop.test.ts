@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { runLoop } from '../loop'
+import { runLoop, type LoopOutcome } from '../loop'
 import { OpenAiCompatProvider } from '../providers/openaiCompat'
 import type { ChatMessage, ToolCall, ToolDefinition } from '../request'
 import type { ProviderHttpError } from '../providerErrors'
@@ -258,7 +258,7 @@ describe('runLoop tool-rejection reroute', () => {
     }
   }
 
-  const run = (p: OpenAiCompatProvider, messages: ChatMessage[]): Promise<void> =>
+  const run = (p: OpenAiCompatProvider, messages: ChatMessage[]): Promise<LoopOutcome> =>
     runLoop({
       provider: p,
       model: 'm',

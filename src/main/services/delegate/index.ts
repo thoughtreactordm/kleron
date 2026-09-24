@@ -54,6 +54,7 @@ import {
   runCursorDelegate,
   runKraDelegate,
   runAntigravityDelegate,
+  requireAnswer,
   type DelegateRunResult,
   type PreloadDoc
 } from './runners'
@@ -235,25 +236,31 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     timeoutMs,
     signal: opts.signal
   }
+  // One-shot CLIs: an empty "success" is failed here so it escalates; the KRA
+  // runner applies the same rule itself (with a reason — thinking, tool limit).
   if (target.brand === 'claude') {
-    return runClaudeDelegate(oneShot)
+    return requireAnswer(await runClaudeDelegate(oneShot))
   } else if (target.brand === 'codex') {
-    return runCodexDelegate(oneShot)
+    return requireAnswer(await runCodexDelegate(oneShot))
   } else if (target.brand === 'cursor') {
-    return runCursorDelegate({
-      ...oneShot,
-      configDir: join(app.getPath('userData'), 'cursor-delegate')
-    })
+    return requireAnswer(
+      await runCursorDelegate({
+        ...oneShot,
+        configDir: join(app.getPath('userData'), 'cursor-delegate')
+      })
+    )
   } else if (target.brand === 'antigravity') {
-    return runAntigravityDelegate({
-      model: target.model,
-      prompt: opts.prompt,
-      preload,
-      allowBash,
-      cwd,
-      timeoutMs,
-      signal: opts.signal
-    })
+    return requireAnswer(
+      await runAntigravityDelegate({
+        model: target.model,
+        prompt: opts.prompt,
+        preload,
+        allowBash,
+        cwd,
+        timeoutMs,
+        signal: opts.signal
+      })
+    )
   }
 
   // HTTP-agentic brands. A missing key throws here and surfaces as a failed result.

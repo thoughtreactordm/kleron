@@ -29,7 +29,12 @@ import {
   type CascadeInteractionHandler
 } from '../../adapters/antigravity/AntigravityCascadeProtocol'
 import { applyAntigravityServerConfig } from '../../adapters/antigravity/serverConfig'
-import { runLoop, type RunLoopArgs, type TurnEmitter } from '../../adapters/http-agentic/loop'
+import {
+  runLoop,
+  type LoopOutcome,
+  type RunLoopArgs,
+  type TurnEmitter
+} from '../../adapters/http-agentic/loop'
 import { isToolRejection, providerErrorPayload } from '../../adapters/http-agentic/providerErrors'
 import { flattenToolHistory } from '../../adapters/http-agentic/request'
 import { coreMarkerGrammarLines } from '../../adapters/http-agentic/tools/markerVerbTools'
@@ -91,6 +96,26 @@ export const DELEGATE_DEFAULTS = {
 } as const
 
 /**
+ * Tokens of a fixed context window held back from the preload for the system
+ * prompt, tool catalog, a few tool turns and the answer itself.
+ */
+const PRELOAD_RESERVE_TOKENS = 8192
+/** Conservative bytes-per-token for code/markdown (real ratio ≈ 3.5–4), so we undershoot. */
+const PRELOAD_BYTES_PER_TOKEN = 3
+
+/**
+ * The preload byte budget for a run. With a fixed context window (Ollama
+ * `num_ctx`) an over-budget prompt isn't rejected — Ollama silently drops its
+ * FRONT, which is exactly where the system prompt and preload sit. So the budget
+ * shrinks to what fits; `formatPreload` then truncates and names what it dropped.
+ */
+export function preloadBudgetBytes(numCtx?: number): number {
+  if (typeof numCtx !== 'number' || numCtx <= 0) return DELEGATE_DEFAULTS.maxPreloadBytes
+  const fits = (numCtx - PRELOAD_RESERVE_TOKENS) * PRELOAD_BYTES_PER_TOKEN
+  return Math.max(0, Math.min(DELEGATE_DEFAULTS.maxPreloadBytes, fits))
+}
+
+/**
  * The delegate's system prompt. It may read and it may write/edit files inside the
  * project root; shell access rides `allowBash` (off by default), so the prompt says
  * so explicitly rather than letting the model burn iterations on a refused `bash`.
@@ -116,7 +141,9 @@ export function delegateSystemPrompt(allowBash: boolean, useMarkers = false): st
 /**
  * Format preloaded docs into one leading context block, capped at
  * `maxPreloadBytes` total (later docs are dropped / truncated once the budget is
- * spent). Returns '' when there is nothing to preload. Pure — shared by both runners.
+ * spent). Dropped docs are named so the delegate can read them with its tools
+ * instead of silently working without them. Returns '' when there is nothing to
+ * preload. Pure — shared by both runners.
  */
 export function formatPreload(
   docs: PreloadDoc[] | undefined,
@@ -124,19 +151,26 @@ export function formatPreload(
 ): string {
   if (!docs || docs.length === 0) return ''
   const parts: string[] = []
+  const dropped: string[] = []
   let budget = maxBytes
   for (const doc of docs) {
-    if (budget <= 0) break
     const head = `--- ${doc.label} ---\n`
     const room = budget - head.length
-    if (room <= 0) break
+    if (room <= 0) {
+      dropped.push(doc.label)
+      continue
+    }
     const body =
       doc.content.length > room ? doc.content.slice(0, room) + '\n…(truncated)' : doc.content
     parts.push(head + body)
     budget -= head.length + body.length
   }
-  if (parts.length === 0) return ''
-  return 'Reference material for the task below:\n\n' + parts.join('\n\n') + '\n\n'
+  const omitted =
+    dropped.length > 0
+      ? `(Not preloaded — over the context budget; read them with your tools if needed: ${dropped.join(', ')})\n\n`
+      : ''
+  if (parts.length === 0) return omitted
+  return 'Reference material for the task below:\n\n' + parts.join('\n\n') + '\n\n' + omitted
 }
 
 /** Clamp a caller-requested timeout to the [0, cap] range, falling back to the default. */
@@ -215,7 +249,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   const messages: ChatMessage[] = [
     { role: 'system', content: delegateSystemPrompt(allowBash, useMarkers) }
   ]
-  const preloadBlock = formatPreload(params.preload)
+  const preloadBlock = formatPreload(params.preload, preloadBudgetBytes(params.numCtx))
   messages.push({ role: 'user', content: preloadBlock + params.prompt })
 
   let inputTokens = 0
@@ -322,8 +356,9 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
 
   const startedAt = Date.now()
   try {
+    let outcome: LoopOutcome
     try {
-      await runLoop(loopArgs(useMarkers))
+      outcome = await runLoop(loopArgs(useMarkers))
     } catch (err) {
       // The catalog advertised tools but the upstream refused them (and the
       // provider couldn't reroute): continue on the marker grammar, as chat does.
@@ -331,17 +366,21 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       useMarkers = true
       flattenToolHistory(messages)
       messages[0] = { role: 'system', content: delegateSystemPrompt(allowBash, true) }
-      await runLoop(loopArgs(true))
+      outcome = await runLoop(loopArgs(true))
     }
     const text = lastAssistantText(messages)
+    // A loop that ends without a usable answer is a FAILED run, so a routed job
+    // escalates instead of handing the caller an empty or placeholder "result".
+    const unanswered = unansweredReason(outcome, text)
     return {
-      success: true,
-      text,
+      success: unanswered === undefined,
+      text: unanswered === undefined ? text : '',
       model: params.model,
       inputTokens,
       outputTokens,
       ...(costUsd !== undefined && { costUsd }),
-      durationMs: Date.now() - startedAt
+      durationMs: Date.now() - startedAt,
+      ...(unanswered !== undefined && { error: unanswered })
     }
   } catch (err) {
     const error = timedOut
@@ -371,6 +410,31 @@ function lastAssistantText(messages: ChatMessage[]): string {
     if (messages[i].role === 'assistant') return messages[i].content.trim()
   }
   return ''
+}
+
+/**
+ * Why a completed loop produced no usable answer, or undefined when it did. The
+ * thinking case is the common local-model one: Ollama thinking models stream
+ * their reasoning into a separate field and can end the turn with no reply.
+ */
+function unansweredReason(outcome: LoopOutcome, text: string): string | undefined {
+  if (outcome.stop === 'iteration-limit') {
+    return `Delegate hit the ${outcome.maxIterations}-iteration tool limit without a final answer.`
+  }
+  if (text.length > 0) return undefined
+  if (outcome.finalThinkingChars > 0) {
+    return `Delegate returned no answer: the model spent its output on reasoning (${outcome.finalThinkingChars} chars of thinking, empty reply).`
+  }
+  return 'Delegate returned an empty answer.'
+}
+
+/**
+ * The same no-answer rule for the one-shot CLI runners: a "successful" run with
+ * nothing to show fails, so it escalates like any other failed delegate.
+ */
+export function requireAnswer(result: DelegateRunResult): DelegateRunResult {
+  if (!result.success || result.text.trim().length > 0) return result
+  return { ...result, success: false, error: 'Delegate returned an empty answer.' }
 }
 
 // ── One-shot CLI runners (Claude, Codex, Cursor) ─────────────────────────────
