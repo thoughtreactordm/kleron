@@ -155,12 +155,11 @@ const BASH_TOOL_CLI = 'Bash'
  * allowlist still applies. So withholding the shell needs the deny side:
  * `--disallowedTools Bash` removes the tool outright.
  *
- * That same additivity is why `./commandPolicy` does NOT reach this brand: a
- * scoped `Bash(npm run lint:*)` pattern would not subtract anything the user's
- * own Claude settings already permit, so it would only look like a restriction.
- * With `allowBash` on, a `claude` delegate's shell is governed by the user's
- * Claude permissions; the command policy governs `ollama` and `antigravity`,
- * which run through Kleron's own in-process `bash` tool.
+ * That same additivity is why the command policy is NOT expressed as scoped
+ * `Bash(npm run lint:*)` patterns here: they would not subtract anything the
+ * user's own Claude settings already permit. With `allowBash` on, `Bash` is
+ * pre-approved and each command is instead gated by the `PreToolUse` hook from
+ * `CLAUDE_ADAPTER.shellGate` (see `./shellGate`), whose deny beats any allow.
  */
 export function claudeDelegatePermissionArgs(allowBash: boolean): string[] {
   const allowed = allowBash ? [...CLAUDE_ALLOWED_TOOLS, BASH_TOOL_CLI] : CLAUDE_ALLOWED_TOOLS
@@ -185,7 +184,12 @@ export function claudeDelegatePermissionArgs(allowBash: boolean): string[] {
  * - `--ephemeral` keeps one-shots out of the user's Codex session history.
  * - The prompt (preload included) comes in on stdin (`-`).
  */
-export function codexDelegateArgs(model: string, allowBash: boolean, cwd?: string): string[] {
+export function codexDelegateArgs(
+  model: string,
+  allowBash: boolean,
+  cwd?: string,
+  hookArgs: readonly string[] = []
+): string[] {
   const args = [
     'exec',
     '--json',
@@ -207,6 +211,8 @@ export function codexDelegateArgs(model: string, allowBash: boolean, cwd?: strin
     model
   ]
   if (!allowBash) args.push('--disable', 'shell_tool', '--disable', 'unified_exec')
+  // The shell-gate hook (`adapter.shellGate`), before the stdin `-` marker.
+  args.push(...hookArgs)
   if (cwd) args.push('-C', cwd)
   args.push('-')
   return args

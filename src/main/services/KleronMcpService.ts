@@ -37,6 +37,15 @@ import {
 import type { ToolResult } from '../adapters/http-agentic/tools/coreTools'
 
 const MCP_PATH_PREFIX = '/mcp/'
+/**
+ * Plain-HTTP gate route (not MCP): a CLI hook script POSTs its hook payload and
+ * prints the reply. Token-scoped like `/mcp/`, but owned by whoever opened it
+ * (`openGate`), not by a conversation binding.
+ */
+const GATE_PATH_PREFIX = '/gate/'
+
+/** Answers one gate POST: the parsed JSON body in, the response body out. */
+export type GateHandler = (payload: unknown) => string
 /** Buffered synthetic events older than this are dropped at bind time. */
 const BIND_BUFFER_MAX_AGE_MS = 10_000
 
@@ -109,6 +118,24 @@ export class KleronMcpService {
   private port = 0
   private starting: Promise<number> | null = null
   private bindings = new Map<string, McpSessionBinding>()
+  private gates = new Map<string, GateHandler>()
+
+  // ── Gates ─────────────────────────────────────────────────────────────────
+
+  /**
+   * Open a token-scoped gate route answered by `handler` — how a CLI hook
+   * reaches a decision made in main (delegate shell policy). `close` revokes
+   * it; a POST to a closed gate gets a 401, which the hook treats as a refusal.
+   */
+  async openGate(handler: GateHandler): Promise<{ url: string; close(): void }> {
+    const port = await this.ensureServer()
+    const token = randomUUID()
+    this.gates.set(token, handler)
+    return {
+      url: `http://127.0.0.1:${port}${GATE_PATH_PREFIX}${token}`,
+      close: () => void this.gates.delete(token)
+    }
+  }
 
   // ── Session lifecycle ─────────────────────────────────────────────────────
 
@@ -206,6 +233,7 @@ export class KleronMcpService {
 
   async stopAll(): Promise<void> {
     for (const token of [...this.bindings.keys()]) this.revoke(token)
+    this.gates.clear()
     kleronMcpInteractionBroker.cancelAll()
     const server = this.server
     this.server = null
@@ -257,6 +285,20 @@ export class KleronMcpService {
   private async handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       const url = new URL(req.url ?? '/', `http://127.0.0.1:${this.port}`)
+      if (url.pathname.startsWith(GATE_PATH_PREFIX)) {
+        const handler = this.gates.get(url.pathname.slice(GATE_PATH_PREFIX.length))
+        if (!handler) {
+          res.writeHead(401).end()
+          return
+        }
+        if (req.method !== 'POST') {
+          res.writeHead(405, { Allow: 'POST' }).end()
+          return
+        }
+        const reply = handler(await this.readJsonBody(req))
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(reply)
+        return
+      }
       if (!url.pathname.startsWith(MCP_PATH_PREFIX)) {
         res.writeHead(404).end()
         return

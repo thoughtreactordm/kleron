@@ -10,8 +10,9 @@
 // clamp (WS23-9).
 
 import { app } from 'electron'
+import { spawn } from 'child_process'
 import { promises as fs } from 'fs'
-import { isAbsolute, join, relative, resolve, sep } from 'path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'path'
 import { ulid } from 'ulid'
 import { settingsService } from '../SettingsService'
 import { getCurrentProjectPath } from '../projectState'
@@ -31,12 +32,22 @@ import {
   WIKI_READ,
   WIKI_SEARCH
 } from './toolCatalog'
-import {
-  DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
-  DELEGATE_SHELL_ENV,
-  enforceDelegateCommand
-} from './commandPolicy'
+import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST, DELEGATE_SHELL_ENV } from './commandPolicy'
 import { normalizeCommandAllowlist } from '../../../shared/delegate/commandAllowlist'
+import { getAdapter } from '../../../shared/adapters'
+import {
+  adapterBrandOf,
+  answerShellHook,
+  gateShellCommand,
+  SHELL_GATE_URL_ENV,
+  shellHookCommand,
+  shellHookRefusal,
+  shellHookScriptSource,
+  type ShellHookWire
+} from './shellGate'
+// Cycle-safe: KleronMcpService → kleronTools → this module, but both sides
+// only touch the other's exports inside functions, never at module load.
+import { kleronMcpService } from '../KleronMcpService'
 import { parseDelegateId, type DelegateBrand } from './delegateId'
 import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService'
 import { buildRouteRow, getBudgetState } from './routeLog'
@@ -68,7 +79,8 @@ import {
   runAntigravityDelegate,
   requireAnswer,
   type DelegateRunResult,
-  type PreloadDoc
+  type PreloadDoc,
+  type ShellHookSpawn
 } from './runners'
 
 export type { DelegateRunResult } from './runners'
@@ -163,10 +175,9 @@ export function makeRunTool(
     // string reaches cmd.exe/sh intact (see `./commandPolicy`).
     if (name === BASH_TOOL) {
       const command = String(input.command ?? '')
-      // The decision and its logging both live in `enforceDelegateCommand`
-      // now, so every runner (this dispatcher and Antigravity's) records the
-      // same `[delegate-policy]` line with its own brand tag.
-      const decision = enforceDelegateCommand(command, { brand }, allowlist)
+      // This is the HTTP runner's `in-process` shell gate: the same decision
+      // (and `[delegate-policy]` line) Antigravity and the CLI hooks reach.
+      const decision = gateShellCommand({ command }, { brand, root: cwd, allowlist })
       if (!decision.allow) return { content: decision.reason, isError: true }
     }
     try {
@@ -186,6 +197,96 @@ export function makeRunTool(
       return { content: err instanceof Error ? err.message : String(err), isError: true }
     }
     return dispatchToolCall(name, input, { cwd, signal, env: { ...DELEGATE_SHELL_ENV } })
+  }
+}
+
+/** A CLI delegate's shell-gate hook, attached for one spawn. */
+interface OpenShellHook extends ShellHookSpawn {
+  close(): Promise<void>
+}
+
+/**
+ * Run the hook command once, through a shell, with no gate URL: a working hook
+ * prints the wire's refusal. This matters because a hook that cannot start
+ * (bad quoting, a runtime that refuses `ELECTRON_RUN_AS_NODE`) exits non-zero,
+ * and the CLIs treat that as a non-blocking error — the command would run
+ * ungated. Proving the chain first makes that failure a refused run instead.
+ */
+function preflightShellHook(
+  command: string,
+  wire: ShellHookWire,
+  env: Record<string, string>
+): Promise<void> {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(command, { shell: true, env: { ...process.env, ...env }, timeout: 15_000 })
+    let out = ''
+    child.stdout?.on('data', (c: Buffer) => (out += c.toString('utf8')))
+    child.on('error', reject)
+    child.on('close', (code) => {
+      if (out === shellHookRefusal(wire)) resolvePromise()
+      else
+        reject(
+          new Error(`hook preflight failed (exit ${code}): ${out.slice(0, 200) || '(no output)'}`)
+        )
+    })
+    child.stdin?.on('error', () => {})
+    child.stdin?.end('{}')
+  })
+}
+
+/**
+ * Attach the brand's shell gate (`adapter.shellGate`) to one CLI delegate
+ * spawn: open a gate route that answers with `answerShellHook`, write the hook
+ * script plus the recipe's files into a per-run directory, prove the hook runs,
+ * and return the argv/env that register it. Null for an `in-process` brand,
+ * which gates itself. Throws when the gate cannot be set up, so the caller
+ * refuses the run rather than spawning an ungated shell.
+ */
+async function openShellHook(
+  brand: DelegateBrand,
+  cwd: string,
+  allowlist: readonly string[]
+): Promise<OpenShellHook | null> {
+  const agent = adapterBrandOf(brand)
+  if (!agent) throw new Error(`no adapter declares a shell gate for '${brand}'`)
+  const recipe = getAdapter(agent).shellGate
+  if (recipe.wire === 'in-process') return null
+  const wire = recipe.wire
+
+  const gate = await kleronMcpService.openGate((payload) =>
+    answerShellHook(wire, payload, { brand, root: cwd, allowlist })
+  )
+  const hookDir = join(app.getPath('userData'), 'delegate-gate', ulid())
+  const close = async (): Promise<void> => {
+    gate.close()
+    await fs.rm(hookDir, { recursive: true, force: true })
+  }
+  try {
+    // Per run, not shared: a concurrent run rewriting a shared script could
+    // let a hook read it half-written, and a crashed hook fails open.
+    const scriptPath = join(hookDir, 'shell-gate.cjs')
+    await fs.mkdir(hookDir, { recursive: true })
+    await fs.writeFile(scriptPath, shellHookScriptSource(), 'utf-8')
+    const hook = { command: shellHookCommand(process.execPath, scriptPath, wire), hookDir }
+    for (const [rel, content] of Object.entries(recipe.buildFiles?.(hook) ?? {})) {
+      const file = join(hookDir, rel)
+      await fs.mkdir(dirname(file), { recursive: true })
+      await fs.writeFile(file, content, 'utf-8')
+    }
+    // Hooks inherit the CLI's env. ELECTRON_RUN_AS_NODE lets Electron's own
+    // binary run the script; it reaches the delegate's shell too, which is
+    // harmless while the allowlist admits no Electron launch (`npm run dev`
+    // and `npm run build` are hard-denied).
+    const runtimeEnv = { ELECTRON_RUN_AS_NODE: '1' }
+    await preflightShellHook(hook.command, wire, runtimeEnv)
+    return {
+      args: recipe.buildArgs?.(hook) ?? [],
+      env: { ...runtimeEnv, [SHELL_GATE_URL_ENV]: gate.url },
+      close
+    }
+  } catch (err) {
+    await close()
+    throw err
   }
 }
 
@@ -286,17 +387,33 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   }
   // One-shot CLIs: an empty "success" is failed here so it escalates; the KRA
   // runner applies the same rule itself (with a reason — thinking, tool limit).
-  if (target.brand === 'claude') {
-    return requireAnswer(await runClaudeDelegate(oneShot))
-  } else if (target.brand === 'codex') {
-    return requireAnswer(await runCodexDelegate(oneShot))
-  } else if (target.brand === 'cursor') {
-    return requireAnswer(
-      await runCursorDelegate({
-        ...oneShot,
-        configDir: join(app.getPath('userData'), 'cursor-delegate')
-      })
-    )
+  if (target.brand === 'claude' || target.brand === 'codex' || target.brand === 'cursor') {
+    // With the shell on, every command goes through the brand's hook; a gate
+    // that cannot be attached refuses the run rather than spawn an open shell.
+    let hook: OpenShellHook | null = null
+    if (allowBash) {
+      try {
+        hook = await openShellHook(target.brand, cwd, commandAllowlist)
+      } catch (err) {
+        return fail(
+          `Refusing to run the ${target.brand} delegate with shell access: its command gate ` +
+            `could not be attached (${err instanceof Error ? err.message : String(err)}).`
+        )
+      }
+    }
+    const params = { ...oneShot, shellHook: hook ?? undefined }
+    try {
+      if (target.brand === 'claude') return requireAnswer(await runClaudeDelegate(params))
+      if (target.brand === 'codex') return requireAnswer(await runCodexDelegate(params))
+      return requireAnswer(
+        await runCursorDelegate({
+          ...params,
+          configDir: join(app.getPath('userData'), 'cursor-delegate')
+        })
+      )
+    } finally {
+      await hook?.close()
+    }
   } else if (target.brand === 'antigravity') {
     return requireAnswer(
       await runAntigravityDelegate({

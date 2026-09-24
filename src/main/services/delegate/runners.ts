@@ -43,10 +43,9 @@ import { resolveLoginShellPATH } from '../shells'
 import {
   DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
   DELEGATE_SHELL_ENV,
-  enforceDelegateCommand,
-  governedShellSummary,
-  isWithinProjectRoot
+  governedShellSummary
 } from './commandPolicy'
+import { gateShellCommand } from './shellGate'
 import {
   claudeDelegatePermissionArgs,
   codexDelegateArgs,
@@ -594,6 +593,17 @@ export interface OneShotDelegateParams {
   cwd?: string
   timeoutMs?: number
   signal?: AbortSignal
+  /**
+   * The brand's pre-shell hook for this spawn (`adapter.shellGate`), opened by
+   * `./index` when `allowBash` is on. Without it the CLI's shell is ungated.
+   */
+  shellHook?: ShellHookSpawn
+}
+
+/** Argv + env that attach Kleron's shell-gate hook to one CLI spawn. */
+export interface ShellHookSpawn {
+  args: string[]
+  env: Record<string, string>
 }
 
 /** `code N: <first 300 chars of stderr, else stdout>`, for exits with no parsed error. */
@@ -672,11 +682,13 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
       'json',
       '--model',
       params.model,
-      ...claudeDelegatePermissionArgs(params.allowBash === true)
+      ...claudeDelegatePermissionArgs(params.allowBash === true),
+      ...(params.shellHook?.args ?? [])
     ],
     model: params.model,
     stdin: formatPreload(params.preload) + params.prompt,
     cwd: params.cwd,
+    env: params.shellHook?.env,
     timeoutMs: params.timeoutMs,
     signal: params.signal,
     parse: parseClaudeOutput
@@ -752,10 +764,16 @@ function codexErrorMessage(message: string | undefined): string | undefined {
 export function runCodexDelegate(params: OneShotDelegateParams): Promise<DelegateRunResult> {
   return runOneShotCli({
     command: CODEX_COMMAND,
-    args: codexDelegateArgs(params.model, params.allowBash === true, params.cwd),
+    args: codexDelegateArgs(
+      params.model,
+      params.allowBash === true,
+      params.cwd,
+      params.shellHook?.args
+    ),
     model: params.model,
     stdin: formatPreload(params.preload) + params.prompt,
     cwd: params.cwd,
+    env: params.shellHook?.env,
     timeoutMs: params.timeoutMs,
     signal: params.signal,
     parse: parseCodexOutput
@@ -858,11 +876,11 @@ export async function runCursorDelegate(params: CursorDelegateParams): Promise<D
   }
   return runOneShotCli({
     command: 'agent',
-    args: cursorDelegateArgs(params.model, params.cwd),
+    args: [...cursorDelegateArgs(params.model, params.cwd), ...(params.shellHook?.args ?? [])],
     model: params.model,
     stdin: formatPreload(params.preload) + params.prompt,
     cwd: params.cwd,
-    env: { CURSOR_CONFIG_DIR: configDir },
+    env: { ...params.shellHook?.env, CURSOR_CONFIG_DIR: configDir },
     timeoutMs: params.timeoutMs,
     signal: params.signal,
     parse: parseCursorOutput
@@ -877,8 +895,8 @@ export interface AntigravityDelegateParams {
   preload?: PreloadDoc[]
   /**
    * Shell access granted (`agents.delegator.allowBash`). When on, native
-   * `run_command` calls are governed by the shared command policy
-   * (`enforceDelegateCommand`); when off, every command is denied outright.
+   * `run_command` calls are governed by the shared gate (`gateShellCommand`);
+   * when off, every command is denied outright.
    */
   allowBash?: boolean
   /** Effective command allowlist (`agents.delegator.commandAllowlist`); default when omitted. */
@@ -924,9 +942,9 @@ function readCommandLine(req: CascadeInteractionRequest): string | null {
  * file writes are unconditional and only the shell is governed.
  *
  * `allowBash: false` denies every command, as before. `allowBash: true` answers
- * each command with the shared policy (`enforceDelegateCommand`), so the
- * Antigravity runner is governed exactly like `makeRunTool` governs the KRA
- * runner. The refusal text goes back as `userDenyInstruction` so the model
+ * each command with the shared gate (`gateShellCommand`) — this is
+ * Antigravity's `in-process` shell gate, the same decision `makeRunTool` and
+ * the CLI hooks reach. The refusal text goes back as `userDenyInstruction` so the model
  * reads why and can pick an allowed command. Fails closed: no recoverable
  * command string, or a `Cwd` outside the project root, is a deny. Any
  * non-permission interaction kind is declined (`null`), unchanged.
@@ -958,19 +976,10 @@ function policyShellInteractionHandler(opts: {
       }
     }
 
-    const cwd = readStringPath(req.step.generic?.args, ['Cwd'])
-    if (cwd && !isWithinProjectRoot(opts.cwd, cwd)) {
-      const reason = `Refused: working directory ${JSON.stringify(cwd)} is outside the project root.`
-      // Not a command decision, so it does not go through `enforceDelegateCommand` —
-      // but the review tooling greps `[delegate-policy]` lines, so this matches
-      // that line's shape by hand.
-      console.warn(
-        `[delegate-policy] refuse brand=antigravity ${JSON.stringify(command)} — ${reason}`
-      )
-      return { permission: { allow: false, userDenyInstruction: reason } }
-    }
-
-    const decision = enforceDelegateCommand(command, { brand: 'antigravity' }, opts.allowlist)
+    const decision = gateShellCommand(
+      { command, cwd: readStringPath(req.step.generic?.args, ['Cwd']) ?? undefined },
+      { brand: 'antigravity', root: opts.cwd, allowlist: opts.allowlist }
+    )
     if (!decision.allow) {
       return { permission: { allow: false, userDenyInstruction: decision.reason } }
     }

@@ -1,4 +1,4 @@
-import { NO_MCP_INJECTION, type KleronAgentAdapter } from './types'
+import { IN_PROCESS_SHELL_GATE, NO_MCP_INJECTION, type KleronAgentAdapter } from './types'
 import { KLERON_MARKER_GRAMMAR } from './markerGrammar'
 
 /**
@@ -24,5 +24,6 @@ export const OLLAMA_ADAPTER: KleronAgentAdapter = {
     usesMarkerFallback: true
   },
   mcpInjection: NO_MCP_INJECTION,
+  shellGate: IN_PROCESS_SHELL_GATE,
   markerGrammar: KLERON_MARKER_GRAMMAR
 }

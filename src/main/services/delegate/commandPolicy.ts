@@ -25,9 +25,10 @@
 //
 // Mirrors `artifactNetworkPolicy.ts`: `decideDelegateCommand` is deliberately
 // pure so it can be unit-tested without electron (see [[vitest-no-electron-stub]]),
-// and the hard tier holds no matter what the allowlist says. `./index` owns the
-// wiring — it enforces this in `makeRunTool`, beside `refuseDelegateTool`. The
-// Antigravity runner enforces it too, in `policyShellInteractionHandler` (`./runners`).
+// and the hard tier holds no matter what the allowlist says. Every brand reaches
+// it through `./shellGate`: in-process for the HTTP runner (`makeRunTool`) and
+// Antigravity (`policyShellInteractionHandler`), via a pre-shell hook for the
+// Claude, Codex and Cursor CLIs (`adapter.shellGate`).
 
 import path from 'node:path'
 

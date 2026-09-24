@@ -98,6 +98,38 @@ export interface McpInjectionRecipe {
   buildEnv?(endpoint: KleronMcpEndpoint): Record<string, string>
 }
 
+/**
+ * How a brand's shell commands reach Kleron's command gate before they run —
+ * the shell-policy analogue of `McpInjectionRecipe`. Every wire reduces to the
+ * same request (`command`, `cwd`) and the same allow/deny decision; only the
+ * transport differs:
+ * - 'in-process'        — Kleron runs or brokers the shell itself (the
+ *                         HTTP-agentic `bash` tool, Antigravity's interaction
+ *                         handler), so it gates in the same process.
+ * - 'pretooluse-hook'   — Claude-compatible `PreToolUse` hook (Claude, Codex).
+ * - 'before-shell-hook' — Cursor's `beforeShellExecution` hook.
+ */
+export type ShellGateWire = 'in-process' | 'pretooluse-hook' | 'before-shell-hook'
+
+/** The hook a CLI runs for one spawn: Kleron's gate script, ready to execute. */
+export interface ShellHookInvocation {
+  /** Command line that runs the gate script (paths already quoted). */
+  command: string
+  /** Kleron-owned directory the recipe's `buildFiles` are written into. */
+  hookDir: string
+}
+
+export interface ShellGateRecipe {
+  wire: ShellGateWire
+  /** Extra argv that registers the hook for one spawn. Pure. */
+  buildArgs?(hook: ShellHookInvocation): string[]
+  /** Files to write under `hook.hookDir` before the spawn, keyed by relative path. Pure. */
+  buildFiles?(hook: ShellHookInvocation): Record<string, string>
+}
+
+/** Shared recipe for brands whose shell Kleron runs in-process. */
+export const IN_PROCESS_SHELL_GATE: ShellGateRecipe = { wire: 'in-process' }
+
 export interface KleronAgentAdapter {
   brand: AgentBrand
   /** Capability gating parity with BRAND_CAPABILITY; absent for ollama (model-gated). */
@@ -105,6 +137,8 @@ export interface KleronAgentAdapter {
   parser: ParserKind
   capabilities: AdapterCapabilities
   mcpInjection: McpInjectionRecipe
+  /** How this brand's shell commands are put through Kleron's command gate. */
+  shellGate: ShellGateRecipe
   /**
    * Prompt block prepended to the outgoing user turn when the conversation is
    * in plan mode and `capabilities.planFlow === 'emulated'`.

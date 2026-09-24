@@ -22,6 +22,8 @@ vi.mock('electron', () => ({ app: { getPath: vi.fn(() => '/tmp') } }))
 vi.mock('../../ChatDatabase', () => ({ hashProjectPath: vi.fn(() => 'project-hash') }))
 vi.mock('../../AgentSessionService', () => ({ agentSessionService: {} }))
 vi.mock('../routeLogDb', () => ({ routeLogStore: {} }))
+// The CLI shell-gate hook route; the in-process dispatcher never opens one.
+vi.mock('../../KleronMcpService', () => ({ kleronMcpService: { openGate: vi.fn() } }))
 vi.mock('../roster', () => ({
   routeDeps: vi.fn(),
   ladderStatus: vi.fn(),
