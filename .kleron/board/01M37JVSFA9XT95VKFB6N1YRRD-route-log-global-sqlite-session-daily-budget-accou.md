@@ -1,7 +1,7 @@
 ---
 taskId: 01M37JVSFA9XT95VKFB6N1YRRD
 title: Route log (global SQLite) + session/daily budget accounting
-status: todo
+status: in-review
 priority: medium
 labels:
   - delegator
@@ -13,9 +13,9 @@ workstreamId: WS23-9
 dependsOn:
   - 01M37JVCM1E9RCFA39086RN1CZ
 effort: high
-order: 23
+order: 9
 created: '2026-09-23T16:51:26.824Z'
-updated: '2026-09-23T16:51:26.824Z'
+updated: '2026-09-24T00:22:30.115Z'
 ---
 **Goal:** Record every routed delegate job and its outcome (decision D10, "log now, tune later"), and use that record to enforce session and daily budgets (D8). Delegate jobs are in-memory only today, so this adds the first persisted record. Spec: [[jev-decision-model-integration]] § Route log · § Budgets.
 

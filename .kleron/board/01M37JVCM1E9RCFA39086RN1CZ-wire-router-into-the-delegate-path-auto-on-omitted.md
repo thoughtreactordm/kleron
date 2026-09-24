@@ -3,7 +3,7 @@ taskId: 01M37JVCM1E9RCFA39086RN1CZ
 title: >-
   Wire router into the delegate path: auto on omitted model, hints, escalation,
   guidance, Ouro
-status: todo
+status: in-review
 priority: high
 labels:
   - delegator
@@ -15,9 +15,9 @@ workstreamId: WS23-8
 dependsOn:
   - 01M37JTXBYSRD8KGF8542YANEK
 effort: high
-order: 22
+order: 2
 created: '2026-09-23T16:51:13.663Z'
-updated: '2026-09-23T16:51:13.663Z'
+updated: '2026-09-23T23:58:55.503Z'
 ---
 **Goal:** Make routing real. When the router is enabled and `kleron_delegate` is called without `model`, the WS23-7 router picks the delegate. On failure the job escalates once up the ladder. Explicit ids and router-off behave exactly as today. Spec: [[jev-decision-model-integration]] § Pipeline steps 1, 8 · § Orchestrator surface.
 

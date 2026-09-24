@@ -3,7 +3,7 @@ taskId: 01M37JWB7VQ64R2R4GFYMQCFW3
 title: >-
   Router settings UI: ladder editor, "Suggest from catalog", policy view,
   palette entries
-status: todo
+status: in-review
 priority: medium
 labels:
   - delegator
@@ -17,9 +17,9 @@ dependsOn:
   - 01M37JTXBYSRD8KGF8542YANEK
   - 01M37JVCM1E9RCFA39086RN1CZ
 effort: high
-order: 25
+order: 2
 created: '2026-09-23T16:51:45.017Z'
-updated: '2026-09-23T16:51:45.017Z'
+updated: '2026-09-23T23:58:56.648Z'
 ---
 **Goal:** Put every router setting in the UI (AGENTS.md: schema-only settings don't count), and make the tier ladder easy to build. Spec: [[jev-decision-model-integration]] § Settings · § Tier ladder.
 
