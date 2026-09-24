@@ -15,6 +15,18 @@ vi.mock('../../projectState', () => ({ getCurrentProjectPath: vi.fn(() => '/proj
 vi.mock('../../WikiService', () => ({
   wikiService: { read: vi.fn(() => null), search: vi.fn(() => []) }
 }))
+// WS23 wired the router, route log and agent-session lookups into the same
+// module; none are exercised by the dispatcher under test, so stub each seam
+// at its boundary rather than dragging sqlite/electron/session adapters in.
+vi.mock('electron', () => ({ app: { getPath: vi.fn(() => '/tmp') } }))
+vi.mock('../../ChatDatabase', () => ({ hashProjectPath: vi.fn(() => 'project-hash') }))
+vi.mock('../../AgentSessionService', () => ({ agentSessionService: {} }))
+vi.mock('../routeLogDb', () => ({ routeLogStore: {} }))
+vi.mock('../roster', () => ({
+  routeDeps: vi.fn(),
+  ladderStatus: vi.fn(),
+  suggestRouterLadder: vi.fn()
+}))
 
 const { makeRunTool } = await import('../index')
 
