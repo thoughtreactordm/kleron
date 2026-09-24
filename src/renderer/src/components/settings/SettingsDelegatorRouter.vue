@@ -221,6 +221,16 @@
       class="w-32"
     />
   </UFormField>
+  <UFormField
+    v-show="vis('agents.delegator.router.exposePreviewTool')"
+    label="Route Preview Tool"
+    description="Give agents the kleron_delegate_route tool, which shows the model the router would pick for a task without running it. For debugging a ladder. Applies to new agent sessions."
+  >
+    <USwitch
+      v-model="exposePreviewTool"
+      :disabled="!active"
+    />
+  </UFormField>
 
   <div
     v-show="vis('agents.delegator.router.enabled')"
@@ -342,7 +352,8 @@ const anyVisible = computed(() =>
     'agents.delegator.router.peerCap',
     'agents.delegator.router.escalateOnFailure',
     'agents.delegator.router.sessionBudgetUsd',
-    'agents.delegator.router.dailyBudgetUsd'
+    'agents.delegator.router.dailyBudgetUsd',
+    'agents.delegator.router.exposePreviewTool'
   ].some(vis)
 )
 
@@ -362,6 +373,7 @@ const peerCap = setting('agents.delegator.router.peerCap')
 const escalateOnFailure = setting('agents.delegator.router.escalateOnFailure')
 const sessionBudgetUsd = setting('agents.delegator.router.sessionBudgetUsd')
 const dailyBudgetUsd = setting('agents.delegator.router.dailyBudgetUsd')
+const exposePreviewTool = setting('agents.delegator.router.exposePreviewTool')
 
 const active = computed(() => props.delegatorEnabled && routerEnabled.value)
 

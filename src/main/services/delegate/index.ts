@@ -31,7 +31,14 @@ import { buildRouteRow, getBudgetState } from './routeLog'
 import { routeLogStore } from './routeLogDb'
 import { agentSessionService } from '../AgentSessionService'
 import { routeDeps } from './roster'
-import { resolveDelegate, type DelegateResolution } from './router/resolveDelegate'
+import {
+  previewRoute,
+  resolveDelegate,
+  type DelegateResolution,
+  type ResolveDelegateEnv,
+  type ResolveDelegateRequest,
+  type RoutePreview
+} from './router/resolveDelegate'
 import type { PreloadManifest, RouterConfig } from './router/types'
 import type { RouteHints, TierLadder } from '../../../shared/delegate/route'
 import {
@@ -54,7 +61,7 @@ import {
 export type { DelegateRunResult } from './runners'
 export { DELEGATE_DEFAULTS } from './runners'
 export { parseDelegateId, DelegateIdError, DELEGATE_BRANDS } from './delegateId'
-export type { DelegateResolution } from './router/resolveDelegate'
+export type { DelegateResolution, RoutePreview } from './router/resolveDelegate'
 export { ladderStatus, suggestRouterLadder } from './roster'
 
 /** Everything a caller (WS7-2) supplies to run one delegate job. */
@@ -385,29 +392,54 @@ export async function resolveDelegateModel(
 ): Promise<DelegateResolution | null> {
   const router = opts.explicit?.trim() ? null : routerSettings()
   return resolveDelegate(
-    {
-      explicit: opts.explicit,
-      prompt: opts.prompt,
-      hints: opts.hints,
-      orchestrator: router ? orchestratorOf(opts.conversationId) : undefined,
-      overBudget: router ? overBudget(opts.conversationId) : undefined,
-      signal: opts.signal
-    },
-    {
-      defaultDelegate: setting('agents.delegator.defaultDelegate', ''),
-      router,
-      prepare: async () => ({
-        preload: await preloadManifest(
-          opts.cwd ?? getCurrentProjectPath() ?? process.cwd(),
-          opts.files,
-          opts.wikiDocs
-        ),
-        deps: await routeDeps(router!.ladder)
-      }),
-      onRouteFailed: (reasons) =>
-        console.warn(`[delegate] router found no model, using the default: ${reasons.join('; ')}`)
-    }
+    { explicit: opts.explicit, ...routeRequest(opts, router) },
+    resolveEnv(opts, router)
   )
+}
+
+/**
+ * What the router would pick for a `kleron_delegate` call without `model` —
+ * the `kleron_delegate_route` preview tool (WS23-12). Same inputs as a real
+ * call, but no job, so no route-log row and no budget spend.
+ */
+export async function previewDelegateRoute(
+  opts: Omit<ResolveDelegateModelOptions, 'explicit'>
+): Promise<RoutePreview> {
+  const router = routerSettings()
+  return previewRoute(routeRequest(opts, router), resolveEnv(opts, router))
+}
+
+function routeRequest(
+  opts: ResolveDelegateModelOptions,
+  router: ReturnType<typeof routerSettings>
+): Omit<ResolveDelegateRequest, 'explicit'> {
+  return {
+    prompt: opts.prompt,
+    hints: opts.hints,
+    orchestrator: router ? orchestratorOf(opts.conversationId) : undefined,
+    overBudget: router ? overBudget(opts.conversationId) : undefined,
+    signal: opts.signal
+  }
+}
+
+function resolveEnv(
+  opts: ResolveDelegateModelOptions,
+  router: ReturnType<typeof routerSettings>
+): ResolveDelegateEnv {
+  return {
+    defaultDelegate: setting('agents.delegator.defaultDelegate', ''),
+    router,
+    prepare: async () => ({
+      preload: await preloadManifest(
+        opts.cwd ?? getCurrentProjectPath() ?? process.cwd(),
+        opts.files,
+        opts.wikiDocs
+      ),
+      deps: await routeDeps(router!.ladder)
+    }),
+    onRouteFailed: (reasons) =>
+      console.warn(`[delegate] router found no model, using the default: ${reasons.join('; ')}`)
+  }
 }
 
 // ── Route log + budgets (WS23-9) ─────────────────────────────────────────────

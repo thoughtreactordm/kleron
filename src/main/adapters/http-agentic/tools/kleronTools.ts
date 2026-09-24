@@ -54,10 +54,12 @@ import { workstreamService } from '../../../services/WorkstreamService'
 import {
   delegateJobService,
   resolveDelegateModel,
+  previewDelegateRoute,
   type DelegateResolution
 } from '../../../services/delegate'
 import { TASK_CLASSES, TIERS } from '../../../../shared/delegate/route'
 import { exposesKleronTaskTools } from './taskToolPolicy'
+import { exposesRoutePreviewTool } from './delegatorToolPolicy'
 import { DelegateIdError } from '../../../services/delegate/delegateId'
 import {
   getBindingForConversation,
@@ -484,6 +486,10 @@ export interface KleronToolGateInput {
   workstreamsEnabled: boolean
   wikiEnabled: boolean
   delegatorEnabled: boolean
+  /** Smart routing on (agents.delegator.router.enabled). */
+  routerEnabled: boolean
+  /** Expose the diagnostic kleron_delegate_route tool. */
+  routePreviewToolEnabled: boolean
   artifactsEnabled: boolean
   /** Let agents observe/drive the live preview (navigate/screenshot/console). */
   previewControlEnabled: boolean
@@ -520,6 +526,8 @@ export function kleronToolGateInput(opts: {
     workstreamsEnabled: safeBool('workstreams.enabled', false),
     wikiEnabled: safeBool('wiki.enabled', true),
     delegatorEnabled: safeBool('agents.delegator.enabled', false),
+    routerEnabled: safeBool('agents.delegator.router.enabled', false),
+    routePreviewToolEnabled: safeBool('agents.delegator.router.exposePreviewTool', false),
     artifactsEnabled: safeBool('artifacts.enabled', true),
     previewControlEnabled: safeBool('agents.preview.control', true),
     previewAllowEvaluate: safeBool('agents.preview.allowEvaluate', false),
@@ -569,6 +577,7 @@ const gateTaskTools = (g: KleronToolGateInput): boolean => exposesKleronTaskTool
 const gateProposePlan = (g: KleronToolGateInput): boolean =>
   g.planFlow === 'emulated' && g.planFlowEnabled && g.transport === 'stream-session'
 const gateDelegator = (g: KleronToolGateInput): boolean => g.delegatorEnabled
+const gateRoutePreview = (g: KleronToolGateInput): boolean => exposesRoutePreviewTool(g)
 const gatePreviewControl = (g: KleronToolGateInput): boolean => g.previewControlEnabled
 const gatePreviewEvaluate = (g: KleronToolGateInput): boolean =>
   g.previewControlEnabled && g.previewAllowEvaluate
@@ -2624,6 +2633,56 @@ const delegateStatus = defineTool({
   }
 })
 
+// Diagnostic only — gated off by default (agents.delegator.router.exposePreviewTool).
+const delegateRoute = defineTool({
+  name: 'kleron_delegate_route',
+  description:
+    'DIAGNOSTIC: show which model smart routing WOULD pick for a kleron_delegate call without ' +
+    'running anything — the task profile, tier, model, confidence, source, reasons and ' +
+    'escalation path. Use it to debug the tier ladder or to confirm a pick before delegating. ' +
+    'You normally do not need it: just call kleron_delegate without `model`. Takes the same ' +
+    'prompt/files/wikiDocs and routing hints as kleron_delegate. Starts no job and costs no ' +
+    'delegate budget (it may make one small profiling call).',
+  inputSchema: {
+    prompt: z.string().describe('The task you would pass to kleron_delegate'),
+    taskClass: z.enum(TASK_CLASSES).optional().describe('Routing hint: the kind of work'),
+    minTier: z.enum(TIERS).optional().describe('Routing hint: the cheapest tier allowed'),
+    maxTier: z.enum(TIERS).optional().describe('Routing hint: the strongest tier allowed'),
+    needs: z
+      .array(z.enum(['write', 'vision', 'long-context']))
+      .optional()
+      .describe('Routing hint: hard capability requirements'),
+    files: z
+      .array(z.string())
+      .optional()
+      .describe('Project-relative files you would preload (sized, never read)'),
+    wikiDocs: z
+      .array(z.string())
+      .optional()
+      .describe('Vault-relative wiki doc names you would preload (sized, never read)')
+  },
+  gate: gateRoutePreview,
+  async handler(args, ctx) {
+    try {
+      const preview = await previewDelegateRoute({
+        prompt: args.prompt,
+        files: args.files,
+        wikiDocs: args.wikiDocs,
+        hints: {
+          ...(args.taskClass && { taskClass: args.taskClass }),
+          ...(args.minTier && { minTier: args.minTier }),
+          ...(args.maxTier && { maxTier: args.maxTier }),
+          ...(args.needs && { needs: args.needs })
+        },
+        conversationId: ctx.conversationId
+      })
+      return textResult(JSON.stringify(preview))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
 // ── Chat history ───────────────────────────────────────────────────────────
 
 const chatSearch = defineTool({
@@ -2736,6 +2795,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   delegate,
   delegateAwait,
   delegateStatus,
+  delegateRoute,
   // Ouro loops (LM-23) — graph CRUD + run lifecycle; same surface on MCP + http.
   ...OURO_TOOLS
 ]

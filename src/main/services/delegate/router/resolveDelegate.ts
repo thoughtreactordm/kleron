@@ -105,3 +105,39 @@ export async function resolveDelegate(
   const id = pickDelegateId(undefined, env.defaultDelegate)
   return id ? { id, source: 'default' } : null
 }
+
+/**
+ * What `kleron_delegate` without `model` would pick (WS23-12). Runs the exact
+ * `resolveDelegate` path — including the real Jev call — but starts no job, so
+ * nothing reaches the route log or the budgets (both are job-finish hooks).
+ */
+export type RoutePreview =
+  | ({ routed: true; confidence?: number } & RouteDecision)
+  | {
+      routed: false
+      /** Why the router picked nothing. */
+      reasons: string[]
+      /** The default delegate the call would fall back to; null → "not configured". */
+      fallback: string | null
+    }
+
+export async function previewRoute(
+  req: Omit<ResolveDelegateRequest, 'explicit'>,
+  env: ResolveDelegateEnv
+): Promise<RoutePreview> {
+  let failed: string[] = []
+  const res = await resolveDelegate(req, {
+    ...env,
+    onRouteFailed: (reasons) => {
+      failed = reasons
+    }
+  })
+  if (res?.route) {
+    return { routed: true, confidence: res.route.profile?.confidence, ...res.route }
+  }
+  return {
+    routed: false,
+    reasons: env.router ? failed : ['smart routing is off'],
+    fallback: res?.id ?? null
+  }
+}

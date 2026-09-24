@@ -469,6 +469,8 @@ export interface SettingsSchema {
   'agents.delegator.router.sessionBudgetUsd': number
   /** Delegate spend (USD) across projects since local midnight after which auto-routing clamps to ≤ cheap; 0 = off */
   'agents.delegator.router.dailyBudgetUsd': number
+  /** Expose the diagnostic kleron_delegate_route MCP tool (what the router would pick, without running). Default off (WS23-12) */
+  'agents.delegator.router.exposePreviewTool': boolean
   /** Let agents observe/drive the live preview — navigate it within the dev-server origin, screenshot it, read its console/network (WS18) */
   'agents.preview.control': boolean
   /** Let agents run arbitrary JS in the preview page (kleron_preview_evaluate). Triple-gated: needs preview.control on, this on, and a per-session grant. Default off (WS18-3) */

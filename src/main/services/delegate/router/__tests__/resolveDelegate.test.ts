@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { TierLadder } from '../../../../../shared/delegate/route'
 import { DelegateIdError } from '../../delegateId'
 import { DecisionUnavailableError } from '../../../decision/types'
-import { resolveDelegate, type ResolveDelegateEnv } from '../resolveDelegate'
+import { previewRoute, resolveDelegate, type ResolveDelegateEnv } from '../resolveDelegate'
 import type { RouteDeps, RouterConfig } from '../types'
 
 const LADDER: TierLadder = {
@@ -159,5 +159,54 @@ describe('resolveDelegate', () => {
       })
     )
     await expect(got).rejects.toThrow('aborted')
+  })
+})
+
+describe('previewRoute', () => {
+  it('returns the full route decision the router would make', async () => {
+    const got = await previewRoute({ prompt: SUMMARIZE, orchestrator: 'claude:opus' }, env())
+    expect(got).toMatchObject({
+      routed: true,
+      model: 'ollama:qwen3:8b',
+      tier: 'local',
+      baseTier: 'local',
+      source: 'heuristic',
+      escalationPath: ['claude:haiku', 'claude:sonnet']
+    })
+    if (!got.routed) throw new Error('expected a route')
+    expect(got.profile?.taskClass).toBe('read-digest')
+    expect(got.confidence).toBe(got.profile?.confidence)
+    expect(got.reasons.length).toBeGreaterThan(0)
+  })
+
+  it('passes hints through like a real call', async () => {
+    const got = await previewRoute({ prompt: SUMMARIZE, hints: { minTier: 'standard' } }, env())
+    expect(got).toMatchObject({ routed: true, model: 'claude:sonnet', tier: 'standard' })
+  })
+
+  it('reports why routing found nothing and what it would fall back to', async () => {
+    const onRouteFailed = vi.fn()
+    const got = await previewRoute(
+      { prompt: SUMMARIZE },
+      env({
+        prepare: async () => ({ preload: { files: [], wikiDocs: [] }, deps: deps(() => false) }),
+        onRouteFailed
+      })
+    )
+    expect(got).toMatchObject({ routed: false, fallback: 'claude:haiku' })
+    if (got.routed) throw new Error('expected no route')
+    expect(got.reasons.join(' ')).toMatch(/not runnable/)
+    // The preview reports the failure itself; the real call's warn hook stays quiet.
+    expect(onRouteFailed).not.toHaveBeenCalled()
+  })
+
+  it('says so when the router is off', async () => {
+    const prepare = vi.fn()
+    expect(await previewRoute({ prompt: SUMMARIZE }, env({ router: null, prepare }))).toEqual({
+      routed: false,
+      reasons: ['smart routing is off'],
+      fallback: 'claude:haiku'
+    })
+    expect(prepare).not.toHaveBeenCalled()
   })
 })

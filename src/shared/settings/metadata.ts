@@ -1352,6 +1352,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
   {
+    key: 'agents.delegator.router.exposePreviewTool',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Give agents the kleron_delegate_route tool, which shows the model the router would pick for a task without running it. For debugging a ladder. Applies to new agent sessions.',
+    group: 'ai'
+  },
+  {
     key: 'agents.preview.control',
     valueType: 'boolean',
     default: true,

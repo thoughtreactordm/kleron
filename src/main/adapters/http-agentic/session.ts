@@ -95,6 +95,7 @@ function describeToolUse(toolName: string, input: Record<string, unknown>): stri
   }
   if (toolName === 'kleron_delegate_await') return 'Delegate await'
   if (toolName === 'kleron_delegate_status') return 'Delegate status'
+  if (toolName === 'kleron_delegate_route') return 'Delegate route preview'
   const path = input.path ?? input.file_path
   if (typeof path === 'string') return `${toolName}: ${path}`
   if (typeof input.command === 'string') {

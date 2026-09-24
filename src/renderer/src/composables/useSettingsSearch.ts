@@ -934,6 +934,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Delegator router daily budget spend cost limit usd dollars midnight clamp cheap local runtime adapter'
   },
   {
+    id: 'agents.delegator.router.exposePreviewTool',
+    section: 'adapter',
+    label: 'Route Preview Tool',
+    description:
+      'Delegator router preview tool kleron_delegate_route dry run debug ladder mcp diagnostic runtime adapter'
+  },
+  {
     id: 'agents.preview.control',
     section: 'adapter',
     label: 'Let Agents Drive the Preview',

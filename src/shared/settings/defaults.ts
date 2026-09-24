@@ -221,6 +221,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.delegator.router.escalateOnFailure': true,
   'agents.delegator.router.sessionBudgetUsd': 0,
   'agents.delegator.router.dailyBudgetUsd': 0,
+  'agents.delegator.router.exposePreviewTool': false,
   'agents.preview.control': true,
   'agents.preview.allowEvaluate': false,
   'agents.preview.allowInput': false,
