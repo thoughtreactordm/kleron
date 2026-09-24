@@ -112,7 +112,8 @@
             vis('agents.delegator.enabled') ||
             vis('agents.delegator.defaultDelegate') ||
             vis('agents.delegator.assertiveness') ||
-            vis('agents.delegator.allowBash')
+            vis('agents.delegator.allowBash') ||
+            vis('agents.delegator.commandAllowlist')
           "
           class="type-section-label text-muted pt-2"
         >
@@ -154,12 +155,39 @@
         <UFormField
           v-show="vis('agents.delegator.allowBash')"
           label="Allow Shell Commands"
-          description="Let delegates run shell commands (builds, tests, git) via the `bash` tool. Off → `bash` is refused with an explanatory message. Delegates can always read, create and edit files, but those stay inside the project root; a shell does not, which is why this is opt-in."
+          description="Let delegates run shell commands (the `bash` tool, or Cascade's native run_command for Antigravity delegates). Off → every command is refused with an explanatory message. On → the shell is still governed: only the allowlist below, one plain command per call, no shell operators, no paths outside the project, and never git, rm, curl, interpreters or package installs. Delegates can always read, create and edit files inside the project root."
         >
           <USwitch
             v-model="delegatorAllowBash"
             :disabled="!delegatorEnabled"
           />
+        </UFormField>
+        <UFormField
+          v-show="vis('agents.delegator.commandAllowlist')"
+          label="Allowed Shell Commands"
+          description="Commands a delegate may run, matched as a prefix at a token boundary (so `npx vitest run` covers `npx vitest run src/foo.test.ts`). Tune to your risk tolerance: add scripts delegates should verify with, or remove the ones that rewrite files (`npm run format`, `npx prettier --write`). The hard denials (git, gh, rm, curl, wget, node, python, shells, npm install) and the no-operator / in-project-path rules always apply on top. An empty list allows nothing."
+        >
+          <div class="flex flex-col gap-2">
+            <UInputTags
+              v-model="delegatorCommandAllowlist"
+              placeholder="npm run lint"
+              icon="i-lucide-terminal"
+              add-on-blur
+              :disabled="!delegatorEnabled || !delegatorAllowBash"
+              class="w-full"
+            />
+            <div>
+              <UButton
+                variant="ghost"
+                size="xs"
+                icon="i-lucide-rotate-ccw"
+                :disabled="!delegatorEnabled || !delegatorAllowBash || commandAllowlistIsDefault"
+                @click="resetCommandAllowlist"
+              >
+                Reset to defaults
+              </UButton>
+            </div>
+          </div>
         </UFormField>
 
         <SettingsDelegatorRouter
@@ -176,6 +204,10 @@ import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import type { DelegatorAssertiveness } from '@shared/settings/types'
+import {
+  DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
+  normalizeCommandAllowlist
+} from '@shared/delegate/commandAllowlist'
 import SettingsSection from './SettingsSection.vue'
 import SettingsDelegatorRouter from './SettingsDelegatorRouter.vue'
 
@@ -259,6 +291,27 @@ const delegatorAllowBash = computed({
   get: () => settingsStore.get('agents.delegator.allowBash') as boolean,
   set: (v: boolean) => settingsStore.set('agents.delegator.allowBash', v)
 })
+
+// The stored list is normalized on the way out (trim, dedupe, drop empties) so
+// what the tag editor shows is exactly what `commandPolicy` will match on.
+const delegatorCommandAllowlist = computed({
+  get: () =>
+    normalizeCommandAllowlist(settingsStore.get('agents.delegator.commandAllowlist')) ?? [
+      ...DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+    ],
+  set: (v: string[]) =>
+    settingsStore.set('agents.delegator.commandAllowlist', normalizeCommandAllowlist(v) ?? [])
+})
+const commandAllowlistIsDefault = computed(
+  () =>
+    delegatorCommandAllowlist.value.length === DEFAULT_DELEGATE_COMMAND_ALLOWLIST.length &&
+    delegatorCommandAllowlist.value.every(
+      (entry, i) => entry === DEFAULT_DELEGATE_COMMAND_ALLOWLIST[i]
+    )
+)
+function resetCommandAllowlist(): void {
+  delegatorCommandAllowlist.value = [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST]
+}
 
 const assertivenessItems: { label: string; value: DelegatorAssertiveness }[] = [
   { label: 'Suggest — expose tools, no push', value: 'suggest' },

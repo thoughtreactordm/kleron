@@ -24,8 +24,16 @@ import { dispatchToolCall } from '../../adapters/http-agentic/tools/dispatcher'
 import type { ToolCall } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
 import type { SubagentStep } from '../../../shared/streamEvents'
-import { buildDelegateTools, refuseDelegateTool, WIKI_READ, WIKI_SEARCH } from './toolCatalog'
-import { parseDelegateId } from './delegateId'
+import {
+  BASH_TOOL,
+  buildDelegateTools,
+  refuseDelegateTool,
+  WIKI_READ,
+  WIKI_SEARCH
+} from './toolCatalog'
+import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST, enforceDelegateCommand } from './commandPolicy'
+import { normalizeCommandAllowlist } from '../../../shared/delegate/commandAllowlist'
+import { parseDelegateId, type DelegateBrand } from './delegateId'
 import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService'
 import { buildRouteRow, getBudgetState } from './routeLog'
 import { routeLogStore } from './routeLogDb'
@@ -101,16 +109,40 @@ function delegateAllowBash(): boolean {
 }
 
 /**
+ * The command allowlist in force for this job: the user's
+ * `agents.delegator.commandAllowlist`, normalized, or the built-in default when
+ * the stored value is unusable. Read per job so a settings change applies to
+ * the next delegate without a restart. An empty list is honoured as "allow
+ * nothing" — that is a deliberate choice a user can make, not a broken value.
+ */
+function delegateCommandAllowlist(): readonly string[] {
+  try {
+    return (
+      normalizeCommandAllowlist(settingsService.get('agents.delegator.commandAllowlist')) ??
+      DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+    )
+  } catch {
+    return DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+  }
+}
+
+/**
  * Build the tool dispatcher for a delegate run: wiki tools hit `wikiService`
  * directly; everything else routes through the core dispatcher (which rejects
  * unknown tools) after the catalog guard refuses anything the delegate may not
  * call — a small model can name `bash` from its priors even when it was never
  * advertised.
+ *
+ * Exported for the enforcement test: `./commandPolicy` being correct in
+ * isolation proves nothing unless this dispatcher actually consults it before
+ * reaching `dispatchToolCall`.
  */
-function makeRunTool(
+export function makeRunTool(
   cwd: string,
   signal: AbortSignal,
-  allowBash: boolean
+  allowBash: boolean,
+  brand: DelegateBrand,
+  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST
 ): (call: ToolCall) => Promise<ToolResult> {
   return async (call) => {
     const name = call.function.name
@@ -121,6 +153,17 @@ function makeRunTool(
       input = call.function.arguments ? JSON.parse(call.function.arguments) : {}
     } catch {
       return { content: `Invalid JSON arguments for '${name}'.`, isError: true }
+    }
+    // `bash` passes the catalog guard only when the setting is on; the command
+    // itself still has to clear the policy, because `shell: true` means the
+    // string reaches cmd.exe/sh intact (see `./commandPolicy`).
+    if (name === BASH_TOOL) {
+      const command = String(input.command ?? '')
+      // The decision and its logging both live in `enforceDelegateCommand`
+      // now, so every runner (this dispatcher and Antigravity's) records the
+      // same `[delegate-policy]` line with its own brand tag.
+      const decision = enforceDelegateCommand(command, { brand }, allowlist)
+      if (!decision.allow) return { content: decision.reason, isError: true }
     }
     try {
       if (name === WIKI_READ) {
@@ -226,6 +269,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   const timeoutMs = opts.timeoutSeconds ? opts.timeoutSeconds * 1000 : undefined
   const preload = await buildPreload(cwd, opts.files, opts.wikiDocs)
   const allowBash = delegateAllowBash()
+  const commandAllowlist = delegateCommandAllowlist()
 
   const oneShot = {
     model: target.model,
@@ -256,6 +300,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
         prompt: opts.prompt,
         preload,
         allowBash,
+        commandAllowlist,
         cwd,
         timeoutMs,
         signal: opts.signal
@@ -282,10 +327,11 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       model: target.model,
       prompt: opts.prompt,
       preload,
-      tools: buildDelegateTools(allowBash),
+      tools: buildDelegateTools(allowBash, commandAllowlist),
       useMarkers: capabilities.usesMarkerFallback,
-      runTool: makeRunTool(cwd, controller.signal, allowBash),
+      runTool: makeRunTool(cwd, controller.signal, allowBash, target.brand, commandAllowlist),
       allowBash,
+      commandAllowlist,
       numCtx: target.brand === 'ollama' ? delegateNumCtx() : undefined,
       timeoutMs,
       signal: opts.signal,
