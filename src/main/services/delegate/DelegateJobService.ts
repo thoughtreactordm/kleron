@@ -169,7 +169,12 @@ export class DelegateJobService {
           tier: params.route.tier,
           model: params.model,
           source: params.route.source,
-          ...(params.route.profile && { confidence: params.route.profile.confidence }),
+          ...(params.route.profile && {
+            confidence: params.route.profile.confidence,
+            profile: params.route.profile
+          }),
+          reasons: params.route.reasons,
+          ...(params.route.decision && { transport: params.route.decision.transport }),
           hops: []
         }
       })

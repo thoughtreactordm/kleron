@@ -86,6 +86,11 @@ export interface DelegateRouteInfo {
   source: RouteDecision['source']
   confidence?: number
   hops: RouteHop[]
+  /** The badge popover's "why" — fixed at the original pick, never rewritten by a hop. */
+  profile?: RouteProfile
+  reasons?: string[]
+  /** Decision transport that produced the profile (absent for heuristic/short-circuit). */
+  transport?: string
 }
 
 /** A structural problem with one ladder entry (see `validateLadder`). */

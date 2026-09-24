@@ -377,6 +377,8 @@ describe('DelegateJobService — escalation', () => {
       model: 'ollama:qwen3:8b',
       source: 'heuristic',
       confidence: 0.65,
+      profile: ROUTE.profile,
+      reasons: [],
       hops: [{ model: 'ollama:qwen3:8b', tier: 'local' }]
     })
   })
