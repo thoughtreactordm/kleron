@@ -16,6 +16,7 @@ vi.mock('../../../adapters/antigravity/serverConfig', () => ({
   applyAntigravityServerConfig: vi.fn()
 }))
 
+import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../commandPolicy'
 import {
   delegateSystemPrompt,
   formatPreload,
@@ -228,7 +229,28 @@ describe('delegateSystemPrompt', () => {
   })
 
   it('grants shell commands when allowBash is on', () => {
-    expect(delegateSystemPrompt(true)).toMatch(/may run shell commands/)
+    expect(delegateSystemPrompt(true)).toMatch(/may run ONLY these allowlisted/)
+  })
+
+  it('names every allowlisted command and the refusal wording when allowBash is on', () => {
+    const prompt = delegateSystemPrompt(true)
+    for (const entry of DEFAULT_DELEGATE_COMMAND_ALLOWLIST) {
+      expect(prompt).toContain(entry)
+    }
+    expect(prompt).toMatch(/refused/)
+  })
+
+  it('names no allowlisted command when allowBash is off', () => {
+    const prompt = delegateSystemPrompt(false)
+    expect(prompt).toMatch(/cannot run shell commands/)
+    for (const entry of DEFAULT_DELEGATE_COMMAND_ALLOWLIST) {
+      expect(prompt).not.toContain(entry)
+    }
+  })
+
+  it('still teaches the marker grammar when useMarkers is on, with allowBash either way', () => {
+    expect(delegateSystemPrompt(true, true)).toContain('⟦KLERON:<verb>')
+    expect(delegateSystemPrompt(false, true)).toContain('⟦KLERON:<verb>')
   })
 })
 

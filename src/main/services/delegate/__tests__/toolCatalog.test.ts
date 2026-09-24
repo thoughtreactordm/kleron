@@ -4,6 +4,7 @@ import { join } from 'path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { CORE_TOOLS } from '../../../adapters/http-agentic/tools/coreTools'
 import { dispatchToolCall } from '../../../adapters/http-agentic/tools/dispatcher'
+import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../commandPolicy'
 import {
   BASH_REFUSAL,
   DELEGATE_WRITE_TOOLS,
@@ -40,6 +41,14 @@ describe('buildDelegateTools', () => {
     ).map((t) => t.name)
     for (const name of mutatingAdvertised) {
       expect(DELEGATE_WRITE_TOOLS.has(name) || name === 'bash').toBe(true)
+    }
+  })
+
+  it('describes the bash tool with every allowlisted command', () => {
+    const bash = buildDelegateTools(true).find((t) => t.function.name === 'bash')
+    expect(bash).toBeDefined()
+    for (const entry of DEFAULT_DELEGATE_COMMAND_ALLOWLIST) {
+      expect(bash!.function.description).toContain(entry)
     }
   })
 })

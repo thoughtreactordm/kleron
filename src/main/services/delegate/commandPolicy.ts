@@ -192,6 +192,22 @@ export const DEFAULT_DELEGATE_COMMAND_ALLOWLIST: readonly string[] = [
 ]
 
 /**
+ * One-paragraph statement of what the governed delegate shell permits. Shared
+ * by the `bash` tool description and the delegate system prompt so the two
+ * can never drift from each other or from the allowlist.
+ */
+export function governedShellSummary(): string {
+  return (
+    'You may run ONLY these allowlisted verification commands, one per call, in the ' +
+    `project directory: ${DEFAULT_DELEGATE_COMMAND_ALLOWLIST.join(', ')}. ` +
+    'Everything else is refused, including git, gh, rm, curl, package installs, and any ' +
+    'command that chains, pipes, redirects or substitutes (&&, ||, ;, |, $(...), backticks, >). ' +
+    'Use relative forward-slash paths only: no `..`, no absolute paths. If a command is ' +
+    'refused, read the refusal and choose an allowed command instead of retrying.'
+  )
+}
+
+/**
  * Collapse runs of spaces so `npm  run   lint` and `npm run lint` decide alike.
  *
  * Only spaces — NOT `\s+`. Collapsing all whitespace would rewrite

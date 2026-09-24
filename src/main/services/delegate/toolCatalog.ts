@@ -21,7 +21,7 @@ import { CORE_TOOLS } from '../../adapters/http-agentic/tools/coreTools'
 import { MARKER_VERB_TO_TOOL } from '../../adapters/http-agentic/tools/markerVerbTools'
 import type { ToolDefinition } from '../../adapters/http-agentic/request'
 import type { MarkerVerb } from '../../../shared/adapters/markerGrammar'
-import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from './commandPolicy'
+import { governedShellSummary } from './commandPolicy'
 
 /** Delegate-private wiki tool names (read-only; not the kleron MCP registry). */
 export const WIKI_READ = 'wiki_read'
@@ -48,11 +48,8 @@ export const BASH_REFUSAL =
 function delegateBashDescription(): string {
   return (
     'Run ONE allowlisted verification command in the project directory and return its ' +
-    'combined stdout/stderr and exit code. Allowed: ' +
-    `${DEFAULT_DELEGATE_COMMAND_ALLOWLIST.join(', ')}. ` +
-    'Anything else is refused, including git, package installs, and any command that ' +
-    'chains, pipes, redirects or substitutes (`&&`, `;`, `|`, `$(...)`). Use forward-slash ' +
-    'paths and run one command per call.'
+    'combined stdout/stderr and exit code. ' +
+    governedShellSummary()
   )
 }
 

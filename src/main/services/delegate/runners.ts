@@ -39,6 +39,7 @@ import { isToolRejection, providerErrorPayload } from '../../adapters/http-agent
 import { flattenToolHistory } from '../../adapters/http-agentic/request'
 import { coreMarkerGrammarLines } from '../../adapters/http-agentic/tools/markerVerbTools'
 import { resolveLoginShellPATH } from '../shells'
+import { governedShellSummary } from './commandPolicy'
 import {
   claudeDelegatePermissionArgs,
   codexDelegateArgs,
@@ -129,9 +130,7 @@ export function delegateSystemPrompt(allowBash: boolean, useMarkers = false): st
     'answer to the request. Do not ask clarifying questions — work with what is available. ' +
     'You may read, create and edit files, but only inside the project directory — paths ' +
     'outside it are rejected. ' +
-    (allowBash
-      ? 'You may run shell commands in the project directory.'
-      : 'You cannot run shell commands — do not attempt it.') +
+    (allowBash ? governedShellSummary() : 'You cannot run shell commands — do not attempt it.') +
     ' When the task asks for a file to be written, write it and then report what you did ' +
     'rather than pasting the whole file back.'
   if (!useMarkers) return base
