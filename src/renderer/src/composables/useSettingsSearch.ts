@@ -20,7 +20,7 @@ const SECTION_LABELS: Record<string, string> = {
   contextCards: 'Context Cards',
   chat: 'Chat',
   insights: 'Insights Console Network Storage',
-  ai: 'Ollama Local Models AI OpenRouter Kimi Providers Keys',
+  ai: 'Ollama Local Models AI OpenRouter Vercel AI Gateway Kimi Providers Keys',
   adapter: 'Kleron Runtime Adapter Agent Bridge MCP',
   ouro: 'Ouro Loop Builder Guards Budget Alarm',
   mcp: 'MCP Model Context Protocol Tools Servers Claude Codex Project Global',
@@ -879,6 +879,68 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Delegator delegate bash shell commands allow write edit files project root builds tests git runtime adapter'
   },
   {
+    id: 'agents.delegator.router.enabled',
+    section: 'adapter',
+    label: 'Smart Routing',
+    description:
+      'Delegator router smart routing auto route omit model tier ladder Jev decision profile runtime adapter'
+  },
+  {
+    id: 'agents.delegator.router.ladder',
+    section: 'adapter',
+    label: 'Tier Ladder',
+    description:
+      'Delegator router tier ladder local cheap standard strong models ordered suggest from catalog ollama claude openrouter vercel codex cursor runtime adapter'
+  },
+  {
+    id: 'agents.delegator.router.confidenceThreshold',
+    section: 'adapter',
+    label: 'Confidence Threshold',
+    description:
+      'Delegator router confidence threshold bump tier up low confidence profile policy runtime adapter'
+  },
+  {
+    id: 'agents.delegator.router.preferLocal',
+    section: 'adapter',
+    label: 'Prefer Local Models',
+    description: 'Delegator router prefer local ollama cheap tier offline free runtime adapter'
+  },
+  {
+    id: 'agents.delegator.router.peerCap',
+    section: 'adapter',
+    label: 'Peer Cap',
+    description:
+      'Delegator router peer cap one tier below orchestrator calling agent ceiling maxTier runtime adapter'
+  },
+  {
+    id: 'agents.delegator.router.escalateOnFailure',
+    section: 'adapter',
+    label: 'Escalate on Failure',
+    description:
+      'Delegator router escalate retry failure timeout next model higher tier once runtime adapter'
+  },
+  {
+    id: 'agents.delegator.router.sessionBudgetUsd',
+    section: 'adapter',
+    label: 'Session Budget',
+    description:
+      'Delegator router session budget conversation spend cost limit usd dollars clamp cheap local runtime adapter'
+  },
+  {
+    id: 'agents.delegator.router.dailyBudgetUsd',
+    section: 'adapter',
+    label: 'Daily Budget',
+    description:
+      'Delegator router daily budget spend cost limit usd dollars midnight clamp cheap local runtime adapter'
+  },
+  {
+    id: 'agents.delegator.router.exposePreviewTool',
+    section: 'adapter',
+    label: 'Route Preview Tool',
+    description:
+      'Delegator router preview tool kleron_delegate_route dry run debug ladder mcp diagnostic runtime adapter'
+  },
+  {
     id: 'agents.preview.control',
     section: 'adapter',
     label: 'Let Agents Drive the Preview',
@@ -1105,7 +1167,7 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'ai',
     label: 'Chat Agent Temperature',
     description:
-      'Ollama OpenRouter Kimi local chat agent sampling temperature deterministic tool use'
+      'Ollama OpenRouter Vercel Gateway Kimi local chat agent sampling temperature deterministic tool use'
   },
   {
     id: 'ollama.numCtx',
@@ -1136,6 +1198,42 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'ai',
     label: 'OpenRouter App Title',
     description: 'OpenRouter X-Title app name attribution Kleron'
+  },
+  {
+    id: 'vercelGateway.apiKey',
+    section: 'ai',
+    label: 'Vercel AI Gateway API Key',
+    description: 'Vercel AI Gateway API key encrypted keyring secret provider'
+  },
+  {
+    id: 'vercelGateway.baseUrl',
+    section: 'ai',
+    label: 'Vercel AI Gateway Base URL',
+    description: 'Vercel AI Gateway API base URL https://ai-gateway.vercel.sh/v1'
+  },
+  {
+    id: 'typesafe.apiKey',
+    section: 'ai',
+    label: 'TypeSafe API Key',
+    description: 'TypeSafe Jev decision model API key encrypted keyring secret provider'
+  },
+  {
+    id: 'decision.transports',
+    section: 'ai',
+    label: 'Decision Transport Order',
+    description: 'Jev decision service transport order TypeSafe Vercel OpenRouter router'
+  },
+  {
+    id: 'decision.model',
+    section: 'ai',
+    label: 'Decision Model',
+    description: 'Jev decision model id jev-latest router'
+  },
+  {
+    id: 'decision.timeoutMs',
+    section: 'ai',
+    label: 'Decision Timeout (ms)',
+    description: 'Jev decision service per-transport timeout milliseconds router fallback'
   },
   {
     id: 'kimi.apiKey',

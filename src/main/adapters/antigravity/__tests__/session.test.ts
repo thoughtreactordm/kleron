@@ -80,7 +80,7 @@ vi.mock('../../../services/SettingsService', () => ({
 }))
 vi.mock('../../../services/windowBroadcast', () => ({ broadcast: vi.fn() }))
 vi.mock('../../../services/KleronMcpService', () => ({
-  kleronMcpService: { issueSession: vi.fn(), revoke: vi.fn() }
+  kleronMcpService: { issueSession: vi.fn(), revoke: vi.fn(), revokeByConversation: vi.fn() }
 }))
 
 import { settingsService } from '../../../services/SettingsService'

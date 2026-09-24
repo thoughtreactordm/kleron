@@ -3,6 +3,8 @@
 // ---------------------------------------------------------------------------
 
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
+import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist'
+import { DEFAULT_ROUTER_CONFIDENCE_THRESHOLD } from '../delegate/route'
 import type { SettingMetadata } from './types'
 
 export const SETTINGS_METADATA: readonly SettingMetadata[] = [
@@ -1276,7 +1278,94 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Let delegates run shell commands (builds, tests, git) via the `bash` tool. Off → `bash` is refused with an explanatory message. Delegates can always read, create and edit files, but those are confined to the project root; a shell is not, which is why it is opt-in.',
+      "Let delegates run shell commands via the `bash` tool (or Cascade's native `run_command` for Antigravity delegates). Off → every command is refused with an explanatory message. On → commands are still governed by the delegate command policy: only the allowlist below, one plain command per call, no shell operators, no paths outside the project, and never git, rm, curl, interpreters or package installs. Delegates can always read, create and edit files, confined to the project root.",
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.commandAllowlist',
+    valueType: 'string[]',
+    default: [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST],
+    description:
+      'Commands a delegate shell may run, matched as a prefix at a token boundary (e.g. "npx vitest run" allows "npx vitest run src/foo.test.ts"). Tune this to your risk tolerance: add scripts delegates should be able to run, or remove the ones that rewrite files ("npm run format", "npx prettier --write"). The hard denials (git, gh, rm, curl, wget, node, python, shells, npm install and friends), the no-shell-operator rule and the in-project-path rule still apply on top of anything listed here, because they are what stop an allowlisted command from doing more than it says. An empty list allows nothing.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.enabled',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Smart routing: when a kleron_delegate call omits `model`, profile the task and pick a delegate from the tier ladder. Explicit model ids are never rerouted. Off → the default delegate is used, as before.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.ladder',
+    valueType: 'record',
+    default: { local: [], cheap: [], standard: [], strong: [] },
+    description:
+      'Ordered delegate ids per tier (local, cheap, standard, strong), e.g. { "local": ["ollama:qwen3:8b"], "cheap": ["claude:haiku"] }. The router takes the first runnable, capable model in the chosen tier. `local` may only hold ollama:* ids.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.confidenceThreshold',
+    valueType: 'number',
+    default: DEFAULT_ROUTER_CONFIDENCE_THRESHOLD,
+    min: 0,
+    max: 1,
+    step: 0.05,
+    description:
+      'When the task profile is less confident than this, the router moves the task up one tier to be safe.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.preferLocal',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Send local- or cheap-tier tasks to a local (Ollama) model whenever one in the ladder can take them.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.peerCap',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Keep auto-routed delegates at least one tier below the calling agent, so a Sonnet orchestrator never auto-delegates to another Sonnet-class model. A maxTier hint on the call lifts it.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.escalateOnFailure',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'When an auto-routed delegate fails or times out, rerun it once on the next model up the ladder (within the same tier limits) before reporting the failure.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.sessionBudgetUsd',
+    valueType: 'number',
+    default: 0,
+    min: 0,
+    step: 0.5,
+    description:
+      'Once delegates in one conversation have cost this much (USD), auto-routing only picks local or cheap models. Explicit model ids still run. 0 = no limit.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.dailyBudgetUsd',
+    valueType: 'number',
+    default: 0,
+    min: 0,
+    step: 0.5,
+    description:
+      'Once delegates across all projects have cost this much (USD) today, auto-routing only picks local or cheap models until local midnight. Explicit model ids still run. 0 = no limit.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.exposePreviewTool',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Give agents the kleron_delegate_route tool, which shows the model the router would pick for a task without running it. For debugging a ladder. Applies to new agent sessions.',
     group: 'ai'
   },
   {
@@ -1634,6 +1723,57 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'Kleron',
     description: 'Optional X-Title / app name sent with OpenRouter requests for app attribution',
+    group: 'ai'
+  },
+  {
+    key: 'vercelGateway.apiKey',
+    valueType: 'string',
+    default: '',
+    description:
+      'Vercel AI Gateway API key. Stored encrypted via the OS keyring when available; never shown back in the UI.',
+    group: 'ai',
+    secret: true
+  },
+  {
+    key: 'vercelGateway.baseUrl',
+    valueType: 'string',
+    default: 'https://ai-gateway.vercel.sh/v1',
+    description: 'Vercel AI Gateway API base URL',
+    group: 'ai'
+  },
+  {
+    key: 'typesafe.apiKey',
+    valueType: 'string',
+    default: '',
+    description:
+      'TypeSafe API key for the Jev decision model (DecisionService). Stored encrypted via the OS keyring when available; never shown back in the UI.',
+    group: 'ai',
+    secret: true
+  },
+  {
+    key: 'decision.transports',
+    valueType: 'string[]',
+    default: ['vercel-gateway', 'typesafe', 'openrouter'],
+    description:
+      'Order in which decision transports are tried (typesafe, vercel-gateway, openrouter). Only transports with an API key are used; the first to answer wins.',
+    group: 'ai'
+  },
+  {
+    key: 'decision.model',
+    valueType: 'string',
+    default: 'jev-latest',
+    description: "Decision model id, mapped to each transport's own id for Jev",
+    group: 'ai'
+  },
+  {
+    key: 'decision.timeoutMs',
+    valueType: 'number',
+    default: 1500,
+    min: 250,
+    max: 60_000,
+    step: 250,
+    description:
+      'Timeout for one decision transport attempt. After it, the next transport is tried and then the consumer falls back (the router uses its heuristic).',
     group: 'ai'
   },
   {

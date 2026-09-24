@@ -1,4 +1,4 @@
-import { NO_MCP_INJECTION, type KleronAgentAdapter } from './types'
+import { IN_PROCESS_SHELL_GATE, NO_MCP_INJECTION, type KleronAgentAdapter } from './types'
 
 /**
  * Antigravity (Google's Cascade agent loop, reached via a local
@@ -34,5 +34,6 @@ export const ANTIGRAVITY_ADAPTER: KleronAgentAdapter = {
     taskSource: 'none',
     usesMarkerFallback: false
   },
-  mcpInjection: NO_MCP_INJECTION
+  mcpInjection: NO_MCP_INJECTION,
+  shellGate: IN_PROCESS_SHELL_GATE
 }

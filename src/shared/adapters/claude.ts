@@ -34,5 +34,19 @@ export const CLAUDE_ADAPTER: KleronAgentAdapter = {
     // call open while the user responds — raise the CLI's per-tool timeout
     // well past the app-side interaction timeout (ms).
     buildEnv: (): Record<string, string> => ({ MCP_TOOL_TIMEOUT: String(4 * 60 * 60 * 1000) })
+  },
+  // `--settings` layers the hook over the user's own settings. A hook deny beats
+  // an allow rule, so it governs even a `--allowedTools Bash` pre-approval
+  // (verified on 2.1.280).
+  shellGate: {
+    wire: 'pretooluse-hook',
+    buildArgs: (hook): string[] => [
+      '--settings',
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: hook.command }] }]
+        }
+      })
+    ]
   }
 }

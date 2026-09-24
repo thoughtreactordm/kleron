@@ -26,6 +26,8 @@ import type {
   DelegateJobSnapshot
 } from '../../delegate/DelegateJobService'
 import type { DelegateRunResult } from '../../delegate/runners'
+import type { DelegateEscalation } from '../../delegate/router/resolveDelegate'
+import type { RouteDecision } from '../../../../shared/delegate/route'
 
 /** Minimal job-queue surface DelegateExecutor needs (DelegateJobService-compatible). */
 export interface DelegateJobQueue {
@@ -38,6 +40,8 @@ export interface DelegateJobQueue {
     wikiDocs?: string[]
     timeoutSeconds?: number
     cwd?: string
+    route?: RouteDecision
+    escalation?: DelegateEscalation
   }): string
   await(
     conversationId: string,
@@ -48,10 +52,35 @@ export interface DelegateJobQueue {
   cancel(conversationId: string, jobId: string): boolean
 }
 
+/** What the executor resolves before a run; the prompt and preload feed the router. */
+export interface DelegateModelRequest {
+  judge?: boolean
+  prompt: string
+  files?: string[]
+  wikiDocs?: string[]
+  cwd?: string
+  signal?: AbortSignal
+}
+
+/** A bare id, or a router pick carrying its route (see `resolveDelegateModel`). */
+export type DelegateModelResolution =
+  | string
+  | null
+  | { id: string; route?: RouteDecision; escalation?: DelegateEscalation }
+
+export type DelegateModelResolver = (
+  explicit: string | undefined,
+  req: DelegateModelRequest
+) => DelegateModelResolution | Promise<DelegateModelResolution>
+
 export interface DelegateExecutorDeps {
   jobs?: DelegateJobQueue
-  /** Resolve brand-qualified delegate id (`ollama:qwen3:8b`). */
-  resolveModel?: (explicit?: string, opts?: { judge?: boolean }) => string | null
+  /**
+   * Resolve the brand-qualified delegate id (`ollama:qwen3:8b`). An omitted
+   * model goes through the same path as `kleron_delegate`: router when on,
+   * else the default delegate.
+   */
+  resolveModel?: DelegateModelResolver
   resolveCwd?: () => string
   now?: () => Date
   mintId?: () => string
@@ -230,34 +259,49 @@ function defaultJobs(): DelegateJobQueue {
   return require('../../delegate').delegateJobService as DelegateJobService
 }
 
-function defaultResolveModel(explicit?: string, opts?: { judge?: boolean }): string | null {
+/**
+ * Ouro's resolver over `resolveDelegateModel`: a judge turn is pinned to
+ * `ouro.judgeModel` when set, exactly like an explicit id; anything else
+ * without a model routes (router on) or takes the default delegate.
+ */
+export function createOuroModelResolver(deps: {
+  judgeModel: () => string
+  resolve: (opts: {
+    explicit?: string
+    prompt: string
+    files?: string[]
+    wikiDocs?: string[]
+    cwd?: string
+    signal?: AbortSignal
+  }) => Promise<DelegateModelResolution>
+}): DelegateModelResolver {
+  return (explicit, req) => {
+    const pinned = explicit?.trim() || (req.judge ? deps.judgeModel().trim() : '') || undefined
+    return deps.resolve({
+      explicit: pinned,
+      prompt: req.prompt,
+      files: req.files,
+      wikiDocs: req.wikiDocs,
+      cwd: req.cwd,
+      signal: req.signal
+    })
+  }
+}
+
+/** Lazy so vitest can import this module without loading electron. */
+const defaultResolveModel: DelegateModelResolver = (explicit, req) => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const settings = require('../../SettingsService') as {
+  const { settingsService } = require('../../SettingsService') as {
     settingsService: { get: (key: string) => unknown }
   }
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { pickDelegateId } = require('../../delegate/delegateId') as {
-    pickDelegateId: (explicit?: string, configured?: string) => string | null
+  const { resolveDelegateModel } = require('../../delegate') as {
+    resolveDelegateModel: Parameters<typeof createOuroModelResolver>[0]['resolve']
   }
-
-  let configured = ''
-  try {
-    if (opts?.judge) {
-      configured = String(settings.settingsService.get('ouro.judgeModel') ?? '')
-    }
-    if (!configured.trim()) {
-      configured = String(settings.settingsService.get('agents.delegator.defaultDelegate') ?? '')
-    }
-  } catch {
-    configured = ''
-  }
-
-  try {
-    return pickDelegateId(explicit, configured)
-  } catch (err) {
-    if (err instanceof DelegateIdError) return null
-    throw err
-  }
+  return createOuroModelResolver({
+    judgeModel: () => String(settingsService.get('ouro.judgeModel') ?? ''),
+    resolve: resolveDelegateModel
+  })(explicit, req)
 }
 
 function defaultResolveCwd(): string {
@@ -276,7 +320,7 @@ export class DelegateExecutor implements Executor {
   readonly id = LOOP_EXECUTOR_IDS.DELEGATE
 
   private readonly jobs: DelegateJobQueue
-  private readonly resolveModel: (explicit?: string, opts?: { judge?: boolean }) => string | null
+  private readonly resolveModel: DelegateModelResolver
   private readonly resolveCwd: () => string
   private readonly now: () => Date
   private readonly mintId: () => string
@@ -355,9 +399,30 @@ export class DelegateExecutor implements Executor {
       (typeof execution.context?.model === 'string' ? execution.context.model.trim() : '') ||
       undefined
 
+    const prompt = judge ? buildJudgePrompt(execution, allowed) : composeTaskPrompt(execution)
+    const cwd =
+      (typeof execution.context?.cwd === 'string' && execution.context.cwd.trim()) ||
+      this.resolveCwd()
+    const files = stringArray(execution.context?.files)
+    const wikiDocs = stringArray(execution.context?.wikiDocs)
+    const timeoutSeconds =
+      typeof execution.context?.timeoutSeconds === 'number' && execution.context.timeoutSeconds > 0
+        ? execution.context.timeoutSeconds
+        : undefined
+
     let model: string | null
+    let routed: Exclude<DelegateModelResolution, string | null> | null = null
     try {
-      model = this.resolveModel(explicitModel, { judge })
+      const resolved = await this.resolveModel(explicitModel, {
+        judge,
+        prompt,
+        files,
+        wikiDocs,
+        cwd: cwd || undefined,
+        signal: execution.signal
+      })
+      if (resolved && typeof resolved === 'object') routed = resolved
+      model = routed ? routed.id : (resolved as string | null)
       if (model) parseDelegateId(model)
     } catch (err) {
       const message =
@@ -374,21 +439,16 @@ export class DelegateExecutor implements Executor {
       finish('failed', {
         error:
           'No delegate model configured. Pass agentId as "<brand>:<model>" ' +
-          '(e.g. "ollama:qwen3:8b") or set ouro.judgeModel / agents.delegator.defaultDelegate.'
+          '(e.g. "ollama:qwen3:8b"), set ouro.judgeModel / agents.delegator.defaultDelegate, ' +
+          'or fill the router ladder.'
       })
       return handle
     }
 
-    const prompt = judge ? buildJudgePrompt(execution, allowed) : composeTaskPrompt(execution)
-    const cwd =
-      (typeof execution.context?.cwd === 'string' && execution.context.cwd.trim()) ||
-      this.resolveCwd()
-    const files = stringArray(execution.context?.files)
-    const wikiDocs = stringArray(execution.context?.wikiDocs)
-    const timeoutSeconds =
-      typeof execution.context?.timeoutSeconds === 'number' && execution.context.timeoutSeconds > 0
-        ? execution.context.timeoutSeconds
-        : undefined
+    if (execution.signal?.aborted) {
+      finish('cancelled', { error: 'Cancelled before start' })
+      return handle
+    }
 
     const onAbort = (): void => {
       if (state.jobId) this.jobs.cancel(conversationId, state.jobId)
@@ -404,7 +464,9 @@ export class DelegateExecutor implements Executor {
         ...(files ? { files } : {}),
         ...(wikiDocs ? { wikiDocs } : {}),
         ...(timeoutSeconds ? { timeoutSeconds } : {}),
-        ...(cwd ? { cwd } : {})
+        ...(cwd ? { cwd } : {}),
+        ...(routed?.route ? { route: routed.route } : {}),
+        ...(routed?.escalation ? { escalation: routed.escalation } : {})
       })
       state.jobId = jobId
       handle.remoteId = jobId

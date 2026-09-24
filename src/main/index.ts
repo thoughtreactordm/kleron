@@ -7,8 +7,10 @@ import { registerStoreHandlers } from './ipc/storeHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
+import { registerDecisionHandlers } from './ipc/decisionHandlers'
+import { registerDelegatorHandlers } from './ipc/delegatorHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
-import { registerOpenRouterHandlers } from './ipc/openrouterHandlers'
+import { registerHttpAgenticHandlers } from './ipc/httpAgenticHandlers'
 import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
 import { registerSpeechHandlers } from './ipc/speechHandlers'
 import { SpeechService } from './services/speech/SpeechService'
@@ -58,6 +60,7 @@ import { initPreviewReadback } from './preview/previewReadback'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
 import { closeAllChatDatabases } from './services/ChatDatabase'
+import { closeRouteLogDatabase, pruneRouteLog } from './services/delegate/routeLogDb'
 import { FileWatcherService } from './services/FileWatcherService'
 import { ptyRegistry } from './services/ptyRegistry'
 import {
@@ -131,6 +134,9 @@ app.whenReady().then(() => {
   const professorDir = path.join(app.getPath('userData'), 'professor')
   fs.rm(professorDir, { recursive: true, force: true }, () => {})
 
+  // Delegate route log (WS23-9): drop rows past the 90-day retention window.
+  pruneRouteLog()
+
   // Clean up leftover speech (TTS/STT) temp audio from previous sessions
   SpeechService.sweepTempFiles()
 
@@ -158,8 +164,10 @@ app.whenReady().then(() => {
   settingsService.watchFile()
   registerSettingsHandlers(() => getMainWindow())
   registerSecretsHandlers()
+  registerDecisionHandlers()
+  registerDelegatorHandlers()
   registerOllamaHandlers()
-  registerOpenRouterHandlers()
+  registerHttpAgenticHandlers()
   registerAntigravityHandlers()
   registerSpeechHandlers()
   registerCapabilityHandlers()
@@ -309,6 +317,7 @@ app.on('before-quit', () => {
     .catch(() => {})
 
   closeAllChatDatabases()
+  closeRouteLogDatabase()
   fileWatcherService.stop()
   kanbanWatcher.stop()
   workstreamWatcher.stop()

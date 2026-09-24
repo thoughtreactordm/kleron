@@ -80,3 +80,26 @@ describe('delegatorGuidance — force without a disabled native tool (Antigravit
     )
   })
 })
+
+describe('delegatorGuidance — router-aware variant (WS23-8)', () => {
+  it('router off (or unset) leaves every level byte-identical', () => {
+    expect(delegatorGuidance('encourage', { routerEnabled: false })).toBe(CLAUDE_ENCOURAGE)
+    expect(delegatorGuidance('insist', { routerEnabled: false })).toBe(CLAUDE_INSIST)
+    expect(
+      delegatorGuidance('force', { disabledNativeSubagentTool: 'Task', routerEnabled: false })
+    ).toBe(CLAUDE_FORCE)
+  })
+
+  it('router on appends the omit-model steer to the level text', () => {
+    const text = delegatorGuidance('insist', { routerEnabled: true })
+    expect(text.startsWith(CLAUDE_INSIST + ' ')).toBe(true)
+    expect(text).toMatchSnapshot()
+  })
+
+  it('router on keeps the force rung wording per brand', () => {
+    expect(
+      delegatorGuidance('force', { disabledNativeSubagentTool: 'Task', routerEnabled: true })
+    ).toMatch(new RegExp('^' + CLAUDE_FORCE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+    expect(delegatorGuidance('force', { routerEnabled: true })).not.toMatch(/DISABLED/)
+  })
+})

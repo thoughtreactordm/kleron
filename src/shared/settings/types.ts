@@ -6,6 +6,8 @@ import type { DynamicTimerConfig } from '../wellbeing'
 import type { TerminalShellId } from '../terminalShell'
 import type { PreviewBuildConfig } from '../previewConfig'
 import type { KanbanCardDensity, WorkstreamNumberingModel } from '../kanban'
+import type { DecisionTransportId } from '../decision/types'
+import type { TierLadder } from '../delegate/route'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -451,6 +453,26 @@ export interface SettingsSchema {
   'agents.delegator.assertiveness': DelegatorAssertiveness
   /** Let delegates run shell commands (`bash`); off → refused. Writes/edits are always allowed, confined to the project root */
   'agents.delegator.allowBash': boolean
+  /** Commands a delegate shell may run (token-boundary prefixes). Hard denials (git, rm, curl, interpreters, package installs) and the no-metacharacter / in-project-path rules still apply on top */
+  'agents.delegator.commandAllowlist': string[]
+  /** Auto-route `kleron_delegate` calls that omit `model` through the tier ladder (WS23-8) */
+  'agents.delegator.router.enabled': boolean
+  /** Ordered delegate ids per tier; `local` may only hold `ollama:*` */
+  'agents.delegator.router.ladder': TierLadder
+  /** Profile confidence below this bumps the policy tier +1 */
+  'agents.delegator.router.confidenceThreshold': number
+  /** Route a local/cheap task to a qualifying local model first */
+  'agents.delegator.router.preferLocal': boolean
+  /** Keep auto-routing at least one tier below the calling agent */
+  'agents.delegator.router.peerCap': boolean
+  /** Rerun a failed or timed-out routed job once on the next model up the ladder */
+  'agents.delegator.router.escalateOnFailure': boolean
+  /** Per-conversation delegate spend (USD) after which auto-routing clamps to ≤ cheap; 0 = off */
+  'agents.delegator.router.sessionBudgetUsd': number
+  /** Delegate spend (USD) across projects since local midnight after which auto-routing clamps to ≤ cheap; 0 = off */
+  'agents.delegator.router.dailyBudgetUsd': number
+  /** Expose the diagnostic kleron_delegate_route MCP tool (what the router would pick, without running). Default off (WS23-12) */
+  'agents.delegator.router.exposePreviewTool': boolean
   /** Let agents observe/drive the live preview — navigate it within the dev-server origin, screenshot it, read its console/network (WS18) */
   'agents.preview.control': boolean
   /** Let agents run arbitrary JS in the preview page (kleron_preview_evaluate). Triple-gated: needs preview.control on, this on, and a per-session grant. Default off (WS18-3) */
@@ -558,6 +580,12 @@ export interface SettingsSchema {
   'openrouter.referer': string
   /** Optional X-Title / app title for OpenRouter app attribution */
   'openrouter.title': string
+  /** Vercel AI Gateway API key (encrypted at rest) */
+  'vercelGateway.apiKey': string
+  /** Vercel AI Gateway base URL */
+  'vercelGateway.baseUrl': string
+  /** TypeSafe API key for the Jev decision model (encrypted at rest) */
+  'typesafe.apiKey': string
   /** Moonshot / Kimi API key (encrypted at rest) */
   'kimi.apiKey': string
   /** Moonshot API base URL (cn default; use https://api.moonshot.ai/v1 for intl) */
@@ -578,6 +606,14 @@ export interface SettingsSchema {
    * provider API keys as prefixed plaintext in settings.json. Off → refuse to save.
    */
   'secrets.allowPlaintextFallback': boolean
+
+  // Decision service (WS23-2) — Jev typed decisions via TypeSafe / Vercel / OpenRouter
+  /** Transport order; only transports with a key are tried */
+  'decision.transports': DecisionTransportId[]
+  /** Logical decision model id, mapped per transport */
+  'decision.model': string
+  /** Per-transport-attempt timeout (ms) */
+  'decision.timeoutMs': number
 
   // Wellbeing
   /** Master toggle — all wellbeing features are disabled when false */

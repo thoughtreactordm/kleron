@@ -4,7 +4,12 @@
 // redact these to ''. Main-process consumers decrypt through SecretsService.
 // ---------------------------------------------------------------------------
 
-export const SECRET_SETTING_KEYS = ['openrouter.apiKey', 'kimi.apiKey'] as const
+export const SECRET_SETTING_KEYS = [
+  'openrouter.apiKey',
+  'vercelGateway.apiKey',
+  'typesafe.apiKey',
+  'kimi.apiKey'
+] as const
 
 export type SecretSettingKey = (typeof SECRET_SETTING_KEYS)[number]
 
@@ -22,15 +27,34 @@ export interface SecretsStatus {
   configured: Record<SecretSettingKey, boolean>
 }
 
+/**
+ * A value SecretsService wrote (`enc:v1:` / `plain:v1:`), recognised by its
+ * prefix — so a secret survives, and stays redacted, even in a build that
+ * doesn't know its key (e.g. an older branch sharing the same settings.json).
+ */
+export function isStoredSecretValue(value: unknown): boolean {
+  return (
+    typeof value === 'string' &&
+    (value.startsWith(SECRET_ENC_PREFIX) || value.startsWith(SECRET_PLAIN_PREFIX))
+  )
+}
+
 export function isSecretSettingKey(key: string): key is SecretSettingKey {
   return (SECRET_SETTING_KEYS as readonly string[]).includes(key)
 }
 
-/** Clone a settings snapshot with secret values blanked for renderer / logs. */
+/**
+ * Clone a settings snapshot with secret values blanked for renderer / logs:
+ * every known secret key, plus any stored secret value under a key this build
+ * doesn't know.
+ */
 export function redactSecrets<T extends Record<string, unknown>>(settings: T): T {
-  const out = { ...settings }
+  const out = { ...settings } as Record<string, unknown>
   for (const key of SECRET_SETTING_KEYS) {
-    if (key in out) (out as Record<string, unknown>)[key] = ''
+    if (key in out) out[key] = ''
   }
-  return out
+  for (const [key, value] of Object.entries(out)) {
+    if (isStoredSecretValue(value)) out[key] = ''
+  }
+  return out as T
 }

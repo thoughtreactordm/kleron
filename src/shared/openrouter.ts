@@ -1,13 +1,3 @@
-/** Selectable OpenRouter model as returned by `GET /api/v1/models`. */
-export interface OpenRouterModelInfo {
-  id: string
-  label: string
-  /** `supported_parameters` includes `"tools"`. */
-  tools: boolean
-  /** Architecture advertises image input. */
-  vision: boolean
-}
-
 /**
  * Curated shortlist shown for the OpenRouter brand *before the user searches*.
  * OpenRouter exposes 400+ models; dumping the whole catalog alpha-by-brand is

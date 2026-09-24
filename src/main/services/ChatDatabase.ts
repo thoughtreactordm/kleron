@@ -27,7 +27,7 @@ import type { ChatMessagePart } from '../../renderer/src/types/chat'
 
 const nodeRequire = createRequire(__filename)
 
-function hashProjectPath(projectPath: string): string {
+export function hashProjectPath(projectPath: string): string {
   return crypto.createHash('sha256').update(projectPath).digest('hex').slice(0, 16)
 }
 

@@ -44,6 +44,8 @@ export interface ToolExecContext {
   cwd: string
   /** Aborted when the turn is interrupted — kills in-flight bash. */
   signal: AbortSignal
+  /** Extra env merged over `process.env` for `bash` (e.g. the delegate's npx guard). */
+  env?: Record<string, string>
 }
 
 export interface CoreTool {
@@ -388,6 +390,7 @@ const bash: CoreTool = {
       const child = spawn(command, {
         cwd: ctx.cwd,
         shell: true,
+        ...(ctx.env && { env: { ...process.env, ...ctx.env } }),
         signal: ctx.signal,
         timeout: timeoutMs
       })

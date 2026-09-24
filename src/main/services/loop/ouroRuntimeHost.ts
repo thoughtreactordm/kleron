@@ -8,8 +8,7 @@
 
 import type { StreamEvent } from '../../../shared/streamEvents'
 import { agentSessionService } from '../AgentSessionService'
-import { delegateJobService } from '../delegate'
-import { DelegateIdError, pickDelegateId } from '../delegate/delegateId'
+import { delegateJobService, resolveDelegateModel } from '../delegate'
 import { kanbanService } from '../KanbanService'
 import { getCurrentProjectPath } from '../projectState'
 import { settingsService } from '../SettingsService'
@@ -18,7 +17,7 @@ import { onBroadcast } from '../windowBroadcast'
 import { emitLoopRunEvent } from './emitLoopRunEvent'
 import { createClaudeCliRunner, createClaudeCloudExecutor } from './executors/ClaudeCloudExecutor'
 import { createCodexCliRunner, createCodexCloudExecutor } from './executors/CodexCloudExecutor'
-import { createDelegateExecutor } from './executors/DelegateExecutor'
+import { createDelegateExecutor, createOuroModelResolver } from './executors/DelegateExecutor'
 import { createExecutorRegistry, type ExecutorRegistry } from './executors/ExecutorRegistry'
 import { createLocalAgentExecutor } from './executors/LocalAgentExecutor'
 import { loopGraphService } from './LoopGraphService'
@@ -37,26 +36,6 @@ function productionCliEnv(): NodeJS.ProcessEnv {
   return {
     ...process.env,
     ...(loginPath ? { PATH: loginPath } : {})
-  }
-}
-
-function resolveDelegateModel(explicit?: string, opts?: { judge?: boolean }): string | null {
-  let configured = ''
-  try {
-    if (opts?.judge) {
-      configured = String(settingsService.get('ouro.judgeModel') ?? '')
-    }
-    if (!configured.trim()) {
-      configured = String(settingsService.get('agents.delegator.defaultDelegate') ?? '')
-    }
-  } catch {
-    configured = ''
-  }
-  try {
-    return pickDelegateId(explicit, configured)
-  } catch (err) {
-    if (err instanceof DelegateIdError) return null
-    throw err
   }
 }
 
@@ -87,7 +66,10 @@ export function getExecutorRegistry(): ExecutorRegistry {
       }),
       createDelegateExecutor({
         jobs: delegateJobService,
-        resolveModel: resolveDelegateModel,
+        resolveModel: createOuroModelResolver({
+          judgeModel: () => String(settingsService.get('ouro.judgeModel') ?? ''),
+          resolve: resolveDelegateModel
+        }),
         resolveCwd: () => getCurrentProjectPath() ?? ''
       }),
       createClaudeCloudExecutor({

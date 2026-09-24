@@ -46,7 +46,7 @@ function cachedCatalogIsAuthoritative(): boolean {
  * Fetch the Antigravity model catalog. A catalog already in memory is left
  * alone (no re-fetch) unless `force` is passed, or the cached result came
  * from a retryable degraded discovery (see `cachedCatalogIsAuthoritative`) —
- * mirrors useOpenRouterModels.ts's `listModels(force = false)` shape — so
+ * mirrors useCatalogModels.ts's `listModels(force = false)` shape — so
  * opening several pickers in one session doesn't round-trip through IPC
  * (spawn/attach + a Heartbeat RPC) on every open for a catalog that
  * essentially never changes mid-session.

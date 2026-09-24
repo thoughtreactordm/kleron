@@ -1,8 +1,9 @@
 // delegateId.ts — parse a brand-qualified delegate id into a runner target.
 //
-// A delegate is addressed as `<brand>:<model>` — e.g. `ollama:qwen3:8b` or
-// `claude:haiku`. Only the FIRST colon splits brand from model, so model ids
-// that themselves contain colons (Ollama's `name:tag`) survive intact.
+// A delegate is addressed as `<brand>:<model>` — e.g. `ollama:qwen3:8b`,
+// `claude:haiku` or `openrouter:anthropic/claude-haiku-4.5`. Only the FIRST colon
+// splits brand from model, so model ids that themselves contain colons (Ollama's
+// `name:tag`, OpenRouter's `:free` variants) or slashes survive intact.
 //
 // This module is PURELY structural: it validates the brand prefix and that a
 // non-empty model remains. Whether that model is actually installed / a valid
@@ -10,8 +11,20 @@
 // that. Kept electron-import-free so the harness stays unit-testable (vitest has
 // no electron stub). See [[delegator-design]] (Q1).
 
-/** Brands a delegate can run on in v1 (OpenRouter/Kimi join when WS2 adapters land). */
-export const DELEGATE_BRANDS = ['ollama', 'claude', 'antigravity'] as const
+/**
+ * Brands a delegate can run on. The HTTP-agentic ones (`ollama`, `openrouter`,
+ * `vercel-gateway`) share the KRA runner; `claude`, `codex` and `cursor` are
+ * one-shot CLI runners. Kimi joins once its provider is wired.
+ */
+export const DELEGATE_BRANDS = [
+  'ollama',
+  'openrouter',
+  'vercel-gateway',
+  'claude',
+  'codex',
+  'cursor',
+  'antigravity'
+] as const
 export type DelegateBrand = (typeof DELEGATE_BRANDS)[number]
 
 export interface DelegateTarget {

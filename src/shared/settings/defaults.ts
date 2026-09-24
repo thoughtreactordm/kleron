@@ -3,6 +3,8 @@
 // ---------------------------------------------------------------------------
 
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
+import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist'
+import { DEFAULT_ROUTER_CONFIDENCE_THRESHOLD } from '../delegate/route'
 import type { SettingsSchema } from './types'
 
 /**
@@ -212,6 +214,16 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.delegator.defaultDelegate': '',
   'agents.delegator.assertiveness': 'insist',
   'agents.delegator.allowBash': false,
+  'agents.delegator.commandAllowlist': [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST],
+  'agents.delegator.router.enabled': false,
+  'agents.delegator.router.ladder': { local: [], cheap: [], standard: [], strong: [] },
+  'agents.delegator.router.confidenceThreshold': DEFAULT_ROUTER_CONFIDENCE_THRESHOLD,
+  'agents.delegator.router.preferLocal': true,
+  'agents.delegator.router.peerCap': true,
+  'agents.delegator.router.escalateOnFailure': true,
+  'agents.delegator.router.sessionBudgetUsd': 0,
+  'agents.delegator.router.dailyBudgetUsd': 0,
+  'agents.delegator.router.exposePreviewTool': false,
   'agents.preview.control': true,
   'agents.preview.allowEvaluate': false,
   'agents.preview.allowInput': false,
@@ -271,12 +283,20 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'openrouter.baseUrl': 'https://openrouter.ai/api/v1',
   'openrouter.referer': '',
   'openrouter.title': 'Kleron',
+  'vercelGateway.apiKey': '',
+  'vercelGateway.baseUrl': 'https://ai-gateway.vercel.sh/v1',
+  'typesafe.apiKey': '',
   'kimi.apiKey': '',
   'kimi.baseUrl': 'https://api.moonshot.cn/v1',
   'antigravity.overrideIdeVersion': '',
   'antigravity.turnTimeoutMs': 120_000,
   'antigravity.backgroundWaitMaxSeconds': 900,
   'secrets.allowPlaintextFallback': true,
+
+  // Decision service
+  'decision.transports': ['vercel-gateway', 'typesafe', 'openrouter'],
+  'decision.model': 'jev-latest',
+  'decision.timeoutMs': 1500,
 
   // Ouro
   'ouro.maxIterations': 10,

@@ -269,6 +269,7 @@ const BRAND_BADGE_COLORS: Record<string, string> = {
   ollama: 'neutral',
   antigravity: 'info',
   openrouter: 'neutral',
+  'vercel-gateway': 'neutral',
   kimi: 'neutral'
 }
 

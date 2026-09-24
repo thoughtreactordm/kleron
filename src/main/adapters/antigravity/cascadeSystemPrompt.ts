@@ -61,6 +61,8 @@ export interface AntigravitySystemPromptOptions {
   projectRules: string | undefined
   delegatorEnabled: boolean
   delegatorAssertiveness: DelegatorAssertiveness
+  /** `agents.delegator.router.enabled` — adds the omit-`model` steer. Absent = off. */
+  delegatorRouterEnabled?: boolean
   /**
    * Kleron's per-conversation MCP bridge server name, as issued by
    * `AntigravitySession.start()` — undefined when the bridge never attached
@@ -100,7 +102,8 @@ export function buildAntigravitySystemPrompt(
           // Antigravity has no kill switch for its native `invoke_subagent`
           // tool (unlike Claude's `--disallowedTools Task` at 'force') — it
           // stays available, so the guidance must never claim it is disabled.
-          disabledNativeSubagentTool: undefined
+          disabledNativeSubagentTool: undefined,
+          routerEnabled: opts.delegatorRouterEnabled
         })
       )
     }

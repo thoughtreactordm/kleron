@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { runLoop } from '../loop'
+import { runLoop, type LoopOutcome } from '../loop'
 import { OpenAiCompatProvider } from '../providers/openaiCompat'
-import type { ChatMessage, ToolCall } from '../request'
+import type { ChatMessage, ToolCall, ToolDefinition } from '../request'
+import type { ProviderHttpError } from '../providerErrors'
 import type { MarkerDirective } from '../../../../shared/adapters/markerGrammar'
 
 /** A fetch that returns each queued SSE body once, in order. */
@@ -225,5 +226,63 @@ describe('runLoop — marker fallback path', () => {
     expect(seen[0].payload).toEqual({ path: 'a.txt' })
     expect(messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant'])
     expect(messages[3].content).toBe('Got it.')
+  })
+})
+
+describe('runLoop tool-rejection reroute', () => {
+  const TOOLS: ToolDefinition[] = [{ type: 'function', function: { name: 'read_file' } }]
+  const REJECTION = '{"error":{"message":"Tool calling is not supported for model: x"}}'
+
+  /** First call answers 405 (tool rejection); later calls stream `done`. */
+  function stubRejectThenAnswer(): void {
+    let i = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        if (i++ === 0) return new Response(REJECTION, { status: 405 })
+        return new Response('data: {"choices":[{"delta":{"content":"done"}}]}\ndata: [DONE]\n', {
+          status: 200
+        })
+      })
+    )
+  }
+
+  class ReroutingProvider extends OpenAiCompatProvider {
+    recovered: string[] = []
+    constructor(private readonly canRecover: boolean) {
+      super({ id: 'vercel-gateway', baseUrl: 'http://x' })
+    }
+    async recoverToolRejection(model: string, err: ProviderHttpError): Promise<boolean> {
+      this.recovered.push(`${model}:${err.status}`)
+      return this.canRecover
+    }
+  }
+
+  const run = (p: OpenAiCompatProvider, messages: ChatMessage[]): Promise<LoopOutcome> =>
+    runLoop({
+      provider: p,
+      model: 'm',
+      messages,
+      tools: TOOLS,
+      signal: new AbortController().signal,
+      emit: sink,
+      runTool: async () => ({ content: 'ok', isError: false })
+    })
+
+  it('re-sends the request when the provider reroutes around the rejection', async () => {
+    stubRejectThenAnswer()
+    const p = new ReroutingProvider(true)
+    const messages: ChatMessage[] = [{ role: 'user', content: 'hi' }]
+    await run(p, messages)
+    expect(p.recovered).toEqual(['m:405'])
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(messages.at(-1)).toMatchObject({ role: 'assistant', content: 'done' })
+  })
+
+  it('propagates the rejection when the provider cannot reroute', async () => {
+    stubRejectThenAnswer()
+    const p = new ReroutingProvider(false)
+    await expect(run(p, [{ role: 'user', content: 'hi' }])).rejects.toThrow(/HTTP 405/)
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 })

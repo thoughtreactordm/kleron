@@ -41,7 +41,8 @@ import { isOuroConversationId, isOuroStreamTerminalId } from '@shared/loop'
 import { chatPanelId, parsePanelId } from '@shared/panelId'
 import { dockviewApi, useLayoutStore } from './layout'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
-import { useOpenRouterModels } from '@renderer/composables/useOpenRouterModels'
+import { useCatalogModels } from '@renderer/composables/useCatalogModels'
+import { catalogBrands } from '@shared/httpAgentic'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import { reportCritical } from '@shared/errorStrategy'
 
@@ -2858,7 +2859,7 @@ export const useChatStore = defineStore('chat', () => {
     _initialized = true
 
     useOllamaModels().listInstalled()
-    useOpenRouterModels().listModels()
+    for (const brand of catalogBrands()) useCatalogModels(brand).listModels()
     // Antigravity discovery is lazy by default (avoiding a ~120MB LS spawn on startup),
     // but if the user's sticky composer selection is an Antigravity agent, load eagerly.
     const sticky = stickyComposerSelection()

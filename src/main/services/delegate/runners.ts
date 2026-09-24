@@ -1,14 +1,17 @@
 // runners.ts — the bounded, one-shot delegate execution primitives (WS7-1).
 //
 // A delegate takes a prompt (plus optional preloaded context) and returns a
-// single structured result: `{ text, tokens, cost? }`. Two runners:
-//   • KRA bounded runner — drives the shared `runLoop` (the http-agentic tool
+// single structured result: `{ text, tokens, cost? }`. Runners:
+//   • KRA bounded runner — for every HTTP-agentic brand (Ollama, OpenRouter,
+//     Vercel AI Gateway). Drives the shared `runLoop` (the http-agentic tool
 //     loop) with a FRESH message array, a text-collecting emitter, a caller-built
 //     tool subset, its own AbortController + wall-clock timeout, and a low
 //     iteration cap. This is the awaitable run API that `HttpAgenticSession`
 //     (persistent/broadcast-only) never exposed.
 //   • Claude one-shot runner — a `claude -p --output-format json` subprocess
 //     yielding `.result`, `.usage`, and `.total_cost_usd`.
+//   • Codex / Cursor one-shot runners (WS23-6) — `codex exec --json` and
+//     `agent -p --output-format json`, on the same one-shot spawn helper.
 //
 // This module is deliberately electron-import-free so it is unit-testable (vitest
 // has no electron stub — see [[vitest-no-electron-stub]]). The electron-bound
@@ -17,20 +20,44 @@
 // `runTool` into the KRA runner. See [[delegator-design]] (Q1, Q2).
 
 import { spawn } from 'child_process'
+import { promises as fs } from 'fs'
+import { join } from 'path'
 import { AntigravityServerManager } from '../../adapters/antigravity/AntigravityServerManager'
 import { AntigravityCascadeClient } from '../../adapters/antigravity/AntigravityCascadeClient'
 import {
   AntigravityCascadeProtocol,
-  type CascadeInteractionHandler
+  type CascadeInteractionHandler,
+  type CascadeInteractionRequest
 } from '../../adapters/antigravity/AntigravityCascadeProtocol'
 import { applyAntigravityServerConfig } from '../../adapters/antigravity/serverConfig'
-import { runLoop, type TurnEmitter } from '../../adapters/http-agentic/loop'
+import {
+  runLoop,
+  type LoopOutcome,
+  type RunLoopArgs,
+  type TurnEmitter
+} from '../../adapters/http-agentic/loop'
+import { isToolRejection, providerErrorPayload } from '../../adapters/http-agentic/providerErrors'
+import { flattenToolHistory } from '../../adapters/http-agentic/request'
+import { coreMarkerGrammarLines } from '../../adapters/http-agentic/tools/markerVerbTools'
 import { resolveLoginShellPATH } from '../shells'
-import { claudeDelegatePermissionArgs } from './toolCatalog'
+import {
+  DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
+  DELEGATE_SHELL_ENV,
+  governedShellSummary
+} from './commandPolicy'
+import { gateShellCommand } from './shellGate'
+import {
+  claudeDelegatePermissionArgs,
+  codexDelegateArgs,
+  cursorDelegateArgs,
+  cursorDelegateConfig,
+  delegateMarkerTool
+} from './toolCatalog'
 import type { HttpProvider } from '../../adapters/http-agentic/providers/types'
 import type { ChatMessage, ToolCall, ToolDefinition } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
 import type { SubagentStep } from '../../../shared/streamEvents'
+import type { MarkerDirective } from '../../../shared/adapters/markerGrammar'
 
 // ── Shared shapes / defaults ─────────────────────────────────────────────────
 
@@ -43,8 +70,17 @@ export interface DelegateRunResult {
   model: string
   inputTokens?: number
   outputTokens?: number
-  /** Real USD cost — Claude one-shots only; Ollama reports tokens, no synthetic $. */
+  /**
+   * Real USD cost as reported by the provider: Claude one-shots, OpenRouter
+   * (`usage.cost`), Vercel AI Gateway when it returns one. Never synthesized
+   * from tokens — Ollama and cost-less responses leave it undefined.
+   */
   costUsd?: number
+  /**
+   * The run cost real money but the CLI reports no USD figure (Codex, Cursor
+   * subscriptions). Budgets (WS23-9) treat it as unknown spend rather than $0.
+   */
+  costUnknown?: boolean
   durationMs: number
   /** Present when success is false: a surfaced, human-readable reason. */
   error?: string
@@ -67,29 +103,58 @@ export const DELEGATE_DEFAULTS = {
 } as const
 
 /**
+ * Tokens of a fixed context window held back from the preload for the system
+ * prompt, tool catalog, a few tool turns and the answer itself.
+ */
+const PRELOAD_RESERVE_TOKENS = 8192
+/** Conservative bytes-per-token for code/markdown (real ratio ≈ 3.5–4), so we undershoot. */
+const PRELOAD_BYTES_PER_TOKEN = 3
+
+/**
+ * The preload byte budget for a run. With a fixed context window (Ollama
+ * `num_ctx`) an over-budget prompt isn't rejected — Ollama silently drops its
+ * FRONT, which is exactly where the system prompt and preload sit. So the budget
+ * shrinks to what fits; `formatPreload` then truncates and names what it dropped.
+ */
+export function preloadBudgetBytes(numCtx?: number): number {
+  if (typeof numCtx !== 'number' || numCtx <= 0) return DELEGATE_DEFAULTS.maxPreloadBytes
+  const fits = (numCtx - PRELOAD_RESERVE_TOKENS) * PRELOAD_BYTES_PER_TOKEN
+  return Math.max(0, Math.min(DELEGATE_DEFAULTS.maxPreloadBytes, fits))
+}
+
+/**
  * The delegate's system prompt. It may read and it may write/edit files inside the
  * project root; shell access rides `allowBash` (off by default), so the prompt says
  * so explicitly rather than letting the model burn iterations on a refused `bash`.
+ * Tool-less models (`useMarkers`) are also taught the core marker grammar — the
+ * only way they can act.
  */
-export function delegateSystemPrompt(allowBash: boolean): string {
-  return (
+export function delegateSystemPrompt(
+  allowBash: boolean,
+  useMarkers = false,
+  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+): string {
+  const base =
     'You are a delegate sub-agent handling one bounded task for another agent. Use the ' +
     'tools to gather exactly what you need, then reply with a single concise, self-contained ' +
     'answer to the request. Do not ask clarifying questions — work with what is available. ' +
     'You may read, create and edit files, but only inside the project directory — paths ' +
     'outside it are rejected. ' +
     (allowBash
-      ? 'You may run shell commands in the project directory.'
+      ? governedShellSummary(allowlist)
       : 'You cannot run shell commands — do not attempt it.') +
     ' When the task asks for a file to be written, write it and then report what you did ' +
     'rather than pasting the whole file back.'
-  )
+  if (!useMarkers) return base
+  return [base, '', ...coreMarkerGrammarLines({ bash: allowBash })].join('\n')
 }
 
 /**
  * Format preloaded docs into one leading context block, capped at
  * `maxPreloadBytes` total (later docs are dropped / truncated once the budget is
- * spent). Returns '' when there is nothing to preload. Pure — shared by both runners.
+ * spent). Dropped docs are named so the delegate can read them with its tools
+ * instead of silently working without them. Returns '' when there is nothing to
+ * preload. Pure — shared by both runners.
  */
 export function formatPreload(
   docs: PreloadDoc[] | undefined,
@@ -97,19 +162,26 @@ export function formatPreload(
 ): string {
   if (!docs || docs.length === 0) return ''
   const parts: string[] = []
+  const dropped: string[] = []
   let budget = maxBytes
   for (const doc of docs) {
-    if (budget <= 0) break
     const head = `--- ${doc.label} ---\n`
     const room = budget - head.length
-    if (room <= 0) break
+    if (room <= 0) {
+      dropped.push(doc.label)
+      continue
+    }
     const body =
       doc.content.length > room ? doc.content.slice(0, room) + '\n…(truncated)' : doc.content
     parts.push(head + body)
     budget -= head.length + body.length
   }
-  if (parts.length === 0) return ''
-  return 'Reference material for the task below:\n\n' + parts.join('\n\n') + '\n\n'
+  const omitted =
+    dropped.length > 0
+      ? `(Not preloaded — over the context budget; read them with your tools if needed: ${dropped.join(', ')})\n\n`
+      : ''
+  if (parts.length === 0) return omitted
+  return 'Reference material for the task below:\n\n' + parts.join('\n\n') + '\n\n' + omitted
 }
 
 /** Clamp a caller-requested timeout to the [0, cap] range, falling back to the default. */
@@ -120,7 +192,7 @@ export function resolveTimeoutMs(requested?: number): number {
   return Math.min(requested, DELEGATE_DEFAULTS.maxTimeoutMs)
 }
 
-// ── KRA bounded runner (Ollama today; OpenRouter/Kimi when their adapters land) ─
+// ── KRA bounded runner (every HTTP-agentic brand with a wired provider) ──────
 
 export interface KraDelegateParams {
   provider: HttpProvider
@@ -128,11 +200,19 @@ export interface KraDelegateParams {
   prompt: string
   /** Tool catalog advertised to the delegate (assembled by the caller). */
   tools: ToolDefinition[]
+  /**
+   * The model can't take native `tools[]` (probed by the caller): drive the loop
+   * through the marker grammar instead, as chat does. A native run whose
+   * upstream rejects tools mid-flight also drops to this path.
+   */
+  useMarkers?: boolean
   /** Executes one tool call — dispatches core read/write tools + wiki tools (caller-owned). */
   runTool(call: ToolCall): Promise<ToolResult>
   preload?: PreloadDoc[]
   /** Shell access granted (`agents.delegator.allowBash`) — reflected in the system prompt. */
   allowBash?: boolean
+  /** Effective command allowlist (`agents.delegator.commandAllowlist`); default when omitted. */
+  commandAllowlist?: readonly string[]
   temperature?: number
   numCtx?: number
   timeoutMs?: number
@@ -154,7 +234,8 @@ const MAX_STEP_RESULT_CHARS = 2000
 /**
  * Run one bounded delegate turn over the http-agentic loop and return its
  * result. Never throws — an abort, timeout, or provider error becomes a
- * `{ success: false, error }`. Token totals are summed across the loop's calls.
+ * `{ success: false, error }`. Token totals (and any reported cost) are summed
+ * across the loop's calls.
  */
 export async function runKraDelegate(params: KraDelegateParams): Promise<DelegateRunResult> {
   const timeoutMs = resolveTimeoutMs(params.timeoutMs)
@@ -176,14 +257,18 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   const onExternalAbort = (): void => controller.abort()
   params.signal?.addEventListener('abort', onExternalAbort, { once: true })
 
+  const allowBash = params.allowBash === true
+  const commandAllowlist = params.commandAllowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+  let useMarkers = params.useMarkers === true
   const messages: ChatMessage[] = [
-    { role: 'system', content: delegateSystemPrompt(params.allowBash === true) }
+    { role: 'system', content: delegateSystemPrompt(allowBash, useMarkers, commandAllowlist) }
   ]
-  const preloadBlock = formatPreload(params.preload)
+  const preloadBlock = formatPreload(params.preload, preloadBudgetBytes(params.numCtx))
   messages.push({ role: 'user', content: preloadBlock + params.prompt })
 
   let inputTokens = 0
   let outputTokens = 0
+  let costUsd: number | undefined
 
   // `TurnEmitter.text` fires per streamed token, but the established rail is one
   // step per LOGICAL unit (Claude's stream-json blocks, Antigravity's planner
@@ -214,6 +299,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     usage: (u) => {
       inputTokens += u.inputTokens ?? 0
       outputTokens += u.outputTokens ?? 0
+      if (u.costUsd !== undefined) costUsd = (costUsd ?? 0) + u.costUsd
     }
   }
 
@@ -250,43 +336,82 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       }
     : params.runTool
 
+  // Tool-less path: a directive becomes a synthetic ToolCall through the same
+  // `runTool` (guard, step cards, dispatch) as a native call.
+  let markerSeq = 0
+  const runMarkerDirective = async (directive: MarkerDirective): Promise<ToolResult> => {
+    const name = delegateMarkerTool(directive.verb)
+    if (!name) {
+      return {
+        content: `The ${directive.verb} directive is not available to delegates.`,
+        isError: true
+      }
+    }
+    return runTool({
+      id: `marker-${++markerSeq}`,
+      type: 'function',
+      function: { name, arguments: JSON.stringify(directive.payload ?? {}) }
+    })
+  }
+
+  const loopArgs = (markers: boolean): RunLoopArgs => ({
+    provider: params.provider,
+    model: params.model,
+    messages,
+    tools: markers ? [] : params.tools,
+    temperature: params.temperature,
+    numCtx: params.numCtx,
+    signal: controller.signal,
+    emit,
+    runTool,
+    maxIterations: params.maxIterations ?? DELEGATE_DEFAULTS.maxIterations,
+    ...(markers ? { runMarkerDirective } : {})
+  })
+
   const startedAt = Date.now()
   try {
-    await runLoop({
-      provider: params.provider,
-      model: params.model,
-      messages,
-      tools: params.tools,
-      temperature: params.temperature,
-      numCtx: params.numCtx,
-      signal: controller.signal,
-      emit,
-      runTool,
-      maxIterations: params.maxIterations ?? DELEGATE_DEFAULTS.maxIterations
-    })
+    let outcome: LoopOutcome
+    try {
+      outcome = await runLoop(loopArgs(useMarkers))
+    } catch (err) {
+      // The catalog advertised tools but the upstream refused them (and the
+      // provider couldn't reroute): continue on the marker grammar, as chat does.
+      if (useMarkers || controller.signal.aborted || !isToolRejection(err)) throw err
+      useMarkers = true
+      flattenToolHistory(messages)
+      messages[0] = {
+        role: 'system',
+        content: delegateSystemPrompt(allowBash, true, commandAllowlist)
+      }
+      outcome = await runLoop(loopArgs(true))
+    }
     const text = lastAssistantText(messages)
+    // A loop that ends without a usable answer is a FAILED run, so a routed job
+    // escalates instead of handing the caller an empty or placeholder "result".
+    const unanswered = unansweredReason(outcome, text)
     return {
-      success: true,
-      text,
+      success: unanswered === undefined,
+      text: unanswered === undefined ? text : '',
       model: params.model,
       inputTokens,
       outputTokens,
-      durationMs: Date.now() - startedAt
+      ...(costUsd !== undefined && { costUsd }),
+      durationMs: Date.now() - startedAt,
+      ...(unanswered !== undefined && { error: unanswered })
     }
   } catch (err) {
     const error = timedOut
       ? `Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`
       : params.signal?.aborted
         ? 'Delegate was cancelled.'
-        : err instanceof Error
-          ? err.message
-          : String(err)
+        : providerErrorPayload(params.provider.id, err).message
     return {
       success: false,
       text: '',
       model: params.model,
       inputTokens,
       outputTokens,
+      ...(costUsd !== undefined && { costUsd }),
       durationMs: Date.now() - startedAt,
       error
     }
@@ -304,67 +429,93 @@ function lastAssistantText(messages: ChatMessage[]): string {
   return ''
 }
 
-// ── Claude one-shot runner ───────────────────────────────────────────────────
-
-export interface ClaudeDelegateParams {
-  model: string
-  prompt: string
-  preload?: PreloadDoc[]
-  /** Shell access granted (`agents.delegator.allowBash`) — adds `Bash` to the allowlist. */
-  allowBash?: boolean
-  /** Project root the one-shot runs in; writes resolve against it. */
-  cwd?: string
-  timeoutMs?: number
-  signal?: AbortSignal
-}
-
-/** The subset of `claude -p --output-format json` output we consume. */
-interface ClaudeJsonResult {
-  result?: string
-  is_error?: boolean
-  total_cost_usd?: number
-  usage?: { input_tokens?: number; output_tokens?: number }
+/**
+ * Why a completed loop produced no usable answer, or undefined when it did. The
+ * thinking case is the common local-model one: Ollama thinking models stream
+ * their reasoning into a separate field and can end the turn with no reply.
+ */
+function unansweredReason(outcome: LoopOutcome, text: string): string | undefined {
+  if (outcome.stop === 'iteration-limit') {
+    return `Delegate hit the ${outcome.maxIterations}-iteration tool limit without a final answer.`
+  }
+  if (text.length > 0) return undefined
+  if (outcome.finalThinkingChars > 0) {
+    return `Delegate returned no answer: the model spent its output on reasoning (${outcome.finalThinkingChars} chars of thinking, empty reply).`
+  }
+  return 'Delegate returned an empty answer.'
 }
 
 /**
- * Run a Claude CLI one-shot (`claude -p --output-format json --model <m>`) and
- * return its result + real token/cost usage. The permission flags
- * (`claudeDelegatePermissionArgs`) mirror the KRA catalog: reads + write/edit
- * pre-approved, `Bash` denied outright unless `allowBash` — the CLI's default
- * headless permissions decline every write, so without them a "writeable
- * delegate" could not write (WS14-10; this is the permission answer
- * [[delegator-design]] left open). Never throws — spawn/timeout/parse failures
+ * The same no-answer rule for the one-shot CLI runners: a "successful" run with
+ * nothing to show fails, so it escalates like any other failed delegate.
+ */
+export function requireAnswer(result: DelegateRunResult): DelegateRunResult {
+  if (!result.success || result.text.trim().length > 0) return result
+  return { ...result, success: false, error: 'Delegate returned an empty answer.' }
+}
+
+// ── One-shot CLI runners (Claude, Codex, Cursor) ─────────────────────────────
+
+/** What a one-shot's output parser returns: a result, or the failure reason. */
+export type OneShotOutcome =
+  | ({ ok: true; text: string } & Pick<
+      DelegateRunResult,
+      'inputTokens' | 'outputTokens' | 'costUsd' | 'costUnknown'
+    >)
+  | { ok: false; error: string }
+
+interface OneShotSpec {
+  /** Executable name, also used in error messages. */
+  command: string
+  args: string[]
+  model: string
+  stdin: string
+  cwd?: string
+  env?: Record<string, string>
+  timeoutMs?: number
+  signal?: AbortSignal
+  /** Interprets a completed run; only called when not timed out/cancelled. */
+  parse(stdout: string, stderr: string, code: number | null): OneShotOutcome
+}
+
+/**
+ * Spawn a one-shot CLI with the prompt on stdin, bounded by the delegate
+ * timeout and the caller's signal (both SIGKILL the child), and hand its output
+ * to `spec.parse`. Never throws: spawn, timeout, cancel and parse failures all
  * become `{ success:false }`.
  */
-export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<DelegateRunResult> {
-  const timeoutMs = resolveTimeoutMs(params.timeoutMs)
-  const stdin = formatPreload(params.preload) + params.prompt
-  const args = [
-    '-p',
-    '--output-format',
-    'json',
-    '--model',
-    params.model,
-    ...claudeDelegatePermissionArgs(params.allowBash === true)
-  ]
+function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
+  const timeoutMs = resolveTimeoutMs(spec.timeoutMs)
   const loginPath = resolveLoginShellPATH()
-  const env = { ...process.env, ...(loginPath ? { PATH: loginPath } : {}) }
+  // `DELEGATE_SHELL_ENV` rides into the CLI so its own shell children inherit it.
+  const env = {
+    ...process.env,
+    ...(loginPath ? { PATH: loginPath } : {}),
+    ...DELEGATE_SHELL_ENV,
+    ...spec.env
+  }
   const startedAt = Date.now()
 
   const fail = (error: string): DelegateRunResult => ({
     success: false,
     text: '',
-    model: params.model,
+    model: spec.model,
     durationMs: Date.now() - startedAt,
     error
   })
 
+  if (spec.signal?.aborted) return Promise.resolve(fail('Delegate was cancelled.'))
+
   return new Promise<DelegateRunResult>((resolve) => {
     let proc: ReturnType<typeof spawn>
     try {
-      proc = spawn('claude', args, { env, cwd: params.cwd })
+      proc = spawn(spec.command, spec.args, { env, cwd: spec.cwd })
     } catch (err) {
-      resolve(fail(`Failed to launch claude: ${err instanceof Error ? err.message : String(err)}`))
+      resolve(
+        fail(
+          `Failed to launch ${spec.command}: ${err instanceof Error ? err.message : String(err)}`
+        )
+      )
       return
     }
 
@@ -375,7 +526,7 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
       if (settled) return
       settled = true
       clearTimeout(timer)
-      params.signal?.removeEventListener('abort', onAbort)
+      spec.signal?.removeEventListener('abort', onAbort)
       resolve(result)
     }
 
@@ -387,7 +538,7 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
     const onAbort = (): void => {
       proc.kill('SIGKILL')
     }
-    params.signal?.addEventListener('abort', onAbort, { once: true })
+    spec.signal?.addEventListener('abort', onAbort, { once: true })
 
     proc.stdout?.on('data', (chunk) => {
       stdout += chunk.toString()
@@ -396,45 +547,343 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
       stderr += chunk.toString()
     })
     proc.on('error', (err) => {
-      done(fail(`claude failed: ${err.message}`))
+      done(fail(`${spec.command} failed: ${err.message}`))
     })
     proc.on('close', (code) => {
       if (timedOut) {
         done(fail(`Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`))
         return
       }
-      if (params.signal?.aborted) {
+      if (spec.signal?.aborted) {
         done(fail('Delegate was cancelled.'))
         return
       }
-      if (code !== 0) {
-        done(fail(`claude exited with code ${code}: ${stderr.trim().slice(0, 300)}`))
-        return
-      }
-      let parsed: ClaudeJsonResult
-      try {
-        parsed = JSON.parse(stdout) as ClaudeJsonResult
-      } catch {
-        done(fail(`claude produced unparseable output: ${stdout.trim().slice(0, 200)}`))
-        return
-      }
-      const text = (parsed.result ?? '').trim()
-      if (parsed.is_error || !text) {
-        done(fail(text || 'claude produced no result.'))
+      const outcome = spec.parse(stdout, stderr, code)
+      if (!outcome.ok) {
+        done(fail(outcome.error))
         return
       }
       done({
         success: true,
-        text,
-        model: params.model,
-        inputTokens: parsed.usage?.input_tokens,
-        outputTokens: parsed.usage?.output_tokens,
-        costUsd: parsed.total_cost_usd,
+        text: outcome.text,
+        model: spec.model,
+        inputTokens: outcome.inputTokens,
+        outputTokens: outcome.outputTokens,
+        ...(outcome.costUsd !== undefined && { costUsd: outcome.costUsd }),
+        ...(outcome.costUnknown && { costUnknown: true }),
         durationMs: Date.now() - startedAt
       })
     })
 
-    proc.stdin?.end(stdin)
+    // A CLI that exits before draining stdin raises EPIPE here; `close` still
+    // reports the real outcome.
+    proc.stdin?.on('error', () => {})
+    proc.stdin?.end(spec.stdin)
+  })
+}
+
+/** Shared params for every one-shot CLI runner. */
+export interface OneShotDelegateParams {
+  model: string
+  prompt: string
+  preload?: PreloadDoc[]
+  /** Shell access granted (`agents.delegator.allowBash`). */
+  allowBash?: boolean
+  /** Project root the one-shot runs in; writes are confined to it. */
+  cwd?: string
+  timeoutMs?: number
+  signal?: AbortSignal
+  /**
+   * The brand's pre-shell hook for this spawn (`adapter.shellGate`), opened by
+   * `./index` when `allowBash` is on. Without it the CLI's shell is ungated.
+   */
+  shellHook?: ShellHookSpawn
+}
+
+/** Argv + env that attach Kleron's shell-gate hook to one CLI spawn. */
+export interface ShellHookSpawn {
+  args: string[]
+  env: Record<string, string>
+}
+
+/** `code N: <first 300 chars of stderr, else stdout>`, for exits with no parsed error. */
+function exitError(command: string, code: number | null, stderr: string, stdout: string): string {
+  const detail = (stderr.trim() || stdout.trim()).slice(0, 300)
+  return `${command} exited with code ${code}${detail ? `: ${detail}` : ''}`
+}
+
+// Claude
+
+/** Params for the Claude runner. `allowBash` adds `Bash` to the allowlist. */
+export type ClaudeDelegateParams = OneShotDelegateParams
+
+/** The subset of `claude -p --output-format json` output we consume. */
+interface ClaudeJsonResult {
+  result?: string
+  is_error?: boolean
+  total_cost_usd?: number
+  usage?: {
+    input_tokens?: number
+    output_tokens?: number
+    cache_creation_input_tokens?: number
+    cache_read_input_tokens?: number
+  }
+}
+
+export function parseClaudeOutput(
+  stdout: string,
+  stderr: string,
+  code: number | null
+): OneShotOutcome {
+  if (code !== 0)
+    return { ok: false, error: `claude exited with code ${code}: ${stderr.trim().slice(0, 300)}` }
+  let parsed: ClaudeJsonResult
+  try {
+    parsed = JSON.parse(stdout) as ClaudeJsonResult
+  } catch {
+    return {
+      ok: false,
+      error: `claude produced unparseable output: ${stdout.trim().slice(0, 200)}`
+    }
+  }
+  const text = (parsed.result ?? '').trim()
+  if (parsed.is_error || !text) return { ok: false, error: text || 'claude produced no result.' }
+  const usage = parsed.usage
+  return {
+    ok: true,
+    text,
+    // `input_tokens` excludes cached prompt tokens — the preloaded context
+    // lands in the cache fields, so sum all three for the real input size.
+    inputTokens: usage
+      ? (usage.input_tokens ?? 0) +
+        (usage.cache_creation_input_tokens ?? 0) +
+        (usage.cache_read_input_tokens ?? 0)
+      : undefined,
+    outputTokens: usage?.output_tokens,
+    costUsd: parsed.total_cost_usd
+  }
+}
+
+/**
+ * Run a Claude CLI one-shot (`claude -p --output-format json --model <m>`) and
+ * return its result + real token/cost usage. The permission flags
+ * (`claudeDelegatePermissionArgs`) mirror the KRA catalog: reads + write/edit
+ * pre-approved, `Bash` denied outright unless `allowBash` — the CLI's default
+ * headless permissions decline every write, so without them a "writeable
+ * delegate" could not write (WS14-10; this is the permission answer
+ * [[delegator-design]] left open). Never throws.
+ */
+export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<DelegateRunResult> {
+  return runOneShotCli({
+    command: 'claude',
+    args: [
+      '-p',
+      '--output-format',
+      'json',
+      '--model',
+      params.model,
+      ...claudeDelegatePermissionArgs(params.allowBash === true),
+      ...(params.shellHook?.args ?? [])
+    ],
+    model: params.model,
+    stdin: formatPreload(params.preload) + params.prompt,
+    cwd: params.cwd,
+    env: params.shellHook?.env,
+    timeoutMs: params.timeoutMs,
+    signal: params.signal,
+    parse: parseClaudeOutput
+  })
+}
+
+// Codex
+
+const CODEX_COMMAND = process.platform === 'win32' ? 'codex.cmd' : 'codex'
+
+/**
+ * Parse `codex exec --json` JSONL. The answer is the LAST `agent_message` item
+ * (earlier ones narrate progress). Usage comes from `turn.completed`, where
+ * `input_tokens` already includes `cached_input_tokens` and `output_tokens`
+ * includes reasoning. A `turn.failed` or top-level `error` event is fatal. An
+ * `item.completed` of type `error` is only a warning (e.g. missing model
+ * metadata). Codex reports no USD cost, so successes carry `costUnknown`.
+ */
+export function parseCodexOutput(
+  stdout: string,
+  stderr: string,
+  code: number | null
+): OneShotOutcome {
+  let text = ''
+  let failure: string | undefined
+  let inputTokens: number | undefined
+  let outputTokens: number | undefined
+  for (const line of stdout.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('{')) continue
+    let ev: {
+      type?: string
+      item?: { type?: string; text?: string }
+      usage?: { input_tokens?: number; output_tokens?: number }
+      error?: { message?: string }
+      message?: string
+    }
+    try {
+      ev = JSON.parse(trimmed)
+    } catch {
+      continue
+    }
+    if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && ev.item.text) {
+      text = ev.item.text
+    } else if (ev.type === 'turn.completed' && ev.usage) {
+      inputTokens = (inputTokens ?? 0) + (ev.usage.input_tokens ?? 0)
+      outputTokens = (outputTokens ?? 0) + (ev.usage.output_tokens ?? 0)
+    } else if (ev.type === 'turn.failed') {
+      failure = codexErrorMessage(ev.error?.message) ?? failure
+    } else if (ev.type === 'error') {
+      failure ??= codexErrorMessage(ev.message)
+    }
+  }
+  if (failure) return { ok: false, error: `codex: ${failure}` }
+  if (code !== 0) return { ok: false, error: exitError('codex', code, stderr, stdout) }
+  text = text.trim()
+  if (!text) return { ok: false, error: 'codex produced no result.' }
+  return { ok: true, text, inputTokens, outputTokens, costUnknown: true }
+}
+
+/** Codex wraps API errors as a JSON string; surface the inner message when it does. */
+function codexErrorMessage(message: string | undefined): string | undefined {
+  if (!message) return undefined
+  try {
+    const inner = JSON.parse(message) as { error?: { message?: string } }
+    return inner.error?.message ?? message
+  } catch {
+    return message
+  }
+}
+
+/** Runs a Codex one-shot. Flags and sandboxing are in `codexDelegateArgs`. Never throws. */
+export function runCodexDelegate(params: OneShotDelegateParams): Promise<DelegateRunResult> {
+  return runOneShotCli({
+    command: CODEX_COMMAND,
+    args: codexDelegateArgs(
+      params.model,
+      params.allowBash === true,
+      params.cwd,
+      params.shellHook?.args
+    ),
+    model: params.model,
+    stdin: formatPreload(params.preload) + params.prompt,
+    cwd: params.cwd,
+    env: params.shellHook?.env,
+    timeoutMs: params.timeoutMs,
+    signal: params.signal,
+    parse: parseCodexOutput
+  })
+}
+
+// Cursor
+
+export interface CursorDelegateParams extends OneShotDelegateParams {
+  /**
+   * Kleron-owned directory the runner points `CURSOR_CONFIG_DIR` at. Its
+   * `bash-on` / `bash-off` subdir gets a fresh `cli-config.json`
+   * (`cursorDelegateConfig`) before every run.
+   */
+  configDir: string
+}
+
+/** The subset of `agent -p --output-format json` output we consume. */
+interface CursorJsonResult {
+  type?: string
+  subtype?: string
+  is_error?: boolean
+  result?: string
+  usage?: {
+    inputTokens?: number
+    outputTokens?: number
+    cacheReadTokens?: number
+    cacheWriteTokens?: number
+  }
+}
+
+/**
+ * Parse `agent -p --output-format json`: one `{type:'result'}` object. Input
+ * tokens exclude the cache fields, so all three are summed, as for Claude.
+ * Startup failures (e.g. an unknown model) print plain text and exit 1. No USD
+ * cost is reported, so successes carry `costUnknown`.
+ */
+export function parseCursorOutput(
+  stdout: string,
+  stderr: string,
+  code: number | null
+): OneShotOutcome {
+  let parsed: CursorJsonResult | undefined
+  try {
+    parsed = JSON.parse(stdout) as CursorJsonResult
+  } catch {
+    parsed = undefined
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    return {
+      ok: false,
+      error:
+        code !== 0
+          ? exitError('cursor agent', code, stderr, stdout)
+          : `cursor agent produced unparseable output: ${stdout.trim().slice(0, 200)}`
+    }
+  }
+  const text = (parsed.result ?? '').trim()
+  if (parsed.is_error || parsed.subtype !== 'success' || !text) {
+    return { ok: false, error: text || exitError('cursor agent', code, stderr, '') }
+  }
+  const usage = parsed.usage
+  return {
+    ok: true,
+    text,
+    inputTokens: usage
+      ? (usage.inputTokens ?? 0) + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
+      : undefined,
+    outputTokens: usage?.outputTokens,
+    costUnknown: true
+  }
+}
+
+/**
+ * Run a Cursor CLI one-shot. Flags are in `cursorDelegateArgs`. The shell gate
+ * is the `cli-config.json` written here, because Cursor has no flag for it. If
+ * that config can't be written, the run is refused rather than run on the
+ * user's own (unrestricted) config. Never throws.
+ */
+export async function runCursorDelegate(params: CursorDelegateParams): Promise<DelegateRunResult> {
+  const allowBash = params.allowBash === true
+  // Separate dirs per policy: concurrent jobs never rewrite each other's gate.
+  const configDir = join(params.configDir, allowBash ? 'bash-on' : 'bash-off')
+  try {
+    await fs.mkdir(configDir, { recursive: true })
+    await fs.writeFile(
+      join(configDir, 'cli-config.json'),
+      JSON.stringify(cursorDelegateConfig(allowBash), null, 2)
+    )
+  } catch (err) {
+    return {
+      success: false,
+      text: '',
+      model: params.model,
+      durationMs: 0,
+      error: `Refusing to run the Cursor delegate: could not write its permissions config (${
+        err instanceof Error ? err.message : String(err)
+      }).`
+    }
+  }
+  return runOneShotCli({
+    command: 'agent',
+    args: [...cursorDelegateArgs(params.model, params.cwd), ...(params.shellHook?.args ?? [])],
+    model: params.model,
+    stdin: formatPreload(params.preload) + params.prompt,
+    cwd: params.cwd,
+    env: { ...params.shellHook?.env, CURSOR_CONFIG_DIR: configDir },
+    timeoutMs: params.timeoutMs,
+    signal: params.signal,
+    parse: parseCursorOutput
   })
 }
 
@@ -444,34 +893,97 @@ export interface AntigravityDelegateParams {
   model: string
   prompt: string
   preload?: PreloadDoc[]
-  /** Shell access granted (`agents.delegator.allowBash`) — gates native `run_command`. */
+  /**
+   * Shell access granted (`agents.delegator.allowBash`). When on, native
+   * `run_command` calls are governed by the shared gate (`gateShellCommand`);
+   * when off, every command is denied outright.
+   */
   allowBash?: boolean
+  /** Effective command allowlist (`agents.delegator.commandAllowlist`); default when omitted. */
+  commandAllowlist?: readonly string[]
   cwd?: string
   timeoutMs?: number
   signal?: AbortSignal
 }
 
+/** Walk `path` through nested objects, returning the value only if every hop
+ *  is a non-null object and the final value is a non-empty string. Used to
+ *  narrow the `unknown`/loosely-typed interaction fields by hand instead of
+ *  casting. */
+function readStringPath(root: unknown, path: readonly string[]): string | null {
+  let cur: unknown = root
+  for (const key of path) {
+    if (typeof cur !== 'object' || cur === null) return null
+    cur = (cur as Record<string, unknown>)[key]
+  }
+  return typeof cur === 'string' && cur.length > 0 ? cur : null
+}
+
 /**
- * `allowBash: false` interaction handler: runs the turn in `'ask'` mode (see
- * `toInteractionMode`/`buildInteractionHandler` in `session.ts`) so a native
- * `run_command` step parks in `CORTEX_STEP_STATUS_WAITING` instead of
- * executing under the client's `'auto-allow'` default, then denies it
- * outright — a delegate promised no shell access must not get one just
- * because nothing ever asked. Any other `requestedInteraction` kind is
- * declined (returns null), the same way `AntigravitySession` declines it: a
- * plain allow/deny can't answer most of those meaningfully anyway. `'ask'`
- * gates `run_command` only, not `write_to_file` — delegates may still author
- * files, matching `delegateSystemPrompt`'s own promise.
+ * Read the shell command line off a `permission`-kind interaction request.
+ * Prefers `requestedInteraction.permission.resource.target` (the
+ * confirmed-live shape for `run_command`'s WAITING step — see
+ * `CascadeInteractionRequest`'s header); falls back to
+ * `step.generic.args.CommandLine` (the step's own stringified args) when
+ * that path is missing or not a string. Returns null rather than throwing on
+ * any unexpected shape, so the caller can fail closed.
  */
-function denyShellInteractionHandler(): CascadeInteractionHandler {
+function readCommandLine(req: CascadeInteractionRequest): string | null {
+  return (
+    readStringPath(req.requestedInteraction, ['permission', 'resource', 'target']) ??
+    readStringPath(req.step.generic?.args, ['CommandLine'])
+  )
+}
+
+/**
+ * Interaction handler for every Antigravity delegate turn. The turn always runs
+ * in `'ask'` mode so each native `run_command` parks in WAITING and comes here;
+ * `write_to_file` does not gate (PROTOCOL.md), matching the KRA catalog where
+ * file writes are unconditional and only the shell is governed.
+ *
+ * `allowBash: false` denies every command, as before. `allowBash: true` answers
+ * each command with the shared gate (`gateShellCommand`) — this is
+ * Antigravity's `in-process` shell gate, the same decision `makeRunTool` and
+ * the CLI hooks reach. The refusal text goes back as `userDenyInstruction` so the model
+ * reads why and can pick an allowed command. Fails closed: no recoverable
+ * command string, or a `Cwd` outside the project root, is a deny. Any
+ * non-permission interaction kind is declined (`null`), unchanged.
+ */
+function policyShellInteractionHandler(opts: {
+  allowBash: boolean
+  cwd: string
+  allowlist: readonly string[]
+}): CascadeInteractionHandler {
   return async (req) => {
     if (req.kind !== 'permission') return null
-    return {
-      permission: {
-        allow: false,
-        userDenyInstruction: 'Shell commands are disabled for this delegate (allowBash is off).'
+
+    if (!opts.allowBash) {
+      return {
+        permission: {
+          allow: false,
+          userDenyInstruction: 'Shell commands are disabled for this delegate (allowBash is off).'
+        }
       }
     }
+
+    const command = readCommandLine(req)
+    if (!command) {
+      return {
+        permission: {
+          allow: false,
+          userDenyInstruction: 'Refused: the command could not be read from the permission request.'
+        }
+      }
+    }
+
+    const decision = gateShellCommand(
+      { command, cwd: readStringPath(req.step.generic?.args, ['Cwd']) ?? undefined },
+      { brand: 'antigravity', root: opts.cwd, allowlist: opts.allowlist }
+    )
+    if (!decision.allow) {
+      return { permission: { allow: false, userDenyInstruction: decision.reason } }
+    }
+    return { permission: { allow: true } }
   }
 }
 
@@ -519,6 +1031,7 @@ export async function runAntigravityDelegate(
   params.signal?.addEventListener('abort', onExternalAbort, { once: true })
 
   const allowBash = params.allowBash === true
+  const commandAllowlist = params.commandAllowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
   const cwd = params.cwd ?? process.cwd()
   let cascadeId: string | undefined
   let completed = false
@@ -534,15 +1047,17 @@ export async function runAntigravityDelegate(
     }
     cascadeId = started.cascadeId
 
-    const protocol = allowBash
-      ? new AntigravityCascadeProtocol({ cascadeClient: client })
-      : new AntigravityCascadeProtocol({
-          cascadeClient: client,
-          interactionHandler: denyShellInteractionHandler()
-        })
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client,
+      interactionHandler: policyShellInteractionHandler({
+        allowBash,
+        cwd,
+        allowlist: commandAllowlist
+      })
+    })
 
     const userMessage = formatPreload(params.preload) + params.prompt
-    const systemPrompt = delegateSystemPrompt(allowBash)
+    const systemPrompt = delegateSystemPrompt(allowBash, false, commandAllowlist)
 
     let text = ''
     let sawError: string | null = null
@@ -556,7 +1071,7 @@ export async function runAntigravityDelegate(
         systemPrompt,
         maxGeneratorInvocations: DELEGATE_DEFAULTS.maxIterations,
         timeoutMs,
-        interactionMode: allowBash ? undefined : 'ask',
+        interactionMode: 'ask',
         abortSignal: controller.signal
       })) {
         if (controller.signal.aborted) break

@@ -12,9 +12,16 @@
 // held behind an off-by-default setting, because a shell escapes that confinement.
 // Any OTHER mutating core tool added later still stays out until it is listed in
 // `DELEGATE_WRITE_TOOLS` on purpose.
+//
+// Turning that setting on does NOT grant a general shell: the command must also
+// clear `./commandPolicy`, which is deny-by-default. This module decides whether
+// the *tool* is available; that one decides whether the *command* is.
 
 import { CORE_TOOLS } from '../../adapters/http-agentic/tools/coreTools'
+import { MARKER_VERB_TO_TOOL } from '../../adapters/http-agentic/tools/markerVerbTools'
 import type { ToolDefinition } from '../../adapters/http-agentic/request'
+import type { MarkerVerb } from '../../../shared/adapters/markerGrammar'
+import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST, governedShellSummary } from './commandPolicy'
 
 /** Delegate-private wiki tool names (read-only; not the kleron MCP registry). */
 export const WIKI_READ = 'wiki_read'
@@ -32,7 +39,19 @@ export const DELEGATE_WRITE_TOOLS: ReadonlySet<string> = new Set(['write_file', 
 /** The refusal a delegate sees when it calls `bash` with the setting off. */
 export const BASH_REFUSAL =
   "Tool 'bash' is disabled for delegates. Enable Settings → Runtime Adapter → " +
-  'Delegator → "Allow Shell Commands" to let delegates run commands.'
+  'Delegator → "Allow Shell Commands" to let delegates run allowlisted commands.'
+
+/**
+ * The delegate-facing `bash` description. The setting grants a *governed* shell,
+ * not a general one, so the advertised contract names the allowlist up front.
+ */
+function delegateBashDescription(allowlist: readonly string[]): string {
+  return (
+    'Run ONE allowlisted verification command in the project directory and return its ' +
+    'combined stdout/stderr and exit code. ' +
+    governedShellSummary(allowlist)
+  )
+}
 
 /** Whether the delegate's catalog includes a given core tool. */
 function isDelegateTool(name: string, mutating: boolean, allowBash: boolean): boolean {
@@ -45,12 +64,22 @@ function isDelegateTool(name: string, mutating: boolean, allowBash: boolean): bo
  * list_dir, grep), the confined write tools, `bash` when explicitly allowed, plus
  * wiki read/search.
  */
-export function buildDelegateTools(allowBash: boolean): ToolDefinition[] {
+export function buildDelegateTools(
+  allowBash: boolean,
+  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+): ToolDefinition[] {
   const tools: ToolDefinition[] = CORE_TOOLS.filter((t) =>
     isDelegateTool(t.name, t.mutating, allowBash)
   ).map((t) => ({
     type: 'function',
-    function: { name: t.name, description: t.description, parameters: t.parameters }
+    function: {
+      name: t.name,
+      // The shared core description promises a general shell; for a delegate the
+      // command still has to clear `./commandPolicy`, so advertise the real
+      // contract rather than letting the model discover it through refusals.
+      description: t.name === BASH_TOOL ? delegateBashDescription(allowlist) : t.description,
+      parameters: t.parameters
+    }
   }))
   tools.push(
     {
@@ -99,6 +128,17 @@ export function refuseDelegateTool(name: string, allowBash: boolean): string | n
   return null
 }
 
+/**
+ * The core tool a tool-less delegate's marker directive runs as, or null for a
+ * verb delegates don't get (the interaction/PM verbs route to `kleron_*` tools,
+ * which are chat-only). The result still passes through `refuseDelegateTool`,
+ * so `bash` stays behind its setting on this path too.
+ */
+export function delegateMarkerTool(verb: MarkerVerb): string | null {
+  const name = MARKER_VERB_TO_TOOL[verb]
+  return CORE_TOOLS.some((t) => t.name === name) ? name : null
+}
+
 /** Claude CLI tool names pre-approved for a delegate one-shot (the KRA policy, CLI-side). */
 const CLAUDE_ALLOWED_TOOLS = ['Read', 'Glob', 'Grep', 'Write', 'Edit']
 /** The Claude CLI's name for the shell tool. */
@@ -114,10 +154,109 @@ const BASH_TOOL_CLI = 'Bash'
  * from the allowlist still ran `echo hi`, because the user's own settings
  * allowlist still applies. So withholding the shell needs the deny side:
  * `--disallowedTools Bash` removes the tool outright.
+ *
+ * That same additivity is why the command policy is NOT expressed as scoped
+ * `Bash(npm run lint:*)` patterns here: they would not subtract anything the
+ * user's own Claude settings already permit. With `allowBash` on, `Bash` is
+ * pre-approved and each command is instead gated by the `PreToolUse` hook from
+ * `CLAUDE_ADAPTER.shellGate` (see `./shellGate`), whose deny beats any allow.
  */
 export function claudeDelegatePermissionArgs(allowBash: boolean): string[] {
   const allowed = allowBash ? [...CLAUDE_ALLOWED_TOOLS, BASH_TOOL_CLI] : CLAUDE_ALLOWED_TOOLS
   const args = ['--allowedTools', allowed.join(',')]
   if (!allowBash) args.push('--disallowedTools', BASH_TOOL_CLI)
   return args
+}
+
+/**
+ * `codex exec` args for a delegate one-shot (codex-cli 0.153, smoke-tested).
+ * The chat adapter's `--dangerously-bypass-approvals-and-sandbox` is NOT reused:
+ *
+ * - `--sandbox workspace-write` + `approval_policy="never"` confine writes to
+ *   `-C <cwd>`: an out-of-root `apply_patch` is rejected, and a shell write
+ *   hits a read-only filesystem. workspace-write also makes `/tmp` and
+ *   `$TMPDIR` writable by default, so both are excluded (a delegate wrote
+ *   `/tmp/elsewhere` in testing until they were).
+ * - `allowBash: false` → `--disable shell_tool --disable unified_exec` removes
+ *   the shell tools, leaving `apply_patch`. Codex reads files through the
+ *   shell, so a shell-less delegate sees only its preloaded context.
+ * - Web search and image generation are off; the delegate catalog has neither.
+ * - `--ephemeral` keeps one-shots out of the user's Codex session history.
+ * - The prompt (preload included) comes in on stdin (`-`).
+ */
+export function codexDelegateArgs(
+  model: string,
+  allowBash: boolean,
+  cwd?: string,
+  hookArgs: readonly string[] = []
+): string[] {
+  const args = [
+    'exec',
+    '--json',
+    '--ephemeral',
+    '--skip-git-repo-check',
+    '--sandbox',
+    'workspace-write',
+    '-c',
+    'approval_policy="never"',
+    '-c',
+    'sandbox_workspace_write.exclude_slash_tmp=true',
+    '-c',
+    'sandbox_workspace_write.exclude_tmpdir_env_var=true',
+    '-c',
+    'web_search="disabled"',
+    '--disable',
+    'image_generation',
+    '-m',
+    model
+  ]
+  if (!allowBash) args.push('--disable', 'shell_tool', '--disable', 'unified_exec')
+  // The shell-gate hook (`adapter.shellGate`), before the stdin `-` marker.
+  args.push(...hookArgs)
+  if (cwd) args.push('-C', cwd)
+  args.push('-')
+  return args
+}
+
+/**
+ * `agent` (Cursor CLI) args for a delegate one-shot (2026.09, smoke-tested).
+ * The chat adapter's `--force` (run every command) is NOT reused. Without it,
+ * `-p` still auto-applies file edits, and the CLI itself rejects writes outside
+ * `--workspace`. `--sandbox enabled` also confines shell commands' writes when
+ * the shell is allowed. The prompt comes in on stdin: a 200 KB preload would
+ * exceed Linux's 128 KB single-argument limit as argv.
+ *
+ * Cursor has no flag to withhold the shell. That lives in `cli-config.json`
+ * (see `cursorDelegateConfig`), which the runner writes to a Kleron-owned
+ * `CURSOR_CONFIG_DIR`.
+ */
+export function cursorDelegateArgs(model: string, cwd?: string): string[] {
+  const args = [
+    '-p',
+    '--output-format',
+    'json',
+    '--trust',
+    '--sandbox',
+    'enabled',
+    '--model',
+    model
+  ]
+  if (cwd) args.push('--workspace', cwd)
+  return args
+}
+
+/**
+ * The Cursor CLI config a delegate runs under. The user's own config can't be
+ * trusted to gate the shell: its allowlist (e.g. `Shell(ls)`) still applies in
+ * `-p` mode. So `allowBash: false` denies `Shell(*)` outright
+ * ("Command blocked by permissions configuration" in testing), and
+ * `allowBash: true` allows it under the sandbox. Auth is not stored here, so a
+ * fresh dir stays logged in.
+ */
+export function cursorDelegateConfig(allowBash: boolean): Record<string, unknown> {
+  return {
+    version: 1,
+    permissions: allowBash ? { allow: ['Shell(*)'], deny: [] } : { allow: [], deny: ['Shell(*)'] },
+    approvalMode: 'allowlist'
+  }
 }

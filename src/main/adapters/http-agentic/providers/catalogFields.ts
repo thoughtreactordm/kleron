@@ -1,0 +1,46 @@
+// providers/catalogFields.ts — normalizers for the optional catalog enrichment
+// fields (context window + price) shared by the provider parsers. Anything
+// missing or malformed resolves to undefined ("unknown"), never 0 — the router
+// must not read an unknown price as free or an unknown window as tiny.
+
+import type { CatalogModelPricing } from '../../../../shared/httpAgentic'
+
+/** A positive integer token count, else undefined (`0` means "not reported"). */
+export function parseContextLength(value: unknown): number | undefined {
+  const n = typeof value === 'string' ? Number(value) : value
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined
+}
+
+/** USD-per-token (number or decimal string) → USD per million tokens. */
+function perTokenToPerM(value: unknown): number | undefined {
+  const n = typeof value === 'string' && value.trim() ? Number(value) : value
+  // Negative prices are sentinels (OpenRouter's `-1` on variable-priced routers).
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return undefined
+  // Round off float noise from the ×1e6 (0.00000012 → 0.12, not 0.11999…).
+  return Math.round(n * 1e12) / 1e6
+}
+
+/** Both sides must parse; a half-known price is treated as unknown. */
+export function parsePricingPerM(
+  prompt: unknown,
+  completion: unknown
+): CatalogModelPricing | undefined {
+  const promptPerM = perTokenToPerM(prompt)
+  const completionPerM = perTokenToPerM(completion)
+  if (promptPerM === undefined || completionPerM === undefined) return undefined
+  return { promptPerM, completionPerM }
+}
+
+/**
+ * Context window from an Ollama `/api/show` payload. `model_info` keys are
+ * architecture-prefixed (`llama.context_length`, `qwen3.context_length`, …).
+ */
+export function parseOllamaContextLength(show: unknown): number | undefined {
+  if (!show || typeof show !== 'object') return undefined
+  const info = (show as Record<string, unknown>).model_info
+  if (!info || typeof info !== 'object') return undefined
+  for (const [key, value] of Object.entries(info)) {
+    if (key.endsWith('.context_length')) return parseContextLength(value)
+  }
+  return undefined
+}

@@ -194,6 +194,10 @@
         </span>
         <span class="flex shrink-0 items-center gap-1.5">
           <span class="tabular-nums text-dimmed">{{ subagentDuration(entry.task, now) }}</span>
+          <DelegateRouteBadge
+            v-if="entry.task.route"
+            :route="entry.task.route"
+          />
           <UBadge
             :label="SUBAGENT_STATUS_LABELS[entry.task.status]"
             :color="SUBAGENT_STATUS_COLORS[entry.task.status]"
@@ -286,6 +290,7 @@ import {
 } from '@renderer/composables/useSubagentStatus'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
 import SubagentModal from '@renderer/components/chat/SubagentModal.vue'
+import DelegateRouteBadge from '@renderer/components/chat/DelegateRouteBadge.vue'
 
 const props = defineProps<{ run: AgentRun }>()
 

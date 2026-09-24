@@ -26,12 +26,13 @@ import type {
   PermissionMode
 } from '../../../shared/adapters/types'
 import { buildEmulatedPlanPrompt } from '../../../shared/adapters/planPrompt'
-import { resolveCapabilities } from './capabilities'
+import { resolveCapabilities, toolLessCapabilities } from './capabilities'
+import { isToolRejection } from './providerErrors'
 import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
 import { runLoop, type TurnEmitter } from './loop'
 import { dispatchToolCall, getTool } from './tools/dispatcher'
-import { MARKER_VERB_TO_TOOL } from './tools/markerVerbTools'
+import { coreMarkerGrammarLines, MARKER_VERB_TO_TOOL } from './tools/markerVerbTools'
 import { attachWriteFileBeforeSnapshot } from './tools/coreTools'
 import {
   clearKleronToolConversation,
@@ -42,7 +43,7 @@ import {
   type KleronToolGateInput
 } from './tools/kleronTools'
 import type { HttpProvider } from './providers/types'
-import type { ChatMessage, ToolCall } from './request'
+import { flattenToolHistory, type ChatMessage, type ToolCall } from './request'
 import type { PermissionDecision } from '../../services/ClaudeStreamSession'
 import type { MarkerDirective } from '../../../shared/adapters/markerGrammar'
 
@@ -94,6 +95,7 @@ function describeToolUse(toolName: string, input: Record<string, unknown>): stri
   }
   if (toolName === 'kleron_delegate_await') return 'Delegate await'
   if (toolName === 'kleron_delegate_status') return 'Delegate status'
+  if (toolName === 'kleron_delegate_route') return 'Delegate route preview'
   const path = input.path ?? input.file_path
   if (typeof path === 'string') return `${toolName}: ${path}`
   if (typeof input.command === 'string') {
@@ -132,13 +134,7 @@ export class HttpAgenticSession {
     const capabilities = await resolveCapabilities(provider, brand, model)
     // Expose the shared Kleron MCP tools only when MCP is enabled. The http loop
     // is a persistent stream session, so it gates as 'stream-session'.
-    const kleronGate = this.mcpEnabled()
-      ? kleronToolGateInput({
-          nativeInteractionTools: capabilities.nativeInteractionTools,
-          transport: 'stream-session',
-          planFlow: capabilities.planFlow
-        })
-      : null
+    const kleronGate = this.kleronGateFor(capabilities)
 
     const entry: HttpSessionEntry = {
       conversationId,
@@ -166,6 +162,17 @@ export class HttpAgenticSession {
     this.resetIdleTimer(conversationId)
     slog('start', conversationId, { terminalId, brand, model })
     return terminalId
+  }
+
+  private kleronGateFor(capabilities: AdapterCapabilities): KleronToolGateInput | null {
+    return this.mcpEnabled()
+      ? kleronToolGateInput({
+          nativeInteractionTools: capabilities.nativeInteractionTools,
+          transport: 'stream-session',
+          planFlow: capabilities.planFlow,
+          taskSource: capabilities.taskSource
+        })
+      : null
   }
 
   private mcpEnabled(): boolean {
@@ -254,25 +261,11 @@ export class HttpAgenticSession {
 
   /**
    * Instructions for tool-less models, which cannot emit native tool calls: they
-   * act by writing marker directives inline. Mirrors `KLERON_MARKER_GRAMMAR` —
-   * keep the verb/payload examples in sync with `markerGrammar.ts`.
+   * act by writing marker directives inline. The core verbs come from
+   * `coreMarkerGrammarLines`; the interaction/PM verbs are chat-only.
    */
   private buildMarkerGrammarPrompt(kleronGate: KleronToolGateInput | null): string {
-    const lines = [
-      '',
-      'You cannot call tools directly. To take an action, write a directive on its own line:',
-      '⟦KLERON:<verb> <one-line JSON>⟧',
-      'After writing your directive(s), STOP and wait. Each result comes back in the next message as',
-      '⟦KLERON:result {"verb":"<verb>","payload":{…}}⟧ — read it, then continue or finish.',
-      'Rules: one directive per line; the JSON must be valid and on a single line; never put a',
-      'directive inside a code fence (it will be ignored there).',
-      'File & shell verbs:',
-      '- read_file {"path":"src/x.ts"}',
-      '- write_file {"path":"notes.txt","content":"…"}',
-      '- edit_file {"path":"src/x.ts","old_string":"…","new_string":"…","replace_all":false}',
-      '- list_dir {"path":"src"}',
-      '- bash {"command":"git status --short"}'
-    ]
+    const lines = ['', ...coreMarkerGrammarLines({ bash: true })]
     if (kleronGate) {
       lines.push(
         'Interaction & task verbs:',
@@ -375,10 +368,29 @@ export class HttpAgenticSession {
     }
 
     slog('turn-start', conversationId, { historyLength: entry.history.length, model: entry.model })
+    this.runTurn(entry, controller, emitter)
 
+    this.resetIdleTimer(conversationId)
+    return true
+  }
+
+  /**
+   * Run the loop for the current turn. If an upstream rejects native tool calling
+   * that the catalog advertised (and the provider couldn't reroute around it),
+   * drop the session to the marker grammar and continue the SAME turn: the user
+   * message is already in history and finished tool exchanges are flattened, so
+   * nothing is re-sent or re-run.
+   */
+  private runTurn(
+    entry: HttpSessionEntry,
+    controller: AbortController,
+    emitter: TurnEmitter
+  ): void {
+    const { conversationId } = entry
     // Tool-less models drive the loop through marker directives (taught in the
     // system prompt), so the native tool catalog is omitted to save context.
     const useMarkers = entry.capabilities.usesMarkerFallback
+    let continued = false
 
     runLoop({
       provider: entry.provider,
@@ -406,6 +418,14 @@ export class HttpAgenticSession {
           // Clean interrupt — close the turn bubble without an error card.
           this.emit(entry, { type: 'turn:end', message: 'interrupted' })
           slog('turn-aborted', conversationId)
+        } else if (!useMarkers && isToolRejection(err)) {
+          slog('turn-tool-fallback', conversationId, { error: err.message })
+          this.fallBackToMarkers(entry)
+          emitter.text(
+            `_(The provider rejected tool calling for ${entry.model}; continuing this chat with text-marker commands.)_\n\n`
+          )
+          continued = true
+          this.runTurn(entry, controller, emitter)
         } else {
           const message = err instanceof Error ? err.message : String(err)
           this.emit(entry, { type: 'agent:error', message })
@@ -413,12 +433,24 @@ export class HttpAgenticSession {
         }
       })
       .finally(() => {
+        if (continued) return
         if (entry.abort === controller) entry.abort = null
         this.resetIdleTimer(conversationId)
       })
+  }
 
-    this.resetIdleTimer(conversationId)
-    return true
+  /** Switch a live session to the marker grammar (tools, prompt, and history). */
+  private fallBackToMarkers(entry: HttpSessionEntry): void {
+    entry.capabilities = toolLessCapabilities(entry.brand)
+    entry.kleronGate = this.kleronGateFor(entry.capabilities)
+    flattenToolHistory(entry.history)
+    const prompt = this.buildSystemPrompt(entry.kleronGate, entry.capabilities)
+    if (entry.history[0]?.role === 'system') {
+      if (prompt) entry.history[0] = { role: 'system', content: prompt }
+      else entry.history.shift()
+    } else if (prompt) {
+      entry.history.unshift({ role: 'system', content: prompt })
+    }
   }
 
   /** Abort the in-flight turn; the run's catch emits a clean turn:end. */

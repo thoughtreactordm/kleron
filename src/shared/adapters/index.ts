@@ -4,6 +4,7 @@ import { CODEX_ADAPTER } from './codex'
 import { CURSOR_ADAPTER } from './cursor'
 import { OLLAMA_ADAPTER } from './ollama'
 import { OPENROUTER_ADAPTER } from './openrouter'
+import { VERCEL_GATEWAY_ADAPTER } from './vercelGateway'
 import { KIMI_ADAPTER } from './kimi'
 import { ANTIGRAVITY_ADAPTER } from './antigravity'
 
@@ -16,6 +17,7 @@ export {
   CURSOR_ADAPTER,
   OLLAMA_ADAPTER,
   OPENROUTER_ADAPTER,
+  VERCEL_GATEWAY_ADAPTER,
   KIMI_ADAPTER,
   ANTIGRAVITY_ADAPTER
 }
@@ -26,6 +28,7 @@ export const ADAPTERS: Record<AgentBrand, KleronAgentAdapter> = {
   cursor: CURSOR_ADAPTER,
   ollama: OLLAMA_ADAPTER,
   openrouter: OPENROUTER_ADAPTER,
+  'vercel-gateway': VERCEL_GATEWAY_ADAPTER,
   kimi: KIMI_ADAPTER,
   antigravity: ANTIGRAVITY_ADAPTER
 }
@@ -41,6 +44,7 @@ export function getAdapter(brand: AgentBrand): KleronAgentAdapter {
 export const HTTP_AGENTIC_BRANDS: ReadonlySet<AgentBrand> = new Set([
   'ollama',
   'openrouter',
+  'vercel-gateway',
   'kimi'
 ])
 

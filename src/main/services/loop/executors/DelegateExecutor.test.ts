@@ -10,6 +10,7 @@ import {
   DelegateExecutor,
   buildJudgePrompt,
   createDelegateExecutor,
+  createOuroModelResolver,
   isJudgeExecution,
   parseJudgeVerdict
 } from './DelegateExecutor'
@@ -309,5 +310,65 @@ describe('DelegateExecutor', () => {
     })
     expect((await executor.poll(handle)).status).toBe('failed')
     expect((await executor.poll(handle)).error).toMatch(/No delegate model/)
+  })
+})
+
+describe('DelegateExecutor — routing (WS23-8)', () => {
+  it('an omitted model resolves through the router, and a failed run escalates', async () => {
+    const ids: string[] = []
+    const jobs = new DelegateJobService(async (o) => {
+      ids.push(o.id)
+      return o.id === 'ollama:qwen3:8b' ? fail('timed out') : ok('escalated answer')
+    })
+    const seen: Array<{ explicit?: string; prompt: string; files?: string[] }> = []
+    const executor = createDelegateExecutor({
+      jobs,
+      resolveModel: async (explicit, req) => {
+        seen.push({ explicit, prompt: req.prompt, files: req.files })
+        return {
+          id: 'ollama:qwen3:8b',
+          route: {
+            model: 'ollama:qwen3:8b',
+            tier: 'local',
+            baseTier: 'local',
+            source: 'heuristic',
+            reasons: [],
+            escalationPath: ['claude:haiku']
+          },
+          escalation: { model: 'claude:haiku', tier: 'cheap' }
+        }
+      },
+      resolveCwd: () => '/tmp/project',
+      emit: noopEmit
+    })
+
+    const handle = await executor.dispatch({
+      runId: 'run-r',
+      nodeId: 'task-r',
+      iteration: 0,
+      prompt: 'summarize the notes',
+      context: { files: ['notes.md'] }
+    })
+
+    expect(seen).toEqual([
+      { explicit: undefined, prompt: 'summarize the notes', files: ['notes.md'] }
+    ])
+    expect(ids).toEqual(['ollama:qwen3:8b', 'claude:haiku'])
+    expect((await executor.poll(handle)).output).toBe('escalated answer')
+  })
+
+  it('createOuroModelResolver pins a judge turn to ouro.judgeModel, else routes', async () => {
+    const calls: Array<string | undefined> = []
+    const resolve = createOuroModelResolver({
+      judgeModel: () => ' claude:haiku ',
+      resolve: async (o) => {
+        calls.push(o.explicit)
+        return o.explicit ?? 'ollama:routed'
+      }
+    })
+    expect(await resolve(undefined, { judge: true, prompt: 'p' })).toBe('claude:haiku')
+    expect(await resolve(undefined, { judge: false, prompt: 'p' })).toBe('ollama:routed')
+    expect(await resolve('codex:x', { judge: true, prompt: 'p' })).toBe('codex:x')
+    expect(calls).toEqual(['claude:haiku', undefined, 'codex:x'])
   })
 })

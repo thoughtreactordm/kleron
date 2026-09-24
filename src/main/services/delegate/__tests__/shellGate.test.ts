@@ -1,0 +1,223 @@
+// The normalized shell gate: every brand's pre-shell check must reduce to the
+// same decision. Covers the per-wire codecs (payload shapes captured from live
+// Claude 2.1.280 / Codex 0.153.2 / Cursor 2026.09.23 hooks), the adapter
+// recipes that register them, and the generated hook script end to end.
+
+import { spawn } from 'child_process'
+import { createServer, type Server } from 'http'
+import { mkdtempSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getAdapter } from '../../../../shared/adapters'
+import { DELEGATE_BRANDS } from '../delegateId'
+import {
+  adapterBrandOf,
+  answerShellHook,
+  gateShellCommand,
+  SHELL_GATE_URL_ENV,
+  shellHookCommand,
+  shellHookRefusal,
+  shellHookScriptSource,
+  type ShellGateContext,
+  type ShellHookWire
+} from '../shellGate'
+
+const root = process.platform === 'win32' ? 'C:\\proj' : '/proj'
+const ctx: ShellGateContext = { brand: 'claude', root, allowlist: ['npm run lint'] }
+
+beforeEach(() => {
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+})
+
+/** Live payload shapes, trimmed to the fields that matter. */
+const claudeBash = (command: string): unknown => ({
+  hook_event_name: 'PreToolUse',
+  tool_name: 'Bash',
+  tool_input: { command, description: 'x' },
+  cwd: root
+})
+const cursorShell = (command: string): unknown => ({
+  hook_event_name: 'beforeShellExecution',
+  command,
+  cwd: '',
+  sandbox: true,
+  workspace_roots: [root]
+})
+
+describe('every delegate brand declares a shell gate', () => {
+  it.each(DELEGATE_BRANDS)('%s resolves to an adapter with a shellGate', (brand) => {
+    const agent = adapterBrandOf(brand)
+    expect(agent).toBeDefined()
+    expect(getAdapter(agent!).shellGate.wire).toBeDefined()
+  })
+
+  it('maps codex to the openai adapter', () => {
+    expect(adapterBrandOf('codex')).toBe('openai')
+  })
+
+  it.each([
+    ['claude', 'pretooluse-hook'],
+    ['codex', 'pretooluse-hook'],
+    ['cursor', 'before-shell-hook'],
+    ['antigravity', 'in-process'],
+    ['ollama', 'in-process'],
+    ['openrouter', 'in-process'],
+    ['vercel-gateway', 'in-process']
+  ] as const)('%s uses the %s wire', (brand, wire) => {
+    expect(getAdapter(adapterBrandOf(brand)!).shellGate.wire).toBe(wire)
+  })
+})
+
+describe('gateShellCommand', () => {
+  it('refuses a working directory outside the root before looking at the command', () => {
+    const decision = gateShellCommand({ command: 'npm run lint', cwd: '../elsewhere' }, ctx)
+    expect(decision).toEqual({ allow: false, reason: expect.stringMatching(/outside the project/) })
+  })
+
+  it('decides the command with the context allowlist', () => {
+    expect(gateShellCommand({ command: 'npm run lint', cwd: root }, ctx)).toEqual({ allow: true })
+    expect(gateShellCommand({ command: 'git status' }, ctx).allow).toBe(false)
+  })
+})
+
+describe('pretooluse-hook codec (Claude, Codex)', () => {
+  const answer = (payload: unknown): string => answerShellHook('pretooluse-hook', payload, ctx)
+
+  it('is silent on an allowed command, leaving the CLI its own permission checks', () => {
+    expect(answer(claudeBash('npm run lint'))).toBe('')
+  })
+
+  it('denies a refused command with the policy reason', () => {
+    const out = JSON.parse(answer(claudeBash('npm run lint && git push')))
+    expect(out.hookSpecificOutput).toMatchObject({
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny'
+    })
+    expect(out.hookSpecificOutput.permissionDecisionReason).toMatch(/not allowed/)
+  })
+
+  it('passes a non-shell tool even when it carries a command field (Codex apply_patch)', () => {
+    expect(answer({ tool_name: 'apply_patch', tool_input: { command: 'git push' } })).toBe('')
+  })
+
+  it('fails closed on a Bash call with no readable command', () => {
+    const out = JSON.parse(answer({ tool_name: 'Bash', tool_input: {} }))
+    expect(out.hookSpecificOutput.permissionDecision).toBe('deny')
+  })
+})
+
+describe('before-shell-hook codec (Cursor)', () => {
+  const answer = (payload: unknown): string => answerShellHook('before-shell-hook', payload, ctx)
+
+  it('allows an allowlisted command, taking cwd from workspace_roots when empty', () => {
+    expect(JSON.parse(answer(cursorShell('npm run lint')))).toEqual({ permission: 'allow' })
+  })
+
+  it('denies a refused command to both the user and the agent', () => {
+    const out = JSON.parse(answer(cursorShell('rm -rf src')))
+    expect(out.permission).toBe('deny')
+    expect(out.agent_message).toMatch(/never available/)
+    expect(out.user_message).toBe(out.agent_message)
+  })
+
+  it('fails closed with no command', () => {
+    expect(JSON.parse(answer({ command: '' })).permission).toBe('deny')
+  })
+})
+
+describe('adapter recipes', () => {
+  const hook = {
+    command: '"/opt/Kleron" "/tmp/g/shell-gate.cjs" pretooluse-hook',
+    hookDir: '/tmp/g'
+  }
+
+  it('claude registers a Bash PreToolUse hook through --settings', () => {
+    const args = getAdapter('claude').shellGate.buildArgs!(hook)
+    expect(args[0]).toBe('--settings')
+    expect(JSON.parse(args[1]).hooks.PreToolUse[0]).toEqual({
+      matcher: 'Bash',
+      hooks: [{ type: 'command', command: hook.command }]
+    })
+  })
+
+  it('codex bypasses hook trust and passes the command as an escaped TOML string', () => {
+    const args = getAdapter('openai').shellGate.buildArgs!(hook)
+    expect(args).toContain('--dangerously-bypass-hook-trust')
+    expect(args.at(-1)).toBe(
+      'hooks.PreToolUse=[{matcher="Bash",hooks=[{type="command",command="\\"/opt/Kleron\\" \\"/tmp/g/shell-gate.cjs\\" pretooluse-hook"}]}]'
+    )
+  })
+
+  it('cursor loads a local plugin whose hooks.json runs the command', () => {
+    const recipe = getAdapter('cursor').shellGate
+    expect(recipe.buildArgs!(hook)).toEqual(['--plugin-dir', '/tmp/g'])
+    const files = recipe.buildFiles!(hook)
+    expect(JSON.parse(files['.cursor-plugin/plugin.json']).name).toBe('kleron-shell-gate')
+    expect(JSON.parse(files['hooks/hooks.json'])).toEqual({
+      version: 1,
+      hooks: { beforeShellExecution: [{ command: hook.command }] }
+    })
+  })
+})
+
+describe('the generated hook script', () => {
+  let server: Server
+  let url = ''
+  const scriptPath = join(mkdtempSync(join(tmpdir(), 'kleron-gate-')), 'shell-gate.cjs')
+
+  beforeAll(async () => {
+    writeFileSync(scriptPath, shellHookScriptSource())
+    server = createServer((req, res) => {
+      const chunks: Buffer[] = []
+      req.on('data', (c: Buffer) => chunks.push(c))
+      req.on('end', () => {
+        const wire = req.url!.slice(1) as ShellHookWire
+        res.end(answerShellHook(wire, JSON.parse(Buffer.concat(chunks).toString()), ctx))
+      })
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const address = server.address()
+    url = typeof address === 'object' && address ? `http://127.0.0.1:${address.port}` : ''
+  })
+  afterAll(() => new Promise<void>((r) => server.close(() => r())))
+
+  /** Run the hook command through a shell, as the CLIs do. */
+  function runHook(wire: ShellHookWire, payload: unknown, gateUrl?: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const env = { ...process.env }
+      if (gateUrl) env[SHELL_GATE_URL_ENV] = gateUrl
+      else delete env[SHELL_GATE_URL_ENV]
+      const child = spawn(shellHookCommand(process.execPath, scriptPath, wire), {
+        shell: true,
+        env
+      })
+      let out = ''
+      child.stdout.on('data', (c: Buffer) => (out += c.toString()))
+      child.on('error', reject)
+      child.on('close', () => resolve(out))
+      child.stdin.end(JSON.stringify(payload))
+    })
+  }
+
+  it('relays the payload to the gate and prints its answer', async () => {
+    const out = await runHook('pretooluse-hook', claudeBash('git push'), `${url}/pretooluse-hook`)
+    expect(JSON.parse(out).hookSpecificOutput.permissionDecision).toBe('deny')
+    expect(
+      await runHook('before-shell-hook', cursorShell('npm run lint'), `${url}/before-shell-hook`)
+    ).toBe(JSON.stringify({ permission: 'allow' }))
+  })
+
+  it.each(['pretooluse-hook', 'before-shell-hook'] as const)(
+    'fails closed for %s with no gate URL (the preflight contract)',
+    async (wire) => {
+      expect(await runHook(wire, claudeBash('npm run lint'))).toBe(shellHookRefusal(wire))
+    }
+  )
+
+  it('fails closed when the gate is unreachable', async () => {
+    const out = await runHook('pretooluse-hook', claudeBash('npm run lint'), 'http://127.0.0.1:9/x')
+    expect(out).toBe(shellHookRefusal('pretooluse-hook'))
+  })
+})

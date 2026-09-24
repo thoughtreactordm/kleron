@@ -215,6 +215,15 @@ declare global {
       onSecretsChanged: (
         callback: (status: import('../shared/settings/secrets').SecretsStatus) => void
       ) => () => void
+      // Delegator router settings (WS23-11)
+      delegatorLadderStatus: (
+        ladder: import('../shared/delegate/route').TierLadder
+      ) => Promise<import('../shared/delegate/route').LadderStatus>
+      delegatorSuggestLadder: () => Promise<import('../shared/delegate/route').TierLadder>
+      // Jev decisions (WS23-3)
+      decisionTest: (
+        transport?: import('../shared/decision/types').DecisionTransportId
+      ) => Promise<import('../shared/decision/types').DecisionTestOutcome>
       // MCP library (configured servers available to agents)
       mcpLibraryList: () => Promise<import('../shared/mcpRegistry').McpLibraryResult>
       // Appearance IPC (WS-B-1)
@@ -292,12 +301,10 @@ declare global {
       ollamaDetect: () => Promise<import('@shared/ollamaRegistry').OllamaStatus>
       ollamaInstallCommand: () => Promise<import('@shared/ollamaRegistry').OllamaInstallCommand>
       ollamaOpenExternal: (url: string) => Promise<void>
-      openrouterListModels: (
+      httpAgenticListModels: (
+        brand: import('../shared/adapters/types').AgentBrand,
         force?: boolean
-      ) => Promise<
-        | { ok: true; result: import('../shared/openrouter').OpenRouterModelInfo[] }
-        | { ok: false; error: { type: string; message: string } }
-      >
+      ) => Promise<import('../shared/httpAgentic').CatalogListResult>
       antigravityListModels: () => Promise<{
         models: { key: string; displayName: string }[]
         health: import('../main/adapters/antigravity/models').ProviderCatalogHealth

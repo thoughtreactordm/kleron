@@ -10,9 +10,18 @@
 // — the real runner (`runDelegate`, which pulls in providers/wiki/settings) is
 // INJECTED so the queue/await/retention logic is unit-testable with a fake.
 // See [[delegator-design]] (Q3, Q7).
+//
+// Routed jobs (WS23-8) carry their route: a failure or timeout reruns ONCE on
+// the escalation model, each run is recorded as a hop, and the route rides the
+// task-* events for the tier badge.
+//
+// Every job reaching a terminal state is handed to the injected `onFinished`
+// hook — the route log (WS23-9) — with each runner call it made.
 
-import type { StreamEvent, SubagentStep } from '../../../shared/streamEvents'
+import type { DelegateRouteInfo, RouteDecision } from '../../../shared/delegate/route'
+import type { BackgroundTask, StreamEvent, SubagentStep } from '../../../shared/streamEvents'
 import type { DelegateRunResult } from './runners'
+import type { DelegateEscalation } from './router/resolveDelegate'
 
 /** Emit a synthetic StreamEvent for the job's conversation (agentId/timestamp added by the consumer). */
 export type DelegateEmit = (partial: Omit<StreamEvent, 'agentId' | 'timestamp'>) => void
@@ -43,7 +52,39 @@ export interface DelegateJobParams {
   wikiDocs?: string[]
   timeoutSeconds?: number
   cwd?: string
+  /** Set when the router picked `model`; absent for explicit/default ids. */
+  route?: RouteDecision
+  /** Where a failed routed run goes next. Absent → no escalation. */
+  escalation?: DelegateEscalation
+  /** How `model` was chosen; absent → explicit. */
+  source?: 'explicit' | 'default' | 'router'
 }
+
+/** One runner call: the first attempt, then any escalation. */
+export interface DelegateJobRun {
+  /** Brand-qualified id that ran. */
+  model: string
+  result: DelegateRunResult
+}
+
+/** A job at its terminal state, as handed to `onFinished`. */
+export interface DelegateJobRecord {
+  jobId: string
+  conversationId: string
+  promptHead: string
+  finishedAt: number
+  params: DelegateJobParams
+  /** Final model (the escalation's, when one ran). */
+  model: string
+  /** Routed jobs only; `tier` is the final run's. */
+  route?: DelegateRouteInfo
+  /** Empty when the job was cancelled before it started. */
+  runs: DelegateJobRun[]
+  result: DelegateRunResult
+  cancelled: boolean
+}
+
+export type DelegateJobFinished = (record: DelegateJobRecord) => void
 
 interface DelegateJob {
   jobId: string
@@ -61,6 +102,9 @@ interface DelegateJob {
   controller: AbortController
   /** Runner inputs, retained so a queued job can start when a slot frees. */
   params: DelegateJobParams
+  /** Routed jobs only; `model`/`tier` track the run in flight. */
+  route?: DelegateRouteInfo
+  runs: DelegateJobRun[]
 }
 
 /** A non-blocking snapshot of a job (no internals / emit closure). */
@@ -92,7 +136,10 @@ export class DelegateJobService {
   private running = new Map<string, number>()
   private seq = 0
 
-  constructor(private readonly runner: DelegateRunner) {}
+  constructor(
+    private readonly runner: DelegateRunner,
+    private readonly onFinished?: DelegateJobFinished
+  ) {}
 
   /**
    * Register a job and either run it now (a slot is free) or queue it FIFO.
@@ -115,7 +162,22 @@ export class DelegateJobService {
       completion,
       settle,
       controller: new AbortController(),
-      params
+      params,
+      runs: [],
+      ...(params.route && {
+        route: {
+          tier: params.route.tier,
+          model: params.model,
+          source: params.route.source,
+          ...(params.route.profile && {
+            confidence: params.route.profile.confidence,
+            profile: params.route.profile
+          }),
+          reasons: params.route.reasons,
+          ...(params.route.decision && { transport: params.route.decision.transport }),
+          hops: []
+        }
+      })
     }
     this.jobs.set(jobId, job)
     this.pump(params.conversationId, jobId)
@@ -208,6 +270,7 @@ export class DelegateJobService {
       job.finishedAt = Date.now()
       job.result = result
       job.settle(result)
+      this.finished(job)
     }
     return true
   }
@@ -262,32 +325,31 @@ export class DelegateJobService {
     return this.running.get(conversationId) ?? 0
   }
 
-  private async run(job: DelegateJob): Promise<void> {
-    this.running.set(job.conversationId, this.runningCount(job.conversationId) + 1)
-    job.status = 'running'
-    job.startedAt = Date.now()
-    job.emit({
-      type: 'agent:task-started',
-      message: `Delegate: ${job.promptHead}`,
-      backgroundTask: {
-        id: job.jobId,
-        taskType: 'delegate',
-        label: `Delegate (${job.model}): ${job.promptHead}`,
-        startedAt: job.startedAt,
-        status: 'running',
-        // Full prompt (not the truncated `promptHead`) — the subagent card shows
-        // exactly what the parent asked, same as a Claude/Antigravity spawn.
-        subagent: {
-          source: 'kleron-delegate',
-          prompt: job.params.prompt,
-          model: job.model
-        }
-      }
-    })
+  /** The fields every task-* event for this job repeats. */
+  private task(
+    job: DelegateJob
+  ): Pick<BackgroundTask, 'id' | 'taskType' | 'label' | 'startedAt' | 'route'> {
+    return {
+      id: job.jobId,
+      taskType: 'delegate',
+      label: `Delegate (${job.model}): ${job.promptHead}`,
+      startedAt: job.startedAt,
+      // Copied: the emit consumer may hold the object while later hops mutate ours.
+      ...(job.route && { route: { ...job.route, hops: [...job.route.hops] } })
+    }
+  }
 
-    let result: DelegateRunResult
+  private async runOnce(job: DelegateJob): Promise<DelegateRunResult> {
+    const model = job.model
+    const result = await this.callRunner(job)
+    job.runs.push({ model, result })
+    return result
+  }
+
+  private async callRunner(job: DelegateJob): Promise<DelegateRunResult> {
+    const startedAt = Date.now()
     try {
-      result = await this.runner({
+      return await this.runner({
         id: job.model,
         prompt: job.params.prompt,
         files: job.params.files,
@@ -305,23 +367,79 @@ export class DelegateJobService {
           job.emit({
             type: 'agent:task-updated',
             message: `Delegate: ${job.promptHead}`,
-            backgroundTask: {
-              id: job.jobId,
-              taskType: 'delegate',
-              label: `Delegate (${job.model}): ${job.promptHead}`,
-              startedAt: job.startedAt,
-              status: 'running'
-            },
+            backgroundTask: { ...this.task(job), status: 'running' },
             subagentStep: step
           })
       })
     } catch (err) {
-      result = {
+      return {
         success: false,
         text: '',
         model: job.model,
-        durationMs: Date.now() - job.startedAt,
+        durationMs: Date.now() - startedAt,
         error: err instanceof Error ? err.message : String(err)
+      }
+    }
+  }
+
+  /** Record the run that just finished as a hop (routed jobs only). */
+  private recordHop(job: DelegateJob, result: DelegateRunResult): void {
+    job.route?.hops.push({
+      model: job.route.model,
+      tier: job.route.tier,
+      ...(!result.success && { error: result.error ?? 'failed' })
+    })
+  }
+
+  private async run(job: DelegateJob): Promise<void> {
+    this.running.set(job.conversationId, this.runningCount(job.conversationId) + 1)
+    job.status = 'running'
+    job.startedAt = Date.now()
+    job.emit({
+      type: 'agent:task-started',
+      message: `Delegate: ${job.promptHead}`,
+      backgroundTask: {
+        ...this.task(job),
+        status: 'running',
+        // Full prompt (not the truncated `promptHead`) — the subagent card shows
+        // exactly what the parent asked, same as a Claude/Antigravity spawn.
+        subagent: {
+          source: 'kleron-delegate',
+          prompt: job.params.prompt,
+          model: job.model
+        }
+      }
+    })
+
+    let result = await this.runOnce(job)
+    this.recordHop(job, result)
+
+    // Escalate once: a failure or timeout, never a cancellation.
+    const next = job.params.escalation
+    if (!result.success && next && job.route && !job.controller.signal.aborted) {
+      const first = result
+      job.model = next.model
+      job.route.model = next.model
+      job.route.tier = next.tier
+      job.emit({
+        type: 'agent:task-updated',
+        message: `Delegate: ${job.promptHead}`,
+        backgroundTask: {
+          ...this.task(job),
+          status: 'running',
+          subagent: { source: 'kleron-delegate', model: job.model }
+        }
+      })
+      result = await this.runOnce(job)
+      this.recordHop(job, result)
+      // The failed first run still took time and may have cost money.
+      result = {
+        ...result,
+        durationMs: first.durationMs + result.durationMs,
+        ...((first.costUsd !== undefined || result.costUsd !== undefined) && {
+          costUsd: (first.costUsd ?? 0) + (result.costUsd ?? 0)
+        }),
+        ...((first.costUnknown || result.costUnknown) && { costUnknown: true })
       }
     }
 
@@ -329,14 +447,12 @@ export class DelegateJobService {
     job.finishedAt = Date.now()
     job.result = result
     job.settle(result)
+    this.finished(job)
     job.emit({
       type: 'agent:task-done',
       message: `Delegate: ${job.promptHead}`,
       backgroundTask: {
-        id: job.jobId,
-        taskType: 'delegate',
-        label: `Delegate (${job.model}): ${job.promptHead}`,
-        startedAt: job.startedAt,
+        ...this.task(job),
         finishedAt: job.finishedAt,
         status: result.success ? 'done' : 'failed',
         // Merge-friendly: only `result` is new here — the renderer keeps the
@@ -351,6 +467,27 @@ export class DelegateJobService {
     this.running.set(job.conversationId, Math.max(0, this.runningCount(job.conversationId) - 1))
     this.evictCompleted(job.conversationId)
     this.pump(job.conversationId)
+  }
+
+  /** Hand a terminal job to `onFinished`; a throwing hook never breaks the job. */
+  private finished(job: DelegateJob): void {
+    if (!this.onFinished || !job.result) return
+    try {
+      this.onFinished({
+        jobId: job.jobId,
+        conversationId: job.conversationId,
+        promptHead: job.promptHead,
+        finishedAt: job.finishedAt ?? Date.now(),
+        params: job.params,
+        model: job.model,
+        ...(job.route && { route: { ...job.route, hops: [...job.route.hops] } }),
+        runs: [...job.runs],
+        result: job.result,
+        cancelled: job.controller.signal.aborted
+      })
+    } catch (err) {
+      console.warn('[delegate] onFinished hook failed:', err)
+    }
   }
 
   /** Cap retained completed jobs per conversation (oldest-finished evicted first). */

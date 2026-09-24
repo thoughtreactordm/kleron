@@ -256,7 +256,12 @@ export class ClaudeStreamSessionService {
         if (level !== 'suggest') {
           // 'Task' is only consulted at the 'force' rung (see delegatorGuidance) —
           // passing it unconditionally keeps this call site simple.
-          steers.push(delegatorGuidance(level, { disabledNativeSubagentTool: 'Task' }))
+          steers.push(
+            delegatorGuidance(level, {
+              disabledNativeSubagentTool: 'Task',
+              routerEnabled: this.delegatorRouterEnabled()
+            })
+          )
         }
         if (level === 'force') args.push('--disallowedTools', 'Task')
       }
@@ -537,6 +542,11 @@ export class ClaudeStreamSessionService {
     slog('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
     this.clearIdleTimer(entry)
     this.clearInterruptFallback(entry)
+    // Session end: revoke the bridge AND drop per-conversation tool state
+    // (bound card, task counter, preview grants, delegate jobs), like http-agentic.
+    // Here, not on process close: a superseded process can close after a
+    // replacement session for the same conversation has already started.
+    kleronMcpService.revokeByConversation(conversationId)
 
     if (!entry.dead) {
       // Close stdin to signal EOF, then give the process time to drain stdout
@@ -584,6 +594,15 @@ export class ClaudeStreamSessionService {
   private delegatorEnabled(): boolean {
     try {
       return settingsService.get('agents.delegator.enabled') as boolean
+    } catch {
+      return false
+    }
+  }
+
+  /** Whether delegator smart routing is on — adds the omit-`model` steer. */
+  private delegatorRouterEnabled(): boolean {
+    try {
+      return settingsService.get('agents.delegator.router.enabled') === true
     } catch {
       return false
     }

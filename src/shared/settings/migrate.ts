@@ -12,6 +12,7 @@
 // wherever the old value expressed one.
 
 import { SETTINGS_METADATA } from './metadata'
+import { isStoredSecretValue } from './secrets'
 
 /** Keys the CodeMirror editor has no equivalent for. Dropped on first read. */
 const REMOVED_KEYS = [
@@ -144,7 +145,10 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
 
   // Anything still unrecognised (a hand-typed typo, a key from a newer build)
   // would fail validation on write anyway — drop it rather than round-trip it.
+  // Except stored secrets: settings.json is shared by every build (branches,
+  // worktrees), so an older build must not wipe an API key a newer one saved.
   for (const key of Object.keys(raw)) {
+    if (isStoredSecretValue(raw[key])) continue
     if (!SETTINGS_METADATA.some((m) => m.key === key)) {
       delete raw[key]
       changed = true

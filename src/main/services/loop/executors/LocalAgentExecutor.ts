@@ -67,6 +67,7 @@ const LOCAL_BRANDS: ReadonlySet<AgentBrand> = new Set([
   'cursor',
   'ollama',
   'openrouter',
+  'vercel-gateway',
   'kimi',
   'antigravity'
 ])

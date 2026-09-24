@@ -8,17 +8,15 @@ import { getOpenAIModelCapability } from '@shared/modelCapabilities'
 import { BRAND_CAPABILITY } from '@shared/capabilities'
 import type { CapabilityId } from '@shared/capabilities'
 import { getAdapter } from '@shared/adapters'
-import type { KleronAgentAdapter } from '@shared/adapters/types'
+import type { AgentBrand, KleronAgentAdapter } from '@shared/adapters/types'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
-import { useOpenRouterModels } from '@renderer/composables/useOpenRouterModels'
+import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
-import type { OpenRouterModelInfo } from '@shared/openrouter'
+import { catalogBrands, type CatalogModelInfo } from '@shared/httpAgentic'
+import { agentBrandIcon } from '@shared/agentBrands'
 
 /** Stable id prefix for synthesized Ollama agents (model name follows). */
 export const OLLAMA_AGENT_PREFIX = 'ollama:'
-
-/** Stable id prefix for synthesized OpenRouter agents (`openrouter:<model id>`). */
-export const OPENROUTER_AGENT_PREFIX = 'openrouter:'
 
 /** Windows .ps1 shim fails on execution policy — use .cmd entrypoint instead */
 const CODEX_CMD = window?.api?.platform === 'win32' ? 'codex.cmd' : 'codex'
@@ -333,19 +331,20 @@ function buildOllamaAgents(models: { name: string }[]): AgentConfig[] {
 }
 
 /**
- * Synthesize an AgentConfig per OpenRouter catalog entry. Empty when the API
- * key is unset or the catalog fetch failed — OpenRouter is absent from
+ * Synthesize an AgentConfig per catalog entry of a key-gated HTTP-agentic brand
+ * (OpenRouter, Vercel AI Gateway), id'd `<brand>:<model id>`. Empty when the
+ * API key is unset or the catalog fetch failed — these brands are absent from
  * BRAND_CAPABILITY, so `isAgentAvailable` fails open and the picker simply
  * hides the brand group when this list is empty.
  */
-function buildOpenRouterAgents(models: OpenRouterModelInfo[]): AgentConfig[] {
+function buildCatalogAgents(brand: AgentBrand, models: CatalogModelInfo[]): AgentConfig[] {
   return models.map((m) => ({
-    id: `${OPENROUTER_AGENT_PREFIX}${m.id}`,
+    id: `${brand}:${m.id}`,
     label: m.label,
     model: m.id,
-    brand: 'openrouter' as const,
-    icon: 'simple-icons:openrouter',
-    cliCommand: 'openrouter',
+    brand,
+    icon: agentBrandIcon(brand),
+    cliCommand: brand,
     shell: AGENT_SHELL,
     supportsRemoteControl: false,
     supportsResume: false,
@@ -433,7 +432,7 @@ export function useAgentConfig() {
   const capStore = useCapabilitiesStore()
   const settingsStore = useSettingsStore()
   const ollama = useOllamaModels()
-  const openrouter = useOpenRouterModels()
+  const catalogs = catalogBrands().map((brand) => ({ brand, state: useCatalogModels(brand) }))
   const antigravity = useAntigravityModels()
 
   // Full list — kept UNFILTERED so getAgentById and persisted ids still resolve
@@ -442,7 +441,7 @@ export function useAgentConfig() {
     return [
       ...PHASE1_AGENTS,
       ...buildOllamaAgents(ollama.installed.value),
-      ...buildOpenRouterAgents(openrouter.models.value),
+      ...catalogs.flatMap((c) => buildCatalogAgents(c.brand, c.state.models.value)),
       ...buildAntigravityAgents(antigravity.models.value)
     ]
   })

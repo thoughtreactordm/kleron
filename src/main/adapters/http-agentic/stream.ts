@@ -13,13 +13,25 @@
 
 import type { ToolCall } from './request'
 
+/** One provider call's usage. `costUsd` only when the provider reports a real charge. */
+export interface TurnUsage {
+  inputTokens?: number
+  outputTokens?: number
+  costUsd?: number
+}
+
 export interface NormalizedDelta {
   /** Assistant text appended this chunk. */
   textDelta?: string
+  /**
+   * Reasoning appended this chunk (Ollama-native `message.thinking`). Thinking
+   * models stream it separately from the answer; it never enters history.
+   */
+  thinkingDelta?: string
   /** Fully-assembled tool calls — emitted on the chunk that ends the turn. */
   toolCalls?: ToolCall[]
   /** Usage totals, present on the terminal chunk. */
-  usage?: { inputTokens?: number; outputTokens?: number }
+  usage?: TurnUsage
   /** True once the provider signalled end-of-stream (`[DONE]` / `done:true`). */
   done?: boolean
 }
@@ -49,7 +61,10 @@ interface OpenAiSseChunk {
     delta?: { content?: string; tool_calls?: OpenAiToolCallDelta[] }
     finish_reason?: string | null
   }>
-  usage?: { prompt_tokens?: number; completion_tokens?: number }
+  /** `cost` is OpenRouter's (with `usage: { include: true }`), in USD credits. */
+  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number }
+  /** Vercel AI Gateway attaches its charge here as a (string) USD amount. */
+  providerMetadata?: { gateway?: { cost?: unknown } }
 }
 
 interface OllamaNativeToolCall {
@@ -57,7 +72,7 @@ interface OllamaNativeToolCall {
 }
 
 interface OllamaNdjsonChunk {
-  message?: { content?: string; tool_calls?: OllamaNativeToolCall[] }
+  message?: { content?: string; thinking?: string; tool_calls?: OllamaNativeToolCall[] }
   done?: boolean
   prompt_eval_count?: number
   eval_count?: number
@@ -65,6 +80,9 @@ interface OllamaNdjsonChunk {
 
 function append(merged: NormalizedDelta, part: NormalizedDelta): void {
   if (part.textDelta) merged.textDelta = (merged.textDelta ?? '') + part.textDelta
+  if (part.thinkingDelta) {
+    merged.thinkingDelta = (merged.thinkingDelta ?? '') + part.thinkingDelta
+  }
   if (part.usage) merged.usage = { ...merged.usage, ...part.usage }
   if (part.toolCalls) merged.toolCalls = [...(merged.toolCalls ?? []), ...part.toolCalls]
   if (part.done) merged.done = true
@@ -140,8 +158,21 @@ export function parseOpenAiCompatChunk(raw: string, state: StreamState): Normali
         }
       })
     }
+    const costUsd = chunkCostUsd(obj)
+    if (costUsd !== undefined) append(merged, { usage: { costUsd } })
   }
   return merged
+}
+
+/**
+ * The real USD charge a chunk reports, if any: OpenRouter's `usage.cost`, else
+ * Vercel AI Gateway's `providerMetadata.gateway.cost`. Undefined when neither is
+ * present — callers never synthesize a price from tokens.
+ */
+function chunkCostUsd(obj: OpenAiSseChunk): number | undefined {
+  const raw = obj.usage?.cost ?? obj.providerMetadata?.gateway?.cost
+  const n = typeof raw === 'string' ? Number(raw) : raw
+  return typeof n === 'number' && Number.isFinite(n) ? n : undefined
 }
 
 /** Parse one raw network chunk of an Ollama-native NDJSON stream (fallback). */
@@ -158,6 +189,8 @@ export function parseOllamaNdjsonChunk(raw: string, state: StreamState): Normali
     }
     const content = obj.message?.content
     if (typeof content === 'string' && content) append(merged, { textDelta: content })
+    const thinking = obj.message?.thinking
+    if (typeof thinking === 'string' && thinking) append(merged, { thinkingDelta: thinking })
     // Ollama-native returns complete tool_calls in one message (no fragments)
     // with object-valued arguments and no id — normalize to the OpenAI shape.
     const nativeCalls = obj.message?.tool_calls

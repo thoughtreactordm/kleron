@@ -1,13 +1,21 @@
 import { spawn, type ChildProcess } from 'child_process'
 import { settingsService } from './SettingsService'
 import type { OllamaPullProgress } from '@shared/ollamaRegistry'
+import { parseOllamaContextLength } from '../adapters/http-agentic/providers/catalogFields'
+
+/** What `/api/show` tells us about an installed model. */
+export interface OllamaModelProbe {
+  tools: boolean
+  /** Native context window (`model_info.*.context_length`); undefined = unknown. */
+  contextLength?: number
+}
 
 export class OllamaService {
   private startingProcess: ChildProcess | null = null
   private activeStreams = new Map<string, AbortController>()
   private activePulls = new Map<string, AbortController>()
-  /** Cache of `/api/show` tool-capability results — stable per installed model. */
-  private toolSupportCache = new Map<string, boolean>()
+  /** Cache of `/api/show` probe results — stable per installed model. */
+  private probeCache = new Map<string, OllamaModelProbe>()
 
   private getBaseUrl(): string {
     return (settingsService.get('ollama.baseUrl') as string) || 'http://localhost:11434'
@@ -163,7 +171,9 @@ export class OllamaService {
    * (`"tools"`, `"vision"`, `"thinking"`, …). The native endpoint is the source
    * of truth; the OpenAI-compat `/v1` path exposes no such metadata.
    */
-  async showModel(name: string): Promise<{ capabilities?: string[] }> {
+  async showModel(
+    name: string
+  ): Promise<{ capabilities?: string[]; model_info?: Record<string, unknown> }> {
     return this.callWithAutoStart(async () => {
       const res = await fetch(`${this.getBaseUrl()}/api/show`, {
         method: 'POST',
@@ -176,22 +186,30 @@ export class OllamaService {
   }
 
   /**
-   * Whether a model supports native tool-calling (`capabilities` includes
-   * `"tools"`). Cached per model — the answer is stable until the model is
-   * re-pulled or deleted (both invalidate the cache). Failures resolve to false
-   * (treat as tool-less) and are NOT cached, so a transient error can retry.
+   * Probe a model's native tool-calling support (`capabilities` includes
+   * `"tools"`) and context window. Cached per model — the answer is stable
+   * until the model is re-pulled or deleted (both invalidate the cache).
+   * Failures resolve to tool-less / unknown context and are NOT cached, so a
+   * transient error can retry.
    */
-  async supportsTools(model: string): Promise<boolean> {
-    const cached = this.toolSupportCache.get(model)
-    if (cached !== undefined) return cached
+  async probeModel(model: string): Promise<OllamaModelProbe> {
+    const cached = this.probeCache.get(model)
+    if (cached) return cached
     try {
       const info = await this.showModel(model)
-      const supported = Array.isArray(info.capabilities) && info.capabilities.includes('tools')
-      this.toolSupportCache.set(model, supported)
-      return supported
+      const probe: OllamaModelProbe = {
+        tools: Array.isArray(info.capabilities) && info.capabilities.includes('tools'),
+        contextLength: parseOllamaContextLength(info)
+      }
+      this.probeCache.set(model, probe)
+      return probe
     } catch {
-      return false
+      return { tools: false }
     }
+  }
+
+  async supportsTools(model: string): Promise<boolean> {
+    return (await this.probeModel(model)).tools
   }
 
   /**
@@ -260,8 +278,8 @@ export class OllamaService {
       })
     } finally {
       this.activePulls.delete(model)
-      // A re-pull can change capabilities — drop any stale tool-support answer.
-      this.toolSupportCache.delete(model)
+      // A re-pull can change capabilities — drop any stale probe answer.
+      this.probeCache.delete(model)
     }
   }
 
@@ -285,7 +303,7 @@ export class OllamaService {
         if (res.status === 404) throw new OllamaModelNotFoundError(model)
         throw new Error(`Ollama delete failed: ${res.status} ${res.statusText}`)
       }
-      this.toolSupportCache.delete(model)
+      this.probeCache.delete(model)
     })
   }
 

@@ -40,5 +40,17 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
     buildEnv: (endpoint: KleronMcpEndpoint): Record<string, string> => ({
       KLERON_MCP_TOKEN: endpoint.bearerToken
     })
+  },
+  // Codex speaks Claude's PreToolUse wire (shell calls arrive as `Bash`), but a
+  // `-c`-injected hook is SILENTLY skipped until it has persisted trust — so the
+  // bypass flag is required (verified on 0.153.2). It also runs the user's own
+  // enabled-but-untrusted hooks for that invocation.
+  shellGate: {
+    wire: 'pretooluse-hook',
+    buildArgs: (hook): string[] => [
+      '--dangerously-bypass-hook-trust',
+      '-c',
+      `hooks.PreToolUse=[{matcher="Bash",hooks=[{type="command",command=${JSON.stringify(hook.command)}}]}]`
+    ]
   }
 }

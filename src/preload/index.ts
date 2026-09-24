@@ -407,6 +407,20 @@ const api = {
       ipcRenderer.removeListener('secrets:changed', handler)
     }
   },
+  // Delegator router settings (WS23-11): ladder row status + "Suggest from catalog".
+  delegatorLadderStatus: (ladder: import('../shared/delegate/route').TierLadder) =>
+    ipcRenderer.invoke('delegator:ladderStatus', ladder) as Promise<
+      import('../shared/delegate/route').LadderStatus
+    >,
+  delegatorSuggestLadder: () =>
+    ipcRenderer.invoke('delegator:suggestLadder') as Promise<
+      import('../shared/delegate/route').TierLadder
+    >,
+  // Jev decisions (WS23-3): one sample decision, all transports in order or just one.
+  decisionTest: (transport?: import('../shared/decision/types').DecisionTransportId) =>
+    ipcRenderer.invoke('decision:test', transport) as Promise<
+      import('../shared/decision/types').DecisionTestOutcome
+    >,
 
   // MCP library (configured servers available to agents)
   mcpLibraryList: () =>
@@ -554,12 +568,13 @@ const api = {
   ollamaOpenExternal: (url: string) =>
     ipcRenderer.invoke('ollama:openExternal', url) as Promise<void>,
 
-  // OpenRouter catalog (WS2-2) — key-gated; empty when unset.
-  openrouterListModels: (force?: boolean) =>
-    ipcRenderer.invoke('openrouter:listModels', force ? { force: true } : undefined) as Promise<
-      | { ok: true; result: import('../shared/openrouter').OpenRouterModelInfo[] }
-      | { ok: false; error: { type: string; message: string } }
-    >,
+  // HTTP-agentic provider catalog (OpenRouter, …) — key-gated; NOT_CONFIGURED when unset.
+  httpAgenticListModels: (brand: import('../shared/adapters/types').AgentBrand, force?: boolean) =>
+    ipcRenderer.invoke(
+      'httpAgentic:listModels',
+      brand,
+      force ? { force: true } : undefined
+    ) as Promise<import('../shared/httpAgentic').CatalogListResult>,
 
   // Antigravity Cascade model catalog — discovered live off the local
   // language server; falls back to a seed list (see ProviderCatalogHealth).

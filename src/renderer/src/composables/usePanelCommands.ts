@@ -9,7 +9,7 @@ import {
   type SettingsSectionId
 } from '@renderer/stores/settingsNavigation'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
-import { useOpenRouterModels } from '@renderer/composables/useOpenRouterModels'
+import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { useCommandRegistry } from './useCommandRegistry'
 import { useProjectPicker } from './useProjectPicker'
 
@@ -81,6 +81,11 @@ export function usePanelCommands(): void {
     openSettingsSection('adapter')
   })
 
+  // The router block sits in the Runtime Adapter section's Delegator group.
+  registerAction('settings:open-delegator-router', () => {
+    openSettingsSection('adapter')
+  })
+
   registerAction('settings:open-project-management', () => {
     openSettingsSection('projectManagement')
   })
@@ -97,7 +102,10 @@ export function usePanelCommands(): void {
     openSettingsSection('ai')
   })
   registerAction('openrouter:refresh-models', () => {
-    void useOpenRouterModels().listModels(true)
+    void useCatalogModels('openrouter').listModels(true)
+  })
+  registerAction('vercel-gateway:refresh-models', () => {
+    void useCatalogModels('vercel-gateway').listModels(true)
   })
 
   registerAction('picker:open', () => useProjectPicker().openProjectPicker())

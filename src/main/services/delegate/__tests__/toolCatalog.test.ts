@@ -4,11 +4,13 @@ import { join } from 'path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { CORE_TOOLS } from '../../../adapters/http-agentic/tools/coreTools'
 import { dispatchToolCall } from '../../../adapters/http-agentic/tools/dispatcher'
+import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../commandPolicy'
 import {
   BASH_REFUSAL,
   DELEGATE_WRITE_TOOLS,
   buildDelegateTools,
   claudeDelegatePermissionArgs,
+  delegateMarkerTool,
   refuseDelegateTool
 } from '../toolCatalog'
 
@@ -39,6 +41,14 @@ describe('buildDelegateTools', () => {
     ).map((t) => t.name)
     for (const name of mutatingAdvertised) {
       expect(DELEGATE_WRITE_TOOLS.has(name) || name === 'bash').toBe(true)
+    }
+  })
+
+  it('describes the bash tool with every allowlisted command', () => {
+    const bash = buildDelegateTools(true).find((t) => t.function.name === 'bash')
+    expect(bash).toBeDefined()
+    for (const entry of DEFAULT_DELEGATE_COMMAND_ALLOWLIST) {
+      expect(bash!.function.description).toContain(entry)
     }
   })
 })
@@ -140,5 +150,15 @@ describe('delegate writes are confined to the project root', () => {
     )
     expect(absolute.isError).toBe(true)
     expect(absolute.content).toContain('escapes the project directory')
+  })
+})
+
+describe('delegateMarkerTool', () => {
+  it('maps core verbs to their core tool and refuses the chat-only kleron verbs', () => {
+    expect(delegateMarkerTool('read_file')).toBe('read_file')
+    expect(delegateMarkerTool('edit_file')).toBe('edit_file')
+    expect(delegateMarkerTool('bash')).toBe('bash') // still gated by refuseDelegateTool
+    expect(delegateMarkerTool('task_create')).toBeNull()
+    expect(delegateMarkerTool('ask_user')).toBeNull()
   })
 })

@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { SETTINGS_DEFAULTS, SETTINGS_METADATA, migrateStoredSettings } from '@shared/settings'
+import {
+  SETTINGS_DEFAULTS,
+  SETTINGS_METADATA,
+  migrateStoredSettings,
+  redactSecrets
+} from '@shared/settings'
 
 // ---------------------------------------------------------------------------
 // WS15-9: a settings.json written against the legacy editor schema has to keep
@@ -218,5 +223,28 @@ describe('migrateStoredSettings', () => {
         expect(meta.enum, `${key} migrated to a state the schema rejects`).toContain(value)
       }
     }
+  })
+})
+
+// settings.json is shared by every build (branches, worktrees). An older build
+// that doesn't know a newer secret key must not sweep the stored API key away.
+describe('unrecognised-key sweep vs stored secrets', () => {
+  it('keeps unknown keys holding a SecretsService value, drops other unknown keys', () => {
+    const raw: Record<string, unknown> = {
+      'future.apiKey': 'enc:v1:QUJD',
+      'other.apiKey': 'plain:v1:sk-test',
+      'future.flag': true
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw).toEqual({ 'future.apiKey': 'enc:v1:QUJD', 'other.apiKey': 'plain:v1:sk-test' })
+  })
+
+  it('redacts stored secret values under unknown keys', () => {
+    const out = redactSecrets({
+      'openrouter.apiKey': 'plain:v1:sk-a',
+      'future.apiKey': 'enc:v1:QUJD',
+      'chat.fontSize': 14
+    })
+    expect(out).toEqual({ 'openrouter.apiKey': '', 'future.apiKey': '', 'chat.fontSize': 14 })
   })
 })

@@ -3,7 +3,7 @@ taskId: 01M37JRVNF7Z2SQJEAEHVK5AFR
 title: >-
   Spike: probe Jev decision contracts on TypeSafe, Vercel Gateway, and
   OpenRouter
-status: todo
+status: in-review
 priority: high
 labels:
   - delegator
@@ -13,9 +13,9 @@ labels:
 workstream: WS23
 workstreamId: WS23-1
 effort: medium
-order: 15
+order: 2
 created: '2026-09-23T16:49:50.765Z'
-updated: '2026-09-23T16:49:50.765Z'
+updated: '2026-09-23T21:09:24.138Z'
 ---
 **Goal:** Pin down the real request/response contract for Jev on all three transports before anything is built on them. Output is captured fixtures + a short findings section appended to [[jev-decision-model-integration]] ("Transports" table → mark each row verified).
 

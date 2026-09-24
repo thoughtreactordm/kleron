@@ -322,6 +322,15 @@ export class AntigravitySession {
     }
   }
 
+  /** Whether delegator smart routing is on — adds the omit-`model` steer. */
+  private delegatorRouterEnabled(): boolean {
+    try {
+      return settingsService.get('agents.delegator.router.enabled') === true
+    } catch {
+      return false
+    }
+  }
+
   /** How hard to steer toward the delegate tools (falls back to `insist`). Mirrors
    *  ClaudeStreamSessionService.delegatorAssertiveness(). */
   private delegatorAssertiveness(): DelegatorAssertiveness {
@@ -432,6 +441,7 @@ export class AntigravitySession {
       projectRules: entry.projectRules,
       delegatorEnabled: this.delegatorEnabled(),
       delegatorAssertiveness: this.delegatorAssertiveness(),
+      delegatorRouterEnabled: this.delegatorRouterEnabled(),
       mcpServerName: entry.mcpServerName
     })
   }
@@ -1227,7 +1237,9 @@ export class AntigravitySession {
     if (entry.cascadeId) {
       void this.cascadeClient.cancelInvocation(entry.cascadeId).catch(() => {})
     }
-    if (entry.mcpSessionToken) kleronMcpService.revoke(entry.mcpSessionToken)
+    // Session end: revoke the bridge AND drop per-conversation tool state
+    // (bound card, task counter, preview grants, delegate jobs), like http-agentic.
+    kleronMcpService.revokeByConversation(conversationId)
     this.sessions.delete(conversationId)
     this.emit(entry, { type: 'agent:complete', message: 'Session ended' })
     broadcast('terminal:exit', { id: entry.terminalId, exitCode: 0 })

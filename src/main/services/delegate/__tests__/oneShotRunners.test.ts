@@ -1,0 +1,325 @@
+import { EventEmitter } from 'events'
+import { mkdtempSync, readFileSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// See runners.test.ts: the Antigravity helper reads the electron-bound settings singleton.
+vi.mock('../../../adapters/antigravity/serverConfig', () => ({
+  applyAntigravityServerConfig: vi.fn()
+}))
+vi.mock('../../shells', () => ({ resolveLoginShellPATH: () => undefined }))
+
+/** A fake child process: records stdin, and closes with whatever the test scripts. */
+class FakeProc extends EventEmitter {
+  stdout = new EventEmitter()
+  stderr = new EventEmitter()
+  stdinText = ''
+  killed: string | undefined
+  stdin = {
+    on: () => {},
+    end: (text: string) => {
+      this.stdinText = text
+    }
+  }
+  kill(sig: string): void {
+    this.killed = sig
+    queueMicrotask(() => this.emit('close', null))
+  }
+  finish(stdout: string, code: number, stderr = ''): void {
+    this.stdout.emit('data', Buffer.from(stdout))
+    if (stderr) this.stderr.emit('data', Buffer.from(stderr))
+    this.emit('close', code)
+  }
+}
+
+const spawned: Array<{
+  cmd: string
+  args: string[]
+  opts: { env: NodeJS.ProcessEnv; cwd?: string }
+}> = []
+let procs: FakeProc[] = []
+vi.mock('child_process', () => ({
+  spawn: (cmd: string, args: string[], opts: { env: NodeJS.ProcessEnv; cwd?: string }) => {
+    spawned.push({ cmd, args, opts })
+    const p = new FakeProc()
+    procs.push(p)
+    return p
+  }
+}))
+
+import {
+  parseClaudeOutput,
+  parseCodexOutput,
+  parseCursorOutput,
+  runClaudeDelegate,
+  runCodexDelegate,
+  runCursorDelegate
+} from '../runners'
+import { codexDelegateArgs, cursorDelegateArgs, cursorDelegateConfig } from '../toolCatalog'
+
+const fixture = (name: string): string => readFileSync(join(__dirname, 'fixtures', name), 'utf8')
+
+/** Resolve once the runner has spawned (the Cursor runner awaits a config write first). */
+async function nextProc(): Promise<FakeProc> {
+  await vi.waitFor(() => expect(procs.length).toBeGreaterThan(0))
+  return procs[procs.length - 1]
+}
+
+beforeEach(() => {
+  spawned.length = 0
+  procs = []
+})
+
+// ── Arg builders ────────────────────────────────────────────────────────────
+
+describe('codexDelegateArgs', () => {
+  it('runs sandboxed workspace-write with approvals off and /tmp excluded, never the bypass flag', () => {
+    const args = codexDelegateArgs('gpt-5.3-codex', true, '/proj')
+    expect(args.slice(0, 2)).toEqual(['exec', '--json'])
+    expect(args).toContain('--ephemeral')
+    expect(args.join(' ')).toContain('--sandbox workspace-write')
+    expect(args).toContain('approval_policy="never"')
+    expect(args).toContain('sandbox_workspace_write.exclude_slash_tmp=true')
+    expect(args).toContain('sandbox_workspace_write.exclude_tmpdir_env_var=true')
+    expect(args).toContain('web_search="disabled"')
+    expect(args.join(' ')).toContain('--disable image_generation')
+    expect(args).not.toContain('--dangerously-bypass-approvals-and-sandbox')
+  })
+
+  it('selects the model with -m and the root with -C, reading the prompt from stdin', () => {
+    const args = codexDelegateArgs('gpt-5.3-codex-low', false, '/proj')
+    expect(args[args.indexOf('-m') + 1]).toBe('gpt-5.3-codex-low')
+    expect(args[args.indexOf('-C') + 1]).toBe('/proj')
+    expect(args[args.length - 1]).toBe('-')
+    expect(codexDelegateArgs('m', false)).not.toContain('-C')
+  })
+
+  it('disables both shell tools only when bash is off', () => {
+    const off = codexDelegateArgs('m', false).join(' ')
+    expect(off).toContain('--disable shell_tool')
+    expect(off).toContain('--disable unified_exec')
+    const on = codexDelegateArgs('m', true).join(' ')
+    expect(on).not.toContain('shell_tool')
+    expect(on).not.toContain('unified_exec')
+  })
+})
+
+describe('cursorDelegateArgs / cursorDelegateConfig', () => {
+  it('prints JSON with the sandbox on, never --force, and model + workspace set', () => {
+    const args = cursorDelegateArgs('composer-2.5', '/proj')
+    expect(args).toEqual([
+      '-p',
+      '--output-format',
+      'json',
+      '--trust',
+      '--sandbox',
+      'enabled',
+      '--model',
+      'composer-2.5',
+      '--workspace',
+      '/proj'
+    ])
+    expect(args).not.toContain('--force')
+    expect(args).not.toContain('--yolo')
+    expect(cursorDelegateArgs('m')).not.toContain('--workspace')
+  })
+
+  it('denies every shell command when bash is off and allows it when on', () => {
+    expect(cursorDelegateConfig(false)).toMatchObject({
+      permissions: { allow: [], deny: ['Shell(*)'] },
+      approvalMode: 'allowlist'
+    })
+    expect(cursorDelegateConfig(true)).toMatchObject({
+      permissions: { allow: ['Shell(*)'], deny: [] }
+    })
+  })
+})
+
+// ── Output parsers (captured CLI output) ────────────────────────────────────
+
+describe('parseCodexOutput', () => {
+  it('takes the LAST agent_message as the answer and turn usage, flagging cost unknown', () => {
+    const out = parseCodexOutput(fixture('codex-exec-success.jsonl'), '', 0)
+    expect(out).toEqual({
+      ok: true,
+      text: expect.stringMatching(/^Results:/),
+      inputTokens: 33818,
+      outputTokens: 351,
+      costUnknown: true
+    })
+  })
+
+  it('surfaces the inner API message of a failed turn, ignoring warning items', () => {
+    const out = parseCodexOutput(fixture('codex-exec-failed.jsonl'), '', 0)
+    expect(out).toEqual({
+      ok: false,
+      error:
+        "codex: The 'no-such-model-xyz' model is not supported when using Codex with a ChatGPT account."
+    })
+  })
+
+  it('reports a non-zero exit with stderr when no event explains it', () => {
+    expect(parseCodexOutput('', 'error: unexpected argument', 2)).toEqual({
+      ok: false,
+      error: 'codex exited with code 2: error: unexpected argument'
+    })
+  })
+
+  it('fails when the turn completed without an answer', () => {
+    expect(parseCodexOutput('{"type":"turn.completed","usage":{}}\n', '', 0)).toEqual({
+      ok: false,
+      error: 'codex produced no result.'
+    })
+  })
+})
+
+describe('parseCursorOutput', () => {
+  it('reads result + usage, summing the cache fields into input, flagging cost unknown', () => {
+    expect(parseCursorOutput(fixture('cursor-print-success.json'), '', 0)).toEqual({
+      ok: true,
+      text: expect.stringMatching(/^## Results/),
+      inputTokens: 9315 + 42404,
+      outputTokens: 787,
+      costUnknown: true
+    })
+  })
+
+  it('surfaces the plain-text startup error of an unknown model', () => {
+    const out = parseCursorOutput(fixture('cursor-unknown-model.txt'), '', 1)
+    expect(out.ok).toBe(false)
+    expect(!out.ok && out.error).toMatch(/^cursor agent exited with code 1: Cannot use this model/)
+  })
+
+  it('fails on an error result', () => {
+    const body = JSON.stringify({
+      type: 'result',
+      subtype: 'error',
+      is_error: true,
+      result: 'boom'
+    })
+    expect(parseCursorOutput(body, '', 1)).toEqual({ ok: false, error: 'boom' })
+  })
+})
+
+describe('parseClaudeOutput', () => {
+  it('keeps the real cost and sums cached input tokens', () => {
+    const body = JSON.stringify({
+      result: ' done ',
+      total_cost_usd: 0.012,
+      usage: { input_tokens: 5, output_tokens: 7, cache_read_input_tokens: 100 }
+    })
+    expect(parseClaudeOutput(body, '', 0)).toEqual({
+      ok: true,
+      text: 'done',
+      inputTokens: 105,
+      outputTokens: 7,
+      costUsd: 0.012
+    })
+  })
+})
+
+// ── Runners (spawn mocked) ──────────────────────────────────────────────────
+
+describe('one-shot runners', () => {
+  let configRoot: string
+  beforeEach(() => {
+    configRoot = mkdtempSync(join(tmpdir(), 'kleron-cursor-delegate-'))
+  })
+  afterEach(() => {
+    rmSync(configRoot, { recursive: true, force: true })
+    vi.useRealTimers()
+  })
+
+  it('runs codex with the preload + prompt on stdin in the cwd', async () => {
+    const run = runCodexDelegate({
+      model: 'gpt-5.3-codex',
+      prompt: 'Summarize.',
+      preload: [{ label: 'a.ts', content: 'const a = 1' }],
+      cwd: '/proj'
+    })
+    const proc = await nextProc()
+    expect(spawned[0].cmd).toMatch(/^codex/)
+    expect(spawned[0].opts.cwd).toBe('/proj')
+    expect(proc.stdinText).toContain('--- a.ts ---\nconst a = 1')
+    expect(proc.stdinText.endsWith('Summarize.')).toBe(true)
+    proc.finish(fixture('codex-exec-success.jsonl'), 0)
+    const result = await run
+    expect(result).toMatchObject({
+      success: true,
+      model: 'gpt-5.3-codex',
+      inputTokens: 33818,
+      outputTokens: 351,
+      costUnknown: true
+    })
+    expect(result.costUsd).toBeUndefined()
+  })
+
+  it('writes the cursor shell gate into its own CURSOR_CONFIG_DIR before spawning', async () => {
+    const run = runCursorDelegate({
+      model: 'composer-2.5',
+      prompt: 'hi',
+      allowBash: false,
+      cwd: '/proj',
+      configDir: configRoot
+    })
+    const proc = await nextProc()
+    const dir = join(configRoot, 'bash-off')
+    expect(spawned[0].cmd).toBe('agent')
+    expect(spawned[0].opts.env.CURSOR_CONFIG_DIR).toBe(dir)
+    expect(JSON.parse(readFileSync(join(dir, 'cli-config.json'), 'utf8'))).toEqual(
+      cursorDelegateConfig(false)
+    )
+    expect(proc.stdinText).toBe('hi')
+    proc.finish(fixture('cursor-print-success.json'), 0)
+    expect(await run).toMatchObject({ success: true, costUnknown: true })
+  })
+
+  it('keeps bash-on runs in a separate config dir', async () => {
+    const run = runCursorDelegate({
+      model: 'm',
+      prompt: 'hi',
+      allowBash: true,
+      configDir: configRoot
+    })
+    const proc = await nextProc()
+    expect(spawned[0].opts.env.CURSOR_CONFIG_DIR).toBe(join(configRoot, 'bash-on'))
+    proc.finish(fixture('cursor-print-success.json'), 0)
+    await run
+  })
+
+  it('refuses to run cursor when its permissions config cannot be written', async () => {
+    const blocker = join(configRoot, 'file')
+    await import('fs').then((fs) => fs.writeFileSync(blocker, ''))
+    const result = await runCursorDelegate({ model: 'm', prompt: 'hi', configDir: blocker })
+    expect(result.success).toBe(false)
+    expect(result.error).toMatch(/^Refusing to run the Cursor delegate/)
+    expect(spawned).toHaveLength(0)
+  })
+
+  it('kills the child on abort and reports the cancel', async () => {
+    const controller = new AbortController()
+    const run = runCodexDelegate({ model: 'm', prompt: 'p', signal: controller.signal })
+    const proc = await nextProc()
+    controller.abort()
+    expect(await run).toMatchObject({ success: false, error: 'Delegate was cancelled.' })
+    expect(proc.killed).toBe('SIGKILL')
+  })
+
+  it('kills the child on timeout', async () => {
+    vi.useFakeTimers()
+    const run = runClaudeDelegate({ model: 'haiku', prompt: 'p', timeoutMs: 1000 })
+    const proc = procs[0]
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(proc.killed).toBe('SIGKILL')
+    expect(await run).toMatchObject({ success: false, error: 'Delegate timed out after 1s.' })
+  })
+
+  it('does not spawn when already cancelled', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const result = await runCodexDelegate({ model: 'm', prompt: 'p', signal: controller.signal })
+    expect(result).toMatchObject({ success: false, error: 'Delegate was cancelled.' })
+    expect(spawned).toHaveLength(0)
+  })
+})

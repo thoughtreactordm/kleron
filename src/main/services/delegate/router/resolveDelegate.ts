@@ -1,0 +1,143 @@
+// resolveDelegate.ts — which delegate runs a `kleron_delegate` call (WS23-8).
+// Pipeline step 1 of the jev-decision-model-integration spec, plus the
+// fallbacks around the router:
+//
+//   explicit id          → that id, untouched              (source 'explicit')
+//   router off           → agents.delegator.defaultDelegate (source 'default')
+//   router on            → routeDelegate(...)              (source 'router')
+//   router finds nothing → defaultDelegate, else null (the caller's "not configured" error)
+//
+// Electron-free: settings, eligibility and the preload manifest are injected
+// by `delegate/index.ts`, so every branch is unit-testable.
+
+import type { RouteDecision, RouteHints, Tier } from '../../../../shared/delegate/route'
+import { TIERS } from '../../../../shared/delegate/route'
+import { pickDelegateId } from '../delegateId'
+import { routeDelegate, RouteError } from './route'
+import type { PreloadManifest, RouteDeps, RouterConfig } from './types'
+
+/** The next model a failed routed job reruns on. */
+export interface DelegateEscalation {
+  model: string
+  tier: Tier
+}
+
+export interface DelegateResolution {
+  /** Brand-qualified delegate id. */
+  id: string
+  source: 'explicit' | 'default' | 'router'
+  /** Router picks only. */
+  route?: RouteDecision
+  /** Router picks only, when escalation is on and a higher model exists. */
+  escalation?: DelegateEscalation
+}
+
+export interface ResolveDelegateRequest {
+  /** Per-call model; wins over everything. */
+  explicit?: string
+  prompt: string
+  /** Ignored when `explicit` is set. */
+  hints?: RouteHints
+  /** Calling agent's `brand:model`, for the peer cap. */
+  orchestrator?: string
+  /** Set when a session/daily budget is spent: why routing clamps to ≤ cheap. */
+  overBudget?: string
+  signal?: AbortSignal
+}
+
+export interface ResolveDelegateEnv {
+  defaultDelegate: string
+  /** null = router off. */
+  router: (RouterConfig & { escalateOnFailure: boolean }) | null
+  /** Built only when the router actually runs: it stats files and loads catalogs. */
+  prepare: () => Promise<{ preload: PreloadManifest; deps: RouteDeps }>
+  /** Routing yielded nothing; `reasons` is the router's trail. */
+  onRouteFailed?: (reasons: string[]) => void
+}
+
+function tierOf(id: string, config: RouterConfig): Tier | undefined {
+  return TIERS.find((t) => config.ladder[t]?.includes(id))
+}
+
+/**
+ * Resolve the delegate for one call. Throws `DelegateIdError` for a malformed
+ * explicit or default id, and rethrows when `signal` aborts mid-route; any
+ * other routing failure falls back to the default delegate.
+ */
+export async function resolveDelegate(
+  req: ResolveDelegateRequest,
+  env: ResolveDelegateEnv
+): Promise<DelegateResolution | null> {
+  const explicit = req.explicit?.trim()
+  if (explicit) return { id: pickDelegateId(explicit)!, source: 'explicit' }
+
+  if (env.router) {
+    try {
+      const { preload, deps } = await env.prepare()
+      const route = await routeDelegate(
+        {
+          prompt: req.prompt,
+          preload,
+          hints: req.hints,
+          orchestrator: req.orchestrator,
+          overBudget: req.overBudget,
+          config: env.router,
+          signal: req.signal
+        },
+        deps
+      )
+      const next = env.router.escalateOnFailure ? route.escalationPath[0] : undefined
+      const nextTier = next ? tierOf(next, env.router) : undefined
+      return {
+        id: route.model,
+        source: 'router',
+        route,
+        ...(next && nextTier && { escalation: { model: next, tier: nextTier } })
+      }
+    } catch (err) {
+      if (req.signal?.aborted) throw err
+      env.onRouteFailed?.(
+        err instanceof RouteError ? err.reasons : [err instanceof Error ? err.message : String(err)]
+      )
+    }
+  }
+
+  const id = pickDelegateId(undefined, env.defaultDelegate)
+  return id ? { id, source: 'default' } : null
+}
+
+/**
+ * What `kleron_delegate` without `model` would pick (WS23-12). Runs the exact
+ * `resolveDelegate` path — including the real Jev call — but starts no job, so
+ * nothing reaches the route log or the budgets (both are job-finish hooks).
+ */
+export type RoutePreview =
+  | ({ routed: true; confidence?: number } & RouteDecision)
+  | {
+      routed: false
+      /** Why the router picked nothing. */
+      reasons: string[]
+      /** The default delegate the call would fall back to; null → "not configured". */
+      fallback: string | null
+    }
+
+export async function previewRoute(
+  req: Omit<ResolveDelegateRequest, 'explicit'>,
+  env: ResolveDelegateEnv
+): Promise<RoutePreview> {
+  let failed: string[] = []
+  const res = await resolveDelegate(req, {
+    ...env,
+    onRouteFailed: (reasons) => {
+      failed = reasons
+    }
+  })
+  if (res?.route) {
+    return { routed: true, confidence: res.route.profile?.confidence, ...res.route }
+  }
+  return {
+    routed: false,
+    reasons: env.router ? failed : ['smart routing is off'],
+    fallback: res?.id ?? null
+  }
+}

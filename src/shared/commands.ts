@@ -394,6 +394,12 @@ const AGENT_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-messages-square'
   },
   {
+    id: 'agents:toggle-delegator-routing',
+    label: 'Delegator: Toggle Smart Routing',
+    category: 'Agent',
+    icon: 'i-lucide-route'
+  },
+  {
     id: 'agents:clear-always-allowed',
     label: 'Clear Always-Allowed Agent Tools',
     category: 'Agent',
@@ -846,6 +852,12 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-plug-zap'
   },
   {
+    id: 'settings:open-delegator-router',
+    label: 'Delegator: Open Router Settings',
+    category: 'Panels',
+    icon: 'i-lucide-route'
+  },
+  {
     id: 'settings:open-project-management',
     label: 'Settings: Open Project Management',
     category: 'Panels',
@@ -872,6 +884,12 @@ const SETTINGS_SEEDS: CommandSeed[] = [
   {
     id: 'openrouter:refresh-models',
     label: 'OpenRouter: Refresh Models',
+    category: 'Panels',
+    icon: 'i-lucide-refresh-cw'
+  },
+  {
+    id: 'vercel-gateway:refresh-models',
+    label: 'Vercel AI Gateway: Refresh Models',
     category: 'Panels',
     icon: 'i-lucide-refresh-cw'
   },

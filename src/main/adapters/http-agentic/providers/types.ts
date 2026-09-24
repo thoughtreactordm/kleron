@@ -7,16 +7,11 @@ import type { NormalizedRequest } from '../request'
 import type { NormalizedDelta, StreamState } from '../stream'
 import type { ModelCapabilities } from '../capabilities'
 import type { AgentBrand } from '../../../../shared/adapters/types'
+import type { CatalogModelInfo } from '../../../../shared/httpAgentic'
+import type { ProviderHttpError } from '../providerErrors'
 
 /** A selectable model exposed by a provider's model-list endpoint. */
-export interface ModelInfo {
-  id: string
-  label?: string
-  /** Native OpenAI-compat tool calling, when the catalog advertises it. */
-  tools?: boolean
-  /** Image input, when the catalog advertises it. */
-  vision?: boolean
-}
+export type ModelInfo = CatalogModelInfo
 
 export interface HttpProvider {
   id: AgentBrand
@@ -34,4 +29,13 @@ export interface HttpProvider {
   probeModel(model: string): Promise<ModelCapabilities>
   /** List selectable models from the provider catalog. */
   listModels(): Promise<ModelInfo[]>
+  /** Drop any cached catalog so the next probe/list hits the network. */
+  invalidateCatalog?(): void
+  /**
+   * An upstream rejected native tool calling for `model` despite the catalog
+   * advertising it. Adjust routing (e.g. pin to other upstreams) and resolve
+   * true when re-sending the same request may succeed; false to give up (the
+   * session then drops to the marker grammar).
+   */
+  recoverToolRejection?(model: string, err: ProviderHttpError): Promise<boolean>
 }

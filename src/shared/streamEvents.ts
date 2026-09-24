@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import type { ArtifactOpenPayload } from './artifacts'
+import type { DelegateRouteInfo } from './delegate/route'
 
 export type StreamEventType =
   | 'agent:started'
@@ -37,6 +38,7 @@ export type UsageSource =
   | 'ollama'
   | 'openai'
   | 'openrouter'
+  | 'vercel-gateway'
   | 'kimi'
   | 'antigravity'
 
@@ -76,6 +78,8 @@ export interface BackgroundTask {
   outputFile?: string
   /** Present when the task is a spawned agent — what the parent asked and what came back. */
   subagent?: SubagentDetails
+  /** Auto-routed `kleron_delegate` jobs only: tier, model and escalation hops (WS23-8). */
+  route?: DelegateRouteInfo
 }
 
 /** Brand-neutral view of a spawned agent: Claude `Agent`/`Task` (task_type

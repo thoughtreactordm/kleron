@@ -217,7 +217,7 @@ describe('per-conversation composer selection', () => {
   // reaching main.
   it('pushes a permission-mode change over IPC for a stream-session brand (Antigravity)', () => {
     // useAntigravityModels' `models` ref is a module-level singleton (like
-    // useOllamaModels/useOpenRouterModels), not pinia state -- setupHarness()
+    // useOllamaModels/useCatalogModels), not pinia state -- setupHarness()
     // does not reset it, so seed it here and undo it below rather than let it
     // leak into other test files.
     const antigravityModels = useAntigravityModels().models

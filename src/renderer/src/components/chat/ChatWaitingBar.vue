@@ -46,6 +46,7 @@
       <li
         v-for="task in tasks"
         :key="task.id"
+        class="flex items-center gap-2"
       >
         <!-- Subagent rows are clickable — they open the in-panel drawer below
              (prompt, role/model, live activity, result). Plain background tasks
@@ -56,7 +57,7 @@
           color="neutral"
           variant="ghost"
           block
-          class="justify-between gap-2 px-0 py-0.5 text-left text-sm"
+          class="min-w-0 flex-1 justify-between gap-2 px-0 py-0.5 text-left text-sm"
           @click="drawer.toggle(task.id)"
         >
           <span class="flex min-w-0 items-center gap-2">
@@ -82,7 +83,7 @@
         </UButton>
         <div
           v-else
-          class="flex items-start gap-2 text-sm"
+          class="flex min-w-0 flex-1 items-start gap-2 text-sm"
         >
           <UIcon
             :name="backgroundTaskIcon(task.taskType)"
@@ -90,6 +91,10 @@
           />
           <span class="truncate text-default">{{ task.label }}</span>
         </div>
+        <DelegateRouteBadge
+          v-if="routeOf(task)"
+          :route="routeOf(task)!"
+        />
       </li>
     </ul>
   </div>
@@ -110,11 +115,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { BackgroundTask } from '@shared/streamEvents'
+import type { DelegateRouteInfo } from '@shared/delegate/route'
 import { backgroundTaskIcon } from '@renderer/utils/backgroundTaskIcon'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useSubagentDrawer } from '@renderer/composables/useSubagentDrawer'
 import SubagentModal from './SubagentModal.vue'
 import ChatSubagentDrawer from './ChatSubagentDrawer.vue'
+import DelegateRouteBadge from './DelegateRouteBadge.vue'
 
 const props = defineProps<{
   tasks: BackgroundTask[]
@@ -147,6 +154,12 @@ const backgroundTasksStore = useBackgroundTasksStore()
  *  the turn parks still becomes clickable. */
 function isSubagentTask(task: BackgroundTask): boolean {
   return !!task.subagent || !!backgroundTasksStore.subagentTask(props.conversationId, task.id)
+}
+
+/** A routed delegate job's route — the retained entry first, since it merges
+ *  every event (an escalation's new tier/hops) while the snapshot may lag. */
+function routeOf(task: BackgroundTask): DelegateRouteInfo | undefined {
+  return backgroundTasksStore.subagentTask(props.conversationId, task.id)?.route ?? task.route
 }
 
 // The drawer owns the primary selection. Tabs read the RETAINED registry, not

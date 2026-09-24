@@ -94,5 +94,8 @@ export const DELIBERATELY_UNCURATED_KLERON_TOOL_NAMES = new Set([
   // Workstreams are themselves gated off by default (workstreams.enabled).
   'kleron_workstream_list',
   'kleron_workstream_create',
-  'kleron_workstream_update'
+  'kleron_workstream_update',
+  // Diagnostic router preview for debugging a ladder; small local models
+  // should just call kleron_delegate.
+  'kleron_delegate_route'
 ])

@@ -3,7 +3,7 @@ taskId: 01M37JTXBYSRD8KGF8542YANEK
 title: >-
   Router core: profile, heuristic fallback, policy table, tier ladder, clamps,
   selection
-status: todo
+status: in-review
 priority: high
 labels:
   - delegator
@@ -15,9 +15,9 @@ dependsOn:
   - 01M37JS7BR4J2EQFSM8K118XTQ
   - 01M37JSSGZFM2H1CD3S9HK0B4Z
 effort: xhigh
-order: 21
+order: 8
 created: '2026-09-23T16:50:58.044Z'
-updated: '2026-09-23T16:50:58.044Z'
+updated: '2026-09-23T22:32:11.998Z'
 ---
 **Goal:** The routing brain as a **pure, electron-free module**: given the task, hints, context, eligible roster, and a decision service, return a `RouteDecision`. No wiring into `kleron_delegate` yet (that's WS23-8). Everything here is unit-testable with a stubbed `DecisionService`. Spec: [[jev-decision-model-integration]] § Layer 2 (pipeline steps 1–7).
 

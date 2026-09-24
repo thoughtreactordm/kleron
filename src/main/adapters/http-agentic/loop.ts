@@ -16,7 +16,8 @@
 // caller's AbortSignal — an aborted fetch throws out of here and the session
 // maps it to a clean turn end.
 
-import { createStreamState } from './stream'
+import { createStreamState, type TurnUsage } from './stream'
+import { isToolRejection, ProviderHttpError } from './providerErrors'
 import {
   flushMarkerScan,
   initialMarkerScanState,
@@ -33,7 +34,7 @@ export interface TurnEmitter {
   /** A streamed assistant text delta. */
   text(delta: string): void
   /** Usage totals from a provider call's terminal chunk. */
-  usage(u: { inputTokens?: number; outputTokens?: number }): void
+  usage(u: TurnUsage): void
 }
 
 export interface RunLoopArgs {
@@ -63,10 +64,24 @@ export interface RunLoopArgs {
 
 const DEFAULT_MAX_ITERATIONS = 25
 
+/**
+ * How a loop run ended. Chat ignores it (the history already says everything);
+ * the delegate runner uses it to tell a real answer from a silent non-answer.
+ */
+export type LoopOutcome =
+  | {
+      stop: 'answered'
+      /** Reasoning chars the model streamed on its final turn (thinking models). */
+      finalThinkingChars: number
+    }
+  | { stop: 'iteration-limit'; maxIterations: number }
+
 interface OnceResult {
   text: string
+  /** Length of the reasoning streamed alongside `text` (never kept in history). */
+  thinkingChars: number
   toolCalls: ToolCall[]
-  usage?: { inputTokens?: number; outputTokens?: number }
+  usage?: TurnUsage
 }
 
 /**
@@ -105,13 +120,14 @@ async function streamOnce(
 
   if (!res.ok || !res.body) {
     const detail = await res.text().catch(() => res.statusText)
-    throw new Error(`HTTP ${res.status} from ${provider.id}: ${detail.slice(0, 500)}`)
+    throw new ProviderHttpError(res.status, provider.id, detail)
   }
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   const state = createStreamState()
   let text = ''
+  let thinkingChars = 0
   let usage: OnceResult['usage']
   const toolCalls: ToolCall[] = []
 
@@ -119,6 +135,7 @@ async function streamOnce(
     const { done, value } = await reader.read()
     if (done) break
     const delta = provider.parseStreamChunk(decoder.decode(value, { stream: true }), state)
+    if (delta.thinkingDelta) thinkingChars += delta.thinkingDelta.length
     if (delta.textDelta) {
       text += delta.textDelta
       const display = scanner ? scanner.scan(delta.textDelta) : delta.textDelta
@@ -133,28 +150,27 @@ async function streamOnce(
     if (tail) emit.text(tail)
   }
 
-  return { text, toolCalls, usage }
+  return { text, thinkingChars, toolCalls, usage }
 }
 
 /**
  * Run the agentic loop for one user message. Resolves when the model stops
- * requesting tools; throws (for the session to map to a clean abort or an
- * error) on fetch failure / interrupt.
+ * requesting tools (or the iteration guard trips); throws (for the session to
+ * map to a clean abort or an error) on fetch failure / interrupt.
  */
-export async function runLoop(args: RunLoopArgs): Promise<void> {
+export async function runLoop(args: RunLoopArgs): Promise<LoopOutcome> {
   if (args.runMarkerDirective) return runMarkerLoop(args)
 
-  const { provider, model, messages, tools, temperature, numCtx, signal, emit, runTool } = args
+  const { messages, emit, runTool } = args
   const maxIterations = args.maxIterations ?? DEFAULT_MAX_ITERATIONS
 
   for (let iteration = 0; iteration < maxIterations; iteration++) {
-    const body = provider.buildBody({ model, messages, tools, temperature, numCtx })
-    const { text, toolCalls, usage } = await streamOnce(provider, body, signal, emit)
+    const { text, thinkingChars, toolCalls, usage } = await streamWithReroute(args)
     if (usage) emit.usage(usage)
 
     if (toolCalls.length === 0) {
       messages.push({ role: 'assistant', content: text })
-      return
+      return { stop: 'answered', finalThinkingChars: thinkingChars }
     }
 
     // The assistant turn that requested tools must carry the `tool_calls` so the
@@ -166,7 +182,35 @@ export async function runLoop(args: RunLoopArgs): Promise<void> {
     }
   }
 
-  emitIterationLimit(emit, messages, maxIterations)
+  return emitIterationLimit(emit, messages, maxIterations)
+}
+
+/** Upstream reroutes attempted per provider call before giving up on native tools. */
+const MAX_TOOL_REROUTES = 3
+
+/**
+ * One native-tools provider call. When an upstream rejects `tools[]` and the
+ * provider can steer around it (`recoverToolRejection` — e.g. Vercel AI Gateway
+ * pinning the model to other upstreams), re-issue the same request. Safe to
+ * retry: a 4xx arrives before any text streams. Otherwise the rejection
+ * propagates and the session drops to the marker grammar.
+ */
+async function streamWithReroute(args: RunLoopArgs): Promise<OnceResult> {
+  const { provider, model, messages, tools, temperature, numCtx, signal, emit } = args
+  for (let attempt = 0; ; attempt++) {
+    const body = provider.buildBody({ model, messages, tools, temperature, numCtx })
+    try {
+      return await streamOnce(provider, body, signal, emit)
+    } catch (err) {
+      const reroute =
+        attempt < MAX_TOOL_REROUTES &&
+        tools.length > 0 &&
+        isToolRejection(err) &&
+        provider.recoverToolRejection !== undefined &&
+        (await provider.recoverToolRejection(model, err))
+      if (!reroute) throw err
+    }
+  }
 }
 
 /** A `scanMarkers`-backed TextScanner that accumulates directives into `sink`. */
@@ -193,7 +237,7 @@ function makeMarkerScanner(sink: MarkerDirective[]): TextScanner {
  * mirroring how the native loop feeds `tool`-role replies back. The RAW
  * assistant text (markers included) is kept in history for replay fidelity.
  */
-async function runMarkerLoop(args: RunLoopArgs): Promise<void> {
+async function runMarkerLoop(args: RunLoopArgs): Promise<LoopOutcome> {
   const { provider, model, messages, tools, temperature, numCtx, signal, emit } = args
   const runMarkerDirective = args.runMarkerDirective!
   const maxIterations = args.maxIterations ?? DEFAULT_MAX_ITERATIONS
@@ -201,7 +245,7 @@ async function runMarkerLoop(args: RunLoopArgs): Promise<void> {
   for (let iteration = 0; iteration < maxIterations; iteration++) {
     const body = provider.buildBody({ model, messages, tools, temperature, numCtx })
     const directives: MarkerDirective[] = []
-    const { text, usage } = await streamOnce(
+    const { text, thinkingChars, usage } = await streamOnce(
       provider,
       body,
       signal,
@@ -215,7 +259,9 @@ async function runMarkerLoop(args: RunLoopArgs): Promise<void> {
       // Fallback: small models often emit OpenAI-style JSON tool calls instead
       // of the bespoke ⟦KLERON:…⟧ grammar — scan for those before giving up.
       const jsonFallback = scanNativeJsonToolCalls(text)
-      if (jsonFallback.directives.length === 0) return
+      if (jsonFallback.directives.length === 0) {
+        return { stop: 'answered', finalThinkingChars: thinkingChars }
+      }
       directives.push(...jsonFallback.directives)
     }
 
@@ -231,7 +277,7 @@ async function runMarkerLoop(args: RunLoopArgs): Promise<void> {
     messages.push({ role: 'user', content: results.join('\n') })
   }
 
-  emitIterationLimit(emit, messages, maxIterations)
+  return emitIterationLimit(emit, messages, maxIterations)
 }
 
 /** Shared runaway-loop stop: a user-visible note + a terse history marker. */
@@ -239,10 +285,11 @@ function emitIterationLimit(
   emit: TurnEmitter,
   messages: ChatMessage[],
   maxIterations: number
-): void {
+): LoopOutcome {
   emit.text(`\n\n_(Stopped: reached the ${maxIterations}-iteration tool limit.)_`)
   messages.push({
     role: 'assistant',
     content: `(stopped: reached the ${maxIterations}-iteration tool limit)`
   })
+  return { stop: 'iteration-limit', maxIterations }
 }

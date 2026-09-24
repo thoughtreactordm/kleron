@@ -7,6 +7,36 @@ describe('parseDelegateId', () => {
     expect(parseDelegateId('claude:haiku')).toEqual({ brand: 'claude', model: 'haiku' })
   })
 
+  it('parses the HTTP gateway brands, keeping slashes and later colons in the model', () => {
+    expect(parseDelegateId('openrouter:anthropic/claude-haiku-4.5')).toEqual({
+      brand: 'openrouter',
+      model: 'anthropic/claude-haiku-4.5'
+    })
+    expect(parseDelegateId('openrouter:meta-llama/llama-3.3-70b-instruct:free')).toEqual({
+      brand: 'openrouter',
+      model: 'meta-llama/llama-3.3-70b-instruct:free'
+    })
+    expect(parseDelegateId('vercel-gateway:openai/gpt-5-nano')).toEqual({
+      brand: 'vercel-gateway',
+      model: 'openai/gpt-5-nano'
+    })
+  })
+
+  it('parses the Codex and Cursor CLI brands', () => {
+    expect(parseDelegateId('codex:gpt-5.3-codex')).toEqual({
+      brand: 'codex',
+      model: 'gpt-5.3-codex'
+    })
+    expect(parseDelegateId('cursor:composer-2.5')).toEqual({
+      brand: 'cursor',
+      model: 'composer-2.5'
+    })
+  })
+
+  it('still rejects HTTP brands without a wired delegate provider', () => {
+    expect(() => parseDelegateId('kimi:kimi-k2')).toThrow(DelegateIdError)
+  })
+
   it('trims surrounding whitespace', () => {
     expect(parseDelegateId('  ollama:llama3  ')).toEqual({ brand: 'ollama', model: 'llama3' })
   })
@@ -25,7 +55,7 @@ describe('parseDelegateId', () => {
       parseDelegateId('gpt:4o')
     } catch (err) {
       expect((err as DelegateIdError).kind).toBe('unknown-brand')
-      expect((err as Error).message).toMatch(/ollama, claude/)
+      expect((err as Error).message).toMatch(/ollama, openrouter, vercel-gateway, claude/)
     }
   })
 

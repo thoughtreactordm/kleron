@@ -116,11 +116,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem, NavigationMenuItem } from '@nuxt/ui'
-import { useAgentConfig, OPENROUTER_AGENT_PREFIX } from '@renderer/composables/useAgentConfig'
+import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import { AGENT_BRAND_LABELS, agentBrandLabel, agentBrandIcon } from '@shared/agentBrands'
-import { OPENROUTER_FEATURED_MODELS } from '@shared/openrouter'
+import { featuredCatalogModels } from '@shared/httpAgentic'
+import { isHttpAgenticBrand } from '@shared/adapters'
 import type { AgentConfig } from '@renderer/types'
 import AgentSelectorTrailing, {
   type AgentSelectorBadge,
@@ -148,6 +149,7 @@ const BRAND_ORDER: string[] = [
   'openai',
   'cursor',
   'openrouter',
+  'vercel-gateway',
   'ollama',
   'kimi',
   'antigravity',
@@ -259,9 +261,7 @@ function capabilityBadges(agent: AgentConfig): AgentSelectorBadge[] {
   const tools =
     cap?.supportsToolUse ??
     agent.supportsToolUse ??
-    (agent.brand === 'ollama' || agent.brand === 'openrouter' || agent.brand === 'kimi'
-      ? false
-      : agent.brand != null)
+    (isHttpAgenticBrand(agent.brand) ? false : agent.brand != null)
   if (tools) {
     badges.push({
       key: 'tools',
@@ -304,33 +304,32 @@ const agentsByBrand = computed(() => {
 /** Brands with at least one agent, in display order. */
 const brandKeys = computed(() => sortBrands(Array.from(agentsByBrand.value.keys())))
 
-/** Featured-order rank per OpenRouter model id (lower sorts first). */
-const openrouterFeaturedRank = new Map(
-  OPENROUTER_FEATURED_MODELS.map((id, i) => [`${OPENROUTER_AGENT_PREFIX}${id}`, i])
-)
-
 /**
- * Agents to show for a brand group. OpenRouter's catalog is 400+ models, so the
- * pre-search view is trimmed to the curated {@link OPENROUTER_FEATURED_MODELS}
+ * Agents to show for a brand group. Gateway catalogs (OpenRouter: 400+ models)
+ * are trimmed pre-search to the brand's curated {@link featuredCatalogModels}
  * shortlist (in featured order); a search escapes the filter and reveals the
  * whole catalog. Falls back to the full alpha list if none of the curated ids
- * are present in the live catalog. Every other brand shows its agents as-is.
+ * are present in the live catalog. Brands without a shortlist show as-is.
  */
 function brandDisplayAgents(brand: string): AgentConfig[] {
   const all = agentsByBrand.value.get(brand) ?? []
-  if (brand !== 'openrouter' || searching.value) return all
+  const featuredIds = featuredCatalogModels(brand)
+  if (!featuredIds.length || searching.value) return all
+  const rank = new Map(featuredIds.map((id, i) => [id, i]))
+  const rankOf = (a: AgentConfig): number | undefined => (a.model ? rank.get(a.model) : undefined)
   const featured = all
-    .filter((a) => openrouterFeaturedRank.has(a.id))
-    .sort((a, b) => openrouterFeaturedRank.get(a.id)! - openrouterFeaturedRank.get(b.id)!)
+    .filter((a) => rankOf(a) !== undefined)
+    .sort((a, b) => rankOf(a)! - rankOf(b)!)
   return featured.length ? featured : all
 }
 
-/** True when the OpenRouter group is currently trimmed to the curated subset. */
-const openrouterCurated = computed(
-  () =>
+/** True when a brand group is currently trimmed to its curated subset. */
+function brandCurated(brand: string): boolean {
+  return (
     !searching.value &&
-    (agentsByBrand.value.get('openrouter')?.length ?? 0) > brandDisplayAgents('openrouter').length
-)
+    (agentsByBrand.value.get(brand)?.length ?? 0) > brandDisplayAgents(brand).length
+  )
+}
 
 /**
  * Antigravity has no BRAND_CAPABILITY entry (auth rides the IDE login, not a
@@ -471,9 +470,9 @@ const footerHint = computed(() => {
     const hint = antigravityHealthHint()
     if (hint) return hint
   }
-  if (brand === 'openrouter' && openrouterCurated.value) {
+  if (brandCurated(brand)) {
     const count = brandDisplayAgents(brand).length
-    return `${count} featured · OpenRouter · search for the full catalog`
+    return `${count} featured · ${agentBrandLabel(brand)} · search for the full catalog`
   }
   const count = agentsByBrand.value.get(brand)?.length ?? 0
   const label = BRAND_RAIL_LABELS[brand] ?? agentBrandLabel(brand)
