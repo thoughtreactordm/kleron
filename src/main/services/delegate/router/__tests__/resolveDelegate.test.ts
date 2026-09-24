@@ -79,6 +79,22 @@ describe('resolveDelegate', () => {
     expect(got?.escalation).toEqual({ model: 'claude:haiku', tier: 'cheap' })
   })
 
+  it('over budget → the router clamps to ≤ cheap, while an explicit id still runs', async () => {
+    const overBudget = 'daily budget $1.00 reached ($1.20 spent today)'
+    const hard = 'Design and prove a lock-free concurrent queue with formal invariants.'
+    const got = await resolveDelegate(
+      { prompt: hard, hints: { taskClass: 'reasoning', minTier: 'strong' }, overBudget },
+      env()
+    )
+    expect(got?.source).toBe('router')
+    expect(['local', 'cheap']).toContain(got?.route?.tier)
+    expect(got?.route?.reasons).toContain(`over budget: ${overBudget} → ceiling cheap`)
+
+    expect(
+      await resolveDelegate({ explicit: 'claude:opus', prompt: hard, overBudget }, env())
+    ).toEqual({ id: 'claude:opus', source: 'explicit' })
+  })
+
   it('router on passes hints through', async () => {
     const got = await resolveDelegate(
       {

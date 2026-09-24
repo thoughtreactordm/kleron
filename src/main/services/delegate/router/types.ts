@@ -32,8 +32,8 @@ export interface RouteInput {
   /** Calling agent's `brand:model`; undefined = unknown (treated as strong). */
   orchestrator?: string
   config: RouterConfig
-  /** Session/daily delegate budget spent → clamp to ≤ cheap. */
-  budgetExhausted?: boolean
+  /** Session/daily delegate budget spent → clamp to ≤ cheap. The value is the reason. */
+  overBudget?: string
   signal?: AbortSignal
 }
 

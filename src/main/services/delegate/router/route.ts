@@ -131,10 +131,12 @@ function tierBounds(input: RouteInput, reasons: string[]): { floor: Tier; ceilin
     reasons.push(`minTier ${floor} lifts the ceiling from ${ceiling}`)
     ceiling = floor
   }
-  if (input.budgetExhausted && tierIndex(ceiling) > tierIndex('cheap')) {
-    ceiling = 'cheap'
-    floor = lowerTier(floor, ceiling)
-    reasons.push('budget exhausted → ceiling cheap')
+  if (input.overBudget) {
+    if (tierIndex(ceiling) > tierIndex('cheap')) {
+      ceiling = 'cheap'
+      floor = lowerTier(floor, ceiling)
+    }
+    reasons.push(`over budget: ${input.overBudget} → ceiling ${ceiling}`)
   }
   if (hints.minTier) reasons.push(`floor ${floor}`)
   return { floor, ceiling }

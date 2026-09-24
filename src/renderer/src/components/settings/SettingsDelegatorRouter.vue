@@ -193,6 +193,34 @@
       :disabled="!active"
     />
   </UFormField>
+  <UFormField
+    v-show="vis('agents.delegator.router.sessionBudgetUsd')"
+    label="Session Budget (USD)"
+    description="Once delegates in one conversation have cost this much, auto-routing only picks local or cheap models. Explicit model ids still run. 0 = no limit."
+  >
+    <UInput
+      v-model.number="sessionBudgetUsd"
+      type="number"
+      :min="0"
+      :step="0.5"
+      :disabled="!active"
+      class="w-32"
+    />
+  </UFormField>
+  <UFormField
+    v-show="vis('agents.delegator.router.dailyBudgetUsd')"
+    label="Daily Budget (USD)"
+    description="Once delegates across all projects have cost this much today, auto-routing only picks local or cheap models until midnight. Explicit model ids still run. 0 = no limit."
+  >
+    <UInput
+      v-model.number="dailyBudgetUsd"
+      type="number"
+      :min="0"
+      :step="0.5"
+      :disabled="!active"
+      class="w-32"
+    />
+  </UFormField>
 
   <div
     v-show="vis('agents.delegator.router.enabled')"
@@ -312,7 +340,9 @@ const anyVisible = computed(() =>
     'agents.delegator.router.confidenceThreshold',
     'agents.delegator.router.preferLocal',
     'agents.delegator.router.peerCap',
-    'agents.delegator.router.escalateOnFailure'
+    'agents.delegator.router.escalateOnFailure',
+    'agents.delegator.router.sessionBudgetUsd',
+    'agents.delegator.router.dailyBudgetUsd'
   ].some(vis)
 )
 
@@ -330,6 +360,8 @@ const confidenceThreshold = setting('agents.delegator.router.confidenceThreshold
 const preferLocal = setting('agents.delegator.router.preferLocal')
 const peerCap = setting('agents.delegator.router.peerCap')
 const escalateOnFailure = setting('agents.delegator.router.escalateOnFailure')
+const sessionBudgetUsd = setting('agents.delegator.router.sessionBudgetUsd')
+const dailyBudgetUsd = setting('agents.delegator.router.dailyBudgetUsd')
 
 const active = computed(() => props.delegatorEnabled && routerEnabled.value)
 

@@ -246,11 +246,16 @@ describe('resolveOrchestratorTier', () => {
 describe('budget clamp and prefer-local', () => {
   it('clamps to cheap when the budget is exhausted, even over minTier', async () => {
     const d = await routeDelegate(
-      input({ budgetExhausted: true, hints: { minTier: 'standard' } }),
+      input({
+        overBudget: 'daily budget $1.00 reached ($1.20 spent today)',
+        hints: { minTier: 'standard' }
+      }),
       deps(jev(answers('reasoning', 5)))
     )
     expect(d.tier).toBe('cheap')
-    expect(d.reasons).toContain('budget exhausted → ceiling cheap')
+    expect(d.reasons).toContain(
+      'over budget: daily budget $1.00 reached ($1.20 spent today) → ceiling cheap'
+    )
   })
 
   it('prefers a qualifying local model when the tier is cheap', async () => {
@@ -265,7 +270,10 @@ describe('budget clamp and prefer-local', () => {
 
   it('budget clamp + prefer-local route a strong task to local', async () => {
     const d = await routeDelegate(
-      input({ budgetExhausted: true, config: { preferLocal: true } as RouteInput['config'] }),
+      input({
+        overBudget: 'daily budget $1.00 reached ($1.20 spent today)',
+        config: { preferLocal: true } as RouteInput['config']
+      }),
       deps(jev(answers('codegen', 5)))
     )
     expect(d.tier).toBe('local')

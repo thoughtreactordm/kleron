@@ -14,6 +14,9 @@
 // Routed jobs (WS23-8) carry their route: a failure or timeout reruns ONCE on
 // the escalation model, each run is recorded as a hop, and the route rides the
 // task-* events for the tier badge.
+//
+// Every job reaching a terminal state is handed to the injected `onFinished`
+// hook — the route log (WS23-9) — with each runner call it made.
 
 import type { DelegateRouteInfo, RouteDecision } from '../../../shared/delegate/route'
 import type { BackgroundTask, StreamEvent, SubagentStep } from '../../../shared/streamEvents'
@@ -53,7 +56,35 @@ export interface DelegateJobParams {
   route?: RouteDecision
   /** Where a failed routed run goes next. Absent → no escalation. */
   escalation?: DelegateEscalation
+  /** How `model` was chosen; absent → explicit. */
+  source?: 'explicit' | 'default' | 'router'
 }
+
+/** One runner call: the first attempt, then any escalation. */
+export interface DelegateJobRun {
+  /** Brand-qualified id that ran. */
+  model: string
+  result: DelegateRunResult
+}
+
+/** A job at its terminal state, as handed to `onFinished`. */
+export interface DelegateJobRecord {
+  jobId: string
+  conversationId: string
+  promptHead: string
+  finishedAt: number
+  params: DelegateJobParams
+  /** Final model (the escalation's, when one ran). */
+  model: string
+  /** Routed jobs only; `tier` is the final run's. */
+  route?: DelegateRouteInfo
+  /** Empty when the job was cancelled before it started. */
+  runs: DelegateJobRun[]
+  result: DelegateRunResult
+  cancelled: boolean
+}
+
+export type DelegateJobFinished = (record: DelegateJobRecord) => void
 
 interface DelegateJob {
   jobId: string
@@ -73,6 +104,7 @@ interface DelegateJob {
   params: DelegateJobParams
   /** Routed jobs only; `model`/`tier` track the run in flight. */
   route?: DelegateRouteInfo
+  runs: DelegateJobRun[]
 }
 
 /** A non-blocking snapshot of a job (no internals / emit closure). */
@@ -104,7 +136,10 @@ export class DelegateJobService {
   private running = new Map<string, number>()
   private seq = 0
 
-  constructor(private readonly runner: DelegateRunner) {}
+  constructor(
+    private readonly runner: DelegateRunner,
+    private readonly onFinished?: DelegateJobFinished
+  ) {}
 
   /**
    * Register a job and either run it now (a slot is free) or queue it FIFO.
@@ -128,6 +163,7 @@ export class DelegateJobService {
       settle,
       controller: new AbortController(),
       params,
+      runs: [],
       ...(params.route && {
         route: {
           tier: params.route.tier,
@@ -229,6 +265,7 @@ export class DelegateJobService {
       job.finishedAt = Date.now()
       job.result = result
       job.settle(result)
+      this.finished(job)
     }
     return true
   }
@@ -298,6 +335,13 @@ export class DelegateJobService {
   }
 
   private async runOnce(job: DelegateJob): Promise<DelegateRunResult> {
+    const model = job.model
+    const result = await this.callRunner(job)
+    job.runs.push({ model, result })
+    return result
+  }
+
+  private async callRunner(job: DelegateJob): Promise<DelegateRunResult> {
     const startedAt = Date.now()
     try {
       return await this.runner({
@@ -398,6 +442,7 @@ export class DelegateJobService {
     job.finishedAt = Date.now()
     job.result = result
     job.settle(result)
+    this.finished(job)
     job.emit({
       type: 'agent:task-done',
       message: `Delegate: ${job.promptHead}`,
@@ -417,6 +462,27 @@ export class DelegateJobService {
     this.running.set(job.conversationId, Math.max(0, this.runningCount(job.conversationId) - 1))
     this.evictCompleted(job.conversationId)
     this.pump(job.conversationId)
+  }
+
+  /** Hand a terminal job to `onFinished`; a throwing hook never breaks the job. */
+  private finished(job: DelegateJob): void {
+    if (!this.onFinished || !job.result) return
+    try {
+      this.onFinished({
+        jobId: job.jobId,
+        conversationId: job.conversationId,
+        promptHead: job.promptHead,
+        finishedAt: job.finishedAt ?? Date.now(),
+        params: job.params,
+        model: job.model,
+        ...(job.route && { route: { ...job.route, hops: [...job.route.hops] } }),
+        runs: [...job.runs],
+        result: job.result,
+        cancelled: job.controller.signal.aborted
+      })
+    } catch (err) {
+      console.warn('[delegate] onFinished hook failed:', err)
+    }
   }
 
   /** Cap retained completed jobs per conversation (oldest-finished evicted first). */

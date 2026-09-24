@@ -6,12 +6,16 @@
 // dispatcher, reads files/wiki docs for context preload, and dispatches to the
 // right runner by parsed delegate id.
 // WS7-2's `DelegateJobService` calls `runDelegate`. See [[delegator-design]] (Q1, Q2).
+// Finished jobs go to the route log, whose spend drives the router's budget
+// clamp (WS23-9).
 
 import { app } from 'electron'
 import { promises as fs } from 'fs'
 import { isAbsolute, join, relative, resolve, sep } from 'path'
+import { ulid } from 'ulid'
 import { settingsService } from '../SettingsService'
 import { getCurrentProjectPath } from '../projectState'
+import { hashProjectPath } from '../ChatDatabase'
 import { wikiService } from '../WikiService'
 import { resolveProvider } from '../../adapters/http-agentic/providers/resolve'
 import { providerErrorPayload } from '../../adapters/http-agentic/providerErrors'
@@ -22,7 +26,9 @@ import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
 import type { SubagentStep } from '../../../shared/streamEvents'
 import { buildDelegateTools, refuseDelegateTool, WIKI_READ, WIKI_SEARCH } from './toolCatalog'
 import { parseDelegateId } from './delegateId'
-import { DelegateJobService } from './DelegateJobService'
+import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService'
+import { buildRouteRow, getBudgetState } from './routeLog'
+import { routeLogStore } from './routeLogDb'
 import { agentSessionService } from '../AgentSessionService'
 import { routeDeps } from './roster'
 import { resolveDelegate, type DelegateResolution } from './router/resolveDelegate'
@@ -34,6 +40,7 @@ import {
   TIERS
 } from '../../../shared/delegate/route'
 import type { SettingsSchema } from '../../../shared/settings/types'
+import type { CatalogModelPricing } from '../../../shared/httpAgentic'
 import {
   runClaudeDelegate,
   runCodexDelegate,
@@ -383,6 +390,7 @@ export async function resolveDelegateModel(
       prompt: opts.prompt,
       hints: opts.hints,
       orchestrator: router ? orchestratorOf(opts.conversationId) : undefined,
+      overBudget: router ? overBudget(opts.conversationId) : undefined,
       signal: opts.signal
     },
     {
@@ -402,8 +410,60 @@ export async function resolveDelegateModel(
   )
 }
 
+// ── Route log + budgets (WS23-9) ─────────────────────────────────────────────
+
+/** Why auto-routing should clamp to ≤ cheap, or undefined when within budget. */
+function overBudget(conversationId?: string): string | undefined {
+  const settings = {
+    sessionBudgetUsd: setting('agents.delegator.router.sessionBudgetUsd', 0),
+    dailyBudgetUsd: setting('agents.delegator.router.dailyBudgetUsd', 0)
+  }
+  if (!(settings.sessionBudgetUsd > 0) && !(settings.dailyBudgetUsd > 0)) return undefined
+  try {
+    return getBudgetState(routeLogStore(), conversationId, settings, Date.now()).overBudget
+  } catch (err) {
+    console.warn('[delegate] budget check failed, not clamping:', err)
+    return undefined
+  }
+}
+
+/** Catalog pricing for a keyed HTTP delegate id (the catalogs are cached). */
+async function catalogPricing(id: string): Promise<CatalogModelPricing | undefined> {
+  try {
+    const { brand, model } = parseDelegateId(id)
+    if (brand !== 'openrouter' && brand !== 'vercel-gateway') return undefined
+    const models = await resolveProvider(brand).listModels()
+    return models.find((m) => m.id === model)?.pricing
+  } catch {
+    return undefined
+  }
+}
+
+async function recordDelegateJob(record: DelegateJobRecord): Promise<void> {
+  const unpriced = record.runs.filter((r) => r.result.costUsd === undefined).map((r) => r.model)
+  const prices = new Map(
+    await Promise.all(
+      [...new Set(unpriced)].map(async (m) => [m, await catalogPricing(m)] as const)
+    )
+  )
+  const projectPath = record.params.cwd ?? getCurrentProjectPath()
+  routeLogStore().insert(
+    buildRouteRow(record, {
+      id: ulid(),
+      projectId: projectPath ? hashProjectPath(projectPath) : null,
+      pricing: (m) => prices.get(m)
+    })
+  )
+}
+
 /**
- * The app-wide delegate job registry, wired to the real (electron-bound) runner.
- * The class itself is electron-free + unit-tested with a fake runner.
+ * The app-wide delegate job registry, wired to the real (electron-bound) runner
+ * and the route log. The class itself is electron-free + unit-tested with a fake runner.
  */
-export const delegateJobService = new DelegateJobService((opts) => runDelegate(opts))
+export const delegateJobService = new DelegateJobService(
+  (opts) => runDelegate(opts),
+  (record) =>
+    void recordDelegateJob(record).catch((err) =>
+      console.warn('[delegate] route log write failed:', err)
+    )
+)

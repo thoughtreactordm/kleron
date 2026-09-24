@@ -465,6 +465,10 @@ export interface SettingsSchema {
   'agents.delegator.router.peerCap': boolean
   /** Rerun a failed or timed-out routed job once on the next model up the ladder */
   'agents.delegator.router.escalateOnFailure': boolean
+  /** Per-conversation delegate spend (USD) after which auto-routing clamps to ≤ cheap; 0 = off */
+  'agents.delegator.router.sessionBudgetUsd': number
+  /** Delegate spend (USD) across projects since local midnight after which auto-routing clamps to ≤ cheap; 0 = off */
+  'agents.delegator.router.dailyBudgetUsd': number
   /** Let agents observe/drive the live preview — navigate it within the dev-server origin, screenshot it, read its console/network (WS18) */
   'agents.preview.control': boolean
   /** Let agents run arbitrary JS in the preview page (kleron_preview_evaluate). Triple-gated: needs preview.control on, this on, and a per-session grant. Default off (WS18-3) */

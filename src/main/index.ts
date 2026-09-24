@@ -60,6 +60,7 @@ import { initPreviewReadback } from './preview/previewReadback'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
 import { closeAllChatDatabases } from './services/ChatDatabase'
+import { closeRouteLogDatabase, pruneRouteLog } from './services/delegate/routeLogDb'
 import { FileWatcherService } from './services/FileWatcherService'
 import { ptyRegistry } from './services/ptyRegistry'
 import {
@@ -132,6 +133,9 @@ app.whenReady().then(() => {
   // (userData/professor/professor.db). Best-effort; safe to run every launch.
   const professorDir = path.join(app.getPath('userData'), 'professor')
   fs.rm(professorDir, { recursive: true, force: true }, () => {})
+
+  // Delegate route log (WS23-9): drop rows past the 90-day retention window.
+  pruneRouteLog()
 
   // Clean up leftover speech (TTS/STT) temp audio from previous sessions
   SpeechService.sweepTempFiles()
@@ -313,6 +317,7 @@ app.on('before-quit', () => {
     .catch(() => {})
 
   closeAllChatDatabases()
+  closeRouteLogDatabase()
   fileWatcherService.stop()
   kanbanWatcher.stop()
   workstreamWatcher.stop()

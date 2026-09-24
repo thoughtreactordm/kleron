@@ -219,6 +219,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.delegator.router.preferLocal': true,
   'agents.delegator.router.peerCap': true,
   'agents.delegator.router.escalateOnFailure': true,
+  'agents.delegator.router.sessionBudgetUsd': 0,
+  'agents.delegator.router.dailyBudgetUsd': 0,
   'agents.preview.control': true,
   'agents.preview.allowEvaluate': false,
   'agents.preview.allowInput': false,

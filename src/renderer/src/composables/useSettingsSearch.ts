@@ -920,6 +920,20 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Delegator router escalate retry failure timeout next model higher tier once runtime adapter'
   },
   {
+    id: 'agents.delegator.router.sessionBudgetUsd',
+    section: 'adapter',
+    label: 'Session Budget',
+    description:
+      'Delegator router session budget conversation spend cost limit usd dollars clamp cheap local runtime adapter'
+  },
+  {
+    id: 'agents.delegator.router.dailyBudgetUsd',
+    section: 'adapter',
+    label: 'Daily Budget',
+    description:
+      'Delegator router daily budget spend cost limit usd dollars midnight clamp cheap local runtime adapter'
+  },
+  {
     id: 'agents.preview.control',
     section: 'adapter',
     label: 'Let Agents Drive the Preview',

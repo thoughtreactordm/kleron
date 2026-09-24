@@ -40,6 +40,8 @@ export interface ResolveDelegateRequest {
   hints?: RouteHints
   /** Calling agent's `brand:model`, for the peer cap. */
   orchestrator?: string
+  /** Set when a session/daily budget is spent: why routing clamps to ≤ cheap. */
+  overBudget?: string
   signal?: AbortSignal
 }
 
@@ -78,6 +80,7 @@ export async function resolveDelegate(
           preload,
           hints: req.hints,
           orchestrator: req.orchestrator,
+          overBudget: req.overBudget,
           config: env.router,
           signal: req.signal
         },

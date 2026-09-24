@@ -1332,6 +1332,26 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
   {
+    key: 'agents.delegator.router.sessionBudgetUsd',
+    valueType: 'number',
+    default: 0,
+    min: 0,
+    step: 0.5,
+    description:
+      'Once delegates in one conversation have cost this much (USD), auto-routing only picks local or cheap models. Explicit model ids still run. 0 = no limit.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.router.dailyBudgetUsd',
+    valueType: 'number',
+    default: 0,
+    min: 0,
+    step: 0.5,
+    description:
+      'Once delegates across all projects have cost this much (USD) today, auto-routing only picks local or cheap models until local midnight. Explicit model ids still run. 0 = no limit.',
+    group: 'ai'
+  },
+  {
     key: 'agents.preview.control',
     valueType: 'boolean',
     default: true,

@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { DelegateJobService, type DelegateEmit, type DelegateRunner } from '../DelegateJobService'
+import {
+  DelegateJobService,
+  type DelegateEmit,
+  type DelegateJobRecord,
+  type DelegateRunner
+} from '../DelegateJobService'
 import type { DelegateRunResult } from '../runners'
 import type { StreamEvent, SubagentStep } from '../../../../shared/streamEvents'
 import type { RouteDecision } from '../../../../shared/delegate/route'
@@ -473,5 +478,56 @@ describe('DelegateJobService — escalation', () => {
     const jobId = svc.start(params('c1', 'x', (e) => events.push(e as StreamEvent)))
     await svc.await('c1', jobId)
     expect(events.every((e) => e.backgroundTask?.route === undefined)).toBe(true)
+  })
+})
+
+// ── onFinished: the route log hook (WS23-9) ─────────────────────────────────
+
+describe('DelegateJobService — onFinished', () => {
+  it('hands each run of an escalated job to the hook, once, after settling', async () => {
+    const records: DelegateJobRecord[] = []
+    const runner = vi
+      .fn<DelegateRunner>()
+      .mockResolvedValueOnce(fail('boom'))
+      .mockResolvedValueOnce(ok('done'))
+    const svc = new DelegateJobService(runner, (r) => records.push(r))
+    const jobId = svc.start(routed())
+    await svc.await('c1', jobId)
+    expect(records).toHaveLength(1)
+    const [rec] = records
+    expect(rec).toMatchObject({
+      jobId,
+      conversationId: 'c1',
+      model: 'claude:haiku',
+      cancelled: false
+    })
+    expect(rec.runs.map((r) => r.model)).toEqual(['ollama:qwen3:8b', 'claude:haiku'])
+    expect(rec.route?.tier).toBe('cheap')
+    expect(rec.route?.hops).toHaveLength(2)
+    expect(rec.params.route).toBe(ROUTE)
+  })
+
+  it('records a job cancelled while queued, with no runs', async () => {
+    const records: DelegateJobRecord[] = []
+    const { runner } = deferredRunner()
+    const svc = new DelegateJobService(runner, (r) => records.push(r))
+    const ids = Array.from({ length: 5 }, (_, i) => svc.start(params('c1', `p${i}`)))
+    svc.cancel('c1', ids[4])
+    expect(records).toHaveLength(1)
+    expect(records[0]).toMatchObject({ jobId: ids[4], cancelled: true, runs: [] })
+  })
+
+  it('a throwing hook does not break the job', async () => {
+    const svc = new DelegateJobService(
+      async () => ok('fine'),
+      () => {
+        throw new Error('db down')
+      }
+    )
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const result = await svc.await('c1', svc.start(params('c1', 'x')))
+    expect(result?.success).toBe(true)
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
   })
 })

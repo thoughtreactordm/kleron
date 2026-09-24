@@ -2565,6 +2565,7 @@ const delegate = defineTool({
       files: args.files,
       wikiDocs: args.wikiDocs,
       timeoutSeconds: args.timeoutSeconds,
+      source: resolved.source,
       ...(resolved.route && { route: resolved.route }),
       ...(resolved.escalation && { escalation: resolved.escalation })
     })
