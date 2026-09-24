@@ -31,7 +31,11 @@ import {
   WIKI_READ,
   WIKI_SEARCH
 } from './toolCatalog'
-import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST, enforceDelegateCommand } from './commandPolicy'
+import {
+  DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
+  DELEGATE_SHELL_ENV,
+  enforceDelegateCommand
+} from './commandPolicy'
 import { normalizeCommandAllowlist } from '../../../shared/delegate/commandAllowlist'
 import { parseDelegateId, type DelegateBrand } from './delegateId'
 import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService'
@@ -181,7 +185,7 @@ export function makeRunTool(
     } catch (err) {
       return { content: err instanceof Error ? err.message : String(err), isError: true }
     }
-    return dispatchToolCall(name, input, { cwd, signal })
+    return dispatchToolCall(name, input, { cwd, signal, env: { ...DELEGATE_SHELL_ENV } })
   }
 }
 

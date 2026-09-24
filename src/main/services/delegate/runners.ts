@@ -42,6 +42,7 @@ import { coreMarkerGrammarLines } from '../../adapters/http-agentic/tools/marker
 import { resolveLoginShellPATH } from '../shells'
 import {
   DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
+  DELEGATE_SHELL_ENV,
   enforceDelegateCommand,
   governedShellSummary,
   isWithinProjectRoot
@@ -487,7 +488,13 @@ interface OneShotSpec {
 function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
   const timeoutMs = resolveTimeoutMs(spec.timeoutMs)
   const loginPath = resolveLoginShellPATH()
-  const env = { ...process.env, ...(loginPath ? { PATH: loginPath } : {}), ...spec.env }
+  // `DELEGATE_SHELL_ENV` rides into the CLI so its own shell children inherit it.
+  const env = {
+    ...process.env,
+    ...(loginPath ? { PATH: loginPath } : {}),
+    ...DELEGATE_SHELL_ENV,
+    ...spec.env
+  }
   const startedAt = Date.now()
 
   const fail = (error: string): DelegateRunResult => ({

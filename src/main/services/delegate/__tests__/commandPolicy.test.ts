@@ -149,7 +149,12 @@ describe('decideDelegateCommand — path confinement', () => {
     ['bare ..', 'npx vitest run ..'],
     ['windows drive', 'npx prettier --write C:/Users/steph/Documents'],
     ['posix absolute', 'npx vitest run /etc/passwd'],
-    ['npm --prefix escape', 'npm run lint --prefix ../..']
+    ['npm --prefix escape', 'npm run lint --prefix ../..'],
+    // `--flag=value` carries the path after `=`, where a token-start check misses it.
+    ['--flag=.. escape', 'npm run lint --prefix=..'],
+    ['--flag=/abs escape', 'npx vitest run --root=/etc'],
+    ['--flag=drive escape', 'npx prettier --write --config=C:/Users/x/p.mjs'],
+    ['comma-list escape', 'npx eslint --ext=ts,../x']
   ])('refuses %s', (_label, command) => {
     expect(refusalFor(command)).toMatch(/points outside the project/)
   })
@@ -158,7 +163,9 @@ describe('decideDelegateCommand — path confinement', () => {
     'npx vitest run ./src/main',
     'npx vitest run src/main/services/delegate/commandPolicy.test.ts',
     'npx prettier --check src/main/foo.bar.ts',
-    'npm run typecheck:node'
+    'npm run typecheck:node',
+    'npx vitest run --reporter=verbose',
+    'npx eslint --ext=ts,vue src'
   ])('still allows the relative path %s', (command) => {
     expect(decideDelegateCommand(command)).toEqual({ allow: true })
   })

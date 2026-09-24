@@ -17,6 +17,12 @@
 //   3. Command allowlist — the command must begin with an allowed phrase at a
 //      token boundary. Everything else is refused.
 //
+// Threat model: this keeps a sloppy model from doing damage by accident, not a
+// hostile one from running code. A delegate can `write_file` a test, config or
+// plugin and then run it through an allowlisted tool (`npx vitest run x.test.ts`,
+// `--config`, `--plugin`); on POSIX, `sh` also expands `*` into file names the
+// delegate chose. Blocking that would mean denying the tools themselves.
+//
 // Mirrors `artifactNetworkPolicy.ts`: `decideDelegateCommand` is deliberately
 // pure so it can be unit-tested without electron (see [[vitest-no-electron-stub]]),
 // and the hard tier holds no matter what the allowlist says. `./index` owns the
@@ -55,8 +61,16 @@ const ALLOWED_CHARS = /^[A-Za-z0-9 _./:@=,+*-]+$/
  *
  * Matches a `..` path segment, a POSIX absolute path, or a Windows drive
  * prefix. Deliberately not `.` alone — `./foo` and `foo.ts` are fine.
+ *
+ * Applied to every `=`/`,`-separated part of a token, not just the token
+ * itself: `--prefix=..` and `--ignore=a,/etc` carry the path after the flag.
  */
 const ESCAPING_PATH = /(^|\/)\.\.(\/|$)|^\/|^[A-Za-z]:/
+
+/** Whether any `=`/`,`-separated part of `token` names a path outside the root. */
+function escapesProject(token: string): boolean {
+  return token.split(/[=,]/).some((part) => ESCAPING_PATH.test(part))
+}
 
 /**
  * Executables a delegate may never run, matched on the first token. These stay
@@ -177,6 +191,14 @@ const INLINE_CODE_FLAGS: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * Env every delegate shell runs under. `npx` assumes `--yes` when stdin is not
+ * a TTY, so without this an allowlisted `npx tsc --noEmit` in a repo without
+ * TypeScript would download and run the unrelated `tsc` package. With it,
+ * npx only runs binaries the project already has.
+ */
+export const DELEGATE_SHELL_ENV: Readonly<Record<string, string>> = { npm_config_yes: 'false' }
+
+/**
  * One-paragraph statement of what the governed delegate shell permits. Shared
  * by the `bash` tool description and the delegate system prompt so the two
  * can never drift from each other or from the allowlist in force. Takes the
@@ -267,7 +289,7 @@ export function decideDelegateCommand(
       reason: `Refused: '${deniedPhrase}' is never available to delegates. ${allowedSuffix(allowlist)}`
     }
   }
-  const escaping = tokens.find((token) => ESCAPING_PATH.test(token))
+  const escaping = tokens.find(escapesProject)
   if (escaping) {
     return {
       allow: false,
