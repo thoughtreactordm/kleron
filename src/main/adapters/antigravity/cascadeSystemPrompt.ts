@@ -73,7 +73,21 @@ export interface AntigravitySystemPromptOptions {
    * Project rules are not MCP-dependent and are NOT gated on this.
    */
   mcpServerName: string | undefined
+  kleronToolNames?: string[]
 }
+
+/**
+ * Behavioural steering drawn from the session 47f00c38 trace (WS21-11): an
+ * agent that woke silently, ran an npx that blocked on stdin, and polled
+ * tasks that were about to wake it anyway. Best-effort only -- the host-side
+ * env (WS21-10, `headlessCommandEnv`) backs the npx rule, but only for a
+ * language server Kleron spawned itself, not an attached IDE-owned one.
+ */
+const CASCADE_WORKING_RULES =
+  '--- Working Rules ---\n' +
+  '- When you resume after a background task, subagent or timer completes, and you told the user you would report back, write a short status message to the user BEFORE making any further tool calls.\n' +
+  '- Never run a command that can stop and wait for input on stdin. Pass `--yes` to `npx`/`npm exec` only when you intend to install and run that exact package; without it an unknown package is refused, not installed. Never add `--yes`, `-y` or `--force` to get past a destructive confirmation (data loss, resets, deletes) -- ask the user instead.\n' +
+  '- Background tasks and subagents wake you automatically when they finish; their result is posted back to you. Do not poll them with repeated status checks, and do not set a `schedule` timer just to check on them. Use `schedule` only for a genuinely delayed action.'
 
 /**
  * Compose the additive context appended to Cascade's own built-in agent
@@ -88,9 +102,14 @@ export function buildAntigravitySystemPrompt(
   const sections: string[] = []
 
   if (opts.mcpServerName) {
+    const toolsSentence =
+      opts.kleronToolNames && opts.kleronToolNames.length > 0
+        ? `Available Kleron MCP tools: ${opts.kleronToolNames.map((name) => `\`${name}\``).join(', ')}.`
+        : 'Available MCP tools include `kleron_ask_user`, `kleron_delegate`, `kleron_wiki_*`, and `kleron_kanban_*`.'
+
     sections.push(
-      'Available MCP tools include `kleron_ask_user`, `kleron_delegate`, `kleron_wiki_*`, and ' +
-        '`kleron_kanban_*`.\n' +
+      toolsSentence +
+        '\n' +
         `The MCP tool group named "${opts.mcpServerName}" is Kleron's own bridge - use those tools ` +
         `when the user's request calls for managing this project's kanban board, wiki, or other ` +
         `Kleron-specific project state.`
@@ -108,6 +127,8 @@ export function buildAntigravitySystemPrompt(
       )
     }
   }
+
+  sections.push(CASCADE_WORKING_RULES)
 
   if (opts.projectRules) {
     sections.push('--- Project Rules (AGENTS.md) ---\n' + opts.projectRules)

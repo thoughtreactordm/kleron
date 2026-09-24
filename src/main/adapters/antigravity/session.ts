@@ -42,6 +42,8 @@ import { applyAntigravityServerConfig } from './serverConfig'
 import { DEFAULT_GEMINI_MODEL_KEY } from './models'
 import type { McpEndpointInput } from './cascadeMcpConfig'
 import type { DelegatorAssertiveness } from '../../../shared/settings/types'
+import { getAdapter } from '../../../shared/adapters'
+import { gatedKleronToolNames, kleronToolGateInput } from '../http-agentic/tools/kleronTools'
 
 interface AntigravitySessionEntry {
   conversationId: string
@@ -442,8 +444,27 @@ export class AntigravitySession {
       delegatorEnabled: this.delegatorEnabled(),
       delegatorAssertiveness: this.delegatorAssertiveness(),
       delegatorRouterEnabled: this.delegatorRouterEnabled(),
-      mcpServerName: entry.mcpServerName
+      mcpServerName: entry.mcpServerName,
+      kleronToolNames: entry.mcpServerName ? this.advertisedKleronToolNames() : undefined
     })
+  }
+
+  /**
+   * Names of the Kleron MCP tools this conversation's bridge actually exposes,
+   * gated exactly as KleronMcpService.buildServerFor gates them (same brand
+   * capabilities, same `stream-session` transport the session was issued with).
+   * Names only: Antigravity already writes each tool's schema to disk.
+   */
+  private advertisedKleronToolNames(): string[] {
+    const caps = getAdapter('antigravity').capabilities
+    return gatedKleronToolNames(
+      kleronToolGateInput({
+        nativeInteractionTools: caps.nativeInteractionTools,
+        transport: 'stream-session',
+        planFlow: caps.planFlow,
+        taskSource: caps.taskSource
+      })
+    )
   }
 
   /**

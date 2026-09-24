@@ -49,15 +49,27 @@ function baseOptions(
 }
 
 describe('buildAntigravitySystemPrompt', () => {
-  it('returns undefined when there is no MCP bridge, no project rules, and no delegator steer', () => {
-    expect(buildAntigravitySystemPrompt(baseOptions())).toBeUndefined()
+  it('includes working rules when there is no MCP bridge, no project rules, and no delegator steer', () => {
+    const prompt = buildAntigravitySystemPrompt(baseOptions())
+    expect(prompt).toContain('--- Working Rules ---')
+    expect(prompt).not.toContain('kleron_')
+  })
+
+  it('with mcpServerName undefined and no projectRules, the output carries the npx and schedule working rules', () => {
+    const prompt = buildAntigravitySystemPrompt(
+      baseOptions({ mcpServerName: undefined, projectRules: undefined })
+    )
+    expect(prompt).toContain('`npx`/`npm exec`')
+    expect(prompt).toContain('destructive confirmation')
+    expect(prompt).toContain('schedule')
   })
 
   it('never mentions kleron_ tools or the delegate tools without an mcpServerName', () => {
     const prompt = buildAntigravitySystemPrompt(
       baseOptions({ delegatorEnabled: true, delegatorAssertiveness: 'force' })
     )
-    expect(prompt).toBeUndefined()
+    expect(prompt).toContain('--- Working Rules ---')
+    expect(prompt).not.toContain('kleron_')
   })
 
   it('mentions the Kleron MCP tools and the bridge server name once attached', () => {
@@ -128,6 +140,32 @@ describe('buildAntigravitySystemPrompt', () => {
   it('performs no file I/O — it is handed an already-loaded string', () => {
     buildAntigravitySystemPrompt(baseOptions({ projectRules: 'irrelevant' }))
     expect(fs.readFile).not.toHaveBeenCalled()
+  })
+
+  describe('kleronToolNames', () => {
+    it('includes advertised tool names and omits fallback wildcard text when attached', () => {
+      const prompt = buildAntigravitySystemPrompt(
+        baseOptions({
+          mcpServerName: 'kleron-abc12345',
+          kleronToolNames: ['kleron_chat_search', 'kleron_delegate']
+        })
+      )
+      expect(prompt).toContain('`kleron_chat_search`')
+      expect(prompt).toContain('`kleron_delegate`')
+      expect(prompt).not.toContain('kleron_wiki_*')
+    })
+
+    it('omits advertised tool names when mcpServerName is undefined', () => {
+      const prompt = buildAntigravitySystemPrompt(
+        baseOptions({
+          mcpServerName: undefined,
+          kleronToolNames: ['kleron_chat_search', 'kleron_delegate']
+        })
+      )
+      expect(prompt).toContain('--- Working Rules ---')
+      expect(prompt).not.toContain('kleron_')
+      expect(prompt).not.toContain('kleron_chat_search')
+    })
   })
 })
 
