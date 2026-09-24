@@ -50,6 +50,8 @@ export function coreMarkerGrammarLines(opts: { bash: boolean }): string[] {
     '- write_file {"path":"notes.txt","content":"…"}',
     '- edit_file {"path":"src/x.ts","old_string":"…","new_string":"…","replace_all":false}',
     '- list_dir {"path":"src"}',
-    ...(opts.bash ? ['- bash {"command":"git status --short"}'] : [])
+    // The example must be a command every consumer may actually run: delegates
+    // get a governed shell (`delegate/commandPolicy.ts`) that refuses `git`.
+    ...(opts.bash ? ['- bash {"command":"npm run lint"}'] : [])
   ]
 }
