@@ -2800,6 +2800,10 @@ export const KLERON_TOOLS: KleronTool[] = [
   ...OURO_TOOLS
 ]
 
+export function gatedKleronToolNames(gateInput: KleronToolGateInput): string[] {
+  return KLERON_TOOLS.filter((tool) => tool.gate(gateInput)).map((tool) => tool.name)
+}
+
 const KLERON_TOOL_BY_NAME = new Map<string, KleronTool>(KLERON_TOOLS.map((t) => [t.name, t]))
 
 /** Look up a Kleron tool by name. */

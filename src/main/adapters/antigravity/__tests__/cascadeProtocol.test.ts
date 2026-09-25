@@ -6,6 +6,7 @@ import {
   mapCascadeStepToEvents,
   STOP_REASON_CLIENT_STREAM_ERROR,
   STOP_REASON_MAX_TOKENS,
+  stripWaitingForMessages,
   type CascadeInteractionRequest,
   type CascadeProtocolEvent
 } from '../AntigravityCascadeProtocol'
@@ -319,6 +320,55 @@ describe('mapCascadeStepToEvents -- typed step mapping', () => {
       { type: 'error', error: 'Cascade generation cancelled.', fatal: true }
     ])
   })
+
+  it('emits no text event when a PLANNER_RESPONSE response is only a WAITING_FOR_MESSAGES block', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      plannerResponse: {
+        response:
+          '<WAITING_FOR_MESSAGES> Waiting for messages from:\n* Subagent abc (Git Integrator) </WAITING_FOR_MESSAGES>',
+        toolCalls: []
+      }
+    }
+    expect(mapCascadeStepToEvents(step)).toEqual([])
+  })
+})
+
+describe('stripWaitingForMessages', () => {
+  it('strips a closed WAITING_FOR_MESSAGES block trailing response text', () => {
+    expect(
+      stripWaitingForMessages(
+        'Done.\n\n<WAITING_FOR_MESSAGES> Waiting for messages from:\n* Subagent abc (Git Integrator) </WAITING_FOR_MESSAGES>'
+      )
+    ).toBe('Done.')
+  })
+
+  it('returns an empty string when the text is only the block', () => {
+    expect(
+      stripWaitingForMessages(
+        '<WAITING_FOR_MESSAGES> Waiting for messages from:\n* Subagent abc (Git Integrator) </WAITING_FOR_MESSAGES>'
+      )
+    ).toBe('')
+  })
+
+  it('strips an unterminated block to the end of the string', () => {
+    expect(
+      stripWaitingForMessages(
+        'Hi <WAITING_FOR_MESSAGES> Waiting for messages from:\n* Subagent abc'
+      )
+    ).toBe('Hi')
+  })
+
+  it('returns text with no block untouched, including leading indentation', () => {
+    expect(stripWaitingForMessages('    indented code line\n')).toBe('    indented code line\n')
+    expect(stripWaitingForMessages('Already clean text')).toBe('Already clean text')
+  })
+
+  it('keeps a reply that only mentions the tag, with no scaffolding body', () => {
+    const prose = 'The `<WAITING_FOR_MESSAGES>` block is removed by the protocol before display.'
+    expect(stripWaitingForMessages(prose)).toBe(prose)
+  })
 })
 
 // Background work and self-resuming turns (see the file header and
@@ -434,6 +484,38 @@ describe('mapCascadeStepToEvents -- background-task launch detection', () => {
       listDirectory: { results: [] }
     }
     expect(mapCascadeStepToEvents(step).map((e) => e.type)).toEqual(['tool_result'])
+  })
+})
+
+describe('background launch detection is gated by tool name', () => {
+  const resultText = 'running as a background task with task id: task-1971'
+
+  it('does not emit background_task_started for a view_file result', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_GENERIC',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: { id: 'call_1', name: 'view_file' } },
+      generic: { result: { result: resultText } }
+    }
+    const events = mapCascadeStepToEvents(step)
+    expect(events.some((e) => e.type === 'tool_result')).toBe(true)
+    expect(events.some((e) => e.type === 'background_task_started')).toBe(false)
+  })
+
+  it('emits background_task_started for a run_command result with taskId task-1971', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_GENERIC',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: { id: 'call_2', name: 'run_command' } },
+      generic: { result: { result: resultText } }
+    }
+    const events = mapCascadeStepToEvents(step)
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'background_task_started',
+        taskId: 'task-1971'
+      })
+    )
   })
 })
 

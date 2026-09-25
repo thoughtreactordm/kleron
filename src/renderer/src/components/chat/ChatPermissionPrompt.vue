@@ -22,7 +22,9 @@
       <!-- AskUserQuestion — present each question's options -->
       <div
         v-else-if="req.toolName === 'AskUserQuestion'"
+        tabindex="-1"
         class="rounded-lg border border-primary/40 bg-elevated/40"
+        @keydown.esc="dismissQuestion(req)"
       >
         <div class="flex items-center gap-2 px-3 py-2">
           <UIcon
@@ -124,6 +126,14 @@
             />
             <div class="flex-1" />
             <UButton
+              icon="i-lucide-x"
+              label="Skip"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              @click="dismissQuestion(req)"
+            />
+            <UButton
               v-if="isMultiStep(req) && !isLastStep(req)"
               icon="i-lucide-arrow-right"
               label="Next"
@@ -214,6 +224,7 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
 import ChatPlanCard from './ChatPlanCard.vue'
+import { planQuestionDismiss, DISMISS_RESUME_TEXT } from './questionDismiss'
 
 const props = defineProps<{
   requests: PermissionRequest[]
@@ -414,6 +425,34 @@ async function submitAnswers(req: PermissionRequest): Promise<void> {
     delete stepIndex[req.requestId]
   } catch (err) {
     console.error('[PermissionPrompt] submitAnswers error:', err)
+  }
+}
+
+async function dismissQuestion(req: PermissionRequest): Promise<void> {
+  try {
+    const plan = planQuestionDismiss(questions(req), notesFor(req.requestId))
+    if (plan.kind === 'answer') {
+      const summary = answerSummary(req)
+      const resumeText = resumePrompt(req)
+      const needsResume = await store.answerQuestions(
+        convKey.value,
+        req.requestId,
+        plan.answers,
+        plan.annotations
+      )
+      if (needsResume) emit('resume', resumeText)
+      else store.recordPermissionDecision(convKey.value, summary)
+    } else {
+      const needsResume = await store.denyPermission(convKey.value, req.requestId, plan.message)
+      if (needsResume) emit('resume', DISMISS_RESUME_TEXT)
+      else
+        store.recordPermissionDecision(convKey.value, 'Dismissed the question without answering.')
+    }
+    delete selections[req.requestId]
+    delete notes[req.requestId]
+    delete stepIndex[req.requestId]
+  } catch (err) {
+    console.error('[PermissionPrompt] dismissQuestion error:', err)
   }
 }
 

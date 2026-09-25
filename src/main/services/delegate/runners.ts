@@ -46,6 +46,7 @@ import {
   governedShellSummary
 } from './commandPolicy'
 import { gateShellCommand } from './shellGate'
+import { cascadeWriteTarget, findOutsideRootWrite, revertEscapedWrite } from './writeGuard'
 import {
   claudeDelegatePermissionArgs,
   codexDelegateArgs,
@@ -1036,6 +1037,12 @@ export async function runAntigravityDelegate(
   let cascadeId: string | undefined
   let completed = false
 
+  const dlog = (event: string, data: Record<string, unknown> = {}): void => {
+    console.log(
+      `[delegate-runner] ${JSON.stringify({ event, brand: 'antigravity', model: params.model, cascadeId, ms: Date.now() - startedAt, ...data })}`
+    )
+  }
+
   try {
     let started: { cascadeId: string }
     try {
@@ -1046,6 +1053,7 @@ export async function runAntigravityDelegate(
       return fail(`Failed to start cascade: ${err}`)
     }
     cascadeId = started.cascadeId
+    dlog('start', { timeoutMs, allowBash })
 
     const protocol = new AntigravityCascadeProtocol({
       cascadeClient: client,
@@ -1062,6 +1070,26 @@ export async function runAntigravityDelegate(
     let text = ''
     let sawError: string | null = null
     let caughtErr: unknown = null
+    let outsideWrite: string | null = null
+    let outsideWriteCallId: string | null = null
+    const toolCalls: string[] = []
+    const writtenFiles: string[] = []
+
+    const finish = (ok: boolean, error?: string): DelegateRunResult => {
+      const stalled = !!error && /stopped producing steps/i.test(error)
+      dlog('end', { ok, error, stalled, toolCalls: toolCalls.length, writtenFiles })
+      if (ok)
+        return {
+          success: true,
+          text: text.trim(),
+          model: params.model,
+          durationMs: Date.now() - startedAt
+        }
+      const note = writtenFiles.length
+        ? ` Files were written before it stopped (${writtenFiles.join(', ')}); check the diff before discarding this job.`
+        : ''
+      return fail(`${error}${note}`)
+    }
 
     try {
       for await (const ev of protocol.run({
@@ -1077,7 +1105,24 @@ export async function runAntigravityDelegate(
         if (controller.signal.aborted) break
         if (ev.type === 'text') {
           text += ev.content
+        } else if (ev.type === 'tool_call') {
+          toolCalls.push(ev.name)
+          const target = cascadeWriteTarget(ev.name, ev.args)
+          if (target && !writtenFiles.includes(target)) {
+            writtenFiles.push(target)
+          }
+          dlog('tool', { name: ev.name, target })
+          // Cascade's native file tools are not confined to the workspace and
+          // do not park under 'ask' (see writeGuard.ts). The write has already
+          // landed by the time it is announced, so the guard stops the cascade
+          // here and reverts that write below.
+          outsideWrite = findOutsideRootWrite(cwd, ev.name, ev.args)
+          if (outsideWrite) {
+            outsideWriteCallId = ev.id
+            break
+          }
         } else if (ev.type === 'error') {
+          dlog('error-event', { error: ev.error })
           sawError = ev.error
         } else if (ev.type === 'complete') {
           completed = true
@@ -1087,30 +1132,42 @@ export async function runAntigravityDelegate(
       caughtErr = err
     }
 
+    if (outsideWrite) {
+      // Stop further steps before touching the file, then undo the write.
+      await client.cancelInvocation(cascadeId, true).catch(() => undefined)
+      const outcome = outsideWriteCallId
+        ? await revertEscapedWrite(client, cascadeId, outsideWriteCallId)
+        : 'Not reverted: the write could not be identified.'
+      console.warn(
+        `[delegate-policy] refuse-write brand=antigravity ${JSON.stringify(outsideWrite)} — ` +
+          `file write outside the project root; the delegate was stopped. ${outcome}`
+      )
+      return finish(
+        false,
+        `Refused: the delegate wrote outside the project root (${outsideWrite}), so it was ` +
+          `stopped. ${outcome}`
+      )
+    }
+
     // Precedence matches the Claude/KRA runners: a timeout or an external
     // cancel explains the outcome even if a generic error also surfaced.
     if (timedOut) {
-      return fail(`Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`)
+      return finish(false, `Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`)
     }
     if (controller.signal.aborted) {
-      return fail('Delegate was cancelled.')
+      return finish(false, 'Delegate was cancelled.')
     }
     if (caughtErr) {
-      return fail(`Cascade run failed: ${caughtErr}`)
+      return finish(false, `Cascade run failed: ${caughtErr}`)
     }
     if (sawError) {
-      return fail(sawError)
+      return finish(false, sawError)
     }
     if (!completed) {
-      return fail('Cascade run ended without completing.')
+      return finish(false, 'Cascade run ended without completing.')
     }
 
-    return {
-      success: true,
-      text: text.trim(),
-      model: params.model,
-      durationMs: Date.now() - startedAt
-    }
+    return finish(true)
   } finally {
     clearTimeout(timer)
     params.signal?.removeEventListener('abort', onExternalAbort)

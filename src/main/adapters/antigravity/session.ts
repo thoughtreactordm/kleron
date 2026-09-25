@@ -42,6 +42,19 @@ import { applyAntigravityServerConfig } from './serverConfig'
 import { DEFAULT_GEMINI_MODEL_KEY } from './models'
 import type { McpEndpointInput } from './cascadeMcpConfig'
 import type { DelegatorAssertiveness } from '../../../shared/settings/types'
+import { getAdapter } from '../../../shared/adapters'
+import { gatedKleronToolNames, kleronToolGateInput } from '../http-agentic/tools/kleronTools'
+
+/** Sent once per session before the first real turn; stays in the cascade's history. */
+const MCP_WARMUP_TEXT =
+  'Session setup: Kleron has attached its tools for this conversation. No reply is needed; wait for the next message.'
+/** Upper bound on waiting for the language server to connect to Kleron's MCP server. */
+const MCP_WARMUP_HANDSHAKE_TIMEOUT_MS = 3000
+/** Upper bound on waiting for the cancelled warm-up input to be processed. */
+const MCP_WARMUP_SETTLE_TIMEOUT_MS = 3000
+const MCP_WARMUP_SETTLE_POLL_MS = 100
+/** Step statuses that mean the server is still working on a step. */
+const IN_FLIGHT_STATUS = /RUNNING|PENDING|GENERATING|WAITING/
 
 interface AntigravitySessionEntry {
   conversationId: string
@@ -60,6 +73,8 @@ interface AntigravitySessionEntry {
   mcpServerName: string | undefined
   /** The endpoint's own URL, as issued — never reconstructed from parts. */
   mcpEndpointUrl: string | undefined
+  /** Set once this session's MCP warm-up has run (WS21-15); never repeats. */
+  mcpWarmed: boolean
   /**
    * AGENTS.md contents, loaded once by `start()` (see `loadProjectRules` in
    * cascadeSystemPrompt.ts) so `buildSystemPrompt()` never touches the
@@ -400,6 +415,7 @@ export class AntigravitySession {
       mcpSessionToken,
       mcpServerName,
       mcpEndpointUrl,
+      mcpWarmed: false,
       projectRules,
       interactionMode: 'auto-allow',
       outstanding: new Map(),
@@ -442,8 +458,27 @@ export class AntigravitySession {
       delegatorEnabled: this.delegatorEnabled(),
       delegatorAssertiveness: this.delegatorAssertiveness(),
       delegatorRouterEnabled: this.delegatorRouterEnabled(),
-      mcpServerName: entry.mcpServerName
+      mcpServerName: entry.mcpServerName,
+      kleronToolNames: entry.mcpServerName ? this.advertisedKleronToolNames() : undefined
     })
+  }
+
+  /**
+   * Names of the Kleron MCP tools this conversation's bridge actually exposes,
+   * gated exactly as KleronMcpService.buildServerFor gates them (same brand
+   * capabilities, same `stream-session` transport the session was issued with).
+   * Names only: Antigravity already writes each tool's schema to disk.
+   */
+  private advertisedKleronToolNames(): string[] {
+    const caps = getAdapter('antigravity').capabilities
+    return gatedKleronToolNames(
+      kleronToolGateInput({
+        nativeInteractionTools: caps.nativeInteractionTools,
+        transport: 'stream-session',
+        planFlow: caps.planFlow,
+        taskSource: caps.taskSource
+      })
+    )
   }
 
   /**
@@ -696,6 +731,103 @@ export class AntigravitySession {
   }
 
   /**
+   * WS21-15: Antigravity only adds a turn's MCP tools to the model's tool list
+   * on the NEXT turn, and Kleron issues a new server name per session, so the
+   * first turn of every session (new or resumed cascade) would run without
+   * Kleron's tools. Send a hidden message carrying the MCP config, wait for the
+   * language server's first request to the bridge, then cancel before the
+   * model generates. Best effort: any failure is logged and the real turn
+   * proceeds. killBackgroundTasks is false so a resumed cascade's real
+   * background work survives the cancel.
+   */
+  private async warmMcp(
+    entry: AntigravitySessionEntry,
+    params: {
+      cascadeId: string
+      modelKeyOrEnum: string
+      mcpEndpoints: ReturnType<AntigravitySession['mcpEndpointsFor']>
+      systemPrompt: string | undefined
+      interactionMode: CascadeInteractionMode
+    },
+    signal: AbortSignal
+  ): Promise<void> {
+    const token = entry.mcpSessionToken
+    if (entry.mcpWarmed || !token || params.mcpEndpoints.length === 0) return
+    entry.mcpWarmed = true
+    const startedAt = Date.now()
+    slog('warmup-start', entry.conversationId, { cascadeId: params.cascadeId })
+    try {
+      // Where the warm-up's own steps will start, so the settle wait below
+      // only looks at them (a resumed cascade already has a long history).
+      const carried =
+        entry.trajectoryCursor?.cascadeId === params.cascadeId ? entry.trajectoryCursor.cursor : 0
+      const existing = await this.cascadeClient.getCascadeTrajectorySteps(
+        params.cascadeId,
+        carried,
+        undefined,
+        signal
+      )
+      const warmupStart = carried + (existing.steps?.length ?? 0)
+      const connected = kleronMcpService.waitForFirstRequest(token, MCP_WARMUP_HANDSHAKE_TIMEOUT_MS)
+      await this.cascadeClient.sendUserCascadeMessage(
+        {
+          cascadeId: params.cascadeId,
+          text: MCP_WARMUP_TEXT,
+          modelKeyOrEnum: params.modelKeyOrEnum,
+          blocking: false,
+          maxGeneratorInvocations: 1,
+          userInteractionTimeoutSeconds: 60,
+          toolOutputMaxBytes: 1000,
+          mcpEndpoints: params.mcpEndpoints,
+          systemPrompt: params.systemPrompt,
+          interactionMode: params.interactionMode
+        },
+        undefined,
+        signal
+      )
+      const handshake = await connected
+      await this.cascadeClient.cancelInvocation(params.cascadeId, false, undefined, signal)
+      // The server rejects the next send with "executor has not processed the
+      // previous input yet" if it arrives before the cancelled warm-up input
+      // is recorded (seen live 2026-09-25: the user's send 10 ms after the
+      // cancel got an HTTP 500). Wait until the warm-up's steps exist and none
+      // is still in flight.
+      const settled = await this.waitForWarmupSettled(params.cascadeId, warmupStart, signal)
+      slog('warmup-done', entry.conversationId, { ms: Date.now() - startedAt, handshake, settled })
+    } catch (err) {
+      if (signal.aborted) return
+      slog('warmup-failed', entry.conversationId, {
+        ms: Date.now() - startedAt,
+        error: String(err)
+      })
+    }
+  }
+
+  /** Poll until the warm-up's steps (from `fromIndex`) exist and are all
+   *  terminal, or give up after MCP_WARMUP_SETTLE_TIMEOUT_MS. */
+  private async waitForWarmupSettled(
+    cascadeId: string,
+    fromIndex: number,
+    signal: AbortSignal
+  ): Promise<boolean> {
+    const deadline = Date.now() + MCP_WARMUP_SETTLE_TIMEOUT_MS
+    while (!signal.aborted) {
+      const { steps = [] } = await this.cascadeClient.getCascadeTrajectorySteps(
+        cascadeId,
+        fromIndex,
+        undefined,
+        signal
+      )
+      if (steps.length > 0 && steps.every((s) => !IN_FLIGHT_STATUS.test(String(s.status ?? '')))) {
+        return true
+      }
+      if (Date.now() >= deadline) return false
+      await new Promise((resolve) => setTimeout(resolve, MCP_WARMUP_SETTLE_POLL_MS))
+    }
+    return false
+  }
+
+  /**
    * Drive a turn end-to-end, including any number of park/resume cycles:
    * ensure/reattach the cascade, run the first leg, then -- as long as
    * background work is still outstanding and `backgroundWaitMaxSeconds` is
@@ -762,6 +894,19 @@ export class AntigravitySession {
       timeoutMs: this.turnTimeoutMs(),
       abortSignal: signal
     }
+
+    await this.warmMcp(
+      entry,
+      {
+        cascadeId,
+        modelKeyOrEnum: entry.model,
+        mcpEndpoints: commonTurnParams.mcpEndpoints,
+        systemPrompt: commonTurnParams.systemPrompt,
+        interactionMode
+      },
+      signal
+    )
+    if (signal.aborted) return
 
     // Only reusable against the cascade it was measured on -- a fresh cascade
     // restarts the trajectory, and a stale hint would undercount its steps.

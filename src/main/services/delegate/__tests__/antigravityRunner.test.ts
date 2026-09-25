@@ -6,8 +6,10 @@
 // and a FIFO queue of async-generator factories so each test controls exactly
 // what `protocol.run()` yields.
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { decideDelegateCommand } from '../commandPolicy'
+import { cascadeWriteTarget } from '../writeGuard'
 import type {
   CascadeInteractionHandler,
   CascadeInteractionRequest,
@@ -94,6 +96,13 @@ vi.mock('../../../adapters/antigravity/AntigravityCascadeProtocol', () => ({
 vi.mock('../../../adapters/antigravity/serverConfig', () => ({
   applyAntigravityServerConfig: applyServerConfigMock
 }))
+// Real detection, faked revert: the revert does disk IO against the step's diff
+// and has its own tests in writeGuard.test.ts.
+const revertMock = vi.hoisted(() => vi.fn())
+vi.mock('../writeGuard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../writeGuard')>()),
+  revertEscapedWrite: revertMock
+}))
 
 import { DELEGATE_DEFAULTS, runAntigravityDelegate } from '../runners'
 
@@ -120,6 +129,51 @@ afterEach(() => {
   protocolInstances.length = 0
   clientInstances.length = 0
   nextRunEvents.length = 0
+})
+
+describe('runAntigravityDelegate write guard', () => {
+  const root = path.resolve('/proj')
+
+  it('stops the delegate, cancels the cascade and reverts on a write outside the project', async () => {
+    revertMock.mockResolvedValue('Reverted: removed the file it created (/elsewhere/x.txt).')
+    let consumedAfter = false
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'tool_call',
+        id: 'call-9',
+        name: 'write_to_file',
+        args: { TargetFile: path.resolve('/elsewhere/x.txt') }
+      }
+      consumedAfter = true
+      yield { type: 'complete', cursor: 0 }
+    })
+
+    const result = await runAntigravityDelegate({ model: 'm', prompt: 'x', cwd: root })
+
+    expect(result.success).toBe(false)
+    expect(result.error).toMatch(/wrote outside the project root/)
+    expect(result.error).toContain('Reverted: removed the file it created')
+    expect(consumedAfter).toBe(false)
+    expect(clientInstances[0].cancelInvocation).toHaveBeenCalledWith('cascade-1', true)
+    expect(revertMock).toHaveBeenCalledWith(clientInstances[0], 'cascade-1', 'call-9')
+  })
+
+  it('leaves writes inside the project alone', async () => {
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'tool_call',
+        id: 'call-1',
+        name: 'write_to_file',
+        args: { TargetFile: path.join(root, 'src', 'a.ts') }
+      }
+      yield { type: 'complete', cursor: 0 }
+    })
+
+    const result = await runAntigravityDelegate({ model: 'm', prompt: 'x', cwd: root })
+
+    expect(result.success).toBe(true)
+    expect(revertMock).not.toHaveBeenCalled()
+  })
 })
 
 describe('runAntigravityDelegate', () => {
@@ -488,5 +542,109 @@ describe('runAntigravityDelegate', () => {
         }
       })
     })
+  })
+})
+
+describe('runAntigravityDelegate diagnostics', () => {
+  const root = path.resolve('/proj')
+
+  it('logs start and end events with ok: true for a successful run', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      nextRunEvents.push(async function* () {
+        yield { type: 'complete', cursor: 0 }
+      })
+
+      const result = await runAntigravityDelegate({ model: 'm', prompt: 'x' })
+      expect(result.success).toBe(true)
+
+      const runnerLogs = logSpy.mock.calls
+        .map((call) => call[0])
+        .filter(
+          (msg): msg is string => typeof msg === 'string' && msg.startsWith('[delegate-runner] ')
+        )
+        .map((msg) => JSON.parse(msg.slice('[delegate-runner] '.length)))
+
+      const startLog = runnerLogs.find((l) => l.event === 'start')
+      expect(startLog).toBeDefined()
+      const endLog = runnerLogs.find((l) => l.event === 'end')
+      expect(endLog).toBeDefined()
+      expect(endLog?.ok).toBe(true)
+    } finally {
+      logSpy.mockRestore()
+    }
+  })
+
+  it('notes written files on a stalled error and records stalled in end log', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      const insideFile = path.join(root, 'src', 'a.ts')
+      nextRunEvents.push(async function* () {
+        yield {
+          type: 'tool_call',
+          id: 'call-1',
+          name: 'write_to_file',
+          args: { TargetFile: insideFile }
+        }
+        yield {
+          type: 'error',
+          error:
+            'The Cascade agent stopped producing steps for 90s and did not respond to a nudge; the turn was ended.'
+        }
+      })
+
+      const result = await runAntigravityDelegate({ model: 'm', prompt: 'x', cwd: root })
+      expect(result.success).toBe(false)
+      expect(result.error).toContain('Files were written before it stopped')
+      expect(result.error).toContain(insideFile)
+
+      const runnerLogs = logSpy.mock.calls
+        .map((call) => call[0])
+        .filter(
+          (msg): msg is string => typeof msg === 'string' && msg.startsWith('[delegate-runner] ')
+        )
+        .map((msg) => JSON.parse(msg.slice('[delegate-runner] '.length)))
+
+      const endLog = runnerLogs.find((l) => l.event === 'end')
+      expect(endLog).toBeDefined()
+      expect(endLog?.stalled).toBe(true)
+      expect(endLog?.writtenFiles).toContain(insideFile)
+    } finally {
+      logSpy.mockRestore()
+    }
+  })
+
+  it('does not contain "Files were written" when a failed run has no tool calls', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      nextRunEvents.push(async function* () {
+        yield { type: 'error', error: 'something broke' }
+      })
+
+      const result = await runAntigravityDelegate({ model: 'm', prompt: 'x' })
+      expect(result.success).toBe(false)
+      expect(result.error).not.toContain('Files were written')
+    } finally {
+      logSpy.mockRestore()
+    }
+  })
+})
+
+describe('cascadeWriteTarget', () => {
+  it('returns the path for write_to_file { TargetFile }', () => {
+    const target = path.resolve('/path/to/file.ts')
+    expect(cascadeWriteTarget('write_to_file', { TargetFile: target })).toBe(target)
+  })
+
+  it('decodes a file:// URI', () => {
+    const target = path.resolve('/path/to/file.ts')
+    const uri = pathToFileURL(target).href
+    expect(cascadeWriteTarget('write_to_file', { TargetFile: uri })).toBe(target)
+  })
+
+  it('returns null for view_file', () => {
+    expect(
+      cascadeWriteTarget('view_file', { AbsolutePath: path.resolve('/path/to/file.ts') })
+    ).toBeNull()
   })
 })

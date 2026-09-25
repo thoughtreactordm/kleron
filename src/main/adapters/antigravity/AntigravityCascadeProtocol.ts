@@ -129,6 +129,7 @@ const STEP_TYPE_FINISH = 'CORTEX_STEP_TYPE_FINISH'
 // actually confirmed (the child-spawn TEXT, not this typed step shape).
 const STEP_TYPE_INVOKE_SUBAGENT = 'CORTEX_STEP_TYPE_INVOKE_SUBAGENT'
 
+const STATUS_RUNNING = 'CORTEX_STEP_STATUS_RUNNING'
 const STATUS_DONE = 'CORTEX_STEP_STATUS_DONE'
 const STATUS_ERROR = 'CORTEX_STEP_STATUS_ERROR'
 const STATUS_CANCELED = 'CORTEX_STEP_STATUS_CANCELED'
@@ -148,6 +149,22 @@ const TERMINAL_STATUSES = new Set([
   STATUS_CLEARED,
   STATUS_INTERRUPTED
 ])
+
+const BACKGROUND_LAUNCH_TOOLS = new Set(['run_command', 'schedule'])
+
+/**
+ * A background launch (`run_command`/`schedule` handed off to a task) stays
+ * CORTEX_STEP_STATUS_RUNNING permanently -- confirmed live, see PROTOCOL.md --
+ * while the server moves on. Such a step is safe to consume. Every other
+ * RUNNING step, including a slow foreground command with no launch banner,
+ * must still stop the batch so its real result is not lost.
+ */
+function isBackgroundLaunchStep(step: CascadeStep): boolean {
+  if (step.status !== STATUS_RUNNING) return false
+  const name = step.metadata?.toolCall?.name
+  if (!name || !BACKGROUND_LAUNCH_TOOLS.has(name)) return false
+  return detectBackgroundTaskLaunch(extractResultPayload(step)) !== null
+}
 
 /**
  * Confirmed live (step3-results.md cancellation probe): a `CancelCascadeInvocation`
@@ -552,6 +569,22 @@ function extractSystemMessage(step: CascadeStep): { sender?: string; content: st
 }
 
 /**
+ * Gemini parks on its subagents with a `<WAITING_FOR_MESSAGES>` pseudo-XML
+ * block in its reply. Kleron already renders running subagents in the waiting
+ * bar, so the block is dropped. The `|$` branch covers a stream truncated
+ * before the closing tag; requiring the "Waiting for messages from" body keeps
+ * it from eating the rest of a reply that merely mentions the tag. Text with no
+ * block is returned untouched, so leading indentation survives.
+ */
+const WAITING_FOR_MESSAGES_RE =
+  /<WAITING_FOR_MESSAGES>\s*Waiting for messages from[\s\S]*?(?:<\/WAITING_FOR_MESSAGES>|$)/gi
+
+export function stripWaitingForMessages(text: string): string {
+  const stripped = text.replace(WAITING_FOR_MESSAGES_RE, '')
+  return stripped === text ? text : stripped.trim()
+}
+
+/**
  * Map one already-terminal `Step` to zero or more protocol events. Only
  * called on a step whose status is in `TERMINAL_STATUSES` -- a step that is
  * still `GENERATING`/`RUNNING`/`PENDING`/`QUEUED` mutates in place and must
@@ -605,8 +638,10 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
     // the saved assistant turn -- observed live 2026-09-14, where the fragment
     // was the model's own deliberation caught mid-thought.
     const truncated = pr.stopReason === STOP_REASON_MAX_TOKENS
-    if (!truncated && typeof pr.response === 'string' && pr.response.trim().length > 0) {
-      events.push({ type: 'text', content: pr.response })
+    const visible =
+      typeof pr.response === 'string' ? stripWaitingForMessages(pr.response) : undefined
+    if (!truncated && visible !== undefined && visible.trim().length > 0) {
+      events.push({ type: 'text', content: visible })
     }
     for (const tc of pr.toolCalls ?? []) {
       if (!tc.id || !tc.name) continue
@@ -663,7 +698,7 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
     // step's `metadata.toolSummary`, a sibling of `metadata.toolCall`, not
     // from anything inside the tool call's own arguments.
     const description = step.metadata?.toolSummary ?? step.metadata?.toolAction
-    if (status === STATUS_DONE) {
+    if (status === STATUS_DONE || isBackgroundLaunchStep(step)) {
       const result = extractResultPayload(step)
       const events: CascadeProtocolEvent[] = [
         { type: 'tool_result', id: toolCall.id, name: toolCall.name, result, description }
@@ -671,15 +706,17 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
       // Both checks below are independent of whether the step arrived typed
       // (STEP_TYPE_INVOKE_SUBAGENT) or as untyped GENERIC text -- see each
       // helper's own header for the on-disk evidence.
-      const launch = detectBackgroundTaskLaunch(result)
-      if (launch) {
-        events.push({
-          type: 'background_task_started',
-          taskId: launch.taskId,
-          toolCallId: toolCall.id,
-          toolName: toolCall.name,
-          description: launch.description
-        })
+      if (BACKGROUND_LAUNCH_TOOLS.has(toolCall.name)) {
+        const launch = detectBackgroundTaskLaunch(result)
+        if (launch) {
+          events.push({
+            type: 'background_task_started',
+            taskId: launch.taskId,
+            toolCallId: toolCall.id,
+            toolName: toolCall.name,
+            description: launch.description
+          })
+        }
       }
       if (toolCall.name === 'invoke_subagent') {
         const children = extractSubagentChildren(step, result)
@@ -1027,7 +1064,7 @@ export class AntigravityCascadeProtocol {
           pending = { status, fingerprint: pendingStepFingerprint(step) }
           break
         }
-        if (!status || !TERMINAL_STATUSES.has(status)) {
+        if (!status || (!TERMINAL_STATUSES.has(status) && !isBackgroundLaunchStep(step))) {
           // Still mutating (GENERATING/RUNNING/PENDING/QUEUED) -- stop this
           // batch here so the next poll re-fetches from this exact index
           // rather than losing the step's eventual result (doc 04 §3.2). Its
