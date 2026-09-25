@@ -23,6 +23,7 @@ import { join } from 'path'
 import { streamParserService } from '../../services/StreamParserService'
 import { settingsService } from '../../services/SettingsService'
 import { resolveLoginShellPATH } from '../../services/shells'
+import { resolveSpawnTarget } from '../../platform/executable'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { broadcast } from '../../services/windowBroadcast'
 import { kleronMcpService } from '../../services/KleronMcpService'
@@ -227,7 +228,9 @@ export class CursorExecSession {
       promptLength: text.length
     })
 
-    const proc = spawn('agent', args, {
+    // Windows installs `agent.cmd`, which a shell-less spawn cannot run.
+    const target = resolveSpawnTarget('agent', args)
+    const proc = spawn(target.command, target.args, {
       cwd: entry.cwd,
       env: buildEnv(),
       stdio: ['pipe', 'pipe', 'pipe']

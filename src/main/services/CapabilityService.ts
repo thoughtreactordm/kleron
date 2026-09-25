@@ -2,6 +2,7 @@ import { execFile } from 'child_process'
 import { promisify } from 'util'
 
 import { resolveLoginShellPATH } from './shells'
+import { resolveSpawnTarget } from '../platform/executable'
 import { resolvePiperBinary } from './speech/piperPaths'
 import { resolveWhisperBinary } from './speech/whisperPaths'
 import type { CapabilityId, CapabilityMap, CapabilityResult } from '@shared/capabilities'
@@ -32,7 +33,8 @@ async function probeCli(command: string, args: string[] = ['--version']): Promis
   // GUI-launched Electron does not inherit the user's shell PATH — resolve it.
   const loginPath = resolveLoginShellPATH() ?? process.env.PATH
   try {
-    await execFileAsync(command, args, {
+    const target = resolveSpawnTarget(command, args)
+    await execFileAsync(target.command, target.args, {
       env: { ...process.env, ...(loginPath ? { PATH: loginPath } : {}) },
       timeout: 8000,
       windowsHide: true

@@ -17,6 +17,7 @@ import { streamParserService } from '../../services/StreamParserService'
 import { settingsService } from '../../services/SettingsService'
 import { resolveLoginShellPATH } from '../../services/shells'
 import { resolveAgentCwd } from '../../util/resolveCwd'
+import { resolveSpawnTarget } from '../../platform/executable'
 import { broadcast } from '../../services/windowBroadcast'
 import { kleronMcpService } from '../../services/KleronMcpService'
 import { kleronMcpInteractionBroker } from '../../services/KleronMcpInteractionBroker'
@@ -163,7 +164,8 @@ export class CodexExecSession {
       promptLength: text.length
     })
 
-    const proc = spawn(CODEX_COMMAND, args, {
+    const target = resolveSpawnTarget(CODEX_COMMAND, args)
+    const proc = spawn(target.command, target.args, {
       cwd: entry.cwd,
       env: { ...buildEnv(), ...entry.mcpEnv },
       stdio: ['pipe', 'pipe', 'pipe']
