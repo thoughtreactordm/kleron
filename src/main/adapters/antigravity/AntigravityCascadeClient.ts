@@ -57,6 +57,8 @@
  * were not tested). `'deny-all'` remains [DESCRIPTOR-ONLY] -- never probed.
  */
 
+import { existsSync } from 'fs'
+import { fileURLToPath } from 'url'
 import { AntigravityServerManager } from './AntigravityServerManager'
 import { buildMcpServersConfig, type McpEndpointInput } from './cascadeMcpConfig'
 import { buildAppendPromptSectionsConfig } from './cascadeSystemPrompt'
@@ -363,6 +365,43 @@ export function buildAddTrackedWorkspaceRequest(workspacePath: string): { worksp
   return { workspace: toTrackedWorkspacePath(workspacePath) }
 }
 
+/**
+ * [LIVE 2026-09-25] Same shape as `AddTrackedWorkspace`; removal verified by
+ * re-listing `GetWorkspaceInfos`.
+ */
+export function buildRemoveTrackedWorkspaceRequest(workspacePath: string): { workspace: string } {
+  return { workspace: toTrackedWorkspacePath(workspacePath) }
+}
+
+/**
+ * [LIVE 2026-09-25] The language server tracks at most this many workspaces
+ * per server process. The next `AddTrackedWorkspace` fails with HTTP 429
+ * `resource_exhausted: too many tracked workspaces` and does not recover on its
+ * own; only an untrack or a server restart frees a slot. Every Kleron worktree
+ * a Cascade session runs in takes one.
+ */
+export const TRACKED_WORKSPACE_LIMIT = 10
+
+export function isTooManyTrackedWorkspacesError(err: unknown): boolean {
+  return /too many tracked workspaces/i.test(String(err))
+}
+
+/** `file:///C:/a%20b` -> `C:\a b` (or a POSIX path); null for anything that is not a file URI. */
+export function trackedWorkspaceUriToPath(uri: string): string | null {
+  try {
+    return fileURLToPath(uri)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Endpoint epochs already swept for stale workspaces. Module-level rather than
+ * per-instance: every delegate run builds its own client, and one sweep per
+ * server incarnation is enough.
+ */
+const sweptEpochs = new Set<string>()
+
 export function buildStartCascadeRequest(
   workspacePath: string,
   modelEnum: string
@@ -539,13 +578,80 @@ export class AntigravityCascadeClient {
       this.trackedByEpoch.set(epoch, tracked)
     }
     if (tracked.has(workspacePath)) return
+    // Deleted worktrees and scratch dirs stay tracked forever otherwise, and
+    // the server caps tracked workspaces (TRACKED_WORKSPACE_LIMIT). One sweep
+    // per server incarnation keeps the table from filling with dead paths.
+    if (!sweptEpochs.has(epoch)) {
+      sweptEpochs.add(epoch)
+      await this.sweepStaleWorkspaces(timeoutMs, abortSignal).catch(() => undefined)
+    }
+    const add = (): Promise<unknown> =>
+      this.server.callRpc(
+        'AddTrackedWorkspace',
+        buildAddTrackedWorkspaceRequest(workspacePath),
+        timeoutMs,
+        abortSignal
+      )
+    try {
+      await add()
+    } catch (err) {
+      if (!isTooManyTrackedWorkspacesError(err)) throw err
+      const freed = await this.sweepStaleWorkspaces(timeoutMs, abortSignal).catch(() => [])
+      if (freed.length === 0) {
+        throw new Error(
+          `Antigravity's language server tracks at most ${TRACKED_WORKSPACE_LIMIT} workspaces ` +
+            'and every tracked folder still exists, so this one cannot be added. Restart the ' +
+            'Antigravity language server (restart Kleron, or the Antigravity IDE if it owns the ' +
+            'server) to clear the list.'
+        )
+      }
+      await add()
+    }
+    tracked.add(workspacePath)
+  }
+
+  /** Stop tracking a workspace, freeing one of the server's tracked-workspace slots. */
+  async untrackWorkspace(
+    workspacePath: string,
+    timeoutMs = ADD_TRACKED_WORKSPACE_TIMEOUT_MS,
+    abortSignal?: AbortSignal
+  ): Promise<void> {
     await this.server.callRpc(
-      'AddTrackedWorkspace',
-      buildAddTrackedWorkspaceRequest(workspacePath),
+      'RemoveTrackedWorkspace',
+      buildRemoveTrackedWorkspaceRequest(workspacePath),
       timeoutMs,
       abortSignal
     )
-    tracked.add(workspacePath)
+    this.trackedByEpoch.get(this.server.endpointEpoch() ?? '')?.delete(workspacePath)
+  }
+
+  /**
+   * Untrack every workspace whose folder no longer exists on disk (removed
+   * worktrees, cleaned-up scratch dirs). Never touches a folder that still
+   * exists, since a live session may be using it. Returns the paths removed.
+   */
+  async sweepStaleWorkspaces(
+    timeoutMs = ADD_TRACKED_WORKSPACE_TIMEOUT_MS,
+    abortSignal?: AbortSignal
+  ): Promise<string[]> {
+    const infos = await this.server.callRpc<{
+      workspaceInfos?: Array<{ workspaceUri?: string }>
+    }>('GetWorkspaceInfos', {}, timeoutMs, abortSignal)
+    const removed: string[] = []
+    for (const info of infos.workspaceInfos ?? []) {
+      const localPath = info.workspaceUri ? trackedWorkspaceUriToPath(info.workspaceUri) : null
+      if (!localPath || existsSync(localPath)) continue
+      try {
+        await this.untrackWorkspace(localPath, timeoutMs, abortSignal)
+        removed.push(localPath)
+      } catch {
+        // Best effort: one failed untrack must not stop the rest of the sweep.
+      }
+    }
+    if (removed.length > 0) {
+      console.info(`[AntigravityCascadeClient] untracked ${removed.length} stale workspace(s)`)
+    }
+    return removed
   }
 
   /**

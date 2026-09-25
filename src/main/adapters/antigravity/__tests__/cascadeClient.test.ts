@@ -1,7 +1,13 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as os from 'os'
+import * as path from 'path'
+import { pathToFileURL } from 'url'
 import {
   AntigravityCascadeClient,
+  TRACKED_WORKSPACE_LIMIT,
+  isTooManyTrackedWorkspacesError,
+  trackedWorkspaceUriToPath,
   buildAddTrackedWorkspaceRequest,
   buildCancelCascadeInvocationRequest,
   buildGetCascadeTrajectoryStepsRequest,
@@ -343,13 +349,16 @@ describe('AntigravityCascadeClient.getCascadeTrajectorySteps', () => {
   })
 })
 
+const callsTo = (server: FakeServer, method: string): unknown[][] =>
+  server.callRpc.mock.calls.filter((call: unknown[]) => call[0] === method)
+
 describe('AntigravityCascadeClient.ensureWorkspaceTracked', () => {
   it('calls AddTrackedWorkspace once per workspace per epoch', async () => {
     const server = fakeServer()
     const c = client(server)
     await c.ensureWorkspaceTracked('C:\\proj')
     await c.ensureWorkspaceTracked('C:\\proj')
-    expect(server.callRpc).toHaveBeenCalledTimes(1)
+    expect(callsTo(server, 'AddTrackedWorkspace')).toHaveLength(1)
     expect(server.callRpc).toHaveBeenCalledWith(
       'AddTrackedWorkspace',
       { workspace: 'C:/proj' },
@@ -364,7 +373,101 @@ describe('AntigravityCascadeClient.ensureWorkspaceTracked', () => {
     await c.ensureWorkspaceTracked('C:\\proj')
     server.endpointEpoch.mockReturnValue('epoch-2')
     await c.ensureWorkspaceTracked('C:\\proj')
-    expect(server.callRpc).toHaveBeenCalledTimes(2)
+    expect(callsTo(server, 'AddTrackedWorkspace')).toHaveLength(2)
+  })
+})
+
+describe('AntigravityCascadeClient tracked-workspace cap', () => {
+  // A path that exists (the OS temp dir) and one that cannot.
+  const existing = os.tmpdir()
+  const missing = path.join(os.tmpdir(), `kleron-missing-${Date.now()}`, 'gone')
+  const infos = {
+    workspaceInfos: [
+      { workspaceUri: pathToFileURL(existing).href },
+      { workspaceUri: pathToFileURL(missing).href }
+    ]
+  }
+
+  function serverWith(epoch: string, addImpl?: () => Promise<unknown>): FakeServer {
+    const server = fakeServer(epoch)
+    server.callRpc.mockImplementation(async (method: string) => {
+      if (method === 'GetWorkspaceInfos') return infos
+      if (method === 'AddTrackedWorkspace' && addImpl) return addImpl()
+      return {}
+    })
+    return server
+  }
+
+  it('untracks only folders that no longer exist, once per server incarnation', async () => {
+    const server = serverWith('cap-epoch-sweep')
+    const c = client(server)
+    await c.ensureWorkspaceTracked('C:\\a')
+    await c.ensureWorkspaceTracked('C:\\b')
+
+    expect(callsTo(server, 'GetWorkspaceInfos')).toHaveLength(1)
+    const removed = callsTo(server, 'RemoveTrackedWorkspace').map((call) => call[1])
+    expect(removed).toEqual([{ workspace: missing.replace(/\\/g, '/') }])
+  })
+
+  it('on "too many tracked workspaces", sweeps stale folders and retries once', async () => {
+    let adds = 0
+    const server = serverWith('cap-epoch-retry', async () => {
+      adds++
+      if (adds === 2) {
+        throw new Error('HTTP 429: resource_exhausted: too many tracked workspaces')
+      }
+      return {}
+    })
+    const c = client(server)
+    await c.ensureWorkspaceTracked('C:\\first')
+    await c.ensureWorkspaceTracked('C:\\second')
+
+    expect(callsTo(server, 'AddTrackedWorkspace')).toHaveLength(3)
+    // Once up front for the epoch, once more on the 429.
+    expect(callsTo(server, 'GetWorkspaceInfos')).toHaveLength(2)
+  })
+
+  it('explains the cap when every tracked folder still exists', async () => {
+    const server = fakeServer('cap-epoch-full')
+    server.callRpc.mockImplementation(async (method: string) => {
+      if (method === 'GetWorkspaceInfos') {
+        return { workspaceInfos: [{ workspaceUri: pathToFileURL(existing).href }] }
+      }
+      if (method === 'AddTrackedWorkspace') {
+        throw new Error('HTTP 429: resource_exhausted: too many tracked workspaces')
+      }
+      return {}
+    })
+    const c = client(server)
+    await expect(c.ensureWorkspaceTracked('C:\\new')).rejects.toThrow(
+      `tracks at most ${TRACKED_WORKSPACE_LIMIT} workspaces`
+    )
+    expect(callsTo(server, 'RemoveTrackedWorkspace')).toHaveLength(0)
+  })
+
+  it('rethrows other AddTrackedWorkspace failures untouched', async () => {
+    const server = serverWith('cap-epoch-other', async () => {
+      throw new Error('HTTP 500: boom')
+    })
+    await expect(client(server).ensureWorkspaceTracked('C:\\x')).rejects.toThrow('boom')
+  })
+
+  it('untrackWorkspace sends the forward-slash path', async () => {
+    const server = fakeServer('cap-epoch-untrack')
+    await client(server).untrackWorkspace('C:\\Users\\me\\proj')
+    expect(server.callRpc).toHaveBeenCalledWith(
+      'RemoveTrackedWorkspace',
+      { workspace: 'C:/Users/me/proj' },
+      expect.any(Number),
+      undefined
+    )
+  })
+
+  it('recognises the cap error and converts tracked URIs to paths', () => {
+    expect(isTooManyTrackedWorkspacesError('too many tracked workspaces')).toBe(true)
+    expect(isTooManyTrackedWorkspacesError('HTTP 500')).toBe(false)
+    expect(trackedWorkspaceUriToPath(pathToFileURL(existing).href)).toBe(existing)
+    expect(trackedWorkspaceUriToPath('not a uri')).toBeNull()
   })
 })
 
