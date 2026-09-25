@@ -879,6 +879,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Delegator delegate bash shell commands allow write edit files project root builds tests git runtime adapter'
   },
   {
+    id: 'agents.delegator.commandAllowlist',
+    section: 'adapter',
+    label: 'Allowed Shell Commands',
+    description:
+      'Delegator delegate command allowlist allowed shell commands policy guardrail npm npx vitest lint typecheck runtime adapter'
+  },
+  {
     id: 'agents.delegator.router.enabled',
     section: 'adapter',
     label: 'Smart Routing',

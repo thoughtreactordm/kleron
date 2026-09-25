@@ -94,8 +94,10 @@ src/
 - **M3 — Upgraded Chat** _(complete)_ — SQLite persistence, multi-chat sidebar, diff cards, plan cards, skill suggestions, permission prompts, context card improvements, usage HUD, AgentsPanel (replacing Timeline)
 - **Speech I/O** _(complete)_ — Piper TTS (Phase 1, bundled binary) + Whisper STT (Phase 2, GGML model on-demand)
 - **MX — CLI Transport** _(complete)_ — Persistent `--input-format stream-json` Claude sessions replacing one-shot `-p` invocations
-- **0.9 — Project Management Layer** _(active)_ — Wiki panel (Obsidian-compat), kanban panel, `/task` commands, git-tracked project management, agent orchestration. Branch convention: `0.9/<phase>-<short-slug>`.
+- **0.9 — Project Management Layer** _(active)_ — Wiki panel (Obsidian-compat), kanban panel, `/task` commands, git-tracked project management, agent orchestration.
 - **1.0 RC — Self-Contained & Shippable** _(planned)_ — All core panels stable, PM layer functional, no critical gaps
+
+The milestone names above predate the app's version numbers. For what ships in which release, see **Versioning & Branches** below.
 
 **Standing policy (from M2.5 onward):** every milestone ships its own command palette entries, shortcut bindings, and settings keys alongside each feature — not deferred to a polish pass.
 
@@ -113,13 +115,39 @@ src/
 
 ## Parallel Execution
 
-- Before spawning parallel agents, ALWAYS rebase/pull main in each worktree to avoid stale-base conflicts (duplicate IPC handlers, schema entries, type collisions).
+- Before spawning parallel agents, ALWAYS rebase/pull the base branch in each worktree (the release's integration branch, or `main` when there is none) to avoid stale-base conflicts (duplicate IPC handlers, schema entries, type collisions).
 - After parallel merges, run a full `npm run lint && npm run typecheck` before declaring done.
 - When analyzing cards for parallelization, check for file overlap in: IPC handler registrations (`src/main/ipc/`), shared types (`src/shared/`), settings schema, and preload bridge — serialize cards that touch the same files.
+
+## Versioning & Branches
+
+Kleron follows loose semantic versioning, `MAJOR.MINOR.PATCH`, and is pre-1.0.
+
+- **PATCH**: work inside an existing feature, or additions and tweaks to a feature still in development.
+- **MINOR**: bumped when a larger feature is complete.
+- **MAJOR**: 1.0 is not yet defined. Do not bump it.
+- The version lives in `package.json` and `package-lock.json`. Bump both together with `npm version <x.y.z> --no-git-tag-version`, and commit the bump on its own as `chore: bump version to x.y.z`.
+
+**Integration branches.** When a release gathers work from more than one person or feature:
+
+- Agree on the target version first. One **integration branch** carries that release and its version bump.
+- Feature and fix PRs target the integration branch, **not `main`**. Keep the integration branch fresh by merging `main` into it.
+- Pre-releases carry a `-betaN` suffix on the integration branch until the release is ready.
+- The integration branch's PR into `main` is the release. Tags on `main` are meant to trigger release builds; that CI/CD is not built yet (WS16).
+- A PR that targets an integration branch does not bump the version itself unless it is the release's own patch bump. Check the version on `main` first, so a bump never collides with one already shipped.
+- Branch names follow `<type>/<short-slug>` (`feat/`, `fix/`, `docs/`, `chore/`), matching Conventional Commit types.
+
+**Current release line** (update as releases ship):
+
+- **0.23.x**: patches. General model updates and additions, delegate and routing work, WS21 Cascade follow-ups. Integration branch: `model-delegate-updates`.
+- **0.24.x**: multiplatform work (WS22) and user-experience modes (WS24).
+- **Toward 1.0**: an Ouro loop-builder pass tied into the router and delegates (or removing Ouro), then menu and keyboard-shortcut polish.
+- **Later**: theming and UI-scale refactor (accessibility, contrast).
 
 ## Workflow
 
 - Commit after each logical unit using Conventional Commits (`type(scope): description`).
+- Target the release's integration branch with PRs, and follow **Versioning & Branches** for version bumps.
 - Run `npm run lint && npm run typecheck` before declaring any phase complete.
 - Frontload UI and TypeScript data shapes before dispatching agents on implementation tasks.
 - Prefer incremental, reviewable changes — no sweeping refactors outside of scope.

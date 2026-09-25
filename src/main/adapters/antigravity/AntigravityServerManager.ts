@@ -107,6 +107,29 @@ export function normalizeIdeVersion(raw: string | null | undefined): string | nu
   return m ? `${m[1]}.${m[2]}.${m[3]}` : null
 }
 
+/**
+ * Environment for the language_server child, which executes the agent's
+ * `run_command` tool headlessly -- nothing can answer a stdin prompt there
+ * (WS21-10: an `npx tsx` blocked forever on "Ok to proceed?").
+ *
+ * `npm_config_yes=false` makes npx/npm exec refuse an unconfirmed install
+ * immediately ("npx canceled due to missing packages and no YES option")
+ * instead of prompting; an explicit `--yes` on the command still overrides
+ * it. That keeps the hang fixed without silently fetching and running a
+ * registry package the agent merely typo'd. `CI` is deliberately NOT set: it
+ * changes project tooling (e.g. Playwright's `reuseExistingServer`).
+ *
+ * Only applies to a language server Kleron spawns itself; an attached
+ * IDE-owned server keeps its own environment.
+ */
+export function headlessCommandEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return {
+    ...base,
+    npm_config_yes: 'false',
+    DEBIAN_FRONTEND: 'noninteractive'
+  }
+}
+
 export interface AntigravityEndpoint {
   httpsPort: number
   csrf: string
@@ -869,7 +892,8 @@ export class AntigravityServerManager {
       const child = spawn(binary, args, {
         stdio: ['ignore', 'ignore', 'pipe'],
         detached: false,
-        windowsHide: true
+        windowsHide: true,
+        env: headlessCommandEnv(process.env)
       })
 
       let stderrBuf = ''
