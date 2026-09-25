@@ -1,5 +1,6 @@
+import fs from 'fs'
 import path from 'path'
-import chokidar, { type FSWatcher } from 'chokidar'
+import chokidar from 'chokidar'
 import { broadcast } from './windowBroadcast'
 import { createProjectIgnore } from '../util/projectIgnore'
 
@@ -16,6 +17,69 @@ const GIT_RELEVANT_PATTERN = /^\.git[\\/](HEAD|FETCH_HEAD|MERGE_HEAD|REBASE_HEAD
 // (local/remote branches, tags). MERGE_HEAD/etc. change working-tree status but
 // not the set or ordering of commits, so they are status-only.
 const GIT_REFS_PATTERN = /^\.git[\\/](HEAD|refs[\\/])/
+
+// macOS watches each tree with one native recursive fs.watch (FSEvents) instead
+// of chokidar. chokidar v4+ has no FSEvents backend, so on macOS it holds a
+// kqueue descriptor open for every watched file and directory. A mature
+// multi-folder workspace reached 11k descriptors that way (`.git` to depth 3
+// alone takes in every loose object). That starved node-pty, which then closed
+// each new PTY at once, so every shell read EOF and exited 0 with no prompt;
+// git spawns failed too. Linux keeps chokidar: inotify watches cost no
+// descriptors.
+const USE_NATIVE_RECURSIVE_WATCH = process.platform === 'darwin'
+
+interface TreeWatcher {
+  close(): unknown
+}
+
+interface WatchTreeOptions {
+  ignored?: (absPath: string) => boolean
+  depth?: number
+  stabilityThreshold: number
+  pollInterval: number
+}
+
+/** Watch `dir` recursively, reporting each changed absolute path. */
+function watchTree(
+  dir: string,
+  opts: WatchTreeOptions,
+  onChange: (absPath: string) => void,
+  onError: (err: Error) => void
+): TreeWatcher | null {
+  if (!USE_NATIVE_RECURSIVE_WATCH) {
+    const watcher = chokidar.watch(dir, {
+      ignored: opts.ignored,
+      ignoreInitial: true,
+      persistent: true,
+      depth: opts.depth,
+      awaitWriteFinish: {
+        stabilityThreshold: opts.stabilityThreshold,
+        pollInterval: opts.pollInterval
+      }
+    })
+    watcher.on('all', (_event, filePath) => onChange(filePath))
+    watcher.on('error', (err) => onError(err as Error))
+    return watcher
+  }
+
+  // FSEvents reports deep paths directly rather than walking to them, so the
+  // ignore predicate filters events instead of pruning the walk. No depth limit
+  // is needed: one stream covers the tree at no per-file cost. The callers'
+  // 150ms debounce stands in for chokidar's awaitWriteFinish.
+  try {
+    const watcher = fs.watch(dir, { recursive: true, persistent: true }, (_event, filename) => {
+      const absPath = filename ? path.join(dir, filename.toString()) : dir
+      if (opts.ignored?.(absPath)) return
+      onChange(absPath)
+    })
+    watcher.on('error', onError)
+    return watcher
+  } catch (err) {
+    // fs.watch throws synchronously for a missing dir (e.g. a root with no .git).
+    onError(err as Error)
+    return null
+  }
+}
 
 /** What a `git:changed` event invalidates. */
 export interface GitChangedPayload {
@@ -35,14 +99,20 @@ export interface GitChangedPayload {
  */
 interface RootWatch {
   root: string
-  watcher: FSWatcher | null
-  gitWatcher: FSWatcher | null
+  watcher: TreeWatcher | null
+  gitWatcher: TreeWatcher | null
   fsPendingDirs: Set<string>
   fsDebounceTimer: ReturnType<typeof setTimeout> | null
   gitDebounceTimer: ReturnType<typeof setTimeout> | null
   // Coalesced flags for this root's next debounced git:changed emission.
   pendingRefs: boolean
   pendingStatus: boolean
+}
+
+function logWatcherError(kind: 'File' | 'Git', err: Error): void {
+  const code = (err as NodeJS.ErrnoException).code
+  if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EPERM') return
+  console.error(`[FileWatcherService] ${kind} watcher error:`, err)
 }
 
 export class FileWatcherService {
@@ -123,58 +193,45 @@ export class FileWatcherService {
     // chokidar hands the function absolute paths (we watch an absolute path), which
     // is exactly what `ignores` expects. The predicate is per-root (WS19-10).
     const projectIgnore = createProjectIgnore(entry.root)
-    entry.watcher = chokidar.watch(entry.root, {
-      ignored: (candidate: string) => projectIgnore.ignores(candidate),
-      ignoreInitial: true,
-      persistent: true,
-      awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 50 },
-      depth: undefined
-    })
-
-    entry.watcher.on('all', (_event, filePath) => {
-      entry.fsPendingDirs.add(path.dirname(filePath))
-      if (entry.fsDebounceTimer) clearTimeout(entry.fsDebounceTimer)
-      entry.fsDebounceTimer = setTimeout(() => {
-        for (const dir of entry.fsPendingDirs) {
-          broadcast('fs:changed', { dir, root: entry.root })
-        }
-        entry.fsPendingDirs.clear()
-        entry.fsDebounceTimer = null
-        // Working-tree edits change git status, never the commit graph.
-        this.emitGitChanged(entry, { status: true })
-      }, 150)
-    })
-
-    entry.watcher.on('error', (err) => {
-      const code = (err as NodeJS.ErrnoException).code
-      if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EPERM') return
-      console.error('[FileWatcherService] File watcher error:', err)
-    })
+    entry.watcher = watchTree(
+      entry.root,
+      {
+        ignored: (candidate: string) => projectIgnore.ignores(candidate),
+        stabilityThreshold: 100,
+        pollInterval: 50
+      },
+      (filePath) => {
+        entry.fsPendingDirs.add(path.dirname(filePath))
+        if (entry.fsDebounceTimer) clearTimeout(entry.fsDebounceTimer)
+        entry.fsDebounceTimer = setTimeout(() => {
+          for (const dir of entry.fsPendingDirs) {
+            broadcast('fs:changed', { dir, root: entry.root })
+          }
+          entry.fsPendingDirs.clear()
+          entry.fsDebounceTimer = null
+          // Working-tree edits change git status, never the commit graph.
+          this.emitGitChanged(entry, { status: true })
+        }, 150)
+      },
+      (err) => logWatcherError('File', err)
+    )
   }
 
   private startGitWatcher(entry: RootWatch): void {
     const gitDir = path.join(entry.root, '.git')
 
-    entry.gitWatcher = chokidar.watch(gitDir, {
-      ignoreInitial: true,
-      persistent: true,
-      depth: 3,
-      awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 25 }
-    })
-
-    entry.gitWatcher.on('all', (_event, filePath) => {
-      const relative = path.relative(entry.root, filePath).replace(/\\/g, '/')
-      if (!GIT_RELEVANT_PATTERN.test(relative)) return
-      // HEAD/refs moves invalidate the graph; index/MERGE_HEAD/etc. are
-      // status-only. A commit moves HEAD, so refs implies status too.
-      this.emitGitChanged(entry, { refs: GIT_REFS_PATTERN.test(relative), status: true })
-    })
-
-    entry.gitWatcher.on('error', (err) => {
-      const code = (err as NodeJS.ErrnoException).code
-      if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EPERM') return
-      console.error('[FileWatcherService] Git watcher error:', err)
-    })
+    entry.gitWatcher = watchTree(
+      gitDir,
+      { depth: 3, stabilityThreshold: 50, pollInterval: 25 },
+      (filePath) => {
+        const relative = path.relative(entry.root, filePath).replace(/\\/g, '/')
+        if (!GIT_RELEVANT_PATTERN.test(relative)) return
+        // HEAD/refs moves invalidate the graph; index/MERGE_HEAD/etc. are
+        // status-only. A commit moves HEAD, so refs implies status too.
+        this.emitGitChanged(entry, { refs: GIT_REFS_PATTERN.test(relative), status: true })
+      },
+      (err) => logWatcherError('Git', err)
+    )
   }
 
   private startGitPolling(): void {
