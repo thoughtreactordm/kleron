@@ -81,6 +81,17 @@ describe('buildAntigravitySystemPrompt', () => {
     expect(prompt).toContain('kleron-abc12345')
   })
 
+  it('warns against tool substitution when an MCP bridge is attached', () => {
+    const prompt = buildAntigravitySystemPrompt(baseOptions({ mcpServerName: 'kleron-abc12345' }))
+    expect(prompt).toContain('Never substitute a different tool')
+    expect(prompt).toContain('invoke_subagent')
+  })
+
+  it('omits tool substitution warning when mcpServerName is undefined', () => {
+    const prompt = buildAntigravitySystemPrompt(baseOptions({ mcpServerName: undefined }))
+    expect(prompt).not.toContain('Never substitute a different tool')
+  })
+
   it('omits the delegator steer when the delegator is disabled, even with an MCP bridge', () => {
     const prompt = buildAntigravitySystemPrompt(
       baseOptions({ mcpServerName: 'kleron-abc12345', delegatorEnabled: false })

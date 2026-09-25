@@ -112,7 +112,9 @@ export function buildAntigravitySystemPrompt(
         '\n' +
         `The MCP tool group named "${opts.mcpServerName}" is Kleron's own bridge - use those tools ` +
         `when the user's request calls for managing this project's kanban board, wiki, or other ` +
-        `Kleron-specific project state.`
+        `Kleron-specific project state.` +
+        '\n' +
+        'If a Kleron tool you need does not appear in your tool list, say so plainly and ask the user to resend their message. Never substitute a different tool for it: do not use invoke_subagent, grep or shell commands in place of kleron_delegate or another Kleron tool, and never claim a substitute does the same thing.'
     )
 
     if (opts.delegatorEnabled && opts.delegatorAssertiveness !== 'suggest') {
