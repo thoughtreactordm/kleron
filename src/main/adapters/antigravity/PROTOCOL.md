@@ -303,6 +303,117 @@ UNCHANGED -- the model's own turn really is over at that `PLANNER_RESPONSE`,
   is silently skipped (`run()`'s cursor is the trajectory length at send
   time), an accepted v1 gap.
 
+## Live probe battery — `[LIVE 2026-09-25]`
+
+Measured with the harness in `__live__/` (`npm run probe:cascade`, see
+WS21-14), against a Kleron-owned standalone hub on Windows, model
+`gemini-3.8-flash-high`. Two independently written harnesses agreed on every
+row they both ran.
+
+**MCP attachment timing.**
+- The language server connects to a turn's MCP servers about **14 ms** after
+  `SendUserCascadeMessage` (`server/discover`, `initialize`,
+  `notifications/initialized`, `tools/list`). The first `PLANNER_RESPONSE`
+  step appears about **2.1 s** later.
+- Turn-1 MCP use does happen. With no "reply NO_TOOL if unavailable" escape
+  hatch and MCP calls auto-allowed, the model called the probe tool on turn 1,
+  after `list_dir`/`view_file` calls spent finding it. With the escape hatch it
+  answered NO_TOOL on turns 1 and 2 with no tool calls at all. These runs
+  cannot tell whether `call_mcp_tool` is absent from the first generator
+  invocation or merely unnoticed, so the chats that fell back to grep on turn 1
+  (2026-09-24) remain explained only in part.
+- **Handshake then cancel is a free warm-up:** send, wait for the MCP server's
+  first request (~110 ms), `CancelCascadeInvocation`. The cancelled turn leaves
+  only the `USER_INPUT` step (no model generation), and the next turn calls
+  `call_mcp_tool` directly.
+- Under `'ask'`, MCP tool calls park for permission like `run_command`. A
+  handler that denies everything also blocks MCP calls.
+- **A new server name on an existing cascade has the same one-turn lag (A4,
+  one run).** Turn 1 attached server A and called its tool. Turn 2, after
+  `LoadTrajectory`, attached only a differently named server B. The server
+  connected to B within 16 ms (`initialize`, `tools/list`), and the model's
+  first action was `call_mcp_tool`, yet no `tools/call` ever reached B or A.
+  The model then searched the filesystem and stalled at the 90 s watchdog.
+  Kleron issues a fresh server name per session, so a resumed chat after an
+  app restart is in this position: a warm-up must run on the first turn of
+  every Kleron session, not only for new cascades.
+- **Reusing a server name keeps the connection (A5).** Turn 2 with the same
+  server name sent no new `initialize`; the model called the tool directly.
+- **No cross-talk between concurrent cascades (A6).** Two cascades with
+  distinct server names each reached only their own server.
+- **Auth carrier (A7):** Antigravity sends the token both as `?token=` and as
+  `Authorization: Bearer`, over POST plus a GET event stream
+  (`User-Agent: Go-http-client/1.1`).
+
+**More `[LIVE 2026-09-25]` findings (battery run 2).**
+- **Appended system prompt holds on every turn (H1):** a canary instruction
+  was obeyed on turns 1, 2 and 3.
+- **Background:** a quoted launch banner in ordinary `run_command` output
+  (`type notes.txt`) still emits `background_task_started` (D2, the known ghost
+  gap). A `schedule` timer wakes the cascade with a server-side
+  `CORTEX_STEP_TYPE_SYSTEM_MESSAGE` and a new `PLANNER_RESPONSE`, no client
+  send (D3). D1 was inconclusive: the model waited for the command instead of
+  backgrounding it.
+- **Interactions (E1, E3):** under `'ask'` only the `askQuestion` and
+  `permission` kinds fired. Deleting a file went through `run_command`
+  (`Remove-Item`); Cascade has no separate delete tool. Under `'deny-all'` no
+  interaction reaches the handler: commands are denied and `ask_question` is
+  cancelled server-side.
+- **Native subagents (G1, G2):** `invoke_subagent` is a typed
+  `CORTEX_STEP_TYPE_INVOKE_SUBAGENT` step, and the child's report arrives as a
+  typed `CORTEX_STEP_TYPE_SYSTEM_MESSAGE`. A child's `run_command` raises its
+  permission prompt in the CHILD cascade, which the parent's interaction
+  handler never sees: it times out and the command is denied. So a subagent
+  cannot bypass the parent's command policy, but its commands also can never
+  be approved from Kleron.
+- **Cancel (F1):** the running `run_command` step goes to
+  `CORTEX_STEP_STATUS_CANCELED`. If the protocol's consume loop is still
+  running (cancel without aborting it), its stall watchdog nudges the cascade
+  and the model resumes, re-running the command. Always abort the consumer with
+  the cancel.
+- **Missing cascade (F2):** `LoadTrajectory` on an unknown id is HTTP 500
+  "trajectory … not found"; `ensureCascade`'s fall back to `StartCascade`
+  covers it.
+- **Stalls (C1):** two open-ended edit runs (107 s, 177 s) finished without the
+  90 s stall that ended 5 of 21 delegate jobs the same night, so the stall has
+  not been reproduced outside the delegate runner.
+
+**Tracked workspaces.**
+- The server tracks at most **10** workspaces per process. The 11th
+  `AddTrackedWorkspace` returns HTTP 429 `resource_exhausted: too many tracked
+  workspaces`, and it does not recover with time.
+- `RemoveTrackedWorkspace` takes the same body as `AddTrackedWorkspace`
+  (`{ workspace: <forward-slash path> }`) and frees a slot.
+  `GetWorkspaceInfos {}` lists what is tracked
+  (`workspaceInfos[].workspaceUri`) plus `homeDirPath`.
+- The client now untracks folders that no longer exist, once per server
+  incarnation and again on a 429 before one retry
+  (`AntigravityCascadeClient.sweepStaleWorkspaces`).
+
+**Native file writes are fenced by the HOME directory, not the workspace.**
+- Under `'ask'`, `write_to_file` and `replace_file_content` to any path under
+  the user's home directory land with **no permission prompt**, even outside
+  the tracked workspace. A relative path is rejected ("must be an absolute
+  path"), so the model resolves it and writes anyway.
+- Paths outside home (another drive, or `C:\Users\Public`) park for a
+  `permission` interaction, `permission.resource.target` = the path.
+- The write executes before its `tool_call` is visible to the client:
+  cancelling on the announcement never beat it (3/3). So the delegate runner
+  detects the first write outside the project root, cancels, and **reverts**
+  it from the step's own diff, only when the file still matches what the
+  delegate wrote (`services/delegate/writeGuard.ts`). Verified live 3/3,
+  created and edited files.
+
+**Dead ends (descriptor-only; do not retry):**
+- `outside_workspace_file_access_policy` (`FILE_ACCESS_POLICY_{ALWAYS_ASK,
+  DENY,NOT_ENFORCED}`) belongs to `AdminControls.AgentControls` /
+  `FetchAdminControlsResponse`, which is enterprise admin control fetched from
+  Google. `overrideOutsideWorkspaceFileAccessPolicy` is a Go method, not a wire
+  field. Injecting either at `toolConfig`, `plannerConfig` or `cascadeConfig` is
+  silently ignored.
+- `disable_tool_call_execution_outside_workspace` is field 26 of `TeamConfig`,
+  a cloud team setting, so it cannot be set by a client either.
+
 ## Not ported here
 
 The old stateless `GetModelResponse` text-loop transport (prompt-embedded

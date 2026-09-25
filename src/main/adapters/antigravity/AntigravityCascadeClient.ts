@@ -628,7 +628,10 @@ export class AntigravityCascadeClient {
   /**
    * Untrack every workspace whose folder no longer exists on disk (removed
    * worktrees, cleaned-up scratch dirs). Never touches a folder that still
-   * exists, since a live session may be using it. Returns the paths removed.
+   * exists, since a live session may be using it. A path that is only
+   * temporarily unreachable (a network share, an unmounted drive) reads as
+   * gone and is untracked too; the next session on it simply re-adds it.
+   * Returns the paths removed.
    */
   async sweepStaleWorkspaces(
     timeoutMs = ADD_TRACKED_WORKSPACE_TIMEOUT_MS,
