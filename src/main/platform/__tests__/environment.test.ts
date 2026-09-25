@@ -136,18 +136,34 @@ describe('platform/environment', () => {
     expect(mockedExec).toHaveBeenCalledTimes(2)
   })
 
-  it('returns null when the probe throws or omits the marker', () => {
+  it('reads the marker from a probe that exits non-zero', () => {
     setPlatform('linux')
     process.env.SHELL = makeShellFile(tmpDir, 'zsh')
+    mockedExec.mockImplementation(() => {
+      throw Object.assign(new Error('Command failed'), { stdout: 'noise\n__PATH__:/opt/bin' })
+    })
+
+    expect(resolveLoginShellPATH()).toBe('/opt/bin')
+  })
+
+  it('falls back to the inherited PATH, and caches it, when the probe fails', () => {
+    setPlatform('linux')
+    process.env.SHELL = makeShellFile(tmpDir, 'zsh')
+    const originalPath = process.env.PATH
+    process.env.PATH = '/usr/bin:/bin'
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     mockedExec.mockImplementation(() => {
       throw new Error('shell timed out')
     })
-    expect(resolveLoginShellPATH()).toBeNull()
+    expect(resolveLoginShellPATH()?.startsWith('/usr/bin:/bin')).toBe(true)
+    expect(resolveLoginShellPATH()?.startsWith('/usr/bin:/bin')).toBe(true)
+    expect(mockedExec).toHaveBeenCalledTimes(1)
 
     clearLoginShellPATHCache()
     mockedExec.mockReset()
     mockedExec.mockReturnValue('no marker here\n' as never)
-    expect(resolveLoginShellPATH()).toBeNull()
+    expect(resolveLoginShellPATH()?.startsWith('/usr/bin:/bin')).toBe(true)
+    process.env.PATH = originalPath
   })
 })
