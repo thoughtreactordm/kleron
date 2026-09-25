@@ -10,9 +10,9 @@ Kleron is an Electron desktop **agentic command center** — a panel-based works
 
 - **App shell**: Electron 39 via `electron-vite` (v5)
 - **UI framework**: Vue 3 (standard SPA in renderer — not the Nuxt meta-framework)
-- **Component library**: `@nuxt/ui` v4.6 (used standalone in Vue 3)
+- **Component library**: `@nuxt/ui` v4.10 (used standalone in Vue 3)
 - **Styling**: Tailwind CSS v4.2
-- **Panel system**: Dockview v5 (`dockview-core` + `dockview-vue`)
+- **Panel system**: Dockview v6 (`dockview-core` + `dockview-vue`)
 - **Code editor**: CodeMirror 6 (in EditorPanel — tabbed, with diff mode and LSP-backed IntelliSense)
 - **Syntax highlighting**: Shiki v4 (inline previews in chat/explorer)
 - **Terminal**: xterm.js 5 + node-pty
@@ -72,7 +72,7 @@ src/
 - **Never use `file:///` URIs, absolute local filesystem paths, or URL-encoded characters (e.g. `%20`)**.
 - Kleron's chat markdown parser natively intercepts workspace-relative file paths and renders them as interactive, clickable `.chat-file-ref` preview/editor pills. `file:///` URIs break or bypass this parser.
 
-### Settings & Theming (established Phase 2.75)
+### Settings &amp; Theming (established Phase 2.75)
 
 - **Settings consumer**: `useSettingsStore` (Pinia) in renderer — `useSettings` and `useEditorSettings` are deleted.
 - **Settings source of truth**: `src/shared/settings/schema.ts` — every new settings key goes here first.
@@ -88,16 +88,16 @@ src/
 
 ## Milestones
 
-- **M1 — The Pivot** _(complete)_ — Panel system (Dockview), chat promotion, MarkdownPanel, EditorPanel, external editor integration, view/builder cleanup
-- **M2 — Context-Aware** _(complete)_ — Context cards, drag-to-chat, preview panel extraction, insights panel, picker → chat
-- **M2.5 — QoL Polish** _(complete)_ — Command palette expansion, keyboard shortcut audit, settings cleanup aligned with panel flows
-- **M3 — Upgraded Chat** _(complete)_ — SQLite persistence, multi-chat sidebar, diff cards, plan cards, skill suggestions, permission prompts, context card improvements, usage HUD, AgentsPanel (replacing Timeline)
-- **Speech I/O** _(complete)_ — Piper TTS (Phase 1, bundled binary) + Whisper STT (Phase 2, GGML model on-demand)
-- **MX — CLI Transport** _(complete)_ — Persistent `--input-format stream-json` Claude sessions replacing one-shot `-p` invocations
-- **0.9 — Project Management Layer** _(active)_ — Wiki panel (Obsidian-compat), kanban panel, `/task` commands, git-tracked project management, agent orchestration.
-- **1.0 RC — Self-Contained & Shippable** _(planned)_ — All core panels stable, PM layer functional, no critical gaps
+- **M1 — The Pivot** *(complete)* — Panel system (Dockview), chat promotion, MarkdownPanel, EditorPanel, external editor integration, view/builder cleanup
+- **M2 — Context-Aware** *(complete)* — Context cards, drag-to-chat, preview panel extraction, insights panel, picker → chat
+- **M2.5 — QoL Polish** *(complete)* — Command palette expansion, keyboard shortcut audit, settings cleanup aligned with panel flows
+- **M3 — Upgraded Chat** *(complete)* — SQLite persistence, multi-chat sidebar, diff cards, plan cards, skill suggestions, permission prompts, context card improvements, usage HUD, AgentsPanel (replacing Timeline)
+- **Speech I/O** *(complete)* — Piper TTS (Phase 1, bundled binary) + Whisper STT (Phase 2, GGML model on-demand)
+- **MX — CLI Transport** *(complete)* — Persistent `--input-format stream-json` Claude sessions replacing one-shot `-p` invocations
+- **0.9 — Project Management Layer** *(active)* — Wiki panel (Obsidian-compat), kanban panel, `/task` commands, git-tracked project management, agent orchestration.
+- **1.0 RC — Self-Contained &amp; Shippable** *(planned)* — All core panels stable, PM layer functional, no critical gaps
 
-The milestone names above predate the app's version numbers. For what ships in which release, see **Versioning & Branches** below.
+The milestone names above predate the app's version numbers. For what ships in which release, see **Versioning &amp; Branches** below.
 
 **Standing policy (from M2.5 onward):** every milestone ships its own command palette entries, shortcut bindings, and settings keys alongside each feature — not deferred to a polish pass.
 
@@ -119,7 +119,7 @@ The milestone names above predate the app's version numbers. For what ships in w
 - After parallel merges, run a full `npm run lint && npm run typecheck` before declaring done.
 - When analyzing cards for parallelization, check for file overlap in: IPC handler registrations (`src/main/ipc/`), shared types (`src/shared/`), settings schema, and preload bridge — serialize cards that touch the same files.
 
-## Versioning & Branches
+## Versioning &amp; Branches
 
 Kleron follows loose semantic versioning, `MAJOR.MINOR.PATCH`, and is pre-1.0.
 
@@ -139,7 +139,7 @@ Kleron follows loose semantic versioning, `MAJOR.MINOR.PATCH`, and is pre-1.0.
 
 **Current release line** (update as releases ship):
 
-- **0.23.x**: patches. General model updates and additions, delegate and routing work, WS21 Cascade follow-ups. Integration branch: `model-delegate-updates`.
+- **0.23.x**: patches. General model updates and additions, delegate and routing work, WS21 Cascade follow-ups.
 - **0.24.x**: multiplatform work (WS22) and user-experience modes (WS24).
 - **Toward 1.0**: an Ouro loop-builder pass tied into the router and delegates (or removing Ouro), then menu and keyboard-shortcut polish.
 - **Later**: theming and UI-scale refactor (accessibility, contrast).
@@ -147,8 +147,9 @@ Kleron follows loose semantic versioning, `MAJOR.MINOR.PATCH`, and is pre-1.0.
 ## Workflow
 
 - Commit after each logical unit using Conventional Commits (`type(scope): description`).
-- Target the release's integration branch with PRs, and follow **Versioning & Branches** for version bumps.
+- Target the release's integration branch with PRs, and follow **Versioning &amp; Branches** for version bumps.
 - Run `npm run lint && npm run typecheck` before declaring any phase complete.
 - Frontload UI and TypeScript data shapes before dispatching agents on implementation tasks.
 - Prefer incremental, reviewable changes — no sweeping refactors outside of scope.
 - Each milestone should be self-contained and functional before moving to the next.
+
