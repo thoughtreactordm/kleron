@@ -400,7 +400,33 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     }
   })
 
-  term.onExit(({ exitCode }) => {
+  const spawnedAt = Date.now()
+  term.onExit(({ exitCode, signal }) => {
+    // Without this a shell that dies on launch leaves a blank pane: nothing
+    // printed, no error thrown. Say how it ended, and when it ended at once,
+    // add the spawn-helper state — the usual culprit on macOS, where the kernel
+    // kills a helper it will not run before the shell ever starts.
+    const how = signal ? `signal ${signal}` : `code ${exitCode}`
+    const immediate = Date.now() - spawnedAt < 2000 && (signal || exitCode !== 0)
+    const helperStatus = immediate ? getNodePtySpawnHelperStatus() : null
+    if (immediate) {
+      console.error(
+        `[terminal:spawn] tabId="${opts.id}" shell="${shell}" exited on launch (${how})` +
+          (helperStatus ? `; ${helperStatus}` : '')
+      )
+    }
+    // Plain shells only: agent tabs' output feeds stdout parsers.
+    if (!opts.agentId) {
+      _sendTerminalData(
+        opts.id,
+        [
+          `\r\n\x1b[2m[process exited with ${how}]\x1b[0m`,
+          ...(immediate ? [`Shell: ${shell} ${spawnArgs.join(' ')}`] : []),
+          ...(helperStatus ? [helperStatus] : [])
+        ].join('\r\n') + '\r\n'
+      )
+    }
+    _flushTerminalData()
     ptyRegistry.delete(opts.id)
     if (opts.agentId) {
       streamParserService.detach(opts.id)
