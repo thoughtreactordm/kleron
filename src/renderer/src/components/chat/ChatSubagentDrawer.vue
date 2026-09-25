@@ -13,16 +13,42 @@
     >
       <!-- Tabs only earn their space once there is a choice to make. -->
       <UTabs
-        v-if="tabItems.length > 1"
+        v-if="availableTasks.length > 1"
         :model-value="taskId ?? undefined"
         :items="tabItems"
         :content="false"
         variant="pill"
         size="xs"
         class="border-b border-default px-2 pt-2"
-        :ui="{ list: 'overflow-x-auto' }"
+        :ui="{
+          list: 'overflow-x-auto flex-nowrap',
+          trigger: 'shrink-0 max-w-48',
+          label: 'truncate'
+        }"
         @update:model-value="$emit('select', String($event))"
-      />
+      >
+        <template #default="{ item }">
+          <UTooltip :text="`${item.label} — ${item.detail}`">
+            <span class="truncate">{{ item.label }}</span>
+          </UTooltip>
+        </template>
+
+        <template
+          v-if="historyItems[0].length > 0"
+          #list-trailing
+        >
+          <UDropdownMenu :items="historyItems">
+            <UButton
+              :label="`History (${historyItems[0].length})`"
+              icon="i-lucide-history"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              class="shrink-0"
+            />
+          </UDropdownMenu>
+        </template>
+      </UTabs>
 
       <div class="flex items-start justify-between gap-2 px-3 pt-2.5">
         <SubagentHeaderMeta
@@ -85,6 +111,7 @@ import { computed } from 'vue'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSubagentStatus, subagentTitle } from '@renderer/composables/useSubagentStatus'
+import { splitSubagentTabs, subagentTabDetail } from './subagentTabs'
 import SubagentDetail from './SubagentDetail.vue'
 import SubagentHeaderMeta from './SubagentHeaderMeta.vue'
 import type { BackgroundTask } from '@shared/streamEvents'
@@ -109,12 +136,16 @@ const props = defineProps<{
   availableTasks: BackgroundTask[]
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   select: [taskId: string]
   minimize: []
   popout: []
   close: []
 }>()
+
+function emitSelect(id: string): void {
+  emit('select', id)
+}
 
 const backgroundTasksStore = useBackgroundTasksStore()
 const chatStore = useChatStore()
@@ -122,13 +153,28 @@ const chatStore = useChatStore()
 const task = computed(() => backgroundTasksStore.subagentTask(props.conversationId, props.taskId))
 const steps = computed(() => backgroundTasksStore.subagentSteps(props.conversationId, props.taskId))
 
+const tabSplit = computed(() => splitSubagentTabs(props.availableTasks, props.taskId))
 const tabItems = computed(() =>
-  props.availableTasks.map((t) => ({
+  tabSplit.value.tabs.map((t) => ({
     value: t.id,
     label: subagentTitle(t),
+    detail: subagentTabDetail(t),
     icon: t.status === 'running' ? 'i-lucide-loader-circle' : 'i-lucide-bot'
   }))
 )
+const historyItems = computed(() => [
+  tabSplit.value.history.map((t) => ({
+    label: subagentTitle(t),
+    description: subagentTabDetail(t),
+    icon:
+      t.status === 'failed'
+        ? 'i-lucide-circle-x'
+        : t.status === 'running'
+          ? 'i-lucide-loader-circle'
+          : 'i-lucide-check',
+    onSelect: () => emitSelect(t.id)
+  }))
+])
 
 const { title, role, model, statusLabel, statusColor, isRunning, durationLabel } =
   useSubagentStatus(

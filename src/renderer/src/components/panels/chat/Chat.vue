@@ -1111,6 +1111,7 @@ async function resumeAfterInteraction(text: string): Promise<void> {
 
 async function approvePlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
   if (convIsStreaming.value) return
+  if (!chatStore.isPlanPartLive(effectiveConvId.value, part)) return
   part.status = 'approved'
   // Plain "yes" while the session is still in plan mode just makes the agent
   // re-plan. Release it from plan mode first (verified to execute), then tell
@@ -1124,6 +1125,7 @@ async function approvePlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Pr
 
 async function rejectPlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
   if (convIsStreaming.value) return
+  if (!chatStore.isPlanPartLive(effectiveConvId.value, part)) return
   part.status = 'rejected'
   // Keep the session in plan mode so the agent revises and re-presents a plan
   // rather than executing.

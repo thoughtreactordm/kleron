@@ -90,7 +90,11 @@
       :content="seg.part.content"
       :status="seg.part.status"
       :file-path="seg.part.filePath"
-      :disabled="convIsStreaming || seg.part.status !== 'pending'"
+      :disabled="
+        convIsStreaming ||
+        seg.part.status !== 'pending' ||
+        !chatStore.isPlanPartLive(conversationId, seg.part)
+      "
       @approve="emit('approvePlan', seg.part)"
       @reject="emit('rejectPlan', seg.part)"
       @open-markdown="emit('openPlanMarkdown', seg.part)"

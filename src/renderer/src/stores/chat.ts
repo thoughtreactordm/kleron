@@ -795,6 +795,17 @@ export const useChatStore = defineStore('chat', () => {
     return null
   }
 
+  /**
+   * A plan card can be approved or rejected only while it is the live request:
+   * it sits in the conversation's very last message and that message is the
+   * agent's. Once anything follows it, the card is a read-only record.
+   */
+  function isPlanPartLive(convId: string | null, part: ChatMessagePart): boolean {
+    const msgs = readState(convId).messages
+    const last = msgs[msgs.length - 1]
+    return !!last && last.role === 'agent' && !!last.parts?.includes(part)
+  }
+
   function isStreamingFor(convId: string | null): boolean {
     const s = readState(convId)
     return s.activeTerminalId !== null || s.streamingTurnTerminalId !== null
@@ -3037,6 +3048,7 @@ export const useChatStore = defineStore('chat', () => {
     focusedTasks,
     getMessagesFor,
     lastAgentMessageIdFor,
+    isPlanPartLive,
     isStreamingFor,
     isHydratingFor,
     loadOlderMessages,
@@ -3229,7 +3241,7 @@ async function injectDiffCard(
  * therefore never match, which is why the card fell back to stitching the
  * agent's reasoning text — the "thought spam" that wasn't a real plan.
  */
-function injectPlanPart(
+export function injectPlanPart(
   msg: import('../types').ChatMessage,
   handledLive = false,
   decision?: 'approved' | 'rejected'
@@ -3241,6 +3253,16 @@ function injectPlanPart(
   if (exitIdx === -1) return
 
   const exitPart = msg.parts[exitIdx]
+  // An ExitPlanMode call that errored (e.g. "a blocking interaction is already
+  // awaiting the user") never reached the user. Leave the raw tool call and its
+  // error as the record rather than offering an approval for a dead request.
+  const exitCallId = exitPart.type === 'tool-use' ? exitPart.callId : undefined
+  if (
+    exitCallId &&
+    msg.parts.some((p) => p.type === 'tool-result' && p.callId === exitCallId && p.isError)
+  ) {
+    return
+  }
   const toolInput = exitPart.type === 'tool-use' ? exitPart.toolInput : undefined
   const planFromTool = typeof toolInput?.plan === 'string' ? (toolInput.plan as string).trim() : ''
   const planFilePath =
