@@ -46,10 +46,67 @@ export function getLoginShellPath(): string | null {
   return null
 }
 
+function extractMarkedPATH(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const marker = raw.indexOf('__PATH__:')
+  return marker === -1 ? null : raw.slice(marker + 9).trim() || null
+}
+
+/**
+ * Where agent CLIs usually land when the login-shell probe cannot tell us:
+ * Homebrew, npm/bun/volta globals, Claude's local installer, and every nvm
+ * Node version (newest first). Only directories that exist are returned.
+ */
+function wellKnownBinDirs(): string[] {
+  const home = os.homedir()
+  const dirs = [
+    '/opt/homebrew/bin',
+    '/opt/homebrew/sbin',
+    '/usr/local/bin',
+    path.join(home, '.local', 'bin'),
+    path.join(home, '.claude', 'local'),
+    path.join(home, '.npm-global', 'bin'),
+    path.join(home, '.bun', 'bin'),
+    path.join(home, '.volta', 'bin'),
+    path.join(home, '.cargo', 'bin')
+  ]
+  try {
+    const nvmRoot = path.join(home, '.nvm', 'versions', 'node')
+    const versions = fs
+      .readdirSync(nvmRoot)
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+    dirs.push(...versions.map((v) => path.join(nvmRoot, v, 'bin')))
+  } catch {
+    // No nvm install.
+  }
+  return dirs.filter((dir) => {
+    try {
+      return fs.statSync(dir).isDirectory()
+    } catch {
+      return false
+    }
+  })
+}
+
+function fallbackPATH(): string {
+  const current = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)
+  const extra = wellKnownBinDirs().filter((dir) => !current.includes(dir))
+  return [...current, ...extra].join(path.delimiter)
+}
+
 /**
  * Probes the user's interactive login shell on POSIX (macOS, Linux)
  * to resolve PATH as configured in .zshrc, .bashrc, .profile, etc.
- * Returns null on Windows or if resolution fails. Cached after first successful run.
+ *
+ * A Finder/Dock-launched app has no controlling terminal and a minimal PATH,
+ * and rc files that behave under Terminal.app can exit non-zero or stall
+ * there. So a failed probe still yields a usable PATH: the marker is read
+ * from a failing shell's stdout when present, else the inherited PATH is
+ * extended with well-known install dirs. The result is cached either way —
+ * every caller runs this synchronously, and re-probing on each call would
+ * stall the main process for the full timeout every time.
+ *
+ * Returns null only on Windows or when no login shell can be found.
  */
 export function resolveLoginShellPATH(): string | null {
   if (process.platform === 'win32') return null
@@ -58,21 +115,29 @@ export function resolveLoginShellPATH(): string | null {
   const shellPath = getLoginShellPath()
   if (!shellPath) return null
 
+  let reason = 'probe output had no PATH marker'
   try {
     const raw = execFileSync(shellPath, ['-ilc', 'echo -n "__PATH__:$PATH"'], {
       encoding: 'utf8',
       timeout: 5000,
+      // Never let an interactive rc file wait on input.
+      stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env }
     })
-    const marker = raw.indexOf('__PATH__:')
-    if (marker !== -1) {
-      _cachedLoginPATH = raw.slice(marker + 9).trim()
-      return _cachedLoginPATH
-    }
-  } catch {
-    // Shell timed out or errored — fall back to process.env.PATH
+    _cachedLoginPATH = extractMarkedPATH(raw)
+  } catch (err) {
+    _cachedLoginPATH = extractMarkedPATH((err as { stdout?: unknown }).stdout)
+    reason = err instanceof Error ? err.message : String(err)
   }
-  return null
+
+  if (_cachedLoginPATH === null) {
+    _cachedLoginPATH = fallbackPATH()
+    console.warn(
+      `[platform] login shell PATH probe via ${shellPath} failed (${reason}); ` +
+        `using inherited PATH plus well-known install dirs: ${_cachedLoginPATH}`
+    )
+  }
+  return _cachedLoginPATH
 }
 
 /**
