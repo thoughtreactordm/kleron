@@ -40,6 +40,7 @@ import { isToolRejection, providerErrorPayload } from '../../adapters/http-agent
 import { flattenToolHistory } from '../../adapters/http-agentic/request'
 import { coreMarkerGrammarLines } from '../../adapters/http-agentic/tools/markerVerbTools'
 import { resolveLoginShellPATH } from '../shells'
+import { resolveSpawnTarget } from '../../platform/executable'
 import {
   DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
   DELEGATE_SHELL_ENV,
@@ -510,7 +511,8 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
   return new Promise<DelegateRunResult>((resolve) => {
     let proc: ReturnType<typeof spawn>
     try {
-      proc = spawn(spec.command, spec.args, { env, cwd: spec.cwd })
+      const target = resolveSpawnTarget(spec.command, spec.args)
+      proc = spawn(target.command, target.args, { env, cwd: spec.cwd })
     } catch (err) {
       resolve(
         fail(

@@ -109,9 +109,15 @@ const POSIX_CANDIDATES: ShellCandidate[] = [
   { id: 'sh', label: 'sh', paths: ['/bin/sh', '/usr/bin/sh'], dialect: 'posix' }
 ]
 
+// Windows PowerShell 5.1 has no --version flag: it parses `--version` as a
+// script, fails, and exits 1 — which silently dropped it from the shell list.
+const POWERSHELL_PROBE_ARGS = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', 'exit 0']
+
 function canRun(command: string): boolean {
+  const args =
+    getShellDialect(getShellId(command)) === 'powershell' ? POWERSHELL_PROBE_ARGS : ['--version']
   try {
-    execFileSync(command, ['--version'], { stdio: 'ignore' })
+    execFileSync(command, args, { stdio: 'ignore' })
     return true
   } catch {
     return false

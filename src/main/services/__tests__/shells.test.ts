@@ -9,7 +9,7 @@ import {
 } from '../shells'
 
 // These exercise real shell discovery: listAvailableShells() probes each
-// candidate by spawning it with --version, so a single test can run for
+// candidate by spawning it, so a single test can run for
 // seconds. Under the full suite's parallel load that tips past vitest's 5s
 // default and fails on duration alone — the assertions still hold. Give the
 // file room rather than trading away the real-binary coverage.
@@ -34,14 +34,18 @@ describe('shells service', () => {
       }
     })
 
-    it('resolveShell resolves bare "pwsh" to an existing absolute path on Windows', () => {
-      const resolved = resolveShell('pwsh')
-      expect(resolved.id).toBe('pwsh')
-      expect(resolved.dialect).toBe('powershell')
-      expect(path.isAbsolute(resolved.path)).toBe(true)
-      expect(resolved.path.toLowerCase()).toContain('pwsh.exe')
-      expect(fs.existsSync(resolved.path)).toBe(true)
-    })
+    // PowerShell 7 is an optional install; only Windows PowerShell ships with the OS.
+    it.skipIf(!resolveExecutable('pwsh'))(
+      'resolveShell resolves bare "pwsh" to an existing absolute path on Windows',
+      () => {
+        const resolved = resolveShell('pwsh')
+        expect(resolved.id).toBe('pwsh')
+        expect(resolved.dialect).toBe('powershell')
+        expect(path.isAbsolute(resolved.path)).toBe(true)
+        expect(resolved.path.toLowerCase()).toContain('pwsh.exe')
+        expect(fs.existsSync(resolved.path)).toBe(true)
+      }
+    )
 
     it('resolveShell resolves bare "powershell" to an existing absolute path on Windows', () => {
       const resolved = resolveShell('powershell')

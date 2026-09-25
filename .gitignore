@@ -47,3 +47,6 @@ resources/whisper/
 /test-media/*
 # Agent worktrees
 .claude/worktrees/
+
+# electron-vite temp bundle of electron.vite.config.ts, left behind if a dev start is interrupted
+electron.vite.config.*.mjs
