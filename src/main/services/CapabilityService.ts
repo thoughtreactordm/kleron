@@ -2,7 +2,7 @@ import { execFile } from 'child_process'
 import { promisify } from 'util'
 
 import { resolveLoginShellPATH } from './shells'
-import { resolveSpawnTarget } from '../platform/executable'
+import { resolveExecutable, resolveSpawnTarget } from '../platform/executable'
 import { resolvePiperBinary } from './speech/piperPaths'
 import { resolveWhisperBinary } from './speech/whisperPaths'
 import type { CapabilityId, CapabilityMap, CapabilityResult } from '@shared/capabilities'
@@ -32,6 +32,9 @@ const CODEX_CMD = process.platform === 'win32' ? 'codex.cmd' : 'codex'
 async function probeCli(command: string, args: string[] = ['--version']): Promise<boolean> {
   // GUI-launched Electron does not inherit the user's shell PATH — resolve it.
   const loginPath = resolveLoginShellPATH() ?? process.env.PATH
+  // Node throws EINVAL for any `.cmd` spawn before checking it exists, so an
+  // uninstalled `codex.cmd` never produced ENOENT and always read as present.
+  if (!resolveExecutable(command, { pathEnv: loginPath })) return false
   try {
     const target = resolveSpawnTarget(command, args)
     await execFileAsync(target.command, target.args, {

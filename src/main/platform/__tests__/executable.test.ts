@@ -231,6 +231,22 @@ describe('platform/executable', () => {
     }
   })
 
+  it('prefers a PATHEXT match over an extensionless npm POSIX script', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-pathext-test-'))
+    fs.writeFileSync(path.join(tmpDir, 'mocknpmcli'), '#!/bin/sh\n')
+    fs.writeFileSync(path.join(tmpDir, 'mocknpmcli.cmd'), '@echo off\r\n')
+
+    try {
+      const resolved = resolveWindowsExecutable('mocknpmcli', {
+        pathEnv: tmpDir,
+        pathExt: '.COM;.EXE;.BAT;.CMD'
+      })
+      expect(path.resolve(resolved!)).toBe(path.resolve(path.join(tmpDir, 'mocknpmcli.cmd')))
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+  })
+
   it("unwraps Cursor's agent.cmd into the latest version's node + index.js on Windows", () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-cursor-test-'))
     const shim = path.join(tmpDir, 'agent.cmd')

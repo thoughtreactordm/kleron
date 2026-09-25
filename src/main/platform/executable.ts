@@ -87,7 +87,10 @@ export function resolveWindowsExecutable(
     .filter(Boolean)
 
   const hasExt = Boolean(path.extname(trimmed))
-  const extensionsToTry = hasExt ? [''] : ['', ...pathExts]
+  // PATHEXT matches win over an extensionless file: npm installs a POSIX shell
+  // script named `codex` beside `codex.cmd`, and Windows cannot execute it.
+  const extensionsToTry = hasExt ? [''] : [...pathExts, '']
+  const hasPathExt = (file: string): boolean => pathExts.includes(path.extname(file).toLowerCase())
 
   const resolveAndCache = (result: string | null): string | null => {
     const finalResult = applyRealpath(result ? path.normalize(result) : null, options?.realpath)
@@ -133,7 +136,10 @@ export function resolveWindowsExecutable(
         .split(/\r?\n/)
         .map((l) => l.trim())
         .filter(Boolean)
-      for (const line of lines) {
+      const ordered = hasExt
+        ? lines
+        : [...lines.filter(hasPathExt), ...lines.filter((l) => !hasPathExt(l))]
+      for (const line of ordered) {
         if (isRegularFile(line)) {
           return resolveAndCache(line)
         }
