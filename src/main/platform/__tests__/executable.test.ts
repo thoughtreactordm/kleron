@@ -8,7 +8,8 @@ import {
   resolveWindowsExecutable,
   resolvePosixExecutable,
   canRunExecutable,
-  clearExecutableCache
+  clearExecutableCache,
+  resolveSpawnTarget
 } from '../executable'
 
 describe('platform/executable', () => {
@@ -202,6 +203,80 @@ describe('platform/executable', () => {
   it('returns null for non-existent commands', () => {
     const nonexistent = resolveExecutable('definitely-nonexistent-command-xyz-987')
     expect(nonexistent).toBeNull()
+  })
+
+  it('unwraps npm .cmd shims into node + script on Windows, passes through elsewhere', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-shim-test-'))
+    const scriptRel = path.join('node_modules', '@openai', 'codex', 'bin', 'codex.js')
+    const shim = path.join(tmpDir, 'codex.cmd')
+    fs.mkdirSync(path.dirname(path.join(tmpDir, scriptRel)), { recursive: true })
+    fs.writeFileSync(path.join(tmpDir, scriptRel), '')
+    fs.writeFileSync(
+      shim,
+      `@ECHO off\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n`
+    )
+    fs.writeFileSync(path.join(tmpDir, 'node.exe'), '')
+
+    try {
+      const args = ['exec', '-c', 'model_reasoning_effort="high"', '-']
+      const target = resolveSpawnTarget(shim, args)
+      if (process.platform === 'win32') {
+        expect(target.command).toBe(path.join(tmpDir, 'node.exe'))
+        expect(target.args).toEqual([path.join(tmpDir, scriptRel), ...args])
+      } else {
+        expect(target).toEqual({ command: shim, args })
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+  })
+
+  it('prefers a PATHEXT match over an extensionless npm POSIX script', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-pathext-test-'))
+    fs.writeFileSync(path.join(tmpDir, 'mocknpmcli'), '#!/bin/sh\n')
+    fs.writeFileSync(path.join(tmpDir, 'mocknpmcli.cmd'), '@echo off\r\n')
+
+    try {
+      const resolved = resolveWindowsExecutable('mocknpmcli', {
+        pathEnv: tmpDir,
+        pathExt: '.COM;.EXE;.BAT;.CMD'
+      })
+      expect(path.resolve(resolved!)).toBe(path.resolve(path.join(tmpDir, 'mocknpmcli.cmd')))
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+  })
+
+  it("unwraps Cursor's agent.cmd into the latest version's node + index.js on Windows", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-cursor-test-'))
+    const shim = path.join(tmpDir, 'agent.cmd')
+    fs.writeFileSync(
+      shim,
+      `@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\\cursor-agent.ps1" %*\r\n`
+    )
+    const versions = ['2026.9.2-aaaaaaa', '2026.09.23-01-02-03-bbbbbbb', '2026.09.23-ccccccc']
+    for (const v of versions) {
+      const versionDir = path.join(tmpDir, 'versions', v)
+      fs.mkdirSync(versionDir, { recursive: true })
+      fs.writeFileSync(path.join(versionDir, 'node.exe'), '')
+      fs.writeFileSync(path.join(versionDir, 'index.js'), '')
+    }
+    // A newer version missing its payload (mid-update) must be skipped.
+    fs.mkdirSync(path.join(tmpDir, 'versions', '2026.10.01-ddddddd'), { recursive: true })
+
+    try {
+      const args = ['-p', 'say "hi"', '--output-format', 'stream-json']
+      const target = resolveSpawnTarget(shim, args)
+      if (process.platform === 'win32') {
+        const latest = path.join(tmpDir, 'versions', '2026.09.23-01-02-03-bbbbbbb')
+        expect(target.command).toBe(path.join(latest, 'node.exe'))
+        expect(target.args).toEqual([path.join(latest, 'index.js'), ...args])
+      } else {
+        expect(target).toEqual({ command: shim, args })
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
   })
 
   it('resolves standard host OS binaries when running in native environment', () => {

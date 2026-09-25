@@ -87,7 +87,10 @@ export function resolveWindowsExecutable(
     .filter(Boolean)
 
   const hasExt = Boolean(path.extname(trimmed))
-  const extensionsToTry = hasExt ? [''] : ['', ...pathExts]
+  // PATHEXT matches win over an extensionless file: npm installs a POSIX shell
+  // script named `codex` beside `codex.cmd`, and Windows cannot execute it.
+  const extensionsToTry = hasExt ? [''] : [...pathExts, '']
+  const hasPathExt = (file: string): boolean => pathExts.includes(path.extname(file).toLowerCase())
 
   const resolveAndCache = (result: string | null): string | null => {
     const finalResult = applyRealpath(result ? path.normalize(result) : null, options?.realpath)
@@ -133,7 +136,10 @@ export function resolveWindowsExecutable(
         .split(/\r?\n/)
         .map((l) => l.trim())
         .filter(Boolean)
-      for (const line of lines) {
+      const ordered = hasExt
+        ? lines
+        : [...lines.filter(hasPathExt), ...lines.filter((l) => !hasPathExt(l))]
+      for (const line of ordered) {
         if (isRegularFile(line)) {
           return resolveAndCache(line)
         }
@@ -254,6 +260,86 @@ export function resolveRealExecutable(
   options?: Omit<ResolveExecutableOptions, 'realpath'>
 ): string | null {
   return resolveExecutable(command, { ...options, realpath: true })
+}
+
+export interface SpawnTarget {
+  command: string
+  args: string[]
+}
+
+// Cursor's `agent.cmd` hops through powershell into cursor-agent.ps1, which runs
+// `versions\<latest>\node.exe index.js`. Version dirs are `YYYY.MM.DD-commit`,
+// or `YYYY.MM.DD-HH-MM-SS-commit` on newer builds.
+const CURSOR_VERSION_DIR = /^(\d{4})\.(\d{1,2})\.(\d{1,2})(?:-(\d{2})-(\d{2})-(\d{2}))?-[a-f0-9]+$/i
+
+function resolveCursorLauncher(shim: string, dir: string, args: string[]): SpawnTarget | null {
+  if (!/cursor-agent\.ps1/i.test(shim)) return null
+  let entries: string[]
+  try {
+    entries = fs.readdirSync(path.join(dir, 'versions'))
+  } catch {
+    return null
+  }
+  const versionKey = (name: string): number[] =>
+    (CURSOR_VERSION_DIR.exec(name) ?? []).slice(1, 7).map((part) => Number(part ?? 0))
+  const latest = entries
+    .filter((name) => CURSOR_VERSION_DIR.test(name))
+    .sort((a, b) => {
+      const ka = versionKey(a)
+      const kb = versionKey(b)
+      const i = ka.findIndex((v, idx) => v !== kb[idx])
+      return i === -1 ? 0 : kb[i] - ka[i]
+    })
+    .find((name) => {
+      const versionDir = path.join(dir, 'versions', name)
+      return (
+        isRegularFile(path.join(versionDir, 'node.exe')) &&
+        isRegularFile(path.join(versionDir, 'index.js'))
+      )
+    })
+  if (!latest) return null
+  const versionDir = path.join(dir, 'versions', latest)
+  return {
+    command: path.join(versionDir, 'node.exe'),
+    args: [path.join(versionDir, 'index.js'), ...args]
+  }
+}
+
+// npm's cmd-shim launches its target as `"%dp0%\node_modules\...\bin\cli.js"`
+// (older shims: `"%~dp0\..."`).
+const CMD_SHIM_SCRIPT = /"%~?dp0%?\\([^"]+?\.[cm]?js)"/i
+
+/**
+ * Rewrites a spawn so it can run on Windows without a shell. Since the
+ * CVE-2024-27980 fix, Node refuses to `spawn`/`execFile` a `.cmd`/`.bat`
+ * without `shell: true` (EINVAL) — and a shell is no answer for agent CLIs
+ * whose args carry quotes, `=`, `[`/`{` that cmd.exe would mangle. npm-installed
+ * CLIs (e.g. `codex.cmd`) are just a shim around `node <script>`, so run that
+ * directly; Cursor's `agent.cmd` likewise resolves to its bundled node + script.
+ * Anything else, and every non-Windows platform, passes through.
+ */
+export function resolveSpawnTarget(command: string, args: string[]): SpawnTarget {
+  if (process.platform !== 'win32') return { command, args }
+  const resolved = resolveWindowsExecutable(command)
+  if (!resolved || !/\.(cmd|bat)$/i.test(resolved)) return { command, args }
+
+  let shim: string
+  try {
+    shim = fs.readFileSync(resolved, 'utf8')
+  } catch {
+    return { command, args }
+  }
+  const dir = path.dirname(resolved)
+  const match = CMD_SHIM_SCRIPT.exec(shim)
+  if (!match) return resolveCursorLauncher(shim, dir, args) ?? { command, args }
+
+  const script = path.join(dir, match[1])
+  if (!isRegularFile(script)) return { command, args }
+
+  // Mirror the shim: prefer a node.exe beside it, else node on PATH.
+  const localNode = path.join(dir, 'node.exe')
+  const node = isRegularFile(localNode) ? localNode : (resolveWindowsExecutable('node') ?? 'node')
+  return { command: node, args: [script, ...args] }
 }
 
 /**

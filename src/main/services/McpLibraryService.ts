@@ -4,6 +4,7 @@ import os from 'os'
 import path from 'path'
 import { promisify } from 'util'
 import { resolveLoginShellPATH } from './shells'
+import { resolveSpawnTarget } from '../platform/executable'
 import type { McpLibraryClient, McpLibraryScope, McpLibraryEntry } from '@shared/mcpRegistry'
 
 const execFileAsync = promisify(execFile)
@@ -80,7 +81,8 @@ export class McpLibraryService {
     const loginPath = resolveLoginShellPATH() ?? process.env.PATH
     let stdout: string
     try {
-      const result = await execFileAsync(command, ['mcp', 'list', '--json'], {
+      const target = resolveSpawnTarget(command, ['mcp', 'list', '--json'])
+      const result = await execFileAsync(target.command, target.args, {
         cwd: projectPath ?? os.homedir(),
         env: { ...process.env, ...(loginPath ? { PATH: loginPath } : {}) },
         timeout: 15000,

@@ -9,6 +9,11 @@ vi.mock('../../../adapters/antigravity/serverConfig', () => ({
   applyAntigravityServerConfig: vi.fn()
 }))
 vi.mock('../../shells', () => ({ resolveLoginShellPATH: () => undefined }))
+// Keep spawns host-independent: on Windows the real resolver unwraps an
+// installed `codex.cmd` into `node <script>`.
+vi.mock('../../../platform/executable', () => ({
+  resolveSpawnTarget: (command: string, args: string[]) => ({ command, args })
+}))
 
 /** A fake child process: records stdin, and closes with whatever the test scripts. */
 class FakeProc extends EventEmitter {
