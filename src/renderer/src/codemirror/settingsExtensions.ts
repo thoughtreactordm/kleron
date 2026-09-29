@@ -25,7 +25,13 @@ import {
   completionKeymap
 } from '@codemirror/autocomplete'
 import { indentWithTab } from '@codemirror/commands'
-import { bracketMatching, codeFolding, foldGutter, indentUnit } from '@codemirror/language'
+import {
+  bracketMatching,
+  codeFolding,
+  foldGutter,
+  getIndentUnit,
+  indentUnit
+} from '@codemirror/language'
 import { EditorState, Prec, type Extension } from '@codemirror/state'
 import {
   drawSelection,
@@ -64,6 +70,7 @@ export interface EditorSettings {
   renderWhitespace: 'none' | 'trailing' | 'all'
   scrollPastEnd: boolean
   indentationGuides: boolean
+  indentationGuideColors: boolean
   cursorBlink: boolean
 
   matchBrackets: boolean
@@ -114,6 +121,7 @@ export function readEditorSettings(): EditorSettings {
     renderWhitespace: get('editor.renderWhitespace'),
     scrollPastEnd: get('editor.scrollBeyondLastLine'),
     indentationGuides: get('editor.guides.indentation'),
+    indentationGuideColors: get('editor.guides.indentationColors'),
     cursorBlink: get('editor.cursorBlinking') === 'blink',
 
     matchBrackets: get('editor.matchBrackets'),
@@ -188,7 +196,19 @@ export function displayExtensions(s: EditorSettings): Extension {
   else if (s.renderWhitespace === 'trailing') extensions.push(highlightTrailingWhitespace())
 
   if (s.scrollPastEnd) extensions.push(scrollPastEnd())
-  if (s.indentationGuides) extensions.push(indentationMarkers({ hideFirstIndent: true }))
+  if (s.indentationGuides) {
+    extensions.push(indentationMarkers({ hideFirstIndent: true }))
+    // Colourised guides are drawn by the chrome theme, keyed off this class.
+    // The plugin sizes its markers in multiples of the indent unit, so the
+    // colour bands need the same width to land one colour per level.
+    if (s.indentationGuideColors)
+      extensions.push(
+        EditorView.editorAttributes.of((view) => ({
+          class: 'cm-indent-colors',
+          style: `--indent-unit-width: ${getIndentUnit(view.state)}ch`
+        }))
+      )
+  }
 
   return extensions
 }
@@ -269,6 +289,7 @@ export function displayKey(s: EditorSettings): string {
     s.renderWhitespace,
     s.scrollPastEnd,
     s.indentationGuides,
+    s.indentationGuideColors,
     s.cursorBlink
   ].join('|')
 }
