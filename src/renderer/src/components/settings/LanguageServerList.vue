@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-4">
     <div class="flex items-start justify-between gap-4">
-      <p class="type-caption text-muted max-w-prose">
+      <p class="text-xs text-muted max-w-prose">
         Every language server Kleron knows about — bundled, detected on this machine, or declared in
         your <span class="font-mono">lsp.json</span>. Toggle one off to stop running it. Servers
         that aren't installed sit under Not installed, with how to get them.
@@ -61,7 +61,7 @@
       </div>
       <p
         v-else
-        class="type-caption text-muted"
+        class="text-xs text-muted"
       >
         No language servers were found on this machine. Install one below, or add your own.
       </p>
@@ -173,18 +173,24 @@
             />
           </UFormField>
 
-          <div
+          <UAlert
             v-if="addErrors.length"
-            class="space-y-1 rounded-md border border-error/40 bg-error/5 p-2"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-circle-alert"
+            title="Couldn't add this server"
           >
-            <p
-              v-for="msg in addErrors"
-              :key="msg"
-              class="text-sm text-error"
-            >
-              {{ msg }}
-            </p>
-          </div>
+            <template #description>
+              <ul class="space-y-1">
+                <li
+                  v-for="msg in addErrors"
+                  :key="msg"
+                >
+                  {{ msg }}
+                </li>
+              </ul>
+            </template>
+          </UAlert>
         </div>
       </template>
       <template #footer>
