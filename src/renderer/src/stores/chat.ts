@@ -48,6 +48,10 @@ import {
   useAntigravityModels
 } from '@renderer/composables/useAntigravityModels'
 import { reportCritical } from '@shared/errorStrategy'
+import {
+  NO_OUTPUT_PLACEHOLDER,
+  TOOL_CALLS_ONLY_PLACEHOLDER
+} from '@renderer/utils/conversationHistory'
 
 export interface SlashCommand {
   name: string
@@ -1712,6 +1716,10 @@ export const useChatStore = defineStore('chat', () => {
         }
         completeAgentMessage(terminalId, true, 'error')
         break
+      case 'agent:warning':
+        // Same card as an error, but the turn is still live — don't complete it.
+        appendPart(terminalId, { type: 'error', text: event.message })
+        break
       case 'turn:end':
         completeAgentMessage(terminalId, false)
         break
@@ -1866,7 +1874,7 @@ export const useChatStore = defineStore('chat', () => {
       // persistence, the no-parts fallback, copy, and diff/plan enhancement.
       if (msg.parts?.length) msg.content = buildFlatContent(msg.parts)
       if (!msg.parts?.length) {
-        msg.content = 'Agent completed with no text output.'
+        msg.content = NO_OUTPUT_PLACEHOLDER
       } else {
         const planHandledLive = (pendingPermissions.get(convKey) ?? []).some(
           (r) => r.toolName === 'ExitPlanMode'
@@ -1883,7 +1891,7 @@ export const useChatStore = defineStore('chat', () => {
           !msg.content &&
           msg.parts.some((p) => p.type === 'tool-use' || p.type === 'tool-result')
         ) {
-          msg.content = 'Agent completed (tool calls only — no text response).'
+          msg.content = TOOL_CALLS_ONLY_PLACEHOLDER
         }
       }
       const isForeground = convKey === keyFor(_currentConvId.value)

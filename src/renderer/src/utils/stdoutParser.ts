@@ -22,6 +22,7 @@ const CHAT_ROUTED_EVENTS = new Set([
   'agent:shell-cmd',
   'agent:complete',
   'agent:error',
+  'agent:warning',
   'agent:handoff',
   'agent:artifact',
   'agent:screenshot',

@@ -9,7 +9,10 @@ import { useTaskBindingsStore } from '../stores/taskBindings'
 import { useLayoutStore } from '../stores/layout'
 import type { AgentConfig, ChatMessage, EffortLevel, MarkdownDoc } from '@renderer/types'
 import { adapterOf, resumeSessionFor } from './useAgentConfig'
-import { historyBeforeCurrentTurn } from '@renderer/utils/conversationHistory'
+import {
+  agentContentForHistory,
+  historyBeforeCurrentTurn
+} from '@renderer/utils/conversationHistory'
 import type { ExecutionMode } from '@renderer/types/terminal'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
@@ -188,8 +191,8 @@ function buildMultiTurnPrompt(currentPrompt: string, priorMessages: ChatMessage[
 
   const turns = history
     .map((m) => {
-      const tag = m.role === 'user' ? 'user' : 'assistant'
-      return `<${tag}>\n${m.content}\n</${tag}>`
+      if (m.role === 'user') return `<user>\n${m.content}\n</user>`
+      return `<assistant>\n${agentContentForHistory(m.content)}\n</assistant>`
     })
     .join('\n')
 

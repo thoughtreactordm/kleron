@@ -567,7 +567,10 @@ import { dataUriToImageBlock, type AgentImageBlock } from '@shared/agentImages'
 import { imageCardToPart } from '@renderer/utils/imageScale'
 import { kanbanContextCardToPart } from '@renderer/utils/kanbanContextCard'
 import { perfSpanUntilPaint } from '@renderer/utils/perfMarks'
-import { historyBeforeCurrentTurn } from '@renderer/utils/conversationHistory'
+import {
+  agentContentForHistory,
+  historyBeforeCurrentTurn
+} from '@renderer/utils/conversationHistory'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
@@ -1822,8 +1825,8 @@ function buildContextEnrichedPrompt(
 
   const turns = history
     .map((m) => {
-      const tag = m.role === 'user' ? 'user' : 'assistant'
-      return `<${tag}>\n${m.content}\n</${tag}>`
+      if (m.role === 'user') return `<user>\n${m.content}\n</user>`
+      return `<assistant>\n${agentContentForHistory(m.content)}\n</assistant>`
     })
     .join('\n')
 

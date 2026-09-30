@@ -18,7 +18,11 @@ import type {
 const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 const SHELL_CMD_TOOLS = new Set(['Bash'])
 const MAX_RING_BUFFER = 1000
-const MAX_JSON_BUFFER = 524288 // 512 KB — safety cap for malformed input
+// Safety cap on a single stream event. Real events get big: one Read of a
+// ~250 KB PNG is a ~1 MB `user` line, because the CLI carries the base64 twice
+// (the tool_result block and `tool_use_result.file`). The old 512 KB cap reset
+// the parser mid-object and desynced it for the rest of the process's life.
+const MAX_EVENT_CHARS = 64 * 1024 * 1024
 const MAX_STDERR_BUFFER = 4096
 
 // Per-event logging is a synchronous (blocking) pipe write on Windows and sits
@@ -109,6 +113,64 @@ interface ParsedUsage {
   costUsd?: number
 }
 
+/** The `tool_use_result` Claude attaches to a Read of an image file. */
+interface ImageToolUseResult {
+  type?: string
+  file?: {
+    type?: string
+    originalSize?: number
+    dimensions?: {
+      originalWidth?: number
+      originalHeight?: number
+      displayWidth?: number
+      displayHeight?: number
+    }
+  }
+}
+
+/**
+ * One-line stand-in for an image tool_result, e.g. "Image: 2560×1640 PNG,
+ * 244 KB (sent to the model at 2000×1281)". The base64 itself never leaves the
+ * parser. Returns '' when the result carries no image.
+ */
+function describeImageResult(content: unknown, meta: ImageToolUseResult | undefined): string {
+  if (!Array.isArray(content)) return ''
+  const images = (
+    content as Array<{ type?: string; source?: { media_type?: string; data?: string } }>
+  ).filter((c) => c.type === 'image')
+  if (images.length === 0) return ''
+  const kb = (bytes: number): string => `${Math.max(1, Math.round(bytes / 1024))} KB`
+  const format = (mediaType: string | undefined): string =>
+    (mediaType?.split('/')[1] ?? 'image').toUpperCase()
+
+  // Read of one image file: the CLI reports the real file size and dimensions.
+  const file = meta?.type === 'image' ? meta.file : undefined
+  if (images.length === 1 && file) {
+    const d = file.dimensions
+    const parts = [
+      d?.originalWidth && d.originalHeight ? `${d.originalWidth}×${d.originalHeight}` : '',
+      format(file.type ?? images[0].source?.media_type)
+    ].filter(Boolean)
+    let line = `Image: ${parts.join(' ')}`
+    if (file.originalSize) line += `, ${kb(file.originalSize)}`
+    if (
+      d?.displayWidth &&
+      d.displayHeight &&
+      (d.displayWidth !== d.originalWidth || d.displayHeight !== d.originalHeight)
+    ) {
+      line += ` (sent to the model at ${d.displayWidth}×${d.displayHeight})`
+    }
+    return line
+  }
+  // Anything else (MCP screenshots, several images): what the payload says.
+  return images
+    .map((img) => {
+      const b64 = img.source?.data?.length ?? 0
+      return `Image: ${format(img.source?.media_type)}${b64 ? `, ${kb((b64 * 3) / 4)}` : ''}`
+    })
+    .join('\n')
+}
+
 function emptyTurn(): TurnAccumulator {
   return { inputTokens: 0, outputTokens: 0, cacheCreateTokens: 0, cacheReadTokens: 0, costUsd: 0 }
 }
@@ -118,6 +180,10 @@ export class AgentParser {
   private braceDepth = 0
   private inString = false
   private escapeNext = false
+  /** Partial NDJSON line carried across chunks (stream-session pipes only). */
+  private lineBuffer = ''
+  /** An over-cap line is being dropped up to its terminating newline. */
+  private discardingLine = false
   private ringBuffer: StreamEvent[] = []
   private cost: AgentCostData
   private turn: TurnAccumulator = emptyTurn()
@@ -351,6 +417,9 @@ export class AgentParser {
     const hasStderr = this.stderrBuffer.trim().length > 0
 
     if (this.transportMode === 'stream-session') {
+      // A final event the CLI wrote without its trailing newline.
+      if (this.lineBuffer && !this.discardingLine) this.emitLine(this.lineBuffer)
+      this.lineBuffer = ''
       const costPayload = this.buildCostPayload()
       const hasCost = this.cost.inputTokens > 0 || this.cost.outputTokens > 0
       if (hasCost) {
@@ -406,6 +475,15 @@ export class AgentParser {
   }
 
   feed(chunk: string): void {
+    // Stream sessions read the CLI's stdout over a pipe, which is exact NDJSON:
+    // one event per line, no ANSI or wrapping noise. Frame on newlines so one
+    // event can never bleed into the next. The brace counter below stays for
+    // PTY output, which may be wrapped or escape-laden.
+    if (this.transportMode === 'stream-session') {
+      this.feedLines(chunk)
+      return
+    }
+
     const clean = stripAnsi(chunk)
 
     for (const ch of clean) {
@@ -446,6 +524,9 @@ export class AgentParser {
         }
 
         if (ch === '}') {
+          // A stray `}` outside any object is noise. Counting it would drive the
+          // depth negative, and from there no later object ever closes at 0.
+          if (this.braceDepth === 0) continue
           this.braceDepth--
           this.jsonBuffer += ch
           if (this.braceDepth === 0) {
@@ -462,7 +543,8 @@ export class AgentParser {
       if (this.braceDepth > 0) {
         this.jsonBuffer += ch
         // Safety: if buffer grows beyond limit, the JSON is malformed — reset
-        if (this.jsonBuffer.length > MAX_JSON_BUFFER) {
+        if (this.jsonBuffer.length > MAX_EVENT_CHARS) {
+          this.emitStreamWarning(this.jsonBuffer.length)
           this.jsonBuffer = ''
           this.braceDepth = 0
           this.inString = false
@@ -473,14 +555,63 @@ export class AgentParser {
     }
   }
 
+  /** NDJSON framing for pipe transports — see `feed`. */
+  private feedLines(chunk: string): void {
+    let start = 0
+    let nl = chunk.indexOf('\n')
+    while (nl !== -1) {
+      if (this.discardingLine) {
+        this.discardingLine = false
+      } else {
+        const line = this.lineBuffer + chunk.slice(start, nl)
+        this.lineBuffer = ''
+        this.emitLine(line)
+      }
+      start = nl + 1
+      nl = chunk.indexOf('\n', start)
+    }
+    if (start >= chunk.length || this.discardingLine) return
+    this.lineBuffer += chunk.slice(start)
+    if (this.lineBuffer.length > MAX_EVENT_CHARS) {
+      this.emitStreamWarning(this.lineBuffer.length)
+      this.lineBuffer = ''
+      this.discardingLine = true
+    }
+  }
+
+  private emitLine(line: string): void {
+    const trimmed = line.trim()
+    // The CLI writes only JSON to stdout; anything else is stray noise.
+    if (trimmed.startsWith('{')) this.emitParsedObject(trimmed)
+  }
+
+  /**
+   * Tell the chat an agent event was dropped instead of going silent. The
+   * agent itself is unaffected; only Kleron's copy of that event is missing.
+   */
+  private emitStreamWarning(chars: number): void {
+    const size =
+      chars >= 1024 * 1024
+        ? `${(chars / (1024 * 1024)).toFixed(1)} MB`
+        : `${Math.ceil(chars / 1024)} KB`
+    this.emitEvents([
+      this.makeEvent(
+        'agent:warning',
+        `Kleron couldn't read one event from the agent (${size}), so part of this reply may be missing here. The agent kept working.`
+      )
+    ])
+  }
+
   private emitParsedObject(json: string): void {
     let parsed: Record<string, unknown>
     try {
       parsed = JSON.parse(json)
     } catch {
-      // Malformed JSON despite balanced braces — emit as raw
       console.warn(`[StreamParser] JSON parse failed (${json.length} chars):`, json.slice(0, 200))
-      this.emitEvents(this.parseLine(json))
+      // A pipe line is a whole event, so a parse failure lost a real one. PTY
+      // output is noisier: emit it as raw, as before.
+      if (this.transportMode === 'stream-session') this.emitStreamWarning(json.length)
+      else this.emitEvents(this.parseLine(json))
       return
     }
     const eventType = parsed.type as string | undefined
@@ -489,7 +620,13 @@ export class AgentParser {
         `[StreamParser] Parsed event: ${eventType}${parsed.subtype ? `/${parsed.subtype}` : ''}`
       )
     }
-    this.emitEvents(this.processStreamObject(parsed))
+    // An unexpected shape must cost one event, not the stdout handler.
+    try {
+      this.emitEvents(this.processStreamObject(parsed))
+    } catch (err) {
+      console.warn(`[StreamParser] failed to process ${eventType ?? 'unknown'} event:`, err)
+      this.emitStreamWarning(json.length)
+    }
   }
 
   private emitEvents(events: StreamEvent[]): void {
@@ -1214,7 +1351,9 @@ export class AgentParser {
             is_error?: boolean
           }
           if (b.type !== 'tool_result') continue
-          const text = this.extractTextContent(b.content)
+          const text =
+            this.extractTextContent(b.content) ||
+            describeImageResult(b.content, obj.tool_use_result as ImageToolUseResult | undefined)
           const isError = b.is_error ?? false
           if (parentToolUseId) {
             events.push(

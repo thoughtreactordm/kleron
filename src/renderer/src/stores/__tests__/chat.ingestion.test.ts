@@ -194,6 +194,25 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     expect(msg.content).toBe('second reply')
   })
 
+  it('agent:warning shows in the bubble without ending the turn', async () => {
+    // A dropped stream event must be visible, and later output must still land
+    // in the same live turn rather than the turn closing as "no text output".
+    const convId = 'conv-W'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    const msgId = chat.startAgentMessage(term, 'Claude')
+    h.emitParserEvent(streamEvent('agent:tool-use', term, { toolName: 'Read', callId: 't1' }))
+    h.emitParserEvent(streamEvent('agent:warning', term, { message: 'dropped one event' }))
+    expect(chat.isStreaming).toBe(true)
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'Nothing is stuck' }))
+    await flushFrame()
+    h.emitParserEvent(streamEvent('turn:end', term))
+
+    const msg = chat.messages.find((m) => m.id === msgId)!
+    expect(msg.parts?.map((p) => p.type)).toEqual(['tool-use', 'error', 'text'])
+    expect(msg.content).toContain('Nothing is stuck')
+  })
+
   it('completion with no content parts gets a fallback content string', () => {
     const convId = 'conv-D'
     const term = streamTerminal(convId)
