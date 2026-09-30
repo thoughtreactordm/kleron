@@ -17,6 +17,7 @@
       <UFormField
         v-show="vis('theme.name')"
         :label="label('theme.name')"
+        class="settings-row-stacked"
         description="Colors the app, plus the background, cursor and selection of the editor and terminal. Code and terminal colors are set in the Editor and Terminal sections."
       >
         <ThemePicker />

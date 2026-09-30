@@ -107,6 +107,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
   },
   {
     ...CLAUDE_BASE,
+    id: 'claude-sonnet-5.5',
+    label: 'Sonnet 5.5',
+    model: 'claude-sonnet-5-5'
+  },
+  {
+    ...CLAUDE_BASE,
     id: 'claude-sonnet-5',
     label: 'Sonnet 5',
     model: 'claude-sonnet-5'
@@ -282,6 +288,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
     id: 'cursor-opus-4.6',
     label: 'Opus 4.6',
     model: 'claude-opus-4-6'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-sonnet-5.5',
+    label: 'Sonnet 5.5',
+    model: 'claude-sonnet-5-5'
   },
   {
     ...CURSOR_AGENT_BASE,

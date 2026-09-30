@@ -105,6 +105,23 @@ function buildChromeColors({ tokens, variant }: ChromeOptions): ChromeColors {
   }
 }
 
+/** Guide colours by nesting level, cycling — gold, violet, blue, green in the default themes. */
+const INDENT_GUIDE_ROLES = ['warning', 'secondary', 'info', 'success'] as const
+
+/**
+ * Repeating colour bands, each `--indent-unit-width` wide (set on the editor by
+ * `displayExtensions`). Band 0 holds the last colour because the first indent
+ * is hidden, so the first visible guide takes the first colour.
+ */
+function indentLevelBands(colors: string[]): string {
+  const band = (i: number): string => `calc(var(--indent-unit-width) * ${i})`
+  const stops = colors.map((_, i) => {
+    const color = colors[(i + colors.length - 1) % colors.length]
+    return `${color} ${band(i)} ${band(i + 1)}`
+  })
+  return `repeating-linear-gradient(to right, ${stops.join(', ')})`
+}
+
 /** Build the `EditorView.theme` extension for the current appearance settings. */
 export function buildChromeTheme(options: ChromeOptions): Extension {
   const c = buildChromeColors(options)
@@ -217,13 +234,33 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         textDecoration: 'none'
       },
 
-      // Indentation markers (@replit/codemirror-indentation-markers)
-      '& .cm-indent-markers::before': {
-        background: `repeating-linear-gradient(to right, ${hex.stepAlpha(
-          'neutral',
-          isDark ? 700 : 300,
-          0.6
-        )} 0 1px, transparent 1px var(--indent-marker-width))`
+      // Indentation markers (@replit/codemirror-indentation-markers).
+      //
+      // Only the colour variables are set: the package draws each line's
+      // markers from a per-line `--indent-markers` gradient stack (sized to the
+      // indent depth, with the current block's guide in the active colour), so
+      // overriding the `::before` background would discard that layout. They go
+      // on the marked line itself so they beat the package's `&light`/`&dark`
+      // base-theme values without a specificity contest.
+      '& .cm-indent-markers': {
+        '--indent-marker-bg-color': hex.stepAlpha('neutral', isDark ? 700 : 300, 0.6),
+        '--indent-marker-active-bg-color': hex.stepAlpha('neutral', isDark ? 500 : 400, 0.9)
+      },
+
+      // Colourised guides (`editor.guides.indentationColors`). The plugin's
+      // per-line gradients become a mask over repeating colour bands, one band
+      // per indent level, so each level gets its own colour while keeping the
+      // plugin's depth and active-block logic. Only the mask's alpha matters:
+      // inactive guides show faintly, the active block's guide at full colour.
+      '&.cm-indent-colors .cm-indent-markers': {
+        '--indent-marker-bg-color': 'rgb(0 0 0 / 0.45)',
+        '--indent-marker-active-bg-color': 'rgb(0 0 0)'
+      },
+      '&.cm-indent-colors .cm-indent-markers::before': {
+        background: indentLevelBands(
+          INDENT_GUIDE_ROLES.map((role) => hex.step(role, isDark ? 400 : 600))
+        ),
+        mask: 'var(--indent-markers)'
       },
 
       // Merge / diff chunks (@codemirror/merge).

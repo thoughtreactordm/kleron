@@ -60,18 +60,18 @@
         v-if="contextPct !== null"
         class="flex items-center gap-1.5"
       >
-        <span class="text-muted/60">ctx</span>
-        <div class="h-1.5 w-24 overflow-hidden rounded-full bg-elevated">
-          <div
-            class="h-full transition-[width] duration-300 ease-out"
-            :class="contextBarColor"
-            :style="{ width: `${contextPct}%` }"
-          />
-        </div>
+        <span class="text-muted/60">Ctx.</span>
+        <UProgress
+          :model-value="contextPct"
+          :color="contextBarColor"
+          size="xs"
+          class="w-24"
+          :ui="{ base: 'h-1.5' }"
+        />
         <span :class="contextTextColor">{{ contextPct }}%</span>
       </div>
 
-      <!-- Provider plan usage: one session bar inline, sized like ctx. Weekly,
+      <!-- Provider plan usage: one session bar inline, sized like Ctx. Weekly,
            per-model and credit details are in the popover. -->
       <UPopover
         v-if="sessionChip || usageNotice"
@@ -363,11 +363,11 @@ const costSummary = computed<string | null>(() => {
   return `$${cost < 1 ? cost.toFixed(4) : cost.toFixed(2)}`
 })
 
-const contextBarColor = computed(() => {
+const contextBarColor = computed<'success' | 'warning' | 'error'>(() => {
   const pct = contextPct.value ?? 0
-  if (pct < 50) return 'bg-success'
-  if (pct < 75) return 'bg-warning'
-  return 'bg-error'
+  if (pct < 50) return 'success'
+  if (pct < 75) return 'warning'
+  return 'error'
 })
 
 const contextTextColor = computed(() => {

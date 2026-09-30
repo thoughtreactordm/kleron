@@ -195,6 +195,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'editor'
   },
   {
+    key: 'editor.guides.indentationColors',
+    label: 'Colorized Indentation Guides',
+    valueType: 'boolean',
+    default: false,
+    description: 'Colour indentation guides by nesting level',
+    group: 'editor'
+  },
+  {
     key: 'editor.folding',
     label: 'Code Folding',
     valueType: 'boolean',

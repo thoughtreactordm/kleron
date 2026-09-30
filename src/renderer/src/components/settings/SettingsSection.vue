@@ -33,6 +33,10 @@ const subtitle = computed(() => props.description ?? def.value?.description)
 </script>
 
 <style scoped>
+.settings-section {
+  container: settings / inline-size;
+}
+
 .settings-section :deep([data-slot='root']:has(> [data-slot='wrapper'])) {
   display: grid;
   grid-template-columns: minmax(12rem, 1fr) minmax(10rem, auto);
@@ -76,7 +80,54 @@ const subtitle = computed(() => props.description ?? def.value?.description)
   width: 100%;
 }
 
+/*
+  Tag lists, textareas and wide custom controls need the full row width, so they always
+  stack under the label. Tags and textareas are detected; other controls opt in with
+  `class="settings-row-stacked"` on their UFormField.
+*/
+.settings-section
+  :deep(
+    :is(
+      .settings-row-stacked,
+      [data-slot='root']:has(> [data-slot='wrapper'] + div :is(textarea, [data-slot='input']))
+    )
+  ) {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  row-gap: 0.75rem;
+}
+
+.settings-section
+  :deep(
+    :is(
+        .settings-row-stacked,
+        [data-slot='root']:has(> [data-slot='wrapper'] + div :is(textarea, [data-slot='input']))
+      )
+      > [data-slot='wrapper']
+      + div
+  ) {
+  justify-self: stretch;
+  text-align: left;
+}
+
 @media (max-width: 48rem) {
+  .settings-section :deep([data-slot='root']:has(> [data-slot='wrapper'])) {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    row-gap: 0.75rem;
+  }
+
+  .settings-section :deep([data-slot='root'] > [data-slot='wrapper'] + div) {
+    justify-self: stretch;
+    text-align: left;
+  }
+}
+
+/*
+  Narrow settings panels (not just narrow windows) stack every row. Below 34rem a typical
+  12rem control leaves the description under ~20rem, where it wraps into a tall column.
+*/
+@container settings (max-width: 34rem) {
   .settings-section :deep([data-slot='root']:has(> [data-slot='wrapper'])) {
     grid-template-columns: minmax(0, 1fr);
     align-items: start;

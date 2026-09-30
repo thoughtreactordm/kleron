@@ -107,7 +107,7 @@
     >
       <div class="space-y-0.5">
         <p class="type-section-label text-muted">Editor Commands</p>
-        <p class="type-caption text-dimmed">
+        <p class="text-xs text-muted">
           Built into the code editor and active while it has focus. Not rebindable yet — every one
           of them is also searchable in the command palette.
         </p>

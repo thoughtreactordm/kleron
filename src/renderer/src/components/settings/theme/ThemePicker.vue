@@ -5,9 +5,8 @@
       its height and the wrapper centres its text — so both are reset here to
       leave a single left-aligned row per tile.
 
-      The column count is fixed rather than auto-fill: the settings row sizes
-      this control to its content, and auto-fill inside a shrink-to-fit box
-      reflows every time that content changes width.
+      The column count is fixed rather than auto-fill, so the tile grid stays
+      stable as the settings row (stacked, full width) resizes.
     -->
     <URadioGroup
       v-model="themeName"

@@ -227,6 +227,17 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.guides.indentationColors')"
+            :label="label('editor.guides.indentationColors')"
+            description="Give each nesting level its own guide colour."
+          >
+            <USwitch
+              v-model="guidesIndentationColors"
+              :disabled="!guidesIndentation"
+            />
+          </UFormField>
+
+          <UFormField
             v-show="vis('editor.folding')"
             :label="label('editor.folding')"
             description="Enable code folding in the gutter."
@@ -391,6 +402,7 @@ const behaviorGroupVisible = computed(() =>
     'editor.tabSize',
     'editor.insertSpaces',
     'editor.guides.indentation',
+    'editor.guides.indentationColors',
     'editor.folding',
     'editor.autoClosingPairs',
     'editor.matchBrackets'
@@ -518,6 +530,11 @@ const insertSpaces = computed({
 const guidesIndentation = computed({
   get: () => settingsStore.get('editor.guides.indentation'),
   set: (v: boolean) => settingsStore.set('editor.guides.indentation', v)
+})
+
+const guidesIndentationColors = computed({
+  get: () => settingsStore.get('editor.guides.indentationColors'),
+  set: (v: boolean) => settingsStore.set('editor.guides.indentationColors', v)
 })
 
 const folding = computed({

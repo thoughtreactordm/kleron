@@ -157,6 +157,8 @@ export interface SettingsSchema {
   'editor.cursorBlinking': 'blink' | 'solid'
   /** Show indentation guides */
   'editor.guides.indentation': boolean
+  /** Colour indentation guides by nesting level */
+  'editor.guides.indentationColors': boolean
   /** Enable code folding */
   'editor.folding': boolean
   /** Auto-format files on save (requires language formatter) */

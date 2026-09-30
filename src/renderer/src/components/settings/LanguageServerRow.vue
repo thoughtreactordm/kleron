@@ -1,18 +1,18 @@
 <template>
-  <div class="flex items-start justify-between gap-4 rounded-md border border-default p-3">
+  <UCard :ui="{ body: 'flex items-start justify-between gap-4 p-3 sm:p-3' }">
     <div class="min-w-0 space-y-1.5">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="font-medium">{{ entry.id }}</span>
+        <p class="type-item-title">{{ entry.id }}</p>
         <UBadge
-          :color="SOURCE_COLOR[entry.source]"
-          variant="subtle"
+          color="neutral"
+          variant="outline"
           size="sm"
         >
           {{ SOURCE_LABEL[entry.source] }}
         </UBadge>
         <UBadge
           :color="STATUS_COLOR[entry.status]"
-          variant="subtle"
+          variant="soft"
           size="sm"
         >
           {{ STATUS_LABEL[entry.status] }}
@@ -22,17 +22,17 @@
       <!-- A tcp server has no command to show — its address is the
            equivalent line, and without it the row renders blank. -->
       <p
-        class="type-caption truncate font-mono"
+        class="truncate font-mono text-xs"
         :class="entry.resolved ? 'text-muted' : 'text-warning'"
       >
         {{ entry.resolved ? (entry.address ?? entry.command) : entry.unavailableReason }}
       </p>
 
-      <p class="type-caption text-dimmed">{{ entry.languageIds.join(', ') }}</p>
+      <p class="text-xs text-muted">{{ entry.languageIds.join(', ') }}</p>
 
       <p
         v-if="entry.notes"
-        class="type-caption text-dimmed"
+        class="text-xs text-muted"
       >
         {{ entry.notes }}
       </p>
@@ -41,7 +41,7 @@
         v-if="!entry.resolved && entry.installHint"
         class="flex items-center gap-2 pt-0.5"
       >
-        <code class="rounded bg-elevated px-1.5 py-0.5 font-mono text-xs text-toned">{{
+        <code class="rounded bg-elevated px-1.5 py-0.5 font-mono text-xs text-muted">{{
           entry.installHint
         }}</code>
         <UButton
@@ -62,7 +62,7 @@
         @update:model-value="(v: boolean) => emit('update:enabled', v)"
       />
     </div>
-  </div>
+  </UCard>
 </template>
 
 <script setup lang="ts">
@@ -83,13 +83,6 @@ const SOURCE_LABEL: Record<LspRegistryEntrySource, string> = {
   catalog: 'Catalog',
   global: 'Global config',
   project: 'Project config'
-}
-
-const SOURCE_COLOR: Record<LspRegistryEntrySource, string> = {
-  builtin: 'primary',
-  catalog: 'info',
-  global: 'neutral',
-  project: 'warning'
 }
 
 const STATUS_LABEL: Record<LspRegistryEntryStatus, string> = {

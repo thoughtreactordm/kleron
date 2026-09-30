@@ -70,6 +70,38 @@ export const OPENAI_MODEL_CAPABILITIES: Record<string, ModelCapability> = {
     productionRecommended: true,
     notes: ['Highest-capability GPT-6 tier for the hardest reasoning and coding tasks.']
   },
+  'gpt-6.1-sol': {
+    provider: 'openai',
+    model: 'gpt-6.1-sol',
+    label: 'GPT 6.1 Sol',
+    transport: 'cli-codex',
+    supportsReasoningEffort: true,
+    reasoningEfforts: OPENAI_56_REASONING_EFFORTS,
+    supportsVerbosity: true,
+    supportsVisionInput: true,
+    supportsToolUse: true,
+    supportsResume: true,
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    productionRecommended: true,
+    notes: ['Near-Astra GPT-6 model for complex coding and professional work at lower cost.']
+  },
+  'gpt-6-sol': {
+    provider: 'openai',
+    model: 'gpt-6-sol',
+    label: 'GPT 6 Sol',
+    transport: 'cli-codex',
+    supportsReasoningEffort: true,
+    reasoningEfforts: OPENAI_56_REASONING_EFFORTS,
+    supportsVerbosity: true,
+    supportsVisionInput: true,
+    supportsToolUse: true,
+    supportsResume: true,
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    productionRecommended: true,
+    notes: ['GPT-6 model that balances intelligence and cost.']
+  },
   'gpt-5.6-sol': {
     provider: 'openai',
     model: 'gpt-5.6-sol',

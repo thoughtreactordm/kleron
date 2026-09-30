@@ -57,6 +57,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'editor.renderWhitespace': 'none',
   'editor.cursorBlinking': 'blink',
   'editor.guides.indentation': true,
+  'editor.guides.indentationColors': false,
   'editor.folding': true,
   'editor.formatOnSave': false,
   'editor.formatOnPaste': false,
