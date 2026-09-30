@@ -354,11 +354,11 @@ function confirmClose(): void {
   font-weight: 500;
   cursor: grab;
   user-select: none;
-  background-color: var(--ui-color-primary-500, #6366f1);
-  color: #fff;
+  background-color: var(--ui-primary);
+  color: var(--ui-text-inverted);
   opacity: 0.9;
   transition: opacity 0.15s ease;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); /* raw-colour-ok: shadow */
 }
 
 .drag-handle-pill:hover {

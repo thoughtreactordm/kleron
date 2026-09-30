@@ -1,7 +1,7 @@
 ---
 taskId: 01M37JW0EMRDWAGHAMEM3N0KS7
 title: Route tier badge + profile popover on delegate job rows
-status: in-progress
+status: done
 priority: medium
 labels:
   - delegator
@@ -12,9 +12,9 @@ workstreamId: WS23-10
 dependsOn:
   - 01M37JVCM1E9RCFA39086RN1CZ
 effort: medium
-order: 1
+order: 2
 created: '2026-09-23T16:51:33.970Z'
-updated: '2026-09-24T00:22:41.864Z'
+updated: '2026-09-27T05:47:57.729Z'
 ---
 **Goal:** Make routing decisions visible where delegate jobs already appear (decision D9). Show a tier badge on AgentsPanel rows and ChatWaitingBar chips, with a popover explaining the decision. Spec: [[jev-decision-model-integration]] § Visibility.
 

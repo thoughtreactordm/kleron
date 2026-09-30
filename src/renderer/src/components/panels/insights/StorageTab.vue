@@ -3,7 +3,7 @@
     <!-- Error banner -->
     <div
       v-if="error"
-      class="bg-red-500/10 border border-red-500/30 text-red-400 text-xs p-2 rounded mx-2 mt-2 shrink-0"
+      class="bg-error/10 border border-error/30 text-error text-xs p-2 rounded mx-2 mt-2 shrink-0"
     >
       Could not read storage — preview session may have ended
     </div>

@@ -157,7 +157,7 @@ function colorToClass(color: string): string {
     yellow: 'bg-yellow-600 text-black',
     orange: 'bg-orange-600 text-white',
     neutral: 'bg-neutral-700 text-neutral-200',
-    primary: 'bg-primary text-primary-foreground'
+    primary: 'bg-primary text-inverted'
   }
   return map[color] ?? map.neutral
 }

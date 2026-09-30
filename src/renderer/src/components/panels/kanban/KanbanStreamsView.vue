@@ -233,6 +233,7 @@ import type { KanbanCard, KanbanColumn, Workstream } from '@shared/kanban'
 import { useKanbanStore, UNASSIGNED_WORKSTREAM } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
+import { kanbanPriorityColor, kanbanPriorityIcon } from '@renderer/utils/kanbanMeta'
 import KanbanCardPopover from './KanbanCardPopover.vue'
 
 const props = defineProps<{
@@ -609,25 +610,8 @@ function measureRow(el: unknown): void {
 }
 
 // ── cell helpers ──────────────────────────────────────────────────────────────
-const PRIORITY_ICONS: Record<string, string> = {
-  low: 'i-lucide-chevron-down',
-  medium: 'i-lucide-equal',
-  high: 'i-lucide-chevron-up',
-  urgent: 'i-lucide-chevrons-up'
-}
-const PRIORITY_COLORS: Record<string, string> = {
-  low: 'text-green-500',
-  medium: 'text-yellow-500',
-  high: 'text-orange-500',
-  urgent: 'text-red-500'
-}
-
-function priorityIcon(p: string): string {
-  return PRIORITY_ICONS[p] ?? ''
-}
-function priorityColor(p: string): string {
-  return PRIORITY_COLORS[p] ?? 'text-dimmed'
-}
+const priorityIcon = kanbanPriorityIcon
+const priorityColor = kanbanPriorityColor
 
 function statusTitle(status: string): string {
   return props.columns.find((c) => c.id === status)?.title ?? status

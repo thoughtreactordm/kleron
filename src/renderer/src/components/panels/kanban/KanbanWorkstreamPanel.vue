@@ -209,34 +209,44 @@
           </UFormField>
           <UFormField label="Color">
             <div class="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                class="size-6 rounded-full ring-2 flex items-center justify-center transition"
-                :class="
-                  form.color === ''
-                    ? 'ring-inverted bg-elevated'
-                    : 'ring-default bg-elevated hover:ring-inverted/60'
-                "
-                title="No color"
-                @click="form.color = ''"
-              >
-                <UIcon
-                  name="i-lucide-ban"
-                  class="size-3.5 text-muted"
-                />
-              </button>
-              <button
+              <UTooltip text="No color">
+                <button
+                  type="button"
+                  class="size-6 rounded-full ring-2 flex items-center justify-center transition"
+                  :class="
+                    form.color === ''
+                      ? 'ring-inverted bg-elevated'
+                      : 'ring-default bg-elevated hover:ring-inverted/60'
+                  "
+                  aria-label="No color"
+                  :aria-pressed="form.color === ''"
+                  @click="form.color = ''"
+                >
+                  <UIcon
+                    name="i-lucide-ban"
+                    class="size-3.5 text-muted"
+                  />
+                </button>
+              </UTooltip>
+              <UTooltip
                 v-for="color in WORKSTREAM_COLORS"
                 :key="color"
-                type="button"
-                class="size-6 rounded-full ring-2 transition"
-                :style="workstreamDotStyle(color)"
-                :class="
-                  form.color === color ? 'ring-inverted' : 'ring-transparent hover:ring-inverted/40'
-                "
-                :title="color"
-                @click="form.color = color"
-              />
+                :text="color"
+              >
+                <button
+                  type="button"
+                  class="size-6 rounded-full ring-2 transition"
+                  :style="workstreamDotStyle(color)"
+                  :class="
+                    form.color === color
+                      ? 'ring-inverted'
+                      : 'ring-transparent hover:ring-inverted/40'
+                  "
+                  :aria-label="color"
+                  :aria-pressed="form.color === color"
+                  @click="form.color = color"
+                />
+              </UTooltip>
             </div>
           </UFormField>
           <UFormField

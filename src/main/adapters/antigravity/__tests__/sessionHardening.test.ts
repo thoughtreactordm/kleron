@@ -5,55 +5,13 @@
 // reads, and the trajectory cursor/id carried across legs and turns. Mocks the
 // Cascade client/protocol at the same seam `session.test.ts` does.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CascadeProtocolEvent } from '../AntigravityCascadeProtocol'
+const h = await vi.hoisted(async () => await import('./_harness'))
 
-const { protocolCtor, clientCtor, protocolInstances, clientInstances, nextRunEvents } = vi.hoisted(
-  () => {
-    const protocolInstances: Array<{
-      run: ReturnType<typeof vi.fn>
-      resume: ReturnType<typeof vi.fn>
-    }> = []
-    const clientInstances: Array<{
-      ensureCascade: ReturnType<typeof vi.fn>
-      cancelInvocation: ReturnType<typeof vi.fn>
-      getCascadeTrajectorySteps: ReturnType<typeof vi.fn>
-    }> = []
-    const nextRunEvents: Array<() => AsyncGenerator<CascadeProtocolEvent>> = []
-    async function* defaultGen(): AsyncGenerator<CascadeProtocolEvent> {
-      yield { type: 'complete', cursor: 0 }
-    }
-
-    const clientCtor = vi.fn(() => {
-      const inst = {
-        ensureCascade: vi
-          .fn()
-          .mockImplementation(async (params?: { persistedCascadeId?: string }) => ({
-            cascadeId: params?.persistedCascadeId ?? 'cascade-1',
-            resumed: !!params?.persistedCascadeId
-          })),
-        cancelInvocation: vi.fn().mockResolvedValue(undefined),
-        getCascadeTrajectorySteps: vi.fn().mockResolvedValue({ steps: [] })
-      }
-      clientInstances.push(inst)
-      return inst
-    })
-
-    const protocolCtor = vi.fn(() => {
-      const nextGen = (): AsyncGenerator<CascadeProtocolEvent> => {
-        const factory = nextRunEvents.shift()
-        return factory ? factory() : defaultGen()
-      }
-      const inst = { run: vi.fn(nextGen), resume: vi.fn(nextGen) }
-      protocolInstances.push(inst)
-      return inst
-    })
-
-    return { protocolCtor, clientCtor, protocolInstances, clientInstances, nextRunEvents }
-  }
-)
-
-vi.mock('../AntigravityCascadeClient', () => ({ AntigravityCascadeClient: clientCtor }))
-vi.mock('../AntigravityCascadeProtocol', () => ({ AntigravityCascadeProtocol: protocolCtor }))
+vi.mock('../AntigravityCascadeClient', () => ({ AntigravityCascadeClient: h.clientCtor }))
+vi.mock('../AntigravityCascadeProtocol', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../AntigravityCascadeProtocol')>()),
+  AntigravityCascadeProtocol: h.protocolCtor
+}))
 vi.mock('../../../services/SettingsService', () => ({ settingsService: { get: vi.fn() } }))
 vi.mock('../../../services/windowBroadcast', () => ({ broadcast: vi.fn() }))
 vi.mock('../../../services/KleronMcpService', () => ({
@@ -63,6 +21,17 @@ vi.mock('../../../services/KleronMcpService', () => ({
 import { settingsService } from '../../../services/SettingsService'
 import { broadcast } from '../../../services/windowBroadcast'
 import { AntigravitySession } from '../session'
+import {
+  bindBroadcast,
+  clientInstances,
+  nextRunEvents,
+  parserEvents,
+  protocolInstances,
+  waitForEventCount,
+  type CascadeProtocolEvent
+} from './_harness'
+
+bindBroadcast(broadcast)
 
 const SETTINGS: Record<string, unknown> = {
   'agents.mcp.enabled': false,
@@ -71,19 +40,6 @@ const SETTINGS: Record<string, unknown> = {
   'agents.mcp.interactionTimeoutMinutes': 30,
   'antigravity.overrideIdeVersion': '',
   'antigravity.backgroundWaitMaxSeconds': 900
-}
-
-function parserEvents(): Array<{ type: string; [key: string]: unknown }> {
-  return (vi.mocked(broadcast).mock.calls as unknown as Array<[string, unknown]>)
-    .filter(([channel]) => channel === 'parser:event')
-    .flatMap(([, payload]) => payload as Array<{ type: string; [key: string]: unknown }>)
-}
-
-async function waitForEventCount(type: string, n: number): Promise<void> {
-  await vi.waitFor(() => {
-    const count = parserEvents().filter((e) => e.type === type).length
-    if (count < n) throw new Error(`only ${count} ${type} broadcast(s) so far, want ${n}`)
-  })
 }
 
 describe('AntigravitySession -- hardening', () => {

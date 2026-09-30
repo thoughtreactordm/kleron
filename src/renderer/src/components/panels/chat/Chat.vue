@@ -217,7 +217,7 @@
         <!-- Session timed-out indicator -->
         <div
           v-if="currentSessionStatus === 'timed-out'"
-          class="mb-2 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400"
+          class="mb-2 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning"
         >
           <UIcon
             name="i-lucide-clock"
@@ -401,7 +401,9 @@
 
         <UChatPrompt
           v-model="input"
-          :maxrows="12"
+          :maxrows="COMPOSER_MAX_ROWS"
+          :rows="composerAutoresize ? 1 : COMPOSER_MAX_ROWS"
+          :autoresize="composerAutoresize"
           :placeholder="promptPlaceholder"
           variant="subtle"
           class="w-full"
@@ -527,9 +529,14 @@ import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { useContextCardsStore, type ImageSerializeOpts } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useAgentConfig, adapterOf, resumeSessionFor } from '@renderer/composables/useAgentConfig'
+import {
+  useAgentConfig,
+  adapterOf,
+  resumeSessionFor,
+  usesStreamSession
+} from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
-import { buildEmulatedPlanPrompt, isHttpAgenticBrand, hasNoCliTransport } from '@shared/adapters'
+import { buildEmulatedPlanPrompt, isHttpAgenticBrand } from '@shared/adapters'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
@@ -542,6 +549,7 @@ import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
 import { useLayoutStore, workspaceMode } from '@renderer/stores/layout'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
+import { useUsageStore } from '@renderer/stores/usage'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
 import AgentSelectorBar from '@renderer/components/chat/AgentSelectorBar.vue'
 import ChatSidebar from '@renderer/components/chat/ChatSidebar.vue'
@@ -737,30 +745,23 @@ const { resolve: resolveShortcut } = useShortcuts()
 const toast = useToast()
 const promptHistory = usePromptHistory(() => effectiveConvId.value)
 
-/**
- * Whether an agent runs over the persistent stream-session pipeline (vs a
- * one-shot PTY spawn): Claude's NDJSON stream, or Codex's `exec resume`
- * multi-turn when enabled. Both land on the `stream:<convId>` terminal and the
- * same renderer lifecycle.
- */
-function usesStreamSession(agent: AgentConfig): boolean {
-  if (agent.supportsStreamInput && settingsStore.get('chat.claudeStreamInput')) return true
-  // HTTP-agentic brands (Ollama/OpenRouter/Kimi) run on the in-process
-  // HttpAgenticSession, which presents the same stream-session surface.
-  if (isHttpAgenticBrand(agent.brand)) return true
-  // hasNoCliTransport brands (Antigravity) must never fall through to
-  // kickoff()'s one-shot terminal spawn — see @shared/adapters.
-  if (hasNoCliTransport(agent.brand)) return true
-  const adapter = adapterOf(agent)
-  return (
-    adapter?.capabilities.multiTurn === 'resume-exec' && !!settingsStore.get('chat.codexMultiTurn')
-  )
-}
-
 const input = computed({
   get: () => chatStore.draftFor(effectiveConvId.value),
   set: (v: string) => chatStore.setDraftFor(effectiveConvId.value, v)
 })
+/**
+ * Nuxt UI's textarea autoresize lays out the whole draft twice per keystroke
+ * (reset rows, read scrollHeight), so typing lags in proportion to draft
+ * length: a held key fell ~2 s behind with a large paste (2026-09-25). Past
+ * this length the box is already at `maxrows`, so there is nothing to resize.
+ *
+ * With autoresize off the textarea keeps whatever rows it last had, so a long
+ * draft set from an empty composer (switching chats, edit, retry) would sit
+ * in a one-row box. `rows` pins it to the full height instead.
+ */
+const COMPOSER_MAX_ROWS = 12
+const COMPOSER_AUTORESIZE_MAX_CHARS = 4000
+const composerAutoresize = computed(() => input.value.length < COMPOSER_AUTORESIZE_MAX_CHARS)
 const projectFiles = ref<string[]>([])
 const gagGifPickerOpen = ref(false)
 const pendingGagGif = computed({
@@ -1167,7 +1168,7 @@ async function retryLastMessage(): Promise<void> {
 
   const agent = composerAgent.value
   const convId = effectiveConvId.value
-  const useStreamSession = agent ? usesStreamSession(agent) : false
+  const useStreamSession = agent ? usesStreamSession(agent, settingsStore) : false
 
   if (useStreamSession && convId && agent) {
     await retryStreamSession(agent, convId)
@@ -1244,14 +1245,34 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
       ? normalizeReasoningEffort(agent.capability, composerEffort.value)
       : composerEffort.value
 
-  await window.api.claudeStreamStart({
-    conversationId: convId,
-    cwd: streamCwd,
-    model: agent.model,
-    effort: retryEffort ?? undefined,
-    brand: agent.brand,
-    agentLabel: agent.label
-  })
+  // WS20-9: replay needs EVERY prior user turn, but `convMessages` is only the
+  // loaded tail window — read the full thread from the DB (fall back to the
+  // window if that fails) so the reconstructed session isn't missing old turns.
+  const replayHistory: Pick<ChatMessage, 'role' | 'content'>[] = await window.api
+    .chatGetMessages(convId)
+    .catch(() => convMessages.value)
+  const userMsgs = replayHistory.filter((m) => m.role === 'user')
+
+  // Mark the replay before the process starts: its init and first usage events
+  // arrive as soon as it spawns, and must not stamp the live usage snapshot.
+  if (userMsgs.length > 0) {
+    chatStore.isReplayingHistory = true
+    chatStore.replayTerminalId = terminalId
+  }
+  try {
+    await window.api.claudeStreamStart({
+      conversationId: convId,
+      cwd: streamCwd,
+      model: agent.model,
+      effort: retryEffort ?? undefined,
+      brand: agent.brand,
+      agentLabel: agent.label
+    })
+  } catch (err) {
+    chatStore.isReplayingHistory = false
+    chatStore.replayTerminalId = null
+    throw err
+  }
 
   chatStore.persistentStreamConvIds.add(convId)
   chatStore.clearSessionEndState(convId)
@@ -1261,13 +1282,6 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   //    Send immediately — don't wait for system/init. The CLI emits init on
   //    its own and processes buffered stdin; waiting creates a deadlock when
   //    the CLI expects input before emitting init (observed in practice).
-  // WS20-9: replay needs EVERY prior user turn, but `convMessages` is only the
-  // loaded tail window — read the full thread from the DB (fall back to the
-  // window if that fails) so the reconstructed session isn't missing old turns.
-  const replayHistory: Pick<ChatMessage, 'role' | 'content'>[] = await window.api
-    .chatGetMessages(convId)
-    .catch(() => convMessages.value)
-  const userMsgs = replayHistory.filter((m) => m.role === 'user')
   if (userMsgs.length > 0) {
     chatStore.isReplayingHistory = true
     chatStore.replayTerminalId = terminalId
@@ -1490,7 +1504,10 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   const agent = composerAgent.value
   const imageCards = convPinnedCards.value.filter((c) => c.type === 'image')
   const useNativeImages =
-    !!agent && usesStreamSession(agent) && agent.brand === 'claude' && !!agent.supportsVision
+    !!agent &&
+    usesStreamSession(agent, settingsStore) &&
+    agent.brand === 'claude' &&
+    !!agent.supportsVision
 
   // Snapshot the pinned images as inline message parts — these render in the
   // transcript and persist with the message regardless of how they reach the
@@ -1668,7 +1685,7 @@ async function dispatchQueued(
       agent.capability && composerEffort.value
         ? normalizeReasoningEffort(agent.capability, composerEffort.value)
         : composerEffort.value
-    if (usesStreamSession(agent)) {
+    if (usesStreamSession(agent, settingsStore)) {
       await streamSessionKickoff(agent, queued.agentPrompt, queued.imageBlocks, convId)
     } else {
       await kickoff({
@@ -1844,6 +1861,9 @@ async function streamSessionKickoff(
   // than only once the session is live. Empty-content placeholders are excluded
   // by hasHistory / buildContextEnrichedPrompt, so this never affects the turn.
   chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '', agent.brand)
+  // Wake the brand's plan-usage poller: the HUD shows session/weekly windows
+  // only for brands the user is actually chatting with.
+  if (agent.brand) useUsageStore().recordActivity(agent.brand)
 
   try {
     const isAlive = await window.api.claudeStreamIsAlive(convId)

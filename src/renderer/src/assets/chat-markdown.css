@@ -491,7 +491,7 @@
 
 .chat-markdown .code-copy-btn--copied .icon-check {
   display: block;
-  color: var(--ui-color-success-500, #22c55e);
+  color: var(--ui-success);
 }
 
 /* ─── File references ────────────────────────────────────────────────────── */

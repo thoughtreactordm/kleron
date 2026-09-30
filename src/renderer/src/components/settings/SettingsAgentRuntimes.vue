@@ -1,0 +1,270 @@
+<template>
+  <SettingsSection section="agents">
+    <div
+      v-show="anyVis('agents.planFlow.enabled', 'agents.showBackgroundTasks')"
+      class="space-y-6"
+    >
+      <UFormField
+        v-show="vis('agents.planFlow.enabled')"
+        :label="label('agents.planFlow.enabled')"
+        description="Generalize plan mode to agents like Codex — prompt-enforced read-only planning plus a blocking plan-approval card via kleron_propose_plan."
+      >
+        <USwitch v-model="agentsPlanFlowEnabled" />
+      </UFormField>
+      <UFormField
+        v-show="vis('agents.showBackgroundTasks')"
+        :label="label('agents.showBackgroundTasks')"
+        description="List an agent's in-flight background tasks (run_in_background Bash, sub-agents) on its Agents-panel run card."
+      >
+        <USwitch v-model="agentsShowBackgroundTasks" />
+      </UFormField>
+    </div>
+
+    <div
+      v-show="
+        anyVis(
+          'chat.claudeStreamInput',
+          'chat.claudeSessionIdleTimeoutMinutes',
+          'agents.mcp.strictClaudeConfig'
+        )
+      "
+      class="mt-8"
+    >
+      <p class="type-section-label text-muted mb-4">Claude</p>
+      <div class="space-y-6">
+        <UFormField
+          v-show="vis('chat.claudeStreamInput')"
+          :label="label('chat.claudeStreamInput')"
+          description="Send prompts to Claude Code over a persistent --input-format stream-json session instead of one run per message. Experimental."
+        >
+          <USwitch v-model="chatClaudeStreamInput" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.claudeSessionIdleTimeoutMinutes')"
+          :label="label('chat.claudeSessionIdleTimeoutMinutes')"
+          description="Minutes of inactivity before a Claude session is considered idle. A new session ID is issued on the next send."
+        >
+          <UInput
+            v-model.number="chatClaudeSessionIdleTimeoutMinutes"
+            type="number"
+            :min="1"
+            :max="480"
+            class="w-32"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('agents.mcp.strictClaudeConfig')"
+          :label="label('agents.mcp.strictClaudeConfig')"
+          description="Pass --strict-mcp-config to Claude sessions so only Kleron's MCP server loads, ignoring your user/project MCP configs (hermetic runs)."
+        >
+          <USwitch v-model="agentsMcpStrictClaudeConfig" />
+        </UFormField>
+      </div>
+    </div>
+
+    <div
+      v-show="vis('chat.codexMultiTurn')"
+      class="mt-8"
+    >
+      <p class="type-section-label text-muted mb-4">Codex &amp; Cursor</p>
+      <div class="space-y-6">
+        <UFormField
+          :label="label('chat.codexMultiTurn')"
+          description="Keep chat context across turns by resuming the agent's session (`codex exec resume` for Codex). Off → each message is an independent one-shot run."
+        >
+          <USwitch v-model="chatCodexMultiTurn" />
+        </UFormField>
+      </div>
+    </div>
+
+    <div
+      v-show="
+        anyVis(
+          'antigravity.overrideIdeVersion',
+          'antigravity.turnTimeoutMs',
+          'antigravity.backgroundWaitMaxSeconds'
+        )
+      "
+      class="mt-8"
+    >
+      <p class="type-section-label text-muted mb-1">Antigravity</p>
+      <p class="text-xs text-muted mb-4">
+        Google Cascade agent via the local Antigravity language server. No API key — auth rides your
+        existing Antigravity IDE sign-in.
+      </p>
+      <div class="space-y-6">
+        <UFormField
+          v-show="vis('antigravity.overrideIdeVersion')"
+          :label="label('antigravity.overrideIdeVersion')"
+          description="Usually left blank. Only set this if the model picker shows a version-gated warning — Antigravity rejected this build as out of date."
+        >
+          <UInput
+            :model-value="settingsStore.get('antigravity.overrideIdeVersion') as string"
+            placeholder="Auto-detect installed version"
+            class="w-64"
+            @update:model-value="settingsStore.set('antigravity.overrideIdeVersion', $event)"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('antigravity.turnTimeoutMs')"
+          :label="label('antigravity.turnTimeoutMs')"
+          description="Wall-clock timeout for a single Cascade RPC call before it's treated as dead and retried. Default: 120000"
+        >
+          <UInput
+            :model-value="antigravityTurnTimeoutMs"
+            type="number"
+            :min="30000"
+            :max="600000"
+            :step="10000"
+            class="w-40"
+            @update:model-value="setAntigravityTurnTimeoutMs($event)"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('antigravity.backgroundWaitMaxSeconds')"
+          :label="label('antigravity.backgroundWaitMaxSeconds')"
+          description="How long a Gemini turn that ended with timers, background commands, or subagents still running stays parked so the chat can resume when they report back. 0 ends the turn immediately. Default: 900"
+        >
+          <UInput
+            :model-value="antigravityBackgroundWaitMaxSeconds"
+            type="number"
+            :min="0"
+            :max="7200"
+            :step="60"
+            class="w-40"
+            @update:model-value="setAntigravityBackgroundWaitMaxSeconds($event)"
+          />
+        </UFormField>
+      </div>
+    </div>
+
+    <div
+      v-show="anyVis('agents.httpAgentic.temperature', 'ollama.numCtx')"
+      class="mt-8"
+    >
+      <p class="type-section-label text-muted mb-1">Local Agent Loop</p>
+      <p class="text-xs text-muted mb-4">
+        Kleron's own tool loop that drives Ollama, OpenRouter and Vercel AI Gateway models in chat.
+      </p>
+      <div class="space-y-6">
+        <UFormField
+          v-show="vis('agents.httpAgentic.temperature')"
+          :label="label('agents.httpAgentic.temperature')"
+          :description="`Sampling temperature (${temperature.toFixed(1)}). Lower is more focused and deterministic — better for reliable tool use; raise it for more varied prose. Does not affect Insights, tab-naming, or commit-draft features. Default: 0.3`"
+        >
+          <USlider
+            v-model="temperature"
+            :min="0"
+            :max="2"
+            :step="0.1"
+            class="w-64"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('ollama.numCtx')"
+          :label="label('ollama.numCtx')"
+          description="Tokens of context the local agent keeps with Ollama models. The model default is often just 4096 — too small once the tools, system prompt, and a few turns stack up, which makes the agent forget earlier messages mid-conversation. Larger windows use more memory. Default: 8192"
+        >
+          <UInput
+            :model-value="numCtx"
+            type="number"
+            :min="2048"
+            :max="131072"
+            :step="1024"
+            class="w-40"
+            @update:model-value="setNumCtx($event)"
+          />
+        </UFormField>
+      </div>
+    </div>
+  </SettingsSection>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import SettingsSection from './SettingsSection.vue'
+
+const props = defineProps<{
+  filter?: Set<string> | null
+}>()
+
+const { vis, anyVis, label } = useSettingsFields(props)
+
+const settingsStore = useSettingsStore()
+
+const agentsPlanFlowEnabled = computed({
+  get: () => settingsStore.get('agents.planFlow.enabled') as boolean,
+  set: (v: boolean) => settingsStore.set('agents.planFlow.enabled', v)
+})
+
+const agentsShowBackgroundTasks = computed({
+  get: () => settingsStore.get('agents.showBackgroundTasks') as boolean,
+  set: (v: boolean) => settingsStore.set('agents.showBackgroundTasks', v)
+})
+
+// ── Claude ────────────────────────────────────────────────────────────────────
+
+const chatClaudeStreamInput = computed({
+  get: () => settingsStore.get('chat.claudeStreamInput') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.claudeStreamInput', v)
+})
+
+const chatClaudeSessionIdleTimeoutMinutes = computed({
+  get: () => settingsStore.get('chat.claudeSessionIdleTimeoutMinutes') as number,
+  set: (v: number) => settingsStore.set('chat.claudeSessionIdleTimeoutMinutes', v)
+})
+
+const agentsMcpStrictClaudeConfig = computed({
+  get: () => settingsStore.get('agents.mcp.strictClaudeConfig') as boolean,
+  set: (v: boolean) => settingsStore.set('agents.mcp.strictClaudeConfig', v)
+})
+
+// ── Codex & Cursor ────────────────────────────────────────────────────────────
+
+const chatCodexMultiTurn = computed({
+  get: () => settingsStore.get('chat.codexMultiTurn') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.codexMultiTurn', v)
+})
+
+// ── Antigravity ───────────────────────────────────────────────────────────────
+
+const antigravityTurnTimeoutMs = computed(
+  () => settingsStore.get('antigravity.turnTimeoutMs') as number
+)
+
+function setAntigravityTurnTimeoutMs(value: string | number): void {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return
+  settingsStore.set('antigravity.turnTimeoutMs', Math.min(600_000, Math.max(30_000, n)))
+}
+
+const antigravityBackgroundWaitMaxSeconds = computed(
+  () => settingsStore.get('antigravity.backgroundWaitMaxSeconds') as number
+)
+
+function setAntigravityBackgroundWaitMaxSeconds(value: string | number): void {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return
+  settingsStore.set('antigravity.backgroundWaitMaxSeconds', Math.min(7200, Math.max(0, n)))
+}
+
+// ── Local agent loop ──────────────────────────────────────────────────────────
+
+const temperature = computed<number>({
+  get: () => settingsStore.get('agents.httpAgentic.temperature') as number,
+  // USlider emits the value as a single-element array ([0.3]); unwrap to a scalar
+  // so the schema's number validator accepts it.
+  set: (v: number | number[]) =>
+    settingsStore.set('agents.httpAgentic.temperature', Array.isArray(v) ? v[0] : v)
+})
+
+const numCtx = computed(() => settingsStore.get('ollama.numCtx') as number)
+
+function setNumCtx(value: string | number): void {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return
+  settingsStore.set('ollama.numCtx', Math.min(131072, Math.max(2048, n)))
+}
+</script>

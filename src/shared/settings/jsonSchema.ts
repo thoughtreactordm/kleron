@@ -56,7 +56,7 @@ export function buildSettingsJsonSchema(): SettingsJsonSchema {
     prop.default = meta.default
     if (meta.secret) {
       prop.writeOnly = true
-      prop.description = `${meta.description} Encrypted at rest; do not paste plaintext keys into this file — use Settings → AI Providers.`
+      prop.description = `${meta.description} Encrypted at rest; do not paste plaintext keys into this file — use Settings → Providers & Keys.`
     }
     properties[meta.key as string] = prop
   }

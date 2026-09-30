@@ -27,7 +27,7 @@ import {
 import { formatMarkerResult, type MarkerDirective } from '../../../shared/adapters/markerGrammar'
 import type { HttpProvider } from './providers/types'
 import type { ChatMessage, ToolCall, ToolDefinition } from './request'
-import type { ToolResult } from './tools/dispatcher'
+import type { ToolResult, ToolResultImage } from './tools/coreTools'
 
 /** Callbacks the session passes in to receive turn output as it streams. */
 export interface TurnEmitter {
@@ -58,6 +58,12 @@ export interface RunLoopArgs {
    * each is executed here, and the results are injected as the next user turn.
    */
   runMarkerDirective?(directive: MarkerDirective): Promise<ToolResult>
+  /**
+   * The model accepts images: tool-result `images` (screenshots) are fed back
+   * as a user turn after the tool replies. Otherwise they are dropped and the
+   * model sees the tool's text alone.
+   */
+  visionInput?: boolean
   /** Guard against runaway tool loops. */
   maxIterations?: number
 }
@@ -176,13 +182,43 @@ export async function runLoop(args: RunLoopArgs): Promise<LoopOutcome> {
     // The assistant turn that requested tools must carry the `tool_calls` so the
     // provider can correlate the `tool`-role replies we append next.
     messages.push({ role: 'assistant', content: text, tool_calls: toolCalls })
+    const imageSources: string[] = []
+    const images: ToolResultImage[] = []
     for (const call of toolCalls) {
       const result = await runTool(call)
       messages.push({ role: 'tool', tool_call_id: call.id, content: result.content })
+      if (args.visionInput && result.images?.length) {
+        imageSources.push(call.function.name)
+        images.push(...result.images)
+      }
     }
+    if (images.length > 0) pushToolImages(messages, imageSources, images)
   }
 
   return emitIterationLimit(emit, messages, maxIterations)
+}
+
+/** Marks the loop's image turns so a later capture can supersede them. */
+const TOOL_IMAGES_PREFIX = '[Image output from'
+
+/**
+ * Feed tool-result images back as one user turn after the tool replies (most
+ * upstreams reject images in `tool`-role content). History is replayed every
+ * turn, so earlier tool images are replaced by a text note first: the model
+ * keeps only the latest capture in view instead of paying for every old one.
+ */
+function pushToolImages(
+  messages: ChatMessage[],
+  sources: string[],
+  images: ToolResultImage[]
+): void {
+  for (const [i, m] of messages.entries()) {
+    if (m.role === 'user' && m.images?.length && m.content.startsWith(TOOL_IMAGES_PREFIX)) {
+      messages[i] = { role: 'user', content: `${m.content} (image omitted; superseded)` }
+    }
+  }
+  const names = [...new Set(sources)].join(', ')
+  messages.push({ role: 'user', content: `${TOOL_IMAGES_PREFIX} ${names}]`, images })
 }
 
 /** Upstream reroutes attempted per provider call before giving up on native tools. */

@@ -85,6 +85,7 @@
 import { computed } from 'vue'
 import type { ChatMessagePart } from '../../types'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
+import { chatFileRoots } from '@renderer/composables/chatFileRoots'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
@@ -123,7 +124,7 @@ function docRefFor(part: RoundInnerPart): string | null {
 }
 
 function openFile(filePath: string): void {
-  editorPanel.openFile(filePath)
+  editorPanel.openFile(filePath, { roots: chatFileRoots() })
 }
 
 function openCard(taskId: string): void {

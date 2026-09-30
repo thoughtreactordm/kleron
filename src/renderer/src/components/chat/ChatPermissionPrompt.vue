@@ -160,12 +160,12 @@
       <!-- Generic gated tool — allow / deny -->
       <div
         v-else
-        class="rounded-lg border border-amber-500/40 bg-amber-500/5"
+        class="rounded-lg border border-warning/40 bg-warning/5"
       >
         <div class="flex items-center gap-2 px-3 py-2">
           <UIcon
             name="i-lucide-shield-alert"
-            class="size-4 shrink-0 text-amber-500"
+            class="size-4 shrink-0 text-warning"
           />
           <span class="type-item-title text-highlighted"
             >Allow <code class="font-mono">{{ req.toolName }}</code

@@ -18,6 +18,7 @@ vi.mock('../../../adapters/antigravity/serverConfig', () => ({
 
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../commandPolicy'
 import {
+  capToolInput,
   delegateSystemPrompt,
   formatPreload,
   preloadBudgetBytes,
@@ -347,6 +348,17 @@ describe('resolveTimeoutMs', () => {
 // pipeline. See `DelegateJobService.run()` for the emit side.
 // ---------------------------------------------------------------------------
 
+describe('capToolInput', () => {
+  it('cuts nested and array strings, leaving other values alone', () => {
+    expect(
+      capToolInput(
+        { a: 'abcdef', n: 7, ok: true, list: ['abcdef', null], deep: { s: 'abcdef' } },
+        3
+      )
+    ).toEqual({ a: 'abc', n: 7, ok: true, list: ['abc', null], deep: { s: 'abc' } })
+  })
+})
+
 describe('runKraDelegate — onStep activity forwarding', () => {
   /** Text, then a tool call, then the final answer. */
   function textThenToolThenAnswer(): void {
@@ -387,6 +399,36 @@ describe('runKraDelegate — onStep activity forwarding', () => {
     // Same callId on both halves, so the renderer joins them into one card.
     expect(steps[2]).toMatchObject({ kind: 'tool-result', callId: 'c1', text: 'file body' })
     expect(steps.every((s) => typeof s.timestamp === 'number')).toBe(true)
+  })
+
+  it('caps string values in toolInput but hands the tool its full arguments', async () => {
+    const body = 'x'.repeat(50_000)
+    const args = JSON.stringify(JSON.stringify({ path: 'big.ts', content: body }))
+    stubFetchSequence([
+      `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"w1","type":"function","function":{"name":"write_file","arguments":${args}}}]}}]}\n` +
+        'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n',
+      'data: {"choices":[{"delta":{"content":"written"}}]}\ndata: [DONE]\n'
+    ])
+    const steps: SubagentStep[] = []
+    let received = ''
+
+    await runKraDelegate({
+      provider,
+      model: 'm',
+      prompt: 'p',
+      tools: [],
+      runTool: async (call) => {
+        received = call.function.arguments
+        return { content: 'ok', isError: false }
+      },
+      onStep: (s) => steps.push(s)
+    })
+
+    const use = steps.find((s) => s.kind === 'tool-use')
+    const input = use?.toolInput as { path: string; content: string }
+    expect(input.path).toBe('big.ts')
+    expect(input.content).toHaveLength(2000)
+    expect(JSON.parse(received).content).toHaveLength(50_000)
   })
 
   // The final prose is the run's `text`, which the card renders under "Result".

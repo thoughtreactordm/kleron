@@ -53,8 +53,9 @@
         </h3>
         <AgentRunCard
           v-for="run in runningRuns"
-          :key="run.conversationId"
+          :key="`${run.conversationId}::${run.model}`"
           :run="run"
+          @open-subagent="openSubagentModal"
         />
       </section>
 
@@ -80,23 +81,43 @@
         </div>
         <AgentRunCard
           v-for="run in historyRuns"
-          :key="run.conversationId"
+          :key="`${run.conversationId}::${run.model}`"
           :run="run"
+          @open-subagent="openSubagentModal"
         />
       </section>
     </div>
+
+    <SubagentModal
+      :conversation-id="selectedConversationId"
+      :task-id="selectedSubagentTaskId"
+      :open="subagentModalOpen"
+      @update:open="subagentModalOpen = $event"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import AgentRunCard from '../agents/AgentRunCard.vue'
+import SubagentModal from '@renderer/components/chat/SubagentModal.vue'
 
 const agentRunsStore = useAgentRunsStore()
 // Bind to the reactive store getters so live cost/status updates flow through.
 const { runningRuns, historyRuns } = storeToRefs(agentRunsStore)
 
 const totalCount = computed(() => runningRuns.value.length + historyRuns.value.length)
+
+// The id stays set on close so the modal doesn't flash empty during its close transition.
+const selectedConversationId = ref<string | null>(null)
+const selectedSubagentTaskId = ref<string | null>(null)
+const subagentModalOpen = ref(false)
+
+function openSubagentModal(payload: { conversationId: string; taskId: string }): void {
+  selectedConversationId.value = payload.conversationId
+  selectedSubagentTaskId.value = payload.taskId
+  subagentModalOpen.value = true
+}
 </script>

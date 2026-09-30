@@ -1,0 +1,393 @@
+// ---------------------------------------------------------------------------
+// Provider usage — subscription quota / credit snapshots per agent brand.
+// ---------------------------------------------------------------------------
+// The chat HUD already shows per-turn token and cost figures from the stream
+// parser. This module is the contract for the *account-level* picture: how much
+// of a plan's rolling windows (Claude 5-hour session + 7-day weekly, Codex
+// primary/secondary windows, Antigravity per-model quotas, Cursor monthly
+// requests) is used, and the credit balance for key-based gateways (OpenRouter,
+// Vercel AI Gateway, Kimi). Every provider is normalized into ONE shape so the
+// renderer never branches on brand to draw a bar.
+//
+// Windows are always expressed as percent USED (0–100) with an absolute reset
+// time in unix milliseconds. Providers that report "remaining" fractions or
+// reset-in-seconds are converted by their fetcher, never by the UI.
+// ---------------------------------------------------------------------------
+
+import type { AgentBrand } from './adapters/types'
+
+/** One rolling quota window (or per-model quota) on a provider account. */
+export interface ProviderUsageWindow {
+  /** Stable id within the brand, e.g. `five_hour`, `seven_day`, `primary`, or a model key. */
+  id: string
+  /** Short label for the HUD chip: `Session`, `Weekly`, `Weekly (Opus)`, `Monthly`, or a model name. */
+  label: string
+  /** Longer hint for the popover: `5-hour window`, `7-day window`, `Most-constrained model`. */
+  subtitle?: string
+  /** Percent of the window consumed, clamped to 0–100. */
+  percentUsed: number
+  /** Unix epoch ms when the window resets, or null when the provider does not say. */
+  resetsAt: number | null
+  /** Window length in minutes, or null when unknown / not a rolling window. */
+  windowMinutes: number | null
+  /** For per-model quotas (Antigravity, Claude scoped weekly): the model this window belongs to. */
+  model?: string
+  /** The provider flags this window as the one currently binding (Claude `limits[].is_active`). */
+  active?: boolean
+  /**
+   * For quota pools shared by several models (Antigravity's "Gemini models" and
+   * "Claude and GPT models"): the model families the pool covers, as normalized
+   * prefixes (lowercase letters and digits only, e.g. `gemini`, `claude`,
+   * `gptoss`). A model belongs to the pool when its normalized id starts with one.
+   */
+  appliesTo?: string[]
+  /** Display name of the pool this window belongs to, e.g. `Gemini models`. */
+  pool?: string
+}
+
+/** A prepaid or metered balance, for brands billed by credit instead of by window. */
+export interface ProviderUsageCredits {
+  /** e.g. `Credits`, `Key limit`, `Prompt credits`. */
+  label: string
+  /** Remaining balance in `unit`, or null when the provider reports "unlimited"/unknown. */
+  balance: number | null
+  /** Total allotment in `unit` when known (lets the UI draw a bar). */
+  total?: number | null
+  /** `usd` means a money amount in major units (dollars, not cents); `currency` names it when not USD. */
+  unit: 'usd' | 'credits' | 'requests' | 'tokens'
+  unlimited?: boolean
+  /** ISO 4217 code for a money amount, when the provider reports one. Absent means USD. */
+  currency?: string
+  /**
+   * Amount spent this period, for metered spend against a cap (Claude extra
+   * usage). When set, the UI shows spent-of-limit instead of the balance left.
+   */
+  spent?: number | null
+}
+
+/** Where a snapshot's numbers came from — surfaced in the popover for trust. */
+export type ProviderUsageSource =
+  | 'oauth-api'
+  | 'session-log'
+  | 'language-server'
+  | 'api-key'
+  | 'ide-state'
+  | 'none'
+
+/** The normalized account-level usage picture for one agent brand. */
+export interface ProviderUsageSnapshot {
+  brand: AgentBrand
+  /** True when the numbers describe a live, signed-in account. */
+  available: boolean
+  /** True when at least one rolling window is present. */
+  limitsAvailable: boolean
+  /** No credentials found for this brand on this machine. */
+  signedOut?: boolean
+  /** The brand's local server is not running and polling must not start it (Antigravity). */
+  notStarted?: boolean
+  /** The brand has no metering at all (Ollama). The HUD renders nothing. */
+  unmetered?: boolean
+  /** Plan or tier name when the provider reports one (`Pro`, `Max`, `plus`, `TEAMS_TIER_PRO`). */
+  planName: string | null
+  windows: ProviderUsageWindow[]
+  credits: ProviderUsageCredits[]
+  source: ProviderUsageSource
+  /** Human-readable failure; the last good windows may still be present alongside it. */
+  error: string | null
+  /** Unix epoch ms when this snapshot was produced. */
+  updatedAt: number
+  /** Provider status page for the popover footer. */
+  statusUrl: string | null
+}
+
+/** IPC channel names shared by main handlers, preload, and the renderer store. */
+export const USAGE_IPC = {
+  /** invoke(brand) → cached snapshot (fetching once if none). */
+  get: 'usage:get',
+  /** invoke() → every cached snapshot. */
+  getAll: 'usage:getAll',
+  /** invoke(brand) → fresh snapshot, bypassing the cache. */
+  refresh: 'usage:refresh',
+  /** invoke(brand) → wake the brand's poller because the user just used it. */
+  activity: 'usage:activity',
+  /** main → renderer push of one snapshot. */
+  update: 'usage:update'
+} as const
+
+/** Percent-used thresholds shared by the HUD bar and the popover text. */
+export const USAGE_WARN_PCT = 50
+export const USAGE_DANGER_PCT = 80
+
+/** Nuxt UI color token for a percent-used value. */
+export function usageColor(percentUsed: number): 'success' | 'warning' | 'error' {
+  if (percentUsed >= USAGE_DANGER_PCT) return 'error'
+  if (percentUsed >= USAGE_WARN_PCT) return 'warning'
+  return 'success'
+}
+
+/** Clamp a number into 0–100, mapping NaN/undefined to 0. */
+export function clampPercent(value: number | null | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0
+  return Math.min(100, Math.max(0, value))
+}
+
+const APPROXIMATE_WINDOW_TOLERANCE = 0.05
+
+function isApproximately(actual: number, expected: number): boolean {
+  return (
+    actual >= expected * (1 - APPROXIMATE_WINDOW_TOLERANCE) &&
+    actual <= expected * (1 + APPROXIMATE_WINDOW_TOLERANCE)
+  )
+}
+
+export const FIVE_HOURS_MIN = 5 * 60
+export const SEVEN_DAYS_MIN = 7 * 24 * 60
+
+export const KNOWN_WINDOWS: Record<string, { label: string; subtitle: string; minutes: number }> = {
+  five_hour: { label: 'Session', subtitle: '5-hour window', minutes: FIVE_HOURS_MIN },
+  seven_day: { label: 'Weekly', subtitle: '7-day window', minutes: SEVEN_DAYS_MIN },
+  seven_day_opus: {
+    label: 'Weekly (Opus)',
+    subtitle: '7-day window, Opus only',
+    minutes: SEVEN_DAYS_MIN
+  },
+  seven_day_sonnet: {
+    label: 'Weekly (Sonnet)',
+    subtitle: '7-day window, Sonnet only',
+    minutes: SEVEN_DAYS_MIN
+  },
+  seven_day_oauth_apps: {
+    label: 'Weekly (apps)',
+    subtitle: '7-day window, connected apps',
+    minutes: SEVEN_DAYS_MIN
+  }
+}
+
+/**
+ * Derive the conventional label for a rolling window from its length. Providers
+ * that expose `window_minutes` (Codex) change window lengths per plan tier, so the
+ * label is computed, never assumed from the slot name.
+ */
+export function describeWindowMinutes(
+  minutes: number | null,
+  fallback: { label: string; subtitle: string } = { label: 'Usage', subtitle: 'Usage window' }
+): { label: string; subtitle: string } {
+  if (minutes == null || !Number.isFinite(minutes) || minutes <= 0) return fallback
+  if (isApproximately(minutes, 5 * 60)) return { label: 'Session', subtitle: '5-hour window' }
+  if (isApproximately(minutes, 24 * 60)) return { label: 'Daily', subtitle: '24-hour window' }
+  if (isApproximately(minutes, 7 * 24 * 60)) return { label: 'Weekly', subtitle: '7-day window' }
+  if (isApproximately(minutes, 30 * 24 * 60)) return { label: 'Monthly', subtitle: '30-day window' }
+  if (isApproximately(minutes, 365 * 24 * 60))
+    return { label: 'Annual', subtitle: '365-day window' }
+  if (minutes >= 60 && minutes % 60 === 0) {
+    return { label: `${minutes / 60}h`, subtitle: `${minutes / 60}-hour window` }
+  }
+  return { label: `${minutes}m`, subtitle: `${minutes}-minute window` }
+}
+
+/**
+ * Convert snake_case or underscore-separated identifiers to Title Case words.
+ * e.g. 'five_hour' -> 'Five Hour', 'PRO' -> 'Pro'
+ */
+export function titleCaseWords(id: string): string {
+  return id
+    .replace(/_/g, ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
+/**
+ * Compact countdown to a reset: `now`, `35m`, `4h 12m`, `2d 3h`. Null when the
+ * provider gave no reset time.
+ */
+export function formatResetCountdown(resetsAt: number | null, now: number): string | null {
+  if (resetsAt == null) return null
+  const diffMs = resetsAt - now
+  if (diffMs <= 0) return 'now'
+  const totalMinutes = Math.floor(diffMs / 60_000)
+  const days = Math.floor(totalMinutes / (24 * 60))
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60)
+  const minutes = totalMinutes % 60
+  if (days > 0) return `${days}d ${hours}h`
+  if (hours > 0) return `${hours}h ${minutes}m`
+  return `${Math.max(1, minutes)}m`
+}
+
+/**
+ * A money amount in `currency` (ISO 4217, default USD): the currency's own
+ * decimals under 100 (two for USD, none for JPY), whole units with grouping
+ * from 100 up. An unknown code falls back to the bare number and the code,
+ * rather than throwing.
+ */
+export function formatMoney(amount: number, currency = 'USD', locale?: string): string {
+  const whole = Math.abs(amount) >= 100
+  const code = currency.toUpperCase()
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency: code,
+      ...(whole && { minimumFractionDigits: 0, maximumFractionDigits: 0 })
+    }).format(amount)
+  } catch {
+    return `${amount.toFixed(whole ? 0 : 2)} ${code}`
+  }
+}
+
+/**
+ * One credit line for the popover: spent of the cap for metered spend
+ * (`$12.50 spent of $40.00`), otherwise the balance left (`$37.50 of $50.00`).
+ */
+export function formatCredit(c: ProviderUsageCredits, locale?: string): string {
+  const format = (value: number): string =>
+    c.unit === 'usd'
+      ? formatMoney(value, c.currency, locale)
+      : Math.round(value).toLocaleString(locale)
+  if (c.spent != null) {
+    if (c.unlimited) return `${format(c.spent)} spent · unlimited`
+    if (c.total != null && c.total > 0) return `${format(c.spent)} spent of ${format(c.total)}`
+    return `${format(c.spent)} spent`
+  }
+  if (c.unlimited) return 'unlimited'
+  if (c.balance == null) return '—'
+  const amount = c.unit === 'usd' ? format(c.balance) : `${format(c.balance)} ${c.unit}`
+  if (c.total != null && c.total > 0) return `${amount} of ${format(c.total)}`
+  return amount
+}
+
+/**
+ * How far through the window we are, 0–100, or null when the window has no
+ * known length or reset time. Used for the pacing marker: usage ahead of the
+ * elapsed fraction means the budget will run out before the reset.
+ */
+export function windowPercentElapsed(win: ProviderUsageWindow, now: number): number | null {
+  if (win.resetsAt == null || win.windowMinutes == null || win.windowMinutes <= 0) return null
+  const durationMs = win.windowMinutes * 60_000
+  const startMs = win.resetsAt - durationMs
+  return clampPercent(((now - startMs) / durationMs) * 100)
+}
+
+/** True when the window is being consumed faster than time is elapsing. */
+export function isOverPacing(win: ProviderUsageWindow, now: number): boolean {
+  const elapsed = windowPercentElapsed(win, now)
+  return elapsed != null && win.percentUsed > elapsed
+}
+
+/**
+ * Windows as of `now`: a window whose reset time has passed has reset, so it
+ * shows as unused even if the provider still reports the old figure. Seen live:
+ * Antigravity's quota summary kept `remainingFraction: 0` with a reset time in
+ * the past for minutes after the quota had actually refreshed.
+ */
+export function windowsAsOf(
+  windows: readonly ProviderUsageWindow[],
+  now: number
+): ProviderUsageWindow[] {
+  return windows.map((w) =>
+    w.resetsAt != null && w.resetsAt <= now ? { ...w, percentUsed: 0, resetsAt: null } : w
+  )
+}
+
+/** Windows ordered by pressure — highest percent used first. Stable for ties. */
+export function sortWindowsByPressure(
+  windows: readonly ProviderUsageWindow[]
+): ProviderUsageWindow[] {
+  return windows
+    .map((w, i) => ({ w, i }))
+    .sort((a, b) => b.w.percentUsed - a.w.percentUsed || a.i - b.i)
+    .map(({ w }) => w)
+}
+
+/** `antigravity:Gemini-3.8-Flash (High)` → `gemini38flashhigh`; drops any `brand:` prefix. */
+function normalizeModelKey(model: string): string {
+  return model
+    .slice(model.lastIndexOf(':') + 1)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+}
+
+/**
+ * The windows that apply to a conversation's model. Pooled windows (those with
+ * `appliesTo`) are narrowed to the pool covering the model, so a Gemini chat
+ * sees Gemini's session and weekly limits and not the Claude and GPT pool.
+ * Windows without `appliesTo` always apply. With no model, or a model no pool
+ * claims, every window is returned.
+ */
+export function windowsForModel(
+  windows: readonly ProviderUsageWindow[],
+  model?: string | null
+): ProviderUsageWindow[] {
+  if (!model || !windows.some((w) => w.appliesTo?.length)) return [...windows]
+  const key = normalizeModelKey(model)
+  const inPool = windows.filter((w) => w.appliesTo?.some((prefix) => key.startsWith(prefix)))
+  if (!inPool.length) return [...windows]
+  return windows.filter((w) => !w.appliesTo?.length || inPool.includes(w))
+}
+
+function matchesModel(win: ProviderUsageWindow, model: string): boolean {
+  if (!win.model) return false
+  const have = win.model.toLowerCase()
+  const needle = model.toLowerCase()
+  return have === needle || needle.includes(have)
+}
+
+/**
+ * The one window the HUD shows inline: the session, meaning the shortest rolling
+ * window (Claude's 5-hour, Codex's primary). Longer windows such as weekly caps
+ * live in the popover. Duration decides first, so Claude's model-scoped weekly
+ * caps never displace the session window for a matching model.
+ *
+ * Pooled windows are first narrowed to the model's pool (see `windowsForModel`).
+ * Providers that meter only per model (older Antigravity servers: every window
+ * has a `model` and no length) show the conversation's model, falling back to
+ * the most pressured window. Ties on duration go to the matching model, then
+ * pressure.
+ */
+export function sessionWindowFor(
+  allWindows: readonly ProviderUsageWindow[] | null | undefined,
+  model?: string | null
+): ProviderUsageWindow | null {
+  if (!allWindows || allWindows.length === 0) return null
+  const windows = windowsForModel(allWindows, model)
+  const byPressure = sortWindowsByPressure(windows)
+  if (windows.every((w) => w.model)) {
+    return (model && byPressure.find((w) => matchesModel(w, model))) || byPressure[0]
+  }
+  const minutes = (w: ProviderUsageWindow): number => w.windowMinutes ?? Number.POSITIVE_INFINITY
+  const shortest = Math.min(...byPressure.map(minutes))
+  const candidates = byPressure.filter((w) => minutes(w) === shortest)
+  return (model && candidates.find((w) => matchesModel(w, model))) || candidates[0]
+}
+
+/** Public status pages, for the popover footer. */
+export const PROVIDER_STATUS_URLS: Partial<Record<AgentBrand, string>> = {
+  claude: 'https://status.anthropic.com',
+  openai: 'https://status.openai.com',
+  antigravity: 'https://status.cloud.google.com/',
+  cursor: 'https://status.cursor.com',
+  openrouter: 'https://status.openrouter.ai',
+  'vercel-gateway': 'https://www.vercel-status.com',
+  kimi: 'https://platform.moonshot.ai'
+}
+
+/** Build a snapshot with sensible empties so fetchers only fill what they know. */
+export function makeUsageSnapshot(
+  brand: AgentBrand,
+  partial: Partial<Omit<ProviderUsageSnapshot, 'brand'>> & { updatedAt: number }
+): ProviderUsageSnapshot {
+  const windows = partial.windows ?? []
+  return {
+    brand,
+    available: partial.available ?? false,
+    limitsAvailable: partial.limitsAvailable ?? windows.length > 0,
+    ...(partial.signedOut != null && { signedOut: partial.signedOut }),
+    ...(partial.notStarted != null && { notStarted: partial.notStarted }),
+    ...(partial.unmetered != null && { unmetered: partial.unmetered }),
+    planName: partial.planName ?? null,
+    windows,
+    credits: partial.credits ?? [],
+    source: partial.source ?? 'none',
+    error: partial.error ?? null,
+    updatedAt: partial.updatedAt,
+    statusUrl: partial.statusUrl ?? PROVIDER_STATUS_URLS[brand] ?? null
+  }
+}

@@ -38,7 +38,7 @@ export class TurnJournal {
           entry.events.shift()
         }
       }
-      if (TURN_TERMINAL.has(event.type)) entry.active = false
+      if (TURN_TERMINAL.has(event.type)) this.entries.delete(event.agentId)
     }
   }
 
@@ -46,6 +46,10 @@ export class TurnJournal {
   activeTurn(terminalId: string): StreamEvent[] | null {
     const entry = this.entries.get(terminalId)
     return entry?.active ? entry.events : null
+  }
+
+  has(terminalId: string): boolean {
+    return this.entries.has(terminalId)
   }
 
   forget(terminalId: string): void {

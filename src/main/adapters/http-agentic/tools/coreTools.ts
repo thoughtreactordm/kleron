@@ -14,29 +14,10 @@
 
 import { promises as fs } from 'fs'
 import { spawn } from 'child_process'
-import { isAbsolute, join, relative, resolve, sep } from 'path'
+import { join, relative, resolve, sep } from 'path'
+import { isReadableWithinRoot, isRealPathWithinRoot } from '../../../util/pathConfinement'
 
-/** An image a tool wants the model to actually look at. */
-export interface ToolResultImage {
-  /** Raw base64 — no `data:` prefix. */
-  base64: string
-  mimeType: string
-}
-
-/** The normalized result every tool (core + Kleron) returns to the loop. */
-export interface ToolResult {
-  /** Text injected back into the model's context as the tool-role reply. */
-  content: string
-  isError: boolean
-  /**
-   * Optional image blocks (WS14-9's artifact screenshot). Consumed by the MCP
-   * server, which turns them into `type: 'image'` content blocks the CLI brands
-   * render into the model's context. The in-process http-agentic loop feeds tool
-   * results back as a plain text message and ignores these — every tool that
-   * attaches one must therefore keep `content` self-sufficient.
-   */
-  images?: ToolResultImage[]
-}
+export type { ToolResult, ToolResultImage } from '../../../kleron-tools/toolResult'
 
 /** Resolved context the session threads into every tool execution. */
 export interface ToolExecContext {
@@ -83,11 +64,17 @@ function requireString(input: Record<string, unknown>, key: string): string {
  * Resolve a model-supplied path against the project cwd and confine it there —
  * an absolute path or `../` escape outside the root is rejected. Returns the
  * absolute path on success.
+ *
+ * Writes must also stay inside once symlinks and junctions are resolved, so a
+ * link in the project cannot carry a write out of it. Reads pass on either
+ * check: a worktree's junctioned `node_modules` stays readable, and so does a
+ * macOS `/private/var` alias of the root.
  */
-function resolveInCwd(cwd: string, rawPath: string): string {
+function resolveInCwd(cwd: string, rawPath: string, access: 'read' | 'write' = 'read'): string {
   const abs = resolve(cwd, rawPath)
-  const rel = relative(cwd, abs)
-  if (rel.startsWith('..' + sep) || rel === '..' || isAbsolute(rel)) {
+  const inside =
+    access === 'write' ? isRealPathWithinRoot(cwd, abs) : isReadableWithinRoot(cwd, abs)
+  if (!inside) {
     throw new Error(`path escapes the project directory: ${rawPath}`)
   }
   return abs
@@ -151,7 +138,7 @@ const writeFile: CoreTool = {
   },
   async execute(input, ctx) {
     const rawPath = requireString(input, 'path')
-    const abs = resolveInCwd(ctx.cwd, rawPath)
+    const abs = resolveInCwd(ctx.cwd, rawPath, 'write')
     const content = typeof input.content === 'string' ? input.content : ''
     await fs.mkdir(resolve(abs, '..'), { recursive: true })
     await fs.writeFile(abs, content, 'utf8')
@@ -182,7 +169,7 @@ const editFile: CoreTool = {
   },
   async execute(input, ctx) {
     const rawPath = requireString(input, 'path')
-    const abs = resolveInCwd(ctx.cwd, rawPath)
+    const abs = resolveInCwd(ctx.cwd, rawPath, 'write')
     const oldString = requireString(input, 'old_string')
     const newString = typeof input.new_string === 'string' ? input.new_string : ''
     const replaceAll = input.replace_all === true

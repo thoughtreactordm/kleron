@@ -1,15 +1,12 @@
 <template>
-  <SettingsSection
-    label="Ouro"
-    description="Defaults and safety caps for the Ouro loop builder — budgets, guard judge model, Codex Cloud env, and notify/alarm prefs."
-  >
+  <SettingsSection section="ouro">
     <div class="space-y-8">
       <div>
         <p class="type-section-label text-muted mb-4">Run defaults</p>
         <div class="space-y-4">
           <UFormField
             v-show="vis('ouro.maxIterations')"
-            label="Max Iterations"
+            :label="label('ouro.maxIterations')"
             description="Default LoopBack ceiling for new graphs. Graphs and LoopBack nodes can set a lower cap."
           >
             <UInput
@@ -24,7 +21,7 @@
 
           <UFormField
             v-show="vis('ouro.tokenBudget')"
-            label="Token Budget"
+            :label="label('ouro.tokenBudget')"
             description="Global token cap across a run. 0 = unlimited (graph/node caps still apply)."
           >
             <UInput
@@ -39,7 +36,7 @@
 
           <UFormField
             v-show="vis('ouro.costBudgetUsd')"
-            label="Cost Budget (USD)"
+            :label="label('ouro.costBudgetUsd')"
             description="Global dollar cap across a run. 0 = unlimited (graph/node caps still apply)."
           >
             <UInput
@@ -54,7 +51,7 @@
 
           <UFormField
             v-show="vis('ouro.judgeModel')"
-            label="Guard Judge Model"
+            :label="label('ouro.judgeModel')"
             description="Default model for hybrid guard LLM judges. Empty falls back to the Delegator default delegate."
           >
             <USelect
@@ -67,7 +64,7 @@
 
           <UFormField
             v-show="vis('ouro.codexCloudEnvId')"
-            label="Codex Cloud Environment ID"
+            :label="label('ouro.codexCloudEnvId')"
             description="Default --env for Task nodes using the Codex Cloud executor. Discover via interactive `codex cloud`. Empty requires a per-node envId."
           >
             <UInput
@@ -84,7 +81,7 @@
         <div class="space-y-4">
           <UFormField
             v-show="vis('ouro.notify.enabled')"
-            label="Enable Notify"
+            :label="label('ouro.notify.enabled')"
             description="Surface guard notify actions as non-blocking toast/push alerts."
           >
             <USwitch v-model="notifyEnabled" />
@@ -92,7 +89,7 @@
 
           <UFormField
             v-show="vis('ouro.notify.channel')"
-            label="Notify Channel"
+            :label="label('ouro.notify.channel')"
             description="Where guard notify events land."
           >
             <USelect
@@ -111,7 +108,7 @@
         <div class="space-y-4">
           <UFormField
             v-show="vis('ouro.alarm.enabled')"
-            label="Enable Alarm"
+            :label="label('ouro.alarm.enabled')"
             description="Raise a blocking modal when a guard alarm action fires."
           >
             <USwitch v-model="alarmEnabled" />
@@ -119,7 +116,7 @@
 
           <UFormField
             v-show="vis('ouro.alarm.playSound')"
-            label="Play Sound"
+            :label="label('ouro.alarm.playSound')"
             description="Play a sound with the alarm modal."
           >
             <USwitch
@@ -137,13 +134,14 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const vis = (id: string): boolean => !props.filter || props.filter.has(id)
+const { vis, label } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 

@@ -14,6 +14,7 @@
       <div
         ref="containerRef"
         class="h-full w-full min-h-0"
+        @contextmenu="onTerminalContextMenu"
       />
       <!-- Pending overlay (WS19-14): the PTY hasn't spawned, so the cwd is still
            retargetable. Clicking anywhere here starts the shell, pinning it. -->
@@ -387,6 +388,16 @@ function pinSelectionToChat(): void {
   contextCardsStore.add(card)
 }
 
+// Settings → Terminal → Right-Click Paste: right-click pastes instead of opening
+// the menu. Stopping the event here keeps it from reaching the UContextMenu
+// trigger; Shift+right-click still opens the menu.
+function onTerminalContextMenu(event: MouseEvent): void {
+  if (!settingsStore.get('terminal.rightClickPaste') || event.shiftKey) return
+  event.preventDefault()
+  event.stopPropagation()
+  void pasteFromClipboard()
+}
+
 async function pasteFromClipboard(): Promise<void> {
   const text = await readFromClipboard()
   if (text) window.api.terminalInput({ id: props.tabId, data: text })
@@ -461,9 +472,9 @@ function onDragStart(e: DragEvent): void {
   gap: 4px;
   padding: 3px 8px;
   border-radius: 9999px;
-  background: color-mix(in srgb, var(--color-elevated, #2a2a2a) 80%, transparent);
+  background: color-mix(in srgb, var(--ui-bg-elevated) 80%, transparent);
   backdrop-filter: blur(4px);
-  color: var(--color-text-muted, #a0a0a0);
+  color: var(--ui-text-muted);
   cursor: grab;
   user-select: none;
   transition: opacity 0.15s ease;

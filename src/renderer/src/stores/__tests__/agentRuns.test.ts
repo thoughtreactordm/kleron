@@ -3,7 +3,7 @@ import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harn
 import { useAgentRunsStore } from '../agentRuns'
 import { useChatStore } from '../chat'
 import { useWorktreesStore } from '../worktrees'
-import type { HandoffData, AgentCostData } from '@shared/streamEvents'
+import type { HandoffData, AgentCostData, StreamEvent } from '@shared/streamEvents'
 import type { WorktreeInfo } from '../../types/worktree'
 
 // ---------------------------------------------------------------------------
@@ -235,6 +235,126 @@ describe('agentRuns store — metric attribution', () => {
     expect(runs.runs).toHaveLength(1)
     runs.clear()
     expect(runs.runs).toHaveLength(0)
+  })
+})
+
+// WS25-17: a streamed event for one run must not hand every other run card a new
+// object, or the Agents panel re-patches its whole list on each event.
+describe('agentRuns store — structural sharing', () => {
+  let mock: ApiMock
+
+  beforeEach(() => {
+    mock = setupHarness()
+    useAgentRunsStore().init()
+  })
+
+  /** One finished run (`done`) and one live run (`live`), both with metrics. */
+  function seedRuns(): void {
+    const chat = useChatStore()
+    const done = streamTerminal('done')
+    chat.startAgentMessage(done, 'Claude', 'simple-icons:claude', 'claude-opus-4-8')
+    mock.emitParserEvent(streamEvent('agent:started', done, { agentLabel: 'Claude' }))
+    chat.completeAgentMessage(done, true, 'error')
+
+    const live = streamTerminal('live')
+    chat.startAgentMessage(live, 'Claude', 'simple-icons:claude', 'claude-sonnet-4-6')
+    mock.emitParserEvent(streamEvent('agent:started', live, { agentLabel: 'Claude' }))
+  }
+
+  it('keeps the object for a run the event did not touch', () => {
+    const runs = useAgentRunsStore()
+    seedRuns()
+    const before = runs.byConversationId('done')!
+
+    mock.emitParserEvent(streamEvent('agent:reasoning', streamTerminal('live')))
+    mock.emitParserCost(cost(streamTerminal('live'), 0.3))
+
+    expect(runs.byConversationId('done')).toBe(before)
+  })
+
+  it('keeps the history array when only the live run changed', () => {
+    const runs = useAgentRunsStore()
+    seedRuns()
+    const history = runs.historyRuns
+
+    mock.emitParserEvent(streamEvent('agent:reasoning', streamTerminal('live')))
+
+    expect(runs.historyRuns).toBe(history)
+  })
+
+  it('gives the live run a new object carrying its new metrics', () => {
+    const runs = useAgentRunsStore()
+    seedRuns()
+    const before = runs.byConversationId('live')!
+
+    mock.emitParserCost(cost(streamTerminal('live'), 0.3))
+
+    const after = runs.byConversationId('live')!
+    expect(after).not.toBe(before)
+    expect(after.costUsd).toBe(0.3)
+    expect(runs.runningRuns).toContain(after)
+  })
+
+  it('keeps the runs array when a recompute changes nothing', () => {
+    const runs = useAgentRunsStore()
+    seedRuns()
+    const list = runs.runs
+
+    // A conversation with no run: `runs` recomputes, but no run's fields differ.
+    const chat = useChatStore()
+    chat.conversations.push({ ...chat.conversations[0], id: 'no-run', title: 'No run' })
+
+    expect(runs.runs).toBe(list)
+  })
+})
+
+// WS25-17: streamed chunks advance a run's activity time at most once a second,
+// but a turn-ending event always records the exact time.
+describe('agentRuns store — activity time', () => {
+  let mock: ApiMock
+
+  beforeEach(() => {
+    mock = setupHarness()
+    useAgentRunsStore().init()
+  })
+
+  const term = streamTerminal('clock')
+  const at = (timestamp: number): Partial<StreamEvent> => ({ agentLabel: 'Claude', timestamp })
+
+  it('keeps the live run object for chunks within the same second', () => {
+    const runs = useAgentRunsStore()
+    mock.emitParserEvent(streamEvent('agent:started', term, at(10_100)))
+    const before = runs.byConversationId('clock')!
+
+    mock.emitParserEvent(streamEvent('agent:reasoning', term, at(10_400)))
+    mock.emitParserEvent(streamEvent('agent:reasoning', term, at(10_900)))
+
+    expect(runs.byConversationId('clock')).toBe(before)
+    expect(before.updatedAt).toBe(new Date(10_100).toISOString())
+  })
+
+  it('advances activity time once the second changes', () => {
+    const runs = useAgentRunsStore()
+    mock.emitParserEvent(streamEvent('agent:started', term, at(10_100)))
+    mock.emitParserEvent(streamEvent('agent:reasoning', term, at(11_200)))
+
+    expect(runs.byConversationId('clock')!.updatedAt).toBe(new Date(11_200).toISOString())
+  })
+
+  it('stamps the exact time on a turn-ending event within the same second', () => {
+    const runs = useAgentRunsStore()
+    mock.emitParserEvent(streamEvent('agent:started', term, at(10_100)))
+    mock.emitParserEvent(streamEvent('turn:end', term, at(10_800)))
+
+    expect(runs.byConversationId('clock')!.updatedAt).toBe(new Date(10_800).toISOString())
+  })
+
+  it('stamps the exact time on a handoff within the same second', () => {
+    const runs = useAgentRunsStore()
+    mock.emitParserEvent(streamEvent('agent:started', term, at(10_100)))
+    mock.emitParserHandoff({ ...handoff('clock', ['a.ts'], 0.1), completedAt: 10_800 })
+
+    expect(runs.byConversationId('clock')!.updatedAt).toBe(new Date(10_800).toISOString())
   })
 })
 

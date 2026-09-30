@@ -23,8 +23,27 @@ export interface AntigravityCatalogHealth {
 const models = ref<AntigravityModelInfo[]>([])
 const health = ref<AntigravityCatalogHealth>({ state: 'ok' })
 const loading = ref(false)
+/**
+ * Whether Antigravity is installed, known before discovery ever runs, so a
+ * picker can reserve its brand slot on first paint instead of snapping one in
+ * once the (lazy) catalog lands.
+ */
+const installed = ref(false)
 
 let inFlight: Promise<void> | null = null
+let installProbe: Promise<void> | null = null
+
+/** Boot-time install probe — a filesystem check in main, never a server spawn. */
+function checkInstalled(): Promise<void> {
+  installProbe ??= (async () => {
+    try {
+      installed.value = await window.api.antigravityIsInstalled()
+    } catch {
+      installed.value = false
+    }
+  })()
+  return installProbe
+}
 
 /**
  * Whether the cached catalog can be trusted without re-fetching. A successful
@@ -60,6 +79,7 @@ async function listModels(force = false): Promise<void> {
       const res = await window.api.antigravityListModels()
       models.value = res.models
       health.value = res.health
+      installed.value = res.health.reason !== 'not-installed'
     } catch (err) {
       models.value = []
       health.value = {
@@ -88,12 +108,23 @@ function ensureModelsLoaded(): void {
   void listModels()
 }
 
+/**
+ * The same trigger for a restored or sticky agent selection: loads only when
+ * `agentId` is an Antigravity model. The literal prefix stands in for
+ * `ANTIGRAVITY_AGENT_PREFIX`, since useAgentConfig already imports this module.
+ */
+export function ensureModelsForAgent(agentId: string | null | undefined): void {
+  if (agentId?.startsWith('antigravity:')) ensureModelsLoaded()
+}
+
 export function useAntigravityModels(): {
   models: typeof models
   health: typeof health
   loading: typeof loading
+  installed: typeof installed
   listModels: typeof listModels
   ensureModelsLoaded: typeof ensureModelsLoaded
+  checkInstalled: typeof checkInstalled
 } {
-  return { models, health, loading, listModels, ensureModelsLoaded }
+  return { models, health, loading, installed, listModels, ensureModelsLoaded, checkInstalled }
 }

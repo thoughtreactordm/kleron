@@ -1,0 +1,58 @@
+/**
+ * The colours a window paints before its renderer has drawn anything.
+ *
+ * Resolved from the same settings and the same resolver the renderer uses, so
+ * the first frame, the titlebar overlay and the app header cannot drift apart —
+ * the constants this replaced were a stone-900 guess that every other theme,
+ * light mode and OLED contradicted.
+ *
+ * Reduced motion is irrelevant to colour and is not read here.
+ */
+
+import { BrowserWindow, nativeTheme } from 'electron'
+import { resolveColorMode } from '@shared/settings/colorMode'
+import { parseOverrides, selectTheme, windowChrome, type WindowChrome } from '@shared/theme'
+import { settingsService } from '../services/SettingsService'
+
+export function currentWindowChrome(): WindowChrome {
+  const mode = resolveColorMode(
+    settingsService.get('appearance.colorMode'),
+    nativeTheme.shouldUseDarkColors
+  )
+  const { resolved } = selectTheme({
+    themeId: settingsService.get('theme.name'),
+    mode,
+    darkSurface: settingsService.get('theme.darkSurface'),
+    overrides: parseOverrides(settingsService.get('theme.overrides'))
+  })
+  return windowChrome(resolved)
+}
+
+/** `titleBarOverlay` for a new window, from the current theme. */
+export function titleBarOverlayOptions(chrome: WindowChrome): Electron.TitleBarOverlay {
+  return {
+    color: chrome.titlebar,
+    symbolColor: chrome.titlebarSymbol,
+    height: 34 // matches --ui-header-height: 2.2rem in main.css
+  }
+}
+
+/**
+ * Keep every open window's background on the current theme. The background
+ * shows through on resize and while a reload repaints, so a stale one flashes
+ * the previous theme. The titlebar overlay is the renderer's to push — it knows
+ * the moment its own header repaints.
+ */
+export function installWindowThemeSync(): void {
+  let last = ''
+  const apply = (): void => {
+    const { background } = currentWindowChrome()
+    if (background === last) return
+    last = background
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.setBackgroundColor(background)
+    }
+  }
+  settingsService.on('changed', apply)
+  nativeTheme.on('updated', apply)
+}

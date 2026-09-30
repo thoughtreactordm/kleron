@@ -4,6 +4,8 @@ import { previewApi } from './preview'
 import type { TerminalShellInfo } from '@shared/terminalShell'
 import type { WidgetDiscoveryResult } from '@shared/widgets'
 import type { AgentImageBlock } from '@shared/agentImages'
+import type { GitStatusResult } from '@shared/gitHealth'
+import type { EditCommand, EditContextMenuParams } from '@shared/contextMenu'
 import type {
   TtsProviderId as SpeechTtsProvider,
   SttProviderId as SpeechSttProvider,
@@ -53,6 +55,22 @@ const api = {
   clipboardWriteText: (text: string) =>
     ipcRenderer.invoke('clipboard:writeText', text) as Promise<boolean>,
   clipboardReadText: () => ipcRenderer.invoke('clipboard:readText') as Promise<string>,
+
+  // Edit context menu (WS12-1)
+  onContextMenu: (callback: (params: EditContextMenuParams) => void): (() => void) => {
+    const handler = (_: unknown, params: EditContextMenuParams): void => callback(params)
+    ipcRenderer.on('contextMenu:show', handler)
+    return () => {
+      ipcRenderer.removeListener('contextMenu:show', handler)
+    }
+  },
+  contextMenuEdit: (command: EditCommand) =>
+    ipcRenderer.invoke('contextMenu:edit', command) as Promise<void>,
+  contextMenuReplaceMisspelling: (word: string) =>
+    ipcRenderer.invoke('contextMenu:replaceMisspelling', word) as Promise<void>,
+  contextMenuAddToDictionary: (word: string) =>
+    ipcRenderer.invoke('contextMenu:addToDictionary', word) as Promise<void>,
+
   setWindowTitle: (title: string) => ipcRenderer.invoke('window:setTitle', title) as Promise<void>,
   readDirectory: (dirPath: string) =>
     ipcRenderer.invoke('fs:readDirectory', dirPath) as Promise<
@@ -170,8 +188,7 @@ const api = {
   },
 
   // Git IPC (WS-3)
-  gitStatus: () =>
-    ipcRenderer.invoke('git:status', {}) as Promise<{ branch: string; isDirty: boolean }>,
+  gitStatus: () => ipcRenderer.invoke('git:status', {}) as Promise<GitStatusResult>,
   gitGetFileAtRef: (ref: string, filepath: string) =>
     ipcRenderer.invoke('git:getFileAtRef', { ref, filepath }) as Promise<string>,
   gitHeadSha: () => ipcRenderer.invoke('git:headSha') as Promise<string | null>,
@@ -191,7 +208,7 @@ const api = {
     ipcRenderer.invoke('git:log', { maxCount }) as Promise<
       { hash: string; fullHash: string; message: string; date: string; refs: string }[]
     >,
-  gitGraphLog: (opts?: { maxCount?: number; allBranches?: boolean }) =>
+  gitGraphLog: (opts?: { maxCount?: number; scope?: import('../shared/gitGraph').GraphScope }) =>
     ipcRenderer.invoke('git:graphLog', opts ?? {}) as Promise<
       import('../shared/gitGraph').RawGraphCommit[]
     >,
@@ -421,6 +438,11 @@ const api = {
     ipcRenderer.invoke('decision:test', transport) as Promise<
       import('../shared/decision/types').DecisionTestOutcome
     >,
+  // GIPHY search runs in main — its API key is a secret the renderer never sees.
+  giphySearch: (query: string) =>
+    ipcRenderer.invoke('giphy:search', query) as Promise<
+      { ok: true; data: unknown[] } | { ok: false; reason: 'no-key' }
+    >,
 
   // MCP library (configured servers available to agents)
   mcpLibraryList: () =>
@@ -561,6 +583,33 @@ const api = {
     >,
   ollamaDetect: () =>
     ipcRenderer.invoke('ollama:detect') as Promise<import('@shared/ollamaRegistry').OllamaStatus>,
+  // Provider usage (plan windows + credits per agent brand, for the chat HUD)
+  usageGet: (brand: import('@shared/adapters/types').AgentBrand) =>
+    ipcRenderer.invoke('usage:get', brand) as Promise<
+      import('@shared/providerUsage').ProviderUsageSnapshot | null
+    >,
+  usageGetAll: () =>
+    ipcRenderer.invoke('usage:getAll') as Promise<
+      import('@shared/providerUsage').ProviderUsageSnapshot[]
+    >,
+  usageRefresh: (brand: import('@shared/adapters/types').AgentBrand) =>
+    ipcRenderer.invoke('usage:refresh', brand) as Promise<
+      import('@shared/providerUsage').ProviderUsageSnapshot
+    >,
+  usageActivity: (brand: import('@shared/adapters/types').AgentBrand) =>
+    ipcRenderer.invoke('usage:activity', brand) as Promise<void>,
+  onUsageUpdate: (
+    callback: (snapshot: import('@shared/providerUsage').ProviderUsageSnapshot) => void
+  ) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      snapshot: import('@shared/providerUsage').ProviderUsageSnapshot
+    ): void => callback(snapshot)
+    ipcRenderer.on('usage:update', handler)
+    return () => {
+      ipcRenderer.removeListener('usage:update', handler)
+    }
+  },
   ollamaInstallCommand: () =>
     ipcRenderer.invoke('ollama:installCommand') as Promise<
       import('@shared/ollamaRegistry').OllamaInstallCommand
@@ -583,6 +632,7 @@ const api = {
       models: { key: string; displayName: string }[]
       health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
     }>,
+  antigravityIsInstalled: () => ipcRenderer.invoke('antigravity:isInstalled') as Promise<boolean>,
 
   // Capability detection — which agent CLIs / bundled engines are present
   capabilitiesDetect: () =>

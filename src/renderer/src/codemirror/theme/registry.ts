@@ -13,6 +13,7 @@
 
 import type { Compartment, Extension } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
+import { DEFAULT_THEME_ID, selectTheme } from '@shared/theme'
 import { buildChromeTheme } from './chrome'
 import { buildHighlightExtension } from './highlight'
 import { DEFAULT_PALETTE_ID } from './roles'
@@ -27,13 +28,14 @@ const views = new Set<RegisteredView>()
 let current: Extension | null = null
 
 /**
- * The theme every new view starts with. Computed lazily — it reads the Tailwind
- * palette through a canvas, so it must not run at module-evaluation time.
+ * The theme every new view starts with, until `useThemeSync` sets the real one.
+ * Computed lazily so importing the registry resolves no theme.
  */
 export function currentEditorTheme(): Extension {
   if (!current) {
+    const { tokens } = selectTheme({ themeId: DEFAULT_THEME_ID, mode: 'dark' }).resolved
     current = [
-      buildChromeTheme({ neutral: 'stone', primary: 'amber', variant: 'dark' }),
+      buildChromeTheme({ tokens, variant: 'dark' }),
       buildHighlightExtension(DEFAULT_PALETTE_ID, 'dark')
     ]
   }

@@ -1,21 +1,19 @@
-// serverConfig.ts — the Kleron-settings application `AntigravitySession` and
-// the delegate runner both need before touching the shared
-// `AntigravityServerManager` singleton. Extracted out of
+// serverConfig.ts — the Kleron-settings application `AntigravitySession`,
+// the delegate runner, and the model-catalog IPC handler all need before touching
+// the shared `AntigravityServerManager` singleton. Extracted out of
 // `AntigravitySession.applyServerConfig()` (session.ts, private method) so a
-// caller with no session instance — today: `runAntigravityDelegate` in
-// `services/delegate/runners.ts` — gets the same `antigravity.overrideIdeVersion`
+// caller with no session instance gets the same `antigravity.overrideIdeVersion`
 // wiring instead of running the manager on its bare hardcoded default.
 
 import { settingsService } from '../../services/SettingsService'
 import type { AntigravityServerManager } from './AntigravityServerManager'
 
 /**
- * Apply Kleron settings to the (singleton) server manager. Safe to call on
- * every run: `configure()` itself tolerates repeat calls (its own docstring
- * calls it idempotent), so this carries no "already configured" flag of its
- * own — unlike `AntigravitySession`, which additionally caches a
- * `configured` boolean to skip the settings read on every turn of a
- * long-lived session. A one-shot delegate run has no such hot path to guard.
+ * Apply Kleron settings to the (singleton) server manager. Reads
+ * `antigravity.overrideIdeVersion` from settings and configures the server with
+ * it (or undefined when unset). Safe to call repeatedly across sessions,
+ * delegate runs, or catalog queries: `configure()` is idempotent, and early
+ * calls where settings aren't ready fall back to the server manager's default.
  */
 export function applyAntigravityServerConfig(server: AntigravityServerManager): void {
   try {

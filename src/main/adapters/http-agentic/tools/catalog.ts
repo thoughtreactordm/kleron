@@ -14,8 +14,11 @@
 
 import { z } from 'zod'
 import { CORE_TOOLS } from './coreTools'
-import { CURATED_KLERON_TOOL_NAMES } from './curatedKleronToolNames'
-import { KLERON_TOOLS, type KleronToolGateInput } from './kleronTools'
+import {
+  CURATED_KLERON_TOOL_NAMES,
+  VISION_CURATED_KLERON_TOOL_NAMES
+} from './curatedKleronToolNames'
+import { KLERON_TOOLS, type KleronToolGateInput } from '../../../kleron-tools'
 import type { ToolDefinition } from '../request'
 
 export { CURATED_KLERON_TOOL_NAMES }
@@ -28,12 +31,23 @@ function zodShapeToParameters(shape: z.ZodRawShape): Record<string, unknown> {
   return schema
 }
 
+/** A Kleron tool is on the menu when curated, or vision-curated for a vision model. */
+function isCurated(name: string, visionInput: boolean): boolean {
+  return (
+    CURATED_KLERON_TOOL_NAMES.has(name) ||
+    (visionInput && VISION_CURATED_KLERON_TOOL_NAMES.has(name))
+  )
+}
+
 /**
  * Native OpenAI `tools[]` for the turn. Pass `kleronGate` to include the gated
  * Kleron MCP tools; pass `null`/omit (e.g. `agents.mcp.enabled` is off) for the
- * core tools alone.
+ * core tools alone. `visionInput` adds the image-returning tools.
  */
-export function buildToolCatalog(kleronGate?: KleronToolGateInput | null): ToolDefinition[] {
+export function buildToolCatalog(
+  kleronGate?: KleronToolGateInput | null,
+  visionInput = false
+): ToolDefinition[] {
   const tools: ToolDefinition[] = CORE_TOOLS.map((tool) => ({
     type: 'function',
     function: {
@@ -46,7 +60,7 @@ export function buildToolCatalog(kleronGate?: KleronToolGateInput | null): ToolD
   if (kleronGate) {
     for (const tool of KLERON_TOOLS) {
       if (!tool.gate(kleronGate)) continue
-      if (!CURATED_KLERON_TOOL_NAMES.has(tool.name)) continue
+      if (!isCurated(tool.name, visionInput)) continue
       tools.push({
         type: 'function',
         function: {

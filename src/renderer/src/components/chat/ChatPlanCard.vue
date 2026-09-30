@@ -113,7 +113,7 @@ const isLong = computed(() => props.content.split('\n').length > LINE_THRESHOLD)
 const borderClass = computed(() => {
   switch (props.status) {
     case 'approved':
-      return 'border-green-500/40'
+      return 'border-success/40'
     case 'rejected':
       return 'border-default opacity-60'
     default:
@@ -124,7 +124,7 @@ const borderClass = computed(() => {
 const iconClass = computed(() => {
   switch (props.status) {
     case 'approved':
-      return 'text-green-500'
+      return 'text-success'
     case 'rejected':
       return 'text-muted'
     default:

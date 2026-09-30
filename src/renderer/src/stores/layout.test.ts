@@ -10,7 +10,9 @@ import {
   PRESET_TOPOLOGIES,
   presetsForMode,
   BUILT_IN_PRESETS,
-  workspaceMode
+  workspaceMode,
+  runDockRebuild,
+  isDockRebuilding
 } from './layout'
 
 // Minimal fake of the slice of DockviewApi that the edge-group helpers touch.
@@ -84,6 +86,27 @@ describe('cleanupEmptyEdgeGroups', () => {
     })
     cleanupEmptyEdgeGroups(api)
     expect(removed).toEqual(['right'])
+  })
+})
+
+describe('runDockRebuild', () => {
+  it('flags the rebuild only while it runs, including nested rebuilds', () => {
+    expect(isDockRebuilding()).toBe(false)
+    runDockRebuild(() => {
+      expect(isDockRebuilding()).toBe(true)
+      runDockRebuild(() => expect(isDockRebuilding()).toBe(true))
+      expect(isDockRebuilding()).toBe(true)
+    })
+    expect(isDockRebuilding()).toBe(false)
+  })
+
+  it('clears the flag when the rebuild throws, so the chat-zone safety net is not left disabled', () => {
+    expect(() =>
+      runDockRebuild(() => {
+        throw new Error('Invalid grid element')
+      })
+    ).toThrow('Invalid grid element')
+    expect(isDockRebuilding()).toBe(false)
   })
 })
 

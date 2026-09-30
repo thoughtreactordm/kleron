@@ -31,8 +31,10 @@ export function useEditorCommands(): void {
   // installed from here instead, the same shape the previous engine's editor-opener hook
   // used to break the identical cycle.
   setNavigationHost({
-    openLocation: (path, line, column) =>
-      useEditorPanel().openFile(path, { pin: true, line, column })
+    // openFile reports its own failures; the host only needs to know it finished.
+    openLocation: async (path, line, column) => {
+      await useEditorPanel().openFile(path, { pin: true, line, column })
+    }
   })
 
   for (const command of EDITOR_COMMANDS) {

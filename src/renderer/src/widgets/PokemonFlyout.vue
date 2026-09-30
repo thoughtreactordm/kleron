@@ -55,7 +55,7 @@
     </p>
 
     <button
-      class="mt-1 rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/80 cursor-pointer"
+      class="mt-1 rounded-md bg-primary px-3 py-1 text-xs font-medium text-inverted transition-colors hover:bg-primary/80 cursor-pointer"
       :disabled="loading"
       @click="fetchRandom"
     >

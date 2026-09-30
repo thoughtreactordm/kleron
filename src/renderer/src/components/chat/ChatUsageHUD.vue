@@ -71,29 +71,153 @@
         <span :class="contextTextColor">{{ contextPct }}%</span>
       </div>
 
-      <!-- 5h window usage bar -->
-      <div
-        v-if="fiveHourPct !== null || resetCountdown !== null"
-        class="flex items-center gap-1.5"
+      <!-- Provider plan usage: one session bar inline, sized like ctx. Weekly,
+           per-model and credit details are in the popover. -->
+      <UPopover
+        v-if="sessionChip || usageNotice"
+        :ui="{ content: 'w-80' }"
       >
-        <span class="text-muted/60">5h</span>
-        <template v-if="fiveHourPct !== null">
-          <div class="h-1.5 w-16 overflow-hidden rounded-full bg-elevated">
+        <UTooltip :text="usageTitle">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :ui="{ base: 'px-1 py-0 gap-1.5 font-mono text-xs text-muted/80' }"
+          >
+            <template v-if="sessionChip">
+              <span class="text-muted/60">{{ sessionChip.label }}</span>
+              <UProgress
+                :model-value="sessionChip.percentUsed"
+                :color="snapshot?.isUsingOverage ? 'error' : usageColor(sessionChip.percentUsed)"
+                size="xs"
+                class="w-24"
+                :ui="{ base: 'h-1.5' }"
+              />
+              <span :class="sessionChip.textClass">{{ sessionChip.percentUsed }}%</span>
+              <span
+                v-if="sessionChip.countdown"
+                class="text-muted/60"
+                >{{ sessionChip.countdown }}</span
+              >
+              <UIcon
+                v-if="hiddenAlert"
+                name="i-lucide-triangle-alert"
+                class="size-3"
+                :class="hiddenAlert.class"
+              />
+            </template>
+            <span
+              v-else
+              class="text-muted/60"
+              >{{ usageNotice }}</span
+            >
+          </UButton>
+        </UTooltip>
+
+        <template #content>
+          <div class="space-y-3 p-3 font-sans text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 font-medium">
+                <UIcon
+                  v-if="brandIcon"
+                  :name="brandIcon"
+                  class="size-3.5"
+                />
+                <span>{{ brandLabel }} plan usage</span>
+                <UBadge
+                  v-if="provider?.planName"
+                  size="xs"
+                  variant="subtle"
+                  color="neutral"
+                  >{{ provider.planName }}</UBadge
+                >
+              </div>
+              <UButton
+                icon="i-lucide-refresh-cw"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                :loading="refreshing"
+                :disabled="!brand"
+                aria-label="Refresh plan usage"
+                @click="refresh"
+              />
+            </div>
+
+            <p
+              v-if="provider?.error"
+              class="text-warning"
+            >
+              {{ provider.error }}
+            </p>
+            <p
+              v-else-if="!popoverWindows.length && usageNotice"
+              class="text-muted"
+            >
+              {{ usageNotice }}
+            </p>
+
             <div
-              class="h-full transition-[width] duration-300 ease-out"
-              :class="fiveHourBarColor"
-              :style="{ width: `${Math.min(100, fiveHourPct)}%` }"
-            />
+              v-for="w in popoverWindows"
+              :key="w.id"
+              class="space-y-1"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span :class="w.active ? 'font-medium' : ''">
+                  {{ w.label }}
+                  <span
+                    v-if="w.active"
+                    class="text-muted"
+                    >· binding</span
+                  >
+                </span>
+                <span :class="textClassFor(w.percentUsed)">{{ Math.round(w.percentUsed) }}%</span>
+              </div>
+              <UProgress
+                :model-value="w.percentUsed"
+                :color="usageColor(w.percentUsed)"
+                size="sm"
+              />
+              <div class="flex items-center justify-between gap-2 text-muted">
+                <span>{{ w.subtitle }}</span>
+                <span v-if="countdownFor(w)">
+                  resets in {{ countdownFor(w) }}
+                  <span
+                    v-if="isOverPacing(w, now)"
+                    class="text-warning"
+                    >· ahead of pace</span
+                  >
+                </span>
+              </div>
+            </div>
+
+            <div
+              v-for="c in provider?.credits ?? []"
+              :key="c.label"
+              class="flex items-center justify-between gap-2"
+            >
+              <span>{{ c.label }}</span>
+              <span>{{ formatCredit(c) }}</span>
+            </div>
+
+            <div
+              class="flex items-center justify-between gap-2 border-t border-default pt-2 text-muted"
+            >
+              <span v-if="provider">{{ sourceLabel }} · updated {{ updatedAgo }}</span>
+              <span v-else>from the live stream</span>
+              <UButton
+                v-if="provider?.statusUrl"
+                label="Status page"
+                size="xs"
+                variant="link"
+                color="neutral"
+                trailing-icon="i-lucide-external-link"
+                @click="openStatus"
+              />
+            </div>
           </div>
-          <span :class="fiveHourTextColor">{{ fiveHourPct }}%</span>
         </template>
-        <span class="text-muted/60">{{ resetCountdown }}</span>
-        <span
-          v-if="snapshot?.isUsingOverage"
-          class="text-warning"
-          >overage</span
-        >
-      </div>
+      </UPopover>
 
       <!-- Rate-limit status pill -->
       <div
@@ -121,7 +245,7 @@
 
       <!-- Replay cost summary (E2) -->
       <div
-        v-if="replayCost"
+        v-if="replayCost && (replayCost.costUsd > 0 || replayCost.turnCount > 0)"
         class="flex items-center gap-1.5 text-muted/60"
       >
         <UIcon
@@ -138,9 +262,26 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useUsageStore } from '@renderer/stores/usage'
 import { useChatStore } from '@renderer/stores/chat'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { timeAgo } from '@renderer/utils/timeAgo'
+import { agentBrandIcon, agentBrandLabel } from '@shared/agentBrands'
+import {
+  formatCredit,
+  formatResetCountdown,
+  isOverPacing,
+  KNOWN_WINDOWS,
+  sessionWindowFor,
+  sortWindowsByPressure,
+  windowsAsOf,
+  windowsForModel,
+  usageColor,
+  USAGE_DANGER_PCT,
+  type ProviderUsageSource,
+  type ProviderUsageWindow
+} from '@shared/providerUsage'
 
 const props = defineProps<{
   /**
@@ -154,6 +295,7 @@ const props = defineProps<{
 
 const usageStore = useUsageStore()
 const chatStore = useChatStore()
+const settingsStore = useSettingsStore()
 
 // Tick once per second so the countdown updates without waiting for new events.
 const now = ref(Date.now())
@@ -212,8 +354,12 @@ const cacheSummary = computed<string | null>(() => {
 })
 
 const costSummary = computed<string | null>(() => {
-  const cost = positive(snapshot.value?.costUsd)
-  if (cost == null) return null
+  const rawCost = positive(snapshot.value?.costUsd)
+  if (rawCost == null) return null
+  // F14: subtract replay cost so context reconstruction dollars are not shown twice
+  const replay = replayCost.value?.costUsd ?? 0
+  const cost = Math.max(0, rawCost - replay)
+  if (cost <= 0) return null
   return `$${cost < 1 ? cost.toFixed(4) : cost.toFixed(2)}`
 })
 
@@ -231,7 +377,14 @@ const contextTextColor = computed(() => {
   return 'text-error'
 })
 
-const turnCount = computed(() => snapshot.value?.turnCount ?? null)
+const turnCount = computed(() => {
+  const total = snapshot.value?.turnCount
+  if (total == null) return null
+  // F14: exclude replayed turns so retry reconstruction does not inflate turn count
+  const replayTurns = replayCost.value?.turnCount ?? 0
+  const net = total - replayTurns
+  return net > 0 ? net : null
+})
 
 const sessionLifetime = computed<string | null>(() => {
   const s = snapshot.value
@@ -247,63 +400,220 @@ const sessionLifetime = computed<string | null>(() => {
   return `${sec}s`
 })
 
-const fiveHourPct = computed<number | null>(() => {
+// ── Provider plan usage ────────────────────────────────────────────────────
+
+const showProviderUsage = computed(() => settingsStore.get('chat.hud.providerUsage') as boolean)
+
+const brand = computed(() =>
+  conversationId.value ? (chatStore.conversationBrand(conversationId.value) ?? null) : null
+)
+
+const brandLabel = computed(() => (brand.value ? agentBrandLabel(brand.value) : 'Provider'))
+const brandIcon = computed(() => (brand.value ? agentBrandIcon(brand.value) : undefined))
+
+/**
+ * Account-level snapshot from main's poller, once the brand has been used.
+ * `providerFor` fires one IPC request the first time a brand is asked for; the
+ * guard set is non-reactive and the result lands in reactive state, so this
+ * computed settles after one round trip and never loops.
+ */
+const provider = computed(() =>
+  showProviderUsage.value ? usageStore.providerFor(brand.value) : null
+)
+
+/**
+ * Claude's stream reports the same windows per turn (`rate_limit_event`); use
+ * them until the account poll lands, and as the fallback when it fails.
+ */
+const streamWindows = computed<ProviderUsageWindow[]>(() => {
   const s = snapshot.value
-  if (s?.fiveHourPercentUsed != null) return Math.round(s.fiveHourPercentUsed)
-  if (s?.fiveHourResetsAt) return null
+  const out: ProviderUsageWindow[] = []
+  if (!s) return out
+  if (s.fiveHourPercentUsed != null) {
+    const meta = KNOWN_WINDOWS.five_hour
+    out.push({
+      id: 'stream:five_hour',
+      label: meta?.label ?? 'Session',
+      subtitle: meta?.subtitle ?? '5-hour window',
+      percentUsed: Math.max(0, Math.min(100, s.fiveHourPercentUsed)),
+      resetsAt: s.fiveHourResetsAt != null ? s.fiveHourResetsAt * 1000 : null,
+      windowMinutes: meta?.minutes ?? 5 * 60
+    })
+  }
+  if (s.sevenDayPercentUsed != null) {
+    const meta = KNOWN_WINDOWS.seven_day
+    out.push({
+      id: 'stream:seven_day',
+      label: meta?.label ?? 'Weekly',
+      subtitle: meta?.subtitle ?? '7-day window',
+      percentUsed: Math.max(0, Math.min(100, s.sevenDayPercentUsed)),
+      resetsAt: s.sevenDayResetsAt != null ? s.sevenDayResetsAt * 1000 : null,
+      windowMinutes: meta?.minutes ?? 7 * 24 * 60
+    })
+  }
+  return out
+})
+
+const windows = computed<ProviderUsageWindow[]>(() => {
+  if (!showProviderUsage.value) return []
+  const p = provider.value
+  return windowsAsOf(p?.windows.length ? p.windows : streamWindows.value, now.value)
+})
+
+// Once a window's reset time passes, the provider's figures are stale: ask for
+// fresh ones, once per snapshot, so the next reset time and usage come in.
+let refreshedFor = 0
+watch(
+  () => (provider.value?.windows ?? []).some((w) => w.resetsAt != null && w.resetsAt <= now.value),
+  (passed) => {
+    const p = provider.value
+    if (!passed || !p || !brand.value || refreshedFor === p.updatedAt) return
+    refreshedFor = p.updatedAt
+    void usageStore.refreshProvider(brand.value).catch(() => {})
+  }
+)
+
+/**
+ * The conversation's model. Claude reports it on every usage event; other
+ * runtimes (Antigravity) don't emit usage events, so fall back to the model of
+ * the agent selected for this conversation.
+ */
+const conversationModel = computed<string | null>(
+  () => snapshot.value?.model ?? chatStore.agentConfigFor(conversationId.value)?.model ?? null
+)
+
+/** Windows for this conversation's model: a pooled provider shows only its pool. */
+const modelWindows = computed(() => windowsForModel(windows.value, conversationModel.value))
+
+const popoverWindows = computed(() => sortWindowsByPressure(modelWindows.value))
+
+// Literal class names, so Tailwind keeps them. Below the warning level the
+// percent stays in the default text colour.
+const TEXT_CLASS: Record<'success' | 'warning' | 'error', string> = {
+  success: '',
+  warning: 'text-warning',
+  error: 'text-error'
+}
+
+function textClassFor(pct: number): string {
+  return TEXT_CLASS[usageColor(pct)]
+}
+
+function countdownFor(w: ProviderUsageWindow): string | null {
+  return formatResetCountdown(w.resetsAt, now.value)
+}
+
+const sessionWindow = computed(() => sessionWindowFor(windows.value, conversationModel.value))
+
+/** The one inline bar: the session window, or null when there is none to draw. */
+const sessionChip = computed(() => {
+  const w = sessionWindow.value
+  if (!w) return null
+  const pct = Math.round(w.percentUsed)
+  const overage = snapshot.value?.isUsingOverage
+  return {
+    label: w.label,
+    percentUsed: pct,
+    countdown: countdownFor(w),
+    textClass: overage ? 'text-error' : textClassFor(pct)
+  }
+})
+
+/**
+ * Flags pressure the inline bar can't show: another window (usually a weekly
+ * cap) at or above the danger level, or overage. Details are in the popover.
+ */
+const hiddenAlert = computed<{ class: string; text: string } | null>(() => {
+  const shown = sessionWindow.value
+  const hot = sortWindowsByPressure(modelWindows.value).find(
+    (w) => w.id !== shown?.id && w.percentUsed >= USAGE_DANGER_PCT
+  )
+  if (hot) return { class: 'text-error', text: `${hot.label} ${Math.round(hot.percentUsed)}%` }
+  if (snapshot.value?.isUsingOverage) return { class: 'text-warning', text: 'using overage' }
   return null
 })
 
-const fiveHourBarColor = computed(() => {
-  if (snapshot.value?.isUsingOverage) return 'bg-error'
-  const pct = fiveHourPct.value ?? 0
-  if (pct < 50) return 'bg-success'
-  if (pct < 80) return 'bg-warning'
-  return 'bg-error'
+/** Short state for brands with no windows to draw yet. */
+const usageNotice = computed<string | null>(() => {
+  if (!showProviderUsage.value || !brand.value) return null
+  const p = provider.value
+  if (!p) return null
+  if (p.unmetered) return null
+  if (p.signedOut) return `${brandLabel.value}: not signed in`
+  if (p.notStarted) return 'plan usage after first request'
+  if (p.windows.length) return null
+  if (p.credits.length) {
+    const c = p.credits[0]
+    return `${c.label.toLowerCase()} ${formatCredit(c)}`
+  }
+  if (p.error) return 'plan usage unavailable'
+  return null
 })
 
-const fiveHourTextColor = computed(() => {
-  if (snapshot.value?.isUsingOverage) return 'text-error'
-  const pct = fiveHourPct.value ?? 0
-  if (pct < 50) return ''
-  if (pct < 80) return 'text-warning'
-  return 'text-error'
+const usageTitle = computed(() => {
+  const base = brand.value ? `${brandLabel.value} plan usage` : 'Plan usage'
+  const alert = hiddenAlert.value ? ` (${hiddenAlert.value.text})` : ''
+  return `${base}${alert} — click for details`
 })
+
+const SOURCE_LABELS: Record<ProviderUsageSource, string> = {
+  'oauth-api': 'account API',
+  'session-log': 'CLI session log',
+  'language-server': 'language server',
+  'api-key': 'API key',
+  'ide-state': 'IDE login',
+  none: 'no source'
+}
+
+const sourceLabel = computed(() => (provider.value ? SOURCE_LABELS[provider.value.source] : ''))
+
+const updatedAgo = computed(() => {
+  void now.value
+  const p = provider.value
+  if (!p) return ''
+  return timeAgo(p.updatedAt)
+})
+
+const refreshing = ref(false)
+async function refresh(): Promise<void> {
+  if (!brand.value || refreshing.value) return
+  refreshing.value = true
+  try {
+    await usageStore.refreshProvider(brand.value)
+  } finally {
+    refreshing.value = false
+  }
+}
+
+function openStatus(): void {
+  const url = provider.value?.statusUrl
+  if (url) void window.api.openExternal(url)
+}
 
 const rateLimitPill = computed<{ label: string; class: string } | null>(() => {
   const s = snapshot.value
-  if (!s?.rateLimitStatus) return null
-  if (s.fiveHourResetsAt && s.fiveHourResetsAt * 1000 <= now.value) return null
-  if (s.rateLimitStatus === 'rate_limited')
-    return { label: 'RATE LIMITED', class: 'bg-error/20 text-error' }
-  if (s.rateLimitStatus === 'throttled')
-    return { label: 'THROTTLED', class: 'bg-warning/20 text-warning' }
+  if (!s?.rateLimitStatus || s.rateLimitStatus === 'allowed') return null
+  const [status, windowType] = s.rateLimitStatus.split(':')
+  const resetsAt =
+    windowType === 'seven_day'
+      ? (s.sevenDayResetsAt ?? s.fiveHourResetsAt)
+      : (s.fiveHourResetsAt ?? s.sevenDayResetsAt)
+  if (resetsAt && resetsAt * 1000 <= now.value) return null
+  if (status === 'rate_limited') return { label: 'RATE LIMITED', class: 'bg-error/20 text-error' }
+  if (status === 'throttled') return { label: 'THROTTLED', class: 'bg-warning/20 text-warning' }
   return null
-})
-
-const resetCountdown = computed<string | null>(() => {
-  const s = snapshot.value
-  if (!s?.fiveHourResetsAt) return null
-  const remainingMs = s.fiveHourResetsAt * 1000 - now.value
-  if (remainingMs <= 0) return 'resets now'
-  const totalSec = Math.floor(remainingMs / 1000)
-  const h = Math.floor(totalSec / 3600)
-  const m = Math.floor((totalSec % 3600) / 60)
-  if (h > 0) return `${h}h${String(m).padStart(2, '0')}m`
-  const s2 = totalSec % 60
-  return `${m}m${String(s2).padStart(2, '0')}s`
 })
 
 const hasContent = computed(
   () =>
-    !!replayCost.value ||
+    !!(replayCost.value && (replayCost.value.costUsd > 0 || replayCost.value.turnCount > 0)) ||
+    !!sessionChip.value ||
+    !!usageNotice.value ||
     (!!snapshot.value &&
       (contextPct.value !== null ||
         !!tokenSummary.value ||
         !!cacheSummary.value ||
         !!costSummary.value ||
-        fiveHourPct.value !== null ||
-        resetCountdown.value !== null ||
         !!sessionLifetime.value ||
         !!rateLimitPill.value ||
         snapshot.value.cacheMissReason === 'tools_changed'))

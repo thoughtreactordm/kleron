@@ -2,7 +2,15 @@
 // ChatSubagentCard, SubagentModal and AgentRunCard so the label/colour maps and
 // the running clock live in one place.
 
-import { computed, onBeforeUnmount, ref, watch, type ComputedRef } from 'vue'
+import {
+  computed,
+  getCurrentScope,
+  onScopeDispose,
+  ref,
+  watch,
+  type ComputedRef,
+  type Ref
+} from 'vue'
 import { formatDuration } from '@renderer/components/agents/runFormat'
 import type { BackgroundTask } from '@shared/streamEvents'
 
@@ -26,6 +34,14 @@ export const SUBAGENT_STATUS_COLORS: Record<
   failed: 'error',
   abandoned: 'neutral',
   untracked: 'neutral'
+}
+
+export const SUBAGENT_STATUS_ICONS: Record<SubagentStatus, string> = {
+  running: 'i-lucide-loader-circle',
+  done: 'i-lucide-check',
+  failed: 'i-lucide-circle-x',
+  abandoned: 'i-lucide-bot',
+  untracked: 'i-lucide-bot'
 }
 
 /** Values parsed from the persisted tool-use input, used when the task lacks them. */
@@ -73,6 +89,67 @@ export function subagentDuration(task: BackgroundTask | undefined, nowMs: number
   return formatDuration(new Date(task.startedAt).toISOString(), new Date(endMs).toISOString())
 }
 
+/** Module-level ref-counted clock shared by subagent and run timers. */
+let sharedNowTimer: ReturnType<typeof setInterval> | null = null
+let sharedNowSubscribers = 0
+const sharedNow = ref(Date.now())
+
+function subscribeSharedNow(): () => void {
+  if (sharedNowSubscribers === 0) {
+    sharedNow.value = Date.now()
+    sharedNowTimer = setInterval(() => {
+      sharedNow.value = Date.now()
+    }, 1000)
+  }
+  sharedNowSubscribers++
+
+  let unsubscribed = false
+  return () => {
+    if (unsubscribed) return
+    unsubscribed = true
+    sharedNowSubscribers--
+    if (sharedNowSubscribers <= 0) {
+      sharedNowSubscribers = 0
+      if (sharedNowTimer !== null) {
+        clearInterval(sharedNowTimer)
+        sharedNowTimer = null
+      }
+    }
+  }
+}
+
+/**
+ * Returns a shared `Ref<number>` updated every second by a single `setInterval`.
+ * Starts when the first subscriber registers and is cleared when the last one
+ * unsubscribes (via `onScopeDispose` when called inside an active effect scope).
+ */
+export function useSharedNow(): Ref<number> {
+  const unsubscribe = subscribeSharedNow()
+  if (getCurrentScope()) {
+    onScopeDispose(unsubscribe)
+  }
+  return sharedNow
+}
+
+/** The shared clock, subscribed only while `active()` is true. */
+export function useSharedNowWhile(active: () => boolean): Ref<number> {
+  let unsubscribe: (() => void) | null = null
+  const stop = (): void => {
+    unsubscribe?.()
+    unsubscribe = null
+  }
+  watch(
+    active,
+    (on) => {
+      if (on && unsubscribe === null) unsubscribe = subscribeSharedNow()
+      else if (!on) stop()
+    },
+    { immediate: true }
+  )
+  if (getCurrentScope()) onScopeDispose(stop)
+  return sharedNow
+}
+
 /**
  * Call from `setup()`. `task`/`fallback` are getters so the computeds track a
  * prop or store lookup. The 1s clock runs only while the task is running and
@@ -98,24 +175,7 @@ export function useSubagentStatus(
   const status = computed<SubagentStatus>(() => task()?.status ?? 'untracked')
   const isRunning = computed(() => status.value === 'running')
 
-  const now = ref(Date.now())
-  let timer: ReturnType<typeof setInterval> | null = null
-  watch(
-    () => isRunning.value && visible(),
-    (tick) => {
-      if (tick && timer === null) {
-        now.value = Date.now()
-        timer = setInterval(() => (now.value = Date.now()), 1000)
-      } else if (!tick && timer !== null) {
-        clearInterval(timer)
-        timer = null
-      }
-    },
-    { immediate: true }
-  )
-  onBeforeUnmount(() => {
-    if (timer !== null) clearInterval(timer)
-  })
+  const now = useSharedNowWhile(() => isRunning.value && visible())
 
   return {
     status,

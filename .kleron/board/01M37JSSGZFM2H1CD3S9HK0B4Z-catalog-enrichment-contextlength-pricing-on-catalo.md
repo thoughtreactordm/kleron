@@ -1,7 +1,7 @@
 ---
 taskId: 01M37JSSGZFM2H1CD3S9HK0B4Z
 title: 'Catalog enrichment: contextLength + pricing on CatalogModelInfo'
-status: in-review
+status: done
 priority: medium
 labels:
   - delegator
@@ -13,9 +13,9 @@ workstreamId: WS23-4
 dependsOn:
   - 01M37EB00QZGBW2ZWAHQNYNJ91
 effort: medium
-order: 4
+order: 11
 created: '2026-09-23T16:50:21.342Z'
-updated: '2026-09-23T21:47:37.404Z'
+updated: '2026-09-27T05:47:53.171Z'
 ---
 **Goal:** The router needs to know each candidate model's context window and price. Context window drives `needsLongCtx` selection, price drives "Suggest from catalog" and the cost fallback for budgets. Today `parseOpenRouterModelRow` keeps only `id` / `label` / `tools` / `vision`. Spec: [[jev-decision-model-integration]] § Runner work.
 

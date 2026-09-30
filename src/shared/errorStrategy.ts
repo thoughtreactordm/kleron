@@ -28,6 +28,12 @@
  *    `swallowTransient(fallback, context)` as the `.catch()` handler so the
  *    silence is documented, not accidental.
  *
+ *    A failure that will happen again on every poll is NOT transient (e.g. a
+ *    repo git refuses to read). Staying silent there hides a broken feature
+ *    and floods the logs, so: probe cheaply, report it once (log + toast +
+ *    inline state), skip the expensive work while it persists, and clear
+ *    everything when the probe succeeds again. See `gitHealth.ts`.
+ *
  * 3. CRITICAL STATE WRITES → surface to the user on failure.
  *    A persistence write whose loss the user must know about (DB writes,
  *    conversation persistence). A failure here is NOT discardable: a bare
@@ -62,9 +68,11 @@ export interface CriticalError {
 
 /** Extract a readable message from an unknown thrown value. */
 export function errorMessage(err: unknown): string {
-  if (err instanceof Error) return err.message
-  if (typeof err === 'string') return err
-  return String(err)
+  const message = err instanceof Error ? err.message : typeof err === 'string' ? err : String(err)
+  // A rejection that crossed ipcRenderer.invoke arrives wrapped as
+  // `Error invoking remote method 'channel': Error: <real message>`. The
+  // wrapper means nothing to the user, so keep only the real message.
+  return message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '')
 }
 
 /**

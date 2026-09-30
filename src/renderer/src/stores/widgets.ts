@@ -20,7 +20,7 @@ export interface WidgetApi {
   getData: () => Record<string, unknown>
 }
 
-// An external widget rejected at discovery — surfaced in Settings → Kleron Widgets.
+// An external widget rejected at discovery — surfaced in Settings → Widgets.
 export interface SkippedWidget {
   id: string
   name: string

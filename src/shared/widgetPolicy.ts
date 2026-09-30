@@ -146,8 +146,8 @@ export function buildWidgetCsp(hosts: readonly string[]): string {
  */
 export const WIDGET_SAFE_SETTINGS_KEYS = [
   'appearance.colorMode',
-  'appearance.primaryColor',
-  'appearance.secondaryColor',
+  'theme.name',
+  'theme.darkSurface',
   'editor.fontSize',
   'editor.fontFamily',
   'editor.tabSize',

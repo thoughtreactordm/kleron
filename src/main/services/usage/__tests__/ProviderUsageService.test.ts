@@ -1,0 +1,146 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { makeUsageSnapshot, type ProviderUsageSnapshot } from '@shared/providerUsage'
+import { IDLE_TIMEOUT_MS, POLL_INTERVAL_MS, ProviderUsageService } from '../ProviderUsageService'
+import type { ProviderUsageFetcher, UsageFetchContext } from '../types'
+
+function snapshotFor(brand: 'claude', now: number, percent: number): ProviderUsageSnapshot {
+  return makeUsageSnapshot(brand, {
+    updatedAt: now,
+    available: true,
+    source: 'oauth-api',
+    windows: [
+      {
+        id: 'session',
+        label: 'Session',
+        percentUsed: percent,
+        resetsAt: null,
+        windowMinutes: 300
+      }
+    ]
+  })
+}
+
+describe('ProviderUsageService', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_790_000_000_000)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function build(fetchImpl: ProviderUsageFetcher['fetch']): {
+    service: ProviderUsageService
+    published: ProviderUsageSnapshot[]
+    fetch: ReturnType<typeof vi.fn>
+  } {
+    const fetch = vi.fn(fetchImpl)
+    const published: ProviderUsageSnapshot[] = []
+    const service = new ProviderUsageService({
+      fetchers: [{ brand: 'claude', fetch }],
+      now: () => Date.now(),
+      env: {},
+      homeDir: '/home/u',
+      platform: 'linux',
+      fetch: vi.fn() as unknown as typeof globalThis.fetch,
+      getSecret: () => '',
+      publish: (s) => published.push(s),
+      log: () => {}
+    })
+    return { service, published, fetch }
+  }
+
+  it('fetches once for get() and shares the in-flight promise', async () => {
+    let resolve!: (s: ProviderUsageSnapshot) => void
+    const { service, fetch } = build(
+      () =>
+        new Promise<ProviderUsageSnapshot>((r) => {
+          resolve = r
+        })
+    )
+    const a = service.get('claude')
+    const b = service.refresh('claude')
+    expect(fetch).toHaveBeenCalledTimes(1)
+    resolve(snapshotFor('claude', Date.now(), 12))
+    expect(await a).toBe(await b)
+    expect(await service.get('claude')).toMatchObject({ windows: [{ percentUsed: 12 }] })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('answers unmetered for brands without a fetcher and never publishes', async () => {
+    const { service, published } = build(async (ctx) => snapshotFor('claude', ctx.now, 0))
+    const snap = await service.get('ollama')
+    expect(snap).toMatchObject({ brand: 'ollama', unmetered: true, available: true })
+    expect(published).toEqual([])
+    expect(service.brands()).toEqual(['claude'])
+  })
+
+  it('keeps the last good windows when a refresh fails', async () => {
+    let fail = false
+    const { service } = build(async (ctx) => {
+      if (fail) throw new Error('offline')
+      return snapshotFor('claude', ctx.now, 40)
+    })
+    await service.refresh('claude')
+    fail = true
+    const degraded = await service.refresh('claude')
+    expect(degraded.error).toBe('offline')
+    expect(degraded.available).toBe(true)
+    expect(degraded.windows[0].percentUsed).toBe(40)
+  })
+
+  it('does not hide a sign-out behind the last good windows', async () => {
+    let signedOut = false
+    const { service } = build(async (ctx) =>
+      signedOut
+        ? makeUsageSnapshot('claude', {
+            updatedAt: ctx.now,
+            signedOut: true,
+            error: 'Claude rejected the login'
+          })
+        : snapshotFor('claude', ctx.now, 40)
+    )
+    await service.refresh('claude')
+    signedOut = true
+    const after = await service.refresh('claude')
+    expect(after.signedOut).toBe(true)
+    expect(after.available).toBe(false)
+    expect(after.windows).toEqual([])
+  })
+
+  it('polls while active, coalesces bursts, and sleeps after the idle timeout', async () => {
+    const { service, fetch, published } = build(async (ctx) => snapshotFor('claude', ctx.now, 1))
+    service.recordActivity('claude')
+    service.recordActivity('claude')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(published).toHaveLength(1)
+
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+    expect(fetch).toHaveBeenCalledTimes(2)
+
+    // The tick exactly at the idle timeout still polls; the next one sleeps.
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(Date.now() - 1_790_000_000_000).toBe(IDLE_TIMEOUT_MS)
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3)
+    expect(fetch).toHaveBeenCalledTimes(3)
+
+    // Activity wakes it again with an immediate fetch.
+    service.recordActivity('claude')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledTimes(4)
+
+    service.dispose()
+  })
+
+  it('passes a per-call context stamped with the fetch time', async () => {
+    let seen: UsageFetchContext | null = null
+    const { service } = build(async (ctx) => {
+      seen = ctx
+      return snapshotFor('claude', ctx.now, 0)
+    })
+    await service.refresh('claude')
+    expect(seen).toMatchObject({ now: 1_790_000_000_000, homeDir: '/home/u', platform: 'linux' })
+  })
+})

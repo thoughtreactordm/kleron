@@ -3,6 +3,22 @@ import type { WikiDocCreate, WikiDocUpdate } from '../../shared/wiki'
 import { wikiService } from '../services/WikiService'
 import { settingsService } from '../services/SettingsService'
 
+/**
+ * Create the vault when a project opens IF the user opted into it
+ * (`wiki.enabled` + `wiki.autoCreateVault`) — the wiki counterpart of
+ * maybeAutoInitKanban, called from the same project-open side-effects.
+ * Best-effort: a failure here must never block opening the project.
+ */
+export function maybeAutoInitWiki(): void {
+  try {
+    if (settingsService.get('wiki.enabled') && settingsService.get('wiki.autoCreateVault')) {
+      wikiService.init()
+    }
+  } catch {
+    // No project open, unreadable settings, or a write failure — ignore.
+  }
+}
+
 /** Register the renderer-facing CRUD, search, and link-index wiki channels. */
 export function registerWikiHandlers(): void {
   ipcMain.handle('wiki:list', () => wikiService.list())

@@ -69,8 +69,15 @@ export function initStdoutParser(): void {
     // persist (no conversations row).
     if (isOuroStreamTerminalId(event.agentId)) return
 
-    // Usage snapshots feed the chat HUD only.
+    // Usage snapshots feed the chat HUD only. Replay events must not stamp the
+    // conversation's live snapshot; route them to replay cost tracking instead (F14).
     if (event.type === 'agent:usage') {
+      if (chatStore.isReplayingHistory && event.agentId === chatStore.replayTerminalId) {
+        if (event.costUsd != null || event.turnCount != null) {
+          usageStore.ingestReplayCost(event.agentId, event.costUsd, event.turnCount)
+        }
+        return
+      }
       usageStore.ingest(event)
       return
     }

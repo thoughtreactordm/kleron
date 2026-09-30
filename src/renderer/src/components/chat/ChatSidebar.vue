@@ -137,17 +137,17 @@
                   <UIcon
                     v-else-if="chatStore.getSessionStatus(conv.id) === 'idle'"
                     name="i-lucide-circle-check"
-                    class="size-3.5 shrink-0 text-emerald-500"
+                    class="size-3.5 shrink-0 text-success"
                   />
                   <UIcon
                     v-else-if="chatStore.getSessionStatus(conv.id) === 'error'"
                     name="i-lucide-circle-x"
-                    class="size-3.5 shrink-0 text-red-500"
+                    class="size-3.5 shrink-0 text-error"
                   />
                   <UIcon
                     v-else-if="chatStore.getSessionStatus(conv.id) === 'timed-out'"
                     name="i-lucide-clock"
-                    class="size-3.5 shrink-0 text-amber-500"
+                    class="size-3.5 shrink-0 text-warning"
                   />
                   <UIcon
                     v-else-if="chatStore.getSessionStatus(conv.id) === 'closed'"

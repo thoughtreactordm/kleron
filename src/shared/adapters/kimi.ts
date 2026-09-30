@@ -8,12 +8,10 @@ import { KLERON_MARKER_GRAMMAR } from './markerGrammar'
  * attachment doesn't apply. Descriptor-only floor; the full provider adapter
  * (direct + via-OpenRouter routing) lands in a later WS2 card (see
  * [[kra-runtime-design]] card 10).
- *
- * `parser: 'ollama'` is vestigial — the runtime emits StreamEvents directly.
  */
 export const KIMI_ADAPTER: KleronAgentAdapter = {
   brand: 'kimi',
-  parser: 'ollama',
+  parser: 'none',
   capabilities: {
     nativeInteractionTools: false,
     mcp: 'none',

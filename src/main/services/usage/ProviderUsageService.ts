@@ -1,0 +1,172 @@
+// ProviderUsageService.ts — one poller for every brand's account-level usage.
+//
+// Holds a fetcher per brand (see ./types.ts), caches the last snapshot, and
+// polls with the activity-aware cadence Nimbalyst settled on: nothing runs at
+// startup; the first turn on a brand wakes its poller (immediate fetch, then
+// every POLL_INTERVAL_MS); after IDLE_TIMEOUT_MS without activity the poller
+// sleeps again. Concurrent refreshes for a brand share one in-flight promise.
+// Every fresh snapshot is handed to `publish` (main pushes it on `usage:update`).
+//
+// Pure by design: no Electron imports. providerUsageHost.ts wires the real
+// fetchers, secrets, and window broadcast.
+
+import { homedir } from 'node:os'
+import type { AgentBrand } from '@shared/adapters/types'
+import { makeUsageSnapshot, type ProviderUsageSnapshot } from '@shared/providerUsage'
+import type { SecretSettingKey } from '@shared/settings/secrets'
+import type { ProviderUsageFetcher, UsageFetchContext } from './types'
+
+export const POLL_INTERVAL_MS = 30 * 60 * 1000
+export const IDLE_TIMEOUT_MS = 60 * 60 * 1000
+/** Refreshes triggered by activity are coalesced to at most one per this span. */
+const ACTIVITY_REFRESH_MIN_GAP_MS = 60 * 1000
+
+interface BrandState {
+  snapshot: ProviderUsageSnapshot | null
+  inflight: Promise<ProviderUsageSnapshot> | null
+  timer: ReturnType<typeof setInterval> | null
+  lastActivityAt: number
+  lastFetchAt: number
+}
+
+export interface ProviderUsageServiceOptions {
+  fetchers?: ProviderUsageFetcher[]
+  /** Overrides for tests; the host wires OS defaults. */
+  now?: () => number
+  env?: NodeJS.ProcessEnv
+  homeDir?: string
+  platform?: NodeJS.Platform
+  fetch?: typeof globalThis.fetch
+  getSecret?: (key: SecretSettingKey) => string
+  publish?: (snapshot: ProviderUsageSnapshot) => void
+  log?: (message: string) => void
+}
+
+export class ProviderUsageService {
+  private readonly fetchers = new Map<AgentBrand, ProviderUsageFetcher>()
+  private readonly states = new Map<AgentBrand, BrandState>()
+  private readonly now: () => number
+  private readonly ctxBase: Omit<UsageFetchContext, 'now' | 'log'>
+  private readonly publish: (snapshot: ProviderUsageSnapshot) => void
+  private readonly log: (message: string) => void
+
+  constructor(options: ProviderUsageServiceOptions = {}) {
+    this.now = options.now ?? Date.now
+    this.publish = options.publish ?? (() => {})
+    this.log = options.log ?? ((message) => console.log(`[usage] ${message}`))
+    this.ctxBase = {
+      env: options.env ?? process.env,
+      homeDir: options.homeDir ?? homedir(),
+      platform: options.platform ?? process.platform,
+      fetch: options.fetch ?? ((input, init) => globalThis.fetch(input, init)),
+      getSecret: options.getSecret ?? (() => '')
+    }
+    for (const fetcher of options.fetchers ?? []) this.fetchers.set(fetcher.brand, fetcher)
+  }
+
+  /** Brands with a fetcher registered. Ollama is local and unmetered, so it never appears. */
+  brands(): AgentBrand[] {
+    return [...this.fetchers.keys()]
+  }
+
+  /** Last known snapshot for a brand, fetching once when nothing is cached. */
+  async get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> {
+    if (!this.fetchers.has(brand)) return this.unmetered(brand)
+    const state = this.state(brand)
+    if (state.snapshot) return state.snapshot
+    return this.refresh(brand)
+  }
+
+  /** Every cached snapshot (no fetching). */
+  getAll(): ProviderUsageSnapshot[] {
+    const out: ProviderUsageSnapshot[] = []
+    for (const [, state] of this.states) if (state.snapshot) out.push(state.snapshot)
+    return out
+  }
+
+  /** Fetch now, sharing an in-flight request when one is already running. */
+  refresh(brand: AgentBrand): Promise<ProviderUsageSnapshot> {
+    const fetcher = this.fetchers.get(brand)
+    if (!fetcher) return Promise.resolve(this.unmetered(brand))
+    const state = this.state(brand)
+    if (state.inflight) return state.inflight
+    const startedAt = this.now()
+    state.lastFetchAt = startedAt
+    const ctx: UsageFetchContext = {
+      ...this.ctxBase,
+      now: startedAt,
+      log: (message) => this.log(`${brand}: ${message}`)
+    }
+    state.inflight = fetcher
+      .fetch(ctx)
+      .catch((err: unknown) =>
+        makeUsageSnapshot(brand, {
+          updatedAt: this.now(),
+          error: err instanceof Error ? err.message : String(err)
+        })
+      )
+      .then((snapshot) => {
+        // Keep the last good windows visible through a transient failure, but
+        // not through a sign-out or a not-started account: those are real states
+        // the HUD has to show, not blips to paper over.
+        const transient = snapshot.error && !snapshot.signedOut && !snapshot.notStarted
+        const merged =
+          transient && !snapshot.available && state.snapshot?.available
+            ? { ...state.snapshot, error: snapshot.error, updatedAt: snapshot.updatedAt }
+            : snapshot
+        state.snapshot = merged
+        state.inflight = null
+        this.publish(merged)
+        return merged
+      })
+    return state.inflight
+  }
+
+  /**
+   * The user just used this brand: wake its poller. Fetches immediately unless a
+   * fetch ran within the last minute, so a burst of turns costs one request.
+   */
+  recordActivity(brand: AgentBrand): void {
+    if (!this.fetchers.has(brand)) return
+    const state = this.state(brand)
+    const now = this.now()
+    state.lastActivityAt = now
+    if (!state.timer) {
+      state.timer = setInterval(() => this.pollTick(brand), POLL_INTERVAL_MS)
+      state.timer.unref?.()
+    }
+    if (now - state.lastFetchAt >= ACTIVITY_REFRESH_MIN_GAP_MS) void this.refresh(brand)
+  }
+
+  /** Stop every poller (app quit / tests). */
+  dispose(): void {
+    for (const [, state] of this.states) {
+      if (state.timer) clearInterval(state.timer)
+      state.timer = null
+    }
+  }
+
+  private pollTick(brand: AgentBrand): void {
+    const state = this.state(brand)
+    if (this.now() - state.lastActivityAt > IDLE_TIMEOUT_MS) {
+      if (state.timer) clearInterval(state.timer)
+      state.timer = null
+      this.log(`${brand}: idle, poller sleeping`)
+      return
+    }
+    void this.refresh(brand)
+  }
+
+  private state(brand: AgentBrand): BrandState {
+    let state = this.states.get(brand)
+    if (!state) {
+      state = { snapshot: null, inflight: null, timer: null, lastActivityAt: 0, lastFetchAt: 0 }
+      this.states.set(brand, state)
+    }
+    return state
+  }
+
+  private unmetered(brand: AgentBrand): ProviderUsageSnapshot {
+    return makeUsageSnapshot(brand, { updatedAt: this.now(), available: true, unmetered: true })
+  }
+}

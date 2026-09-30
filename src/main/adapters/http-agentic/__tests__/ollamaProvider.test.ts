@@ -5,6 +5,16 @@ import type { ChatMessage } from '../request'
 const provider = new OllamaProvider('http://localhost:11434/')
 
 describe('OllamaProvider', () => {
+  it('sends message images as native raw base64', () => {
+    const body = provider.buildBody({
+      model: 'llava',
+      messages: [
+        { role: 'user', content: 'shot', images: [{ base64: 'QUJD', mimeType: 'image/png' }] }
+      ]
+    }) as { messages: Record<string, unknown>[] }
+    expect(body.messages[0]).toEqual({ role: 'user', content: 'shot', images: ['QUJD'] })
+  })
+
   it('targets the native /api/chat endpoint, keyless', () => {
     expect(provider.chatPath).toBe('/api/chat')
     expect(provider.baseUrl()).toBe('http://localhost:11434') // trailing slash trimmed

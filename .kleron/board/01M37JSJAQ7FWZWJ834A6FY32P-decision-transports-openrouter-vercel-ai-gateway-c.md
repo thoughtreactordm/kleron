@@ -1,7 +1,7 @@
 ---
 taskId: 01M37JSJAQ7FWZWJ834A6FY32P
 title: 'Decision transports: OpenRouter + Vercel AI Gateway, circuit breaker'
-status: in-review
+status: done
 priority: medium
 labels:
   - delegator
@@ -16,9 +16,9 @@ dependsOn:
   - 01M37JS7BR4J2EQFSM8K118XTQ
   - 01M37EBH661EXV6NB2ARSXKFNN
 effort: high
-order: 4
+order: 10
 created: '2026-09-23T16:50:13.973Z'
-updated: '2026-09-23T21:44:56.123Z'
+updated: '2026-09-27T05:47:53.145Z'
 ---
 **Goal:** Add the other two Jev transports behind the `DecisionTransport` interface from WS23-2, so users can route decisions through the keys they already have. Also add a circuit breaker so a flaky transport doesn't tax every call. Spec: [[jev-decision-model-integration]] § Transports.
 

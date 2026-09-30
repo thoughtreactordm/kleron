@@ -238,20 +238,7 @@ export class CodexParser {
           this.accumulateUsage(event.usage)
           this.emitCostFn({ ...this.cost })
         }
-        results.push(
-          this.makeEvent('agent:usage', 'usage snapshot', {
-            usageSource: 'codex',
-            inputTokens: this.cost.inputTokens,
-            outputTokens: this.cost.outputTokens,
-            ...(this.cost.costUsd > 0 && { costUsd: this.cost.costUsd }),
-            ...(this.cost.cacheReadTokens > 0 && { cacheReadTokens: this.cost.cacheReadTokens }),
-            ...(this.cost.cacheCreateTokens > 0 && {
-              cacheCreateTokens: this.cost.cacheCreateTokens
-            }),
-            turnCount: this.turnCount,
-            ...(this.sessionStartedAt != null && { sessionStartedAt: this.sessionStartedAt })
-          })
-        )
+        results.push(this.makeUsageEvent())
         // Stream-session: end THIS turn's bubble (the process stays alive for
         // the next `resume`). One-shot: the session's single completion is
         // emitted by finalize() on process exit — don't double-complete here.
@@ -276,16 +263,7 @@ export class CodexParser {
         if (event.usage || event.total_cost_usd != null || event.cost_usd != null) {
           this.accumulateUsage(event.usage, event.total_cost_usd ?? event.cost_usd)
           this.emitCostFn({ ...this.cost })
-          return [
-            this.makeEvent('agent:usage', 'usage snapshot', {
-              usageSource: 'codex',
-              inputTokens: this.cost.inputTokens,
-              outputTokens: this.cost.outputTokens,
-              ...(this.cost.costUsd > 0 && { costUsd: this.cost.costUsd }),
-              turnCount: this.turnCount,
-              ...(this.sessionStartedAt != null && { sessionStartedAt: this.sessionStartedAt })
-            })
-          ]
+          return [this.makeUsageEvent()]
         }
         if (event.type) {
           console.warn(
@@ -585,6 +563,24 @@ export class CodexParser {
       warnings: warnings.slice(0, 20),
       cost: { ...this.cost }
     }
+  }
+
+  /**
+   * Session usage snapshot. Every counter is sent, zero included: the renderer
+   * keeps a field's previous value when an event omits it, so a skipped zero
+   * would carry a finished process's cost and cache totals into the next one.
+   */
+  private makeUsageEvent(): StreamEvent {
+    return this.makeEvent('agent:usage', 'usage snapshot', {
+      usageSource: 'codex',
+      inputTokens: this.cost.inputTokens,
+      outputTokens: this.cost.outputTokens,
+      costUsd: this.cost.costUsd,
+      cacheReadTokens: this.cost.cacheReadTokens,
+      cacheCreateTokens: this.cost.cacheCreateTokens,
+      turnCount: this.turnCount,
+      ...(this.sessionStartedAt != null && { sessionStartedAt: this.sessionStartedAt })
+    })
   }
 
   private makeEvent(

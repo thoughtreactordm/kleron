@@ -17,6 +17,7 @@ import type {
   NodeExecution
 } from '../../../../shared/loop'
 import { LOOP_EXECUTOR_IDS, OURO_CONVERSATION_PREFIX } from '../../../../shared/loop'
+import { ADAPTERS } from '../../../../shared/adapters'
 import type { AgentBrand } from '../../../../shared/adapters/types'
 import type { StreamEvent } from '../../../../shared/streamEvents'
 import type { AgentSessionStartOpts } from '../../AgentSessionService'
@@ -61,19 +62,8 @@ interface JobState {
   abort?: AbortController
 }
 
-const LOCAL_BRANDS: ReadonlySet<AgentBrand> = new Set([
-  'claude',
-  'openai',
-  'cursor',
-  'ollama',
-  'openrouter',
-  'vercel-gateway',
-  'kimi',
-  'antigravity'
-])
-
-function isAgentBrand(value: string): value is AgentBrand {
-  return LOCAL_BRANDS.has(value as AgentBrand)
+function isAgentBrand(v: string): v is AgentBrand {
+  return Object.hasOwn(ADAPTERS, v)
 }
 
 /** Lazy so vitest can import this module without loading electron. */

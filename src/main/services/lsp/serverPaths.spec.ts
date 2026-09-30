@@ -170,6 +170,8 @@ describe('executableCandidates', () => {
 describe('findExecutable', () => {
   it('returns the first candidate that exists', () => {
     const binary = write('cargo/bin/rust-analyzer')
+    // The POSIX lookup requires the execute bit, as a real install has.
+    fs.chmodSync(binary, 0o755)
 
     expect(
       findExecutable('rust-analyzer', [path.join(root, 'cargo/bin')], { PATH: '' }, 'linux')

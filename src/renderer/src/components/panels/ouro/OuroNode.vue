@@ -35,13 +35,14 @@
       </span>
     </div>
 
-    <p
+    <UTooltip
       v-if="subtitle"
-      class="type-supporting text-dimmed mt-1 truncate"
-      :title="subtitle"
+      :text="subtitle"
     >
-      {{ subtitle }}
-    </p>
+      <p class="type-supporting text-dimmed mt-1 truncate">
+        {{ subtitle }}
+      </p>
+    </UTooltip>
   </div>
 </template>
 

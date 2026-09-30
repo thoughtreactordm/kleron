@@ -14,18 +14,22 @@
           v-for="h in headings"
           :key="h.id"
         >
-          <button
-            type="button"
-            class="wiki-toc__item block w-full text-left truncate rounded px-2 py-1 type-supporting transition-colors hover:bg-elevated"
-            :class="[
-              h.id === activeId ? 'text-primary font-medium bg-elevated/60' : 'text-muted',
-              h.level === 2 ? 'pl-4' : h.level === 3 ? 'pl-6' : ''
-            ]"
-            :title="h.text"
-            @click="scrollTo(h.id)"
+          <UTooltip
+            :text="h.text"
+            :content="{ side: 'left' }"
           >
-            {{ h.text }}
-          </button>
+            <button
+              type="button"
+              class="wiki-toc__item block w-full text-left truncate rounded px-2 py-1 type-supporting transition-colors hover:bg-elevated"
+              :class="[
+                h.id === activeId ? 'text-primary font-medium bg-elevated/60' : 'text-muted',
+                h.level === 2 ? 'pl-4' : h.level === 3 ? 'pl-6' : ''
+              ]"
+              @click="scrollTo(h.id)"
+            >
+              {{ h.text }}
+            </button>
+          </UTooltip>
         </li>
       </ul>
       <p

@@ -77,11 +77,12 @@ watch(
     // Wait a tick for the canvas to be mounted
     await new Promise((r) => setTimeout(r, 50))
     if (qrCanvas.value) {
+      // raw-colour-ok: pure black/white ink on a clear ground keeps the QR scannable.
       const ink = isLightColorMode() ? '#000000FF' : '#ffffffFF'
       await QRCode.toCanvas(qrCanvas.value, urlValue, {
         width: 240,
         margin: 2,
-        color: { dark: ink, light: '#00000000' }
+        color: { dark: ink, light: '#00000000' } // raw-colour-ok: transparent ground
       })
     }
   }

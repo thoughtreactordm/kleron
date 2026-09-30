@@ -18,13 +18,20 @@ import type { HttpProvider } from './providers/types'
 export interface ModelCapabilities {
   /** Model supports native OpenAI-compat `tools[]` / `tool_calls`. */
   tools: boolean
+  /** Model accepts image input (catalog `input_modalities` / Ollama `vision`). */
+  vision?: boolean
+  /** The model's context window from the provider catalog, when known. */
+  contextLength?: number
 }
 
 /**
  * Layer a model's probed capabilities on top of the static descriptor. A
  * tool-capable model flips `planFlow: 'none' → 'emulated'` (so kleron_propose_plan
  * surfaces and Plan mode works), `taskSource: 'none' → 'mcp'`, and
- * `usesMarkerFallback: true → false`. The static descriptor stays the floor.
+ * `usesMarkerFallback: true → false`, and records `visionInput` so tool-result
+ * images reach a vision model. Vision alone changes nothing: without native
+ * tools there are no tool results to carry images. The static descriptor stays
+ * the floor.
  */
 function applyProbe(base: AdapterCapabilities, probe: ModelCapabilities): AdapterCapabilities {
   if (!probe.tools) return base
@@ -35,7 +42,8 @@ function applyProbe(base: AdapterCapabilities, probe: ModelCapabilities): Adapte
       ? base.permissionModes
       : [...base.permissionModes, 'plan'],
     taskSource: base.taskSource === 'none' ? 'mcp' : base.taskSource,
-    usesMarkerFallback: false
+    usesMarkerFallback: false,
+    ...(probe.vision && { visionInput: true })
   }
 }
 
@@ -47,23 +55,43 @@ export function toolLessCapabilities(brand: AgentBrand): AdapterCapabilities {
   return { ...getAdapter(brand).capabilities, usesMarkerFallback: true }
 }
 
+export interface ResolvedCapabilities {
+  capabilities: AdapterCapabilities
+  contextLength?: number
+}
+
 /**
- * Resolve the EFFECTIVE capabilities for a brand's selected model. Probes the
- * provider for native tool support and layers the result on the static
- * descriptor. On probe failure, returns the static floor unchanged so the
- * no-tool path stays well-defined.
+ * Resolve effective capabilities and context length for a brand's selected model.
+ * Probes the provider for native tool support and layers the result on the static
+ * descriptor. On probe failure, falls back to the static floor with undefined contextLength.
+ */
+export async function resolveModelCapabilities(
+  provider: HttpProvider,
+  brand: AgentBrand,
+  model: string
+): Promise<ResolvedCapabilities> {
+  const base = getAdapter(brand).capabilities
+  let probe: ModelCapabilities
+  try {
+    probe = await provider.probeModel(model)
+  } catch {
+    return { capabilities: base } // transient probe failure - fall back to the floor
+  }
+  return {
+    capabilities: applyProbe(base, probe),
+    contextLength: probe.contextLength
+  }
+}
+
+/**
+ * Resolve the EFFECTIVE capabilities for a brand's selected model. Thin wrapper
+ * around resolveModelCapabilities for callers that do not need context length.
  */
 export async function resolveCapabilities(
   provider: HttpProvider,
   brand: AgentBrand,
   model: string
 ): Promise<AdapterCapabilities> {
-  const base = getAdapter(brand).capabilities
-  let probe: ModelCapabilities
-  try {
-    probe = await provider.probeModel(model)
-  } catch {
-    return base // transient probe failure — fall back to the floor
-  }
-  return applyProbe(base, probe)
+  const { capabilities } = await resolveModelCapabilities(provider, brand, model)
+  return capabilities
 }

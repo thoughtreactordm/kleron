@@ -5,6 +5,7 @@ import type { ContextCard } from '@shared/contextCards'
 import { defaultHintFor, isCustomCardHint, resolveCardHint } from '@shared/contextCards'
 import { dockviewApi } from './layout'
 import { useChatStore } from './chat'
+import { useSettingsStore } from './settings'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 export type SelectionProvider = () => ContextCard | null
@@ -107,6 +108,16 @@ export const useContextCardsStore = defineStore('contextCards', () => {
   function add(card: ContextCard, convId?: string | null): void {
     const bucket = list(convId)
     if (bucket.some((c) => c.id === card.id)) return
+    // Stay within Settings → Chat → Max Pinned Context Cards: the oldest pinned
+    // card makes room for the new one.
+    const maxPinned = Math.max(1, useSettingsStore().get('contextCards.maxPinned') as number)
+    let overflow = bucket.filter((c) => c.pinned).length - maxPinned + 1
+    for (let i = 0; overflow > 0 && i < bucket.length; ) {
+      if (bucket[i].pinned) {
+        bucket.splice(i, 1)
+        overflow--
+      } else i++
+    }
     bucket.push({
       ...card,
       pinned: true,

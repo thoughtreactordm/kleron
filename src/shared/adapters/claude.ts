@@ -37,14 +37,17 @@ export const CLAUDE_ADAPTER: KleronAgentAdapter = {
   },
   // `--settings` layers the hook over the user's own settings. A hook deny beats
   // an allow rule, so it governs even a `--allowedTools Bash` pre-approval
-  // (verified on 2.1.280).
+  // (verified on 2.1.280). On Windows the CLI also has a `PowerShell` tool;
+  // matching only `Bash` let those commands skip the policy entirely.
   shellGate: {
     wire: 'pretooluse-hook',
     buildArgs: (hook): string[] => [
       '--settings',
       JSON.stringify({
         hooks: {
-          PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: hook.command }] }]
+          PreToolUse: [
+            { matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: hook.command }] }
+          ]
         }
       })
     ]

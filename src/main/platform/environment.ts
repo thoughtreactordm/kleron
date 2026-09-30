@@ -2,19 +2,9 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { execFileSync } from 'child_process'
+import { isExecutableFile } from './executable'
 
 let _cachedLoginPATH: string | null = null
-
-function isExecutableFile(filePath: string): boolean {
-  try {
-    if (process.platform !== 'win32') {
-      fs.accessSync(filePath, fs.constants.X_OK)
-    }
-    return fs.statSync(filePath).isFile()
-  } catch {
-    return false
-  }
-}
 
 /**
  * Discovers the configured login shell path for POSIX environments.
@@ -63,6 +53,8 @@ function wellKnownBinDirs(): string[] {
     '/opt/homebrew/bin',
     '/opt/homebrew/sbin',
     '/usr/local/bin',
+    '/home/linuxbrew/.linuxbrew/bin',
+    path.join(home, '.linuxbrew', 'bin'),
     path.join(home, '.local', 'bin'),
     path.join(home, '.claude', 'local'),
     path.join(home, '.npm-global', 'bin'),
@@ -145,4 +137,24 @@ export function resolveLoginShellPATH(): string | null {
  */
 export function clearLoginShellPATHCache(): void {
   _cachedLoginPATH = null
+}
+
+/**
+ * Environment for a spawned agent CLI: the app's own env with a colour
+ * terminal declared and PATH swapped for the login shell's, so CLIs installed
+ * via Homebrew/npm/nvm resolve when the app was launched from the Dock.
+ */
+export function buildAgentSpawnEnv(): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === 'string') env[key] = value
+  }
+  env.TERM = 'xterm-256color'
+  env.COLORTERM = env.COLORTERM || 'truecolor'
+  if (process.platform !== 'win32') {
+    const loginPATH = resolveLoginShellPATH()
+    env.PATH =
+      loginPATH || env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+  }
+  return env
 }

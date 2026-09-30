@@ -2,7 +2,7 @@
   <DockviewProviders>
     <div
       v-if="!isChatGroup"
-      class="flex items-center h-full px-0.5"
+      class="flex items-center justify-center h-full px-0.5"
     >
       <UPopover
         v-model:open="open"

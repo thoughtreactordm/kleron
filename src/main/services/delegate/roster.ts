@@ -28,7 +28,13 @@ async function installedOllama(): Promise<CatalogModelInfo[] | null> {
   return Promise.all(
     models.map(async (m) => {
       const probe = await ollamaService.probeModel(m.name)
-      return { id: m.name, label: m.name, tools: probe.tools, contextLength: probe.contextLength }
+      return {
+        id: m.name,
+        label: m.name,
+        tools: probe.tools,
+        vision: probe.vision,
+        contextLength: probe.contextLength
+      }
     })
   )
 }

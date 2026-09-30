@@ -22,6 +22,7 @@ export const useAppStore = defineStore('app', () => {
    */
   async function openProject(project: Project): Promise<boolean> {
     const lifecycle = useProjectLifecycle()
+    const workspaceStore = useWorkspaceStore()
 
     // Pre-check so a refused open never tears down the project already open. The
     // atomic claim in `project:setPath` is still the real guard against races.
@@ -36,6 +37,9 @@ export const useAppStore = defineStore('app', () => {
     }
 
     const result = await window.api.projectSetPath(project.path)
+    // project:setPath doesn't broadcast workspace:changed. Re-sync the mirror here,
+    // before emitOpen, so stores initialising for the new project see its folders.
+    await workspaceStore.refresh()
     if (!result?.ok) {
       // Lost a race: another instance claimed it since the pre-check. The old
       // project has already been released above; land on a fresh state.
@@ -103,6 +107,7 @@ export const useAppStore = defineStore('app', () => {
     await lifecycle.emitClose()
 
     await window.api.projectSetPath(null)
+    await useWorkspaceStore().refresh()
     await window.api.storeSet('activeProject', null)
     currentProject.value = null
     isFileExplorerOpen.value = false

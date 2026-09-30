@@ -21,6 +21,28 @@ describe('buildChatBody', () => {
   })
 })
 
+describe('buildChatBody images', () => {
+  it('maps message images to image_url content parts and never sends the images field', () => {
+    const body = buildChatBody({
+      model: 'm',
+      messages: [
+        { role: 'user', content: 'hi' },
+        { role: 'user', content: 'shot', images: [{ base64: 'QUJD', mimeType: 'image/png' }] }
+      ]
+    })
+    const messages = body.messages as Record<string, unknown>[]
+    expect(messages[0]).toEqual({ role: 'user', content: 'hi' })
+    expect(messages[1]).toEqual({
+      role: 'user',
+      content: [
+        { type: 'text', text: 'shot' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }
+      ]
+    })
+    expect('images' in messages[1]).toBe(false)
+  })
+})
+
 describe('flattenToolHistory', () => {
   it('rewrites tool exchanges as plain text and leaves other turns alone', () => {
     const messages: ChatMessage[] = [

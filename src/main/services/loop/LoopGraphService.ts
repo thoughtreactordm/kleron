@@ -34,6 +34,20 @@ import {
 
 const DEFAULT_MAX_ITERATIONS = 10
 
+// The LoopBack ceiling a graph gets when it doesn't set its own. Main wires this
+// to Settings → Ouro Loops → Max Iterations; the service itself stays free of
+// the settings (and electron) dependency so it can be unit-tested directly.
+let defaultMaxIterations: () => number = () => DEFAULT_MAX_ITERATIONS
+
+export function setDefaultMaxIterationsProvider(provider: () => number): void {
+  defaultMaxIterations = provider
+}
+
+function fallbackMaxIterations(): number {
+  const n = defaultMaxIterations()
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : DEFAULT_MAX_ITERATIONS
+}
+
 export class LoopGraphService {
   constructor(private readonly resolveRoot: () => string | null = getCurrentProjectPath) {}
 
@@ -235,7 +249,7 @@ function normalizeDefaults(input?: Partial<LoopGraphDefaults> | null): LoopGraph
   const maxIterations =
     typeof input?.maxIterations === 'number' && Number.isFinite(input.maxIterations)
       ? Math.max(1, Math.floor(input.maxIterations))
-      : DEFAULT_MAX_ITERATIONS
+      : fallbackMaxIterations()
 
   const defaults: LoopGraphDefaults = { maxIterations }
   if (typeof input?.tokenBudget === 'number' && Number.isFinite(input.tokenBudget)) {

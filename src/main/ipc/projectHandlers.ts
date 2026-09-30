@@ -48,6 +48,7 @@ import { loopWatcher } from '../services/loop/LoopWatcher'
 import { workstreamWatcher } from '../services/WorkstreamWatcher'
 import { wikiWatcher } from '../services/WikiWatcher'
 import { maybeAutoInitKanban } from './kanbanHandlers'
+import { maybeAutoInitWiki } from './wikiHandlers'
 import { pruneStaleBindings } from '../services/TaskWorktreeService'
 import { syncUserServerProjectRoot } from './lspHandlers'
 import type { FileWatcherService } from '../services/FileWatcherService'
@@ -137,6 +138,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       wikiWatcher.start(pathOrNull)
       loopWatcher.start(pathOrNull)
       maybeAutoInitKanban()
+      maybeAutoInitWiki()
       // Drop bindings whose worktree no longer exists in the opened project.
       void pruneStaleBindings(pathOrNull)
     } else {
@@ -229,6 +231,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       wikiWatcher.start(newPm)
       loopWatcher.start(newPm)
       maybeAutoInitKanban()
+      maybeAutoInitWiki()
       // Move the persisted snapshot + boot pointer to the new PM root so the
       // next cold start opens and restores the workspace under the right anchor.
       repointPersistedWorkspace(oldPm, newPm)
@@ -269,6 +272,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
           wikiWatcher.start(pmRoot)
           loopWatcher.start(pmRoot)
           maybeAutoInitKanban()
+          maybeAutoInitWiki()
           // Persist so this opened workspace also survives a reboot (WS19-16).
           persistCurrentWorkspace()
         }

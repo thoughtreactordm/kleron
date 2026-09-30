@@ -31,9 +31,8 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_chat_search',
   'kleron_create_artifact',
   'kleron_screenshot_artifact',
-  // Preview observe loop (WS18) — text-legible only; screenshot, network and
-  // evaluate are excluded because curated targets small local models that
-  // usually lack vision and drown in a full request log.
+  // Preview observe loop (WS18) — text-legible; screenshot is vision-curated
+  // below, network and evaluate stay out (volume).
   'kleron_preview_navigate',
   'kleron_preview_current',
   'kleron_preview_snapshot',
@@ -60,19 +59,25 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
 ])
 
 /**
+ * Curated only for a model that accepts images: the loop feeds these tools'
+ * image results back to a vision model and drops them for everyone else, so a
+ * text-only model would get the metadata without the picture it asked for.
+ */
+export const VISION_CURATED_KLERON_TOOL_NAMES = new Set(['kleron_preview_screenshot'])
+
+/**
  * Registry tools deliberately kept off the curated menu, so that "not curated"
  * is always a decision rather than an oversight.
  *
- * Every `KLERON_TOOLS` entry must appear in exactly one of these two sets --
+ * Every `KLERON_TOOLS` entry must appear in exactly one of these three sets --
  * `curatedKleronToolNames.test.ts` fails otherwise. Without that, a newly
  * registered tool silently defaults to invisible on the http-agentic loop while
  * still working over MCP, which is hard to notice: it looks like the model
  * "chose not to" use it. `kleron_chat_search` shipped that way.
  */
 export const DELIBERATELY_UNCURATED_KLERON_TOOL_NAMES = new Set([
-  // Vision- or volume-heavy preview tools: curated targets small local models
-  // that usually lack vision and drown in a full request log.
-  'kleron_preview_screenshot',
+  // Volume-heavy or page-driving preview tools: curated targets small local
+  // models that drown in a full request log.
   'kleron_preview_network',
   'kleron_preview_evaluate',
   'kleron_preview_click',

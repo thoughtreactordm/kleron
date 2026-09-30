@@ -18,8 +18,8 @@
           color="neutral"
           class="shrink-0"
         />
-        <span class="text-xs font-mono text-green-400">+{{ totalAdditions }}</span>
-        <span class="text-xs font-mono text-red-400">&minus;{{ totalDeletions }}</span>
+        <span class="text-xs font-mono text-success">+{{ totalAdditions }}</span>
+        <span class="text-xs font-mono text-error">&minus;{{ totalDeletions }}</span>
       </div>
       <div class="flex items-center gap-1">
         <UButton
@@ -67,8 +67,8 @@
         <div class="diff-file-header">
           <span class="text-xs font-mono text-muted truncate">{{ file.filePath }}</span>
           <div class="flex items-center gap-1.5">
-            <span class="text-xs font-mono text-green-400">+{{ file.additions }}</span>
-            <span class="text-xs font-mono text-red-400">&minus;{{ file.deletions }}</span>
+            <span class="text-xs font-mono text-success">+{{ file.additions }}</span>
+            <span class="text-xs font-mono text-error">&minus;{{ file.deletions }}</span>
             <UButton
               icon="i-lucide-columns-2"
               size="xs"

@@ -43,14 +43,16 @@
                 class="w-28"
                 @update:model-value="(v) => v && emit('accept', card, v)"
               />
-              <UButton
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                icon="i-lucide-x"
-                title="Dismiss"
-                @click="emit('dismiss', card)"
-              />
+              <UTooltip text="Dismiss">
+                <UButton
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  icon="i-lucide-x"
+                  aria-label="Dismiss"
+                  @click="emit('dismiss', card)"
+                />
+              </UTooltip>
             </div>
           </div>
         </div>

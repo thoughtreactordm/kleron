@@ -61,13 +61,14 @@ export class OllamaProvider implements HttpProvider {
   }
 
   /**
-   * Native `/api/show` tool-capability probe (cached in OllamaService).
+   * Native `/api/show` tool + vision probe (cached in OllamaService).
    * OllamaService is imported lazily so this module stays free of the
    * electron-bound service graph at load time (keeps it unit-testable).
    */
   async probeModel(model: string): Promise<ModelCapabilities> {
     const { ollamaService } = await import('../../../services/OllamaService')
-    return { tools: await ollamaService.supportsTools(model) }
+    const { tools, vision } = await ollamaService.probeModel(model)
+    return { tools, vision }
   }
 
   async listModels(): Promise<ModelInfo[]> {
@@ -98,6 +99,10 @@ function toNativeMessage(m: ChatMessage): Record<string, unknown> {
   }
   // Tool results: native uses {role:'tool', content}; tool_call_id is unused.
   if (m.role === 'tool') return { role: 'tool', content: m.content }
+  // Native takes raw base64 (no data: prefix) alongside the text.
+  if (m.images?.length) {
+    return { role: m.role, content: m.content, images: m.images.map((img) => img.base64) }
+  }
   return { role: m.role, content: m.content }
 }
 

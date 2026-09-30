@@ -57,6 +57,10 @@
         v-model="commandPalette.isOpen"
         :mode="commandPalette.mode"
       />
+
+      <GlobalContextMenu />
+
+      <GlobalTooltip />
     </UTheme>
   </UApp>
 </template>
@@ -77,12 +81,15 @@ import { useCommandPaletteShortcuts } from '@renderer/composables/useCommandPale
 import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import CommandPalette from '../CommandPalette.vue'
+import GlobalContextMenu from '../GlobalContextMenu.vue'
+import GlobalTooltip from '../GlobalTooltip.vue'
 
 import ChatPanel from '../panels/ChatPanel.vue'
 import TerminalPanel from '../panels/TerminalPanel.vue'
 import AgentsPanelWrapper from '../panels/AgentsPanelWrapper.vue'
 import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
 import GitPanel from '../panels/GitPanel.vue'
+import HistoryPanel from '../panels/HistoryPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
 import MarkdownPanel from '../panels/MarkdownPanel.vue'
 import WikiPanel from '../panels/wiki/WikiPanel.vue'
@@ -99,6 +106,7 @@ const PANEL_COMPONENTS: Record<string, Component> = {
   terminal: TerminalPanel,
   agents: AgentsPanelWrapper,
   git: GitPanel,
+  history: HistoryPanel,
   markdown: MarkdownPanel,
   wiki: WikiPanel,
   editor: EditorPanel,

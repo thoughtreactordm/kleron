@@ -66,6 +66,12 @@ src/
 - Keep components focused and composable. Prefer small, single-responsibility components.
 - Do not over-engineer. Only build what the current phase requires.
 
+### Error Handling
+
+- **Never fail silently on user actions** — catch failures and call `notifyError` (`src/renderer/src/utils/notifyError.ts`) with what failed, why, and what to do next. Never `void` a click- or keyboard-handler promise unless the callee reports its own failures (as `useEditorPanel().openFile` does).
+- **Classify failures per `src/shared/errorStrategy.ts`** — transient polls stay quiet (`swallowTransient`), while persistent failures report once.
+- **Provide actionable remedies** — prefer an action on the toast (Retry, Copy command, Open settings) when one exists.
+
 ### File References in Chat
 
 - **Always use workspace-relative paths**: e.g. `src/main/adapters/antigravity/session.ts` or `[session.ts](src/main/adapters/antigravity/session.ts)`.

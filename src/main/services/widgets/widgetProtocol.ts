@@ -17,7 +17,7 @@
 // =============================================================================
 
 import { protocol, type Session } from 'electron'
-import { is } from '@electron-toolkit/utils'
+import { devRendererUrl } from '../../window/rendererUrl'
 import * as fs from 'fs'
 import { WIDGET_SCHEME } from '../../../shared/widgets'
 import { widgetRegistry } from './WidgetRegistryService'
@@ -56,7 +56,7 @@ export function registerWidgetProtocolHandler(session?: Session): void {
  * server origin in development.
  */
 export function rendererOrigin(): string {
-  const devUrl = is.dev ? process.env['ELECTRON_RENDERER_URL'] : undefined
+  const devUrl = devRendererUrl()
   if (devUrl) {
     try {
       return new URL(devUrl).origin

@@ -184,7 +184,7 @@ describe('backgroundTasks store — retained subagent registry', () => {
     expect(matched.map((t) => t.id)).toEqual(['child-1', 'child-2'])
   })
 
-  it('appends subagentStep in arrival order and caps the history at 500', () => {
+  it('appends subagentStep in arrival order and trims the history in batches back to 500', () => {
     const store = useBackgroundTasksStore()
     const term = streamTerminal('conv-a')
 
@@ -194,7 +194,7 @@ describe('backgroundTasks store — retained subagent registry', () => {
       })
     )
 
-    for (let i = 0; i < 502; i++) {
+    for (let i = 0; i < 700; i++) {
       mock.emitParserEvent(
         streamEvent('agent:task-updated', term, {
           backgroundTask: delegateTask(),
@@ -204,10 +204,42 @@ describe('backgroundTasks store — retained subagent registry', () => {
     }
 
     const steps = store.subagentSteps('conv-a', 'dlg-1')
-    expect(steps).toHaveLength(500)
-    // Oldest two were dropped; the first retained step is step-2, last is step-501.
-    expect(steps[0].text).toBe('step-2')
-    expect(steps[steps.length - 1].text).toBe('step-501')
+    // Trimming once per 100 steps past the cap, not on every step, keeps the
+    // list between 500 and 600 long.
+    expect(steps.length).toBeGreaterThanOrEqual(500)
+    expect(steps.length).toBeLessThanOrEqual(600)
+    expect(steps[steps.length - 1].text).toBe('step-699')
+    const texts = steps.map((s) => s.text)
+    expect(texts).toEqual([...texts].sort((a, b) => Number(a!.slice(5)) - Number(b!.slice(5))))
+  })
+
+  it('keeps the same subagent object when a step re-sends an identical one', () => {
+    const store = useBackgroundTasksStore()
+    const term = streamTerminal('conv-a')
+    const subagent = { source: 'kleron-delegate' as const, prompt: 'x', role: 'Reviewer' }
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, { backgroundTask: delegateTask({ subagent }) })
+    )
+    const before = store.subagentTask('conv-a', 'dlg-1')?.subagent
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-updated', term, {
+        backgroundTask: delegateTask({ subagent: { ...subagent } }),
+        subagentStep: { kind: 'text', timestamp: 1, text: 'working' }
+      })
+    )
+    expect(store.subagentTask('conv-a', 'dlg-1')?.subagent).toBe(before)
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-updated', term, {
+        backgroundTask: delegateTask({ subagent: { ...subagent, role: 'Fixer' } }),
+        subagentStep: { kind: 'text', timestamp: 2, text: 'renamed' }
+      })
+    )
+    const after = store.subagentTask('conv-a', 'dlg-1')?.subagent
+    expect(after).toBe(before)
+    expect(after?.role).toBe('Fixer')
   })
 
   it('a step mutates its entry in place and keeps the prompt from task-started', () => {

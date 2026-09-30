@@ -3,6 +3,8 @@
 // quirks (e.g. OpenRouter referer headers) layer on top via
 // `HttpProvider.buildBody()`. See [[kra-runtime-design]] Q1/Q4.
 
+import type { ToolResultImage } from '../../kleron-tools/toolResult'
+
 export type ChatRole = 'system' | 'user' | 'assistant' | 'tool'
 
 /** OpenAI-compatible tool-call shape — assistant emits, the core echoes back. */
@@ -19,6 +21,12 @@ export interface ChatMessage {
   tool_calls?: ToolCall[]
   /** Present on `tool` role replies — correlates to a ToolCall.id (card 3). */
   tool_call_id?: string
+  /**
+   * Images for a vision model, on the user turn the loop appends after tool
+   * results (tool-role messages are text-only on most upstreams). Providers map
+   * these to their wire shape; they never go out as-is.
+   */
+  images?: ToolResultImage[]
 }
 
 /** OpenAI `tools[]` function descriptor — populated by the catalog (cards 3/5). */
@@ -78,7 +86,7 @@ export function flattenToolHistory(messages: ChatMessage[]): void {
 export function buildChatBody(req: NormalizedRequest): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: req.model,
-    messages: req.messages,
+    messages: req.messages.map(toOpenAiMessage),
     stream: true,
     stream_options: { include_usage: true }
   }
@@ -89,4 +97,20 @@ export function buildChatBody(req: NormalizedRequest): Record<string, unknown> {
     body.temperature = req.temperature
   }
   return body
+}
+
+/** A loop message in OpenAI wire shape: `images` become `image_url` content parts. */
+function toOpenAiMessage(m: ChatMessage): Record<string, unknown> {
+  const { images, ...rest } = m
+  if (!images?.length) return rest
+  return {
+    ...rest,
+    content: [
+      { type: 'text', text: m.content },
+      ...images.map((img) => ({
+        type: 'image_url',
+        image_url: { url: `data:${img.mimeType};base64,${img.base64}` }
+      }))
+    ]
+  }
 }

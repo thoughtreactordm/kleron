@@ -4,6 +4,7 @@ import {
   AntigravityCascadeProtocol,
   isCascadeTurnTerminal,
   mapCascadeStepToEvents,
+  quotaErrorMessage,
   STOP_REASON_CLIENT_STREAM_ERROR,
   STOP_REASON_MAX_TOKENS,
   stripWaitingForMessages,
@@ -1147,7 +1148,7 @@ describe('AntigravityCascadeProtocol.run -- stall nudging', () => {
 
     expect(fake.sendUserCascadeMessage).toHaveBeenCalledTimes(2)
     // The nudge must carry the turn's own send params -- dropping mcpEndpoints
-    // would silently strip Nimbalyst's tools for the rest of the turn.
+    // would silently strip Kleron's tools for the rest of the turn.
     expect(fake.sendUserCascadeMessage).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
@@ -1851,5 +1852,161 @@ describe('WAITING with an interaction handler', () => {
       expect.any(Number),
       undefined
     )
+  })
+})
+
+describe('send retry on executor-busy', () => {
+  it('retries when sendUserCascadeMessage rejects with executor-busy and succeeds on retry', async () => {
+    const fake = fakeClient()
+    const sleep = vi.fn().mockResolvedValue(undefined)
+    fake.getCascadeTrajectorySteps
+      .mockResolvedValueOnce({ steps: [] })
+      .mockResolvedValueOnce({ steps: [terminalPlannerResponse] })
+    fake.sendUserCascadeMessage
+      .mockRejectedValueOnce(
+        new Error(
+          'Antigravity SendUserCascadeMessage HTTP 500: {"code":"unknown","message":"executor has not processed the previous input yet (error ID: x)"}'
+        )
+      )
+      .mockResolvedValueOnce(undefined)
+
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client(fake),
+      pollIntervalMs: 0,
+      sleep
+    })
+    const events = await collect(
+      protocol.run({ cascadeId: 'c1', modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318', userMessage: 'hi' })
+    )
+
+    expect(fake.sendUserCascadeMessage).toHaveBeenCalledTimes(2)
+    expect(sleep).toHaveBeenCalledTimes(1)
+    expect(sleep).toHaveBeenCalledWith(150, undefined)
+    expect(events.some((e) => e.type === 'error')).toBe(false)
+    expect(events).toEqual([
+      { type: 'text', content: 'All done.' },
+      { type: 'complete', cursor: 1 }
+    ])
+  })
+
+  it('does not retry when sendUserCascadeMessage rejects with a different HTTP 500 error', async () => {
+    const fake = fakeClient()
+    const sleep = vi.fn().mockResolvedValue(undefined)
+    fake.getCascadeTrajectorySteps.mockResolvedValueOnce({ steps: [] })
+    fake.sendUserCascadeMessage.mockRejectedValueOnce(
+      new Error('Antigravity SendUserCascadeMessage HTTP 500: internal server error')
+    )
+
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client(fake),
+      pollIntervalMs: 0,
+      sleep
+    })
+    const events = await collect(
+      protocol.run({ cascadeId: 'c1', modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318', userMessage: 'hi' })
+    )
+
+    expect(fake.sendUserCascadeMessage).toHaveBeenCalledTimes(1)
+    expect(sleep).not.toHaveBeenCalled()
+    expect(events).toEqual([
+      {
+        type: 'error',
+        error: 'Antigravity SendUserCascadeMessage HTTP 500: internal server error',
+        fatal: true
+      }
+    ])
+  })
+
+  it('yields fatal error when executor-busy retries are exhausted after 5 attempts', async () => {
+    const fake = fakeClient()
+    const sleep = vi.fn().mockResolvedValue(undefined)
+    const executorError = new Error(
+      'Antigravity SendUserCascadeMessage HTTP 500: {"code":"unknown","message":"executor has not processed the previous input yet (error ID: x)"}'
+    )
+    fake.getCascadeTrajectorySteps.mockResolvedValueOnce({ steps: [] })
+    fake.sendUserCascadeMessage.mockRejectedValue(executorError)
+
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client(fake),
+      pollIntervalMs: 0,
+      sleep
+    })
+    const events = await collect(
+      protocol.run({ cascadeId: 'c1', modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318', userMessage: 'hi' })
+    )
+
+    expect(fake.sendUserCascadeMessage).toHaveBeenCalledTimes(5)
+    expect(sleep).toHaveBeenCalledTimes(4)
+    expect(sleep).toHaveBeenNthCalledWith(1, 150, undefined)
+    expect(sleep).toHaveBeenNthCalledWith(2, 300, undefined)
+    expect(sleep).toHaveBeenNthCalledWith(3, 600, undefined)
+    expect(sleep).toHaveBeenNthCalledWith(4, 900, undefined)
+    expect(events).toEqual([
+      {
+        type: 'error',
+        error: executorError.message,
+        fatal: true
+      }
+    ])
+  })
+})
+
+// Shape captured live 2026-09-27 from GetCascadeTrajectorySteps with the Gemini quota used up.
+function quotaStep(attempt: number): Record<string, unknown> {
+  return {
+    type: 'CORTEX_STEP_TYPE_ERROR_MESSAGE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    errorMessage: {
+      error: {
+        shortError: `API error (attempt ${attempt}): RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 13m27s.`,
+        errorId: 'x'
+      }
+    }
+  }
+}
+
+describe('quota exhausted', () => {
+  it('quotaErrorMessage turns the server error into a readable message with the reset time', () => {
+    expect(quotaErrorMessage(quotaStep(1) as never)).toBe(
+      'Antigravity quota reached. Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 13m27s.'
+    )
+  })
+
+  it('quotaErrorMessage ignores other error steps and other step types', () => {
+    const other = {
+      type: 'CORTEX_STEP_TYPE_ERROR_MESSAGE',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      errorMessage: { error: { shortError: 'API error: INTERNAL (code 500)' } }
+    }
+    expect(quotaErrorMessage(other as never)).toBeNull()
+    expect(quotaErrorMessage(terminalPlannerResponse as never)).toBeNull()
+  })
+
+  it('ends the turn on the first quota step and cancels the server-side retries', async () => {
+    const fake = fakeClient()
+    fake.getCascadeTrajectorySteps
+      .mockResolvedValueOnce({ steps: [] })
+      .mockResolvedValueOnce({ steps: [quotaStep(1), quotaStep(2)] })
+
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client(fake),
+      pollIntervalMs: 0
+    })
+    const events = await collect(
+      protocol.run({ cascadeId: 'c1', modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318', userMessage: 'hi' })
+    )
+
+    expect(events).toEqual([
+      {
+        type: 'error',
+        error:
+          'Antigravity quota reached. Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 13m27s.',
+        fatal: true
+      }
+    ])
+    expect(fake.cancelInvocation).toHaveBeenCalledTimes(1)
+    expect(fake.cancelInvocation.mock.calls[0][0]).toBe('c1')
+    // Only the user's message was sent: no stall nudge after the quota error.
+    expect(fake.sendUserCascadeMessage).toHaveBeenCalledTimes(1)
   })
 })

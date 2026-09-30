@@ -177,7 +177,7 @@
       <!-- Detail body -->
       <div class="flex-1 overflow-y-auto p-3 space-y-3">
         <!-- URL -->
-        <p class="font-mono text-blue-300 break-all type-micro leading-relaxed">
+        <p class="font-mono text-info break-all type-micro leading-relaxed">
           {{ (selectedEvent.detail as NetworkDetail).url }}
         </p>
 
@@ -266,7 +266,7 @@ function rowClass(event: InsightEvent): string {
   const isSelected = feedStore.selectedEventId === event.id
   const isFailed = !!d.failed
   if (isSelected) return 'bg-accented border-l-2 border-l-primary-500'
-  if (isFailed) return 'bg-red-500/10 border-l-2 border-l-transparent hover:bg-red-500/20'
+  if (isFailed) return 'bg-error/10 border-l-2 border-l-transparent hover:bg-error/20'
   return 'border-l-2 border-l-transparent'
 }
 

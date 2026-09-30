@@ -83,9 +83,9 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
-import { useAppStore } from '@renderer/stores/app'
+import { chatFileRoots } from '@renderer/composables/chatFileRoots'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
-import { resolveProjectFilePath } from '@renderer/utils/resolveProjectFilePath'
+import { findExistingProjectFile } from '@renderer/utils/resolveProjectFilePath'
 import CodePreview from '@renderer/components/shared/CodePreview.vue'
 
 // ── Props & emits ─────────────────────────────────────────────────────────────
@@ -106,13 +106,15 @@ const emit = defineEmits<{
 const loading = ref(false)
 const loadError = ref<string>('')
 const fileContent = ref<string>('')
+/** The file the preview actually read, so Open edits that same file. */
+const loadedPath = ref<string | null>(null)
 
 // ── Derived ───────────────────────────────────────────────────────────────────
 
 /** Show only the last two path segments to keep the header compact */
 const displayPath = computed(() => {
   const parts = props.filePath.replace(/\\/g, '/').split('/')
-  return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : props.filePath
+  return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : parts.join('/')
 })
 
 const language = computed(() => languageFromExt(props.filePath))
@@ -133,25 +135,24 @@ const previewEndLine = computed(() => {
 // ── Actions ───────────────────────────────────────────────────────────────────
 
 const editorPanel = useEditorPanel()
-const appStore = useAppStore()
-
-const resolvedFilePath = computed(() =>
-  resolveProjectFilePath(props.filePath, appStore.currentProject?.path)
-)
 
 function handleOpen(): void {
-  void editorPanel.openFile(resolvedFilePath.value, {
+  const loaded = fileContent.value && loadedPath.value
+  // With the preview's copy, open the exact file it came from: the same
+  // relative path can exist in both the worktree and the main checkout.
+  void editorPanel.openFile(loaded ? loadedPath.value! : props.filePath, {
     line: props.line,
     // Hand over the preview's copy only once it has actually loaded. `content`
     // is checked for nullish, and `''` is not nullish — passing the empty
     // string while the read is still in flight (or after it failed) opened a
     // blank tab whose savedContent was empty, so a save would have truncated
     // the file. Omitting it makes the editor read from disk itself.
-    ...(fileContent.value ? { content: fileContent.value } : {}),
+    ...(loaded ? { content: fileContent.value } : {}),
     // An explicit Open is a deliberate open, not a hover-glance: pin the tab so
     // the next preview does not replace it, and put the caret in it.
     pin: true,
-    focus: true
+    focus: true,
+    roots: chatFileRoots()
   })
   emit('close')
 }
@@ -160,20 +161,37 @@ async function loadFile(): Promise<void> {
   loading.value = true
   loadError.value = ''
   fileContent.value = ''
-  const filePath = resolvedFilePath.value
+  loadedPath.value = null
+  const path = props.filePath
   try {
-    const content = await window.api.fsReadFile(filePath)
-    if (filePath === resolvedFilePath.value) fileContent.value = content
+    const resolvedPath = await findExistingProjectFile(path, chatFileRoots())
+    if (path !== props.filePath) return
+    if (!resolvedPath) {
+      loadError.value = 'File not found'
+      return
+    }
+    const content = await window.api.fsReadFile(resolvedPath)
+    if (path !== props.filePath) return
+    if (content == null) {
+      loadError.value = 'File not found'
+      return
+    }
+    fileContent.value = content
+    loadedPath.value = resolvedPath
   } catch (err) {
-    if (filePath === resolvedFilePath.value) {
+    if (path === props.filePath) {
       loadError.value = err instanceof Error ? err.message : String(err)
     }
   } finally {
-    if (filePath === resolvedFilePath.value) loading.value = false
+    if (path === props.filePath) loading.value = false
   }
 }
 
-watch(resolvedFilePath, () => void loadFile(), { immediate: true })
+watch(
+  () => props.filePath,
+  () => void loadFile(),
+  { immediate: true }
+)
 </script>
 
 <style scoped>
@@ -253,7 +271,7 @@ watch(resolvedFilePath, () => void loadFile(), { immediate: true })
 }
 
 .file-ref-error {
-  color: var(--ui-color-error-500, #f87171);
+  color: var(--ui-error);
 }
 
 .file-ref-code {

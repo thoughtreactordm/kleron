@@ -10,6 +10,7 @@
 import {
   SECRET_ENC_PREFIX,
   SECRET_PLAIN_PREFIX,
+  SECRET_SETTING_KEYS,
   isSecretSettingKey,
   type SecretSettingKey,
   type SecretsStatus
@@ -68,12 +69,9 @@ export class SecretsService {
       encryptionAvailable,
       plaintextFallbackAllowed,
       usingPlaintextFallback: !encryptionAvailable && plaintextFallbackAllowed,
-      configured: {
-        'openrouter.apiKey': this.isConfigured('openrouter.apiKey'),
-        'vercelGateway.apiKey': this.isConfigured('vercelGateway.apiKey'),
-        'typesafe.apiKey': this.isConfigured('typesafe.apiKey'),
-        'kimi.apiKey': this.isConfigured('kimi.apiKey')
-      }
+      configured: Object.fromEntries(
+        SECRET_SETTING_KEYS.map((key) => [key, this.isConfigured(key)])
+      ) as Record<SecretSettingKey, boolean>
     }
   }
 
@@ -109,6 +107,26 @@ export class SecretsService {
     const encoded = this.encode(value)
     this.settings.set(key, encoded)
     console.log(`[SecretsService] set ${key} (${this.storageKind(encoded)})`)
+  }
+
+  /**
+   * Re-encrypt secrets saved as plaintext while OS encryption was unavailable.
+   * Run at startup; a no-op until a keyring is reachable. Returns the keys moved.
+   */
+  encryptPlaintextSecrets(): SecretSettingKey[] {
+    if (!this.isEncryptionAvailable()) return []
+    const moved: SecretSettingKey[] = []
+    for (const key of SECRET_SETTING_KEYS) {
+      const stored = this.stored(key)
+      if (!stored || stored.startsWith(SECRET_ENC_PREFIX)) continue
+      try {
+        this.set(key, this.decode(stored))
+        moved.push(key)
+      } catch (err) {
+        console.warn(`[SecretsService] failed to encrypt ${key}: ${errorMessage(err)}`)
+      }
+    }
+    return moved
   }
 
   clear(key: SecretSettingKey): void {

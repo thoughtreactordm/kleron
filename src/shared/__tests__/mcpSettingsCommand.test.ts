@@ -6,7 +6,7 @@ describe('MCP settings command', () => {
   it('is available in the command palette with a shortcut', () => {
     expect(COMMAND_SEED).toContainEqual({
       id: 'settings:open-mcp',
-      label: 'Settings: Open MCP',
+      label: 'Settings: Open Agent Bridge (MCP)',
       category: 'Panels',
       icon: 'i-lucide-plug'
     })

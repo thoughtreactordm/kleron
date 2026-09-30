@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeClaudeServers, normalizeCodexList } from './McpLibraryService'
+import { claudeProjectEntry, normalizeClaudeServers, normalizeCodexList } from './McpLibraryService'
 
 describe('McpLibraryService normalization', () => {
   it('normalizes Claude project configuration without exposing environment values', () => {
@@ -54,5 +54,29 @@ describe('McpLibraryService normalization', () => {
       enabled: true
     })
     expect(JSON.stringify(entries)).not.toContain('secret')
+  })
+})
+
+describe('claudeProjectEntry', () => {
+  it('finds the entry by exact key', () => {
+    expect(claudeProjectEntry({ '/work/app': 1 }, '/work/app')).toBe(1)
+  })
+
+  it('matches a backslash path to the forward-slash key Claude Code writes on Windows', () => {
+    const projects = { 'C:/Users/me/Projects/app': 1 }
+    expect(claudeProjectEntry(projects, 'C:\\Users\\me\\Projects\\app', 'win32')).toBe(1)
+    expect(claudeProjectEntry(projects, 'c:\\users\\me\\projects\\app\\', 'win32')).toBe(1)
+  })
+
+  it('ignores a trailing slash but keeps case and backslashes significant on POSIX', () => {
+    const projects = { '/work/App': 1 }
+    expect(claudeProjectEntry(projects, '/work/App/', 'linux')).toBe(1)
+    expect(claudeProjectEntry(projects, '/work/app', 'linux')).toBeUndefined()
+    expect(claudeProjectEntry({ 'C:/x': 1 }, 'C:\\x', 'darwin')).toBeUndefined()
+  })
+
+  it('returns undefined when no key matches', () => {
+    expect(claudeProjectEntry({ '/work/app': 1 }, '/work/other')).toBeUndefined()
+    expect(claudeProjectEntry(undefined, '/work/app')).toBeUndefined()
   })
 })

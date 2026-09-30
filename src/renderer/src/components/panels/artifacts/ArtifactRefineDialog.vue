@@ -81,7 +81,7 @@
         <UCheckbox
           v-model="remember"
           label="Remember this target"
-          description="Sets the default the dialog opens on, in Settings → Chat."
+          description="Sets the default the dialog opens on, in Settings → Artifacts."
         />
       </div>
     </template>

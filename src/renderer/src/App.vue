@@ -41,18 +41,31 @@
         />
 
         <BrutalOverlay />
+
+        <GlobalContextMenu />
+        <GlobalTooltip />
       </template>
     </UTheme>
   </UApp>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import {
+  ref,
+  computed,
+  watch,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  getCurrentInstance,
+  getCurrentScope
+} from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { useUsageStore } from '@renderer/stores/usage'
 import { useGitStore } from '@renderer/stores/git'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useTerminalStore } from '@renderer/stores/terminal'
@@ -119,6 +132,8 @@ import PanelHost from './components/layout/PanelHost.vue'
 import BottomBar from './components/layout/BottomBar.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
 import BrutalOverlay from './components/BrutalOverlay.vue'
+import GlobalContextMenu from './components/GlobalContextMenu.vue'
+import GlobalTooltip from './components/GlobalTooltip.vue'
 import { registerBuiltinWidgets } from './widgets/builtins'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { useWidgetCommands } from '@renderer/composables/useWidgetCommands'
@@ -315,6 +330,18 @@ async function handlePopoutDispatch(payload: PopoutDispatch): Promise<void> {
 }
 
 onMounted(async () => {
+  // The composables wired up after the awaits below call inject() and
+  // onScopeDispose(), and an `await` drops the component's instance and effect
+  // scope. Capture both now and re-enter them, so injections resolve against the
+  // app and scope cleanups actually run when App unmounts.
+  const mountScope = getCurrentScope()
+  const app = getCurrentInstance()?.appContext.app
+  const inAppContext = (fn: () => void): void => {
+    const run = (): void => (app ? app.runWithContext(fn) : fn())
+    if (mountScope) mountScope.run(run)
+    else run()
+  }
+
   // Safety net: if any hydrate step below throws or hangs, never trap the user
   // behind the splash forever — reveal whatever rendered after a hard timeout.
   const splashFallback = window.setTimeout(dismissSplash, 12000)
@@ -376,32 +403,35 @@ onMounted(async () => {
   // Fire-and-forget: detection spawns shells (~seconds) and must not block paint.
   // Consumers read availability reactively and settle once the map resolves.
   useCapabilitiesStore().hydrate()
-  initSettingsListener()
-  initPreviewConfigListener()
-  useThemeSync()
-  chatStore.init()
-  useAgentRunsStore().init()
-  useBackgroundTasksStore().init()
-  registerBuiltinWidgets()
-  useWidgetStore().loadExternalWidgets()
-  useWidgetCommands()
-  usePanelCommands()
-  useContextCommands()
-  usePreviewCommands()
-  useAgentCommands()
-  useGitCommands()
-  useWorkspaceCommands()
-  useKanbanCommands()
-  useOuroCommands()
-  useOnboardingCommands()
-  useWikiCommands()
-  useWikiOpenHandlers()
-  useArtifactCommands()
-  useArtifactOpenHandlers()
-  useProjectOpenHandler()
-  useEditorCommands()
-  initWikiKickoffResolver()
-  previewSessionsStore.subscribeEvents()
+  inAppContext(() => {
+    initSettingsListener()
+    initPreviewConfigListener()
+    useThemeSync()
+    chatStore.init()
+    useAgentRunsStore().init()
+    useBackgroundTasksStore().init()
+    useUsageStore().init()
+    registerBuiltinWidgets()
+    useWidgetStore().loadExternalWidgets()
+    useWidgetCommands()
+    usePanelCommands()
+    useContextCommands()
+    usePreviewCommands()
+    useAgentCommands()
+    useGitCommands()
+    useWorkspaceCommands()
+    useKanbanCommands()
+    useOuroCommands()
+    useOnboardingCommands()
+    useWikiCommands()
+    useWikiOpenHandlers()
+    useArtifactCommands()
+    useArtifactOpenHandlers()
+    useProjectOpenHandler()
+    useEditorCommands()
+    initWikiKickoffResolver()
+    previewSessionsStore.subscribeEvents()
+  })
 
   // First-launch onboarding — settings are hydrated above, so the flag is
   // authoritative here. Re-launch is available via palette + Settings.
@@ -517,7 +547,7 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
     settingsStore.set('preview.captureScreenshots', !current)
   },
   'settings.openMcp': () => {
-    settingsNavigation.open('mcp')
+    settingsNavigation.open('bridge')
   },
   'explorer.toggleIgnoredFiles': () => {
     const current = settingsStore.get('explorer.hideIgnoredFiles') as boolean
@@ -864,11 +894,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     if (nextTabKey && matchesNuxtShortcut(e, nextTabKey)) {
       e.preventDefault()
       e.stopPropagation()
-      const group = api.activeGroup
-      if (group && group.panels.length > 1 && group.activePanel) {
-        const idx = group.panels.indexOf(group.activePanel)
-        group.panels[(idx + 1) % group.panels.length].api.setActive()
-      }
+      layoutStore.cycleTab(1)
       return
     }
 
@@ -876,11 +902,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     if (prevTabKey && matchesNuxtShortcut(e, prevTabKey)) {
       e.preventDefault()
       e.stopPropagation()
-      const group = api.activeGroup
-      if (group && group.panels.length > 1 && group.activePanel) {
-        const idx = group.panels.indexOf(group.activePanel)
-        group.panels[(idx - 1 + group.panels.length) % group.panels.length].api.setActive()
-      }
+      layoutStore.cycleTab(-1)
       return
     }
 
@@ -888,7 +910,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     if (nextGroupKey && matchesNuxtShortcut(e, nextGroupKey)) {
       e.preventDefault()
       e.stopPropagation()
-      api.moveToNext()
+      layoutStore.cycleGroup(1)
       return
     }
 
@@ -896,7 +918,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     if (prevGroupKey && matchesNuxtShortcut(e, prevGroupKey)) {
       e.preventDefault()
       e.stopPropagation()
-      api.moveToPrevious()
+      layoutStore.cycleGroup(-1)
       return
     }
 
@@ -922,6 +944,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
       ['fileExplorer.toggleAlt', 'explorer'],
       ['agents.toggle', 'agents'],
       ['git.toggle', 'git'],
+      ['history.toggle', 'history'],
       ['markdown.toggle', 'markdown'],
       ['editor.toggle', 'editor'],
       ['preview.toggle', 'preview'],

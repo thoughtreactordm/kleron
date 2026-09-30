@@ -68,7 +68,8 @@ const STREAM_DEBUG = process.env.KLERON_STREAM_DEBUG === '1'
 interface PendingInteraction {
   requestId: string
   conversationId: string
-  sessionToken: string
+  /** Issuing MCP session; absent for in-process interactions (keyed by conversation only). */
+  sessionToken?: string
   toolName: string
   resolve(decision: PermissionDecision): void
   reject(err: Error): void
@@ -110,7 +111,7 @@ export class KleronMcpInteractionBroker {
   wait(opts: {
     requestId: string
     conversationId: string
-    sessionToken: string
+    sessionToken?: string
     toolName: string
     timeoutMinutes?: number
     ackSeconds?: number

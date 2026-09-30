@@ -28,6 +28,9 @@ const GIT_REFS_PATTERN = /^\.git[\\/](HEAD|refs[\\/])/
 // descriptors.
 const USE_NATIVE_RECURSIVE_WATCH = process.platform === 'darwin'
 
+/** Stands in for the changed entry when FSEvents does not name it. */
+const UNKNOWN_CHILD = '.unknown-change'
+
 interface TreeWatcher {
   close(): unknown
 }
@@ -68,7 +71,14 @@ function watchTree(
   // 150ms debounce stands in for chokidar's awaitWriteFinish.
   try {
     const watcher = fs.watch(dir, { recursive: true, persistent: true }, (_event, filename) => {
-      const absPath = filename ? path.join(dir, filename.toString()) : dir
+      if (!filename) {
+        // FSEvents can coalesce to an event with no filename. Report a
+        // placeholder child of `dir`: callers take `path.dirname` of what they
+        // get, and passing `dir` itself refreshed the folder above the tree.
+        onChange(path.join(dir, UNKNOWN_CHILD))
+        return
+      }
+      const absPath = path.join(dir, filename.toString())
       if (opts.ignored?.(absPath)) return
       onChange(absPath)
     })

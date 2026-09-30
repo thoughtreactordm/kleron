@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 
-import { useAgentConfig } from '../useAgentConfig'
+import { useAgentConfig, usesStreamSession } from '../useAgentConfig'
+import type { AgentConfig } from '@renderer/types'
 
 describe('useAgentConfig', () => {
   it('registers the complete GPT 5.6 family for Codex', () => {
@@ -13,6 +14,15 @@ describe('useAgentConfig', () => {
       .map((agent) => agent.model)
 
     expect(codexModels).toEqual(['gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'])
+  })
+
+  it('registers Grok 4.7 for Cursor CLI', () => {
+    setActivePinia(createPinia())
+
+    const { agents } = useAgentConfig()
+    const grok = agents.value.filter((a) => a.id.startsWith('cursor-grok-')).map((a) => a.model)
+
+    expect(grok).toEqual(['grok-4.7', 'grok-4.6', 'grok-4.5'])
   })
 
   it('registers the GPT-6 family for both Codex and Cursor', () => {
@@ -42,5 +52,45 @@ describe('useAgentConfig', () => {
     expect(provisional).toBeDefined()
     expect(provisional?.brand).toBe('antigravity')
     expect(provisional?.model).toBe('gemini-3-flash-agent')
+  })
+})
+
+describe('usesStreamSession', () => {
+  type Settings = Parameters<typeof usesStreamSession>[1]
+  const settingsWith = (...on: string[]): Settings =>
+    ({ get: (key: string) => on.includes(key) }) as unknown as Settings
+  const agent = (fields: Partial<AgentConfig>): AgentConfig =>
+    ({ id: 'a', label: 'a', model: 'm', ...fields }) as AgentConfig
+
+  it('is false without an agent', () => {
+    expect(usesStreamSession(undefined, settingsWith())).toBe(false)
+  })
+
+  it('follows chat.claudeStreamInput for stream-input agents', () => {
+    const claude = agent({ brand: 'claude', supportsStreamInput: true })
+    expect(usesStreamSession(claude, settingsWith('chat.claudeStreamInput'))).toBe(true)
+    expect(usesStreamSession(claude, settingsWith())).toBe(false)
+  })
+
+  it('is always true for http-agentic and Antigravity agents', () => {
+    expect(usesStreamSession(agent({ brand: 'ollama' }), settingsWith())).toBe(true)
+    expect(usesStreamSession(agent({ brand: 'antigravity' }), settingsWith())).toBe(true)
+  })
+
+  it('follows chat.codexMultiTurn for resume-exec adapters', () => {
+    const codex = agent({ brand: 'openai' })
+    expect(usesStreamSession(codex, settingsWith('chat.codexMultiTurn'))).toBe(true)
+    expect(usesStreamSession(codex, settingsWith())).toBe(false)
+  })
+
+  it('builds the provisional Antigravity agent like a discovered one', () => {
+    setActivePinia(createPinia())
+    expect(useAgentConfig().getAgentById('antigravity:m-1')).toMatchObject({
+      id: 'antigravity:m-1',
+      label: 'm-1',
+      model: 'm-1',
+      brand: 'antigravity',
+      supportsToolUse: true
+    })
   })
 })

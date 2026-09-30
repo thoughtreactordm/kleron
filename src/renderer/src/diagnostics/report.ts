@@ -224,6 +224,154 @@ export function decideAutoReload(
   return { reload: true, nextCount: currentCount + 1 }
 }
 
+export interface LongTaskSample {
+  /** `performance.now()` offset of the task start. */
+  startTime: number
+  duration: number
+  /** What the entry was about, e.g. `keydown on TEXTAREA` for slow input. */
+  label?: string
+}
+
+/** A burst this long in any one task is worth a warning, not just a note. */
+export const LONG_TASK_WARN_MS = 200
+
+/**
+ * One report for a burst of timing samples. `context` is sampled once at
+ * flush time: what was focused, which panel was active, and whatever the
+ * registered probes say (e.g. streaming count).
+ */
+function burstReport(
+  tag: string,
+  noun: string,
+  samples: readonly LongTaskSample[],
+  context: Record<string, unknown>,
+  ctx: DiagContext
+): DiagReport {
+  const durations = samples.map((s) => Math.round(s.duration))
+  const maxMs = Math.max(0, ...durations)
+  const totalMs = durations.reduce((a, b) => a + b, 0)
+  const top = [...samples]
+    .sort((a, b) => b.duration - a.duration)
+    .slice(0, 3)
+    .map((s) => ({
+      atMs: Math.round(s.startTime),
+      ms: Math.round(s.duration),
+      ...(s.label ? { what: s.label } : {})
+    }))
+  return {
+    level: maxMs >= LONG_TASK_WARN_MS ? 'warn' : 'info',
+    tag,
+    msg: `${samples.length} ${noun}${samples.length === 1 ? '' : 's'}, max ${maxMs} ms, total ${totalMs} ms`,
+    data: {
+      count: samples.length,
+      maxMs,
+      totalMs,
+      firstAtMs: Math.round(samples[0]?.startTime ?? 0),
+      top,
+      context
+    },
+    ...stamp(ctx)
+  }
+}
+
+/** A burst of long tasks (the browser's ≥50 ms threshold). */
+export function longTaskReport(
+  samples: readonly LongTaskSample[],
+  context: Record<string, unknown>,
+  ctx: DiagContext
+): DiagReport {
+  return burstReport('perf:longtask', 'long task', samples, context, ctx)
+}
+
+/** A burst of keystrokes that took too long to reach the screen (Event Timing). */
+export function slowInputReport(
+  samples: readonly LongTaskSample[],
+  context: Record<string, unknown>,
+  ctx: DiagContext
+): DiagReport {
+  return burstReport('perf:input', 'slow keystroke', samples, context, ctx)
+}
+
+/**
+ * A burst of slow Vue component renders and patches (dev `app.config.performance`
+ * measures). Adds per-component totals, since per-keystroke lag is usually
+ * one component re-rendering many times rather than one slow render.
+ */
+export function slowRenderReport(
+  samples: readonly LongTaskSample[],
+  context: Record<string, unknown>,
+  ctx: DiagContext
+): DiagReport {
+  const byComponent = new Map<string, { count: number; totalMs: number }>()
+  for (const s of samples) {
+    const key = s.label ?? '?'
+    const agg = byComponent.get(key) ?? { count: 0, totalMs: 0 }
+    agg.count += 1
+    agg.totalMs += s.duration
+    byComponent.set(key, agg)
+  }
+  const report = burstReport('perf:vue', 'slow component render', samples, context, ctx)
+  report.data = {
+    ...report.data,
+    byComponent: [...byComponent.entries()]
+      .sort((a, b) => b[1].totalMs - a[1].totalMs)
+      .slice(0, 8)
+      .map(([what, agg]) => ({ what, count: agg.count, totalMs: Math.round(agg.totalMs) }))
+  }
+  return report
+}
+
+/** Where one long animation frame spent its time (Long Animation Frames API). */
+export interface LongFrameParts {
+  /** Script run by all attributed callbacks in the frame. */
+  scriptMs: number
+  /** Style and layout forced synchronously by those scripts (e.g. reading `scrollHeight`). */
+  forcedLayoutMs: number
+  /** Rendering at the end of the frame: rAF callbacks, style, layout, paint prep. */
+  renderMs: number
+  /** Style and layout alone within `renderMs`. */
+  styleLayoutMs: number
+  /** Attributed scripts, e.g. `event-listener TEXTAREA.oninput → onInput (Chat.vue)`. */
+  scripts: Array<{ what: string; ms: number }>
+}
+
+/**
+ * A burst of long animation frames (≥50 ms from input or task start to paint).
+ * Unlike long tasks, these include the rendering work at the end of the frame,
+ * and split script time from style and layout, so lag that Vue render timing
+ * can't see (layout of a large page, a forced reflow) is attributed.
+ */
+export function longFrameReport(
+  samples: ReadonlyArray<LongTaskSample & { parts: LongFrameParts }>,
+  context: Record<string, unknown>,
+  ctx: DiagContext
+): DiagReport {
+  const split = { scriptMs: 0, forcedLayoutMs: 0, renderMs: 0, styleLayoutMs: 0 }
+  const byScript = new Map<string, { count: number; totalMs: number }>()
+  for (const { parts } of samples) {
+    split.scriptMs += parts.scriptMs
+    split.forcedLayoutMs += parts.forcedLayoutMs
+    split.renderMs += parts.renderMs
+    split.styleLayoutMs += parts.styleLayoutMs
+    for (const s of parts.scripts) {
+      const agg = byScript.get(s.what) ?? { count: 0, totalMs: 0 }
+      agg.count += 1
+      agg.totalMs += s.ms
+      byScript.set(s.what, agg)
+    }
+  }
+  const report = burstReport('perf:frame', 'long frame', samples, context, ctx)
+  report.data = {
+    ...report.data,
+    split: Object.fromEntries(Object.entries(split).map(([k, v]) => [k, Math.round(v)])),
+    byScript: [...byScript.entries()]
+      .sort((a, b) => b[1].totalMs - a[1].totalMs)
+      .slice(0, 8)
+      .map(([what, agg]) => ({ what, count: agg.count, totalMs: Math.round(agg.totalMs) }))
+  }
+  return report
+}
+
 export function dockHealthReport(
   reason: string,
   before: DockHealthCounts | null,

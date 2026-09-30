@@ -2,14 +2,11 @@
 // tests that matter are the bypass attempts: every one of them starts with an
 // allowlisted phrase and would pass a naive prefix match.
 
-import path from 'node:path'
-
 import { describe, expect, it, vi } from 'vitest'
 import {
   decideDelegateCommand,
   DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
-  enforceDelegateCommand,
-  isWithinProjectRoot
+  enforceDelegateCommand
 } from '../commandPolicy'
 
 /** Assert a refusal and hand back the reason for message assertions. */
@@ -138,6 +135,19 @@ describe('decideDelegateCommand — hard denials', () => {
       reason: expect.stringMatching(/never available to delegates/) as unknown as string
     })
   })
+
+  it.each([
+    ['git.exe push', ['git.exe push']],
+    ['npm.cmd install left-pad', ['npm.cmd']],
+    ['/usr/bin/git push', ['/usr/bin/git push']],
+    ['sudo npm run lint', ['sudo npm run lint']],
+    ['osascript -l JavaScript x.js', ['osascript']],
+    ['env git push', ['env']]
+  ])('denies %p by its program name even when allowlisted', (command, allowlist) => {
+    const decision = decideDelegateCommand(command, allowlist)
+    expect(decision.allow).toBe(false)
+    expect(decision).toMatchObject({ reason: expect.stringMatching(/never available/) })
+  })
 })
 
 describe('decideDelegateCommand — path confinement', () => {
@@ -193,44 +203,6 @@ describe('decideDelegateCommand — deny by default', () => {
     })
     expect(decideDelegateCommand('npm run lint', ['npm run seed:jumbo']).allow).toBe(false)
   })
-})
-
-describe('isWithinProjectRoot', () => {
-  // Platform-neutral: `path.resolve` gives `C:\project` on win32 and
-  // `/project` on posix, so these assertions hold in CI on either OS.
-  const root = path.resolve('/project')
-  const outside = path.resolve('/elsewhere')
-
-  it('allows a relative child path', () => {
-    expect(isWithinProjectRoot(root, 'src/x')).toBe(true)
-  })
-
-  it.each(['.', ''])('treats %p as the root itself', (candidate) => {
-    expect(isWithinProjectRoot(root, candidate)).toBe(true)
-  })
-
-  it('refuses a bare ..', () => {
-    expect(isWithinProjectRoot(root, '..')).toBe(false)
-  })
-
-  it('refuses a relative path that escapes the root', () => {
-    expect(isWithinProjectRoot(root, '../sibling')).toBe(false)
-  })
-
-  it('refuses an absolute path outside the root', () => {
-    expect(isWithinProjectRoot(root, outside)).toBe(false)
-  })
-
-  it('allows an absolute path inside the root', () => {
-    expect(isWithinProjectRoot(root, path.join(root, 'src'))).toBe(true)
-  })
-
-  it.runIf(process.platform === 'win32')(
-    'allows a case-differing absolute path inside the root on win32',
-    () => {
-      expect(isWithinProjectRoot(root, path.join(root.toUpperCase(), 'src'))).toBe(true)
-    }
-  )
 })
 
 describe('enforceDelegateCommand', () => {

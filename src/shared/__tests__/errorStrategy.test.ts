@@ -23,6 +23,14 @@ describe('errorMessage', () => {
     expect(errorMessage(42)).toBe('42')
     expect(errorMessage(null)).toBe('null')
   })
+
+  it("strips Electron's IPC invoke wrapper, keeping main's message", () => {
+    const wrapped = new Error(
+      "Error invoking remote method 'fs:readFile': Error: EACCES: permission denied, open 'C:\\x.md'"
+    )
+    expect(errorMessage(wrapped)).toBe("EACCES: permission denied, open 'C:\\x.md'")
+    expect(errorMessage("Error invoking remote method 'a:b': plain")).toBe('plain')
+  })
 })
 
 describe('swallowTransient', () => {

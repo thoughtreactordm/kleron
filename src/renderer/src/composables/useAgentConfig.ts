@@ -7,7 +7,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { getOpenAIModelCapability } from '@shared/modelCapabilities'
 import { BRAND_CAPABILITY } from '@shared/capabilities'
 import type { CapabilityId } from '@shared/capabilities'
-import { getAdapter } from '@shared/adapters'
+import { getAdapter, hasNoCliTransport, isHttpAgenticBrand } from '@shared/adapters'
 import type { AgentBrand, KleronAgentAdapter } from '@shared/adapters/types'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
@@ -197,6 +197,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
     model: 'composer-1.5'
   },
   // -- Cursor (via `agent` CLI) — xAI models --
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-grok-4.7',
+    label: 'Grok 4.7',
+    model: 'grok-4.7'
+  },
   {
     ...CURSOR_AGENT_BASE,
     id: 'cursor-grok-4.6',
@@ -399,6 +405,29 @@ export function adapterOf(agent: AgentConfig): KleronAgentAdapter | undefined {
 }
 
 /**
+ * Whether an agent runs over the persistent stream-session pipeline (vs a
+ * one-shot PTY spawn): Claude's NDJSON stream, Codex's `exec resume`
+ * multi-turn when enabled, HTTP-agentic sessions (Ollama/OpenRouter/Kimi),
+ * or brands with no CLI transport (Antigravity). The chat composer's check;
+ * `useKickoff` keeps its own narrower gate (Claude and Antigravity only).
+ */
+export function usesStreamSession(
+  agent: AgentConfig | undefined | null,
+  settings: Pick<ReturnType<typeof useSettingsStore>, 'get'>
+): boolean {
+  if (!agent) return false
+  if (agent.supportsStreamInput && settings.get('chat.claudeStreamInput')) return true
+  // HTTP-agentic brands (Ollama/OpenRouter/Kimi) run on the in-process
+  // HttpAgenticSession, which presents the same stream-session surface.
+  if (isHttpAgenticBrand(agent.brand)) return true
+  // hasNoCliTransport brands (Antigravity) must never fall through to
+  // kickoff()'s one-shot terminal spawn — see @shared/adapters.
+  if (hasNoCliTransport(agent.brand)) return true
+  const adapter = adapterOf(agent)
+  return adapter?.capabilities.multiTurn === 'resume-exec' && !!settings.get('chat.codexMultiTurn')
+}
+
+/**
  * Resolve the CLI/session id to resume `agent` with, from a chat thread's
  * session state. `session.sessionIds` is a brand-keyed map (see the
  * `ChatSession.sessionIds` doc in chat.ts); prefer it so a brand switch
@@ -476,21 +505,7 @@ export function useAgentConfig() {
     // the user's Antigravity selection to a fallback CLI agent.
     if (id.startsWith(ANTIGRAVITY_AGENT_PREFIX)) {
       const modelKey = id.slice(ANTIGRAVITY_AGENT_PREFIX.length)
-      return {
-        id,
-        label: modelKey,
-        model: modelKey,
-        brand: 'antigravity' as const,
-        icon: 'simple-icons:google',
-        cliCommand: 'antigravity',
-        shell: AGENT_SHELL,
-        supportsRemoteControl: false,
-        supportsResume: true,
-        supportsEffort: false,
-        supportsStreamInput: false,
-        supportsVision: false,
-        supportsToolUse: true
-      }
+      return buildAntigravityAgents([{ key: modelKey, displayName: modelKey }])[0]
     }
 
     return undefined

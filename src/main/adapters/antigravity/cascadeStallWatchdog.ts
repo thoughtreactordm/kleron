@@ -74,7 +74,7 @@ export const DEFAULT_MAX_STALL_NUDGES = 1
 /**
  * Worded for a human, because it is permanent context for the model and shows
  * up in the Antigravity IDE's own view of the conversation. It never reaches
- * Nimbalyst's transcript -- `mapCascadeStepToEvents` drops USER_INPUT -- and
+ * Kleron's transcript -- `mapCascadeStepToEvents` drops USER_INPUT -- and
  * it is not persisted, since it bypasses the provider's `prepareTurnInput`.
  *
  * Deliberately offers no way to stop. An earlier draft ended "if it is already

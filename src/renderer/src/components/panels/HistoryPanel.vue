@@ -1,0 +1,301 @@
+<template>
+  <DockviewProviders>
+    <div class="h-full flex flex-col overflow-hidden @container">
+      <div class="shrink-0 flex items-center gap-2 border-b border-default px-3 py-1.5">
+        <UTabs
+          v-model="scope"
+          :items="SCOPE_ITEMS"
+          :content="false"
+          variant="pill"
+          size="xs"
+        />
+        <span class="flex-1 text-xs text-muted truncate">
+          {{ summary }}
+        </span>
+        <UButton
+          icon="i-lucide-refresh-cw"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          aria-label="Refresh history"
+          :loading="loading"
+          @click="load"
+        />
+      </div>
+
+      <PanelEmpty
+        v-if="!appStore.currentProject"
+        icon="i-lucide-git-graph"
+        title="No project open"
+        description="Open a project to see its commit history"
+      />
+      <PanelEmpty
+        v-else-if="error"
+        icon="i-lucide-circle-alert"
+        title="Could not read history"
+        :description="error"
+      />
+      <PanelEmpty
+        v-else-if="rows.length === 0 && !loading"
+        icon="i-lucide-git-graph"
+        title="No commits to show"
+        :description="scope === 'all' ? undefined : 'Nothing in this scope yet'"
+      >
+        <template
+          v-if="scope !== 'all'"
+          #action
+        >
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="subtle"
+            label="Show all branches"
+            @click="scope = 'all'"
+          />
+        </template>
+      </PanelEmpty>
+
+      <UContextMenu
+        v-else
+        :items="menuItems"
+      >
+        <div class="flex-1 overflow-auto">
+          <div
+            class="relative min-w-max"
+            :style="{ height: `${rows.length * ROW_HEIGHT}px` }"
+          >
+            <HistoryGraph
+              class="absolute left-0 top-0 pointer-events-none"
+              :rows="rows"
+              :row-height="ROW_HEIGHT"
+              :lane-width="LANE_WIDTH"
+              :width="graphWidth"
+            />
+            <HistoryRow
+              v-for="commit in rows"
+              :key="commit.hash"
+              :commit="commit"
+              :row-height="ROW_HEIGHT"
+              :indent="graphWidth"
+              :commit-url="commitUrl(commit.hash)"
+              @contextmenu="menuCommit = commit"
+            />
+          </div>
+        </div>
+      </UContextMenu>
+    </div>
+  </DockviewProviders>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import type { ContextMenuItem } from '@nuxt/ui'
+import type { GraphScope, LaidOutCommit, RawGraphCommit } from '@shared/gitGraph'
+import { useAppStore } from '@renderer/stores/app'
+import { useGitStore } from '@renderer/stores/git'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { useGitActions } from '@renderer/composables/useGitActions'
+import { runCheckout } from '@renderer/composables/useGitCommands'
+import { resolvedColorMode } from '@renderer/composables/useThemeSync'
+import { computeLanes, laneCount } from '@renderer/utils/computeLanes'
+import { laneColor } from '@renderer/utils/laneColor'
+import { buildCommitContextCard } from '@renderer/utils/commitContextCard'
+import { copyToClipboard } from '@renderer/utils/clipboard'
+import DockviewProviders from './DockviewProviders.vue'
+import PanelEmpty from './_shared/PanelEmpty.vue'
+import HistoryGraph from '../git/HistoryGraph.vue'
+import HistoryRow from '../git/HistoryRow.vue'
+
+const ROW_HEIGHT = 26
+const LANE_WIDTH = 16
+const GRAPH_GUTTER = 8
+
+const SCOPE_ITEMS: { label: string; value: GraphScope }[] = [
+  { label: 'All', value: 'all' },
+  { label: 'Local', value: 'local' },
+  { label: 'Current', value: 'current' }
+]
+
+const appStore = useAppStore()
+const gitStore = useGitStore()
+const settingsStore = useSettingsStore()
+const workspaceStore = useWorkspaceStore()
+const contextCardsStore = useContextCardsStore()
+const toast = useToast()
+const { commitUrl, loadGithubBase } = useGitActions()
+
+const scope = computed({
+  get: () => settingsStore.get('git.history.scope') as GraphScope,
+  set: (v: GraphScope) => settingsStore.set('git.history.scope', v)
+})
+const maxCommits = computed(() => settingsStore.get('git.history.maxCommits') as number)
+
+const commits = shallowRef<RawGraphCommit[]>([])
+const loading = ref(false)
+const error = ref<string | null>(null)
+
+const rows = computed<LaidOutCommit[]>(() => {
+  const dark = resolvedColorMode.value === 'dark'
+  return computeLanes(commits.value, (refs, tip) => laneColor(refs, tip, dark))
+})
+const graphWidth = computed(() => Math.max(laneCount(rows.value), 1) * LANE_WIDTH + GRAPH_GUTTER)
+
+const summary = computed(() => {
+  const n = rows.value.length
+  if (n === 0) return ''
+  return n >= maxCommits.value ? `Latest ${n} commits` : `${n} commits`
+})
+
+// Identity of what the graph draws — a refs-changed event that moves nothing
+// (a fetch with no new commits) must not re-render every row.
+function signature(list: RawGraphCommit[]): string {
+  return list.map((c) => `${c.hash}${c.refs.map((r) => r.type + r.name).join()}`).join('|')
+}
+
+let inFlight: Promise<void> | null = null
+let queued = false
+
+// Coalesce bursts of git:changed events into at most one trailing reload.
+async function load(): Promise<void> {
+  if (inFlight) {
+    queued = true
+    return inFlight
+  }
+  inFlight = (async () => {
+    loading.value = true
+    try {
+      do {
+        queued = false
+        if (!appStore.currentProject) {
+          commits.value = []
+          break
+        }
+        const next = await window.api.gitGraphLog({
+          maxCount: maxCommits.value,
+          scope: scope.value
+        })
+        if (signature(next) !== signature(commits.value)) commits.value = next
+        error.value = null
+      } while (queued)
+    } catch (e) {
+      commits.value = []
+      error.value = e instanceof Error ? e.message : String(e)
+    } finally {
+      loading.value = false
+      inFlight = null
+    }
+  })()
+  return inFlight
+}
+
+// ── Context menu ─────────────────────────────────────────────────────────────
+
+const menuCommit = shallowRef<LaidOutCommit | null>(null)
+
+const menuItems = computed<ContextMenuItem[][]>(() => {
+  const c = menuCommit.value
+  if (!c) return []
+  const url = commitUrl(c.hash)
+  const general: ContextMenuItem[] = [
+    { label: 'Pin to Chat', icon: 'i-lucide-pin', onSelect: () => pinToChat(c) },
+    { label: 'Copy Hash', icon: 'i-lucide-copy', onSelect: () => void copyHash(c.hash) }
+  ]
+  if (url) {
+    general.push({
+      label: 'Open on GitHub',
+      icon: 'i-lucide-external-link',
+      onSelect: () => void window.open(url, '_blank')
+    })
+  }
+  return [general, checkoutItems(c)].filter((group) => group.length > 0)
+})
+
+function checkoutItems(c: LaidOutCommit): ContextMenuItem[] {
+  const items: ContextMenuItem[] = []
+  const local = new Set(gitStore.branches.local)
+  c.refs.forEach((ref, i) => {
+    if (ref.type === 'branch' && c.refs[i - 1]?.type !== 'head') {
+      items.push({
+        label: `Checkout ${ref.name}`,
+        icon: 'i-lucide-git-branch',
+        onSelect: () => checkout(ref.name)
+      })
+    }
+    // A remote with no local branch yet — git's checkout DWIM creates the
+    // tracking branch. One that exists locally may sit elsewhere, so skip it.
+    const bare = ref.name.slice(ref.name.indexOf('/') + 1)
+    if (ref.type === 'remote' && !local.has(bare)) {
+      items.push({
+        label: `Checkout ${bare} from ${ref.name}`,
+        icon: 'i-lucide-cloud-download',
+        onSelect: () => checkout(bare)
+      })
+    }
+  })
+  return items
+}
+
+function checkout(branch: string): void {
+  if (!gitStore.isDirty || !settingsStore.get('general.confirmBeforeCheckout')) {
+    void runCheckout(branch)
+    return
+  }
+  toast.add({
+    title: 'Uncommitted changes',
+    description: `Switch to ${branch} anyway? Git keeps changes that do not conflict.`,
+    color: 'warning',
+    icon: 'i-lucide-alert-triangle',
+    duration: 0,
+    actions: [
+      {
+        label: `Checkout ${branch}`,
+        color: 'warning',
+        onClick: () => void runCheckout(branch)
+      }
+    ]
+  })
+}
+
+function pinToChat(c: LaidOutCommit): void {
+  contextCardsStore.add(
+    buildCommitContextCard({ fullHash: c.hash, message: c.subject, date: c.date }, 'history')
+  )
+}
+
+async function copyHash(hash: string): Promise<void> {
+  if (await copyToClipboard(hash)) {
+    toast.add({ title: 'Commit hash copied', icon: 'i-lucide-copy', color: 'success' })
+  }
+}
+
+// ── Lifecycle ────────────────────────────────────────────────────────────────
+
+watch([scope, maxCommits], () => void load())
+
+// Follow the active repo like the Git panel does (WS19-13).
+watch(
+  () => workspaceStore.activeRepoPath ?? appStore.currentProject?.path ?? null,
+  () => {
+    commits.value = []
+    void load()
+    void loadGithubBase()
+  }
+)
+
+let unsubGitChanged: (() => void) | null = null
+
+onMounted(() => {
+  void load()
+  void loadGithubBase()
+  // Status-only churn (edits, staging) cannot change the graph.
+  unsubGitChanged = window.api.onGitChanged((payload) => {
+    if (payload.refs) void load()
+  })
+})
+
+onUnmounted(() => {
+  unsubGitChanged?.()
+})
+</script>

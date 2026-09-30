@@ -221,13 +221,21 @@ export interface StreamEvent {
   fiveHourResetsAt?: number
   /** Actual 5h window usage percentage (0–100) reported by the API. */
   fiveHourPercentUsed?: number
+  /** Unix epoch (seconds) when the 7-day rate-limit window resets. */
+  sevenDayResetsAt?: number
+  /** Actual 7-day window usage percentage (0–100) reported by the API. */
+  sevenDayPercentUsed?: number
   /** True when the account is currently consuming overage capacity. */
   isUsingOverage?: boolean
   /** Number of turns completed in this stream session. */
   turnCount?: number
   /** Unix epoch (ms) when the stream session started (first system/init). */
   sessionStartedAt?: number
-  /** Rate-limit status string from rate_limit_event (e.g. "rate_limited"). */
+  /**
+   * Rate-limit status from rate_limit_event. `allowed`, or `<status>:<window>`
+   * when limited (e.g. `rate_limited:seven_day`), so the HUD can expire the
+   * pill at the right window's reset.
+   */
   rateLimitStatus?: string
   /** Reason the prompt cache was missed (e.g. "tools_changed"). */
   cacheMissReason?: string

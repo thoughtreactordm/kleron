@@ -110,7 +110,11 @@
 import { computed } from 'vue'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
-import { useSubagentStatus, subagentTitle } from '@renderer/composables/useSubagentStatus'
+import {
+  useSubagentStatus,
+  subagentTitle,
+  SUBAGENT_STATUS_ICONS
+} from '@renderer/composables/useSubagentStatus'
 import { splitSubagentTabs, subagentTabDetail } from './subagentTabs'
 import SubagentDetail from './SubagentDetail.vue'
 import SubagentHeaderMeta from './SubagentHeaderMeta.vue'
@@ -159,19 +163,14 @@ const tabItems = computed(() =>
     value: t.id,
     label: subagentTitle(t),
     detail: subagentTabDetail(t),
-    icon: t.status === 'running' ? 'i-lucide-loader-circle' : 'i-lucide-bot'
+    icon: SUBAGENT_STATUS_ICONS[t.status]
   }))
 )
 const historyItems = computed(() => [
   tabSplit.value.history.map((t) => ({
     label: subagentTitle(t),
     description: subagentTabDetail(t),
-    icon:
-      t.status === 'failed'
-        ? 'i-lucide-circle-x'
-        : t.status === 'running'
-          ? 'i-lucide-loader-circle'
-          : 'i-lucide-check',
+    icon: SUBAGENT_STATUS_ICONS[t.status],
     onSelect: () => emitSelect(t.id)
   }))
 ])

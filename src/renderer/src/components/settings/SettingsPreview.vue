@@ -1,10 +1,7 @@
 <template>
-  <SettingsSection
-    label="Preview"
-    description="Named build configurations for the preview dev server."
-  >
+  <SettingsSection section="preview">
     <div class="space-y-8">
-      <div v-show="vis('preview.activeConfig')">
+      <div v-show="vis('preview.buildConfigs')">
         <p class="type-section-label text-muted mb-4">Active Configuration</p>
         <div class="space-y-4">
           <UFormField
@@ -31,7 +28,7 @@
 
       <UFormField
         v-show="vis('preview.defaultCwd')"
-        label="Target Folder"
+        :label="label('preview.defaultCwd')"
         description="Which folder the dev server runs in. Active repo follows the Picker (each workspace folder previews its own app); PM root is always the opened project."
       >
         <USelect
@@ -44,7 +41,7 @@
 
       <UFormField
         v-show="vis('preview.autoStartOnProjectOpen')"
-        label="Auto-start on Project Open"
+        :label="label('preview.autoStartOnProjectOpen')"
         description="Automatically start the preview dev server when a project is opened."
       >
         <USwitch v-model="previewAutoStart" />
@@ -52,7 +49,7 @@
 
       <UFormField
         v-show="vis('preview.defaultZoom')"
-        label="Default Zoom"
+        :label="label('preview.defaultZoom')"
         description="Page zoom new preview sessions start at. Adjust a running session from the preview toolbar or with Ctrl+Alt + / - / 0."
       >
         <USelect
@@ -63,19 +60,32 @@
         />
       </UFormField>
 
-      <div v-show="vis('preview.captureScreenshots')">
+      <div v-show="anyVis('preview.captureScreenshots', 'insights.defaultTab')">
         <p class="type-section-label text-muted mb-4">Inspection</p>
         <div class="space-y-4">
           <UFormField
-            label="Capture Screenshots"
+            v-show="vis('preview.captureScreenshots')"
+            :label="label('preview.captureScreenshots')"
             description="Automatically capture an element screenshot when picking in the preview. Can also be toggled from the preview toolbar."
           >
             <USwitch v-model="previewCaptureScreenshots" />
           </UFormField>
+          <UFormField
+            v-show="vis('insights.defaultTab')"
+            :label="label('insights.defaultTab')"
+            description="Which tab opens by default in the Insights dev-tools panel."
+          >
+            <USelect
+              v-model="insightsDefaultTab"
+              :items="INSIGHTS_TAB_ITEMS"
+              value-key="value"
+              class="w-48"
+            />
+          </UFormField>
         </div>
       </div>
 
-      <div v-show="vis('preview.configs')">
+      <div v-show="vis('preview.buildConfigs')">
         <div class="flex items-center justify-between mb-4">
           <p class="type-section-label text-muted">Build Configurations</p>
           <UButton
@@ -159,13 +169,15 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import type { SettingsSchema } from '@shared/settings/schema'
 import { PREVIEW_ZOOM_PRESETS, clampPreviewZoom, formatPreviewZoom } from '@shared/preview/preview'
+import type { InsightsTab } from '@renderer/stores/insightsFeed'
+import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const vis = (id: string): boolean => !props.filter || props.filter.has(id)
+const { vis, anyVis, label } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const previewConfigStore = usePreviewConfigStore()
@@ -199,5 +211,16 @@ const ZOOM_ITEMS = PREVIEW_ZOOM_PRESETS.map((value) => ({
 const previewDefaultZoom = computed({
   get: () => settingsStore.get('preview.defaultZoom') as number,
   set: (v: number) => settingsStore.set('preview.defaultZoom', clampPreviewZoom(v))
+})
+
+const INSIGHTS_TAB_ITEMS: Array<{ label: string; value: InsightsTab }> = [
+  { label: 'Console', value: 'console' },
+  { label: 'Network', value: 'network' },
+  { label: 'Storage', value: 'storage' }
+]
+
+const insightsDefaultTab = computed({
+  get: () => settingsStore.get('insights.defaultTab') as InsightsTab,
+  set: (v: InsightsTab) => settingsStore.set('insights.defaultTab', v)
 })
 </script>

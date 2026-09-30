@@ -123,6 +123,11 @@ export class WikiService {
     fs.mkdirSync(this.vaultDir(), { recursive: true })
   }
 
+  /** Create the vault up front (Settings → Wiki → Auto-Create Vault). Idempotent. */
+  init(): void {
+    this.ensureVault()
+  }
+
   // ── CRUD ───────────────────────────────────────────────────────────────────
 
   /** All wiki docs, sorted by title (case-insensitive). Empty before the vault exists. */

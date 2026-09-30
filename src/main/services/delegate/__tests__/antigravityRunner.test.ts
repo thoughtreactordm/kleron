@@ -283,7 +283,7 @@ describe('runAntigravityDelegate', () => {
     expect(applyServerConfigMock).toHaveBeenCalledWith({ id: 'shared-server' })
   })
 
-  it('passes DELEGATE_DEFAULTS.maxIterations as maxGeneratorInvocations', async () => {
+  it('passes the Cascade invocation budget, not the KRA loop guard, as maxGeneratorInvocations', async () => {
     nextRunEvents.push(async function* () {
       yield { type: 'complete', cursor: 0 }
     })
@@ -291,7 +291,9 @@ describe('runAntigravityDelegate', () => {
     await runAntigravityDelegate({ model: 'm', prompt: 'x' })
 
     const runParams = protocolInstances[0].run.mock.calls[0][0] as CascadeTurnParams
-    expect(runParams.maxGeneratorInvocations).toBe(DELEGATE_DEFAULTS.maxIterations)
+    expect(runParams.maxGeneratorInvocations).toBe(DELEGATE_DEFAULTS.cascadeMaxInvocations)
+    // A 10-invocation budget ended delegates after ~20 tool calls (2026-09-25).
+    expect(runParams.maxGeneratorInvocations).toBeGreaterThan(DELEGATE_DEFAULTS.maxIterations)
   })
 
   describe('allowBash gating', () => {
@@ -376,7 +378,7 @@ describe('runAntigravityDelegate', () => {
     })
 
     describe('allowBash:true — policy-governed handler', () => {
-      // Platform-neutral, matching commandPolicy.test.ts's isWithinProjectRoot suite:
+      // Platform-neutral, matching pathConfinement.test.ts's isWithinProjectRoot suite:
       // `path.resolve` gives `C:\project` on win32 and `/project` on posix, so the
       // Cwd assertions below hold on either OS.
       const projectRoot = path.resolve('/project')

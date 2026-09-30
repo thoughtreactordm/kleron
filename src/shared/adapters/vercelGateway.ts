@@ -8,12 +8,10 @@ import { KLERON_MARKER_GRAMMAR } from './markerGrammar'
  * models gain the kleron_* tools via the OpenAI-compat tool-call API (probe
  * flips planFlow/taskSource/markerFallback in `resolveCapabilities`); tool-less
  * models stay on the marker grammar.
- *
- * `parser: 'ollama'` is vestigial — the runtime emits StreamEvents directly.
  */
 export const VERCEL_GATEWAY_ADAPTER: KleronAgentAdapter = {
   brand: 'vercel-gateway',
-  parser: 'ollama',
+  parser: 'none',
   capabilities: {
     nativeInteractionTools: false,
     mcp: 'none',

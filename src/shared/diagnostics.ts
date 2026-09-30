@@ -118,6 +118,21 @@ function safeString(value: unknown): string {
   }
 }
 
+/**
+ * Sliding-window cap for high-frequency reports (long tasks, main-process
+ * stalls): allows at most `limit` calls per `windowMs`, so a startup burst
+ * can't flood the ring. Returns whether this call may report.
+ */
+export function createReportBudget(limit: number, windowMs: number): (now: number) => boolean {
+  const recent: number[] = []
+  return (now) => {
+    while (recent.length > 0 && now - recent[0] >= windowMs) recent.shift()
+    if (recent.length >= limit) return false
+    recent.push(now)
+    return true
+  }
+}
+
 const LEVELS: ReadonlySet<string> = new Set<DiagLevel>(['debug', 'info', 'warn', 'error'])
 
 export function isDiagLevel(value: unknown): value is DiagLevel {

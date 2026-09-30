@@ -135,6 +135,16 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     defaultSlot: 'right',
     minWidth: 200
   },
+  // Docks wide by default — a commit graph needs room across, not a sidebar.
+  history: {
+    id: 'history',
+    title: 'History',
+    icon: 'i-lucide-git-graph',
+    keywords: ['git', 'log', 'graph', 'commits', 'branches'],
+    defaultSlot: 'bottom',
+    minWidth: 360,
+    minHeight: 160
+  },
   markdown: {
     id: 'markdown',
     title: 'Markdown',

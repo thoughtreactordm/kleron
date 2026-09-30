@@ -6,6 +6,8 @@ import { parseOllamaContextLength } from '../adapters/http-agentic/providers/cat
 /** What `/api/show` tells us about an installed model. */
 export interface OllamaModelProbe {
   tools: boolean
+  /** `capabilities` includes `"vision"` — the model accepts image input. */
+  vision?: boolean
   /** Native context window (`model_info.*.context_length`); undefined = unknown. */
   contextLength?: number
 }
@@ -186,8 +188,8 @@ export class OllamaService {
   }
 
   /**
-   * Probe a model's native tool-calling support (`capabilities` includes
-   * `"tools"`) and context window. Cached per model — the answer is stable
+   * Probe a model's native tool-calling and vision support (`capabilities`
+   * includes `"tools"` / `"vision"`) and context window. Cached per model — the answer is stable
    * until the model is re-pulled or deleted (both invalidate the cache).
    * Failures resolve to tool-less / unknown context and are NOT cached, so a
    * transient error can retry.
@@ -197,8 +199,10 @@ export class OllamaService {
     if (cached) return cached
     try {
       const info = await this.showModel(model)
+      const caps = Array.isArray(info.capabilities) ? info.capabilities : []
       const probe: OllamaModelProbe = {
-        tools: Array.isArray(info.capabilities) && info.capabilities.includes('tools'),
+        tools: caps.includes('tools'),
+        vision: caps.includes('vision'),
         contextLength: parseOllamaContextLength(info)
       }
       this.probeCache.set(model, probe)

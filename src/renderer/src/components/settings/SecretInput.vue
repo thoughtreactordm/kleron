@@ -42,8 +42,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import type { SecretSettingKey, SecretsStatus } from '@shared/settings/secrets'
+import { computed, ref } from 'vue'
+import type { SecretSettingKey } from '@shared/settings/secrets'
+import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
 
 const props = defineProps<{
   secretKey: SecretSettingKey
@@ -53,24 +54,11 @@ const props = defineProps<{
 const draft = ref('')
 const saving = ref(false)
 const error = ref('')
-const status = ref<SecretsStatus | null>(null)
+const status = useSecretsStatus()
 
 const configured = computed(() => status.value?.configured[props.secretKey] === true)
 
 const placeholder = computed(() => (configured.value ? '••••••••' : 'Paste API key'))
-
-let unsub: (() => void) | null = null
-
-onMounted(async () => {
-  status.value = await window.api.secretsStatus()
-  unsub = window.api.onSecretsChanged((next) => {
-    status.value = next
-  })
-})
-
-onUnmounted(() => {
-  unsub?.()
-})
 
 async function save(): Promise<void> {
   const value = draft.value.trim()

@@ -19,6 +19,7 @@
 // from it by instruction only, without the (false) "disabled" claim.
 
 import type { DelegatorAssertiveness } from '../../../shared/settings/types'
+import type { RoutingProfileSummary } from '../../../shared/delegate/route'
 
 export type { DelegatorAssertiveness }
 
@@ -35,6 +36,11 @@ export interface DelegatorGuidanceOptions {
    * let the router pick (WS23-8). Off → the text is byte-identical to before.
    */
   routerEnabled?: boolean
+  /**
+   * The routing profiles, when the router is on. With more than one, the steer
+   * lists them so the agent can pass `profile`; one (or none) adds nothing.
+   */
+  routingProfiles?: RoutingProfileSummary[]
 }
 
 const ENCOURAGE_GUIDANCE =
@@ -89,6 +95,18 @@ const ROUTER_GUIDANCE =
   '`minTier`/`maxTier` (local | cheap | standard | strong) and `needs` (write | vision | ' +
   'long-context). Pass `model` only when the user asked for a specific one.'
 
+/** Lists the routing profiles an agent can pick from with `profile`. */
+function routingProfilesGuidance(profiles: RoutingProfileSummary[]): string {
+  const lines = profiles.map((p) => {
+    const tag = p.isDefault ? ' (the default)' : ''
+    return `"${p.name}"${tag}${p.description.trim() ? `: ${p.description.trim()}` : ''}`
+  })
+  return (
+    'Routing profiles: pass `profile` to route through one other than the default when it fits ' +
+    `the task better, and omit it otherwise. ${lines.join('; ')}.`
+  )
+}
+
 /**
  * The steer text for one assertiveness level. Never call this for `suggest`
  * — that level injects nothing, by design, at every call site.
@@ -105,5 +123,9 @@ export function delegatorGuidance(
         : opts.disabledNativeSubagentTool
           ? forceGuidanceDisabled(opts.disabledNativeSubagentTool)
           : FORCE_GUIDANCE_AVAILABLE
-  return opts.routerEnabled ? `${base} ${ROUTER_GUIDANCE}` : base
+  if (!opts.routerEnabled) return base
+  const profiles = opts.routingProfiles ?? []
+  return profiles.length > 1
+    ? `${base} ${ROUTER_GUIDANCE} ${routingProfilesGuidance(profiles)}`
+    : `${base} ${ROUTER_GUIDANCE}`
 }

@@ -21,7 +21,7 @@
  * below falls back to starting fresh rather than propagating the error.
  *
  * Cascade state (tracked workspaces, live trajectories) is in-memory on the
- * language server, not persisted by Nimbalyst. A respawn or a hub swap
+ * language server, not persisted by Kleron. A respawn or a hub swap
  * forgets it, which is why tracked-workspace bookkeeping here is keyed on
  * `AntigravityServerManager.endpointEpoch()` rather than cached forever.
  *
@@ -325,9 +325,9 @@ export interface SendCascadeMessageParams {
   completionMaxTokens?: number
   userInteractionTimeoutSeconds: number
   toolOutputMaxBytes: number
-  /** [LIVE] Nimbalyst MCP endpoints to expose to this turn (step 6). Omit/empty for none. */
+  /** [LIVE] Kleron MCP endpoints to expose to this turn (step 6). Omit/empty for none. */
   mcpEndpoints?: McpEndpointInput[]
-  /** Nimbalyst system prompt / behavioral contract to append to the cascade turn (step 7). Omit/empty for none. */
+  /** Kleron system prompt / behavioral contract to append to the cascade turn (step 7). Omit/empty for none. */
   systemPrompt?: string
 }
 
@@ -483,7 +483,7 @@ export function buildSendUserCascadeMessageRequest(params: {
     plannerConfig.completionConfigOverride = { maxTokens: params.completionMaxTokens }
   }
   // [LIVE] step3-mcp-results.md (probes mcp7/mcp8): this is the proven-live
-  // path that puts Nimbalyst's tools in the model's own next-turn tool
+  // path that puts Kleron's tools in the model's own next-turn tool
   // listing. `customAgentSpec.launchedMcpServers` (StartCascade) is a
   // documented dead end -- see cascadeMcpConfig.ts's file header.
   if (params.mcpEndpoints && params.mcpEndpoints.length > 0) {

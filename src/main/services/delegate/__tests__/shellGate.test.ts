@@ -102,6 +102,24 @@ describe('pretooluse-hook codec (Claude, Codex)', () => {
     expect(answer({ tool_name: 'apply_patch', tool_input: { command: 'git push' } })).toBe('')
   })
 
+  it("gates Claude's Windows PowerShell tool like Bash", () => {
+    const powershell = (command: string, cwd = root): unknown => ({
+      hook_event_name: 'PreToolUse',
+      tool_name: 'PowerShell',
+      tool_input: { command },
+      cwd
+    })
+    const out = JSON.parse(answer(powershell('git.exe status')))
+    expect(out.hookSpecificOutput.permissionDecision).toBe('deny')
+    expect(out.hookSpecificOutput.permissionDecisionReason).toMatch(/never available/)
+    expect(answer(powershell('npm run lint'))).toBe('')
+
+    // An allowlisted command still may not run from outside the project.
+    const outside = JSON.parse(answer(powershell('npm run lint', join(root, '..', 'elsewhere'))))
+    expect(outside.hookSpecificOutput.permissionDecision).toBe('deny')
+    expect(outside.hookSpecificOutput.permissionDecisionReason).toMatch(/outside the project/)
+  })
+
   it('fails closed on a Bash call with no readable command', () => {
     const out = JSON.parse(answer({ tool_name: 'Bash', tool_input: {} }))
     expect(out.hookSpecificOutput.permissionDecision).toBe('deny')
@@ -133,11 +151,11 @@ describe('adapter recipes', () => {
     hookDir: '/tmp/g'
   }
 
-  it('claude registers a Bash PreToolUse hook through --settings', () => {
+  it('claude registers a Bash and PowerShell PreToolUse hook through --settings', () => {
     const args = getAdapter('claude').shellGate.buildArgs!(hook)
     expect(args[0]).toBe('--settings')
     expect(JSON.parse(args[1]).hooks.PreToolUse[0]).toEqual({
-      matcher: 'Bash',
+      matcher: 'Bash|PowerShell',
       hooks: [{ type: 'command', command: hook.command }]
     })
   })

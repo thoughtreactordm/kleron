@@ -63,8 +63,15 @@ describe('planWriteRevert', () => {
     ).toEqual({
       action: 'restore',
       path: local,
-      content: 'old'
+      content: 'old\r\n'
     })
+  })
+
+  it('keeps the on-disk line endings and final newline when restoring', () => {
+    const snapshot = { path: p, beforeContent: 'a\nb', afterContent: 'a\nc' }
+    expect(planWriteRevert(snapshot, 'a\r\nc\r\n')).toMatchObject({ content: 'a\r\nb\r\n' })
+    expect(planWriteRevert(snapshot, 'a\nc\n')).toMatchObject({ content: 'a\nb\n' })
+    expect(planWriteRevert(snapshot, 'a\nc')).toMatchObject({ content: 'a\nb' })
   })
 
   it('leaves a file alone if it no longer matches the delegate write', () => {

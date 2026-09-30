@@ -3,6 +3,7 @@ import { getSingletonHighlighter } from 'shiki'
 import type { BundledLanguage, BundledTheme, Highlighter } from 'shiki'
 import { buildShikiTheme } from '@renderer/codemirror/theme/shikiTheme'
 import type { ThemeVariant } from '@renderer/codemirror/theme/roles'
+import type { ResolvedTokens } from '@shared/theme'
 
 export const SHIKI_LANGUAGES: BundledLanguage[] = [
   'typescript',
@@ -129,17 +130,15 @@ export function getHighlighter(): Promise<Highlighter> {
 export async function syncShikiTheme(
   paletteId: string,
   variant: ThemeVariant,
-  neutral = 'stone'
+  tokens?: ResolvedTokens
 ): Promise<void> {
-  const theme = buildShikiTheme(paletteId, variant, neutral)
+  const theme = buildShikiTheme(paletteId, variant, tokens)
   const highlighter = await getHighlighter()
 
-  const loaded = highlighter.getLoadedThemes() as string[]
-  // `loadTheme` replaces an existing registration of the same name, which is
-  // what we want when only the derived background changed.
-  if (!loaded.includes(theme.name) || _currentTheme.value !== theme.name) {
-    await highlighter.loadTheme(theme as Parameters<Highlighter['loadTheme']>[0])
-  }
+  // Always reload: `loadTheme` replaces an existing registration of the same
+  // name, and the name only encodes palette + variant — switching theme or
+  // overriding a surface changes the background under an unchanged name.
+  await highlighter.loadTheme(theme as Parameters<Highlighter['loadTheme']>[0])
   _currentTheme.value = theme.name
 }
 

@@ -94,6 +94,33 @@ describe('SecretsService', () => {
     const secrets = new SecretsService({ crypto: mockCrypto(true), settings })
     expect(secrets.get('openrouter.apiKey')).toBe('pasted-in-the-file')
   })
+
+  it('encrypts plaintext and legacy secrets once a keyring is reachable', () => {
+    const settings = memorySettings({
+      'kimi.apiKey': `${SECRET_PLAIN_PREFIX}moonshot-key`,
+      'openrouter.apiKey': 'pasted-in-the-file'
+    })
+    const secrets = new SecretsService({ crypto: mockCrypto(true), settings })
+    secrets.set('typesafe.apiKey', 'already-encrypted')
+    const encrypted = settings.data['typesafe.apiKey']
+
+    expect(secrets.encryptPlaintextSecrets()).toEqual(['openrouter.apiKey', 'kimi.apiKey'])
+    for (const key of ['kimi.apiKey', 'openrouter.apiKey'] as const) {
+      expect((settings.data[key] as string).startsWith(SECRET_ENC_PREFIX)).toBe(true)
+    }
+    expect(secrets.get('kimi.apiKey')).toBe('moonshot-key')
+    expect(secrets.get('openrouter.apiKey')).toBe('pasted-in-the-file')
+    expect(settings.data['typesafe.apiKey']).toBe(encrypted)
+    expect(secrets.encryptPlaintextSecrets()).toEqual([])
+  })
+
+  it('leaves plaintext secrets alone while encryption is unavailable', () => {
+    const stored = `${SECRET_PLAIN_PREFIX}moonshot-key`
+    const settings = memorySettings({ 'kimi.apiKey': stored })
+    const secrets = new SecretsService({ crypto: mockCrypto(false), settings })
+    expect(secrets.encryptPlaintextSecrets()).toEqual([])
+    expect(settings.data['kimi.apiKey']).toBe(stored)
+  })
 })
 
 describe('secret settings helpers', () => {

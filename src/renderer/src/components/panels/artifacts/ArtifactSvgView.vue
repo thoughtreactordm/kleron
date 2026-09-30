@@ -40,7 +40,7 @@
             'shrink-0',
             // Agent-authored SVG assumes a light canvas — dark strokes on the
             // app's dark surface would be invisible. Mermaid is themed to the
-            // app instead, so it opts out.
+            // app instead, so it opts out. raw-colour-ok: the paper is white by design.
             surface === 'paper' ? 'rounded-md bg-white p-4 shadow-sm' : ''
           ]"
           v-html="sanitized.markup"
@@ -54,41 +54,60 @@
       v-if="sanitized.markup"
       class="absolute bottom-2 right-2 flex items-center gap-0.5 rounded-md border border-default bg-elevated/90 p-0.5 shadow-sm backdrop-blur"
     >
-      <UButton
-        icon="i-lucide-zoom-out"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        :disabled="scale <= MIN_ZOOM"
-        title="Zoom out (−)"
-        @click="zoomBy(1 / ZOOM_STEP)"
-      />
-      <UButton
-        :label="`${Math.round(scale * 100)}%`"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        class="w-14 justify-center font-mono tabular-nums"
-        title="Actual size (0)"
-        @click="zoomTo(1)"
-      />
-      <UButton
-        icon="i-lucide-zoom-in"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        :disabled="scale >= MAX_ZOOM"
-        title="Zoom in (+)"
-        @click="zoomBy(ZOOM_STEP)"
-      />
-      <UButton
-        icon="i-lucide-maximize"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        title="Fit to panel (F, or double-click)"
-        @click="fitToViewport"
-      />
+      <UTooltip
+        text="Zoom out"
+        :kbds="['-']"
+      >
+        <UButton
+          icon="i-lucide-zoom-out"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          aria-label="Zoom out"
+          :disabled="scale <= MIN_ZOOM"
+          @click="zoomBy(1 / ZOOM_STEP)"
+        />
+      </UTooltip>
+      <UTooltip
+        text="Actual size"
+        :kbds="['0']"
+      >
+        <UButton
+          :label="`${Math.round(scale * 100)}%`"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          class="w-14 justify-center font-mono tabular-nums"
+          @click="zoomTo(1)"
+        />
+      </UTooltip>
+      <UTooltip
+        text="Zoom in"
+        :kbds="['+']"
+      >
+        <UButton
+          icon="i-lucide-zoom-in"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          aria-label="Zoom in"
+          :disabled="scale >= MAX_ZOOM"
+          @click="zoomBy(ZOOM_STEP)"
+        />
+      </UTooltip>
+      <UTooltip
+        text="Fit to panel, or double-click"
+        :kbds="['F']"
+      >
+        <UButton
+          icon="i-lucide-maximize"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          aria-label="Fit to panel"
+          @click="fitToViewport"
+        />
+      </UTooltip>
     </div>
   </div>
 </template>

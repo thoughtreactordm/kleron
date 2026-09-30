@@ -12,6 +12,8 @@ import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { useCommandRegistry } from './useCommandRegistry'
 import { useProjectPicker } from './useProjectPicker'
+import { BUILT_IN_THEMES, DARK_SURFACES } from '@shared/theme'
+import { darkSurfaceCommandId, themeCommandId } from '@shared/commands'
 
 export function usePanelCommands(): void {
   const appStore = useAppStore()
@@ -68,38 +70,41 @@ export function usePanelCommands(): void {
   })
 
   registerAction('settings:open-mcp', () => {
-    openSettingsSection('mcp')
+    openSettingsSection('bridge')
   })
 
   const openOllamaSettings = (): void => {
-    openSettingsSection('ai')
+    openSettingsSection('ollama')
   }
   registerAction('settings:open-ollama', openOllamaSettings)
   registerAction('ollama:pull-model', openOllamaSettings)
 
   registerAction('settings:open-runtime-adapter', () => {
-    openSettingsSection('adapter')
+    openSettingsSection('agents')
   })
 
-  // The router block sits in the Runtime Adapter section's Delegator group.
   registerAction('settings:open-delegator-router', () => {
-    openSettingsSection('adapter')
+    openSettingsSection('routing')
   })
 
   registerAction('settings:open-project-management', () => {
-    openSettingsSection('projectManagement')
+    openSettingsSection('kanban')
   })
 
   registerAction('settings:open-language-servers', () => {
-    openSettingsSection('editor')
+    openSettingsSection('languageServers')
   })
 
   registerAction('settings:open-appearance', () => {
     openSettingsSection('appearance')
   })
 
+  registerAction('settings:open-shortcuts', () => {
+    openSettingsSection('shortcuts')
+  })
+
   registerAction('settings:open-provider-keys', () => {
-    openSettingsSection('ai')
+    openSettingsSection('providers')
   })
   registerAction('openrouter:refresh-models', () => {
     void useCatalogModels('openrouter').listModels(true)
@@ -125,4 +130,13 @@ export function usePanelCommands(): void {
     const next = resolvedColorMode.value === 'dark' ? 'light' : 'dark'
     void settingsStore.set('appearance.colorMode', next)
   })
+  for (const theme of BUILT_IN_THEMES) {
+    registerAction(themeCommandId(theme.id), () => void settingsStore.set('theme.name', theme.id))
+  }
+  for (const surface of DARK_SURFACES) {
+    registerAction(
+      darkSurfaceCommandId(surface),
+      () => void settingsStore.set('theme.darkSurface', surface)
+    )
+  }
 }

@@ -326,6 +326,7 @@ import type { KanbanCard } from '@shared/kanban'
 import type { AgentConfig, EffortLevel } from '@renderer/types'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { DEFAULT_KANBAN_COLUMNS } from '@shared/kanban'
+import { kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import { agentBrandLabel } from '@shared/agentBrands'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
@@ -469,19 +470,9 @@ const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
 
 // ── Quick-set submenus ────────────────────────────────────────────────────────
 
-const STATUS_META: Record<string, { icon: string; color: string }> = {
-  backlog: { icon: 'i-lucide-inbox', color: 'text-dimmed' },
-  blocked: { icon: 'i-lucide-octagon-alert', color: 'text-red-500' },
-  todo: { icon: 'i-lucide-circle', color: 'text-muted' },
-  'in-progress': { icon: 'i-lucide-circle-dot', color: 'text-blue-500' },
-  'in-review': { icon: 'i-lucide-eye', color: 'text-violet-500' },
-  done: { icon: 'i-lucide-circle-check', color: 'text-green-500' },
-  triage: { icon: 'i-lucide-flag', color: 'text-amber-500' }
-}
-
 const setStatusMenuItems = computed<DropdownMenuItem[][]>(() => [
   DEFAULT_KANBAN_COLUMNS.map((col) => {
-    const meta = STATUS_META[col.id] ?? { icon: 'i-lucide-columns-3', color: 'text-muted' }
+    const meta = kanbanStatusMeta(col.id)
     return {
       label: col.title,
       icon: meta.icon,

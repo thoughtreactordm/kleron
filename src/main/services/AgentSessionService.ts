@@ -7,6 +7,7 @@
 //   - claude                     → ClaudeStreamSessionService (persistent NDJSON stream)
 //   - openai                     → CodexExecSession           (re-spawn-per-turn `codex exec resume`)
 //   - cursor                     → CursorExecSession          (re-spawn-per-turn `agent --resume`)
+//   - antigravity                → AntigravitySession         (Cascade RPC to the Antigravity language server)
 //   - ollama/openrouter/kimi/vercel-gateway → HttpAgenticSession (in-process HTTP-agentic runtime)
 //
 // The brand for a conversation is recorded at start() and consulted for every

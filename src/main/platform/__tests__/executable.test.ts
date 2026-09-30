@@ -1,7 +1,8 @@
-import { describe, expect, it, beforeEach } from 'vitest'
+import { describe, expect, it, beforeEach, vi } from 'vitest'
 import path from 'path'
 import os from 'os'
 import fs from 'fs'
+import { execFileSync } from 'child_process'
 import {
   resolveExecutable,
   resolveRealExecutable,
@@ -12,9 +13,22 @@ import {
   resolveSpawnTarget
 } from '../executable'
 
+vi.mock('child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('child_process')>()
+  return {
+    ...actual,
+    execFileSync: vi.fn((file: string, args?: readonly string[], options?: object) =>
+      actual.execFileSync(file, args, options)
+    )
+  }
+})
+
+const mockedExec = vi.mocked(execFileSync)
+
 describe('platform/executable', () => {
   beforeEach(() => {
     clearExecutableCache()
+    mockedExec.mockClear()
   })
 
   it('returns null for empty or whitespace-only commands', () => {
@@ -304,6 +318,64 @@ describe('platform/executable', () => {
     } else {
       expect(canRunExecutable('sh', ['-c', 'exit 0'])).toBe(true)
       expect(canRunExecutable('nonexistent-binary-123')).toBe(false)
+    }
+  })
+
+  it('does not invoke where.exe when binary is found via PATH on win32', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-where-test-'))
+    const toolExe = path.join(tmpDir, 'tool.exe')
+    fs.writeFileSync(toolExe, 'binary payload')
+
+    mockedExec.mockClear()
+
+    try {
+      const resolved = resolveWindowsExecutable('tool', {
+        pathEnv: tmpDir,
+        pathExt: '.EXE;.CMD',
+        noCache: true
+      })
+      expect(resolved).toBeTruthy()
+      expect(path.resolve(resolved!)).toBe(path.resolve(toolExe))
+
+      if (process.platform === 'win32') {
+        const nativeResolved = resolveExecutable('tool', {
+          pathEnv: tmpDir,
+          pathExt: '.EXE;.CMD',
+          noCache: true
+        })
+        expect(nativeResolved).toBeTruthy()
+        expect(path.resolve(nativeResolved!)).toBe(path.resolve(toolExe))
+      }
+
+      const whereCalls = mockedExec.mock.calls.filter(([file]) => file === 'where.exe')
+      expect(whereCalls.length).toBe(0)
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+  })
+
+  it('scans the process PATH before where.exe when no pathEnv is given', () => {
+    // Without pathEnv, where.exe is allowed as a last resort, so this only
+    // passes if the PATH scan runs first and finds the binary.
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-where-order-'))
+    const toolExe = path.join(tmpDir, 'kleron-order-probe.exe')
+    fs.writeFileSync(toolExe, 'binary payload')
+    const savedPath = process.env.PATH
+    const savedExt = process.env.PATHEXT
+    process.env.PATH = tmpDir
+    process.env.PATHEXT = '.EXE;.CMD'
+    mockedExec.mockClear()
+
+    try {
+      const resolved = resolveWindowsExecutable('kleron-order-probe', { noCache: true })
+      expect(path.resolve(resolved!)).toBe(path.resolve(toolExe))
+      const whereCalls = mockedExec.mock.calls.filter(([file]) => file === 'where.exe')
+      expect(whereCalls.length).toBe(0)
+    } finally {
+      process.env.PATH = savedPath
+      if (savedExt === undefined) delete process.env.PATHEXT
+      else process.env.PATHEXT = savedExt
+      fs.rmSync(tmpDir, { recursive: true, force: true })
     }
   })
 })

@@ -3,7 +3,7 @@ taskId: 01M38AYF42EAG7KMKP39WJ0HCN
 title: >-
   Shared MCP-bridge helper for CLI sessions + one broker decision helper; clear
   naming vestiges
-status: backlog
+status: in-review
 priority: low
 labels:
   - mcp
@@ -14,9 +14,9 @@ labels:
 triageKind: suggestion
 workstream: WS16
 workstreamId: WS16-17
-order: 96
+order: 0
 created: '2026-09-23T23:52:20.352Z'
-updated: '2026-09-23T23:58:27.280Z'
+updated: '2026-09-27T05:47:58.869Z'
 ---
 **Duplication:**
 - The Codex and Cursor sessions are near-copies: slog, makeTerminalId, buildEnv, MCP issue/revoke, idle timer, stop, in-flight guard. Extract a shared per-turn CLI session base or helper.

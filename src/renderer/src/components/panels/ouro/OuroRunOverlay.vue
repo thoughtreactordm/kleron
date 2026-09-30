@@ -17,30 +17,32 @@
           <template v-if="activeNodeId"> · {{ activeNodeId.slice(0, 8) }}</template>
         </span>
         <div class="flex-1" />
-        <UButton
-          icon="i-lucide-play"
-          size="xs"
-          color="primary"
-          variant="soft"
-          :disabled="!canStart"
-          :loading="starting"
-          :title="startTitle"
-          @click="emit('start')"
-        >
-          Start
-        </UButton>
-        <UButton
-          icon="i-lucide-octagon-x"
-          size="xs"
-          color="error"
-          variant="solid"
-          :disabled="!canKill"
-          :loading="killing"
-          title="Kill run"
-          @click="emit('kill')"
-        >
-          Kill
-        </UButton>
+        <UTooltip :text="startTitle">
+          <UButton
+            icon="i-lucide-play"
+            size="xs"
+            color="primary"
+            variant="soft"
+            :disabled="!canStart"
+            :loading="starting"
+            @click="emit('start')"
+          >
+            Start
+          </UButton>
+        </UTooltip>
+        <UTooltip text="Kill run">
+          <UButton
+            icon="i-lucide-octagon-x"
+            size="xs"
+            color="error"
+            variant="solid"
+            :disabled="!canKill"
+            :loading="killing"
+            @click="emit('kill')"
+          >
+            Kill
+          </UButton>
+        </UTooltip>
       </div>
 
       <div class="flex flex-col gap-1.5">

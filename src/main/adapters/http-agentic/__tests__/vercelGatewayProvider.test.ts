@@ -110,9 +110,17 @@ describe('VercelGatewayProvider', () => {
     stubCatalogFetch()
     const p = provider()
     expect((await p.listModels()).map((m) => m.id)).toContain('anthropic/claude-sonnet-5')
-    expect(await p.probeModel('anthropic/claude-sonnet-5')).toEqual({ tools: true })
-    expect(await p.probeModel('inference-net/schematron-v2-small')).toEqual({ tools: false })
-    expect(await p.probeModel('unknown/model')).toEqual({ tools: false })
+    expect(await p.probeModel('anthropic/claude-sonnet-5')).toEqual({
+      tools: true,
+      vision: true,
+      contextLength: 1_000_000
+    })
+    expect(await p.probeModel('inference-net/schematron-v2-small')).toEqual({
+      tools: false,
+      vision: false,
+      contextLength: 128_000
+    })
+    expect(await p.probeModel('unknown/model')).toEqual({ tools: false, vision: false })
     expect(fetch).toHaveBeenCalledTimes(1)
     p.invalidateCatalog()
     await p.listModels()

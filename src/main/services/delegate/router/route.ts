@@ -218,7 +218,7 @@ function mergeFacts(
 }
 
 export async function routeDelegate(input: RouteInput, deps: RouteDeps): Promise<RouteDecision> {
-  const reasons: string[] = []
+  const reasons: string[] = input.config.profile ? [`profile ${input.config.profile}`] : []
   const hints = input.hints ?? {}
 
   // 2. Eligible roster.

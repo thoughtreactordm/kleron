@@ -1,5 +1,11 @@
 export type GitRefType = 'head' | 'branch' | 'remote' | 'tag'
 
+/**
+ * Which refs seed the history walk: every ref (`all`), local branches and tags
+ * only (`local`), or just the checked-out branch (`current`).
+ */
+export type GraphScope = 'all' | 'local' | 'current'
+
 export interface GitRef {
   name: string
   type: GitRefType

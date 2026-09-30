@@ -1,16 +1,14 @@
 import { defineStore } from 'pinia'
 import { reactive } from 'vue'
-import type {
-  StreamEvent,
-  BackgroundTask,
-  SubagentDetails,
-  SubagentStep
-} from '@shared/streamEvents'
+import type { StreamEvent, BackgroundTask, SubagentStep } from '@shared/streamEvents'
 import { useChatStore } from './chat'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 /** Oldest steps are dropped once a subagent's history passes this length. */
 const MAX_SUBAGENT_STEPS = 500
+
+/** Slack above MAX_SUBAGENT_STEPS before batch-trimming oldest steps. */
+const SUBAGENT_STEP_TRIM_SLACK = 100
 
 /** Persisted step history is capped tighter than the in-memory list — only the
  *  terminal write ever persists steps, so this just bounds the DB row size. */
@@ -22,13 +20,17 @@ interface SubagentEntry {
   steps: SubagentStep[]
 }
 
-/** Copy defined keys from `patch` onto `base` — never overwrites a known field with `undefined`. */
-function mergeDefined<T extends object>(base: T, patch: T): T {
-  const out = { ...base }
+/**
+ * Merge defined keys from `patch` into `target` in place without replacing the
+ * target object reference, so reactive readers only fire for fields that actually changed.
+ */
+function mergeDefinedInPlace<T extends object>(target: T, patch: Partial<T>): void {
   for (const key of Object.keys(patch) as (keyof T)[]) {
-    if (patch[key] !== undefined) out[key] = patch[key]
+    const val = patch[key]
+    if (val !== undefined && target[key] !== val) {
+      target[key] = val as never
+    }
   }
-  return out
 }
 
 /**
@@ -130,19 +132,30 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     // and assigning an unchanged value to a reactive field triggers nothing.
     let entry = existing
     if (entry) {
-      Object.assign(entry.task, mergeDefined(entry.task, task), {
-        subagent: task.subagent
-          ? mergeDefined(entry.task.subagent ?? ({} as SubagentDetails), task.subagent)
-          : entry.task.subagent
-      })
+      const { subagent, route, ...rest } = task
+      mergeDefinedInPlace(entry.task, rest)
+      // Routed delegates re-send an equal `route` object on every step.
+      if (route && JSON.stringify(entry.task.route) !== JSON.stringify(route)) {
+        entry.task.route = route
+      }
+      if (subagent) {
+        if (entry.task.subagent) mergeDefinedInPlace(entry.task.subagent, subagent)
+        else entry.task.subagent = { ...subagent }
+      }
     } else {
-      map.set(task.id, { task: { ...task }, steps: [] })
+      map.set(task.id, {
+        task: {
+          ...task,
+          subagent: task.subagent ? { ...task.subagent } : undefined
+        },
+        steps: []
+      })
       entry = map.get(task.id)!
     }
 
     if (event.type === 'agent:task-updated' && event.subagentStep) {
       entry.steps.push(event.subagentStep)
-      if (entry.steps.length > MAX_SUBAGENT_STEPS) {
+      if (entry.steps.length > MAX_SUBAGENT_STEPS + SUBAGENT_STEP_TRIM_SLACK) {
         entry.steps.splice(0, entry.steps.length - MAX_SUBAGENT_STEPS)
       }
     }

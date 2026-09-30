@@ -6,6 +6,8 @@
 //   - reports window `error` / `unhandledrejection`
 //   - reports every Vite HMR update, full reload, ws drop and compile error
 //   - after each HMR update, probes the DOM to say whether the dock survived
+//   - reports main-thread long tasks (≥50 ms) and keystrokes slow to reach the
+//     screen (≥100 ms), with what was going on at the time
 //   - exposes `window.__kleronDiag` for manual poking from DevTools
 //
 // Transport is `window.electron.ipcRenderer.send`, and a send to an
@@ -24,6 +26,7 @@
 import type { App, ComponentPublicInstance } from 'vue'
 import type { ElectronAPI } from '@electron-toolkit/preload'
 import {
+  createReportBudget,
   DIAG_CHANNELS,
   DIAG_CONSOLE_PREFIX,
   serializeError,
@@ -35,13 +38,19 @@ import {
   dockHealthReport,
   fullReloadReport,
   hmrUpdateReport,
+  longFrameReport,
+  longTaskReport,
+  slowInputReport,
+  slowRenderReport,
   rejectionReport,
   viteErrorReport,
   vueErrorReport,
   vueWarnReport,
   windowErrorReport,
   type DiagContext,
-  type DockHealthCounts
+  type DockHealthCounts,
+  type LongFrameParts,
+  type LongTaskSample
 } from './report'
 
 export type DiagProbe = () => unknown
@@ -149,20 +158,222 @@ function collectDockCounts(): DockHealthCounts {
     contentContainers: containers.length,
     emptyContentContainers: containers.filter((el) => el.childElementCount === 0).length,
     appChildren: document.getElementById('app')?.childElementCount ?? 0,
-    bodyTextChars: document.body?.innerText?.length ?? 0
+    // textContent, not innerText: innerText forces a full layout of the page.
+    bodyTextChars: document.body?.textContent?.length ?? 0
   }
-  if (state.probes.size > 0) {
-    const probes: Record<string, unknown> = {}
-    for (const [name, probe] of state.probes) {
-      try {
-        probes[name] = probe()
-      } catch (err) {
-        probes[name] = { probeError: serializeError(err).message }
-      }
-    }
-    counts.probes = probes
-  }
+  if (state.probes.size > 0) counts.probes = runProbes()
   return counts
+}
+
+function runProbes(): Record<string, unknown> {
+  const probes: Record<string, unknown> = {}
+  for (const [name, probe] of state.probes) {
+    try {
+      probes[name] = probe()
+    } catch (err) {
+      probes[name] = { probeError: serializeError(err).message }
+    }
+  }
+  return probes
+}
+
+// ── Long tasks ──────────────────────────────────────────────────────────────
+// Records main-thread stalls of 50 ms or more (the browser's own threshold) so
+// input lag can be matched to what the app was doing. The observer callback
+// only buffers; context is sampled once per flush, so nothing runs per keystroke.
+
+/** Quiet period after the last sample before a burst is reported. */
+const BURST_FLUSH_MS = 2000
+const longTaskBudget = createReportBudget(12, 60_000)
+const slowInputBudget = createReportBudget(12, 60_000)
+const longFrameBudget = createReportBudget(12, 60_000)
+
+/** Keystroke events whose key-to-paint delay is worth reporting. */
+const INPUT_EVENT_NAMES = new Set(['keydown', 'keypress', 'keyup', 'beforeinput', 'input'])
+/** Report keystrokes that took this long to reach the screen. */
+const SLOW_INPUT_MS = 100
+
+function longTaskContext(): Record<string, unknown> {
+  const el = document.activeElement as HTMLElement | null
+  const typing =
+    !!el &&
+    (el.tagName === 'TEXTAREA' ||
+      el.tagName === 'INPUT' ||
+      el.isContentEditable ||
+      el.closest('.cm-editor') !== null)
+  return {
+    focus: el?.tagName ?? null,
+    typing,
+    hidden: document.visibilityState === 'hidden',
+    // Page size: layout and style cost scale with it (sampled once per report).
+    domElements: document.getElementsByTagName('*').length,
+    ...runProbes()
+  }
+}
+
+/** A sustained burst is reported in parts: at this many samples... */
+const BURST_MAX_SAMPLES = 200
+/** ...or once the burst has run this long, whichever comes first. */
+const BURST_MAX_SPAN_MS = 10_000
+
+/**
+ * Buffer performance entries of one type and hand each burst to `report` once
+ * `BURST_FLUSH_MS` passes with no new entry. The observer callback only
+ * buffers, so the cost per entry stays negligible. A burst that never goes
+ * quiet (a long streaming turn, a held key during lag) is flushed early by
+ * sample count or span, so it is reported while it lasts and the buffer
+ * stays bounded.
+ */
+function observeBursts<S extends LongTaskSample>(
+  init: PerformanceObserverInit & { durationThreshold?: number },
+  toSample: (entry: PerformanceEntry) => S | null,
+  budget: (now: number) => boolean,
+  report: (samples: S[], context: Record<string, unknown>) => DiagReport
+): void {
+  if (typeof PerformanceObserver === 'undefined') return
+  if (!init.type || !PerformanceObserver.supportedEntryTypes?.includes(init.type)) return
+  let pending: S[] = []
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const flush = (): void => {
+    timer = null
+    const samples = pending
+    pending = []
+    if (samples.length === 0 || !budget(Date.now())) return
+    // Wall-clock start of the burst, comparable with main:stall's `ts`; the
+    // entry's own `ts` is the flush time, 2 s or more later.
+    const firstAt = new Date(performance.timeOrigin + samples[0].startTime).toISOString()
+    send(report(samples, { firstAt, ...longTaskContext() }))
+  }
+  new PerformanceObserver((list) => {
+    let added = false
+    for (const entry of list.getEntries()) {
+      const sample = toSample(entry)
+      if (!sample) continue
+      pending.push(sample)
+      added = true
+    }
+    if (!added) return
+    if (timer !== null) clearTimeout(timer)
+    const span = pending[pending.length - 1].startTime - pending[0].startTime
+    if (pending.length >= BURST_MAX_SAMPLES || span >= BURST_MAX_SPAN_MS) {
+      flush()
+      return
+    }
+    timer = setTimeout(flush, BURST_FLUSH_MS)
+  }).observe(init)
+}
+
+function installLongTaskObserver(): void {
+  observeBursts(
+    { type: 'longtask', buffered: true },
+    (entry) => ({ startTime: entry.startTime, duration: entry.duration }),
+    longTaskBudget,
+    (samples, context) => longTaskReport(samples, context, ctx())
+  )
+}
+
+/** The Long Animation Frames entry shape (not yet in TypeScript's DOM lib). */
+interface LongFrameEntry extends PerformanceEntry {
+  renderStart: number
+  styleAndLayoutStart: number
+  scripts: ReadonlyArray<{
+    duration: number
+    forcedStyleAndLayoutDuration: number
+    invoker: string
+    invokerType: string
+    sourceURL: string
+    sourceFunctionName: string
+  }>
+}
+
+/** `https://host/src/components/chat/Chat.vue?t=1` → `Chat.vue`. */
+function sourceFile(url: string): string {
+  const path = url.split(/[?#]/)[0]
+  return path.slice(path.lastIndexOf('/') + 1) || url
+}
+
+/** Split one long animation frame into script, forced layout and rendering time. */
+function longFrameParts(entry: LongFrameEntry): LongFrameParts {
+  const end = entry.startTime + entry.duration
+  let scriptMs = 0
+  let forcedLayoutMs = 0
+  const scripts: LongFrameParts['scripts'] = []
+  for (const s of entry.scripts) {
+    scriptMs += s.duration
+    forcedLayoutMs += s.forcedStyleAndLayoutDuration
+    const fn = s.sourceFunctionName || '(anonymous)'
+    const file = s.sourceURL ? ` (${sourceFile(s.sourceURL)})` : ''
+    scripts.push({ what: `${s.invokerType} ${s.invoker} → ${fn}${file}`, ms: s.duration })
+  }
+  return {
+    scriptMs,
+    forcedLayoutMs,
+    renderMs: entry.renderStart > 0 ? end - entry.renderStart : 0,
+    styleLayoutMs: entry.styleAndLayoutStart > 0 ? end - entry.styleAndLayoutStart : 0,
+    scripts
+  }
+}
+
+/**
+ * Long animation frames (≥50 ms). Long tasks miss the rendering at the end of a
+ * frame, so a keystroke delayed by style, layout or paint shows up as slow input
+ * with no long task and no slow Vue render. This splits each frame's time and
+ * names the scripts that ran, in production builds too (WS25-18).
+ */
+function installLongFrameObserver(): void {
+  observeBursts(
+    { type: 'long-animation-frame', buffered: true },
+    (entry) => ({
+      startTime: entry.startTime,
+      duration: entry.duration,
+      parts: longFrameParts(entry as LongFrameEntry)
+    }),
+    longFrameBudget,
+    (samples, context) => longFrameReport(samples, context, ctx())
+  )
+}
+
+/**
+ * Keystroke-to-paint latency (Event Timing API). This catches lag made of
+ * many short tasks per keystroke, which never trips the 50 ms long-task line.
+ */
+function installSlowInputObserver(): void {
+  observeBursts(
+    { type: 'event', buffered: true, durationThreshold: SLOW_INPUT_MS },
+    (entry) => {
+      if (!INPUT_EVENT_NAMES.has(entry.name) || entry.duration < SLOW_INPUT_MS) return null
+      const target = (entry as PerformanceEntry & { target?: Element | null }).target
+      return {
+        startTime: entry.startTime,
+        duration: entry.duration,
+        label: `${entry.name}${target ? ` on ${target.tagName}` : ''}`
+      }
+    },
+    slowInputBudget,
+    (samples, context) => slowInputReport(samples, context, ctx())
+  )
+}
+
+const slowRenderBudget = createReportBudget(12, 60_000)
+/** Component renders/patches at least this long are recorded (dev only). */
+const SLOW_RENDER_MS = 2
+
+/**
+ * Dev-only: names the Vue components doing the work behind slow keystrokes.
+ * `app.config.performance` makes Vue emit a `measure` per component render and
+ * patch (named like `<Chat> render`); this buffers the slow ones per burst.
+ */
+function installSlowRenderObserver(app: App): void {
+  app.config.performance = true
+  observeBursts(
+    { type: 'measure', buffered: false },
+    (entry) =>
+      entry.name.startsWith('<') && entry.duration >= SLOW_RENDER_MS
+        ? { startTime: entry.startTime, duration: entry.duration, label: entry.name }
+        : null,
+    slowRenderBudget,
+    (samples, context) => slowRenderReport(samples, context, ctx())
+  )
 }
 
 /** sessionStorage key for the auto-reload cap — survives the reload it triggers. */
@@ -246,7 +457,7 @@ function installGlobals(kind: 'app' | 'popout'): void {
   if (hot) {
     hot.on('vite:beforeUpdate', (payload) => {
       state.hmr += 1
-      if (kind === 'app') state.beforeCounts = collectDockCounts()
+      if (kind === 'app' && diagnosticsEnabled()) state.beforeCounts = collectDockCounts()
       send(hmrUpdateReport(payload, ctx()))
     })
     hot.on('vite:afterUpdate', () => {
@@ -306,6 +517,11 @@ function installGlobals(kind: 'app' | 'popout'): void {
     ...ctx()
   })
   if (kind === 'app' && diagnosticsEnabled()) scheduleProbe('mount', MOUNT_PROBE_MS)
+  if (diagnosticsEnabled()) {
+    installLongTaskObserver()
+    installLongFrameObserver()
+    installSlowInputObserver()
+  }
 }
 
 export function installRendererDiagnostics(app: App, opts: { kind: 'app' | 'popout' }): void {
@@ -317,6 +533,10 @@ export function installRendererDiagnostics(app: App, opts: { kind: 'app' | 'popo
     // prefix tells the main-side console forwarder this is already reported.
     console.error(`${DIAG_CONSOLE_PREFIX} vue error in <${name ?? '?'}> during ${info}:`, err)
     send(vueErrorReport(err, info, name, ctx()))
+  }
+
+  if (import.meta.env.DEV && opts.kind === 'app' && diagnosticsEnabled()) {
+    installSlowRenderObserver(app)
   }
 
   if (import.meta.env.DEV) {

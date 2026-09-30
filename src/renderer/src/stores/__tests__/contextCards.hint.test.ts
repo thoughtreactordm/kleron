@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useContextCardsStore } from '../contextCards'
 import type { ContextCard } from '@shared/contextCards'
@@ -100,5 +100,28 @@ describe('contextCards — intent hints (WS10-5)', () => {
     expect(store.serialize(undefined, 'conv-a')).toContain('a.ts')
     expect(store.serialize(undefined, 'conv-a')).not.toContain('b.ts')
     expect(store.serialize(undefined, 'conv-b')).toContain('b.ts')
+  })
+})
+
+describe('contextCards — max pinned limit', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.stubGlobal('window', { api: { settingsSet: vi.fn(async () => undefined) } })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('drops the oldest card once contextCards.maxPinned is reached', async () => {
+    const { useSettingsStore } = await import('../settings')
+    await useSettingsStore().set('contextCards.maxPinned', 2)
+    const store = useContextCardsStore()
+
+    store.add(makeCard({ id: 'a', type: 'file' }))
+    store.add(makeCard({ id: 'b', type: 'file' }))
+    store.add(makeCard({ id: 'c', type: 'file' }))
+
+    expect(store.cards.map((c) => c.id)).toEqual(['b', 'c'])
   })
 })

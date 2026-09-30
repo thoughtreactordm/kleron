@@ -3,7 +3,7 @@ taskId: 01M37JT2P48EFNVVQPEY8XC743
 title: >-
   HTTP delegate runner for OpenRouter + Vercel Gateway (generalize
   runKraDelegate)
-status: in-review
+status: done
 priority: medium
 labels:
   - delegator
@@ -17,9 +17,9 @@ workstreamId: WS23-5
 dependsOn:
   - 01M37EB00QZGBW2ZWAHQNYNJ91
 effort: high
-order: 3
+order: 7
 created: '2026-09-23T16:50:30.722Z'
-updated: '2026-09-23T22:09:43.763Z'
+updated: '2026-09-27T05:47:53.056Z'
 ---
 **Goal:** Let `kleron_delegate` run on any HTTP-agentic brand, not just Ollama. Today `DELEGATE_BRANDS = ['ollama', 'claude', 'antigravity']` (`delegateId.ts:8`) and `runKraDelegate` (`runners.ts:93`) is Ollama-only. This card is useful on its own (explicit `openrouter:…` ids) and widens the router's roster. Spec: [[jev-decision-model-integration]] § Runner work.
 

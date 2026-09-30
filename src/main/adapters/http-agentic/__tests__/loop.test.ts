@@ -61,6 +61,104 @@ describe('runLoop', () => {
     expect(messages[3]).toMatchObject({ role: 'assistant', content: 'done' })
   })
 
+  describe('tool-result images', () => {
+    const shotTurn = (id: string): string =>
+      `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"${id}","type":"function","function":{"name":"kleron_preview_screenshot","arguments":"{}"}}]}}]}\n` +
+      'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n'
+    const doneTurn = 'data: {"choices":[{"delta":{"content":"done"}}]}\ndata: [DONE]\n'
+    const image = { base64: 'QUJD', mimeType: 'image/png' }
+    const runShot = async (): Promise<{
+      content: string
+      isError: boolean
+      images: (typeof image)[]
+    }> => ({
+      content: '{"url":"http://x"}',
+      isError: false,
+      images: [image]
+    })
+
+    it('feeds images to a vision model as a user turn after the tool replies', async () => {
+      stubFetchSequence([shotTurn('c1'), doneTurn])
+      const messages: ChatMessage[] = [{ role: 'user', content: 'check it' }]
+      await runLoop({
+        provider,
+        model: 'm',
+        messages,
+        tools: [],
+        signal: new AbortController().signal,
+        emit: sink,
+        runTool: runShot,
+        visionInput: true
+      })
+
+      expect(messages.map((m) => m.role)).toEqual([
+        'user',
+        'assistant',
+        'tool',
+        'user',
+        'assistant'
+      ])
+      expect(messages[2]).toEqual({
+        role: 'tool',
+        tool_call_id: 'c1',
+        content: '{"url":"http://x"}'
+      })
+      expect(messages[3]).toEqual({
+        role: 'user',
+        content: '[Image output from kleron_preview_screenshot]',
+        images: [image]
+      })
+      // The wire body carries the image as an image_url part.
+      const secondBody = JSON.parse(
+        (vi.mocked(fetch).mock.calls[1][1] as RequestInit).body as string
+      ) as { messages: { content: unknown }[] }
+      expect(secondBody.messages[3].content).toEqual([
+        { type: 'text', text: '[Image output from kleron_preview_screenshot]' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }
+      ])
+    })
+
+    it('drops images for a model without vision', async () => {
+      stubFetchSequence([shotTurn('c1'), doneTurn])
+      const messages: ChatMessage[] = [{ role: 'user', content: 'check it' }]
+      await runLoop({
+        provider,
+        model: 'm',
+        messages,
+        tools: [],
+        signal: new AbortController().signal,
+        emit: sink,
+        runTool: runShot
+      })
+
+      expect(messages.map((m) => m.role)).toEqual(['user', 'assistant', 'tool', 'assistant'])
+      expect(messages.some((m) => m.images)).toBe(false)
+    })
+
+    it('keeps only the latest capture in history', async () => {
+      stubFetchSequence([shotTurn('c1'), shotTurn('c2'), doneTurn])
+      const messages: ChatMessage[] = [{ role: 'user', content: 'check it' }]
+      await runLoop({
+        provider,
+        model: 'm',
+        messages,
+        tools: [],
+        signal: new AbortController().signal,
+        emit: sink,
+        runTool: runShot,
+        visionInput: true
+      })
+
+      const imageTurns = messages.filter((m) => m.content.startsWith('[Image output from'))
+      expect(imageTurns).toHaveLength(2)
+      expect(imageTurns[0]).toEqual({
+        role: 'user',
+        content: '[Image output from kleron_preview_screenshot] (image omitted; superseded)'
+      })
+      expect(imageTurns[1].images).toEqual([image])
+    })
+  })
+
   it('stops at the max-iterations guard instead of looping forever', async () => {
     // Every call requests a tool → would loop forever without the guard.
     const toolTurn =

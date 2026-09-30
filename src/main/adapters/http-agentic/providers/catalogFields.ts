@@ -4,6 +4,20 @@
 // must not read an unknown price as free or an unknown window as tiny.
 
 import type { CatalogModelPricing } from '../../../../shared/httpAgentic'
+import type { ModelCapabilities } from '../capabilities'
+import type { ModelInfo } from './types'
+
+/** One model's probe result from a provider catalog: tools, vision and context window. */
+export function probeFromCatalog(models: readonly ModelInfo[], model: string): ModelCapabilities {
+  const hit = models.find((m) => m.id === model)
+  const contextLength =
+    typeof hit?.contextLength === 'number' && hit.contextLength > 0 ? hit.contextLength : undefined
+  return {
+    tools: hit?.tools === true,
+    vision: hit?.vision === true,
+    ...(contextLength && { contextLength })
+  }
+}
 
 /** A positive integer token count, else undefined (`0` means "not reported"). */
 export function parseContextLength(value: unknown): number | undefined {

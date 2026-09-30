@@ -1,7 +1,7 @@
 ---
 taskId: 01M37EB00QZGBW2ZWAHQNYNJ91
 title: Generalize HTTP-agentic model catalog plumbing (de-OpenRouter the picker IPC)
-status: in-review
+status: done
 priority: medium
 labels:
   - kra
@@ -11,9 +11,9 @@ labels:
 workstream: WS11
 workstreamId: WS11-7
 effort: medium
-order: 5
+order: 13
 created: '2026-09-23T15:32:22.165Z'
-updated: '2026-09-23T20:20:46.712Z'
+updated: '2026-09-27T05:47:53.226Z'
 ---
 **Goal:** Make the model-catalog path brand-agnostic so any OpenAI-compat gateway (Vercel AI Gateway next, then Kimi/Together/Groq) plugs in by writing one provider file — not by cloning a parallel IPC + composable + type stack. Prerequisite for the Vercel AI Gateway brand card.
 

@@ -484,8 +484,9 @@ function drawWaveform(): void {
   if (!env) return
 
   const bars = Math.max(8, Math.min(512, Math.floor(waveformResolution.value)))
-  const playedColor = cssVar(canvas, '--ui-primary', '#6366f1')
-  const baseColor = cssVar(canvas, '--ui-border-accented', '#52525b')
+  // Canvas needs a literal colour; the themed variables win whenever they resolve.
+  const playedColor = cssVar(canvas, '--ui-primary', '#6366f1') // raw-colour-ok: fallback
+  const baseColor = cssVar(canvas, '--ui-border-accented', '#52525b') // raw-colour-ok: fallback
   const gap = bars > 160 ? 1 : 2
   const barW = Math.max(1, w / bars - gap)
   const mid = h / 2
@@ -693,7 +694,7 @@ onBeforeUnmount(() => {
 .media-video {
   max-width: 100%;
   max-height: 100%;
-  background: #000;
+  background: #000; /* raw-colour-ok: video letterbox */
 }
 
 /* "Fullscreen" via a fixed overlay — the native Fullscreen API is a no-op in
@@ -703,7 +704,7 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   z-index: 1000;
-  background: #000;
+  background: #000; /* raw-colour-ok: fullscreen video ground */
 }
 
 .media-audio-wrap {

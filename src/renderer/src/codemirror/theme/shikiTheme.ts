@@ -14,7 +14,7 @@
  */
 
 import { resolveRoleColors, type SyntaxRole, type ThemeVariant } from './roles'
-import { twHex } from '@renderer/utils/cssColor'
+import { DEFAULT_THEME_ID, selectTheme, themeHex, type ResolvedTokens } from '@shared/theme'
 
 /** Minimal shape of a raw TextMate theme — what `highlighter.loadTheme` accepts. */
 export interface TextMateTheme {
@@ -111,6 +111,14 @@ function fontStyleFor(role: SyntaxRole): string | undefined {
   return styles.length ? styles.join(' ') : undefined
 }
 
+function defaultTokens(variant: ThemeVariant): ResolvedTokens {
+  return selectTheme({
+    themeId: DEFAULT_THEME_ID,
+    mode: variant === 'light' ? 'light' : 'dark',
+    darkSurface: variant === 'light' || variant === 'dark' ? 'default' : variant
+  }).resolved.tokens
+}
+
 /** A stable id for a palette + variant, used as the Shiki theme name. */
 export function shikiThemeName(paletteId: string, variant: ThemeVariant): string {
   return `kleron-${paletteId}-${variant}`
@@ -119,26 +127,20 @@ export function shikiThemeName(paletteId: string, variant: ThemeVariant): string
 /**
  * Build the TextMate theme for a palette + variant.
  *
- * `neutral` drives the preview background so code blocks sit on the same
- * surface as the editor; it defaults to the app's own default neutral for
- * callers that do not have the setting to hand.
+ * `tokens` drives the preview background and default text so code blocks sit
+ * on the same surface as the editor; it defaults to the default theme for
+ * callers that do not have the resolved theme to hand.
  */
 export function buildShikiTheme(
   paletteId: string,
   variant: ThemeVariant,
-  neutral = 'stone'
+  tokens: ResolvedTokens = defaultTokens(variant)
 ): TextMateTheme {
   const colors = resolveRoleColors(paletteId, variant)
   const isLight = variant === 'light'
-
-  const background = isLight
-    ? twHex(neutral, 50)
-    : variant === 'dim'
-      ? twHex(neutral, 950)
-      : variant === 'oled'
-        ? '#000000'
-        : twHex(neutral, 900)
-  const foreground = isLight ? twHex(neutral, 900) : twHex(neutral, 100)
+  const hex = themeHex(tokens)
+  const background = hex.token('surface.base')
+  const foreground = hex.token('text.base')
 
   return {
     name: shikiThemeName(paletteId, variant),

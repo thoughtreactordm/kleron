@@ -3,8 +3,8 @@
     <!-- Uncapped: fewer than maxVisible calls, or user clicked Show all -->
     <template v-if="!isCapped">
       <RoundGroupView
-        v-for="(g, gIdx) in groups"
-        :key="gIdx"
+        v-for="g in groups"
+        :key="groupKey(g)"
         :group="g"
         :streaming="streaming"
         :keep-expanded="keepExpanded"
@@ -28,8 +28,8 @@
     <!-- Capped: when active tool is beyond cap, split: head + toggle + active -->
     <template v-else-if="splitActiveItem">
       <RoundGroupView
-        v-for="(g, gIdx) in headGroups"
-        :key="gIdx"
+        v-for="g in headGroups"
+        :key="groupKey(g)"
         :group="g"
         :streaming="streaming"
         :keep-expanded="keepExpanded"
@@ -46,6 +46,7 @@
         />
       </div>
       <RoundGroupView
+        :key="groupKey(splitActiveItem)"
         :group="splitActiveItem"
         :streaming="streaming"
         :keep-expanded="keepExpanded"
@@ -55,8 +56,8 @@
     <!-- Capped: normal head slice + toggle at bottom -->
     <template v-else>
       <RoundGroupView
-        v-for="(g, gIdx) in headGroups"
-        :key="gIdx"
+        v-for="g in headGroups"
+        :key="groupKey(g)"
         :group="g"
         :streaming="streaming"
         :keep-expanded="keepExpanded"
@@ -142,4 +143,20 @@ const hiddenCount = computed<number>(() => {
   const shown = headGroups.value.length + (splitActiveItem.value ? 1 : 0)
   return Math.max(0, groups.value.length - shown)
 })
+
+function groupKey(g: RoundGroup): string {
+  if (g.kind === 'tool-card' && g.toolUse.callId) {
+    return g.toolUse.callId
+  }
+  if (g.kind === 'tool-result' && g.part.callId) {
+    return g.part.callId
+  }
+  const sourcePart = g.kind === 'tool-card' ? g.toolUse : g.part
+  const sourceIdx = props.parts.indexOf(sourcePart as RoundInnerPart)
+  if (sourceIdx !== -1) {
+    return `part-${sourceIdx}`
+  }
+  const groupIdx = groups.value.indexOf(g)
+  return `group-${groupIdx}`
+}
 </script>

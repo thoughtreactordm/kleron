@@ -4,76 +4,72 @@
 
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist'
-import { DEFAULT_ROUTER_CONFIDENCE_THRESHOLD } from '../delegate/route'
+import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/route'
+import { BUILT_IN_THEMES, DARK_SURFACES, DEFAULT_THEME_ID } from '../theme/themes'
+import { UI_SCALE_STEPS } from './defaults'
 import type { SettingMetadata } from './types'
 
 export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Startup ──────────────────────────────────────────────────────────────
   {
     key: 'startup.reopenLastProject',
+    label: 'Reopen Last Workspace on Launch',
     valueType: 'boolean',
     default: true,
-    description: 'Reopen the last active project on app launch',
-    group: 'startup'
-  },
-  {
-    key: 'startup.openAgents',
-    valueType: 'boolean',
-    default: false,
-    description: 'Automatically open the Agents panel when a project is opened',
-    group: 'startup'
+    description:
+      'Reopen the last active project on app launch, along with any extra workspace folders it had',
+    group: 'general'
   },
 
   // ── Onboarding ───────────────────────────────────────────────────────────
   {
     key: 'onboarding.completed',
+    label: 'Setup Wizard',
     valueType: 'boolean',
     default: false,
     description: 'Whether the first-run onboarding wizard has been completed',
-    group: 'startup'
+    group: 'general'
   },
   {
     key: 'onboarding.tourShown',
+    label: 'Replay Feature Tour',
     valueType: 'boolean',
     default: false,
     description: 'Whether the feature tour has run (fires once on first project open)',
-    group: 'startup'
+    group: 'general'
   },
 
   // ── General ──────────────────────────────────────────────────────────────
   {
     key: 'general.skipDeleteConfirm',
+    label: 'Skip Delete Confirmation',
     valueType: 'boolean',
     default: false,
     description: 'Delete files immediately without confirmation dialog',
-    group: 'general'
+    group: 'files'
   },
   {
     key: 'general.confirmBeforeCheckout',
+    label: 'Confirm Before Checkout',
     valueType: 'boolean',
     default: true,
     description: 'Warn before checkout when working directory is dirty',
-    group: 'general'
+    group: 'files'
   },
   {
     key: 'general.minimalTopMenu',
+    label: 'Minimal Top Menu',
     valueType: 'boolean',
     default: false,
     description:
       'Always collapse the top menu bar into a hamburger dropdown, regardless of window width',
     group: 'general'
   },
-  {
-    key: 'workspace.restoreLast',
-    valueType: 'boolean',
-    default: true,
-    description: 'Restore the last workspace (folders + PM root) on launch',
-    group: 'general'
-  },
 
   // ── Diagnostics ──────────────────────────────────────────────────────────
   {
     key: 'diagnostics.mode',
+    label: 'Diagnostic Logging',
     valueType: 'string',
     default: 'auto',
     description:
@@ -83,6 +79,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'diagnostics.consoleTee',
+    label: 'Mirror Console Output to the Log',
     valueType: 'boolean',
     default: true,
     description:
@@ -93,6 +90,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Editor ───────────────────────────────────────────────────────────────
   {
     key: 'editor.fontFamily',
+    label: 'Font Family',
     valueType: 'string',
     default: 'Menlo, Courier New, monospace',
     description: 'Font stack for the code editor',
@@ -100,6 +98,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.fontSize',
+    label: 'Font Size',
     valueType: 'number',
     default: 14,
     description: 'Editor font size in pixels',
@@ -109,6 +108,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.syntaxPalette',
+    label: 'Syntax Palette',
     valueType: 'string',
     default: 'ember',
     description: 'Curated syntax colour palette, shared by the editor and inline code previews',
@@ -117,6 +117,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.diffLayout',
+    label: 'Diff Layout',
     valueType: 'string',
     default: 'inline',
     description: 'How new diff tabs render — inline (unified) or side-by-side',
@@ -125,6 +126,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.wordWrap',
+    label: 'Word Wrap',
     valueType: 'string',
     default: 'off',
     description: 'How lines wrap in the editor',
@@ -133,6 +135,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.lineNumbers',
+    label: 'Line Numbers',
     valueType: 'string',
     default: 'on',
     description: 'Line number display mode',
@@ -141,6 +144,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.tabSize',
+    label: 'Tab Size',
     valueType: 'number',
     default: 2,
     description: 'Number of spaces per tab stop',
@@ -150,6 +154,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.insertSpaces',
+    label: 'Insert Spaces',
     valueType: 'boolean',
     default: true,
     description: 'Insert spaces when pressing Tab',
@@ -157,6 +162,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.fontLigatures',
+    label: 'Font Ligatures',
     valueType: 'boolean',
     default: false,
     description: 'Enable font ligatures (requires a ligature-capable font)',
@@ -164,6 +170,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.renderWhitespace',
+    label: 'Render Whitespace',
     valueType: 'string',
     default: 'none',
     description: 'When to render whitespace characters',
@@ -172,6 +179,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.cursorBlinking',
+    label: 'Cursor Blinking',
     valueType: 'string',
     default: 'blink',
     description: 'Whether the cursor blinks or stays solid',
@@ -180,6 +188,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.guides.indentation',
+    label: 'Indentation Guides',
     valueType: 'boolean',
     default: true,
     description: 'Show indentation guides',
@@ -187,6 +196,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.folding',
+    label: 'Code Folding',
     valueType: 'boolean',
     default: true,
     description: 'Enable code folding',
@@ -194,6 +204,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.formatOnSave',
+    label: 'Format on Save',
     valueType: 'boolean',
     default: false,
     description: 'Auto-format files on save (requires language formatter)',
@@ -201,6 +212,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.formatOnPaste',
+    label: 'Format on Paste',
     valueType: 'boolean',
     default: false,
     description: 'Auto-format content when pasting into the editor',
@@ -208,6 +220,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.formatter',
+    label: 'Formatter',
     valueType: 'string',
     default: 'prettier',
     description: 'Code formatter engine used by the editor (Prettier or Biome)',
@@ -216,6 +229,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.autoSave',
+    label: 'Auto Save',
     valueType: 'string',
     default: 'off',
     description: 'When to auto-save dirty files',
@@ -224,6 +238,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.autoSaveDelay',
+    label: 'Auto Save Delay',
     valueType: 'number',
     default: 1000,
     description: 'Delay in ms before auto-save triggers (when afterDelay)',
@@ -233,6 +248,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.externalCommand',
+    label: 'External Editor Command',
     valueType: 'string',
     default: '',
     description:
@@ -241,6 +257,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.externalArgs',
+    label: 'External Editor Arguments',
     valueType: 'string',
     default: '-g {file}:{line}',
     description:
@@ -249,6 +266,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.renderLineHighlight',
+    label: 'Current Line Highlight',
     valueType: 'string',
     default: 'line',
     description: 'How the line containing the cursor is highlighted',
@@ -257,6 +275,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.lineHeight',
+    label: 'Line Height',
     valueType: 'number',
     default: 0,
     description: 'Line height in pixels (0 = derive from the font size)',
@@ -266,6 +285,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.scrollBeyondLastLine',
+    label: 'Scroll Beyond Last Line',
     valueType: 'boolean',
     default: true,
     description: 'Allow scrolling past the last line of the file',
@@ -273,6 +293,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.autoClosingPairs',
+    label: 'Auto Closing Pairs',
     valueType: 'boolean',
     default: true,
     description: 'Automatically insert the closing bracket or quote as you type',
@@ -280,6 +301,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.matchBrackets',
+    label: 'Match Brackets',
     valueType: 'boolean',
     default: true,
     description: 'Highlight the bracket matching the one at the cursor',
@@ -287,6 +309,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.padding.top',
+    label: 'Padding Top',
     valueType: 'number',
     default: 0,
     description: 'Padding above the first line, in pixels',
@@ -296,6 +319,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.padding.bottom',
+    label: 'Padding Bottom',
     valueType: 'number',
     default: 0,
     description: 'Padding below the last line, in pixels',
@@ -305,52 +329,59 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.quickSuggestions',
+    label: 'Quick Suggestions',
     valueType: 'boolean',
     default: true,
     description: 'Show autocomplete suggestions automatically while typing',
-    group: 'editor'
+    group: 'languageServers'
   },
   {
     key: 'editor.suggestOnTriggerCharacters',
+    label: 'Suggest on Trigger Characters',
     valueType: 'boolean',
     default: true,
     description: 'Show suggestions when typing trigger characters such as "."',
-    group: 'editor'
+    group: 'languageServers'
   },
   {
     key: 'editor.acceptSuggestionOnEnter',
+    label: 'Accept Suggestion on Enter',
     valueType: 'boolean',
     default: true,
     description: 'Whether the Enter key accepts the selected suggestion',
-    group: 'editor'
+    group: 'languageServers'
   },
   {
     key: 'editor.tabCompletion',
+    label: 'Tab Completion',
     valueType: 'boolean',
     default: false,
     description: 'Whether the Tab key accepts the selected suggestion instead of indenting',
-    group: 'editor'
+    group: 'languageServers'
   },
   {
     key: 'editor.wordBasedSuggestions',
+    label: 'Word Based Suggestions',
     valueType: 'boolean',
     default: true,
     description: 'Offer word-based (non-semantic) completions from the current document',
-    group: 'editor'
+    group: 'languageServers'
   },
   {
     key: 'editor.hover.enabled',
+    label: 'Hover Tooltips',
     valueType: 'boolean',
     default: true,
     description: 'Show hover tooltips with type information and documentation',
-    group: 'editor'
+    group: 'languageServers'
   },
   {
     key: 'editor.hover.delay',
+    label: 'Hover Delay',
     valueType: 'number',
     default: 300,
     description: 'Delay in milliseconds before the hover tooltip appears',
-    group: 'editor',
+    group: 'languageServers',
     min: 0,
     max: 2000
   },
@@ -358,62 +389,70 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Language servers ─────────────────────────────────────────────────────
   {
     key: 'editor.lsp.enabled',
+    label: 'Language Servers',
     valueType: 'boolean',
     default: true,
     description:
       'Run language servers for supported files, providing completions, diagnostics, hover documentation and go-to-definition',
-    group: 'editor'
+    group: 'languageServers'
   },
   {
     key: 'editor.lsp.diagnostics',
+    label: 'Problems',
     valueType: 'boolean',
     default: true,
     description: 'Underline errors and warnings reported by the language server',
-    group: 'editor'
+    group: 'languageServers'
   },
   {
     key: 'editor.lsp.completions',
+    label: 'Server Completions',
     valueType: 'boolean',
     default: true,
     description: 'Include language-server suggestions in the completion popup',
-    group: 'editor'
+    group: 'languageServers'
   },
   {
     key: 'editor.lsp.hover',
+    label: 'Server Hover Documentation',
     valueType: 'boolean',
     default: true,
     description: 'Ask the language server for type information when hovering a symbol',
-    group: 'editor'
+    group: 'languageServers'
   },
   {
     key: 'editor.lsp.clickToDefinition',
+    label: 'Click to Definition',
     valueType: 'boolean',
     default: true,
     description:
       'Ctrl-click (Cmd-click on macOS) a symbol to jump to its definition, underlining it while the modifier is held',
-    group: 'editor'
+    group: 'languageServers'
   },
   {
     key: 'editor.lsp.syncDelay',
+    label: 'Sync Delay',
     valueType: 'number',
     default: 250,
     description: 'Quiet period in milliseconds before an edit is sent to the language server',
-    group: 'editor',
+    group: 'languageServers',
     min: 0,
     max: 2000
   },
   {
     key: 'editor.lsp.disabled',
+    label: 'Servers',
     valueType: 'string[]',
     default: [],
     description:
       'Server ids whose language server is switched off (e.g. "typescript", "vue", "rust-analyzer") — managed from the Language Servers settings, not edited here',
-    group: 'editor'
+    group: 'languageServers'
   },
 
   // ── Terminal ─────────────────────────────────────────────────────────────
   {
     key: 'terminal.fontFamily',
+    label: 'Font Family',
     valueType: 'string',
     default: 'Menlo, Courier New, monospace',
     description: 'Font stack for the terminal (separate from editor)',
@@ -421,6 +460,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'terminal.fontSize',
+    label: 'Font Size',
     valueType: 'number',
     default: 14,
     description: 'Terminal font size in pixels',
@@ -430,6 +470,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'terminal.defaultShell',
+    label: 'Default Shell',
     valueType: 'string',
     default: 'auto',
     description: 'Shell to use for new terminals (auto detects platform default)',
@@ -438,6 +479,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'terminal.cursorBlink',
+    label: 'Cursor Blink',
     valueType: 'boolean',
     default: true,
     description: 'Blink the terminal cursor',
@@ -445,6 +487,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'terminal.cursorStyle',
+    label: 'Cursor Style',
     valueType: 'string',
     default: 'block',
     description: 'Terminal cursor shape',
@@ -453,6 +496,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'terminal.scrollback',
+    label: 'Scrollback',
     valueType: 'number',
     default: 5000,
     description: 'Maximum number of lines in the terminal scrollback buffer',
@@ -462,6 +506,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'terminal.copyOnSelect',
+    label: 'Copy on Select',
     valueType: 'boolean',
     default: false,
     description: 'Automatically copy selected text to clipboard',
@@ -469,13 +514,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'terminal.rightClickPaste',
+    label: 'Right-Click Paste',
     valueType: 'boolean',
-    default: true,
-    description: 'Paste from clipboard on right-click',
+    default: false,
+    description:
+      'Paste from the clipboard on right-click instead of opening the terminal menu (Shift+right-click still opens it)',
     group: 'terminal'
   },
   {
     key: 'terminal.shiftEnterNewline',
+    label: 'Shift+Enter Newline',
     valueType: 'boolean',
     default: true,
     description:
@@ -484,6 +532,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'terminal.padding',
+    label: 'Padding',
     valueType: 'number',
     default: 4,
     description: 'Padding in pixels around the terminal content',
@@ -493,6 +542,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'terminal.defaultCwd',
+    label: 'Default Directory',
     valueType: 'string',
     default: 'activeRepo',
     description: 'Working directory a new terminal opens in',
@@ -503,223 +553,74 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Appearance ───────────────────────────────────────────────────────────
   {
     key: 'appearance.colorMode',
+    label: 'Color Mode',
     valueType: 'string',
     default: 'dark',
-    description: 'Light, dark, or follow the operating system. Dim and OLED apply in dark only.',
+    description: 'Light, dark, or follow the operating system.',
     group: 'appearance',
     enum: ['system', 'light', 'dark']
   },
   {
-    key: 'appearance.primaryColor',
+    key: 'theme.name',
+    label: 'Theme',
     valueType: 'string',
-    default: 'amber',
-    description: 'Primary accent color (buttons, active states, links)',
+    default: DEFAULT_THEME_ID,
+    description:
+      'The built-in theme the app is colored from. The editor and terminal take their background, cursor and selection from it; syntax and ANSI colors are separate settings.',
     group: 'appearance',
-    enum: [
-      'red',
-      'orange',
-      'amber',
-      'yellow',
-      'lime',
-      'green',
-      'emerald',
-      'teal',
-      'cyan',
-      'sky',
-      'blue',
-      'indigo',
-      'violet',
-      'purple',
-      'fuchsia',
-      'pink',
-      'rose',
-      'slate',
-      'gray',
-      'zinc',
-      'neutral',
-      'stone',
-      'mist',
-      'mauve',
-      'taupe',
-      'olive'
-    ]
+    enum: BUILT_IN_THEMES.map((theme) => theme.id)
   },
   {
-    key: 'appearance.secondaryColor',
+    key: 'theme.darkSurface',
+    label: 'Dark Surfaces',
     valueType: 'string',
-    default: 'sky',
-    description: 'Secondary accent color (alternative actions, badges)',
+    default: 'default',
+    description:
+      'How deep backgrounds sit in dark mode: the theme default, dim (one step deeper) or OLED true black.',
     group: 'appearance',
-    enum: [
-      'red',
-      'orange',
-      'amber',
-      'yellow',
-      'lime',
-      'green',
-      'emerald',
-      'teal',
-      'cyan',
-      'sky',
-      'blue',
-      'indigo',
-      'violet',
-      'purple',
-      'fuchsia',
-      'pink',
-      'rose',
-      'slate',
-      'gray',
-      'zinc',
-      'neutral',
-      'stone',
-      'mist',
-      'mauve',
-      'taupe',
-      'olive'
-    ]
+    enum: [...DARK_SURFACES]
   },
   {
-    key: 'appearance.neutralColor',
-    valueType: 'string',
-    default: 'stone',
-    description: 'Neutral base color (backgrounds, text, borders)',
-    group: 'appearance',
-    enum: [
-      'red',
-      'orange',
-      'amber',
-      'yellow',
-      'lime',
-      'green',
-      'emerald',
-      'teal',
-      'cyan',
-      'sky',
-      'blue',
-      'indigo',
-      'violet',
-      'purple',
-      'fuchsia',
-      'pink',
-      'rose',
-      'slate',
-      'gray',
-      'zinc',
-      'neutral',
-      'stone',
-      'mist',
-      'mauve',
-      'taupe',
-      'olive'
-    ]
-  },
-  {
-    key: 'appearance.uiFont',
-    valueType: 'string',
-    default: '',
-    description: 'Override the default UI font (Nunito Sans) with a custom system font',
-    group: 'appearance'
-  },
-  {
-    key: 'appearance.oledMode',
-    valueType: 'boolean',
-    default: false,
-    description: 'Use true-black backgrounds for OLED displays',
-    group: 'appearance'
-  },
-  {
-    key: 'appearance.dimMode',
-    valueType: 'boolean',
-    default: false,
-    description: 'Deepen all neutral backgrounds one shade (overrides OLED while active)',
+    key: 'theme.overrides',
+    label: 'Theme Overrides',
+    valueType: 'record',
+    default: {},
+    description:
+      'Your changes to individual theme tokens — colors, surfaces, text, fonts, radius, motion.',
     group: 'appearance'
   },
   {
     key: 'appearance.terminalAnsiPalette',
+    label: 'ANSI Palette',
     valueType: 'string',
     default: 'default',
     description: 'Curated ANSI color palette for the terminal',
-    group: 'appearance'
+    group: 'terminal'
   },
   {
     key: 'appearance.uiScale',
+    label: 'UI Scale',
     valueType: 'number',
     default: 1.0,
     description: 'UI zoom level',
     group: 'appearance',
-    enum: ['0.8', '0.9', '1.0', '1.1', '1.2']
+    enum: UI_SCALE_STEPS.map(String)
   },
-  {
-    key: 'appearance.uiFontScale',
-    valueType: 'number',
-    default: 1,
-    description: 'Scale multiplier for UI text sizes (1x = default Tailwind sizes)',
-    group: 'appearance',
-    enum: ['1', '1.1', '1.15', '1.25', '1.5', '2', '3', '4']
-  },
-  {
-    key: 'appearance.uiRadius',
-    valueType: 'number',
-    default: 0.25,
-    description: 'Base border radius in rem (maps to --ui-radius)',
-    group: 'appearance',
-    min: 0,
-    max: 1
-  },
-  // ── Version Control ──────────────────────────────────────────────────────
-  {
-    key: 'git.history.maxCommits',
-    valueType: 'number',
-    default: 200,
-    description: 'Maximum commits loaded in the Git panel history graph',
-    group: 'git',
-    min: 50,
-    max: 1000
-  },
-  {
-    key: 'git.history.scope',
-    valueType: 'string',
-    default: 'all',
-    description: 'Default scope for the Git history graph',
-    group: 'git',
-    enum: ['all', 'current', 'local']
-  },
-  {
-    key: 'git.history.showRemoteRefs',
-    valueType: 'boolean',
-    default: true,
-    description: 'Show origin/* branch decorations in the Git history graph',
-    group: 'git'
-  },
-
   // ── Explorer ────────────────────────────────────────────────────────────
   {
     key: 'explorer.hideIgnoredFiles',
+    label: 'Hide Ignored Files',
     valueType: 'boolean',
     default: false,
     description:
       'Hide git-ignored files and folders from the File Explorer tree instead of dimming them',
-    group: 'explorer'
+    group: 'files'
   },
 
   // ── Preview ─────────────────────────────────────────────────────────────
   {
-    key: 'preview.configs',
-    valueType: 'record',
-    default: [{ name: 'Dev Server', command: 'npm run dev' }],
-    description: 'Named build configurations for the preview dev server',
-    group: 'preview'
-  },
-  {
-    key: 'preview.activeConfig',
-    valueType: 'string',
-    default: 'Dev Server',
-    description: 'Name of the currently active preview build config',
-    group: 'preview'
-  },
-  {
     key: 'preview.captureScreenshots',
+    label: 'Capture Screenshots',
     valueType: 'boolean',
     default: false,
     description: 'Automatically capture element screenshots during inspection',
@@ -727,6 +628,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'preview.autoStartOnProjectOpen',
+    label: 'Auto-Start on Project Open',
     valueType: 'boolean',
     default: false,
     description: 'Automatically start the preview dev server when a project is opened',
@@ -734,6 +636,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'preview.defaultCwd',
+    label: 'Target Folder',
     valueType: 'string',
     default: 'activeRepo',
     description: 'Which folder the preview dev server targets: the active repo or the PM root',
@@ -742,6 +645,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'preview.defaultZoom',
+    label: 'Default Zoom',
     valueType: 'number',
     default: 1,
     description: 'Page zoom new preview sessions start at (1 = 100%)',
@@ -753,105 +657,76 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Context Cards ──────────────────────────────────────────────────────
   {
     key: 'contextCards.maxPinned',
+    label: 'Max Pinned Context Cards',
     valueType: 'number',
     default: 5,
-    description: 'Maximum number of pinned context cards',
-    group: 'contextCards',
+    description:
+      'Maximum number of pinned context cards per conversation; adding one past the limit drops the oldest',
+    group: 'chat',
     min: 1,
     max: 20
   },
   {
     key: 'contextCards.autoDismissOnSend',
+    label: 'Dismiss Context Cards on Send',
     valueType: 'boolean',
     default: true,
     description: 'Automatically dismiss context cards after sending a message',
-    group: 'contextCards'
-  },
-  {
-    key: 'contextCards.defaultPreviewExpanded',
-    valueType: 'boolean',
-    default: false,
-    description: 'Expand the preview pane inside context cards by default',
-    group: 'contextCards'
-  },
-
-  // ── Panel Defaults ─────────────────────────────────────────────────────
-  {
-    key: 'panels.defaultVisible.explorer',
-    valueType: 'boolean',
-    default: true,
-    description: 'Show the File Explorer panel on launch when no saved layout exists',
-    group: 'panels'
-  },
-  {
-    key: 'panels.defaultVisible.terminal',
-    valueType: 'boolean',
-    default: true,
-    description: 'Show the Terminal panel on launch when no saved layout exists',
-    group: 'panels'
-  },
-  {
-    key: 'panels.defaultVisible.agents',
-    valueType: 'boolean',
-    default: false,
-    description: 'Show the Agents panel on launch when no saved layout exists',
-    group: 'panels'
-  },
-  {
-    key: 'panels.defaultVisible.git',
-    valueType: 'boolean',
-    default: false,
-    description: 'Show the Git panel on launch when no saved layout exists',
-    group: 'panels'
-  },
-  {
-    key: 'panels.defaultVisible.editor',
-    valueType: 'boolean',
-    default: false,
-    description: 'Show the Editor panel on launch when no saved layout exists',
-    group: 'panels'
-  },
-  {
-    key: 'panels.defaultVisible.markdown',
-    valueType: 'boolean',
-    default: false,
-    description: 'Show the Markdown panel on launch when no saved layout exists',
-    group: 'panels'
-  },
-  {
-    key: 'panels.defaultVisible.preview',
-    valueType: 'boolean',
-    default: false,
-    description: 'Show the Preview panel on launch when no saved layout exists',
-    group: 'panels'
+    group: 'chat'
   },
 
   // ── Media Panel (rich controls — WS9-8) ─────────────────────────────────
   {
     key: 'media.waveformResolution',
+    label: 'Waveform Detail',
     valueType: 'number',
     default: 96,
     description:
       'Number of bars drawn in the Media panel audio waveform — higher is more detailed but heavier to render',
-    group: 'panels',
+    group: 'files',
     min: 24,
     max: 256,
     step: 1
   },
   {
     key: 'media.defaultPlaybackSpeed',
+    label: 'Default Playback Speed',
     valueType: 'number',
     default: 1,
     description: 'Playback speed audio and video start at in the Media panel',
-    group: 'panels',
+    group: 'files',
     min: 0.5,
     max: 2,
     step: 0.25
   },
 
+  // ── History Panel (commit graph — WS19-17) ──────────────────────────────
+  {
+    key: 'git.history.scope',
+    label: 'History Scope',
+    valueType: 'string',
+    default: 'all',
+    description:
+      'Which refs the History panel graph walks: every ref, local branches and tags, or only the checked-out branch',
+    group: 'files',
+    enum: ['all', 'local', 'current']
+  },
+  {
+    key: 'git.history.maxCommits',
+    label: 'History Commit Limit',
+    valueType: 'number',
+    default: 500,
+    description: 'Most commits the History panel loads, newest first',
+    group: 'files',
+    min: 50,
+    max: 5000,
+    step: 50
+  },
+
   // ── Shortcuts (placeholder — WS-D) ──────────────────────────────────────
   {
     key: 'shortcuts',
+    label: 'Keyboard Shortcuts',
     valueType: 'record',
     default: {},
     description: 'User shortcut overrides keyed by action ID',
@@ -861,6 +736,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Layout ───────────────────────────────────────────────────────────────────
   {
     key: 'layout.activePreset',
+    label: 'Layout Preset',
     valueType: 'string',
     default: 'Orchestration',
     description: 'Active layout preset name (built-in or custom)',
@@ -868,6 +744,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'layout.defaultMode',
+    label: 'Default Mode',
     valueType: 'string',
     default: 'chat',
     description:
@@ -877,36 +754,36 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'layout.customLayouts',
+    label: 'Custom Layouts (Chat Mode)',
     valueType: 'record',
     default: {},
     description: 'User-saved custom layout snapshots keyed by name (Chat Mode)',
-    group: 'layout'
+    group: 'layout',
+    hidden: true
   },
   {
     key: 'layout.editorCustomLayouts',
+    label: 'Custom Layouts (Editor Mode)',
     valueType: 'record',
     default: {},
     description: 'User-saved custom layout snapshots keyed by name (Editor Mode)',
-    group: 'layout'
-  },
-  {
-    key: 'layout.rememberPerProject',
-    valueType: 'boolean',
-    default: true,
-    description: 'Remember the active layout preset separately for each project',
-    group: 'layout'
+    group: 'layout',
+    hidden: true
   },
   {
     key: 'layout.popoutBounds',
+    label: 'Popout Window Bounds',
     valueType: 'record',
     default: {},
     description: 'Saved popout window positions and sizes keyed by panel ID',
-    group: 'layout'
+    group: 'layout',
+    hidden: true
   },
 
   // ── Chat ─────────────────────────────────────────────────────────────────────
   {
     key: 'chat.defaultModel',
+    label: 'Fallback Agent',
     valueType: 'string',
     default: 'claude-sonnet',
     description: 'Default agent used when opening a new chat session',
@@ -914,6 +791,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'chat.defaultCwd',
+    label: 'Default Directory',
     valueType: 'string',
     default: 'activeRepo',
     description: 'Working directory a new conversation pins at creation',
@@ -921,21 +799,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['activeRepo', 'pmRoot']
   },
   {
-    key: 'chat.showThinkingBlocks',
-    valueType: 'boolean',
-    default: true,
-    description: 'Show agent thinking / reasoning blocks in the chat transcript',
-    group: 'chat'
-  },
-  {
     key: 'chat.giphyApiKey',
+    label: 'GIPHY API Key',
     valueType: 'string',
     default: '',
-    description: 'Optional GIPHY API key used for transcript-only gag GIF search',
-    group: 'chat'
+    description:
+      'GIPHY API key for the chat gag-GIF search. Stored encrypted via the OS keyring when available; never shown back in the UI.',
+    group: 'providers',
+    secret: true
   },
   {
     key: 'chat.freshMode',
+    label: 'Default Fresh Mode',
     valueType: 'boolean',
     default: false,
     description:
@@ -943,7 +818,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'chat'
   },
   {
+    key: 'chat.hud.providerUsage',
+    label: 'Show Plan Usage',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Show the active provider's session usage as one bar next to the context bar. Click it for weekly and per-model limits and credits. Polls the provider only while you are chatting with it.",
+    group: 'chat'
+  },
+  {
     key: 'chat.maxConversations',
+    label: 'Max Conversations',
     valueType: 'number',
     default: 50,
     description: 'Maximum conversations retained in the sidebar (oldest pruned first)',
@@ -953,6 +838,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'chat.messageWindowSize',
+    label: 'Message Window Size',
     valueType: 'number',
     default: 50,
     description:
@@ -963,6 +849,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'chat.warnOnAgentSwitch',
+    label: 'Warn on Agent Switch',
     valueType: 'boolean',
     default: true,
     description: 'Show a warning when switching agents would break an active resume session',
@@ -970,24 +857,27 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'chat.claudeStreamInput',
+    label: 'Stream Input (Experimental)',
     valueType: 'boolean',
     default: false,
     description:
       'Pass prompts to Claude Code via --input-format stream-json (experimental — keep off until billing P0 is confirmed)',
-    group: 'chat'
+    group: 'agents'
   },
   {
     key: 'chat.claudeSessionIdleTimeoutMinutes',
+    label: 'Session Idle Timeout (minutes)',
     valueType: 'number',
     default: 30,
     description:
       'Minutes of inactivity before a Claude session is considered idle and a new session ID is issued on the next send',
-    group: 'chat',
+    group: 'agents',
     min: 1,
     max: 480
   },
   {
     key: 'chat.permissionMode',
+    label: 'Default Permission Mode (Claude)',
     valueType: 'string',
     default: 'default',
     description:
@@ -997,6 +887,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'chat.lastComposerSelection',
+    label: 'New Chats Start With',
     valueType: 'record',
     default: { agentId: '', effort: '' },
     description:
@@ -1005,6 +896,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'chat.densityMode',
+    label: 'Chat Density',
     valueType: 'string',
     default: 'default',
     description:
@@ -1014,6 +906,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'chat.queue.autoSend',
+    label: 'Auto-Send Queued Messages',
     valueType: 'boolean',
     default: true,
     description:
@@ -1022,6 +915,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'chat.subagents.expandByDefault',
+    label: 'Expand Subagents by Default',
     valueType: 'boolean',
     default: false,
     description:
@@ -1030,6 +924,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'chat.tools.autoExpandMode',
+    label: 'Tool Call Expansion',
     valueType: 'string',
     default: 'active-only',
     description:
@@ -1039,6 +934,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'chat.tools.maxVisibleCalls',
+    label: 'Max Visible Tool Calls',
     valueType: 'number',
     default: 4,
     description:
@@ -1049,135 +945,144 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Chat — Artifacts ────────────────────────────────────────────────────────
   {
     key: 'artifacts.enabled',
+    label: 'Artifacts',
     valueType: 'boolean',
     default: true,
     description:
       'Let agents publish self-contained documents (HTML, SVG, Markdown, Mermaid) into the git-tracked `.kleron/artifacts/` store and open them in the Artifact panel',
-    group: 'chat'
+    group: 'artifacts'
   },
   {
     key: 'artifacts.networkAllowlist',
+    label: 'Network Allowlist',
     valueType: 'string[]',
     default: [...DEFAULT_ARTIFACT_NETWORK_ALLOWLIST],
     description:
       'Hosts an HTML artifact is allowed to load scripts, styles and fonts from. Everything else is cancelled; `file://` and localhost stay blocked whatever is listed here',
-    group: 'chat'
+    group: 'artifacts'
   },
   {
     key: 'artifacts.refineExecutor',
+    label: 'Refine Artifacts With',
     valueType: 'string',
     default: 'local-agent',
     description:
       'Where the artifact panel\'s "Refine with…" action runs by default — a local CLI agent, a cheap local delegate model, or Claude / Codex cloud. Each run still lets you pick something else',
-    group: 'chat'
+    group: 'artifacts'
   },
   {
     key: 'artifacts.refineAgent',
+    label: 'Refine Model',
     valueType: 'string',
     default: '',
     description:
       "Model the default refine executor uses. Blank means that executor's own default (the Claude CLI default, or the Delegator's default delegate)",
-    group: 'chat'
+    group: 'artifacts'
   },
 
   // ── Chat — Speech (TTS/STT) ─────────────────────────────────────────────────
   {
     key: 'chat.speech.enabled',
+    label: 'Enable Voice',
     valueType: 'boolean',
     default: false,
     description: 'Master toggle — all chat speech (voice in/out) features are disabled when off',
-    group: 'chat'
+    group: 'voice'
   },
   {
     key: 'chat.speech.tts.enabled',
+    label: 'Read Messages Aloud',
     valueType: 'boolean',
     default: false,
     description: 'Enable reading assistant messages aloud (Speak/Stop on each message)',
-    group: 'chat'
+    group: 'voice'
   },
   {
     key: 'chat.speech.tts.provider',
+    label: 'Voice Engine',
     valueType: 'string',
     default: 'piper',
     description:
       'Text-to-speech engine — Piper (bundled, offline, uniform across platforms) or System (OS Web Speech voices, quality varies by platform)',
-    group: 'chat',
+    group: 'voice',
     enum: ['system', 'piper']
   },
   {
     key: 'chat.speech.tts.voice',
+    label: 'Speaking Voice',
     valueType: 'string',
     default: '',
     description: 'Selected voice id (provider-native). Empty uses the provider default.',
-    group: 'chat'
+    group: 'voice'
   },
   {
     key: 'chat.speech.tts.rate',
+    label: 'Speaking Rate',
     valueType: 'number',
     default: 1.0,
     description: 'Speech playback rate (0.5 = slower, 2.0 = faster)',
-    group: 'chat',
+    group: 'voice',
     min: 0.5,
     max: 2
   },
   {
-    key: 'chat.speech.tts.autoSpeak',
-    valueType: 'boolean',
-    default: false,
-    description: 'Automatically speak new assistant messages as they complete',
-    group: 'chat'
-  },
-  {
     key: 'chat.speech.stt.enabled',
+    label: 'Dictate Prompts',
     valueType: 'boolean',
     default: false,
     description: 'Enable dictating chat prompts with a mic button (speech-to-text)',
-    group: 'chat'
+    group: 'voice'
   },
   {
     key: 'chat.speech.stt.provider',
+    label: 'Recognition Engine',
     valueType: 'string',
     default: 'whisper',
     description:
       'Speech-to-text engine — Whisper (bundled, offline, uniform across platforms; downloads a model on first use) or System (browser SpeechRecognition, may use a network service)',
-    group: 'chat',
+    group: 'voice',
     enum: ['system', 'whisper']
   },
   {
     key: 'chat.speech.stt.language',
+    label: 'Spoken Language',
     valueType: 'string',
     default: 'auto',
     description: "Spoken language for transcription — 'auto' to detect, or a code like 'en'",
-    group: 'chat'
+    group: 'voice'
   },
   {
     key: 'chat.speech.stt.model',
+    label: 'Whisper Model',
     valueType: 'string',
     default: 'base',
     description:
       'Whisper model — larger is more accurate but slower and bigger to download (tiny ~78 MB → small ~488 MB)',
-    group: 'chat',
+    group: 'voice',
     enum: ['tiny', 'tiny.en', 'base', 'base.en', 'small', 'small.en']
   },
   {
     key: 'chat.speech.stt.binaryPath',
+    label: 'Custom whisper-cli Path',
     valueType: 'string',
     default: '',
     description: 'Path to a custom whisper-cli binary. Empty uses the bundled one.',
-    group: 'chat'
+    group: 'voice'
   },
   {
     key: 'chat.speech.stt.modelPath',
+    label: 'Custom Whisper Model Path',
     valueType: 'string',
     default: '',
     description:
       'Path to a custom GGML model file. Empty downloads and manages the selected model automatically.',
-    group: 'chat'
+    group: 'voice'
   },
 
   // ── Dependencies / feature gating ────────────────────────────────────────
   {
     key: 'dependencies.gatingEnabled',
+    label: 'Disable Options for Missing Tools',
     valueType: 'boolean',
     default: true,
     description:
@@ -1188,58 +1093,65 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Agents — Kleron MCP bridge ───────────────────────────────────────────
   {
     key: 'agents.mcp.enabled',
+    label: 'Agent Bridge (MCP)',
     valueType: 'boolean',
     default: true,
     description:
       "Attach Kleron's internal MCP server to agent CLI sessions — enables parity tools (kleron_ask_user, task checklist) and app tools for non-Claude agents",
-    group: 'ai'
+    group: 'bridge'
   },
   {
     key: 'agents.mcp.interactionTimeoutMinutes',
+    label: 'Interaction Timeout (minutes)',
     valueType: 'number',
     default: 30,
     min: 1,
     max: 240,
     description:
       'Minutes a blocking agent question (kleron_ask_user, plan approval) waits for a user response before failing',
-    group: 'ai'
+    group: 'bridge'
   },
   {
     key: 'agents.mcp.interactionAckSeconds',
+    label: 'Tool-Call Hold (seconds)',
     valueType: 'number',
     default: 45,
     min: 5,
     max: 55,
     description:
       "Seconds a question holds the agent's tool call open before releasing it. Agent CLIs abandon an MCP tool call after 60s, so this must stay below that — the card stays live either way and your answer is delivered as a follow-up message",
-    group: 'ai'
+    group: 'bridge'
   },
   {
     key: 'agents.mcp.strictClaudeConfig',
+    label: 'Strict MCP Config',
     valueType: 'boolean',
     default: false,
     description:
       "Pass --strict-mcp-config to Claude sessions so only Kleron's MCP server loads, ignoring user/project MCP configs (hermetic runs)",
-    group: 'ai'
+    group: 'agents'
   },
   {
     key: 'agents.planFlow.enabled',
+    label: 'Plan Mode for Non-Claude Agents',
     valueType: 'boolean',
     default: true,
     description:
       'Generalize plan mode to non-Claude agents (Codex) — prompt-enforced read-only planning plus a blocking plan-approval card via kleron_propose_plan',
-    group: 'ai'
+    group: 'agents'
   },
   {
     key: 'agents.showBackgroundTasks',
+    label: 'Show Background Tasks',
     valueType: 'boolean',
     default: true,
     description:
       "Show a live list of an agent's in-flight background tasks (run_in_background Bash, sub-agents) on its Agents-panel run card",
-    group: 'ai'
+    group: 'agents'
   },
   {
     key: 'agents.httpAgentic.temperature',
+    label: 'Temperature',
     valueType: 'number',
     default: 0.3,
     min: 0,
@@ -1247,258 +1159,261 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 0.1,
     description:
       'Sampling temperature for the local chat agent (Ollama/OpenRouter/Kimi tool loop). Lower = more focused and deterministic tool use; raise for more varied prose. Does not affect Insights/tab-naming/commit features.',
-    group: 'ai'
+    group: 'agents'
   },
   {
     key: 'agents.delegator.enabled',
+    label: 'Enable Delegator',
     valueType: 'boolean',
     default: false,
     description:
       'Expose the Delegator tools (kleron_delegate / _await / _status) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency.',
-    group: 'ai'
+    group: 'delegation'
   },
   {
     key: 'agents.delegator.defaultDelegate',
+    label: 'Default Delegate Model',
     valueType: 'string',
     default: '',
     description:
       'Default delegate model as a brand-qualified id, e.g. "ollama:qwen3:8b" or "claude:haiku". Used when a kleron_delegate call omits an explicit model. Leave blank to require a per-call model.',
-    group: 'ai'
+    group: 'delegation'
   },
   {
     key: 'agents.delegator.assertiveness',
+    label: 'Claude Steer Strength',
     valueType: 'string',
     default: 'insist',
     description:
       'How hard to steer a Claude orchestrator toward the delegate tools (Claude weights a system-prompt instruction far more than a tool description, so this is the real lever). Suggest = expose tools only; Encourage = soft "prefer delegating"; Insist = imperative "you MUST delegate read-and-digest work"; Force = imperative AND disables Claude\'s native subagent (Task) tool so delegation is the only offload path. Only affects Claude sessions with the delegator enabled.',
-    group: 'ai'
+    group: 'delegation'
   },
   {
     key: 'agents.delegator.allowBash',
+    label: 'Allow Shell Commands',
     valueType: 'boolean',
     default: false,
     description:
       "Let delegates run shell commands via the `bash` tool (or Cascade's native `run_command` for Antigravity delegates). Off → every command is refused with an explanatory message. On → commands are still governed by the delegate command policy: only the allowlist below, one plain command per call, no shell operators, no paths outside the project, and never git, rm, curl, interpreters or package installs. Delegates can always read, create and edit files, confined to the project root.",
-    group: 'ai'
+    group: 'delegation'
   },
   {
     key: 'agents.delegator.commandAllowlist',
+    label: 'Allowed Shell Commands',
     valueType: 'string[]',
     default: [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST],
     description:
       'Commands a delegate shell may run, matched as a prefix at a token boundary (e.g. "npx vitest run" allows "npx vitest run src/foo.test.ts"). Tune this to your risk tolerance: add scripts delegates should be able to run, or remove the ones that rewrite files ("npm run format", "npx prettier --write"). The hard denials (git, gh, rm, curl, wget, node, python, shells, npm install and friends), the no-shell-operator rule and the in-project-path rule still apply on top of anything listed here, because they are what stop an allowlisted command from doing more than it says. An empty list allows nothing.',
-    group: 'ai'
+    group: 'delegation'
   },
   {
     key: 'agents.delegator.router.enabled',
+    label: 'Smart Routing',
     valueType: 'boolean',
     default: false,
     description:
       'Smart routing: when a kleron_delegate call omits `model`, profile the task and pick a delegate from the tier ladder. Explicit model ids are never rerouted. Off → the default delegate is used, as before.',
-    group: 'ai'
+    group: 'routing'
   },
   {
-    key: 'agents.delegator.router.ladder',
+    key: 'agents.delegator.router.profiles',
+    label: 'Routing Profiles',
     valueType: 'record',
-    default: { local: [], cheap: [], standard: [], strong: [] },
+    default: defaultRoutingProfiles(),
     description:
-      'Ordered delegate ids per tier (local, cheap, standard, strong), e.g. { "local": ["ollama:qwen3:8b"], "cheap": ["claude:haiku"] }. The router takes the first runnable, capable model in the chosen tier. `local` may only hold ollama:* ids.',
-    group: 'ai'
+      'Named routing profiles keyed by id. Each has a name, a description agents read to choose it, a tier ladder (ordered delegate ids per tier: local, cheap, standard, strong; `local` may only hold ollama:* ids) and its own confidence threshold, prefer-local, peer cap and escalate-on-failure settings.',
+    group: 'routing'
   },
   {
-    key: 'agents.delegator.router.confidenceThreshold',
-    valueType: 'number',
-    default: DEFAULT_ROUTER_CONFIDENCE_THRESHOLD,
-    min: 0,
-    max: 1,
-    step: 0.05,
+    key: 'agents.delegator.router.activeProfile',
+    label: 'Default Profile',
+    valueType: 'string',
+    default: DEFAULT_ROUTING_PROFILE_ID,
     description:
-      'When the task profile is less confident than this, the router moves the task up one tier to be safe.',
-    group: 'ai'
-  },
-  {
-    key: 'agents.delegator.router.preferLocal',
-    valueType: 'boolean',
-    default: true,
-    description:
-      'Send local- or cheap-tier tasks to a local (Ollama) model whenever one in the ladder can take them.',
-    group: 'ai'
-  },
-  {
-    key: 'agents.delegator.router.peerCap',
-    valueType: 'boolean',
-    default: true,
-    description:
-      'Keep auto-routed delegates at least one tier below the calling agent, so a Sonnet orchestrator never auto-delegates to another Sonnet-class model. A maxTier hint on the call lifts it.',
-    group: 'ai'
-  },
-  {
-    key: 'agents.delegator.router.escalateOnFailure',
-    valueType: 'boolean',
-    default: true,
-    description:
-      'When an auto-routed delegate fails or times out, rerun it once on the next model up the ladder (within the same tier limits) before reporting the failure.',
-    group: 'ai'
+      'The routing profile a kleron_delegate call uses when it does not name one with `profile`.',
+    group: 'routing'
   },
   {
     key: 'agents.delegator.router.sessionBudgetUsd',
+    label: 'Session Budget (USD)',
     valueType: 'number',
     default: 0,
     min: 0,
     step: 0.5,
     description:
       'Once delegates in one conversation have cost this much (USD), auto-routing only picks local or cheap models. Explicit model ids still run. 0 = no limit.',
-    group: 'ai'
+    group: 'routing'
   },
   {
     key: 'agents.delegator.router.dailyBudgetUsd',
+    label: 'Daily Budget (USD)',
     valueType: 'number',
     default: 0,
     min: 0,
     step: 0.5,
     description:
       'Once delegates across all projects have cost this much (USD) today, auto-routing only picks local or cheap models until local midnight. Explicit model ids still run. 0 = no limit.',
-    group: 'ai'
+    group: 'routing'
   },
   {
     key: 'agents.delegator.router.exposePreviewTool',
+    label: 'Route Preview Tool',
     valueType: 'boolean',
     default: false,
     description:
       'Give agents the kleron_delegate_route tool, which shows the model the router would pick for a task without running it. For debugging a ladder. Applies to new agent sessions.',
-    group: 'ai'
+    group: 'routing'
   },
   {
     key: 'agents.preview.control',
+    label: 'Let Agents Drive the Preview',
     valueType: 'boolean',
     default: true,
     description:
       'Let agents observe and drive the live preview — navigate it (within your dev-server origin only), screenshot it, and read its console and network. First use each session asks approval; the grant is shown while active and revocable. Off → the preview tools are not advertised to agents at all.',
-    group: 'ai'
+    group: 'bridge'
   },
   {
     key: 'agents.preview.allowEvaluate',
+    label: 'Allow Preview Evaluate',
     valueType: 'boolean',
     default: false,
     description:
       'Let agents run arbitrary JavaScript in the live preview page via kleron_preview_evaluate. Triple-gated: this must be on, "Let Agents Drive the Preview" must be on, and each session still asks a separate approval before the first evaluate. Off → the evaluate tool is not advertised at all. Leave off unless you need it — it is the most powerful preview capability.',
-    group: 'ai'
+    group: 'bridge'
   },
   {
     key: 'agents.preview.allowInput',
+    label: 'Allow Preview Input',
     valueType: 'boolean',
     default: false,
     description:
       'Let agents click and type in the live preview via kleron_preview_click / _type — enough to open a modal, fill a form, or reach a state only interaction can produce. Triple-gated: this must be on, "Let Agents Drive the Preview" must be on, and each session asks its own separate approval before the first input (an observe grant never authorizes input). Off → the input tools are not advertised at all. Input mutates your running app and can hit real APIs — leave off unless you need it.',
-    group: 'ai'
+    group: 'bridge'
   },
   {
     key: 'agents.mcp.alwaysAllow',
+    label: 'Always-Allowed Tools',
     valueType: 'record',
     default: [],
     description:
-      'Kleron domain tools (e.g. kleron_preview_start) auto-approved without a permission card. Managed via the "always allow" prompt action; clear from the command palette',
-    group: 'ai'
+      'Kleron domain tools (e.g. kleron_preview_start) auto-approved without a permission card. Added from the "always allow" action on a permission prompt; remove one to be asked again',
+    group: 'bridge'
   },
   {
     key: 'chat.codexMultiTurn',
+    label: 'Resume Sessions (Codex, Cursor)',
     valueType: 'boolean',
     default: true,
     description:
       'Keep multi-turn context for Codex and Cursor agents via session resume (off → each message is an independent one-shot run)',
-    group: 'ai'
+    group: 'agents'
   },
 
   // ── Project Management — Kanban ───────────────────────────────────────────
   {
     key: 'kanban.enabled',
+    label: 'Kanban Board',
     valueType: 'boolean',
     default: true,
     description:
       'Expose the git-tracked `.kleron/` kanban store and its kleron_kanban_* agent tools (create, move, query cards)',
-    group: 'projectManagement'
+    group: 'kanban'
   },
   {
     key: 'kanban.autoInitBoard',
+    label: 'Auto-Initialize Board',
     valueType: 'boolean',
     default: false,
     description:
       'Create `.kleron/board.json` automatically when a project without one is opened (off → the board is created on first card write or from the palette)',
-    group: 'projectManagement'
+    group: 'kanban'
   },
   {
     key: 'kanban.showTriageSection',
+    label: 'Show Triage Section',
     valueType: 'boolean',
     default: true,
     description:
       'Show the triage section in the Kanban panel — cards whose status is "triage" appear in a collapsible section above the board',
-    group: 'projectManagement'
+    group: 'kanban'
   },
   {
     key: 'kanban.confirmCardDelete',
+    label: 'Confirm Card Delete',
     valueType: 'boolean',
     default: true,
     description: 'Show a confirmation dialog before permanently deleting a kanban card',
-    group: 'projectManagement'
+    group: 'kanban'
   },
   {
     key: 'kanban.autoDoneOnMerge',
+    label: 'Auto-Done on Merge',
     valueType: 'boolean',
     default: true,
     description:
       'When a worktree bound to a card is merged, move that card to the "done" column automatically',
-    group: 'projectManagement'
+    group: 'kanban'
   },
   {
     key: 'kanban.moveToInProgressOnKickoff',
+    label: 'Move to In-Progress on Kickoff',
     valueType: 'boolean',
     default: true,
     description:
       'Move a card to the "in-progress" column automatically when its agent is kicked off',
-    group: 'projectManagement'
+    group: 'kanban'
   },
   {
     key: 'kanban.swarmConcurrency',
+    label: 'Swarm Concurrency',
     valueType: 'number',
     default: 3,
     description: 'Maximum number of To Do cards the Fire To-Do swarm dispatch queue runs at once',
-    group: 'projectManagement',
+    group: 'kanban',
     min: 1,
     max: 10
   },
   {
     key: 'kanban.cardDensity',
+    label: 'Card Density',
     valueType: 'string',
     default: 'comfortable',
     description:
       'How much information each board card surfaces — compact (title only), comfortable (labels + key meta), or detailed (adds a body excerpt and dependency chips)',
-    group: 'projectManagement',
+    group: 'kanban',
     enum: ['compact', 'comfortable', 'detailed']
   },
   {
     key: 'kanban.hiddenColumns',
+    label: 'Hidden Columns',
     valueType: 'string[]',
     default: [],
     description:
       'Column IDs hidden from the board view — toggled from the Kanban toolbar Columns menu, not edited here',
-    group: 'projectManagement'
+    group: 'kanban',
+    hidden: true
   },
   {
     key: 'kanban.viewMode',
+    label: 'View Mode',
     valueType: 'string',
     default: 'board',
     description:
       'Active Kanban layout — board (columns) or streams (a collapsible table per workstream) — switched from the toolbar toggle, not edited here',
-    group: 'projectManagement',
+    group: 'kanban',
+    hidden: true,
     enum: ['board', 'streams']
   },
   {
     key: 'kanban.sidePanelWidth',
+    label: 'Side Panel Width',
     valueType: 'number',
     default: 380,
     description:
       'Width in pixels of the Kanban side panel (card editor / workstream manager) — set by dragging the panel resize handle, not edited here',
-    group: 'projectManagement',
+    group: 'kanban',
+    hidden: true,
     min: 360,
     max: 1200
   },
@@ -1506,185 +1421,212 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Project Management — Wiki ─────────────────────────────────────────────
   {
     key: 'wiki.enabled',
+    label: 'Wiki',
     valueType: 'boolean',
     default: true,
     description:
       'Enable the git-tracked `.kleron/wiki/` vault and its kleron_wiki_* agent tools (read, search, create, update docs)',
-    group: 'projectManagement'
+    group: 'wiki'
   },
   {
     key: 'wiki.autoCreateVault',
+    label: 'Auto-Create Vault',
     valueType: 'boolean',
     default: false,
     description:
       'Create `.kleron/wiki/` automatically when a project without one is opened (off → vault is created on first doc write)',
-    group: 'projectManagement'
+    group: 'wiki'
   },
   {
     key: 'wiki.kickoffLinkExpansionLimit',
+    label: 'Kickoff Expansion Limit',
     valueType: 'number',
     default: 8192,
     description:
       'Maximum characters to inline from each resolved wiki doc when assembling a card kickoff payload (~8k default; total cap is 32k across all expanded links)',
-    group: 'projectManagement'
+    group: 'wiki'
   },
   {
     key: 'wiki.defaultMode',
+    label: 'Default View Mode',
     valueType: 'string',
     default: 'read',
     description:
       'View mode a wiki doc opens in by default — read (polished reader) or edit (in-panel editor)',
-    group: 'projectManagement',
+    group: 'wiki',
     enum: ['read', 'edit']
   },
   {
     key: 'wiki.showToc',
+    label: 'Show Table of Contents',
     valueType: 'boolean',
     default: true,
     description: 'Show the table-of-contents rail alongside the wiki read view',
-    group: 'projectManagement'
+    group: 'wiki'
   },
   {
     key: 'wiki.showMeta',
+    label: 'Show Metadata',
     valueType: 'boolean',
     default: false,
     description:
       'Show the frontmatter metadata rail (key/value properties) alongside the wiki read view',
-    group: 'projectManagement'
+    group: 'wiki'
   },
   {
     key: 'wiki.showBacklinks',
+    label: 'Show Backlinks',
     valueType: 'boolean',
     default: true,
     description: 'Show the backlinks footer (docs/cards that link here) in the wiki read view',
-    group: 'projectManagement'
+    group: 'wiki'
   },
 
   // ── Project Management — Workstreams ──────────────────────────────────────
   {
     key: 'workstreams.enabled',
+    label: 'Workstreams',
     valueType: 'boolean',
     default: false,
     description:
       'Enable workstreams — higher-order grouping buckets (JIRA Epic/Story style) that give each card a stable, human-readable tag (e.g. WA-12) and an optional Streams view',
-    group: 'projectManagement'
+    group: 'kanban'
   },
   {
     key: 'workstreams.typeName',
+    label: 'Type Name',
     valueType: 'string',
     default: 'Workstream',
     description:
       'Display noun for a workstream throughout the UI (e.g. Workstream, Phase, Epic, Track)',
-    group: 'projectManagement'
+    group: 'kanban'
   },
   {
     key: 'workstreams.typeInitial',
+    label: 'Tag Prefix',
     valueType: 'string',
     default: 'W',
     description:
       'Tag prefix prepended to each workstream\'s generated suffix (e.g. "W" yields WA, WB; "E" yields E1, E2)',
-    group: 'projectManagement'
+    group: 'kanban'
   },
   {
     key: 'workstreams.numberingModel',
+    label: 'Numbering Model',
     valueType: 'string',
     default: 'alpha',
     description:
       "How a workstream's tag suffix is generated — alpha (bijective base-26: WA, WB … WAA), integer (W1, W2), or decimal (auto major + manual minor like W2.4)",
-    group: 'projectManagement',
+    group: 'kanban',
     enum: ['alpha', 'integer', 'decimal']
   },
   {
     key: 'workstreams.forceAssignment',
+    label: 'Require Assignment',
     valueType: 'boolean',
     default: false,
     description:
       'Require every card to be assigned to a workstream — new cards prompt for one and agents are blocked from creating unassigned cards',
-    group: 'projectManagement'
+    group: 'kanban'
   },
   {
     key: 'workstreams.allowProjectOverride',
+    label: 'Allow Project Override',
     valueType: 'boolean',
     default: true,
     description:
       'Allow individual projects to override these global workstream defaults (type name, tag prefix, numbering model, force assignment) via their .kleron/workstreams.json',
-    group: 'projectManagement'
+    group: 'kanban'
   },
   {
     key: 'workstreams.streamsColumns',
+    label: 'Streams Columns',
     valueType: 'record',
     default: {},
     description:
       'Per-column visibility for the Streams view table, keyed by column id — managed from the Streams view toolbar, not edited here',
-    group: 'projectManagement'
+    group: 'kanban',
+    hidden: true
   },
   {
     key: 'workstreams.streamsSort',
+    label: 'Streams Sort',
     valueType: 'record',
     default: {},
     description:
       'Active sort (column id + direction) for the Streams view tables — managed from the column headers, not edited here',
-    group: 'projectManagement'
+    group: 'kanban',
+    hidden: true
   },
   {
     key: 'workstreams.streamsPinning',
+    label: 'Streams Pinned Columns',
     valueType: 'record',
     default: {},
     description:
       'Pinned columns (left/right) for the Streams view tables — managed from the column headers, not edited here',
-    group: 'projectManagement'
+    group: 'kanban',
+    hidden: true
   },
   {
     key: 'workstreams.streamsCollapsed',
+    label: 'Collapsed Streams',
     valueType: 'string[]',
     default: [],
     description:
       'Collapsed workstream group keys in the Streams view — managed from the stream headers and the collapse-all toolbar button, not edited here',
-    group: 'projectManagement'
+    group: 'kanban',
+    hidden: true
   },
 
   // ── Project Management — Archive (.arch/ soft-delete) ─────────────────────
   {
     key: 'archive.wiki',
+    label: 'Archive Deleted Docs',
     valueType: 'boolean',
     default: true,
     description:
       'Soft-delete wiki docs into a `.kleron/wiki/.arch/` folder instead of removing them permanently (a passive filesystem safety net; no restore UI)',
-    group: 'projectManagement'
+    group: 'wiki'
   },
   {
     key: 'archive.kanban',
+    label: 'Archive Deleted Cards',
     valueType: 'boolean',
     default: true,
     description:
       'Soft-delete kanban cards into a `.kleron/board/.arch/` folder instead of removing them permanently (a passive filesystem safety net; no restore UI)',
-    group: 'projectManagement'
+    group: 'kanban'
   },
 
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {
     key: 'ollama.baseUrl',
+    label: 'Ollama Base URL',
     valueType: 'string',
     default: 'http://localhost:11434',
     description: 'Base URL for the Ollama API',
-    group: 'ai'
+    group: 'ollama'
   },
   {
     key: 'ollama.model',
+    label: 'Default Model',
     valueType: 'string',
     default: 'llama3.2',
     description: 'Default Ollama model for all features',
-    group: 'ai'
+    group: 'ollama'
   },
   {
     key: 'ollama.models',
+    label: 'Per-Feature Model Overrides',
     valueType: 'record',
     default: {},
     description: 'Per-feature model overrides (insights, tabNaming, commitDraft)',
-    group: 'ai'
+    group: 'ollama'
   },
   {
     key: 'ollama.numCtx',
+    label: 'Ollama Context Window (num_ctx)',
     valueType: 'number',
     default: 8192,
     min: 2048,
@@ -1692,81 +1634,91 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 1024,
     description:
       'Context window (num_ctx) for the local chat agent loop. The model default is often only 4096 — too small once the tool catalog, system prompt, and a few turns of history stack up, which truncates earlier turns and makes the agent "forget" mid-conversation. Larger windows use more memory.',
-    group: 'ai'
+    group: 'agents'
   },
   {
     key: 'openrouter.apiKey',
+    label: 'API Key',
     valueType: 'string',
     default: '',
     description:
       'OpenRouter API key. Stored encrypted via the OS keyring when available; never shown back in the UI.',
-    group: 'ai',
+    group: 'providers',
     secret: true
   },
   {
     key: 'openrouter.baseUrl',
+    label: 'Base URL',
     valueType: 'string',
     default: 'https://openrouter.ai/api/v1',
     description: 'OpenRouter API base URL',
-    group: 'ai'
+    group: 'providers'
   },
   {
     key: 'openrouter.referer',
+    label: 'HTTP-Referer',
     valueType: 'string',
     default: '',
     description:
       'Optional HTTP-Referer sent with OpenRouter requests for app attribution (e.g. https://kleron.app)',
-    group: 'ai'
+    group: 'providers'
   },
   {
     key: 'openrouter.title',
+    label: 'App Title',
     valueType: 'string',
     default: 'Kleron',
     description: 'Optional X-Title / app name sent with OpenRouter requests for app attribution',
-    group: 'ai'
+    group: 'providers'
   },
   {
     key: 'vercelGateway.apiKey',
+    label: 'API Key',
     valueType: 'string',
     default: '',
     description:
       'Vercel AI Gateway API key. Stored encrypted via the OS keyring when available; never shown back in the UI.',
-    group: 'ai',
+    group: 'providers',
     secret: true
   },
   {
     key: 'vercelGateway.baseUrl',
+    label: 'Base URL',
     valueType: 'string',
     default: 'https://ai-gateway.vercel.sh/v1',
     description: 'Vercel AI Gateway API base URL',
-    group: 'ai'
+    group: 'providers'
   },
   {
     key: 'typesafe.apiKey',
+    label: 'TypeSafe API Key',
     valueType: 'string',
     default: '',
     description:
       'TypeSafe API key for the Jev decision model (DecisionService). Stored encrypted via the OS keyring when available; never shown back in the UI.',
-    group: 'ai',
+    group: 'providers',
     secret: true
   },
   {
     key: 'decision.transports',
+    label: 'Decision Transport Order',
     valueType: 'string[]',
     default: ['vercel-gateway', 'typesafe', 'openrouter'],
     description:
       'Order in which decision transports are tried (typesafe, vercel-gateway, openrouter). Only transports with an API key are used; the first to answer wins.',
-    group: 'ai'
+    group: 'delegation'
   },
   {
     key: 'decision.model',
+    label: 'Decision Model',
     valueType: 'string',
     default: 'jev-latest',
     description: "Decision model id, mapped to each transport's own id for Jev",
-    group: 'ai'
+    group: 'delegation'
   },
   {
     key: 'decision.timeoutMs',
+    label: 'Decision Timeout (ms)',
     valueType: 'number',
     default: 1500,
     min: 250,
@@ -1774,35 +1726,45 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 250,
     description:
       'Timeout for one decision transport attempt. After it, the next transport is tried and then the consumer falls back (the router uses its heuristic).',
-    group: 'ai'
+    group: 'delegation'
   },
   {
     key: 'kimi.apiKey',
+    label: 'API Key',
     valueType: 'string',
     default: '',
     description:
       'Moonshot / Kimi API key. Stored encrypted via the OS keyring when available; never shown back in the UI.',
-    group: 'ai',
+    group: 'providers',
+    // No Kimi provider is wired yet (resolveProvider throws); kept so a saved
+    // key survives until it lands.
+    hidden: true,
     secret: true
   },
   {
     key: 'kimi.baseUrl',
+    label: 'Base URL',
     valueType: 'string',
     default: 'https://api.moonshot.cn/v1',
     description:
       'Moonshot API base URL. Default is the China endpoint; use https://api.moonshot.ai/v1 for the international API.',
-    group: 'ai'
+    group: 'providers',
+    // No Kimi provider is wired yet (resolveProvider throws); kept so a saved
+    // key survives until it lands.
+    hidden: true
   },
   {
     key: 'antigravity.overrideIdeVersion',
+    label: 'Override IDE Version',
     valueType: 'string',
     default: '',
     description:
       'Explicit Antigravity IDE version to identify as when talking to the local language server. Leave empty to auto-detect the installed app version.',
-    group: 'ai'
+    group: 'agents'
   },
   {
     key: 'antigravity.turnTimeoutMs',
+    label: 'Turn Timeout (ms)',
     valueType: 'number',
     default: 120_000,
     min: 30_000,
@@ -1810,10 +1772,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 10_000,
     description:
       'Wall-clock timeout for a single Antigravity Cascade RPC call before it is treated as dead and retried.',
-    group: 'ai'
+    group: 'agents'
   },
   {
     key: 'antigravity.backgroundWaitMaxSeconds',
+    label: 'Background Wait Max (seconds)',
     valueType: 'number',
     default: 900,
     min: 0,
@@ -1821,20 +1784,22 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 60,
     description:
       'How long a Gemini turn that ended with timers, background commands, or subagents still running stays parked so the chat can resume when they report back. 0 ends the turn immediately.',
-    group: 'ai'
+    group: 'agents'
   },
   {
     key: 'secrets.allowPlaintextFallback',
+    label: 'Allow Plaintext Fallback',
     valueType: 'boolean',
     default: true,
     description:
       'If the OS keyring is unavailable, store provider API keys as prefixed plaintext in settings.json. Off refuses to save keys without encryption.',
-    group: 'ai'
+    group: 'providers'
   },
 
   // ── Ouro ────────────────────────────────────────────────────────────────────
   {
     key: 'ouro.maxIterations',
+    label: 'Max Iterations',
     valueType: 'number',
     default: 10,
     min: 1,
@@ -1846,6 +1811,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'ouro.tokenBudget',
+    label: 'Token Budget',
     valueType: 'number',
     default: 0,
     min: 0,
@@ -1857,6 +1823,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'ouro.costBudgetUsd',
+    label: 'Cost Budget (USD)',
     valueType: 'number',
     default: 0,
     min: 0,
@@ -1868,6 +1835,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'ouro.judgeModel',
+    label: 'Guard Judge Model',
     valueType: 'string',
     default: '',
     description:
@@ -1876,6 +1844,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'ouro.notify.enabled',
+    label: 'Enable Notify',
     valueType: 'boolean',
     default: true,
     description: 'Surface guard `notify` actions as non-blocking toast/push alerts',
@@ -1883,6 +1852,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'ouro.notify.channel',
+    label: 'Notify Channel',
     valueType: 'string',
     default: 'toast',
     description: 'Where guard `notify` events land',
@@ -1891,6 +1861,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'ouro.alarm.enabled',
+    label: 'Enable Alarm',
     valueType: 'boolean',
     default: true,
     description: 'Raise a blocking modal when a guard `alarm` action fires',
@@ -1898,6 +1869,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'ouro.alarm.playSound',
+    label: 'Play Sound',
     valueType: 'boolean',
     default: true,
     description: 'Play a sound with the alarm modal',
@@ -1905,6 +1877,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'ouro.codexCloudEnvId',
+    label: 'Codex Cloud Environment ID',
     valueType: 'string',
     default: '',
     description:
@@ -1915,6 +1888,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Wellbeing ───────────────────────────────────────────────────────────────
   {
     key: 'wellbeing.enabled',
+    label: 'Enable Wellbeing',
     valueType: 'boolean',
     default: false,
     description: 'Enable wellbeing features (reminders, alerts, timers)',
@@ -1922,6 +1896,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'wellbeing.hydration.enabled',
+    label: 'Hydration Reminder',
     valueType: 'boolean',
     default: false,
     description: 'Enable hydration reminders',
@@ -1929,6 +1904,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'wellbeing.hydration.intervalMinutes',
+    label: 'Hydration Interval',
     valueType: 'number',
     default: 30,
     description: 'Hydration reminder interval in minutes',
@@ -1938,6 +1914,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'wellbeing.hydration.brutalMode',
+    label: 'Hydration: Lock App Until Dismissed',
     valueType: 'boolean',
     default: false,
     description: 'Soft-lock the app when hydration reminder fires',
@@ -1945,6 +1922,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'wellbeing.posture.enabled',
+    label: 'Posture Check',
     valueType: 'boolean',
     default: false,
     description: 'Enable posture check reminders',
@@ -1952,6 +1930,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'wellbeing.posture.intervalMinutes',
+    label: 'Posture Interval',
     valueType: 'number',
     default: 30,
     description: 'Posture check interval in minutes',
@@ -1961,6 +1940,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'wellbeing.posture.brutalMode',
+    label: 'Posture: Lock App Until Dismissed',
     valueType: 'boolean',
     default: false,
     description: 'Soft-lock the app when posture check fires',
@@ -1968,6 +1948,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'wellbeing.getUp.enabled',
+    label: 'Get Up Timer',
     valueType: 'boolean',
     default: false,
     description: 'Enable get-up and move reminders',
@@ -1975,6 +1956,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'wellbeing.getUp.intervalMinutes',
+    label: 'Get Up Interval',
     valueType: 'number',
     default: 60,
     description: 'Get-up reminder interval in minutes',
@@ -1984,6 +1966,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'wellbeing.getUp.brutalMode',
+    label: 'Get Up: Lock App Until Dismissed',
     valueType: 'boolean',
     default: false,
     description: 'Soft-lock the app when get-up reminder fires',
@@ -1991,6 +1974,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'wellbeing.extremeUsage.enabled',
+    label: 'Extreme Usage Alert',
     valueType: 'boolean',
     default: false,
     description: 'Alert after cumulative hours of daily usage',
@@ -1998,6 +1982,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'wellbeing.extremeUsage.maxHours',
+    label: 'Extreme Usage Max Hours',
     valueType: 'number',
     default: 8,
     description: 'Hours of cumulative daily usage before alert fires',
@@ -2007,6 +1992,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'wellbeing.extremeUsage.brutalMode',
+    label: 'Extreme Usage: Lock App Until Dismissed',
     valueType: 'boolean',
     default: false,
     description: 'Soft-lock the app when extreme usage alert fires',
@@ -2014,6 +2000,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'wellbeing.toastPosition',
+    label: 'Toast Position',
     valueType: 'string',
     default: 'bottom-right',
     description: 'Screen position for wellbeing toast notifications',
@@ -2022,6 +2009,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'wellbeing.dynamicTimers',
+    label: 'Custom Timers',
     valueType: 'record',
     default: {},
     description: 'User-defined custom wellbeing timers (max 5)',
@@ -2031,16 +2019,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Insights ───────────────────────────────────────────────────────────────
   {
     key: 'insights.defaultTab',
+    label: 'Insights Default Tab',
     valueType: 'string',
     default: 'console',
     description: 'Which tab opens by default in the Insights panel',
-    group: 'insights',
+    group: 'preview',
     enum: ['console', 'network', 'storage']
   },
 
   // ── Widgets ────────────────────────────────────────────────────────────────
   {
     key: 'widgets.enabled',
+    label: 'Widgets',
     valueType: 'record',
     default: {},
     description: 'Per-widget enabled/disabled state. Widgets not listed here default to enabled.',

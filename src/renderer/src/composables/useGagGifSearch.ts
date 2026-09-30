@@ -1,11 +1,7 @@
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import type { Ref } from 'vue'
 
-import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatGagGif } from '@renderer/types'
-
-const GIPHY_SEARCH_URL = 'https://api.giphy.com/v1/gifs/search'
-const GIPHY_LIMIT = 18
 
 interface GiphyImage {
   url?: string
@@ -25,10 +21,6 @@ interface GiphyGif {
   }
 }
 
-interface GiphySearchResponse {
-  data?: GiphyGif[]
-}
-
 interface GagGifSearchState {
   loading: Ref<boolean>
   error: Ref<string | null>
@@ -38,12 +30,9 @@ interface GagGifSearchState {
 }
 
 export function useGagGifSearch(): GagGifSearchState {
-  const settingsStore = useSettingsStore()
   const loading = ref(false)
   const error = ref<string | null>(null)
   const results = ref<ChatGagGif[]>([])
-
-  const apiKey = computed(() => (settingsStore.get('chat.giphyApiKey') as string).trim())
 
   async function search(query: string): Promise<ChatGagGif[]> {
     const normalizedQuery = query.trim()
@@ -53,30 +42,18 @@ export function useGagGifSearch(): GagGifSearchState {
       return []
     }
 
-    if (!apiKey.value) {
-      results.value = []
-      error.value = 'Add a GIPHY API key in Settings > Chat to use GIF search.'
-      return []
-    }
-
     loading.value = true
     error.value = null
 
     try {
-      const url = new URL(GIPHY_SEARCH_URL)
-      url.searchParams.set('api_key', apiKey.value)
-      url.searchParams.set('q', normalizedQuery)
-      url.searchParams.set('limit', String(GIPHY_LIMIT))
-      url.searchParams.set('rating', 'g')
-      url.searchParams.set('bundle', 'messaging_non_clips')
-
-      const res = await fetch(url.toString())
+      const res = await window.api.giphySearch(normalizedQuery)
       if (!res.ok) {
-        throw new Error(`GIPHY search failed (${res.status})`)
+        results.value = []
+        error.value = 'Add a GIPHY API key in Settings > Providers & Keys to use GIF search.'
+        return []
       }
 
-      const payload = (await res.json()) as GiphySearchResponse
-      results.value = (payload.data ?? [])
+      results.value = (res.data as GiphyGif[])
         .map((item) => normalizeGiphyGif(item, normalizedQuery))
         .filter((item): item is ChatGagGif => item !== null)
 

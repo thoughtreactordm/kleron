@@ -12,7 +12,7 @@
  *   B. Spawn and manage our own standalone hub server.
  *
  * Auth is owned by Antigravity; the language server consumes the IDE's current
- * login state. Nimbalyst stores no API key and triggers no browser flow (per
+ * login state. Kleron stores no API key and triggers no browser flow (per
  * the project's no-env-key rule).
  *
  * Singleton-per-process: use AntigravityServerManager.shared().
@@ -24,6 +24,20 @@ import * as path from 'path'
 import * as fs from 'fs'
 import { randomUUID } from 'crypto'
 import { acquireSpawnLock, releaseSpawnLock } from './spawnLock'
+import { delay } from './AntigravityCascadeProtocol'
+import { buildAgentSpawnEnv, resolveLoginShellPATH } from '../../platform/environment'
+import { resolveExecutable } from '../../platform/executable'
+
+/**
+ * iproute2 `ss`. Fedora and openSUSE install it in /usr/sbin, which a desktop
+ * launch's PATH may not include, so the sbin dirs are searched explicitly.
+ */
+function ssPath(): string {
+  return (
+    resolveExecutable('ss', { extraDirs: ['/usr/bin', '/usr/sbin', '/bin', '/sbin'] }) ??
+    '/usr/bin/ss'
+  )
+}
 
 const SERVICE = 'exa.language_server_pb.LanguageServerService'
 
@@ -35,6 +49,13 @@ const SERVICE = 'exa.language_server_pb.LanguageServerService'
 // an older one that the backend may no longer accept.
 const DEFAULT_OVERRIDE_IDE_VERSION = '2.15.1'
 const DEFAULT_SPAWN_PORT_CANDIDATES: readonly number[] = [51717, 8765, 13456, 21345, 31987, 41234]
+
+const IDEMPOTENT_RPC_METHODS: ReadonlySet<string> = new Set([
+  'GetCascadeTrajectorySteps',
+  'Heartbeat',
+  'LoadTrajectory',
+  'GetAvailableModels'
+])
 
 /**
  * Default Gemini model key for a new Antigravity session, and the one
@@ -71,9 +92,13 @@ function existsSafe(candidate: string): boolean {
  * /usr/bin/antigravity -> /opt/Antigravity/antigravity). Resolving that
  * symlink finds the install root for any such layout without us having to
  * enumerate distro conventions.
+ *
+ * Searches the login-shell PATH: a desktop-menu launch inherits a PATH without
+ * `~/.local/bin`, where a user install puts the launcher.
  */
 function installRootFromPath(): string | null {
-  for (const dir of (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
+  const searchPath = resolveLoginShellPATH() ?? process.env.PATH ?? ''
+  for (const dir of searchPath.split(path.delimiter).filter(Boolean)) {
     const launcher = path.join(dir, 'antigravity')
     if (!existsSafe(launcher)) continue
     try {
@@ -99,6 +124,20 @@ function linuxInstallRoots(): string[] {
     '/usr/lib/antigravity',
     path.join(os.homedir(), '.local', 'share', 'antigravity')
   ]
+}
+
+/** macOS app bundles to check: the system Applications folder, then the user's. */
+function macAppBundles(): string[] {
+  return [
+    '/Applications/Antigravity.app',
+    path.join(os.homedir(), 'Applications', 'Antigravity.app')
+  ]
+}
+
+/** The first macOS bundle that exists, else the system one (for error messages). */
+function macAppBundle(): string {
+  const bundles = macAppBundles()
+  return bundles.find(existsSafe) ?? bundles[0]
 }
 
 /** Windows reports FileVersion as four parts ("2.12.2.0"); the gate wants three. */
@@ -149,8 +188,7 @@ export interface AntigravityModelInfo {
    * The model's context window, from the server's `ModelDetails.maxTokens`.
    *
    * Named apart from that field on purpose: `maxTokens` means the OUTPUT cap
-   * everywhere else in Nimbalyst (see `ModelDefinition` in modelConstants.ts,
-   * where it sits next to a separate `contextWindow`), so carrying the
+   * everywhere else in Kleron (it sits next to a separate `contextWindow`), so carrying the
    * server's name through would have quietly handed any future consumer a
    * 1,048,576-token "output limit". Confirmed live 2026-09-15: every current
    * Gemini agent model reports 1Mi here (cascade-spike/token-limits-probe.md).
@@ -241,6 +279,15 @@ export class AntigravityServerManager {
       // Defensive copy so the caller can't mutate our array after handoff.
       this.spawnPortCandidates = [...cfg.spawnPortCandidates]
     }
+    // Settings changes arrive here, so this is where a version change recycles
+    // our own server; callRpc no longer health-checks on every call. Recycling
+    // aborts any in-flight turn in this process, which is the cost of picking
+    // up the change without an app restart.
+    void this.ownedServerIsStale()
+      .then((stale) => {
+        if (stale) this.stop()
+      })
+      .catch(() => {})
   }
 
   /** Explicit setting > detected install > hardcoded default. */
@@ -310,7 +357,7 @@ export class AntigravityServerManager {
       return normalizeIdeVersion(out)
     }
     if (process.platform === 'darwin') {
-      const plist = '/Applications/Antigravity.app/Contents/Info.plist'
+      const plist = path.join(macAppBundle(), 'Contents', 'Info.plist')
       if (!fs.existsSync(plist)) return null
       const xml = await fs.promises.readFile(plist, 'utf8')
       const m = PLIST_SHORT_VERSION_RE.exec(xml)
@@ -330,7 +377,7 @@ export class AntigravityServerManager {
       return path.join(local, 'Programs', 'Antigravity', 'Antigravity.exe')
     }
     if (process.platform === 'darwin') {
-      return '/Applications/Antigravity.app/Contents/MacOS/Electron'
+      return path.join(macAppBundle(), 'Contents', 'MacOS', 'Electron')
     }
     const roots = linuxInstallRoots()
     return (
@@ -343,8 +390,8 @@ export class AntigravityServerManager {
    * Every path the language server could live at on this platform, most
    * likely first.
    *
-   * Windows and macOS each have exactly one install location, so they stay
-   * single-candidate. Linux does not: the path this used to hardcode
+   * Windows has one install location and macOS two (/Applications and
+   * ~/Applications). Linux has many: the path this used to hardcode
    * (~/.local/share/antigravity/bin) is not where a packaged install puts it
    * -- Arch's `antigravity` package uses /opt/Antigravity/resources/bin -- so
    * on Linux a real install was never found and the provider silently
@@ -359,7 +406,9 @@ export class AntigravityServerManager {
         path.join(local, 'Programs', 'Antigravity', 'resources', 'bin', 'language_server.exe')
       )
     } else if (process.platform === 'darwin') {
-      candidates.push('/Applications/Antigravity.app/Contents/Resources/bin/language_server')
+      for (const bundle of macAppBundles()) {
+        candidates.push(path.join(bundle, 'Contents', 'Resources', 'bin', 'language_server'))
+      }
     } else {
       for (const root of linuxInstallRoots()) {
         // `resources/bin` is the Electron bundle layout every packaged build
@@ -391,13 +440,7 @@ export class AntigravityServerManager {
    */
   async ensureRunning(): Promise<AntigravityEndpoint> {
     if (this.endpoint && (await this.isHealthy(this.endpoint))) {
-      if (await this.ownedServerIsStale()) {
-        // Recycling aborts any in-flight turn in this process. That is the
-        // cost of picking up a settings change without an app restart.
-        this.stop()
-      } else {
-        return this.endpoint
-      }
+      return this.endpoint
     }
     if (this.startPromise) return this.startPromise
 
@@ -453,11 +496,12 @@ export class AntigravityServerManager {
   // ---- RPC ---------------------------------------------------------------
 
   /**
-   * Generic Cascade-family RPC call: ensures a server is running, then posts
-   * to the given method on the same Connect-RPC service `GetModelResponse`
-   * already uses (`exa.language_server_pb.LanguageServerService` -- Cascade
-   * has no separate service, only different method names/bodies). Callers
-   * that cache anything keyed to "the current server" (e.g. tracked
+   * Generic Cascade-family RPC call: uses an existing endpoint directly, or
+   * ensures a server is running if none is set, then posts to the given method
+   * on the same Connect-RPC service `GetModelResponse` already uses
+   * (`exa.language_server_pb.LanguageServerService`). Retries once on a safe
+   * transport failure after clearing the endpoint and calling `ensureRunning()`.
+   * Callers that cache anything keyed to "the current server" (e.g. tracked
    * workspaces) should read `endpointEpoch()` right after this resolves.
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -467,8 +511,38 @@ export class AntigravityServerManager {
     timeoutMs = 120_000,
     abortSignal?: AbortSignal
   ): Promise<T> {
-    const ep = await this.ensureRunning()
-    return this.rpc<T>(method, body, ep, timeoutMs, abortSignal)
+    const ep = this.endpoint ?? (await this.ensureRunning())
+    try {
+      return await this.rpc<T>(method, body, ep, timeoutMs, abortSignal)
+    } catch (err) {
+      if (abortSignal?.aborted) throw err
+      if (err instanceof AntigravityVersionGateError) throw err
+
+      const msg = err instanceof Error ? err.message : String(err)
+      if (msg.includes('Operation cancelled')) throw err
+      const isHttpError = /HTTP \d{3}/.test(msg)
+      if (isHttpError) throw err
+
+      const errCode = (err as { code?: string })?.code
+      const isConnRefused = errCode === 'ECONNREFUSED' || msg.includes('ECONNREFUSED')
+      const isIdempotent = IDEMPOTENT_RPC_METHODS.has(method)
+
+      // After a reset or timeout a send/cancel may already have reached the
+      // server, so only refused connections and idempotent reads are retried.
+      if (!isConnRefused && !isIdempotent) throw err
+
+      // Same rule as getModelResponse: only a server that has actually died is
+      // replaced. Stop rather than forget: discovery matches any
+      // `--subclient_type hub` process, so our own child would come back as
+      // `owned: false`.
+      if (isConnRefused || !(await this.isHealthy(ep))) {
+        if (ep.owned) this.stop()
+        else this.endpoint = null
+      }
+
+      const retryEp = await this.ensureRunning()
+      return this.rpc<T>(method, body, retryEp, timeoutMs, abortSignal)
+    }
   }
 
   /**
@@ -698,9 +772,22 @@ export class AntigravityServerManager {
    * to its human label, using the last fetched catalog cache.
    */
   resolveDisplayNameSync(enumString: string): string | undefined {
+    const info = this.catalogEntryByEnum(enumString)
+    return info ? info.displayName || info.key : undefined
+  }
+
+  /**
+   * Synchronously resolve a server-assigned enum like "MODEL_GEMINI_3_8_FLASH_HIGH"
+   * to its stable catalog model key, using the last fetched catalog cache.
+   */
+  resolveModelKeySync(enumValue: string): string | undefined {
+    return this.catalogEntryByEnum(enumValue)?.key
+  }
+
+  private catalogEntryByEnum(enumValue: string): AntigravityModelInfo | undefined {
     if (!this.catalogCache) return undefined
     for (const info of this.catalogCache.values()) {
-      if (info.enum === enumString) return info.displayName || info.key
+      if (info.enum === enumValue) return info
     }
     return undefined
   }
@@ -758,6 +845,12 @@ export class AntigravityServerManager {
     return data.userStatus ?? {}
   }
 
+  /** Raw RetrieveUserQuotaSummary: pooled 5-hour and weekly quota (used by the usage meter). */
+  async retrieveUserQuotaSummary(ep?: AntigravityEndpoint): Promise<unknown> {
+    const endpoint = ep ?? (await this.ensureRunning())
+    return this.rpc<unknown>('RetrieveUserQuotaSummary', {}, endpoint, 15_000)
+  }
+
   // ---- mode A: discover a running hub ------------------------------------
 
   private async discoverRunningHub(): Promise<AntigravityEndpoint | null> {
@@ -786,7 +879,7 @@ export class AntigravityServerManager {
     // That ordering is incidental to the IDE build and was observed inverted
     // on 2026-09-15 (1792 spoke plain HTTP, 51717 spoke TLS); since `rpc` uses
     // https.request, picking the HTTP port fails the handshake, discovery
-    // reports no hub, and Nimbalyst spawns a second language_server instead of
+    // reports no hub, and Kleron spawns a second language_server instead of
     // attaching to the user's running editor. The macOS path already does this.
     for (const httpsPort of portList) {
       const ep: AntigravityEndpoint = { httpsPort, csrf, owned: false }
@@ -820,7 +913,7 @@ export class AntigravityServerManager {
     for (const processInfo of parsePosixHubProcesses(processList)) {
       const ports = linux
         ? parseSsListenerPorts(
-            await this.runCommand('/usr/bin/ss', ['-tlnp']).catch(() => ''),
+            await this.runCommand(ssPath(), ['-tlnp']).catch(() => ''),
             processInfo.pid
           )
         : parseLsofListenerPorts(
@@ -893,7 +986,10 @@ export class AntigravityServerManager {
         stdio: ['ignore', 'ignore', 'pipe'],
         detached: false,
         windowsHide: true,
-        env: headlessCommandEnv(process.env)
+        // The login-shell PATH, not the app's: a Dock-launched app inherits
+        // /usr/bin:/bin:/usr/sbin:/sbin, and run_command then can't find
+        // Homebrew, nvm or cargo tools.
+        env: headlessCommandEnv(buildAgentSpawnEnv())
       })
 
       let stderrBuf = ''
@@ -1076,10 +1172,6 @@ function parseLsofListenerPorts(output: string): number[] {
     if (Number.isInteger(port) && port > 0 && port <= 65_535) ports.add(port)
   }
   return [...ports].sort((a, b) => a - b)
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms))
 }
 
 /** Match a key or displayName (case-insensitive) against a catalog; null on a miss. */

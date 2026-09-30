@@ -182,13 +182,13 @@ Respond with ONLY valid JSON, no explanation.`
   } catch (err) {
     if (err instanceof OllamaCallError) {
       if (err.type === 'MODEL_NOT_FOUND') {
-        errorMessage.value = `Model '${err.model}' not found. Update the model in Settings > AI.`
+        errorMessage.value = `Model '${err.model}' not found. Update the model in Settings > Local Models.`
       } else if (err.type === 'NOT_INSTALLED') {
         errorMessage.value = 'Ollama is not installed. Visit ollama.com to install.'
       } else if (err.type === 'TIMEOUT') {
         errorMessage.value = 'Ollama timed out (60s). Try a faster model or a shorter query.'
       } else {
-        errorMessage.value = 'Could not reach Ollama. Check Settings > AI.'
+        errorMessage.value = 'Could not reach Ollama. Check Settings > Local Models.'
       }
     } else {
       errorMessage.value = err instanceof Error ? err.message : 'Unknown error'

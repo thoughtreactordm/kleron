@@ -1,9 +1,12 @@
 import { BrowserWindow, ipcMain, shell } from 'electron'
 import path from 'path'
-import { is } from '@electron-toolkit/utils'
 import type { PopoutBounds, PopoutDispatch, PopoutPanelParams } from '@shared/popout'
 import { getMainWindow } from './WindowManager'
 import { settingsService } from '../services/SettingsService'
+import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
+import { installAppZoom } from './appZoom'
+import { forwardEditContextMenu } from './editContextMenu'
+import { devRendererUrl } from './rendererUrl'
 
 interface PopoutEntry {
   win: BrowserWindow
@@ -64,20 +67,16 @@ export function createPopoutWindow(
   const x = bounds?.x ?? saved?.x ?? (mainBounds ? mainBounds.x + mainBounds.width + 16 : undefined)
   const y = bounds?.y ?? saved?.y ?? mainBounds?.y
 
+  const chrome = currentWindowChrome()
   const win = new BrowserWindow({
     width,
     height,
     x,
     y,
     frame: false,
+    backgroundColor: chrome.background,
     titleBarStyle: 'hidden',
-    ...(process.platform !== 'darwin' && {
-      titleBarOverlay: {
-        color: '#1c1917',
-        symbolColor: '#a3a3a3',
-        height: 34
-      }
-    }),
+    ...(process.platform !== 'darwin' && { titleBarOverlay: titleBarOverlayOptions(chrome) }),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -141,8 +140,11 @@ export function createPopoutWindow(
   })
 
   const query = `?popout=${encodeURIComponent(panelId)}`
-  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}${query}`)
+  installAppZoom(win)
+  forwardEditContextMenu(win.webContents)
+  const devUrl = devRendererUrl()
+  if (devUrl) {
+    win.loadURL(`${devUrl}${query}`)
   } else {
     win.loadFile(path.join(__dirname, '../renderer/index.html'), {
       search: query.slice(1)

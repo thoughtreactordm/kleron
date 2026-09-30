@@ -188,6 +188,7 @@ import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { parseArtifactPath } from '@shared/artifacts'
 import { fileIcon, directoryIcon } from '@renderer/utils/fileIcon'
+import { setPillDragImage } from '@renderer/utils/dragImage'
 import { useGitStore } from '@renderer/stores/git'
 import type { FileNode, GitFileStatusValue } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
@@ -369,15 +370,12 @@ function handleDragStart(e: DragEvent): void {
   e.dataTransfer.effectAllowed = 'copy'
   e.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
   e.dataTransfer.setData('text/plain', props.node.path)
-
-  const dragEl = document.createElement('div')
-  dragEl.textContent = props.node.name
-  dragEl.style.cssText =
-    'position:fixed;top:-200px;left:-200px;padding:4px 8px;border-radius:4px;' +
-    'background:#1e1e2e;color:#cdd6f4;font:12px/1.5 monospace;white-space:nowrap;pointer-events:none;'
-  document.body.appendChild(dragEl)
-  e.dataTransfer.setDragImage(dragEl, 0, 0)
-  requestAnimationFrame(() => document.body.removeChild(dragEl))
+  setPillDragImage(e.dataTransfer, props.node.name, {
+    tone: 'neutral',
+    mono: true,
+    offsetX: 0,
+    offsetY: 0
+  })
 }
 
 // -------------------------------------------------------------------------

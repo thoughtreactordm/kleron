@@ -23,9 +23,10 @@ import type { AgentBrand, ShellGateWire } from '../../../shared/adapters/types'
 import { DELEGATE_BRAND_OF_AGENT } from '../../../shared/delegate/route'
 import {
   enforceDelegateCommand,
-  isWithinProjectRoot,
+  logPolicyDecision,
   type DelegateCommandDecision
 } from './commandPolicy'
+import { isRealPathWithinRoot } from '../../util/pathConfinement'
 import type { DelegateBrand } from './delegateId'
 
 /** The adapter a delegate brand runs on (`codex` → `openai`), or undefined if none. */
@@ -60,13 +61,13 @@ export function gateShellCommand(
   req: ShellGateRequest,
   ctx: ShellGateContext
 ): DelegateCommandDecision {
-  if (req.cwd && !isWithinProjectRoot(ctx.root, req.cwd)) {
+  // Real paths: a symlinked directory inside the root must not carry the
+  // shell out of it.
+  if (req.cwd && !isRealPathWithinRoot(ctx.root, req.cwd)) {
     const reason = `Refused: working directory ${JSON.stringify(req.cwd)} is outside the project root.`
     // Not a command decision, so it bypasses `enforceDelegateCommand` — but the
     // review tooling greps `[delegate-policy]` lines, so match that shape.
-    console.warn(
-      `[delegate-policy] refuse brand=${ctx.brand} ${JSON.stringify(req.command)} — ${reason}`
-    )
+    logPolicyDecision(ctx.brand, 'refuse', req.command, reason)
     return { allow: false, reason }
   }
   return enforceDelegateCommand(req.command, { brand: ctx.brand }, ctx.allowlist)
@@ -100,15 +101,17 @@ function nonEmptyString(value: unknown): string | undefined {
 
 /**
  * Claude's `PreToolUse` wire, which Codex also speaks. Shell calls arrive as
- * `tool_name: "Bash"` with `tool_input.command`; anything else passes (Codex's
- * `apply_patch` also carries a `tool_input.command`, so the name is what
- * counts). An allow is silence, not `permissionDecision: "allow"` — an explicit
- * allow would skip the CLI's own permission checks, including the user's deny
- * rules.
+ * `tool_name: "Bash"` (or Claude's Windows `"PowerShell"` tool) with
+ * `tool_input.command`; anything else passes (Codex's `apply_patch` also
+ * carries a `tool_input.command`, so the name is what counts). An allow is
+ * silence, not `permissionDecision: "allow"` — an explicit allow would skip the
+ * CLI's own permission checks, including the user's deny rules.
  */
+const SHELL_TOOL_NAMES = new Set(['Bash', 'PowerShell'])
+
 const PRETOOLUSE_CODEC: ShellHookCodec = {
   parse(payload) {
-    if (field(payload, 'tool_name') !== 'Bash') return { kind: 'pass' }
+    if (!SHELL_TOOL_NAMES.has(String(field(payload, 'tool_name')))) return { kind: 'pass' }
     const command = nonEmptyString(field(field(payload, 'tool_input'), 'command'))
     if (!command) return null
     return { kind: 'shell', request: { command, cwd: nonEmptyString(field(payload, 'cwd')) } }

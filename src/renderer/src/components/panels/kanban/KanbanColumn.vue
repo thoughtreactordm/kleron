@@ -171,22 +171,28 @@
           @click="emit('hide', column.id)"
         />
       </UTooltip>
-      <UBadge
+      <UTooltip
         v-if="column.wipLimit && totalCount >= column.wipLimit"
-        :label="`${totalCount}/${column.wipLimit}`"
-        variant="soft"
-        color="warning"
-        size="sm"
-        :title="`WIP limit: ${column.wipLimit}`"
-      />
-      <UBadge
+        :text="`WIP limit: ${column.wipLimit}`"
+      >
+        <UBadge
+          :label="`${totalCount}/${column.wipLimit}`"
+          variant="soft"
+          color="warning"
+          size="sm"
+        />
+      </UTooltip>
+      <UTooltip
         v-else
-        :label="countLabel"
-        variant="subtle"
-        :color="filterActive || isColumnSelected ? 'primary' : 'neutral'"
-        size="sm"
-        :title="filterActive ? `${columnCards.length} of ${totalCount} shown` : undefined"
-      />
+        :text="filterActive ? `${columnCards.length} of ${totalCount} shown` : undefined"
+      >
+        <UBadge
+          :label="countLabel"
+          variant="subtle"
+          :color="filterActive || isColumnSelected ? 'primary' : 'neutral'"
+          size="sm"
+        />
+      </UTooltip>
     </div>
 
     <div

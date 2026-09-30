@@ -1,8 +1,5 @@
 <template>
-  <SettingsSection
-    label="Kleron Widgets"
-    description="Toggle widgets shown in the bottom bar."
-  >
+  <SettingsSection section="widgets">
     <div class="space-y-6">
       <div class="flex items-center justify-between gap-2">
         <p class="text-xs text-muted">
@@ -162,6 +159,11 @@
 import { computed, ref } from 'vue'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import SettingsSection from './SettingsSection.vue'
+
+// The whole section renders on a search match, so the filter is accepted but unused.
+defineProps<{
+  filter?: Set<string> | null
+}>()
 
 const widgetStore = useWidgetStore()
 

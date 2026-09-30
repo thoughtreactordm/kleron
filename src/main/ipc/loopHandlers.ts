@@ -6,7 +6,11 @@ import {
   type LoopRunCreate
 } from '../../shared/loop'
 import { emitLoopRunEvent } from '../services/loop/emitLoopRunEvent'
-import { loopGraphService } from '../services/loop/LoopGraphService'
+import {
+  loopGraphService,
+  setDefaultMaxIterationsProvider
+} from '../services/loop/LoopGraphService'
+import { settingsService } from '../services/SettingsService'
 import { loopRunService } from '../services/loop/loopRunHost'
 import {
   createOuroRun,
@@ -33,6 +37,8 @@ export { emitLoopRunEvent }
  * (`kleron_ouro_*`) so IPC and agents stay event-/persistence-identical.
  */
 export function registerLoopHandlers(): void {
+  setDefaultMaxIterationsProvider(() => settingsService.get('ouro.maxIterations'))
+
   // ── Graph CRUD (LM-03) ─────────────────────────────────────────────────────
 
   ipcMain.handle('loop:listGraphs', () => loopGraphService.list())

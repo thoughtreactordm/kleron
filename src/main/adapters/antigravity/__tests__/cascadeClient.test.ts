@@ -149,7 +149,7 @@ describe('request builders', () => {
   })
 
   // Phase 2A step 6: [LIVE] step3-mcp-results.md -- customizationDiscoveryConfig
-  // is the proven-live path that exposes Nimbalyst's tools to the model.
+  // is the proven-live path that exposes Kleron's tools to the model.
   it('includes customizationDiscoveryConfig.mcp.servers when mcpEndpoints are given', () => {
     const body = buildSendUserCascadeMessageRequest({
       cascadeId: 'cascade-1',

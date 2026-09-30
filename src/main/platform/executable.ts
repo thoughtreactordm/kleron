@@ -16,17 +16,39 @@ export interface ResolveExecutableOptions {
 }
 
 const _executableCache = new Map<string, string | null>()
+const _cacheClearHooks = new Set<() => void>()
+
+/**
+ * Registers a callback invoked whenever clearExecutableCache() runs.
+ */
+export function onExecutableCacheClear(fn: () => void): void {
+  _cacheClearHooks.add(fn)
+}
 
 /**
  * Clears the in-memory executable resolution cache.
  */
 export function clearExecutableCache(): void {
   _executableCache.clear()
+  for (const hook of _cacheClearHooks) {
+    hook()
+  }
 }
 
 function isRegularFile(filePath: string): boolean {
   try {
     return fs.statSync(filePath).isFile()
+  } catch {
+    return false
+  }
+}
+
+export function isExecutableFile(filePath: string): boolean {
+  try {
+    if (process.platform !== 'win32') {
+      fs.accessSync(filePath, fs.constants.X_OK)
+    }
+    return isRegularFile(filePath)
   } catch {
     return false
   }
@@ -123,8 +145,27 @@ export function resolveWindowsExecutable(
     }
   }
 
-  // 3. Try where.exe for system / PATH / WindowsApps alias resolution
-  const queryCandidates = hasExt ? [trimmed] : [`${trimmed}.exe`, trimmed]
+  // 3. Manual PATH directory scan
+  const pathEnv = options?.pathEnv ?? process.env.PATH ?? ''
+  const pathDirs = pathEnv
+    .split(path.delimiter)
+    .map((dir) => dir.trim())
+    .filter(Boolean)
+
+  for (const dir of pathDirs) {
+    for (const ext of extensionsToTry) {
+      const candidate = path.join(dir, ext ? `${trimmed}${ext}` : trimmed)
+      if (isRegularFile(candidate)) {
+        return resolveAndCache(candidate)
+      }
+    }
+  }
+
+  // 4. Last resort: where.exe, for WindowsApps aliases the scan can't see. It
+  // searches the real process PATH, so skip it when the caller supplied its own
+  // `pathEnv`: an explicit search path must not leak the system one.
+  const queryCandidates =
+    options?.pathEnv !== undefined ? [] : hasExt ? [trimmed] : [`${trimmed}.exe`, trimmed]
   for (const query of queryCandidates) {
     try {
       const out = execFileSync('where.exe', [query], {
@@ -146,22 +187,6 @@ export function resolveWindowsExecutable(
       }
     } catch {
       // where.exe exits with code 1 if not found or is unavailable (e.g. on non-Windows test runner)
-    }
-  }
-
-  // 4. Fallback: manual PATH directory scan
-  const pathEnv = options?.pathEnv ?? process.env.PATH ?? ''
-  const pathDirs = pathEnv
-    .split(path.delimiter)
-    .map((dir) => dir.trim())
-    .filter(Boolean)
-
-  for (const dir of pathDirs) {
-    for (const ext of extensionsToTry) {
-      const candidate = path.join(dir, ext ? `${trimmed}${ext}` : trimmed)
-      if (isRegularFile(candidate)) {
-        return resolveAndCache(candidate)
-      }
     }
   }
 
@@ -191,20 +216,9 @@ export function resolvePosixExecutable(
     return finalResult
   }
 
-  function canExecute(target: string): boolean {
-    try {
-      if (process.platform !== 'win32') {
-        fs.accessSync(target, fs.constants.X_OK)
-      }
-      return isRegularFile(target)
-    } catch {
-      return false
-    }
-  }
-
   // 1. Direct path check if command is absolute or contains path separators
   if (path.isAbsolute(trimmed) || trimmed.includes(path.sep) || trimmed.includes('/')) {
-    if (canExecute(trimmed)) {
+    if (isExecutableFile(trimmed)) {
       return resolveAndCache(trimmed)
     }
     return resolveAndCache(null)
@@ -214,7 +228,7 @@ export function resolvePosixExecutable(
   if (options?.extraDirs?.length) {
     for (const dir of options.extraDirs) {
       const candidate = path.join(dir, trimmed)
-      if (canExecute(candidate)) {
+      if (isExecutableFile(candidate)) {
         return resolveAndCache(candidate)
       }
     }
@@ -229,7 +243,7 @@ export function resolvePosixExecutable(
 
   for (const dir of pathDirs) {
     const candidate = path.join(dir, trimmed)
-    if (canExecute(candidate)) {
+    if (isExecutableFile(candidate)) {
       return resolveAndCache(candidate)
     }
   }
@@ -344,10 +358,12 @@ export function resolveSpawnTarget(command: string, args: string[]): SpawnTarget
 
 /**
  * Verifies if an executable can be invoked successfully with given arguments.
+ * Synchronous, so it is time-boxed: a probe that stalls must not hang the main
+ * process. `windowsHide` stops each probe flashing a console window.
  */
 export function canRunExecutable(command: string, args: string[] = ['--version']): boolean {
   try {
-    execFileSync(command, args, { stdio: 'ignore' })
+    execFileSync(command, args, { stdio: 'ignore', timeout: 5000, windowsHide: true })
     return true
   } catch {
     return false

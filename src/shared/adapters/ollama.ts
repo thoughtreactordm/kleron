@@ -9,7 +9,7 @@ import { KLERON_MARKER_GRAMMAR } from './markerGrammar'
  */
 export const OLLAMA_ADAPTER: KleronAgentAdapter = {
   brand: 'ollama',
-  parser: 'ollama',
+  parser: 'none',
   capabilities: {
     nativeInteractionTools: false,
     mcp: 'none',

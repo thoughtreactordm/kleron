@@ -7,6 +7,7 @@
     leave-from-class="opacity-100"
     leave-to-class="opacity-0"
   >
+    <!-- raw-colour-ok: the break scrim dims the app in every theme -->
     <div
       v-if="wellbeingStore.brutalActive"
       class="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 dark:bg-black/70 backdrop-blur-sm"

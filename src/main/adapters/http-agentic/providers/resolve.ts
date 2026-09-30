@@ -44,7 +44,7 @@ export function resolveProvider(brand: AgentBrand): HttpProvider {
       const config = resolveOpenRouterConfig()
       if (!config.apiKey) {
         throw new Error(
-          'OpenRouter API key is not configured. Add it in Settings → AI → OpenRouter.'
+          'OpenRouter API key is not configured. Add it in Settings → Providers & Keys → OpenRouter.'
         )
       }
       return new OpenRouterProvider(config)
@@ -53,7 +53,7 @@ export function resolveProvider(brand: AgentBrand): HttpProvider {
       const config = resolveVercelGatewayConfig()
       if (!config.apiKey) {
         throw new Error(
-          'Vercel AI Gateway API key is not configured. Add it in Settings → AI → Vercel AI Gateway.'
+          'Vercel AI Gateway API key is not configured. Add it in Settings → Providers & Keys → Vercel AI Gateway.'
         )
       }
       return new VercelGatewayProvider(config)

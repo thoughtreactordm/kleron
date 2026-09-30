@@ -76,7 +76,7 @@ describe('buildShikiTheme', () => {
     const { buildShikiTheme } = await import('./shikiTheme')
     const { getSingletonHighlighter } = await import('shiki')
 
-    const theme = buildShikiTheme('ember', 'dark', 'stone')
+    const theme = buildShikiTheme('ember', 'dark')
     const highlighter = await getSingletonHighlighter({ themes: [], langs: ['typescript'] })
     await highlighter.loadTheme(theme as Parameters<typeof highlighter.loadTheme>[0])
 

@@ -26,6 +26,7 @@
 import fs from 'fs'
 import path from 'path'
 import ignore, { type Ignore } from 'ignore'
+import { isWithinProjectRoot } from './pathConfinement'
 
 /**
  * Directory names never worth walking, whatever `.gitignore` says. Gitignore
@@ -113,7 +114,7 @@ export function createProjectIgnore(projectPath: string): ProjectIgnore {
     ignores(absPath: string): boolean {
       const rel = path.relative(root, absPath)
       // The root itself (''), and anything outside it, is not ours to exclude.
-      if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+      if (!rel || !isWithinProjectRoot(root, absPath)) {
         return false
       }
       const posix = rel.replace(/\\/g, '/')

@@ -2,27 +2,68 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { ref } from 'vue'
 import { describe, expect, it } from 'vitest'
-import { useSettingsSearch } from '../useSettingsSearch'
+import { SETTINGS_METADATA, SETTINGS_SECTIONS } from '@shared/settings'
+import { SEARCH_REGISTRY, useSettingsSearch } from '../useSettingsSearch'
 
 const settingsDirectory = resolve(__dirname, '../../components/settings')
-const searchSource = readFileSync(resolve(__dirname, '../useSettingsSearch.ts'), 'utf8')
+
+/** Components embedded inside a tab rather than heading one themselves. */
+const EMBEDDED_SECTION: Record<string, string> = {
+  'LanguageServerList.vue': 'languageServers',
+  'SettingsOllamaModels.vue': 'ollama',
+  'SettingsMcpLibrary.vue': 'bridge'
+}
+
+/** Tabs that render in full on any search match instead of filtering row by row. */
+const WHOLE_SECTION_FILES = new Set(['SettingsShortcuts.vue', 'SettingsWidgets.vue'])
+
+const registryIds = new Set(SEARCH_REGISTRY.map((e) => e.id))
+
+const tabs = readdirSync(settingsDirectory)
+  .filter((name) => name.endsWith('.vue'))
+  .map((file) => {
+    const source = readFileSync(resolve(settingsDirectory, file), 'utf8')
+    const section =
+      /<SettingsSection\s+section="([^"]+)"/.exec(source)?.[1] ?? EMBEDDED_SECTION[file] ?? null
+    return { file, source, section }
+  })
 
 describe('settings search registry', () => {
-  it('contains every literal setting ID used by filtered settings pages', () => {
-    const renderedIds = new Set<string>()
+  it('every tab file belongs to a known section', () => {
+    const sectionIds = new Set<string>(SETTINGS_SECTIONS.map((s) => s.id))
+    const unknown = tabs
+      .filter((t) => t.section !== null && !sectionIds.has(t.section))
+      .map((t) => `${t.file}: ${t.section}`)
+    expect(unknown).toEqual([])
+  })
 
-    for (const file of readdirSync(settingsDirectory).filter((name) => name.endsWith('.vue'))) {
-      const source = readFileSync(resolve(settingsDirectory, file), 'utf8')
-      for (const match of source.matchAll(/vis\(['"]([^'"]+)['"]\)/g)) {
-        renderedIds.add(match[1])
+  it('every id a tab filters on is a searchable entry', () => {
+    const unregistered: string[] = []
+    for (const { file, source } of tabs) {
+      for (const call of source.matchAll(/\b(?:vis|anyVis)\(([^)]*)\)/g)) {
+        for (const id of call[1].matchAll(/['"]([^'"]+)['"]/g)) {
+          if (!registryIds.has(id[1])) unregistered.push(`${file}: ${id[1]}`)
+        }
       }
     }
+    expect(unregistered.sort()).toEqual([])
+  })
 
-    const registeredIds = new Set(
-      Array.from(searchSource.matchAll(/\bid:\s*['"]([^'"]+)['"]/g), (match) => match[1])
-    )
+  it('every searchable entry renders on the tab its section names', () => {
+    const missing: string[] = []
+    for (const entry of SEARCH_REGISTRY) {
+      const rendered = tabs.some(
+        (t) =>
+          t.section === entry.section &&
+          (WHOLE_SECTION_FILES.has(t.file) || t.source.includes(`'${entry.id}'`))
+      )
+      if (!rendered) missing.push(`${entry.section}: ${entry.id}`)
+    }
+    expect(missing.sort()).toEqual([])
+  })
 
-    expect([...renderedIds].filter((id) => !registeredIds.has(id)).sort()).toEqual([])
+  it('every setting has a label', () => {
+    expect(SETTINGS_METADATA.filter((m) => !m.label.trim()).map((m) => m.key)).toEqual([])
   })
 
   it('matches dot-notation setting IDs', () => {
@@ -32,10 +73,25 @@ describe('settings search registry', () => {
     expect(matchedEntries.value).toEqual(new Set(['chat.freshMode']))
   })
 
-  it('renders panel-default matches in the layout section', () => {
-    const query = ref('panels.defaultVisible.editor')
+  it('finds settings by their label', () => {
+    const query = ref('whisper model')
+    const { matchedEntries, matchedSections } = useSettingsSearch(query)
+
+    expect(matchedEntries.value?.has('chat.speech.stt.model')).toBe(true)
+    expect(matchedSections.value).toEqual(new Set(['voice']))
+  })
+
+  it('matches every setting in a section by the section name', () => {
+    const query = ref('delegation')
     const { matchedSections } = useSettingsSearch(query)
 
-    expect(matchedSections.value).toEqual(new Set(['layout']))
+    expect(matchedSections.value?.has('delegation')).toBe(true)
+  })
+
+  it('never surfaces hidden internal state', () => {
+    const query = ref('kanban.sidePanelWidth')
+    const { matchCount } = useSettingsSearch(query)
+
+    expect(matchCount.value).toBe(0)
   })
 })

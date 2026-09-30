@@ -4,7 +4,8 @@ import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { FileStatusEntry, GitFileStatusValue, RootStatus } from '@renderer/types'
-import { swallowTransient } from '@shared/errorStrategy'
+import { errorMessage, swallowTransient } from '@shared/errorStrategy'
+import type { GitRepoFailure } from '@shared/gitHealth'
 
 // Priority order: lower index = higher priority
 const STATUS_PRIORITY: GitFileStatusValue[] = [
@@ -45,8 +46,49 @@ export const useGitStore = defineStore('git', () => {
     Array<{ hash: string; fullHash: string; message: string; date: string; refs: string }>
   >([])
 
+  /**
+   * Why git can't serve the active repo, or null when it can. Set by the
+   * `git:status` probe at the start of every `refresh()`; while it is set, the
+   * rest of the git polling is skipped (errorStrategy: persistent failure).
+   */
+  const repoFailure = ref<GitRepoFailure | null>(null)
+  // The failure message the user was last told about, so a failure repeated
+  // on every poll raises one toast, and a new or returning one raises another.
+  let notifiedFailure: string | null = null
+
+  function setRepoFailure(failure: GitRepoFailure | null): void {
+    // Unchanged across polls: don't re-trigger the panel's reactivity every 5s.
+    const current = repoFailure.value
+    if (current?.kind === failure?.kind && current?.message === failure?.message) return
+    repoFailure.value = failure
+    if (!failure) {
+      notifiedFailure = null
+      return
+    }
+    // Stale panel lists would suggest git is still working.
+    stagedFiles.value = []
+    unstagedFiles.value = []
+    commitLog.value = []
+    // Not being a repo is a normal state; the Git panel says so quietly.
+    if (failure.kind === 'not-a-repo' || notifiedFailure === failure.message) return
+    notifiedFailure = failure.message
+    try {
+      useToast().add({
+        title: "Git can't read this project",
+        description:
+          failure.kind === 'unsafe-repository'
+            ? 'Git refuses it because another user owns the folder. Open the Git panel for the fix.'
+            : failure.message,
+        color: 'error',
+        icon: 'i-lucide-git-branch'
+      })
+    } catch {
+      console.warn('[git]', failure.message)
+    }
+  }
+
   async function refreshPanel(): Promise<void> {
-    if (!appStore.currentProject) return
+    if (!appStore.currentProject || repoFailure.value) return
 
     // Transient git polling (errorStrategy bucket 2): on failure keep a safe
     // fallback and do NOT flash the UI — `swallowTransient` documents that the
@@ -144,6 +186,11 @@ export const useGitStore = defineStore('git', () => {
     }
   }
 
+  /**
+   * Never rejects: it runs from the `git:changed` poll with no caller to catch
+   * it (App.vue, PopoutShell.vue). A repo git can't read is reported through
+   * `repoFailure`; anything else is a transient blip that keeps last-known state.
+   */
   async function refresh(): Promise<void> {
     if (!appStore.currentProject) {
       branch.value = null
@@ -155,13 +202,27 @@ export const useGitStore = defineStore('git', () => {
     // Branch/dirty is the active (pinned) repo only; decoration covers every root.
     const [statusResult] = await Promise.allSettled([window.api.gitStatus(), refreshRootStatuses()])
 
-    if (statusResult.status === 'fulfilled') {
-      branch.value = statusResult.value.branch
-      isDirty.value = statusResult.value.isDirty
+    // A rejected IPC call itself (not a git failure, which `git:status` returns)
+    // is transient: keep last known state.
+    if (statusResult.status === 'rejected') {
+      console.debug('[transient] git status:', errorMessage(statusResult.reason))
+      return
     }
-    // On error keep last known branch/dirty state (transient git failures shouldn't flash)
 
-    await refreshPanel()
+    const status = statusResult.value
+    // Main hasn't resolved the active repo yet: nothing is wrong, just wait.
+    if (!status.ok && status.failure.kind === 'no-active-repo') return
+    if (!status.ok) {
+      branch.value = null
+      isDirty.value = false
+      setRepoFailure(status.failure)
+      return
+    }
+    branch.value = status.branch
+    isDirty.value = status.isDirty
+    setRepoFailure(null)
+
+    await refreshPanel().catch(swallowTransient(undefined, 'git panel refresh'))
   }
 
   /** The `statusesByRoot` key that owns `absolutePath` — the longest matching root prefix. */
@@ -220,6 +281,8 @@ export const useGitStore = defineStore('git', () => {
     behind.value = 0
     branches.value = { local: [], remote: [] }
     commitLog.value = []
+    repoFailure.value = null
+    notifiedFailure = null
   }
 
   // Watch project changes — refresh on open, clear on close
@@ -281,6 +344,7 @@ export const useGitStore = defineStore('git', () => {
     behind,
     branches,
     commitLog,
+    repoFailure,
     refresh,
     refreshPanel,
     refreshRootStatuses,

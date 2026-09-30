@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useAntigravityModels } from '../useAntigravityModels'
+import { useAntigravityModels, ensureModelsForAgent } from '../useAntigravityModels'
 
 // ---------------------------------------------------------------------------
 // useAntigravityModels — cache guard + the shared ensureModelsLoaded() trigger
@@ -59,6 +59,19 @@ describe('useAntigravityModels', () => {
     // A second call site opening right after must not re-fetch.
     ensureModelsLoaded()
     await Promise.resolve()
+    expect(window.api.antigravityListModels).toHaveBeenCalledTimes(1)
+  })
+
+  it('ensureModelsForAgent() loads only for Antigravity agents', async () => {
+    const { models } = useAntigravityModels()
+
+    ensureModelsForAgent('claude-opus')
+    ensureModelsForAgent(undefined)
+    ensureModelsForAgent(null)
+    expect(window.api.antigravityListModels).not.toHaveBeenCalled()
+
+    ensureModelsForAgent('antigravity:x')
+    await vi.waitFor(() => expect(models.value).toHaveLength(1))
     expect(window.api.antigravityListModels).toHaveBeenCalledTimes(1)
   })
 

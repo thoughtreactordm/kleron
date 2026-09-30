@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { reactive, computed, watch, nextTick } from 'vue'
-import type { AgentCostData, HandoffData, StreamEvent } from '@shared/streamEvents'
+import type { AgentCostData, HandoffData, StreamEvent, StreamEventType } from '@shared/streamEvents'
 import type { AgentRun, AgentRunStatus } from '@shared/agents/run'
 import { MAIN_BRANCH_LABEL, isActiveRunStatus } from '@shared/agents/run'
 import { isOuroConversationId, isOuroStreamTerminalId } from '@shared/loop'
@@ -12,6 +12,30 @@ const STREAM_PREFIX = 'stream:'
 
 /** Debounce window for flushing changed run snapshots to SQLite. */
 const PERSIST_DEBOUNCE_MS = 1500
+
+/** Events that end a turn or run; they stamp an exact activity time. */
+const TURN_ENDING_EVENTS: ReadonlySet<StreamEventType> = new Set([
+  'turn:end',
+  'turn:waiting',
+  'agent:complete',
+  'agent:error'
+])
+
+/** An ISO timestamp truncated to the whole second (`YYYY-MM-DDTHH:mm:ss`). */
+function secondOf(iso: string): string {
+  return iso.slice(0, 19)
+}
+
+/** Whether two run snapshots match field for field (every field is a primitive). */
+function sameRun(a: AgentRun, b: AgentRun): boolean {
+  const keys = Object.keys(b) as Array<keyof AgentRun>
+  return keys.length === Object.keys(a).length && keys.every((k) => a[k] === b[k])
+}
+
+/** Whether two lists hold the same objects in the same order. */
+function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
+  return a.length === b.length && a.every((item, i) => item === b[i])
+}
 
 /**
  * Mutable metrics accumulated from the stream parser feed for a single run,
@@ -80,12 +104,18 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
    * Get-or-create the metrics ledger for a (conversation, model) run; stamps
    * activity time. A model switch produces a new key, so the previous model's
    * run is frozen and a fresh one accumulates.
+   *
+   * Activity time advances at most once per second, so a burst of streamed
+   * events doesn't hand the live run card a new object on every chunk (WS25-17).
+   * `exact` stamps the precise time regardless: pass it for events that end a
+   * turn, so a finished run's duration is not cut short.
    */
   function ensureMetrics(
     convId: string,
     model: string,
     agentLabel: string,
-    tsMs: number
+    tsMs: number,
+    exact = false
   ): RunMetrics {
     const key = runKey(convId, model)
     const iso = new Date(tsMs).toISOString()
@@ -103,7 +133,7 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       metrics.set(key, m)
     }
     if (agentLabel) m.agentLabel = agentLabel
-    if (iso > m.updatedAt) m.updatedAt = iso
+    if (exact ? iso > m.updatedAt : secondOf(iso) > secondOf(m.updatedAt)) m.updatedAt = iso
     return m
   }
 
@@ -126,7 +156,8 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       convId,
       currentModelOf(convId) ?? '',
       event.agentLabel ?? '',
-      event.timestamp
+      event.timestamp,
+      TURN_ENDING_EVENTS.has(event.type)
     )
     // Prefer the CLI's authoritative turn count; fall back to counting turn:end.
     if (event.turnCount != null) m.turnCount = event.turnCount
@@ -150,7 +181,8 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       convId,
       currentModelOf(convId) ?? '',
       handoff.agentLabel,
-      handoff.completedAt
+      handoff.completedAt,
+      true
     )
     m.filesChanged = handoff.filesChanged.length
     m.costUsd = handoff.cost.costUsd
@@ -188,7 +220,12 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
    * run, never an orphaned section). Only the run matching a conversation's
    * *current* model can be live; superseded-model runs are always 'done'.
    */
-  const runs = computed<AgentRun[]>(() => {
+  //
+  // Structural sharing: every streamed event recomputes this list, so a run whose
+  // fields are unchanged keeps its previous object, and an unchanged list keeps
+  // its previous array. Vue then skips patching every card but the live one.
+  const runs = computed<AgentRun[]>((prev) => {
+    const prevByKey = new Map(prev?.map((r) => [runKey(r.conversationId, r.model), r]))
     const keys = new Set<string>(metrics.keys())
     for (const [convId, act] of chatStore.agentActivity) {
       keys.add(runKey(convId, act.model))
@@ -201,18 +238,18 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       }
     }
 
-    const summaries = chatStore.conversations
+    const summaries = new Map(chatStore.conversations.map((c) => [c.id, c]))
     const result: AgentRun[] = []
     for (const key of keys) {
       const { convId, model } = parseKey(key)
       const m = metrics.get(key)
       const wt = worktreesStore.byConversationId(convId)[0]
-      const summary = summaries.find((c) => c.id === convId)
+      const summary = summaries.get(convId)
       const activity = chatStore.agentActivity.get(convId)
       // Live status only for the conversation's current model; once the user
       // switches away, the prior model's run is frozen as 'done'.
       const isCurrentModel = activity ? activity.model === model : false
-      result.push({
+      const run: AgentRun = {
         conversationId: convId,
         terminalId: `${STREAM_PREFIX}${convId}`,
         model,
@@ -229,21 +266,25 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
         filesChanged: m?.filesChanged ?? 0,
         startedAt: m?.startedAt,
         updatedAt: m?.updatedAt
-      })
+      }
+      const previous = prevByKey.get(key)
+      result.push(previous && sameRun(previous, run) ? previous : run)
     }
     result.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
-    return result
+    return prev && sameItems(prev, result) ? prev : result
   })
 
   /** Live runs (running/idle) — rendered on top of the panel. */
-  const runningRuns = computed<AgentRun[]>(() =>
-    runs.value.filter((r) => isActiveRunStatus(r.status))
-  )
+  const runningRuns = computed<AgentRun[]>((prev) => {
+    const next = runs.value.filter((r) => isActiveRunStatus(r.status))
+    return prev && sameItems(prev, next) ? prev : next
+  })
 
   /** Terminal runs (done/error/timed-out) — the history section below. */
-  const historyRuns = computed<AgentRun[]>(() =>
-    runs.value.filter((r) => !isActiveRunStatus(r.status))
-  )
+  const historyRuns = computed<AgentRun[]>((prev) => {
+    const next = runs.value.filter((r) => !isActiveRunStatus(r.status))
+    return prev && sameItems(prev, next) ? prev : next
+  })
 
   /**
    * The run owning a conversation, if any — the bridge for sidebar badges (C6).

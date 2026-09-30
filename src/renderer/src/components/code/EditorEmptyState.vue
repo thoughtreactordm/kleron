@@ -186,9 +186,9 @@ async function onOpen(file: RecentFile): Promise<void> {
   // its target from the active instance — so the file would land in whichever
   // editor the user last touched rather than the empty one they clicked in.
   if (props.instanceId) codeStore.setActiveInstance(props.instanceId)
-  try {
-    await editorPanel.openFile(file.path, { pin: true, focus: true })
-  } catch {
+  // `openFile` reports its own failure and resolves false rather than throwing.
+  const opened = await editorPanel.openFile(file.path, { pin: true, focus: true })
+  if (!opened) {
     // Deleted, renamed, or moved out from under the list — drop it rather than
     // leaving a row that does nothing when clicked.
     codeStore.forgetRecent(file.path)

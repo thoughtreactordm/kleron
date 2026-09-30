@@ -3,7 +3,10 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { useUsageStore } from '@renderer/stores/usage'
+import { agentBrandLabel } from '@shared/agentBrands'
 import type { ChatDensityMode } from '@shared/settings/schema'
+import { listRoutingProfiles } from '@shared/delegate/route'
 import { useSpeech, speakableText } from './useSpeech'
 import { useSpeechToText } from './useSpeechToText'
 
@@ -113,6 +116,17 @@ export function useAgentCommands(): void {
     })
   })
 
+  registerAction('chat:refresh-usage', () => {
+    const brands = useUsageStore().refreshAll()
+    toast.add({
+      title: brands.length
+        ? `Refreshing plan usage for ${brands.map(agentBrandLabel).join(', ')}`
+        : 'No provider usage loaded yet — send a message first',
+      icon: 'i-lucide-gauge',
+      color: brands.length ? 'primary' : 'neutral'
+    })
+  })
+
   registerAction('chat:cycle-density', () => {
     const current = settingsStore.get('chat.densityMode') as ChatDensityMode
     const idx = DENSITY_CYCLE.indexOf(current)
@@ -218,10 +232,29 @@ export function useAgentCommands(): void {
       title: `Delegator smart routing ${next ? 'enabled' : 'disabled'}`,
       description:
         next && !(settingsStore.get('agents.delegator.enabled') as boolean)
-          ? 'The Delegator itself is off — enable it in Runtime Adapter settings.'
+          ? 'The Delegator itself is off — enable it in Settings → Delegation.'
           : undefined,
       icon: 'i-lucide-route',
       color: next ? 'success' : 'neutral'
+    })
+  })
+
+  // Cycles the default routing profile; the Smart Routing page edits them.
+  registerAction('agents:next-routing-profile', () => {
+    const profiles = listRoutingProfiles(settingsStore.get('agents.delegator.router.profiles'))
+    const current = profiles.findIndex(
+      (e) => e.id === settingsStore.get('agents.delegator.router.activeProfile')
+    )
+    const next = profiles[(current + 1) % profiles.length]
+    void settingsStore.set('agents.delegator.router.activeProfile', next.id)
+    toast.add({
+      title: `Default routing profile: ${next.profile.name}`,
+      description:
+        profiles.length === 1
+          ? 'This is the only profile — add more in Settings → Smart Routing.'
+          : undefined,
+      icon: 'i-lucide-route',
+      color: 'neutral'
     })
   })
 
@@ -242,7 +275,7 @@ export function useAgentCommands(): void {
       (settingsStore.get('chat.speech.enabled') as boolean) &&
       (settingsStore.get('chat.speech.tts.enabled') as boolean)
     if (!enabled) {
-      toast.add({ title: 'Speech is disabled in Settings → Chat', icon: 'i-lucide-volume-x' })
+      toast.add({ title: 'Speech is disabled in Settings → Voice', icon: 'i-lucide-volume-x' })
       return
     }
     const agentMsgs = chatStore.messages.filter((m) => m.role === 'agent')
@@ -261,7 +294,7 @@ export function useAgentCommands(): void {
   // ── Chat dictation (STT) ─────────────────────────────────────────────────
   registerAction('chat:toggle-dictation', () => {
     if (!dictation.isEnabled()) {
-      toast.add({ title: 'Dictation is disabled in Settings → Chat', icon: 'i-lucide-mic-off' })
+      toast.add({ title: 'Dictation is disabled in Settings → Voice', icon: 'i-lucide-mic-off' })
       return
     }
     void dictation.toggle()

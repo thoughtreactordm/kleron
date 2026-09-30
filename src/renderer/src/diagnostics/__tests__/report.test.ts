@@ -5,6 +5,9 @@ import {
   dockHealthReport,
   fullReloadReport,
   hmrUpdateReport,
+  longFrameReport,
+  longTaskReport,
+  slowInputReport,
   vueErrorReport,
   HMR_PATHS_KEPT,
   type DockHealthCounts
@@ -116,5 +119,111 @@ describe('decideAutoReload', () => {
     // A non-zero starting count is left untouched (not reset, not incremented)
     // since a mount probe carries no HMR-update evidence either way.
     expect(decideAutoReload('mount', 'error', 1, 2)).toEqual({ reload: false, nextCount: 1 })
+  })
+})
+
+describe('longTaskReport', () => {
+  it('summarises a burst with its worst tasks first and keeps the sampled context', () => {
+    const report = longTaskReport(
+      [
+        { startTime: 1000.4, duration: 60.2 },
+        { startTime: 1200, duration: 340.6 },
+        { startTime: 1700, duration: 90 },
+        { startTime: 1900, duration: 55 }
+      ],
+      { typing: true, chat: { streaming: 1 } },
+      ctx
+    )
+    expect(report.tag).toBe('perf:longtask')
+    expect(report.level).toBe('warn')
+    expect(report.msg).toBe('4 long tasks, max 341 ms, total 546 ms')
+    expect(report.data).toMatchObject({
+      count: 4,
+      maxMs: 341,
+      firstAtMs: 1000,
+      top: [
+        { atMs: 1200, ms: 341 },
+        { atMs: 1700, ms: 90 },
+        { atMs: 1000, ms: 60 }
+      ],
+      context: { typing: true, chat: { streaming: 1 } }
+    })
+    expect(report.epoch).toBe('ep01')
+  })
+
+  it('stays at info while every task is under the warning threshold', () => {
+    const report = longTaskReport([{ startTime: 5, duration: 80 }], {}, ctx)
+    expect(report.level).toBe('info')
+    expect(report.msg).toBe('1 long task, max 80 ms, total 80 ms')
+  })
+})
+
+describe('slowInputReport', () => {
+  it('names what each slow keystroke hit', () => {
+    const report = slowInputReport(
+      [
+        { startTime: 10, duration: 112, label: 'keydown on TEXTAREA' },
+        { startTime: 400, duration: 240, label: 'input on TEXTAREA' }
+      ],
+      { typing: true },
+      ctx
+    )
+    expect(report.tag).toBe('perf:input')
+    expect(report.level).toBe('warn')
+    expect(report.msg).toBe('2 slow keystrokes, max 240 ms, total 352 ms')
+    expect(report.data?.top).toEqual([
+      { atMs: 400, ms: 240, what: 'input on TEXTAREA' },
+      { atMs: 10, ms: 112, what: 'keydown on TEXTAREA' }
+    ])
+  })
+})
+
+describe('longFrameReport', () => {
+  const onInput = 'event-listener TEXTAREA.oninput → onInput (Chat.vue)'
+
+  it('totals script, forced layout and rendering time, and ranks the scripts', () => {
+    const report = longFrameReport(
+      [
+        {
+          startTime: 10,
+          duration: 90,
+          parts: {
+            scriptMs: 20.4,
+            forcedLayoutMs: 12,
+            renderMs: 60,
+            styleLayoutMs: 55,
+            scripts: [{ what: onInput, ms: 20.4 }]
+          }
+        },
+        {
+          startTime: 300,
+          duration: 70,
+          parts: {
+            scriptMs: 30,
+            forcedLayoutMs: 0,
+            renderMs: 35.6,
+            styleLayoutMs: 30,
+            scripts: [
+              { what: onInput, ms: 10 },
+              { what: 'user-callback FrameRequestCallback → tick', ms: 20 }
+            ]
+          }
+        }
+      ],
+      { typing: true },
+      ctx
+    )
+    expect(report.tag).toBe('perf:frame')
+    expect(report.msg).toBe('2 long frames, max 90 ms, total 160 ms')
+    expect(report.data?.split).toEqual({
+      scriptMs: 50,
+      forcedLayoutMs: 12,
+      renderMs: 96,
+      styleLayoutMs: 85
+    })
+    expect(report.data?.byScript).toEqual([
+      { what: onInput, count: 2, totalMs: 30 },
+      { what: 'user-callback FrameRequestCallback → tick', count: 1, totalMs: 20 }
+    ])
   })
 })

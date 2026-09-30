@@ -30,8 +30,6 @@
 // Antigravity (`policyShellInteractionHandler`), via a pre-shell hook for the
 // Claude, Codex and Cursor CLIs (`adapter.shellGate`).
 
-import path from 'node:path'
-
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../../../shared/delegate/commandAllowlist'
 import type { DelegateBrand } from './delegateId'
 
@@ -123,7 +121,20 @@ const DENIED_EXECUTABLES: ReadonlySet<string> = new Set([
   'sh',
   'bash',
   'zsh',
+  'fish',
+  'dash',
+  'ksh',
+  'csh',
+  'tcsh',
   'wsl',
+  'osascript',
+  // privilege escalation, and wrappers that run another program
+  'sudo',
+  'su',
+  'doas',
+  'env',
+  'xargs',
+  'nohup',
   'remove-item',
   // process / system control
   'kill',
@@ -135,6 +146,8 @@ const DENIED_EXECUTABLES: ReadonlySet<string> = new Set([
   'sc',
   'net',
   'setx',
+  'launchctl',
+  'systemctl',
   'chmod',
   'chown',
   'icacls',
@@ -233,6 +246,14 @@ function collapseSpaces(command: string): string {
   return command.replace(/ +/g, ' ')
 }
 
+/**
+ * The program a lower-cased first token names: no directory, no Windows
+ * launcher extension. Backslashes never get this far (Tier 1 refuses them).
+ */
+function programName(token: string): string {
+  return token.replace(/^.*\//, '').replace(/\.(?:exe|cmd|bat|com|ps1)$/, '')
+}
+
 /** Whether `command` begins with `phrase` at a token boundary. */
 function startsWithPhrase(command: string, phrase: string): boolean {
   return command === phrase || command.startsWith(phrase + ' ')
@@ -269,8 +290,11 @@ export function decideDelegateCommand(
   const lower = normalized.toLowerCase()
   const tokens = lower.split(' ')
 
-  // Tier 2 — hard denials no allowlist entry can override.
-  const executable = tokens[0]
+  // Tier 2 — hard denials no allowlist entry can override. Matched on the bare
+  // program name, so `git.exe`, `npm.cmd install` and `/usr/bin/git` are
+  // denied like `git`, `npm install` and `git`.
+  const executable = programName(tokens[0])
+  const asTyped = [executable, ...tokens.slice(1)].join(' ')
   if (DENIED_EXECUTABLES.has(executable)) {
     return {
       allow: false,
@@ -283,7 +307,7 @@ export function decideDelegateCommand(
         allowedSuffix(allowlist)
     }
   }
-  const deniedPhrase = DENIED_PHRASES.find((phrase) => startsWithPhrase(lower, phrase))
+  const deniedPhrase = DENIED_PHRASES.find((phrase) => startsWithPhrase(asTyped, phrase))
   if (deniedPhrase) {
     return {
       allow: false,
@@ -332,6 +356,22 @@ export interface DelegateCommandContext {
 }
 
 /**
+ * Standard log format for delegate policy decisions. Recorded to main's console,
+ * which the diagnostics tee persists to `userData/logs/diagnostics.jsonl`.
+ * Greppable by the `[delegate-policy]` prefix.
+ */
+export function logPolicyDecision(
+  brand: string,
+  verb: 'allow' | 'refuse',
+  subject: string,
+  reason?: string
+): void {
+  const line = `[delegate-policy] ${verb} brand=${brand} ${JSON.stringify(subject)}`
+  if (verb === 'allow') console.info(line)
+  else console.warn(reason ? `${line} — ${reason}` : line)
+}
+
+/**
  * The single enforcement seam every runner calls: decides via
  * `decideDelegateCommand` and records the decision to main's console, which
  * the diagnostics tee persists to `userData/logs/diagnostics.jsonl`. Greppable
@@ -344,26 +384,11 @@ export function enforceDelegateCommand(
   allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST
 ): DelegateCommandDecision {
   const decision = decideDelegateCommand(command, allowlist)
-  const line = `[delegate-policy] ${decision.allow ? 'allow' : 'refuse'} brand=${ctx.brand} ${JSON.stringify(command)}`
-  if (decision.allow) console.info(line)
-  else console.warn(`${line} — ${decision.reason}`)
+  logPolicyDecision(
+    ctx.brand,
+    decision.allow ? 'allow' : 'refuse',
+    command,
+    decision.allow ? undefined : decision.reason
+  )
   return decision
-}
-
-/**
- * True when `candidate` (absolute or relative to `root`) resolves inside
- * `root`. Case-insensitive on win32. Used to confine a runner-supplied
- * working directory (Cascade's `run_command` takes its own `Cwd`), matching
- * what `resolveInCwd` already does for delegate file writes.
- */
-export function isWithinProjectRoot(root: string, candidate: string): boolean {
-  if (!candidate.trim()) return true
-  // Fold case before resolving on win32, where the filesystem is
-  // case-insensitive — a candidate that differs from `root` only in case
-  // (`C:\Proj` vs `c:\proj`) still resolves inside it.
-  const foldedRoot = process.platform === 'win32' ? root.toLowerCase() : root
-  const foldedCandidate = process.platform === 'win32' ? candidate.toLowerCase() : candidate
-  const abs = path.resolve(foldedRoot, foldedCandidate)
-  const rel = path.relative(foldedRoot, abs)
-  return !(rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel))
 }

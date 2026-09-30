@@ -7,9 +7,10 @@
  * them in at runtime.
  */
 
-import { menuSchema, type MenuActionId } from './menuSchema'
+import { menuSchema, isPaletteCommandAction, type MenuOwnedActionId } from './menuSchema'
 import { PANEL_METADATA } from './panels'
 import type { ShortcutAction } from './shortcuts'
+import { BUILT_IN_THEMES, DARK_SURFACES, type DarkSurface } from './theme/themes'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -67,13 +68,11 @@ export type CommandSeed = Omit<Command, 'action' | 'shortcut'>
 // Menu action → category mapping
 // ---------------------------------------------------------------------------
 
-const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
-  'file:new': 'General',
+const MENU_ACTION_CATEGORY: Record<MenuOwnedActionId, CommandCategory> = {
   'file:open': 'General',
   'file:openRecent': 'General',
   'file:save': 'General',
   'file:saveAll': 'General',
-  'file:saveAs': 'General',
   'file:saveWorkspaceAs': 'General',
   'file:openWorkspace': 'General',
   'file:close': 'General',
@@ -82,14 +81,17 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'edit:cut': 'Editor',
   'edit:copy': 'Editor',
   'edit:paste': 'Editor',
+  'edit:selectAll': 'Editor',
   'edit:find': 'Editor',
   'edit:replace': 'Editor',
+  'view:commandPalette': 'General',
   'view:explorer': 'Panels',
   'view:agents': 'Panels',
   'view:terminal': 'Panels',
   'view:chat': 'Panels',
   'view:markdown': 'Panels',
   'view:git': 'Panels',
+  'view:history': 'Panels',
   'view:editor': 'Panels',
   'view:preview': 'Panels',
   'view:insights': 'Panels',
@@ -108,12 +110,12 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'panel:previousTab': 'Panels',
   'panel:nextGroup': 'Panels',
   'panel:previousGroup': 'Panels',
+  'agent:newChat': 'Chat',
   'help:about': 'General',
   'help:openSource': 'General'
 }
 
-const MENU_ACTION_ICON: Partial<Record<MenuActionId, string>> = {
-  'file:new': 'i-heroicons-document-plus',
+const MENU_ACTION_ICON: Partial<Record<MenuOwnedActionId, string>> = {
   'file:open': 'i-heroicons-folder-open',
   'file:save': 'i-heroicons-arrow-down-tray',
   'file:close': 'i-heroicons-x-circle',
@@ -129,6 +131,7 @@ const MENU_ACTION_ICON: Partial<Record<MenuActionId, string>> = {
   'view:terminal': 'i-lucide-terminal',
   'view:markdown': 'i-lucide-file-text',
   'view:git': 'i-lucide-git-branch',
+  'view:history': 'i-lucide-git-graph',
   'view:editor': 'i-lucide-code',
   'view:preview': 'i-lucide-monitor',
   'view:insights': 'i-lucide-zap',
@@ -143,6 +146,7 @@ const MENU_ACTION_ICON: Partial<Record<MenuActionId, string>> = {
   'go:references': 'i-lucide-list-tree',
   'go:symbol': 'i-lucide-braces',
   'go:line': 'i-lucide-corner-down-right',
+  'agent:newChat': 'i-lucide-message-square-plus',
   'help:about': 'i-heroicons-information-circle',
   'file:saveWorkspaceAs': 'i-lucide-save',
   'file:openWorkspace': 'i-lucide-columns-2'
@@ -158,6 +162,9 @@ function buildCommandSeed(): CommandSeed[] {
   for (const group of menuSchema) {
     for (const section of group.sections) {
       for (const leaf of section) {
+        // Palette commands are seeded by their own group below; hidden leaves
+        // act on focus the palette itself holds while open.
+        if (leaf.paletteHidden || isPaletteCommandAction(leaf.action)) continue
         seeds.push({
           id: leaf.action,
           label: leaf.label,
@@ -400,6 +407,12 @@ const AGENT_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-route'
   },
   {
+    id: 'agents:next-routing-profile',
+    label: 'Delegator: Switch Default Routing Profile',
+    category: 'Agent',
+    icon: 'i-lucide-route'
+  },
+  {
     id: 'agents:clear-always-allowed',
     label: 'Clear Always-Allowed Agent Tools',
     category: 'Agent',
@@ -465,6 +478,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     label: 'Chat: Toggle Fresh Mode',
     category: 'Chat',
     icon: 'i-lucide-sparkles'
+  },
+  {
+    id: 'chat:refresh-usage',
+    label: 'Chat: Refresh Provider Usage',
+    category: 'Chat',
+    icon: 'i-lucide-gauge'
   },
   {
     id: 'chat:speak-last',
@@ -835,31 +854,31 @@ const ARTIFACT_SEEDS: CommandSeed[] = [
 const SETTINGS_SEEDS: CommandSeed[] = [
   {
     id: 'settings:open-mcp',
-    label: 'Settings: Open MCP',
+    label: 'Settings: Open Agent Bridge (MCP)',
     category: 'Panels',
     icon: 'i-lucide-plug'
   },
   {
     id: 'settings:open-ollama',
-    label: 'Settings: Open Ollama Models',
+    label: 'Settings: Open Local Models',
     category: 'Panels',
     icon: 'simple-icons:ollama'
   },
   {
     id: 'settings:open-runtime-adapter',
-    label: 'Settings: Open Runtime Adapter',
+    label: 'Settings: Open Agent Runtimes',
     category: 'Panels',
-    icon: 'i-lucide-plug-zap'
+    icon: 'i-lucide-bot'
   },
   {
     id: 'settings:open-delegator-router',
-    label: 'Delegator: Open Router Settings',
+    label: 'Settings: Open Smart Routing',
     category: 'Panels',
     icon: 'i-lucide-route'
   },
   {
     id: 'settings:open-project-management',
-    label: 'Settings: Open Project Management',
+    label: 'Settings: Open Kanban & Workstreams',
     category: 'Panels',
     icon: 'i-lucide-kanban-square'
   },
@@ -876,8 +895,14 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-palette'
   },
   {
+    id: 'settings:open-shortcuts',
+    label: 'Settings: Open Keyboard Shortcuts',
+    category: 'Panels',
+    icon: 'i-lucide-keyboard'
+  },
+  {
     id: 'settings:open-provider-keys',
-    label: 'Settings: Open Provider API Keys',
+    label: 'Settings: Open Providers & Keys',
     category: 'Panels',
     icon: 'i-lucide-key-round'
   },
@@ -900,6 +925,12 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-download'
   }
 ]
+
+const DARK_SURFACE_LABELS: Record<DarkSurface, string> = {
+  default: 'Default',
+  dim: 'Dim',
+  oled: 'OLED Black'
+}
 
 const APPEARANCE_SEEDS: CommandSeed[] = [
   {
@@ -925,8 +956,34 @@ const APPEARANCE_SEEDS: CommandSeed[] = [
     label: 'Appearance: Toggle Light/Dark',
     category: 'General',
     icon: 'i-lucide-sun-moon'
-  }
+  },
+  ...BUILT_IN_THEMES.map(
+    (theme): CommandSeed => ({
+      id: themeCommandId(theme.id),
+      label: `Theme: ${theme.label}`,
+      category: 'General',
+      icon: 'i-lucide-palette'
+    })
+  ),
+  ...DARK_SURFACES.map(
+    (surface): CommandSeed => ({
+      id: darkSurfaceCommandId(surface),
+      label: `Theme: ${DARK_SURFACE_LABELS[surface]} Dark Surfaces`,
+      category: 'General',
+      icon: surface === 'oled' ? 'i-lucide-circle' : 'i-lucide-moon-star'
+    })
+  )
 ]
+
+/** Palette command selecting a built-in theme. */
+export function themeCommandId(themeId: string): string {
+  return `theme:set-${themeId}`
+}
+
+/** Palette command selecting a dark-surface depth. */
+export function darkSurfaceCommandId(surface: DarkSurface): string {
+  return `theme:surface-${surface}`
+}
 
 // ---------------------------------------------------------------------------
 // Onboarding command seeds — palette-only
@@ -985,12 +1042,16 @@ export const COMMAND_SEED: CommandSeed[] = [
 export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Terminal
   'terminal:new-panel': 'terminal.newPanel',
+  // File / Go menus
+  'file:open': 'project.open',
+  'go:file': 'commandPalette.fileSearch',
   // Panel toggles (View menu)
   'view:explorer': 'fileExplorer.toggle',
   'view:agents': 'agents.toggle',
   'view:terminal': 'terminal.toggle',
   'view:markdown': 'markdown.toggle',
   'view:git': 'git.toggle',
+  'view:history': 'history.toggle',
   'view:editor': 'editor.toggle',
   'view:preview': 'preview.toggle',
   'view:insights': 'insights.toggle',

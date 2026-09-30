@@ -62,7 +62,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, computed, provide, onMounted } from 'vue'
+import { ref, computed, provide, onMounted } from 'vue'
 import type { ComputedRef } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAppStore } from '@renderer/stores/app'
@@ -108,15 +108,6 @@ provide('onFileClick', onFileClick)
 
 const insightsActive = computed(() => insightsStore.activeView)
 provide('insightsView', insightsActive)
-
-// Keep the workspace mirror in step with project open/close. project:setPath does
-// not broadcast workspace:changed, so we refresh explicitly when the project flips.
-watch(
-  () => store.currentProject?.path,
-  () => {
-    void workspaceStore.refresh()
-  }
-)
 
 onMounted(() => {
   insightsStore.init()

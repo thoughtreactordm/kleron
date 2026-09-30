@@ -12,22 +12,25 @@
               :name="icon"
               class="panel-tab-icon size-3.5 shrink-0 transition-colors duration-120"
             />
-            <span
+            <UTooltip
               v-if="tabStatusMeta"
-              class="relative flex size-1.5 shrink-0"
-              :title="tabStatusMeta.label"
-              :aria-label="tabStatusMeta.label"
-              role="status"
+              :text="tabStatusMeta.label"
             >
               <span
-                v-if="tabStatus === 'permission'"
-                class="absolute inline-flex size-full rounded-full bg-warning opacity-75 animate-ping"
-              />
-              <span
-                class="relative inline-flex size-1.5 rounded-full"
-                :class="tabStatusMeta.dot"
-              />
-            </span>
+                class="relative flex size-1.5 shrink-0"
+                :aria-label="tabStatusMeta.label"
+                role="status"
+              >
+                <span
+                  v-if="tabStatus === 'permission'"
+                  class="absolute inline-flex size-full rounded-full bg-warning opacity-75 animate-ping"
+                />
+                <span
+                  class="relative inline-flex size-1.5 rounded-full"
+                  :class="tabStatusMeta.dot"
+                />
+              </span>
+            </UTooltip>
             <span class="truncate text-inherit">{{ title }}</span>
           </div>
           <UButton

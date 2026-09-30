@@ -27,12 +27,12 @@ export type AgentBrand =
 /**
  * Parser dispatch key consumed by StreamParserService.attach().
  *
- * The HTTP-agentic brands (ollama/openrouter/kimi) do NOT dispatch a parser —
- * the in-process runtime synthesizes StreamEvents directly (see
- * `kra-runtime-design` Q6). They reuse the vestigial `'ollama'` kind for
- * descriptor parity only; `attach()` is never called for them.
+ * `'none'`: the brand has no text stream to parse. The HTTP-agentic brands
+ * (ollama/openrouter/kimi/vercel-gateway) and Antigravity synthesize
+ * StreamEvents directly (see `kra-runtime-design` Q6); `attach()` is never
+ * called for them.
  */
-export type ParserKind = 'claude' | 'codex' | 'cursor' | 'ollama'
+export type ParserKind = 'claude' | 'codex' | 'cursor' | 'none'
 
 /**
  * Chat permission modes. Mirrors the union used by the chat store
@@ -72,6 +72,12 @@ export interface AdapterCapabilities {
   taskSource: 'native-task-tools' | 'todo-list' | 'mcp' | 'none'
   /** Text-marker fallback grammar for tool-less models. Spec'd in v1; implementation deferred. */
   usesMarkerFallback: boolean
+  /**
+   * The selected model accepts image input, so tool-result images (screenshots)
+   * can be fed back to it. Set per model by the http-agentic probe; absent on
+   * the static brand descriptors.
+   */
+  visionInput?: boolean
 }
 
 /** A live endpoint of the internal Kleron MCP server, scoped to one conversation. */

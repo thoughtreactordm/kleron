@@ -36,6 +36,26 @@ interface CodexListEntry {
   }
 }
 
+/**
+ * The `~/.claude.json` project entry for `projectPath`. Claude Code keys
+ * Windows projects with forward slashes (`C:/Users/...`), while Kleron holds
+ * the native backslash path, so an exact lookup never matched on Windows.
+ */
+export function claudeProjectEntry<T>(
+  projects: Record<string, T> | undefined,
+  projectPath: string,
+  platform: NodeJS.Platform = process.platform
+): T | undefined {
+  if (!projects) return undefined
+  if (projects[projectPath]) return projects[projectPath]
+  const key = (p: string): string => {
+    const trimmed = p.replace(/[\\/]+$/, '')
+    return platform === 'win32' ? trimmed.replace(/\\/g, '/').toLowerCase() : trimmed
+  }
+  const wanted = key(projectPath)
+  return Object.entries(projects).find(([k]) => key(k) === wanted)?.[1]
+}
+
 export class McpLibraryService {
   async list(
     projectPath: string | null
@@ -62,7 +82,12 @@ export class McpLibraryService {
 
     entries.push(...normalizeClaudeServers(root?.mcpServers, 'user'))
     if (projectPath) {
-      entries.push(...normalizeClaudeServers(root?.projects?.[projectPath]?.mcpServers, 'local'))
+      entries.push(
+        ...normalizeClaudeServers(
+          claudeProjectEntry(root?.projects, projectPath)?.mcpServers,
+          'local'
+        )
+      )
       const projectConfigPath = path.join(projectPath, '.mcp.json')
       const projectConfig = readJson<{ mcpServers?: Record<string, McpConfigValue> }>(
         projectConfigPath
@@ -77,7 +102,9 @@ export class McpLibraryService {
   }
 
   private async listCodex(projectPath: string | null): Promise<McpLibraryEntry[]> {
-    const command = process.platform === 'win32' ? 'codex.cmd' : 'codex'
+    // Bare name: resolveSpawnTarget walks PATHEXT, so an npm `codex.cmd` and a
+    // standalone `codex.exe` both resolve. `codex.cmd` missed the latter.
+    const command = 'codex'
     const loginPath = resolveLoginShellPATH() ?? process.env.PATH
     let stdout: string
     try {
@@ -159,7 +186,8 @@ function stringArray(value: unknown[] | undefined): string[] | undefined {
 function readJson<T>(filePath: string): T | null {
   if (!fs.existsSync(filePath)) return null
   try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8')) as T
+    // A UTF-8 BOM (Notepad, Windows PowerShell 5.1) makes JSON.parse throw.
+    return JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '')) as T
   } catch {
     return null
   }

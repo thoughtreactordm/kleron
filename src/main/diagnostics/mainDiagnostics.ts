@@ -4,7 +4,8 @@
 // Three hooks, installed once from src/main/index.ts:
 //
 //   installMainDiagnostics()      tee main's console into the file, catch
-//                                 process-level failures, enable source maps
+//                                 process-level failures, enable source maps,
+//                                 log main-process stalls over 100 ms
 //   attachWindowDiagnostics(win)  forward a BrowserWindow's console and its
 //                                 load / crash lifecycle
 //   (ipc/diagnosticsHandlers.ts)  accept structured reports from the renderer
@@ -18,6 +19,7 @@ import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
 import path from 'path'
 import util from 'util'
 import {
+  createReportBudget,
   DIAG_CONSOLE_PREFIX,
   serializeError,
   truncateText,
@@ -166,6 +168,49 @@ export function installMainDiagnostics(): void {
     }
   })
   rawConsole.log(`${DIAG_CONSOLE_PREFIX} log file: ${diag.filePath}`)
+  installLoopStallProbe(diag)
+}
+
+// ── Main-process stalls ─────────────────────────────────────────────────────
+// Electron's main process shares its thread with the browser UI, so a blocking
+// call here (a sync spawn, a sync file read) freezes input in every window.
+// A timer that measures its own lateness is the cheapest detector, and unlike
+// `monitorEventLoopDelay`'s histogram it gives each stall a timestamp.
+
+export const LOOP_PROBE_INTERVAL_MS = 250
+export const LOOP_STALL_THRESHOLD_MS = 100
+
+/**
+ * One tick of the stall probe: how late the timer fired, or null when it was
+ * on time. Pure so it can be tested without timers.
+ */
+export function loopStallMs(
+  expectedAt: number,
+  firedAt: number,
+  thresholdMs: number = LOOP_STALL_THRESHOLD_MS
+): number | null {
+  const late = firedAt - expectedAt
+  return late > thresholdMs ? Math.round(late) : null
+}
+
+function installLoopStallProbe(diag: DiagnosticsLog): void {
+  const budget = createReportBudget(12, 60_000)
+  let expectedAt = Date.now() + LOOP_PROBE_INTERVAL_MS
+  const timer = setInterval(() => {
+    const now = Date.now()
+    const stalled = loopStallMs(expectedAt, now)
+    expectedAt = now + LOOP_PROBE_INTERVAL_MS
+    if (stalled === null || !budget(now)) return
+    // record() directly, not console: the console tee would log it twice.
+    diag.record({
+      src: 'main',
+      level: 'warn',
+      tag: 'main:stall',
+      msg: `main process blocked for ~${stalled} ms`,
+      data: { ms: stalled }
+    })
+  }, LOOP_PROBE_INTERVAL_MS)
+  timer.unref()
 }
 
 const CONSOLE_TEE: ReadonlyArray<[keyof typeof rawConsole, DiagLevel]> = [

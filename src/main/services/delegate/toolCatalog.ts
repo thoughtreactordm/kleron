@@ -38,8 +38,8 @@ export const DELEGATE_WRITE_TOOLS: ReadonlySet<string> = new Set(['write_file', 
 
 /** The refusal a delegate sees when it calls `bash` with the setting off. */
 export const BASH_REFUSAL =
-  "Tool 'bash' is disabled for delegates. Enable Settings → Runtime Adapter → " +
-  'Delegator → "Allow Shell Commands" to let delegates run allowlisted commands.'
+  "Tool 'bash' is disabled for delegates. Enable Settings → Delegation → " +
+  '"Allow Shell Commands" to let delegates run allowlisted commands.'
 
 /**
  * The delegate-facing `bash` description. The setting grants a *governed* shell,
@@ -141,8 +141,11 @@ export function delegateMarkerTool(verb: MarkerVerb): string | null {
 
 /** Claude CLI tool names pre-approved for a delegate one-shot (the KRA policy, CLI-side). */
 const CLAUDE_ALLOWED_TOOLS = ['Read', 'Glob', 'Grep', 'Write', 'Edit']
-/** The Claude CLI's name for the shell tool. */
-const BASH_TOOL_CLI = 'Bash'
+/**
+ * The Claude CLI's shell tools: `Bash` everywhere, plus `PowerShell` on
+ * Windows. Both follow the shell setting, and both are gated by the hook.
+ */
+const SHELL_TOOLS_CLI = ['Bash', 'PowerShell']
 
 /**
  * Permission flags for the Claude one-shot runner — the same policy the KRA
@@ -153,7 +156,8 @@ const BASH_TOOL_CLI = 'Bash'
  * It is additive, NOT exclusive — smoke-tested: a one-shot with `Bash` absent
  * from the allowlist still ran `echo hi`, because the user's own settings
  * allowlist still applies. So withholding the shell needs the deny side:
- * `--disallowedTools Bash` removes the tool outright.
+ * `--disallowedTools Bash,PowerShell` removes the tools outright. Denying only
+ * `Bash` left Windows' `PowerShell` tool usable with the setting off.
  *
  * That same additivity is why the command policy is NOT expressed as scoped
  * `Bash(npm run lint:*)` patterns here: they would not subtract anything the
@@ -162,9 +166,9 @@ const BASH_TOOL_CLI = 'Bash'
  * `CLAUDE_ADAPTER.shellGate` (see `./shellGate`), whose deny beats any allow.
  */
 export function claudeDelegatePermissionArgs(allowBash: boolean): string[] {
-  const allowed = allowBash ? [...CLAUDE_ALLOWED_TOOLS, BASH_TOOL_CLI] : CLAUDE_ALLOWED_TOOLS
+  const allowed = allowBash ? [...CLAUDE_ALLOWED_TOOLS, ...SHELL_TOOLS_CLI] : CLAUDE_ALLOWED_TOOLS
   const args = ['--allowedTools', allowed.join(',')]
-  if (!allowBash) args.push('--disallowedTools', BASH_TOOL_CLI)
+  if (!allowBash) args.push('--disallowedTools', SHELL_TOOLS_CLI.join(','))
   return args
 }
 

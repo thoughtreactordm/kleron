@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import type { AgentBrand } from '@shared/adapters/types'
+import type { ProviderUsageSnapshot } from '@shared/providerUsage'
 import type { StreamEvent, UsageSource } from '@shared/streamEvents'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
@@ -19,6 +21,8 @@ export interface AgentUsageSnapshot {
   contextLimit?: number
   fiveHourResetsAt?: number
   fiveHourPercentUsed?: number
+  sevenDayResetsAt?: number
+  sevenDayPercentUsed?: number
   isUsingOverage?: boolean
   model?: string
   turnCount?: number
@@ -70,6 +74,8 @@ export const useUsageStore = defineStore('usage', () => {
       contextLimit: event.contextLimit ?? prev.contextLimit,
       fiveHourResetsAt: event.fiveHourResetsAt ?? prev.fiveHourResetsAt,
       fiveHourPercentUsed: event.fiveHourPercentUsed ?? prev.fiveHourPercentUsed,
+      sevenDayResetsAt: event.sevenDayResetsAt ?? prev.sevenDayResetsAt,
+      sevenDayPercentUsed: event.sevenDayPercentUsed ?? prev.sevenDayPercentUsed,
       isUsingOverage: event.isUsingOverage ?? prev.isUsingOverage,
       model: event.model ?? prev.model,
       turnCount: event.turnCount ?? prev.turnCount,
@@ -124,17 +130,17 @@ export const useUsageStore = defineStore('usage', () => {
 
   /**
    * Record the latest session-level cost for a replay terminal. Called on
-   * every `parser:cost` event while `isReplayingHistory` is true.
+   * parser:cost and agent:usage events while isReplayingHistory is true.
    */
-  function ingestReplayCost(terminalId: string, costUsd: number): void {
+  function ingestReplayCost(terminalId: string, costUsd?: number, turnCount?: number): void {
     const convId = convIdFromTerminal(terminalId)
     const prev = replayCosts.value[convId]
+    const sameSession = prev?.terminalId === terminalId
     replayCosts.value[convId] = {
-      costUsd,
+      costUsd: costUsd ?? (sameSession ? (prev.costUsd ?? 0) : 0),
       terminalId,
       updatedAt: Date.now(),
-      // Preserve turn count unless this is a fresh session for the same convId
-      turnCount: prev?.terminalId === terminalId ? (prev.turnCount ?? 0) : 0
+      turnCount: turnCount ?? (sameSession ? (prev.turnCount ?? 0) : 0)
     }
   }
 
@@ -162,6 +168,63 @@ export const useUsageStore = defineStore('usage', () => {
     return replayCosts.value[convId] ?? null
   }
 
+  // ── Provider plan usage (session / weekly windows, credits) ─────────────
+  //
+  // Account-level, not per-terminal: one snapshot per brand, pushed from
+  // main's ProviderUsageService on `usage:update`. Survives project close —
+  // the plan is the user's, not the project's.
+  const providerByBrand = ref<Partial<Record<AgentBrand, ProviderUsageSnapshot>>>({})
+  const requestedBrands = new Set<AgentBrand>()
+  let unsubscribeUsage: (() => void) | null = null
+
+  function setProvider(snapshot: ProviderUsageSnapshot): void {
+    providerByBrand.value = { ...providerByBrand.value, [snapshot.brand]: snapshot }
+  }
+
+  /** Subscribe to main's pushes and hydrate whatever is already cached. Idempotent. */
+  function init(): void {
+    if (unsubscribeUsage) return
+    unsubscribeUsage = window.api.onUsageUpdate(setProvider)
+    void window.api.usageGetAll().then((all) => all.forEach(setProvider))
+  }
+
+  /**
+   * Snapshot for a brand, or null while the first fetch is in flight. The first
+   * call for a brand asks main for its cached value (fetching once if empty).
+   */
+  function providerFor(brand: AgentBrand | null | undefined): ProviderUsageSnapshot | null {
+    if (!brand) return null
+    const cached = providerByBrand.value[brand]
+    if (cached) return cached
+    if (!requestedBrands.has(brand)) {
+      requestedBrands.add(brand)
+      // A failed request frees the brand so the next render asks again.
+      void window.api
+        .usageGet(brand)
+        .then((snap) => snap && setProvider(snap))
+        .catch(() => requestedBrands.delete(brand))
+    }
+    return null
+  }
+
+  async function refreshProvider(brand: AgentBrand): Promise<ProviderUsageSnapshot> {
+    const snap = await window.api.usageRefresh(brand)
+    setProvider(snap)
+    return snap
+  }
+
+  /** Refresh every brand that has been loaded; returns those brands. */
+  function refreshAll(): AgentBrand[] {
+    const brands = Object.keys(providerByBrand.value) as AgentBrand[]
+    for (const brand of brands) void refreshProvider(brand)
+    return brands
+  }
+
+  /** The user just sent a turn on this brand — wake its poller in main. */
+  function recordActivity(brand: AgentBrand): void {
+    void window.api.usageActivity(brand)
+  }
+
   // Register project lifecycle cleanup
   const lifecycle = useProjectLifecycle()
   lifecycle.onProjectClose(() => {
@@ -179,6 +242,12 @@ export const useUsageStore = defineStore('usage', () => {
     ingestReplayCost,
     incrementReplayTurnCount,
     resetReplayCost,
-    getReplayCost
+    getReplayCost,
+    providerByBrand,
+    init,
+    providerFor,
+    refreshProvider,
+    refreshAll,
+    recordActivity
   }
 })

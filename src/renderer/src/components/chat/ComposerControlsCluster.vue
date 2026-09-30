@@ -151,8 +151,8 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { adapterOf } from '@renderer/composables/useAgentConfig'
-import { isHttpAgenticBrand, hasNoCliTransport } from '@shared/adapters'
+import { adapterOf, usesStreamSession } from '@renderer/composables/useAgentConfig'
+import { isHttpAgenticBrand } from '@shared/adapters'
 import type { EffortLevel } from '../../types'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
@@ -302,21 +302,7 @@ const selectedAdapter = computed(() => {
   return agent ? adapterOf(agent) : undefined
 })
 
-const onStreamPipeline = computed(() => {
-  const agent = composerAgent.value
-  if (!agent) return false
-  if (agent.supportsStreamInput && (settingsStore.get('chat.claudeStreamInput') as boolean)) {
-    return true
-  }
-  if (isHttpAgenticBrand(agent.brand)) return true
-  // hasNoCliTransport brands (Antigravity) must never route through the
-  // one-shot terminal-spawn fallback — see @shared/adapters.
-  if (hasNoCliTransport(agent.brand)) return true
-  return (
-    selectedAdapter.value?.capabilities.multiTurn === 'resume-exec' &&
-    (settingsStore.get('chat.codexMultiTurn') as boolean)
-  )
-})
+const onStreamPipeline = computed(() => usesStreamSession(composerAgent.value, settingsStore))
 
 const permissionAdapter = computed(() => selectedAdapter.value)
 

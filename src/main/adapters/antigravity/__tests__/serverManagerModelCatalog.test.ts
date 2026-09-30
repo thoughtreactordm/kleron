@@ -11,9 +11,8 @@ afterEach(() => vi.restoreAllMocks())
 const EP: AntigravityEndpoint = { httpsPort: 1, csrf: 'x', owned: false }
 
 // The server's `ModelDetails.maxTokens` is the CONTEXT WINDOW, while
-// `maxTokens` everywhere else in Nimbalyst means the output cap -- see
-// `ModelDefinition` in modelConstants.ts, which carries `maxTokens: 8192`
-// alongside a separate `contextWindow`. Mapping one onto the other would hand
+// `maxTokens` everywhere else in Kleron means the output cap, kept apart from
+// a separate `contextWindow`. Mapping one onto the other would hand
 // a future consumer a 1,048,576-token "output limit", and the field that
 // actually bounds a response was not being read at all. Numbers confirmed
 // live 2026-09-15 (cascade-spike/token-limits-probe.md).

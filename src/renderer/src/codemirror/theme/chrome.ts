@@ -1,43 +1,35 @@
 /**
- * Editor chrome derived from the app's Tailwind palette.
+ * Editor chrome derived from the resolved theme tokens.
  *
  * This is the "stop looking like VS Code" half of the theme engine: background,
- * gutter, selection, cursor, panels and tooltips all come from the same
- * neutral/primary the rest of the UI uses, so the editor reads as part of Kleron
- * rather than an embedded foreign app.
+ * gutter, selection, cursor, panels and tooltips all come from the same tokens
+ * the rest of the UI renders against, so the editor reads as part of Kleron
+ * rather than an embedded foreign app — and a theme, a dark-surface choice or a
+ * `surface.base` override repaints it along with everything else.
  *
- * The role mapping started from the previous engine's `buildMatchUIColors` —
- * same shades for the same jobs, so the switch is not also a visual redesign —
- * but it targets CodeMirror's CSS classes instead of that engine's colour
- * tokens, and it adds the light branch the old theme never had.
- *
- * Precedence matches `useThemeSync`/`buildXtermTheme` exactly: **dim wins over
- * OLED.** Getting that wrong is how the editor ends up disagreeing with the
- * terminal sitting next to it.
+ * Where a role has a semantic token (`surface.base`, `text.base`,
+ * `border.accented`) it uses it; the tints — selection, matches, the active
+ * line — read steps of the theme's own ramps, since no single token means
+ * "primary at 30% over the editor".
  */
 
 import { EditorView } from '@codemirror/view'
 import type { Extension } from '@codemirror/state'
-import { twHex, twHexAlpha } from '@renderer/utils/cssColor'
+import { themeHex, type DarkSurface, type ResolvedTokens, type ThemeMode } from '@shared/theme'
 import type { ThemeVariant } from './roles'
 
 export interface ChromeOptions {
-  neutral: string
-  primary: string
+  tokens: ResolvedTokens
   variant: ThemeVariant
 }
 
-/** Resolve the appearance settings into the single variant everything keys off. */
-export function resolveVariant(
-  oledSetting: boolean,
-  dimSetting: boolean,
-  isLight = false
-): ThemeVariant {
-  if (isLight) return 'light'
-  // Dim takes precedence over OLED — same rule as buildMatchUIColors/buildXtermTheme.
-  if (dimSetting) return 'dim'
-  if (oledSetting) return 'oled'
-  return 'dark'
+/**
+ * The syntax variant for a resolved mode and dark-surface choice. Light ignores
+ * the surface, the same way the token resolver does.
+ */
+export function resolveVariant(mode: ThemeMode, darkSurface: DarkSurface): ThemeVariant {
+  if (mode === 'light') return 'light'
+  return darkSurface === 'default' ? 'dark' : darkSurface
 }
 
 /**
@@ -77,48 +69,39 @@ interface ChromeColors {
   gutterActiveFg: string
 }
 
-function buildChromeColors({ neutral, primary, variant }: ChromeOptions): ChromeColors {
+function buildChromeColors({ tokens, variant }: ChromeOptions): ChromeColors {
+  const hex = themeHex(tokens)
+  const shared = {
+    bg: hex.token('surface.base'),
+    fg: hex.token('text.base'),
+    border: hex.token('border.accented'),
+    subtle: hex.token('surface.elevated'),
+    muted: hex.token('text.muted'),
+    accent: hex.token('accent.primary'),
+    gutterFg: hex.token('text.dimmed'),
+    gutterActiveFg: hex.token('text.highlighted')
+  }
+
   if (variant === 'light') {
     return {
-      bg: twHex(neutral, 50),
-      fg: twHex(neutral, 900),
-      border: twHex(neutral, 300),
-      subtle: twHex(neutral, 100),
-      muted: twHex(neutral, 500),
-      accent: twHex(primary, 600),
-      selection: twHexAlpha(primary, 300, 0.45),
-      inactiveSelection: twHexAlpha(primary, 300, 0.25),
-      lineHighlight: twHexAlpha(neutral, 300, 0.3),
-      matchingBracket: twHexAlpha(primary, 400, 0.4),
-      searchMatch: twHexAlpha(primary, 400, 0.45),
-      searchMatchSelected: twHexAlpha(primary, 500, 0.6),
-      gutterFg: twHex(neutral, 400),
-      gutterActiveFg: twHex(neutral, 700)
+      ...shared,
+      selection: hex.stepAlpha('primary', 300, 0.45),
+      inactiveSelection: hex.stepAlpha('primary', 300, 0.25),
+      lineHighlight: hex.stepAlpha('neutral', 300, 0.3),
+      matchingBracket: hex.stepAlpha('primary', 400, 0.4),
+      searchMatch: hex.stepAlpha('primary', 400, 0.45),
+      searchMatchSelected: hex.stepAlpha('primary', 500, 0.6)
     }
   }
 
-  // Dim takes precedence over OLED.
-  const dim = variant === 'dim'
-  const oled = variant === 'oled'
-  const bg = dim ? twHex(neutral, 950) : oled ? '#000000' : twHex(neutral, 900)
-  // Dim and OLED both deepen surface/border one shade.
-  const deepen = dim || oled
-
   return {
-    bg,
-    fg: twHex(neutral, 100),
-    border: deepen ? twHex(neutral, 800) : twHex(neutral, 700),
-    subtle: deepen ? twHex(neutral, 900) : twHex(neutral, 800),
-    muted: twHex(neutral, 500),
-    accent: twHex(primary, 400),
-    selection: twHexAlpha(primary, 800, 0.5),
-    inactiveSelection: twHexAlpha(primary, 800, 0.3),
-    lineHighlight: twHexAlpha(neutral, 800, 0.3),
-    matchingBracket: twHexAlpha(primary, 700, 0.3),
-    searchMatch: twHexAlpha(primary, 700, 0.4),
-    searchMatchSelected: twHexAlpha(primary, 600, 0.55),
-    gutterFg: twHex(neutral, 500),
-    gutterActiveFg: twHex(neutral, 100)
+    ...shared,
+    selection: hex.stepAlpha('primary', 800, 0.5),
+    inactiveSelection: hex.stepAlpha('primary', 800, 0.3),
+    lineHighlight: hex.stepAlpha('neutral', 800, 0.3),
+    matchingBracket: hex.stepAlpha('primary', 700, 0.3),
+    searchMatch: hex.stepAlpha('primary', 700, 0.4),
+    searchMatchSelected: hex.stepAlpha('primary', 600, 0.55)
   }
 }
 
@@ -126,6 +109,20 @@ function buildChromeColors({ neutral, primary, variant }: ChromeOptions): Chrome
 export function buildChromeTheme(options: ChromeOptions): Extension {
   const c = buildChromeColors(options)
   const isDark = options.variant !== 'light'
+  const hex = themeHex(options.tokens)
+  // Status colours from the theme's own ramps, so "added" and "error" read as
+  // one colour across the editor, the git panel and the chat diff cards.
+  const status = (
+    role: 'success' | 'error' | 'warning' | 'info',
+    dark: number,
+    light: number
+  ): string => hex.step(role, isDark ? dark : light)
+  const statusAlpha = (
+    role: 'success' | 'error',
+    dark: number,
+    light: number,
+    alpha: number
+  ): string => hex.stepAlpha(role, isDark ? dark : light, alpha)
 
   return EditorView.theme(
     {
@@ -172,7 +169,7 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         outline: `1px solid ${c.accent}`
       },
       '.cm-nonmatchingBracket': {
-        outline: `1px solid ${twHex('red', isDark ? 400 : 600)}`
+        outline: `1px solid ${status('error', 400, 600)}`
       },
       '.cm-searchMatch': {
         backgroundColor: c.searchMatch
@@ -222,8 +219,8 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
 
       // Indentation markers (@replit/codemirror-indentation-markers)
       '& .cm-indent-markers::before': {
-        background: `repeating-linear-gradient(to right, ${twHexAlpha(
-          options.neutral,
+        background: `repeating-linear-gradient(to right, ${hex.stepAlpha(
+          'neutral',
           isDark ? 700 : 300,
           0.6
         )} 0 1px, transparent 1px var(--indent-marker-width))`
@@ -238,16 +235,16 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
       // the saturated colour goes on the changed *characters* and the gutter
       // stripe, which are the parts the eye actually needs to land on.
       '&.cm-merge-a .cm-changedLine': {
-        backgroundColor: twHexAlpha('red', isDark ? 500 : 400, isDark ? 0.11 : 0.13)
+        backgroundColor: statusAlpha('error', 500, 400, isDark ? 0.11 : 0.13)
       },
       '&.cm-merge-b .cm-changedLine, .cm-inlineChangedLine': {
-        backgroundColor: twHexAlpha('green', isDark ? 500 : 400, isDark ? 0.11 : 0.13)
+        backgroundColor: statusAlpha('success', 500, 400, isDark ? 0.11 : 0.13)
       },
       '&.cm-merge-a .cm-changedText': {
-        background: twHexAlpha('red', isDark ? 400 : 500, 0.3)
+        background: statusAlpha('error', 400, 500, 0.3)
       },
       '&.cm-merge-b .cm-changedText': {
-        background: twHexAlpha('green', isDark ? 400 : 500, 0.3)
+        background: statusAlpha('success', 400, 500, 0.3)
       },
       /*
        * The deleted-chunk container carries no fill of its own, and this is not
@@ -268,21 +265,21 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         minHeight: '1.9em'
       },
       '.cm-deletedLine': {
-        background: twHexAlpha('red', isDark ? 400 : 500, 0.18)
+        background: statusAlpha('error', 400, 500, 0.18)
       },
       // Changed characters inside a deleted line — the part worth reading.
       '.cm-deletedChunk .cm-deletedText': {
-        background: twHexAlpha('red', isDark ? 400 : 500, 0.32)
+        background: statusAlpha('error', 400, 500, 0.32)
       },
       '.cm-insertedLine': {
-        background: twHexAlpha('green', isDark ? 400 : 500, 0.18)
+        background: statusAlpha('success', 400, 500, 0.18)
       },
       '.cm-changeGutter': { width: '3px', paddingLeft: '1px' },
       '&.cm-merge-a .cm-changedLineGutter, .cm-deletedLineGutter': {
-        background: twHex('red', isDark ? 400 : 500)
+        background: status('error', 400, 500)
       },
       '&.cm-merge-b .cm-changedLineGutter': {
-        background: twHex('green', isDark ? 400 : 500)
+        background: status('success', 400, 500)
       },
       '.cm-inlineChangedLineGutter': { background: c.accent },
       // The chunk controls are `UButton`s mounted by `DiffTab` (see
@@ -312,15 +309,15 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
       // correct in every theme variant, so the image is switched off outright.
       '.cm-lintRange': { backgroundImage: 'none' },
       '.cm-lintRange-error': {
-        textDecoration: `underline wavy ${twHex('red', isDark ? 400 : 500)}`,
+        textDecoration: `underline wavy ${status('error', 400, 500)}`,
         textDecorationSkipInk: 'none'
       },
       '.cm-lintRange-warning': {
-        textDecoration: `underline wavy ${twHex('amber', isDark ? 400 : 500)}`,
+        textDecoration: `underline wavy ${status('warning', 400, 500)}`,
         textDecorationSkipInk: 'none'
       },
       '.cm-lintRange-info': {
-        textDecoration: `underline wavy ${twHex('blue', isDark ? 400 : 500)}`,
+        textDecoration: `underline wavy ${status('info', 400, 500)}`,
         textDecorationSkipInk: 'none'
       },
       '.cm-lintRange-hint': {
@@ -334,24 +331,24 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         borderLeftStyle: 'solid',
         whiteSpace: 'pre-wrap'
       },
-      '.cm-diagnostic-error': { borderLeftColor: twHex('red', isDark ? 400 : 500) },
-      '.cm-diagnostic-warning': { borderLeftColor: twHex('amber', isDark ? 400 : 500) },
-      '.cm-diagnostic-info': { borderLeftColor: twHex('blue', isDark ? 400 : 500) },
+      '.cm-diagnostic-error': { borderLeftColor: status('error', 400, 500) },
+      '.cm-diagnostic-warning': { borderLeftColor: status('warning', 400, 500) },
+      '.cm-diagnostic-info': { borderLeftColor: status('info', 400, 500) },
       '.cm-diagnostic-hint': { borderLeftColor: c.border },
       '.cm-diagnosticSource': { color: c.muted, fontSize: '90%' },
-      '.cm-lint-marker-error': { color: twHex('red', isDark ? 400 : 500) },
-      '.cm-lint-marker-warning': { color: twHex('amber', isDark ? 400 : 500) },
-      '.cm-lint-marker-info': { color: twHex('blue', isDark ? 400 : 500) },
+      '.cm-lint-marker-error': { color: status('error', 400, 500) },
+      '.cm-lint-marker-warning': { color: status('warning', 400, 500) },
+      '.cm-lint-marker-info': { color: status('info', 400, 500) },
 
       // Scrollbars — match the app's own chrome rather than the platform default.
       '.cm-scroller::-webkit-scrollbar': { width: '10px', height: '10px' },
       '.cm-scroller::-webkit-scrollbar-track': { background: 'transparent' },
       '.cm-scroller::-webkit-scrollbar-thumb': {
-        background: twHexAlpha(options.neutral, isDark ? 600 : 400, 0.35),
+        background: hex.stepAlpha('neutral', isDark ? 600 : 400, 0.35),
         borderRadius: '5px'
       },
       '.cm-scroller::-webkit-scrollbar-thumb:hover': {
-        background: twHexAlpha(options.neutral, isDark ? 500 : 500, 0.55)
+        background: hex.stepAlpha('neutral', 500, 0.55)
       }
     },
     { dark: isDark }

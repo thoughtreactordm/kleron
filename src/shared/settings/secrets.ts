@@ -8,7 +8,8 @@ export const SECRET_SETTING_KEYS = [
   'openrouter.apiKey',
   'vercelGateway.apiKey',
   'typesafe.apiKey',
-  'kimi.apiKey'
+  'kimi.apiKey',
+  'chat.giphyApiKey'
 ] as const
 
 export type SecretSettingKey = (typeof SECRET_SETTING_KEYS)[number]

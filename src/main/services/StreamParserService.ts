@@ -37,13 +37,43 @@ const STREAM_DEBUG = process.env.KLERON_STREAM_DEBUG === '1'
 // until the end-of-turn `result` event arrives, inflating the HUD past 100% on
 // turn 1. Opus 4.6 is deliberately absent: it is 200k unless the explicit
 // `claude-opus-4-6[1m]` variant is selected.
-const NATIVE_1M_MODEL = /opus-5|opus-4-8|opus-4-7|fable/
+const NATIVE_1M_MODEL = /opus-5|opus-4-8|opus-4-7|sonnet-5|fable/
 
-// Context windows learned from authoritative `result.modelUsage`, keyed by the
-// model id the CLI reports. Persists across parser instances for this process
-// so a model's true window seeds the fallback from turn 1 of later sessions.
-// Re-learned after an app restart — no stale on-disk persistence to go wrong.
+// Context windows learned from authoritative `result.modelUsage`. Keyed by the
+// id the CLI reports, its `canonicalModel`, and Kleron's configured id (the
+// value the fallback is looked up with), so a model's true window seeds the
+// fallback from turn 1 of later sessions. Persists across parser instances for
+// this process; re-learned after an app restart, with no on-disk state.
 const learnedContextWindows = new Map<string, number>()
+
+type ModelUsageEntry = { contextWindow?: number; canonicalModel?: string }
+
+/**
+ * The parent model's context window from `result.modelUsage`. Subagent models
+ * are listed there too, so taking the largest window would let a subagent on a
+ * bigger-window model shrink the parent's ctx bar. Matches the session's model
+ * (the `system/init` name) by id or `canonicalModel`; falls back to the only
+ * entry, then to the largest when nothing matches.
+ */
+export function parentContextWindow(
+  modelUsage: Record<string, ModelUsageEntry>,
+  model: string | undefined
+): number | undefined {
+  const entries = Object.entries(modelUsage).filter(
+    ([, e]) => typeof e?.contextWindow === 'number' && e.contextWindow > 0
+  )
+  if (!entries.length) return undefined
+  if (model) {
+    const bare = model.replace(/\[1m\]$/i, '')
+    const hit = entries.find(
+      ([id, e]) =>
+        id.replace(/\[1m\]$/i, '') === bare || e.canonicalModel === bare || id.startsWith(bare)
+    )
+    if (hit) return hit[1].contextWindow
+  }
+  if (entries.length === 1) return entries[0][1].contextWindow
+  return Math.max(...entries.map(([, e]) => e.contextWindow as number))
+}
 
 // Fallback context-window limit per model. Used until the CLI's `result` event
 // reports an authoritative `modelUsage.<model>.contextWindow`.
@@ -91,6 +121,16 @@ export class AgentParser {
   private ringBuffer: StreamEvent[] = []
   private cost: AgentCostData
   private turn: TurnAccumulator = emptyTurn()
+  /**
+   * Usage already contributed by message ID within the current turn.
+   * Claude stream-json emits repeated assistant frames for each content block
+   * of the same message with identical usage. Tracking per-message usage
+   * ensures multi-block assistant responses are counted exactly once.
+   */
+  private messageUsage = new Map<
+    string,
+    { inTok: number; cacheCreate: number; cacheRead: number }
+  >()
   /** True if we received a `result` event with authoritative totals. */
   private gotResultEvent = false
   /** Most recent model name (from system/init or assistant messages). */
@@ -108,6 +148,10 @@ export class AgentParser {
   private fiveHourResetsAt: number | undefined
   /** Actual 5h window usage percentage (0–100) from the API. */
   private fiveHourPercentUsed: number | undefined
+  /** 7-day rate-limit reset (unix seconds) — from `rate_limit_event` with `rateLimitType: 'seven_day'`. */
+  private sevenDayResetsAt: number | undefined
+  /** Actual 7-day window usage percentage (0–100) from the API. */
+  private sevenDayPercentUsed: number | undefined
   private isUsingOverage = false
   private transportMode: TransportMode
   /** Number of system/init events received — distinguishes first turn from subsequent. */
@@ -478,6 +522,8 @@ export class AgentParser {
           const sessionId = obj.session_id as string | undefined
           this.model = model
           this.turn = emptyTurn()
+          this.messageUsage.clear()
+          this.cacheMissReason = undefined
           if (this.contextLimit == null)
             this.contextLimit = fallbackContextLimit(this.configuredModel ?? model)
           this.initCount++
@@ -493,6 +539,7 @@ export class AgentParser {
                   ...(sessionId && { sessionId })
                 })
               )
+              events.push(this.makeUsageEvent())
             }
             events.push(
               this.makeEvent('turn:start', `Turn started (${model})`, {
@@ -503,12 +550,16 @@ export class AgentParser {
             return events
           }
 
-          return [
+          const events: StreamEvent[] = [
             this.makeEvent('agent:started', `Agent started (${model})`, {
               model,
               ...(sessionId && { sessionId })
             })
           ]
+          if (this.initCount === 1) {
+            events.push(this.makeUsageEvent())
+          }
+          return events
         }
 
         // Background-task lifecycle (a `run_in_background` Bash, or a
@@ -622,6 +673,7 @@ export class AgentParser {
       case 'assistant': {
         const msg = obj.message as
           | {
+              id?: string
               model?: string
               content?: unknown[]
               usage?: {
@@ -695,33 +747,45 @@ export class AgentParser {
         const results: StreamEvent[] = []
 
         if (msg.usage) {
+          const messageId = msg.id
           const inTok = msg.usage.input_tokens ?? 0
-          const outTok = msg.usage.output_tokens ?? 0
           const cacheCreate = msg.usage.cache_creation_input_tokens ?? 0
           const cacheRead = msg.usage.cache_read_input_tokens ?? 0
 
-          this.turn.inputTokens += inTok
-          this.turn.outputTokens += outTok
-          this.turn.cacheCreateTokens += cacheCreate
-          this.turn.cacheReadTokens += cacheRead
+          let deltaIn = inTok
+          let deltaCacheCreate = cacheCreate
+          let deltaCacheRead = cacheRead
 
-          this.cost.inputTokens += inTok
-          this.cost.outputTokens += outTok
-          this.cost.cacheCreateTokens += cacheCreate
-          this.cost.cacheReadTokens += cacheRead
+          if (messageId) {
+            const prev = this.messageUsage.get(messageId) ?? {
+              inTok: 0,
+              cacheCreate: 0,
+              cacheRead: 0
+            }
+            deltaIn = inTok - prev.inTok
+            deltaCacheCreate = cacheCreate - prev.cacheCreate
+            deltaCacheRead = cacheRead - prev.cacheRead
+            this.messageUsage.set(messageId, { inTok, cacheCreate, cacheRead })
+          }
+
+          this.turn.inputTokens += deltaIn
+          this.turn.cacheCreateTokens += deltaCacheCreate
+          this.turn.cacheReadTokens += deltaCacheRead
+
+          this.cost.inputTokens += deltaIn
+          this.cost.cacheCreateTokens += deltaCacheCreate
+          this.cost.cacheReadTokens += deltaCacheRead
           this.emitCostFn(this.buildCostData())
 
           if (msg.usage.cache_miss_reason) {
             this.cacheMissReason = msg.usage.cache_miss_reason
           }
 
-          // Context occupancy = the full input side (fresh input plus both
-          // cache buckets, which already fold in the system prompt and tool
-          // definitions) plus this message's output, which becomes input on the
-          // next turn. Matches the http-agentic path's `inputTokens +
-          // outputTokens` accounting (session.ts) so both transports report the
-          // same thing to the HUD.
-          const used = inTok + cacheCreate + cacheRead + outTok
+          // Context occupancy is as of the last request input (fresh input plus
+          // both cache buckets). assistant.usage.output_tokens is a placeholder
+          // (authoritative output arrives on the result event), so output
+          // tokens are excluded from totals and context occupancy mid-turn.
+          const used = inTok + cacheCreate + cacheRead
           if (used > 0) {
             this.contextUsedTokens = used
             results.push(this.makeUsageEvent())
@@ -811,11 +875,14 @@ export class AgentParser {
         const cost = obj.total_cost_usd as number | undefined
         const duration = obj.duration_ms as number | undefined
         const usage = this.extractUsage(obj)
-        const modelUsage = obj.modelUsage as Record<string, { contextWindow?: number }> | undefined
+        const modelUsage = obj.modelUsage as Record<string, ModelUsageEntry> | undefined
 
-        // Result event carries authoritative *turn* totals. Correct session
-        // running totals by the delta between authoritative and accumulated values
-        // so multi-turn sessions don't overwrite earlier turns' contributions.
+        // Result event carries authoritative turn totals for tokens (excluding
+        // subagent tokens), while total_cost_usd is cumulative across the CLI
+        // session (including subagents, matching modelUsage.costUSD).
+        // Correct session running totals by the delta between authoritative and
+        // accumulated turn values so multi-turn sessions do not overwrite
+        // earlier turns' contributions.
         if (usage?.inputTokens != null) {
           this.cost.inputTokens += usage.inputTokens - this.turn.inputTokens
           this.turn.inputTokens = usage.inputTokens
@@ -841,19 +908,24 @@ export class AgentParser {
         }
         this.gotResultEvent = true
 
-        // Authoritative context window from modelUsage — keyed by full model id
-        // (e.g. "claude-opus-4-6[1m]"). Take the largest if multiple models were
-        // used, and remember each so later sessions on the same model seed their
-        // fallback correctly from turn 1 (see `learnedContextWindows`).
+        // Authoritative context window from modelUsage. Use the parent model's
+        // window (subagents appear in modelUsage too), and remember every window
+        // under the reported id and canonicalModel, plus the parent's under the
+        // configured id, so later sessions seed their fallback from turn 1.
         if (modelUsage) {
-          let maxLimit = 0
           for (const [modelId, entry] of Object.entries(modelUsage)) {
             if (entry?.contextWindow && entry.contextWindow > 0) {
               learnedContextWindows.set(modelId, entry.contextWindow)
-              if (entry.contextWindow > maxLimit) maxLimit = entry.contextWindow
+              if (entry.canonicalModel) {
+                learnedContextWindows.set(entry.canonicalModel, entry.contextWindow)
+              }
             }
           }
-          if (maxLimit > 0) this.contextLimit = maxLimit
+          const parentLimit = parentContextWindow(modelUsage, this.model)
+          if (parentLimit) {
+            this.contextLimit = parentLimit
+            if (this.configuredModel) learnedContextWindows.set(this.configuredModel, parentLimit)
+          }
         }
 
         const events: StreamEvent[] = []
@@ -926,21 +998,58 @@ export class AgentParser {
               rateLimitType?: string
               isUsingOverage?: boolean
               percentUsed?: number
+              unifiedWindows?: Record<string, { utilization?: number; resetsAt?: number }>
             }
           | undefined
         if (!info) return []
         if (STREAM_DEBUG) console.log('[StreamParser] rate_limit_info:', JSON.stringify(info))
-        if (info.rateLimitType === 'five_hour' && typeof info.resetsAt === 'number') {
-          this.fiveHourResetsAt = info.resetsAt
-        }
-        if (typeof info.percentUsed === 'number') {
-          this.fiveHourPercentUsed = info.percentUsed
+        if (info.unifiedWindows && typeof info.unifiedWindows === 'object') {
+          const fiveHour = info.unifiedWindows.five_hour
+          if (fiveHour) {
+            if (typeof fiveHour.resetsAt === 'number') this.fiveHourResetsAt = fiveHour.resetsAt
+            if (typeof fiveHour.utilization === 'number') {
+              this.fiveHourPercentUsed = Math.round(fiveHour.utilization * 100)
+            }
+          }
+          const sevenDay = info.unifiedWindows.seven_day
+          if (sevenDay) {
+            if (typeof sevenDay.resetsAt === 'number') this.sevenDayResetsAt = sevenDay.resetsAt
+            if (typeof sevenDay.utilization === 'number') {
+              this.sevenDayPercentUsed = Math.round(sevenDay.utilization * 100)
+            }
+          }
+          // Fall back to top-level resetsAt if the matching window omitted it
+          if (typeof info.resetsAt === 'number') {
+            if (info.rateLimitType === 'seven_day' && this.sevenDayResetsAt == null) {
+              this.sevenDayResetsAt = info.resetsAt
+            } else if (
+              (info.rateLimitType === 'five_hour' || info.rateLimitType == null) &&
+              this.fiveHourResetsAt == null
+            ) {
+              this.fiveHourResetsAt = info.resetsAt
+            }
+          }
+          // Model-scoped extra keys (e.g. seven_day_opus) require new StreamEvent fields; skipped for now.
+        } else {
+          // Fallback for older CLIs emitting percentUsed on the single window event
+          const isSevenDay = info.rateLimitType === 'seven_day'
+          const isFiveHour = info.rateLimitType === 'five_hour' || info.rateLimitType == null
+          if (isFiveHour) {
+            if (typeof info.resetsAt === 'number') this.fiveHourResetsAt = info.resetsAt
+            if (typeof info.percentUsed === 'number') this.fiveHourPercentUsed = info.percentUsed
+          } else if (isSevenDay) {
+            if (typeof info.resetsAt === 'number') this.sevenDayResetsAt = info.resetsAt
+            if (typeof info.percentUsed === 'number') this.sevenDayPercentUsed = info.percentUsed
+          }
         }
         if (typeof info.isUsingOverage === 'boolean') {
           this.isUsingOverage = info.isUsingOverage
         }
         if (info.status) {
-          this.rateLimitStatus = info.status
+          this.rateLimitStatus =
+            info.status === 'allowed' || !info.rateLimitType
+              ? info.status
+              : `${info.status}:${info.rateLimitType}`
         }
         return [this.makeUsageEvent()]
       }
@@ -1396,18 +1505,20 @@ export class AgentParser {
   private makeUsageEvent(): StreamEvent {
     return this.makeEvent('agent:usage', 'usage snapshot', {
       usageSource: this.usageSource,
-      ...(this.cost.inputTokens > 0 && { inputTokens: this.cost.inputTokens }),
-      ...(this.cost.outputTokens > 0 && { outputTokens: this.cost.outputTokens }),
-      ...(this.cost.costUsd > 0 && { costUsd: this.cost.costUsd }),
-      ...(this.cost.cacheCreateTokens > 0 && { cacheCreateTokens: this.cost.cacheCreateTokens }),
-      ...(this.cost.cacheReadTokens > 0 && { cacheReadTokens: this.cost.cacheReadTokens }),
-      ...(this.turn.inputTokens > 0 && { turnInputTokens: this.turn.inputTokens }),
-      ...(this.turn.outputTokens > 0 && { turnOutputTokens: this.turn.outputTokens }),
-      ...(this.turn.costUsd > 0 && { turnCostUsd: this.turn.costUsd }),
+      inputTokens: this.cost.inputTokens,
+      outputTokens: this.cost.outputTokens,
+      costUsd: this.cost.costUsd,
+      cacheCreateTokens: this.cost.cacheCreateTokens,
+      cacheReadTokens: this.cost.cacheReadTokens,
+      turnInputTokens: this.turn.inputTokens,
+      turnOutputTokens: this.turn.outputTokens,
+      turnCostUsd: this.turn.costUsd,
       ...(this.contextUsedTokens != null && { contextUsedTokens: this.contextUsedTokens }),
       ...(this.contextLimit != null && { contextLimit: this.contextLimit }),
       ...(this.fiveHourResetsAt != null && { fiveHourResetsAt: this.fiveHourResetsAt }),
       ...(this.fiveHourPercentUsed != null && { fiveHourPercentUsed: this.fiveHourPercentUsed }),
+      ...(this.sevenDayResetsAt != null && { sevenDayResetsAt: this.sevenDayResetsAt }),
+      ...(this.sevenDayPercentUsed != null && { sevenDayPercentUsed: this.sevenDayPercentUsed }),
       isUsingOverage: this.isUsingOverage,
       ...(this.model && { model: this.model }),
       turnCount: this.initCount,

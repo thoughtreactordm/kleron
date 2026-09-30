@@ -1,7 +1,7 @@
 ---
 taskId: 01M37JTAVPJ7R7GG1NN46GQ119
 title: Codex + Cursor CLI delegate runners
-status: in-review
+status: done
 priority: medium
 labels:
   - delegator
@@ -12,9 +12,9 @@ labels:
 workstream: WS23
 workstreamId: WS23-6
 effort: high
-order: 7
+order: 15
 created: '2026-09-23T16:50:39.092Z'
-updated: '2026-09-23T22:28:18.537Z'
+updated: '2026-09-27T05:47:53.281Z'
 ---
 **Goal:** Make Codex (OpenAI) and Cursor models delegate targets, so the router roster covers every brand (decision D3). Model the one-shot runners on `runClaudeDelegate` (`runners.ts:185`, `claude -p --output-format json`). Spec: [[jev-decision-model-integration]] § Runner work.
 

@@ -1,0 +1,231 @@
+// delegate.ts — kleron_delegate_* tools (gated by agents.delegator.enabled).
+
+import { z } from 'zod'
+import {
+  delegateJobService,
+  resolveDelegateModel,
+  previewDelegateRoute,
+  type DelegateResolution
+} from '../services/delegate'
+import { TASK_CLASSES, TIERS } from '../../shared/delegate/route'
+import { DelegateIdError } from '../services/delegate/delegateId'
+import { textResult, errMessage, defineTool } from './core'
+import { gateDelegator, gateRoutePreview } from './gate'
+
+// ── Delegator tools (gated by agents.delegator.enabled) ──────────────────────
+
+export const delegate = defineTool({
+  name: 'kleron_delegate',
+  description:
+    'Run a bounded job on a separate CHEAPER model (a small local model or a cheap tier) and get ' +
+    'a jobId back immediately; collect the result with kleron_delegate_await. Prefer this over ' +
+    'spawning your own subagent for read-and-digest work: point it at large files or wiki docs ' +
+    'and ask for a summary or extraction — the cheaper model does the reading, so the raw content ' +
+    'never enters your context and it costs a fraction of reading it yourself or launching a ' +
+    'full-price subagent. It can also AUTHOR files for you: its tools are read file, grep, list ' +
+    'dir, wiki read/search, write file and edit file, all confined to the project directory ' +
+    '(paths outside it are rejected). Shell commands are refused unless the user enabled ' +
+    'Settings → Delegator → Allow Shell Commands, so do not rely on builds or tests running. ' +
+    'Give it a precise, self-contained brief — a cheap model will not infer intent — and say ' +
+    'which file to write when you want output on disk. Start several jobs and await each to run ' +
+    'them in parallel. Preload files/wikiDocs to seed its context. When smart routing is on, ' +
+    'omit `model` and Kleron picks a model sized to the task (retrying once on a stronger one ' +
+    'if it fails); steer it with taskClass, minTier/maxTier and needs instead, and pass ' +
+    '`profile` to route through a routing profile other than the default.',
+  inputSchema: {
+    prompt: z
+      .string()
+      .describe(
+        'The task for the cheaper model — be specific about the summary/extraction you want back'
+      ),
+    model: z
+      .string()
+      .optional()
+      .describe(
+        'Brand-qualified delegate id (e.g. "ollama:qwen3:8b", "openrouter:anthropic/claude-haiku-4.5" or "claude:haiku"); overrides smart routing and the configured default. Omit it to let Kleron choose'
+      ),
+    profile: z
+      .string()
+      .optional()
+      .describe(
+        'Routing profile (id or name) whose tier ladder picks the model; omit for the default profile. Ignored when model is set'
+      ),
+    taskClass: z
+      .enum(TASK_CLASSES)
+      .optional()
+      .describe('Routing hint: the kind of work. Ignored when model is set'),
+    minTier: z
+      .enum(TIERS)
+      .optional()
+      .describe('Routing hint: the cheapest tier allowed (local < cheap < standard < strong)'),
+    maxTier: z
+      .enum(TIERS)
+      .optional()
+      .describe(
+        'Routing hint: the strongest tier allowed; may go above the usual one-tier-below-you cap'
+      ),
+    needs: z
+      .array(z.enum(['write', 'vision', 'long-context']))
+      .optional()
+      .describe('Routing hint: hard capability requirements. Ignored when model is set'),
+    files: z
+      .array(z.string())
+      .optional()
+      .describe('Project-relative files to preload into the delegate context'),
+    wikiDocs: z
+      .array(z.string())
+      .optional()
+      .describe('Vault-relative wiki doc names to preload into the delegate context'),
+    timeoutSeconds: z.number().optional().describe('Job wall-clock timeout (default 120, cap 600)')
+  },
+  gate: gateDelegator,
+  async handler(args, ctx) {
+    let resolved: DelegateResolution | null
+    try {
+      resolved = await resolveDelegateModel({
+        explicit: args.model,
+        profile: args.profile,
+        prompt: args.prompt,
+        files: args.files,
+        wikiDocs: args.wikiDocs,
+        hints: {
+          ...(args.taskClass && { taskClass: args.taskClass }),
+          ...(args.minTier && { minTier: args.minTier }),
+          ...(args.maxTier && { maxTier: args.maxTier }),
+          ...(args.needs && { needs: args.needs })
+        },
+        conversationId: ctx.conversationId
+      })
+    } catch (err) {
+      if (err instanceof DelegateIdError) return textResult(err.message, true)
+      return textResult(errMessage(err), true)
+    }
+    if (!resolved) {
+      return textResult(
+        'No delegate model is configured. Pass model (e.g. "ollama:qwen3:8b" or "claude:haiku"), ' +
+          'set a default in Settings → agents.delegator.defaultDelegate, or fill the router ladder.',
+        true
+      )
+    }
+    const model = resolved.id
+    const jobId = delegateJobService.start({
+      conversationId: ctx.conversationId,
+      emit: ctx.emit,
+      model,
+      prompt: args.prompt,
+      files: args.files,
+      wikiDocs: args.wikiDocs,
+      timeoutSeconds: args.timeoutSeconds,
+      source: resolved.source,
+      ...(resolved.route && { route: resolved.route }),
+      ...(resolved.escalation && { escalation: resolved.escalation })
+    })
+    return textResult(JSON.stringify({ jobId, model, status: 'started' }))
+  }
+})
+
+export const delegateAwait = defineTool({
+  name: 'kleron_delegate_await',
+  description:
+    "Block until a delegate job (from kleron_delegate) finishes, then return the cheaper model's " +
+    'result: { success, result, model, inputTokens, outputTokens, costUsd?, durationMs } or ' +
+    '{ success:false, error }. Call once per jobId after starting the job(s), then fold the ' +
+    'result into your work — you never had to read the source yourself.',
+  inputSchema: {
+    jobId: z.string().describe('The jobId returned by kleron_delegate'),
+    timeoutSeconds: z
+      .number()
+      .optional()
+      .describe(
+        'Max seconds to block waiting (default 120); a timeout here does not cancel the job'
+      )
+  },
+  gate: gateDelegator,
+  async handler(args, ctx) {
+    const result = await delegateJobService.await(
+      ctx.conversationId,
+      args.jobId,
+      args.timeoutSeconds
+    )
+    if (!result) {
+      return textResult(
+        JSON.stringify({
+          success: false,
+          error: `No delegate job "${args.jobId}" for this conversation.`
+        })
+      )
+    }
+    // Rename `text` → `result` for the tool surface (design Q3); drop internals.
+    const { text, ...rest } = result
+    return textResult(JSON.stringify({ ...rest, result: text }))
+  }
+})
+
+export const delegateStatus = defineTool({
+  name: 'kleron_delegate_status',
+  description:
+    'Peek at delegate jobs without blocking: pass a jobId for one job, or omit it to list all ' +
+    "of this conversation's jobs (queued/running/done/failed).",
+  inputSchema: {
+    jobId: z.string().optional().describe('A specific jobId, or omit to list all jobs')
+  },
+  gate: gateDelegator,
+  async handler(args, ctx) {
+    return textResult(JSON.stringify(delegateJobService.status(ctx.conversationId, args.jobId)))
+  }
+})
+
+// Diagnostic only — gated off by default (agents.delegator.router.exposePreviewTool).
+export const delegateRoute = defineTool({
+  name: 'kleron_delegate_route',
+  description:
+    'DIAGNOSTIC: show which model smart routing WOULD pick for a kleron_delegate call without ' +
+    'running anything — the task profile, tier, model, confidence, source, reasons and ' +
+    'escalation path. Use it to debug the tier ladder or to confirm a pick before delegating. ' +
+    'You normally do not need it: just call kleron_delegate without `model`. Takes the same ' +
+    'prompt/files/wikiDocs, profile and routing hints as kleron_delegate. Starts no job and costs no ' +
+    'delegate budget (it may make one small profiling call).',
+  inputSchema: {
+    prompt: z.string().describe('The task you would pass to kleron_delegate'),
+    profile: z
+      .string()
+      .optional()
+      .describe('Routing profile (id or name); omit for the default profile'),
+    taskClass: z.enum(TASK_CLASSES).optional().describe('Routing hint: the kind of work'),
+    minTier: z.enum(TIERS).optional().describe('Routing hint: the cheapest tier allowed'),
+    maxTier: z.enum(TIERS).optional().describe('Routing hint: the strongest tier allowed'),
+    needs: z
+      .array(z.enum(['write', 'vision', 'long-context']))
+      .optional()
+      .describe('Routing hint: hard capability requirements'),
+    files: z
+      .array(z.string())
+      .optional()
+      .describe('Project-relative files you would preload (sized, never read)'),
+    wikiDocs: z
+      .array(z.string())
+      .optional()
+      .describe('Vault-relative wiki doc names you would preload (sized, never read)')
+  },
+  gate: gateRoutePreview,
+  async handler(args, ctx) {
+    try {
+      const preview = await previewDelegateRoute({
+        prompt: args.prompt,
+        profile: args.profile,
+        files: args.files,
+        wikiDocs: args.wikiDocs,
+        hints: {
+          ...(args.taskClass && { taskClass: args.taskClass }),
+          ...(args.minTier && { minTier: args.minTier }),
+          ...(args.maxTier && { maxTier: args.maxTier }),
+          ...(args.needs && { needs: args.needs })
+        },
+        conversationId: ctx.conversationId
+      })
+      return textResult(JSON.stringify(preview))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})

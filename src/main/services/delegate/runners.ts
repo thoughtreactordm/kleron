@@ -100,6 +100,14 @@ export const DELEGATE_DEFAULTS = {
   maxTimeoutMs: 600_000,
   /** Delegate tool loop guard (design: low, bounded). */
   maxIterations: 10,
+  /**
+   * Cascade's `maxGeneratorInvocations` for Antigravity delegates. Not the
+   * KRA loop guard above: each invocation is one model call that may issue
+   * several tools, and when the budget runs out Cascade stops producing steps
+   * without saying why, which surfaced as the "stopped producing steps for 90s"
+   * stall after about 20 tool calls. Matches the interactive session default.
+   */
+  cascadeMaxInvocations: 40,
   /** Total bytes of preloaded context injected before the prompt (size-capped). */
   maxPreloadBytes: 200_000
 } as const
@@ -234,6 +242,72 @@ export interface KraDelegateParams {
 const MAX_STEP_RESULT_CHARS = 2000
 
 /**
+ * Copy of a parsed tool input with every string value cut to `max` characters.
+ * A `write_file` step otherwise ships the whole file body over IPC, and the
+ * renderer keeps it for as long as the conversation stays in memory.
+ */
+export function capToolInput(input: unknown, max = MAX_STEP_RESULT_CHARS): unknown {
+  if (typeof input === 'string') return input.length > max ? input.slice(0, max) : input
+  if (Array.isArray(input)) return input.map((v) => capToolInput(v, max))
+  if (input && typeof input === 'object') {
+    return Object.fromEntries(Object.entries(input).map(([k, v]) => [k, capToolInput(v, max)]))
+  }
+  return input
+}
+
+const CANCELLED = 'Delegate was cancelled.'
+
+function timedOutMessage(timeoutMs: number): string {
+  return `Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`
+}
+
+/**
+ * The wall-clock budget every runner shares: `signal` aborts on timeout or when
+ * `external` does, and `timedOut()` tells the two apart afterwards.
+ */
+function startDeadline(
+  timeoutMs: number,
+  external?: AbortSignal
+): { signal: AbortSignal; timedOut(): boolean; dispose(): void } {
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+  const onExternalAbort = (): void => controller.abort()
+  if (external?.aborted) {
+    controller.abort()
+  } else {
+    external?.addEventListener('abort', onExternalAbort, { once: true })
+  }
+  return {
+    signal: controller.signal,
+    timedOut: () => timedOut,
+    dispose: () => {
+      clearTimeout(timer)
+      external?.removeEventListener('abort', onExternalAbort)
+    }
+  }
+}
+
+function failedResult(
+  model: string,
+  startedAt: number,
+  error: string,
+  extra?: Partial<DelegateRunResult>
+): DelegateRunResult {
+  return {
+    success: false,
+    text: '',
+    model,
+    durationMs: Date.now() - startedAt,
+    error,
+    ...extra
+  }
+}
+
+/**
  * Run one bounded delegate turn over the http-agentic loop and return its
  * result. Never throws — an abort, timeout, or provider error becomes a
  * `{ success: false, error }`. Token totals (and any reported cost) are summed
@@ -242,22 +316,9 @@ const MAX_STEP_RESULT_CHARS = 2000
 export async function runKraDelegate(params: KraDelegateParams): Promise<DelegateRunResult> {
   const timeoutMs = resolveTimeoutMs(params.timeoutMs)
   if (params.signal?.aborted) {
-    return {
-      success: false,
-      text: '',
-      model: params.model,
-      durationMs: 0,
-      error: 'Delegate was cancelled.'
-    }
+    return failedResult(params.model, Date.now(), CANCELLED)
   }
-  const controller = new AbortController()
-  let timedOut = false
-  const timer = setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, timeoutMs)
-  const onExternalAbort = (): void => controller.abort()
-  params.signal?.addEventListener('abort', onExternalAbort, { once: true })
+  const deadline = startDeadline(timeoutMs, params.signal)
 
   const allowBash = params.allowBash === true
   const commandAllowlist = params.commandAllowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
@@ -313,7 +374,9 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
         flushText()
         let toolInput: unknown
         try {
-          toolInput = call.function.arguments ? JSON.parse(call.function.arguments) : {}
+          toolInput = capToolInput(
+            call.function.arguments ? JSON.parse(call.function.arguments) : {}
+          )
         } catch {
           // Unparseable arguments still deserve a visible card; the name alone
           // is more use than dropping the step.
@@ -363,7 +426,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     tools: markers ? [] : params.tools,
     temperature: params.temperature,
     numCtx: params.numCtx,
-    signal: controller.signal,
+    signal: deadline.signal,
     emit,
     runTool,
     maxIterations: params.maxIterations ?? DELEGATE_DEFAULTS.maxIterations,
@@ -378,7 +441,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     } catch (err) {
       // The catalog advertised tools but the upstream refused them (and the
       // provider couldn't reroute): continue on the marker grammar, as chat does.
-      if (useMarkers || controller.signal.aborted || !isToolRejection(err)) throw err
+      if (useMarkers || deadline.signal.aborted || !isToolRejection(err)) throw err
       useMarkers = true
       flattenToolHistory(messages)
       messages[0] = {
@@ -402,24 +465,18 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       ...(unanswered !== undefined && { error: unanswered })
     }
   } catch (err) {
-    const error = timedOut
-      ? `Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`
+    const error = deadline.timedOut()
+      ? timedOutMessage(timeoutMs)
       : params.signal?.aborted
-        ? 'Delegate was cancelled.'
+        ? CANCELLED
         : providerErrorPayload(params.provider.id, err).message
-    return {
-      success: false,
-      text: '',
-      model: params.model,
+    return failedResult(params.model, startedAt, error, {
       inputTokens,
       outputTokens,
-      ...(costUsd !== undefined && { costUsd }),
-      durationMs: Date.now() - startedAt,
-      error
-    }
+      ...(costUsd !== undefined && { costUsd })
+    })
   } finally {
-    clearTimeout(timer)
-    params.signal?.removeEventListener('abort', onExternalAbort)
+    deadline.dispose()
   }
 }
 
@@ -498,15 +555,11 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
   }
   const startedAt = Date.now()
 
-  const fail = (error: string): DelegateRunResult => ({
-    success: false,
-    text: '',
-    model: spec.model,
-    durationMs: Date.now() - startedAt,
-    error
-  })
+  const fail = (error: string): DelegateRunResult => failedResult(spec.model, startedAt, error)
 
-  if (spec.signal?.aborted) return Promise.resolve(fail('Delegate was cancelled.'))
+  if (spec.signal?.aborted) return Promise.resolve(fail(CANCELLED))
+
+  const deadline = startDeadline(timeoutMs, spec.signal)
 
   return new Promise<DelegateRunResult>((resolve) => {
     let proc: ReturnType<typeof spawn>
@@ -514,6 +567,7 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
       const target = resolveSpawnTarget(spec.command, spec.args)
       proc = spawn(target.command, target.args, { env, cwd: spec.cwd })
     } catch (err) {
+      deadline.dispose()
       resolve(
         fail(
           `Failed to launch ${spec.command}: ${err instanceof Error ? err.message : String(err)}`
@@ -525,23 +579,22 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
     let stdout = ''
     let stderr = ''
     let settled = false
-    const done = (result: DelegateRunResult): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      spec.signal?.removeEventListener('abort', onAbort)
-      resolve(result)
-    }
-
-    let timedOut = false
-    const timer = setTimeout(() => {
-      timedOut = true
-      proc.kill('SIGKILL')
-    }, timeoutMs)
     const onAbort = (): void => {
       proc.kill('SIGKILL')
     }
-    spec.signal?.addEventListener('abort', onAbort, { once: true })
+    const done = (result: DelegateRunResult): void => {
+      if (settled) return
+      settled = true
+      deadline.dispose()
+      deadline.signal.removeEventListener('abort', onAbort)
+      resolve(result)
+    }
+
+    if (deadline.signal.aborted) {
+      onAbort()
+    } else {
+      deadline.signal.addEventListener('abort', onAbort, { once: true })
+    }
 
     proc.stdout?.on('data', (chunk) => {
       stdout += chunk.toString()
@@ -553,12 +606,12 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
       done(fail(`${spec.command} failed: ${err.message}`))
     })
     proc.on('close', (code) => {
-      if (timedOut) {
-        done(fail(`Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`))
+      if (deadline.timedOut()) {
+        done(fail(timedOutMessage(timeoutMs)))
         return
       }
       if (spec.signal?.aborted) {
-        done(fail('Delegate was cancelled.'))
+        done(fail(CANCELLED))
         return
       }
       const outcome = spec.parse(stdout, stderr, code)
@@ -1008,30 +1061,17 @@ export async function runAntigravityDelegate(
   const timeoutMs = resolveTimeoutMs(params.timeoutMs)
   const startedAt = Date.now()
 
-  const fail = (error: string): DelegateRunResult => ({
-    success: false,
-    text: '',
-    model: params.model,
-    durationMs: Date.now() - startedAt,
-    error
-  })
+  const fail = (error: string): DelegateRunResult => failedResult(params.model, startedAt, error)
 
   if (params.signal?.aborted) {
-    return fail('Delegate was cancelled.')
+    return fail(CANCELLED)
   }
 
   const server = AntigravityServerManager.shared()
   applyAntigravityServerConfig(server)
   const client = new AntigravityCascadeClient(server)
 
-  const controller = new AbortController()
-  let timedOut = false
-  const timer = setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, timeoutMs)
-  const onExternalAbort = (): void => controller.abort()
-  params.signal?.addEventListener('abort', onExternalAbort, { once: true })
+  const deadline = startDeadline(timeoutMs, params.signal)
 
   const allowBash = params.allowBash === true
   const commandAllowlist = params.commandAllowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
@@ -1048,10 +1088,10 @@ export async function runAntigravityDelegate(
   try {
     let started: { cascadeId: string }
     try {
-      started = await client.startCascade(cwd, params.model, 30000, controller.signal)
+      started = await client.startCascade(cwd, params.model, 30000, deadline.signal)
     } catch (err) {
-      if (timedOut) return fail(`Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`)
-      if (controller.signal.aborted) return fail('Delegate was cancelled.')
+      if (deadline.timedOut()) return fail(timedOutMessage(timeoutMs))
+      if (deadline.signal.aborted) return fail(CANCELLED)
       return fail(`Failed to start cascade: ${err}`)
     }
     cascadeId = started.cascadeId
@@ -1074,12 +1114,12 @@ export async function runAntigravityDelegate(
     let caughtErr: unknown = null
     let outsideWrite: string | null = null
     let outsideWriteCallId: string | null = null
-    const toolCalls: string[] = []
+    let toolCalls = 0
     const writtenFiles: string[] = []
 
     const finish = (ok: boolean, error?: string): DelegateRunResult => {
       const stalled = !!error && /stopped producing steps/i.test(error)
-      dlog('end', { ok, error, stalled, toolCalls: toolCalls.length, writtenFiles })
+      dlog('end', { ok, error, stalled, toolCalls, writtenFiles })
       if (ok)
         return {
           success: true,
@@ -1099,16 +1139,16 @@ export async function runAntigravityDelegate(
         modelKeyOrEnum: params.model,
         userMessage,
         systemPrompt,
-        maxGeneratorInvocations: DELEGATE_DEFAULTS.maxIterations,
+        maxGeneratorInvocations: DELEGATE_DEFAULTS.cascadeMaxInvocations,
         timeoutMs,
         interactionMode: 'ask',
-        abortSignal: controller.signal
+        abortSignal: deadline.signal
       })) {
-        if (controller.signal.aborted) break
+        if (deadline.signal.aborted) break
         if (ev.type === 'text') {
           text += ev.content
         } else if (ev.type === 'tool_call') {
-          toolCalls.push(ev.name)
+          toolCalls++
           const target = cascadeWriteTarget(ev.name, ev.args)
           if (target && !writtenFiles.includes(target)) {
             writtenFiles.push(target)
@@ -1153,11 +1193,11 @@ export async function runAntigravityDelegate(
 
     // Precedence matches the Claude/KRA runners: a timeout or an external
     // cancel explains the outcome even if a generic error also surfaced.
-    if (timedOut) {
-      return finish(false, `Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`)
+    if (deadline.timedOut()) {
+      return finish(false, timedOutMessage(timeoutMs))
     }
-    if (controller.signal.aborted) {
-      return finish(false, 'Delegate was cancelled.')
+    if (deadline.signal.aborted) {
+      return finish(false, CANCELLED)
     }
     if (caughtErr) {
       return finish(false, `Cascade run failed: ${caughtErr}`)
@@ -1171,8 +1211,7 @@ export async function runAntigravityDelegate(
 
     return finish(true)
   } finally {
-    clearTimeout(timer)
-    params.signal?.removeEventListener('abort', onExternalAbort)
+    deadline.dispose()
     if (cascadeId && !completed) {
       void client.cancelInvocation(cascadeId, true).catch(() => {})
     }

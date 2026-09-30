@@ -2,7 +2,7 @@
  * cascadeMcpConfig.
  *
  * Phase 2A step 6 of `gemini-power-parity.md` section 6: build the
- * `McpServerSpec` fragment that exposes Nimbalyst's MCP endpoints to a
+ * `McpServerSpec` fragment that exposes Kleron's MCP endpoints to a
  * Cascade turn.
  *
  * [LIVE] Confirmed in `cascade-spike/step3-mcp-results.md` (probes
@@ -73,8 +73,7 @@ export function buildMcpServerSpec(endpoint: McpEndpointInput): McpServerSpec {
  * [LIVE] The `customizationDiscoveryConfig` fragment for
  * `cascadeConfig.plannerConfig.customizationDiscoveryConfig` on every
  * `SendUserCascadeMessage` -- the proven-live parent path (see file header).
- * One `McpServerSpec` per Nimbalyst endpoint (core, and later
- * trackers/situational per the plan's "Next" note).
+ * One `McpServerSpec` per Kleron MCP endpoint.
  */
 export function buildMcpServersConfig(endpoints: McpEndpointInput[]): {
   mcp: { servers: McpServerSpec[] }

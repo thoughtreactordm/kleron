@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HJC1PG9APMTNVYQSY5454
 title: Preview webview off-screen on macOS (bug)
-status: in-progress
+status: in-review
 priority: low
 labels:
   - renderer
@@ -11,9 +11,9 @@ labels:
 workstream: WS9
 workstreamId: WS9-2
 effort: medium
-order: 0
+order: 3
 created: '2026-06-16T15:42:29.430Z'
-updated: '2026-09-08T20:04:43.189Z'
+updated: '2026-09-27T06:04:02.264Z'
 ---
 **Agent:** _tbd_ (effort: medium) · PreviewPanel webview (Electron BrowserView) renders off-screen on macOS.
 

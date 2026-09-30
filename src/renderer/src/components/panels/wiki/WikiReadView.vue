@@ -388,7 +388,7 @@ function fire(path: string, title: string | undefined, newTab: boolean): void {
   text-decoration: underline;
 }
 .wiki-prose .wiki-link--broken {
-  color: var(--ui-color-error-500, #ef4444);
+  color: var(--ui-error);
   text-decoration: underline dotted;
   text-underline-offset: 2px;
 }
@@ -420,17 +420,17 @@ function fire(path: string, title: string | undefined, newTab: boolean): void {
 }
 .wiki-prose .wiki-callout--warning,
 .wiki-prose .wiki-callout--caution {
-  border-left-color: var(--ui-color-warning-500, #f59e0b);
+  border-left-color: var(--ui-warning);
 }
 .wiki-prose .wiki-callout--danger,
 .wiki-prose .wiki-callout--error,
 .wiki-prose .wiki-callout--bug {
-  border-left-color: var(--ui-color-error-500, #ef4444);
+  border-left-color: var(--ui-error);
 }
 .wiki-prose .wiki-callout--tip,
 .wiki-prose .wiki-callout--success,
 .wiki-prose .wiki-callout--note {
-  border-left-color: var(--ui-color-success-500, var(--ui-primary));
+  border-left-color: var(--ui-success);
 }
 
 /* ---------------------------------------------------------------------------

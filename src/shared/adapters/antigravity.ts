@@ -19,9 +19,8 @@ import { IN_PROCESS_SHELL_GATE, NO_MCP_INJECTION, type KleronAgentAdapter } from
  */
 export const ANTIGRAVITY_ADAPTER: KleronAgentAdapter = {
   brand: 'antigravity',
-  // Vestigial: no text stream to parse (StreamEvents are synthesized directly
-  // in session.ts, same reason the HTTP-agentic brands reuse this kind).
-  parser: 'ollama',
+  // No text stream to parse — session.ts synthesizes StreamEvents directly.
+  parser: 'none',
   capabilities: {
     // 'ask' mode was proven live to gate run_command; 'plan' is deliberately
     // left out of permissionModes below since 'ask' does NOT gate

@@ -76,22 +76,22 @@ describe('refuseDelegateTool', () => {
 })
 
 describe('claudeDelegatePermissionArgs', () => {
-  it('pre-approves reads and writes and denies Bash outright while the setting is off', () => {
+  it('pre-approves reads and writes and denies both shell tools while the setting is off', () => {
     // `--allowedTools` is additive over the user's own settings (a one-shot
     // without Bash allowlisted still ran a command), so the deny side is what
-    // actually withholds the shell.
+    // actually withholds the shell — including Windows' PowerShell tool.
     expect(claudeDelegatePermissionArgs(false)).toEqual([
       '--allowedTools',
       'Read,Glob,Grep,Write,Edit',
       '--disallowedTools',
-      'Bash'
+      'Bash,PowerShell'
     ])
   })
 
-  it('allowlists Bash and drops the denial once allowed', () => {
+  it('allowlists both shell tools and drops the denial once allowed', () => {
     expect(claudeDelegatePermissionArgs(true)).toEqual([
       '--allowedTools',
-      'Read,Glob,Grep,Write,Edit,Bash'
+      'Read,Glob,Grep,Write,Edit,Bash,PowerShell'
     ])
   })
 })

@@ -5,7 +5,7 @@ describe('Ollama models commands', () => {
   it('exposes the Open Ollama Models command in the palette', () => {
     expect(COMMAND_SEED).toContainEqual({
       id: 'settings:open-ollama',
-      label: 'Settings: Open Ollama Models',
+      label: 'Settings: Open Local Models',
       category: 'Panels',
       icon: 'simple-icons:ollama'
     })
@@ -23,7 +23,7 @@ describe('Ollama models commands', () => {
   it('exposes the Open Provider API Keys command in the palette', () => {
     expect(COMMAND_SEED).toContainEqual({
       id: 'settings:open-provider-keys',
-      label: 'Settings: Open Provider API Keys',
+      label: 'Settings: Open Providers & Keys',
       category: 'Panels',
       icon: 'i-lucide-key-round'
     })

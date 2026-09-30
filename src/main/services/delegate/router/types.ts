@@ -19,6 +19,8 @@ export interface ModelCapabilities {
 }
 
 export interface RouterConfig {
+  /** Routing profile name, leading the reasons trail. Absent in tests. */
+  profile?: string
   ladder: TierLadder
   confidenceThreshold: number
   preferLocal: boolean

@@ -21,13 +21,14 @@
           class="flex items-baseline gap-3 text-xs"
         >
           <dt class="w-28 shrink-0 text-muted">{{ row.label }}</dt>
-          <dd
-            class="min-w-0 flex-1 truncate text-default"
-            :class="row.mono ? 'font-mono text-[11px]' : ''"
-            :title="row.value"
-          >
-            {{ row.value }}
-          </dd>
+          <UTooltip :text="row.value">
+            <dd
+              class="min-w-0 flex-1 truncate text-default"
+              :class="row.mono ? 'font-mono text-[11px]' : ''"
+            >
+              {{ row.value }}
+            </dd>
+          </UTooltip>
         </div>
       </dl>
 
@@ -296,6 +297,7 @@ import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import { agentBrandLabel } from '@shared/agentBrands'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
+import { kanbanPriorityColor, kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
 
@@ -542,26 +544,14 @@ watch(
 // ── Status & Priority items + presentation ──────────────────────────────────
 const statusItems = computed(() => props.columns.map((c) => ({ label: c.title, value: c.id })))
 
-const STATUS_META: Record<string, { icon: string; color: string }> = {
-  backlog: { icon: 'i-lucide-inbox', color: 'text-dimmed' },
-  blocked: { icon: 'i-lucide-octagon-alert', color: 'text-red-500' },
-  todo: { icon: 'i-lucide-circle', color: 'text-muted' },
-  'in-progress': { icon: 'i-lucide-circle-dot', color: 'text-blue-500' },
-  'in-review': { icon: 'i-lucide-eye', color: 'text-violet-500' },
-  done: { icon: 'i-lucide-circle-check', color: 'text-green-500' },
-  triage: { icon: 'i-lucide-flag', color: 'text-amber-500' }
-}
-const DEFAULT_STATUS_META = { icon: 'i-lucide-columns-3', color: 'text-muted' }
-function statusMeta(id: string): { icon: string; color: string } {
-  return STATUS_META[id] ?? DEFAULT_STATUS_META
-}
+const statusMeta = kanbanStatusMeta
 
 const PRIORITY_META: Record<KanbanPriority, { label: string; icon: string; color: string }> = {
-  none: { label: 'None', icon: 'i-lucide-minus', color: 'text-dimmed' },
-  low: { label: 'Low', icon: 'i-lucide-chevrons-down', color: 'text-sky-500' },
-  medium: { label: 'Medium', icon: 'i-lucide-equal', color: 'text-amber-500' },
-  high: { label: 'High', icon: 'i-lucide-chevrons-up', color: 'text-orange-500' },
-  urgent: { label: 'Urgent', icon: 'i-lucide-flame', color: 'text-red-500' }
+  none: { label: 'None', icon: 'i-lucide-minus', color: kanbanPriorityColor('none') },
+  low: { label: 'Low', icon: 'i-lucide-chevrons-down', color: kanbanPriorityColor('low') },
+  medium: { label: 'Medium', icon: 'i-lucide-equal', color: kanbanPriorityColor('medium') },
+  high: { label: 'High', icon: 'i-lucide-chevrons-up', color: kanbanPriorityColor('high') },
+  urgent: { label: 'Urgent', icon: 'i-lucide-flame', color: kanbanPriorityColor('urgent') }
 }
 function priorityMeta(p: KanbanPriority): { label: string; icon: string; color: string } {
   return PRIORITY_META[p] ?? PRIORITY_META.none

@@ -70,41 +70,14 @@
       {{ branchError }}
     </p>
   </div>
-
-  <!-- Dirty checkout confirm -->
-  <UModal
-    v-model:open="showDirtyModal"
-    title="Uncommitted Changes"
-  >
-    <template #body>
-      <p class="text-sm text-muted">
-        You have uncommitted changes. Switching branches may cause conflicts. Do you want to
-        proceed?
-      </p>
-    </template>
-    <template #footer>
-      <div class="flex justify-end gap-2">
-        <UButton
-          color="neutral"
-          variant="ghost"
-          @click="abortCheckout"
-          >Abort</UButton
-        >
-        <UButton
-          color="warning"
-          :loading="busy"
-          @click="proceedCheckout"
-          >Continue</UButton
-        >
-      </div>
-    </template>
-  </UModal>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue'
 import { useGitStore } from '@renderer/stores/git'
+import { useSettingsStore } from '@renderer/stores/settings'
 import PickerSectionLabel from '../PickerSectionLabel.vue'
+import DirtyCheckoutDialog from './DirtyCheckoutDialog.vue'
 
 /**
  * Branch switcher shared by the top-bar Project Picker and the Git panel's
@@ -123,6 +96,7 @@ const emit = defineEmits<{
 
 const gitStore = useGitStore()
 const toast = useToast()
+const overlay = useOverlay()
 
 const branch = computed(() => gitStore.branch)
 const isDirty = computed(() => gitStore.isDirty)
@@ -185,32 +159,22 @@ async function confirmCreateBranch(): Promise<void> {
 
 // --- Checkout ---
 
-const showDirtyModal = ref(false)
-const pendingBranch = ref<string | null>(null)
-
-function onSelectBranch(name: string): void {
+async function onSelectBranch(name: string): Promise<void> {
   if (name === branch.value) {
     emit('close')
     return
   }
-  if (isDirty.value) {
-    pendingBranch.value = name
+  if (isDirty.value && useSettingsStore().get('general.confirmBeforeCheckout')) {
+    // Closing the host popover unmounts this section, so the confirm runs as an
+    // app-level overlay and the checkout continues from this closure.
     emit('close')
-    showDirtyModal.value = true
+    const proceed = await overlay
+      .create(DirtyCheckoutDialog, { destroyOnClose: true, props: { branchName: name } })
+      .open()
+    if (proceed) await performCheckout(name)
     return
   }
-  void performCheckout(name)
-}
-
-function abortCheckout(): void {
-  pendingBranch.value = null
-  showDirtyModal.value = false
-}
-
-async function proceedCheckout(): Promise<void> {
-  if (!pendingBranch.value) return
-  await performCheckout(pendingBranch.value)
-  showDirtyModal.value = false
+  await performCheckout(name)
 }
 
 async function performCheckout(name: string): Promise<void> {
@@ -228,7 +192,6 @@ async function performCheckout(name: string): Promise<void> {
     })
   } finally {
     busy.value = false
-    pendingBranch.value = null
   }
 }
 

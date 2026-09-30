@@ -17,41 +17,13 @@
       />
     </UFormField>
 
-    <!-- Theme colors -->
-    <div class="space-y-4">
-      <div
-        v-for="row in COLOR_ROWS"
-        :key="row.key"
-      >
-        <p class="type-item-title text-default mb-1">{{ row.label }} color</p>
-        <p class="text-xs text-muted mb-2">{{ row.desc }}</p>
-        <div class="flex flex-wrap gap-1.5">
-          <UTooltip
-            v-for="c in COLORS"
-            :key="c"
-            :text="c"
-          >
-            <button
-              type="button"
-              :class="[
-                'size-7 rounded-md ring-2 transition-colors',
-                SWATCH_CLASSES[c],
-                colorOf(row.key) === c
-                  ? 'ring-primary ring-offset-2 ring-offset-default'
-                  : 'ring-transparent hover:ring-default'
-              ]"
-              @click="setColor(row.key, c)"
-            >
-              <UIcon
-                v-if="colorOf(row.key) === c"
-                name="i-lucide-check"
-                class="size-4 text-white drop-shadow-md mx-auto block"
-              />
-            </button>
-          </UTooltip>
-        </div>
-      </div>
-    </div>
+    <!-- Theme -->
+    <UFormField
+      label="Theme"
+      description="Colors the app, plus the editor and terminal background. Every token is customizable in Settings."
+    >
+      <ThemePicker />
+    </UFormField>
 
     <USeparator />
 
@@ -97,7 +69,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
-import type { ColorModePreference, TailwindColor } from '@shared/settings/schema'
+import type { ColorModePreference } from '@shared/settings/schema'
+import ThemePicker from '@renderer/components/settings/theme/ThemePicker.vue'
 
 const settingsStore = useSettingsStore()
 
@@ -111,54 +84,6 @@ const colorMode = computed({
   get: () => settingsStore.get('appearance.colorMode'),
   set: (v: ColorModePreference) => void settingsStore.set('appearance.colorMode', v)
 })
-
-// ── Theme colors ─────────────────────────────────────────────────────────
-// Mirrors SettingsAppearance.vue's swatch lookup; one map drives all three rows.
-const SWATCH_CLASSES: Record<TailwindColor, string> = {
-  red: 'bg-red-500',
-  orange: 'bg-orange-500',
-  amber: 'bg-amber-500',
-  yellow: 'bg-yellow-500',
-  lime: 'bg-lime-500',
-  green: 'bg-green-500',
-  emerald: 'bg-emerald-500',
-  teal: 'bg-teal-500',
-  cyan: 'bg-cyan-500',
-  sky: 'bg-sky-500',
-  blue: 'bg-blue-500',
-  indigo: 'bg-indigo-500',
-  violet: 'bg-violet-500',
-  purple: 'bg-purple-500',
-  fuchsia: 'bg-fuchsia-500',
-  pink: 'bg-pink-500',
-  rose: 'bg-rose-500',
-  slate: 'bg-slate-500',
-  gray: 'bg-gray-500',
-  zinc: 'bg-zinc-500',
-  neutral: 'bg-neutral-500',
-  stone: 'bg-stone-500',
-  mist: 'bg-mist-500',
-  mauve: 'bg-mauve-500',
-  taupe: 'bg-taupe-500',
-  olive: 'bg-olive-500'
-}
-
-const COLORS = Object.keys(SWATCH_CLASSES) as TailwindColor[]
-
-type ColorKey = 'appearance.primaryColor' | 'appearance.secondaryColor' | 'appearance.neutralColor'
-
-const COLOR_ROWS: { key: ColorKey; label: string; desc: string }[] = [
-  { key: 'appearance.primaryColor', label: 'Primary', desc: 'Buttons, active states, and links.' },
-  {
-    key: 'appearance.secondaryColor',
-    label: 'Secondary',
-    desc: 'Alternative accent for secondary actions and badges.'
-  },
-  { key: 'appearance.neutralColor', label: 'Neutral', desc: 'Backgrounds, text, and borders.' }
-]
-
-const colorOf = (key: ColorKey): TailwindColor => settingsStore.get(key)
-const setColor = (key: ColorKey, c: TailwindColor): void => void settingsStore.set(key, c)
 
 // ── Editor comfort ───────────────────────────────────────────────────────
 // lineNumbers/wordWrap are enums in the schema; expose them as on/off switches.

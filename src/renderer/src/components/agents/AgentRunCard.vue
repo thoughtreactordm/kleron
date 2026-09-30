@@ -170,37 +170,37 @@
         <span class="tabular-nums">{{ subagents.length }}</span>
       </div>
       <UButton
-        v-for="entry in subagents"
-        :key="entry.task.id"
+        v-for="task in subagents"
+        :key="task.id"
         color="neutral"
         variant="ghost"
         block
         size="xs"
         class="justify-between gap-1.5 px-0.5 py-1 text-left"
-        @click.stop="openSubagentModal(entry.task.id)"
+        @click.stop="openSubagentModal(task.id)"
       >
         <span class="flex min-w-0 items-center gap-1.5">
           <UIcon
-            :name="entry.task.status === 'running' ? 'i-lucide-loader-circle' : 'i-lucide-bot'"
+            :name="SUBAGENT_STATUS_ICONS[task.status]"
             class="size-3.5 shrink-0"
-            :class="entry.task.status === 'running' ? 'animate-spin text-primary' : 'text-dimmed'"
+            :class="task.status === 'running' ? 'animate-spin text-primary' : 'text-dimmed'"
           />
-          <span class="truncate">{{ subagentTitle(entry.task) }}</span>
+          <span class="truncate">{{ subagentTitle(task) }}</span>
           <span
-            v-if="subagentModel(entry.task)"
+            v-if="subagentModel(task)"
             class="shrink-0 truncate font-mono text-dimmed"
-            >{{ subagentModel(entry.task) }}</span
+            >{{ subagentModel(task) }}</span
           >
         </span>
         <span class="flex shrink-0 items-center gap-1.5">
-          <span class="tabular-nums text-dimmed">{{ subagentDuration(entry.task, now) }}</span>
+          <span class="tabular-nums text-dimmed">{{ subagentDuration(task, now) }}</span>
           <DelegateRouteBadge
-            v-if="entry.task.route"
-            :route="entry.task.route"
+            v-if="task.route"
+            :route="task.route"
           />
           <UBadge
-            :label="SUBAGENT_STATUS_LABELS[entry.task.status]"
-            :color="SUBAGENT_STATUS_COLORS[entry.task.status]"
+            :label="SUBAGENT_STATUS_LABELS[task.status]"
+            :color="SUBAGENT_STATUS_COLORS[task.status]"
             size="sm"
             variant="subtle"
           />
@@ -211,13 +211,6 @@
         </span>
       </UButton>
     </div>
-
-    <SubagentModal
-      :conversation-id="run.conversationId"
-      :task-id="selectedSubagentTaskId"
-      :open="subagentModalOpen"
-      @update:open="subagentModalOpen = $event"
-    />
 
     <!-- Worktree actions — only for runs isolated in a worktree (FAFO/main runs
          have none). Reaches the live worktree via byConversationId. `.stop` keeps
@@ -267,7 +260,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import type { AgentRun, AgentRunStatus } from '@shared/agents/run'
 import { isActiveRunStatus } from '@shared/agents/run'
 import { formatCost, formatDuration } from './runFormat'
@@ -285,14 +278,19 @@ import {
   subagentTitle,
   SUBAGENT_STATUS_LABELS,
   SUBAGENT_STATUS_COLORS,
+  SUBAGENT_STATUS_ICONS,
   subagentDuration,
-  displayableModel
+  displayableModel,
+  useSharedNowWhile
 } from '@renderer/composables/useSubagentStatus'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
-import SubagentModal from '@renderer/components/chat/SubagentModal.vue'
 import DelegateRouteBadge from '@renderer/components/chat/DelegateRouteBadge.vue'
 
 const props = defineProps<{ run: AgentRun }>()
+
+const emit = defineEmits<{
+  'open-subagent': [payload: { conversationId: string; taskId: string }]
+}>()
 
 /** `inherit` and unresolved server enums defer to the run's own model. */
 function subagentModel(task: BackgroundTask): string | undefined {
@@ -340,14 +338,22 @@ const showBackgroundTasks = computed(
 )
 
 // This conversation's subagents, running and finished, oldest first.
-const subagents = computed(() => {
-  const m = backgroundTasksStore.subagentsByConversation.get(props.run.conversationId)
-  if (!m) return []
-  return [...m.values()].sort((a, b) => a.task.startedAt - b.task.startedAt)
-})
+const subagents = computed(() => backgroundTasksStore.subagentsFor(props.run.conversationId))
+
+// The chat store evicts idle conversations' subagents to bound memory, and
+// only the chat view re-hydrates them. A history card for an evicted chat
+// would lose its subagent rows, so load them back when the list is empty.
+// hydrateConversation is a no-op once a conversation is hydrated.
+watch(
+  () => [props.run.conversationId, subagents.value.length] as const,
+  ([convId, count]) => {
+    if (convId && count === 0) void backgroundTasksStore.hydrateConversation(convId)
+  },
+  { immediate: true }
+)
 
 // Subagents are listed in their own section, so keep them out of Background tasks.
-const subagentIds = computed(() => new Set(subagents.value.map((e) => e.task.id)))
+const subagentIds = computed(() => new Set(subagents.value.map((t) => t.id)))
 const backgroundTasks = computed(() =>
   backgroundTasksStore
     .tasksFor(props.run.conversationId)
@@ -364,35 +370,14 @@ const {
   cancelDiscard
 } = useWorktreeActions()
 
-// Live clock so running durations tick without store churn. A subagent can
-// outlive its run's active status (the turn parks while it works), so either keeps it going.
-const now = ref(Date.now())
-let timer: ReturnType<typeof setInterval> | null = null
-watch(
-  () =>
-    isActiveRunStatus(props.run.status) || subagents.value.some((e) => e.task.status === 'running'),
-  (tick) => {
-    if (tick && timer === null) {
-      timer = setInterval(() => {
-        now.value = Date.now()
-      }, 1000)
-    } else if (!tick && timer !== null) {
-      clearInterval(timer)
-      timer = null
-    }
-  },
-  { immediate: true }
+// Shared live clock. A subagent can outlive its run's active status (the turn
+// parks while it works), so either keeps it ticking; finished runs don't subscribe.
+const now = useSharedNowWhile(
+  () => isActiveRunStatus(props.run.status) || subagents.value.some((t) => t.status === 'running')
 )
-onBeforeUnmount(() => {
-  if (timer !== null) clearInterval(timer)
-})
 
-// The id stays set on close so the modal doesn't flash empty during its close transition.
-const selectedSubagentTaskId = ref<string | null>(null)
-const subagentModalOpen = ref(false)
 function openSubagentModal(taskId: string): void {
-  selectedSubagentTaskId.value = taskId
-  subagentModalOpen.value = true
+  emit('open-subagent', { conversationId: props.run.conversationId, taskId })
 }
 
 const cost = computed(() => formatCost(props.run.costUsd))

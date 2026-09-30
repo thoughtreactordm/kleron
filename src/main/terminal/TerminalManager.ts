@@ -280,7 +280,7 @@ export function listShells(): ReturnType<typeof listAvailableShells> {
 
 export function spawnTerminal(opts: TerminalSpawnOptions): string {
   const shellConfig = getShellSpawnConfig(opts.shell, opts.command)
-  const shell = resolveExecutable(shellConfig.shell.path) ?? shellConfig.shell.path
+  const shell = shellConfig.shell.path
   const spawnArgs = shellConfig.args
   const { cwd, warning: cwdWarning } = resolveTerminalCwd(opts.cwd, !opts.agentId && !opts.command)
   const env = buildTerminalEnv(shell, opts.env)

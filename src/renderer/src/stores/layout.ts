@@ -63,6 +63,30 @@ export const workspaceMode = ref<WorkspaceMode>('chat')
 /** True while a mode-flip transaction is rewriting the dock. Debounced persist no-ops. */
 export const layoutFlipInProgress = ref(false)
 
+// Depth of in-flight `api.clear()` / `api.fromJSON()` rebuilds. Both fire
+// `onDidRemovePanel` for every panel they tear down; a listener that re-adds a
+// panel in response (PanelHost's chat-zone safety net) would plant it mid-clear —
+// in an edge rail the clear already emptied, or in a fresh grid group that
+// `gridview.clear()` then detaches while dockview still tracks it. The first
+// surfaces as "panel … already exists", the second as "Invalid grid element" on
+// every later clear. Plain counter: it is only ever read synchronously.
+let dockRebuildDepth = 0
+
+/** True while the layout store is clearing and rebuilding the dock. */
+export function isDockRebuilding(): boolean {
+  return dockRebuildDepth > 0
+}
+
+/** Run a dock teardown/rebuild with panel-removal side effects suppressed. */
+export function runDockRebuild<T>(fn: () => T): T {
+  dockRebuildDepth++
+  try {
+    return fn()
+  } finally {
+    dockRebuildDepth--
+  }
+}
+
 // The runtime id of the Chat Mode chat panel. Canonical conversation panels
 // are `chat:<conversationId>` (WS17-3). `CHAT_PANEL_ID` remains only as the
 // legacy/compat fallback `resolveSeed` emits when no conversation exists yet
@@ -431,7 +455,7 @@ function addEdgePlacement(api: DockviewApi, edge: EdgePlacement): void {
  * added (a grid group) stays the active one.
  */
 function buildTopology(api: DockviewApi, topology: PresetTopology, mode: WorkspaceMode): void {
-  api.clear()
+  runDockRebuild(() => api.clear())
   // `api.clear()` treats edge groups as structural and only empties them — the
   // group itself survives. `addEdgeGroup` throws if one already exists at a
   // position, so a leftover rail from the previous preset would abort the build.
@@ -579,6 +603,10 @@ export const useLayoutStore = defineStore('layout', () => {
     activePanelId.value = id
     if (id) panelMru.value = touchMru(panelMru.value, id)
   }
+  // Diagnostics context for long-task reports (sampled at flush time only).
+  window.__kleronDiag?.registerProbe('panel', () => ({
+    active: activePanelId.value ? panelKind(activePanelId.value) : null
+  }))
   /** PanelHost feeds `onDidRemovePanel` here so closed panels leave the MRU. */
   function forgetPanel(id: string): void {
     if (panelMru.value.includes(id)) panelMru.value = panelMru.value.filter((p) => p !== id)
@@ -735,7 +763,8 @@ export const useLayoutStore = defineStore('layout', () => {
       let restoredFromSnapshot = false
       if (savedState.value) {
         try {
-          api.fromJSON(savedState.value)
+          const snapshot = savedState.value
+          runDockRebuild(() => api.fromJSON(snapshot))
           // A snapshot that restores to an empty grid is a broken workspace, not a
           // valid layout — fall through to the default preset rather than present a
           // blank, un-interactable dock. (See the persistLayout floor below: an
@@ -863,7 +892,7 @@ export const useLayoutStore = defineStore('layout', () => {
     }
     await closeAllPopouts()
     rememberActivePreset(name)
-    api.fromJSON(layout)
+    runDockRebuild(() => api.fromJSON(layout))
     await repairChatPanels(api)
     if (workspaceMode.value === 'chat') lockChatZone(api)
     syncChatZoneConvId(api)
@@ -1228,6 +1257,23 @@ export const useLayoutStore = defineStore('layout', () => {
     if (panel) {
       panel.api.setActive()
     }
+  }
+
+  /** Activate the next (1) or previous (-1) tab in the active group, wrapping. */
+  function cycleTab(step: 1 | -1): void {
+    const group = dockviewApi.value?.activeGroup
+    if (!group || group.panels.length < 2 || !group.activePanel) return
+    const count = group.panels.length
+    const idx = group.panels.indexOf(group.activePanel)
+    group.panels[(idx + step + count) % count].api.setActive()
+  }
+
+  /** Move to the next (1) or previous (-1) group. */
+  function cycleGroup(step: 1 | -1): void {
+    const api = dockviewApi.value
+    if (!api) return
+    if (step > 0) api.moveToNext()
+    else api.moveToPrevious()
   }
 
   function ensurePanel(panelId: string): void {
@@ -1667,6 +1713,8 @@ export const useLayoutStore = defineStore('layout', () => {
     movePanelToGroup,
     addTerminalGroupPanel,
     focusPanel,
+    cycleTab,
+    cycleGroup,
     ensurePanel,
     openWidgetPanel,
     isPanelOpen,

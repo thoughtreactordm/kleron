@@ -32,7 +32,7 @@ function openProject(path = ROOT): void {
 /** Wire the git IPC surface the store touches during `refresh()`. */
 function stubGit(mock: ApiMock, statuses: RawStatus[], byRoot?: Record<string, RawStatus[]>): void {
   Object.assign(mock.api, {
-    gitStatus: vi.fn(async () => ({ branch: 'main', isDirty: true })),
+    gitStatus: vi.fn(async () => ({ ok: true, branch: 'main', isDirty: true })),
     // Decoration now flows through the per-root feed (WS19-12). Single-root
     // callers pass `statuses` for the sole project root; multi-root callers pass
     // an explicit `byRoot` map keyed by absolute root path.

@@ -1,12 +1,13 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DiagnosticsLog, resolveDiagnosticsConfig, rotatedPath } from '../DiagnosticsLog'
 import {
   sanitizeReport,
   serializeError,
   compactData,
+  createReportBudget,
   DIAG_MAX_MSG_CHARS
 } from '@shared/diagnostics'
 
@@ -102,6 +103,45 @@ describe('DiagnosticsLog', () => {
     log.record({ src: 'main', level: 'info', tag: 'console', msg: 'first after restart' })
     expect(fs.existsSync(rotatedPath(file, 1))).toBe(true)
     expect(readLines(file)).toHaveLength(1)
+  })
+
+  it('keeps logging within maxBytes when a rotate rename is refused', () => {
+    const file = path.join(dir, 'locked.jsonl')
+    const log = new DiagnosticsLog({ filePath: file, maxBytes: 200, keepRotated: 1 })
+    const rename = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+    })
+    try {
+      for (let i = 0; i < 20; i++) {
+        log.record({ src: 'main', level: 'info', tag: 't', msg: `line ${i} ${'.'.repeat(30)}` })
+      }
+    } finally {
+      rename.mockRestore()
+    }
+    expect(log.writable).toBe(true)
+    expect(fs.statSync(file).size).toBeLessThanOrEqual(200)
+    expect(readLines(file).at(-1)?.msg).toMatch(/^line 19 /)
+  })
+
+  it('goes quiet instead of growing when neither rotate nor truncate works', () => {
+    const file = path.join(dir, 'stuck.jsonl')
+    const log = new DiagnosticsLog({ filePath: file, maxBytes: 200, keepRotated: 1 })
+    const busy = (): never => {
+      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+    }
+    const rename = vi.spyOn(fs, 'renameSync').mockImplementation(busy)
+    const truncate = vi.spyOn(fs, 'truncateSync').mockImplementation(busy)
+    try {
+      for (let i = 0; i < 20; i++) {
+        log.record({ src: 'main', level: 'info', tag: 't', msg: `line ${i} ${'.'.repeat(30)}` })
+      }
+    } finally {
+      rename.mockRestore()
+      truncate.mockRestore()
+    }
+    expect(log.writable).toBe(false)
+    expect(fs.statSync(file).size).toBeLessThanOrEqual(200)
+    expect(log.dump().entries).toHaveLength(20)
   })
 
   it('keeps the ring working when the disk path cannot be created', () => {
@@ -228,5 +268,18 @@ describe('sanitizeReport', () => {
     expect((report?.data?.stack as string).length).toBeLessThan(6100)
     expect(report).not.toHaveProperty('extra')
     expect(report?.hmr).toBe(4)
+  })
+})
+
+describe('createReportBudget', () => {
+  it('allows up to the limit per window, then refuses until the oldest ages out', () => {
+    const allow = createReportBudget(2, 1000)
+    expect(allow(0)).toBe(true)
+    expect(allow(10)).toBe(true)
+    expect(allow(20)).toBe(false)
+    expect(allow(999)).toBe(false)
+    expect(allow(1000)).toBe(true)
+    expect(allow(1005)).toBe(false)
+    expect(allow(1010)).toBe(true)
   })
 })

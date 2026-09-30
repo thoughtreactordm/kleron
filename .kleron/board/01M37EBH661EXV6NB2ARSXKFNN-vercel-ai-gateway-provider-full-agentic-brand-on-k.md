@@ -1,7 +1,7 @@
 ---
 taskId: 01M37EBH661EXV6NB2ARSXKFNN
 title: Vercel AI Gateway provider — full agentic brand on KRA core
-status: in-review
+status: done
 priority: medium
 labels:
   - kra
@@ -13,9 +13,9 @@ workstreamId: WS11-8
 dependsOn:
   - 01M37EB00QZGBW2ZWAHQNYNJ91
 effort: high
-order: 6
+order: 14
 created: '2026-09-23T15:32:39.748Z'
-updated: '2026-09-23T20:48:49.882Z'
+updated: '2026-09-27T05:47:53.255Z'
 ---
 **Goal:** Add Vercel AI Gateway as a first-class HTTP-agentic brand (`vercel-gateway`), mirroring the OpenRouter integration: in-process tool loop, per-model tool-capability probe, kleron_* tools for tool-capable models, marker-grammar fallback otherwise. Depends on the catalog-generalization card so this is ~one provider file + brand registration.
 

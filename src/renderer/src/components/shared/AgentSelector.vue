@@ -26,7 +26,12 @@
     </slot>
 
     <template #content>
-      <div class="flex items-stretch">
+      <!-- Fixed height: switching brands (a one-row "not installed" group vs a
+           long catalog) or a brand arriving late must not resize the popover.
+           The list flexes to fill it and the footer stays pinned to the bottom. -->
+      <div
+        class="flex items-stretch h-[min(25rem,var(--reka-popover-content-available-height,25rem))]"
+      >
         <!-- Provider rail. Hidden while searching so a query spans every brand
              (the palette then renders all groups instead of just the active one).
              mousedown is suppressed so clicking a brand never pulls focus out of
@@ -70,9 +75,10 @@
           :ui="{
             root: 'min-h-0',
             input: '[&>input]:text-sm',
-            viewport: 'max-h-80',
+            content: 'flex-1 min-h-0',
+            viewport: 'min-h-0',
             item: 'py-2',
-            footer: 'px-2 py-1.5'
+            footer: 'shrink-0 px-2 py-1.5'
           }"
           @update:model-value="onPaletteSelect"
         >
@@ -301,8 +307,23 @@ const agentsByBrand = computed(() => {
   return byBrand
 })
 
-/** Brands with at least one agent, in display order. */
-const brandKeys = computed(() => sortBrands(Array.from(agentsByBrand.value.keys())))
+/**
+ * Antigravity is installed but its lazy catalog hasn't landed yet. The brand
+ * still takes its rail slot (with a loading row) so it doesn't snap in later.
+ */
+const antigravityPending = computed(
+  () =>
+    antigravity.installed.value &&
+    !agentsByBrand.value.has('antigravity') &&
+    (!props.brands?.length || props.brands.includes('antigravity'))
+)
+
+/** Brands with at least one agent (plus a pending Antigravity), in display order. */
+const brandKeys = computed(() => {
+  const keys = Array.from(agentsByBrand.value.keys())
+  if (antigravityPending.value) keys.push('antigravity')
+  return sortBrands(keys)
+})
 
 /**
  * Agents to show for a brand group. Gateway catalogs (OpenRouter: 400+ models)
@@ -391,6 +412,22 @@ function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
     }
   }
 
+  if (brand === 'antigravity' && antigravityPending.value) {
+    return {
+      id: `brand-${brand}`,
+      label: brandLabel,
+      items: [
+        {
+          id: `brand-${brand}-pending`,
+          label: antigravity.loading.value ? 'Loading models…' : 'No models found',
+          icon: 'i-lucide-circle-off',
+          loading: antigravity.loading.value,
+          disabled: true
+        }
+      ]
+    }
+  }
+
   return {
     id: `brand-${brand}`,
     label: brandLabel,
@@ -467,6 +504,8 @@ const footerHint = computed(() => {
   const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
   if (cap && !brandAvailable(brand)) return CAPABILITY_META[cap].hint
   if (brand === 'antigravity') {
+    if (antigravityPending.value && antigravity.loading.value)
+      return `Discovering ${agentBrandLabel(brand)} models…`
     const hint = antigravityHealthHint()
     if (hint) return hint
   }
@@ -502,7 +541,8 @@ function onPaletteSelect(value: unknown): void {
       : value && typeof value === 'object' && 'id' in value
         ? String((value as { id: unknown }).id)
         : undefined
-  if (!id || id.endsWith('-unavailable')) return
+  // `brand-*` rows are placeholders (not installed / still loading).
+  if (!id || id.startsWith('brand-')) return
   emit('select', id)
   open.value = false
 }

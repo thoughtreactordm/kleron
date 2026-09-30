@@ -5,7 +5,7 @@
 // result the model sees rather than crashing the loop.
 //
 // The shared Kleron MCP tools (kanban/wiki/preview/workstream + parity verbs)
-// dispatch separately via `dispatchKleronTool` in `./kleronTools` — kept out of
+// dispatch separately via `dispatchKleronTool` in `src/main/kleron-tools` — kept out of
 // this module so the core-tool path stays free of the electron-bound service
 // graph the registry pulls in. See [[kra-runtime-design]] Q5.
 

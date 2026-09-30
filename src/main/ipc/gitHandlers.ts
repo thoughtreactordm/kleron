@@ -1,6 +1,31 @@
 import { ipcMain } from 'electron'
 import { createGit, getGit } from '../git/gitService'
-import type { GitRef, GitRefType, RawGraphCommit } from '../../shared/gitGraph'
+import type { GitRef, GraphScope, RawGraphCommit } from '../../shared/gitGraph'
+import { classifyGitFailure, type GitStatusResult } from '../../shared/gitHealth'
+import { errorMessage } from '../../shared/errorStrategy'
+import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
+import { getActiveRepoPath } from '../services/projectState'
+
+// Last failure logged per repo, so a failure that repeats on every 5s poll is
+// logged once when it starts (and once when it clears), not on every tick.
+const lastFailureByRepo = new Map<string, string>()
+
+function noteRepoHealth(repo: string, failure: string | null): void {
+  const previous = lastFailureByRepo.get(repo) ?? null
+  if (previous === failure) return
+  if (failure) lastFailureByRepo.set(repo, failure)
+  else lastFailureByRepo.delete(repo)
+  const msg = failure ? `git can't read ${repo}: ${failure}` : `git can read ${repo} again`
+  if (failure) console.warn(`[git] ${msg}`)
+  else console.info(`[git] ${msg}`)
+  getDiagnosticsLog().record({
+    src: 'main',
+    level: failure ? 'warn' : 'info',
+    tag: failure ? 'git:repo-unreadable' : 'git:repo-recovered',
+    msg,
+    data: { repo }
+  })
+}
 
 function assertSafeRef(name: string): string {
   if (/^-/.test(name)) throw new Error('Unsafe ref: starts with dash')
@@ -9,28 +34,33 @@ function assertSafeRef(name: string): string {
   return name
 }
 
+/**
+ * Parse a `%D` decoration logged with `--decorate=full`. Full ref names are the
+ * only reliable way to tell a local `feat/x` branch from a remote `origin/x`.
+ */
 function parseDecoration(deco: string): GitRef[] {
   if (!deco) return []
   const refs: GitRef[] = []
   for (const raw of deco.split(',')) {
-    const entry = raw.trim()
-    if (!entry) continue
+    let entry = raw.trim()
     if (entry.startsWith('HEAD -> ')) {
-      const name = entry.slice('HEAD -> '.length).trim()
       refs.push({ name: 'HEAD', type: 'head' })
-      if (name) refs.push({ name, type: 'branch' })
-      continue
-    }
-    if (entry === 'HEAD') {
+      entry = entry.slice('HEAD -> '.length).trim()
+    } else if (entry === 'HEAD') {
       refs.push({ name: 'HEAD', type: 'head' })
       continue
+    } else if (entry.startsWith('tag: ')) {
+      entry = entry.slice('tag: '.length).trim()
     }
-    if (entry.startsWith('tag: ')) {
-      refs.push({ name: entry.slice('tag: '.length).trim(), type: 'tag' })
-      continue
+    if (entry.startsWith('refs/heads/')) {
+      refs.push({ name: entry.slice('refs/heads/'.length), type: 'branch' })
+    } else if (entry.startsWith('refs/remotes/')) {
+      const name = entry.slice('refs/remotes/'.length)
+      // `origin/HEAD` is a symbolic pointer, not a branch — it only adds noise.
+      if (!name.endsWith('/HEAD')) refs.push({ name, type: 'remote' })
+    } else if (entry.startsWith('refs/tags/')) {
+      refs.push({ name: entry.slice('refs/tags/'.length), type: 'tag' })
     }
-    const type: GitRefType = entry.includes('/') ? 'remote' : 'branch'
-    refs.push({ name: entry, type })
   }
   return refs
 }
@@ -93,12 +123,23 @@ function parseFileStatuses(output: string): { filepath: string; status: string }
 }
 
 export function registerGitHandlers(): void {
-  ipcMain.handle('git:status', async () => {
-    const g = getGit()
-    const status = await g.status()
-    return {
-      branch: status.current ?? 'HEAD',
-      isDirty: !status.isClean()
+  // The renderer's health probe: every poll calls this first and skips the rest
+  // of its git work when it fails. It never throws, so a repo git refuses to
+  // read yields one classified result instead of an IPC stack trace per tick.
+  ipcMain.handle('git:status', async (): Promise<GitStatusResult> => {
+    const repo = getActiveRepoPath()
+    if (!repo) {
+      return { ok: false, failure: { kind: 'no-active-repo', message: 'No active repository' } }
+    }
+    try {
+      const status = await getGit().status()
+      noteRepoHealth(repo, null)
+      return { ok: true, branch: status.current ?? 'HEAD', isDirty: !status.isClean() }
+    } catch (err) {
+      const failure = classifyGitFailure(errorMessage(err))
+      // Not being a repo is a normal state, not something to log.
+      if (failure.kind !== 'not-a-repo') noteRepoHealth(repo, failure.message)
+      return { ok: false, failure }
     }
   })
 
@@ -202,16 +243,22 @@ export function registerGitHandlers(): void {
 
   ipcMain.handle(
     'git:graphLog',
-    async (_e, opts: { maxCount?: number; allBranches?: boolean } = {}) => {
-      const maxCount = opts.maxCount ?? 200
-      const allBranches = opts.allBranches ?? true
+    async (_e, opts: { maxCount?: number; scope?: GraphScope } = {}) => {
+      const requested = Number(opts.maxCount)
+      const maxCount = requested >= 1 ? Math.floor(requested) : 500
       const args = [
         'log',
         '--topo-order',
+        '--decorate=full',
         `--max-count=${maxCount}`,
         '--pretty=format:%H%x00%P%x00%D%x00%an%x00%cI%x00%s'
       ]
-      if (allBranches) args.push('--all')
+      if (opts.scope === 'local') {
+        args.push('--decorate-refs-exclude=refs/remotes', '--branches', '--tags', 'HEAD')
+      } else if (opts.scope !== 'current') {
+        // The stash's WIP/index commits are not history anyone branched from.
+        args.push('--exclude=refs/stash', '--all')
+      }
       const raw = await getGit().raw(args)
       return parseGraphLog(raw)
     }
@@ -297,18 +344,23 @@ export function registerGitHandlers(): void {
   })
 
   ipcMain.handle('git:branches', async () => {
-    const output = await getGit().raw(['branch', '-a'])
+    // for-each-ref, not `git branch -a`: branch's list carries `*` (current) and
+    // `+` (checked out in another worktree) markers that leak into the names.
+    const output = await getGit().raw([
+      'for-each-ref',
+      '--format=%(refname)',
+      'refs/heads',
+      'refs/remotes/origin'
+    ])
     const local: string[] = []
     const remote: string[] = []
     for (const line of output.split('\n')) {
-      const name = line.replace(/^\*?\s+/, '').trim()
-      if (!name) continue
-      if (name.startsWith('remotes/')) {
-        const stripped = name.replace(/^remotes\/origin\//, '')
-        if (stripped === 'HEAD' || stripped.includes('->')) continue
-        remote.push(stripped)
-      } else {
-        local.push(name)
+      const ref = line.trim()
+      if (ref.startsWith('refs/heads/')) {
+        local.push(ref.slice('refs/heads/'.length))
+      } else if (ref.startsWith('refs/remotes/origin/')) {
+        const name = ref.slice('refs/remotes/origin/'.length)
+        if (name !== 'HEAD') remote.push(name)
       }
     }
     return { local, remote }

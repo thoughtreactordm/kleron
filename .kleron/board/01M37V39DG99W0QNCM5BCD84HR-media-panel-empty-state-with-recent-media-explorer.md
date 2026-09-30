@@ -3,7 +3,7 @@ taskId: 01M37V39DG99W0QNCM5BCD84HR
 title: >-
   Media panel: empty state with recent media + Explorer opens into an empty
   media panel first
-status: in-review
+status: done
 priority: medium
 labels:
   - media
@@ -13,9 +13,9 @@ labels:
 workstream: WS9
 workstreamId: WS9-14
 effort: medium
-order: 4
+order: 12
 created: '2026-09-23T19:15:21.134Z'
-updated: '2026-09-23T19:50:25.677Z'
+updated: '2026-09-27T05:47:53.197Z'
 ---
 **Goal:** Make "New Media" (picker entry, WS9-11) produce a useful panel. Today it's a dead end: the spawned media panel has no function, its empty state tells you to open a file from the Explorer, and doing that opens the file in a *new* media tab instead of the empty one.
 

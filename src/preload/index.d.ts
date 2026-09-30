@@ -2,6 +2,8 @@ import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
 import type { TerminalShellInfo } from '../shared/terminalShell'
 import type { AgentImageBlock } from '../shared/agentImages'
+import type { GitStatusResult } from '../shared/gitHealth'
+import type { EditCommand, EditContextMenuParams } from '../shared/contextMenu'
 import type {
   Workspace,
   ActiveRepo,
@@ -37,6 +39,11 @@ declare global {
       /** Resolves true only when the OS clipboard actually holds the text afterwards. */
       clipboardWriteText: (text: string) => Promise<boolean>
       clipboardReadText: () => Promise<string>
+      /** Chromium right-click params (spelling, edit flags), forwarded by main. */
+      onContextMenu: (callback: (params: EditContextMenuParams) => void) => () => void
+      contextMenuEdit: (command: EditCommand) => Promise<void>
+      contextMenuReplaceMisspelling: (word: string) => Promise<void>
+      contextMenuAddToDictionary: (word: string) => Promise<void>
       setWindowTitle: (title: string) => Promise<void>
       readDirectory: (path: string) => Promise<
         Array<{
@@ -85,7 +92,7 @@ declare global {
       onGitChanged: (
         callback: (payload: { refs: boolean; status: boolean; root?: string }) => void
       ) => () => void
-      gitStatus: () => Promise<{ branch: string; isDirty: boolean }>
+      gitStatus: () => Promise<GitStatusResult>
       gitGetFileAtRef: (ref: string, filepath: string) => Promise<string>
       gitHeadSha: () => Promise<string | null>
       gitDiffNames: (ref: string) => Promise<string[]>
@@ -105,7 +112,7 @@ declare global {
       >
       gitGraphLog: (opts?: {
         maxCount?: number
-        allBranches?: boolean
+        scope?: import('../shared/gitGraph').GraphScope
       }) => Promise<import('../shared/gitGraph').RawGraphCommit[]>
       gitRemoteUrl: () => Promise<string | null>
       gitBranches: () => Promise<{ local: string[]; remote: string[] }>
@@ -224,6 +231,9 @@ declare global {
       decisionTest: (
         transport?: import('../shared/decision/types').DecisionTransportId
       ) => Promise<import('../shared/decision/types').DecisionTestOutcome>
+      giphySearch: (
+        query: string
+      ) => Promise<{ ok: true; data: unknown[] } | { ok: false; reason: 'no-key' }>
       // MCP library (configured servers available to agents)
       mcpLibraryList: () => Promise<import('../shared/mcpRegistry').McpLibraryResult>
       // Appearance IPC (WS-B-1)
@@ -299,6 +309,17 @@ declare global {
       ) => () => void
       ollamaDelete: (model: string) => Promise<import('@shared/ollamaRegistry').OllamaDeleteResult>
       ollamaDetect: () => Promise<import('@shared/ollamaRegistry').OllamaStatus>
+      usageGet: (
+        brand: import('@shared/adapters/types').AgentBrand
+      ) => Promise<import('@shared/providerUsage').ProviderUsageSnapshot | null>
+      usageGetAll: () => Promise<import('@shared/providerUsage').ProviderUsageSnapshot[]>
+      usageRefresh: (
+        brand: import('@shared/adapters/types').AgentBrand
+      ) => Promise<import('@shared/providerUsage').ProviderUsageSnapshot>
+      usageActivity: (brand: import('@shared/adapters/types').AgentBrand) => Promise<void>
+      onUsageUpdate: (
+        callback: (snapshot: import('@shared/providerUsage').ProviderUsageSnapshot) => void
+      ) => () => void
       ollamaInstallCommand: () => Promise<import('@shared/ollamaRegistry').OllamaInstallCommand>
       ollamaOpenExternal: (url: string) => Promise<void>
       httpAgenticListModels: (
@@ -309,6 +330,7 @@ declare global {
         models: { key: string; displayName: string }[]
         health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
       }>
+      antigravityIsInstalled: () => Promise<boolean>
       // Capability detection
       capabilitiesDetect: () => Promise<import('@shared/capabilities').CapabilityMap>
       capabilitiesRefresh: () => Promise<import('@shared/capabilities').CapabilityMap>

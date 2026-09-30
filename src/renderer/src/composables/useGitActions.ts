@@ -20,7 +20,6 @@ export interface UseGitActions {
   commitMessage: Ref<string>
   draftLoading: Ref<boolean>
   refreshing: Ref<boolean>
-  gitError: Ref<boolean>
   loading: Ref<Record<string, boolean>>
   errors: Ref<Record<string, string>>
   githubBase: Ref<string | null>
@@ -84,7 +83,6 @@ export function useGitActions(): UseGitActions {
   const commitMessage = ref('')
   const draftLoading = ref(false)
   const refreshing = ref(false)
-  const gitError = ref(false)
 
   const mergeTarget = ref<string | undefined>(undefined)
   const rebaseTarget = ref<string | undefined>(undefined)
@@ -172,13 +170,14 @@ export function useGitActions(): UseGitActions {
 
   // --- Refresh ---
 
+  // A repo git can't read is reported by `gitStore.repoFailure` (set by the
+  // store's status probe), so a failure here is only a transient blip.
   async function refreshAll(): Promise<void> {
     try {
-      gitError.value = false
       await gitStore.refreshPanel()
       queueAllForReview()
-    } catch {
-      gitError.value = true
+    } catch (e) {
+      console.debug('[transient] git panel refresh:', errorMessage(e))
     }
   }
 
@@ -186,11 +185,9 @@ export function useGitActions(): UseGitActions {
     refreshing.value = true
     try {
       await gitStore.refresh()
+      if (gitStore.repoFailure) return
       await loadGithubBase()
       queueAllForReview()
-      gitError.value = false
-    } catch {
-      gitError.value = true
     } finally {
       refreshing.value = false
     }
@@ -438,8 +435,8 @@ export function useGitActions(): UseGitActions {
       const toast = useToast()
       const description =
         err instanceof OllamaCallError && err.type === 'MODEL_NOT_FOUND'
-          ? `Model not found. Update the model in Settings > AI.`
-          : 'Could not reach Ollama. Check Settings > AI.'
+          ? `Model not found. Update the model in Settings > Local Models.`
+          : 'Could not reach Ollama. Check Settings > Local Models.'
       toast.add({
         title: 'Draft failed',
         description,
@@ -455,7 +452,6 @@ export function useGitActions(): UseGitActions {
     commitMessage,
     draftLoading,
     refreshing,
-    gitError,
     loading,
     errors,
     githubBase,

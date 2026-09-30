@@ -1,7 +1,7 @@
 ---
 taskId: 01M37M8KX140S217HN30PMZKB6
 title: 'Panel picker keyboard entry: panel.addToGroup shortcut + command palette entry'
-status: in-review
+status: done
 priority: low
 labels:
   - layout
@@ -13,9 +13,9 @@ workstreamId: WS9-12
 dependsOn:
   - 01M37M8BYV7B9N9W92BF8WANKA
 effort: medium
-order: 2
+order: 6
 created: '2026-09-23T17:15:55.679Z'
-updated: '2026-09-23T19:34:12.914Z'
+updated: '2026-09-27T05:47:53.035Z'
 ---
 **Goal:** Let the user open the panel picker without the mouse, so they can chain a shortcut straight into a digit (e.g. `ctrl_k ctrl_n` then `2` for a new terminal). Spec: [[spec-panel-picker]] D7.
 

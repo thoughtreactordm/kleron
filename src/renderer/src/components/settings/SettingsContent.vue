@@ -50,40 +50,7 @@
 
       <!-- Content area -->
       <div class="flex-1 p-8 overflow-auto">
-        <SettingsStartup v-if="activeSection === 'startup'" />
-        <SettingsGeneral v-else-if="activeSection === 'general'" />
-        <SettingsEditor v-else-if="activeSection === 'editor'" />
-        <SettingsTerminal v-else-if="activeSection === 'terminal'" />
-        <SettingsAppearance v-else-if="activeSection === 'appearance'" />
-        <SettingsShortcuts v-else-if="activeSection === 'shortcuts'" />
-        <SettingsLayout v-else-if="activeSection === 'layout'" />
-        <SettingsGit v-else-if="activeSection === 'git'" />
-        <SettingsExplorer v-else-if="activeSection === 'explorer'" />
-        <SettingsPreview v-else-if="activeSection === 'preview'" />
-        <SettingsContextCards v-else-if="activeSection === 'contextCards'" />
-        <SettingsChat v-else-if="activeSection === 'chat'" />
-        <SettingsInsights v-else-if="activeSection === 'insights'" />
-        <SettingsAI
-          v-else-if="activeSection === 'ai'"
-          ref="aiSectionRef"
-        />
-        <SettingsRuntimeAdapter v-else-if="activeSection === 'adapter'" />
-        <SettingsOuro v-else-if="activeSection === 'ouro'" />
-        <SettingsProjectManagement v-else-if="activeSection === 'projectManagement'" />
-        <SettingsMcpLibrary v-else-if="activeSection === 'mcp'" />
-        <SettingsWellbeing v-else-if="activeSection === 'wellbeing'" />
-        <SettingsWidgets v-else-if="activeSection === 'widgets'" />
-        <div
-          v-else
-          class="rounded-lg border border-default p-6 text-sm text-muted text-center"
-        >
-          <UIcon
-            name="i-lucide-construction"
-            class="size-6 mx-auto mb-2"
-          />
-          {{ currentSection?.label }}
-          settings coming in a future update.
-        </div>
+        <component :is="SECTION_COMPONENTS[activeSection]" />
       </div>
     </div>
 
@@ -102,112 +69,85 @@
         v-else
         class="p-8 space-y-10"
       >
-        <SettingsStartup
-          v-if="matchedSections?.has('startup')"
-          :filter="matchedEntries"
-        />
-        <SettingsGeneral
-          v-if="matchedSections?.has('general')"
-          :filter="matchedEntries"
-        />
-        <SettingsEditor
-          v-if="matchedSections?.has('editor')"
-          :filter="matchedEntries"
-        />
-        <SettingsTerminal
-          v-if="matchedSections?.has('terminal')"
-          :filter="matchedEntries"
-        />
-        <SettingsAppearance
-          v-if="matchedSections?.has('appearance')"
-          :filter="matchedEntries"
-        />
-        <SettingsShortcuts v-if="matchedSections?.has('shortcuts')" />
-        <SettingsLayout
-          v-if="matchedSections?.has('layout')"
-          :filter="matchedEntries"
-        />
-        <SettingsGit
-          v-if="matchedSections?.has('git')"
-          :filter="matchedEntries"
-        />
-        <SettingsExplorer
-          v-if="matchedSections?.has('explorer')"
-          :filter="matchedEntries"
-        />
-        <SettingsPreview
-          v-if="matchedSections?.has('preview')"
-          :filter="matchedEntries"
-        />
-        <SettingsContextCards
-          v-if="matchedSections?.has('contextCards')"
-          :filter="matchedEntries"
-        />
-        <SettingsChat
-          v-if="matchedSections?.has('chat')"
-          :filter="matchedEntries"
-        />
-        <SettingsInsights
-          v-if="matchedSections?.has('insights')"
-          :filter="matchedEntries"
-        />
-        <SettingsAI
-          v-if="matchedSections?.has('ai')"
-          ref="aiSectionRef"
-          :filter="matchedEntries"
-        />
-        <SettingsRuntimeAdapter
-          v-if="matchedSections?.has('adapter')"
-          :filter="matchedEntries"
-        />
-        <SettingsOuro
-          v-if="matchedSections?.has('ouro')"
-          :filter="matchedEntries"
-        />
-        <SettingsProjectManagement
-          v-if="matchedSections?.has('projectManagement')"
-          :filter="matchedEntries"
-        />
-        <SettingsMcpLibrary v-if="matchedSections?.has('mcp')" />
-        <SettingsWellbeing
-          v-if="matchedSections?.has('wellbeing')"
-          :filter="matchedEntries"
-        />
-        <SettingsWidgets v-if="matchedSections?.has('widgets')" />
+        <template
+          v-for="section in SETTINGS_SECTIONS"
+          :key="section.id"
+        >
+          <component
+            :is="SECTION_COMPONENTS[section.id]"
+            v-if="matchedSections?.has(section.id)"
+            :filter="matchedEntries"
+          />
+        </template>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, type Component } from 'vue'
 import type { NavigationMenuItem } from '@nuxt/ui'
+import {
+  SETTINGS_SECTIONS,
+  SETTINGS_SECTION_CATEGORIES,
+  type SettingsSectionId
+} from '@shared/settings'
 import { setSettingsFilePath } from '@renderer/stores/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { useSettingsSearch } from '@renderer/composables/useSettingsSearch'
 import PanelEmpty from '../panels/_shared/PanelEmpty.vue'
-import SettingsStartup from './SettingsStartup.vue'
 import SettingsGeneral from './SettingsGeneral.vue'
-import SettingsEditor from './SettingsEditor.vue'
-import SettingsTerminal from './SettingsTerminal.vue'
 import SettingsAppearance from './SettingsAppearance.vue'
-import SettingsShortcuts from './SettingsShortcuts.vue'
 import SettingsLayout from './SettingsLayout.vue'
-import SettingsGit from './SettingsGit.vue'
-import SettingsExplorer from './SettingsExplorer.vue'
-import SettingsPreview from './SettingsPreview.vue'
-import SettingsContextCards from './SettingsContextCards.vue'
-import SettingsChat from './SettingsChat.vue'
-import SettingsAI from './SettingsAI.vue'
-import SettingsRuntimeAdapter from './SettingsRuntimeAdapter.vue'
-import SettingsOuro from './SettingsOuro.vue'
-import SettingsMcpLibrary from './SettingsMcpLibrary.vue'
-import SettingsInsights from './SettingsInsights.vue'
+import SettingsShortcuts from './SettingsShortcuts.vue'
 import SettingsWellbeing from './SettingsWellbeing.vue'
 import SettingsWidgets from './SettingsWidgets.vue'
-import SettingsProjectManagement from './SettingsProjectManagement.vue'
+import SettingsChat from './SettingsChat.vue'
+import SettingsVoice from './SettingsVoice.vue'
+import SettingsArtifacts from './SettingsArtifacts.vue'
+import SettingsAgentRuntimes from './SettingsAgentRuntimes.vue'
+import SettingsAgentBridge from './SettingsAgentBridge.vue'
+import SettingsDelegation from './SettingsDelegation.vue'
+import SettingsRouting from './SettingsRouting.vue'
+import SettingsOuro from './SettingsOuro.vue'
+import SettingsOllama from './SettingsOllama.vue'
+import SettingsProviders from './SettingsProviders.vue'
+import SettingsEditor from './SettingsEditor.vue'
+import SettingsLanguageServers from './SettingsLanguageServers.vue'
+import SettingsTerminal from './SettingsTerminal.vue'
+import SettingsFilesGit from './SettingsFilesGit.vue'
+import SettingsPreview from './SettingsPreview.vue'
+import SettingsKanban from './SettingsKanban.vue'
+import SettingsWiki from './SettingsWiki.vue'
+
+/** The tab component for each section in SETTINGS_SECTIONS. */
+const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
+  general: SettingsGeneral,
+  appearance: SettingsAppearance,
+  layout: SettingsLayout,
+  shortcuts: SettingsShortcuts,
+  wellbeing: SettingsWellbeing,
+  widgets: SettingsWidgets,
+  chat: SettingsChat,
+  voice: SettingsVoice,
+  artifacts: SettingsArtifacts,
+  agents: SettingsAgentRuntimes,
+  bridge: SettingsAgentBridge,
+  delegation: SettingsDelegation,
+  routing: SettingsRouting,
+  ouro: SettingsOuro,
+  ollama: SettingsOllama,
+  providers: SettingsProviders,
+  editor: SettingsEditor,
+  languageServers: SettingsLanguageServers,
+  terminal: SettingsTerminal,
+  files: SettingsFilesGit,
+  preview: SettingsPreview,
+  kanban: SettingsKanban,
+  wiki: SettingsWiki
+}
 
 const settingsNavigation = useSettingsNavigationStore()
 const editorPanel = useEditorPanel()
@@ -227,31 +167,7 @@ onUnmounted(() => {
   unsubOpenFile?.()
 })
 
-const sections = [
-  { id: 'startup', label: 'Startup', icon: 'i-lucide-rocket' },
-  { id: 'general', label: 'General', icon: 'i-lucide-sliders-horizontal' },
-  { id: 'editor', label: 'Editor', icon: 'i-lucide-code-2' },
-  { id: 'terminal', label: 'Terminal', icon: 'i-lucide-terminal' },
-  { id: 'appearance', label: 'Appearance', icon: 'i-lucide-palette' },
-  { id: 'layout', label: 'Layout', icon: 'i-lucide-layout-dashboard' },
-  { id: 'git', label: 'Git', icon: 'i-lucide-git-branch' },
-  { id: 'explorer', label: 'Explorer', icon: 'i-lucide-folder-tree' },
-  { id: 'preview', label: 'Preview', icon: 'i-lucide-play' },
-  { id: 'contextCards', label: 'Context Cards', icon: 'i-lucide-layers' },
-  { id: 'chat', label: 'Chat', icon: 'i-lucide-message-square' },
-  { id: 'insights', label: 'Insights', icon: 'i-lucide-zap' },
-  { id: 'ai', label: 'AI Providers', icon: 'simple-icons:ollama' },
-  { id: 'adapter', label: 'Runtime Adapter', icon: 'i-lucide-plug-zap' },
-  { id: 'ouro', label: 'Ouro', icon: 'i-lucide-infinity' },
-  { id: 'projectManagement', label: 'Project Management', icon: 'i-lucide-kanban-square' },
-  { id: 'mcp', label: 'MCP', icon: 'i-lucide-plug' },
-  { id: 'wellbeing', label: 'Wellbeing', icon: 'i-lucide-heart-pulse' },
-  { id: 'widgets', label: 'Widgets', icon: 'i-lucide-blocks' },
-  { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: 'i-lucide-keyboard' }
-]
-
-const activeSection = ref('startup')
-const currentSection = computed(() => sections.find((s) => s.id === activeSection.value))
+const activeSection = ref<SettingsSectionId>('general')
 
 const searchQuery = ref('')
 const searchInputRef = ref<{ inputRef: HTMLInputElement } | null>(null)
@@ -275,26 +191,19 @@ watch(
   { immediate: true }
 )
 
-const aiSectionRef = ref<InstanceType<typeof SettingsAI> | null>(null)
-
-watch(activeSection, (section) => {
-  if (section === 'ai') {
-    const ai = aiSectionRef.value
-    if (ai && ai.ollamaModels.length === 0 && !ai.ollamaModelsLoading) {
-      ai.fetchOllamaModels()
-    }
-  }
-})
-
-const navItems = computed<NavigationMenuItem[]>(() =>
-  sections.map((s) => ({
-    label: s.label,
-    icon: s.icon,
-    value: s.id,
-    active: activeSection.value === s.id,
-    onSelect: () => {
-      activeSection.value = s.id
-    }
-  }))
+// One group per category, headed by a label item, in SETTINGS_SECTIONS order.
+const navItems = computed<NavigationMenuItem[][]>(() =>
+  SETTINGS_SECTION_CATEGORIES.map((category) => [
+    { label: category, type: 'label' as const },
+    ...SETTINGS_SECTIONS.filter((s) => s.category === category).map((s) => ({
+      label: s.label,
+      icon: s.icon,
+      value: s.id,
+      active: activeSection.value === s.id,
+      onSelect: () => {
+        activeSection.value = s.id
+      }
+    }))
+  ])
 )
 </script>

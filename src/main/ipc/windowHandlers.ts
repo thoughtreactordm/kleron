@@ -9,6 +9,7 @@
 
 import { BrowserWindow, clipboard, ipcMain, nativeTheme, shell } from 'electron'
 import os from 'os'
+import type { EditCommand } from '@shared/contextMenu'
 import { getMainWindow } from '../window/WindowManager'
 import { getPopoutWindows } from '../window/PopoutWindowManager'
 
@@ -65,5 +66,22 @@ export function registerWindowHandlers(): void {
 
   ipcMain.handle('clipboard:readText', () => {
     return clipboard.readText()
+  })
+
+  // Edit actions from the context menu (WS12-1) and the top Edit menu (WS12-2).
+  // The renderer puts focus + selection back on the target element first, so
+  // these run as ordinary Chromium edit commands against the sender's focused
+  // frame.
+  const editCommands = new Set<EditCommand>(['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'])
+  ipcMain.handle('contextMenu:edit', (event, command: EditCommand) => {
+    if (editCommands.has(command)) event.sender[command]()
+  })
+
+  ipcMain.handle('contextMenu:replaceMisspelling', (event, word: string) => {
+    event.sender.replaceMisspelling(word)
+  })
+
+  ipcMain.handle('contextMenu:addToDictionary', (event, word: string) => {
+    event.sender.session.addWordToSpellCheckerDictionary(word)
   })
 }

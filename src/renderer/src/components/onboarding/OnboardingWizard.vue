@@ -123,7 +123,7 @@ const steps: OnboardingStep[] = [
     title: 'Agents & Models',
     description: 'Connect at least one coding agent',
     icon: 'i-lucide-bot',
-    body: 'Model and CLI configuration will live here.\n\n(Coming soon — set up later from Settings → AI.)'
+    body: 'Model and CLI configuration will live here.\n\n(Coming soon — set up later from Settings → Agent Runtimes.)'
   },
   {
     key: 'appearance',

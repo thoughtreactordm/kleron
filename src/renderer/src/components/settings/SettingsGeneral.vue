@@ -1,44 +1,25 @@
 <template>
-  <SettingsSection
-    label="General"
-    description="App-wide preferences and defaults."
-  >
+  <SettingsSection section="general">
     <div class="space-y-6">
       <UFormField
-        v-show="vis('general.skipDeleteConfirm')"
-        label="Skip delete confirmation"
-        description="When enabled, files are deleted immediately without a confirmation dialog."
+        v-show="vis('startup.reopenLastProject')"
+        :label="label('startup.reopenLastProject')"
+        description="Reopen the project you had open when Kleron last closed, along with any extra workspace folders it had."
       >
-        <USwitch v-model="skipDeleteConfirm" />
-      </UFormField>
-
-      <UFormField
-        v-show="vis('general.confirmBeforeCheckout')"
-        label="Confirm before checkout"
-        description="Show a warning before switching branches when the working directory has uncommitted changes."
-      >
-        <USwitch v-model="confirmBeforeCheckout" />
+        <USwitch v-model="reopenLastProject" />
       </UFormField>
 
       <UFormField
         v-show="vis('general.minimalTopMenu')"
-        label="Minimal top menu"
+        :label="label('general.minimalTopMenu')"
         description="Always collapse the File / Edit / View menus into a single hamburger dropdown, regardless of window width."
       >
         <USwitch v-model="minimalTopMenu" />
       </UFormField>
 
       <UFormField
-        v-show="vis('workspace.restoreLast')"
-        label="Restore last workspace"
-        description="Reopen the last workspace — its folders and PM root — when Kleron launches."
-      >
-        <USwitch v-model="restoreLastWorkspace" />
-      </UFormField>
-
-      <UFormField
         v-show="vis('onboarding.completed')"
-        label="Setup wizard"
+        :label="label('onboarding.completed')"
         description="Re-run the first-launch onboarding wizard to reconfigure agents and preferences."
       >
         <UButton
@@ -52,8 +33,24 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('onboarding.tourShown')"
+        :label="label('onboarding.tourShown')"
+        description="Replay the guided tour of Kleron's panels. Needs an open project, since the tour highlights real panels."
+      >
+        <UButton
+          size="sm"
+          variant="subtle"
+          color="neutral"
+          icon="i-lucide-map"
+          label="Replay tour"
+          :disabled="!appStore.currentProject"
+          @click="replayTour"
+        />
+      </UFormField>
+
+      <UFormField
         v-show="vis('dependencies.gatingEnabled')"
-        label="Respect installed dependencies"
+        :label="label('dependencies.gatingEnabled')"
         description="Show agent and speech options disabled when their CLI or binary isn't detected on this machine. Turn off to force-enable everything (useful if a tool is installed on a nonstandard PATH)."
       >
         <div class="flex items-center gap-3">
@@ -79,7 +76,7 @@
       <div class="space-y-6">
         <UFormField
           v-show="vis('diagnostics.mode')"
-          label="Diagnostic logging"
+          :label="label('diagnostics.mode')"
           description="Crash capture, console mirroring, and renderer health probes, written to a local log file. Auto is on in dev builds and off in packaged builds. Takes effect the next time Kleron starts."
         >
           <USelect
@@ -92,7 +89,7 @@
 
         <UFormField
           v-show="vis('diagnostics.consoleTee')"
-          label="Mirror console output to the log"
+          :label="label('diagnostics.consoleTee')"
           description="Copy every console.log/info/warn/error line (main process and renderer) into the diagnostics log file. Off keeps crash capture and other diagnostic records working, just at much lower volume. Only applies while diagnostic logging is enabled; takes effect the next time Kleron starts."
         >
           <USwitch v-model="diagnosticsConsoleTee" />
@@ -105,17 +102,19 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useAppStore } from '@renderer/stores/app'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import type { SettingsSchema } from '@shared/settings/schema'
+import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const vis = (id: string): boolean => !props.filter || props.filter.has(id)
+const { vis, label } = useSettingsFields(props)
 
 const diagnosticsGroupVisible = computed(() =>
   ['diagnostics.mode', 'diagnostics.consoleTee'].some(vis)
@@ -128,6 +127,7 @@ const DIAGNOSTICS_MODE_ITEMS = [
 ]
 
 const settingsStore = useSettingsStore()
+const appStore = useAppStore()
 const capStore = useCapabilitiesStore()
 const onboarding = useOnboardingStore()
 const settingsNavigation = useSettingsNavigationStore()
@@ -138,29 +138,24 @@ function rerunOnboarding(): void {
   onboarding.open()
 }
 
+function replayTour(): void {
+  settingsNavigation.close()
+  onboarding.startTour()
+}
+
 const gatingEnabled = computed({
   get: () => settingsStore.get('dependencies.gatingEnabled'),
   set: (v: boolean) => settingsStore.set('dependencies.gatingEnabled', v)
 })
 
-const skipDeleteConfirm = computed({
-  get: () => settingsStore.get('general.skipDeleteConfirm'),
-  set: (v: boolean) => settingsStore.set('general.skipDeleteConfirm', v)
-})
-
-const confirmBeforeCheckout = computed({
-  get: () => settingsStore.get('general.confirmBeforeCheckout'),
-  set: (v: boolean) => settingsStore.set('general.confirmBeforeCheckout', v)
+const reopenLastProject = computed({
+  get: () => settingsStore.get('startup.reopenLastProject'),
+  set: (v: boolean) => settingsStore.set('startup.reopenLastProject', v)
 })
 
 const minimalTopMenu = computed({
   get: () => settingsStore.get('general.minimalTopMenu'),
   set: (v: boolean) => settingsStore.set('general.minimalTopMenu', v)
-})
-
-const restoreLastWorkspace = computed({
-  get: () => settingsStore.get('workspace.restoreLast'),
-  set: (v: boolean) => settingsStore.set('workspace.restoreLast', v)
 })
 
 const diagnosticsMode = computed({

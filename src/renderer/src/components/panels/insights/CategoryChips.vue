@@ -54,18 +54,19 @@ function categoryButtonClass(id: InsightCategory): string {
   const active = isActive(id)
   const colorMap: Record<InsightCategory, { active: string; inactive: string }> = {
     error: {
-      active: 'bg-red-500/15 text-red-400 border-red-500/40 hover:bg-red-500/25',
+      active: 'bg-error/15 text-error border-error/40 hover:bg-error/25',
       inactive: 'bg-transparent text-muted border-default hover:border-accented hover:text-toned'
     },
     network: {
-      active: 'bg-blue-500/15 text-blue-400 border-blue-500/40 hover:bg-blue-500/25',
+      active: 'bg-info/15 text-info border-info/40 hover:bg-info/25',
       inactive: 'bg-transparent text-muted border-default hover:border-accented hover:text-toned'
     },
     console: {
-      active: 'bg-amber-500/15 text-amber-400 border-amber-500/40 hover:bg-amber-500/25',
+      active: 'bg-warning/15 text-warning border-warning/40 hover:bg-warning/25',
       inactive: 'bg-transparent text-muted border-default hover:border-accented hover:text-toned'
     },
     a11y: {
+      // raw-colour-ok: a11y has no semantic role; a fixed hue keeps it distinct.
       active: 'bg-purple-500/15 text-purple-400 border-purple-500/40 hover:bg-purple-500/25',
       inactive: 'bg-transparent text-muted border-default hover:border-accented hover:text-toned'
     }
@@ -77,19 +78,19 @@ function categoryCountClass(id: InsightCategory): string {
   const active = isActive(id)
   const colorMap: Record<InsightCategory, { active: string; inactive: string }> = {
     error: {
-      active: 'bg-red-500/20 text-red-300',
+      active: 'bg-error/20 text-error',
       inactive: 'bg-accented text-muted'
     },
     network: {
-      active: 'bg-blue-500/20 text-blue-300',
+      active: 'bg-info/20 text-info',
       inactive: 'bg-accented text-muted'
     },
     console: {
-      active: 'bg-amber-500/20 text-amber-300',
+      active: 'bg-warning/20 text-warning',
       inactive: 'bg-accented text-muted'
     },
     a11y: {
-      active: 'bg-purple-500/20 text-purple-300',
+      active: 'bg-purple-500/20 text-purple-300', // raw-colour-ok: matches the a11y chip
       inactive: 'bg-accented text-muted'
     }
   }

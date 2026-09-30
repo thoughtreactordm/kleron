@@ -18,37 +18,11 @@ import type { KanbanCard, KanbanCardDragPayload } from '@shared/kanban'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import type { ContextCard } from '@shared/contextCards'
 import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
+import { setPillDragImage } from '@renderer/utils/dragImage'
 import { useKanbanStore } from '../stores/kanban'
 
 /** The card currently being dragged, shared across card/column instances. */
 const activeDrag = ref<KanbanCardDragPayload | null>(null)
-
-/**
- * Build a themed "N cards" pill to use as the multi-drag image, so dragging a
- * selection shows the group up front instead of a single-card ghost. Lives
- * off-screen in the DOM just long enough for the browser to snapshot it.
- */
-function buildMultiDragImage(count: number): HTMLElement {
-  const el = document.createElement('div')
-  el.textContent = `${count} cards`
-  Object.assign(el.style, {
-    position: 'fixed',
-    top: '-9999px',
-    left: '-9999px',
-    padding: '6px 12px',
-    borderRadius: 'var(--ui-radius, 6px)',
-    fontSize: '12px',
-    fontWeight: '600',
-    lineHeight: '1',
-    color: 'var(--ui-text-inverted, #ffffff)',
-    background: 'var(--ui-primary, #6366f1)',
-    boxShadow: '0 6px 16px rgba(0, 0, 0, 0.35)',
-    pointerEvents: 'none',
-    whiteSpace: 'nowrap',
-    zIndex: '9999'
-  } satisfies Partial<CSSStyleDeclaration>)
-  return el
-}
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useKanbanDnd() {
@@ -95,12 +69,7 @@ export function useKanbanDnd() {
 
       e.dataTransfer.effectAllowed = 'copyMove'
       // Show a "N cards" pill rather than a single-card ghost for group drags.
-      if (isGroup) {
-        const ghost = buildMultiDragImage(taskIds.length)
-        document.body.appendChild(ghost)
-        e.dataTransfer.setDragImage(ghost, 14, 14)
-        window.setTimeout(() => ghost.remove(), 0)
-      }
+      if (isGroup) setPillDragImage(e.dataTransfer, `${taskIds.length} cards`)
     }
   }
 

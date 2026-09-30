@@ -4,7 +4,7 @@
   <div class="@container flex h-full min-h-0 flex-col">
     <!-- Empty state: no git repo -->
     <div
-      v-if="gitError"
+      v-if="gitStore.repoFailure?.kind === 'not-a-repo'"
       class="flex flex-1 items-center justify-center"
     >
       <div class="text-center text-muted">
@@ -15,6 +15,38 @@
         <p class="text-sm">Not a git repository</p>
         <p class="text-xs mt-1">Initialize git in your project folder to use version control</p>
       </div>
+    </div>
+
+    <!-- Git rejects the repo (ownership, corruption, …): say why and how to fix it -->
+    <div
+      v-else-if="gitStore.repoFailure"
+      class="p-3"
+    >
+      <UAlert
+        icon="i-lucide-git-branch"
+        color="error"
+        variant="subtle"
+        title="Git can't read this repository"
+        :actions="failureActions"
+        :ui="{ description: 'text-xs space-y-2' }"
+      >
+        <template #description>
+          <p class="break-words font-mono">{{ gitStore.repoFailure.message }}</p>
+          <template v-if="gitStore.repoFailure.kind === 'unsafe-repository'">
+            <p>
+              The folder is owned by another user (often because an admin process created it), so
+              git won't touch it. Trust it for your account by running:
+            </p>
+            <pre
+              v-if="gitStore.repoFailure.fixCommand"
+              class="whitespace-pre-wrap break-all rounded bg-elevated p-2 font-mono"
+              >{{ gitStore.repoFailure.fixCommand }}</pre
+            >
+            <p>or take ownership of the folder from an admin terminal. Then retry.</p>
+          </template>
+          <p v-else>Git panel features are paused until this is fixed. Retry once it's resolved.</p>
+        </template>
+      </UAlert>
     </div>
 
     <template v-else>
@@ -114,7 +146,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue'
+import type { AlertProps } from '@nuxt/ui'
 import { useGitStore } from '@renderer/stores/git'
+import { copyToClipboard } from '@renderer/utils/clipboard'
 import GitChangesList from '@renderer/components/git/GitChangesList.vue'
 import GitCommitBox from '@renderer/components/git/GitCommitBox.vue'
 import GitBranchBar from '@renderer/components/git/GitBranchBar.vue'
@@ -127,7 +161,6 @@ const {
   commitMessage,
   draftLoading,
   refreshing,
-  gitError,
   loading,
   errors,
   commitUrl,
@@ -155,6 +188,31 @@ const {
   discardAll,
   draftCommitMessage
 } = useGitActions()
+
+const failureActions = computed((): AlertProps['actions'] => {
+  const fix = gitStore.repoFailure?.fixCommand
+  return [
+    ...(fix
+      ? [
+          {
+            label: 'Copy command',
+            icon: 'i-lucide-copy',
+            color: 'neutral' as const,
+            variant: 'subtle' as const,
+            onClick: () => void copyToClipboard(fix)
+          }
+        ]
+      : []),
+    {
+      label: 'Retry',
+      icon: 'i-lucide-refresh-cw',
+      color: 'neutral' as const,
+      variant: 'subtle' as const,
+      loading: refreshing.value,
+      onClick: () => void manualRefresh()
+    }
+  ]
+})
 
 const mergeBranches = computed(() =>
   [...gitStore.branches.local, ...gitStore.branches.remote].filter((b) => b !== gitStore.branch)

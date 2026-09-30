@@ -1,12 +1,13 @@
 /**
- * Native theme engine — chrome derived from the app palette, syntax from the
- * curated palettes in `roles.ts`.
+ * Native theme engine — chrome derived from the resolved theme tokens, syntax
+ * from the curated palettes in `roles.ts`.
  *
- * `buildEditorTheme` is the one call that turns appearance settings into the
+ * `buildEditorTheme` is the one call that turns the resolved theme into the
  * extension held by every view's theme compartment.
  */
 
 import type { Extension } from '@codemirror/state'
+import type { ResolvedTokens } from '@shared/theme'
 import { buildChromeTheme } from './chrome'
 import { buildHighlightExtension } from './highlight'
 import type { ThemeVariant } from './roles'
@@ -14,18 +15,13 @@ import type { ThemeVariant } from './roles'
 export interface EditorThemeOptions {
   paletteId: string
   variant: ThemeVariant
-  neutral: string
-  primary: string
+  tokens: ResolvedTokens
 }
 
 /** Chrome + syntax for one appearance state. */
 export function buildEditorTheme(options: EditorThemeOptions): Extension {
   return [
-    buildChromeTheme({
-      neutral: options.neutral,
-      primary: options.primary,
-      variant: options.variant
-    }),
+    buildChromeTheme({ tokens: options.tokens, variant: options.variant }),
     buildHighlightExtension(options.paletteId, options.variant)
   ]
 }

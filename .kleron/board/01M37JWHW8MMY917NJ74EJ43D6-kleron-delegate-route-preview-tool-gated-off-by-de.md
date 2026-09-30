@@ -1,7 +1,7 @@
 ---
 taskId: 01M37JWHW8MMY917NJ74EJ43D6
 title: 'kleron_delegate_route preview tool (gated, off by default)'
-status: in-progress
+status: done
 priority: low
 labels:
   - delegator
@@ -12,9 +12,9 @@ workstreamId: WS23-12
 dependsOn:
   - 01M37JVCM1E9RCFA39086RN1CZ
 effort: medium
-order: 2
+order: 3
 created: '2026-09-23T16:51:51.814Z'
-updated: '2026-09-24T00:27:16.943Z'
+updated: '2026-09-27T05:47:57.757Z'
 ---
 **Goal:** An advanced-use MCP tool that shows what the router *would* pick without running anything. It's for debugging a ladder and for orchestrators that want to confirm before delegating. Off by default (decision D5). Spec: [[jev-decision-model-integration]] § Orchestrator surface.
 

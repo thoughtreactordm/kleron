@@ -1,7 +1,7 @@
 <template>
   <section
     id="terminal-panel"
-    class="flex flex-col h-full overflow-hidden bg-neutral-950/40 font-mono text-sm"
+    class="flex flex-col h-full overflow-hidden bg-elevated dark:bg-neutral-950/40 font-mono text-sm"
   >
     <!--
       `activation-mode="manual"`: Reka selects a tab on focus by default, which

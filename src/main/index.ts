@@ -8,8 +8,11 @@ import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
 import { registerDecisionHandlers } from './ipc/decisionHandlers'
+import { registerGiphyHandlers } from './ipc/giphyHandlers'
 import { registerDelegatorHandlers } from './ipc/delegatorHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
+import { registerUsageHandlers } from './ipc/usageHandlers'
+import { disposeProviderUsageService } from './services/usage/providerUsageHost'
 import { registerHttpAgenticHandlers } from './ipc/httpAgenticHandlers'
 import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
 import { registerSpeechHandlers } from './ipc/speechHandlers'
@@ -37,7 +40,7 @@ import { registerKanbanHandlers, maybeAutoInitKanban } from './ipc/kanbanHandler
 import { registerLoopHandlers } from './ipc/loopHandlers'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { pruneStaleBindings } from './services/TaskWorktreeService'
-import { registerWikiHandlers } from './ipc/wikiHandlers'
+import { registerWikiHandlers, maybeAutoInitWiki } from './ipc/wikiHandlers'
 import { registerArtifactHandlers } from './ipc/artifactHandlers'
 import {
   registerArtifactScheme,
@@ -59,6 +62,8 @@ import { initInsightsBridge } from './preview/InsightsBridge'
 import { initPreviewReadback } from './preview/previewReadback'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
+import { getSecretsService } from './services/secretsHost'
+import { linuxPasswordStoreOverride } from './services/linuxPasswordStore'
 import { closeAllChatDatabases } from './services/ChatDatabase'
 import { closeRouteLogDatabase, pruneRouteLog } from './services/delegate/routeLogDb'
 import { FileWatcherService } from './services/FileWatcherService'
@@ -82,6 +87,8 @@ import {
   setupApplicationMenu,
   createTray
 } from './window/WindowManager'
+import { installWindowThemeSync } from './window/windowTheme'
+import { installAppZoomSync } from './window/appZoom'
 import { registerPopoutHandlers, closeAllPopoutWindows } from './window/PopoutWindowManager'
 import { installMainDiagnostics, attachWindowDiagnostics } from './diagnostics/mainDiagnostics'
 import { registerDiagnosticsHandlers } from './ipc/diagnosticsHandlers'
@@ -103,6 +110,14 @@ if (is.dev) {
 // packaged-build crash dialog (dialog.showErrorBox on uncaughtException)
 // keeps working even when this resolves to "off".
 installMainDiagnostics()
+
+// safeStorage's Linux backend is fixed at app-ready. Chromium only detects a
+// keyring on GNOME-family and KDE desktops, so point everything else at the
+// Secret Service (see linuxPasswordStore.ts). An explicit --password-store wins.
+const passwordStore = linuxPasswordStoreOverride(process.platform, process.env)
+if (passwordStore && !app.commandLine.hasSwitch('password-store')) {
+  app.commandLine.appendSwitch('password-store', passwordStore)
+}
 
 // Chromium locks its scheme registry at startup, so the privileged
 // `kleron-artifact://` scheme must be declared here — before app-ready — even
@@ -162,11 +177,17 @@ app.whenReady().then(() => {
   )
   settingsService.load()
   settingsService.watchFile()
+  installWindowThemeSync()
+  installAppZoomSync(() => getPreviewSessionManager().reapplyBounds())
   registerSettingsHandlers(() => getMainWindow())
   registerSecretsHandlers()
+  // Keys saved as plaintext before a keyring was reachable move to ciphertext.
+  getSecretsService().encryptPlaintextSecrets()
   registerDecisionHandlers()
+  registerGiphyHandlers()
   registerDelegatorHandlers()
   registerOllamaHandlers()
+  registerUsageHandlers()
   registerHttpAgenticHandlers()
   registerAntigravityHandlers()
   registerSpeechHandlers()
@@ -230,7 +251,9 @@ app.whenReady().then(() => {
 
   // Startup: auto-reopen last project if enabled and path exists
   const activeProject = store.get('activeProject') as string | null
-  const reopenLastProject = store.get('settings.reopenLastProject') ?? true
+  // Read from settings.json — the old electron-store key was migrated there on
+  // first launch and is no longer written, so reading it ignored the toggle.
+  const reopenLastProject = settingsService.get('startup.reopenLastProject') ?? true
   if (reopenLastProject && activeProject) {
     try {
       if (!fs.existsSync(activeProject)) {
@@ -261,6 +284,7 @@ app.whenReady().then(() => {
         wikiWatcher.start(activeProject)
         loopWatcher.start(activeProject)
         maybeAutoInitKanban()
+        maybeAutoInitWiki()
         // Drop bindings whose worktree was deleted while the app was closed.
         void pruneStaleBindings(activeProject)
       } else {
@@ -306,6 +330,7 @@ app.on('before-quit', () => {
   // Release this instance's project claims first, so a crash later in teardown
   // can't strand a lock (a SIGKILL is covered by the PID-liveness prune instead).
   releaseAllForThisProcess()
+  disposeProviderUsageService()
 
   closeAllPopoutWindows()
 

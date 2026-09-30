@@ -91,7 +91,15 @@
       "description": "General dumping ground for clean up tasks - eg. removing stale, brittle features, small UI or UX tweaks, etc in prep for 1.0",
       "color": "amber",
       "order": 15,
-      "cardCounter": 17
+      "cardCounter": 24
+    },
+    {
+      "tag": "WS26",
+      "name": "Error Handling & Feedback",
+      "description": "Centralize and standardize user-facing error reporting across the app. Replaces hand-rolled useToast error calls and ad-hoc helpers with the shared notifyError utility, backed by a 3-second deduplication window and errorStrategy classification. Installs a rate-limited global safety net for unhandled rejections and Vue component errors that suppresses HMR and benign browser noise. Audits fire-and-forget UI promises so user actions never fail silently, aligns filesystem IPC error contracts and workspace boundary checks, and attaches recovery actions (Retry, Copy command, Open settings) where fixes exist.",
+      "color": "red",
+      "order": 25,
+      "cardCounter": 9
     },
     {
       "tag": "WS17",
@@ -137,7 +145,7 @@
       "description": "Hardening the Antigravity adapter's Cascade protocol and session lifecycle. Covers the 2026-09-22 audit of AntigravityCascadeProtocol.ts / session.ts (RPC polling resilience, silent step-error suppression, subagent alignment, restart races, idle-timer safety) and the background-task + tool-discovery epic from the session 47f00c38 forensic trace: gating launch detection, consuming RUNNING launch steps, stripping WAITING_FOR_MESSAGES scaffolding, non-interactive headless spawns, prompt steering, registry-derived tool advertising, and confirming the waiting-bar settles.",
       "color": "sky",
       "order": 20,
-      "cardCounter": 13
+      "cardCounter": 23
     },
     {
       "tag": "WS22",
@@ -165,6 +173,14 @@
       "color": "pink",
       "order": 23,
       "cardCounter": 13
+    },
+    {
+      "tag": "WS25",
+      "name": "Optimization",
+      "description": "Performance and DRY fixes from the 2026-09-25 review of the Antigravity, delegate, platform and subagent-UI code (report: docs/plans/review-stephen-contributions-2026-09-25.md; benchmarks: docs/plans/bench/). Priorities: stop blocking the Electron main process on terminal spawn, halve Cascade RPC traffic, bound renderer memory for subagent history, and collapse constants and helpers that exist in several copies and have already drifted. Also diagnoses the intermittent typing lag. Every performance claim in these cards was measured unless marked estimated. Cards labelled `upstream` touch Michael's code and need his sign-off.",
+      "color": "lime",
+      "order": 24,
+      "cardCounter": 21
     }
   ],
   "config": {

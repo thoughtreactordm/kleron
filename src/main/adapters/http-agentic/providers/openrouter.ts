@@ -7,7 +7,7 @@
 
 import { OpenAiCompatProvider } from './openaiCompat'
 import { createCatalogCache } from './catalogCache'
-import { parseContextLength, parsePricingPerM } from './catalogFields'
+import { parseContextLength, parsePricingPerM, probeFromCatalog } from './catalogFields'
 import { buildChatBody, type NormalizedRequest } from '../request'
 import type { ModelInfo } from './types'
 import type { ModelCapabilities } from '../capabilities'
@@ -49,9 +49,7 @@ export class OpenRouterProvider extends OpenAiCompatProvider {
   }
 
   async probeModel(model: string): Promise<ModelCapabilities> {
-    const models = await this.listModels()
-    const hit = models.find((m) => m.id === model)
-    return { tools: hit?.tools === true }
+    return probeFromCatalog(await this.listModels(), model)
   }
 
   listModels(): Promise<ModelInfo[]> {

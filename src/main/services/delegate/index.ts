@@ -12,7 +12,8 @@
 import { app } from 'electron'
 import { spawn } from 'child_process'
 import { promises as fs } from 'fs'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'path'
+import { dirname, join, resolve } from 'path'
+import { isReadableWithinRoot } from '../../util/pathConfinement'
 import { ulid } from 'ulid'
 import { settingsService } from '../SettingsService'
 import { getCurrentProjectPath } from '../projectState'
@@ -45,7 +46,7 @@ import {
   shellHookScriptSource,
   type ShellHookWire
 } from './shellGate'
-// Cycle-safe: KleronMcpService → kleronTools → this module, but both sides
+// Cycle-safe: KleronMcpService → kleron-tools → this module, but both sides
 // only touch the other's exports inside functions, never at module load.
 import { kleronMcpService } from '../KleronMcpService'
 import { parseDelegateId, type DelegateBrand } from './delegateId'
@@ -63,11 +64,11 @@ import {
   type RoutePreview
 } from './router/resolveDelegate'
 import type { PreloadManifest, RouterConfig } from './router/types'
-import type { RouteHints, TierLadder } from '../../../shared/delegate/route'
+import type { RouteHints } from '../../../shared/delegate/route'
 import {
-  DEFAULT_ROUTER_CONFIDENCE_THRESHOLD,
+  DEFAULT_ROUTING_PROFILE_ID,
   DELEGATE_BRAND_OF_AGENT,
-  TIERS
+  selectRoutingProfile
 } from '../../../shared/delegate/route'
 import type { SettingsSchema } from '../../../shared/settings/types'
 import type { CatalogModelPricing } from '../../../shared/httpAgentic'
@@ -295,8 +296,8 @@ async function openShellHook(
 /** Resolve a project-relative path and confine it to the cwd (reject escapes). */
 function confine(cwd: string, rawPath: string): string | null {
   const abs = resolve(cwd, rawPath)
-  const rel = relative(cwd, abs)
-  if (rel.startsWith('..' + sep) || rel === '..' || isAbsolute(rel)) return null
+  // Read-only, so either check will do (see coreTools `resolveInCwd`).
+  if (!isReadableWithinRoot(cwd, abs)) return null
   return abs
 }
 
@@ -476,30 +477,25 @@ function setting<K extends keyof SettingsSchema>(
   }
 }
 
-/** Router settings, or null when the router is off. */
-function routerSettings(): (RouterConfig & { escalateOnFailure: boolean }) | null {
+/**
+ * Router settings from the routing profile a call names (`profile`: id or
+ * name), else the default profile; null when the router is off. Throws
+ * `RoutingProfileError` for a named profile that doesn't exist.
+ */
+function routerSettings(profile?: string): (RouterConfig & { escalateOnFailure: boolean }) | null {
   if (setting('agents.delegator.router.enabled', false) !== true) return null
-  const raw: Partial<TierLadder> = setting('agents.delegator.router.ladder', {
-    local: [],
-    cheap: [],
-    standard: [],
-    strong: []
-  })
-  const ladder = Object.fromEntries(
-    TIERS.map((t) => [
-      t,
-      Array.isArray(raw[t]) ? raw[t].filter((id) => typeof id === 'string') : []
-    ])
-  ) as TierLadder
+  const { profile: p } = selectRoutingProfile(
+    setting('agents.delegator.router.profiles', {}),
+    setting('agents.delegator.router.activeProfile', DEFAULT_ROUTING_PROFILE_ID),
+    profile
+  )
   return {
-    ladder,
-    confidenceThreshold: setting(
-      'agents.delegator.router.confidenceThreshold',
-      DEFAULT_ROUTER_CONFIDENCE_THRESHOLD
-    ),
-    preferLocal: setting('agents.delegator.router.preferLocal', true),
-    peerCap: setting('agents.delegator.router.peerCap', true),
-    escalateOnFailure: setting('agents.delegator.router.escalateOnFailure', true)
+    profile: p.name,
+    ladder: p.ladder,
+    confidenceThreshold: p.confidenceThreshold,
+    preferLocal: p.preferLocal,
+    peerCap: p.peerCap,
+    escalateOnFailure: p.escalateOnFailure
   }
 }
 
@@ -548,6 +544,8 @@ export interface ResolveDelegateModelOptions {
   files?: string[]
   wikiDocs?: string[]
   hints?: RouteHints
+  /** Routing profile id or name; omitted → the default profile. */
+  profile?: string
   /** The calling conversation — its model sets the peer cap. */
   conversationId?: string
   cwd?: string
@@ -564,7 +562,7 @@ export interface ResolveDelegateModelOptions {
 export async function resolveDelegateModel(
   opts: ResolveDelegateModelOptions
 ): Promise<DelegateResolution | null> {
-  const router = opts.explicit?.trim() ? null : routerSettings()
+  const router = opts.explicit?.trim() ? null : routerSettings(opts.profile)
   return resolveDelegate(
     { explicit: opts.explicit, ...routeRequest(opts, router) },
     resolveEnv(opts, router)
@@ -579,7 +577,7 @@ export async function resolveDelegateModel(
 export async function previewDelegateRoute(
   opts: Omit<ResolveDelegateModelOptions, 'explicit'>
 ): Promise<RoutePreview> {
-  const router = routerSettings()
+  const router = routerSettings(opts.profile)
   return previewRoute(routeRequest(opts, router), resolveEnv(opts, router))
 }
 

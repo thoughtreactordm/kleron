@@ -1,3 +1,4 @@
+import { displayableModel } from '@renderer/composables/useSubagentStatus'
 import type { BackgroundTask } from '@shared/streamEvents'
 
 export const MAX_SUBAGENT_TABS = 5
@@ -70,8 +71,9 @@ export function subagentTabDetail(task: BackgroundTask): string {
   if (task.subagent?.role) {
     parts.push(task.subagent.role)
   }
-  if (task.subagent?.model) {
-    parts.push(task.subagent.model)
+  const model = displayableModel(task.subagent?.model)
+  if (model) {
+    parts.push(model)
   }
   const shortId = task.id ? task.id.slice(0, 8) : ''
   if (shortId) {

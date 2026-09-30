@@ -52,8 +52,8 @@
         </span>
       </div>
       <template
-        v-for="(item, i) in visibleStepItems"
-        :key="i"
+        v-for="item in visibleStepItems"
+        :key="item.key"
       >
         <div
           v-if="item.kind === 'text'"
@@ -176,23 +176,44 @@ const promptExpanded = ref(false)
 const promptIsLong = computed(() => (prompt.value?.split('\n').length ?? 0) > PROMPT_LINE_THRESHOLD)
 
 // ── Steps → the same round-part shapes RoundGroupView already renders ────────
-type StepRenderItem = { kind: 'text'; html: string } | { kind: 'group'; group: RoundGroup }
+type StepRenderItem =
+  | { key: string; kind: 'text'; html: string }
+  | { key: string; kind: 'group'; group: RoundGroup }
 
 const stepItems = computed<StepRenderItem[]>(() => {
   const steps = props.steps ?? []
   const items: StepRenderItem[] = []
-  let current: RoundInnerPart[] = []
+  let current: { part: RoundInnerPart; sourceIndex: number }[] = []
 
   const flush = (): void => {
     if (current.length === 0) return
-    for (const g of groupRoundParts(current)) items.push({ kind: 'group', group: g })
+    const parts = current.map((c) => c.part)
+    for (const g of groupRoundParts(parts)) {
+      let key: string | undefined
+      if (g.kind === 'tool-card' && g.toolUse.callId) {
+        key = g.toolUse.callId
+      } else if (g.kind === 'tool-result' && g.part.callId) {
+        key = g.part.callId
+      }
+      if (!key) {
+        const targetPart = g.kind === 'tool-card' ? g.toolUse : g.part
+        const found = current.find((c) => c.part === targetPart)
+        const srcIdx = found !== undefined ? found.sourceIndex : items.length
+        key = `step-${srcIdx}`
+      }
+      items.push({ key, kind: 'group', group: g })
+    }
     current = []
   }
 
-  for (const s of steps) {
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i]
     if (s.kind === 'text') {
       flush()
-      if (s.text) items.push({ kind: 'text', html: htmlFor(s) })
+      if (s.text) {
+        const key = s.callId || `step-${i}`
+        items.push({ key, kind: 'text', html: htmlFor(s) })
+      }
       continue
     }
     if (s.kind === 'tool-use') {
@@ -201,20 +222,26 @@ const stepItems = computed<StepRenderItem[]>(() => {
           ? (s.toolInput as Record<string, unknown>)
           : undefined
       current.push({
-        type: 'tool-use',
-        toolName: s.toolName ?? 'unknown',
-        callId: s.callId,
-        summary: s.toolName ?? s.text ?? 'Tool call',
-        ...(toolInput && { toolInput })
+        part: {
+          type: 'tool-use',
+          toolName: s.toolName ?? 'unknown',
+          callId: s.callId,
+          summary: s.toolName ?? s.text ?? 'Tool call',
+          ...(toolInput && { toolInput })
+        },
+        sourceIndex: i
       })
       continue
     }
     // 'tool-result'
     current.push({
-      type: 'tool-result',
-      callId: s.callId,
-      content: s.text ?? '',
-      isError: s.isError
+      part: {
+        type: 'tool-result',
+        callId: s.callId,
+        content: s.text ?? '',
+        isError: s.isError
+      },
+      sourceIndex: i
     })
   }
   flush()

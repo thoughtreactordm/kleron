@@ -24,6 +24,15 @@ export {
   type ResolvedColorMode
 } from './colorMode'
 
+export {
+  SETTINGS_SECTIONS,
+  SETTINGS_SECTION_CATEGORIES,
+  getSettingsSection,
+  type SettingsSectionCategory,
+  type SettingsSectionDef,
+  type SettingsSectionId
+} from './sections'
+
 export { ANSI_PALETTES, resolveAnsiPalette, type AnsiPalette } from './ansiPalettes'
 
 export { buildSettingsJsonSchema, type SettingsJsonSchema } from './jsonSchema'

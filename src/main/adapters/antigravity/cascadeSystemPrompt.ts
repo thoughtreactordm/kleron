@@ -29,6 +29,7 @@ import {
   delegatorGuidance,
   type DelegatorAssertiveness
 } from '../../services/delegate/delegatorGuidance'
+import type { RoutingProfileSummary } from '../../../shared/delegate/route'
 
 export interface CascadePromptSection {
   title: string
@@ -63,6 +64,8 @@ export interface AntigravitySystemPromptOptions {
   delegatorAssertiveness: DelegatorAssertiveness
   /** `agents.delegator.router.enabled` — adds the omit-`model` steer. Absent = off. */
   delegatorRouterEnabled?: boolean
+  /** The routing profiles the omit-`model` steer lists when there is more than one. */
+  delegatorRoutingProfiles?: RoutingProfileSummary[]
   /**
    * Kleron's per-conversation MCP bridge server name, as issued by
    * `AntigravitySession.start()` — undefined when the bridge never attached
@@ -124,7 +127,8 @@ export function buildAntigravitySystemPrompt(
           // tool (unlike Claude's `--disallowedTools Task` at 'force') — it
           // stays available, so the guidance must never claim it is disabled.
           disabledNativeSubagentTool: undefined,
-          routerEnabled: opts.delegatorRouterEnabled
+          routerEnabled: opts.delegatorRouterEnabled,
+          routingProfiles: opts.delegatorRoutingProfiles
         })
       )
     }

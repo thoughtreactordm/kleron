@@ -1,61 +1,31 @@
 /**
- * CSS color utilities.
+ * Named Tailwind palette steps as literal colours.
  *
- * Tailwind CSS v4 stores palette colors as oklch strings. A 1x1 canvas
- * converts any CSS color (oklch, lab, srgb, rgb, hex) to sRGB bytes,
- * giving us reliable hex values for the editor, xterm, and Electron APIs.
+ * For the deliberately fixed colours that are not theme tokens — the curated
+ * syntax palettes, categorical lane colours — in the forms CodeMirror, xterm
+ * and Electron take. Theme-driven colours come from `themeHex` over the
+ * resolved tokens instead; reaching for a palette name there is how a theme
+ * fails to reach the editor.
+ *
+ * Reads the generated palette data in `@shared/theme`, so there is no canvas
+ * and no DOM: the same values run in vitest and in the main process.
  */
 
-import twColors from 'tailwindcss/colors'
-
-let _canvas: HTMLCanvasElement | null = null
-let _ctx: CanvasRenderingContext2D | null = null
-
-function ctx(): CanvasRenderingContext2D {
-  if (!_ctx) {
-    _canvas = document.createElement('canvas')
-    _canvas.width = 1
-    _canvas.height = 1
-    _ctx = _canvas.getContext('2d', { willReadFrequently: true })!
-  }
-  return _ctx
-}
-
-function cssColorToSrgb(cssColor: string): [number, number, number] {
-  const c = ctx()
-  c.clearRect(0, 0, 1, 1)
-  c.fillStyle = cssColor
-  c.fillRect(0, 0, 1, 1)
-  const [r, g, b] = c.getImageData(0, 0, 1, 1).data
-  return [r, g, b]
-}
-
-function byteHex(n: number): string {
-  return n.toString(16).padStart(2, '0')
-}
+import { hexToRgba, paletteHex, withAlpha } from '@shared/theme'
 
 export type Shade = 50 | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900 | 950
 
-/**
- * Look up a Tailwind palette color and return it as #rrggbb hex.
- * Reads directly from `tailwindcss/colors` (no CSS var resolution needed).
- */
+/** A Tailwind palette step as `#rrggbb`. */
 export function twHex(name: string, shade: Shade): string {
-  const palette = (twColors as Record<string, Record<number, string>>)[name]
-  if (!palette?.[shade]) return '#000000'
-  const [r, g, b] = cssColorToSrgb(palette[shade])
-  return `#${byteHex(r)}${byteHex(g)}${byteHex(b)}`
+  return paletteHex(name, shade)
 }
 
 /** Same as twHex but appends an alpha byte → #rrggbbaa. */
 export function twHexAlpha(name: string, shade: Shade, alpha: number): string {
-  return `${twHex(name, shade)}${byteHex(Math.round(alpha * 255))}`
+  return withAlpha(twHex(name, shade), alpha)
 }
 
 /** Same as twHex but returns an rgba() string (for xterm). */
 export function twRgba(name: string, shade: Shade, alpha: number): string {
-  const palette = (twColors as Record<string, Record<number, string>>)[name]
-  if (!palette?.[shade]) return `rgba(0,0,0,${alpha})`
-  const [r, g, b] = cssColorToSrgb(palette[shade])
-  return `rgba(${r},${g},${b},${alpha})`
+  return hexToRgba(twHex(name, shade), alpha)
 }

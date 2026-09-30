@@ -7,7 +7,7 @@
     <!-- Trigger: [◧] workspace │ ⑂ branch ● ▾ -->
     <button
       type="button"
-      class="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted hover:bg-elevated hover:text-default transition-colors cursor-pointer max-w-[320px]"
+      class="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted hover:bg-elevated hover:text-default transition-colors cursor-pointer max-w-[480px]"
       aria-label="Project picker"
     >
       <UIcon
@@ -21,7 +21,7 @@
         color="secondary"
         variant="subtle"
         size="sm"
-        class="shrink-0 max-w-[120px]"
+        class="shrink-0 max-w-[160px]"
       />
       <template v-if="branchLabel">
         <span class="text-dimmed shrink-0">│</span>

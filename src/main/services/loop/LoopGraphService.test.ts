@@ -10,7 +10,7 @@ import {
   type LoopGraph,
   type LoopNode
 } from '../../../shared/loop'
-import { LoopGraphService } from './LoopGraphService'
+import { LoopGraphService, setDefaultMaxIterationsProvider } from './LoopGraphService'
 
 describe('LoopGraphService', () => {
   let tmp: string
@@ -46,6 +46,28 @@ describe('LoopGraphService', () => {
       }
     }
   ]
+
+  describe('default max iterations', () => {
+    afterEach(() => {
+      setDefaultMaxIterationsProvider(() => 10)
+    })
+
+    it('applies the configured default when a graph sets none', () => {
+      setDefaultMaxIterationsProvider(() => 7)
+      expect(svc.create({ name: 'Uses default' }).defaults.maxIterations).toBe(7)
+    })
+
+    it('keeps an explicit graph value over the default', () => {
+      setDefaultMaxIterationsProvider(() => 7)
+      const graph = svc.create({ name: 'Explicit', defaults: { maxIterations: 3 } })
+      expect(graph.defaults.maxIterations).toBe(3)
+    })
+
+    it('ignores an unusable configured value', () => {
+      setDefaultMaxIterationsProvider(() => 0)
+      expect(svc.create({ name: 'Bad default' }).defaults.maxIterations).toBe(10)
+    })
+  })
 
   describe('create / read / update / list', () => {
     it('round-trips a graph through create → read → update → list', () => {

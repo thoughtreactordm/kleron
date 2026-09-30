@@ -21,6 +21,63 @@
  * to supplement lives elsewhere and is untouched by this module.
  */
 
+import { STEP_TYPE_CODE_ACTION } from './AntigravityCascadeProtocol'
+
+/** Cascade's native file-writing tools. */
+export const CASCADE_WRITE_TOOLS = new Set([
+  'write_to_file',
+  'replace_file_content',
+  'multi_replace_file_content',
+  'edit_file',
+  'delete_file',
+  'move_file',
+  'rename_file'
+])
+
+/** Argument keys Cascade file tools use for the paths they touch. */
+export const CASCADE_PATH_ARG_KEYS = new Set([
+  'TargetFile',
+  'AbsolutePath',
+  'FilePath',
+  'file_path',
+  'File',
+  'Path',
+  'path',
+  'TargetPath',
+  'SourcePath',
+  'DestinationPath'
+])
+
+/** The write tools that change a file's content, and so render as a file-edit card. */
+export const CASCADE_FILE_EDIT_TOOLS = new Set([
+  'write_to_file',
+  'replace_file_content',
+  'multi_replace_file_content',
+  'edit_file'
+])
+
+const LOWERCASE_PATH_KEYS = new Set(Array.from(CASCADE_PATH_ARG_KEYS, (k) => k.toLowerCase()))
+
+/** Every non-empty string path argument of any Cascade tool call, `view_file` included. */
+export function cascadePathArgs(args?: Record<string, unknown>): string[] {
+  if (!args) return []
+  const paths: string[] = []
+  for (const [key, value] of Object.entries(args)) {
+    if (LOWERCASE_PATH_KEYS.has(key.toLowerCase()) && typeof value === 'string' && value.trim()) {
+      paths.push(value)
+    }
+  }
+  return paths
+}
+
+/**
+ * Return every string path argument of a Cascade file-writing tool call.
+ * Empty for non-write tools or when no path arguments are present.
+ */
+export function cascadeWritePaths(toolName: string, args?: Record<string, unknown>): string[] {
+  return CASCADE_WRITE_TOOLS.has(toolName) ? cascadePathArgs(args) : []
+}
+
 const LINE_TYPE_DELETE = 'UNIFIED_DIFF_LINE_TYPE_DELETE'
 const LINE_TYPE_INSERT = 'UNIFIED_DIFF_LINE_TYPE_INSERT'
 // Any line whose type is neither of the above (UNIFIED_DIFF_LINE_TYPE_UNCHANGED,
@@ -103,7 +160,7 @@ export function postEditImageFromDiffLines(
 export function buildEditSnapshotsFromCodeActionStep(
   step: CascadeCodeActionStep
 ): EditSnapshotResult | null {
-  if (step.type !== 'CORTEX_STEP_TYPE_CODE_ACTION') return null
+  if (step.type !== STEP_TYPE_CODE_ACTION) return null
   const edit = step.codeAction?.actionResult?.edit
   const lines = edit?.diff?.unifiedDiff?.lines
   if (!edit?.absoluteUri || !Array.isArray(lines)) return null
@@ -113,11 +170,6 @@ export function buildEditSnapshotsFromCodeActionStep(
 
   return { path: edit.absoluteUri, beforeContent, afterContent }
 }
-
-// Both write tools confirmed live in the probes (step3-results.md); gates the
-// JSON.parse below so a non-write tool_result (e.g. a large listDirectory
-// listing) is never parsed for nothing.
-const WRITE_TOOL_NAMES = new Set(['write_to_file', 'replace_file_content'])
 
 /**
  * Adapter for `AntigravityCascadeProtocol`'s `tool_result` event, whose
@@ -131,12 +183,12 @@ export function buildEditSnapshotFromCascadeToolResult(
   toolName: string,
   resultJson: string
 ): EditSnapshotResult | null {
-  if (!WRITE_TOOL_NAMES.has(toolName)) return null
+  if (!CASCADE_WRITE_TOOLS.has(toolName)) return null
   let codeAction: CascadeCodeActionStep['codeAction']
   try {
     codeAction = JSON.parse(resultJson) as CascadeCodeActionStep['codeAction']
   } catch {
     return null
   }
-  return buildEditSnapshotsFromCodeActionStep({ type: 'CORTEX_STEP_TYPE_CODE_ACTION', codeAction })
+  return buildEditSnapshotsFromCodeActionStep({ type: STEP_TYPE_CODE_ACTION, codeAction })
 }

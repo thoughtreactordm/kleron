@@ -1,27 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import type { SettingsSectionId } from '@shared/settings'
 
-export type SettingsSectionId =
-  | 'startup'
-  | 'general'
-  | 'editor'
-  | 'terminal'
-  | 'appearance'
-  | 'layout'
-  | 'git'
-  | 'explorer'
-  | 'preview'
-  | 'contextCards'
-  | 'chat'
-  | 'insights'
-  | 'ai'
-  | 'adapter'
-  | 'ouro'
-  | 'mcp'
-  | 'wellbeing'
-  | 'widgets'
-  | 'projectManagement'
-  | 'shortcuts'
+export type { SettingsSectionId }
 
 export const useSettingsNavigationStore = defineStore('settingsNavigation', () => {
   const requestedSection = ref<SettingsSectionId | null>(null)

@@ -8,6 +8,7 @@
 // Writes are synchronous on purpose. The entries that matter most are the ones
 // written in the last milliseconds before a crash or a page reload, and an
 // async queue is exactly what gets lost then. Volume is bounded by rotation.
+// The file descriptor stays open between writes; call `close()` to release it.
 // =============================================================================
 
 import fs from 'fs'
@@ -78,6 +79,7 @@ export class DiagnosticsLog {
   private dropped = 0
   private bytes = 0
   private writeFailures = 0
+  private fd: number | null = null
 
   constructor(opts: DiagnosticsLogOptions) {
     this.filePath = opts.filePath
@@ -138,17 +140,58 @@ export class DiagnosticsLog {
     }
     const size = Buffer.byteLength(line)
     try {
-      if (this.bytes + size > this.maxBytes) this.rotate()
-      fs.appendFileSync(this.filePath, line)
+      if (this.bytes + size > this.maxBytes) {
+        try {
+          this.rotate()
+        } catch {
+          // Windows refuses the rename while another process holds the log
+          // without share-delete (a `Get-Content -Wait`, an AV scan). Retrying
+          // the rename on every line used to shut the sink off within five
+          // lines. Truncate instead: this generation is lost, but logging goes
+          // on and the file stays under maxBytes.
+          this.truncateAfterFailedRotate()
+          if (!this.writable) return
+        }
+      }
+      // One descriptor held open across writes: appendFileSync opened and
+      // closed the file per line (~100 µs vs ~3 µs on Windows).
+      this.fd ??= fs.openSync(this.filePath, 'a')
+      fs.writeSync(this.fd, line)
       this.bytes += size
       this.writeFailures = 0
     } catch {
       this.writeFailures += 1
+      this.close()
     }
+  }
+
+  private truncateAfterFailedRotate(): void {
+    this.close()
+    try {
+      fs.truncateSync(this.filePath, 0)
+      this.bytes = 0
+    } catch {
+      // Neither rotate nor truncate: go quiet rather than grow without bound.
+      this.writeFailures = MAX_CONSECUTIVE_WRITE_FAILURES
+    }
+  }
+
+  /** Release the file handle. The next write reopens it. */
+  close(): void {
+    if (this.fd === null) return
+    try {
+      fs.closeSync(this.fd)
+    } catch {
+      // already gone
+    }
+    this.fd = null
   }
 
   /** `name.jsonl` → `name.1.jsonl` → … → `name.N.jsonl`, oldest dropped. */
   private rotate(): void {
+    // An open descriptor follows the file through the rename, so without this
+    // every later line would land in the rotated `name.1.jsonl`.
+    this.close()
     if (this.keepRotated <= 0) {
       fs.rmSync(this.filePath, { force: true })
     } else {

@@ -112,9 +112,7 @@
                 : 'i-lucide-terminal'
             "
             class="size-3.5 shrink-0"
-            :class="
-              feedStore.selectedEvent.category === 'error' ? 'text-red-400' : 'text-amber-400'
-            "
+            :class="feedStore.selectedEvent.category === 'error' ? 'text-error' : 'text-warning'"
           />
           <span class="text-xs font-medium text-toned flex-1 min-w-0 truncate">
             {{ detailTitle(feedStore.selectedEvent) }}
@@ -278,15 +276,15 @@ function levelChipClass(level: ConsoleLevel): string {
       inactive: 'bg-transparent text-dimmed border-default hover:border-accented'
     },
     info: {
-      active: 'bg-blue-500/15 text-blue-400 border-blue-500/40',
+      active: 'bg-info/15 text-info border-info/40',
       inactive: 'bg-transparent text-dimmed border-default hover:border-accented'
     },
     warn: {
-      active: 'bg-amber-500/15 text-amber-400 border-amber-500/40',
+      active: 'bg-warning/15 text-warning border-warning/40',
       inactive: 'bg-transparent text-dimmed border-default hover:border-accented'
     },
     error: {
-      active: 'bg-red-500/15 text-red-400 border-red-500/40',
+      active: 'bg-error/15 text-error border-error/40',
       inactive: 'bg-transparent text-dimmed border-default hover:border-accented'
     },
     debug: {
@@ -386,7 +384,7 @@ function levelTextClass(event: InsightEvent): string {
 function rowClass(event: InsightEvent): string {
   const isSelected = feedStore.selectedEventId === event.id
   const isError = event.category === 'error'
-  const base = isError ? 'bg-red-500/10 ' : ''
+  const base = isError ? 'bg-error/10 ' : ''
   if (isSelected) {
     return base + 'border-l-2 border-l-primary-500 bg-accented'
   }

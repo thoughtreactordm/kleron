@@ -133,7 +133,8 @@ export function wikilinkPlugin(md: MarkdownIt): void {
     return (
       `<span class="${cls}" data-wikilink-target="${targetAttr}"` +
       (headingAttr ? ` data-wikilink-heading="${headingAttr}"` : '') +
-      ` data-wikilink-kind="${style}" tabindex="0" role="button" title="${title}">` +
+      ` data-wikilink-kind="${style}" tabindex="0" role="button" data-tooltip="${title}"` +
+      ` aria-description="${title}">` +
       `${label}</span>`
     )
   }

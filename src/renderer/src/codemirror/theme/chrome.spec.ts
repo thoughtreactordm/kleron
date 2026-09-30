@@ -1,31 +1,28 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_THEME_ID, selectTheme, themeHex } from '@shared/theme'
 import { resolveVariant } from './chrome'
 
-/**
- * `isLightColorMode` itself needs a DOM and the renderer suite runs in node, so
- * what is pinned here is the precedence it feeds into — the part that is easy
- * to get wrong when a fourth appearance flag arrives.
- */
 describe('resolveVariant', () => {
-  it('reads dim and oled off the settings, with dim winning', () => {
-    // Same rule as `buildXtermTheme` and the titlebar, so the editor cannot
-    // disagree with the terminal sitting next to it.
-    expect(resolveVariant(false, false)).toBe('dark')
-    expect(resolveVariant(true, false)).toBe('oled')
-    expect(resolveVariant(false, true)).toBe('dim')
-    expect(resolveVariant(true, true)).toBe('dim')
+  it('reads the dark-surface choice in dark mode', () => {
+    expect(resolveVariant('dark', 'default')).toBe('dark')
+    expect(resolveVariant('dark', 'dim')).toBe('dim')
+    expect(resolveVariant('dark', 'oled')).toBe('oled')
   })
 
-  it('lets light outrank both, because they are refinements of dark', () => {
+  it('lets light outrank every surface, because they are refinements of dark', () => {
     // A light editor with an OLED-black background would be unreadable, so
     // this precedence is a correctness constraint rather than a preference.
-    expect(resolveVariant(false, false, true)).toBe('light')
-    expect(resolveVariant(true, false, true)).toBe('light')
-    expect(resolveVariant(false, true, true)).toBe('light')
-    expect(resolveVariant(true, true, true)).toBe('light')
+    expect(resolveVariant('light', 'default')).toBe('light')
+    expect(resolveVariant('light', 'dim')).toBe('light')
+    expect(resolveVariant('light', 'oled')).toBe('light')
   })
+})
 
-  it('defaults to dark when the caller says nothing about light', () => {
-    expect(resolveVariant(false, false)).toBe('dark')
+describe('editor background', () => {
+  it('is the resolved window surface, so dim and OLED reach the editor', () => {
+    // The editor, the terminal and the titlebar all read `surface.base`, which
+    // is what keeps them one surface — checked here at the token end.
+    const oled = selectTheme({ themeId: DEFAULT_THEME_ID, mode: 'dark', darkSurface: 'oled' })
+    expect(themeHex(oled.resolved.tokens).token('surface.base')).toBe('#000000')
   })
 })

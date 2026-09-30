@@ -15,9 +15,11 @@
 @import '@vue-flow/controls/dist/style.css';
 @import '@vue-flow/minimap/dist/style.css';
 
+/* Theme token layer → Tailwind / Nuxt UI variables. After every library sheet. */
+@import '../theme/bridge.css';
+
 :root {
   --ui-header-height: 2.2rem;
-  --type-size-micro: 0.6875rem;
 }
 
 *:has(> svg.iconify) {
@@ -54,18 +56,25 @@ html:not(.dark) {
   -webkit-app-region: no-drag;
 }
 
-.font-mono {
-  font-family: 'Space Mono', monospace;
-}
-
-/* Application typography roles. Content, editor, and terminal typography remain independent. */
+/*
+ * Application typography roles. Titles take the theme's heading font role;
+ * content, editor and terminal typography remain independent.
+ */
 @layer components {
+  .type-page-title,
+  .type-panel-title,
+  .type-display {
+    font-family: var(--kleron-type-heading-family);
+    font-weight: var(--kleron-type-heading-weight);
+    font-style: var(--kleron-type-heading-style);
+  }
+
   .type-page-title {
-    @apply text-lg font-semibold;
+    @apply text-lg;
   }
 
   .type-panel-title {
-    @apply text-sm font-semibold;
+    @apply text-sm;
   }
 
   .type-section-label {
@@ -85,8 +94,10 @@ html:not(.dark) {
     font-weight: 500;
   }
 
+  /* One step heavier than the other titles, whatever weight the theme picks. */
   .type-display {
-    @apply text-2xl font-bold;
+    @apply text-2xl;
+    font-weight: min(900, calc(var(--kleron-type-heading-weight) + 100));
   }
 }
 
@@ -97,9 +108,8 @@ html:not(.dark) {
 }
 
 /* Semantic tokens, not raw palette shades: `--ui-bg` and friends flip with
-   the colour mode, whereas `--color-neutral-900` is dark in both and painted
-   a dark strip down the side of every light-mode pane. The .dark.oled / .dark.dim
-   blocks below still override the track, since those deepen `--ui-bg` itself. */
+   the colour mode and follow dim/OLED, whereas `--color-neutral-900` is dark
+   in both and painted a dark strip down the side of every light-mode pane. */
 ::-webkit-scrollbar-track {
   background: var(--ui-bg);
   border-radius: var(--ui-radius);
@@ -139,75 +149,9 @@ html:not(.dark) {
   background: color-mix(in srgb, var(--ui-border-accented) 70%, transparent);
 }
 
-/* ── OLED Mode ─────────────────────────────────────────────────────────── */
-/* Deepens neutral backgrounds and borders for true-black OLED displays.  */
-/* Activated by toggling .oled on <html> (useThemeSync).                  */
-/*                                                                        */
-/* Resolution chain: bg-default → --ui-bg → --ui-color-neutral-900        */
-/*                   bg-neutral-900 → --color-neutral-900                 */
-/* We must override at every level to catch all usage patterns.           */
-/*                                                                        */
-/* Qualified with .dark on purpose: this is a refinement *of* dark mode,  */
-/* not an independent theme. Unqualified it also fired in light mode and  */
-/* forced these backgrounds dark while Nuxt UI's text tokens went light — */
-/* dark-on-dark text, and an app that could never actually turn light.    */
-
-html.dark.oled {
-  /* Nuxt UI semantic tokens (bg-default, bg-elevated, border-default)
-     Base bg goes true-black. Surfaces and borders keep original palette
-     shades so modals/panels remain distinguishable from the background. */
-  --ui-bg: oklch(0.1 0 0);
-  --ui-bg-muted: var(--ui-color-neutral-800);
-  --ui-bg-elevated: var(--ui-color-neutral-800);
-  --ui-bg-accented: var(--ui-color-neutral-700);
-  --ui-border: var(--ui-color-neutral-800);
-  --ui-border-muted: var(--ui-color-neutral-800);
-  --ui-border-accented: var(--ui-color-neutral-700);
-
-  /* Tailwind utility classes (bg-neutral-900, border-neutral-700) */
-  --color-neutral-950: oklch(0 0 0);
-  --color-neutral-900: oklch(0 0 0);
-}
-
-html.dark.oled ::-webkit-scrollbar-track {
-  background: oklch(0.1 0 0);
-}
-
-html.dark.oled ::-webkit-scrollbar-corner {
-  background: oklch(0.1 0 0);
-}
-
-/* ── Dim Mode ──────────────────────────────────────────────────────────── */
-/* Deepens all neutral backgrounds one shade — bg goes from -900 to -950, */
-/* surfaces and borders trickle down accordingly. Mutually exclusive with  */
-/* OLED Mode (Dim takes precedence). Activated by toggling .dim on <html>. */
-
-/* Qualified with .dark for the same reason as OLED above. */
-html.dark.dim {
-  /* Nuxt UI semantic tokens */
-  --ui-bg: var(--ui-color-neutral-950);
-  --ui-bg-muted: var(--ui-color-neutral-900);
-  --ui-bg-elevated: var(--ui-color-neutral-900);
-  --ui-bg-accented: var(--ui-color-neutral-800);
-  --ui-border: var(--ui-color-neutral-900);
-  --ui-border-muted: var(--ui-color-neutral-900);
-  --ui-border-accented: var(--ui-color-neutral-800);
-
-  /* Tailwind utility classes — bg-neutral-900 falls through to -950 */
-  --color-neutral-900: var(--color-neutral-950);
-}
-
-html.dark.dim ::-webkit-scrollbar-track {
-  background: var(--color-neutral-950);
-}
-
-html.dark.dim ::-webkit-scrollbar-corner {
-  background: var(--color-neutral-950);
-}
-
 /* ── Ouro / Vue Flow theme bridge ─────────────────────────────────────── */
-/* Maps Vue Flow tokens + chrome to Nuxt UI semantics so light/dark/OLED/  */
-/* dim all follow useThemeSync without scoped CSS in OuroPanel.            */
+/* Maps Vue Flow tokens + chrome to Nuxt UI semantics so every theme and   */
+/* variant reaches the canvas without scoped CSS in OuroPanel.             */
 
 .ouro-flow {
   --vf-node-bg: var(--ui-bg-elevated);

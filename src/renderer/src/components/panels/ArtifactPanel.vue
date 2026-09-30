@@ -41,15 +41,16 @@
             :items="versionItems"
             :content="{ align: 'start' }"
           >
-            <UButton
-              :label="versionLabel"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              trailing-icon="i-lucide-chevron-down"
-              class="shrink-0 font-mono"
-              title="Switch version"
-            />
+            <UTooltip text="Switch version">
+              <UButton
+                :label="versionLabel"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                trailing-icon="i-lucide-chevron-down"
+                class="shrink-0 font-mono"
+              />
+            </UTooltip>
           </UDropdownMenu>
           <span
             v-else
@@ -58,80 +59,97 @@
           >
 
           <!-- Older revisions are read-only, and getting back is one click. -->
-          <UButton
+          <UTooltip
             v-if="!onLatest"
-            label="Latest"
-            icon="i-lucide-history"
-            size="xs"
-            variant="soft"
-            color="warning"
-            class="shrink-0"
-            title="Back to the latest version"
-            @click="selectVersion(latestVersion)"
-          />
+            text="Back to the latest version"
+          >
+            <UButton
+              label="Latest"
+              icon="i-lucide-history"
+              size="xs"
+              variant="soft"
+              color="warning"
+              class="shrink-0"
+              @click="selectVersion(latestVersion)"
+            />
+          </UTooltip>
 
           <div class="ml-auto flex items-center gap-0.5">
             <!-- Hand this artifact to any configured model, whatever agent is
                  driving chat (WS14-11). -->
-            <UButton
-              icon="i-lucide-wand-sparkles"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              :loading="refineRunning"
-              :disabled="refineRunning"
-              title="Refine with…"
-              @click="refineOpen = true"
-            />
+            <UTooltip text="Refine with…">
+              <UButton
+                icon="i-lucide-wand-sparkles"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                aria-label="Refine with…"
+                :loading="refineRunning"
+                :disabled="refineRunning"
+                @click="refineOpen = true"
+              />
+            </UTooltip>
             <!-- Never disabled: for html this doubles as the recovery path
                  when the view is *not* ready, which is the only time the user
                  reaches for it. -->
-            <UButton
-              icon="i-lucide-refresh-cw"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              title="Reload"
-              @click="reload"
-            />
-            <UButton
+            <UTooltip text="Reload">
+              <UButton
+                icon="i-lucide-refresh-cw"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                aria-label="Reload"
+                @click="reload"
+              />
+            </UTooltip>
+            <UTooltip
               v-if="isHtml"
-              icon="i-lucide-camera"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              :disabled="!viewReady"
-              :loading="capturing"
-              title="Save a screenshot"
-              @click="saveScreenshot"
-            />
-            <UButton
-              icon="i-lucide-external-link"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              title="Open in browser"
-              @click="openExternal"
-            />
-            <UButton
-              icon="i-lucide-download"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              title="Save as…"
-              @click="saveAs"
-            />
+              text="Save a screenshot"
+            >
+              <UButton
+                icon="i-lucide-camera"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                aria-label="Save a screenshot"
+                :disabled="!viewReady"
+                :loading="capturing"
+                @click="saveScreenshot"
+              />
+            </UTooltip>
+            <UTooltip text="Open in browser">
+              <UButton
+                icon="i-lucide-external-link"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                aria-label="Open in browser"
+                @click="openExternal"
+              />
+            </UTooltip>
+            <UTooltip text="Save as…">
+              <UButton
+                icon="i-lucide-download"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                aria-label="Save as…"
+                @click="saveAs"
+              />
+            </UTooltip>
             <UDropdownMenu
               :items="actionItems"
               :content="{ align: 'end' }"
             >
-              <UButton
-                icon="i-lucide-ellipsis-vertical"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                title="More actions"
-              />
+              <UTooltip text="More actions">
+                <UButton
+                  icon="i-lucide-ellipsis-vertical"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  aria-label="More actions"
+                />
+              </UTooltip>
             </UDropdownMenu>
           </div>
         </div>
@@ -155,7 +173,7 @@
              "why is this unstyled?" mystery. -->
         <UAlert
           v-if="isHtml && blocked"
-          :description="`Blocked ${blocked.url} — ${blocked.reason}. Add the host under Settings → Chat → Artifact network allowlist.`"
+          :description="`Blocked ${blocked.url} — ${blocked.reason}. Add the host under Settings → Artifacts → Network Allowlist.`"
           icon="i-lucide-shield-alert"
           color="warning"
           variant="subtle"

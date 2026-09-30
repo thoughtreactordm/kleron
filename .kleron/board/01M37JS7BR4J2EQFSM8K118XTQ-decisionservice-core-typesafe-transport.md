@@ -1,7 +1,7 @@
 ---
 taskId: 01M37JS7BR4J2EQFSM8K118XTQ
 title: DecisionService core + TypeSafe transport
-status: in-review
+status: done
 priority: high
 labels:
   - delegator
@@ -13,9 +13,9 @@ workstreamId: WS23-2
 dependsOn:
   - 01M37JRVNF7Z2SQJEAEHVK5AFR
 effort: high
-order: 2
+order: 3
 created: '2026-09-23T16:50:02.743Z'
-updated: '2026-09-23T21:24:44.050Z'
+updated: '2026-09-27T05:47:52.953Z'
 ---
 **Goal:** Build the generic, non-streaming decision seam: `decide(state, questions) → validated typed answers`. It is **not** an `HttpProvider`: no stream, no tools, no `TurnEmitter`. The router (WS23-7) is its first consumer; later consumers such as kanban triage reuse it unchanged. Spec: [[jev-decision-model-integration]] § Layer 1.
 

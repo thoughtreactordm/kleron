@@ -29,7 +29,10 @@ export function laneColor(refs: GitRef[], laneTipHash: string, isDark = false): 
     return 'var(--ui-primary)'
   }
 
-  const named = refs.filter((r) => r.type !== 'head').map((r) => bareName(r.name))
+  // Only remotes carry a prefix to strip — a local `release/1.2` keeps its slash.
+  const named = refs
+    .filter((r) => r.type !== 'head')
+    .map((r) => (r.type === 'remote' ? bareName(r.name) : r.name))
 
   if (named.some((n) => n === 'main' || n === 'master')) {
     return 'var(--ui-success)'

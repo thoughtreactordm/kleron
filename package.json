@@ -1,6 +1,6 @@
 {
   "name": "Kleron",
-  "version": "0.23.2",
+  "version": "0.24.0",
   "description": "Agentic IDE for solo devs focusing on the human loop",
   "main": "./out/main/index.js",
   "workspaces": [
@@ -9,9 +9,10 @@
   "author": "Thought Reactor",
   "homepage": "https://thoughtreactor.dev",
   "scripts": {
+    "audit:colours": "node scripts/audit-colours.mjs",
     "audit:typography": "node scripts/audit-typography.mjs",
     "format": "prettier --write .",
-    "lint": "eslint --cache .",
+    "lint": "eslint --cache . && npm run audit:colours",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
@@ -32,7 +33,8 @@
     "build:win": "npm run build && node scripts/fetch-piper.cjs --platform win32 --arch x64 && node scripts/fetch-whisper.cjs --platform win32 --arch x64 && electron-builder --win && npm run smoke:lsp",
     "build:mac": "npm run build && node scripts/fetch-piper.cjs --platform darwin --arch arm64 && node scripts/fetch-whisper.cjs --platform darwin --arch arm64 && electron-builder --mac && npm run smoke:lsp",
     "build:linux": "npm run build && node scripts/fetch-piper.cjs --platform linux --arch x64 && node scripts/fetch-whisper.cjs --platform linux --arch x64 && electron-builder --linux && npm run smoke:lsp",
-    "postinstall": "node node_modules/@electron/rebuild/lib/cli.js --only better-sqlite3"
+    "postinstall": "node node_modules/@electron/rebuild/lib/cli.js --only better-sqlite3",
+    "palettes": "node scripts/make-palettes.mjs"
   },
   "dependencies": {
     "@biomejs/js-api": "^4.0.0",

@@ -8,6 +8,7 @@
       <div
         v-if="!isMac"
         class="flex items-center gap-2"
+        @pointerdown.capture="captureMenuTarget"
       >
         <!-- Narrow widths (or forced via the Minimal Top Menu setting): collapse
              the menu bar into a single multi-level dropdown -->
@@ -15,7 +16,7 @@
           :items="mobileMenuItems"
           size="sm"
           :modal="false"
-          :content="{ align: 'start' }"
+          :content="{ align: 'start', onCloseAutoFocus }"
           :ui="{ content: 'w-56' }"
           :class="minimalTopMenu ? '' : 'lg:hidden'"
         >
@@ -46,7 +47,7 @@
               :items="menu.items"
               size="sm"
               :modal="false"
-              :content="{ align: 'start' }"
+              :content="{ align: 'start', onCloseAutoFocus }"
               :ui="{ content: 'w-56' }"
             >
               <UButton
@@ -278,10 +279,12 @@ import Logo from './layout/Logo.vue'
 import ProjectPicker from './ProjectPicker.vue'
 
 import type { DropdownMenuItem } from '@nuxt/ui'
-import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
+import { computed, ref, shallowRef, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
+import { useChatStore } from '@renderer/stores/chat'
 import { useCodeStore } from '@renderer/stores/code'
+import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useLayoutStore, workspaceMode, presetsForMode } from '@renderer/stores/layout'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
@@ -292,7 +295,21 @@ import { useDialog } from '@renderer/composables/useDialog'
 import { useMarkdownFiles } from '@renderer/composables/useMarkdownFiles'
 import { basename } from 'path-browserify'
 import type { RecentProject, RecentWorkspace } from '@renderer/types'
-import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from '@shared/menuSchema'
+import {
+  menuSchema,
+  isPaletteCommandAction,
+  type MenuActionId,
+  type MenuOwnedActionId,
+  type MenuSchemaLeaf
+} from '@shared/menuSchema'
+import type { EditCommand } from '@shared/contextMenu'
+import {
+  captureEditTarget,
+  restoreEditTarget,
+  isEditableTarget,
+  type EditTarget
+} from '@renderer/utils/editTarget'
+import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { EDITOR_EDIT_COMMANDS, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
 import {
@@ -301,7 +318,10 @@ import {
 } from '@renderer/composables/useWorkspaceCommands'
 
 const appStore = useAppStore()
+const chatStore = useChatStore()
 const codeStore = useCodeStore()
+const commandPalette = useCommandPaletteStore()
+const { commands, registerAction } = useCommandRegistry()
 const layoutStore = useLayoutStore()
 const settingsNavigation = useSettingsNavigationStore()
 const settingsStore = useSettingsStore()
@@ -411,7 +431,7 @@ async function stepAppZoom(direction: 'in' | 'out'): Promise<void> {
 onMounted(() => {
   refreshRecents()
   unsubscribeMenuAction = window.api.onMenuAction((action) => {
-    actionHandlers[action as MenuActionId]?.()
+    runMenuAction(action as MenuActionId)
   })
 })
 
@@ -494,9 +514,43 @@ function isSettingsOpen(): boolean {
   return hasProject.value ? isPanelOpen('settings') : settingsNavigation.isOpen
 }
 
+/** Focus + selection from just before a top menu opened; Edit actions run against it. */
+const menuTarget = shallowRef<EditTarget | null>(null)
+
+function captureMenuTarget(): void {
+  // Switching menus while one is open would capture the open menu's own item.
+  if (document.activeElement?.closest('[role="menu"]')) return
+  menuTarget.value = captureEditTarget()
+}
+
+// Reka hands focus back to the menu button on close. Return it to where the
+// user was instead, unless the chosen action already moved it somewhere.
+function onCloseAutoFocus(event: Event): void {
+  event.preventDefault()
+  const target = menuTarget.value
+  const lost = !document.activeElement || document.activeElement === document.body
+  if (target && lost) restoreEditTarget(target)
+}
+
+function isEditDisabled(command: EditCommand): boolean {
+  const target = menuTarget.value
+  if (!target) return true
+  if (isEditableTarget(target)) return false
+  return command !== 'copy' || !target.range || target.range.collapsed
+}
+
+function runEditCommand(command: EditCommand): void {
+  if (menuTarget.value) restoreEditTarget(menuTarget.value)
+  void window.api.contextMenuEdit(command)
+}
+
+async function newChat(): Promise<void> {
+  const id = await chatStore.createConversation()
+  await layoutStore.openConversationPanel(id)
+}
+
 // Single map of all action handlers — used by both in-app clicks and native menu IPC
-const actionHandlers: Record<MenuActionId, () => void> = {
-  'file:new': () => handleOpenFolder(),
+const actionHandlers: Record<MenuOwnedActionId, () => void> = {
   'file:open': () => handleOpenFolder(),
   'file:openRecent': () => {}, // handled inline via dynamic submenu rendering
   'file:save': async () => {
@@ -506,26 +560,28 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'file:saveAll': async () => {
     await Promise.all([codeStore.saveAllDirty(), saveAllDirtyMarkdown()])
   },
-  'file:saveAs': () => {},
   'file:saveWorkspaceAs': () => void saveWorkspaceAs(),
   'file:openWorkspace': () => void openWorkspaceFromDialog(),
   'file:close': async () => {
     await appStore.closeProject()
     router.push('/welcome')
   },
-  'edit:undo': () => {},
-  'edit:redo': () => {},
-  'edit:cut': () => {},
-  'edit:copy': () => {},
-  'edit:paste': () => {},
+  'edit:undo': () => runEditCommand('undo'),
+  'edit:redo': () => runEditCommand('redo'),
+  'edit:cut': () => runEditCommand('cut'),
+  'edit:copy': () => runEditCommand('copy'),
+  'edit:paste': () => runEditCommand('paste'),
+  'edit:selectAll': () => runEditCommand('selectAll'),
   'edit:find': () => codeStore.runEditorCommand(EDITOR_EDIT_COMMANDS['edit:find']),
   'edit:replace': () => codeStore.runEditorCommand(EDITOR_EDIT_COMMANDS['edit:replace']),
+  'view:commandPalette': () => commandPalette.open('command'),
   'view:explorer': () => toggleDockviewPanel('explorer'),
   'view:agents': () => toggleDockviewPanel('agents'),
   'view:terminal': () => toggleDockviewPanel('terminal'),
   'view:chat': () => void layoutStore.launchConversation(),
   'view:markdown': () => toggleDockviewPanel('markdown'),
   'view:git': () => toggleDockviewPanel('git'),
+  'view:history': () => toggleDockviewPanel('history'),
   'view:editor': () => toggleDockviewPanel('editor'),
   'view:preview': () => toggleDockviewPanel('preview'),
   'view:insights': () => toggleDockviewPanel('insights'),
@@ -535,21 +591,37 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'view:zoomIn': () => void stepAppZoom('in'),
   'view:zoomOut': () => void stepAppZoom('out'),
   'view:zoomReset': () => void settingsStore.set('appearance.uiScale', 1),
-  'go:file': () => {},
+  'go:file': () => commandPalette.open('file'),
   'go:definition': () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:definition']),
   'go:references': () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:references']),
   'go:symbol': () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:symbol']),
   'go:line': () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:line']),
-  'panel:nextTab': () => {},
-  'panel:previousTab': () => {},
-  'panel:nextGroup': () => {},
-  'panel:previousGroup': () => {},
+  'panel:nextTab': () => layoutStore.cycleTab(1),
+  'panel:previousTab': () => layoutStore.cycleTab(-1),
+  'panel:nextGroup': () => layoutStore.cycleGroup(1),
+  'panel:previousGroup': () => layoutStore.cycleGroup(-1),
+  'agent:newChat': () => void newChat(),
   'help:about': () => {
     showAbout.value = true
   },
   'help:openSource': () => {
     showOpenSource.value = true
   }
+}
+
+// Palette entries seeded from the schema run the same handlers. Editor ids are
+// skipped: useEditorCommands registers frame-deferred versions so the palette's
+// close doesn't steal the focus those commands take.
+for (const [id, handler] of Object.entries(actionHandlers)) {
+  if (!(id in EDITOR_NAV_COMMANDS) && !(id in EDITOR_EDIT_COMMANDS)) registerAction(id, handler)
+}
+
+function runMenuAction(action: MenuActionId): void {
+  if (isPaletteCommandAction(action)) {
+    commands.value.find((c) => c.id === action)?.action()
+    return
+  }
+  actionHandlers[action]?.()
 }
 
 function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
@@ -589,6 +661,7 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
     'view:chat': 'chat',
     'view:markdown': 'markdown',
     'view:git': 'git',
+    'view:history': 'history',
     'view:editor': 'editor',
     'view:preview': 'preview',
     'view:insights': 'insights',
@@ -605,8 +678,10 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
     kbds: item.kbds,
     icon,
     disabled:
-      item.disabled || (item.disabledWhen === 'noProject' ? !appStore.currentProject : false),
-    onSelect: () => actionHandlers[item.action]()
+      item.disabled ||
+      (item.disabledWhen === 'noProject' ? !appStore.currentProject : false) ||
+      (item.role ? isEditDisabled(item.role) : false),
+    onSelect: () => runMenuAction(item.action)
   }
 }
 

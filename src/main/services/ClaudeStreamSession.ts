@@ -5,7 +5,7 @@
 import { spawn, type ChildProcess } from 'child_process'
 import { streamParserService } from './StreamParserService'
 import { settingsService } from './SettingsService'
-import { resolveLoginShellPATH } from './shells'
+import { buildAgentSpawnEnv } from '../platform/environment'
 import { resolveAgentCwd } from '../util/resolveCwd'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpService } from './KleronMcpService'
@@ -13,6 +13,7 @@ import { getWorkspaceSteer } from './projectState'
 import { getAdapter } from '../../shared/adapters'
 import type { DelegatorAssertiveness } from '../../shared/settings/types'
 import { delegatorGuidance } from './delegate/delegatorGuidance'
+import { routingProfileSummaries, type RoutingProfileSummary } from '../../shared/delegate/route'
 import type { AgentImageBlock } from '@shared/agentImages'
 
 // ---------------------------------------------------------------------------
@@ -148,21 +149,6 @@ function makeTerminalId(conversationId: string): string {
   return `stream:${conversationId}`
 }
 
-function buildEnv(): Record<string, string> {
-  const env: Record<string, string> = {}
-  for (const [key, value] of Object.entries(process.env)) {
-    if (typeof value === 'string') env[key] = value
-  }
-  env.TERM = 'xterm-256color'
-  env.COLORTERM = env.COLORTERM || 'truecolor'
-  if (process.platform !== 'win32') {
-    const loginPATH = resolveLoginShellPATH()
-    env.PATH =
-      loginPATH || env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
-  }
-  return env
-}
-
 // ---------------------------------------------------------------------------
 // ClaudeStreamSessionService
 // ---------------------------------------------------------------------------
@@ -259,7 +245,8 @@ export class ClaudeStreamSessionService {
           steers.push(
             delegatorGuidance(level, {
               disabledNativeSubagentTool: 'Task',
-              routerEnabled: this.delegatorRouterEnabled()
+              routerEnabled: this.delegatorRouterEnabled(),
+              routingProfiles: this.delegatorRoutingProfiles()
             })
           )
         }
@@ -280,7 +267,7 @@ export class ClaudeStreamSessionService {
 
     const proc = spawn('claude', args, {
       cwd,
-      env: { ...buildEnv(), ...mcpEnv },
+      env: { ...buildAgentSpawnEnv(), ...mcpEnv },
       stdio: ['pipe', 'pipe', 'pipe']
     })
 
@@ -605,6 +592,18 @@ export class ClaudeStreamSessionService {
       return settingsService.get('agents.delegator.router.enabled') === true
     } catch {
       return false
+    }
+  }
+
+  /** The routing profiles the omit-`model` steer lists (empty when unreadable). */
+  private delegatorRoutingProfiles(): RoutingProfileSummary[] {
+    try {
+      return routingProfileSummaries(
+        settingsService.get('agents.delegator.router.profiles'),
+        settingsService.get('agents.delegator.router.activeProfile')
+      )
+    } catch {
+      return []
     }
   }
 

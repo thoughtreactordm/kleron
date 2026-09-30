@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isReactive } from 'vue'
 import { setupHarness, streamEvent, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
+import { useBackgroundTasksStore } from '../backgroundTasks'
+import type { BackgroundTask } from '@shared/streamEvents'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 
 // ---------------------------------------------------------------------------
@@ -173,5 +175,77 @@ describe('chat store — LRU conversation eviction (WS20-10)', () => {
     await flushFrame()
     expect(getMessagesCallsFor(h, 'c-live')).toBe(before)
     expect(chat.getMessagesFor('c-live').length).toBeGreaterThan(0)
+  })
+})
+
+describe('chat store — eviction frees subagent history (WS25-3)', () => {
+  let h: ApiMock
+  let chat: ReturnType<typeof useChatStore>
+  let bg: ReturnType<typeof useBackgroundTasksStore>
+
+  function subagentTask(id: string, status: BackgroundTask['status']): BackgroundTask {
+    return {
+      id,
+      label: id,
+      status,
+      startedAt: 1_000,
+      subagent: { role: 'Reviewer' }
+    } as BackgroundTask
+  }
+
+  function listSubagentCallsFor(id: string): number {
+    return (h.api.chatListSubagentRuns as ReturnType<typeof vi.fn>).mock.calls.filter(
+      (c) => c[0] === id
+    ).length
+  }
+
+  beforeEach(() => {
+    h = setupHarness()
+    chat = useChatStore()
+    bg = useBackgroundTasksStore()
+    bg.init()
+    initStdoutParser()
+    ;(h.api.chatListSubagentRuns as ReturnType<typeof vi.fn>).mockImplementation(
+      async (convId: string) =>
+        convId === 'c-done'
+          ? [{ taskId: 't-done', task: subagentTask('t-done', 'done'), steps: [] }]
+          : []
+    )
+  })
+
+  afterEach(() => {
+    destroyStdoutParser()
+    bg.destroy()
+  })
+
+  it('drops an evicted conversation with no running tasks and re-hydrates it on reopen', async () => {
+    await chat.switchConversation('c-done')
+    await flushFrame()
+    expect(bg.subagentsFor('c-done')).toHaveLength(1)
+
+    for (let i = 1; i <= 6; i++) await chat.switchConversation(`o${i}`)
+    await flushFrame()
+    expect(bg.subagentsFor('c-done')).toHaveLength(0)
+
+    await chat.switchConversation('c-done')
+    await flushFrame()
+    expect(listSubagentCallsFor('c-done')).toBe(2)
+    expect(bg.subagentsFor('c-done')).toHaveLength(1)
+  })
+
+  it('keeps the subagents of a conversation with a running task', async () => {
+    await chat.switchConversation('c-run')
+    h.emitParserEvent(
+      streamEvent('agent:task-started', streamTerminal('c-run'), {
+        backgroundTask: subagentTask('t-run', 'running')
+      })
+    )
+    await flushFrame()
+    expect(bg.countFor('c-run')).toBe(1)
+
+    for (let i = 1; i <= 6; i++) await chat.switchConversation(`o${i}`)
+    await flushFrame()
+    expect(bg.countFor('c-run')).toBe(1)
+    expect(bg.subagentsFor('c-run')).toHaveLength(1)
   })
 })

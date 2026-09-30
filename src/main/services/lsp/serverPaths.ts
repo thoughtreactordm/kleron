@@ -20,6 +20,7 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { resolveWindowsExecutable, resolvePosixExecutable } from '../../platform'
 
 /** How to run a bundled JS server: Electron's binary, in plain-Node mode. */
 export interface NodeRuntime {
@@ -133,13 +134,29 @@ export function executableCandidates(
   return candidates
 }
 
+/**
+ * Find `name` in `extraDirs`, then `PATH`, through the shared platform
+ * resolvers. `platform` picks the resolver (PATHEXT on win32, the execute
+ * bit on POSIX), but PATH is split and joined with the host's rules: the
+ * resolvers serve the running app, where host and target are the same.
+ * `executableCandidates` keeps the target-platform rules for callers that
+ * need to list paths for another platform.
+ */
 export function findExecutable(
   name: string,
   extraDirs: readonly string[] = [],
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform
 ): string | null {
-  return firstExisting(executableCandidates(name, extraDirs, env, platform))
+  const options = {
+    extraDirs: [...extraDirs],
+    pathEnv: env.PATH,
+    pathExt: env.PATHEXT,
+    noCache: true
+  }
+  return platform === 'win32'
+    ? resolveWindowsExecutable(name, options)
+    : resolvePosixExecutable(name, options)
 }
 
 /**

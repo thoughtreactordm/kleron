@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HNEPN5859MXRRQ8PV3EZH
 title: Context menu audit + Nuxt UI global fallback
-status: todo
+status: in-review
 priority: high
 labels:
   - renderer
@@ -10,9 +10,9 @@ labels:
 workstream: WS12
 workstreamId: WS12-1
 effort: medium
-order: 0
+order: 4
 created: '2026-06-16T15:44:10.453Z'
-updated: '2026-09-05T04:22:57.030Z'
+updated: '2026-09-28T20:15:04.045Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Audit plain-DOM surfaces for missing context menus; ship a renderer-side Nuxt UI global fallback (copy/cut/paste/select-all).
 

@@ -11,8 +11,19 @@
 // profile. This folds it into the current shape, keeping the user's intent
 // wherever the old value expressed one.
 
+import { DEFAULT_ROUTING_PROFILE_ID, normalizeRoutingProfile } from '../delegate/route'
 import { SETTINGS_METADATA } from './metadata'
 import { isStoredSecretValue } from './secrets'
+import type { RampSpec, ThemeOverrides } from '../theme'
+
+/** The pre-profile smart-routing keys, folded into the Default profile. */
+const LEGACY_ROUTER_KEYS = {
+  ladder: 'agents.delegator.router.ladder',
+  confidenceThreshold: 'agents.delegator.router.confidenceThreshold',
+  preferLocal: 'agents.delegator.router.preferLocal',
+  peerCap: 'agents.delegator.router.peerCap',
+  escalateOnFailure: 'agents.delegator.router.escalateOnFailure'
+} as const
 
 /** Keys the CodeMirror editor has no equivalent for. Dropped on first read. */
 const REMOVED_KEYS = [
@@ -33,6 +44,71 @@ const REMOVED_KEYS = [
   'editor.parameterHints',
   'editor.inlayHints'
 ] as const
+
+/**
+ * The appearance keys the theme token layer replaced, with the value each had
+ * by default. A value at its default carries no intent, so it migrates to
+ * nothing and the override map stays empty for a user who never customised.
+ */
+const LEGACY_THEME_DEFAULTS = {
+  'appearance.primaryColor': 'amber',
+  'appearance.secondaryColor': 'sky',
+  'appearance.neutralColor': 'stone',
+  'appearance.uiFont': '',
+  'appearance.uiFontScale': 1,
+  'appearance.uiRadius': 0.25,
+  'appearance.oledMode': false,
+  'appearance.dimMode': false
+} as const
+
+/**
+ * Kept on disk after migration instead of being swept as unrecognised.
+ *
+ * settings.json is shared by every build — branches, worktrees, the release —
+ * so a build without the token layer still reads these. Deleting them would
+ * reset that build's appearance the first time this one launched. Drop the
+ * exemption once no supported build predates the token layer.
+ */
+const PRESERVED_LEGACY_KEYS: ReadonlySet<string> = new Set(Object.keys(LEGACY_THEME_DEFAULTS))
+
+/** The body font the old `appearance.uiFont` override fell back to. */
+const LEGACY_FONT_FALLBACK = '"Nunito Sans Variable", sans-serif'
+
+/**
+ * Fold the pre-token-layer appearance picks into `theme.overrides` and
+ * `theme.darkSurface`. Palette names become palette ramp specs; the font,
+ * scale and radius become literal token values in the units the tokens use.
+ */
+function legacyThemeOverrides(raw: Record<string, unknown>): ThemeOverrides {
+  const overrides: Record<string, string | RampSpec> = {}
+  const changed = (key: keyof typeof LEGACY_THEME_DEFAULTS): unknown => {
+    const value = raw[key]
+    return value !== undefined && value !== LEGACY_THEME_DEFAULTS[key] ? value : undefined
+  }
+
+  const ramps = {
+    'color.primary': changed('appearance.primaryColor'),
+    'color.secondary': changed('appearance.secondaryColor'),
+    'color.neutral': changed('appearance.neutralColor')
+  }
+  for (const [id, palette] of Object.entries(ramps)) {
+    if (typeof palette === 'string') overrides[id] = { mode: 'palette', palette }
+  }
+
+  const font = changed('appearance.uiFont')
+  if (typeof font === 'string' && font.trim()) {
+    // The old override set the root font, so it reached headings too.
+    const family = `${font.trim()}, ${LEGACY_FONT_FALLBACK}`
+    overrides['type.body.family'] = family
+    overrides['type.heading.family'] = family
+  }
+  const scale = changed('appearance.uiFontScale')
+  if (typeof scale === 'number' && scale > 0) overrides['type.baseSize'] = `${scale}rem`
+  const radius = changed('appearance.uiRadius')
+  if (typeof radius === 'number' && radius >= 0) overrides['shape.radius'] = `${radius}rem`
+
+  return overrides
+}
 
 /**
  * Rewrite a stored value that no longer matches its key's type, keeping the
@@ -128,6 +204,42 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
+  // Smart routing profiles: the single ladder and its knobs became the Default
+  // profile. The legacy keys are then dropped by the unrecognised-key sweep.
+  const legacyRouter = Object.entries(LEGACY_ROUTER_KEYS).filter(([, key]) => key in raw)
+  if (legacyRouter.length && raw['agents.delegator.router.profiles'] === undefined) {
+    const legacy = Object.fromEntries(legacyRouter.map(([field, key]) => [field, raw[key]]))
+    raw['agents.delegator.router.profiles'] = {
+      [DEFAULT_ROUTING_PROFILE_ID]: normalizeRoutingProfile(
+        { ...legacy, name: 'Default' },
+        'Default'
+      )
+    }
+    changed = true
+  }
+
+  // The theme token layer: the eight appearance keys became one override map
+  // and a dark-surface choice. Only when the new keys are absent, so a user who
+  // has since authored a theme does not have it replaced by stale picks.
+  const hasLegacyTheme = Object.keys(LEGACY_THEME_DEFAULTS).some((key) => key in raw)
+  if (hasLegacyTheme && raw['theme.overrides'] === undefined) {
+    raw['theme.overrides'] = legacyThemeOverrides(raw)
+    changed = true
+  }
+  if (hasLegacyTheme && raw['theme.darkSurface'] === undefined) {
+    // Dim won over OLED when both were on.
+    const surface =
+      raw['appearance.dimMode'] === true
+        ? 'dim'
+        : raw['appearance.oledMode'] === true
+          ? 'oled'
+          : undefined
+    if (surface) {
+      raw['theme.darkSurface'] = surface
+      changed = true
+    }
+  }
+
   for (const key of REMOVED_KEYS) {
     if (key in raw) {
       delete raw[key]
@@ -149,6 +261,7 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
   // worktrees), so an older build must not wipe an API key a newer one saved.
   for (const key of Object.keys(raw)) {
     if (isStoredSecretValue(raw[key])) continue
+    if (PRESERVED_LEGACY_KEYS.has(key)) continue
     if (!SETTINGS_METADATA.some((m) => m.key === key)) {
       delete raw[key]
       changed = true

@@ -6,6 +6,12 @@ export type ColorResolver = (refs: GitRef[], tipHash: string) => string
 /**
  * Assign each commit to a lane and emit edge info. Commits must be in topo
  * order, newest-first (i.e. the order returned by `git log --topo-order`).
+ *
+ * The output is row-local, like `git log --graph`: `parentLanes[i]` is the
+ * lane parent `i` occupies in the NEXT row, not the parent's own row, and
+ * `passThroughLanes` are the lines crossing this row top-to-bottom. A renderer
+ * draws each row's edges into the next row only; a parent further down is
+ * reached by its lane's pass-throughs, never by one long edge.
  */
 export function computeLanes(
   commits: RawGraphCommit[],
@@ -47,6 +53,13 @@ export function computeLanes(
     // Free this commit's slot — a first-parent may reclaim it below.
     activeLanes[lane] = null
 
+    // Every other line arriving from above continues below — including one a
+    // parent edge collapses into, which still needs its segment through here.
+    const passThroughLanes: number[] = []
+    for (let idx = 0; idx < activeLanes.length; idx++) {
+      if (activeLanes[idx] !== null) passThroughLanes.push(idx)
+    }
+
     const parentLanes: number[] = []
     for (let p = 0; p < commit.parents.length; p++) {
       const parent = commit.parents[p]
@@ -78,13 +91,6 @@ export function computeLanes(
       }
     }
 
-    const passThroughLanes: number[] = []
-    for (let idx = 0; idx < activeLanes.length; idx++) {
-      if (activeLanes[idx] !== null && idx !== lane && !parentLanes.includes(idx)) {
-        passThroughLanes.push(idx)
-      }
-    }
-
     result.push({
       ...commit,
       lane,
@@ -103,4 +109,55 @@ export function computeLanes(
   }
 
   return result
+}
+
+/** Lanes the graph needs to be wide enough for. */
+export function laneCount(rows: LaidOutCommit[]): number {
+  let max = 0
+  for (const c of rows) {
+    max = Math.max(max, c.lane + 1)
+    for (const k of c.parentLanes) max = Math.max(max, k + 1)
+    for (const k of c.passThroughLanes) max = Math.max(max, k + 1)
+  }
+  return max
+}
+
+/** One stroke from a row's centre to the next row's centre. */
+export interface GraphSegment {
+  row: number
+  fromLane: number
+  toLane: number
+  color: string
+}
+
+/**
+ * The strokes a renderer draws for `rows` — every one spans exactly one row, so
+ * no line can cut across the rows between a commit and a distant parent. The
+ * last row's strokes run off the bottom toward parents outside the window.
+ *
+ * Colour follows the branch a line belongs to: a first-parent edge is the
+ * child's branch, a merge edge is the merged branch, and a pass-through keeps
+ * the colour of the edge that opened its lane — which is the colour of the dot
+ * the lane ends at.
+ */
+export function graphSegments(rows: LaidOutCommit[]): GraphSegment[] {
+  const colorOf = new Map(rows.map((c) => [c.hash, c.color]))
+  const laneColors = new Map<number, string>()
+  const segments: GraphSegment[] = []
+
+  rows.forEach((c, row) => {
+    laneColors.delete(c.lane)
+    for (const lane of c.passThroughLanes) {
+      segments.push({ row, fromLane: lane, toLane: lane, color: laneColors.get(lane) ?? c.color })
+    }
+    c.parents.forEach((parent, i) => {
+      const lane = c.parentLanes[i]
+      const color = i === 0 ? c.color : (colorOf.get(parent) ?? c.color)
+      segments.push({ row, fromLane: c.lane, toLane: lane, color })
+      // A lane the parent already travels down keeps its colour.
+      if (!laneColors.has(lane)) laneColors.set(lane, color)
+    })
+  })
+
+  return segments
 }

@@ -216,6 +216,7 @@ import { useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
+import { kanbanPriorityColor, kanbanPriorityIcon } from '@renderer/utils/kanbanMeta'
 import KanbanCardPopover from './KanbanCardPopover.vue'
 import LazyTooltip from '@renderer/components/shared/LazyTooltip.vue'
 
@@ -330,23 +331,8 @@ const cardUi = computed(() => ({
   footer: 'p-0!'
 }))
 
-const PRIORITY_ICONS: Record<string, string> = {
-  low: 'i-lucide-chevron-down',
-  medium: 'i-lucide-equal',
-  high: 'i-lucide-chevron-up',
-  urgent: 'i-lucide-chevrons-up'
-}
-
-// A deliberate low→urgent color ramp; `none` falls back to the dimmed token.
-const PRIORITY_COLORS: Record<string, string> = {
-  low: 'text-green-500',
-  medium: 'text-yellow-500',
-  high: 'text-orange-500',
-  urgent: 'text-red-500'
-}
-
-const priorityIcon = computed(() => PRIORITY_ICONS[props.card.priority] ?? '')
-const priorityColor = computed(() => PRIORITY_COLORS[props.card.priority] ?? 'text-dimmed')
+const priorityIcon = computed(() => kanbanPriorityIcon(props.card.priority))
+const priorityColor = computed(() => kanbanPriorityColor(props.card.priority))
 const priorityLabel = computed(
   () => props.card.priority.charAt(0).toUpperCase() + props.card.priority.slice(1)
 )

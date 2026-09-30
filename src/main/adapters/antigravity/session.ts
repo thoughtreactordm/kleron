@@ -22,7 +22,14 @@ import { settingsService } from '../../services/SettingsService'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { broadcast } from '../../services/windowBroadcast'
 import { kleronMcpService } from '../../services/KleronMcpService'
-import { kleronMcpInteractionBroker } from '../../services/KleronMcpInteractionBroker'
+import {
+  InteractionBusyError,
+  kleronMcpInteractionBroker
+} from '../../services/KleronMcpInteractionBroker'
+import {
+  interactionTimeoutMinutes,
+  requestKleronDecision
+} from '../../services/requestKleronDecision'
 import type {
   ClaudePermissionMode,
   PermissionDecision,
@@ -33,17 +40,20 @@ import { AntigravityServerManager } from './AntigravityServerManager'
 import { AntigravityCascadeClient, type CascadeInteractionMode } from './AntigravityCascadeClient'
 import {
   AntigravityCascadeProtocol,
+  delay,
+  isTerminalStepStatus,
   type CascadeInteractionHandler,
   type CascadeProtocolEvent
 } from './AntigravityCascadeProtocol'
-import { buildEditSnapshotFromCascadeToolResult } from './cascadeEditSnapshots'
+import { CASCADE_FILE_EDIT_TOOLS, cascadePathArgs } from './cascadeEditSnapshots'
 import { buildAntigravitySystemPrompt, loadProjectRules } from './cascadeSystemPrompt'
 import { applyAntigravityServerConfig } from './serverConfig'
 import { DEFAULT_GEMINI_MODEL_KEY } from './models'
 import type { McpEndpointInput } from './cascadeMcpConfig'
 import type { DelegatorAssertiveness } from '../../../shared/settings/types'
+import { routingProfileSummaries, type RoutingProfileSummary } from '../../../shared/delegate/route'
 import { getAdapter } from '../../../shared/adapters'
-import { gatedKleronToolNames, kleronToolGateInput } from '../http-agentic/tools/kleronTools'
+import { gatedKleronToolNames, kleronToolGateInput } from '../../kleron-tools'
 
 /** Sent once per session before the first real turn; stays in the cascade's history. */
 const MCP_WARMUP_TEXT =
@@ -53,8 +63,6 @@ const MCP_WARMUP_HANDSHAKE_TIMEOUT_MS = 3000
 /** Upper bound on waiting for the cancelled warm-up input to be processed. */
 const MCP_WARMUP_SETTLE_TIMEOUT_MS = 3000
 const MCP_WARMUP_SETTLE_POLL_MS = 100
-/** Step statuses that mean the server is still working on a step. */
-const IN_FLIGHT_STATUS = /RUNNING|PENDING|GENERATING|WAITING/
 
 interface AntigravitySessionEntry {
   conversationId: string
@@ -161,22 +169,9 @@ function makeTerminalId(conversationId: string): string {
   return `stream:${conversationId}`
 }
 
-/** Resolves early on abort so a send or stop while parked is not held up by the poll interval. */
-function delay(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const done = (): void => {
-      clearTimeout(timer)
-      signal.removeEventListener('abort', done)
-      resolve()
-    }
-    const timer = setTimeout(done, ms)
-    signal.addEventListener('abort', done, { once: true })
-  })
-}
-
 /** Short one-line summary for the narrated tool-use card. */
 function describeToolCall(toolName: string, args: Record<string, unknown>): string {
-  const path = args.path ?? args.file_path ?? args.AbsolutePath
+  const path = cascadePathArgs(args)[0]
   if (typeof path === 'string') return `${toolName}: ${path}`
   if (typeof args.command === 'string') {
     const cmd = args.command
@@ -185,8 +180,6 @@ function describeToolCall(toolName: string, args: Record<string, unknown>): stri
   return toolName
 }
 
-/** Cascade tool names that write file content — narrated as file-edit cards. */
-const FILE_EDIT_TOOL_NAMES = new Set(['write_to_file', 'replace_file_content'])
 /** Cascade tool names that run a shell command — narrated as shell-cmd cards. */
 const SHELL_CMD_TOOL_NAMES = new Set(['run_command'])
 
@@ -218,7 +211,7 @@ function extractAnnouncedSubagentSpecs(
 }
 
 function eventTypeFor(toolName: string): StreamEvent['type'] {
-  if (FILE_EDIT_TOOL_NAMES.has(toolName)) return 'agent:file-edit'
+  if (CASCADE_FILE_EDIT_TOOLS.has(toolName)) return 'agent:file-edit'
   if (SHELL_CMD_TOOL_NAMES.has(toolName)) return 'agent:shell-cmd'
   return 'agent:tool-use'
 }
@@ -298,16 +291,6 @@ export class AntigravitySession {
     }
   }
 
-  /** Same setting `KleronMcpService` uses for its own blocking interactions —
-   *  one user-facing "how long may a permission card wait" knob for both. */
-  private interactionTimeoutMinutes(): number {
-    try {
-      return settingsService.get('agents.mcp.interactionTimeoutMinutes')
-    } catch {
-      return 30
-    }
-  }
-
   private idleTimeoutMinutes(): number {
     try {
       return settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
@@ -343,6 +326,19 @@ export class AntigravitySession {
       return settingsService.get('agents.delegator.router.enabled') === true
     } catch {
       return false
+    }
+  }
+
+  /** The routing profiles the omit-`model` steer lists. Mirrors
+   *  ClaudeStreamSessionService.delegatorRoutingProfiles(). */
+  private delegatorRoutingProfiles(): RoutingProfileSummary[] {
+    try {
+      return routingProfileSummaries(
+        settingsService.get('agents.delegator.router.profiles'),
+        settingsService.get('agents.delegator.router.activeProfile')
+      )
+    } catch {
+      return []
     }
   }
 
@@ -458,6 +454,7 @@ export class AntigravitySession {
       delegatorEnabled: this.delegatorEnabled(),
       delegatorAssertiveness: this.delegatorAssertiveness(),
       delegatorRouterEnabled: this.delegatorRouterEnabled(),
+      delegatorRoutingProfiles: this.delegatorRoutingProfiles(),
       mcpServerName: entry.mcpServerName,
       kleronToolNames: entry.mcpServerName ? this.advertisedKleronToolNames() : undefined
     })
@@ -486,8 +483,7 @@ export class AntigravitySession {
    * PROTOCOL.md's interaction-modes section) by reusing the Kleron MCP
    * broker's blocking-interaction flow: the same `agent:permission-request`
    * card / `claudeStream:respondToPermission` round trip every other gated
-   * tool call in Kleron already uses (mirrors
-   * `HttpAgenticSession.requestDecision()`). [LIVE]: confirmed against a
+   * tool call in Kleron already uses (`requestKleronDecision`). [LIVE]: confirmed against a
    * real server 2026-09-16 for both allow and deny.
    *
    * Any other `requestedInteraction` kind (askQuestion, filePermission, mcp,
@@ -516,41 +512,22 @@ export class AntigravitySession {
       const toolInput =
         announced?.args ?? ((req.step.generic?.args ?? {}) as Record<string, unknown>)
 
-      const requestId = kleronMcpInteractionBroker.nextRequestId()
-      let pending: Promise<PermissionDecision>
-      try {
-        pending = kleronMcpInteractionBroker.wait({
-          requestId,
-          conversationId: entry.conversationId,
-          // No real MCP session token backs this interaction (it answers a
-          // native Cascade tool call, not a Kleron MCP one) -- the
-          // conversationId is what cancellation keys on either way.
-          sessionToken: entry.mcpSessionToken ?? entry.conversationId,
-          toolName,
-          timeoutMinutes: this.interactionTimeoutMinutes()
-        })
-      } catch {
-        // Conversation already has a live interaction (e.g. a Kleron MCP
-        // tool's own question card) -- decline rather than stack a second one.
-        slog('interaction-busy', entry.conversationId, { toolName })
-        return null
-      }
-
-      this.emit(entry, {
-        type: 'agent:permission-request',
-        message: describeToolCall(toolName, toolInput),
-        permission: { requestId, toolName, toolInput }
-      })
-
       let decision: PermissionDecision
       try {
-        decision = await pending
-      } catch (err) {
-        broadcast('kleronMcp:interaction-cancelled', {
+        decision = await requestKleronDecision({
           conversationId: entry.conversationId,
-          requestId
+          // Answers a native Cascade tool call, not a Kleron MCP one; the
+          // session's bridge token (when issued) still scopes its revocation.
+          sessionToken: entry.mcpSessionToken,
+          emit: (partial) => this.emit(entry, partial),
+          request: { toolName, toolInput, message: describeToolCall(toolName, toolInput) }
         })
-        slog('interaction-failed', entry.conversationId, { toolName, error: String(err) })
+      } catch (err) {
+        // Busy: the conversation already has a live interaction (e.g. a Kleron
+        // MCP tool's own question card) -- decline rather than stack a second.
+        const event =
+          err instanceof InteractionBusyError ? 'interaction-busy' : 'interaction-failed'
+        slog(event, entry.conversationId, { toolName, error: String(err) })
         return null
       }
       // A human may have taken minutes; the turn may be gone by now.
@@ -792,7 +769,20 @@ export class AntigravitySession {
       // is recorded (seen live 2026-09-25: the user's send 10 ms after the
       // cancel got an HTTP 500). Wait until the warm-up's steps exist and none
       // is still in flight.
-      const settled = await this.waitForWarmupSettled(params.cascadeId, warmupStart, signal)
+      const { settled, cursor } = await this.waitForWarmupSettled(
+        params.cascadeId,
+        warmupStart,
+        signal
+      )
+      // Keep a trajectoryId an earlier leg recorded: the warm-up can run on a
+      // later turn (the first with MCP tools), and a resume leg needs the id.
+      const prior = entry.trajectoryCursor
+      this.rememberTrajectory(
+        entry,
+        params.cascadeId,
+        { cursor },
+        prior?.cascadeId === params.cascadeId ? prior.trajectoryId : undefined
+      )
       slog('warmup-done', entry.conversationId, { ms: Date.now() - startedAt, handshake, settled })
     } catch (err) {
       if (signal.aborted) return
@@ -809,8 +799,9 @@ export class AntigravitySession {
     cascadeId: string,
     fromIndex: number,
     signal: AbortSignal
-  ): Promise<boolean> {
+  ): Promise<{ settled: boolean; cursor: number }> {
     const deadline = Date.now() + MCP_WARMUP_SETTLE_TIMEOUT_MS
+    let observedCursor = fromIndex
     while (!signal.aborted) {
       const { steps = [] } = await this.cascadeClient.getCascadeTrajectorySteps(
         cascadeId,
@@ -818,13 +809,14 @@ export class AntigravitySession {
         undefined,
         signal
       )
-      if (steps.length > 0 && steps.every((s) => !IN_FLIGHT_STATUS.test(String(s.status ?? '')))) {
-        return true
+      observedCursor = fromIndex + steps.length
+      if (steps.length > 0 && steps.every((s) => isTerminalStepStatus(s.status))) {
+        return { settled: true, cursor: observedCursor }
       }
-      if (Date.now() >= deadline) return false
-      await new Promise((resolve) => setTimeout(resolve, MCP_WARMUP_SETTLE_POLL_MS))
+      if (Date.now() >= deadline) return { settled: false, cursor: observedCursor }
+      await delay(MCP_WARMUP_SETTLE_POLL_MS, signal)
     }
-    return false
+    return { settled: false, cursor: observedCursor }
   }
 
   /**
@@ -890,7 +882,7 @@ export class AntigravitySession {
       // as the broker's own wait() timeout, not the short probe placeholder.
       // Add a 30s buffer so the server-side timeout does not race Kleron's broker.
       userInteractionTimeoutSeconds:
-        interactionMode === 'ask' ? this.interactionTimeoutMinutes() * 60 + 30 : undefined,
+        interactionMode === 'ask' ? interactionTimeoutMinutes() * 60 + 30 : undefined,
       timeoutMs: this.turnTimeoutMs(),
       abortSignal: signal
     }
@@ -1138,9 +1130,11 @@ export class AntigravitySession {
       if (!pending) {
         slog('tool-result-unannounced', entry.conversationId, { callId: ev.id, toolName: ev.name })
       }
-      const snapshot = buildEditSnapshotFromCascadeToolResult(ev.name, ev.result)
-      if (snapshot) {
-        slog('edit-snapshot', entry.conversationId, { path: snapshot.path })
+      if (CASCADE_FILE_EDIT_TOOLS.has(ev.name)) {
+        const path = cascadePathArgs(pending?.args)[0]
+        if (path) {
+          slog('edit-snapshot', entry.conversationId, { path })
+        }
       }
       this.emit(entry, {
         type: 'agent:tool-result',

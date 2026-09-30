@@ -4,7 +4,8 @@
 
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist'
-import { DEFAULT_ROUTER_CONFIDENCE_THRESHOLD } from '../delegate/route'
+import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/route'
+import { DEFAULT_THEME_ID } from '../theme/themes'
 import type { SettingsSchema } from './types'
 
 /**
@@ -12,7 +13,7 @@ import type { SettingsSchema } from './types'
  * The View menu's Zoom In / Out / Reset step through this ladder so keyboard
  * zoom and the settings dropdown always agree.
  */
-export const UI_SCALE_STEPS: readonly number[] = [0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.5]
+export const UI_SCALE_STEPS: readonly number[] = [0.7, 0.8, 0.9, 1.0, 1.05, 1.1, 1.2, 1.3, 1.5]
 
 /** Next ladder stop above / below `current`; clamps at the ends. */
 export function stepUiScale(current: number, direction: 'in' | 'out'): number {
@@ -29,7 +30,6 @@ export function stepUiScale(current: number, direction: 'in' | 'out'): number {
 export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Startup
   'startup.reopenLastProject': true,
-  'startup.openAgents': false,
 
   // Onboarding
   'onboarding.completed': false,
@@ -39,7 +39,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'general.skipDeleteConfirm': false,
   'general.confirmBeforeCheckout': true,
   'general.minimalTopMenu': false,
-  'workspace.restoreLast': true,
 
   // Diagnostics
   'diagnostics.mode': 'auto',
@@ -96,35 +95,23 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'terminal.cursorStyle': 'block',
   'terminal.scrollback': 5000,
   'terminal.copyOnSelect': false,
-  'terminal.rightClickPaste': true,
+  'terminal.rightClickPaste': false,
   'terminal.shiftEnterNewline': true,
   'terminal.padding': 4,
   'terminal.defaultCwd': 'activeRepo',
 
   // Appearance
   'appearance.colorMode': 'dark',
-  'appearance.primaryColor': 'amber',
-  'appearance.secondaryColor': 'sky',
-  'appearance.neutralColor': 'stone',
-  'appearance.uiFont': '',
-  'appearance.oledMode': false,
-  'appearance.dimMode': false,
+  'theme.name': DEFAULT_THEME_ID,
+  'theme.darkSurface': 'default',
+  'theme.overrides': {},
   'appearance.terminalAnsiPalette': 'default',
   'appearance.uiScale': 1.0, // one of UI_SCALE_STEPS
-  'appearance.uiFontScale': 1,
-  'appearance.uiRadius': 0.25,
-
-  // Version Control
-  'git.history.maxCommits': 200,
-  'git.history.scope': 'all',
-  'git.history.showRemoteRefs': true,
 
   // Explorer
   'explorer.hideIgnoredFiles': false,
 
   // Preview
-  'preview.configs': [{ name: 'Dev Server', command: 'npm run dev' }],
-  'preview.activeConfig': 'Dev Server',
   'preview.captureScreenshots': false,
   'preview.autoStartOnProjectOpen': false,
   'preview.defaultCwd': 'activeRepo',
@@ -133,20 +120,14 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Context Cards
   'contextCards.maxPinned': 5,
   'contextCards.autoDismissOnSend': true,
-  'contextCards.defaultPreviewExpanded': false,
-
-  // Panel Defaults
-  'panels.defaultVisible.explorer': true,
-  'panels.defaultVisible.terminal': true,
-  'panels.defaultVisible.agents': false,
-  'panels.defaultVisible.git': false,
-  'panels.defaultVisible.editor': false,
-  'panels.defaultVisible.markdown': false,
-  'panels.defaultVisible.preview': false,
 
   // Media Panel (rich controls — WS9-8)
   'media.waveformResolution': 96,
   'media.defaultPlaybackSpeed': 1,
+
+  // History Panel (commit graph — WS19-17)
+  'git.history.scope': 'all',
+  'git.history.maxCommits': 500,
 
   // Shortcuts
   shortcuts: {},
@@ -156,7 +137,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'layout.defaultMode': 'chat' as const,
   'layout.customLayouts': {} as Record<string, object>,
   'layout.editorCustomLayouts': {} as Record<string, object>,
-  'layout.rememberPerProject': true,
   'layout.popoutBounds': {} as Record<
     string,
     { x: number; y: number; width: number; height: number }
@@ -165,9 +145,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Chat
   'chat.defaultModel': 'claude-sonnet',
   'chat.defaultCwd': 'activeRepo',
-  'chat.showThinkingBlocks': true,
   'chat.giphyApiKey': '',
   'chat.freshMode': false,
+  'chat.hud.providerUsage': true,
   'chat.maxConversations': 50,
   'chat.messageWindowSize': 50,
   'chat.warnOnAgentSwitch': true,
@@ -193,7 +173,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.speech.tts.provider': 'piper',
   'chat.speech.tts.voice': '',
   'chat.speech.tts.rate': 1.0,
-  'chat.speech.tts.autoSpeak': false,
   'chat.speech.stt.enabled': false,
   'chat.speech.stt.provider': 'whisper',
   'chat.speech.stt.language': 'auto',
@@ -216,11 +195,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.delegator.allowBash': false,
   'agents.delegator.commandAllowlist': [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST],
   'agents.delegator.router.enabled': false,
-  'agents.delegator.router.ladder': { local: [], cheap: [], standard: [], strong: [] },
-  'agents.delegator.router.confidenceThreshold': DEFAULT_ROUTER_CONFIDENCE_THRESHOLD,
-  'agents.delegator.router.preferLocal': true,
-  'agents.delegator.router.peerCap': true,
-  'agents.delegator.router.escalateOnFailure': true,
+  'agents.delegator.router.profiles': defaultRoutingProfiles(),
+  'agents.delegator.router.activeProfile': DEFAULT_ROUTING_PROFILE_ID,
   'agents.delegator.router.sessionBudgetUsd': 0,
   'agents.delegator.router.dailyBudgetUsd': 0,
   'agents.delegator.router.exposePreviewTool': false,

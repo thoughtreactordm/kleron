@@ -1,0 +1,217 @@
+/*
+ * The bridge: Kleron tokens in, Tailwind and Nuxt UI variables out.
+ *
+ * This file is why a theme swap touches zero component code. Components render
+ * against Nuxt UI's semantic classes — `text-highlighted`, `bg-elevated`,
+ * `border-default` — and Tailwind's utilities. Neither knows a colour.
+ * Assigning the variables those classes resolve to, from the token layer, is
+ * what makes the whole surface themeable without an edit.
+ *
+ * Nothing here declares a value. Every right-hand side is a `--kleron-*`
+ * custom property that `applyTheme.ts` writes at runtime, so there is exactly
+ * one place a colour can enter the app.
+ *
+ * The variable block is deliberately unlayered: Nuxt UI declares its own
+ * `--ui-*` defaults inside `@layer theme`, and an unlayered declaration beats
+ * any layered one regardless of order or specificity. The element rules at the
+ * bottom are the opposite case and sit in `@layer base`, so a component's own
+ * `font-bold` or `font-mono` utility still wins over the role default.
+ */
+
+:root {
+  /*
+   * The ramps Nuxt UI's semantic variables are built from. Its generated CSS
+   * declares `--color-primary-500: var(--ui-color-primary-500)` under
+   * `@theme default inline`, so `bg-primary-500` compiles to a live variable
+   * reference and these stay switchable at runtime.
+   */
+  --ui-color-primary-50: var(--kleron-color-primary-50);
+  --ui-color-primary-100: var(--kleron-color-primary-100);
+  --ui-color-primary-200: var(--kleron-color-primary-200);
+  --ui-color-primary-300: var(--kleron-color-primary-300);
+  --ui-color-primary-400: var(--kleron-color-primary-400);
+  --ui-color-primary-500: var(--kleron-color-primary-500);
+  --ui-color-primary-600: var(--kleron-color-primary-600);
+  --ui-color-primary-700: var(--kleron-color-primary-700);
+  --ui-color-primary-800: var(--kleron-color-primary-800);
+  --ui-color-primary-900: var(--kleron-color-primary-900);
+  --ui-color-primary-950: var(--kleron-color-primary-950);
+
+  --ui-color-secondary-50: var(--kleron-color-secondary-50);
+  --ui-color-secondary-100: var(--kleron-color-secondary-100);
+  --ui-color-secondary-200: var(--kleron-color-secondary-200);
+  --ui-color-secondary-300: var(--kleron-color-secondary-300);
+  --ui-color-secondary-400: var(--kleron-color-secondary-400);
+  --ui-color-secondary-500: var(--kleron-color-secondary-500);
+  --ui-color-secondary-600: var(--kleron-color-secondary-600);
+  --ui-color-secondary-700: var(--kleron-color-secondary-700);
+  --ui-color-secondary-800: var(--kleron-color-secondary-800);
+  --ui-color-secondary-900: var(--kleron-color-secondary-900);
+  --ui-color-secondary-950: var(--kleron-color-secondary-950);
+
+  --ui-color-success-50: var(--kleron-color-success-50);
+  --ui-color-success-100: var(--kleron-color-success-100);
+  --ui-color-success-200: var(--kleron-color-success-200);
+  --ui-color-success-300: var(--kleron-color-success-300);
+  --ui-color-success-400: var(--kleron-color-success-400);
+  --ui-color-success-500: var(--kleron-color-success-500);
+  --ui-color-success-600: var(--kleron-color-success-600);
+  --ui-color-success-700: var(--kleron-color-success-700);
+  --ui-color-success-800: var(--kleron-color-success-800);
+  --ui-color-success-900: var(--kleron-color-success-900);
+  --ui-color-success-950: var(--kleron-color-success-950);
+
+  --ui-color-info-50: var(--kleron-color-info-50);
+  --ui-color-info-100: var(--kleron-color-info-100);
+  --ui-color-info-200: var(--kleron-color-info-200);
+  --ui-color-info-300: var(--kleron-color-info-300);
+  --ui-color-info-400: var(--kleron-color-info-400);
+  --ui-color-info-500: var(--kleron-color-info-500);
+  --ui-color-info-600: var(--kleron-color-info-600);
+  --ui-color-info-700: var(--kleron-color-info-700);
+  --ui-color-info-800: var(--kleron-color-info-800);
+  --ui-color-info-900: var(--kleron-color-info-900);
+  --ui-color-info-950: var(--kleron-color-info-950);
+
+  --ui-color-warning-50: var(--kleron-color-warning-50);
+  --ui-color-warning-100: var(--kleron-color-warning-100);
+  --ui-color-warning-200: var(--kleron-color-warning-200);
+  --ui-color-warning-300: var(--kleron-color-warning-300);
+  --ui-color-warning-400: var(--kleron-color-warning-400);
+  --ui-color-warning-500: var(--kleron-color-warning-500);
+  --ui-color-warning-600: var(--kleron-color-warning-600);
+  --ui-color-warning-700: var(--kleron-color-warning-700);
+  --ui-color-warning-800: var(--kleron-color-warning-800);
+  --ui-color-warning-900: var(--kleron-color-warning-900);
+  --ui-color-warning-950: var(--kleron-color-warning-950);
+
+  --ui-color-error-50: var(--kleron-color-error-50);
+  --ui-color-error-100: var(--kleron-color-error-100);
+  --ui-color-error-200: var(--kleron-color-error-200);
+  --ui-color-error-300: var(--kleron-color-error-300);
+  --ui-color-error-400: var(--kleron-color-error-400);
+  --ui-color-error-500: var(--kleron-color-error-500);
+  --ui-color-error-600: var(--kleron-color-error-600);
+  --ui-color-error-700: var(--kleron-color-error-700);
+  --ui-color-error-800: var(--kleron-color-error-800);
+  --ui-color-error-900: var(--kleron-color-error-900);
+  --ui-color-error-950: var(--kleron-color-error-950);
+
+  --ui-color-neutral-50: var(--kleron-color-neutral-50);
+  --ui-color-neutral-100: var(--kleron-color-neutral-100);
+  --ui-color-neutral-200: var(--kleron-color-neutral-200);
+  --ui-color-neutral-300: var(--kleron-color-neutral-300);
+  --ui-color-neutral-400: var(--kleron-color-neutral-400);
+  --ui-color-neutral-500: var(--kleron-color-neutral-500);
+  --ui-color-neutral-600: var(--kleron-color-neutral-600);
+  --ui-color-neutral-700: var(--kleron-color-neutral-700);
+  --ui-color-neutral-800: var(--kleron-color-neutral-800);
+  --ui-color-neutral-900: var(--kleron-color-neutral-900);
+  --ui-color-neutral-950: var(--kleron-color-neutral-950);
+
+  /* The single accent per role — what `text-primary` and `bg-primary` show. */
+  --ui-primary: var(--kleron-accent-primary);
+  --ui-secondary: var(--kleron-accent-secondary);
+  --ui-success: var(--kleron-accent-success);
+  --ui-info: var(--kleron-accent-info);
+  --ui-warning: var(--kleron-accent-warning);
+  --ui-error: var(--kleron-accent-error);
+  --ui-neutral: var(--kleron-color-neutral-500);
+
+  /* Surfaces, text weights and borders. */
+  --ui-bg: var(--kleron-surface-base);
+  --ui-bg-muted: var(--kleron-surface-muted);
+  --ui-bg-elevated: var(--kleron-surface-elevated);
+  --ui-bg-accented: var(--kleron-surface-accented);
+  --ui-bg-inverted: var(--kleron-surface-inverted);
+
+  --ui-text-dimmed: var(--kleron-text-dimmed);
+  --ui-text-muted: var(--kleron-text-muted);
+  --ui-text-toned: var(--kleron-text-toned);
+  --ui-text: var(--kleron-text-base);
+  --ui-text-highlighted: var(--kleron-text-highlighted);
+  --ui-text-inverted: var(--kleron-text-inverted);
+
+  --ui-border: var(--kleron-border-base);
+  --ui-border-muted: var(--kleron-border-muted);
+  --ui-border-accented: var(--kleron-border-accented);
+  --ui-border-inverted: var(--kleron-border-inverted);
+
+  /*
+   * Shape. `rounded-lg` compiles to `var(--radius-lg)`, so redefining the
+   * ladder from one base re-shapes every rounded thing in the app. The
+   * multipliers are Tailwind's own ratios against its 0.25rem `--radius-sm`.
+   */
+  --ui-radius: var(--kleron-shape-radius);
+  --radius-xs: calc(var(--kleron-shape-radius) * 0.5);
+  --radius-sm: var(--kleron-shape-radius);
+  --radius-md: calc(var(--kleron-shape-radius) * 1.5);
+  --radius-lg: calc(var(--kleron-shape-radius) * 2);
+  --radius-xl: calc(var(--kleron-shape-radius) * 3);
+  --radius-2xl: calc(var(--kleron-shape-radius) * 4);
+  --radius-3xl: calc(var(--kleron-shape-radius) * 6);
+  --radius-4xl: calc(var(--kleron-shape-radius) * 8);
+
+  /*
+   * Type scale, on Tailwind's ratios against its 1rem `--text-base`. Tailwind's
+   * `--text-*--line-height` values are unitless ratios, so line height follows
+   * the size without being restated here.
+   */
+  --text-xs: calc(var(--kleron-type-base-size) * 0.75);
+  --text-sm: calc(var(--kleron-type-base-size) * 0.875);
+  --text-base: var(--kleron-type-base-size);
+  --text-lg: calc(var(--kleron-type-base-size) * 1.125);
+  --text-xl: calc(var(--kleron-type-base-size) * 1.25);
+  --text-2xl: calc(var(--kleron-type-base-size) * 1.5);
+  --text-3xl: calc(var(--kleron-type-base-size) * 1.875);
+  --text-4xl: calc(var(--kleron-type-base-size) * 2.25);
+  --text-5xl: calc(var(--kleron-type-base-size) * 3);
+  --text-6xl: calc(var(--kleron-type-base-size) * 3.75);
+  --text-7xl: calc(var(--kleron-type-base-size) * 4.5);
+  --text-8xl: calc(var(--kleron-type-base-size) * 6);
+  --text-9xl: calc(var(--kleron-type-base-size) * 8);
+  --type-size-micro: calc(var(--kleron-type-base-size) * 0.6875);
+
+  /* Motion. Clamped to zero upstream when the OS asks for reduced motion. */
+  --default-transition-duration: var(--kleron-motion-duration);
+  --default-transition-timing-function: var(--kleron-motion-easing);
+
+  --font-sans: var(--kleron-type-body-family);
+  --font-mono: var(--kleron-type-mono-family);
+}
+
+/*
+ * Font roles.
+ *
+ * `--default-font-family` and `--default-mono-font-family` resolve at build
+ * time through Tailwind's `--theme()` function, so overriding `--font-sans` and
+ * `--font-mono` alone moves neither the body font nor preflight's `code`/`pre`
+ * font. Both have to be set on the elements.
+ */
+@layer base {
+  body {
+    font-family: var(--kleron-type-body-family);
+    font-weight: var(--kleron-type-body-weight);
+    font-style: var(--kleron-type-body-style);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--kleron-type-heading-family);
+    font-weight: var(--kleron-type-heading-weight);
+    font-style: var(--kleron-type-heading-style);
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--kleron-type-mono-family);
+    font-weight: var(--kleron-type-mono-weight);
+    font-style: var(--kleron-type-mono-style);
+  }
+}

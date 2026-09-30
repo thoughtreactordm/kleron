@@ -1,0 +1,127 @@
+// core.ts — the Kleron tool contract: the per-consumer context, the tool shape,
+// `defineTool`, and the result/decision helpers every domain file shares.
+//
+// The registry (./index) is the single source of truth for the Kleron MCP tool
+// family. Consumed by BOTH:
+//   • KleronMcpService.buildServerFor — registers each gated tool on the MCP
+//     server CLI brands (Claude/Codex/Cursor/Antigravity) attach to per spawn; and
+//   • the in-process http-agentic dispatcher/catalog — exposes the same tools to
+//     the Ollama/OpenRouter/Kimi tool loop, with no CLI in the path.
+//
+// Each tool's handler is brand-agnostic: it touches only the services
+// (kanban/wiki/workstream/preview) plus a small `KleronToolContext` the consumer
+// supplies (emit a StreamEvent, request a blocking decision via the interaction
+// broker, identify the conversation). Tool invocations therefore emit the EXACT
+// same StreamEvent shapes regardless of consumer, so every rich-UI card (plan /
+// question / task / diff / permission) lights up unchanged. See
+// [[kra-runtime-design]] Q5/Q6.
+
+import { z } from 'zod'
+import { INTERACTION_DETACHED_MESSAGE, type StreamEvent } from '../../shared/streamEvents'
+import type { AgentBrand } from '../../shared/adapters/types'
+import type { PermissionDecision } from '../services/ClaudeStreamSession'
+import type { ToolResult } from './toolResult'
+import type { KleronToolGateInput } from './gate'
+
+export function slog(event: string, meta?: Record<string, unknown>): void {
+  console.log(`[KleronTools] ${JSON.stringify({ event, ts: Date.now(), ...meta })}`)
+}
+
+// ── Per-consumer context ───────────────────────────────────────────────────
+
+/**
+ * Everything a tool handler needs that differs between the MCP server (CLI
+ * brands) and the in-process http loop. The services themselves are imported
+ * directly — only emission, the blocking-decision dance, and the conversation
+ * identity vary per consumer.
+ */
+export interface KleronToolContext {
+  conversationId: string
+  brand: AgentBrand
+  /** Emit a synthetic StreamEvent (buffered for one-shot MCP, broadcast for http). */
+  emit(partial: Omit<StreamEvent, 'agentId' | 'timestamp'>): void
+  /**
+   * Surface a blocking permission/interaction card and resolve to the user's
+   * decision. Throws InteractionBusyError when another interaction is already
+   * pending (no card is shown). Throws on timeout/cancellation after
+   * broadcasting the cancel so the renderer drops the now-dead card. Both
+   * consumers wire this to `kleronMcpInteractionBroker`; they differ only in
+   * how the card is emitted and which sessionToken scopes cancellation.
+   */
+  requestDecision(req: {
+    toolName: string
+    toolInput: Record<string, unknown>
+    message: string
+  }): Promise<PermissionDecision>
+}
+
+// ── Result + error helpers (mirror the former module helpers) ────────────────
+
+export function textResult(text: string, isError = false): ToolResult {
+  return { content: text, isError }
+}
+
+export function errMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+/** Standard "user declined a gated tool" result, optionally carrying feedback. */
+export function declined(action: string, message?: string): ToolResult {
+  return textResult(
+    `The user declined to ${action}.${message ? ` Feedback: ${message}` : ''}`,
+    true
+  )
+}
+
+/**
+ * Wrap `ctx.requestDecision` so tool handlers stay flat: returns the decision, or
+ * an `{ error }` result when the broker times out / is cancelled.
+ */
+export async function gateOr(
+  ctx: KleronToolContext,
+  toolName: string,
+  toolInput: Record<string, unknown>,
+  message: string
+): Promise<{ allowed: boolean; message?: string } | { error: ToolResult }> {
+  try {
+    const decision = await ctx.requestDecision({ toolName, toolInput, message })
+    return { allowed: decision.behavior === 'allow', message: decision.message }
+  } catch (err) {
+    // A detach is not a failure — the approval card is still on screen. Hand
+    // back the wait-and-stop instruction as a normal result so the model
+    // reports back instead of retrying into an INTERACTION_BUSY refusal.
+    if (isDetached(err)) return { error: textResult(INTERACTION_DETACHED_MESSAGE) }
+    return { error: textResult(errMessage(err), true) }
+  }
+}
+
+/** True for the broker's "tool call released, card still live" rejection. */
+export function isDetached(err: unknown): boolean {
+  return (err as { code?: string } | null)?.code === 'INTERACTION_DETACHED'
+}
+
+// ── Tool definition ──────────────────────────────────────────────────────────
+
+export interface KleronTool {
+  name: string
+  description: string
+  /** zod raw shape — the MCP `inputSchema` AND the source the catalog renders to JSON Schema. */
+  inputSchema: z.ZodRawShape
+  /** Append the bound-card lifecycle nudge to a successful result (reads/progress). */
+  appendNudge?: boolean
+  /** Whether to expose this tool given the effective capabilities + settings. */
+  gate(g: KleronToolGateInput): boolean
+  handler(args: Record<string, unknown>, ctx: KleronToolContext): Promise<ToolResult>
+}
+
+/** Typed authoring helper — preserves per-tool arg typing while erasing to KleronTool. */
+export function defineTool<S extends z.ZodRawShape>(spec: {
+  name: string
+  description: string
+  inputSchema: S
+  appendNudge?: boolean
+  gate(g: KleronToolGateInput): boolean
+  handler(args: z.infer<z.ZodObject<S>>, ctx: KleronToolContext): Promise<ToolResult>
+}): KleronTool {
+  return spec as unknown as KleronTool
+}

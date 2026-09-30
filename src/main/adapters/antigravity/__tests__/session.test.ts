@@ -14,66 +14,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CascadeInteractionHandler, CascadeProtocolEvent } from '../AntigravityCascadeProtocol'
 import type { CascadeStep } from '../AntigravityCascadeClient'
 
-const { protocolCtor, clientCtor, protocolInstances, clientInstances, nextRunEvents } = vi.hoisted(
-  () => {
-    const protocolInstances: Array<{
-      opts: { interactionHandler?: CascadeInteractionHandler }
-      run: ReturnType<typeof vi.fn>
-      resume: ReturnType<typeof vi.fn>
-    }> = []
-    const clientInstances: Array<{
-      ensureCascade: ReturnType<typeof vi.fn>
-      cancelInvocation: ReturnType<typeof vi.fn>
-      getCascadeTrajectorySteps: ReturnType<typeof vi.fn>
-    }> = []
-    // One factory per expected run()/resume() call, consumed FIFO in call
-    // order (a turn's first leg always calls run(), every later leg --
-    // reached by parking then seeing new steps -- calls resume()). A test
-    // that doesn't care what a given leg does leaves this empty for it --
-    // that leg then yields a single 'complete' event, same as the trivial
-    // default.
-    const nextRunEvents: Array<() => AsyncGenerator<CascadeProtocolEvent>> = []
-    async function* defaultGen(): AsyncGenerator<CascadeProtocolEvent> {
-      yield { type: 'complete', cursor: 0 }
-    }
+const h = await vi.hoisted(async () => await import('./_harness'))
 
-    const clientCtor = vi.fn(() => {
-      const inst = {
-        ensureCascade: vi
-          .fn()
-          .mockImplementation(async (params?: { persistedCascadeId?: string }) => ({
-            cascadeId: params?.persistedCascadeId ?? 'cascade-1',
-            resumed: !!params?.persistedCascadeId
-          })),
-        cancelInvocation: vi.fn().mockResolvedValue(undefined),
-        // Empty by default -- a park's watcher loop keeps polling until a
-        // test arms a non-empty response (or the max-wait deadline gives up).
-        getCascadeTrajectorySteps: vi.fn().mockResolvedValue({ steps: [] })
-      }
-      clientInstances.push(inst)
-      return inst
-    })
-
-    const protocolCtor = vi.fn((opts: { interactionHandler?: CascadeInteractionHandler }) => {
-      const nextGen = (): AsyncGenerator<CascadeProtocolEvent> => {
-        const factory = nextRunEvents.shift()
-        return factory ? factory() : defaultGen()
-      }
-      const inst = {
-        opts,
-        run: vi.fn(nextGen),
-        resume: vi.fn(nextGen)
-      }
-      protocolInstances.push(inst)
-      return inst
-    })
-
-    return { protocolCtor, clientCtor, protocolInstances, clientInstances, nextRunEvents }
-  }
-)
-
-vi.mock('../AntigravityCascadeClient', () => ({ AntigravityCascadeClient: clientCtor }))
-vi.mock('../AntigravityCascadeProtocol', () => ({ AntigravityCascadeProtocol: protocolCtor }))
+vi.mock('../AntigravityCascadeClient', () => ({ AntigravityCascadeClient: h.clientCtor }))
+vi.mock('../AntigravityCascadeProtocol', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../AntigravityCascadeProtocol')>()),
+  AntigravityCascadeProtocol: h.protocolCtor
+}))
 
 vi.mock('../../../services/SettingsService', () => ({
   settingsService: { get: vi.fn() }
@@ -87,6 +34,19 @@ import { settingsService } from '../../../services/SettingsService'
 import { broadcast } from '../../../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../../../services/KleronMcpInteractionBroker'
 import { AntigravitySession } from '../session'
+import {
+  bindBroadcast,
+  broadcastCalls,
+  clientInstances,
+  nextRunEvents,
+  parserEvents,
+  protocolCtor,
+  protocolInstances,
+  waitForEventCount,
+  waitForEventType
+} from './_harness'
+
+bindBroadcast(broadcast)
 
 const SETTINGS: Record<string, unknown> = {
   'agents.mcp.enabled': false, // no real KleronMcpService session issuance needed for these tests
@@ -95,12 +55,6 @@ const SETTINGS: Record<string, unknown> = {
   'agents.mcp.interactionTimeoutMinutes': 30,
   'antigravity.overrideIdeVersion': '',
   'antigravity.backgroundWaitMaxSeconds': 900
-}
-
-type BroadcastCall = [string, unknown]
-
-function broadcastCalls(): BroadcastCall[] {
-  return vi.mocked(broadcast).mock.calls as unknown as BroadcastCall[]
 }
 
 function permissionRequestCards(): Array<{
@@ -119,34 +73,6 @@ function permissionRequestCards(): Array<{
     }
   }
   return out
-}
-
-/** Waits for a `parser:event` broadcast whose batch contains an event of `type`. */
-async function waitForEventType(type: string): Promise<void> {
-  await vi.waitFor(() => {
-    const hit = broadcastCalls().some(
-      ([channel, payload]) =>
-        channel === 'parser:event' &&
-        (payload as Array<{ type: string }>).some((e) => e.type === type)
-    )
-    if (!hit) throw new Error(`no ${type} broadcast yet`)
-  })
-}
-
-/** All `parser:event` payloads flattened into one array, in broadcast order. */
-function parserEvents(): Array<{ type: string; [key: string]: unknown }> {
-  return broadcastCalls()
-    .filter(([channel]) => channel === 'parser:event')
-    .flatMap(([, payload]) => payload as Array<{ type: string; [key: string]: unknown }>)
-}
-
-/** Waits until at least `n` broadcasts of `type` have landed -- unlike
- *  `waitForEventType`, doesn't pass trivially on a SECOND occurrence. */
-async function waitForEventCount(type: string, n: number): Promise<void> {
-  await vi.waitFor(() => {
-    const count = parserEvents().filter((e) => e.type === type).length
-    if (count < n) throw new Error(`only ${count} ${type} broadcast(s) so far, want ${n}`)
-  })
 }
 
 function waitingPermissionStep(commandLine: string): CascadeStep {

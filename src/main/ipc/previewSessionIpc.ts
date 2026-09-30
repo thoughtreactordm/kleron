@@ -9,7 +9,7 @@
 
 import { ipcMain, BrowserWindow } from 'electron'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
-import { revokeAgentPreviewControl } from '../adapters/http-agentic/tools/kleronTools'
+import { revokeAgentPreviewControl } from '../kleron-tools'
 import type {
   CreatePreviewSessionOptions,
   PreviewFailure,

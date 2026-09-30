@@ -103,3 +103,41 @@ describe('delegatorGuidance — router-aware variant (WS23-8)', () => {
     expect(delegatorGuidance('force', { routerEnabled: true })).not.toMatch(/DISABLED/)
   })
 })
+
+describe('delegatorGuidance — routing profiles', () => {
+  const routed = delegatorGuidance('insist', { routerEnabled: true })
+
+  it('one profile (or none) adds nothing to the router steer', () => {
+    expect(
+      delegatorGuidance('insist', {
+        routerEnabled: true,
+        routingProfiles: [{ name: 'Default', description: 'x', isDefault: true }]
+      })
+    ).toBe(routed)
+  })
+
+  it('lists every profile, marking the default, when there are several', () => {
+    const text = delegatorGuidance('insist', {
+      routerEnabled: true,
+      routingProfiles: [
+        { name: 'Default', description: '', isDefault: true },
+        { name: 'Offline', description: 'Local models only. ', isDefault: false }
+      ]
+    })
+    expect(text.startsWith(routed + ' ')).toBe(true)
+    expect(text).toContain('"Default" (the default)')
+    expect(text).toContain('"Offline": Local models only.')
+  })
+
+  it('router off never mentions profiles', () => {
+    expect(
+      delegatorGuidance('insist', {
+        routerEnabled: false,
+        routingProfiles: [
+          { name: 'A', description: '', isDefault: true },
+          { name: 'B', description: '', isDefault: false }
+        ]
+      })
+    ).toBe(CLAUDE_INSIST)
+  })
+})

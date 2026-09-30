@@ -18,6 +18,10 @@ import { settingsService } from '../../services/SettingsService'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { broadcast } from '../../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../../services/KleronMcpInteractionBroker'
+import {
+  requestKleronDecision,
+  type KleronDecisionRequest
+} from '../../services/requestKleronDecision'
 import type { StreamSessionStartOpts } from '../../services/ClaudeStreamSession'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type {
@@ -26,14 +30,14 @@ import type {
   PermissionMode
 } from '../../../shared/adapters/types'
 import { buildEmulatedPlanPrompt } from '../../../shared/adapters/planPrompt'
-import { resolveCapabilities, toolLessCapabilities } from './capabilities'
+import { resolveModelCapabilities, toolLessCapabilities } from './capabilities'
 import { isToolRejection } from './providerErrors'
 import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
 import { runLoop, type TurnEmitter } from './loop'
 import { dispatchToolCall, getTool } from './tools/dispatcher'
 import { coreMarkerGrammarLines, MARKER_VERB_TO_TOOL } from './tools/markerVerbTools'
-import { attachWriteFileBeforeSnapshot } from './tools/coreTools'
+import { attachWriteFileBeforeSnapshot, type ToolResult } from './tools/coreTools'
 import {
   clearKleronToolConversation,
   dispatchKleronTool,
@@ -41,7 +45,7 @@ import {
   kleronToolGateInput,
   type KleronToolContext,
   type KleronToolGateInput
-} from './tools/kleronTools'
+} from '../../kleron-tools'
 import type { HttpProvider } from './providers/types'
 import { flattenToolHistory, type ChatMessage, type ToolCall } from './request'
 import type { PermissionDecision } from '../../services/ClaudeStreamSession'
@@ -72,6 +76,8 @@ interface HttpSessionEntry {
   markerCallSeq: number
   /** Active permission mode — 'plan' injects read-only discipline into the system prompt. */
   permissionMode: PermissionMode
+  /** Probed context window from the provider catalog, when known. */
+  contextLength?: number
 }
 
 function slog(event: string, conversationId: string, meta?: Record<string, unknown>): void {
@@ -131,7 +137,7 @@ export class HttpAgenticSession {
     const provider = resolveProvider(brand) // throws for unconfigured brands
     // Probe the selected model so a tool-capable one flips planFlow → 'emulated'
     // (exposing kleron_propose_plan + Plan mode). Falls back to the static floor.
-    const capabilities = await resolveCapabilities(provider, brand, model)
+    const { capabilities, contextLength } = await resolveModelCapabilities(provider, brand, model)
     // Expose the shared Kleron MCP tools only when MCP is enabled. The http loop
     // is a persistent stream session, so it gates as 'stream-session'.
     const kleronGate = this.kleronGateFor(capabilities)
@@ -154,7 +160,8 @@ export class HttpAgenticSession {
       totalInputTokens: 0,
       totalOutputTokens: 0,
       markerCallSeq: 0,
-      permissionMode: 'default'
+      permissionMode: 'default',
+      contextLength
     }
     const systemPrompt = this.buildSystemPrompt(kleronGate, capabilities)
     if (systemPrompt) entry.history.push({ role: 'system', content: systemPrompt })
@@ -180,14 +187,6 @@ export class HttpAgenticSession {
       return settingsService.get('agents.mcp.enabled')
     } catch {
       return true
-    }
-  }
-
-  private interactionTimeoutMinutes(): number {
-    try {
-      return settingsService.get('agents.mcp.interactionTimeoutMinutes')
-    } catch {
-      return 30
     }
   }
 
@@ -349,9 +348,10 @@ export class HttpAgenticSession {
         // The chat HUD's context-window bar is driven by contextUsedTokens /
         // contextLimit. History is replayed each turn, so this turn's prompt
         // (inputTokens) already reflects the whole conversation; + the response
-        // ≈ how full the window is now. The limit is the Ollama num_ctx.
+        // ≈ how full the window is now. Ollama uses num_ctx; catalog brands use
+        // their probed context window (Kimi has no catalog list, so undefined).
         const contextUsedTokens = (u.inputTokens ?? 0) + (u.outputTokens ?? 0)
-        const contextLimit = this.contextWindow()
+        const contextLimit = entry.brand === 'ollama' ? this.contextWindow() : entry.contextLength
         this.emit(entry, {
           type: 'agent:usage',
           message: '',
@@ -396,7 +396,8 @@ export class HttpAgenticSession {
       provider: entry.provider,
       model: entry.model,
       messages: entry.history, // mutated in place across iterations (prompt-replay)
-      tools: useMarkers ? [] : buildToolCatalog(entry.kleronGate),
+      tools: useMarkers ? [] : buildToolCatalog(entry.kleronGate, entry.capabilities.visionInput),
+      visionInput: entry.capabilities.visionInput,
       temperature: this.samplingTemperature(),
       numCtx: this.contextWindow(),
       signal: controller.signal,
@@ -479,7 +480,7 @@ export class HttpAgenticSession {
     entry: HttpSessionEntry,
     call: ToolCall,
     signal: AbortSignal
-  ): Promise<{ content: string; isError: boolean }> {
+  ): Promise<ToolResult> {
     const toolName = call.function.name
     const tool = getTool(toolName)
 
@@ -577,45 +578,21 @@ export class HttpAgenticSession {
   }
 
   /**
-   * Emit a synthetic `agent:permission-request` and block on the broker's
-   * decision. Throws InteractionBusyError (no card) when the conversation
-   * already has a live interaction. Throws on timeout/cancellation after
-   * broadcasting the cancel so the renderer drops the dead card. Backs both
-   * the core-tool consumer gate (`requestPermission`) and the self-gating
-   * Kleron tool handlers (via `kleronCtx`).
+   * Block on a permission card. Not detachable: this loop calls tool handlers
+   * in-process, so there is no MCP client request timeout to duck under, and
+   * the tool result carries the answer directly instead of a replayed turn.
+   * Backs both the core-tool consumer gate (`requestPermission`) and the
+   * self-gating Kleron tool handlers (via `kleronCtx`).
    */
-  private async requestDecision(
+  private requestDecision(
     entry: HttpSessionEntry,
-    req: { toolName: string; toolInput: Record<string, unknown>; message: string }
+    request: KleronDecisionRequest
   ): Promise<PermissionDecision> {
-    const requestId = kleronMcpInteractionBroker.nextRequestId()
-    // Claim the conversation slot BEFORE emitting the card. wait() throws
-    // InteractionBusyError synchronously on conflict — no UI, no cancel broadcast.
-    const pending = kleronMcpInteractionBroker.wait({
-      requestId,
+    return requestKleronDecision({
       conversationId: entry.conversationId,
-      sessionToken: entry.conversationId, // no MCP session token here; convId scopes cancellation
-      toolName: req.toolName,
-      timeoutMinutes: this.interactionTimeoutMinutes()
-      // No `ackSeconds`: this loop calls tool handlers in-process, so there is
-      // no MCP client request timeout to duck under. Blocking for the full
-      // interaction timeout is both safe and the better UX — the tool result
-      // carries the answer directly instead of a replayed user turn.
+      emit: (partial) => this.emit(entry, partial),
+      request
     })
-    this.emit(entry, {
-      type: 'agent:permission-request',
-      message: req.message,
-      permission: { requestId, toolName: req.toolName, toolInput: req.toolInput }
-    })
-    try {
-      return await pending
-    } catch (err) {
-      broadcast('kleronMcp:interaction-cancelled', {
-        conversationId: entry.conversationId,
-        requestId
-      })
-      throw err
-    }
   }
 
   /** Consumer-side allow/deny gate for mutating CORE tools (never throws). */

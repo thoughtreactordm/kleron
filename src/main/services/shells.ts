@@ -1,6 +1,5 @@
 import fs from 'fs'
 import path from 'path'
-import { execFileSync } from 'child_process'
 
 import type {
   ResolvedTerminalShellId,
@@ -9,7 +8,13 @@ import type {
   TerminalShellInfo
 } from '@shared/terminalShell'
 
-import { resolveExecutable, resolveLoginShellPATH, getLoginShellPath } from '../platform'
+import {
+  resolveExecutable,
+  resolveLoginShellPATH,
+  getLoginShellPath,
+  onExecutableCacheClear,
+  canRunExecutable
+} from '../platform'
 
 // Compatibility re-export. ~10 modules still import resolveLoginShellPATH from
 // here (two of them via a lazy require()), so migrating them to '../platform'
@@ -106,22 +111,51 @@ const POSIX_CANDIDATES: ShellCandidate[] = [
     paths: ['/usr/local/bin/fish', '/opt/homebrew/bin/fish', '/bin/fish', '/usr/bin/fish'],
     dialect: 'fish'
   },
-  { id: 'sh', label: 'sh', paths: ['/bin/sh', '/usr/bin/sh'], dialect: 'posix' }
+  { id: 'sh', label: 'sh', paths: ['/bin/sh', '/usr/bin/sh'], dialect: 'posix' },
+  {
+    id: 'pwsh',
+    label: 'PowerShell 7',
+    paths: [
+      '/usr/local/bin/pwsh',
+      '/opt/homebrew/bin/pwsh',
+      '/usr/bin/pwsh',
+      '/opt/microsoft/powershell/7/pwsh',
+      '/snap/bin/pwsh'
+    ],
+    dialect: 'powershell'
+  }
 ]
 
 // Windows PowerShell 5.1 has no --version flag: it parses `--version` as a
 // script, fails, and exits 1 — which silently dropped it from the shell list.
 const POWERSHELL_PROBE_ARGS = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', 'exit 0']
 
+/**
+ * A failed probe is retried after this long. Nothing in production clears the
+ * executable cache, so a negative cached for good would hide a shell that
+ * failed once (busy disk, AV scan, a first-run profile) until restart, and a
+ * pwsh installed while Kleron runs would never appear.
+ */
+const FAILED_PROBE_TTL_MS = 60_000
+
+const _shellProbeCache = new Map<string, { ok: boolean; at: number }>()
+
+onExecutableCacheClear(() => {
+  _shellProbeCache.clear()
+})
+
 function canRun(command: string): boolean {
+  const cacheKey = process.platform === 'win32' ? command.toLowerCase() : command
+  const cached = _shellProbeCache.get(cacheKey)
+  if (cached && (cached.ok || Date.now() - cached.at < FAILED_PROBE_TTL_MS)) {
+    return cached.ok
+  }
+
   const args =
     getShellDialect(getShellId(command)) === 'powershell' ? POWERSHELL_PROBE_ARGS : ['--version']
-  try {
-    execFileSync(command, args, { stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
+  const ok = canRunExecutable(command, args)
+  _shellProbeCache.set(cacheKey, { ok, at: Date.now() })
+  return ok
 }
 
 function canExecute(filePath: string): boolean {
@@ -130,6 +164,14 @@ function canExecute(filePath: string): boolean {
     return true
   } catch {
     return false
+  }
+}
+
+function realpathOrSelf(filePath: string): string {
+  try {
+    return fs.realpathSync(filePath)
+  } catch {
+    return filePath
   }
 }
 
@@ -175,7 +217,10 @@ function pushUniqueShell(
   shellPath: string,
   defaultShell: boolean
 ): void {
-  const normalizedPath = process.platform === 'win32' ? shellPath.toLowerCase() : shellPath
+  // POSIX dedupes on the real binary: on UsrMerge distros /bin is a link to
+  // /usr/bin, so $SHELL=/usr/bin/zsh and the /bin/zsh candidate are one shell.
+  const normalizedPath =
+    process.platform === 'win32' ? shellPath.toLowerCase() : realpathOrSelf(shellPath)
   if (seenPaths.has(normalizedPath)) return
 
   const id = getShellId(shellPath)
@@ -195,11 +240,16 @@ export function listAvailableShells(): TerminalShellInfo[] {
   const seenPaths = new Set<string>()
 
   if (process.platform === 'win32') {
+    const seenResolved = new Set<string>()
     for (const candidate of WINDOWS_CANDIDATES) {
       let resolvedCommand: string | null = null
       for (const p of candidate.paths) {
         const resolved = resolveExecutable(p)
-        if (resolved && canRun(resolved)) {
+        if (!resolved) continue
+        const normalized = resolved.toLowerCase()
+        if (seenResolved.has(normalized)) continue
+        seenResolved.add(normalized)
+        if (canRun(resolved)) {
           resolvedCommand = resolved
           break
         }
@@ -281,18 +331,21 @@ export function resolveShell(requested?: string): TerminalShellInfo {
     }
   }
 
-  if (process.platform === 'win32') {
-    const resolved = resolveExecutable(normalized)
-    if (resolved) {
-      const id = getShellId(resolved)
-      return {
-        id,
-        label: getShellLabel(id),
-        path: resolved,
-        available: true,
-        default: false,
-        dialect: getShellDialect(id)
-      }
+  // A bare name (`pwsh`, `nu`) is looked up on PATH on every platform; on POSIX
+  // that is the login-shell PATH, since a Dock launch lacks Homebrew's bin.
+  const onPath =
+    process.platform === 'win32'
+      ? resolveExecutable(normalized)
+      : resolveExecutable(normalized, { pathEnv: resolveLoginShellPATH() ?? undefined })
+  if (onPath) {
+    const id = getShellId(onPath)
+    return {
+      id,
+      label: getShellLabel(id),
+      path: onPath,
+      available: true,
+      default: false,
+      dialect: getShellDialect(id)
     }
   }
 

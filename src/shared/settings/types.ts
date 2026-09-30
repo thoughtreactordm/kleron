@@ -4,10 +4,11 @@
 
 import type { DynamicTimerConfig } from '../wellbeing'
 import type { TerminalShellId } from '../terminalShell'
-import type { PreviewBuildConfig } from '../previewConfig'
 import type { KanbanCardDensity, WorkstreamNumberingModel } from '../kanban'
 import type { DecisionTransportId } from '../decision/types'
-import type { TierLadder } from '../delegate/route'
+import type { RoutingProfiles } from '../delegate/route'
+import type { SettingsSectionId } from './sections'
+import type { DarkSurface, ThemeOverrides } from '../theme'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -97,10 +98,8 @@ export interface LastComposerSelection {
 /** Every user-configurable setting, keyed by flat dot-notation path. */
 export interface SettingsSchema {
   // Startup
-  /** Reopen the last active project on app launch */
+  /** Reopen the last active project (and its workspace folders) on app launch */
   'startup.reopenLastProject': boolean
-  /** Automatically open the Agents panel when a project is opened */
-  'startup.openAgents': boolean
 
   // Onboarding
   /** Whether the first-run onboarding wizard has been completed (suppresses auto-open) */
@@ -115,8 +114,6 @@ export interface SettingsSchema {
   'general.confirmBeforeCheckout': boolean
   /** Always collapse the top menu bar into a hamburger dropdown, regardless of window width */
   'general.minimalTopMenu': boolean
-  /** Restore the last workspace (folders + PM root) on launch */
-  'workspace.restoreLast': boolean
 
   // Diagnostics
   /**
@@ -248,34 +245,16 @@ export interface SettingsSchema {
   // Appearance
   /** Light, dark, or follow the operating system */
   'appearance.colorMode': ColorModePreference
-  /** Primary accent color (buttons, active states, links) */
-  'appearance.primaryColor': TailwindColor
-  /** Secondary accent color (alternative actions, badges) */
-  'appearance.secondaryColor': TailwindColor
-  /** Neutral base color (backgrounds, text, borders) */
-  'appearance.neutralColor': TailwindNeutral
-  /** Use true-black backgrounds for OLED displays */
-  'appearance.oledMode': boolean
-  /** Deepen all neutral backgrounds one shade (overrides OLED while active) */
-  'appearance.dimMode': boolean
+  /** Built-in theme id (see `BUILT_IN_THEMES`). An unknown id shows the default and is kept. */
+  'theme.name': string
+  /** How deep dark surfaces sit — default, dim (one step deeper) or OLED true black. Dark only. */
+  'theme.darkSurface': DarkSurface
+  /** User token overrides over the selected theme, keyed by token id (see `PUBLIC_TOKENS`). */
+  'theme.overrides': ThemeOverrides
   /** Curated ANSI color palette for the terminal */
   'appearance.terminalAnsiPalette': string
-  /** Override the default UI font (Nunito Sans) with a custom system font */
-  'appearance.uiFont': string
   /** UI zoom level */
   'appearance.uiScale': number
-  /** Scale multiplier for Tailwind text-* font sizes (1 = default) */
-  'appearance.uiFontScale': number
-  /** Base border radius in rem (maps to --ui-radius) */
-  'appearance.uiRadius': number
-  // Version Control
-  /** Maximum commits loaded in the Git panel history graph */
-  'git.history.maxCommits': number
-  /** Default scope for the Git history graph */
-  'git.history.scope': 'all' | 'current' | 'local'
-  /** Show origin/* branch decorations in the Git history graph */
-  'git.history.showRemoteRefs': boolean
-
   // Explorer
   /** Hide git-ignored files and folders from the File Explorer tree outright, rather than dimming them */
   'explorer.hideIgnoredFiles': boolean
@@ -284,10 +263,6 @@ export interface SettingsSchema {
   shortcuts: Record<string, string>
 
   // Preview
-  /** Named build configurations for the preview dev server */
-  'preview.configs': PreviewBuildConfig[]
-  /** Name of the currently active preview build config */
-  'preview.activeConfig': string
   /** Capture element screenshots during picker inspections */
   'preview.captureScreenshots': boolean
   /** Automatically start the preview dev server when a project is opened */
@@ -302,30 +277,18 @@ export interface SettingsSchema {
   'contextCards.maxPinned': number
   /** Automatically dismiss context cards after sending a message */
   'contextCards.autoDismissOnSend': boolean
-  /** Expand the preview pane inside context cards by default */
-  'contextCards.defaultPreviewExpanded': boolean
-
-  // Panel Defaults (which panels open on launch when no saved layout exists)
-  /** Show the File Explorer panel on launch */
-  'panels.defaultVisible.explorer': boolean
-  /** Show the Terminal panel on launch */
-  'panels.defaultVisible.terminal': boolean
-  /** Show the Agents panel on launch */
-  'panels.defaultVisible.agents': boolean
-  /** Show the Git panel on launch */
-  'panels.defaultVisible.git': boolean
-  /** Show the Editor panel on launch */
-  'panels.defaultVisible.editor': boolean
-  /** Show the Markdown panel on launch */
-  'panels.defaultVisible.markdown': boolean
-  /** Show the Preview panel on launch */
-  'panels.defaultVisible.preview': boolean
 
   // Media Panel (rich controls — WS9-8)
   /** Number of bars drawn in the audio waveform visualization */
   'media.waveformResolution': number
   /** Default playback speed multiplier applied to audio/video (0.5–2.0) */
   'media.defaultPlaybackSpeed': number
+
+  // History Panel (commit graph — WS19-17)
+  /** Which refs the commit graph walks: every ref, local branches + tags, or HEAD only */
+  'git.history.scope': 'all' | 'local' | 'current'
+  /** Most commits the graph loads (newest first) */
+  'git.history.maxCommits': number
 
   // Layout
   /** Active layout preset name (Chat Mode seed / Chat Mode active preset) */
@@ -339,8 +302,6 @@ export interface SettingsSchema {
   'layout.customLayouts': Record<string, object>
   /** User-saved custom layout snapshots for Editor Mode */
   'layout.editorCustomLayouts': Record<string, object>
-  /** Persist the active layout per project rather than globally */
-  'layout.rememberPerProject': boolean
   /** Saved popout window bounds keyed by panel ID */
   'layout.popoutBounds': Record<string, { x: number; y: number; width: number; height: number }>
 
@@ -349,12 +310,12 @@ export interface SettingsSchema {
   'chat.defaultModel': string
   /** Working directory a new conversation pins at creation (the active repo, or the PM root) */
   'chat.defaultCwd': WorkingDirScope
-  /** Show agent thinking / reasoning blocks in the chat transcript */
-  'chat.showThinkingBlocks': boolean
   /** Optional GIPHY API key for transcript-only gag GIF search */
   'chat.giphyApiKey': string
   /** Default Fresh Mode for new conversations. Each chat's toggle is independent. */
   'chat.freshMode': boolean
+  /** Show the provider's plan windows (session / weekly / per-model quota / credits) in the chat HUD */
+  'chat.hud.providerUsage': boolean
   /** Maximum number of conversations to retain in the sidebar (oldest pruned first) */
   'chat.maxConversations': number
   /**
@@ -413,8 +374,6 @@ export interface SettingsSchema {
   'chat.speech.tts.voice': string
   /** Normalized speech playback rate (0.5–2.0) */
   'chat.speech.tts.rate': number
-  /** Automatically speak new assistant messages as they complete */
-  'chat.speech.tts.autoSpeak': boolean
   /** Enable dictating chat prompts via speech-to-text */
   'chat.speech.stt.enabled': boolean
   /** Speech-to-text provider (`system` = Web Speech, `whisper` = bundled offline engine) */
@@ -457,16 +416,10 @@ export interface SettingsSchema {
   'agents.delegator.commandAllowlist': string[]
   /** Auto-route `kleron_delegate` calls that omit `model` through the tier ladder (WS23-8) */
   'agents.delegator.router.enabled': boolean
-  /** Ordered delegate ids per tier; `local` may only hold `ollama:*` */
-  'agents.delegator.router.ladder': TierLadder
-  /** Profile confidence below this bumps the policy tier +1 */
-  'agents.delegator.router.confidenceThreshold': number
-  /** Route a local/cheap task to a qualifying local model first */
-  'agents.delegator.router.preferLocal': boolean
-  /** Keep auto-routing at least one tier below the calling agent */
-  'agents.delegator.router.peerCap': boolean
-  /** Rerun a failed or timed-out routed job once on the next model up the ladder */
-  'agents.delegator.router.escalateOnFailure': boolean
+  /** Routing profiles keyed by id: each a tier ladder plus its tuning knobs */
+  'agents.delegator.router.profiles': RoutingProfiles
+  /** Id of the profile a call routes through when it names none */
+  'agents.delegator.router.activeProfile': string
   /** Per-conversation delegate spend (USD) after which auto-routing clamps to ≤ cheap; 0 = off */
   'agents.delegator.router.sessionBudgetUsd': number
   /** Delegate spend (USD) across projects since local midnight after which auto-routing clamps to ≤ cheap; 0 = off */
@@ -690,26 +643,8 @@ export interface SettingsSchema {
 
 // ── Setting groups ─────────────────────────────────────────────────────────
 
-export type SettingsGroup =
-  | 'startup'
-  | 'general'
-  | 'editor'
-  | 'terminal'
-  | 'appearance'
-  | 'git'
-  | 'explorer'
-  | 'layout'
-  | 'preview'
-  | 'contextCards'
-  | 'panels'
-  | 'shortcuts'
-  | 'ai'
-  | 'chat'
-  | 'insights'
-  | 'ouro'
-  | 'wellbeing'
-  | 'widgets'
-  | 'projectManagement'
+/** The Settings tab a setting renders on (see SETTINGS_SECTIONS). */
+export type SettingsGroup = SettingsSectionId
 
 // ── Per-key metadata (drives validation + UI generation) ───────────────────
 
@@ -717,10 +652,17 @@ export type SettingValueType = 'boolean' | 'string' | 'number' | 'string[]' | 'r
 
 export interface SettingMetadata {
   key: keyof SettingsSchema
+  /** Short name shown on the settings control and matched by settings search. */
+  label: string
   valueType: SettingValueType
   default: SettingsSchema[keyof SettingsSchema]
   description: string
   group: SettingsGroup
+  /**
+   * Internal state with no control on the Settings screen (toolbar toggles,
+   * saved layouts, resize widths). Excluded from settings search.
+   */
+  hidden?: boolean
   enum?: readonly string[]
   min?: number
   max?: number

@@ -43,7 +43,10 @@ import { dockviewApi, useLayoutStore } from './layout'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { catalogBrands } from '@shared/httpAgentic'
-import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
+import {
+  ensureModelsForAgent,
+  useAntigravityModels
+} from '@renderer/composables/useAntigravityModels'
 import { reportCritical } from '@shared/errorStrategy'
 
 export interface SlashCommand {
@@ -594,9 +597,7 @@ export const useChatStore = defineStore('chat', () => {
     const focusedKey = keyFor(_currentConvId.value)
     for (const [key, state] of convStates) {
       if (!state.agentId) continue
-      if (state.agentId.startsWith(ANTIGRAVITY_AGENT_PREFIX)) {
-        useAntigravityModels().ensureModelsLoaded()
-      }
+      ensureModelsForAgent(state.agentId)
       const agent = getAgentById(state.agentId)
       if (agent && isAgentAvailable(agent)) continue
       state.agentId = fallbackId
@@ -810,6 +811,23 @@ export const useChatStore = defineStore('chat', () => {
     const s = readState(convId)
     return s.activeTerminalId !== null || s.streamingTurnTerminalId !== null
   }
+
+  // Diagnostics context for long-task reports: sampled only when a report is
+  // flushed, never per render.
+  window.__kleronDiag?.registerProbe('chat', () => {
+    let streaming = 0
+    for (const s of convStates.values()) {
+      if (s.activeTerminalId !== null || s.streamingTurnTerminalId !== null) streaming++
+    }
+    // Size of the focused thread and its draft, for attributing typing lag (WS25-18).
+    const focused = convStates.get(keyFor(currentConversationId.value))
+    return {
+      streaming,
+      loaded: convStates.size,
+      messages: focused?.messages.length ?? 0,
+      draftChars: focused?.draft.length ?? 0
+    }
+  })
 
   /**
    * Whether a cold DB hydrate is in flight for THIS conversation (WS20-3).
@@ -2311,6 +2329,7 @@ export const useChatStore = defineStore('chat', () => {
     const bound = boundChatConversationIds()
     const recent = new Set(focusOrder.slice(-MAX_BACKGROUND_CONVERSATIONS))
     const focused = _currentConvId.value
+    const backgroundTasks = useBackgroundTasksStore()
     for (const [key, state] of convStates) {
       if (key === DRAFT_KEY) continue
       if (key === focused) continue
@@ -2327,6 +2346,9 @@ export const useChatStore = defineStore('chat', () => {
       agentActivity.delete(key)
       conversationTasks.delete(key)
       skillSuggestionsByConv.delete(key)
+      // Retained subagent history is the heavy part. `dropConversation` also
+      // clears the hydrated flag, so reopening the chat reloads it from SQLite.
+      if (backgroundTasks.countFor(key) === 0) backgroundTasks.dropConversation(key)
       const i = focusOrder.indexOf(key)
       if (i !== -1) focusOrder.splice(i, 1)
     }
@@ -2750,9 +2772,7 @@ export const useChatStore = defineStore('chat', () => {
       if (conv?.composerSelection) {
         state.agentId = conv.composerSelection.agentId
         state.effort = parseEffort(conv.composerSelection.effort)
-        if (state.agentId?.startsWith(ANTIGRAVITY_AGENT_PREFIX)) {
-          useAntigravityModels().ensureModelsLoaded()
-        }
+        ensureModelsForAgent(state.agentId)
       }
       state.fafoMode = false
       state.freshMode = false
@@ -2874,8 +2894,10 @@ export const useChatStore = defineStore('chat', () => {
     // Antigravity discovery is lazy by default (avoiding a ~120MB LS spawn on startup),
     // but if the user's sticky composer selection is an Antigravity agent, load eagerly.
     const sticky = stickyComposerSelection()
-    if (sticky.agentId?.startsWith(ANTIGRAVITY_AGENT_PREFIX)) {
-      useAntigravityModels().ensureModelsLoaded()
+    ensureModelsForAgent(sticky.agentId)
+    // Otherwise only probe the install, so pickers can reserve the slot.
+    if (!sticky.agentId?.startsWith(ANTIGRAVITY_AGENT_PREFIX)) {
+      void useAntigravityModels().checkInstalled()
     }
     loadSlashCommands()
 
@@ -3008,6 +3030,7 @@ export const useChatStore = defineStore('chat', () => {
     getWaitingTasksFor,
     setLastSubmittedPromptFor,
     usageTerminalIdFor,
+    conversationBrand,
     tabStatusFor,
     conversationsNeedingInput,
     appendPart,

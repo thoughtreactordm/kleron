@@ -10,11 +10,15 @@
 import { app, shell, BrowserWindow, Menu, Tray, nativeImage } from 'electron'
 import path from 'path'
 import { menuSchema, type MenuActionId } from '@shared/menuSchema'
-import { is } from '@electron-toolkit/utils'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { agentSessionService } from '../services/AgentSessionService'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeAllPopoutWindows } from './PopoutWindowManager'
+import { shouldReloadAppAfterFailedLoad } from './failedLoad'
+import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
+import { installAppZoom } from './appZoom'
+import { forwardEditContextMenu } from './editContextMenu'
+import { devRendererUrl } from './rendererUrl'
 const icon = app.isPackaged
   ? path.join(process.resourcesPath, 'icon.png')
   : path.join(__dirname, '../../resources/icon.png')
@@ -63,6 +67,8 @@ function kbdsToAccelerator(kbds: string[]): string {
       if (k === 'ctrl') return 'CommandOrControl'
       if (k === 'shift') return 'Shift'
       if (k === 'alt') return 'Alt'
+      if (k === 'arrowup') return 'Up'
+      if (k === 'arrowdown') return 'Down'
       return k.length === 1 ? k.toUpperCase() : k
     })
     .join('+')
@@ -92,12 +98,17 @@ export function setupApplicationMenu(): void {
       ...section
         .filter((item) => !item.dynamic) // skip items that need renderer runtime state
         .map(
-          (item): Electron.MenuItemConstructorOptions => ({
-            label: item.label,
-            accelerator: item.kbds ? kbdsToAccelerator(item.kbds) : undefined,
-            enabled: !item.disabled,
-            click: () => mainWindow?.webContents.send('menu:execute', item.action)
-          })
+          (item): Electron.MenuItemConstructorOptions =>
+            // Edit roles keep the native accelerators and focused-field behavior;
+            // without them macOS text fields lose Cmd+C/V/Z entirely.
+            item.role
+              ? { label: item.label, role: item.role }
+              : {
+                  label: item.label,
+                  accelerator: item.kbds ? kbdsToAccelerator(item.kbds) : undefined,
+                  enabled: !item.disabled,
+                  click: () => mainWindow?.webContents.send('menu:execute', item.action)
+                }
         ),
       ...(i < arr.length - 1
         ? ([{ type: 'separator' }] as Electron.MenuItemConstructorOptions[])
@@ -109,20 +120,16 @@ export function setupApplicationMenu(): void {
 }
 
 export function createWindow(): void {
+  const chrome = currentWindowChrome()
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 920,
     show: false,
     title: 'Kleron',
+    backgroundColor: chrome.background,
     titleBarStyle: 'hidden',
     // titleBarOverlay is Windows/Linux only — macOS uses traffic lights via titleBarStyle
-    ...(process.platform !== 'darwin' && {
-      titleBarOverlay: {
-        color: '#1c1917', // ~stone-900 (matches UHeader bg-default/75 backdrop-blur over stone-950)
-        symbolColor: '#a3a3a3', // stone-400
-        height: 34 // matches --ui-header-height: 2.2rem in main.css
-      }
-    }),
+    ...(process.platform !== 'darwin' && { titleBarOverlay: titleBarOverlayOptions(chrome) }),
     autoHideMenuBar: true,
     ...(process.platform !== 'darwin' ? { icon } : {}),
     webPreferences: {
@@ -156,8 +163,9 @@ export function createWindow(): void {
       .catch(() => {})
 
     // Superset of claudeStreamSessionService.stopAll() — also stops
-    // codex/cursor/http-agentic/antigravity sessions (and frees their
-    // TurnJournal entries) instead of leaking them for the main process's life.
+    // codex/cursor/http-agentic/antigravity sessions instead of leaking them
+    // for the main process's life (finished turns are dropped when they end;
+    // stopAll does not itself clear the journal).
     agentSessionService.stopAll()
 
     for (const term of Array.from(ptyRegistry.values())) {
@@ -232,9 +240,8 @@ export function createWindow(): void {
       // Ctrl/Cmd + = / - / 0 → app UI zoom (appearance.uiScale), dispatched as
       // View-menu actions. Intercepted here so the key never reaches Chromium's
       // zoom roles: without an explicit menu Electron installs a default one on
-      // Windows/Linux whose Zoom In/Out act on the focused webContents, stacking
-      // a persisted per-origin page zoom on top of the CSS UI scale and
-      // breaking the CSS-px ↔ window-px mapping the preview overlay relies on.
+      // Windows/Linux whose Zoom In/Out act on the focused webContents, moving
+      // the page zoom without the setting knowing (appZoom.ts snaps it back).
       const primaryMod = process.platform === 'darwin' ? input.meta : input.control
       if (primaryMod && !input.alt) {
         const action = appZoomActionFromCode(input.code)
@@ -246,24 +253,25 @@ export function createWindow(): void {
     }
   })
 
-  // Pin the app window's own Chromium page zoom at 100%. UI scale is a CSS
-  // `zoom` driven by settings; any leftover per-origin zoom (from a default
-  // menu role in an earlier build, or Ctrl+wheel) would otherwise persist
-  // across launches and misplace every WebContentsView overlay.
-  const pinAppZoom = (): void => {
-    const wc = mainWindow?.webContents
-    if (!wc || wc.isDestroyed()) return
-    if (Math.abs(wc.getZoomFactor() - 1) > 0.001) wc.setZoomFactor(1)
-  }
-  mainWindow.webContents.on('did-finish-load', pinAppZoom)
-  mainWindow.webContents.on('zoom-changed', () => setImmediate(pinAppZoom))
+  // UI scale is the window's Chromium page zoom, held at `appearance.uiScale`.
+  installAppZoom(mainWindow)
+  forwardEditContextMenu(mainWindow.webContents)
 
   // HMR for renderer base on electron-vite cli.
   // Load the remote URL for development or the local html file for production.
-  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  const devUrl = devRendererUrl()
+  if (devUrl) {
+    mainWindow.loadURL(devUrl)
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'))
+    const indexPath = path.join(__dirname, '../renderer/index.html')
+    mainWindow.loadFile(indexPath)
+    // A failed load of any other file: URL would leave Chromium's blank error
+    // page up for good (a grey window); send the window back to the app.
+    mainWindow.webContents.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
+      if (!shouldReloadAppAfterFailedLoad(url, code, isMainFrame, indexPath)) return
+      console.warn(`[window] ${url} failed to load (${description}); reloading the app`)
+      void mainWindow?.loadFile(indexPath)
+    })
   }
 }
 

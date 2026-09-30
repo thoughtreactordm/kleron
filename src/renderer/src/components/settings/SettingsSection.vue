@@ -1,26 +1,35 @@
 <template>
   <div class="settings-section">
     <h2
-      v-if="label"
+      v-if="title"
       class="type-page-title mb-1"
     >
-      {{ label }}
+      {{ title }}
     </h2>
     <p
-      v-if="description"
+      v-if="subtitle"
       class="text-sm text-muted mb-6"
     >
-      {{ description }}
+      {{ subtitle }}
     </p>
     <slot />
   </div>
 </template>
 
 <script setup lang="ts">
-defineProps<{
+import { computed } from 'vue'
+import { getSettingsSection, type SettingsSectionId } from '@shared/settings'
+
+const props = defineProps<{
+  /** Section whose label and description head the page (from SETTINGS_SECTIONS). */
+  section?: SettingsSectionId
   label?: string
   description?: string
 }>()
+
+const def = computed(() => (props.section ? getSettingsSection(props.section) : undefined))
+const title = computed(() => props.label ?? def.value?.label)
+const subtitle = computed(() => props.description ?? def.value?.description)
 </script>
 
 <style scoped>

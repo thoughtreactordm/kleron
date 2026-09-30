@@ -127,6 +127,7 @@
 import { computed, ref, watch, nextTick } from 'vue'
 import type { ChatMessagePart } from '../../types'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
+import { chatFileRoots } from '@renderer/composables/chatFileRoots'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
@@ -239,7 +240,7 @@ const cardId = computed(() => toolCardId(props.toolUse.toolName, props.toolUse.t
 const docRef = computed(() => toolDocRef(props.toolUse.toolName, props.toolUse.toolInput))
 
 function openFile(filePath: string): void {
-  editorPanel.openFile(filePath)
+  editorPanel.openFile(filePath, { roots: chatFileRoots() })
 }
 
 function openCard(taskId: string): void {
@@ -295,7 +296,7 @@ function openDoc(nameOrPath: string): void {
 }
 
 .tool-card-section--error .tool-card-section-label {
-  color: var(--ui-color-error-500, var(--color-red-500));
+  color: var(--ui-error);
 }
 
 .tool-card-section-label {

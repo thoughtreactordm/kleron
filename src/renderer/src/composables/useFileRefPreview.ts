@@ -1,8 +1,6 @@
 import { computed, ref, onMounted, onUnmounted, type ComputedRef, type Ref } from 'vue'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
-import { useAppStore } from '@renderer/stores/app'
-import { useChatStore } from '@renderer/stores/chat'
-import { resolveProjectFilePath } from '@renderer/utils/resolveProjectFilePath'
+import { chatFileRoots } from '@renderer/composables/chatFileRoots'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 
 interface ActiveFileRef {
@@ -37,8 +35,6 @@ const OVERLAY_PANEL_RATIO = 0.9
 export function useFileRefPreview(): UseFileRefPreviewReturn {
   const activeFileRef = ref<ActiveFileRef | null>(null)
   const editorPanel = useEditorPanel()
-  const appStore = useAppStore()
-  const chatStore = useChatStore()
 
   const fileRefOverlayStyle = computed<Record<string, string>>(() => {
     if (!activeFileRef.value) return {} as Record<string, string>
@@ -98,11 +94,7 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
           const decodedPath = decodeURIComponent(url.pathname).replace(/^\/([a-zA-Z]:)/, '$1')
           const lineMatch = (url.hash || url.search).match(/L?(\d+)/i)
           const line = lineMatch ? parseInt(lineMatch[1], 10) : undefined
-          const filePath = resolveProjectFilePath(
-            decodedPath,
-            chatStore.chatSession.worktreePath ?? appStore.currentProject?.path
-          )
-          void editorPanel.openFile(filePath, line !== undefined ? { line } : undefined)
+          void editorPanel.openFile(decodedPath, { line, roots: chatFileRoots() })
           return
         }
       } catch {
@@ -139,10 +131,9 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
     const lineStr = ref.dataset.line
     if (!referencedPath) return
 
-    const filePath = resolveProjectFilePath(
-      referencedPath,
-      chatStore.chatSession.worktreePath ?? appStore.currentProject?.path
-    )
+    // The overlay's ChatFileReference resolves this against the chat's roots
+    // itself, so keep the path as the chat wrote it.
+    const filePath = referencedPath
 
     const line = lineStr ? parseInt(lineStr, 10) : undefined
 
@@ -161,7 +152,7 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
       }
     } else {
       // Left part → open in editor
-      void editorPanel.openFile(filePath, { line })
+      void editorPanel.openFile(referencedPath, { line, roots: chatFileRoots() })
       // Close any open preview
       activeFileRef.value = null
     }

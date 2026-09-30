@@ -69,16 +69,16 @@ const COLOR_MAP: Record<AlertColor, string> = {
 }
 
 const BORDER_MAP: Record<AlertColor, string> = {
-  info: 'border-blue-500/20',
-  success: 'border-green-500/20',
-  warning: 'border-yellow-500/20',
-  error: 'border-red-500/20',
-  neutral: 'border-neutral-500/20'
+  info: 'border-info/20',
+  success: 'border-success/20',
+  warning: 'border-warning/20',
+  error: 'border-error/20',
+  neutral: 'border-default'
 }
 
 const colorClass = computed(() => {
   if (!timer.value) return 'text-muted'
-  return COLOR_MAP[timer.value.color] ?? 'text-neutral-400'
+  return COLOR_MAP[timer.value.color] ?? 'text-muted'
 })
 
 const containerClass = computed(() => {

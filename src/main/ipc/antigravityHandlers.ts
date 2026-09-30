@@ -1,7 +1,16 @@
 import { ipcMain } from 'electron'
-import { settingsService } from '../services/SettingsService'
 import { AntigravityServerManager } from '../adapters/antigravity/AntigravityServerManager'
+import { applyAntigravityServerConfig } from '../adapters/antigravity/serverConfig'
 import { discoverGeminiCatalog, type ProviderCatalogHealth } from '../adapters/antigravity/models'
+import { settingsService } from '../services/SettingsService'
+
+function readOverrideIdeVersion(): string {
+  try {
+    return settingsService.get('antigravity.overrideIdeVersion') || ''
+  } catch {
+    return ''
+  }
+}
 
 export interface AntigravityModelInfo {
   key: string
@@ -9,6 +18,21 @@ export interface AntigravityModelInfo {
 }
 
 export function registerAntigravityHandlers(): void {
+  // configure() is where a version change recycles our own language server,
+  // so apply a changed override now: otherwise a live chat keeps hitting the
+  // version gate until a new chat, delegate run or model-picker query.
+  let lastOverride = readOverrideIdeVersion()
+  settingsService.onChange(() => {
+    const override = readOverrideIdeVersion()
+    if (override === lastOverride) return
+    lastOverride = override
+    applyAntigravityServerConfig(AntigravityServerManager.shared())
+  })
+
+  // Filesystem-only probe (never touches the language server) so pickers can
+  // reserve the Antigravity slot at boot while discovery itself stays lazy.
+  ipcMain.handle('antigravity:isInstalled', (): boolean => AntigravityServerManager.isInstalled())
+
   ipcMain.handle(
     'antigravity:listModels',
     async (): Promise<{ models: AntigravityModelInfo[]; health: ProviderCatalogHealth }> => {
@@ -28,12 +52,7 @@ export function registerAntigravityHandlers(): void {
         }
       }
       const server = AntigravityServerManager.shared()
-      try {
-        const overrideIdeVersion = settingsService.get('antigravity.overrideIdeVersion')
-        server.configure({ overrideIdeVersion: overrideIdeVersion || undefined })
-      } catch {
-        // Settings not ready — discovery still works off the hardcoded default.
-      }
+      applyAntigravityServerConfig(server)
       return discoverGeminiCatalog(server)
     }
   )

@@ -1,13 +1,10 @@
 <template>
-  <SettingsSection
-    label="Wellbeing"
-    description="Reminders, alerts, and timers for healthy work habits."
-  >
+  <SettingsSection section="wellbeing">
     <div class="space-y-8">
       <!-- Master toggle -->
       <UFormField
         v-show="vis('wellbeing.enabled')"
-        label="Enable Wellbeing"
+        :label="label('wellbeing.enabled')"
         description="Enable all wellbeing features — reminders, alerts, and timers. Everything below requires this to be on."
       >
         <USwitch v-model="wbEnabled" />
@@ -15,7 +12,7 @@
 
       <UFormField
         v-show="vis('wellbeing.toastPosition')"
-        label="Toast Position"
+        :label="label('wellbeing.toastPosition')"
         description="Where wellbeing toasts appear on screen."
       >
         <USelect
@@ -30,7 +27,7 @@
       <!-- Preset Timers -->
       <div :class="{ 'opacity-40 pointer-events-none': !wbEnabled }">
         <!-- Hydration -->
-        <div v-show="vis('wellbeing.hydration')">
+        <div v-show="groupVis('hydration')">
           <p class="type-section-label text-muted mb-4">Hydration Reminder</p>
           <div class="space-y-4">
             <UFormField
@@ -51,7 +48,7 @@
               />
             </UFormField>
             <UFormField
-              label="Brutal Mode"
+              label="Lock App Until Dismissed"
               description="Soft-lock the app instead of showing a toast."
             >
               <USwitch v-model="wbHydrationBrutal" />
@@ -60,12 +57,12 @@
         </div>
 
         <USeparator
-          v-show="vis('wellbeing.hydration') && vis('wellbeing.posture')"
+          v-show="groupVis('hydration') && groupVis('posture')"
           class="my-6"
         />
 
         <!-- Posture -->
-        <div v-show="vis('wellbeing.posture')">
+        <div v-show="groupVis('posture')">
           <p class="type-section-label text-muted mb-4">Posture Check</p>
           <div class="space-y-4">
             <UFormField
@@ -86,7 +83,7 @@
               />
             </UFormField>
             <UFormField
-              label="Brutal Mode"
+              label="Lock App Until Dismissed"
               description="Soft-lock the app instead of showing a toast."
             >
               <USwitch v-model="wbPostureBrutal" />
@@ -95,12 +92,12 @@
         </div>
 
         <USeparator
-          v-show="vis('wellbeing.posture') && vis('wellbeing.getUp')"
+          v-show="groupVis('posture') && groupVis('getUp')"
           class="my-6"
         />
 
         <!-- Get Up -->
-        <div v-show="vis('wellbeing.getUp')">
+        <div v-show="groupVis('getUp')">
           <p class="type-section-label text-muted mb-4">Get Up Timer</p>
           <div class="space-y-4">
             <UFormField
@@ -121,7 +118,7 @@
               />
             </UFormField>
             <UFormField
-              label="Brutal Mode"
+              label="Lock App Until Dismissed"
               description="Soft-lock the app instead of showing a toast."
             >
               <USwitch v-model="wbGetUpBrutal" />
@@ -130,12 +127,12 @@
         </div>
 
         <USeparator
-          v-show="vis('wellbeing.getUp') && vis('wellbeing.extremeUsage')"
+          v-show="groupVis('getUp') && groupVis('extremeUsage')"
           class="my-6"
         />
 
         <!-- Extreme Usage -->
-        <div v-show="vis('wellbeing.extremeUsage')">
+        <div v-show="groupVis('extremeUsage')">
           <p class="type-section-label text-muted mb-4">Extreme Usage Alert</p>
           <div class="space-y-4">
             <UFormField
@@ -156,7 +153,7 @@
               />
             </UFormField>
             <UFormField
-              label="Brutal Mode"
+              label="Lock App Until Dismissed"
               description="Soft-lock the app instead of showing a toast."
             >
               <USwitch v-model="wbExtremeBrutal" />
@@ -165,7 +162,7 @@
         </div>
 
         <USeparator
-          v-show="vis('wellbeing.extremeUsage') && vis('wellbeing.dynamicTimers')"
+          v-show="groupVis('extremeUsage') && vis('wellbeing.dynamicTimers')"
           class="my-6"
         />
 
@@ -235,7 +232,7 @@
                 />
               </UFormField>
               <UFormField
-                label="Brutal Mode"
+                label="Lock App Until Dismissed"
                 description="Soft-lock the app when this timer fires."
               >
                 <USwitch
@@ -267,13 +264,40 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import type { SettingsSchema } from '@shared/settings/schema'
 import type { DynamicTimerConfig, AlertColor } from '@shared/wellbeing'
 import { ALERT_COLORS, MAX_DYNAMIC_TIMERS } from '@shared/wellbeing'
+import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const vis = (id: string): boolean => !props.filter || props.filter.has(id)
+const { vis, anyVis, label } = useSettingsFields(props)
+
+const PRESET_TIMER_KEYS = {
+  hydration: [
+    'wellbeing.hydration.enabled',
+    'wellbeing.hydration.intervalMinutes',
+    'wellbeing.hydration.brutalMode'
+  ],
+  posture: [
+    'wellbeing.posture.enabled',
+    'wellbeing.posture.intervalMinutes',
+    'wellbeing.posture.brutalMode'
+  ],
+  getUp: [
+    'wellbeing.getUp.enabled',
+    'wellbeing.getUp.intervalMinutes',
+    'wellbeing.getUp.brutalMode'
+  ],
+  extremeUsage: [
+    'wellbeing.extremeUsage.enabled',
+    'wellbeing.extremeUsage.maxHours',
+    'wellbeing.extremeUsage.brutalMode'
+  ]
+} as const
+
+const groupVis = (group: keyof typeof PRESET_TIMER_KEYS): boolean =>
+  anyVis(...PRESET_TIMER_KEYS[group])
 
 const settingsStore = useSettingsStore()
 

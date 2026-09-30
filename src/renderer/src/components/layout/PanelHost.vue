@@ -26,6 +26,7 @@ import TerminalPanel from '../panels/TerminalPanel.vue'
 import AgentsPanelWrapper from '../panels/AgentsPanelWrapper.vue'
 import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
 import GitPanel from '../panels/GitPanel.vue'
+import HistoryPanel from '../panels/HistoryPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
 import MarkdownPanel from '../panels/MarkdownPanel.vue'
 import WikiPanel from '../panels/wiki/WikiPanel.vue'
@@ -47,6 +48,7 @@ export default {
     terminalPanel: TerminalPanel,
     agentsPanel: AgentsPanelWrapper,
     gitPanel: GitPanel,
+    historyPanel: HistoryPanel,
     markdownPanel: MarkdownPanel,
     wikiPanel: WikiPanel,
     editorPanel: EditorPanel,
@@ -82,6 +84,7 @@ import {
   dockviewApi,
   isPanelDragging,
   layoutFlipInProgress,
+  isDockRebuilding,
   resolvePosition,
   cleanupEmptyEdgeGroups,
   autoHideEdges,
@@ -272,9 +275,12 @@ function onReady(event: DockviewReadyEvent): void {
 
   // Safety net: ensure a chat-zone occupant in Chat Mode if the chat panel was
   // removed programmatically. Editor Mode has no chat zone, so this does nothing.
+  // Skipped mid-rebuild: the store re-seeds the zone once the new tree is built,
+  // and re-adding here would corrupt the clear in progress (see runDockRebuild).
   event.api.onDidRemovePanel((removed) => {
     layout.forgetPanel(removed.id)
     if (
+      !isDockRebuilding() &&
       panelKind(removed.id) === 'chat' &&
       workspaceMode.value === 'chat' &&
       !chatZoneGroup(event.api)

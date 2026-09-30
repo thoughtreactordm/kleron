@@ -3,7 +3,7 @@ taskId: 01M37M8BYV7B9N9W92BF8WANKA
 title: >-
   Panel picker UI: searchable command-palette "+" with 1–9 quick pick and
   move-here
-status: in-review
+status: done
 priority: medium
 labels:
   - layout
@@ -17,7 +17,7 @@ dependsOn:
 effort: high
 order: 1
 created: '2026-09-23T17:15:47.545Z'
-updated: '2026-09-23T19:26:06.966Z'
+updated: '2026-09-27T05:47:52.895Z'
 ---
 **Goal:** Replace the `UDropdownMenu` in `src/renderer/src/components/layout/PanelTabAdd.vue` with a keyboard-first `UPopover` + `UCommandPalette` picker that mirrors the model selector (`src/renderer/src/components/shared/AgentSelector.vue`), rendering the catalog from the previous card. Spec: [[spec-panel-picker]] D1, D4–D6, D8, D10, D12 and § Layout sketch.
 

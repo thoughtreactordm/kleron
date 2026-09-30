@@ -1,12 +1,35 @@
 import { describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import path from 'path'
+import { execFileSync } from 'child_process'
 import {
   listAvailableShells,
   resolveShell,
   getShellSpawnConfig,
   resolveExecutable
 } from '../shells'
+import { clearExecutableCache } from '../../platform'
+
+vi.mock('child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('child_process')>()
+  return {
+    ...actual,
+    execFileSync: vi.fn((file: string, args?: readonly string[], options?: object) =>
+      actual.execFileSync(file, args, options)
+    )
+  }
+})
+
+const mockedExec = vi.mocked(execFileSync)
+
+const isProbeCall = (call: unknown[]): boolean => {
+  const [file, args] = call as [string, string[] | undefined]
+  return (
+    file !== 'where.exe' &&
+    Array.isArray(args) &&
+    (args.includes('exit 0') || args.includes('--version'))
+  )
+}
 
 // These exercise real shell discovery: listAvailableShells() probes each
 // candidate by spawning it, so a single test can run for
@@ -55,7 +78,54 @@ describe('shells service', () => {
       expect(resolved.path.toLowerCase()).toContain('powershell.exe')
       expect(fs.existsSync(resolved.path)).toBe(true)
     })
+
+    it('two consecutive listAvailableShells() calls probe each resolved path at most once in total', () => {
+      clearExecutableCache()
+      mockedExec.mockClear()
+
+      listAvailableShells()
+      const callsAfterFirst = mockedExec.mock.calls.length
+      const firstPassProbes = mockedExec.mock.calls.filter(isProbeCall)
+      expect(firstPassProbes.length).toBeGreaterThan(0)
+
+      listAvailableShells()
+      const callsInSecond = mockedExec.mock.calls.slice(callsAfterFirst)
+      const probeCallsInSecond = callsInSecond.filter(isProbeCall)
+      expect(probeCallsInSecond.length).toBe(0)
+
+      const allProbeCalls = mockedExec.mock.calls.filter(isProbeCall)
+      const probeCountByPath = new Map<string, number>()
+      for (const [cmd] of allProbeCalls) {
+        const norm = String(cmd).toLowerCase()
+        probeCountByPath.set(norm, (probeCountByPath.get(norm) ?? 0) + 1)
+      }
+      for (const count of probeCountByPath.values()) {
+        expect(count).toBeLessThanOrEqual(1)
+      }
+    })
+
+    it('after clearExecutableCache(), the next call probes again', () => {
+      clearExecutableCache()
+      mockedExec.mockClear()
+
+      listAvailableShells()
+      const firstPassProbes = mockedExec.mock.calls.filter(isProbeCall)
+      expect(firstPassProbes.length).toBeGreaterThan(0)
+
+      clearExecutableCache()
+      mockedExec.mockClear()
+
+      listAvailableShells()
+      const secondPassProbes = mockedExec.mock.calls.filter(isProbeCall)
+      expect(secondPassProbes.length).toBeGreaterThan(0)
+    })
   }
+
+  it('the returned list has no duplicate paths', () => {
+    const shells = listAvailableShells()
+    const paths = shells.map((s) => (process.platform === 'win32' ? s.path.toLowerCase() : s.path))
+    expect(new Set(paths).size).toBe(paths.length)
+  })
 
   it('resolveShell("auto") resolves to the default shell', () => {
     const autoShell = resolveShell('auto')

@@ -140,9 +140,16 @@ describe('OpenRouterProvider', () => {
     const p = provider()
     const listed = await p.listModels()
     expect(listed.map((m) => m.id)).toEqual(['openai/gpt-4o', 'meta-llama/llama-3.2-3b-instruct'])
-    expect(await p.probeModel('openai/gpt-4o')).toEqual({ tools: true })
-    expect(await p.probeModel('meta-llama/llama-3.2-3b-instruct')).toEqual({ tools: false })
-    expect(await p.probeModel('unknown/model')).toEqual({ tools: false })
+    expect(await p.probeModel('openai/gpt-4o')).toEqual({
+      tools: true,
+      vision: true,
+      contextLength: 128_000
+    })
+    expect(await p.probeModel('meta-llama/llama-3.2-3b-instruct')).toEqual({
+      tools: false,
+      vision: false
+    })
+    expect(await p.probeModel('unknown/model')).toEqual({ tools: false, vision: false })
     // catalog is cached — a second list does not re-fetch
     expect(fetch).toHaveBeenCalledTimes(1)
   })

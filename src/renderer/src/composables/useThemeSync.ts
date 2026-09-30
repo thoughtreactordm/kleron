@@ -1,5 +1,5 @@
-import { watch, nextTick, onScopeDispose, ref } from 'vue'
-import { useColorMode } from '@vueuse/core'
+import { watch, onScopeDispose, ref, shallowRef } from 'vue'
+import { useColorMode, useMediaQuery } from '@vueuse/core'
 
 import type { Terminal } from '@xterm/xterm'
 import type { ITheme } from '@xterm/xterm'
@@ -10,22 +10,41 @@ import {
   preferenceToVueUseStore,
   type ResolvedColorMode
 } from '@shared/settings/colorMode'
+import {
+  DEFAULT_THEME_ID,
+  hexToRgba,
+  parseOverrides,
+  selectTheme,
+  themeHex,
+  windowChrome,
+  type SelectedTheme
+} from '@shared/theme'
 import { syncShikiTheme } from '@renderer/utils/shiki'
 import { syncMarkdownTheme } from '@renderer/utils/markdown'
-import { twHex, twRgba } from '@renderer/utils/cssColor'
 import {
   buildEditorTheme,
   isLightColorMode,
   resolveVariant,
-  setEditorTheme
+  setEditorTheme,
+  type ThemeVariant
 } from '@renderer/codemirror/theme'
+import { applyTheme } from '@renderer/theme/applyTheme'
 
 /**
  * Last resolved light/dark after settings + OS. Components that need to branch
- * (dim/OLED disabled in the settings tab, git graph lane contrast) read this
- * rather than probing the DOM, so they stay reactive.
+ * (the git graph's lane contrast, the settings tab) read this rather than
+ * probing the DOM, so they stay reactive.
  */
 export const resolvedColorMode = ref<ResolvedColorMode>('dark')
+
+/**
+ * The theme currently painted — every token resolved for the current mode,
+ * dark-surface choice and overrides. The token editor reads effective values
+ * and contrast from here rather than resolving a second time.
+ */
+export const currentTheme = shallowRef<SelectedTheme>(
+  selectTheme({ themeId: DEFAULT_THEME_ID, mode: 'dark' })
+)
 
 // ── xterm Terminal registry ────────────────────────────────────────────────
 
@@ -51,93 +70,61 @@ export function getTerminalInstance(id: string): Terminal | null {
 // ── xterm theme builder ────────────────────────────────────────────────────
 
 /**
- * Build an xterm ITheme directly from the Tailwind palette (no CSS var
- * resolution) and merge in the requested ANSI palette preset.
+ * Build an xterm ITheme from the resolved theme and merge in the requested
+ * ANSI palette preset. The chrome is the same `surface.base` / `text.base` the
+ * editor and the panels use, so the terminal and the tab around it read as one
+ * surface in every theme.
  */
-export function buildXtermTheme(
-  paletteId: string,
-  neutral: string,
-  primary: string,
-  oled = false,
-  dim = false,
-  isLight = false
-): ITheme {
-  const palette = resolveAnsiPalette(paletteId, isLight)
-
-  if (isLight) {
-    const background = twHex(neutral, 50)
-    return {
-      background,
-      foreground: twHex(neutral, 800),
-      cursor: twHex(primary, 600),
-      cursorAccent: background,
-      selectionBackground: twRgba(primary, 400, 0.35),
-      ...palette
-    }
-  }
-
-  // Dim takes precedence over OLED — when dim is on, OLED is suppressed.
-  const background = dim ? twHex(neutral, 950) : oled ? '#000000' : twHex(neutral, 900)
-  const foreground = twHex(neutral, 100)
-  const cursor = twHex(primary, 400)
-  const selectionBackground = twRgba(primary, 800, 0.5)
+export function buildXtermTheme(theme: SelectedTheme, paletteId: string): ITheme {
+  const isLight = theme.mode === 'light'
+  const hex = themeHex(theme.resolved.tokens)
+  const background = hex.token('surface.base')
 
   return {
     background,
-    foreground,
-    cursor,
+    foreground: hex.token('text.base'),
+    cursor: hex.token('accent.primary'),
     cursorAccent: background,
-    selectionBackground,
-    ...palette
+    selectionBackground: isLight
+      ? hexToRgba(hex.step('primary', 400), 0.35)
+      : hexToRgba(hex.step('primary', 800), 0.5),
+    ...resolveAnsiPalette(paletteId, isLight)
   }
 }
 
 // ── CodeMirror sync ───────────────────────────────────────────────────────
 
-/** Last applied appearance, so repeated watcher fires collapse to one apply. */
+/** The syntax-palette variant for the theme currently painted. */
+function currentVariant(): ThemeVariant {
+  const settings = useSettingsStore()
+  return resolveVariant(currentTheme.value.mode, settings.get('theme.darkSurface'))
+}
+
+/** Last applied editor theme, so a no-op repaint does not rebuild three engines. */
 let lastEditorThemeKey = ''
 
 /**
  * Push the derived theme to every live CodeMirror view, then to Shiki and
- * markdown so inline previews match. All three read the same curated palette,
- * so "the editor and the chat block agree" is structural rather than something
- * we maintain by hand.
+ * markdown so inline previews match. All three read the same resolved tokens
+ * and the same curated syntax palette, so "the editor and the chat block
+ * agree" is structural rather than something we maintain by hand.
  *
- * Deduplicated because six watchers call this and every one of them fires at
- * init with `immediate: true` — and `syncMarkdownTheme` re-registers a
- * markdown-it plugin each time it runs.
- *
- * There is no toggle for this. The old `appearance.editorMatchUI` switch gated
- * a theme path that died with the previous engine and left this one running
- * unconditionally, so the
- * editor already always matched the UI; WS15-9 dropped the switch rather than
- * keep advertising a choice that was not one.
+ * Deduplicated because `syncMarkdownTheme` re-registers a markdown-it plugin
+ * each time it runs.
  */
-function darkModifiers(settings: ReturnType<typeof useSettingsStore>): {
-  dim: boolean
-  oled: boolean
-  light: boolean
-} {
-  const light = resolvedColorMode.value === 'light' || isLightColorMode()
-  const dim = !light && settings.get('appearance.dimMode')
-  const oled = !light && settings.get('appearance.oledMode') && !dim
-  return { dim, oled, light }
-}
-
 async function syncEditorTheme(): Promise<void> {
   const settings = useSettingsStore()
-  const { dim, oled, light } = darkModifiers(settings)
-  const neutral = settings.get('appearance.neutralColor')
-  const primary = settings.get('appearance.primaryColor')
+  const theme = currentTheme.value
   const paletteId = settings.get('editor.syntaxPalette')
-  const variant = resolveVariant(oled, dim, light)
+  const variant = currentVariant()
 
-  const key = `${paletteId}|${variant}|${neutral}|${primary}`
+  const key = `${paletteId}|${variant}|${[...theme.resolved.cssVars.values()].join()}`
   if (key === lastEditorThemeKey) return
   lastEditorThemeKey = key
 
-  setEditorTheme(buildEditorTheme({ paletteId, variant, neutral, primary }))
-  await syncShikiTheme(paletteId, variant, neutral)
+  const tokens = theme.resolved.tokens
+  setEditorTheme(buildEditorTheme({ paletteId, variant, tokens }))
+  await syncShikiTheme(paletteId, variant, tokens)
   // The Shiki theme registration just changed underneath markdown-it.
   await syncMarkdownTheme()
 }
@@ -146,15 +133,7 @@ async function syncEditorTheme(): Promise<void> {
 
 export function currentXtermTheme(): ITheme {
   const settings = useSettingsStore()
-  const { dim, oled, light } = darkModifiers(settings)
-  return buildXtermTheme(
-    settings.get('appearance.terminalAnsiPalette'),
-    settings.get('appearance.neutralColor'),
-    settings.get('appearance.primaryColor'),
-    oled,
-    dim,
-    light
-  )
+  return buildXtermTheme(currentTheme.value, settings.get('appearance.terminalAnsiPalette'))
 }
 
 export function syncXtermTheme(): void {
@@ -170,31 +149,10 @@ export function syncXtermTheme(): void {
 
 // ── Titlebar overlay color ────────────────────────────────────────────────
 
-function titlebarBgHex(neutral: string, oled: boolean, dim: boolean): string {
-  if (dim) return twHex(neutral, 950)
-  if (oled) return '#000000'
-  return twHex(neutral, 900)
-}
-
-/**
- * Paint the Electron titlebar overlay for the current appearance.
- *
- * Light mode is handled here rather than inside `titlebarBgHex` because dim and
- * OLED are refinements *of* dark — in light mode neither applies, so the branch
- * has to come before them rather than alongside.
- */
-function applyTitleBarOverlay(neutral: string, oled: boolean, dim: boolean): void {
-  if (resolvedColorMode.value === 'light' || isLightColorMode()) {
-    window.api.setTitleBarOverlay(twHex(neutral, 50), twHex(neutral, 600))
-    return
-  }
-  window.api.setTitleBarOverlay(titlebarBgHex(neutral, oled, dim), twHex(neutral, 400))
-}
-
-function applyDimOledClasses(settings: ReturnType<typeof useSettingsStore>): void {
-  const { dim, oled } = darkModifiers(settings)
-  document.documentElement.classList.toggle('dim', dim)
-  document.documentElement.classList.toggle('oled', oled)
+/** Paint the Electron titlebar overlay from the same resolved surface as the header. */
+function applyTitleBarOverlay(): void {
+  const chrome = windowChrome(currentTheme.value.resolved)
+  window.api.setTitleBarOverlay(chrome.titlebar, chrome.titlebarSymbol)
 }
 
 function cacheColorModePreference(preference: string): void {
@@ -208,19 +166,19 @@ function cacheColorModePreference(preference: string): void {
 // ── Composable ────────────────────────────────────────────────────────────
 
 /**
- * Central theme orchestrator. Call once in App.vue on mount.
+ * Central theme orchestrator. Call once per window (App.vue, PopoutShell).
  *
- * Watches appearance settings from the Pinia store and pushes changes to:
- *   1. Nuxt UI (runtime `appConfig.ui.colors`)
- *   2. CSS custom properties (`--ui-radius`, zoom)
- *   3. Electron titlebar overlay
- *   4. `dark`/`light` class via VueUse (driven by `appearance.colorMode`)
- *   5. CodeMirror (plus Shiki/markdown previews) and xterm
+ * Ownership is split rather than taken. VueUse owns the `dark`/`light` class
+ * and the system query; `appearance.colorMode` owns persistence; the token
+ * layer owns which colours a mode resolves to. From the theme inputs — mode,
+ * `theme.name`, `theme.darkSurface`, `theme.overrides` and the OS
+ * reduced-motion preference — this resolves one theme and pushes it to:
+ *   1. CSS custom properties (`applyTheme` → `bridge.css` → Nuxt UI / Tailwind)
+ *   2. The Electron titlebar overlay
+ *   3. CodeMirror (plus Shiki/markdown previews) and xterm
  */
 export function useThemeSync(): void {
   const settings = useSettingsStore()
-  // `useAppConfig` is auto-imported by the Nuxt UI vite plugin (see auto-imports.d.ts)
-  const appConfig = useAppConfig()
 
   // VueUse owns the `dark`/`light` class. Persistence is ours (`appearance.colorMode`
   // + the kleron-color-mode cache) — passing `storageKey: null` stops VueUse
@@ -230,51 +188,22 @@ export function useThemeSync(): void {
     storageKey: null
   })
 
-  function applyResolvedAppearance(): void {
-    const { dim, oled } = darkModifiers(settings)
-    applyDimOledClasses(settings)
-    applyTitleBarOverlay(settings.get('appearance.neutralColor'), oled, dim)
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+
+  function repaint(): void {
+    currentTheme.value = selectTheme({
+      themeId: settings.get('theme.name'),
+      mode: resolvedColorMode.value,
+      darkSurface: settings.get('theme.darkSurface'),
+      // One validation gate between whatever is on disk and the resolver.
+      overrides: parseOverrides(settings.get('theme.overrides')),
+      reducedMotion: reducedMotion.value
+    })
+    applyTheme(currentTheme.value)
+    applyTitleBarOverlay()
     void syncEditorTheme()
     syncXtermTheme()
   }
-
-  // ── Primary color ───────────────────────────────────────────────────────
-  watch(
-    () => settings.get('appearance.primaryColor'),
-    async (primary) => {
-      appConfig.ui.colors.primary = primary
-      await nextTick()
-      await syncEditorTheme()
-      syncXtermTheme()
-    },
-    { immediate: true }
-  )
-
-  // ── Secondary color ─────────────────────────────────────────────────────
-  watch(
-    () => settings.get('appearance.secondaryColor'),
-    (secondary) => {
-      appConfig.ui.colors.secondary = secondary
-    },
-    { immediate: true }
-  )
-
-  // ── Neutral color ───────────────────────────────────────────────────────
-  watch(
-    () => settings.get('appearance.neutralColor'),
-    async (neutral) => {
-      appConfig.ui.colors.neutral = neutral
-
-      // Titlebar reads directly from Tailwind palette — no CSS var timing issues
-      const { dim, oled } = darkModifiers(settings)
-      applyTitleBarOverlay(neutral, oled, dim)
-
-      await nextTick()
-      await syncEditorTheme()
-      syncXtermTheme()
-    },
-    { immediate: true }
-  )
 
   // ── Color mode (system / light / dark) ──────────────────────────────────
   watch(
@@ -282,9 +211,7 @@ export function useThemeSync(): void {
     (preference) => {
       vueUseColorMode.store.value = preferenceToVueUseStore(preference)
       cacheColorModePreference(preference)
-      resolvedColorMode.value = vueUseColorMode.state.value
       void window.api.setNativeColorMode(preference)
-      applyResolvedAppearance()
     },
     { immediate: true }
   )
@@ -293,35 +220,6 @@ export function useThemeSync(): void {
     () => vueUseColorMode.state.value,
     (resolved) => {
       resolvedColorMode.value = resolved
-      applyResolvedAppearance()
-    }
-  )
-
-  // ── OLED mode ──────────────────────────────────────────────────────────
-  watch(
-    () => settings.get('appearance.oledMode'),
-    async () => {
-      applyResolvedAppearance()
-      await nextTick()
-    },
-    { immediate: true }
-  )
-
-  // ── Dim mode ───────────────────────────────────────────────────────────
-  watch(
-    () => settings.get('appearance.dimMode'),
-    async () => {
-      applyResolvedAppearance()
-      await nextTick()
-    },
-    { immediate: true }
-  )
-
-  // ── Editor theme (syntax palette) ────────────────────────────────────────
-  watch(
-    () => settings.get('editor.syntaxPalette'),
-    async () => {
-      await syncEditorTheme()
     },
     { immediate: true }
   )
@@ -329,16 +227,11 @@ export function useThemeSync(): void {
   // ── Color mode class observer ──────────────────────────────────────────
   //
   // VueUse writes `dark`/`light` on `<html>` (including when the OS flips
-  // under `system`). Observing the class keeps editor / titlebar / xterm in
-  // lockstep without importing Nuxt UI's color-mode wrapper. Dim and OLED
-  // write this same attribute, so the editor dedupe key absorbs duplicates.
+  // under `system`). Observing the class keeps the resolved mode in lockstep
+  // with what Nuxt UI is actually rendering.
   const colorModeObserver = new MutationObserver(() => {
-    resolvedColorMode.value = isLightColorMode() ? 'light' : 'dark'
-    const { dim, oled } = darkModifiers(settings)
-    applyDimOledClasses(settings)
-    void syncEditorTheme()
-    applyTitleBarOverlay(settings.get('appearance.neutralColor'), oled, dim)
-    syncXtermTheme()
+    const mode = isLightColorMode() ? 'light' : 'dark'
+    if (resolvedColorMode.value !== mode) resolvedColorMode.value = mode
   })
   colorModeObserver.observe(document.documentElement, {
     attributes: true,
@@ -346,80 +239,33 @@ export function useThemeSync(): void {
   })
   onScopeDispose(() => colorModeObserver.disconnect())
 
-  // ── Terminal ANSI palette ────────────────────────────────────────────────
+  // ── The theme ───────────────────────────────────────────────────────────
+  //
+  // Live preview is this and nothing else: every input is reactive, so writing
+  // an override repaints on the next tick. There is no apply step.
+  watch(
+    () => [
+      resolvedColorMode.value,
+      settings.get('theme.name'),
+      settings.get('theme.darkSurface'),
+      settings.get('theme.overrides'),
+      reducedMotion.value
+    ],
+    repaint,
+    { immediate: true, deep: true }
+  )
+
+  // ── Editor syntax palette / terminal ANSI palette ───────────────────────
+  watch(
+    () => settings.get('editor.syntaxPalette'),
+    () => void syncEditorTheme()
+  )
+
   watch(
     () => settings.get('appearance.terminalAnsiPalette'),
-    () => {
-      syncXtermTheme()
-    }
+    () => syncXtermTheme()
   )
 
-  // ── UI font override ─────────────────────────────────────────────────────
-  watch(
-    () => settings.get('appearance.uiFont'),
-    (font) => {
-      document.documentElement.style.fontFamily = font
-        ? `${font}, 'Nunito Sans Variable', sans-serif`
-        : "'Nunito Sans Variable', sans-serif"
-    },
-    { immediate: true }
-  )
-
-  // ── UI font scale ────────────────────────────────────────────────────────
-  const TW_FONT_SIZES: Record<string, { size: number; lh: number | null }> = {
-    'text-xs': { size: 0.75, lh: 1 },
-    'text-sm': { size: 0.875, lh: 1.25 },
-    'text-base': { size: 1, lh: 1.5 },
-    'text-lg': { size: 1.125, lh: 1.75 },
-    'text-xl': { size: 1.25, lh: 1.75 },
-    'text-2xl': { size: 1.5, lh: 2 },
-    'text-3xl': { size: 1.875, lh: 2.25 },
-    'text-4xl': { size: 2.25, lh: 2.5 },
-    'text-5xl': { size: 3, lh: null },
-    'text-6xl': { size: 3.75, lh: null },
-    'text-7xl': { size: 4.5, lh: null },
-    'text-8xl': { size: 6, lh: null },
-    'text-9xl': { size: 8, lh: null }
-  }
-
-  watch(
-    () => settings.get('appearance.uiFontScale'),
-    (scale) => {
-      const el = document.documentElement
-      if (scale === 1) {
-        for (const key of Object.keys(TW_FONT_SIZES)) {
-          el.style.removeProperty(`--${key}`)
-          el.style.removeProperty(`--${key}--line-height`)
-        }
-        el.style.removeProperty('--icon-scale')
-      } else {
-        for (const [key, { size, lh }] of Object.entries(TW_FONT_SIZES)) {
-          el.style.setProperty(`--${key}`, `${size * scale}rem`)
-          if (lh !== null) {
-            el.style.setProperty(`--${key}--line-height`, `${lh * scale}rem`)
-          }
-        }
-        el.style.setProperty('--icon-scale', String(scale))
-      }
-    },
-    { immediate: true }
-  )
-
-  // ── Border radius ───────────────────────────────────────────────────────
-  watch(
-    () => settings.get('appearance.uiRadius'),
-    (radius) => {
-      document.documentElement.style.setProperty('--ui-radius', `${radius}rem`)
-    },
-    { immediate: true }
-  )
-
-  // ── UI scale ────────────────────────────────────────────────────────────
-  watch(
-    () => settings.get('appearance.uiScale'),
-    (scale) => {
-      ;(document.documentElement.style as unknown as { zoom: string }).zoom = String(scale)
-    },
-    { immediate: true }
-  )
+  // UI scale (`appearance.uiScale`) is not applied here: it is the window's
+  // Chromium page zoom, owned by the main process (see main/window/appZoom.ts).
 }

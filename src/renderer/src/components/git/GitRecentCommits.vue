@@ -1,6 +1,16 @@
 <template>
   <div>
-    <p class="type-section-label text-muted mb-1">Recent Commits</p>
+    <div class="flex items-center justify-between mb-1">
+      <p class="type-section-label text-muted">Recent Commits</p>
+      <UButton
+        size="xs"
+        variant="link"
+        color="neutral"
+        trailing-icon="i-lucide-git-graph"
+        label="History"
+        @click="layoutStore.ensurePanel('history')"
+      />
+    </div>
     <div class="space-y-0">
       <div
         v-if="gitStore.commitLog.length === 0"
@@ -51,9 +61,9 @@
 
 <script setup lang="ts">
 import { useGitStore } from '@renderer/stores/git'
-import type { ContextCard } from '@shared/contextCards'
-import { CONTEXT_CARD_MIME } from '@shared/contextCards'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { buildCommitContextCard, setCommitDragData } from '@renderer/utils/commitContextCard'
 import type { ContextMenuItem } from '@nuxt/ui'
 
 interface CommitEntry {
@@ -70,6 +80,7 @@ defineProps<{
 }>()
 
 const gitStore = useGitStore()
+const layoutStore = useLayoutStore()
 const contextCardsStore = useContextCardsStore()
 
 function relativeTime(dateStr: string): string {
@@ -89,20 +100,7 @@ function openExternal(url: string): void {
 }
 
 function pinCommitToChat(entry: CommitEntry): void {
-  const card: ContextCard = {
-    id: crypto.randomUUID(),
-    type: 'git-diff',
-    title: `${entry.hash} — ${entry.message}`,
-    summary: `Commit ${entry.fullHash}`,
-    content: `${entry.hash} ${entry.message}`,
-    source: {
-      panelId: 'git-panel',
-      metadata: { commitHash: entry.fullHash, commitMessage: entry.message, date: entry.date }
-    },
-    pinned: true,
-    createdAt: Date.now()
-  }
-  contextCardsStore.add(card)
+  contextCardsStore.add(buildCommitContextCard(entry, 'git-panel'))
 }
 
 function getCommitContextItems(entry: CommitEntry): ContextMenuItem[][] {
@@ -118,22 +116,6 @@ function getCommitContextItems(entry: CommitEntry): ContextMenuItem[][] {
 }
 
 function handleCommitDrag(entry: CommitEntry, event: DragEvent): void {
-  if (!event.dataTransfer) return
-  const card: ContextCard = {
-    id: crypto.randomUUID(),
-    type: 'git-diff',
-    title: `${entry.hash} — ${entry.message}`,
-    summary: `Commit ${entry.fullHash}`,
-    content: `${entry.hash} ${entry.message}`,
-    source: {
-      panelId: 'git-panel',
-      metadata: { commitHash: entry.fullHash, commitMessage: entry.message, date: entry.date }
-    },
-    pinned: true,
-    createdAt: Date.now()
-  }
-  event.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
-  event.dataTransfer.setData('text/plain', `${entry.hash} ${entry.message}`)
-  event.dataTransfer.effectAllowed = 'copy'
+  setCommitDragData(event, entry, 'git-panel')
 }
 </script>

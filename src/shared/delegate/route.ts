@@ -150,6 +150,121 @@ export const CLASS_FLOOR: Readonly<Partial<Record<TaskClass, Tier>>> = Object.fr
 
 export const DEFAULT_ROUTER_CONFIDENCE_THRESHOLD = 0.6
 
+// ── Routing profiles ─────────────────────────────────────────────────────────
+
+/**
+ * A named tier ladder plus the router knobs that tune it. One profile is the
+ * default (`agents.delegator.router.activeProfile`); a `kleron_delegate` call
+ * may name another with `profile`.
+ */
+export interface RoutingProfile {
+  name: string
+  /** When an agent should pick this profile. Shown to agents when there is more than one. */
+  description: string
+  ladder: TierLadder
+  /** Profile confidence below this bumps the policy tier +1. */
+  confidenceThreshold: number
+  /** Route a local/cheap task to a qualifying local model first. */
+  preferLocal: boolean
+  /** Keep auto-routing at least one tier below the calling agent. */
+  peerCap: boolean
+  /** Rerun a failed or timed-out routed job once on the next model up the ladder. */
+  escalateOnFailure: boolean
+}
+
+/** Stored profiles keyed by a stable id (renames keep the id). */
+export type RoutingProfiles = Record<string, RoutingProfile>
+
+export const DEFAULT_ROUTING_PROFILE_ID = 'default'
+
+export function emptyLadder(): TierLadder {
+  return { local: [], cheap: [], standard: [], strong: [] }
+}
+
+export function newRoutingProfile(name: string): RoutingProfile {
+  return {
+    name,
+    description: '',
+    ladder: emptyLadder(),
+    confidenceThreshold: DEFAULT_ROUTER_CONFIDENCE_THRESHOLD,
+    preferLocal: true,
+    peerCap: true,
+    escalateOnFailure: true
+  }
+}
+
+export function defaultRoutingProfiles(): RoutingProfiles {
+  return { [DEFAULT_ROUTING_PROFILE_ID]: newRoutingProfile('Default') }
+}
+
+/** A stored (possibly hand-edited) profile with every field present and typed. */
+export function normalizeRoutingProfile(raw: unknown, fallbackName: string): RoutingProfile {
+  const p = (raw && typeof raw === 'object' ? raw : {}) as Partial<
+    Record<keyof RoutingProfile, unknown>
+  >
+  const ladder = (p.ladder && typeof p.ladder === 'object' ? p.ladder : {}) as Partial<
+    Record<Tier, unknown>
+  >
+  const base = newRoutingProfile(fallbackName)
+  const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback)
+  return {
+    name: typeof p.name === 'string' && p.name.trim() ? p.name : fallbackName,
+    description: typeof p.description === 'string' ? p.description : '',
+    ladder: Object.fromEntries(
+      TIERS.map((t) => {
+        const ids = ladder[t]
+        return [t, Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []]
+      })
+    ) as TierLadder,
+    confidenceThreshold:
+      typeof p.confidenceThreshold === 'number'
+        ? Math.min(1, Math.max(0, p.confidenceThreshold))
+        : base.confidenceThreshold,
+    preferLocal: bool(p.preferLocal, base.preferLocal),
+    peerCap: bool(p.peerCap, base.peerCap),
+    escalateOnFailure: bool(p.escalateOnFailure, base.escalateOnFailure)
+  }
+}
+
+/** Every stored profile, normalized, in stored order. Never empty. */
+export function listRoutingProfiles(raw: unknown): Array<{ id: string; profile: RoutingProfile }> {
+  const entries = raw && typeof raw === 'object' && !Array.isArray(raw) ? Object.entries(raw) : []
+  const list = entries.map(([id, p]) => ({ id, profile: normalizeRoutingProfile(p, id) }))
+  return list.length
+    ? list
+    : [{ id: DEFAULT_ROUTING_PROFILE_ID, profile: newRoutingProfile('Default') }]
+}
+
+/** Thrown when a call names a routing profile that doesn't exist. */
+export class RoutingProfileError extends Error {}
+
+/**
+ * The profile a call routes through: `requested` (an id or a name, any case)
+ * when given, else the active profile, else the first stored one. Throws
+ * `RoutingProfileError` for a requested profile that doesn't exist.
+ */
+export function selectRoutingProfile(
+  raw: unknown,
+  activeId: string,
+  requested?: string
+): { id: string; profile: RoutingProfile } {
+  const list = listRoutingProfiles(raw)
+  const want = requested?.trim()
+  if (want) {
+    const lower = want.toLowerCase()
+    const hit =
+      list.find((e) => e.id === want) ??
+      list.find((e) => e.id.toLowerCase() === lower || e.profile.name.toLowerCase() === lower)
+    if (!hit) {
+      throw new RoutingProfileError(
+        `Unknown routing profile "${want}". Available: ${list.map((e) => e.profile.name).join(', ')}.`
+      )
+    }
+    return hit
+  }
+  return list.find((e) => e.id === activeId) ?? list[0]
+}
+
 /**
  * Chat agent brand → delegate id prefix, for the brands that can also run as
  * a delegate (Codex chats are brand `openai`, its delegates `codex:`).
@@ -162,4 +277,21 @@ export const DELEGATE_BRAND_OF_AGENT: Partial<Record<AgentBrand, string>> = {
   openai: 'codex',
   cursor: 'cursor',
   antigravity: 'antigravity'
+}
+
+/** What an agent's routing steer says about one profile. */
+export interface RoutingProfileSummary {
+  name: string
+  description: string
+  isDefault: boolean
+}
+
+export function routingProfileSummaries(raw: unknown, activeId: string): RoutingProfileSummary[] {
+  const list = listRoutingProfiles(raw)
+  const defaultId = (list.find((e) => e.id === activeId) ?? list[0]).id
+  return list.map(({ id, profile }) => ({
+    name: profile.name,
+    description: profile.description,
+    isDefault: id === defaultId
+  }))
 }

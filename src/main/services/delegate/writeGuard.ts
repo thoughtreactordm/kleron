@@ -24,26 +24,17 @@ import type {
   CascadeStep
 } from '../../adapters/antigravity/AntigravityCascadeClient'
 import {
+  STEP_TYPE_CODE_ACTION,
+  delay,
+  isTerminalStepStatus
+} from '../../adapters/antigravity/AntigravityCascadeProtocol'
+import {
   buildEditSnapshotsFromCodeActionStep,
+  cascadeWritePaths,
   type CascadeCodeActionStep,
   type EditSnapshotResult
 } from '../../adapters/antigravity/cascadeEditSnapshots'
-import { isWithinProjectRoot } from './commandPolicy'
-
-/** Cascade's native file-writing tools. */
-const CASCADE_WRITE_TOOLS = new Set([
-  'write_to_file',
-  'replace_file_content',
-  'multi_replace_file_content',
-  'edit_file',
-  'delete_file',
-  'move_file',
-  'rename_file'
-])
-
-/** Argument keys a Cascade file tool uses for the path it touches. */
-const CASCADE_PATH_ARG =
-  /^(TargetFile|AbsolutePath|FilePath|File|Path|TargetPath|SourcePath|DestinationPath)$/i
+import { isRealPathWithinRoot } from '../../util/pathConfinement'
 
 function fromMaybeUri(value: string): string {
   if (!value.startsWith('file://')) return value
@@ -59,12 +50,8 @@ export function cascadeWriteTarget(
   toolName: string,
   args: Record<string, unknown> | undefined
 ): string | null {
-  if (!CASCADE_WRITE_TOOLS.has(toolName) || !args) return null
-  for (const [key, value] of Object.entries(args)) {
-    if (!CASCADE_PATH_ARG.test(key) || typeof value !== 'string' || !value.trim()) continue
-    return fromMaybeUri(value)
-  }
-  return null
+  const [target] = cascadeWritePaths(toolName, args)
+  return target ? fromMaybeUri(target) : null
 }
 
 /**
@@ -77,10 +64,10 @@ export function findOutsideRootWrite(
   toolName: string,
   args: Record<string, unknown> | undefined
 ): string | null {
-  if (!CASCADE_WRITE_TOOLS.has(toolName) || !args) return null
-  for (const [key, value] of Object.entries(args)) {
-    if (!CASCADE_PATH_ARG.test(key) || typeof value !== 'string' || !value.trim()) continue
-    if (!isWithinProjectRoot(root, fromMaybeUri(value))) return value
+  for (const path of cascadeWritePaths(toolName, args)) {
+    // Real paths: a write through a link in the project that lands outside it
+    // is an escape, and a macOS `/private/var` alias of the root is not.
+    if (!isRealPathWithinRoot(root, fromMaybeUri(path))) return path
   }
   return null
 }
@@ -113,17 +100,31 @@ export function planWriteRevert(
     }
   }
   if (snapshot.beforeContent === null) return { action: 'delete', path: target }
-  return { action: 'restore', path: target, content: snapshot.beforeContent }
+  return {
+    action: 'restore',
+    path: target,
+    content: matchFileFormatting(snapshot.beforeContent, current)
+  }
+}
+
+/**
+ * The before image is rebuilt from diff lines joined with `\n`, which loses a
+ * CRLF file's line endings and its final newline. Take both from the file on
+ * disk, which the delegate edited in place.
+ */
+function matchFileFormatting(text: string, onDisk: string): string {
+  let out = text.replace(/\r\n/g, '\n')
+  if (/\n$/.test(onDisk) && !out.endsWith('\n')) out += '\n'
+  return onDisk.includes('\r\n') ? out.replace(/\n/g, '\r\n') : out
 }
 
 /** Find the CODE_ACTION step that executed `callId`, once it is terminal. */
 function findWriteStep(steps: CascadeStep[], callId: string): CascadeStep | undefined {
   return steps.find(
     (s) =>
-      s.type === 'CORTEX_STEP_TYPE_CODE_ACTION' &&
+      s.type === STEP_TYPE_CODE_ACTION &&
       s.metadata?.toolCall?.id === callId &&
-      s.status !== 'CORTEX_STEP_STATUS_RUNNING' &&
-      s.status !== 'CORTEX_STEP_STATUS_PENDING'
+      isTerminalStepStatus(s.status)
   )
 }
 
@@ -150,7 +151,7 @@ export async function revertEscapedWrite(
     } catch {
       // Transient poll failure: try again.
     }
-    if (!snapshot) await new Promise((r) => setTimeout(r, intervalMs))
+    if (!snapshot) await delay(intervalMs)
   }
   if (!snapshot) return 'Not reverted: the write step could not be read back.'
 

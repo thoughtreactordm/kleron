@@ -248,3 +248,112 @@ describe('unrecognised-key sweep vs stored secrets', () => {
     expect(out).toEqual({ 'openrouter.apiKey': '', 'future.apiKey': '', 'chat.fontSize': 14 })
   })
 })
+
+// The single smart-routing ladder and its knobs became the Default routing profile.
+describe('legacy smart-routing keys → routing profiles', () => {
+  it('folds the ladder and knobs into the Default profile and drops the old keys', () => {
+    const raw: Record<string, unknown> = {
+      'agents.delegator.router.enabled': true,
+      'agents.delegator.router.ladder': { local: ['ollama:qwen3:8b'], cheap: ['claude:haiku'] },
+      'agents.delegator.router.confidenceThreshold': 0.4,
+      'agents.delegator.router.peerCap': false
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw).toEqual({
+      'agents.delegator.router.enabled': true,
+      'agents.delegator.router.profiles': {
+        default: {
+          name: 'Default',
+          description: '',
+          ladder: { local: ['ollama:qwen3:8b'], cheap: ['claude:haiku'], standard: [], strong: [] },
+          confidenceThreshold: 0.4,
+          preferLocal: true,
+          peerCap: false,
+          escalateOnFailure: true
+        }
+      }
+    })
+  })
+
+  it('never overwrites profiles that already exist', () => {
+    const profiles = { fast: { name: 'Fast' } }
+    const raw: Record<string, unknown> = {
+      'agents.delegator.router.profiles': profiles,
+      'agents.delegator.router.preferLocal': false
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw).toEqual({ 'agents.delegator.router.profiles': profiles })
+  })
+})
+
+describe('legacy appearance keys → theme token layer', () => {
+  it('turns customised palette picks into ramp overrides', () => {
+    const raw: Record<string, unknown> = {
+      'appearance.primaryColor': 'violet',
+      'appearance.secondaryColor': 'sky',
+      'appearance.neutralColor': 'zinc'
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['theme.overrides']).toEqual({
+      'color.primary': { mode: 'palette', palette: 'violet' },
+      'color.neutral': { mode: 'palette', palette: 'zinc' }
+    })
+  })
+
+  it('carries the font, text scale and radius over in token units', () => {
+    const raw: Record<string, unknown> = {
+      'appearance.uiFont': 'Inter',
+      'appearance.uiFontScale': 1.25,
+      'appearance.uiRadius': 0.5
+    }
+    migrateStoredSettings(raw)
+    expect(raw['theme.overrides']).toEqual({
+      'type.body.family': 'Inter, "Nunito Sans Variable", sans-serif',
+      'type.heading.family': 'Inter, "Nunito Sans Variable", sans-serif',
+      'type.baseSize': '1.25rem',
+      'shape.radius': '0.5rem'
+    })
+  })
+
+  it('migrates a default-only profile to an empty override map', () => {
+    const raw: Record<string, unknown> = {
+      'appearance.primaryColor': 'amber',
+      'appearance.uiRadius': 0.25,
+      'appearance.oledMode': false
+    }
+    migrateStoredSettings(raw)
+    expect(raw['theme.overrides']).toEqual({})
+    expect(raw).not.toHaveProperty('theme.darkSurface')
+  })
+
+  it('maps dim and OLED onto one dark-surface choice, dim winning', () => {
+    const both: Record<string, unknown> = {
+      'appearance.dimMode': true,
+      'appearance.oledMode': true
+    }
+    migrateStoredSettings(both)
+    expect(both['theme.darkSurface']).toBe('dim')
+
+    const oled: Record<string, unknown> = { 'appearance.oledMode': true }
+    migrateStoredSettings(oled)
+    expect(oled['theme.darkSurface']).toBe('oled')
+  })
+
+  it('never replaces an override map that already exists', () => {
+    const authored = { 'surface.base': 'oklch(20% 0 0)' }
+    const raw: Record<string, unknown> = {
+      'appearance.primaryColor': 'violet',
+      'theme.overrides': authored
+    }
+    migrateStoredSettings(raw)
+    expect(raw['theme.overrides']).toBe(authored)
+  })
+
+  it('keeps the legacy keys on disk for builds that predate the token layer', () => {
+    const raw: Record<string, unknown> = { 'appearance.primaryColor': 'violet' }
+    migrateStoredSettings(raw)
+    expect(raw['appearance.primaryColor']).toBe('violet')
+    // ...and does not keep re-migrating them on every launch.
+    expect(migrateStoredSettings(raw)).toBe(false)
+  })
+})

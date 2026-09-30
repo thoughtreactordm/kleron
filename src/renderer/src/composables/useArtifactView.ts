@@ -2,6 +2,7 @@ import { ref, computed, watch, onBeforeUnmount, type Ref, type ComputedRef } fro
 import { useWebviewScreenSwap } from './useWebviewScreenSwap'
 import type { ArtifactBlockedRequest, ArtifactVersionRef } from '@shared/artifacts'
 import type { PreviewSession } from '@shared/preview/preview'
+import { errorMessage } from '@shared/errorStrategy'
 
 /**
  * The WebContentsView half of ArtifactPanel (WS14-5).
@@ -387,12 +388,8 @@ export function useArtifactView(options: {
   }
 }
 
-/**
- * Electron prefixes every rejected `invoke` with
- * `Error invoking remote method 'channel':` — useless to the user, and it
- * buries the message main actually wrote.
- */
+/** The message main actually wrote; `errorMessage` strips Electron's IPC wrapper. */
 function unwrapIpcError(err: unknown): string {
   if (!(err instanceof Error)) return 'Failed to open the artifact view'
-  return err.message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '')
+  return errorMessage(err)
 }

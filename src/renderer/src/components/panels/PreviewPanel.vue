@@ -58,15 +58,16 @@
           :items="zoomItems"
           :content="{ align: 'end' }"
         >
-          <UButton
-            :label="zoomLabel"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            class="shrink-0 tabular-nums"
-            :disabled="!hasActiveSession"
-            title="Page zoom"
-          />
+          <UTooltip text="Page zoom">
+            <UButton
+              :label="zoomLabel"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              class="shrink-0 tabular-nums"
+              :disabled="!hasActiveSession"
+            />
+          </UTooltip>
         </UDropdownMenu>
 
         <!-- Picker toggle -->
@@ -168,9 +169,9 @@
         >
           <UIcon
             name="i-lucide-alert-triangle"
-            class="mx-auto mb-3 size-10 text-red-400"
+            class="mx-auto mb-3 size-10 text-error"
           />
-          <p class="text-sm text-red-400 mb-1">Preview crashed</p>
+          <p class="text-sm text-error mb-1">Preview crashed</p>
           <p
             v-if="previewSessionsStore.lastFailure"
             class="text-xs text-muted mb-3 max-w-sm text-center"

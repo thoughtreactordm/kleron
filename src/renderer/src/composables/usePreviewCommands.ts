@@ -7,13 +7,14 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { resolvePreviewRoot } from './usePreviewRoot'
+import { useProjectLifecycle } from './useProjectLifecycle'
 import type { SettingsSchema } from '@shared/settings/schema'
 import type { PreviewSession } from '@shared/preview/preview'
 
 export function usePreviewCommands(): void {
   const { registerAction } = useCommandRegistry()
 
-  registerAction('preview:start', async () => {
+  async function startPreview(): Promise<void> {
     const projectRoot = useAppStore().currentProject?.path
     if (!projectRoot) return
     const layoutStore = useLayoutStore()
@@ -23,6 +24,18 @@ export function usePreviewCommands(): void {
       layoutStore.focusPanel('preview')
     }
     await usePreviewSessionsStore().createFromActiveConfig(projectRoot, projectRoot)
+  }
+
+  registerAction('preview:start', startPreview)
+
+  // Settings → Preview → Auto-Start on Project Open.
+  useProjectLifecycle().onProjectOpen(async (project) => {
+    if (!useSettingsStore().get('preview.autoStartOnProjectOpen')) return
+    if (usePreviewSessionsStore().sessionForProject(project.path)) return
+    // The config store hydrates from its own open hook, but open hooks run in
+    // registration order — make sure the incoming folder's configs are loaded.
+    await usePreviewConfigStore().hydrate()
+    await startPreview()
   })
 
   registerAction('preview:stop', async () => {

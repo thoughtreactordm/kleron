@@ -17,7 +17,7 @@ import type MarkdownIt from 'markdown-it'
  * other colon-containing strings.
  */
 const FILE_REF_RE =
-  /^((?:[a-zA-Z]:[\\/]|\.{1,2}[\\/]|[\\/])?(?:[^\s<>"'`|*?:\\]+[\\/])+[^\s<>"'`|*?:\\]+\.(?:ts|tsx|js|jsx|mjs|cjs|vue|json|css|html|htm|md|py|sh|bash|zsh|yaml|yml|toml|rs|go|java|kt|swift|cpp|c|h|rb|php))(?::(\d+))?$/
+  /^((?:[a-zA-Z]:[\\/]|\.{1,2}[\\/]|[\\/])?(?:[^\s<>"'`|*?:\\/]+[\\/])+[^\s<>"'`|*?:\\/]+\.(?:ts|tsx|js|jsx|mjs|cjs|vue|json|css|html|htm|md|py|sh|bash|zsh|yaml|yml|toml|rs|go|java|kt|swift|cpp|c|h|rb|php))(?::(\d+))?$/
 
 /**
  * Matches a bare file reference (no surrounding backticks) inside inline
@@ -115,7 +115,8 @@ export function fileRefPlugin(md: MarkdownIt): void {
     const path = token.attrGet('data-path') ?? ''
     const line = token.attrGet('data-line')
     const lineAttr = line ? ` data-line="${line}"` : ''
-    return `<span class="chat-file-ref" data-path="${md.utils.escapeHtml(path)}"${lineAttr} tabindex="0" role="button" title="Open ${md.utils.escapeHtml(path)}${line ? `:${line}` : ''}">${content}</span>`
+    const title = `Open ${md.utils.escapeHtml(path)}${line ? `:${line}` : ''}`
+    return `<span class="chat-file-ref" data-path="${md.utils.escapeHtml(path)}"${lineAttr} tabindex="0" role="button" data-tooltip="${title}" aria-description="${title}">${content}</span>`
   }
 
   // ── Backtick-wrapped code inline override ─────────────────────────────────
@@ -133,7 +134,7 @@ export function fileRefPlugin(md: MarkdownIt): void {
 
       const lineAttr = lineNum ? ` data-line="${lineNum}"` : ''
       const title = `Open ${md.utils.escapeHtml(filePath)}${lineNum ? `:${lineNum}` : ''}`
-      return `<code class="chat-file-ref" data-path="${md.utils.escapeHtml(filePath)}"${lineAttr} tabindex="0" role="button" title="${title}">${md.utils.escapeHtml(code)}</code>`
+      return `<code class="chat-file-ref" data-path="${md.utils.escapeHtml(filePath)}"${lineAttr} tabindex="0" role="button" data-tooltip="${title}" aria-description="${title}">${md.utils.escapeHtml(code)}</code>`
     }
 
     // Not a file ref — delegate to default renderer
@@ -155,6 +156,8 @@ export function fileRefPlugin(md: MarkdownIt): void {
   const LINK_FILE_EXT_RE =
     /\.(?:ts|tsx|js|jsx|mjs|cjs|vue|json|css|html|htm|md|py|sh|bash|zsh|yaml|yml|toml|rs|go|java|kt|swift|cpp|c|h|rb|php)(?:[:#].*)?$/
   const PROTOCOL_RE = /^[a-z][a-z0-9+.-]*:/i
+  /** One file name, no directory, not a `www.` host (linkify's fuzzy-link input). */
+  const BARE_FILE_NAME_RE = new RegExp(`^(?!www\\.)[\\w.-]+${LINK_FILE_EXT_RE.source}`)
 
   const originalLinkOpen = md.renderer.rules['link_open']
   const originalLinkClose = md.renderer.rules['link_close']
@@ -166,24 +169,49 @@ export function fileRefPlugin(md: MarkdownIt): void {
     // Detect file:// URI or local file links (including Windows paths like C:/...)
     let href = rawHref
     let isFileScheme = false
-    if (/^file:\/\/\/?/i.test(href)) {
+
+    // linkify reads a bare file name whose extension is also a country domain
+    // (AGENTS.md, setup.sh, main.py) as a web address and prepends http://. When
+    // the text had no scheme and names a known file type, it is a file.
+    if (token.markup === 'linkify' && token.info === 'auto') {
+      const label = tokens[idx + 1]?.content ?? ''
+      if (rawHref === `http://${label}` && BARE_FILE_NAME_RE.test(label)) href = label
+    }
+    if (/^file:\/\//i.test(href)) {
       isFileScheme = true
+      // Strip only the scheme and `//`: the third slash of `file:///home/x` is
+      // the POSIX root, and dropping it made the path relative on Linux/macOS.
+      const rest = href.replace(/^file:\/\//i, '')
       try {
-        href = decodeURIComponent(href.replace(/^file:\/\/\/?/i, ''))
+        href = decodeURIComponent(rest)
       } catch {
-        href = href.replace(/^file:\/\/\/?/i, '')
+        href = rest
       }
       // Strip leading slash before Windows drive letter if present (e.g. /C:/path -> C:/path)
       href = href.replace(/^\/([a-zA-Z]:)/, '$1')
+      // `file://host/share/x` names a UNC path; `file://C:/x` is a drive path.
+      if (!href.startsWith('/') && !/^[a-zA-Z]:/.test(href)) href = `//${href}`
+    } else {
+      // markdown-it percent-encodes every href: a space becomes %20 (so the
+      // path never exists on disk) and a backslash %5C (so `C:\x` fails the
+      // drive check and renders as a web link). Decode before any check; web
+      // links still render from the token's own, encoded href.
+      try {
+        href = decodeURIComponent(href)
+      } catch {
+        // Malformed escape: keep it as written.
+      }
     }
 
     const isWindowsDrive = /^[a-zA-Z]:[\\/]/.test(href)
 
-    // Skip external URLs, anchor links, empty hrefs
+    // Skip external URLs, anchor links, empty hrefs. A bare file name with a
+    // line suffix (`AGENTS.md:10`) matches PROTOCOL_RE, since dots are legal in
+    // a scheme, so a known file name is not treated as one.
     if (
       !isFileScheme &&
       !isWindowsDrive &&
-      (!href || href.startsWith('#') || PROTOCOL_RE.test(href))
+      (!href || href.startsWith('#') || (PROTOCOL_RE.test(href) && !BARE_FILE_NAME_RE.test(href)))
     ) {
       if (originalLinkOpen) return originalLinkOpen(tokens, idx, options, env, self)
       return self.renderToken(tokens, idx, options)
@@ -201,7 +229,7 @@ export function fileRefPlugin(md: MarkdownIt): void {
       // Mark that we're inside a file-ref link so the inner file_ref / code_inline
       // renderers don't emit a second nested badge for the label content.
       env._fileRefLinkDepth = (env._fileRefLinkDepth ?? 0) + 1
-      return `<span class="chat-file-ref" data-path="${md.utils.escapeHtml(cleaned)}"${lineAttr} tabindex="0" role="button" title="${title}">`
+      return `<span class="chat-file-ref" data-path="${md.utils.escapeHtml(cleaned)}"${lineAttr} tabindex="0" role="button" data-tooltip="${title}" aria-description="${title}">`
     }
 
     if (originalLinkOpen) return originalLinkOpen(tokens, idx, options, env, self)

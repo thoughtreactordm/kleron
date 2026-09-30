@@ -38,6 +38,7 @@ import { randomUUID } from 'crypto'
 import pty from 'node-pty'
 import { BrowserWindow, WebContentsView } from 'electron'
 import { ptyRegistry } from '../services/ptyRegistry'
+import { currentWindowChrome } from '../window/windowTheme'
 import { getShellSpawnConfig } from '../services/shells'
 import { createPreviewUrlDetector } from './previewUrlDetector'
 import { detectSupport as detectSupportFn } from './previewSupportDetection'
@@ -1054,16 +1055,51 @@ export class PreviewSessionManager extends EventEmitter {
     const view = record.view
     if (!view || view.webContents.isDestroyed()) return
     try {
-      // Round to integer pixels — Electron's setBounds requires integers.
-      view.setBounds({
-        x: Math.round(bounds.x),
-        y: Math.round(bounds.y),
-        width: Math.round(bounds.width),
-        height: Math.round(bounds.height)
-      })
+      view.setBounds(this.toWindowBounds(bounds))
     } catch {
       // setBounds throws if the view has been removed mid-call. Safe to swallow —
       // the next setBounds (or session teardown) will reconcile state.
+    }
+  }
+
+  /**
+   * Renderer CSS px → window DIP, which is what `setBounds` takes.
+   *
+   * The renderer measures in CSS px, and the app's UI scale is the host
+   * window's page zoom, so one CSS px is `zoomFactor` DIP. (Never
+   * `devicePixelRatio`: DIP are already device-independent — see WS9-2.)
+   * Rounded because Electron's setBounds requires integers.
+   */
+  private toWindowBounds(bounds: { x: number; y: number; width: number; height: number }): {
+    x: number
+    y: number
+    width: number
+    height: number
+  } {
+    const host = this.parentWindow
+    const zoom = host && !host.isDestroyed() ? host.webContents.getZoomFactor() : 1
+    return {
+      x: Math.round(bounds.x * zoom),
+      y: Math.round(bounds.y * zoom),
+      width: Math.round(bounds.width * zoom),
+      height: Math.round(bounds.height * zoom)
+    }
+  }
+
+  /**
+   * Re-place every mounted view from its last reported rect. Called when the
+   * host zoom changes: a panel whose CSS-px rect did not move still has new
+   * window coordinates, and the renderer dedupes unchanged rects.
+   */
+  reapplyBounds(): void {
+    for (const record of this.records.values()) {
+      const view = record.view
+      if (!view || !record.lastBounds || view.webContents.isDestroyed()) continue
+      try {
+        view.setBounds(this.toWindowBounds(record.lastBounds))
+      } catch {
+        // Removed mid-call; the next setBounds reconciles.
+      }
     }
   }
 
@@ -1166,9 +1202,9 @@ export class PreviewSessionManager extends EventEmitter {
         ...(record.partition ? { partition: record.partition } : {})
       }
     })
-    // Set a dark background so page reloads (HMR full-reload) don't flash
-    // white through to the "Starting preview…" fallback behind the overlay.
-    view.setBackgroundColor('#0c0a09')
+    // Paint the theme's window background so page reloads (HMR full-reload)
+    // don't flash white through to the "Starting preview…" fallback.
+    view.setBackgroundColor(currentWindowChrome().background)
     record.view = view
 
     try {
@@ -1185,12 +1221,7 @@ export class PreviewSessionManager extends EventEmitter {
     // before the canvas region has measured itself.
     const initialBounds = record.lastBounds ?? { x: 0, y: 0, width: 0, height: 0 }
     try {
-      view.setBounds({
-        x: Math.round(initialBounds.x),
-        y: Math.round(initialBounds.y),
-        width: Math.round(initialBounds.width),
-        height: Math.round(initialBounds.height)
-      })
+      view.setBounds(this.toWindowBounds(initialBounds))
       view.setVisible(record.lastVisible)
     } catch {
       // Non-fatal — bounds may not yet be valid; renderer will push an update.

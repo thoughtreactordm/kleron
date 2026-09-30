@@ -114,7 +114,7 @@ const STEP_TYPE_ERROR_MESSAGE = 'CORTEX_STEP_TYPE_ERROR_MESSAGE'
 const STEP_TYPE_LIST_DIRECTORY = 'CORTEX_STEP_TYPE_LIST_DIRECTORY'
 const STEP_TYPE_VIEW_FILE = 'CORTEX_STEP_TYPE_VIEW_FILE'
 const STEP_TYPE_FIND = 'CORTEX_STEP_TYPE_FIND'
-const STEP_TYPE_CODE_ACTION = 'CORTEX_STEP_TYPE_CODE_ACTION'
+export const STEP_TYPE_CODE_ACTION = 'CORTEX_STEP_TYPE_CODE_ACTION'
 // Documented (waste-reduction doc 04 §3.1, read from descriptors.json), not
 // exercised live by step3-results.md -- kept as the fallback path for step
 // types the probe never triggered (e.g. run_command).
@@ -141,7 +141,7 @@ const STATUS_CLEARED = 'CORTEX_STEP_STATUS_CLEARED'
 const STATUS_INTERRUPTED = 'CORTEX_STEP_STATUS_INTERRUPTED'
 
 /** A step in one of these statuses will not mutate further; safe to consume once. */
-const TERMINAL_STATUSES = new Set([
+export const TERMINAL_STATUSES = new Set([
   STATUS_DONE,
   STATUS_ERROR,
   STATUS_CANCELED,
@@ -149,6 +149,10 @@ const TERMINAL_STATUSES = new Set([
   STATUS_CLEARED,
   STATUS_INTERRUPTED
 ])
+
+export function isTerminalStepStatus(status: string | undefined): boolean {
+  return typeof status === 'string' && TERMINAL_STATUSES.has(status)
+}
 
 const BACKGROUND_LAUNCH_TOOLS = new Set(['run_command', 'schedule'])
 
@@ -193,9 +197,9 @@ export interface CascadeTurnParams {
   completionMaxTokens?: number
   userInteractionTimeoutSeconds?: number
   toolOutputMaxBytes?: number
-  /** [LIVE] Nimbalyst MCP endpoints to expose to this turn (step 6). Omit/empty for none. */
+  /** [LIVE] Kleron MCP endpoints to expose to this turn (step 6). Omit/empty for none. */
   mcpEndpoints?: McpEndpointInput[]
-  /** Nimbalyst system prompt / behavioral contract to append to the cascade turn (step 7). Omit/empty for none. */
+  /** Kleron system prompt / behavioral contract to append to the cascade turn (step 7). Omit/empty for none. */
   systemPrompt?: string
   /**
    * Plan step 4. Defaults to `'auto-allow'` (the client's default too). Only
@@ -380,7 +384,7 @@ async function withTimeout<T>(
   }
 }
 
-function delay(ms: number, signal?: AbortSignal): Promise<void> {
+export function delay(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal?.aborted) {
       resolve()
@@ -436,6 +440,17 @@ function describeRequestedInteraction(interaction: unknown): string | null {
 
 function describeError(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
+}
+
+export const EXECUTOR_BUSY_BACKOFF_MS = [150, 300, 600, 900] as const
+const EXECUTOR_NOT_PROCESSED_ERROR = 'executor has not processed the previous input yet'
+
+function isExecutorNotProcessedError(err: unknown): boolean {
+  return describeError(err).includes(EXECUTOR_NOT_PROCESSED_ERROR)
+}
+
+function slog(event: string, meta?: Record<string, unknown>): void {
+  console.log(`[AntigravitySession] ${JSON.stringify({ event, ts: Date.now(), ...meta })}`)
 }
 
 /**
@@ -585,6 +600,22 @@ export function stripWaitingForMessages(text: string): string {
 }
 
 /**
+ * The user-facing message for a quota error step, or null for any other step.
+ * Seen live: `API error (attempt 1): RESOURCE_EXHAUSTED (code 429): Individual
+ * quota reached. … Resets in 13m27s.` with no shouldShowUser flag.
+ */
+export function quotaErrorMessage(step: CascadeStep): string | null {
+  if (step.type !== STEP_TYPE_ERROR_MESSAGE) return null
+  const err = step.errorMessage?.error
+  const text = err?.userErrorMessage ?? err?.shortError ?? err?.fullError ?? ''
+  if (!/RESOURCE_EXHAUSTED|code 429/i.test(text)) return null
+  const detail = text
+    .replace(/^API error \(attempt \d+\):\s*/i, '')
+    .replace(/^RESOURCE_EXHAUSTED \(code 429\):\s*/i, '')
+  return `Antigravity quota reached. ${detail}`
+}
+
+/**
  * Map one already-terminal `Step` to zero or more protocol events. Only
  * called on a step whose status is in `TERMINAL_STATUSES` -- a step that is
  * still `GENERATING`/`RUNNING`/`PENDING`/`QUEUED` mutates in place and must
@@ -673,6 +704,7 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
   }
 
   if (type === STEP_TYPE_ERROR_MESSAGE) {
+    // Quota errors are handled by the turn loop (quotaErrorMessage): they end the turn.
     const em = step.errorMessage
     // Only surface when shouldShowUser -- shouldShowModel-only means the
     // server is feeding it back to the planner itself, not us (doc 04 §3.1).
@@ -784,8 +816,8 @@ function nudgeRejectedMessage(idleMs: number, reason: string): string {
 function waitingUnansweredMessage(step: CascadeStep): string {
   const kind = describeRequestedInteraction(step.requestedInteraction)
   return kind
-    ? `The Cascade agent is waiting for a "${kind}" interaction Nimbalyst cannot answer yet; cancelled the turn.`
-    : 'The Cascade agent is waiting on a user interaction Nimbalyst cannot answer yet; cancelled the turn.'
+    ? `The Cascade agent is waiting for a "${kind}" interaction Kleron cannot answer yet; cancelled the turn.`
+    : 'The Cascade agent is waiting on a user interaction Kleron cannot answer yet; cancelled the turn.'
 }
 
 function giveUpMessage(plan: Extract<CascadeStallPlan, { action: 'give-up' }>): string {
@@ -805,6 +837,8 @@ export class AntigravityCascadeProtocol {
   private readonly maxStallNudges: number
   private readonly now: () => number
   private readonly interactionHandler: CascadeInteractionHandler | null
+  private readonly retryDelays: readonly number[]
+  private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>
 
   constructor(opts: {
     cascadeClient: AntigravityCascadeClient
@@ -819,6 +853,8 @@ export class AntigravityCascadeProtocol {
      * the turn, the behaviour every live run has had. See the file header.
      */
     interactionHandler?: CascadeInteractionHandler
+    retryDelays?: readonly number[]
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
   }) {
     this.cascadeClient = opts.cascadeClient
     this.pollIntervalMs = opts.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
@@ -827,6 +863,8 @@ export class AntigravityCascadeProtocol {
     this.maxStallNudges = opts.maxStallNudges ?? DEFAULT_MAX_STALL_NUDGES
     this.now = opts.now ?? Date.now
     this.interactionHandler = opts.interactionHandler ?? null
+    this.retryDelays = opts.retryDelays ?? EXECUTOR_BUSY_BACKOFF_MS
+    this.sleep = opts.sleep ?? delay
   }
 
   /**
@@ -899,8 +937,8 @@ export class AntigravityCascadeProtocol {
       return {
         outcome: 'failed',
         error: kind
-          ? `Nimbalyst declined to answer the Cascade agent's "${kind}" interaction; cancelled the turn.`
-          : 'Nimbalyst declined to answer a Cascade user interaction it could not identify; cancelled the turn.'
+          ? `Kleron declined to answer the Cascade agent's "${kind}" interaction; cancelled the turn.`
+          : 'Kleron declined to answer a Cascade user interaction it could not identify; cancelled the turn.'
       }
     }
     // `...decision` FIRST: a handler returning its own `trajectoryId`/
@@ -1073,6 +1111,15 @@ export class AntigravityCascadeProtocol {
           pending = { status: status ?? '', fingerprint: pendingStepFingerprint(step) }
           break
         }
+        // A quota error (429 RESOURCE_EXHAUSTED) is retried by the server on its
+        // own until the quota resets, which can be hours, and its steps carry no
+        // shouldShowUser flag, so the turn would spin with no message. Stop the
+        // server's retries and end the turn with the server's reset time.
+        const quota = quotaErrorMessage(step)
+        if (quota) {
+          yield* this.giveUp(cascadeId, quota)
+          return
+        }
         let stepEvents: CascadeProtocolEvent[] = []
         try {
           stepEvents = mapCascadeStepToEvents(step)
@@ -1143,6 +1190,47 @@ export class AntigravityCascadeProtocol {
   }
 
   /**
+   * Send the user message, retrying if the server rejects with "executor has not
+   * processed the previous input yet". session.ts warmMcp cancels its warm-up
+   * message, and its settle check can report settled before the language server's
+   * executor has actually processed the cancelled input.
+   */
+  private async sendWithExecutorRetry(
+    sendParams: SendCascadeMessageParams,
+    timeoutMs: number,
+    abortSignal: AbortSignal | undefined
+  ): Promise<void> {
+    const delays = this.retryDelays
+    let lastErr: unknown
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      if (abortSignal?.aborted) {
+        if (lastErr) throw lastErr
+        return
+      }
+      try {
+        await this.cascadeClient.sendUserCascadeMessage(sendParams, timeoutMs, abortSignal)
+        return
+      } catch (err) {
+        lastErr = err
+        if (!isExecutorNotProcessedError(err) || attempt >= delays.length) {
+          throw err
+        }
+        const delayMs = delays[attempt]
+        slog('send-retry', {
+          cascadeId: sendParams.cascadeId,
+          attempt: attempt + 1,
+          delayMs
+        })
+        await this.sleep(delayMs, abortSignal)
+        if (abortSignal?.aborted) {
+          throw err
+        }
+      }
+    }
+    if (lastErr) throw lastErr
+  }
+
+  /**
    * Run one Cascade turn: capture the pre-turn step count as a cursor, send
    * the message, then consume steps from that cursor forward until a
    * terminal signal or the wall-clock deadline. All cascade history lives
@@ -1189,7 +1277,7 @@ export class AntigravityCascadeProtocol {
     if (abortSignal?.aborted) return
 
     // Hoisted so a stall nudge re-sends with identical params. Dropping
-    // `mcpEndpoints` there would silently strip Nimbalyst's tools for the rest
+    // `mcpEndpoints` there would silently strip Kleron's tools for the rest
     // of the turn.
     const sendParams = {
       cascadeId,
@@ -1208,7 +1296,7 @@ export class AntigravityCascadeProtocol {
     }
 
     try {
-      await this.cascadeClient.sendUserCascadeMessage(sendParams, timeoutMs, abortSignal)
+      await this.sendWithExecutorRetry(sendParams, timeoutMs, abortSignal)
     } catch (err) {
       yield { type: 'error', error: describeError(err), fatal: true }
       return

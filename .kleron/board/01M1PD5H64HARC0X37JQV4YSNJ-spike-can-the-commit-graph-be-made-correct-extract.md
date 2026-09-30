@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD5H64HARC0X37JQV4YSNJ
 title: 'Spike: can the commit graph be made correct? Extract or cut'
-status: todo
+status: in-review
 priority: low
 labels:
   - git
@@ -10,9 +10,9 @@ workstream: WS19
 workstreamId: WS19-17
 dependsOn:
   - 01M1PD1YXPX1VSKPP2QK07FTMB
-order: 11
+order: 5
 created: '2026-09-04T14:29:07.395Z'
-updated: '2026-09-04T17:09:18.005Z'
+updated: '2026-09-28T20:15:07.402Z'
 ---
 **Conditional card — run last in the workstream.** The outcome is genuinely allowed to be "delete it".
 

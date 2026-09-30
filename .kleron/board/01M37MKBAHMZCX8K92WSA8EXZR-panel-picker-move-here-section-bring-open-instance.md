@@ -3,7 +3,7 @@ taskId: 01M37MKBAHMZCX8K92WSA8EXZR
 title: >-
   Panel picker "Move here" section: bring open instances from other groups
   without dragging
-status: in-review
+status: done
 priority: medium
 labels:
   - layout
@@ -14,9 +14,9 @@ workstreamId: WS9-13
 dependsOn:
   - 01M37M8BYV7B9N9W92BF8WANKA
 effort: medium
-order: 3
+order: 8
 created: '2026-09-23T17:21:47.344Z'
-updated: '2026-09-23T19:43:46.434Z'
+updated: '2026-09-27T05:47:53.090Z'
 ---
 **Goal:** When "+" is pressed on a group, list the live multi-instance panels docked in *other* groups so one click (or Enter) moves them here. That skips the drag. Spec: [[spec-panel-picker]] D13 (plus D5/D6 for how it fits with the rest).
 

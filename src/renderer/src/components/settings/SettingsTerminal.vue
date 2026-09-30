@@ -1,16 +1,13 @@
 <template>
-  <SettingsSection
-    label="Terminal"
-    description="Terminal font, cursor, shell, and behavior settings."
-  >
+  <SettingsSection section="terminal">
     <div class="space-y-8">
       <!-- Font -->
       <div v-show="fontGroupVisible">
-        <p class="type-section-label text-muted mb-4">Font</p>
+        <p class="type-section-label text-muted mb-4">Font &amp; Colors</p>
         <div class="space-y-4">
           <UFormField
             v-show="vis('terminal.fontFamily')"
-            label="Font Family"
+            :label="label('terminal.fontFamily')"
             description="Font stack used in the terminal (separate from the editor)."
           >
             <UInput
@@ -21,7 +18,7 @@
 
           <UFormField
             v-show="vis('terminal.fontSize')"
-            label="Font Size"
+            :label="label('terminal.fontSize')"
             description="Terminal font size in pixels (8–24)."
           >
             <UInput
@@ -33,6 +30,19 @@
               class="w-24"
             />
           </UFormField>
+
+          <UFormField
+            v-show="vis('appearance.terminalAnsiPalette')"
+            :label="label('appearance.terminalAnsiPalette')"
+            description="Curated 16-color palette for terminal output."
+          >
+            <USelect
+              v-model="terminalAnsiPalette"
+              :items="ANSI_PALETTE_ITEMS"
+              value-key="value"
+              class="w-48"
+            />
+          </UFormField>
         </div>
       </div>
 
@@ -42,7 +52,7 @@
         <div class="space-y-4">
           <UFormField
             v-show="vis('terminal.cursorBlink')"
-            label="Cursor Blink"
+            :label="label('terminal.cursorBlink')"
             description="Blink the terminal cursor."
           >
             <USwitch v-model="termCursorBlink" />
@@ -50,7 +60,7 @@
 
           <UFormField
             v-show="vis('terminal.cursorStyle')"
-            label="Cursor Style"
+            :label="label('terminal.cursorStyle')"
             description="Terminal cursor shape."
           >
             <USelect
@@ -69,7 +79,7 @@
         <div class="space-y-4">
           <UFormField
             v-show="vis('terminal.defaultShell')"
-            label="Default Shell"
+            :label="label('terminal.defaultShell')"
             description="Shell used when opening new terminals. Auto detects the platform default."
           >
             <USelect
@@ -82,7 +92,7 @@
 
           <UFormField
             v-show="vis('terminal.defaultCwd')"
-            label="Default Directory"
+            :label="label('terminal.defaultCwd')"
             description="Where a new terminal opens. Active repo follows the Picker; PM root is the opened project folder. A tab's cwd is pinned once its shell starts."
           >
             <USelect
@@ -95,7 +105,7 @@
 
           <UFormField
             v-show="vis('terminal.scrollback')"
-            label="Scrollback"
+            :label="label('terminal.scrollback')"
             description="Maximum number of lines retained in the terminal scrollback buffer (100–100000)."
           >
             <UInput
@@ -110,7 +120,7 @@
 
           <UFormField
             v-show="vis('terminal.copyOnSelect')"
-            label="Copy on Select"
+            :label="label('terminal.copyOnSelect')"
             description="Automatically copy selected text to the clipboard."
           >
             <USwitch v-model="termCopyOnSelect" />
@@ -118,15 +128,15 @@
 
           <UFormField
             v-show="vis('terminal.rightClickPaste')"
-            label="Right-click Paste"
-            description="Paste from clipboard on right-click in the terminal."
+            :label="label('terminal.rightClickPaste')"
+            description="Paste from the clipboard on right-click instead of opening the terminal menu. Shift+right-click still opens the menu."
           >
             <USwitch v-model="termRightClickPaste" />
           </UFormField>
 
           <UFormField
             v-show="vis('terminal.shiftEnterNewline')"
-            label="Shift+Enter Newline"
+            :label="label('terminal.shiftEnterNewline')"
             description="Send Shift+Enter as a newline escape sequence (for Claude Code and similar CLI apps)."
           >
             <USwitch v-model="termShiftEnterNewline" />
@@ -134,7 +144,7 @@
 
           <UFormField
             v-show="vis('terminal.padding')"
-            label="Terminal Padding"
+            :label="label('terminal.padding')"
             description="Padding in pixels around the terminal content (0–32)."
           >
             <UInput
@@ -158,15 +168,18 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import type { SettingsSchema } from '@shared/settings/schema'
 import type { TerminalShellId } from '@shared/terminalShell'
+import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const vis = (id: string): boolean => !props.filter || props.filter.has(id)
+const { vis, label } = useSettingsFields(props)
 
-const fontGroupVisible = computed(() => ['terminal.fontFamily', 'terminal.fontSize'].some(vis))
+const fontGroupVisible = computed(() =>
+  ['terminal.fontFamily', 'terminal.fontSize', 'appearance.terminalAnsiPalette'].some(vis)
+)
 const cursorGroupVisible = computed(() =>
   ['terminal.cursorBlink', 'terminal.cursorStyle'].some(vis)
 )
@@ -184,6 +197,18 @@ const behaviorGroupVisible = computed(() =>
 
 const settingsStore = useSettingsStore()
 const terminalStore = useTerminalStore()
+
+const ANSI_PALETTE_ITEMS = [
+  { label: 'Default', value: 'default' },
+  { label: 'Solarized', value: 'solarized' },
+  { label: 'One Dark', value: 'oneDark' },
+  { label: 'Dracula', value: 'dracula' }
+]
+
+const terminalAnsiPalette = computed({
+  get: () => settingsStore.get('appearance.terminalAnsiPalette'),
+  set: (v: string) => settingsStore.set('appearance.terminalAnsiPalette', v)
+})
 
 const TERMINAL_CURSOR_STYLE_ITEMS = [
   { label: 'Block', value: 'block' },

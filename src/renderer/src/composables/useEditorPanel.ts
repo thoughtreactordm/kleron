@@ -2,7 +2,24 @@ import { useCodeStore } from '@renderer/stores/code'
 import { useAppStore } from '@renderer/stores/app'
 import { dockviewApi, resolvePosition } from '@renderer/stores/layout'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
-import { resolveProjectFilePath } from '@renderer/utils/resolveProjectFilePath'
+import { notifyError } from '@renderer/utils/notifyError'
+import {
+  lookupProjectFile,
+  resolveProjectFilePath,
+  type ProjectFileLookup
+} from '@renderer/utils/resolveProjectFilePath'
+
+type MissReason = Extract<ProjectFileLookup, { path: null }>['reason']
+
+/** Why a file could not be opened, saying only what was actually checked. */
+function missReason(reason: MissReason, searchedRoots: number): string {
+  if (reason === 'outside-workspace') {
+    return "It's outside the open workspace, so Kleron can't read it. Add its folder to the workspace to open it."
+  }
+  if (searchedRoots > 1) return "The file isn't in this chat's worktree or the project folder."
+  if (searchedRoots === 1) return "The file doesn't exist in the project folder."
+  return "The file doesn't exist."
+}
 
 export interface EditorOpenOptions {
   line?: number
@@ -13,6 +30,8 @@ export interface EditorOpenOptions {
   content?: string
   /** Land the caret in the editor once it mounts. See `codeStore.openFile`. */
   focus?: boolean
+  /** Candidate roots for a relative path, tried in order; default `[appStore.currentProject?.path]`. */
+  roots?: ReadonlyArray<string | null | undefined>
 }
 
 export interface DiffOpenOptions {
@@ -38,7 +57,7 @@ export interface DiffOpenOptions {
 }
 
 export function useEditorPanel(): {
-  openFile: (filePath: string, options?: EditorOpenOptions) => Promise<void>
+  openFile: (filePath: string, options?: EditorOpenOptions) => Promise<boolean>
   openDiff: (
     filePath: string,
     original: string,
@@ -73,18 +92,49 @@ export function useEditorPanel(): {
     }
   }
 
-  async function openFile(filePath: string, options?: EditorOpenOptions): Promise<void> {
-    const resolvedPath = resolveProjectFilePath(filePath, appStore.currentProject?.path)
-    const content = options?.content ?? (await window.api.fsReadFile(resolvedPath))
-    const language = languageFromExt(resolvedPath)
+  async function openFile(filePath: string, options?: EditorOpenOptions): Promise<boolean> {
+    let resolved: string
+    let content: string
+
+    if (options?.content !== undefined) {
+      resolved = resolveProjectFilePath(filePath, appStore.currentProject?.path)
+      content = options.content
+    } else {
+      const found = await lookupProjectFile(
+        filePath,
+        options?.roots ?? [appStore.currentProject?.path]
+      )
+      if (found.path === null) {
+        notifyError({
+          title: `Couldn't open ${filePath}`,
+          description: missReason(found.reason, found.searchedRoots),
+          icon: 'i-lucide-file-x'
+        })
+        return false
+      }
+      resolved = found.path
+      try {
+        content = await window.api.fsReadFile(resolved)
+      } catch (err) {
+        notifyError({
+          title: `Couldn't open ${filePath}`,
+          error: err,
+          icon: 'i-lucide-file-x'
+        })
+        return false
+      }
+    }
+
+    const language = languageFromExt(resolved)
     const preview = !(options?.pin ?? false)
     const reveal = options?.line ? { line: options.line, column: options.column ?? 1 } : undefined
-    codeStore.openFile(resolvedPath, content, language, {
+    codeStore.openFile(resolved, content, language, {
       preview,
       reveal,
       focus: options?.focus
     })
     ensureVisible()
+    return true
   }
 
   function openDiff(

@@ -121,7 +121,7 @@ export type WidgetCallResult = { ok: true; data?: unknown } | { ok: false; error
  * One external widget folder's fate after fail-closed discovery (WS3-6). Main
  * validates every folder before the renderer sees it: `ok` widgets carry a
  * parsed manifest to register; rejected ones carry a human `error` surfaced in
- * Settings → Kleron Widgets. Bytes are served by the `kleron-widget://` protocol,
+ * Settings → Widgets. Bytes are served by the `kleron-widget://` protocol,
  * so no `code` is shipped to the renderer.
  */
 export interface WidgetDiscoveryResult {

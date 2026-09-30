@@ -53,6 +53,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
@@ -101,5 +102,43 @@ describe('installMainDiagnostics — consoleTee', () => {
 
     expect(fs.existsSync(path.join(dir, 'logs'))).toBe(false)
     expect(diag.dump().entries).toEqual([])
+  })
+})
+
+describe('main-process stall probe', () => {
+  it('reports only lateness past the threshold', async () => {
+    const { loopStallMs } = await import('../mainDiagnostics')
+    expect(loopStallMs(1000, 1050)).toBeNull()
+    expect(loopStallMs(1000, 1100)).toBeNull()
+    expect(loopStallMs(1000, 1640.4)).toBe(640)
+  })
+
+  it('records a main:stall entry when the event loop is blocked', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    settingsMock = { mode: 'on', consoleTee: false }
+    const { getDiagnosticsLog } = await installFresh()
+
+    // On-time ticks record nothing.
+    vi.advanceTimersByTime(1000)
+    expect(
+      getDiagnosticsLog()
+        .dump()
+        .entries.some((e) => e.tag === 'main:stall')
+    ).toBe(false)
+
+    // Block for 600 ms: the clock jumps without the timer getting to run.
+    vi.setSystemTime(Date.now() + 600)
+    vi.advanceTimersByTime(250)
+    const stall = getDiagnosticsLog()
+      .dump()
+      .entries.find((e) => e.tag === 'main:stall')
+    expect(stall?.data).toEqual({ ms: 600 })
+  })
+
+  it('does not run when diagnostics are off', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    settingsMock = { mode: 'off', consoleTee: false }
+    await installFresh()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

@@ -1,64 +1,19 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CascadeInteractionHandler, CascadeProtocolEvent } from '../AntigravityCascadeProtocol'
 
-const { protocolCtor, clientCtor, protocolInstances, clientInstances, nextRunEvents } = vi.hoisted(
-  () => {
-    const protocolInstances: Array<{
-      opts: { interactionHandler?: CascadeInteractionHandler }
-      run: ReturnType<typeof vi.fn>
-      resume: ReturnType<typeof vi.fn>
-    }> = []
-    const clientInstances: Array<{
-      ensureCascade: ReturnType<typeof vi.fn>
-      cancelInvocation: ReturnType<typeof vi.fn>
-      sendUserCascadeMessage: ReturnType<typeof vi.fn>
-      getCascadeTrajectorySteps: ReturnType<typeof vi.fn>
-    }> = []
-    const nextRunEvents: Array<() => AsyncGenerator<CascadeProtocolEvent>> = []
-    async function* defaultGen(): AsyncGenerator<CascadeProtocolEvent> {
-      yield { type: 'complete', cursor: 0 }
-    }
-
-    const clientCtor = vi.fn(() => {
-      const inst = {
-        ensureCascade: vi
-          .fn()
-          .mockImplementation(async (params?: { persistedCascadeId?: string }) => ({
-            cascadeId: params?.persistedCascadeId ?? 'cascade-1',
-            resumed: !!params?.persistedCascadeId
-          })),
-        cancelInvocation: vi.fn().mockResolvedValue(undefined),
-        sendUserCascadeMessage: vi.fn().mockResolvedValue(undefined),
-        // One settled step: the warm-up's USER_INPUT, already processed.
-        getCascadeTrajectorySteps: vi.fn().mockResolvedValue({
-          steps: [{ type: 'CORTEX_STEP_TYPE_USER_INPUT', status: 'CORTEX_STEP_STATUS_DONE' }]
-        })
-      }
-      clientInstances.push(inst)
-      return inst
-    })
-
-    const protocolCtor = vi.fn((opts: { interactionHandler?: CascadeInteractionHandler }) => {
-      const nextGen = (): AsyncGenerator<CascadeProtocolEvent> => {
-        const factory = nextRunEvents.shift()
-        return factory ? factory() : defaultGen()
-      }
-      const inst = {
-        opts,
-        run: vi.fn(nextGen),
-        resume: vi.fn(nextGen)
-      }
-      protocolInstances.push(inst)
-      return inst
-    })
-
-    return { protocolCtor, clientCtor, protocolInstances, clientInstances, nextRunEvents }
+const h = await vi.hoisted(async () => {
+  const harness = await import('./_harness')
+  return {
+    ...harness,
+    clientCtor: harness.createClientCtor([harness.WARMUP_SETTLED_STEP])
   }
-)
+})
 
-vi.mock('../AntigravityCascadeClient', () => ({ AntigravityCascadeClient: clientCtor }))
-vi.mock('../AntigravityCascadeProtocol', () => ({ AntigravityCascadeProtocol: protocolCtor }))
+vi.mock('../AntigravityCascadeClient', () => ({ AntigravityCascadeClient: h.clientCtor }))
+vi.mock('../AntigravityCascadeProtocol', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../AntigravityCascadeProtocol')>()),
+  AntigravityCascadeProtocol: h.protocolCtor
+}))
 
 vi.mock('../../../services/SettingsService', () => ({
   settingsService: { get: vi.fn() }
@@ -83,6 +38,16 @@ import { broadcast } from '../../../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../../../services/KleronMcpInteractionBroker'
 import { kleronMcpService } from '../../../services/KleronMcpService'
 import { AntigravitySession } from '../session'
+import {
+  bindBroadcast,
+  clientInstances,
+  nextRunEvents,
+  protocolInstances,
+  waitForEventCount,
+  waitForEventType
+} from './_harness'
+
+bindBroadcast(broadcast)
 
 const SETTINGS: Record<string, unknown> = {
   'agents.mcp.enabled': true,
@@ -91,36 +56,6 @@ const SETTINGS: Record<string, unknown> = {
   'agents.mcp.interactionTimeoutMinutes': 30,
   'antigravity.overrideIdeVersion': '',
   'antigravity.backgroundWaitMaxSeconds': 900
-}
-
-type BroadcastCall = [string, unknown]
-
-function broadcastCalls(): BroadcastCall[] {
-  return vi.mocked(broadcast).mock.calls as unknown as BroadcastCall[]
-}
-
-async function waitForEventType(type: string): Promise<void> {
-  await vi.waitFor(() => {
-    const hit = broadcastCalls().some(
-      ([channel, payload]) =>
-        channel === 'parser:event' &&
-        (payload as Array<{ type: string }>).some((e) => e.type === type)
-    )
-    if (!hit) throw new Error(`no ${type} broadcast yet`)
-  })
-}
-
-function parserEvents(): Array<{ type: string; [key: string]: unknown }> {
-  return broadcastCalls()
-    .filter(([channel]) => channel === 'parser:event')
-    .flatMap(([, payload]) => payload as Array<{ type: string; [key: string]: unknown }>)
-}
-
-async function waitForEventCount(type: string, n: number): Promise<void> {
-  await vi.waitFor(() => {
-    const count = parserEvents().filter((e) => e.type === type).length
-    if (count < n) throw new Error(`only ${count} ${type} broadcast(s) so far, want ${n}`)
-  })
 }
 
 function settingsWith(overrides: Record<string, unknown>): void {
@@ -301,5 +236,65 @@ describe('AntigravitySession -- MCP warmup (WS21-15)', () => {
     // The user turn starts only after the poll that saw the settled step.
     expect(polls[3]).toBeLessThan(protocol.run.mock.invocationCallOrder[0])
     expect(client.cancelInvocation.mock.invocationCallOrder[0]).toBeLessThan(polls[1])
+  })
+
+  it('(g) a warm-up on a later turn keeps the trajectoryId an earlier leg recorded', async () => {
+    const session = new AntigravitySession()
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+    type Entry = { trajectoryCursor?: { cascadeId: string; cursor: number; trajectoryId?: string } }
+    const entry = (session as unknown as { sessions: Map<string, Entry> }).sessions.get('c1')!
+    // As left by earlier tool-less turns plus a parked/resumed background leg.
+    entry.trajectoryCursor = { cascadeId: 'cascade-1', cursor: 0, trajectoryId: 'traj-seed' }
+
+    session.sendUser('c1', 'first turn with Kleron tools')
+    await waitForEventType('turn:end')
+
+    const client = clientInstances[clientInstances.length - 1]
+    expect(client.cancelInvocation).toHaveBeenCalledTimes(1) // the warm-up ran
+    expect(entry.trajectoryCursor?.trajectoryId).toBe('traj-seed')
+  })
+
+  it('(f) resumed cascade: after warm-up, first run() receives cursorHint >= N and offset 0 is queried only once', async () => {
+    const session = new AntigravitySession()
+    await session.start({
+      conversationId: 'c1',
+      cwd: '',
+      model: 'gemini-3.7-flash-high',
+      resumeSessionId: 'cascade-resumed'
+    })
+
+    const client = clientInstances[clientInstances.length - 1]
+    const N = 5
+    const existingSteps = Array.from({ length: N }, () => ({
+      type: 'CORTEX_STEP_TYPE_USER_INPUT',
+      status: 'CORTEX_STEP_STATUS_DONE'
+    }))
+    const warmupSettled = {
+      type: 'CORTEX_STEP_TYPE_USER_INPUT',
+      status: 'CORTEX_STEP_STATUS_DONE'
+    }
+
+    client.getCascadeTrajectorySteps
+      .mockResolvedValueOnce({ steps: existingSteps }) // offset 0: pre-existing history before warm-up
+      .mockResolvedValue({ steps: [warmupSettled] }) // offset >= N: settle poll(s)
+
+    session.sendUser('c1', 'resumed prompt')
+    await waitForEventType('turn:end')
+
+    const protocol = protocolInstances[protocolInstances.length - 1]
+    expect(protocol.run).toHaveBeenCalledTimes(1)
+    expect(protocol.run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userMessage: 'resumed prompt',
+        cursorHint: expect.any(Number)
+      })
+    )
+    const runCall = protocol.run.mock.calls[0][0]
+    expect(runCall.cursorHint).toBeGreaterThanOrEqual(N)
+
+    const callsWithOffset0 = client.getCascadeTrajectorySteps.mock.calls.filter(
+      (call) => call[1] === 0
+    )
+    expect(callsWithOffset0.length).toBe(1)
   })
 })

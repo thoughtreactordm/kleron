@@ -118,7 +118,7 @@
             variant="solid"
           />
         </div>
-        <p class="font-mono text-blue-300 break-all type-micro leading-relaxed">
+        <p class="font-mono text-info break-all type-micro leading-relaxed">
           {{ event.detail.url }}
         </p>
         <div
