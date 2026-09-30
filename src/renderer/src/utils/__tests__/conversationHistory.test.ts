@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { historyBeforeCurrentTurn } from '../conversationHistory'
+import {
+  agentContentForHistory,
+  historyBeforeCurrentTurn,
+  NO_OUTPUT_PLACEHOLDER,
+  TOOL_CALLS_ONLY_PLACEHOLDER
+} from '../conversationHistory'
 
 type M = { role: string; content: string }
 
@@ -39,5 +44,25 @@ describe('historyBeforeCurrentTurn', () => {
     const out = historyBeforeCurrentTurn(msgs)
     expect(out).toEqual(msgs)
     expect(out).not.toBe(msgs)
+  })
+})
+
+describe('agentContentForHistory', () => {
+  it("never replays Kleron's no-output placeholder as the agent's own words", () => {
+    // Replayed verbatim, the model "saw" itself saying nothing when the reply
+    // was really lost by the client.
+    expect(agentContentForHistory(NO_OUTPUT_PLACEHOLDER)).toBe(
+      '[output lost by client: Kleron did not capture this reply]'
+    )
+  })
+
+  it('marks a tools-only turn as such', () => {
+    expect(agentContentForHistory(TOOL_CALLS_ONLY_PLACEHOLDER)).toBe(
+      '[tool calls only, no text reply]'
+    )
+  })
+
+  it('passes real replies through unchanged', () => {
+    expect(agentContentForHistory('Nothing is stuck.')).toBe('Nothing is stuck.')
   })
 })

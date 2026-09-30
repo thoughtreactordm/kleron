@@ -13,6 +13,8 @@ export type StreamEventType =
   | 'agent:cost-update'
   | 'agent:complete'
   | 'agent:error'
+  /** Non-fatal: shown in the chat, but the turn keeps going (a dropped event). */
+  | 'agent:warning'
   | 'agent:raw'
   | 'agent:file-edit'
   | 'agent:shell-cmd'
