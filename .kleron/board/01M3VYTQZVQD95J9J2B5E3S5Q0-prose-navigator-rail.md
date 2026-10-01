@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYTQZVQD95J9J2B5E3S5Q0
 title: Prose navigator rail
-status: todo
+status: in-review
 priority: high
 labels:
   - renderer
@@ -13,9 +13,9 @@ dependsOn:
   - 01M3VYSSD2F8TN8CTDABGCVAJQ
   - 01M3VYSZR9C8DAJVX2JFS0YVGS
 effort: high
-order: 50
+order: 0
 created: '2026-10-01T14:45:24.088Z'
-updated: '2026-10-01T14:45:24.088Z'
+updated: '2026-10-01T17:51:26.443Z'
 ---
 **Agent:** _tbd_ (effort: high) · The left rail: pinned folder trees plus the Recent, Favorites and Loose sections. Spec: [[spec-prose-panel]] (D8, D10, D11, Layout).
 

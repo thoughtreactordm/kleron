@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYT91VVM4GV457D2XAZ488
 title: Shared tab bar + TOC (generalize Wiki components)
-status: todo
+status: in-review
 priority: medium
 labels:
   - renderer
@@ -13,9 +13,9 @@ workstreamId: WS27-3
 dependsOn:
   - 01M3VYSSD2F8TN8CTDABGCVAJQ
 effort: medium
-order: 48
+order: 0
 created: '2026-10-01T14:45:08.792Z'
-updated: '2026-10-01T14:45:08.792Z'
+updated: '2026-10-01T16:59:44.958Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Extract `WikiTabBar` and `WikiToc` into shared components used by both Wiki and Prose. Spec: [[spec-prose-panel]] (D7).
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYTGXBBEF3QAXKNBVPSPND
 title: Prose fidelity guard + source mode
-status: todo
+status: in-review
 priority: high
 labels:
   - renderer
@@ -13,9 +13,9 @@ workstreamId: WS27-4
 dependsOn:
   - 01M3VYSSD2F8TN8CTDABGCVAJQ
 effort: high
-order: 49
+order: 1
 created: '2026-10-01T14:45:16.840Z'
-updated: '2026-10-01T14:45:16.840Z'
+updated: '2026-10-01T17:16:35.724Z'
 ---
 **Agent:** _tbd_ (effort: high) · Make the TipTap surface safe for git-tracked markdown and add a CodeMirror source toggle. Spec: [[spec-prose-panel]] (D3, D4, Fidelity guard).
 

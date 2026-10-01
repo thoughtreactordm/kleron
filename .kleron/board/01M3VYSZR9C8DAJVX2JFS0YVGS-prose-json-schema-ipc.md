@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYSZR9C8DAJVX2JFS0YVGS
 title: prose.json schema + IPC
-status: todo
+status: in-review
 priority: high
 labels:
   - main
@@ -11,9 +11,9 @@ labels:
 workstream: WS27
 workstreamId: WS27-2
 effort: medium
-order: 47
+order: 1
 created: '2026-10-01T14:44:59.270Z'
-updated: '2026-10-01T14:44:59.270Z'
+updated: '2026-10-01T16:48:56.839Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Git-tracked navigator state: pins, favorites, manual order. Spec: [[spec-prose-panel]] (D9, D10, D12, `prose.json` shape).
 
