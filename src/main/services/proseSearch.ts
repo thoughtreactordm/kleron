@@ -2,7 +2,9 @@ import fs from 'fs'
 import path from 'path'
 import {
   PROSE_MARKDOWN_RE,
+  PROSE_MAX_DOC_BYTES,
   PROSE_SEARCH_LIMIT,
+  type ProseDocListing,
   type ProseRef,
   type ProseSearchResult
 } from '../../shared/prose'
@@ -17,9 +19,6 @@ export interface ProseSearchPin {
   /** Absolute path of the pinned folder itself. */
   path: string
 }
-
-/** Bigger files are skipped: they are logs or exports, not docs. */
-const MAX_DOC_BYTES = 1024 * 1024
 
 /**
  * Scored title + content search over the markdown under every pin, with the
@@ -63,6 +62,25 @@ export async function searchProsePins(
     .slice(0, PROSE_SEARCH_LIMIT)
 }
 
+/**
+ * The markdown docs under `dir` for a folder context card (WS27-9): the first
+ * `limit` that fit the size cap, plus counts of what was left out.
+ */
+export async function listProseDocs(dir: string, limit: number): Promise<ProseDocListing> {
+  const listing: ProseDocListing = { paths: [], total: 0, oversized: 0 }
+  for await (const file of markdownUnder(dir, () => false)) {
+    const stat = await fs.promises.stat(file).catch(() => null)
+    if (!stat) continue
+    if (stat.size > PROSE_MAX_DOC_BYTES) {
+      listing.oversized++
+      continue
+    }
+    listing.total++
+    if (listing.paths.length < limit) listing.paths.push(file.split(path.sep).join('/'))
+  }
+  return listing
+}
+
 /** Markdown files under `dir`, skipping hidden folders, node_modules and symlinks. */
 async function* markdownUnder(dir: string, isStale: () => boolean): AsyncGenerator<string> {
   if (isStale()) return
@@ -94,7 +112,7 @@ async function readDoc(
   let text: string
   try {
     const stat = await fs.promises.stat(file)
-    if (stat.size > MAX_DOC_BYTES) return null
+    if (stat.size > PROSE_MAX_DOC_BYTES) return null
     text = await fs.promises.readFile(file, 'utf8')
   } catch {
     return null

@@ -1274,6 +1274,10 @@ const api = {
     ipcRenderer.invoke('prose:search', query) as Promise<
       import('../shared/prose').ProseSearchResult[] | null
     >,
+  proseListDocs: (folder: import('../shared/prose').ProseRef) =>
+    ipcRenderer.invoke('prose:list-docs', folder) as Promise<
+      import('../shared/prose').ProseDocListing
+    >,
   onProseConfigChanged: (
     callback: (state: import('../shared/prose').ProseState) => void
   ): (() => void) => {

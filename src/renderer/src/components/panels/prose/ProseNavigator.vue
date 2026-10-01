@@ -107,7 +107,15 @@
             :items="pinMenu(view)"
             :content="{ onCloseAutoFocus: keepEditFocus }"
           >
-            <span class="text-sm font-medium text-default">{{ view.label }}</span>
+            <span
+              class="text-sm font-medium text-default"
+              :draggable="!!pinTarget(view)"
+              @pointerdown="onPinPointerDown(view)"
+              @dragstart="onPinDragStart($event, view)"
+              @dragend="onPinDragEnd($event, view)"
+            >
+              {{ view.label }}
+            </span>
           </UContextMenu>
         </template>
         <template #actions>
@@ -259,6 +267,9 @@ import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { useProsePins } from '@renderer/composables/useProsePins'
 import { useProseDirs } from '@renderer/composables/useProseDirs'
 import { revealInExplorer } from '@renderer/composables/useExplorerReveal'
+import { useProseContext, type ProseContextTarget } from '@renderer/composables/useProseContext'
+import { CONTEXT_CARD_MIME } from '@shared/contextCards'
+import { setPillDragImage } from '@renderer/utils/dragImage'
 import { notifyError } from '@renderer/utils/notifyError'
 import ProseNavSection from './ProseNavSection.vue'
 import ProseSearch from './ProseSearch.vue'
@@ -270,6 +281,7 @@ const settingsStore = useSettingsStore()
 const { openDoc } = useProseFiles()
 const { refFor, absPathOf, inPin, pinLabel, pinPath, pickAndPin } = useProsePins()
 const dirs = useProseDirs()
+const proseContext = useProseContext()
 
 function toPosix(p: string): string {
   return p.replace(/\\/g, '/')
@@ -789,6 +801,14 @@ function trashEntry(item: ProseNavItem): ContextMenuItem {
   }
 }
 
+function chatEntry(target: ProseContextTarget): ContextMenuItem {
+  return {
+    label: 'Add to Chat Context',
+    icon: 'i-lucide-message-square-plus',
+    onSelect: () => void proseContext.addToChat(target)
+  }
+}
+
 function createEntries(folder: { ref: ProseRef; path: string }): ContextMenuItem[] {
   return [
     {
@@ -819,6 +839,9 @@ function fileMenu(item: ProseNavItem): ContextMenuItem[][] {
               onSelect: () => (proseStore.saveToTabId = tabId)
             }
           ]
+        : []),
+      ...(ref && item.path
+        ? [chatEntry({ kind: 'file', path: item.path, ref, label: item.label })]
         : [])
     ],
     ...(ref ? [[favoriteEntry(ref)]] : []),
@@ -837,7 +860,10 @@ function treeMenu(item: ProseNavItem): ContextMenuItem[][] {
   }
   if (item.kind === 'file') {
     return [
-      [{ label: 'Open', icon: 'i-lucide-file-text', onSelect: () => void open(item) }],
+      [
+        { label: 'Open', icon: 'i-lucide-file-text', onSelect: () => void open(item) },
+        chatEntry({ kind: 'file', path, ref, label: item.label })
+      ],
       createEntries({ ref: splitProseRef(ref).folder, path: dirOf(path) }).slice(0, 1),
       [
         rename,
@@ -851,6 +877,7 @@ function treeMenu(item: ProseNavItem): ContextMenuItem[][] {
   if (item.kind === 'dir') {
     return [
       createEntries({ ref, path }),
+      [chatEntry({ kind: 'dir', path, ref, label: item.label })],
       [rename, { label: 'Pin Folder', icon: 'i-lucide-pin', onSelect: () => void pinPath(path) }],
       [revealEntry(path)],
       [trashEntry(item)]
@@ -867,12 +894,40 @@ function keepEditFocus(e: Event): void {
   if (editing.value || renamingPinId.value) e.preventDefault()
 }
 
+function pinTarget(view: PinView): ProseContextTarget | null {
+  if (!view.path) return null
+  const ref = { rootId: view.pin.rootId, relPath: view.pin.relPath }
+  return { kind: 'dir', path: view.path, ref, label: view.label }
+}
+
+// A pin's title drags onto the chat like a folder row (WS27-9).
+function onPinPointerDown(view: PinView): void {
+  const target = pinTarget(view)
+  if (target) proseContext.prefetch(target)
+}
+
+function onPinDragStart(e: DragEvent, view: PinView): void {
+  const target = pinTarget(view)
+  if (!e.dataTransfer || !target) return
+  e.dataTransfer.effectAllowed = 'copy'
+  e.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(proseContext.dragCard(target)))
+  e.dataTransfer.setData('text/plain', target.path)
+  setPillDragImage(e.dataTransfer, target.label, { tone: 'neutral', offsetX: 0, offsetY: 0 })
+}
+
+function onPinDragEnd(e: DragEvent, view: PinView): void {
+  const target = pinTarget(view)
+  if (target) proseContext.dragEnded(target, e.dataTransfer?.dropEffect ?? 'none')
+}
+
 function pinMenu(view: PinView): ContextMenuItem[][] {
   const folder = view.path
     ? { ref: { rootId: view.pin.rootId, relPath: view.pin.relPath }, path: view.path }
     : null
+  const target = pinTarget(view)
   return [
     ...(folder ? [createEntries(folder)] : []),
+    ...(target ? [[chatEntry(target)]] : []),
     [
       {
         label: 'Rename Pin…',

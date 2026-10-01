@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import type { ProseRef } from '../../shared/prose'
+import { PROSE_CONTEXT_DOC_LIMIT, type ProseRef } from '../../shared/prose'
 import { proseConfigService } from '../services/ProseConfigService'
 
 /** Register the Prose navigator channels backed by `.kleron/prose.json` (WS27-2). */
@@ -48,5 +48,10 @@ export function registerProseHandlers(): void {
   // Search across pins (WS27-7); each window's newest query cancels its older ones.
   ipcMain.handle('prose:search', (event, query: string) =>
     proseConfigService.search(query, event.sender.id)
+  )
+
+  // Doc or folder as chat context (WS27-9)
+  ipcMain.handle('prose:list-docs', (_event, folder: ProseRef) =>
+    proseConfigService.listDocs(folder, PROSE_CONTEXT_DOC_LIMIT)
   )
 }

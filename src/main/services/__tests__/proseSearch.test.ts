@@ -2,7 +2,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { searchProsePins, type ProseSearchPin } from '../proseSearch'
+import { listProseDocs, searchProsePins, type ProseSearchPin } from '../proseSearch'
 
 let tmp: string
 
@@ -68,5 +68,28 @@ describe('searchProsePins', () => {
   it('returns nothing for a blank query or a missing pin folder', async () => {
     expect(await searchProsePins([pin('p', 'r', 'r', 'gone')], 'needle')).toEqual([])
     expect(await searchProsePins([pin('p', 'r', 'r', '')], '   ')).toEqual([])
+  })
+})
+
+describe('listProseDocs', () => {
+  it('lists markdown docs under a folder, capped, counting oversized and unlisted ones', async () => {
+    write('f/a.md', '# A\n')
+    write('f/sub/b.mdx', '# B\n')
+    write('f/sub/c.md', '# C\n')
+    write('f/notes.txt', 'not prose\n')
+    write('f/.hidden/d.md', '# D\n')
+    write('f/big.md', 'x'.repeat(1024 * 1024 + 1))
+    const all = await listProseDocs(path.join(tmp, 'f'), 10)
+    expect(all.total).toBe(3)
+    expect(all.oversized).toBe(1)
+    expect(all.paths.map((p) => p.slice(p.lastIndexOf('/f/') + 3)).sort()).toEqual([
+      'a.md',
+      'sub/b.mdx',
+      'sub/c.md'
+    ])
+
+    const capped = await listProseDocs(path.join(tmp, 'f'), 2)
+    expect(capped.paths).toHaveLength(2)
+    expect(capped.total).toBe(3)
   })
 })

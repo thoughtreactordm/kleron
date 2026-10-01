@@ -79,6 +79,22 @@ export interface ProseSearchResult {
 /** How many hits `prose:search` returns, best first. */
 export const PROSE_SEARCH_LIMIT = 50
 
+/** Docs bigger than this are logs or exports, not prose: search and chat context skip them. */
+export const PROSE_MAX_DOC_BYTES = 1024 * 1024
+
+/** How many docs a folder context card lists (WS27-9). */
+export const PROSE_CONTEXT_DOC_LIMIT = 200
+
+/** What `prose:list-docs` returns for a folder (WS27-9). */
+export interface ProseDocListing {
+  /** Absolute, `/`-separated, in walk order; at most the requested limit. */
+  paths: string[]
+  /** Docs found that fit the size cap, listed or not. */
+  total: number
+  /** Docs left out for exceeding {@link PROSE_MAX_DOC_BYTES}. */
+  oversized: number
+}
+
 export function proseOrderKey(rootId: string, folderRelPath: string): string {
   return `${rootId}:${folderRelPath}`
 }

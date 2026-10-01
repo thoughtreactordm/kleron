@@ -30,6 +30,7 @@ import {
   translateProseRoots,
   validateProseEntryName,
   type ProseConfig,
+  type ProseDocListing,
   type ProseEntryResult,
   type ProseMoveResult,
   type ProseRef,
@@ -37,7 +38,7 @@ import {
   type ProseState
 } from '../../shared/prose'
 import { store } from '../store'
-import { searchProsePins, type ProseSearchPin } from './proseSearch'
+import { listProseDocs, searchProsePins, type ProseSearchPin } from './proseSearch'
 import { isRealPathWithinRoot } from '../util/pathConfinement'
 import { getPmRoot, getWorkspace } from './projectState'
 import { broadcast } from './windowBroadcast'
@@ -283,6 +284,18 @@ export class ProseConfigService {
       return [{ id: pin.id, ref: pin, rootPath: root.path, path: abs }]
     })
     return searchProsePins(pins, query, () => this.searchSeq.get(windowId) !== seq)
+  }
+
+  // ── Chat context (WS27-9) ──────────────────────────────────────────────────
+
+  /** The markdown docs under a folder, for a chat context card. */
+  async listDocs(ref: ProseRef, limit: number): Promise<ProseDocListing> {
+    const bindings = rootBindings()
+    const abs = this.absPath(this.toDisk(ref, bindings), bindings)
+    if (!statOrNull(abs)?.isDirectory()) {
+      throw new Error(`"${ref.relPath || path.basename(abs)}" isn't a folder any more.`)
+    }
+    return listProseDocs(abs, limit)
   }
 
   // ── internals ──────────────────────────────────────────────────────────────

@@ -34,8 +34,9 @@
             :title="item.tooltip"
             :draggable="draggableItem(item)"
             class="block truncate"
+            @pointerdown="onPointerDown(item)"
             @dragstart="onDragStart($event, item)"
-            @dragend="onDragEnd"
+            @dragend="onDragEnd($event, item)"
           >
             {{ item.label }}
           </span>
@@ -81,7 +82,9 @@ let dragging: ProseNavItem | null = null
 import { computed, ref } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import type { ProseRef } from '@shared/prose'
+import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { setPillDragImage } from '@renderer/utils/dragImage'
+import { useProseContext, type ProseContextTarget } from '@renderer/composables/useProseContext'
 
 const props = defineProps<{
   items: ProseNavItem[]
@@ -99,6 +102,8 @@ const emit = defineEmits<{
   'update:expanded': [keys: string[]]
   move: [move: ProseNavMove]
 }>()
+
+const proseContext = useProseContext()
 
 // A line above or below the row for a reorder, a tint for a drop into a folder.
 const DROP_INDICATOR = [
@@ -158,18 +163,34 @@ function draggableItem(item: ProseNavItem): boolean {
   return (item.kind === 'file' || item.kind === 'dir') && !!item.ref && !!item.path
 }
 
+// Rows also drag onto the chat as context cards (WS27-9): a copy there, a move here.
+function contextTarget(item: ProseNavItem): ProseContextTarget | null {
+  if (!draggableItem(item)) return null
+  const kind = item.kind === 'dir' ? 'dir' : 'file'
+  return { kind, path: item.path!, ref: item.ref!, label: item.label }
+}
+
+function onPointerDown(item: ProseNavItem): void {
+  const target = contextTarget(item)
+  if (target) proseContext.prefetch(target)
+}
+
 function onDragStart(e: DragEvent, item: ProseNavItem): void {
-  if (!e.dataTransfer || !draggableItem(item)) return
+  const target = contextTarget(item)
+  if (!e.dataTransfer || !target) return
   dragging = item
-  e.dataTransfer.effectAllowed = 'move'
+  e.dataTransfer.effectAllowed = 'copyMove'
   e.dataTransfer.setData(PROSE_ENTRY_MIME, item.key)
+  e.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(proseContext.dragCard(target)))
   e.dataTransfer.setData('text/plain', item.path!)
   setPillDragImage(e.dataTransfer, item.label, { tone: 'neutral', offsetX: 0, offsetY: 0 })
 }
 
-function onDragEnd(): void {
+function onDragEnd(e: DragEvent, item: ProseNavItem): void {
   dragging = null
   mark(null)
+  const target = contextTarget(item)
+  if (target) proseContext.dragEnded(target, e.dataTransfer?.dropEffect ?? 'none')
 }
 
 let marked: HTMLElement | null = null
