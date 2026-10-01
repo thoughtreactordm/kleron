@@ -152,6 +152,10 @@
                   :model-value="tab.content"
                   @update:model-value="(v: string) => proseStore.updateContent(tab.id, v)"
                   @save="saveTab(tab.id)"
+                  @paste.capture="
+                    (e: ClipboardEvent) => onSourcePaste(tab.id, sourceView(tab.id), e)
+                  "
+                  @drop.capture="(e: DragEvent) => onSourceDrop(tab.id, sourceView(tab.id), e)"
                 />
               </template>
 
@@ -166,7 +170,8 @@
                   :model-value="tab.wysiwygBody"
                   content-type="markdown"
                   :markdown="PROSE_MARKDOWN_OPTIONS"
-                  :extensions="PROSE_EXTENSIONS"
+                  :image="false"
+                  :extensions="extensionsFor(tab.id)"
                   placeholder="Write… (type / for commands, : for emoji)"
                   class="flex-1 min-h-0 flex flex-col"
                   :ui="{ content: 'overflow-y-auto' }"
@@ -256,7 +261,7 @@
 
 <script setup lang="ts">
 import type { SplitterItem } from '@nuxt/ui'
-import type { Editor } from '@tiptap/core'
+import type { Editor, Extensions } from '@tiptap/core'
 import { EditorView } from '@codemirror/view'
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import ProseToolbar from './prose/ProseToolbar.vue'
@@ -269,6 +274,7 @@ import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.
 import { useProseStore } from '@renderer/stores/prose'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { useProseSync } from '@renderer/composables/useProseSync'
+import { useProseImages } from '@renderer/composables/useProseImages'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -308,6 +314,26 @@ async function saveTab(id: string): Promise<void> {
       description: `${err instanceof Error ? err.message : 'Unknown error'}. Check the file is writable, then save again.`
     })
   }
+}
+
+// ── Images (WS27-13) ───────────────────────────────────────────────────────
+// UEditor's own Image is swapped for one bound to the tab, so relative images
+// resolve against the doc's folder and paste/drop store into its assets/.
+
+const { imageExtension, onSourcePaste, onSourceDrop } = useProseImages()
+const extensionsByTab = new Map<string, Extensions>()
+
+function extensionsFor(tabId: string): Extensions {
+  let extensions = extensionsByTab.get(tabId)
+  if (!extensions) {
+    extensions = [...PROSE_EXTENSIONS, imageExtension(tabId)]
+    extensionsByTab.set(tabId, extensions)
+  }
+  return extensions
+}
+
+function sourceView(tabId: string): EditorView | null {
+  return sourceEditors.get(tabId)?.getEditor() ?? null
 }
 
 // ── Autosave and live reload (WS27-11) ─────────────────────────────────────
@@ -690,6 +716,7 @@ function registerEditor(editor: Editor, tabId: string): undefined {
   })
   editor.on('destroy', () => {
     if (editorsByTab.get(tabId) === editor) editorsByTab.delete(tabId)
+    if (!proseStore.getTab(tabId)) extensionsByTab.delete(tabId)
     bumpToc()
   })
 

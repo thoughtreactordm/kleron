@@ -511,6 +511,8 @@ export interface SettingsSchema {
   'prose.autosave': boolean
   /** Idle time in ms before a Prose autosave */
   'prose.autosaveDelayMs': number
+  /** List `assets/` folders (pasted and dropped images) in the Prose navigator */
+  'prose.navigator.showAssets': boolean
 
   // Project Management — Wiki (.kleron/wiki/ vault)
   /** Enable the wiki vault and its `kleron_wiki_*` agent tools */

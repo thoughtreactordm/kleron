@@ -5,9 +5,12 @@ import {
   normalizeProseRelPath,
   parseProseConfig,
   proseOrderKey,
+  proseImageExt,
+  proseImageName,
   pruneProseConfig,
   pushProseRecent,
   removeProsePin,
+  resolveProseImageSrc,
   serializeProseConfig,
   setProseFavorite,
   setProseOrder,
@@ -200,5 +203,40 @@ describe('normalizeProseRelPath', () => {
     expect(() => normalizeProseRelPath('/etc')).toThrow()
     expect(() => normalizeProseRelPath('C:/x')).toThrow()
     expect(() => normalizeProseRelPath('docs/../../x')).toThrow()
+  })
+})
+
+describe('images (WS27-13)', () => {
+  it('takes the extension from the MIME type, else a known file extension', () => {
+    expect(proseImageExt('image/png')).toBe('png')
+    expect(proseImageExt('image/jpeg; charset=binary')).toBe('jpg')
+    expect(proseImageExt('image/svg+xml')).toBe('svg')
+    expect(proseImageExt('', 'Photo.JPEG')).toBe('jpeg')
+    expect(proseImageExt('application/octet-stream', 'shot.webp')).toBe('webp')
+    expect(proseImageExt('application/pdf', 'doc.pdf')).toBeNull()
+    expect(proseImageExt('', 'noext')).toBeNull()
+  })
+
+  it('names an image after its doc and hash', () => {
+    expect(proseImageName('My Notes.md', 'a1b2c3d4', 'png')).toBe('my-notes-a1b2c3d4.png')
+    expect(proseImageName('???.md', 'a1b2c3d4', 'gif')).toBe('image-a1b2c3d4.gif')
+  })
+
+  it('resolves relative srcs against the doc folder only', () => {
+    const doc = '/home/me/notes/ch1/draft.md'
+    expect(resolveProseImageSrc(doc, 'assets/draft-1.png')).toBe(
+      '/home/me/notes/ch1/assets/draft-1.png'
+    )
+    expect(resolveProseImageSrc(doc, './assets/a%20b.png')).toBe(
+      '/home/me/notes/ch1/assets/a b.png'
+    )
+    expect(resolveProseImageSrc(doc, '../shared/x.png?v=2')).toBe('/home/me/notes/shared/x.png')
+    expect(resolveProseImageSrc('C:\\notes\\draft.md', 'assets/x.png')).toBe(
+      'C:/notes/assets/x.png'
+    )
+    expect(resolveProseImageSrc(doc, 'https://example.com/x.png')).toBeNull()
+    expect(resolveProseImageSrc(doc, 'data:image/png;base64,AAAA')).toBeNull()
+    expect(resolveProseImageSrc(doc, '/abs/x.png')).toBeNull()
+    expect(resolveProseImageSrc(doc, '')).toBeNull()
   })
 })

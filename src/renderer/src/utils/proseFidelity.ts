@@ -41,7 +41,8 @@ let manager: MarkdownManager | null = null
 
 /**
  * Mirrors the markdown-relevant extensions `UEditor` installs (StarterKit,
- * Image, Mention) plus `PROSE_EXTENSIONS`. Keep in step with the panel's
+ * Mention) plus `PROSE_EXTENSIONS` and the panel's own Image (useProseImages,
+ * which changes only how images display). Keep in step with the panel's
  * `UEditor` props.
  */
 function getManager(): MarkdownManager {

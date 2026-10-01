@@ -1,4 +1,6 @@
 import { onUnmounted, reactive } from 'vue'
+import { PROSE_ASSETS_DIR } from '@shared/prose'
+import { useSettingsStore } from '@renderer/stores/settings'
 
 /** A markdown file or a folder, as the navigator lists it. */
 export interface ProseDirEntry {
@@ -32,12 +34,14 @@ function keep(entry: { name: string; type: 'file' | 'directory' }): boolean {
  * files and subfolders only. A listing is fetched the first time it's asked
  * for and re-read whenever the file watcher reports a change in that folder
  * (or in its parent, so a pinned folder that's deleted or re-created shows up).
+ * Image `assets/` folders are listed but hidden unless the setting shows them.
  */
 export function useProseDirs(): {
   listing: (absDir: string) => ProseDirListing | undefined
   ensure: (absDir: string) => void
   refresh: (absDir: string) => void
 } {
+  const settingsStore = useSettingsStore()
   const listings = reactive(new Map<string, ProseDirListing>())
   const inflight = new Set<string>()
 
@@ -71,7 +75,12 @@ export function useProseDirs(): {
   }
 
   function listing(absDir: string): ProseDirListing | undefined {
-    return listings.get(toPosix(absDir))
+    const found = listings.get(toPosix(absDir))
+    if (found?.state !== 'loaded' || settingsStore.get('prose.navigator.showAssets')) return found
+    const entries = found.entries.filter(
+      (e) => !(e.type === 'directory' && e.name === PROSE_ASSETS_DIR)
+    )
+    return entries.length === found.entries.length ? found : { state: 'loaded', entries }
   }
 
   const unsubscribe = window.api.onFsChanged(({ dir }) => {

@@ -190,6 +190,82 @@ export function proseNewDocName(input: string): { name: string; title: string | 
   return { name: `${slug || 'untitled'}.md`, title: typed }
 }
 
+// ── Images (WS27-13) ─────────────────────────────────────────────────────────
+// Pasted and dropped images land in an `assets/` folder beside the doc and are
+// linked relatively (spec D16), so the folder stays portable.
+
+/** The folder beside a doc that its pasted and dropped images go into. */
+export const PROSE_ASSETS_DIR = 'assets'
+
+/** Images bigger than this are refused rather than copied into the project. */
+export const PROSE_MAX_IMAGE_BYTES = 10 * 1024 * 1024
+
+/** An image to store beside a doc: bytes from the clipboard or an OS file, or a dragged web image's URL. */
+export type ProseImageSource = { bytes: Uint8Array; mime: string; name?: string } | { url: string }
+
+/** What `prose:save-image` returns. */
+export interface ProseImageResult {
+  /** Absolute path of the stored image. */
+  path: string
+  /** The image relative to the doc, for its markdown link: `assets/<name>`. */
+  link: string
+}
+
+const IMAGE_EXT_BY_MIME: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/svg+xml': 'svg',
+  'image/bmp': 'bmp',
+  'image/avif': 'avif'
+}
+const IMAGE_EXTS = new Set([...Object.values(IMAGE_EXT_BY_MIME), 'jpeg'])
+
+/** MIME type for a stored image extension, for building a blob URL. */
+export function proseImageMime(ext: string): string {
+  const e = ext.toLowerCase()
+  if (e === 'jpeg') return 'image/jpeg'
+  return Object.keys(IMAGE_EXT_BY_MIME).find((m) => IMAGE_EXT_BY_MIME[m] === e) ?? ''
+}
+
+/** Extension for an image from its MIME type, else its file name; null when Prose doesn't store that type. */
+export function proseImageExt(mime: string, name = ''): string | null {
+  const fromMime = IMAGE_EXT_BY_MIME[mime.toLowerCase().split(';')[0].trim()]
+  if (fromMime) return fromMime
+  const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
+  return IMAGE_EXTS.has(ext) ? ext : null
+}
+
+/** `<doc-slug>-<hash>.<ext>` for an image stored beside `docName`. */
+export function proseImageName(docName: string, hash: string, ext: string): string {
+  const slug = slugifyProseTitle(docName.replace(PROSE_MARKDOWN_RE, '')) || 'image'
+  return `${slug}-${hash}.${ext}`
+}
+
+/**
+ * Absolute path of an image `src` written in the doc at `docPath`, or null
+ * when the src isn't a local relative path (a URL, data URI or absolute path).
+ */
+export function resolveProseImageSrc(docPath: string, src: string): string | null {
+  if (!src || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('/') || src.startsWith('#')) {
+    return null
+  }
+  let rel: string
+  try {
+    rel = decodeURI(src.split(/[?#]/)[0])
+  } catch {
+    rel = src
+  }
+  const doc = docPath.replace(/\\/g, '/')
+  const parts = doc.slice(0, doc.lastIndexOf('/')).split('/')
+  for (const segment of rel.split('/')) {
+    if (segment === '..') parts.pop()
+    else if (segment && segment !== '.') parts.push(segment)
+  }
+  return parts.join('/')
+}
+
 /**
  * Place `name` in a folder's display order, before or after `anchor`. The
  * order is the full list as shown, so the result pins every sibling's place.

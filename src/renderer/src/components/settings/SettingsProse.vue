@@ -53,6 +53,14 @@
           <USwitch v-model="navigatorRail" />
         </UFormField>
         <UFormField
+          v-if="navigatorRail"
+          v-show="vis('prose.navigator.showAssets')"
+          :label="label('prose.navigator.showAssets')"
+          description="List the assets/ folders that hold images pasted or dropped into docs. Hidden by default so the tree shows only your writing."
+        >
+          <USwitch v-model="showAssets" />
+        </UFormField>
+        <UFormField
           v-show="vis('prose.rails.toc')"
           :label="label('prose.rails.toc')"
           description="Show the table-of-contents rail on the right of the Prose panel, listing the open doc's headings."
@@ -105,6 +113,11 @@ const autosaveDelay = computed({
 const navigatorRail = computed({
   get: () => settingsStore.get('prose.rails.navigator') as boolean,
   set: (v: boolean) => settingsStore.set('prose.rails.navigator', v)
+})
+
+const showAssets = computed({
+  get: () => settingsStore.get('prose.navigator.showAssets') as boolean,
+  set: (v: boolean) => settingsStore.set('prose.navigator.showAssets', v)
 })
 
 const tocRail = computed({

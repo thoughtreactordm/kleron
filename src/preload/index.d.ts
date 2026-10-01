@@ -750,6 +750,11 @@ declare global {
       proseListDocs: (
         folder: import('../shared/prose').ProseRef
       ) => Promise<import('../shared/prose').ProseDocListing>
+      /** Store an image in the `assets/` folder beside a doc; returns its relative link. */
+      proseSaveImage: (
+        doc: import('../shared/prose').ProseRef,
+        source: import('../shared/prose').ProseImageSource
+      ) => Promise<import('../shared/prose').ProseImageResult>
       onProseConfigChanged: (
         callback: (state: import('../shared/prose').ProseState) => void
       ) => () => void

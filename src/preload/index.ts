@@ -1278,6 +1278,13 @@ const api = {
     ipcRenderer.invoke('prose:list-docs', folder) as Promise<
       import('../shared/prose').ProseDocListing
     >,
+  proseSaveImage: (
+    doc: import('../shared/prose').ProseRef,
+    source: import('../shared/prose').ProseImageSource
+  ) =>
+    ipcRenderer.invoke('prose:save-image', doc, source) as Promise<
+      import('../shared/prose').ProseImageResult
+    >,
   onProseConfigChanged: (
     callback: (state: import('../shared/prose').ProseState) => void
   ): (() => void) => {

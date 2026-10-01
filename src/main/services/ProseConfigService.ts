@@ -1,13 +1,16 @@
+import { createHash } from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import chokidar, { type FSWatcher } from 'chokidar'
-import { shell } from 'electron'
+import { net, shell } from 'electron'
 import { ulid } from 'ulid'
 import {
+  PROSE_ASSETS_DIR,
   PROSE_CHANGED_CHANNEL,
   PROSE_CONFIG_FILE,
   PROSE_PM_ROOT_KEY,
   PROSE_MARKDOWN_RE,
+  PROSE_MAX_IMAGE_BYTES,
   addProsePin,
   emptyProseConfig,
   forgetProseRef,
@@ -17,6 +20,8 @@ import {
   normalizeProseRelPath,
   parseProseConfig,
   proseNewDocName,
+  proseImageExt,
+  proseImageName,
   pruneProseConfig,
   pushProseRecent,
   relocateProseRef,
@@ -27,11 +32,14 @@ import {
   setProseFavorite,
   setProseOrder,
   setProsePinLabel,
+  splitProseRef,
   translateProseRoots,
   validateProseEntryName,
   type ProseConfig,
   type ProseDocListing,
   type ProseEntryResult,
+  type ProseImageResult,
+  type ProseImageSource,
   type ProseMoveResult,
   type ProseRef,
   type ProseSearchResult,
@@ -298,6 +306,40 @@ export class ProseConfigService {
     return listProseDocs(abs, limit)
   }
 
+  // ── Images (WS27-13) ───────────────────────────────────────────────────────
+
+  /**
+   * Store an image in the `assets/` folder beside `doc`, creating it on demand,
+   * as `<doc-slug>-<hash>.<ext>`. Never overwrites: the same bytes again reuse
+   * their file, and a different image under a taken name gets a numbered one.
+   */
+  async saveImage(doc: ProseRef, source: ProseImageSource): Promise<ProseImageResult> {
+    const { folder, name: docName } = splitProseRef(doc)
+    const { bytes, ext } = await readImageSource(source)
+    const dir = this.childPath(folder, PROSE_ASSETS_DIR)
+    try {
+      fs.mkdirSync(dir, { recursive: true })
+    } catch (err) {
+      throw describeFsError(err, PROSE_ASSETS_DIR, path.dirname(dir))
+    }
+    const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 8)
+    for (let n = 1; n <= 100; n++) {
+      const name = proseImageName(docName, n === 1 ? hash : `${hash}-${n}`, ext)
+      const abs = path.join(dir, name)
+      const result = { path: abs, link: `${PROSE_ASSETS_DIR}/${name}` }
+      try {
+        fs.writeFileSync(abs, bytes, { flag: 'wx' })
+        return result
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw describeFsError(err, name, dir)
+        if (fs.readFileSync(abs).equals(bytes)) return result
+      }
+    }
+    throw new Error(
+      `Couldn't find a free name for the image in ${dir}. Tidy that folder and retry.`
+    )
+  }
+
   // ── internals ──────────────────────────────────────────────────────────────
 
   /** Absolute path for a new entry `name` inside an existing workspace folder. */
@@ -480,6 +522,58 @@ function planLinkRewrites(
     const rewritten = rewriteProseLinks(text, toPosix(file), toPosix(next), move)
     return rewritten === text ? [] : [{ file: next, text: rewritten }]
   })
+}
+
+/** The bytes and extension of an image to store, fetching a dragged web image. */
+async function readImageSource(source: ProseImageSource): Promise<{ bytes: Buffer; ext: string }> {
+  let bytes: Buffer
+  let ext: string | null
+  if ('url' in source) {
+    const data = source.url.match(/^data:([^;,]+);base64,(.*)$/s)
+    if (data) {
+      bytes = Buffer.from(data[2], 'base64')
+      ext = proseImageExt(data[1])
+    } else if (/^https?:/i.test(source.url)) {
+      let res: Response
+      try {
+        res = await net.fetch(source.url, { signal: AbortSignal.timeout(20_000) })
+      } catch (err) {
+        throw new Error(
+          `Couldn't download the image: ${err instanceof Error ? err.message : String(err)}. Save it to disk and drop the file instead.`
+        )
+      }
+      if (!res.ok) {
+        throw new Error(
+          `Couldn't download the image (HTTP ${res.status}). Save it to disk and drop the file instead.`
+        )
+      }
+      if (Number(res.headers.get('content-length') ?? 0) > PROSE_MAX_IMAGE_BYTES) {
+        throw imageTooLarge()
+      }
+      bytes = Buffer.from(await res.arrayBuffer())
+      ext = proseImageExt(res.headers.get('content-type') ?? '', new URL(source.url).pathname)
+    } else {
+      throw new Error(
+        "That image's address can't be downloaded. Save it to disk and drop the file instead."
+      )
+    }
+  } else {
+    bytes = Buffer.from(source.bytes)
+    ext = proseImageExt(source.mime, source.name)
+  }
+  if (!ext) {
+    throw new Error(
+      "That isn't an image Prose can store. Use PNG, JPEG, GIF, WebP, SVG, BMP or AVIF."
+    )
+  }
+  if (bytes.length > PROSE_MAX_IMAGE_BYTES) throw imageTooLarge()
+  return { bytes, ext }
+}
+
+function imageTooLarge(): Error {
+  return new Error(
+    `The image is over ${PROSE_MAX_IMAGE_BYTES / 1024 / 1024} MB. Shrink or crop it, then add it again.`
+  )
 }
 
 /** A file-system error as a sentence that says what to do next. */

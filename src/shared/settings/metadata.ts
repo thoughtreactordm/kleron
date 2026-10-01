@@ -1606,6 +1606,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 10000,
     tier: 'ungated' // sub-setting of prose.autosave
   },
+  {
+    key: 'prose.navigator.showAssets',
+    label: 'Show Assets Folders',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'List the assets/ folders that hold pasted and dropped images in the Prose navigator',
+    group: 'prose',
+    tier: 'ungated' // sub-setting of prose.rails.navigator
+  },
 
   // ── Project Management — Wiki ─────────────────────────────────────────────
   {
