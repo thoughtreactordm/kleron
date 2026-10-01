@@ -20,46 +20,41 @@
         </template>
 
         <template #toc>
+          <DocToc
+            v-if="tocTarget"
+            class="flex-1 min-h-0"
+            :container="tocTarget.container"
+            :scroll-root="tocTarget.scrollRoot"
+            :rebuild-key="tocKey"
+          />
           <PanelEmpty
+            v-else
             icon="i-lucide-list-tree"
             title="Contents"
-            description="The open doc's headings will live here."
+            description="The open doc's headings show here."
           />
         </template>
 
         <template #editor>
-          <!--
-          `activation-mode="manual"`: Reka selects a tab on focus by default, so a
-          stray focus on the strip would switch the open document. Click and
-          enter/space select regardless of the mode.
-        -->
-          <UTabs
+          <div
             v-if="proseStore.tabs.length > 0"
-            :items="tabItems"
-            :model-value="proseStore.activeTabId ?? undefined"
-            :unmount-on-hide="false"
-            activation-mode="manual"
-            color="neutral"
-            variant="link"
-            size="xs"
-            class="h-full min-h-0"
-            :ui="PANEL_TABS_UI"
-            @update:model-value="onTabSelect"
+            class="flex flex-col h-full min-h-0"
           >
-            <template #trailing="{ item }">
-              <UButton
-                icon="i-lucide-x"
-                size="2xs"
-                variant="ghost"
-                color="neutral"
-                @click.stop="onCloseTab(String(item.value))"
-              />
-            </template>
+            <DocTabBar
+              :tabs="docTabs"
+              :active-tab-id="proseStore.activeTabId"
+              new-label="New document"
+              @select="onTabSelect"
+              @close="onCloseTab"
+              @new="proseStore.newDoc()"
+            />
 
-            <template
+            <!-- Every tab's editor stays mounted so undo history and scroll survive a switch -->
+            <div
               v-for="tab in proseStore.tabs"
-              #[tab.id]
+              v-show="tab.id === proseStore.activeTabId"
               :key="tab.id"
+              class="relative flex-1 min-h-0"
             >
               <UContextMenu
                 :items="getProseContextItems(tab)"
@@ -115,14 +110,14 @@
                       <span>Drag to chat</span>
                     </div>
                   </UTooltip>
-                  <!-- Register selection listener on mount via editor instance -->
+                  <!-- Register selection + TOC listeners on mount via editor instance -->
                   <template v-if="editor">
-                    {{ registerSelectionListener(editor, tab.id) }}
+                    {{ registerEditor(editor, tab.id) }}
                   </template>
                 </UEditor>
               </UContextMenu>
-            </template>
-          </UTabs>
+            </div>
+          </div>
 
           <PanelEmpty
             v-else
@@ -161,7 +156,7 @@
 </template>
 
 <script setup lang="ts">
-import type { SplitterItem, TabsItem } from '@nuxt/ui'
+import type { SplitterItem } from '@nuxt/ui'
 import type { Editor } from '@tiptap/core'
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import ProseToolbar from './prose/ProseToolbar.vue'
@@ -169,7 +164,8 @@ import { useProseStore } from '@renderer/stores/prose'
 import { useEditorMenuItems } from '@renderer/composables/useEditorMenuItems'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
-import { PANEL_TABS_UI } from './_shared/panelTabs'
+import DocTabBar, { type DocTab } from './_shared/DocTabBar.vue'
+import DocToc from './_shared/DocToc.vue'
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
@@ -245,15 +241,50 @@ let blurTimeout: ReturnType<typeof setTimeout> | undefined
 
 // Keep track of registered editors to avoid duplicate listeners
 const registeredEditors = new WeakSet<Editor>()
+// Live editor per tab, so the contents rail can read the active one's DOM.
+const editorsByTab = new Map<string, Editor>()
+
+// Bumped when the active editor's headings may have changed (registration, an
+// edit, a tab switch) so the contents rail rebuilds. `editorsByTab` is plain,
+// so this key is also what makes `tocTarget` re-evaluate.
+const tocKey = ref(0)
+let tocTimer: ReturnType<typeof setTimeout> | undefined
+
+function bumpToc(): void {
+  clearTimeout(tocTimer)
+  tocTimer = setTimeout(() => tocKey.value++, 150)
+}
+
+// The TOC scans the ProseMirror DOM and scroll-spies against EditorContent's
+// wrapper, which is the scrolling element (`ui.content: 'overflow-y-auto'`).
+const tocTarget = computed(() => {
+  void tocKey.value
+  const id = proseStore.activeTabId
+  const editor = id ? editorsByTab.get(id) : undefined
+  if (!editor || editor.isDestroyed) return null
+  const container = editor.view.dom as HTMLElement
+  return { container, scrollRoot: container.parentElement }
+})
 
 /**
- * Register a TipTap selectionUpdate listener on the editor instance.
+ * Register TipTap selection and TOC listeners on the editor instance.
  * Called reactively from the template when `editor` becomes available.
  * Returns undefined so the template expression renders nothing.
  */
-function registerSelectionListener(editor: Editor, tabId: string): undefined {
+function registerEditor(editor: Editor, tabId: string): undefined {
   if (registeredEditors.has(editor)) return undefined
   registeredEditors.add(editor)
+  editorsByTab.set(tabId, editor)
+  // Deferred: this runs during render, where a reactive write would re-enter it.
+  bumpToc()
+
+  editor.on('update', () => {
+    if (proseStore.activeTabId === tabId) bumpToc()
+  })
+  editor.on('destroy', () => {
+    if (editorsByTab.get(tabId) === editor) editorsByTab.delete(tabId)
+    bumpToc()
+  })
 
   editor.on('selectionUpdate', () => {
     // Only track selection state for the currently active tab
@@ -308,6 +339,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   contextCardsStore.unregisterSelectionProvider('prose')
+  clearTimeout(tocTimer)
 })
 
 function pinSelectionToChat(tab: MarkdownDoc): void {
@@ -369,16 +401,16 @@ function handleDragStart(event: DragEvent, tab: MarkdownDoc): void {
   event.dataTransfer.effectAllowed = 'copy'
 }
 
-const tabItems = computed<TabsItem[]>(() =>
+const docTabs = computed<DocTab[]>(() =>
   proseStore.tabs.map((tab) => ({
-    value: tab.id,
-    label: (tab.filename || tab.title || 'Untitled') + (tab.isDirty ? ' ●' : ''),
-    slot: tab.id
+    id: tab.id,
+    title: tab.filename || tab.title,
+    dirty: tab.isDirty
   }))
 )
 
-function onTabSelect(value: string | number): void {
-  proseStore.setActive(String(value))
+function onTabSelect(id: string): void {
+  proseStore.setActive(id)
   // Clear selection state when switching tabs
   hasSelection.value = false
   selectedText.value = ''
