@@ -145,6 +145,25 @@ describe('before-shell-hook codec (Cursor)', () => {
   })
 })
 
+describe('shellHookCommand', () => {
+  it('sets ELECTRON_RUN_AS_NODE on the exec so a stripped shell cannot launch the GUI app', () => {
+    const command = shellHookCommand(
+      '/Applications/Kleron.app/Contents/MacOS/Kleron',
+      '/Users/a/Library/Application Support/kleron/delegate-gate/shell-gate.cjs',
+      'before-shell-hook'
+    )
+    if (process.platform === 'win32') {
+      expect(command).toBe(
+        '"/Applications/Kleron.app/Contents/MacOS/Kleron" "/Users/a/Library/Application Support/kleron/delegate-gate/shell-gate.cjs" before-shell-hook'
+      )
+      return
+    }
+    expect(command).toBe(
+      '/usr/bin/env ELECTRON_RUN_AS_NODE=1 "/Applications/Kleron.app/Contents/MacOS/Kleron" "/Users/a/Library/Application Support/kleron/delegate-gate/shell-gate.cjs" before-shell-hook'
+    )
+  })
+})
+
 describe('adapter recipes', () => {
   const hook = {
     command: '"/opt/Kleron" "/tmp/g/shell-gate.cjs" pretooluse-hook',
@@ -205,6 +224,9 @@ describe('the generated hook script', () => {
   function runHook(wire: ShellHookWire, payload: unknown, gateUrl?: string): Promise<string> {
     return new Promise((resolve, reject) => {
       const env = { ...process.env }
+      // Cursor's shell drops this before the hook runs. The command has to
+      // set it itself; inheriting it from the parent is not the contract.
+      delete env.ELECTRON_RUN_AS_NODE
       if (gateUrl) env[SHELL_GATE_URL_ENV] = gateUrl
       else delete env[SHELL_GATE_URL_ENV]
       const child = spawn(shellHookCommand(process.execPath, scriptPath, wire), {
@@ -218,6 +240,25 @@ describe('the generated hook script', () => {
       child.stdin.end(JSON.stringify(payload))
     })
   }
+
+  it("still receives Cursor's heredoc payload when the shell has unset ELECTRON_RUN_AS_NODE", async () => {
+    if (process.platform === 'win32') return
+    const payload = cursorShell('npm run lint')
+    const command =
+      `${shellHookCommand(process.execPath, scriptPath, 'before-shell-hook')} <<'CURSOR_HOOK_EOF'\n` +
+      `${JSON.stringify(payload)}\n` +
+      `CURSOR_HOOK_EOF`
+    const env = { ...process.env, [SHELL_GATE_URL_ENV]: `${url}/before-shell-hook` }
+    delete env.ELECTRON_RUN_AS_NODE
+    const out = await new Promise<string>((resolve, reject) => {
+      const child = spawn(command, { shell: true, env })
+      let stdout = ''
+      child.stdout.on('data', (c: Buffer) => (stdout += c.toString()))
+      child.on('error', reject)
+      child.on('close', () => resolve(stdout))
+    })
+    expect(out).toBe(JSON.stringify({ permission: 'allow' }))
+  })
 
   it('relays the payload to the gate and prints its answer', async () => {
     const out = await runHook('pretooluse-hook', claudeBash('git push'), `${url}/pretooluse-hook`)

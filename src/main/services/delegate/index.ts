@@ -274,10 +274,14 @@ async function openShellHook(
       await fs.mkdir(dirname(file), { recursive: true })
       await fs.writeFile(file, content, 'utf-8')
     }
-    // Hooks inherit the CLI's env. ELECTRON_RUN_AS_NODE lets Electron's own
-    // binary run the script; it reaches the delegate's shell too, which is
-    // harmless while the allowlist admits no Electron launch (`npm run dev`
-    // and `npm run build` are hard-denied).
+    // `shellHookCommand` sets ELECTRON_RUN_AS_NODE on the exec itself. Cursor
+    // strips that variable from the shell that runs hooks, so an inherited
+    // copy never arrives — and without it the macOS app binary opens a new
+    // Kleron per attempt. The spawn env still carries it for a CLI that
+    // inherits the environment instead of going through that shell. It also
+    // reaches the delegate's own shell, which is harmless while the allowlist
+    // admits no Electron launch (`npm run dev` and `npm run build` are
+    // hard-denied).
     const runtimeEnv = { ELECTRON_RUN_AS_NODE: '1' }
     await preflightShellHook(hook.command, wire, runtimeEnv)
     return {
