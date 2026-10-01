@@ -72,16 +72,29 @@
         @update:model-value="(v: string | number) => proseStore.setMode(tab.id, v as ProseMode)"
       />
     </UTooltip>
+    <UDropdownMenu
+      v-if="overflowItems.length"
+      :items="overflowItems"
+    >
+      <UButton
+        icon="i-lucide-ellipsis"
+        size="sm"
+        color="neutral"
+        variant="ghost"
+        aria-label="More actions"
+      />
+    </UDropdownMenu>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Editor } from '@tiptap/vue-3'
-import type { EditorToolbarItem, TabsItem } from '@nuxt/ui'
+import type { DropdownMenuItem, EditorToolbarItem, TabsItem } from '@nuxt/ui'
 import { useProseStore } from '@renderer/stores/prose'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { useProsePins } from '@renderer/composables/useProsePins'
+import { useProsePromote } from '@renderer/composables/useProsePromote'
 import { splitFrontmatter } from '@renderer/utils/frontmatter'
 import type { ProseMode, ProseTab } from '@renderer/types'
 import { addPropertyItems } from './ProseProperties.vue'
@@ -98,6 +111,7 @@ const emit = defineEmits<{ save: [] }>()
 const proseStore = useProseStore()
 const { resolve } = useShortcuts()
 const { inPin } = useProsePins()
+const { canPromote } = useProsePromote()
 
 /** Untitled, or a file outside every pin (spec D13). */
 const loose = computed(() => !props.tab.filepath || !inPin(props.tab.filepath))
@@ -105,6 +119,18 @@ const loose = computed(() => !props.tab.filepath || !inPin(props.tab.filepath))
 // Docs with frontmatter add properties from the block itself.
 const hasFrontmatter = computed(() => splitFrontmatter(props.tab.content).frontmatter !== '')
 const propertyItems = computed(() => addPropertyItems(props.tab))
+
+const overflowItems = computed<DropdownMenuItem[]>(() =>
+  canPromote(props.tab.filepath)
+    ? [
+        {
+          label: 'Promote to Wiki…',
+          icon: 'i-lucide-book-up',
+          onSelect: () => (proseStore.promotePath = props.tab.filepath)
+        }
+      ]
+    : []
+)
 
 const MODE_ITEMS: TabsItem[] = [
   { label: 'WYSIWYG', value: 'wysiwyg', icon: 'i-lucide-pilcrow' },

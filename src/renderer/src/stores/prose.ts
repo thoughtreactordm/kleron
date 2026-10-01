@@ -282,6 +282,9 @@ export const useProseStore = defineStore('prose', () => {
   /** The tab the panel's Save to… dialog is open for (WS27-8). */
   const saveToTabId = ref<string | null>(null)
 
+  /** The doc the panel's Promote to Wiki dialog is open for (WS27-15). Absolute. */
+  const promotePath = ref<string | null>(null)
+
   /** Set by the search shortcut and palette entry; the navigator focuses its search box and clears it. */
   const searchFocusRequested = ref(false)
 
@@ -437,6 +440,22 @@ export const useProseStore = defineStore('prose', () => {
     return result !== null
   }
 
+  /** Move a doc into the wiki and close its tabs; returns the wiki doc's path. */
+  async function promoteEntry(ref: ProseRef, name: string): Promise<string | null> {
+    const result = await runFileOp("Couldn't promote to the wiki", () =>
+      window.api.prosePromote({ ...ref }, name)
+    )
+    if (!result) return null
+    closeTabsUnder(result.from)
+    if (result.warnings.length > 0) {
+      notifyError({
+        title: 'Promoted, with leftovers',
+        description: `${result.warnings.join('\n')}\nDelete them by hand.`
+      })
+    }
+    return result.path
+  }
+
   /** Record a doc as opened. Best-effort: Recent is a convenience list. */
   async function touchRecent(ref: ProseRef): Promise<void> {
     try {
@@ -490,6 +509,7 @@ export const useProseStore = defineStore('prose', () => {
     createRequest,
     requestCreate,
     saveToTabId,
+    promotePath,
     searchFocusRequested,
     revealMatch,
     clearAll,
@@ -511,6 +531,7 @@ export const useProseStore = defineStore('prose', () => {
     createFolder,
     moveEntry,
     trashEntry,
+    promoteEntry,
     touchRecent
   }
 })

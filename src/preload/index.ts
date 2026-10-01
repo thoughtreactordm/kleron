@@ -1285,6 +1285,14 @@ const api = {
     ipcRenderer.invoke('prose:save-image', doc, source) as Promise<
       import('../shared/prose').ProseImageResult
     >,
+  prosePromotePlan: (ref: import('../shared/prose').ProseRef) =>
+    ipcRenderer.invoke('prose:promote-plan', ref) as Promise<
+      import('../shared/prose').ProsePromotePlan
+    >,
+  prosePromote: (ref: import('../shared/prose').ProseRef, name: string) =>
+    ipcRenderer.invoke('prose:promote', ref, name) as Promise<
+      import('../shared/prose').ProsePromoteResult
+    >,
   proseAiStart: (prompt: string) =>
     ipcRenderer.invoke('prose:ai-start', prompt) as Promise<import('../shared/prose').ProseAiStart>,
   proseAiAwait: (jobId: string) =>

@@ -652,6 +652,28 @@ function followMove(target: string, move: ProseMove): string {
 
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i
 
+/** A link destination's path, when it is a relative one: not a URL, absolute path or bare anchor. */
+function parseRelativeDest(
+  dest: string,
+  html: boolean
+): { bracketed: boolean; pathPart: string; suffix: string; decoded: string } | null {
+  const bracketed = !html && dest.startsWith('<') && dest.endsWith('>')
+  const raw = bracketed ? dest.slice(1, -1) : dest
+  if (!raw || SCHEME_RE.test(raw) || /^[/#?~]/.test(raw)) return null
+
+  const cut = raw.search(/[?#]/)
+  const pathPart = cut < 0 ? raw : raw.slice(0, cut)
+  const suffix = cut < 0 ? '' : raw.slice(cut)
+  if (!pathPart) return null
+  let decoded = pathPart
+  try {
+    decoded = decodeURI(pathPart)
+  } catch {
+    // Malformed escapes: treat the text literally.
+  }
+  return { bracketed, pathPart, suffix, decoded }
+}
+
 /**
  * Rewrite one link destination for a doc moving from `docFrom` to `docTo`.
  * `html` destinations sit in quotes, so they never need `<…>`.
@@ -663,20 +685,9 @@ function rewriteDest(
   move: ProseMove,
   html: boolean
 ): string {
-  const bracketed = !html && dest.startsWith('<') && dest.endsWith('>')
-  const raw = bracketed ? dest.slice(1, -1) : dest
-  if (!raw || SCHEME_RE.test(raw) || /^[/#?~]/.test(raw)) return dest
-
-  const cut = raw.search(/[?#]/)
-  const pathPart = cut < 0 ? raw : raw.slice(0, cut)
-  const suffix = cut < 0 ? '' : raw.slice(cut)
-  if (!pathPart) return dest
-  let decoded = pathPart
-  try {
-    decoded = decodeURI(pathPart)
-  } catch {
-    // Malformed escapes: treat the text literally.
-  }
+  const parsed = parseRelativeDest(dest, html)
+  if (!parsed) return dest
+  const { bracketed, pathPart, suffix, decoded } = parsed
 
   const before = normalizeAbs(`${dirOf(docFrom)}/${decoded}`)
   const target = followMove(before, move)
@@ -709,16 +720,34 @@ export function rewriteProseLinks(
   docTo: string,
   move: ProseMove
 ): string {
+  return mapProseLinks(markdown, (dest, html) => rewriteDest(dest, docFrom, docTo, move, html))
+}
+
+/** A relative link or image in a doc: as written, and the absolute `/` path it reaches. */
+export interface ProseRelativeLink {
+  dest: string
+  target: string
+}
+
+/** Every relative link and image in a doc at `docPath`, in order; code is skipped. */
+export function listProseRelativeLinks(markdown: string, docPath: string): ProseRelativeLink[] {
+  const links: ProseRelativeLink[] = []
+  mapProseLinks(markdown, (dest, html) => {
+    const parsed = parseRelativeDest(dest, html)
+    if (parsed) links.push({ dest, target: normalizeAbs(`${dirOf(docPath)}/${parsed.decoded}`) })
+    return dest
+  })
+  return links
+}
+
+/** Replace each link destination outside code blocks and code spans with `map(dest, html)`. */
+function mapProseLinks(markdown: string, map: (dest: string, html: boolean) => string): string {
   const rewrite = (text: string): string =>
     text
-      .replace(
-        INLINE_LINK_RE,
-        (_m, lead: string, dest: string) => lead + rewriteDest(dest, docFrom, docTo, move, false)
-      )
+      .replace(INLINE_LINK_RE, (_m, lead: string, dest: string) => lead + map(dest, false))
       .replace(
         HTML_ATTR_RE,
-        (_m, lead: string, quote: string, dest: string) =>
-          lead + quote + rewriteDest(dest, docFrom, docTo, move, true) + quote
+        (_m, lead: string, quote: string, dest: string) => lead + quote + map(dest, true) + quote
       )
   const outsideCode = (line: string): string => {
     let out = ''
@@ -745,12 +774,65 @@ export function rewriteProseLinks(
       }
       const def = REF_DEF_RE.exec(line)
       if (def) {
-        const dest = rewriteDest(def[2], docFrom, docTo, move, false)
-        return def[1] + dest + outsideCode(line.slice(def[0].length))
+        return def[1] + map(def[2], false) + outsideCode(line.slice(def[0].length))
       }
       return outsideCode(line)
     })
     .join('\n')
+}
+
+// ── Promote to Wiki (WS27-15) ───────────────────────────────────────────────
+// A doc moves into `.kleron/wiki/` through the wiki's own create path. Images
+// in the `assets/` folder beside it go along, into an `assets/` folder beside
+// the wiki doc, so their links stay `assets/<name>`. Other relative links are
+// re-based so they still reach their files, but those files stay outside the
+// vault; the confirm dialog lists them.
+
+/** One front-matter key the promoted doc will carry. */
+export interface ProsePromoteKey {
+  key: string
+  /** As shown in the dialog. */
+  value: string
+  /** Promote adds or sets this key; the rest come from the doc unchanged. */
+  added: boolean
+}
+
+/** What `prose:promote-plan` returns: what promoting the doc will do. */
+export interface ProsePromotePlan {
+  title: string
+  /** Suggested vault name, without `.md`. */
+  name: string
+  frontmatter: ProsePromoteKey[]
+  /** Images from the doc's `assets/` folder that move along, as linked. */
+  assets: string[]
+  /** Relative links and images that will point outside the vault, as written. */
+  external: string[]
+}
+
+export interface ProsePromoteResult {
+  state: ProseState
+  /** Absolute path of the doc before the move. */
+  from: string
+  /** Absolute path of the new wiki doc. */
+  path: string
+  /** Leftovers that couldn't be cleaned up after the doc was promoted. */
+  warnings: string[]
+}
+
+/**
+ * Check a vault name typed for a promoted doc: lowercase slug segments,
+ * optionally nested with `/`. Returns it trimmed, or throws what to change.
+ */
+export function validateProseWikiName(name: string): string {
+  const trimmed = name.trim().replace(/\.md$/i, '')
+  if (!trimmed) throw new Error('The wiki name is empty. Type a name, such as my-notes.')
+  const segments = trimmed.split('/')
+  if (segments.some((s) => !s || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s))) {
+    throw new Error(
+      `"${trimmed}" isn't a wiki name. Use lowercase letters, digits and hyphens, with / between folders.`
+    )
+  }
+  return trimmed
 }
 
 // ── Inline AI actions (WS27-14) ─────────────────────────────────────────────

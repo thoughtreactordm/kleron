@@ -94,6 +94,20 @@ describe('WikiService', () => {
       svc.create({ title: 'Notes' })
       expect(() => svc.create({ title: 'Notes' })).toThrow(/already exists/)
     })
+
+    it('keeps a given created time and foreign keys, never overriding its own', () => {
+      svc.create({
+        title: 'Promoted',
+        created: '2026-01-02T03:04:05.000Z',
+        extra: { tags: ['a', 'b'], status: 'draft', title: 'ignored' }
+      })
+      const { data } = matter(fs.readFileSync(docPath('promoted'), 'utf8'))
+      expect(data.title).toBe('Promoted')
+      expect(data.created).toBe('2026-01-02T03:04:05.000Z')
+      expect(data.tags).toEqual(['a', 'b'])
+      expect(data.status).toBe('draft')
+      expect(svc.read('promoted')?.extra).toEqual({ tags: ['a', 'b'], status: 'draft' })
+    })
   })
 
   describe('update', () => {

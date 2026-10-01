@@ -901,6 +901,12 @@ const PROSE_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-folder-plus'
   },
   {
+    id: 'prose:promote-to-wiki',
+    label: 'Prose: Promote to Wiki',
+    category: 'Prose',
+    icon: 'i-lucide-book-up'
+  },
+  {
     id: 'prose:ai-rewrite',
     label: 'Prose: Rewrite Selection',
     category: 'Prose',

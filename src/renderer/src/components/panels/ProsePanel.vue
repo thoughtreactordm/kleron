@@ -238,6 +238,7 @@
       </USplitter>
 
       <ProseSaveToModal />
+      <ProsePromoteModal />
 
       <UModal
         v-model:open="closeConfirmOpen"
@@ -276,6 +277,7 @@ import ProseToolbar from './prose/ProseToolbar.vue'
 import ProseNavigator from './prose/ProseNavigator.vue'
 import ProseProperties from './prose/ProseProperties.vue'
 import ProseSaveToModal from './prose/ProseSaveToModal.vue'
+import ProsePromoteModal from './prose/ProsePromoteModal.vue'
 import ProseDiskAlert from './prose/ProseDiskAlert.vue'
 import ProseBlockHandle from './prose/ProseBlockHandle.vue'
 import ProseAiMenu from './prose/ProseAiMenu.vue'

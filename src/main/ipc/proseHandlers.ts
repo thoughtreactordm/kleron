@@ -124,6 +124,15 @@ export function registerProseHandlers(): void {
     proseConfigService.saveImage(doc, source)
   )
 
+  // Promote to Wiki (WS27-15)
+  ipcMain.handle('prose:promote-plan', (_event, ref: ProseRef) =>
+    proseConfigService.promotePlan(ref)
+  )
+
+  ipcMain.handle('prose:promote', (_event, ref: ProseRef, name: string) =>
+    proseConfigService.promote(ref, name)
+  )
+
   // Inline AI actions (WS27-14)
   ipcMain.handle('prose:ai-start', (_event, prompt: string) => startProseAi(prompt))
 

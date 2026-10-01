@@ -51,7 +51,7 @@ import {
 } from '../../shared/wiki'
 import { scoreTextMatch, searchTerms } from '../../shared/textSearch'
 
-const KNOWN_FRONTMATTER_KEYS = new Set(['title', 'created', 'updated'])
+export const KNOWN_FRONTMATTER_KEYS = new Set(['title', 'created', 'updated'])
 
 /** A cached linkable node plus the body text its outlinks are parsed from. */
 interface CacheEntry {
@@ -173,9 +173,9 @@ export class WikiService {
       name,
       title,
       body: input.body ?? '',
-      created: now,
+      created: input.created ?? now,
       updated: now,
-      extra: {}
+      extra: { ...input.extra }
     }
     atomicWrite(abs, serializeDoc(doc))
     this.indexFile(abs)

@@ -121,6 +121,10 @@ async function readDoc(
   const body = front ? text.slice(front[0].length) : text
   const name = path.basename(file)
   const fmTitle = front?.[1].match(FRONTMATTER_TITLE_RE)?.[1].replace(/^(['"])(.*)\1$/, '$2')
-  const title = fmTitle || body.match(HEADING_RE)?.[1] || name.replace(PROSE_MARKDOWN_RE, '')
-  return { title, name, body }
+  return { title: proseDocTitle(fmTitle, body, name), name, body }
+}
+
+/** A doc's title: its front-matter `title`, else its first heading, else its file name. */
+export function proseDocTitle(fmTitle: string | undefined, body: string, name: string): string {
+  return fmTitle || body.match(HEADING_RE)?.[1] || name.replace(PROSE_MARKDOWN_RE, '')
 }

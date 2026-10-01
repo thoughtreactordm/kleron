@@ -1,6 +1,7 @@
 import { useCommandRegistry } from './useCommandRegistry'
 import { useProsePanel } from './useProsePanel'
 import { useProsePins } from './useProsePins'
+import { useProsePromote } from './useProsePromote'
 import { useProseStore } from '@renderer/stores/prose'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { dockviewApi } from '@renderer/stores/layout'
@@ -18,6 +19,7 @@ export function useProseCommands(): void {
   const settingsStore = useSettingsStore()
   const { ensureVisible } = useProsePanel()
   const { pickAndPin } = useProsePins()
+  const { canPromote } = useProsePromote()
   const { registerAction } = useCommandRegistry()
 
   registerAction('prose:toggle-source', () => {
@@ -58,6 +60,22 @@ export function useProseCommands(): void {
       proseStore.requestCreate(kind)
     })
   }
+
+  // The panel's confirm dialog takes it from here (WS27-15).
+  registerAction('prose:promote-to-wiki', () => {
+    const path = proseStore.activeTab?.filepath
+    if (!canPromote(path)) {
+      notifyError({
+        title: 'No Prose doc to promote',
+        description: path
+          ? 'Only saved markdown docs inside a workspace folder, outside the wiki, can be promoted, and the Wiki panel must be turned on.'
+          : 'Open a saved doc in Prose, then try again.'
+      })
+      return
+    }
+    ensureVisible()
+    proseStore.promotePath = path!
+  })
 
   // Inline AI actions on the active doc's selection (WS27-14).
   for (const action of PROSE_AI_ACTIONS) {

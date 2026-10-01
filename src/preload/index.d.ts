@@ -755,6 +755,15 @@ declare global {
         doc: import('../shared/prose').ProseRef,
         source: import('../shared/prose').ProseImageSource
       ) => Promise<import('../shared/prose').ProseImageResult>
+      /** What promoting a doc to the wiki will do, for the confirm dialog (WS27-15). */
+      prosePromotePlan: (
+        ref: import('../shared/prose').ProseRef
+      ) => Promise<import('../shared/prose').ProsePromotePlan>
+      /** Move a doc into the wiki as `name`; returns the new wiki doc's path. */
+      prosePromote: (
+        ref: import('../shared/prose').ProseRef,
+        name: string
+      ) => Promise<import('../shared/prose').ProsePromoteResult>
       /** Start an inline AI action on the delegate service, routed as writing work (WS27-14). */
       proseAiStart: (prompt: string) => Promise<import('../shared/prose').ProseAiStart>
       /** Block until a Prose AI job finishes. */

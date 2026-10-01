@@ -2,12 +2,14 @@ import { describe, it, expect } from 'vitest'
 import {
   emptyProseConfig,
   forgetProseRef,
+  listProseRelativeLinks,
   moveProseRefs,
   placeInProseOrder,
   proseNewDocName,
   relocateProseRef,
   rewriteProseLinks,
   validateProseEntryName,
+  validateProseWikiName,
   type ProseConfig
 } from '../prose'
 
@@ -174,5 +176,47 @@ describe('rewriteProseLinks', () => {
     expect(rewriteProseLinks(text, '/p/a/x.md', '/p/deep/a/x.md', move)).toBe(
       '![](./img.png) [up](../../top.md)'
     )
+  })
+})
+
+describe('listProseRelativeLinks', () => {
+  it('resolves relative links and images, skipping URLs, anchors and code', () => {
+    const text = [
+      '![shot](assets/a%20b.png) [next](./next.md#top) [web](https://x.dev)',
+      '[up](../notes/n.md) [here](#section) <img src="assets/c.png">',
+      '`[code](assets/no.png)`',
+      '```',
+      '![fenced](assets/no.png)',
+      '```',
+      '[ref]: <../ref doc.md>'
+    ].join('\n')
+    expect(listProseRelativeLinks(text, '/p/docs/doc.md')).toEqual([
+      { dest: 'assets/a%20b.png', target: '/p/docs/assets/a b.png' },
+      { dest: './next.md#top', target: '/p/docs/next.md' },
+      { dest: '../notes/n.md', target: '/p/notes/n.md' },
+      { dest: 'assets/c.png', target: '/p/docs/assets/c.png' },
+      { dest: '<../ref doc.md>', target: '/p/ref doc.md' }
+    ])
+  })
+
+  it('keeps asset links unchanged when the doc and its assets move together', () => {
+    const text = '![a](assets/a.png) [n](./next.md)'
+    const move = { from: '/p/docs/assets', to: '/p/.kleron/wiki/assets' }
+    expect(rewriteProseLinks(text, '/p/docs/doc.md', '/p/.kleron/wiki/doc.md', move)).toBe(
+      '![a](assets/a.png) [n](../../docs/next.md)'
+    )
+  })
+})
+
+describe('validateProseWikiName', () => {
+  it('accepts slugs, nested slugs and a trailing .md', () => {
+    expect(validateProseWikiName(' my-notes ')).toBe('my-notes')
+    expect(validateProseWikiName('specs/v2-plan.md')).toBe('specs/v2-plan')
+  })
+
+  it('rejects empty, uppercase, spaced and traversing names', () => {
+    for (const bad of ['', 'My Notes', 'a//b', '../x', 'a/', 'trailing-']) {
+      expect(() => validateProseWikiName(bad)).toThrow()
+    }
   })
 })

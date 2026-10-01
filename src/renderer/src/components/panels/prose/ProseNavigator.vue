@@ -266,6 +266,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { useProsePins } from '@renderer/composables/useProsePins'
 import { useProseDirs } from '@renderer/composables/useProseDirs'
+import { useProsePromote } from '@renderer/composables/useProsePromote'
 import { revealInExplorer } from '@renderer/composables/useExplorerReveal'
 import { useProseContext, type ProseContextTarget } from '@renderer/composables/useProseContext'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
@@ -276,6 +277,7 @@ import ProseSearch from './ProseSearch.vue'
 import ProseNavTree, { type ProseNavItem, type ProseNavMove } from './ProseNavTree.vue'
 
 const proseStore = useProseStore()
+const { canPromote } = useProsePromote()
 const workspaceStore = useWorkspaceStore()
 const settingsStore = useSettingsStore()
 const { openDoc } = useProseFiles()
@@ -801,6 +803,14 @@ function trashEntry(item: ProseNavItem): ContextMenuItem {
   }
 }
 
+function promoteEntry(path: string): ContextMenuItem {
+  return {
+    label: 'Promote to Wiki…',
+    icon: 'i-lucide-book-up',
+    onSelect: () => (proseStore.promotePath = path)
+  }
+}
+
 function chatEntry(target: ProseContextTarget): ContextMenuItem {
   return {
     label: 'Add to Chat Context',
@@ -870,7 +880,7 @@ function treeMenu(item: ProseNavItem): ContextMenuItem[][] {
         { label: 'Duplicate', icon: 'i-lucide-copy', onSelect: () => void duplicate(item) },
         favoriteEntry(ref)
       ],
-      [revealEntry(path)],
+      [revealEntry(path), ...(canPromote(path) ? [promoteEntry(path)] : [])],
       [trashEntry(item)]
     ]
   }

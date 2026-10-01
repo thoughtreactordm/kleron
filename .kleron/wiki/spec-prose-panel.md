@@ -148,6 +148,8 @@ Recent docs live in local app state (per project) and never land in `prose.json`
 
 - Moves the file into `.kleron/wiki/<slug>.md`, adds or merges wiki frontmatter (title and the wiki's required keys), and opens it in the Wiki panel. The Prose tab closes.
 - Before moving, a confirm dialog shows the target name and any links that will break.
+- **Images move with the doc** (WS27-15). Images linked from the doc's sibling `assets/` go into an `assets/` folder beside the wiki doc, so their `assets/<name>` links don't change. An image that another doc in the same folder also links is copied, not moved. Other relative links are re-based so they still reach their files, and the dialog lists them as pointing outside the vault.
+- The wiki doc is written through the wiki's create path, which keeps the doc's own `created` and every other property as foreign frontmatter.
 
 ## Out of scope / backlog
 
