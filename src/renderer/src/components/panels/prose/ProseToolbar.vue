@@ -5,7 +5,11 @@
         :editor="editor"
         :items="formattingItems"
         layout="fixed"
-      />
+      >
+        <template #link>
+          <ProseLinkPopover :editor="editor" />
+        </template>
+      </UEditorToolbar>
       <UDropdownMenu
         v-if="!hasFrontmatter"
         :items="propertyItems"
@@ -81,6 +85,7 @@ import { useProsePins } from '@renderer/composables/useProsePins'
 import { splitFrontmatter } from '@renderer/utils/frontmatter'
 import type { ProseMode, ProseTab } from '@renderer/types'
 import { addPropertyItems } from './ProseProperties.vue'
+import ProseLinkPopover from './ProseLinkPopover.vue'
 
 const props = defineProps<{
   tab: ProseTab
@@ -111,11 +116,31 @@ const toggleKbds = computed(() => {
   return binding && !binding.includes(' ') ? binding.split('_') : []
 })
 
-const formattingItems: EditorToolbarItem[] = [
-  { kind: 'mark', mark: 'bold', icon: 'i-lucide-bold' },
-  { kind: 'mark', mark: 'italic', icon: 'i-lucide-italic' },
-  { kind: 'mark', mark: 'code', icon: 'i-lucide-code' },
-  { kind: 'heading', level: 1, icon: 'i-lucide-heading-1' },
-  { kind: 'bulletList', icon: 'i-lucide-list' }
-]
+// Only what the house style writes (see proseFidelity): no underline or alignment.
+const formattingItems = [
+  [
+    { kind: 'mark', mark: 'bold', icon: 'i-lucide-bold', tooltip: { text: 'Bold' } },
+    { kind: 'mark', mark: 'italic', icon: 'i-lucide-italic', tooltip: { text: 'Italic' } },
+    {
+      kind: 'mark',
+      mark: 'strike',
+      icon: 'i-lucide-strikethrough',
+      tooltip: { text: 'Strikethrough' }
+    },
+    { kind: 'mark', mark: 'code', icon: 'i-lucide-code', tooltip: { text: 'Inline code' } },
+    { slot: 'link' as const }
+  ],
+  [
+    { kind: 'heading', level: 1, icon: 'i-lucide-heading-1', tooltip: { text: 'Heading 1' } },
+    { kind: 'heading', level: 2, icon: 'i-lucide-heading-2', tooltip: { text: 'Heading 2' } },
+    { kind: 'heading', level: 3, icon: 'i-lucide-heading-3', tooltip: { text: 'Heading 3' } }
+  ],
+  [
+    { kind: 'bulletList', icon: 'i-lucide-list', tooltip: { text: 'Bullet list' } },
+    { kind: 'orderedList', icon: 'i-lucide-list-ordered', tooltip: { text: 'Numbered list' } },
+    { kind: 'taskList', icon: 'i-lucide-list-checks', tooltip: { text: 'Task list' } },
+    { kind: 'blockquote', icon: 'i-lucide-text-quote', tooltip: { text: 'Quote' } },
+    { kind: 'codeBlock', icon: 'i-lucide-square-code', tooltip: { text: 'Code block' } }
+  ]
+] satisfies EditorToolbarItem[][]
 </script>

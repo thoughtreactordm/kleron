@@ -10,7 +10,8 @@ const IDENTICAL: Record<string, string> = {
   'inline marks': 'Some *em*, **strong**, `code`, ~~gone~~ and [a link](https://x.dev).\n',
   'quote and rule': '> quoted\n\n---\n\nAfter.\n',
   'CRLF and trailing spaces': '# Title\r\n\r\nLine one   \r\n',
-  frontmatter: '---\ntitle: Doc\ntags: [a, b]\n---\n\n# Doc\n\nText.\n'
+  frontmatter: '---\ntitle: Doc\ntags: [a, b]\n---\n\n# Doc\n\nText.\n',
+  'task list': '- [ ] todo\n- [x] done\n  - [ ] nested\n'
 }
 
 const STYLE: Record<string, string> = {
@@ -32,8 +33,7 @@ const LOSS: Record<string, [string, string]> = {
   'inline HTML': ['Press <kbd>Ctrl</kbd>.\n', 'inline HTML'],
   footnote: ['Claim[^1].\n\n[^1]: Source.\n', 'footnote'],
   'reference link': ['See [docs][d].\n\n[d]: https://x.dev\n', 'reference link'],
-  table: ['| a | b |\n|:--|--:|\n| 1 | 2 |\n', 'table'],
-  'task list': ['- [ ] todo\n- [x] done\n', 'task list']
+  table: ['| a | b |\n|:--|--:|\n| 1 | 2 |\n', 'table']
 }
 
 describe('checkFidelity', () => {

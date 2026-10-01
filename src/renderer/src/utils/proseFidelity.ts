@@ -15,7 +15,8 @@
  * name what would be lost (some losses, like reference links, render the same).
  *
  * House style (what Prose writes): `-` bullets, `*` emphasis, `**` strong,
- * ATX headings, fenced code, `---` rules, two-space list indentation.
+ * ATX headings, fenced code, `---` rules, two-space list indentation, GFM
+ * `- [ ]` task items.
  */
 import MarkdownIt from 'markdown-it'
 import type Token from 'markdown-it/lib/token.mjs'
@@ -23,6 +24,7 @@ import { MarkdownManager } from '@tiptap/markdown'
 import StarterKit from '@tiptap/starter-kit'
 import { Image } from '@tiptap/extension-image'
 import { Mention } from '@tiptap/extension-mention'
+import { TaskItem, TaskList } from '@tiptap/extension-list'
 import type { FidelityReport } from '@renderer/types'
 import { splitFrontmatter } from './frontmatter'
 
@@ -32,16 +34,20 @@ export const PROSE_MARKDOWN_OPTIONS = {
   markedOptions: { gfm: true }
 }
 
+/** Extensions Prose adds on top of `UEditor`'s own. `UEditor` and the guard both use them. */
+export const PROSE_EXTENSIONS = [TaskList, TaskItem.configure({ nested: true })]
+
 let manager: MarkdownManager | null = null
 
 /**
  * Mirrors the markdown-relevant extensions `UEditor` installs (StarterKit,
- * Image, Mention). Keep in step with the panel's `UEditor` props.
+ * Image, Mention) plus `PROSE_EXTENSIONS`. Keep in step with the panel's
+ * `UEditor` props.
  */
 function getManager(): MarkdownManager {
   manager ??= new MarkdownManager({
     ...PROSE_MARKDOWN_OPTIONS,
-    extensions: [StarterKit, Image, Mention]
+    extensions: [StarterKit, Image, Mention, ...PROSE_EXTENSIONS]
   })
   return manager
 }
@@ -76,8 +82,6 @@ function renderComparable(text: string): string {
     .trim()
 }
 
-const TASK_ITEM_RE = /^\[[ xX]\](\s|$)/
-
 /** Constructs in `body` that TipTap's schema has no place for, by display name. */
 function findLostConstructs(body: string): string[] {
   const env: { references?: Record<string, unknown> } = {}
@@ -85,16 +89,10 @@ function findLostConstructs(body: string): string[] {
   const lost = new Set<string>()
 
   const scan = (list: Token[]): void => {
-    list.forEach((token, i) => {
+    list.forEach((token) => {
       if (token.type === 'html_block') lost.add('HTML block')
       else if (token.type === 'html_inline') lost.add('inline HTML')
       else if (token.type === 'table_open') lost.add('table')
-      else if (
-        token.type === 'inline' &&
-        list[i - 2]?.type === 'list_item_open' &&
-        TASK_ITEM_RE.test(token.content)
-      )
-        lost.add('task list')
       if (token.children) scan(token.children)
     })
   }

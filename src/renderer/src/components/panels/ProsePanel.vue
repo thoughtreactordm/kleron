@@ -166,6 +166,7 @@
                   :model-value="tab.wysiwygBody"
                   content-type="markdown"
                   :markdown="PROSE_MARKDOWN_OPTIONS"
+                  :extensions="PROSE_EXTENSIONS"
                   placeholder="Write… (type / for commands, : for emoji)"
                   class="flex-1 min-h-0 flex flex-col"
                   :ui="{ content: 'overflow-y-auto' }"
@@ -177,7 +178,10 @@
                     @save="saveTab(tab.id)"
                   />
                   <ProseProperties :tab="tab" />
-                  <UEditorDragHandle :editor="editor" />
+                  <ProseBlockHandle
+                    :editor="editor"
+                    :tab="tab"
+                  />
                   <UEditorSuggestionMenu
                     :editor="editor"
                     :items="suggestionItems"
@@ -260,6 +264,7 @@ import ProseNavigator from './prose/ProseNavigator.vue'
 import ProseProperties from './prose/ProseProperties.vue'
 import ProseSaveToModal from './prose/ProseSaveToModal.vue'
 import ProseDiskAlert from './prose/ProseDiskAlert.vue'
+import ProseBlockHandle from './prose/ProseBlockHandle.vue'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
 import { useProseStore } from '@renderer/stores/prose'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
@@ -267,7 +272,8 @@ import { useProseSync } from '@renderer/composables/useProseSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { notifyError } from '@renderer/utils/notifyError'
-import { PROSE_MARKDOWN_OPTIONS } from '@renderer/utils/proseFidelity'
+import { PROSE_EXTENSIONS, PROSE_MARKDOWN_OPTIONS } from '@renderer/utils/proseFidelity'
+import { moveBlock } from '@renderer/utils/proseBlocks'
 import { markdownHeadings } from '@renderer/utils/markdownHeadings'
 import { findDocMatch } from '@renderer/utils/proseMatch'
 import { firstTextMatch } from '@shared/textSearch'
@@ -356,10 +362,24 @@ function onKeydown(e: KeyboardEvent): void {
     return
   }
   const id = proseStore.activeTabId
+  if (!id) return
   const key = resolve('prose.toggleSource')
-  if (!id || !key || !matchesNuxtShortcut(e, key)) return
-  e.preventDefault()
-  proseStore.toggleMode(id)
+  if (key && matchesNuxtShortcut(e, key)) {
+    e.preventDefault()
+    proseStore.toggleMode(id)
+    return
+  }
+  // Block moves only mean something with the caret in a WYSIWYG doc.
+  const editor = editorsByTab.get(id)
+  if (!editor || editor.isDestroyed || !editor.isFocused) return
+  for (const direction of ['up', 'down'] as const) {
+    const moveKey = resolve(direction === 'up' ? 'prose.moveBlockUp' : 'prose.moveBlockDown')
+    if (!moveKey || !matchesNuxtShortcut(e, moveKey)) continue
+    e.preventDefault()
+    const tr = moveBlock(editor.state, direction)
+    if (tr) editor.view.dispatch(tr)
+    return
+  }
 }
 
 // Three columns: navigator rail · editor · contents rail. Either rail can be
