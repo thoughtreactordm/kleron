@@ -240,11 +240,25 @@ function quoteArg(arg: string): string {
   return `"${arg.replace(/"/g, '\\"')}"`
 }
 
-/** The command line a CLI runs as its pre-shell hook. */
+/**
+ * The command line a CLI runs as its pre-shell hook.
+ *
+ * On POSIX the line sets `ELECTRON_RUN_AS_NODE` itself, via `/usr/bin/env`,
+ * instead of relying on the CLI to inherit it. Cursor's agent shell drops
+ * that variable before every command — its zsh/bash state dump runs
+ * `builtin unset ELECTRON_RUN_AS_NODE` — and then runs this line. Without
+ * the variable, `process.execPath` is the packaged app binary: on macOS that
+ * opens a new Kleron window per shell attempt, and the process stays alive
+ * after the window closes. `/usr/bin/env` applies the variable to the exec
+ * even when the parent shell has unset it, and a heredoc on this command
+ * (how Cursor delivers the hook payload) is still the script's stdin.
+ */
 export function shellHookCommand(
   execPath: string,
   scriptPath: string,
   wire: ShellHookWire
 ): string {
-  return `${quoteArg(execPath)} ${quoteArg(scriptPath)} ${wire}`
+  const invocation = `${quoteArg(execPath)} ${quoteArg(scriptPath)} ${wire}`
+  if (process.platform === 'win32') return invocation
+  return `/usr/bin/env ELECTRON_RUN_AS_NODE=1 ${invocation}`
 }
