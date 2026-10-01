@@ -173,6 +173,7 @@
                     :editor="editor"
                     @save="saveTab(tab.id)"
                   />
+                  <ProseProperties :tab="tab" />
                   <UEditorDragHandle :editor="editor" />
                   <UEditorSuggestionMenu
                     :editor="editor"
@@ -253,6 +254,7 @@ import { EditorView } from '@codemirror/view'
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import ProseToolbar from './prose/ProseToolbar.vue'
 import ProseNavigator from './prose/ProseNavigator.vue'
+import ProseProperties from './prose/ProseProperties.vue'
 import ProseSaveToModal from './prose/ProseSaveToModal.vue'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
 import { useProseStore } from '@renderer/stores/prose'

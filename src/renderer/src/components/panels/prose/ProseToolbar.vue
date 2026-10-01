@@ -6,6 +6,20 @@
         :items="formattingItems"
         layout="fixed"
       />
+      <UDropdownMenu
+        v-if="!hasFrontmatter"
+        :items="propertyItems"
+      >
+        <UTooltip text="Add properties">
+          <UButton
+            icon="i-lucide-list-plus"
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            aria-label="Add properties"
+          />
+        </UTooltip>
+      </UDropdownMenu>
       <USeparator
         orientation="vertical"
         decorative
@@ -64,7 +78,9 @@ import type { EditorToolbarItem, TabsItem } from '@nuxt/ui'
 import { useProseStore } from '@renderer/stores/prose'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { useProsePins } from '@renderer/composables/useProsePins'
+import { splitFrontmatter } from '@renderer/utils/frontmatter'
 import type { ProseMode, ProseTab } from '@renderer/types'
+import { addPropertyItems } from './ProseProperties.vue'
 
 const props = defineProps<{
   tab: ProseTab
@@ -80,6 +96,10 @@ const { inPin } = useProsePins()
 
 /** Untitled, or a file outside every pin (spec D13). */
 const loose = computed(() => !props.tab.filepath || !inPin(props.tab.filepath))
+
+// Docs with frontmatter add properties from the block itself.
+const hasFrontmatter = computed(() => splitFrontmatter(props.tab.content).frontmatter !== '')
+const propertyItems = computed(() => addPropertyItems(props.tab))
 
 const MODE_ITEMS: TabsItem[] = [
   { label: 'WYSIWYG', value: 'wysiwyg', icon: 'i-lucide-pilcrow' },

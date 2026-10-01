@@ -12,7 +12,7 @@ import {
 } from '@shared/prose'
 import type { MarkdownDoc, ProseMode, ProseTab } from '../types'
 import { checkFidelity, normalizeMarkdown } from '../utils/proseFidelity'
-import { splitFrontmatter } from '../utils/frontmatter'
+import { splitFrontmatter, writeFrontmatter, type FrontmatterEntry } from '../utils/frontmatter'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { notifyError } from '../utils/notifyError'
 import { useAppStore } from './app'
@@ -114,7 +114,8 @@ export const useProseStore = defineStore('prose', () => {
    * Body markdown from WYSIWYG. TipTap emits on load-time normalization too
    * (e.g. a trailing paragraph), so output that still serializes to the loaded
    * body is not an edit: the tab keeps its exact text and the file is never
-   * rewritten just for being opened.
+   * rewritten just for being opened. Frontmatter always comes from the
+   * current text, which the properties block may have edited since.
    */
   function updateFromWysiwyg(id: string, body: string): void {
     const tab = getTab(id)
@@ -122,8 +123,15 @@ export const useProseStore = defineStore('prose', () => {
     const unchanged = normalizeMarkdown(body) === normalizeMarkdown(tab.wysiwygBody)
     updateContent(
       id,
-      unchanged ? tab.wysiwygFrom : splitFrontmatter(tab.content).frontmatter + body
+      splitFrontmatter(tab.content).frontmatter +
+        (unchanged ? splitFrontmatter(tab.wysiwygFrom).body : body)
     )
+  }
+
+  /** Properties block edit (WS27-10): only the frontmatter changes; the body stays as is. */
+  function updateFrontmatter(id: string, entries: FrontmatterEntry[]): void {
+    const tab = getTab(id)
+    if (tab) updateContent(id, writeFrontmatter(tab.content, entries))
   }
 
   /**
@@ -419,6 +427,7 @@ export const useProseStore = defineStore('prose', () => {
     setActive,
     updateContent,
     updateFromWysiwyg,
+    updateFrontmatter,
     setMode,
     toggleMode,
     markSaved,
