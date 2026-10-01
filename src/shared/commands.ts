@@ -869,6 +869,12 @@ const PROSE_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-panel-left'
   },
   {
+    id: 'prose:search',
+    label: 'Prose: Search Pinned Folders',
+    category: 'Prose',
+    icon: 'i-lucide-search'
+  },
+  {
     id: 'prose:pin-folder',
     label: 'Prose: Pin Folder…',
     category: 'Prose',
@@ -1173,6 +1179,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'wiki:forward': 'wiki.forward',
   // Prose
   'prose:toggle-source': 'prose.toggleSource',
+  'prose:search': 'prose.search',
   // Artifacts
   'artifact:open-latest': 'artifacts.openLatest',
   'artifact:refine': 'artifacts.refine',

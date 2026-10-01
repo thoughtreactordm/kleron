@@ -47,143 +47,151 @@
       </UTooltip>
     </template>
 
-    <ProseNavSection
-      v-if="recentItems.length > 0"
-      v-model:open="sectionOpen.recent"
-      title="Recent"
-      icon="i-lucide-history"
-    >
-      <ProseNavTree
-        :items="recentItems"
-        :active-key="activeKey"
-        :context-items="fileMenu"
-        @open="open"
-      />
-    </ProseNavSection>
-
-    <ProseNavSection
-      v-if="favoriteItems.length > 0"
-      v-model:open="sectionOpen.favorites"
-      title="Favorites"
-      icon="i-lucide-star"
-    >
-      <ProseNavTree
-        :items="favoriteItems"
-        :active-key="activeKey"
-        :context-items="fileMenu"
-        @open="open"
-      />
-    </ProseNavSection>
-
-    <ProseNavSection
-      v-for="view in pinViews"
-      :key="view.pin.id"
-      :open="sectionOpen[view.pin.id] ?? true"
-      icon="i-lucide-pin"
-      :tooltip="view.tooltip"
-      @update:open="(v: boolean) => (sectionOpen[view.pin.id] = v)"
-    >
-      <template #title>
-        <UInput
-          v-if="renamingPinId === view.pin.id"
-          v-model="renameDraft"
-          size="xs"
-          autofocus
-          @click.stop
-          @keydown.stop
-          @keydown.enter="commitRename(view)"
-          @keydown.escape="renamingPinId = null"
-          @blur="commitRename(view)"
-        />
-        <UContextMenu
-          v-else
-          :items="pinMenu(view)"
-        >
-          <span class="text-sm font-medium text-default">{{ view.label }}</span>
-        </UContextMenu>
-      </template>
-      <template #actions>
-        <UDropdownMenu :items="pinMenu(view)">
-          <UButton
-            icon="i-lucide-ellipsis"
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            aria-label="Pin options"
-          />
-        </UDropdownMenu>
-      </template>
-      <ProseNavTree
-        :items="view.items"
-        :active-key="activeKey"
-        :expanded="expandedByPin[view.pin.id] ?? []"
-        :context-items="treeMenu"
-        :editing-key="editing?.key"
-        droppable
-        @update:expanded="(keys: string[]) => setExpanded(view.pin.id, keys)"
-        @open="open"
-        @move="onMove"
-      >
-        <template #edit>
-          <UInput
-            v-model="editDraft"
-            size="xs"
-            class="w-full"
-            :placeholder="editPlaceholder"
-            autofocus
-            @focus="selectStem"
-            @click.stop
-            @keydown.stop
-            @keydown.enter="commitEdit"
-            @keydown.escape="editing = null"
-            @blur="commitEdit"
-          />
-        </template>
-      </ProseNavTree>
-    </ProseNavSection>
-
-    <UEmpty
-      v-if="proseStore.configLoaded && pinViews.length === 0"
-      icon="i-lucide-folder-tree"
-      :title="proseStore.configError ? 'Pins unavailable' : 'No pinned folders'"
-      :description="
-        proseStore.configError
-          ? 'Fix or delete .kleron/prose.json to see your pins.'
-          : 'Pin a folder of docs to browse it here.'
-      "
-      variant="naked"
-      size="sm"
-      :actions="
-        proseStore.configError
-          ? []
-          : [
-              {
-                label: 'Pin a folder',
-                icon: 'i-lucide-pin',
-                size: 'xs',
-                color: 'neutral',
-                variant: 'subtle',
-                onClick: pickAndPin
-              }
-            ]
-      "
+    <ProseSearch
+      v-model:query="searchQuery"
+      :pin-labels="pinLabels"
     />
 
-    <ProseNavSection
-      v-if="looseItems.length > 0"
-      v-model:open="sectionOpen.loose"
-      title="Loose"
-      icon="i-lucide-files"
-      :count="looseItems.length"
-      tooltip="Open tabs outside any pinned folder"
-    >
-      <ProseNavTree
-        :items="looseItems"
-        :active-key="activeKey"
-        :context-items="fileMenu"
-        @open="open"
+    <!-- Search results replace the sections while there's a query -->
+    <template v-if="!searchQuery.trim()">
+      <ProseNavSection
+        v-if="recentItems.length > 0"
+        v-model:open="sectionOpen.recent"
+        title="Recent"
+        icon="i-lucide-history"
+      >
+        <ProseNavTree
+          :items="recentItems"
+          :active-key="activeKey"
+          :context-items="fileMenu"
+          @open="open"
+        />
+      </ProseNavSection>
+
+      <ProseNavSection
+        v-if="favoriteItems.length > 0"
+        v-model:open="sectionOpen.favorites"
+        title="Favorites"
+        icon="i-lucide-star"
+      >
+        <ProseNavTree
+          :items="favoriteItems"
+          :active-key="activeKey"
+          :context-items="fileMenu"
+          @open="open"
+        />
+      </ProseNavSection>
+
+      <ProseNavSection
+        v-for="view in pinViews"
+        :key="view.pin.id"
+        :open="sectionOpen[view.pin.id] ?? true"
+        icon="i-lucide-pin"
+        :tooltip="view.tooltip"
+        @update:open="(v: boolean) => (sectionOpen[view.pin.id] = v)"
+      >
+        <template #title>
+          <UInput
+            v-if="renamingPinId === view.pin.id"
+            v-model="renameDraft"
+            size="xs"
+            autofocus
+            @click.stop
+            @keydown.stop
+            @keydown.enter="commitRename(view)"
+            @keydown.escape="renamingPinId = null"
+            @blur="commitRename(view)"
+          />
+          <UContextMenu
+            v-else
+            :items="pinMenu(view)"
+          >
+            <span class="text-sm font-medium text-default">{{ view.label }}</span>
+          </UContextMenu>
+        </template>
+        <template #actions>
+          <UDropdownMenu :items="pinMenu(view)">
+            <UButton
+              icon="i-lucide-ellipsis"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              aria-label="Pin options"
+            />
+          </UDropdownMenu>
+        </template>
+        <ProseNavTree
+          :items="view.items"
+          :active-key="activeKey"
+          :expanded="expandedByPin[view.pin.id] ?? []"
+          :context-items="treeMenu"
+          :editing-key="editing?.key"
+          droppable
+          @update:expanded="(keys: string[]) => setExpanded(view.pin.id, keys)"
+          @open="open"
+          @move="onMove"
+        >
+          <template #edit>
+            <UInput
+              v-model="editDraft"
+              size="xs"
+              class="w-full"
+              :placeholder="editPlaceholder"
+              autofocus
+              @focus="selectStem"
+              @click.stop
+              @keydown.stop
+              @keydown.enter="commitEdit"
+              @keydown.escape="editing = null"
+              @blur="commitEdit"
+            />
+          </template>
+        </ProseNavTree>
+      </ProseNavSection>
+
+      <UEmpty
+        v-if="proseStore.configLoaded && pinViews.length === 0"
+        icon="i-lucide-folder-tree"
+        :title="proseStore.configError ? 'Pins unavailable' : 'No pinned folders'"
+        :description="
+          proseStore.configError
+            ? 'Fix or delete .kleron/prose.json to see your pins.'
+            : 'Pin a folder of docs to browse it here.'
+        "
+        variant="naked"
+        size="sm"
+        :actions="
+          proseStore.configError
+            ? []
+            : [
+                {
+                  label: 'Pin a folder',
+                  icon: 'i-lucide-pin',
+                  size: 'xs',
+                  color: 'neutral',
+                  variant: 'subtle',
+                  onClick: pickAndPin
+                }
+              ]
+        "
       />
-    </ProseNavSection>
+
+      <ProseNavSection
+        v-if="looseItems.length > 0"
+        v-model:open="sectionOpen.loose"
+        title="Loose"
+        icon="i-lucide-files"
+        :count="looseItems.length"
+        tooltip="Open tabs outside any pinned folder"
+      >
+        <ProseNavTree
+          :items="looseItems"
+          :active-key="activeKey"
+          :context-items="fileMenu"
+          @open="open"
+        />
+      </ProseNavSection>
+    </template>
 
     <UModal
       v-model:open="deleteOpen"
@@ -249,6 +257,7 @@ import { useProseDirs } from '@renderer/composables/useProseDirs'
 import { revealInExplorer } from '@renderer/composables/useExplorerReveal'
 import { notifyError } from '@renderer/utils/notifyError'
 import ProseNavSection from './ProseNavSection.vue'
+import ProseSearch from './ProseSearch.vue'
 import ProseNavTree, { type ProseNavItem, type ProseNavMove } from './ProseNavTree.vue'
 
 const proseStore = useProseStore()
@@ -416,6 +425,9 @@ const pinViews = computed<PinView[]>(() =>
     return { pin, path, label, tooltip, items }
   })
 )
+
+const searchQuery = ref('')
+const pinLabels = computed(() => Object.fromEntries(pinViews.value.map((v) => [v.pin.id, v.label])))
 
 /** The innermost pin holding `path` (a folder or a file). */
 function pinViewFor(path: string): PinView | undefined {

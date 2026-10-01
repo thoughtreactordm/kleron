@@ -33,9 +33,11 @@ import {
   type ProseEntryResult,
   type ProseMoveResult,
   type ProseRef,
+  type ProseSearchResult,
   type ProseState
 } from '../../shared/prose'
 import { store } from '../store'
+import { searchProsePins, type ProseSearchPin } from './proseSearch'
 import { isRealPathWithinRoot } from '../util/pathConfinement'
 import { getPmRoot, getWorkspace } from './projectState'
 import { broadcast } from './windowBroadcast'
@@ -82,6 +84,8 @@ export class ProseConfigService {
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
   private lastBroadcast: string | null = null
   private reportedError: string | null = null
+  /** Latest search per window; an older one sees a newer number and stops. */
+  private searchSeq = new Map<number, number>()
 
   /** Watch the PM root's `prose.json` and replace any prior watch. */
   start(projectPath: string): void {
@@ -258,6 +262,27 @@ export class ProseConfigService {
       )
     }
     return { state: this.mutate((config) => forgetProseRef(config, target)), path: abs }
+  }
+
+  // ── Search (WS27-7) ────────────────────────────────────────────────────────
+
+  /**
+   * Search the docs under every pin. A newer search from the same window
+   * cancels this one, which then resolves to null; a blank query just cancels.
+   */
+  async search(query: string, windowId: number): Promise<ProseSearchResult[] | null> {
+    const seq = (this.searchSeq.get(windowId) ?? 0) + 1
+    this.searchSeq.set(windowId, seq)
+    if (!query.trim()) return []
+    const bindings = rootBindings()
+    const pins = this.getState().config.pins.flatMap((pin): ProseSearchPin[] => {
+      const root = bindings.find((b) => b.id === pin.rootId)
+      if (!root) return []
+      const abs = path.join(root.path, pin.relPath)
+      if (!isRealPathWithinRoot(root.path, abs)) return []
+      return [{ id: pin.id, ref: pin, rootPath: root.path, path: abs }]
+    })
+    return searchProsePins(pins, query, () => this.searchSeq.get(windowId) !== seq)
   }
 
   // ── internals ──────────────────────────────────────────────────────────────

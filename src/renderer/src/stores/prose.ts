@@ -222,6 +222,12 @@ export const useProseStore = defineStore('prose', () => {
     createRequest.value = { kind, nonce: (createRequest.value?.nonce ?? 0) + 1 }
   }
 
+  /** Set by the search shortcut and palette entry; the navigator focuses its search box and clears it. */
+  const searchFocusRequested = ref(false)
+
+  /** A doc opened from search; the panel selects the first match once its editor mounts. */
+  const revealMatch = ref<{ tabId: string; terms: string[] } | null>(null)
+
   function clearAll(): void {
     tabs.value = []
     activeTabId.value = null
@@ -419,6 +425,8 @@ export const useProseStore = defineStore('prose', () => {
     focusTitleTabId,
     createRequest,
     requestCreate,
+    searchFocusRequested,
+    revealMatch,
     clearAll,
     config,
     recent,

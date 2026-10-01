@@ -63,6 +63,22 @@ export interface ProseMoveResult extends ProseEntryResult {
   from: string
 }
 
+/** One doc found by `prose:search` (WS27-7). */
+export interface ProseSearchResult {
+  /** The innermost pin holding the doc; the breadcrumb starts at its label. */
+  pinId: string
+  ref: ProseRef
+  /** Absolute. */
+  path: string
+  /** Front-matter `title`, else the first heading, else the file name. */
+  title: string
+  score: number
+  excerpt: string
+}
+
+/** How many hits `prose:search` returns, best first. */
+export const PROSE_SEARCH_LIMIT = 50
+
 export function proseOrderKey(rootId: string, folderRelPath: string): string {
   return `${rootId}:${folderRelPath}`
 }

@@ -1270,6 +1270,10 @@ const api = {
     ipcRenderer.invoke('prose:trash', ref) as Promise<import('../shared/prose').ProseEntryResult>,
   proseTouchRecent: (ref: import('../shared/prose').ProseRef) =>
     ipcRenderer.invoke('prose:touch-recent', ref) as Promise<import('../shared/prose').ProseState>,
+  proseSearch: (query: string) =>
+    ipcRenderer.invoke('prose:search', query) as Promise<
+      import('../shared/prose').ProseSearchResult[] | null
+    >,
   onProseConfigChanged: (
     callback: (state: import('../shared/prose').ProseState) => void
   ): (() => void) => {

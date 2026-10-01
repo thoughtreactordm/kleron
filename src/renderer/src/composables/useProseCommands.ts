@@ -42,6 +42,12 @@ export function useProseCommands(): void {
 
   registerAction('prose:pin-folder', () => void pickAndPin())
 
+  // The panel shows the navigator rail; the navigator focuses its search box.
+  registerAction('prose:search', () => {
+    ensureVisible()
+    proseStore.searchFocusRequested = true
+  })
+
   // The navigator opens an inline name input in the active doc's folder.
   for (const kind of ['doc', 'folder'] as const) {
     registerAction(`prose:new-${kind}`, () => {

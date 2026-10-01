@@ -744,6 +744,8 @@ declare global {
       proseTouchRecent: (
         ref: import('../shared/prose').ProseRef
       ) => Promise<import('../shared/prose').ProseState>
+      /** Null when a newer search from this window superseded it. */
+      proseSearch: (query: string) => Promise<import('../shared/prose').ProseSearchResult[] | null>
       onProseConfigChanged: (
         callback: (state: import('../shared/prose').ProseState) => void
       ) => () => void

@@ -44,4 +44,9 @@ export function registerProseHandlers(): void {
   ipcMain.handle('prose:touch-recent', (_event, ref: ProseRef) =>
     proseConfigService.touchRecent(ref)
   )
+
+  // Search across pins (WS27-7); each window's newest query cancels its older ones.
+  ipcMain.handle('prose:search', (event, query: string) =>
+    proseConfigService.search(query, event.sender.id)
+  )
 }

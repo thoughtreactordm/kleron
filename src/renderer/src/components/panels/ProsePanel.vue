@@ -259,6 +259,8 @@ import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { notifyError } from '@renderer/utils/notifyError'
 import { PROSE_MARKDOWN_OPTIONS } from '@renderer/utils/proseFidelity'
 import { markdownHeadings } from '@renderer/utils/markdownHeadings'
+import { findDocMatch } from '@renderer/utils/proseMatch'
+import { firstTextMatch } from '@shared/textSearch'
 import { useEditorMenuItems } from '@renderer/composables/useEditorMenuItems'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
@@ -294,6 +296,12 @@ async function saveTab(id: string): Promise<void> {
 // Panel-scoped, like the Wiki's back/forward: the binding only means
 // something while focus is in a Prose doc.
 function onKeydown(e: KeyboardEvent): void {
+  const searchKey = resolve('prose.search')
+  if (searchKey && matchesNuxtShortcut(e, searchKey)) {
+    e.preventDefault()
+    proseStore.searchFocusRequested = true
+    return
+  }
   const id = proseStore.activeTabId
   const key = resolve('prose.toggleSource')
   if (!id || !key || !matchesNuxtShortcut(e, key)) return
@@ -393,6 +401,23 @@ watch(
   { flush: 'sync' }
 )
 
+// Search lives in the navigator, so a search request brings the rail back:
+// turned on if settings hid it, expanded if it was dragged shut.
+watch(
+  () => proseStore.searchFocusRequested,
+  (requested) => {
+    if (!requested) return
+    if (!showNavigator.value) {
+      settingsStore
+        .set('prose.rails.navigator', true)
+        .catch((err) => notifyError({ title: "Couldn't show the Prose navigator", error: err }))
+    } else if (railCollapsed('navigator')) {
+      railPanel('navigator')?.expand()
+    }
+  },
+  { flush: 'sync', immediate: true }
+)
+
 // Saved sizes are keyed by which rails are shown, so turning a rail off and
 // on again restores the widths that layout last had.
 const splitterKey = computed(
@@ -454,6 +479,7 @@ function setSourceEditor(tabId: string, el: unknown): void {
   else sourceEditors.delete(tabId)
   sourceEditorsKey.value++
   if (next && proseStore.focusTitleTabId === tabId) setTimeout(() => focusTitle(tabId), 0)
+  if (next && proseStore.revealMatch?.tabId === tabId) setTimeout(() => revealMatch(tabId), 0)
 }
 
 /** Put the caret at the end of a new doc's first line, its `# Title` (WS27-6). */
@@ -471,6 +497,51 @@ function focusTitle(tabId: string): void {
   view.dispatch({ selection: { anchor: view.state.doc.line(1).to } })
   view.focus()
 }
+
+/** Select and scroll to a search hit's first match in a doc opened from search (WS27-7). */
+function revealMatch(tabId: string): void {
+  const request = proseStore.revealMatch
+  const tab = proseStore.getTab(tabId)
+  if (request?.tabId !== tabId || !tab) return
+  if (tab.mode === 'source') {
+    const view = sourceEditors.get(tabId)?.getEditor()
+    if (!view) return // setSourceEditor retries once it mounts
+    proseStore.revealMatch = null
+    const hit = firstTextMatch(view.state.doc.toString(), request.terms)
+    if (hit) {
+      view.dispatch({
+        selection: { anchor: hit.index, head: hit.index + hit.length },
+        effects: EditorView.scrollIntoView(hit.index, { y: 'center' })
+      })
+    }
+    view.focus()
+    return
+  }
+  const editor = editorsByTab.get(tabId)
+  if (!editor || editor.isDestroyed) return // registerEditor retries once it mounts
+  proseStore.revealMatch = null
+  const range = findDocMatch(editor.state.doc, request.terms)
+  if (!range) {
+    editor.commands.focus('start')
+    return
+  }
+  // Separate commands: inside a chain, focus() restores the pre-chain selection.
+  editor.commands.setTextSelection(range)
+  editor.commands.focus(null, { scrollIntoView: false })
+  // Centre the match rather than leave it on the bottom edge.
+  const scroller = editor.view.dom.parentElement
+  if (!scroller) return
+  const box = scroller.getBoundingClientRect()
+  scroller.scrollTop += editor.view.coordsAtPos(range.from).top - box.top - box.height / 2
+}
+
+watch(
+  () => proseStore.revealMatch,
+  (request) => {
+    if (request) setTimeout(() => revealMatch(request.tabId), 0)
+  },
+  { flush: 'post' }
+)
 
 function activeSourceView(): EditorView | null {
   void sourceEditorsKey.value
@@ -539,6 +610,7 @@ function registerEditor(editor: Editor, tabId: string): undefined {
   // Deferred: this runs during render, where a reactive write would re-enter it.
   bumpToc()
   if (proseStore.focusTitleTabId === tabId) setTimeout(() => focusTitle(tabId), 0)
+  if (proseStore.revealMatch?.tabId === tabId) setTimeout(() => revealMatch(tabId), 0)
 
   editor.on('update', () => {
     if (proseStore.activeTabId === tabId) bumpToc()
