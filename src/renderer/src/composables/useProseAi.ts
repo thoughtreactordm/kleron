@@ -21,6 +21,7 @@ import {
   applyProseAi,
   cleanProseAiResult,
   proseAiPrompt,
+  proseAiBlockTarget,
   proseAiRangeTarget,
   proseAiTarget,
   type ProseAiTarget
@@ -91,24 +92,31 @@ export function proseAiSuggestion(tabId: string): ProseAiSuggestion | undefined 
 }
 
 /**
- * Run `action` on the editor's selection (or the caret's block). Replaces any
- * suggestion the tab already has.
+ * Run `action` on the editor's selection (or the caret's block), or with
+ * `blockPos`, on the block menu's block: a heading's whole section, or the
+ * block itself. Replaces any suggestion the tab already has.
  */
 export function startProseAi(
   tabId: string,
   editor: Editor,
   action: ProseAiAction,
-  opts: { instruction?: string; docName?: string } = {}
+  opts: { instruction?: string; docName?: string; blockPos?: number } = {}
 ): void {
   const serialize = serializer(editor)
-  const target = serialize ? proseAiTarget(editor.state, action, serialize) : null
+  const target = !serialize
+    ? null
+    : opts.blockPos === undefined
+      ? proseAiTarget(editor.state, action, serialize)
+      : proseAiBlockTarget(editor.state.doc, opts.blockPos, action, serialize)
   if (!target) {
     notifyError({
       title: `Nothing to ${PROSE_AI_LABELS[action].toLowerCase()}`,
       description:
-        action === 'continue'
-          ? 'Put the cursor in some text first, so there is something to continue from.'
-          : 'Select some text, or put the cursor in a paragraph, then try again.'
+        opts.blockPos !== undefined
+          ? 'This block has no text the action can work on (an empty section, or a code block).'
+          : action === 'continue'
+            ? 'Put the cursor in some text first, so there is something to continue from.'
+            : 'Select some text, or put the cursor in a paragraph, then try again.'
     })
     return
   }

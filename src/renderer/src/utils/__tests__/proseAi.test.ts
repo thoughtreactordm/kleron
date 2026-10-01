@@ -8,6 +8,7 @@ import { PROSE_EXTENSIONS, PROSE_MARKDOWN_OPTIONS } from '../proseFidelity'
 import {
   applyProseAi,
   cleanProseAiResult,
+  proseAiBlockTarget,
   proseAiPrompt,
   proseAiTarget,
   sectionRange
@@ -140,5 +141,90 @@ describe('applyProseAi', () => {
     const tr = applyProseAi(state, target, markdown.parse('Next thought.'))
     const md = serialize(state.apply(tr).doc.toJSON())
     expect(md).toContain('Second goal there.\n\nNext thought.\n\nAnother goal.')
+  })
+})
+
+describe('proseAiBlockTarget', () => {
+  const SECTIONS = [
+    '# Title',
+    '',
+    '## Goals',
+    '',
+    'First goal.',
+    '',
+    '### Detail',
+    '',
+    'Nested detail.',
+    '',
+    '## Scope',
+    '',
+    '- one',
+    '- two'
+  ].join('\n')
+
+  /** Start of the block whose text includes `text` at `depth` (0 = top level). */
+  function blockPos(doc: PMNode, text: string, depth = 0): number {
+    const $pos = doc.resolve(posOf(doc, text))
+    return $pos.before(depth + 1)
+  }
+
+  function apply(state: EditorState, target: { from: number; to: number }, md: string): string {
+    return serialize(state.apply(applyProseAi(state, target, markdown.parse(md))).doc.toJSON())
+  }
+
+  it('takes a heading’s whole section body, subsections included, and keeps the heading', () => {
+    const state = stateWith(SECTIONS, 'First')
+    const target = proseAiBlockTarget(
+      state.doc,
+      blockPos(state.doc, 'Goals'),
+      'rewrite',
+      serialize
+    )!
+    expect(target.text).toBe('First goal.\n\n### Detail\n\nNested detail.')
+    expect(target.section.startsWith('## Goals')).toBe(true)
+    expect(apply(state, target, 'Rewritten body.\n\n### Detail\n\nNew detail.')).toBe(
+      '# Title\n\n## Goals\n\nRewritten body.\n\n### Detail\n\nNew detail.\n\n## Scope\n\n- one\n- two'
+    )
+  })
+
+  it('continues a section at its end', () => {
+    const state = stateWith(SECTIONS, 'First')
+    const target = proseAiBlockTarget(
+      state.doc,
+      blockPos(state.doc, 'Goals'),
+      'continue',
+      serialize
+    )!
+    expect(target.from).toBe(target.to)
+    expect(apply(state, target, 'More.')).toContain('Nested detail.\n\nMore.\n\n## Scope')
+  })
+
+  it('takes a paragraph block whole', () => {
+    const state = stateWith(SECTIONS, 'First')
+    const target = proseAiBlockTarget(
+      state.doc,
+      blockPos(state.doc, 'First'),
+      'rewrite',
+      serialize
+    )!
+    expect(target.text).toBe('First goal.')
+    expect(target.section).not.toContain('## Scope')
+    expect(apply(state, target, 'Better goal.')).toContain('## Goals\n\nBetter goal.\n\n### Detail')
+  })
+
+  it('takes a list item whole and keeps the list', () => {
+    const state = stateWith(SECTIONS, 'two')
+    const target = proseAiBlockTarget(
+      state.doc,
+      blockPos(state.doc, 'two', 1),
+      'rewrite',
+      serialize
+    )!
+    expect(apply(state, target, '- second item')).toContain('## Scope\n\n- one\n- second item')
+  })
+
+  it('refuses an empty section body', () => {
+    const state = stateWith('## Empty\n\n## Next\n\nText.', 'Empty')
+    expect(proseAiBlockTarget(state.doc, 0, 'summarize', serialize)).toBeNull()
   })
 })

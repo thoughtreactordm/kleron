@@ -38,6 +38,10 @@ import { useProsePins } from '@renderer/composables/useProsePins'
 import { headingAnchor } from '@renderer/utils/proseBlocks'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
+import { startProseAi } from '@renderer/composables/useProseAi'
+import { PROSE_AI_ICONS, PROSE_AI_LABELS } from '@renderer/utils/proseAi'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { PROSE_AI_ACTIONS } from '@shared/prose'
 import type { ProseTab } from '@renderer/types'
 
 const props = defineProps<{ editor: Editor; tab: ProseTab }>()
@@ -45,6 +49,7 @@ const props = defineProps<{ editor: Editor; tab: ProseTab }>()
 const { suggestionItems } = useEditorMenuItems()
 const { refFor } = useProsePins()
 const toast = useToast()
+const settingsStore = useSettingsStore()
 
 const hovered = ref<{ node: JSONContent; pos: number }>()
 // Items are built when the menu opens, after the selection moves to the block.
@@ -91,10 +96,30 @@ async function copyHeadingLink(pos: number): Promise<void> {
   }
 }
 
+/**
+ * Inline AI actions (WS27-14) on the whole block, or on a top-level heading's
+ * whole section, so a section is one click instead of a long selection.
+ */
+function aiItems(pos: number, isSection: boolean): DropdownMenuItem[] {
+  if (!settingsStore.get('prose.ai.enabled')) return []
+  const docName = props.tab.filename || props.tab.title || undefined
+  return [
+    { type: 'label', label: isSection ? 'AI on this section' : 'AI on this block' },
+    ...PROSE_AI_ACTIONS.map((action) => ({
+      label: PROSE_AI_LABELS[action],
+      icon: PROSE_AI_ICONS[action],
+      onSelect: () => startProseAi(props.tab.id, props.editor, action, { docName, blockPos: pos })
+    }))
+  ]
+}
+
 const items = computed<DropdownMenuItem[][]>(() => {
   const pos = hovered.value?.pos
   if (!menuOpen.value || pos === undefined) return []
-  const isHeading = props.editor.state.doc.nodeAt(pos)?.type.name === 'heading'
+  const node = props.editor.state.doc.nodeAt(pos)
+  const isHeading = node?.type.name === 'heading'
+  const isSection = isHeading && props.editor.state.doc.resolve(pos).depth === 0
+  const ai = node?.type.spec.code ? [] : aiItems(pos, isSection)
   return mapEditorItems(props.editor, [
     [{ label: 'Turn into', icon: 'i-lucide-repeat-2', children: TURN_INTO }],
     [
@@ -109,6 +134,7 @@ const items = computed<DropdownMenuItem[][]>(() => {
           ]
         : [])
     ],
+    ...(ai.length ? [ai] : []),
     [{ kind: 'delete', pos, label: 'Delete', icon: 'i-lucide-trash', color: 'error' }]
   ]) as DropdownMenuItem[][]
 })

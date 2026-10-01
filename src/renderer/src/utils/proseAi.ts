@@ -124,13 +124,54 @@ export function proseAiRangeTarget(
   const text = markdownOf(doc, from, to, serialize)
   if (!text) return null
   const around = sectionRange(doc, from)
-  const tail = sectionRange(doc, to)
+  // `to - 1`: a range ending on a block boundary must not pull in the next section.
+  const tail = sectionRange(doc, Math.max(from, to - 1))
   return {
     from,
     to,
     text,
     section: markdownOf(doc, around.from, Math.max(around.to, tail.to), serialize)
   }
+}
+
+/**
+ * What `action` works on from the block menu, for the block at `pos`. On a
+ * top-level heading it is the whole section: the body under the heading (the
+ * heading itself stays), and Continue writes at the section's end. Any other
+ * block is taken whole; Continue writes after its top-level block.
+ */
+export function proseAiBlockTarget(
+  doc: PMNode,
+  pos: number,
+  action: ProseAiAction,
+  serialize: Serialize
+): ProseAiTarget | null {
+  const node = doc.nodeAt(pos)
+  if (!node || node.type.spec.code) return null
+  const $pos = doc.resolve(pos)
+  const section = sectionRange(doc, pos)
+
+  if (node.type.name === 'heading' && $pos.depth === 0) {
+    if (action === 'continue') {
+      const text = markdownOf(doc, section.from, section.to, serialize)
+      return text ? { from: section.to, to: section.to, text, section: text } : null
+    }
+    const text = markdownOf(doc, pos + node.nodeSize, section.to, serialize)
+    if (!text) return null
+    return {
+      from: pos + node.nodeSize,
+      to: section.to,
+      text,
+      section: markdownOf(doc, section.from, section.to, serialize)
+    }
+  }
+
+  if (action === 'continue') {
+    const at = $pos.depth === 0 ? pos + node.nodeSize : $pos.after(1)
+    const text = markdownOf(doc, section.from, at, serialize)
+    return text ? { from: at, to: at, text, section: text } : null
+  }
+  return proseAiRangeTarget(doc, { from: pos, to: pos + node.nodeSize }, serialize)
 }
 
 const ASKS: Record<ProseAiAction, string> = {
