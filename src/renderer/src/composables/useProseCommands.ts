@@ -1,5 +1,10 @@
 import { useCommandRegistry } from './useCommandRegistry'
+import { useProsePanel } from './useProsePanel'
+import { useProsePins } from './useProsePins'
 import { useProseStore } from '@renderer/stores/prose'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { dockviewApi } from '@renderer/stores/layout'
+import { notifyError } from '@renderer/utils/notifyError'
 
 /**
  * Wire the palette-only Prose commands. The source-mode toggle also has a
@@ -8,10 +13,27 @@ import { useProseStore } from '@renderer/stores/prose'
  */
 export function useProseCommands(): void {
   const proseStore = useProseStore()
+  const settingsStore = useSettingsStore()
+  const { ensureVisible } = useProsePanel()
+  const { pickAndPin } = useProsePins()
   const { registerAction } = useCommandRegistry()
 
   registerAction('prose:toggle-source', () => {
     const id = proseStore.activeTabId
     if (id) proseStore.toggleMode(id)
   })
+
+  // A rail turned off in settings is turned back on; a closed panel just opens.
+  registerAction('prose:toggle-navigator', () => {
+    if (!settingsStore.get('prose.rails.navigator')) {
+      settingsStore
+        .set('prose.rails.navigator', true)
+        .catch((err) => notifyError({ title: "Couldn't show the Prose navigator", error: err }))
+    } else if (dockviewApi.value?.getPanel('prose')) {
+      proseStore.navigatorToggleRequests++
+    }
+    ensureVisible()
+  })
+
+  registerAction('prose:pin-folder', () => void pickAndPin())
 }

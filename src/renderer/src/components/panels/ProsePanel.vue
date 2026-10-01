@@ -16,11 +16,7 @@
         }"
       >
         <template #navigator>
-          <PanelEmpty
-            icon="i-lucide-folder-tree"
-            title="Navigator"
-            description="Pinned folders, recent docs and loose tabs will live here."
-          />
+          <ProseNavigator />
         </template>
 
         <template #toc>
@@ -240,8 +236,9 @@
 <script setup lang="ts">
 import type { SplitterItem } from '@nuxt/ui'
 import type { Editor } from '@tiptap/core'
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import ProseToolbar from './prose/ProseToolbar.vue'
+import ProseNavigator from './prose/ProseNavigator.vue'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
 import { useProseStore } from '@renderer/stores/prose'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
@@ -366,6 +363,12 @@ function toggleRail(id: RailId): void {
   if (panel.isCollapsed) panel.expand()
   else panel.collapse()
 }
+
+// The palette's "Prose: Toggle Navigator" lands here (see useProseCommands).
+watch(
+  () => proseStore.navigatorToggleRequests,
+  () => toggleRail('navigator')
+)
 
 // Saved sizes are keyed by which rails are shown, so turning a rail off and
 // on again restores the widths that layout last had.

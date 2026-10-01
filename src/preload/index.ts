@@ -51,7 +51,8 @@ const api = {
   windowsBuild,
   diagnosticsEnabled,
 
-  openFolder: () => ipcRenderer.invoke('dialog:openFolder') as Promise<string | null>,
+  openFolder: (opts?: { title?: string; defaultPath?: string }) =>
+    ipcRenderer.invoke('dialog:openFolder', opts) as Promise<string | null>,
   openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url) as Promise<void>,
   clipboardWriteText: (text: string) =>
     ipcRenderer.invoke('clipboard:writeText', text) as Promise<boolean>,

@@ -35,7 +35,7 @@ declare global {
       platform: NodeJS.Platform
       windowsBuild: number
       diagnosticsEnabled: boolean
-      openFolder: () => Promise<string | null>
+      openFolder: (opts?: { title?: string; defaultPath?: string }) => Promise<string | null>
       openExternal: (url: string) => Promise<void>
       /** Resolves true only when the OS clipboard actually holds the text afterwards. */
       clipboardWriteText: (text: string) => Promise<boolean>

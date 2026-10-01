@@ -47,6 +47,9 @@ export const useProseStore = defineStore('prose', () => {
 
   const hasDirtyTabs = computed(() => tabs.value.some((t) => t.isDirty))
 
+  /** Bumped by the palette command; the mounted panel collapses or expands its navigator rail. */
+  const navigatorToggleRequests = ref(0)
+
   function getTab(id: string): ProseTab | null {
     return tabs.value.find((t) => t.id === id) ?? null
   }
@@ -284,6 +287,7 @@ export const useProseStore = defineStore('prose', () => {
     activeTabId,
     activeTab,
     hasDirtyTabs,
+    navigatorToggleRequests,
     getTab,
     findByPath,
     newDoc,

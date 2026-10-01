@@ -1,5 +1,6 @@
 import { useAppStore } from '../stores/app'
 import { useProseStore } from '../stores/prose'
+import { useProsePins } from './useProsePins'
 import type { MarkdownDoc } from '../types'
 
 function extractTitle(content: string): string | null {
@@ -32,6 +33,7 @@ export function useProseFiles(): {
 } {
   const appStore = useAppStore()
   const proseStore = useProseStore()
+  const { refFor } = useProsePins()
 
   async function saveDoc(tabId?: string): Promise<void> {
     const tab = tabId ? proseStore.getTab(tabId) : proseStore.activeTab
@@ -70,6 +72,7 @@ export function useProseFiles(): {
     const existing = proseStore.findByPath(filepath)
     if (existing) {
       proseStore.setActive(existing.id)
+      touchRecent(filepath)
       return
     }
 
@@ -87,6 +90,12 @@ export function useProseFiles(): {
       content
     }
     proseStore.openTab(doc)
+    touchRecent(filepath)
+  }
+
+  function touchRecent(filepath: string): void {
+    const ref = refFor(filepath)
+    if (ref) void proseStore.touchRecent(ref)
   }
 
   return { saveDoc, saveAllDirty, openDoc }

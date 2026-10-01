@@ -861,6 +861,18 @@ const PROSE_SEEDS: CommandSeed[] = [
     label: 'Prose: Toggle Source Mode',
     category: 'Prose',
     icon: 'i-lucide-code-xml'
+  },
+  {
+    id: 'prose:toggle-navigator',
+    label: 'Prose: Toggle Navigator',
+    category: 'Prose',
+    icon: 'i-lucide-panel-left'
+  },
+  {
+    id: 'prose:pin-folder',
+    label: 'Prose: Pin Folder…',
+    category: 'Prose',
+    icon: 'i-lucide-folder-plus'
   }
 ]
 

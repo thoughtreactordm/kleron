@@ -185,6 +185,7 @@ import type { InsightView } from '../stores/insights'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useVisibleNodes } from '@renderer/composables/useVisibleNodes'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
+import { useProsePins } from '@renderer/composables/useProsePins'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { parseArtifactPath } from '@shared/artifacts'
 import { fileIcon, directoryIcon } from '@renderer/utils/fileIcon'
@@ -203,6 +204,7 @@ const { openFile } = useFileOpen()
 const { openArtifact } = useArtifactPanel()
 const gitStore = useGitStore()
 const toast = useToast()
+const { pinPath } = useProsePins()
 const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
 const skipDeleteConfirm = computed(() => settingsStore.get('general.skipDeleteConfirm'))
@@ -665,6 +667,11 @@ const dirContextItems = computed<ContextMenuItem[][]>(() => [
       label: 'Pin to Chat',
       icon: 'i-lucide-pin',
       onSelect: pinToChat
+    },
+    {
+      label: 'Pin to Prose',
+      icon: 'i-lucide-feather',
+      onSelect: () => void pinPath(props.node.path)
     }
   ],
   [

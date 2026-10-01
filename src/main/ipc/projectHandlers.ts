@@ -57,6 +57,9 @@ import { pruneStaleBindings } from '../services/TaskWorktreeService'
 import { syncUserServerProjectRoot } from './lspHandlers'
 import type { FileWatcherService } from '../services/FileWatcherService'
 
+/** `dialog:openFolder` options. Callers other than Open Project pass their own title. */
+type OpenFolderOptions = { title?: string; defaultPath?: string }
+
 export function registerProjectHandlers(fileWatcherService: FileWatcherService): void {
   ipcMain.handle('project:getStartupProject', () => getCurrentProjectPath())
 
@@ -304,10 +307,11 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     return result
   })
 
-  ipcMain.handle('dialog:openFolder', async () => {
+  ipcMain.handle('dialog:openFolder', async (_e, opts?: OpenFolderOptions) => {
     const result = await dialog.showOpenDialog({
       properties: ['openDirectory'],
-      title: 'Open Project Folder'
+      title: opts?.title ?? 'Open Project Folder',
+      defaultPath: opts?.defaultPath
     })
     if (result.canceled || result.filePaths.length === 0) return null
     // Return the picked path only. The actual open — claim, watchers, git,
