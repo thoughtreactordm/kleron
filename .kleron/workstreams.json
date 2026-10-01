@@ -94,14 +94,6 @@
       "cardCounter": 24
     },
     {
-      "tag": "WS26",
-      "name": "Error Handling & Feedback",
-      "description": "Centralize and standardize user-facing error reporting across the app. Replaces hand-rolled useToast error calls and ad-hoc helpers with the shared notifyError utility, backed by a 3-second deduplication window and errorStrategy classification. Installs a rate-limited global safety net for unhandled rejections and Vue component errors that suppresses HMR and benign browser noise. Audits fire-and-forget UI promises so user actions never fail silently, aligns filesystem IPC error contracts and workspace boundary checks, and attaches recovery actions (Retry, Copy command, Open settings) where fixes exist.",
-      "color": "red",
-      "order": 25,
-      "cardCounter": 9
-    },
-    {
       "tag": "WS17",
       "name": "Agent Mode",
       "description": "Break chat out of its privileged center-column position so the workspace can run as a pure panel grid. Today `chat` is a hardcoded singleton: `layout.ts:126` seeds it as a fixed panel, every layout preset positions panels via `referencePanel: 'chat'`, and `panelId === 'chat'` is special-cased to block close/move (`layout.ts:536`, `:638`). Agent Mode makes the chat zone hideable and promotes conversations to ordinary Dockview panels — multiple chats open side by side, closable, stackable, dockable like any other panel — with a toggle that switches between chat-centric and grid layouts without losing either arrangement. Extracted from the 1.0 Clean Up doc as a feature epic rather than a cleanup item.",
@@ -181,6 +173,22 @@
       "color": "lime",
       "order": 24,
       "cardCounter": 21
+    },
+    {
+      "tag": "WS26",
+      "name": "Error Handling & Feedback",
+      "description": "Centralize and standardize user-facing error reporting across the app. Replaces hand-rolled useToast error calls and ad-hoc helpers with the shared notifyError utility, backed by a 3-second deduplication window and errorStrategy classification. Installs a rate-limited global safety net for unhandled rejections and Vue component errors that suppresses HMR and benign browser noise. Audits fire-and-forget UI promises so user actions never fail silently, aligns filesystem IPC error contracts and workspace boundary checks, and attaches recovery actions (Retry, Copy command, Open settings) where fixes exist.",
+      "color": "red",
+      "order": 25,
+      "cardCounter": 9
+    },
+    {
+      "tag": "WS27",
+      "name": "Prose Panel",
+      "description": "Upgrade the legacy Markdown panel into Prose: a Notion/Obsidian-style writing surface for prose-first projects. TipTap (UEditor) WYSIWYG with a CodeMirror source-mode toggle and a round-trip fidelity guard (loss-prone files open in source mode; writes happen only on real edits). Debounced autosave, an editable frontmatter properties block, block drag handles, and paste/drop images into assets/. A left navigator rail (USidebar + UTree) with disk-backed pinned folders from any workspace root, Recent, Favorites, Loose tabs, search across pins, and real file operations. Manual order and pins live in the git-tracked .kleron/prose.json. Reuses the Wiki tab bar and TOC rail as shared components; the Wiki stays independent, and a Promote to Wiki action moves a doc into the vault. Removes Kick Off, Auto/Confirm and Remote. Agent hooks: selection → chat, doc/folder as chat context, inline AI actions via kleron_delegate with accept/reject, live reload of agent edits with a conflict prompt. All lite tier. Target 0.26.0. Spec: [[spec-prose-panel]].",
+      "color": "blue",
+      "order": 26,
+      "cardCounter": 17
     }
   ],
   "config": {
