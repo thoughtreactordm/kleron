@@ -7,6 +7,7 @@ import { dockviewApi } from './layout'
 import { useChatStore } from './chat'
 import { useSettingsStore } from './settings'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { kanbanCardPromptText } from '../utils/kanbanContextCard'
 
 export type SelectionProvider = () => ContextCard | null
 
@@ -67,7 +68,10 @@ function formatCard(card: ContextCard, opts?: ImageSerializeOpts): string | null
   }
 
   const body =
-    card.preview ?? (typeof card.content === 'string' ? card.content : JSON.stringify(card.content))
+    card.type === 'kanban-card'
+      ? kanbanCardPromptText(card)
+      : (card.preview ??
+        (typeof card.content === 'string' ? card.content : JSON.stringify(card.content)))
   const screenshotPath = (card.source?.metadata as Record<string, unknown>)?.screenshotPath
   if (typeof screenshotPath === 'string') {
     return withIntent(
@@ -168,6 +172,17 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     return lines.join('\n')
   }
 
+  /**
+   * Every pinned card's intent, default ones included — the request line of a
+   * send with no typed text, so the turn never ends on context alone.
+   */
+  function intentRequest(convId?: string | null): string {
+    return pinnedCardsFor(convId)
+      .map((c) => resolveCardHint(c).trim())
+      .filter(Boolean)
+      .join('\n')
+  }
+
   function clearAll(convId?: string | null): void {
     const bucket = list(convId)
     bucket.splice(0, bucket.length)
@@ -235,6 +250,7 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     unregisterSelectionProvider,
     pinCurrentSelection,
     serialize,
-    customHintPrefix
+    customHintPrefix,
+    intentRequest
   }
 })

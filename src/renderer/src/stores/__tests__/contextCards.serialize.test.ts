@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useContextCardsStore } from '../contextCards'
 import type { ContextCard } from '@shared/contextCards'
+import type { KanbanCard } from '@shared/kanban'
+import { buildKanbanContextCard } from '../../utils/kanbanContextCard'
 
 // ---------------------------------------------------------------------------
 // contextCards.serialize — image delivery modes (WS10-3).
@@ -85,3 +87,47 @@ describe('contextCards.serialize — image modes', () => {
     )
   })
 })
+
+describe('contextCards — pinned kanban cards', () => {
+  let store: ReturnType<typeof useContextCardsStore>
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    store = useContextCardsStore()
+  })
+
+  // A body long enough that the chip excerpt (400 chars) cuts it mid-sentence.
+  const longBody = `## Goal\n\n${'Rename the panel and keep layouts working. '.repeat(20)}\n\n### Scope\n\n- the final bullet`
+
+  it('sends the full card body, not the truncated chip excerpt', () => {
+    store.add(buildKanbanContextCard(kanbanCard(longBody), 'In Progress'))
+    const out = store.serialize()
+    expect(out).toContain('### Scope\n\n- the final bullet')
+    expect(out).not.toContain('…')
+    expect(out).toContain('Status: In Progress')
+    expect(out).toContain('Id: WS27-1')
+  })
+
+  it('intentRequest includes default intents, for a send with nothing typed', () => {
+    store.add(buildKanbanContextCard(kanbanCard(longBody), 'In Progress'))
+    expect(store.customHintPrefix()).toBe('')
+    expect(store.intentRequest()).toBe('work this card')
+  })
+})
+
+function kanbanCard(body: string): KanbanCard {
+  return {
+    taskId: '01TESTCARD0000000000000000',
+    title: 'Prose shell',
+    status: 'in-progress',
+    priority: 'high',
+    labels: ['renderer'],
+    workstream: 'WS27',
+    workstreamId: 'WS27-1',
+    created: '2026-10-01T00:00:00.000Z',
+    updated: '2026-10-01T00:00:00.000Z',
+    order: 0,
+    body,
+    extra: {}
+  }
+}

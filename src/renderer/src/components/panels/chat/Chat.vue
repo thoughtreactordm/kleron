@@ -1607,7 +1607,16 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
       : gifContext
     : typedText
   const basePrompt = retry ? retry.content : promptBody
-  const agentPrompt = [contextPrefix, customHintPrefix, basePrompt].filter(Boolean).join('\n\n')
+  // Nothing typed and no custom hint: the pins' intents become the request, so
+  // the turn ends on an ask rather than on pinned context. Ending on context has
+  // had Opus 5.5 continue the turn in the user's voice and act on what it wrote.
+  const pinOnlyRequest =
+    contextPrefix && !customHintPrefix && !basePrompt
+      ? contextCardsStore.intentRequest(convKey)
+      : ''
+  const agentPrompt = [contextPrefix, customHintPrefix, basePrompt, pinOnlyRequest]
+    .filter(Boolean)
+    .join('\n\n')
 
   input.value = ''
   pendingGagGif.value = null
@@ -1938,8 +1947,13 @@ async function streamSessionKickoff(
         (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
       )
 
+      // Claude's start() confirms a resume before it returns (see
+      // ClaudeStreamSession.confirmResume). It can't wait for init here: the CLI
+      // emits init only after the first user message, so that wait always timed
+      // out and replayed the whole history into a session that already had it.
+      const confirmsResume = (agent.brand ?? 'claude') === 'claude'
       const initPromise =
-        resumeSessionId && hasHistory
+        resumeSessionId && hasHistory && !confirmsResume
           ? waitForParserEvent(terminalId, ['agent:started', 'turn:start'], 30_000)
           : null
 
@@ -1950,7 +1964,7 @@ async function streamSessionKickoff(
           ? normalizeReasoningEffort(agent.capability, effort)
           : effort
 
-      await window.api.claudeStreamStart({
+      const startOpts = {
         conversationId: convId,
         cwd: streamCwd,
         model: agent.model,
@@ -1958,7 +1972,16 @@ async function streamSessionKickoff(
         resumeSessionId,
         brand: agent.brand,
         agentLabel: agent.label
-      })
+      }
+      await window.api.claudeStreamStart(startOpts)
+
+      // A Claude resume that didn't land (its session is gone) leaves nothing
+      // alive: start fresh, and the history is injected below instead.
+      let resumed = confirmsResume && !!resumeSessionId
+      if (resumed && !(await window.api.claudeStreamIsAlive(convId))) {
+        resumed = false
+        await window.api.claudeStreamStart({ ...startOpts, resumeSessionId: undefined })
+      }
 
       // Capture which brand/agent actually started this stream — unconditionally,
       // not only when bindChatWorktree fires (worktree-creation paths only) — so
@@ -1985,7 +2008,7 @@ async function streamSessionKickoff(
           needsContextInjection = true
         }
       } else {
-        needsContextInjection = hasHistory
+        needsContextInjection = hasHistory && !resumed
       }
 
       if (needsContextInjection) {

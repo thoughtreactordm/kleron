@@ -75,6 +75,12 @@ interface SessionEntry {
    * didn't end the turn in time. Cleared when the turn's `result` arrives.
    */
   interruptFallback: ReturnType<typeof setTimeout> | null
+  /**
+   * Set while a `--resume` spawn is being confirmed (see `confirmResume`):
+   * stdout collects here instead of reaching the parser, so a failed resume's
+   * error result never shows up in the chat.
+   */
+  heldStdout: string[] | null
 }
 
 /**
@@ -83,6 +89,13 @@ interface SessionEntry {
  * is mid-way through; short enough that a stuck turn still dies promptly.
  */
 const INTERRUPT_FALLBACK_MS = 4000
+
+/**
+ * How long a `--resume` spawn gets to answer the `initialize` handshake. A
+ * missing session exits in well under a second and a loaded one answers in
+ * about one, so hitting this means the CLI is slow, not that the resume failed.
+ */
+const RESUME_CONFIRM_TIMEOUT_MS = 15_000
 
 function slog(event: string, conversationId: string, meta?: Record<string, unknown>): void {
   console.log(
@@ -105,8 +118,9 @@ const STREAM_INPUT_FLAGS = [
   // tool (and for AskUserQuestion / ExitPlanMode), which we forward to the
   // renderer and answer with a `control_response`. Verified on claude 2.1.156:
   // this is the only flag needed — no `--permission-mode` (acceptEdits /
-  // bypassPermissions never emit system/init over this transport) and no
-  // initialize handshake. The session starts in `default` mode; the renderer
+  // bypassPermissions never emit system/init over this transport), and
+  // permissions need no initialize handshake (resume uses one; see
+  // confirmResume). The session starts in `default` mode; the renderer
   // drives auto-approve (Auto), prompt (Default), or `set_permission_mode plan`.
   '--permission-prompt-tool',
   'stdio'
@@ -288,15 +302,13 @@ export class ClaudeStreamSessionService {
       initAt: undefined,
       lastSendAt: undefined,
       mcpToken,
-      interruptFallback: null
+      interruptFallback: null,
+      heldStdout: null
     }
 
     this.sessions.set(conversationId, entry)
 
-    proc.stdout?.on('data', (chunk: Buffer) => {
-      if (entry.dead) return
-      const data = chunk.toString('utf-8')
-      _sendStreamTerminalData(terminalId, data)
+    const handleStdout = (data: string): void => {
       streamParserService.feed(terminalId, data)
 
       // Extract session_id from system/init events in the raw stream
@@ -335,6 +347,21 @@ export class ClaudeStreamSessionService {
       }
 
       this.resetIdleTimer(conversationId)
+    }
+
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      if (entry.dead) return
+      const data = chunk.toString('utf-8')
+      _sendStreamTerminalData(terminalId, data)
+      if (entry.heldStdout) entry.heldStdout.push(data)
+      else handleStdout(data)
+    })
+
+    // A write racing the CLI's exit (e.g. the resume handshake against a session
+    // that doesn't exist) fails with EPIPE; unhandled, that would crash main.
+    // The exit itself is reported through the process handlers below.
+    proc.stdin?.on('error', (err) => {
+      slog('stdin-error', conversationId, { error: err.message })
     })
 
     proc.stderr?.on('data', (chunk: Buffer) => {
@@ -396,7 +423,74 @@ export class ClaudeStreamSessionService {
 
     this.resetIdleTimer(conversationId)
 
+    if (resumeSessionId && !(await this.confirmResume(entry, handleStdout))) {
+      // The session to resume is gone (deleted transcript, moved cwd) and the
+      // CLI has exited. Forget the spawn quietly: with the entry gone, `close`
+      // neither finalizes the parser into the chat nor broadcasts an exit. The
+      // renderer sees isAlive() false and starts fresh with injected history.
+      slog('replay-failed', conversationId, { resumeSessionId, reason: 'no-handshake' })
+      entry.dead = true
+      this.clearIdleTimer(entry)
+      if (this.sessions.get(conversationId) === entry) this.sessions.delete(conversationId)
+    }
+
     return terminalId
+  }
+
+  /**
+   * Confirm a `--resume` spawn loaded its session before anything is sent. The
+   * CLI emits `system/init` only after it reads a user message, so init can't
+   * be the signal (waiting on it timed out, and the renderer then replayed the
+   * whole history into a session that already had it). An `initialize` control
+   * request is answered once the session is loaded, while a missing session
+   * makes the CLI exit before it reads stdin. Stdout is held meanwhile and
+   * replayed through `handleStdout` on success.
+   */
+  private confirmResume(
+    entry: SessionEntry,
+    handleStdout: (data: string) => void
+  ): Promise<boolean> {
+    const requestId = `req_init_${++this.controlReqSeq}`
+    const held: string[] = []
+    entry.heldStdout = held
+    const { proc } = entry
+
+    return new Promise((resolve) => {
+      const settle = (loaded: boolean, reason: string): void => {
+        clearTimeout(timer)
+        proc.stdout?.off('data', onData)
+        proc.off('exit', onEnd)
+        proc.off('error', onEnd)
+        entry.heldStdout = null
+        slog('resume-confirm', entry.conversationId, {
+          loaded,
+          reason,
+          ms: Date.now() - entry.startedAt
+        })
+        if (loaded && held.length) handleStdout(held.join(''))
+        resolve(loaded)
+      }
+      // Runs after the main stdout listener has pushed the chunk into `held`.
+      const onData = (): void => {
+        if (held.join('').includes(`"request_id":"${requestId}"`)) settle(true, 'handshake')
+      }
+      const onEnd = (): void => settle(false, 'exited')
+      // A slow CLI is still alive and resumed as far as anyone can tell, and a
+      // duplicated history is worse than a slow first turn: treat it as loaded.
+      const timer = setTimeout(() => settle(true, 'timeout'), RESUME_CONFIRM_TIMEOUT_MS)
+
+      proc.stdout?.on('data', onData)
+      proc.once('exit', onEnd)
+      proc.once('error', onEnd)
+      proc.stdin?.write(
+        JSON.stringify({
+          type: 'control_request',
+          request_id: requestId,
+          request: { subtype: 'initialize' }
+        }) + '\n',
+        'utf-8'
+      )
+    })
   }
 
   sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean {

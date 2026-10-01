@@ -9,6 +9,46 @@ export function kanbanBodyExcerpt(body: string, max = 160): string {
   return collapsed.length > max ? `${collapsed.slice(0, max - 1)}…` : collapsed
 }
 
+interface KanbanCardFields {
+  title: string
+  statusTitle: string
+  priority: string
+  labels: string[]
+  workstreamId?: string
+}
+
+function kanbanFieldLines(f: KanbanCardFields): string[] {
+  return [
+    `**${f.title}**`,
+    `Status: ${f.statusTitle}`,
+    `Priority: ${f.priority}`,
+    f.labels.length ? `Labels: ${f.labels.join(', ')}` : '',
+    f.workstreamId ? `Id: ${f.workstreamId}` : ''
+  ].filter(Boolean)
+}
+
+/**
+ * The agent-facing text of a pinned kanban card: its fields and the FULL body.
+ * `preview` holds only a one-line excerpt cut mid-sentence for the chip; sent as
+ * the prompt, that fragment made a pin-only turn end mid-word, and Opus 5.5 has
+ * "finished" such turns in the user's voice and acted on the request it invented.
+ */
+export function kanbanCardPromptText(card: ContextCard): string {
+  const meta = (card.source?.metadata ?? {}) as Record<string, unknown>
+  const fields = kanbanFieldLines({
+    title: card.title,
+    statusTitle:
+      typeof meta.statusTitle === 'string' ? meta.statusTitle : card.summary.split(' · ')[0] || '',
+    priority: typeof meta.priority === 'string' ? meta.priority : '',
+    labels: Array.isArray(meta.labels)
+      ? meta.labels.filter((l): l is string => typeof l === 'string')
+      : [],
+    workstreamId: typeof meta.workstreamId === 'string' ? meta.workstreamId : undefined
+  })
+  const body = typeof card.content === 'string' ? card.content.trim() : ''
+  return body ? `${fields.join('\n')}\n\n${body}` : fields.join('\n')
+}
+
 /**
  * Build a pinnable context card from a kanban board card.
  * Metadata is structured so the transcript can render a basic preview on send.
@@ -23,11 +63,13 @@ export function buildKanbanContextCard(card: KanbanCard, columnTitle?: string): 
     summary: `${statusTitle} · ${card.priority}`,
     content: card.body,
     preview: [
-      `**${card.title}**`,
-      `Status: ${statusTitle}`,
-      `Priority: ${card.priority}`,
-      card.labels.length ? `Labels: ${card.labels.join(', ')}` : '',
-      card.workstreamId ? `Id: ${card.workstreamId}` : '',
+      ...kanbanFieldLines({
+        title: card.title,
+        statusTitle,
+        priority: card.priority,
+        labels: card.labels,
+        workstreamId: card.workstreamId
+      }),
       excerpt ? `\n${excerpt}` : ''
     ]
       .filter(Boolean)
