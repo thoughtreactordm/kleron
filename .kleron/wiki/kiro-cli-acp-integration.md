@@ -5,8 +5,9 @@ updated: '2026-10-01T00:00:00.000Z'
 ---
 # Kiro CLI ACP Integration
 
-> **Status:** design for card cutting. **Recommendation:** go, with the live ACP contract
-> probe below as the implementation gate. This replaces the uncompleted archived ACP spike
+> **Status:** accepted 2026-10-01 and cut into workstream **WS28** (see "Review addendum"
+> below). **Recommendation:** go, with the live ACP contract probe (WS28-1) as the
+> implementation gate. This replaces the uncompleted archived ACP spike
 > `01KV8HMQYR5PVH3RG8NT5GHCFK`, which predates Kiro exposing an ACP server.
 >
 > **Primary scope:** Kiro as a first-class Kleron chat agent. A Kiro delegate runner is a
@@ -350,10 +351,58 @@ Use structured logs under a stable `KiroAcpSession` tag:
 Persistent failures surface once through the existing user-facing error path with a remedy.
 Transient catalog/status checks use the project's transient-error strategy.
 
+## Review addendum (2026-10-01)
+
+A review against the code and a pre-probe of `kiro-cli 2.27.0` (KAS 0.66.22) changed or
+added the following. The WS28 cards carry the detail; WS28-1 is the source for every
+decision still marked open.
+
+- **Engine:** the ACP server defaults to the **v2** engine. Launch with
+  `kiro-cli acp --agent-engine=v3 --auth-method=cli`. V3 rejects the `--agent`, `--model`
+  and `--effort` flags; send initial values as `_meta.kiro` on `session/new`. WS28-1 sets
+  the minimum version and how V2 is detected.
+- **Confirmed by `initialize`:** `loadSession`, image prompts, `mcpCapabilities.http`
+  (so the Kleron MCP endpoint attaches directly with no stdio bridge), and
+  `_meta.kiro.replayMarking`. Replay suppression drops updates while `session/load` is
+  pending or when they carry the replay marker.
+- **Catalog source:** models and modes arrive only as `configOptions` on `session/new`, so
+  discovery uses a throwaway session (WS28-9). The advertised `mode` values include `plan`.
+  No `effortLevel` was advertised for model `auto`.
+- **`autopilot` config option, default on:** Kleron's permission modes map onto it (WS28-7).
+- **Permission contract:** the existing contract only fits Claude (`allow | deny`, no
+  option list). WS28-3 extends it additively and owns the shared types and the renderer
+  card.
+- **Open, decided in WS28-1:**
+  - Auth: stderr reports `acp-callback` via `_kiro/auth/getAccessToken`.
+  - Shell/write enforcement path.
+  - Privacy defaults: `contentCollection` and remote sessions at `app.kiro.dev`.
+- **Added scope:**
+  - `agent_thought_chunk` → `agent:thinking`.
+  - Title from `session_info_update`.
+  - `config_option_update` reflected in the composer.
+  - Stall watchdog `kiro.turnTimeoutMs` and idle reap `kiro.idleTimeoutMinutes`.
+  - Allowed-roots rule for WS19 multi-root workspaces.
+  - Settings UI, palette and tier declarations per AGENTS.md.
+  - Process-cost measurement.
+
+| Design label | Card | Notes |
+|---|---|---|
+| KIRO-0 | WS28-1 | Probe, fixtures, fake ACP agent. Needs a human with a Kiro account |
+| KIRO-1 | WS28-2 | Owns every WS28 settings key |
+| (new) | WS28-3 | Option-list permission contract. Brand-agnostic, can start immediately |
+| KIRO-2 | WS28-4 | Transport and lifecycle |
+| KIRO-3 | WS28-5 | Event normalization |
+| KIRO-4 | WS28-6 | Client fs/terminal handlers. Owns the shared execution-policy helper |
+| KIRO-5 | WS28-7 | Permission bridge and `autopilot` mapping |
+| KIRO-6 | WS28-8 | MCP attachment |
+| KIRO-7 | WS28-9 | Dynamic catalog. Only card that edits `useAgentConfig` |
+| KIRO-8 | WS28-10 | Hardening and signoff |
+| KIRO-9 | WS28-11 | Optional delegate runner (backlog) |
+
 ## Card cuts
 
-The identifiers below are design labels, not final Kanban IDs. Create the actual cards only
-after accepting this document. Dependencies are explicit so the work can be serialized
+The identifiers below are design labels; the real card ids are in the mapping table in the
+review addendum above. Dependencies are explicit so the work can be serialized
 where central files overlap.
 
 ### KIRO-0 — Live ACP contract probe
