@@ -41,6 +41,7 @@ import { registerLoopHandlers } from './ipc/loopHandlers'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { pruneStaleBindings } from './services/TaskWorktreeService'
 import { registerWikiHandlers, maybeAutoInitWiki } from './ipc/wikiHandlers'
+import { registerProseHandlers } from './ipc/proseHandlers'
 import { registerArtifactHandlers } from './ipc/artifactHandlers'
 import {
   registerArtifactScheme,
@@ -51,6 +52,7 @@ import { kanbanWatcher } from './services/KanbanWatcher'
 import { workstreamWatcher } from './services/WorkstreamWatcher'
 import { workstreamService } from './services/WorkstreamService'
 import { wikiWatcher } from './services/WikiWatcher'
+import { proseConfigService } from './services/ProseConfigService'
 import { loopWatcher } from './services/loop/LoopWatcher'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
@@ -216,6 +218,7 @@ app.whenReady().then(() => {
   registerLoopHandlers()
   registerTaskBindingHandlers(() => getCurrentProjectPath())
   registerWikiHandlers()
+  registerProseHandlers()
   registerArtifactHandlers(() => getMainWindow())
   registerArtifactProtocolHandler()
   registerWorkstreamHandlers()
@@ -284,6 +287,7 @@ app.whenReady().then(() => {
         kanbanWatcher.start(activeProject)
         workstreamWatcher.start(activeProject)
         wikiWatcher.start(activeProject)
+        proseConfigService.start(activeProject)
         loopWatcher.start(activeProject)
         maybeAutoInitKanban()
         maybeAutoInitWiki()
@@ -349,6 +353,7 @@ app.on('before-quit', () => {
   kanbanWatcher.stop()
   workstreamWatcher.stop()
   wikiWatcher.stop()
+  proseConfigService.stop()
   loopWatcher.stop()
   settingsService.stopWatching()
   languageServerManager.shutdownAll()

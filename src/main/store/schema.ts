@@ -1,3 +1,4 @@
+import type { ProseRef } from '../../shared/prose'
 import type { PersistedWorkspace } from '../../shared/workspace'
 
 export interface RecentProject {
@@ -31,6 +32,9 @@ export interface AppStore {
   // Per-machine multi-folder workspace snapshots, keyed by PM-root abs path.
   // Restored on the next open of that PM root so folders survive a reboot.
   workspaces: Record<string, PersistedWorkspace>
+  // Prose navigator Recent docs, keyed by PM-root abs path. Root ids are the
+  // portable prose.json root keys. Local only — never committed (WS27-2).
+  proseRecent: Record<string, ProseRef[]>
   settings: AppSettings
 }
 
@@ -52,6 +56,7 @@ export const defaults: AppStore = {
   recentWorkspaces: [],
   activeProject: null,
   workspaces: {},
+  proseRecent: {},
   settings: {
     reopenLastProject: true,
     editor: {

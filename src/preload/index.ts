@@ -1229,6 +1229,39 @@ const api = {
       ipcRenderer.removeListener('wiki:changed', handler)
     }
   },
+  // Prose navigator state (WS27-2 — .kleron/prose.json + local Recent)
+  proseGetConfig: () =>
+    ipcRenderer.invoke('prose:get-config') as Promise<import('../shared/prose').ProseState>,
+  prosePin: (ref: import('../shared/prose').ProseRef, label?: string) =>
+    ipcRenderer.invoke('prose:pin', ref, label) as Promise<import('../shared/prose').ProseState>,
+  proseUnpin: (pinId: string) =>
+    ipcRenderer.invoke('prose:unpin', pinId) as Promise<import('../shared/prose').ProseState>,
+  proseSetPinLabel: (pinId: string, label: string | null) =>
+    ipcRenderer.invoke('prose:set-pin-label', pinId, label) as Promise<
+      import('../shared/prose').ProseState
+    >,
+  proseSetFavorite: (ref: import('../shared/prose').ProseRef, favorite: boolean) =>
+    ipcRenderer.invoke('prose:set-favorite', ref, favorite) as Promise<
+      import('../shared/prose').ProseState
+    >,
+  proseSetOrder: (folder: import('../shared/prose').ProseRef, names: string[]) =>
+    ipcRenderer.invoke('prose:set-order', folder, names) as Promise<
+      import('../shared/prose').ProseState
+    >,
+  proseTouchRecent: (ref: import('../shared/prose').ProseRef) =>
+    ipcRenderer.invoke('prose:touch-recent', ref) as Promise<import('../shared/prose').ProseState>,
+  onProseConfigChanged: (
+    callback: (state: import('../shared/prose').ProseState) => void
+  ): (() => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      state: import('../shared/prose').ProseState
+    ): void => callback(state)
+    ipcRenderer.on('prose:config-changed', handler)
+    return () => {
+      ipcRenderer.removeListener('prose:config-changed', handler)
+    }
+  },
 
   // Artifact store (WS14 — .kleron/artifacts versioned agent output). Reads
   // only; artifacts are ingested by agent tools in main, not by the renderer.

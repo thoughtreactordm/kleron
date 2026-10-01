@@ -705,6 +705,31 @@ declare global {
       wikiGetBacklinks: (target: string) => Promise<import('../shared/wiki').WikiBacklink[]>
       wikiGetIndex: () => Promise<import('../shared/wiki').WikiIndexEntry[]>
       onWikiChanged: (callback: () => void) => () => void
+      // Prose navigator state (WS27-2 — .kleron/prose.json + local Recent)
+      proseGetConfig: () => Promise<import('../shared/prose').ProseState>
+      prosePin: (
+        ref: import('../shared/prose').ProseRef,
+        label?: string
+      ) => Promise<import('../shared/prose').ProseState>
+      proseUnpin: (pinId: string) => Promise<import('../shared/prose').ProseState>
+      proseSetPinLabel: (
+        pinId: string,
+        label: string | null
+      ) => Promise<import('../shared/prose').ProseState>
+      proseSetFavorite: (
+        ref: import('../shared/prose').ProseRef,
+        favorite: boolean
+      ) => Promise<import('../shared/prose').ProseState>
+      proseSetOrder: (
+        folder: import('../shared/prose').ProseRef,
+        names: string[]
+      ) => Promise<import('../shared/prose').ProseState>
+      proseTouchRecent: (
+        ref: import('../shared/prose').ProseRef
+      ) => Promise<import('../shared/prose').ProseState>
+      onProseConfigChanged: (
+        callback: (state: import('../shared/prose').ProseState) => void
+      ) => () => void
       // Artifact store (WS14 — .kleron/artifacts versioned agent output)
       artifactsList: () => Promise<import('../shared/artifacts').ArtifactMeta[]>
       artifactsGet: (id: string) => Promise<import('../shared/artifacts').ArtifactMeta | null>

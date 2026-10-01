@@ -98,6 +98,8 @@ export interface ProseConfig {
 
 Recent docs live in local app state (per project) and never land in `prose.json`.
 
+**Root ids on disk (WS27-2).** Workspace folder ids are re-minted every session, so they can't be committed. In `prose.json`, `rootId` is a portable **root key**: the folder's path relative to the PM root, with `.` for the PM root itself (e.g. `../kleron-site`). Main translates keys to session folder ids before the renderer sees anything, so renderer code always deals in real workspace folder ids. Entries for roots that aren't in the current workspace, or are claimed by another window, stay on disk untouched; they are hidden, not pruned.
+
 ## Fidelity guard (D4)
 
 1. Load the raw file → TipTap parse → serialize → normalize both sides (line endings, trailing whitespace, equivalent bullet and emphasis markers).
