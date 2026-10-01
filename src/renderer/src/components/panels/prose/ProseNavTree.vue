@@ -1,21 +1,38 @@
 <template>
   <UContextMenu :items="menuItems">
-    <div @contextmenu.capture="onContextMenu">
+    <div
+      @contextmenu.capture="onContextMenu"
+      @dragover="onDragOver"
+      @dragleave="onDragLeave"
+      @drop="onDrop"
+    >
+      <!-- Rows render as divs so the draggable label inside isn't nested in a button -->
       <UTree
         :items="items"
         :get-key="(item: ProseNavItem) => item.key"
         :model-value="activeItem"
         :expanded="expanded"
+        :as="{ link: 'div' }"
         color="neutral"
         size="sm"
-        :ui="{ linkLabel: 'truncate' }"
+        :ui="{ link: DROP_INDICATOR, linkLabel: 'flex-1 min-w-0 truncate' }"
         @update:expanded="(keys: string[]) => emit('update:expanded', keys)"
         @select="onSelect"
       >
         <template #item-label="{ item }">
+          <slot
+            v-if="item.key === editingKey"
+            name="edit"
+            :item="item"
+          />
           <span
+            v-else
             :data-prose-key="item.key"
             :title="item.tooltip"
+            :draggable="draggableItem(item)"
+            class="block truncate"
+            @dragstart="onDragStart($event, item)"
+            @dragend="onDragEnd"
           >
             {{ item.label }}
           </span>
@@ -25,11 +42,7 @@
   </UContextMenu>
 </template>
 
-<script setup lang="ts">
-import { computed, ref } from 'vue'
-import type { ContextMenuItem } from '@nuxt/ui'
-import type { ProseRef } from '@shared/prose'
-
+<script lang="ts">
 /** A row in any navigator section. Keys are absolute `/` paths, or `tab:<id>` for unsaved tabs. */
 export interface ProseNavItem {
   key: string
@@ -37,8 +50,9 @@ export interface ProseNavItem {
   icon?: string
   trailingIcon?: string
   disabled?: boolean
-  kind: 'file' | 'dir' | 'placeholder' | 'tab'
-  /** Absolute path of a file or folder. */
+  /** `draft` is the inline name input for a new doc or folder. */
+  kind: 'file' | 'dir' | 'placeholder' | 'tab' | 'draft'
+  /** Absolute path of a file or folder; for a placeholder, the folder it stands in. */
   path?: string
   ref?: ProseRef
   tabId?: string
@@ -46,17 +60,49 @@ export interface ProseNavItem {
   children?: ProseNavItem[]
 }
 
+export type ProseDropZone = 'before' | 'after' | 'into'
+
+export interface ProseNavMove {
+  source: ProseNavItem
+  target: ProseNavItem
+  zone: ProseDropZone
+}
+
+const PROSE_ENTRY_MIME = 'application/x-kleron-prose-entry'
+
+/** The row being dragged. Module-wide, so a drag can cross from one section's tree to another's. */
+let dragging: ProseNavItem | null = null
+</script>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import type { ContextMenuItem } from '@nuxt/ui'
+import type { ProseRef } from '@shared/prose'
+import { setPillDragImage } from '@renderer/utils/dragImage'
+
 const props = defineProps<{
   items: ProseNavItem[]
   activeKey: string | null
   expanded?: string[]
   contextItems?: (item: ProseNavItem) => ContextMenuItem[][]
+  /** Key of the row showing the `edit` slot in place of its label. */
+  editingKey?: string | null
+  /** Accept dropped entries (pinned folder trees only). */
+  droppable?: boolean
 }>()
 
 const emit = defineEmits<{
   open: [item: ProseNavItem]
   'update:expanded': [keys: string[]]
+  move: [move: ProseNavMove]
 }>()
+
+// A line above or below the row for a reorder, a tint for a drop into a folder.
+const DROP_INDICATOR = [
+  'data-[drop=before]:shadow-[inset_0_2px_0_0_var(--ui-primary)]',
+  'data-[drop=after]:shadow-[inset_0_-2px_0_0_var(--ui-primary)]',
+  'data-[drop=into]:before:bg-primary/15'
+].join(' ')
 
 function find(items: ProseNavItem[], key: string): ProseNavItem | undefined {
   for (const item of items) {
@@ -74,7 +120,7 @@ const activeItem = computed(() =>
 
 function onSelect(e: Event, item: ProseNavItem): void {
   e.preventDefault()
-  if (item.kind !== 'dir' && item.kind !== 'placeholder') emit('open', item)
+  if (item.kind === 'file' || item.kind === 'tab') emit('open', item)
 }
 
 // One menu for the whole tree, filled from whichever row was right-clicked.
@@ -83,9 +129,91 @@ const menuItems = computed(() =>
   target.value && props.contextItems ? props.contextItems(target.value) : []
 )
 
-function onContextMenu(e: MouseEvent): void {
-  const row = (e.target as HTMLElement).closest('[data-slot="link"]')
+function rowOf(e: Event): { row: HTMLElement; item: ProseNavItem } | null {
+  const row = (e.target as HTMLElement).closest<HTMLElement>('[data-slot="link"]')
   const key = row?.querySelector<HTMLElement>('[data-prose-key]')?.dataset.proseKey
-  target.value = key ? (find(props.items, key) ?? null) : null
+  const item = key ? find(props.items, key) : undefined
+  return row && item ? { row, item } : null
+}
+
+function onContextMenu(e: MouseEvent): void {
+  target.value = rowOf(e)?.item ?? null
+}
+
+// ── Drag and drop (WS27-6) ──────────────────────────────────────────────────
+// Native drag events on the rows: reorder within a folder, or move into
+// another folder or pin. The navigator decides what a drop means.
+
+function draggableItem(item: ProseNavItem): boolean {
+  return (item.kind === 'file' || item.kind === 'dir') && !!item.ref && !!item.path
+}
+
+function onDragStart(e: DragEvent, item: ProseNavItem): void {
+  if (!e.dataTransfer || !draggableItem(item)) return
+  dragging = item
+  e.dataTransfer.effectAllowed = 'move'
+  e.dataTransfer.setData(PROSE_ENTRY_MIME, item.key)
+  e.dataTransfer.setData('text/plain', item.path!)
+  setPillDragImage(e.dataTransfer, item.label, { tone: 'neutral', offsetX: 0, offsetY: 0 })
+}
+
+function onDragEnd(): void {
+  dragging = null
+  mark(null)
+}
+
+let marked: HTMLElement | null = null
+
+function mark(row: HTMLElement | null, zone?: ProseDropZone): void {
+  if (marked && marked !== row) delete marked.dataset.drop
+  marked = row
+  if (row && zone) row.dataset.drop = zone
+}
+
+function dropAt(
+  e: DragEvent
+): { row: HTMLElement; target: ProseNavItem; zone: ProseDropZone } | null {
+  const source = dragging
+  if (!props.droppable || !source?.path) return null
+  const hit = rowOf(e)
+  if (!hit || !hit.item.ref || hit.item.key === source.key) return null
+  const { row, item } = hit
+  if (!item.path) return null
+  if (item.kind !== 'file' && item.kind !== 'dir' && item.kind !== 'placeholder') return null
+  // A folder can't go inside itself.
+  if (source.kind === 'dir' && item.path.startsWith(`${source.path}/`)) return null
+
+  const box = row.getBoundingClientRect()
+  const y = (e.clientY - box.top) / box.height
+  let zone: ProseDropZone
+  if (item.kind === 'placeholder') zone = 'into'
+  else if (item.kind === 'dir') zone = y < 0.25 ? 'before' : y > 0.75 ? 'after' : 'into'
+  else zone = y < 0.5 ? 'before' : 'after'
+  return { row, target: item, zone }
+}
+
+function onDragOver(e: DragEvent): void {
+  const at = dropAt(e)
+  if (!at) {
+    mark(null)
+    return
+  }
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  mark(at.row, at.zone)
+}
+
+function onDragLeave(e: DragEvent): void {
+  if (!(e.currentTarget as Node).contains(e.relatedTarget as Node | null)) mark(null)
+}
+
+function onDrop(e: DragEvent): void {
+  const at = dropAt(e)
+  const source = dragging
+  mark(null)
+  if (!at || !source) return
+  e.preventDefault()
+  dragging = null
+  emit('move', { source, target: at.target, zone: at.zone })
 }
 </script>

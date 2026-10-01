@@ -15,9 +15,29 @@
       >
         Navigator
       </span>
-      <UTooltip text="Pin a folder">
+      <UTooltip text="New doc">
+        <UButton
+          icon="i-lucide-file-plus"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          aria-label="New doc"
+          @click="startCreate('new-doc')"
+        />
+      </UTooltip>
+      <UTooltip text="New folder">
         <UButton
           icon="i-lucide-folder-plus"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          aria-label="New folder"
+          @click="startCreate('new-folder')"
+        />
+      </UTooltip>
+      <UTooltip text="Pin a folder">
+        <UButton
+          icon="i-lucide-pin"
           size="xs"
           color="neutral"
           variant="ghost"
@@ -98,9 +118,28 @@
         :active-key="activeKey"
         :expanded="expandedByPin[view.pin.id] ?? []"
         :context-items="treeMenu"
+        :editing-key="editing?.key"
+        droppable
         @update:expanded="(keys: string[]) => setExpanded(view.pin.id, keys)"
         @open="open"
-      />
+        @move="onMove"
+      >
+        <template #edit>
+          <UInput
+            v-model="editDraft"
+            size="xs"
+            class="w-full"
+            :placeholder="editPlaceholder"
+            autofocus
+            @focus="selectStem"
+            @click.stop
+            @keydown.stop
+            @keydown.enter="commitEdit"
+            @keydown.escape="editing = null"
+            @blur="commitEdit"
+          />
+        </template>
+      </ProseNavTree>
     </ProseNavSection>
 
     <UEmpty
@@ -120,7 +159,7 @@
           : [
               {
                 label: 'Pin a folder',
-                icon: 'i-lucide-folder-plus',
+                icon: 'i-lucide-pin',
                 size: 'xs',
                 color: 'neutral',
                 variant: 'subtle',
@@ -145,24 +184,76 @@
         @open="open"
       />
     </ProseNavSection>
+
+    <UModal
+      v-model:open="deleteOpen"
+      :title="pendingDelete?.kind === 'dir' ? 'Move folder to trash' : 'Move doc to trash'"
+    >
+      <template #body>
+        <p class="text-sm text-muted">
+          Move <strong class="text-default">{{ pendingDelete?.label }}</strong> to the trash? You
+          can restore it from your system's trash.
+        </p>
+        <UAlert
+          v-if="pendingDeleteDirty > 0"
+          class="mt-3"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          :title="`${pendingDeleteDirty} open ${pendingDeleteDirty === 1 ? 'tab has' : 'tabs have'} unsaved changes that will be lost.`"
+        />
+        <UCheckbox
+          v-model="dontAskAgain"
+          class="mt-4"
+          label="Don't ask again"
+        />
+      </template>
+      <template #footer>
+        <div class="flex justify-end gap-2 w-full">
+          <UButton
+            label="Cancel"
+            variant="ghost"
+            color="neutral"
+            @click="pendingDelete = null"
+          />
+          <UButton
+            label="Move to Trash"
+            color="error"
+            @click="confirmDelete"
+          />
+        </div>
+      </template>
+    </UModal>
   </USidebar>
 </template>
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch, watchEffect } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
-import { joinProseRelPath, sortByProseOrder, type ProsePin, type ProseRef } from '@shared/prose'
+import {
+  PROSE_MARKDOWN_RE,
+  joinProseRelPath,
+  placeInProseOrder,
+  sameProseRef,
+  sortByProseOrder,
+  splitProseRef,
+  type ProsePin,
+  type ProseRef
+} from '@shared/prose'
 import { useProseStore } from '@renderer/stores/prose'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { useProsePins } from '@renderer/composables/useProsePins'
 import { useProseDirs } from '@renderer/composables/useProseDirs'
+import { revealInExplorer } from '@renderer/composables/useExplorerReveal'
 import { notifyError } from '@renderer/utils/notifyError'
 import ProseNavSection from './ProseNavSection.vue'
-import ProseNavTree, { type ProseNavItem } from './ProseNavTree.vue'
+import ProseNavTree, { type ProseNavItem, type ProseNavMove } from './ProseNavTree.vue'
 
 const proseStore = useProseStore()
 const workspaceStore = useWorkspaceStore()
+const settingsStore = useSettingsStore()
 const { openDoc } = useProseFiles()
 const { refFor, absPathOf, pinPath, pickAndPin } = useProsePins()
 const dirs = useProseDirs()
@@ -173,6 +264,10 @@ function toPosix(p: string): string {
 
 function basename(p: string): string {
   return p.slice(p.lastIndexOf('/') + 1)
+}
+
+function dirOf(p: string): string {
+  return p.slice(0, p.lastIndexOf('/'))
 }
 
 // ── Section open state (local, survives restarts) ───────────────────────────
@@ -227,6 +322,21 @@ const favoriteItems = computed(() =>
   proseStore.favorites.map(fileItem).filter((i): i is ProseNavItem => i !== null)
 )
 
+// ── Inline name input: rename, new doc, new folder (WS27-6) ─────────────────
+
+type EditState =
+  | { kind: 'rename'; key: string; ref: ProseRef; name: string; isFile: boolean }
+  | { kind: 'new-doc' | 'new-folder'; key: string; folder: ProseRef; dirPath: string }
+
+const editing = ref<EditState | null>(null)
+const editDraft = ref('')
+
+const editPlaceholder = computed(() => {
+  if (editing.value?.kind === 'new-doc') return 'Title, or name.md'
+  if (editing.value?.kind === 'new-folder') return 'Folder name'
+  return undefined
+})
+
 // ── Pinned folders ──────────────────────────────────────────────────────────
 
 interface PinView {
@@ -237,20 +347,33 @@ interface PinView {
   items: ProseNavItem[]
 }
 
-function placeholder(key: string, label: string): ProseNavItem {
-  return { key: `${key}#${label}`, label, kind: 'placeholder', disabled: true }
+/** A non-interactive row; given a folder, drops on it land in that folder. */
+function placeholder(
+  key: string,
+  label: string,
+  folder?: { path: string; ref: ProseRef }
+): ProseNavItem {
+  return { key: `${key}#${label}`, label, kind: 'placeholder', disabled: true, ...folder }
+}
+
+function draftItem(absDir: string): ProseNavItem[] {
+  const edit = editing.value
+  if (!edit || edit.kind === 'rename' || edit.dirPath !== absDir) return []
+  const icon = edit.kind === 'new-doc' ? 'i-lucide-file-plus' : 'i-lucide-folder-plus'
+  return [{ key: edit.key, label: '', kind: 'draft', icon }]
 }
 
 function buildChildren(rootId: string, relDir: string, absDir: string): ProseNavItem[] {
+  const folder = { path: absDir, ref: { rootId, relPath: relDir } }
   const listing = dirs.listing(absDir)
-  if (!listing) return [placeholder(absDir, 'Loading…')]
+  if (!listing) return [placeholder(absDir, 'Loading…', folder)]
   if (listing.state === 'missing') return [placeholder(absDir, 'Folder not found')]
   const entries = sortByProseOrder(
     listing.entries,
     (e) => e.name,
     proseStore.orderFor({ rootId, relPath: relDir })
   )
-  return entries.map((e) => {
+  const rows = entries.map((e): ProseNavItem => {
     const ref = { rootId, relPath: joinProseRelPath(relDir, e.name) }
     if (e.type === 'file') {
       return {
@@ -269,6 +392,7 @@ function buildChildren(rootId: string, relDir: string, absDir: string): ProseNav
       ? { key: e.path, label: e.name, kind: 'dir', path: e.path, ref, children }
       : { key: e.path, label: e.name, kind: 'dir', path: e.path, ref, icon: 'i-lucide-folder' }
   })
+  return [...draftItem(absDir), ...rows]
 }
 
 const pinViews = computed<PinView[]>(() =>
@@ -280,10 +404,25 @@ const pinViews = computed<PinView[]>(() =>
     let items: ProseNavItem[]
     if (!path || folder?.available === false) items = [placeholder(pin.id, 'Folder unavailable')]
     else items = buildChildren(pin.rootId, pin.relPath, path)
-    if (items.length === 0) items = [placeholder(pin.id, 'No markdown files')]
+    if (items.length === 0) {
+      items = [
+        placeholder(
+          pin.id,
+          'No markdown files',
+          path ? { path, ref: { rootId: pin.rootId, relPath: pin.relPath } } : undefined
+        )
+      ]
+    }
     return { pin, path, label, tooltip, items }
   })
 )
+
+/** The innermost pin holding `path` (a folder or a file). */
+function pinViewFor(path: string): PinView | undefined {
+  return pinViews.value
+    .filter((v) => v.path && (path === v.path || path.startsWith(`${v.path}/`)))
+    .sort((a, b) => b.path!.length - a.path!.length)[0]
+}
 
 // Fetch the listing of every open pin and every expanded folder.
 const expandedByPin = reactive<Record<string, string[]>>({})
@@ -300,6 +439,26 @@ function setExpanded(pinId: string, keys: string[]): void {
   expandedByPin[pinId] = keys
 }
 
+/** Open a pin's section and expand the folders down to `dir`. */
+function expandTo(dir: string): void {
+  const view = pinViewFor(dir)
+  if (!view?.path) return
+  sectionOpen[view.pin.id] = true
+  const expanded = new Set(expandedByPin[view.pin.id] ?? [])
+  const before = expanded.size
+  for (let d = dir; d.length > view.path.length; d = dirOf(d)) expanded.add(d)
+  if (expanded.size !== before) expandedByPin[view.pin.id] = [...expanded]
+}
+
+/** Keep expanded folders expanded through a rename or move. */
+function rebaseExpanded(from: string, to: string): void {
+  for (const [pinId, keys] of Object.entries(expandedByPin)) {
+    expandedByPin[pinId] = keys.map((k) =>
+      k === from || k.startsWith(`${from}/`) ? to + k.slice(from.length) : k
+    )
+  }
+}
+
 // Reveal the active doc: expand its folders inside whichever pin holds it.
 // Runs on tab switches and pin changes only, so collapsing a section sticks.
 watch(
@@ -310,10 +469,10 @@ watch(
       if (!view.path || !key.startsWith(`${view.path}/`)) continue
       const expanded = new Set(expandedByPin[view.pin.id] ?? [])
       const before = expanded.size
-      let dir = key.slice(0, key.lastIndexOf('/'))
+      let dir = dirOf(key)
       while (dir.length > view.path.length) {
         expanded.add(dir)
-        dir = dir.slice(0, dir.lastIndexOf('/'))
+        dir = dirOf(dir)
       }
       if (expanded.size !== before) expandedByPin[view.pin.id] = [...expanded]
       sectionOpen[view.pin.id] = true
@@ -343,7 +502,7 @@ const looseItems = computed<ProseNavItem[]>(() => {
     }))
 })
 
-// ── Actions ─────────────────────────────────────────────────────────────────
+// ── Open ────────────────────────────────────────────────────────────────────
 
 async function open(item: ProseNavItem): Promise<void> {
   if (item.kind === 'tab' && item.tabId) {
@@ -361,6 +520,225 @@ async function open(item: ProseNavItem): Promise<void> {
   }
 }
 
+// ── Create, rename (WS27-6) ─────────────────────────────────────────────────
+
+/** Folder of the active doc when it's under a pin, else the first pin. */
+function defaultFolder(): { ref: ProseRef; path: string } | null {
+  const filepath = proseStore.activeTab?.filepath
+  if (filepath) {
+    const dir = dirOf(toPosix(filepath))
+    const ref = pinViewFor(dir) ? refFor(dir) : null
+    if (ref) return { ref, path: dir }
+  }
+  const first = pinViews.value.find((v) => v.path)
+  return first
+    ? { ref: { rootId: first.pin.rootId, relPath: first.pin.relPath }, path: first.path! }
+    : null
+}
+
+function startCreate(
+  kind: 'new-doc' | 'new-folder',
+  folder: { ref: ProseRef; path: string } | null = defaultFolder()
+): void {
+  if (!folder) {
+    notifyError({
+      title: kind === 'new-doc' ? "Couldn't create doc" : "Couldn't create folder",
+      description: 'There is no pinned folder to create it in. Pin a folder first.',
+      icon: 'i-lucide-pin',
+      actions: [{ label: 'Pin a folder', icon: 'i-lucide-pin', onClick: () => void pickAndPin() }]
+    })
+    return
+  }
+  expandTo(folder.path)
+  editDraft.value = ''
+  editing.value = { kind, key: `draft:${folder.path}`, folder: folder.ref, dirPath: folder.path }
+}
+
+function startRename(item: ProseNavItem): void {
+  if (!item.ref) return
+  editDraft.value = item.label
+  editing.value = {
+    kind: 'rename',
+    key: item.key,
+    ref: item.ref,
+    name: item.label,
+    isFile: item.kind === 'file'
+  }
+}
+
+/** Select a doc's name without its extension, so typing replaces just the name. */
+function selectStem(e: FocusEvent): void {
+  const input = e.target as HTMLInputElement
+  if (editing.value?.kind !== 'rename') return
+  const dot = editing.value.isFile ? input.value.lastIndexOf('.') : -1
+  input.setSelectionRange(0, dot > 0 ? dot : input.value.length)
+}
+
+async function commitEdit(): Promise<void> {
+  const edit = editing.value
+  if (!edit) return
+  editing.value = null
+  const draft = editDraft.value.trim()
+  if (!draft) return
+  // A failure reopens the input with what was typed, so it can be fixed.
+  const retry = (): void => {
+    editDraft.value = draft
+    editing.value = edit
+  }
+
+  if (edit.kind === 'rename') {
+    if (draft === edit.name) return
+    // Keep the doc a doc: "Chapter 2" renames chapter-1.md to "Chapter 2.md".
+    const ext = edit.name.match(PROSE_MARKDOWN_RE)?.[0]
+    const name = edit.isFile && ext && !PROSE_MARKDOWN_RE.test(draft) ? draft + ext : draft
+    const from = edit.key
+    const moved = await proseStore.moveEntry(
+      edit.ref,
+      splitProseRef(edit.ref).folder,
+      name,
+      undefined,
+      "Couldn't rename"
+    )
+    if (!moved) return retry()
+    rebaseExpanded(from, toPosix(moved))
+    dirs.refresh(dirOf(from))
+    return
+  }
+
+  if (edit.kind === 'new-folder') {
+    const created = await proseStore.createFolder(edit.folder, draft)
+    if (!created) return retry()
+    dirs.refresh(edit.dirPath)
+    return
+  }
+
+  const created = await proseStore.createDoc(edit.folder, draft)
+  if (!created) return retry()
+  dirs.refresh(edit.dirPath)
+  const path = toPosix(created)
+  await open({ key: path, label: basename(path), kind: 'file', path })
+  const tab = proseStore.findByPath(path)
+  if (tab) proseStore.focusTitleTabId = tab.id
+}
+
+// Palette "Prose: New Doc / New Folder" — handled once pins are known.
+watch(
+  () => [proseStore.createRequest?.nonce, proseStore.configLoaded] as const,
+  () => {
+    const request = proseStore.createRequest
+    if (!request || !proseStore.configLoaded) return
+    proseStore.createRequest = null
+    startCreate(request.kind === 'doc' ? 'new-doc' : 'new-folder')
+  },
+  { immediate: true }
+)
+
+// ── Duplicate, delete ───────────────────────────────────────────────────────
+
+async function duplicate(item: ProseNavItem): Promise<void> {
+  if (!item.path || !item.ref) return
+  let copy: string
+  try {
+    copy = toPosix(await window.api.fsDuplicate(item.path))
+  } catch (err) {
+    notifyError({ title: `Couldn't duplicate ${item.label}`, error: err })
+    return
+  }
+  // In a hand-ordered folder, the copy lands right after the original.
+  const { folder, name } = splitProseRef(item.ref)
+  const order = proseStore.orderFor(folder)
+  if (order.includes(name)) {
+    await proseStore.setOrder(folder, placeInProseOrder(order, basename(copy), name, 'after'))
+  }
+  dirs.refresh(dirOf(item.path))
+}
+
+const pendingDelete = ref<ProseNavItem | null>(null)
+const dontAskAgain = ref(false)
+
+const deleteOpen = computed({
+  get: () => pendingDelete.value !== null,
+  set: (open: boolean) => {
+    if (!open) pendingDelete.value = null
+  }
+})
+
+const pendingDeleteDirty = computed(() =>
+  pendingDelete.value?.path ? proseStore.dirtyTabsUnder(pendingDelete.value.path).length : 0
+)
+
+function askDelete(item: ProseNavItem): void {
+  if (!item.path || !item.ref) return
+  const skip = settingsStore.get('general.skipDeleteConfirm') as boolean
+  // Unsaved edits always get the prompt.
+  if (skip && proseStore.dirtyTabsUnder(item.path).length === 0) {
+    void trash(item)
+    return
+  }
+  dontAskAgain.value = false
+  pendingDelete.value = item
+}
+
+async function confirmDelete(): Promise<void> {
+  const item = pendingDelete.value
+  pendingDelete.value = null
+  if (!item) return
+  if (dontAskAgain.value) {
+    try {
+      await settingsStore.set('general.skipDeleteConfirm', true)
+    } catch (err) {
+      notifyError({ title: "Couldn't save the don't-ask-again choice", error: err })
+    }
+  }
+  await trash(item)
+}
+
+async function trash(item: ProseNavItem): Promise<void> {
+  if (await proseStore.trashEntry(item.ref!)) dirs.refresh(dirOf(item.path!))
+}
+
+// ── Drag and drop: reorder and move (D12) ───────────────────────────────────
+
+/** A folder's children as shown: the order map first, then alphabetical. */
+function shownNames(folder: ProseRef, absDir: string): string[] {
+  const listing = dirs.listing(absDir)
+  const order = proseStore.orderFor(folder)
+  if (listing?.state !== 'loaded') return order
+  return sortByProseOrder(listing.entries, (e) => e.name, order).map((e) => e.name)
+}
+
+async function onMove({ source, target, zone }: ProseNavMove): Promise<void> {
+  if (!source.ref || !source.path || !target.ref || !target.path) return
+  const src = splitProseRef(source.ref)
+
+  let folder: ProseRef
+  let folderPath: string
+  let order: string[] | undefined
+  if (zone === 'into') {
+    folder = target.ref
+    folderPath = target.path
+  } else {
+    const anchor = splitProseRef(target.ref)
+    folder = anchor.folder
+    folderPath = dirOf(target.path)
+    order = placeInProseOrder(shownNames(folder, folderPath), src.name, anchor.name, zone)
+  }
+
+  // Within its own folder, a drop is a reorder: only prose.json changes.
+  if (sameProseRef(src.folder, folder)) {
+    if (order) await proseStore.setOrder(folder, order)
+    return
+  }
+  const moved = await proseStore.moveEntry(source.ref, folder, src.name, order)
+  if (!moved) return
+  rebaseExpanded(source.path, toPosix(moved))
+  dirs.refresh(dirOf(source.path))
+  dirs.refresh(folderPath)
+  if (zone === 'into') expandTo(folderPath)
+}
+
+// ── Context menus ───────────────────────────────────────────────────────────
+
 function favoriteEntry(ref: ProseRef): ContextMenuItem {
   const starred = proseStore.isFavorite(ref)
   return {
@@ -370,19 +748,77 @@ function favoriteEntry(ref: ProseRef): ContextMenuItem {
   }
 }
 
+function revealEntry(path: string): ContextMenuItem {
+  return {
+    label: 'Reveal in Explorer',
+    icon: 'i-lucide-folder-search',
+    onSelect: () => revealInExplorer(path)
+  }
+}
+
+function trashEntry(item: ProseNavItem): ContextMenuItem {
+  return {
+    label: 'Move to Trash…',
+    icon: 'i-lucide-trash-2',
+    color: 'error',
+    onSelect: () => askDelete(item)
+  }
+}
+
+function createEntries(folder: { ref: ProseRef; path: string }): ContextMenuItem[] {
+  return [
+    {
+      label: 'New Doc',
+      icon: 'i-lucide-file-plus',
+      onSelect: () => startCreate('new-doc', folder)
+    },
+    {
+      label: 'New Folder',
+      icon: 'i-lucide-folder-plus',
+      onSelect: () => startCreate('new-folder', folder)
+    }
+  ]
+}
+
+/** Recent, Favorites and Loose rows: open, star, reveal. */
 function fileMenu(item: ProseNavItem): ContextMenuItem[][] {
   const ref = item.ref ?? (item.path ? refFor(item.path) : null)
   return [
     [{ label: 'Open', icon: 'i-lucide-file-text', onSelect: () => void open(item) }],
-    ...(ref ? [[favoriteEntry(ref)]] : [])
+    ...(ref ? [[favoriteEntry(ref)]] : []),
+    ...(item.path ? [[revealEntry(item.path)]] : [])
   ]
 }
 
+/** Rows inside a pinned folder: the full set of file operations. */
 function treeMenu(item: ProseNavItem): ContextMenuItem[][] {
-  if (item.kind === 'file') return fileMenu(item)
-  if (item.kind === 'dir' && item.path) {
-    const path = item.path
-    return [[{ label: 'Pin Folder', icon: 'i-lucide-pin', onSelect: () => void pinPath(path) }]]
+  const { ref, path } = item
+  if (!ref || !path) return []
+  const rename: ContextMenuItem = {
+    label: 'Rename',
+    icon: 'i-lucide-pencil',
+    onSelect: () => startRename(item)
+  }
+  if (item.kind === 'file') {
+    return [
+      [{ label: 'Open', icon: 'i-lucide-file-text', onSelect: () => void open(item) }],
+      createEntries({ ref: splitProseRef(ref).folder, path: dirOf(path) }).slice(0, 1),
+      [
+        rename,
+        { label: 'Duplicate', icon: 'i-lucide-copy', onSelect: () => void duplicate(item) },
+        favoriteEntry(ref)
+      ],
+      [revealEntry(path)],
+      [trashEntry(item)]
+    ]
+  }
+  if (item.kind === 'dir') {
+    return [
+      createEntries({ ref, path }),
+      [rename, { label: 'Pin Folder', icon: 'i-lucide-pin', onSelect: () => void pinPath(path) }],
+      [revealEntry(path)],
+      [trashEntry(item)]
+    ]
   }
   return []
 }
@@ -391,10 +827,14 @@ const renamingPinId = ref<string | null>(null)
 const renameDraft = ref('')
 
 function pinMenu(view: PinView): ContextMenuItem[][] {
+  const folder = view.path
+    ? { ref: { rootId: view.pin.rootId, relPath: view.pin.relPath }, path: view.path }
+    : null
   return [
+    ...(folder ? [createEntries(folder)] : []),
     [
       {
-        label: 'Rename…',
+        label: 'Rename Pin…',
         icon: 'i-lucide-pencil',
         onSelect: () => {
           renameDraft.value = view.label
@@ -402,6 +842,7 @@ function pinMenu(view: PinView): ContextMenuItem[][] {
         }
       }
     ],
+    ...(view.path ? [[revealEntry(view.path)]] : []),
     [
       {
         label: 'Unpin',

@@ -36,6 +36,7 @@ function keep(entry: { name: string; type: 'file' | 'directory' }): boolean {
 export function useProseDirs(): {
   listing: (absDir: string) => ProseDirListing | undefined
   ensure: (absDir: string) => void
+  refresh: (absDir: string) => void
 } {
   const listings = reactive(new Map<string, ProseDirListing>())
   const inflight = new Set<string>()
@@ -63,6 +64,12 @@ export function useProseDirs(): {
     if (!listings.has(dir) && !inflight.has(dir)) void load(dir)
   }
 
+  /** Re-read a listed folder now, ahead of the watcher (after a navigator file operation). */
+  function refresh(absDir: string): void {
+    const dir = toPosix(absDir)
+    if (listings.has(dir)) void load(dir)
+  }
+
   function listing(absDir: string): ProseDirListing | undefined {
     return listings.get(toPosix(absDir))
   }
@@ -75,5 +82,5 @@ export function useProseDirs(): {
   })
   onUnmounted(unsubscribe)
 
-  return { listing, ensure }
+  return { listing, ensure, refresh }
 }

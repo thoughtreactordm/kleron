@@ -383,6 +383,16 @@ watch(
   () => toggleRail('navigator')
 )
 
+// "Prose: New Doc / New Folder" put an input in the navigator: make sure it shows.
+// Sync, because the navigator clears the request as soon as it acts on it.
+watch(
+  () => proseStore.createRequest,
+  (request) => {
+    if (request && railCollapsed('navigator')) railPanel('navigator')?.expand()
+  },
+  { flush: 'sync' }
+)
+
 // Saved sizes are keyed by which rails are shown, so turning a rail off and
 // on again restores the widths that layout last had.
 const splitterKey = computed(
@@ -443,6 +453,23 @@ function setSourceEditor(tabId: string, el: unknown): void {
   if (next) sourceEditors.set(tabId, next)
   else sourceEditors.delete(tabId)
   sourceEditorsKey.value++
+  if (next && proseStore.focusTitleTabId === tabId) setTimeout(() => focusTitle(tabId), 0)
+}
+
+/** Put the caret at the end of a new doc's first line, its `# Title` (WS27-6). */
+function focusTitle(tabId: string): void {
+  if (proseStore.focusTitleTabId !== tabId) return
+  proseStore.focusTitleTabId = null
+  const editor = editorsByTab.get(tabId)
+  if (editor && !editor.isDestroyed) {
+    const first = editor.state.doc.firstChild
+    editor.commands.focus(first ? first.nodeSize - 1 : 'end')
+    return
+  }
+  const view = sourceEditors.get(tabId)?.getEditor()
+  if (!view) return
+  view.dispatch({ selection: { anchor: view.state.doc.line(1).to } })
+  view.focus()
 }
 
 function activeSourceView(): EditorView | null {
@@ -511,6 +538,7 @@ function registerEditor(editor: Editor, tabId: string): undefined {
   editorsByTab.set(tabId, editor)
   // Deferred: this runs during render, where a reactive write would re-enter it.
   bumpToc()
+  if (proseStore.focusTitleTabId === tabId) setTimeout(() => focusTitle(tabId), 0)
 
   editor.on('update', () => {
     if (proseStore.activeTabId === tabId) bumpToc()

@@ -23,12 +23,17 @@ export function useProseCommands(): void {
     if (id) proseStore.toggleMode(id)
   })
 
+  function showNavigator(): void {
+    if (settingsStore.get('prose.rails.navigator')) return
+    settingsStore
+      .set('prose.rails.navigator', true)
+      .catch((err) => notifyError({ title: "Couldn't show the Prose navigator", error: err }))
+  }
+
   // A rail turned off in settings is turned back on; a closed panel just opens.
   registerAction('prose:toggle-navigator', () => {
     if (!settingsStore.get('prose.rails.navigator')) {
-      settingsStore
-        .set('prose.rails.navigator', true)
-        .catch((err) => notifyError({ title: "Couldn't show the Prose navigator", error: err }))
+      showNavigator()
     } else if (dockviewApi.value?.getPanel('prose')) {
       proseStore.navigatorToggleRequests++
     }
@@ -36,4 +41,13 @@ export function useProseCommands(): void {
   })
 
   registerAction('prose:pin-folder', () => void pickAndPin())
+
+  // The navigator opens an inline name input in the active doc's folder.
+  for (const kind of ['doc', 'folder'] as const) {
+    registerAction(`prose:new-${kind}`, () => {
+      showNavigator()
+      ensureVisible()
+      proseStore.requestCreate(kind)
+    })
+  }
 }

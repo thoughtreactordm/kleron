@@ -1249,6 +1249,25 @@ const api = {
     ipcRenderer.invoke('prose:set-order', folder, names) as Promise<
       import('../shared/prose').ProseState
     >,
+  proseCreateDoc: (folder: import('../shared/prose').ProseRef, input: string) =>
+    ipcRenderer.invoke('prose:create-doc', folder, input) as Promise<
+      import('../shared/prose').ProseEntryResult
+    >,
+  proseCreateFolder: (folder: import('../shared/prose').ProseRef, name: string) =>
+    ipcRenderer.invoke('prose:create-folder', folder, name) as Promise<
+      import('../shared/prose').ProseEntryResult
+    >,
+  proseMove: (
+    from: import('../shared/prose').ProseRef,
+    toFolder: import('../shared/prose').ProseRef,
+    name: string,
+    order?: string[]
+  ) =>
+    ipcRenderer.invoke('prose:move', from, toFolder, name, order) as Promise<
+      import('../shared/prose').ProseMoveResult
+    >,
+  proseTrash: (ref: import('../shared/prose').ProseRef) =>
+    ipcRenderer.invoke('prose:trash', ref) as Promise<import('../shared/prose').ProseEntryResult>,
   proseTouchRecent: (ref: import('../shared/prose').ProseRef) =>
     ipcRenderer.invoke('prose:touch-recent', ref) as Promise<import('../shared/prose').ProseState>,
   onProseConfigChanged: (

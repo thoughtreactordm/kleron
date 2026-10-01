@@ -1,24 +1,37 @@
 import fs from 'fs'
 import path from 'path'
 import chokidar, { type FSWatcher } from 'chokidar'
+import { shell } from 'electron'
 import { ulid } from 'ulid'
 import {
   PROSE_CHANGED_CHANNEL,
   PROSE_CONFIG_FILE,
   PROSE_PM_ROOT_KEY,
+  PROSE_MARKDOWN_RE,
   addProsePin,
   emptyProseConfig,
+  forgetProseRef,
+  isProseRefWithin,
+  joinProseRelPath,
+  moveProseRefs,
   normalizeProseRelPath,
   parseProseConfig,
+  proseNewDocName,
   pruneProseConfig,
   pushProseRecent,
+  relocateProseRef,
   removeProsePin,
+  rewriteProseLinks,
+  sameProseRef,
   serializeProseConfig,
   setProseFavorite,
   setProseOrder,
   setProsePinLabel,
   translateProseRoots,
+  validateProseEntryName,
   type ProseConfig,
+  type ProseEntryResult,
+  type ProseMoveResult,
   type ProseRef,
   type ProseState
 } from '../../shared/prose'
@@ -147,7 +160,137 @@ export class ProseConfigService {
     return this.notify()
   }
 
+  // ── File operations (WS27-6) ───────────────────────────────────────────────
+  // Real files and folders (D8). Each one keeps prose.json in step, so a move
+  // carries its pins, favorites and order with it.
+
+  /** Create a doc in `folder` from a typed title (slugified, seeds `# Title`) or a file name. */
+  createDoc(folder: ProseRef, input: string): ProseEntryResult {
+    const { name, title } = proseNewDocName(input)
+    const abs = this.childPath(folder, name)
+    try {
+      // `wx` refuses to overwrite: a name collision is an error, never data loss.
+      fs.writeFileSync(abs, title ? `# ${title}\n\n` : '', { encoding: 'utf8', flag: 'wx' })
+    } catch (err) {
+      throw describeFsError(err, name, path.dirname(abs))
+    }
+    return { state: this.notify(), path: abs }
+  }
+
+  createFolder(folder: ProseRef, name: string): ProseEntryResult {
+    const clean = validateProseEntryName(name)
+    const abs = this.childPath(folder, clean)
+    try {
+      fs.mkdirSync(abs)
+    } catch (err) {
+      throw describeFsError(err, clean, path.dirname(abs))
+    }
+    return { state: this.notify(), path: abs }
+  }
+
+  /**
+   * Rename or move a doc or folder to `name` inside `toFolder`, then set that
+   * folder's manual `order` when given. Moved docs get their own relative links
+   * rewritten so images and `./other.md` links keep resolving.
+   */
+  move(from: ProseRef, toFolder: ProseRef, name: string, order?: string[]): ProseMoveResult {
+    this.assertConfigWritable()
+    const bindings = rootBindings()
+    const src = this.toDisk(from, bindings)
+    if (!src.relPath) throw new Error("A workspace folder can't be renamed or moved from Prose.")
+    const dstFolder = this.toDisk(toFolder, bindings)
+    const dst = {
+      rootId: dstFolder.rootId,
+      relPath: joinProseRelPath(dstFolder.relPath, validateProseEntryName(name))
+    }
+    const srcAbs = this.absPath(src, bindings)
+    const dstAbs = this.absPath(dst, bindings)
+    const stat = statOrNull(srcAbs)
+    if (!stat) {
+      throw new Error(
+        `"${src.relPath}" no longer exists. It may have been moved or deleted outside Prose.`
+      )
+    }
+    if (!sameProseRef(src, dst)) {
+      if (isProseRefWithin(dst, src)) {
+        throw new Error(`Can't move "${path.basename(srcAbs)}" into itself.`)
+      }
+      if (!statOrNull(path.dirname(dstAbs))?.isDirectory()) {
+        throw new Error(`The destination folder no longer exists. Refresh the navigator and retry.`)
+      }
+      const existing = statOrNull(dstAbs)
+      // Same inode: a case-only rename on a case-insensitive filesystem.
+      if (existing && !(existing.ino === stat.ino && existing.dev === stat.dev)) {
+        throw describeFsError({ code: 'EEXIST' }, path.basename(dstAbs), path.dirname(dstAbs))
+      }
+      const rewrites = planLinkRewrites(srcAbs, dstAbs, stat.isDirectory())
+      try {
+        fs.renameSync(srcAbs, dstAbs)
+      } catch (err) {
+        throw describeFsError(err, path.basename(dstAbs), path.dirname(dstAbs))
+      }
+      for (const { file, text } of rewrites) fs.writeFileSync(file, text, 'utf8')
+      this.relocateRecent(src, dst)
+    }
+    const state = this.mutate((config) => {
+      const moved = sameProseRef(src, dst) ? config : moveProseRefs(config, src, dst)
+      return order ? setProseOrder(moved, dstFolder, order) : moved
+    })
+    return { state, from: srcAbs, path: dstAbs }
+  }
+
+  /** Move a doc or folder to the OS trash and forget its pins, favorites and order. */
+  async trash(ref: ProseRef): Promise<ProseEntryResult> {
+    this.assertConfigWritable()
+    const bindings = rootBindings()
+    const target = this.toDisk(ref, bindings)
+    if (!target.relPath) throw new Error("A workspace folder can't be deleted from Prose.")
+    const abs = this.absPath(target, bindings)
+    if (!fs.existsSync(abs)) {
+      throw new Error(`"${target.relPath}" no longer exists. It may already have been deleted.`)
+    }
+    try {
+      await shell.trashItem(abs)
+    } catch (err) {
+      throw new Error(
+        `Couldn't move "${path.basename(abs)}" to the trash: ${err instanceof Error ? err.message : String(err)}. ` +
+          'Your system may not have a trash; delete it from the Explorer instead.'
+      )
+    }
+    return { state: this.mutate((config) => forgetProseRef(config, target)), path: abs }
+  }
+
   // ── internals ──────────────────────────────────────────────────────────────
+
+  /** Absolute path for a new entry `name` inside an existing workspace folder. */
+  private childPath(folder: ProseRef, name: string): string {
+    const bindings = rootBindings()
+    const dir = this.toDisk(folder, bindings)
+    const dirAbs = this.absPath(dir, bindings)
+    if (!statOrNull(dirAbs)?.isDirectory()) {
+      throw new Error(
+        `"${dir.relPath || path.basename(dirAbs)}" isn't a folder any more. Refresh and retry.`
+      )
+    }
+    return this.absPath(
+      { rootId: dir.rootId, relPath: joinProseRelPath(dir.relPath, name) },
+      bindings
+    )
+  }
+
+  /** Refuse a file operation up front rather than move files and lose their order. */
+  private assertConfigWritable(): void {
+    const { error } = this.read()
+    if (error) throw new Error(`${error}. Fix or delete the file, then try again.`)
+  }
+
+  private relocateRecent(from: ProseRef, to: ProseRef): void {
+    const pm = this.requireProject()
+    const all = { ...(store.get('proseRecent') ?? {}) }
+    if (!all[pm]) return
+    all[pm] = all[pm].map((ref) => relocateProseRef(ref, from, to) ?? ref)
+    store.set('proseRecent', all)
+  }
 
   private configPath(): string {
     return path.join(this.requireProject(), '.kleron', PROSE_CONFIG_FILE)
@@ -254,6 +397,74 @@ export class ProseConfigService {
       broadcast(PROSE_CHANGED_CHANNEL, state)
     }
     return state
+  }
+}
+
+function statOrNull(p: string): fs.Stats | null {
+  try {
+    return fs.statSync(p)
+  } catch {
+    return null
+  }
+}
+
+function toPosix(p: string): string {
+  return p.split(path.sep).join('/')
+}
+
+/** Markdown files at or under `abs`, skipping hidden folders and node_modules. */
+function markdownFiles(abs: string, isDir: boolean): string[] {
+  if (!isDir) return PROSE_MARKDOWN_RE.test(abs) ? [abs] : []
+  const out: string[] = []
+  for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
+    const child = path.join(abs, entry.name)
+    if (entry.isDirectory()) {
+      if (!entry.name.startsWith('.') && entry.name !== 'node_modules') {
+        out.push(...markdownFiles(child, true))
+      }
+    } else if (entry.isFile() && PROSE_MARKDOWN_RE.test(entry.name)) {
+      out.push(child)
+    }
+  }
+  return out
+}
+
+/** New text for each moved doc whose relative links change, keyed by its path after the move. */
+function planLinkRewrites(
+  srcAbs: string,
+  dstAbs: string,
+  isDir: boolean
+): { file: string; text: string }[] {
+  const move = { from: toPosix(srcAbs), to: toPosix(dstAbs) }
+  return markdownFiles(srcAbs, isDir).flatMap((file) => {
+    const next = dstAbs + file.slice(srcAbs.length)
+    const text = fs.readFileSync(file, 'utf8')
+    const rewritten = rewriteProseLinks(text, toPosix(file), toPosix(next), move)
+    return rewritten === text ? [] : [{ file: next, text: rewritten }]
+  })
+}
+
+/** A file-system error as a sentence that says what to do next. */
+function describeFsError(err: unknown, name: string, dir: string): Error {
+  const code = (err as NodeJS.ErrnoException | null)?.code
+  const where = path.basename(dir) || dir
+  switch (code) {
+    case 'EEXIST':
+    case 'ENOTEMPTY':
+      return new Error(
+        `"${name}" already exists in ${where}. Pick another name, or rename the existing one first.`
+      )
+    case 'EACCES':
+    case 'EPERM':
+      return new Error(`Permission denied in ${where}. Check the folder's permissions and retry.`)
+    case 'EXDEV':
+      return new Error(
+        `"${name}" can't move across drives. Move it with your file manager instead.`
+      )
+    case 'ENOENT':
+      return new Error(`"${name}" or its folder no longer exists. Refresh the navigator and retry.`)
+    default:
+      return err instanceof Error ? err : new Error(String(err))
   }
 }
 

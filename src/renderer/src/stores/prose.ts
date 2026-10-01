@@ -3,8 +3,10 @@ import { ref, computed, watch } from 'vue'
 import {
   emptyProseConfig,
   proseOrderKey,
+  rewriteProseLinks,
   sameProseRef,
   type ProseConfig,
+  type ProseEntryResult,
   type ProseRef,
   type ProseState
 } from '@shared/prose'
@@ -21,6 +23,17 @@ function guard(tab: ProseTab): void {
   tab.fidelity = checkFidelity(tab.content)
   tab.wysiwygFrom = tab.content
   tab.wysiwygBody = tab.fidelity.serializedBody
+}
+
+function toPosix(p: string): string {
+  return p.replace(/\\/g, '/')
+}
+
+/** True when `path` is `base` or lies inside it. Both absolute. */
+function isPathWithin(path: string, base: string): boolean {
+  const p = toPosix(path)
+  const b = toPosix(base)
+  return p === b || p.startsWith(`${b}/`)
 }
 
 /** A tab for `doc`, opening in source mode when WYSIWYG would lose content. */
@@ -162,6 +175,53 @@ export const useProseStore = defineStore('prose', () => {
     }
   }
 
+  /**
+   * Point tabs at a file's new path after a rename or move, keeping their
+   * editor state. Docs whose relative links main rewrote on disk get the same
+   * rewrite in their buffer, so unsaved edits don't bring the old links back.
+   */
+  function relocateTabs(from: string, to: string): void {
+    const move = { from: toPosix(from), to: toPosix(to) }
+    for (const tab of tabs.value) {
+      if (!tab.filepath || !isPathWithin(tab.filepath, from)) continue
+      const oldPath = toPosix(tab.filepath)
+      const newPath = move.to + oldPath.slice(move.from.length)
+      const oldStem = tab.filename.replace(/\.mdx?$/i, '')
+      tab.filepath = newPath
+      tab.filename = newPath.slice(newPath.lastIndexOf('/') + 1)
+      if (tab.title === oldStem) tab.title = tab.filename.replace(/\.mdx?$/i, '')
+      const content = rewriteProseLinks(tab.content, oldPath, newPath, move)
+      if (content === tab.content) continue
+      tab.content = content
+      tab.savedContent = rewriteProseLinks(tab.savedContent, oldPath, newPath, move)
+      tab.isDirty = tab.content !== tab.savedContent
+      // WYSIWYG only reloads when the guard re-runs; links changed, so reload.
+      if (tab.mode === 'wysiwyg') guard(tab)
+    }
+  }
+
+  /** Close every tab at or under a deleted path, unsaved edits included. */
+  function closeTabsUnder(path: string): void {
+    for (const tab of [...tabs.value]) {
+      if (tab.filepath && isPathWithin(tab.filepath, path)) closeTab(tab.id)
+    }
+  }
+
+  /** Open tabs at or under `path` with unsaved edits. */
+  function dirtyTabsUnder(path: string): ProseTab[] {
+    return tabs.value.filter((t) => t.isDirty && t.filepath && isPathWithin(t.filepath, path))
+  }
+
+  /** A freshly created doc whose title the panel focuses once its editor mounts. */
+  const focusTitleTabId = ref<string | null>(null)
+
+  /** Bumped by the palette's New Doc / New Folder; the navigator opens an inline input. */
+  const createRequest = ref<{ kind: 'doc' | 'folder'; nonce: number } | null>(null)
+
+  function requestCreate(kind: 'doc' | 'folder'): void {
+    createRequest.value = { kind, nonce: (createRequest.value?.nonce ?? 0) + 1 }
+  }
+
   function clearAll(): void {
     tabs.value = []
     activeTabId.value = null
@@ -257,6 +317,60 @@ export const useProseStore = defineStore('prose', () => {
     )
   }
 
+  // ── File operations (WS27-6) ───────────────────────────────────────────────
+  // Each returns the affected absolute path, or null after reporting a failure.
+
+  async function runFileOp<T extends ProseEntryResult>(
+    title: string,
+    run: () => Promise<T>
+  ): Promise<T | null> {
+    try {
+      const result = await run()
+      applyState(result.state)
+      return result
+    } catch (err) {
+      notifyError({ title, error: err })
+      return null
+    }
+  }
+
+  async function createDoc(folder: ProseRef, input: string): Promise<string | null> {
+    const result = await runFileOp("Couldn't create doc", () =>
+      window.api.proseCreateDoc({ ...folder }, input)
+    )
+    return result?.path ?? null
+  }
+
+  async function createFolder(folder: ProseRef, name: string): Promise<string | null> {
+    const result = await runFileOp("Couldn't create folder", () =>
+      window.api.proseCreateFolder({ ...folder }, name)
+    )
+    return result?.path ?? null
+  }
+
+  /** Rename or move an entry; open tabs follow it. */
+  async function moveEntry(
+    from: ProseRef,
+    toFolder: ProseRef,
+    name: string,
+    order?: string[],
+    title = "Couldn't move"
+  ): Promise<string | null> {
+    const result = await runFileOp(title, () =>
+      window.api.proseMove({ ...from }, { ...toFolder }, name, order ? [...order] : undefined)
+    )
+    if (!result) return null
+    relocateTabs(result.from, result.path)
+    return result.path
+  }
+
+  /** Send an entry to the OS trash and close its tabs. */
+  async function trashEntry(ref: ProseRef): Promise<boolean> {
+    const result = await runFileOp("Couldn't delete", () => window.api.proseTrash({ ...ref }))
+    if (result) closeTabsUnder(result.path)
+    return result !== null
+  }
+
   /** Record a doc as opened. Best-effort: Recent is a convenience list. */
   async function touchRecent(ref: ProseRef): Promise<void> {
     try {
@@ -299,6 +413,12 @@ export const useProseStore = defineStore('prose', () => {
     toggleMode,
     markSaved,
     closeTab,
+    relocateTabs,
+    closeTabsUnder,
+    dirtyTabsUnder,
+    focusTitleTabId,
+    createRequest,
+    requestCreate,
     clearAll,
     config,
     recent,
@@ -314,6 +434,10 @@ export const useProseStore = defineStore('prose', () => {
     setFavorite,
     orderFor,
     setOrder,
+    createDoc,
+    createFolder,
+    moveEntry,
+    trashEntry,
     touchRecent
   }
 })

@@ -872,6 +872,18 @@ const PROSE_SEEDS: CommandSeed[] = [
     id: 'prose:pin-folder',
     label: 'Prose: Pin Folder…',
     category: 'Prose',
+    icon: 'i-lucide-pin'
+  },
+  {
+    id: 'prose:new-doc',
+    label: 'Prose: New Doc',
+    category: 'Prose',
+    icon: 'i-lucide-file-plus'
+  },
+  {
+    id: 'prose:new-folder',
+    label: 'Prose: New Folder',
+    category: 'Prose',
     icon: 'i-lucide-folder-plus'
   }
 ]

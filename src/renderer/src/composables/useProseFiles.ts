@@ -1,3 +1,4 @@
+import { slugifyProseTitle } from '@shared/prose'
 import { useAppStore } from '../stores/app'
 import { useProseStore } from '../stores/prose'
 import { useProsePins } from './useProsePins'
@@ -8,19 +9,10 @@ function extractTitle(content: string): string | null {
   return match ? match[1].trim() : null
 }
 
-function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/\s+/g, '-')
-    .replace(/[^a-z0-9-]/g, '')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
-}
-
 function generateFilename(content: string): string {
   const title = extractTitle(content)
   if (title) {
-    const slug = slugify(title)
+    const slug = slugifyProseTitle(title)
     if (slug) return `${slug}.md`
   }
   return `doc-${Date.now()}.md`

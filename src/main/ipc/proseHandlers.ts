@@ -24,6 +24,23 @@ export function registerProseHandlers(): void {
     proseConfigService.setOrder(folder, names)
   )
 
+  // Navigator file operations (WS27-6)
+  ipcMain.handle('prose:create-doc', (_event, folder: ProseRef, input: string) =>
+    proseConfigService.createDoc(folder, input)
+  )
+
+  ipcMain.handle('prose:create-folder', (_event, folder: ProseRef, name: string) =>
+    proseConfigService.createFolder(folder, name)
+  )
+
+  ipcMain.handle(
+    'prose:move',
+    (_event, from: ProseRef, toFolder: ProseRef, name: string, order?: string[]) =>
+      proseConfigService.move(from, toFolder, name, order)
+  )
+
+  ipcMain.handle('prose:trash', (_event, ref: ProseRef) => proseConfigService.trash(ref))
+
   ipcMain.handle('prose:touch-recent', (_event, ref: ProseRef) =>
     proseConfigService.touchRecent(ref)
   )

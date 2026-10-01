@@ -724,6 +724,23 @@ declare global {
         folder: import('../shared/prose').ProseRef,
         names: string[]
       ) => Promise<import('../shared/prose').ProseState>
+      proseCreateDoc: (
+        folder: import('../shared/prose').ProseRef,
+        input: string
+      ) => Promise<import('../shared/prose').ProseEntryResult>
+      proseCreateFolder: (
+        folder: import('../shared/prose').ProseRef,
+        name: string
+      ) => Promise<import('../shared/prose').ProseEntryResult>
+      proseMove: (
+        from: import('../shared/prose').ProseRef,
+        toFolder: import('../shared/prose').ProseRef,
+        name: string,
+        order?: string[]
+      ) => Promise<import('../shared/prose').ProseMoveResult>
+      proseTrash: (
+        ref: import('../shared/prose').ProseRef
+      ) => Promise<import('../shared/prose').ProseEntryResult>
       proseTouchRecent: (
         ref: import('../shared/prose').ProseRef
       ) => Promise<import('../shared/prose').ProseState>

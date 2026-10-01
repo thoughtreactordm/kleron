@@ -51,6 +51,18 @@ export interface ProseState {
   error: string | null
 }
 
+/** What the navigator's file operations return (WS27-6). Paths are absolute. */
+export interface ProseEntryResult {
+  state: ProseState
+  /** The created, moved or deleted entry. */
+  path: string
+}
+
+export interface ProseMoveResult extends ProseEntryResult {
+  /** Where the entry was before the move. */
+  from: string
+}
+
 export function proseOrderKey(rootId: string, folderRelPath: string): string {
   return `${rootId}:${folderRelPath}`
 }
@@ -82,6 +94,85 @@ export function normalizeProseRelPath(relPath: string): string {
 /** Join a folder's root-relative path with a child name. */
 export function joinProseRelPath(folderRelPath: string, name: string): string {
   return folderRelPath ? `${folderRelPath}/${name}` : name
+}
+
+/** The folder holding `ref`, and its own name within that folder. */
+export function splitProseRef(ref: ProseRef): { folder: ProseRef; name: string } {
+  const i = ref.relPath.lastIndexOf('/')
+  return {
+    folder: { rootId: ref.rootId, relPath: i < 0 ? '' : ref.relPath.slice(0, i) },
+    name: ref.relPath.slice(i + 1)
+  }
+}
+
+/** True when `ref` is `base` itself or lies inside it. */
+export function isProseRefWithin(ref: ProseRef, base: ProseRef): boolean {
+  if (ref.rootId !== base.rootId) return false
+  return (
+    base.relPath === '' ||
+    ref.relPath === base.relPath ||
+    ref.relPath.startsWith(`${base.relPath}/`)
+  )
+}
+
+/**
+ * Check a single file or folder name typed by the user. Returns the trimmed
+ * name, or throws a message that says what to change.
+ */
+export function validateProseEntryName(name: string): string {
+  const trimmed = name.trim()
+  if (!trimmed) throw new Error('The name is empty. Type a name, then press Enter.')
+  if (trimmed === '.' || trimmed === '..') throw new Error(`"${trimmed}" isn't a usable name.`)
+  if (/[/\\]/.test(trimmed)) {
+    throw new Error(`"${trimmed}" contains a slash. Use a plain name; drag the entry to move it.`)
+  }
+  // eslint-disable-next-line no-control-regex
+  if (/[<>:"|?*\u0000-\u001f]/.test(trimmed)) {
+    throw new Error(`"${trimmed}" contains a character that isn't allowed in file names.`)
+  }
+  return trimmed
+}
+
+/** Lowercase, hyphenated slug of a title; `''` when nothing usable is left. */
+export function slugifyProseTitle(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+}
+
+export const PROSE_MARKDOWN_RE = /\.mdx?$/i
+
+/**
+ * File name and `# Title` seed for "New doc". A name typed with a markdown
+ * extension is taken as-is and starts empty; anything else is a title, which
+ * names the file by its slug and seeds the doc's heading.
+ */
+export function proseNewDocName(input: string): { name: string; title: string | null } {
+  const typed = input.trim()
+  if (PROSE_MARKDOWN_RE.test(typed)) return { name: validateProseEntryName(typed), title: null }
+  if (!typed) throw new Error('The title is empty. Type a title, then press Enter.')
+  const slug = slugifyProseTitle(typed)
+  return { name: `${slug || 'untitled'}.md`, title: typed }
+}
+
+/**
+ * Place `name` in a folder's display order, before or after `anchor`. The
+ * order is the full list as shown, so the result pins every sibling's place.
+ */
+export function placeInProseOrder(
+  shown: readonly string[],
+  name: string,
+  anchor: string,
+  position: 'before' | 'after'
+): string[] {
+  const rest = shown.filter((n) => n !== name)
+  const at = rest.indexOf(anchor)
+  if (at < 0) return [...rest, name]
+  rest.splice(position === 'before' ? at : at + 1, 0, name)
+  return rest
 }
 
 /**
@@ -328,6 +419,74 @@ export function setProseOrder(
   return { ...config, order }
 }
 
+/** Where `ref` ends up when `from` is renamed or moved to `to`; null when it isn't affected. */
+export function relocateProseRef(ref: ProseRef, from: ProseRef, to: ProseRef): ProseRef | null {
+  if (!isProseRefWithin(ref, from)) return null
+  return { rootId: to.rootId, relPath: to.relPath + ref.relPath.slice(from.relPath.length) }
+}
+
+/**
+ * Follow a rename or move of `from` to `to` (D12): pins, favorites and the
+ * order maps of moved folders point at the new place. A rename inside one
+ * folder keeps the entry's slot in that folder's order; a move drops it from
+ * the old folder's order, and the caller places it in the new one.
+ */
+export function moveProseRefs(config: ProseConfig, from: ProseRef, to: ProseRef): ProseConfig {
+  const follow = <T extends ProseRef>(ref: T): T => {
+    const moved = relocateProseRef(ref, from, to)
+    return moved ? { ...ref, ...moved } : ref
+  }
+  const oldKey = proseOrderKey(from.rootId, from.relPath)
+  const newKey = proseOrderKey(to.rootId, to.relPath)
+  const order: Record<string, string[]> = {}
+  for (const [key, names] of Object.entries(config.order)) {
+    const moved = key === oldKey || key.startsWith(`${oldKey}/`)
+    order[moved ? newKey + key.slice(oldKey.length) : key] = names
+  }
+
+  const src = splitProseRef(from)
+  const dst = splitProseRef(to)
+  const srcKey = proseOrderKey(src.folder.rootId, src.folder.relPath)
+  const siblings = order[srcKey]
+  if (siblings) {
+    const sameFolder = sameProseRef(src.folder, dst.folder)
+    const next = sameFolder
+      ? siblings.map((n) => (n === src.name ? dst.name : n))
+      : siblings.filter((n) => n !== src.name)
+    if (next.length > 0) order[srcKey] = [...new Set(next)]
+    else delete order[srcKey]
+  }
+
+  return {
+    ...config,
+    pins: config.pins.map(follow),
+    favorites: config.favorites.map(follow),
+    order
+  }
+}
+
+/** Drop pins, favorites and order entries at or under a deleted path. */
+export function forgetProseRef(config: ProseConfig, ref: ProseRef): ProseConfig {
+  const key = proseOrderKey(ref.rootId, ref.relPath)
+  const order: Record<string, string[]> = {}
+  for (const [k, names] of Object.entries(config.order)) {
+    if (k !== key && !k.startsWith(`${key}/`)) order[k] = names
+  }
+  const { folder, name } = splitProseRef(ref)
+  const parentKey = proseOrderKey(folder.rootId, folder.relPath)
+  if (order[parentKey]) {
+    const kept = order[parentKey].filter((n) => n !== name)
+    if (kept.length > 0) order[parentKey] = kept
+    else delete order[parentKey]
+  }
+  return {
+    ...config,
+    pins: config.pins.filter((p) => !isProseRefWithin(p, ref)),
+    favorites: config.favorites.filter((f) => !isProseRefWithin(f, ref)),
+    order
+  }
+}
+
 /** Move `ref` to the front of a Recent list, de-duplicated and capped. */
 export function pushProseRecent(
   recent: readonly ProseRef[],
@@ -336,4 +495,150 @@ export function pushProseRecent(
 ): ProseRef[] {
   const entry = { rootId: ref.rootId, relPath: ref.relPath }
   return [entry, ...recent.filter((r) => !sameProseRef(r, ref))].slice(0, limit)
+}
+
+// ── Relative links on move ────────────────────────────────────────────────────
+// Moving a doc rewrites only its own relative links (images, `./other.md`) so
+// they keep pointing at the same files. Inbound links from other docs are left
+// alone (spec: backlog wikilinks card). Paths here are absolute and use `/`.
+
+/** Resolve `.` and `..` segments of an absolute `/` path. */
+function normalizeAbs(p: string): string {
+  const out: string[] = []
+  for (const seg of p.split('/')) {
+    if (seg === '.' || (seg === '' && out.length > 0)) continue
+    if (seg === '..') {
+      if (out.length > 1) out.pop()
+    } else out.push(seg)
+  }
+  return out.join('/') || '/'
+}
+
+function dirOf(p: string): string {
+  const i = p.lastIndexOf('/')
+  return i <= 0 ? '/' : p.slice(0, i)
+}
+
+function relativeAbs(fromDir: string, to: string): string {
+  const a = fromDir.split('/').filter(Boolean)
+  const b = to.split('/').filter(Boolean)
+  let i = 0
+  while (i < a.length && i < b.length && a[i] === b[i]) i++
+  const rel = [...a.slice(i).map(() => '..'), ...b.slice(i)].join('/')
+  return rel || '.'
+}
+
+/** Old and new absolute paths of whatever moved: the doc itself, or a folder holding it. */
+export interface ProseMove {
+  from: string
+  to: string
+}
+
+/** Where a link target ends up after `move`; unchanged when it wasn't moved. */
+function followMove(target: string, move: ProseMove): string {
+  if (target === move.from) return move.to
+  return target.startsWith(`${move.from}/`) ? move.to + target.slice(move.from.length) : target
+}
+
+const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i
+
+/**
+ * Rewrite one link destination for a doc moving from `docFrom` to `docTo`.
+ * `html` destinations sit in quotes, so they never need `<…>`.
+ */
+function rewriteDest(
+  dest: string,
+  docFrom: string,
+  docTo: string,
+  move: ProseMove,
+  html: boolean
+): string {
+  const bracketed = !html && dest.startsWith('<') && dest.endsWith('>')
+  const raw = bracketed ? dest.slice(1, -1) : dest
+  if (!raw || SCHEME_RE.test(raw) || /^[/#?~]/.test(raw)) return dest
+
+  const cut = raw.search(/[?#]/)
+  const pathPart = cut < 0 ? raw : raw.slice(0, cut)
+  const suffix = cut < 0 ? '' : raw.slice(cut)
+  if (!pathPart) return dest
+  let decoded = pathPart
+  try {
+    decoded = decodeURI(pathPart)
+  } catch {
+    // Malformed escapes: treat the text literally.
+  }
+
+  const before = normalizeAbs(`${dirOf(docFrom)}/${decoded}`)
+  const target = followMove(before, move)
+  if (target === before && dirOf(docFrom) === dirOf(docTo)) return dest
+  let next = relativeAbs(dirOf(docTo), target)
+  if (pathPart.startsWith('./') && !next.startsWith('../')) next = `./${next}`
+  if (next === decoded) return dest
+
+  if (decoded !== pathPart) next = encodeURI(next)
+  const out = next + suffix
+  if (bracketed || (!html && /\s/.test(out))) return `<${out}>`
+  return out
+}
+
+const INLINE_LINK_RE = /(\]\(\s*)(<[^>\n]*>|[^\s)]+)/g
+const REF_DEF_RE = /^(\s{0,3}\[[^\]\n]+\]:\s*)(<[^>\n]*>|\S+)/
+const HTML_ATTR_RE = /(\b(?:src|href)\s*=\s*)(["'])([^"'\n]*)\2/gi
+const CODE_SPAN_RE = /(`+)[\s\S]*?\1/g
+const FENCE_RE = /^\s{0,3}(`{3,}|~{3,})/
+
+/**
+ * Rewrite a doc's relative links after a move so they still reach their
+ * targets: links into whatever moved alongside it (`move`) follow it, links
+ * to anything else are re-based on the doc's new folder. Code blocks and code
+ * spans are untouched. Returns the input unchanged when nothing needs to move.
+ */
+export function rewriteProseLinks(
+  markdown: string,
+  docFrom: string,
+  docTo: string,
+  move: ProseMove
+): string {
+  const rewrite = (text: string): string =>
+    text
+      .replace(
+        INLINE_LINK_RE,
+        (_m, lead: string, dest: string) => lead + rewriteDest(dest, docFrom, docTo, move, false)
+      )
+      .replace(
+        HTML_ATTR_RE,
+        (_m, lead: string, quote: string, dest: string) =>
+          lead + quote + rewriteDest(dest, docFrom, docTo, move, true) + quote
+      )
+  const outsideCode = (line: string): string => {
+    let out = ''
+    let last = 0
+    for (const span of line.matchAll(CODE_SPAN_RE)) {
+      out += rewrite(line.slice(last, span.index)) + span[0]
+      last = span.index! + span[0].length
+    }
+    return out + rewrite(line.slice(last))
+  }
+
+  let fence: string | null = null
+  return markdown
+    .split('\n')
+    .map((line) => {
+      const opener = FENCE_RE.exec(line)?.[1]
+      if (fence) {
+        if (opener && opener[0] === fence[0] && opener.length >= fence.length) fence = null
+        return line
+      }
+      if (opener) {
+        fence = opener
+        return line
+      }
+      const def = REF_DEF_RE.exec(line)
+      if (def) {
+        const dest = rewriteDest(def[2], docFrom, docTo, move, false)
+        return def[1] + dest + outsideCode(line.slice(def[0].length))
+      }
+      return outsideCode(line)
+    })
+    .join('\n')
 }
