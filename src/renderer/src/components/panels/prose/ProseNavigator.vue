@@ -105,12 +105,16 @@
           <UContextMenu
             v-else
             :items="pinMenu(view)"
+            :content="{ onCloseAutoFocus: keepEditFocus }"
           >
             <span class="text-sm font-medium text-default">{{ view.label }}</span>
           </UContextMenu>
         </template>
         <template #actions>
-          <UDropdownMenu :items="pinMenu(view)">
+          <UDropdownMenu
+            :items="pinMenu(view)"
+            :content="{ onCloseAutoFocus: keepEditFocus }"
+          >
             <UButton
               icon="i-lucide-ellipsis"
               size="xs"
@@ -857,6 +861,11 @@ function treeMenu(item: ProseNavItem): ContextMenuItem[][] {
 
 const renamingPinId = ref<string | null>(null)
 const renameDraft = ref('')
+
+/** A menu action opened an inline input: don't let the closing menu take focus back from it. */
+function keepEditFocus(e: Event): void {
+  if (editing.value || renamingPinId.value) e.preventDefault()
+}
 
 function pinMenu(view: PinView): ContextMenuItem[][] {
   const folder = view.path

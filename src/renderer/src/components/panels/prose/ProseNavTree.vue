@@ -1,5 +1,8 @@
 <template>
-  <UContextMenu :items="menuItems">
+  <UContextMenu
+    :items="menuItems"
+    :content="{ onCloseAutoFocus }"
+  >
     <div
       @contextmenu.capture="onContextMenu"
       @dragover="onDragOver"
@@ -138,6 +141,13 @@ function rowOf(e: Event): { row: HTMLElement; item: ProseNavItem } | null {
 
 function onContextMenu(e: MouseEvent): void {
   target.value = rowOf(e)?.item ?? null
+}
+
+// Reka hands focus back to the right-clicked row once the menu has animated
+// shut, which is after an inline name input (Rename, New Doc) has focused
+// itself. Its blur then commits and closes it. Leave focus where the action put it.
+function onCloseAutoFocus(e: Event): void {
+  if (props.editingKey) e.preventDefault()
 }
 
 // ── Drag and drop (WS27-6) ──────────────────────────────────────────────────
