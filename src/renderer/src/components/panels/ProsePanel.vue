@@ -1,6 +1,9 @@
 <template>
   <DockviewProviders>
-    <div class="size-full overflow-hidden flex flex-col">
+    <div
+      class="size-full overflow-hidden flex flex-col"
+      @keydown="onKeydown"
+    >
       <USplitter
         ref="splitterRef"
         :key="splitterKey"
@@ -88,41 +91,81 @@
               </template>
             </DocTabBar>
 
-            <!-- Every tab's editor stays mounted so undo history and scroll survive a switch -->
+            <!-- Every tab's editor stays mounted so undo history and scroll survive a tab switch (a mode switch remounts) -->
             <div
               v-for="tab in proseStore.tabs"
               v-show="tab.id === proseStore.activeTabId"
               :key="tab.id"
-              class="relative flex-1 min-h-0"
+              class="relative flex-1 min-h-0 flex flex-col"
             >
-              <UContextMenu
-                :items="getProseContextItems(tab)"
-                class="absolute inset-0 w-full h-full flex flex-col relative"
+              <UTooltip
+                v-if="tab.filepath"
+                :text="tab.filepath"
               >
+                <div
+                  class="flex items-center gap-1.5 px-3 py-1 border-b border-default text-xs text-dimmed truncate shrink-0"
+                >
+                  <UIcon
+                    name="i-lucide-file-text"
+                    class="size-3 shrink-0"
+                  />
+                  <span class="truncate">{{ tab.filepath }}</span>
+                </div>
+              </UTooltip>
+
+              <template v-if="tab.mode === 'source'">
+                <ProseToolbar
+                  :tab="tab"
+                  @save="saveTab(tab.id)"
+                />
+                <UAlert
+                  v-if="tab.fidelity.kind === 'loss'"
+                  color="warning"
+                  variant="subtle"
+                  icon="i-lucide-triangle-alert"
+                  orientation="horizontal"
+                  title="Opened as markdown source"
+                  :description="`The visual editor would drop or rewrite: ${tab.fidelity.lost.join(', ')}. Editing here keeps the file exactly as written.`"
+                  :actions="[
+                    {
+                      label: 'Edit in WYSIWYG anyway',
+                      color: 'warning',
+                      variant: 'outline',
+                      size: 'xs',
+                      onClick: () => proseStore.setMode(tab.id, 'wysiwyg', true)
+                    }
+                  ]"
+                  class="rounded-none shrink-0"
+                />
+                <MarkdownEditor
+                  class="flex-1 min-h-0"
+                  :model-value="tab.content"
+                  @update:model-value="(v: string) => proseStore.updateContent(tab.id, v)"
+                  @save="saveTab(tab.id)"
+                />
+              </template>
+
+              <UContextMenu
+                v-else
+                :items="getProseContextItems(tab)"
+                class="flex-1 min-h-0 w-full flex flex-col relative"
+              >
+                <!-- Fed the guard's serialization, which only changes when the guard re-runs, so edits never reload the editor -->
                 <UEditor
                   v-slot="{ editor }"
-                  :model-value="tab.content"
+                  :model-value="tab.wysiwygBody"
                   content-type="markdown"
+                  :markdown="PROSE_MARKDOWN_OPTIONS"
                   placeholder="Write… (type / for commands, : for emoji)"
                   class="flex-1 min-h-0 flex flex-col"
                   :ui="{ content: 'overflow-y-auto' }"
-                  @update:model-value="(v: string) => proseStore.updateContent(tab.id, v)"
+                  @update:model-value="(v: string) => proseStore.updateFromWysiwyg(tab.id, v)"
                 >
-                  <ProseToolbar :editor="editor" />
-                  <UTooltip
-                    v-if="tab.filepath"
-                    :text="tab.filepath"
-                  >
-                    <div
-                      class="flex items-center gap-1.5 px-3 py-1 border-b border-default text-xs text-dimmed truncate shrink-0"
-                    >
-                      <UIcon
-                        name="i-lucide-file-text"
-                        class="size-3 shrink-0"
-                      />
-                      <span class="truncate">{{ tab.filepath }}</span>
-                    </div>
-                  </UTooltip>
+                  <ProseToolbar
+                    :tab="tab"
+                    :editor="editor"
+                    @save="saveTab(tab.id)"
+                  />
                   <UEditorDragHandle :editor="editor" />
                   <UEditorSuggestionMenu
                     :editor="editor"
@@ -199,7 +242,13 @@ import type { SplitterItem } from '@nuxt/ui'
 import type { Editor } from '@tiptap/core'
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import ProseToolbar from './prose/ProseToolbar.vue'
+import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
 import { useProseStore } from '@renderer/stores/prose'
+import { useProseFiles } from '@renderer/composables/useProseFiles'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
+import { notifyError } from '@renderer/utils/notifyError'
+import { PROSE_MARKDOWN_OPTIONS } from '@renderer/utils/proseFidelity'
 import { useEditorMenuItems } from '@renderer/composables/useEditorMenuItems'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
@@ -216,6 +265,31 @@ const proseStore = useProseStore()
 const contextCardsStore = useContextCardsStore()
 const settingsStore = useSettingsStore()
 const { suggestionItems, emojiItems } = useEditorMenuItems()
+const { saveDoc } = useProseFiles()
+const { resolve } = useShortcuts()
+const toast = useToast()
+
+async function saveTab(id: string): Promise<void> {
+  try {
+    await saveDoc(id)
+    toast.add({ title: 'Saved', color: 'success', icon: 'i-lucide-check' })
+  } catch (err) {
+    notifyError({
+      title: 'Save failed',
+      description: `${err instanceof Error ? err.message : 'Unknown error'}. Check the file is writable, then save again.`
+    })
+  }
+}
+
+// Panel-scoped, like the Wiki's back/forward: the binding only means
+// something while focus is in a Prose doc.
+function onKeydown(e: KeyboardEvent): void {
+  const id = proseStore.activeTabId
+  const key = resolve('prose.toggleSource')
+  if (!id || !key || !matchesNuxtShortcut(e, key)) return
+  e.preventDefault()
+  proseStore.toggleMode(id)
+}
 
 // Three columns: navigator rail · editor · contents rail. Either rail can be
 // turned off in settings, or collapsed by dragging its divider to the edge.

@@ -18,6 +18,20 @@ export interface FrontmatterEntry {
 }
 
 const FRONTMATTER_RE = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/
+/** The whole leading block: delimiters, an empty block, and the blank lines after it. */
+const FRONTMATTER_BLOCK_RE =
+  /^\uFEFF?---\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n[ \t]*)*(?:\r?\n|$)/
+
+/**
+ * Split a document into its raw frontmatter block and the markdown body, so an
+ * editor that doesn't understand frontmatter can work on the body alone.
+ * `frontmatter + body` always reproduces the input exactly.
+ */
+export function splitFrontmatter(raw: string): { frontmatter: string; body: string } {
+  const match = FRONTMATTER_BLOCK_RE.exec(raw)
+  if (!match) return { frontmatter: '', body: raw }
+  return { frontmatter: match[0], body: raw.slice(match[0].length) }
+}
 const KEY_RE = /^([A-Za-z0-9_.$-]+):\s*(.*)$/
 const SEQ_ITEM_RE = /^\s*-\s+(.*)$/
 

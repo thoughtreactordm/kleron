@@ -15,6 +15,7 @@ export type ShortcutAction =
   | 'git.toggle'
   | 'history.toggle'
   | 'prose.toggle'
+  | 'prose.toggleSource'
   | 'editor.toggle'
   | 'editor.goToDefinition'
   | 'editor.findReferences'
@@ -103,6 +104,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'git.toggle': 'ctrl_shift_g',
   'history.toggle': 'ctrl_shift_h',
   'prose.toggle': 'ctrl_shift_m',
+  // Panel-scoped (ProsePanel). Ctrl+E is TipTap's inline code.
+  'prose.toggleSource': 'ctrl_alt_s',
   'editor.toggle': 'ctrl_shift_d',
   // Code navigation — F12 / Shift+F12 are reserved by the DevTools toggle
   // (WindowManager), so these default to conflict-free combos instead.

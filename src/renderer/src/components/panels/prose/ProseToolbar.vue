@@ -1,19 +1,20 @@
 <template>
   <div class="flex items-center gap-2 px-3 py-2 border-b border-default bg-default shrink-0">
-    <UEditorToolbar
-      v-if="editor"
-      :editor="editor!"
-      :items="formattingItems"
-      layout="fixed"
-    />
-    <USeparator
-      orientation="vertical"
-      decorative
-      class="h-6"
-    />
+    <template v-if="editor">
+      <UEditorToolbar
+        :editor="editor"
+        :items="formattingItems"
+        layout="fixed"
+      />
+      <USeparator
+        orientation="vertical"
+        decorative
+        class="h-6"
+      />
+    </template>
     <UTooltip text="Unsaved changes">
       <span
-        v-if="proseStore.activeTab?.isDirty"
+        v-if="tab.isDirty"
         class="size-2 rounded-full bg-warning shrink-0"
       />
     </UTooltip>
@@ -23,26 +24,54 @@
       size="sm"
       variant="soft"
       color="primary"
-      :disabled="!proseStore.activeTab?.isDirty"
-      @click="handleSave"
+      :disabled="!tab.isDirty"
+      @click="emit('save')"
     />
+    <UTooltip
+      text="Toggle source mode"
+      :kbds="toggleKbds"
+    >
+      <UTabs
+        :model-value="tab.mode"
+        :items="MODE_ITEMS"
+        :content="false"
+        variant="pill"
+        size="xs"
+        class="ml-auto"
+        @update:model-value="(v: string | number) => proseStore.setMode(tab.id, v as ProseMode)"
+      />
+    </UTooltip>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { Editor } from '@tiptap/vue-3'
-import type { EditorToolbarItem } from '@nuxt/ui'
+import type { EditorToolbarItem, TabsItem } from '@nuxt/ui'
 import { useProseStore } from '@renderer/stores/prose'
-import { useProseFiles } from '@renderer/composables/useProseFiles'
-import { notifyError } from '@renderer/utils/notifyError'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
+import type { ProseMode, ProseTab } from '@renderer/types'
 
 defineProps<{
-  editor: Editor | undefined
+  tab: ProseTab
+  /** The WYSIWYG editor; absent in source mode. */
+  editor?: Editor
 }>()
 
+const emit = defineEmits<{ save: [] }>()
+
 const proseStore = useProseStore()
-const { saveDoc } = useProseFiles()
-const toast = useToast()
+const { resolve } = useShortcuts()
+
+const MODE_ITEMS: TabsItem[] = [
+  { label: 'WYSIWYG', value: 'wysiwyg', icon: 'i-lucide-pilcrow' },
+  { label: 'Source', value: 'source', icon: 'i-lucide-code-xml' }
+]
+
+const toggleKbds = computed(() => {
+  const binding = resolve('prose.toggleSource')
+  return binding && !binding.includes(' ') ? binding.split('_') : []
+})
 
 const formattingItems: EditorToolbarItem[] = [
   { kind: 'mark', mark: 'bold', icon: 'i-lucide-bold' },
@@ -51,16 +80,4 @@ const formattingItems: EditorToolbarItem[] = [
   { kind: 'heading', level: 1, icon: 'i-lucide-heading-1' },
   { kind: 'bulletList', icon: 'i-lucide-list' }
 ]
-
-async function handleSave(): Promise<void> {
-  try {
-    await saveDoc()
-    toast.add({ title: 'Saved', color: 'success', icon: 'i-lucide-check' })
-  } catch (err) {
-    notifyError({
-      title: 'Save failed',
-      description: `${err instanceof Error ? err.message : 'Unknown error'}. Check the file is writable, then save again.`
-    })
-  }
-}
 </script>

@@ -54,10 +54,11 @@ export function useProseFiles(): {
       filepath = tab.filepath
     }
 
-    const title = extractTitle(tab.content) ?? filename.replace(/\.md$/, '')
+    const content = tab.content
+    const title = extractTitle(content) ?? filename.replace(/\.md$/, '')
 
-    await window.api.fsWriteFile(filepath, tab.content)
-    proseStore.markSaved(tab.id, filename, filepath, title)
+    await window.api.fsWriteFile(filepath, content)
+    proseStore.markSaved(tab.id, filename, filepath, title, content)
   }
 
   async function saveAllDirty(): Promise<void> {

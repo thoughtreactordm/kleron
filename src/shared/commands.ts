@@ -30,6 +30,7 @@ export type CommandCategory =
   | 'Chat'
   | 'Kanban'
   | 'Wiki'
+  | 'Prose'
   | 'Ouro'
   | 'Artifacts'
 
@@ -47,6 +48,7 @@ export const CATEGORY_ORDER: CommandCategory[] = [
   'Chat',
   'Kanban',
   'Wiki',
+  'Prose',
   'Ouro',
   'Artifacts'
 ]
@@ -850,6 +852,19 @@ const WIKI_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Prose command seeds — palette-only (WS27)
+// ---------------------------------------------------------------------------
+
+const PROSE_SEEDS: CommandSeed[] = [
+  {
+    id: 'prose:toggle-source',
+    label: 'Prose: Toggle Source Mode',
+    category: 'Prose',
+    icon: 'i-lucide-code-xml'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Artifact command seeds — palette-only (WS14-3)
 // ---------------------------------------------------------------------------
 
@@ -1085,6 +1100,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...KANBAN_SEEDS,
   ...OURO_SEEDS,
   ...WIKI_SEEDS,
+  ...PROSE_SEEDS,
   ...ARTIFACT_SEEDS,
   ...SETTINGS_SEEDS,
   ...APPEARANCE_SEEDS,
@@ -1131,6 +1147,8 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Wiki
   'wiki:back': 'wiki.back',
   'wiki:forward': 'wiki.forward',
+  // Prose
+  'prose:toggle-source': 'prose.toggleSource',
   // Artifacts
   'artifact:open-latest': 'artifacts.openLatest',
   'artifact:refine': 'artifacts.refine',

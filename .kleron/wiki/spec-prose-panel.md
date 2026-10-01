@@ -107,6 +107,20 @@ Recent docs live in local app state (per project) and never land in `prose.json`
 3. If they differ in content (not just style), open in **source mode** with a banner naming what would be lost (e.g. "HTML block", "footnote", "table alignment"). The user can force WYSIWYG, which accepts the loss.
 4. The house style (e.g. `-` bullets, `*` emphasis, ATX headings, fenced code) is documented here and applied consistently, so Prose-authored files never churn.
 
+**As built (WS27-4).** `src/renderer/src/utils/proseFidelity.ts`:
+
+- The round-trip runs headlessly through TipTap's `MarkdownManager`, using the same markdown-relevant extensions as the panel's `UEditor` (StarterKit, Image, Mention) and the same `PROSE_MARKDOWN_OPTIONS`.
+- "Same content" is judged by rendering both sides with markdown-it (`html`, `linkify`) and comparing the HTML. The comparison ignores paragraph wrapping and whitespace at block tags, so loose and tight lists and autolinked URLs count as style.
+- A construct scan of the original names the losses for the banner: HTML block, inline HTML, table, task list, footnote, reference link. Anything else that changes the render shows as "formatting the editor can't represent".
+- Frontmatter is split off before the check (`splitFrontmatter` in `utils/frontmatter.ts`) and re-attached verbatim on every WYSIWYG edit.
+- There is no separate `pristine` flag. A tab's `isDirty` is "content differs from `savedContent`". WYSIWYG is fed the guard's serialization (`wysiwygBody`), and any editor output that still normalizes to it maps back to the exact original text (`wysiwygFrom`). Load-time echoes (TipTap's trailing paragraph) and undoing back to the start therefore leave the tab clean and byte-identical.
+- Source mode is the shared CodeMirror `MarkdownEditor` over the whole file. Returning to WYSIWYG re-runs the guard and stays in source if content would be lost, unless the banner's **Edit in WYSIWYG anyway** is used.
+- Command: palette entry **Prose: Toggle Source Mode** (`prose:toggle-source`). Shortcut: `prose.toggleSource`, default Ctrl+Alt+S, panel-scoped. Ctrl+E is TipTap's inline code.
+
+**House style** (what Prose writes, pinned by tests in `proseFidelity.spec.ts`): `-` bullets, `*` emphasis, `**` strong, ATX `#` headings, fenced code, `---` rules, two-space list indentation, one blank line between blocks.
+
+**Coverage note.** Across this repo's own markdown at the time of building, about 54% of files open in source mode. Almost all of them hit task lists (154) or tables (89), because the Prose `UEditor` has no TaskList or Table extension. Adding those (WS27-17 covers tables) is the biggest lever for WYSIWYG coverage.
+
 ## Live reload and conflicts (D15)
 
 - Watch every open file plus the pinned folder trees (main-process watcher; reuse existing fs-watch plumbing).

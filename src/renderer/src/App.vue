@@ -112,6 +112,7 @@ import { useOuroCommands } from '@renderer/composables/useOuroCommands'
 import { getActiveOuroCheckpoint } from '@renderer/composables/useOuroCheckpoint'
 import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
+import { useProseCommands } from '@renderer/composables/useProseCommands'
 import { useWikiOpenHandlers } from '@renderer/composables/useWikiOpenHandlers'
 import { useArtifactCommands } from '@renderer/composables/useArtifactCommands'
 import { useArtifactOpenHandlers } from '@renderer/composables/useArtifactOpenHandlers'
@@ -454,6 +455,7 @@ onMounted(async () => {
     useOuroCommands()
     useOnboardingCommands()
     useWikiCommands()
+    useProseCommands()
     useWikiOpenHandlers()
     useArtifactCommands()
     useArtifactOpenHandlers()

@@ -8,43 +8,64 @@ import {
   type ProseRef,
   type ProseState
 } from '@shared/prose'
-import type { MarkdownDoc } from '../types'
+import type { MarkdownDoc, ProseMode, ProseTab } from '../types'
+import { checkFidelity, normalizeMarkdown } from '../utils/proseFidelity'
+import { splitFrontmatter } from '../utils/frontmatter'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { notifyError } from '../utils/notifyError'
 import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
 
+/** Run the fidelity guard over `content` and record the result on `tab`. */
+function guard(tab: ProseTab): void {
+  tab.fidelity = checkFidelity(tab.content)
+  tab.wysiwygFrom = tab.content
+  tab.wysiwygBody = tab.fidelity.serializedBody
+}
+
+/** A tab for `doc`, opening in source mode when WYSIWYG would lose content. */
+function toProseTab(doc: MarkdownDoc): ProseTab {
+  const fidelity = checkFidelity(doc.content)
+  return {
+    ...doc,
+    savedContent: doc.content,
+    mode: fidelity.kind === 'loss' ? 'source' : 'wysiwyg',
+    fidelity,
+    wysiwygFrom: doc.content,
+    wysiwygBody: fidelity.serializedBody
+  }
+}
+
 export const useProseStore = defineStore('prose', () => {
-  const tabs = ref<MarkdownDoc[]>([])
+  const tabs = ref<ProseTab[]>([])
   const activeTabId = ref<string | null>(null)
 
-  const activeTab = computed<MarkdownDoc | null>(() => {
+  const activeTab = computed<ProseTab | null>(() => {
     if (!activeTabId.value) return null
     return tabs.value.find((t) => t.id === activeTabId.value) ?? null
   })
 
   const hasDirtyTabs = computed(() => tabs.value.some((t) => t.isDirty))
 
-  function getTab(id: string): MarkdownDoc | null {
+  function getTab(id: string): ProseTab | null {
     return tabs.value.find((t) => t.id === id) ?? null
   }
 
-  function findByPath(filepath: string): MarkdownDoc | null {
+  function findByPath(filepath: string): ProseTab | null {
     return tabs.value.find((t) => t.filepath === filepath) ?? null
   }
 
   function newDoc(): void {
-    const id = crypto.randomUUID()
-    const doc: MarkdownDoc = {
-      id,
+    const tab = toProseTab({
+      id: crypto.randomUUID(),
       filename: '',
       filepath: '',
       title: 'Untitled',
       isDirty: false,
       content: ''
-    }
-    tabs.value.push(doc)
-    activeTabId.value = id
+    })
+    tabs.value.push(tab)
+    activeTabId.value = tab.id
   }
 
   function openTab(doc: MarkdownDoc): void {
@@ -55,7 +76,7 @@ export const useProseStore = defineStore('prose', () => {
         return
       }
     }
-    tabs.value.push(doc)
+    tabs.value.push(toProseTab(doc))
     activeTabId.value = doc.id
   }
 
@@ -65,20 +86,65 @@ export const useProseStore = defineStore('prose', () => {
     }
   }
 
+  /** Whole-file text from source mode. Dirty means "differs from disk". */
   function updateContent(id: string, content: string): void {
-    const tab = tabs.value.find((t) => t.id === id)
+    const tab = getTab(id)
     if (!tab) return
     tab.content = content
-    tab.isDirty = true
+    tab.isDirty = content !== tab.savedContent
   }
 
-  function markSaved(id: string, filename: string, filepath: string, title: string): void {
-    const tab = tabs.value.find((t) => t.id === id)
+  /**
+   * Body markdown from WYSIWYG. TipTap emits on load-time normalization too
+   * (e.g. a trailing paragraph), so output that still serializes to the loaded
+   * body is not an edit: the tab keeps its exact text and the file is never
+   * rewritten just for being opened.
+   */
+  function updateFromWysiwyg(id: string, body: string): void {
+    const tab = getTab(id)
+    if (!tab) return
+    const unchanged = normalizeMarkdown(body) === normalizeMarkdown(tab.wysiwygBody)
+    updateContent(
+      id,
+      unchanged ? tab.wysiwygFrom : splitFrontmatter(tab.content).frontmatter + body
+    )
+  }
+
+  /**
+   * Switch a tab between WYSIWYG and source. Returning to WYSIWYG re-runs the
+   * guard on the current text and stays in source when content would be lost,
+   * unless `force` accepts the loss.
+   */
+  function setMode(id: string, mode: ProseMode, force = false): void {
+    const tab = getTab(id)
+    if (!tab || tab.mode === mode) return
+    if (mode === 'wysiwyg') {
+      if (tab.content !== tab.wysiwygFrom) guard(tab)
+      if (tab.fidelity.kind === 'loss' && !force) return
+    }
+    tab.mode = mode
+  }
+
+  function toggleMode(id: string): void {
+    const tab = getTab(id)
+    if (tab) setMode(id, tab.mode === 'wysiwyg' ? 'source' : 'wysiwyg')
+  }
+
+  /** Record a completed write of `content`, which may predate later edits. */
+  function markSaved(
+    id: string,
+    filename: string,
+    filepath: string,
+    title: string,
+    content: string
+  ): void {
+    const tab = getTab(id)
     if (!tab) return
     tab.filename = filename
     tab.filepath = filepath
     tab.title = title
-    tab.isDirty = false
+    tab.savedContent = content
+    tab.isDirty = tab.content !== content
   }
 
   function closeTab(id: string): void {
@@ -224,6 +290,9 @@ export const useProseStore = defineStore('prose', () => {
     openTab,
     setActive,
     updateContent,
+    updateFromWysiwyg,
+    setMode,
+    toggleMode,
     markSaved,
     closeTab,
     clearAll,
