@@ -47,10 +47,20 @@
     </template>
 
     <template
-      v-if="newLabel"
+      v-if="$slots.leading"
+      #list-leading
+    >
+      <slot name="leading" />
+    </template>
+
+    <template
+      v-if="newLabel || $slots.trailing"
       #list-trailing
     >
-      <UTooltip :text="newLabel">
+      <UTooltip
+        v-if="newLabel"
+        :text="newLabel"
+      >
         <UButton
           icon="i-lucide-file-plus"
           size="xs"
@@ -61,6 +71,13 @@
           @click="emit('new')"
         />
       </UTooltip>
+      <!-- Pinned to the strip's right edge, after the tabs and the new button -->
+      <div
+        v-if="$slots.trailing"
+        class="ms-auto flex items-center self-center"
+      >
+        <slot name="trailing" />
+      </div>
     </template>
   </UTabs>
 </template>

@@ -2,6 +2,7 @@
   <DockviewProviders>
     <div class="size-full overflow-hidden flex flex-col">
       <USplitter
+        ref="splitterRef"
         :key="splitterKey"
         :items="splitterItems"
         :auto-save-id="splitterKey"
@@ -36,10 +37,8 @@
         </template>
 
         <template #editor>
-          <div
-            v-if="proseStore.tabs.length > 0"
-            class="flex flex-col h-full min-h-0"
-          >
+          <div class="flex flex-col h-full min-h-0">
+            <!-- Shown even with no docs open, so the rail toggles stay reachable -->
             <DocTabBar
               :tabs="docTabs"
               :active-tab-id="proseStore.activeTabId"
@@ -47,7 +46,47 @@
               @select="onTabSelect"
               @close="onCloseTab"
               @new="proseStore.newDoc()"
-            />
+            >
+              <template
+                v-if="showNavigator"
+                #leading
+              >
+                <UTooltip :text="railLabel('navigator')">
+                  <UButton
+                    :icon="
+                      railCollapsed('navigator')
+                        ? 'i-lucide-panel-left-open'
+                        : 'i-lucide-panel-left-close'
+                    "
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    class="self-center mr-0.5"
+                    :aria-label="railLabel('navigator')"
+                    @click="toggleRail('navigator')"
+                  />
+                </UTooltip>
+              </template>
+              <template
+                v-if="showToc"
+                #trailing
+              >
+                <UTooltip :text="railLabel('toc')">
+                  <UButton
+                    :icon="
+                      railCollapsed('toc')
+                        ? 'i-lucide-panel-right-open'
+                        : 'i-lucide-panel-right-close'
+                    "
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :aria-label="railLabel('toc')"
+                    @click="toggleRail('toc')"
+                  />
+                </UTooltip>
+              </template>
+            </DocTabBar>
 
             <!-- Every tab's editor stays mounted so undo history and scroll survive a switch -->
             <div
@@ -117,13 +156,13 @@
                 </UEditor>
               </UContextMenu>
             </div>
-          </div>
 
-          <PanelEmpty
-            v-else
-            icon="i-lucide-feather"
-            title="Open a markdown file from the file explorer"
-          />
+            <PanelEmpty
+              v-if="proseStore.tabs.length === 0"
+              icon="i-lucide-feather"
+              title="Open a markdown file from the file explorer"
+            />
+          </div>
         </template>
       </USplitter>
 
@@ -223,6 +262,37 @@ const splitterItems = computed<SplitterItem[]>(() => [
       ]
     : [])
 ])
+// Header buttons collapse/expand a rail in place, the same as dragging its
+// divider to the edge — which works but is a hard target and isn't discoverable.
+type RailId = 'navigator' | 'toc'
+interface RailPanel {
+  isCollapsed: boolean
+  collapse: () => void
+  expand: () => void
+}
+const splitterRef = ref<{ panelsRef: RailPanel[] } | null>(null)
+
+function railPanel(id: RailId): RailPanel | undefined {
+  const index = splitterItems.value.findIndex((item) => item.id === id)
+  return index < 0 ? undefined : splitterRef.value?.panelsRef[index]
+}
+
+function railCollapsed(id: RailId): boolean {
+  return railPanel(id)?.isCollapsed ?? false
+}
+
+function railLabel(id: RailId): string {
+  const name = id === 'navigator' ? 'navigator' : 'contents'
+  return `${railCollapsed(id) ? 'Show' : 'Hide'} ${name}`
+}
+
+function toggleRail(id: RailId): void {
+  const panel = railPanel(id)
+  if (!panel) return
+  if (panel.isCollapsed) panel.expand()
+  else panel.collapse()
+}
+
 // Saved sizes are keyed by which rails are shown, so turning a rail off and
 // on again restores the widths that layout last had.
 const splitterKey = computed(
