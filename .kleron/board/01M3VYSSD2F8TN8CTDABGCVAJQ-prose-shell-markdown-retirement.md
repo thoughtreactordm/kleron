@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYSSD2F8TN8CTDABGCVAJQ
 title: Prose shell + Markdown retirement
-status: todo
+status: in-progress
 priority: high
 labels:
   - renderer
@@ -10,9 +10,9 @@ labels:
 workstream: WS27
 workstreamId: WS27-1
 effort: high
-order: 46
+order: 3
 created: '2026-10-01T14:44:52.767Z'
-updated: '2026-10-01T14:44:52.767Z'
+updated: '2026-10-01T14:54:59.978Z'
 ---
 **Agent:** _tbd_ (effort: high) · Rename the Markdown panel to Prose, remove Kick Off/Remote, and lay out the three-column shell. Spec: [[spec-prose-panel]] (D1, D2, D17, Layout).
 
