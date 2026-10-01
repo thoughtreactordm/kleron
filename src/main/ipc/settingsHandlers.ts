@@ -31,10 +31,21 @@ export function registerSettingsHandlers(getWindow: () => BrowserWindow | null):
     settingsService.reset(key)
   })
 
+  ipcMain.handle('settings:getOverrideKeys', () => settingsService.getOverrideKeys())
+
+  ipcMain.handle('settings:switchMode', (_event, mode: unknown, resetCustomizations: boolean) => {
+    settingsService.switchMode(mode, resetCustomizations === true)
+  })
+
   // ── Push events → renderer ───────────────────────────────────────────────
 
   settingsService.on('changed', (settings: SettingsSchema) => {
-    broadcast('settings:changed', redactSecrets(settings as unknown as Record<string, unknown>))
+    // Override keys ride along so the renderer can tell customised values from mode defaults.
+    broadcast(
+      'settings:changed',
+      redactSecrets(settings as unknown as Record<string, unknown>),
+      settingsService.getOverrideKeys()
+    )
     // Keep SecretInput's configured flags in sync with settings.json edits.
     broadcast('secrets:changed', getSecretsService().status())
   })

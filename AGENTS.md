@@ -107,6 +107,8 @@ The milestone names above predate the app's version numbers. For what ships in w
 
 **Standing policy (from M2.5 onward):** every milestone ships its own command palette entries, shortcut bindings, and settings keys alongside each feature — not deferred to a polish pass.
 
+**Experience modes (WS24):** every new feature flag and panel ships its `minTier`. In `src/shared/settings/metadata.ts`, give the key a `tier`: `{ min: 'lite' | 'nimble' | 'advanced' }` for booleans, `{ values: { … } }` for per-mode defaults, or `'ungated'` for a sub-setting of an already-gated feature, with a one-line reason comment (`tier: 'ungated' // sub-setting of x.enabled`). Advanced never gets its own values, because it is the base. Record non-obvious calls in the Tier decisions table of the `spec-experience-modes` wiki doc. `__tests__/modes.test.ts` fails on an undeclared `*.enabled`, `panels.enabled.*`, `chat.allow*` or `chat.show*` key.
+
 ## Agent Integrations
 
 - **Claude effort levels**: `low`, `medium`, `high`, `xhigh`, `max`, `ultracode` — `max` and `ultracode` are Claude-only (filtered out for non-Claude brands).

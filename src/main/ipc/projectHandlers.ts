@@ -26,11 +26,14 @@ import {
   setActiveRepo,
   setPmRoot,
   saveWorkspaceAs,
-  openWorkspaceFile
+  openWorkspaceFile,
+  assertWithinWorkspace
 } from '../services/projectState'
+import { initProjectRepo, isGitWorkTree } from '../git/WorktreeService'
 import {
   persistCurrentWorkspace,
-  loadPersistedWorkspace,
+  restorableWorkspace,
+  workspacesEnabled,
   repointPersistedWorkspace
 } from '../services/workspacePersistence'
 import {
@@ -62,6 +65,17 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   ipcMain.handle('project:isClaimed', (_event, projectPath: string) =>
     isClaimedByOther(projectPath)
   )
+
+  // Forced isolation (WS24-12): with FAFO disallowed a chat needs a worktree,
+  // and worktrees need git. The renderer asks on open and offers to initialize.
+  ipcMain.handle('project:gitState', async (_event, dir: string) => ({
+    isRepo: await isGitWorkTree(assertWithinWorkspace(dir))
+  }))
+  ipcMain.handle('project:initGit', async (_event, dir: string) => {
+    const resolved = assertWithinWorkspace(dir)
+    if (await isGitWorkTree(resolved)) return
+    await initProjectRepo(resolved)
+  })
 
   ipcMain.handle('project:setPath', async (_event, pathOrNull: string | null) => {
     if (pathOrNull) {
@@ -116,8 +130,8 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     // (WS19-16) — the renderer's startup openProject routes through here, so this
     // is where reopening the last project rehydrates its added folders. Falls
     // back to the implicit single-folder workspace otherwise.
-    const persisted = pathOrNull ? loadPersistedWorkspace(pathOrNull) : null
-    if (pathOrNull && persisted && persisted.folders.length > 1) {
+    const persisted = pathOrNull ? restorableWorkspace(pathOrNull) : null
+    if (pathOrNull && persisted) {
       restoreWorkspace(pathOrNull, persisted, claimProject)
       // Prune any folders that went missing/contested since the snapshot.
       persistCurrentWorkspace()
@@ -164,6 +178,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   ipcMain.handle('workspace:get', () => getWorkspace())
 
   ipcMain.handle('workspace:addFolder', (_event, folderPath: string) => {
+    if (!workspacesEnabled()) return { ok: false as const, reason: 'disabled' as const }
     if (isClaimedByOther(folderPath)) {
       return { ok: false as const, reason: 'claimed' as const }
     }
@@ -241,12 +256,14 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   })
 
   ipcMain.handle('workspace:saveAs', (_event, filePath: string) => {
+    if (!workspacesEnabled()) return { ok: false }
     const ok = saveWorkspaceAs(filePath)
     if (ok) broadcastWorkspaceChanged()
     return { ok }
   })
 
   ipcMain.handle('workspace:open', (_event, filePath: string) => {
+    if (!workspacesEnabled()) return { ok: false, unavailable: [] }
     // Roots the replaced workspace claimed. openWorkspaceFile atomically claims
     // the new file's folders (contested ones come back `available: false` and
     // are reported in `result.unavailable` — the workspace still opens).

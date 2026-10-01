@@ -9,22 +9,25 @@ import { broadcast } from '../services/windowBroadcast'
 import { settingsService } from '../services/SettingsService'
 import { getWorkspace, getPmRoot, getActiveRepoPath } from '../services/projectState'
 import { createGit } from '../git/gitService'
-import { listWorktrees } from '../git/WorktreeService'
+import { isGitWorkTree, listWorktrees } from '../git/WorktreeService'
 import { KanbanService } from '../services/KanbanService'
-import type { SettingsSchema } from '../../shared/settings'
+import { EXPERIENCE_MODE_COPY, MODE_ORDER, type SettingsSchema } from '../../shared/settings'
 import { BUILT_IN_THEMES, DARK_SURFACES, type DarkSurface } from '../../shared/theme'
 import { slog, textResult, errMessage, declined, gateOr, defineTool } from './core'
-import { gateAlways } from './gate'
+import { gateAlways, modeSelected, preModeSettingsError, PICK_MODE_FIRST } from './gate'
 
 const KLERON_OPEN_PROJECT_CHANNEL = 'kleron:open-project'
 
 // ── General tools: open / create project, change settings ───────────────────
 // Always exposed (gateAlways) — not behind a domain feature toggle — so an agent
 // can help a user open or scaffold a project and tweak safe preferences from
-// chat, which is especially useful in the welcome / onboarding flow.
+// chat, which is especially useful in the welcome / onboarding flow. Before a
+// mode is picked only change_settings (mode only) and workspace_info are
+// exposed; open/create project still refuse in case a stale catalog reaches them.
 
 /** The curated, safe subset of settings keys an agent may change via chat. */
 const SAFE_SETTINGS_KEYS = [
+  'experience.mode',
   'chat.defaultModel',
   'appearance.colorMode',
   'theme.name',
@@ -36,6 +39,12 @@ const SAFE_SETTINGS_KEYS = [
 ] as const
 
 const safeSettingsShape = {
+  'experience.mode': z
+    .enum(MODE_ORDER as [string, ...string[]])
+    .optional()
+    .describe(
+      `Experience mode — how much of Kleron is switched on: ${MODE_ORDER.map((mode) => `"${mode}" (${EXPERIENCE_MODE_COPY[mode].description})`).join('; ')}`
+    ),
   'chat.defaultModel': z
     .string()
     .optional()
@@ -69,12 +78,14 @@ export const openProject = defineTool({
   name: 'kleron_open_project',
   description:
     'Open an existing project folder in Kleron by its absolute path. The path must exist and ' +
-    'be a directory. Non-destructive — no approval required. Returns { path, name, opened }.',
+    'be a directory. Non-destructive — no approval required. Returns { path, name, opened }, plus ' +
+    '{ gitRequired, guidance } when chat there is blocked until the user initializes git.',
   inputSchema: {
     projectPath: z.string().describe('Absolute path to the project folder to open')
   },
   gate: gateAlways,
   async handler({ projectPath }, ctx) {
+    if (!modeSelected()) return textResult(PICK_MODE_FIRST, true)
     let resolved: string
     try {
       resolved = realpathSync(resolve(projectPath))
@@ -87,6 +98,22 @@ export const openProject = defineTool({
     const name = basename(resolved)
     broadcast(KLERON_OPEN_PROJECT_CHANNEL, { path: resolved, name })
     slog('open-project-broadcast', { conversationId: ctx.conversationId, path: resolved })
+    // Forced isolation (WS24-12): with FAFO disallowed, chat in a non-git folder
+    // stays blocked until the user initializes git, which Kleron offers on open.
+    if (settingsService.get('chat.allowFafo') === false && !(await isGitWorkTree(resolved))) {
+      return textResult(
+        JSON.stringify({
+          path: resolved,
+          name,
+          opened: true,
+          gitRequired: true,
+          guidance:
+            'This folder is not a git repository. Chats here run in isolated worktrees, which need git, ' +
+            'so chat stays blocked until the user initializes git. Kleron is asking them now; tell the ' +
+            'user to choose Initialize (or run `git init` and commit). Do not try to work around it.'
+        })
+      )
+    }
     return textResult(JSON.stringify({ path: resolved, name, opened: true }))
   }
 })
@@ -107,6 +134,7 @@ export const createProject = defineTool({
   },
   gate: gateAlways,
   async handler({ name, path: parentPath }, ctx) {
+    if (!modeSelected()) return textResult(PICK_MODE_FIRST, true)
     const folder = name.trim()
     if (!folder) return textResult('A project name is required.', true)
     if (/[/\\]/.test(folder) || folder === '.' || folder === '..') {
@@ -149,7 +177,8 @@ export const changeSettings = defineTool({
   description:
     'Change a curated, safe subset of Kleron settings. Only these keys are accepted — sensitive, ' +
     'credential, and destructive settings cannot be changed through this tool. Pass only the keys ' +
-    `you want to change. Requires user approval. Returns { applied }. Safe keys: ${SAFE_SETTINGS_KEYS.join(', ')}.`,
+    'you want to change. Before an experience mode is picked, experience.mode is the only key ' +
+    `accepted. Requires user approval. Returns { applied }. Safe keys: ${SAFE_SETTINGS_KEYS.join(', ')}.`,
   inputSchema: safeSettingsShape,
   gate: gateAlways,
   async handler(args, ctx) {
@@ -160,6 +189,11 @@ export const changeSettings = defineTool({
     if (changes.length === 0) {
       return textResult('No settings were provided to change.', true)
     }
+    const preModeError = preModeSettingsError(
+      changes.map(([key]) => key),
+      modeSelected()
+    )
+    if (preModeError) return textResult(preModeError, true)
 
     const summary = changes.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')
     const gate = await gateOr(
@@ -180,6 +214,16 @@ export const changeSettings = defineTool({
     } catch (err) {
       // Surface a partial apply honestly: report what landed plus the failure.
       return textResult(JSON.stringify({ applied, error: errMessage(err) }), true)
+    }
+    if ('experience.mode' in applied) {
+      return textResult(
+        JSON.stringify({
+          applied,
+          note:
+            'Kleron now shows the tools for this mode from the next message on. If a tool you ' +
+            'need is still missing, ask the user to start a new chat.'
+        })
+      )
     }
     return textResult(JSON.stringify({ applied }))
   }

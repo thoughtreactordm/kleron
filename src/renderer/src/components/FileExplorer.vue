@@ -14,13 +14,16 @@
           </div>
 
           <div class="flex items-center gap-0.5">
-            <UTooltip text="Add folder to workspace">
+            <UTooltip
+              v-if="workspacesEnabled()"
+              text="Add folder to workspace"
+            >
               <UButton
                 icon="i-lucide-folder-plus"
                 size="xs"
                 variant="ghost"
                 color="neutral"
-                @click="addFolder"
+                @click="addFolderToWorkspace"
               />
             </UTooltip>
 
@@ -72,6 +75,7 @@ import { useInsightsStore } from '@renderer/stores/insights'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
+import { addFolderToWorkspace, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 import type { FileNode } from '@renderer/types'
 import FileTreeRoot from './FileTreeRoot.vue'
 import InsightsPopover from './InsightsPopover.vue'
@@ -83,7 +87,6 @@ const insightsStore = useInsightsStore()
 const settingsStore = useSettingsStore()
 const workspaceStore = useWorkspaceStore()
 const { openFile } = useFileOpen()
-const toast = useToast()
 const isInsightsOpen = ref(false)
 
 const { displayRoots, name: workspaceName } = storeToRefs(workspaceStore)
@@ -113,23 +116,4 @@ onMounted(() => {
   insightsStore.init()
   workspaceStore.init()
 })
-
-async function addFolder(): Promise<void> {
-  const folderPath = await window.api.openFolder()
-  if (!folderPath) return
-  const result = await workspaceStore.addFolder(folderPath)
-  if (result.ok) return
-  const reason =
-    result.reason === 'claimed'
-      ? 'That folder is open in another Kleron window.'
-      : result.reason === 'nested'
-        ? 'That folder overlaps a folder already in the workspace.'
-        : 'That folder is already in the workspace.'
-  toast.add({
-    title: 'Could not add folder',
-    description: reason,
-    color: 'warning',
-    icon: 'i-lucide-folder-x'
-  })
-}
 </script>

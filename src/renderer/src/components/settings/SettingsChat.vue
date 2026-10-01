@@ -90,11 +90,82 @@
     </div>
 
     <div
-      v-show="anyVis('chat.maxConversations', 'chat.messageWindowSize')"
+      v-show="
+        anyVis(
+          'chat.allowFafo',
+          'chat.allowAutoPermission',
+          'chat.showEffortPicker',
+          'chat.effortCeiling'
+        )
+      "
+      class="mt-8"
+    >
+      <p class="type-section-label text-muted mb-4">Guardrails</p>
+      <div class="space-y-6">
+        <UFormField
+          v-show="vis('chat.allowFafo')"
+          :label="label('chat.allowFafo')"
+          description="Offer the FAFO toggle, which runs an agent directly in your checkout on the current branch. Off hides it and runs every chat, card and task kickoff in an isolated worktree."
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="chat.allowFafo" />
+          </template>
+          <USwitch v-model="chatAllowFafo" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.allowAutoPermission')"
+          :label="label('chat.allowAutoPermission')"
+          description="Offer the Auto permission mode, where the agent runs tools without asking. Off leaves Default and Plan, and a saved Auto falls back to Default. Codex and Cursor have no Default mode, so they keep theirs."
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="chat.allowAutoPermission" />
+          </template>
+          <USwitch v-model="chatAllowAutoPermission" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.showEffortPicker')"
+          :label="label('chat.showEffortPicker')"
+          description="Show the reasoning effort picker in the composer. Hidden, chats run at the effort ceiling below (or the agent's default when it is Unlimited)."
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="chat.showEffortPicker" />
+          </template>
+          <USwitch v-model="chatShowEffortPicker" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.effortCeiling')"
+          :label="label('chat.effortCeiling')"
+          description="The highest reasoning effort any chat, card kickoff or task may use. Higher requests run at the ceiling, lowered to the nearest level each agent supports."
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="chat.effortCeiling" />
+          </template>
+          <USelect
+            v-model="chatEffortCeiling"
+            :items="EFFORT_CEILING_ITEMS"
+            value-key="value"
+            class="w-40"
+          />
+        </UFormField>
+      </div>
+    </div>
+
+    <div
+      v-show="anyVis('chat.allowMultipleChats', 'chat.maxConversations', 'chat.messageWindowSize')"
       class="mt-8"
     >
       <p class="type-section-label text-muted mb-4">History</p>
       <div class="space-y-6">
+        <UFormField
+          v-show="vis('chat.allowMultipleChats')"
+          :label="label('chat.allowMultipleChats')"
+          description="Let several chats be open side by side. Off keeps one open chat: picking another conversation swaps it in, and extra chats close (a chat mid-turn closes once its turn ends). Closed chats stay in the sidebar."
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="chat.allowMultipleChats" />
+          </template>
+          <USwitch v-model="chatAllowMultipleChats" />
+        </UFormField>
         <UFormField
           v-show="vis('chat.maxConversations')"
           :label="label('chat.maxConversations')"
@@ -242,11 +313,13 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import type {
   ChatDensityMode,
+  ChatEffortCeiling,
   ChatToolAutoExpandMode,
   LastComposerSelection,
   SettingsSchema
 } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
+import SettingTierBadge from './SettingTierBadge.vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 
 const props = defineProps<{
@@ -256,6 +329,41 @@ const props = defineProps<{
 const { vis, anyVis, label } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
+
+const chatAllowMultipleChats = computed({
+  get: () => settingsStore.get('chat.allowMultipleChats') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.allowMultipleChats', v)
+})
+
+const chatAllowFafo = computed({
+  get: () => settingsStore.get('chat.allowFafo') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.allowFafo', v)
+})
+
+const chatAllowAutoPermission = computed({
+  get: () => settingsStore.get('chat.allowAutoPermission') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.allowAutoPermission', v)
+})
+
+const chatShowEffortPicker = computed({
+  get: () => settingsStore.get('chat.showEffortPicker') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.showEffortPicker', v)
+})
+
+const EFFORT_CEILING_ITEMS: Array<{ label: string; value: ChatEffortCeiling }> = [
+  { label: 'Unlimited', value: 'unlimited' },
+  { label: 'Ultracode', value: 'ultracode' },
+  { label: 'Max', value: 'max' },
+  { label: 'XHigh', value: 'xhigh' },
+  { label: 'High', value: 'high' },
+  { label: 'Medium', value: 'medium' },
+  { label: 'Low', value: 'low' }
+]
+
+const chatEffortCeiling = computed({
+  get: () => settingsStore.get('chat.effortCeiling') as ChatEffortCeiling,
+  set: (v: ChatEffortCeiling) => settingsStore.set('chat.effortCeiling', v)
+})
 
 const chatDefaultModel = computed({
   get: () => settingsStore.get('chat.defaultModel') as string,

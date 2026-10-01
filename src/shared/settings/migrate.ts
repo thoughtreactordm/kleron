@@ -240,6 +240,14 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     }
   }
 
+  // WS24: installs that finished onboarding before experience modes existed
+  // keep today's behaviour — Advanced, which adds no default layer. Only fresh
+  // installs meet the mode gate.
+  if (raw['onboarding.completed'] === true && raw['experience.mode'] === undefined) {
+    raw['experience.mode'] = 'advanced'
+    changed = true
+  }
+
   for (const key of REMOVED_KEYS) {
     if (key in raw) {
       delete raw[key]

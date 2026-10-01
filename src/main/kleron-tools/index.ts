@@ -6,7 +6,7 @@
 import { z } from 'zod'
 import type { ToolResult } from './toolResult'
 import { textResult, errMessage, type KleronToolContext, type KleronTool } from './core'
-import type { KleronToolGateInput } from './gate'
+import { exposesKleronTool, type KleronToolGateInput } from './gate'
 import { nudgeBlocks } from './conversation'
 import {
   previewStatus,
@@ -49,7 +49,7 @@ import { delegate, delegateAwait, delegateStatus, delegateRoute } from './delega
 import { OURO_TOOLS } from './ouroTools'
 
 export type { KleronTool, KleronToolContext } from './core'
-export { kleronToolGateInput, type KleronToolGateInput } from './gate'
+export { kleronToolGateInput, exposesKleronTool, type KleronToolGateInput } from './gate'
 export { clearKleronToolConversation, nudgeBlocks } from './conversation'
 export { revokeAgentPreviewControl } from './preview'
 
@@ -119,7 +119,7 @@ export const KLERON_TOOLS: KleronTool[] = [
 ]
 
 export function gatedKleronToolNames(gateInput: KleronToolGateInput): string[] {
-  return KLERON_TOOLS.filter((tool) => tool.gate(gateInput)).map((tool) => tool.name)
+  return KLERON_TOOLS.filter((tool) => exposesKleronTool(tool, gateInput)).map((tool) => tool.name)
 }
 
 const KLERON_TOOL_BY_NAME = new Map<string, KleronTool>(KLERON_TOOLS.map((t) => [t.name, t]))

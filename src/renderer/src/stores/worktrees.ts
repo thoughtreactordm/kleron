@@ -1,8 +1,12 @@
 import { defineStore } from 'pinia'
 import type { WorktreeInfo, WorktreeStatus } from '../types/worktree'
+import type { WorktreeApplyResult, WorktreeFileChange } from '@shared/worktree'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
+import { useChatStore } from './chat'
+import { useGitStore } from './git'
+import { useTaskBindingsStore } from './taskBindings'
 
 /**
  * electron-store key holding worktree metadata keyed by their OWNING workspace
@@ -18,7 +22,13 @@ type PersistedRecords = Record<string, WorktreeInfo[]>
 
 export const useWorktreesStore = defineStore('worktrees', {
   state: () => ({
-    worktrees: [] as WorktreeInfo[]
+    worktrees: [] as WorktreeInfo[],
+    /**
+     * Last-known changes per worktree id vs where it branched (WS24-13): what
+     * the chat Changes card shows and the leave-chat gate checks. Refreshed on
+     * demand; absent means not yet loaded.
+     */
+    changes: {} as Record<string, WorktreeFileChange[]>
   }),
 
   getters: {
@@ -44,6 +54,26 @@ export const useWorktreesStore = defineStore('worktrees', {
      */
     byConversationId(state): (convId: string) => WorktreeInfo[] {
       return (convId: string) => state.worktrees.filter((w) => w.conversationId === convId)
+    },
+
+    /**
+     * The isolation worktree a chat's changes live in, which Apply stages and
+     * the leave-chat gate guards (WS24-13). Worktrees bound to a kanban card are
+     * excluded: those land through Merge, which drives the card to Done.
+     */
+    forConversation(state): (convId: string) => WorktreeInfo | undefined {
+      return (convId: string) => {
+        const cardBinding = useTaskBindingsStore().bindingForWorktree
+        return state.worktrees.find((w) => w.conversationId === convId && !cardBinding(w.id))
+      }
+    },
+
+    /** Last-known unapplied changes of a chat's worktree; empty when none or unloaded. */
+    changesForConversation(): (convId: string) => WorktreeFileChange[] {
+      return (convId: string) => {
+        const wt = this.forConversation(convId)
+        return (wt && this.changes[wt.id]) || []
+      }
     }
   },
 
@@ -83,6 +113,65 @@ export const useWorktreesStore = defineStore('worktrees', {
     /** Clear all worktrees (e.g. on project close). Does not touch persistence. */
     clearAll(): void {
       this.worktrees = []
+      this.changes = {}
+    },
+
+    /**
+     * Reload a chat worktree's changes. Returns them, or the last-known list
+     * when git can't be read (the caller decides whether that matters).
+     */
+    async refreshChanges(wt: WorktreeInfo): Promise<WorktreeFileChange[]> {
+      try {
+        const { files } = await window.api.worktreeChanges(wt.id, ownerOf(wt))
+        this.changes[wt.id] = files
+        return files
+      } catch (err) {
+        console.error('[worktrees] changes refresh failed:', err)
+        return this.changes[wt.id] ?? []
+      }
+    },
+
+    /** Reload the changes of the worktree a chat runs in; empty when it has none. */
+    async refreshConversationChanges(convId: string): Promise<WorktreeFileChange[]> {
+      const wt = this.forConversation(convId)
+      return wt ? this.refreshChanges(wt) : []
+    },
+
+    /** Reload every chat worktree's changes, e.g. for the sidebar's pending badges. */
+    async refreshAllConversationChanges(): Promise<void> {
+      const chatIds = new Set(this.worktrees.map((w) => w.conversationId).filter(Boolean))
+      await Promise.all(
+        [...chatIds].map((convId) => this.refreshConversationChanges(convId as string))
+      )
+    },
+
+    /**
+     * Stage a chat's worktree changes in its checkout, uncommitted (WS24-11).
+     * On success the worktree is gone and the chat unbound from it. A refusal
+     * (conflict or dirty overlap) leaves everything as it was. Throws on
+     * unexpected failures.
+     */
+    async applyForConversation(convId: string): Promise<WorktreeApplyResult> {
+      const wt = this.forConversation(convId)
+      if (!wt) return { ok: true, files: [] }
+      const result = await window.api.worktreeApplyToIndex(wt.id, ownerOf(wt))
+      if (result.ok) this.forgetConversationWorktree(convId, wt.id)
+      return result
+    },
+
+    /** Throw a chat's worktree changes away: remove the worktree and its branch. */
+    async discardForConversation(convId: string): Promise<void> {
+      const wt = this.forConversation(convId)
+      if (!wt) return
+      await window.api.worktreeDiscardChanges(wt.id, ownerOf(wt))
+      this.forgetConversationWorktree(convId, wt.id)
+    },
+
+    forgetConversationWorktree(convId: string, worktreeId: string): void {
+      delete this.changes[worktreeId]
+      this.remove(worktreeId)
+      useChatStore().unbindChatWorktree(convId)
+      void useGitStore().refresh()
     },
 
     /**
@@ -137,6 +226,8 @@ export const useWorktreesStore = defineStore('worktrees', {
 
       this.worktrees = reconciled
       await window.api.storeSet(WT_STORE_KEY, all).catch(() => {})
+      // Chats kept for later show a pending badge in the sidebar (WS24-13).
+      void this.refreshAllConversationChanges()
     },
 
     /** Read the full project-keyed record map from electron-store. */
@@ -189,6 +280,11 @@ function folderPathList(): string[] {
   if (workspaceStore.folders.length) return workspaceStore.folders.map((f) => f.path)
   const projectPath = useAppStore().currentProject?.path
   return projectPath ? [projectPath] : []
+}
+
+/** The workspace folder a worktree was cut from, for the main-side lookups. */
+function ownerOf(wt: WorktreeInfo): string | undefined {
+  return ownerFolder(wt.path, folderPathList())
 }
 
 /** The longest folder-path prefix that owns `wtPath`. */

@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import type { DockviewApi, SerializedDockview } from 'dockview-core'
 import { setupHarness } from './_harness'
 import { useChatStore } from '../chat'
+import { useSettingsStore } from '../settings'
 import { useLayoutStore, dockviewApi, repairChatPanels, workspaceMode } from '../layout'
 import { chatPanelId } from '@shared/panelId'
 import type { ConversationSummary } from '@shared/chatDb'
@@ -208,6 +210,76 @@ describe('layout — canonical chat panels', () => {
 
     await chat.deleteConversation(convId)
     expect(panel.api.close).toHaveBeenCalled()
+  })
+})
+
+describe('layout — one open chat (WS24-3)', () => {
+  let chat: ReturnType<typeof useChatStore>
+  let settings: ReturnType<typeof useSettingsStore>
+  let layout: ReturnType<typeof useLayoutStore>
+
+  beforeEach(() => {
+    setupHarness()
+    chat = useChatStore()
+    settings = useSettingsStore()
+    layout = useLayoutStore()
+    workspaceMode.value = 'chat'
+    dockviewApi.value = null
+  })
+
+  const ids = (api: DockviewApi): string[] => api.panels.map((p) => p.id)
+
+  it('opens a second chat panel beside the first when multiple chats are allowed', async () => {
+    const { api } = fakeApi([fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' })])
+    dockviewApi.value = api
+
+    await layout.openConversationPanel('conv-b')
+    expect(ids(api)).toEqual([chatPanelId('conv-a'), chatPanelId('conv-b')])
+  })
+
+  it('replaces the open chat instead of adding a second one when off', async () => {
+    settings._data['chat.allowMultipleChats'] = false
+    const { api, removed } = fakeApi([
+      fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' })
+    ])
+    dockviewApi.value = api
+
+    const id = await layout.openConversationPanel('conv-b')
+    expect(id).toBe(chatPanelId('conv-b'))
+    expect(ids(api)).toEqual([chatPanelId('conv-b')])
+    expect(removed).toEqual([chatPanelId('conv-a')])
+  })
+
+  it('still focuses an already-open conversation when off', async () => {
+    settings._data['chat.allowMultipleChats'] = false
+    const { api, added } = fakeApi([fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' })])
+    dockviewApi.value = api
+
+    await layout.openConversationPanel('conv-a')
+    expect(added).toEqual([])
+    expect(ids(api)).toEqual([chatPanelId('conv-a')])
+  })
+
+  it('closes extra chats when turned off, keeping the zone occupant and live turns', async () => {
+    const zone = fakeGroup()
+    const { api } = fakeApi([
+      fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' }, zone),
+      fakePanel(chatPanelId('conv-b'), { conversationId: 'conv-b' }),
+      fakePanel(chatPanelId('conv-c'), { conversationId: 'conv-c' }),
+      fakePanel('explorer')
+    ])
+    dockviewApi.value = api
+    chat.ensureConvState('conv-c').streamingTurnTerminalId = 'term-c'
+
+    settings._data['chat.allowMultipleChats'] = false
+    await nextTick()
+    expect(ids(api)).toEqual([chatPanelId('conv-a'), chatPanelId('conv-c'), 'explorer'])
+
+    // The live turn ends → its panel closes too.
+    chat.ensureConvState('conv-c').streamingTurnTerminalId = null
+    await nextTick()
+    await nextTick()
+    expect(ids(api)).toEqual([chatPanelId('conv-a'), 'explorer'])
   })
 })
 

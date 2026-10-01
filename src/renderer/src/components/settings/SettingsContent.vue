@@ -191,6 +191,15 @@ watch(
   { immediate: true }
 )
 
+watch(
+  () => settingsNavigation.requestedQuery,
+  () => {
+    const query = settingsNavigation.consumeQuery()
+    if (query !== null) searchQuery.value = query
+  },
+  { immediate: true }
+)
+
 // One group per category, headed by a label item, in SETTINGS_SECTIONS order.
 const navItems = computed<NavigationMenuItem[][]>(() =>
   SETTINGS_SECTION_CATEGORIES.map((category) => [

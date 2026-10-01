@@ -77,6 +77,8 @@ export interface AntigravitySystemPromptOptions {
    */
   mcpServerName: string | undefined
   kleronToolNames?: string[]
+  /** The experience-mode steer (WS24-4); MCP-gated like the tool explainer. */
+  modeSteer?: string | null
 }
 
 /**
@@ -119,6 +121,8 @@ export function buildAntigravitySystemPrompt(
         '\n' +
         'If a Kleron tool you need does not appear in your tool list, say so plainly and ask the user to resend their message. Never substitute a different tool for it: do not use invoke_subagent, grep or shell commands in place of kleron_delegate or another Kleron tool, and never claim a substitute does the same thing.'
     )
+
+    if (opts.modeSteer) sections.push(opts.modeSteer)
 
     if (opts.delegatorEnabled && opts.delegatorAssertiveness !== 'suggest') {
       sections.push(

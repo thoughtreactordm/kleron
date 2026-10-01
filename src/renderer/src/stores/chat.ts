@@ -49,6 +49,13 @@ import {
 } from '@renderer/composables/useAntigravityModels'
 import { reportCritical } from '@shared/errorStrategy'
 import {
+  brandEfforts,
+  resolveEffectiveEffort,
+  resolvePermissionMode,
+  withinCeiling
+} from '@shared/agents/chatBounds'
+import type { ChatEffortCeiling } from '@shared/settings'
+import {
   NO_OUTPUT_PLACEHOLDER,
   TOOL_CALLS_ONLY_PLACEHOLDER
 } from '@renderer/utils/conversationHistory'
@@ -613,8 +620,11 @@ export const useChatStore = defineStore('chat', () => {
    * Focused conversation's FAFO / Fresh toggles. Both are per-chat; the
    * `chat.freshMode` setting is only the default for newly created conversations.
    */
+  // Chat bounds (WS24-9). FAFO reads as off when disallowed, so every kickoff
+  // path runs in a worktree without checking the setting itself.
+  const fafoAllowed = computed(() => settingsStore.get('chat.allowFafo') !== false)
   const fafoMode = computed<boolean>({
-    get: () => readState(_currentConvId.value).fafoMode,
+    get: () => fafoAllowed.value && readState(_currentConvId.value).fafoMode,
     set: (v) => {
       readState(_currentConvId.value).fafoMode = v
     }
@@ -635,7 +645,27 @@ export const useChatStore = defineStore('chat', () => {
     return readState(convId).effort
   }
   function fafoFor(convId: string | null): boolean {
-    return readState(convId).fafoMode
+    return fafoAllowed.value && readState(convId).fafoMode
+  }
+  /**
+   * The effort a send path uses for `requested` on `agent`, clamped to
+   * `chat.effortCeiling` (WS24-9). `fromPicker` marks a composer selection, which
+   * a hidden picker drops in favour of the ceiling; card and task efforts are
+   * explicit and only clamped.
+   */
+  function boundedEffort(
+    agent: AgentConfig | null | undefined,
+    requested: EffortLevel | null | undefined,
+    fromPicker = false
+  ): EffortLevel | null {
+    return resolveEffectiveEffort(agent, requested, {
+      ceiling: settingsStore.get('chat.effortCeiling') as ChatEffortCeiling,
+      pickerShown: !fromPicker || settingsStore.get('chat.showEffortPicker') !== false
+    })
+  }
+  /** The effort a conversation's next send uses (its composer selection, bounded). */
+  function effectiveEffortFor(convId: string | null): EffortLevel | null {
+    return boundedEffort(agentConfigFor(convId), effortFor(convId), true)
   }
   function freshFor(convId: string | null): boolean {
     return readState(convId).freshMode
@@ -1079,7 +1109,21 @@ export const useChatStore = defineStore('chat', () => {
   }
   const permissionModes = reactive(new Map<string, PermissionMode>())
 
+  /** Clamp a mode to `chat.allowAutoPermission` for the conversation's brand (WS24-9). */
+  function boundPermissionMode(convKey: string, mode: PermissionMode): PermissionMode {
+    const agent = agentConfigFor(convKey)
+    return resolvePermissionMode(
+      mode,
+      settingsStore.get('chat.allowAutoPermission') !== false,
+      agent ? adapterOf(agent)?.capabilities.permissionModes : undefined
+    )
+  }
+
   function getPermissionMode(convKey: string): PermissionMode {
+    return boundPermissionMode(convKey, storedPermissionMode(convKey))
+  }
+
+  function storedPermissionMode(convKey: string): PermissionMode {
     const override = permissionModes.get(convKey)
     if (override) return override
     // HTTP-agentic brands have their own selector now, but must NOT inherit the
@@ -1121,8 +1165,9 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /** Set a specific conversation's permission mode (mirrors the focused setter). */
-  function setPermissionModeFor(convId: string | null, mode: PermissionMode): void {
+  function setPermissionModeFor(convId: string | null, requested: PermissionMode): void {
     const convKey = keyFor(convId)
+    const mode = boundPermissionMode(convKey, requested)
     permissionModes.set(convKey, mode)
     // Persist as the sticky default so the choice survives app restarts.
     void settingsStore.set('chat.permissionMode', mode)
@@ -1161,15 +1206,18 @@ export const useChatStore = defineStore('chat', () => {
   /**
    * Advance the focused conversation's permission mode to the next in the
    * cycle. Brand-aware: only cycles through the modes the selected agent's
-   * adapter exposes (Codex skips 'default', offering Auto ⇄ Plan).
+   * adapter exposes (Codex skips 'default', offering Auto ⇄ Plan), minus Auto
+   * when `chat.allowAutoPermission` is off.
    */
   function cyclePermissionMode(): PermissionMode {
     const adapter = selectedAgent.value ? adapterOf(selectedAgent.value) : undefined
     const allowed = adapter?.capabilities.permissionModes
-    const cycle =
+    const convKey = keyFor(_currentConvId.value)
+    const cycle = (
       allowed && allowed.length > 0
         ? PERMISSION_MODE_CYCLE.filter((m) => allowed.includes(m))
         : PERMISSION_MODE_CYCLE
+    ).filter((m) => boundPermissionMode(convKey, m) === m)
     const i = cycle.indexOf(focusedPermissionMode.value)
     const next = cycle[(i + 1) % cycle.length]
     focusedPermissionMode.value = next
@@ -1202,12 +1250,22 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function effortCycleFor(agent: AgentConfig | null): (EffortLevel | null)[] {
-    if (!agent?.supportsEffort) return []
-    const valid = agent.validEfforts
-    if (valid) return EFFORT_CYCLE.filter((e) => e === null || valid.includes(e))
-    return agent.brand === 'claude'
-      ? EFFORT_CYCLE.filter((e) => e !== 'none')
-      : EFFORT_CYCLE.filter((e) => e !== 'max' && e !== 'ultracode' && e !== 'none')
+    if (settingsStore.get('chat.showEffortPicker') === false) return []
+    const options = effortOptionsFor(agent)
+    return EFFORT_CYCLE.filter((e) => options.includes(e))
+  }
+
+  /**
+   * Efforts the composer offers for `agent`: its brand's levels at or below
+   * `chat.effortCeiling`, plus Default (null) only while the ceiling is
+   * unlimited — under a ceiling, Default would hand the level to the CLI (WS24-9).
+   */
+  function effortOptionsFor(agent: AgentConfig | null): (EffortLevel | null)[] {
+    const levels = brandEfforts(agent)
+    if (levels.length === 0) return []
+    const ceiling = settingsStore.get('chat.effortCeiling') as ChatEffortCeiling
+    const bounded = levels.filter((e) => withinCeiling(e, ceiling))
+    return ceiling === 'unlimited' ? [null, ...bounded] : bounded
   }
 
   /** Whether the focused conversation's agent exposes adjustable reasoning effort. */
@@ -1230,6 +1288,7 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Flip the focused conversation's FAFO toggle. Returns the new value. */
   function toggleFafo(): boolean {
+    if (!fafoAllowed.value) return false
     const next = !fafoMode.value
     fafoMode.value = next
     return next
@@ -2059,12 +2118,32 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  /** Bind a worktree to the focused chat thread (called from useKickoff on the first turn). */
-  function bindChatWorktree(worktreeId: string, worktreePath: string, agentId: string): void {
-    const session = readState(_currentConvId.value).chatSession
+  /**
+   * Bind a worktree to a chat thread (called from useKickoff on the first turn).
+   * Defaults to the focused thread; pass `convId` when the caller knows it.
+   */
+  function bindChatWorktree(
+    worktreeId: string,
+    worktreePath: string,
+    agentId: string,
+    convId: string | null = _currentConvId.value
+  ): void {
+    const session = readState(convId).chatSession
     session.worktreeId = worktreeId
     session.worktreePath = worktreePath
     session.agentId = agentId
+  }
+
+  /**
+   * Drop a thread's worktree binding once the worktree is applied or discarded
+   * (WS24-13), and end its live session, whose cwd was that worktree. The next
+   * turn starts a fresh one.
+   */
+  function unbindChatWorktree(convId: string): void {
+    const session = readState(convId).chatSession
+    delete session.worktreeId
+    delete session.worktreePath
+    endSession(convId)
   }
 
   /**
@@ -3009,10 +3088,14 @@ export const useChatStore = defineStore('chat', () => {
     selectedAgent,
     selectedEffort,
     fafoMode,
+    fafoAllowed,
     freshMode,
     agentConfigFor,
     effortFor,
     fafoFor,
+    boundedEffort,
+    effectiveEffortFor,
+    effortOptionsFor,
     freshFor,
     setComposerAgent,
     setComposerEffort,
@@ -3046,6 +3129,7 @@ export const useChatStore = defineStore('chat', () => {
     recordPermissionDecision,
     setSelectedAgent,
     bindChatWorktree,
+    unbindChatWorktree,
     setClaudeSessionId,
     clearChat,
     removeLastTurn,

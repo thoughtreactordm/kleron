@@ -3,7 +3,7 @@ taskId: 01M37NYMQ61EXPDW0ZKSRNB4B3
 title: >-
   Panel availability: PanelMeta tiers, isPanelAvailable guard, filtered
   menus/presets, close-on-disable
-status: todo
+status: in-review
 priority: high
 labels:
   - experience-modes
@@ -14,9 +14,9 @@ workstreamId: WS24-2
 dependsOn:
   - 01M37NY917H47P08CM6HTA4F7F
 effort: high
-order: 32
+order: 24
 created: '2026-09-23T17:45:25.988Z'
-updated: '2026-09-23T17:45:25.988Z'
+updated: '2026-09-29T14:56:46.495Z'
 ---
 **Goal:** Make panels respect their feature flags. Today **no panel is gated**: `panels.defaultVisible.*` only affects first-launch visibility, and every open path reaches Dockview unconditionally. After this card, a panel whose flag resolves to false can't be opened, isn't offered anywhere, and is closed if the flag flips while it's open. Spec: [[spec-experience-modes]] § 4.2.
 

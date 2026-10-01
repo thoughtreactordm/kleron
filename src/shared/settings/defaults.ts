@@ -35,6 +35,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'onboarding.completed': false,
   'onboarding.tourShown': false,
 
+  // Experience mode
+  'experience.mode': 'unset',
+
   // General
   'general.skipDeleteConfirm': false,
   'general.confirmBeforeCheckout': true,
@@ -142,6 +145,22 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
     string,
     { x: number; y: number; width: number; height: number }
   >,
+  'layout.allowEditorMode': true,
+
+  // Panels — availability
+  'panels.enabled.editor': true,
+  'panels.enabled.terminal': true,
+  'panels.enabled.git': true,
+  'panels.enabled.preview': true,
+  'panels.enabled.agents': true,
+  'panels.enabled.insights': true,
+  'panels.enabled.media': true,
+  'panels.enabled.wellbeing': true,
+  'panels.enabled.ouro': true,
+  'panels.enabled.widget': true,
+
+  // Workspaces
+  'workspaces.enabled': true,
 
   // Chat
   'chat.defaultModel': 'claude-sonnet',
@@ -161,6 +180,11 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.subagents.expandByDefault': false,
   'chat.tools.autoExpandMode': 'active-only',
   'chat.tools.maxVisibleCalls': 4,
+  'chat.allowMultipleChats': true,
+  'chat.allowFafo': true,
+  'chat.showEffortPicker': true,
+  'chat.effortCeiling': 'unlimited',
+  'chat.allowAutoPermission': true,
 
   // Chat — Artifacts
   'artifacts.enabled': true,

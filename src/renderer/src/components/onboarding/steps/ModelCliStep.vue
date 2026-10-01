@@ -1,47 +1,88 @@
 <template>
-  <div class="space-y-5">
+  <div class="space-y-6">
     <p class="text-sm text-muted">
-      Kleron drives coding agents through their CLIs (or a local Ollama). Connect at least one to
-      continue — install hints are shown for any that aren't detected yet.
+      Kleron drives coding agents through their CLIs, the Antigravity IDE, a local Ollama, or hosted
+      models behind an API gateway. Connect at least one to continue.
     </p>
 
-    <!-- Brand availability -->
-    <ul class="space-y-2">
-      <li
-        v-for="brand in brands"
-        :key="brand.key"
-        class="flex items-center gap-3 rounded-md border border-default px-3 py-2"
-      >
-        <UIcon
-          :name="brand.icon"
-          class="size-5 shrink-0 text-muted"
-        />
-        <div class="min-w-0 flex-1">
-          <p class="type-item-title">{{ brand.label }}</p>
-          <p
-            v-if="!brand.available"
-            class="text-xs text-muted"
-          >
-            {{ brand.hint }}
-          </p>
-        </div>
-        <UBadge
-          v-if="brand.available"
-          color="success"
-          variant="subtle"
-          icon="i-lucide-check"
-          label="Detected"
-          size="sm"
-        />
-        <UBadge
-          v-else
-          color="neutral"
-          variant="subtle"
-          label="Not found"
-          size="sm"
-        />
-      </li>
-    </ul>
+    <!-- Agents detected on this machine -->
+    <section class="space-y-2">
+      <p class="type-section-label text-muted">On this machine</p>
+      <ul class="space-y-2">
+        <li
+          v-for="brand in brands"
+          :key="brand.key"
+          class="flex items-center gap-3 rounded-md border border-default bg-default/60 px-3 py-2"
+        >
+          <UIcon
+            :name="brand.icon"
+            class="size-5 shrink-0 text-muted"
+          />
+          <div class="min-w-0 flex-1">
+            <p class="type-item-title">{{ brand.label }}</p>
+            <p
+              v-if="brand.hint"
+              class="text-xs text-muted"
+            >
+              {{ brand.hint }}
+            </p>
+          </div>
+          <UBadge
+            v-bind="STATUS_BADGES[brand.status]"
+            variant="subtle"
+            size="sm"
+          />
+        </li>
+      </ul>
+    </section>
+
+    <!-- Hosted providers: keys entered here are the same ones Settings → Providers holds -->
+    <section class="space-y-2">
+      <p class="type-section-label text-muted">API providers</p>
+      <ul class="space-y-2">
+        <li
+          v-for="provider in PROVIDERS"
+          :key="provider.secretKey"
+          class="space-y-2.5 rounded-md border border-default bg-default/60 px-3 py-2.5"
+        >
+          <div class="flex items-center gap-3">
+            <UIcon
+              :name="provider.icon"
+              class="size-5 shrink-0 text-muted"
+            />
+            <div class="min-w-0 flex-1">
+              <p class="type-item-title">{{ provider.label }}</p>
+              <p class="text-xs text-muted">
+                {{ provider.hint }}
+                <a
+                  v-if="provider.keysUrl"
+                  :href="provider.keysUrl"
+                  class="underline underline-offset-2"
+                  @click.prevent="openKeysPage(provider.keysUrl)"
+                  >Get a key</a
+                >
+              </p>
+            </div>
+            <UBadge
+              v-if="secrets?.configured[provider.secretKey]"
+              color="success"
+              variant="subtle"
+              icon="i-lucide-check"
+              label="Key saved"
+              size="sm"
+            />
+            <UBadge
+              v-else
+              color="neutral"
+              variant="subtle"
+              :label="provider.optional ? 'Optional' : 'No key'"
+              size="sm"
+            />
+          </div>
+          <SecretInput :secret-key="provider.secretKey" />
+        </li>
+      </ul>
+    </section>
 
     <!-- Default model picker -->
     <UFormField
@@ -71,7 +112,7 @@
       variant="subtle"
       icon="i-lucide-alert-triangle"
       title="No usable agent detected"
-      description="Install one of the CLIs above (or pull an Ollama model), then re-check."
+      description="Install one of the agents above, or add an OpenRouter or Vercel AI Gateway key, then re-check."
     />
 
     <div class="flex items-center gap-2">
@@ -80,12 +121,12 @@
         variant="subtle"
         color="neutral"
         icon="i-lucide-refresh-cw"
-        :loading="capStore.isDetecting"
+        :loading="isDetecting"
         label="Re-check"
         @click="recheck"
       />
       <span
-        v-if="capStore.isDetecting"
+        v-if="isDetecting"
         class="text-xs text-muted"
         >Detecting installed agents…</span
       >
@@ -94,13 +135,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
+import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
+import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
+import { AGENT_BRAND_ICONS, agentBrandLabel } from '@shared/agentBrands'
+import type { SecretSettingKey } from '@shared/settings/secrets'
+import SecretInput from '@renderer/components/settings/SecretInput.vue'
 
 /** The step key this component fills — must match the wizard's step list. */
 const STEP_KEY = 'agents'
@@ -108,18 +154,68 @@ const STEP_KEY = 'agents'
 const { availableAgents } = useAgentConfig()
 const capStore = useCapabilitiesStore()
 const ollama = useOllamaModels()
+const antigravity = useAntigravityModels()
+const secrets = useSecretsStatus()
 const settingsStore = useSettingsStore()
 const onboarding = useOnboardingStore()
 
-// ── Brand availability rows ──────────────────────────────────────────────
+// ── Local agent rows ─────────────────────────────────────────────────────
 // CLI brands gate on their detected capability; Ollama gates on a pulled model
-// (it has no CLI capability — the in-process HTTP loop runs it).
+// (it has no CLI capability — the in-process HTTP loop runs it). Antigravity
+// rides the IDE's sign-in: a degraded discovery still yields fallback models,
+// so it reads as "limited" rather than missing.
+type BrandStatus = 'detected' | 'limited' | 'checking' | 'missing'
+
 interface BrandRow {
   key: string
   label: string
   icon: string
-  available: boolean
-  hint: string
+  status: BrandStatus
+  hint?: string
+}
+
+const STATUS_BADGES: Record<
+  BrandStatus,
+  { color: 'success' | 'warning' | 'neutral'; label: string; icon?: string }
+> = {
+  detected: { color: 'success', label: 'Detected', icon: 'i-lucide-check' },
+  limited: { color: 'warning', label: 'Limited', icon: 'i-lucide-triangle-alert' },
+  checking: { color: 'neutral', label: 'Checking…' },
+  missing: { color: 'neutral', label: 'Not found' }
+}
+
+/** Whether the Antigravity install probe is still running. */
+const probingAntigravity = ref(true)
+
+const isDetecting = computed(
+  () => capStore.isDetecting || probingAntigravity.value || antigravity.loading.value
+)
+
+function antigravityRow(): BrandRow {
+  const base = {
+    key: 'antigravity',
+    label: 'Antigravity (Google)',
+    icon: AGENT_BRAND_ICONS.antigravity
+  }
+  if (probingAntigravity.value || antigravity.loading.value) return { ...base, status: 'checking' }
+  if (!antigravity.installed.value) {
+    return {
+      ...base,
+      status: 'missing',
+      hint: 'Requires the Antigravity IDE. Kleron reuses its sign-in, so no API key is needed.'
+    }
+  }
+  const health = antigravity.health.value
+  if (health.state === 'degraded') {
+    return {
+      ...base,
+      status: 'limited',
+      hint:
+        health.detail ??
+        'Model discovery is degraded. Open the Antigravity IDE and sign in, then re-check.'
+    }
+  }
+  return { ...base, status: 'detected' }
 }
 
 const brands = computed<BrandRow[]>(() => {
@@ -131,23 +227,69 @@ const brands = computed<BrandRow[]>(() => {
   const rows: BrandRow[] = cliBrands.map(({ key, icon }) => {
     const cap = BRAND_CAPABILITY[key]
     const meta = CAPABILITY_META[cap]
+    const available = capStore.isAvailable(cap)
     return {
       key,
       label: meta.label,
       icon,
-      available: capStore.isAvailable(cap),
-      hint: meta.hint
+      status: available ? 'detected' : 'missing',
+      hint: available ? undefined : meta.hint
     }
   })
+  rows.push(antigravityRow())
+  const hasOllama = ollama.installed.value.length > 0
   rows.push({
     key: 'ollama',
     label: 'Ollama (local)',
-    icon: 'simple-icons:ollama',
-    available: ollama.installed.value.length > 0,
-    hint: 'Requires the Ollama daemon running with at least one model pulled.'
+    icon: AGENT_BRAND_ICONS.ollama,
+    status: hasOllama ? 'detected' : 'missing',
+    hint: hasOllama
+      ? undefined
+      : 'Requires the Ollama daemon running with at least one model pulled.'
   })
   return rows
 })
+
+// ── API provider rows ────────────────────────────────────────────────────
+// OpenRouter and Vercel list their models as soon as a key is saved
+// (useCatalogModels listens for secrets:changed), which lifts the Next gate.
+// TypeSafe adds no chat models; it only backs Smart Routing's decision model.
+interface ProviderRow {
+  secretKey: SecretSettingKey
+  label: string
+  icon: string
+  hint: string
+  keysUrl?: string
+  optional?: boolean
+}
+
+const PROVIDERS: ProviderRow[] = [
+  {
+    secretKey: 'openrouter.apiKey',
+    label: 'OpenRouter',
+    icon: AGENT_BRAND_ICONS.openrouter,
+    hint: 'Hundreds of hosted models through one key.',
+    keysUrl: 'https://openrouter.ai/keys'
+  },
+  {
+    secretKey: 'vercelGateway.apiKey',
+    label: 'Vercel AI Gateway',
+    icon: AGENT_BRAND_ICONS['vercel-gateway'],
+    hint: 'Hosted models through your Vercel account.',
+    keysUrl: 'https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai%2Fapi-keys'
+  },
+  {
+    secretKey: 'typesafe.apiKey',
+    label: 'TypeSafe',
+    icon: 'i-lucide-route',
+    hint: "Powers Smart Routing's Jev decision model. Adds no chat models.",
+    optional: true
+  }
+]
+
+function openKeysPage(url: string): void {
+  void window.api.openExternal(url)
+}
 
 // ── Default model picker ─────────────────────────────────────────────────
 const modelItems = computed(() =>
@@ -161,7 +303,7 @@ const modelItems = computed(() =>
 function brandLabel(brand: string): string {
   const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
   if (cap) return CAPABILITY_META[cap].label
-  return brand === 'ollama' ? 'Ollama' : brand
+  return agentBrandLabel(brand)
 }
 
 const hasAgents = computed(() => availableAgents.value.length > 0)
@@ -198,13 +340,21 @@ watch(
 )
 
 async function recheck(): Promise<void> {
-  await Promise.all([capStore.refresh(), ollama.listInstalled()])
+  await Promise.all([capStore.refresh(), ollama.listInstalled(), antigravity.listModels(true)])
 }
 
-onMounted(() => {
+onMounted(async () => {
   // chatStore.init() lists Ollama models at startup, but the wizard can open
   // before that settles (or after the user installs something) — refresh here so
   // detection reflects reality. Capabilities are hydrated at app start.
   if (ollama.installed.value.length === 0) void ollama.listInstalled()
+  // Antigravity discovery is lazy (it can spawn the language server), so only
+  // run it once the cheap install probe says the IDE is there.
+  try {
+    await antigravity.checkInstalled()
+    if (antigravity.installed.value) antigravity.ensureModelsLoaded()
+  } finally {
+    probingAntigravity.value = false
+  }
 })
 </script>

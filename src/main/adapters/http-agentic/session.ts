@@ -34,6 +34,7 @@ import { resolveModelCapabilities, toolLessCapabilities } from './capabilities'
 import { isToolRejection } from './providerErrors'
 import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
+import { currentExperienceModeSteer } from '../../kleron-tools/modeSteer'
 import { runLoop, type TurnEmitter } from './loop'
 import { dispatchToolCall, getTool } from './tools/dispatcher'
 import { coreMarkerGrammarLines, MARKER_VERB_TO_TOOL } from './tools/markerVerbTools'
@@ -41,6 +42,8 @@ import { attachWriteFileBeforeSnapshot, type ToolResult } from './tools/coreTool
 import {
   clearKleronToolConversation,
   dispatchKleronTool,
+  exposesKleronTool,
+  getKleronTool,
   isKleronTool,
   kleronToolGateInput,
   type KleronToolContext,
@@ -163,7 +166,7 @@ export class HttpAgenticSession {
       permissionMode: 'default',
       contextLength
     }
-    const systemPrompt = this.buildSystemPrompt(kleronGate, capabilities)
+    const systemPrompt = this.buildSystemPrompt(kleronGate, capabilities, cwd)
     if (systemPrompt) entry.history.push({ role: 'system', content: systemPrompt })
     this.sessions.set(conversationId, entry)
     this.resetIdleTimer(conversationId)
@@ -226,7 +229,8 @@ export class HttpAgenticSession {
    */
   private buildSystemPrompt(
     kleronGate: KleronToolGateInput | null,
-    capabilities: AdapterCapabilities
+    capabilities: AdapterCapabilities,
+    cwd: string
   ): string | null {
     const lines = [
       'You are an agent inside Kleron, a desktop development workspace. You have tools to read and' +
@@ -244,6 +248,10 @@ export class HttpAgenticSession {
         'If you track work with tasks, set a task to in_progress when you start it and to completed' +
           ' only after you have actually finished it — never say a task is done without updating its status.'
       )
+    }
+    if (kleronGate) {
+      const modeSteer = currentExperienceModeSteer(cwd)
+      if (modeSteer) lines.push(modeSteer)
     }
     if (capabilities.usesMarkerFallback) {
       // Tool-less model: teach the marker grammar (the only way it can act).
@@ -332,6 +340,10 @@ export class HttpAgenticSession {
       return false
     }
 
+    // Re-read the gate (and the mode steer riding the system prompt) each turn,
+    // so a mode or feature toggle — e.g. the welcome agent applying a mode —
+    // widens or narrows the tools from the next message on.
+    this.refreshKleronGate(entry)
     entry.history.push({ role: 'user', content: text })
 
     const controller = new AbortController()
@@ -443,9 +455,14 @@ export class HttpAgenticSession {
   /** Switch a live session to the marker grammar (tools, prompt, and history). */
   private fallBackToMarkers(entry: HttpSessionEntry): void {
     entry.capabilities = toolLessCapabilities(entry.brand)
-    entry.kleronGate = this.kleronGateFor(entry.capabilities)
     flattenToolHistory(entry.history)
-    const prompt = this.buildSystemPrompt(entry.kleronGate, entry.capabilities)
+    this.refreshKleronGate(entry)
+  }
+
+  /** Recompute the gate from current settings and swap in the matching system prompt. */
+  private refreshKleronGate(entry: HttpSessionEntry): void {
+    entry.kleronGate = this.kleronGateFor(entry.capabilities)
+    const prompt = this.buildSystemPrompt(entry.kleronGate, entry.capabilities, entry.cwd)
     if (entry.history[0]?.role === 'system') {
       if (prompt) entry.history[0] = { role: 'system', content: prompt }
       else entry.history.shift()
@@ -494,6 +511,12 @@ export class HttpAgenticSession {
     }
 
     if (isKleronTool(toolName)) {
+      // Only what the catalog offered: a marker directive or a guessed name must
+      // not reach a tool the mode or a feature toggle hides.
+      const kleronTool = getKleronTool(toolName)
+      if (!entry.kleronGate || !kleronTool || !exposesKleronTool(kleronTool, entry.kleronGate)) {
+        return { content: `The ${toolName} tool is not available in this session.`, isError: true }
+      }
       // Self-gating, self-emitting — the handler owns its rich-UI events; we just
       // thread the context and return the result text for the model's history.
       return dispatchKleronTool(toolName, input, this.kleronCtx(entry))

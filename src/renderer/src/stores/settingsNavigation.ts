@@ -1,16 +1,29 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { SettingsSectionId } from '@shared/settings'
+import { useOnboardingStore } from './onboarding'
 
 export type { SettingsSectionId }
 
 export const useSettingsNavigationStore = defineStore('settingsNavigation', () => {
   const requestedSection = ref<SettingsSectionId | null>(null)
+  /** A search query for the settings view to apply, e.g. `@customized` (WS24-6). */
+  const requestedQuery = ref<string | null>(null)
   /** Whether the settings slideover is open. Works in any app state (incl. welcome). */
   const isOpen = ref(false)
 
   function requestSection(section: SettingsSectionId): void {
     requestedSection.value = section
+  }
+
+  function requestQuery(query: string): void {
+    requestedQuery.value = query
+  }
+
+  function consumeQuery(): string | null {
+    const query = requestedQuery.value
+    requestedQuery.value = null
+    return query
   }
 
   function consumeSection(): SettingsSectionId | null {
@@ -19,8 +32,12 @@ export const useSettingsNavigationStore = defineStore('settingsNavigation', () =
     return section
   }
 
-  /** Open the settings slideover, optionally jumping to a section. */
+  /**
+   * Open the settings slideover, optionally jumping to a section. Until an
+   * experience mode is picked (WS24-5) this opens the onboarding wizard instead.
+   */
   function open(section?: SettingsSectionId): void {
+    if (!useOnboardingStore().requireMode()) return
     if (section) requestSection(section)
     isOpen.value = true
   }
@@ -30,8 +47,20 @@ export const useSettingsNavigationStore = defineStore('settingsNavigation', () =
   }
 
   function toggle(): void {
-    isOpen.value = !isOpen.value
+    if (isOpen.value) close()
+    else open()
   }
 
-  return { requestedSection, isOpen, requestSection, consumeSection, open, close, toggle }
+  return {
+    requestedSection,
+    requestedQuery,
+    isOpen,
+    requestSection,
+    consumeSection,
+    requestQuery,
+    consumeQuery,
+    open,
+    close,
+    toggle
+  }
 })

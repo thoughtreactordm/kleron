@@ -3,7 +3,7 @@ taskId: 01M37R55QC34XZZSR40BHXW83F
 title: >-
   Forced isolation on non-git projects: offer git init on open, block chat if
   declined
-status: todo
+status: in-review
 priority: medium
 labels:
   - experience-modes
@@ -15,9 +15,9 @@ workstreamId: WS24-12
 dependsOn:
   - 01M37R44GZFKZEFJSY12MCTCYK
 effort: medium
-order: 41
+order: 2
 created: '2026-09-23T18:23:57.161Z'
-updated: '2026-09-23T18:23:57.161Z'
+updated: '2026-09-29T19:11:33.813Z'
 ---
 **Goal:** Close the isolation gap for non-git folders. Worktrees need git. Today a non-git project gets a "Worktree creation failed — agent will run in project root" toast (`resolveStreamCwd`, `useKickoff.ts`) and runs **unisolated**, which breaks Lite's "always isolated" promise. Spec: [[spec-experience-modes]] § 4.7.
 

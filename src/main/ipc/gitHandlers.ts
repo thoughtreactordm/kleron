@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import { createGit, getGit } from '../git/gitService'
+import { createGit, getGit, stageOwnedFile } from '../git/gitService'
 import type { GitRef, GraphScope, RawGraphCommit } from '../../shared/gitGraph'
 import { classifyGitFailure, type GitStatusResult } from '../../shared/gitHealth'
 import { errorMessage } from '../../shared/errorStrategy'
@@ -194,6 +194,11 @@ export function registerGitHandlers(): void {
   ipcMain.handle('git:stage', async (_e, { filepath }: { filepath: string }) => {
     await getGit().add(['--', filepath])
   })
+
+  // Stage an absolute path in its owning repo (DiffTab Apply). A no-op outside a repo.
+  ipcMain.handle('git:stageOwnedFile', async (_e, { filepath }: { filepath: string }) =>
+    stageOwnedFile(filepath)
+  )
 
   ipcMain.handle('git:unstage', async (_e, { filepath }: { filepath: string }) => {
     await getGit().reset(['HEAD', '--', filepath])

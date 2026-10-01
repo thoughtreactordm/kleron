@@ -111,6 +111,8 @@ export interface PanelCatalogInput {
   widgets: CatalogWidget[]
   /** Resolve a shortcut action to its binding; '' when unbound. */
   resolveShortcut: (action: ShortcutAction) => string
+  /** Whether a panel kind may be opened (WS24-2); defaults to all. */
+  isAvailable?: (panelId: string) => boolean
   spawners: CatalogSpawners
 }
 
@@ -127,7 +129,8 @@ export function buildPanelCatalog(input: PanelCatalogInput): PanelCatalogEntry[]
     return (action && resolveShortcut(action)) || undefined
   }
 
-  const metas = Object.values(PANEL_METADATA).filter((m) => !m.internal)
+  const available = input.isAvailable ?? ((): boolean => true)
+  const metas = Object.values(PANEL_METADATA).filter((m) => !m.internal && available(m.id))
   const rank = (id: string): number => {
     const i = (EDITOR_ORDER as readonly string[]).indexOf(id)
     return i === -1 ? EDITOR_ORDER.length : i
@@ -164,7 +167,7 @@ export function buildPanelCatalog(input: PanelCatalogInput): PanelCatalogEntry[]
         shortcut: shortcutFor(m.id),
         spawn: () => spawners.panel(m.id)
       })),
-    ...input.timers.map<PanelCatalogEntry>((t) => ({
+    ...(available('wellbeing') ? input.timers : []).map<PanelCatalogEntry>((t) => ({
       id: `timer-${t.id}`,
       kind: 'panel',
       label: t.name,
@@ -175,7 +178,7 @@ export function buildPanelCatalog(input: PanelCatalogInput): PanelCatalogEntry[]
     }))
   ]
 
-  const widgets: PanelCatalogEntry[] = input.widgets.map((w) => ({
+  const widgets: PanelCatalogEntry[] = (available('widget') ? input.widgets : []).map((w) => ({
     id: widgetPanelId(w.id),
     kind: 'widget',
     label: w.title,
@@ -397,6 +400,9 @@ export function usePanelCatalog(
       timers: timers.value,
       widgets: widgets.value,
       resolveShortcut: resolve,
+      // One-chat mode offers no "New Chat" panel (WS24-3).
+      isAvailable: (id) =>
+        layout.isPanelAvailable(id) && (id !== 'chat' || layout.multipleChatsAllowed),
       spawners
     })
   })

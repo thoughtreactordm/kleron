@@ -10,6 +10,7 @@ import { resolveAgentCwd } from '../util/resolveCwd'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpService } from './KleronMcpService'
 import { getWorkspaceSteer } from './projectState'
+import { currentExperienceModeSteer } from '../kleron-tools/modeSteer'
 import { getAdapter } from '../../shared/adapters'
 import type { DelegatorAssertiveness } from '../../shared/settings/types'
 import { delegatorGuidance } from './delegate/delegatorGuidance'
@@ -229,6 +230,10 @@ export class ClaudeStreamSessionService {
     // which would drop whichever steer was pushed first.
     if (mcpToken) {
       const steers: string[] = []
+      // Experience mode (WS24-4): pick-a-mode before one is set, the switched-off
+      // features after — so Claude neither reaches for nor suggests them.
+      const modeSteer = currentExperienceModeSteer(cwd)
+      if (modeSteer) steers.push(modeSteer)
       // Workspace awareness (WS19-15): only when the workspace is multi-root, so
       // single-folder sessions are unchanged. Combines with the other steers in
       // the one --append-system-prompt below (a repeated flag drops all but its

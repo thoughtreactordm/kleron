@@ -3,7 +3,7 @@ taskId: 01M37R5HXGBZWHJXR0WG5FY3DR
 title: >-
   Changes card in chat: pending worktree changes with Apply / Discard / Keep,
   gate on leaving the chat
-status: todo
+status: in-review
 priority: high
 labels:
   - experience-modes
@@ -15,9 +15,9 @@ workstreamId: WS24-13
 dependsOn:
   - 01M37R4QW4ZW1B8BDV95WE2Z6B
 effort: high
-order: 42
+order: 3
 created: '2026-09-23T18:24:09.646Z'
-updated: '2026-09-23T18:24:09.646Z'
+updated: '2026-09-29T19:11:33.839Z'
 ---
 **Goal:** Make landing an agent's changes a first-class chat flow, and the **primary** path in Lite, where the Agents, Git and Editor panels are hidden. Applies in every mode. Spec: [[spec-experience-modes]] § 4.9.
 

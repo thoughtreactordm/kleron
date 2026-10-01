@@ -15,32 +15,91 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('layout.allowEditorMode')"
+        :label="label('layout.allowEditorMode')"
+        description="Offer Editor Mode through the header toggle, the command and its shortcut. Off keeps the workspace in Chat Mode; switching it off while in Editor Mode returns you to Chat Mode."
+      >
+        <template #hint>
+          <SettingTierBadge setting-key="layout.allowEditorMode" />
+        </template>
+        <USwitch v-model="layoutAllowEditorMode" />
+      </UFormField>
+
+      <UFormField
         v-show="vis('layout.defaultMode')"
         :label="label('layout.defaultMode')"
-        description="Workspace mode used on first launch when none has been stored yet. Chat Mode keeps a protected conversation zone; Editor Mode does not."
+        :description="
+          layoutAllowEditorMode
+            ? 'Workspace mode used on first launch when none has been stored yet. Chat Mode keeps a protected conversation zone; Editor Mode does not.'
+            : 'Always Chat Mode while Allow Editor Mode is off.'
+        "
       >
         <USelect
           v-model="layoutDefaultMode"
           :items="LAYOUT_MODE_ITEMS"
+          :disabled="!layoutAllowEditorMode"
           value-key="value"
           class="w-40"
         />
       </UFormField>
+
+      <div
+        v-show="anyVis(...PANEL_FLAG_KEYS)"
+        class="space-y-4"
+      >
+        <p class="type-section-label text-muted">Panels</p>
+        <UFormField
+          v-for="flag in PANEL_FLAGS"
+          v-show="vis(flag.key)"
+          :key="flag.key"
+          :label="flag.label"
+          :description="flag.description"
+        >
+          <template #hint>
+            <SettingTierBadge :setting-key="flag.key" />
+          </template>
+          <USwitch
+            :model-value="settingsStore.get(flag.key) as boolean"
+            @update:model-value="(v: boolean) => settingsStore.set(flag.key, v)"
+          />
+        </UFormField>
+      </div>
     </div>
   </SettingsSection>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { SETTINGS_METADATA, type SettingsSchema } from '@shared/settings'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label } = useSettingsFields(props)
+const { vis, anyVis, label } = useSettingsFields(props)
+
+// `panels.enabled.<id>` availability flags (WS24-2), one switch each.
+const PANEL_FLAG_KEYS = [
+  'panels.enabled.editor',
+  'panels.enabled.terminal',
+  'panels.enabled.git',
+  'panels.enabled.preview',
+  'panels.enabled.agents',
+  'panels.enabled.insights',
+  'panels.enabled.media',
+  'panels.enabled.wellbeing',
+  'panels.enabled.ouro',
+  'panels.enabled.widget'
+] as const satisfies readonly (keyof SettingsSchema)[]
+const PANEL_FLAGS = PANEL_FLAG_KEYS.map((key) => ({
+  key,
+  label: label(key),
+  description: SETTINGS_METADATA.find((m) => m.key === key)?.description
+}))
 
 const settingsStore = useSettingsStore()
 
@@ -62,8 +121,16 @@ const layoutActivePreset = computed({
   set: (v: string) => settingsStore.set('layout.activePreset', v)
 })
 
+const layoutAllowEditorMode = computed({
+  get: () => settingsStore.get('layout.allowEditorMode') as boolean,
+  set: (v: boolean) => settingsStore.set('layout.allowEditorMode', v)
+})
+
 const layoutDefaultMode = computed({
-  get: () => settingsStore.get('layout.defaultMode') as 'chat' | 'editor',
+  get: () =>
+    layoutAllowEditorMode.value
+      ? (settingsStore.get('layout.defaultMode') as 'chat' | 'editor')
+      : 'chat',
   set: (v: 'chat' | 'editor') => settingsStore.set('layout.defaultMode', v)
 })
 </script>

@@ -7,6 +7,9 @@
         :label="label('wellbeing.enabled')"
         description="Enable all wellbeing features — reminders, alerts, and timers. Everything below requires this to be on."
       >
+        <template #hint>
+          <SettingTierBadge setting-key="wellbeing.enabled" />
+        </template>
         <USwitch v-model="wbEnabled" />
       </UFormField>
 
@@ -266,6 +269,7 @@ import type { DynamicTimerConfig, AlertColor } from '@shared/wellbeing'
 import { ALERT_COLORS, MAX_DYNAMIC_TIMERS } from '@shared/wellbeing'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null

@@ -74,7 +74,7 @@ import {
   restoreWorkspace,
   setCurrentProjectPath
 } from './services/projectState'
-import { loadPersistedWorkspace, persistCurrentWorkspace } from './services/workspacePersistence'
+import { persistCurrentWorkspace, restorableWorkspace } from './services/workspacePersistence'
 import {
   initProjectClaimRegistry,
   claimProject,
@@ -87,6 +87,7 @@ import {
   setupApplicationMenu,
   createTray
 } from './window/WindowManager'
+import { registerCloseGuard } from './window/closeGuard'
 import { installWindowThemeSync } from './window/windowTheme'
 import { installAppZoomSync } from './window/appZoom'
 import { registerPopoutHandlers, closeAllPopoutWindows } from './window/PopoutWindowManager'
@@ -169,6 +170,7 @@ app.whenReady().then(() => {
   registerStoreHandlers()
   registerGitHandlers()
   registerWorktreeHandlers()
+  registerCloseGuard(getMainWindow)
 
   // Initialize SettingsService before window creation
   settingsService.migrateFromStore(
@@ -263,8 +265,8 @@ app.whenReady().then(() => {
         // was saved (WS19-16), so added folders survive a reboot; otherwise open
         // the implicit single-folder workspace. restoreWorkspace claims the extra
         // folders (activeProject itself is already claimed just above).
-        const persisted = loadPersistedWorkspace(activeProject)
-        if (persisted && persisted.folders.length > 1) {
+        const persisted = restorableWorkspace(activeProject)
+        if (persisted) {
           restoreWorkspace(activeProject, persisted, claimProject)
           persistCurrentWorkspace()
         } else {

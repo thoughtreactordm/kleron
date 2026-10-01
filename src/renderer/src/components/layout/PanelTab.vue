@@ -60,6 +60,7 @@ import { panelKind, parsePanelId } from '@shared/panelId'
 import type { EdgeGroupPosition } from 'dockview-core'
 import { useLayoutStore, autoHideEdges } from '@renderer/stores/layout'
 import { useChatStore } from '@renderer/stores/chat'
+import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
 import DockviewProviders from '../panels/DockviewProviders.vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 
@@ -81,9 +82,7 @@ const metaId = computed(() => panelKind(panelId.value))
 // A chat panel's tab surfaces its own thread's state (streaming / waiting on
 // permission / parked) keyed by conversation id, so every tab in a grid reads
 // true independently rather than mirroring the focused conversation.
-const chatConvId = computed(() =>
-  metaId.value === 'chat' ? (parsePanelId(panelId.value).conversationId ?? null) : null
-)
+const chatConvId = computed(() => convOfPanel(panelId.value))
 const tabStatus = computed(() =>
   chatConvId.value ? chatStore.tabStatusFor(chatConvId.value) : 'idle'
 )
@@ -142,10 +141,12 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
   closeGroup.push({
     label: 'Close Others',
     icon: 'i-lucide-minus',
-    onSelect: () => {
+    onSelect: async () => {
       const group = panelApi.group
       for (const p of [...group.panels]) {
-        if (p.id !== panelApi.id) api.removePanel(p)
+        if (p.id === panelApi.id) continue
+        if (!(await confirmLeaveChat(convOfPanel(p.id)))) continue
+        api.removePanel(p)
       }
     }
   })
@@ -235,7 +236,14 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
   return groups
 })
 
-function close(): void {
+/** The conversation a chat panel shows, or null for any other panel. */
+function convOfPanel(id: string): string | null {
+  return panelKind(id) === 'chat' ? (parsePanelId(id).conversationId ?? null) : null
+}
+
+async function close(): Promise<void> {
+  // Closing a chat with unapplied worktree changes prompts first (WS24-13).
+  if (!(await confirmLeaveChat(chatConvId.value))) return
   props.params.api.close()
 }
 </script>

@@ -84,7 +84,7 @@
         :class="{ 'pr-[138px]': !isMac && !isLinux, 'pr-[100px]': isLinux }"
       >
         <UTooltip
-          v-if="hasProject"
+          v-if="hasProject && layoutStore.editorModeAllowed"
           :text="workspaceMode === 'editor' ? 'Switch to Chat Mode' : 'Switch to Editor Mode'"
         >
           <UButton
@@ -286,6 +286,7 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useCodeStore } from '@renderer/stores/code'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useLayoutStore, workspaceMode, presetsForMode } from '@renderer/stores/layout'
+import { useOnboardingStore } from '@renderer/stores/onboarding'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -314,7 +315,9 @@ import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { EDITOR_EDIT_COMMANDS, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
 import {
   saveWorkspaceAs,
-  openWorkspaceFromDialog
+  openWorkspaceFromDialog,
+  openWorkspaceAt,
+  workspacesEnabled
 } from '@renderer/composables/useWorkspaceCommands'
 
 const appStore = useAppStore()
@@ -323,6 +326,7 @@ const codeStore = useCodeStore()
 const commandPalette = useCommandPaletteStore()
 const { commands, registerAction } = useCommandRegistry()
 const layoutStore = useLayoutStore()
+const onboardingStore = useOnboardingStore()
 const settingsNavigation = useSettingsNavigationStore()
 const settingsStore = useSettingsStore()
 const minimalTopMenu = computed(() => settingsStore.get('general.minimalTopMenu'))
@@ -470,25 +474,7 @@ async function handleOpenRecent(path: string): Promise<void> {
 }
 
 async function handleOpenRecentWorkspace(path: string): Promise<void> {
-  const result = await appStore.openWorkspaceFile(path)
-  if (!result.ok) {
-    useToast().add({
-      title: 'Could not open workspace',
-      description: 'None of its folders could be opened.',
-      color: 'warning',
-      icon: 'i-lucide-folder-x'
-    })
-    return
-  }
-  if (result.unavailable.length > 0) {
-    useToast().add({
-      title: 'Some folders unavailable',
-      description: `${result.unavailable.length} folder(s) are missing or open elsewhere.`,
-      color: 'warning',
-      icon: 'i-lucide-triangle-alert'
-    })
-  }
-  router.push('/welcome')
+  if (await openWorkspaceAt(path)) router.push('/welcome')
 }
 
 function toggleDockviewPanel(panelId: string): void {
@@ -504,6 +490,7 @@ function isPanelOpen(panelId: string): boolean {
 // fall back to the right-side slideover.
 function toggleSettings(): void {
   if (hasProject.value) {
+    if (!isPanelOpen('settings') && !onboardingStore.requireMode()) return
     toggleDockviewPanel('settings')
   } else {
     settingsNavigation.toggle()
@@ -629,7 +616,9 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   // any workspace exists both groups get a label header; the projects-only case
   // stays a flat, unlabeled list (the long-standing behavior).
   if (item.dynamic === 'recentProjects') {
-    const workspaceItems: DropdownMenuItem[] = recentWorkspaces.value.map((w) => ({
+    // Recent workspaces are hidden while multi-folder workspaces are off (WS24-10).
+    const offeredWorkspaces = workspacesEnabled() ? recentWorkspaces.value : []
+    const workspaceItems: DropdownMenuItem[] = offeredWorkspaces.map((w) => ({
       label: w.name,
       icon: 'i-lucide-columns-2',
       ui: { itemLeadingIcon: 'text-primary' } as DropdownMenuItem['ui'],
@@ -685,6 +674,11 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   }
 }
 
+/** Hide View toggles for panels that are turned off (WS24-2). */
+function isLeafOffered(leaf: MenuSchemaLeaf): boolean {
+  return layoutStore.isCommandOffered(leaf.action)
+}
+
 interface MenuBarItem {
   label: string
   items?: DropdownMenuItem[][]
@@ -693,7 +687,9 @@ interface MenuBarItem {
 const menuBar = computed<MenuBarItem[]>(() =>
   menuSchema.map((group) => ({
     label: group.label,
-    items: group.sections.map((section) => section.map(schemaLeafToDropdownItem))
+    items: group.sections
+      .map((section) => section.filter(isLeafOffered).map(schemaLeafToDropdownItem))
+      .filter((section) => section.length > 0)
   }))
 )
 

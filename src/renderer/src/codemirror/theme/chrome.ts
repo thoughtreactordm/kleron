@@ -253,8 +253,8 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
       // plugin's depth and active-block logic. Only the mask's alpha matters:
       // inactive guides show faintly, the active block's guide at full colour.
       '&.cm-indent-colors .cm-indent-markers': {
-        '--indent-marker-bg-color': 'rgb(0 0 0 / 0.45)',
-        '--indent-marker-active-bg-color': 'rgb(0 0 0)'
+        '--indent-marker-bg-color': 'rgb(0 0 0 / 0.45)', // raw-colour-ok: mask alpha only
+        '--indent-marker-active-bg-color': 'rgb(0 0 0)' // raw-colour-ok: mask alpha only
       },
       '&.cm-indent-colors .cm-indent-markers::before': {
         background: indentLevelBands(

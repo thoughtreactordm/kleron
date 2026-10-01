@@ -8,6 +8,9 @@
           :label="label('kanban.enabled')"
           description="Expose the .kleron/ kanban store and its kleron_kanban_* agent tools (create, move, and query cards). Turn off to hide the board and remove the agent tools."
         >
+          <template #hint>
+            <SettingTierBadge setting-key="kanban.enabled" />
+          </template>
           <USwitch v-model="kanbanEnabled" />
         </UFormField>
         <UFormField
@@ -109,6 +112,9 @@
           :label="label('workstreams.enabled')"
           description="Group related cards into higher-order workstreams (JIRA Epic/Story style). Each card gets a stable, human-readable tag (e.g. WA-12) and an optional Board ⇄ Streams view. Off → workstreams are hidden everywhere."
         >
+          <template #hint>
+            <SettingTierBadge setting-key="workstreams.enabled" />
+          </template>
           <USwitch v-model="workstreamsEnabled" />
         </UFormField>
         <UFormField
@@ -177,6 +183,7 @@ import type { KanbanCardDensity, WorkstreamNumberingModel } from '@shared/kanban
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingTierBadge from './SettingTierBadge.vue'
 
 const CARD_DENSITY_ITEMS = [
   { label: 'Compact', value: 'compact' },

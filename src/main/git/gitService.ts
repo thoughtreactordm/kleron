@@ -1,5 +1,6 @@
+import path from 'path'
 import simpleGit, { type SimpleGit } from 'simple-git'
-import { getActiveRepoPath } from '../services/projectState'
+import { getActiveRepoPath, assertWithinWorkspace } from '../services/projectState'
 
 // Run every git command with line-ending normalization disabled and unicode-safe
 // path output. A user's machine-level `core.autocrlf=true` otherwise makes the
@@ -31,4 +32,24 @@ export function getGit(): SimpleGit {
     cached = { path: repoPath, git: createGit(repoPath) }
   }
   return cached.git
+}
+
+/**
+ * Stage one file in whichever repo owns it, found by asking git from the file's
+ * own directory so worktrees and every workspace folder resolve correctly.
+ * Returns false, staging nothing, when the file is outside any repo or ignored.
+ */
+export async function stageOwnedFile(filePath: string): Promise<boolean> {
+  const resolved = assertWithinWorkspace(filePath)
+  let top: string
+  try {
+    top = (await createGit(path.dirname(resolved)).revparse(['--show-toplevel'])).trim()
+  } catch {
+    return false
+  }
+  const git = createGit(top)
+  const rel = path.relative(top, resolved)
+  if ((await git.checkIgnore([rel])).length > 0) return false
+  await git.add(['--', rel])
+  return true
 }

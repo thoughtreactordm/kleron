@@ -3,7 +3,7 @@ taskId: 01M37NY917H47P08CM6HTA4F7F
 title: >-
   Mode core: experience.mode, metadata tiers, layered settings resolution,
   migration, governance test
-status: todo
+status: in-review
 priority: high
 labels:
   - experience-modes
@@ -11,9 +11,9 @@ labels:
 workstream: WS24
 workstreamId: WS24-1
 effort: high
-order: 31
+order: 0
 created: '2026-09-23T17:45:14.021Z'
-updated: '2026-09-23T18:24:24.677Z'
+updated: '2026-09-29T14:33:14.768Z'
 ---
 **Goal:** The foundation for everything else in WS24. It introduces the mode setting, lets settings metadata declare tiers, and inserts a mode-default layer between the base defaults and user overrides in both processes. **All new WS24 settings keys land in this card**, so the downstream cards can then run in parallel without colliding in the schema. Spec: [[spec-experience-modes]] § 4.1.
 

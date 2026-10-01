@@ -9,6 +9,9 @@
         :label="label('agents.planFlow.enabled')"
         description="Generalize plan mode to agents like Codex — prompt-enforced read-only planning plus a blocking plan-approval card via kleron_propose_plan."
       >
+        <template #hint>
+          <SettingTierBadge setting-key="agents.planFlow.enabled" />
+        </template>
         <USwitch v-model="agentsPlanFlowEnabled" />
       </UFormField>
       <UFormField
@@ -185,6 +188,7 @@ import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null

@@ -112,6 +112,16 @@
                     name="i-lucide-pin"
                     class="size-3 shrink-0 text-primary"
                   />
+                  <!-- Unapplied worktree changes kept for later (WS24-13). -->
+                  <UTooltip
+                    v-if="pendingChanges(conv.id)"
+                    :text="`${pendingChanges(conv.id)} unapplied file change${pendingChanges(conv.id) === 1 ? '' : 's'}`"
+                  >
+                    <UIcon
+                      name="i-lucide-git-branch"
+                      class="size-3 shrink-0 text-warning"
+                    />
+                  </UTooltip>
                   <!-- Lightweight agent-run status badge (C6) — fed by the same
                        AgentRun store as the Agents panel; absent when no run. -->
                   <UTooltip
@@ -225,6 +235,7 @@ import type { ContextMenuItem } from '@nuxt/ui'
 import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
+import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { statusDotClass } from '@renderer/components/agents/runStatusStyle'
 import type { AgentRunStatus } from '@shared/agents/run'
@@ -239,6 +250,12 @@ const emit = defineEmits<{
 const chatStore = useChatStore()
 const layoutStore = useLayoutStore()
 const agentRunsStore = useAgentRunsStore()
+const worktreesStore = useWorktreesStore()
+
+/** How many files a chat's kept-for-later worktree has changed (0 when none). */
+function pendingChanges(convId: string): number {
+  return worktreesStore.changesForConversation(convId).length
+}
 const backgroundTasksStore = useBackgroundTasksStore()
 
 // ── Agent-run status badge (C6) ──────────────────────────────────────
@@ -305,11 +322,16 @@ function cancelEdit(): void {
 function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
   return [
     [
-      {
-        label: 'Open in new panel',
-        icon: 'i-lucide-panel-right-open',
-        onSelect: () => layoutStore.openConversationPanel(conv.id)
-      },
+      // One-chat mode has no second panel to open into (WS24-3).
+      ...(layoutStore.multipleChatsAllowed
+        ? [
+            {
+              label: 'Open in new panel',
+              icon: 'i-lucide-panel-right-open',
+              onSelect: () => layoutStore.openConversationPanel(conv.id)
+            }
+          ]
+        : []),
       {
         label: 'Rename',
         icon: 'i-lucide-pencil',

@@ -7,7 +7,24 @@ import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist
 import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/route'
 import { BUILT_IN_THEMES, DARK_SURFACES, DEFAULT_THEME_ID } from '../theme/themes'
 import { UI_SCALE_STEPS } from './defaults'
+import type { ExperienceMode } from './modes'
 import type { SettingMetadata } from './types'
+
+// WS24 keys land here ahead of the cards that enforce them, `hidden` until
+// then: each card unhides its keys when it wires the behaviour and the control.
+
+/** A `panels.enabled.<id>` availability flag (WS24-2). */
+function panelEnabled(id: string, title: string, min: ExperienceMode): SettingMetadata {
+  return {
+    key: `panels.enabled.${id}` as SettingMetadata['key'],
+    label: `${title} Panel`,
+    valueType: 'boolean',
+    default: true,
+    description: `Make the ${title} panel available. Off closes it and removes it from menus, commands and layouts.`,
+    group: 'layout',
+    tier: { min }
+  }
+}
 
 export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   // ── Startup ──────────────────────────────────────────────────────────────
@@ -37,6 +54,20 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Whether the feature tour has run (fires once on first project open)',
     group: 'general'
+  },
+
+  // ── Experience mode ──────────────────────────────────────────────────────
+  {
+    key: 'experience.mode',
+    label: 'Experience Mode',
+    valueType: 'string',
+    default: 'unset',
+    description:
+      'Lite, Nimble or Advanced. A mode sets the defaults for which features are on; any setting you change yourself keeps your value across mode switches.',
+    group: 'general',
+    enum: ['unset', 'lite', 'nimble', 'advanced'],
+    tier: 'ungated', // the mode itself, not a feature it layers
+    hidden: true
   },
 
   // ── General ──────────────────────────────────────────────────────────────
@@ -381,7 +412,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description: 'Show hover tooltips with type information and documentation',
-    group: 'languageServers'
+    group: 'languageServers',
+    tier: 'ungated' // sub-setting of the Editor panel (panels.enabled.editor)
   },
   {
     key: 'editor.hover.delay',
@@ -402,7 +434,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Run language servers for supported files, providing completions, diagnostics, hover documentation and go-to-definition',
-    group: 'languageServers'
+    group: 'languageServers',
+    tier: 'ungated' // LSP only attaches inside the Editor panel, which is already gated
   },
   {
     key: 'editor.lsp.diagnostics',
@@ -787,6 +820,40 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'layout',
     hidden: true
   },
+  {
+    key: 'layout.allowEditorMode',
+    label: 'Allow Editor Mode',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Offer Editor Mode (the toggle, command and shortcut). Off keeps the workspace in Chat Mode.',
+    group: 'layout',
+    tier: { min: 'nimble' }
+  },
+
+  // ── Panels — availability ────────────────────────────────────────────────
+  panelEnabled('editor', 'Editor', 'nimble'),
+  panelEnabled('terminal', 'Terminal', 'nimble'),
+  panelEnabled('git', 'Git', 'nimble'),
+  panelEnabled('preview', 'Preview', 'nimble'),
+  panelEnabled('agents', 'Agents', 'nimble'),
+  panelEnabled('insights', 'Insights', 'nimble'),
+  panelEnabled('media', 'Media', 'lite'),
+  panelEnabled('wellbeing', 'Wellbeing', 'lite'),
+  panelEnabled('ouro', 'Ouro', 'advanced'),
+  panelEnabled('widget', 'Widget', 'advanced'),
+
+  // ── Workspaces ───────────────────────────────────────────────────────────
+  {
+    key: 'workspaces.enabled',
+    label: 'Multi-Folder Workspaces',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Allow workspaces that span several folders: adding and removing folders, switching the active repo, and saving or opening workspace files.',
+    group: 'general',
+    tier: { min: 'advanced' }
+  },
 
   // ── Chat ─────────────────────────────────────────────────────────────────────
   {
@@ -949,6 +1016,57 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Maximum number of tool calls shown per message round before folding remaining calls behind a "Show all" toggle.',
     group: 'chat'
   },
+  {
+    key: 'chat.allowMultipleChats',
+    label: 'Allow Multiple Open Chats',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Let several chats be open side by side. Off keeps one open chat; picking another conversation swaps it in.',
+    group: 'chat',
+    tier: { min: 'nimble' }
+  },
+  {
+    key: 'chat.allowFafo',
+    label: 'Allow FAFO',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Offer FAFO, which runs an agent directly in your checkout. Off runs every chat in an isolated worktree.',
+    group: 'chat',
+    tier: { min: 'nimble' }
+  },
+  {
+    key: 'chat.showEffortPicker',
+    label: 'Show Effort Picker',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Show the reasoning effort picker in the composer. Hidden → chats use the effort ceiling.',
+    group: 'chat',
+    tier: { min: 'nimble' }
+  },
+  {
+    key: 'chat.effortCeiling',
+    label: 'Effort Ceiling',
+    valueType: 'string',
+    default: 'unlimited',
+    description:
+      'The highest reasoning effort any chat, card kickoff or task may use. Clamped to what each agent supports.',
+    group: 'chat',
+    enum: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode', 'unlimited'],
+    tier: { values: { lite: 'medium' } }
+  },
+  {
+    key: 'chat.allowAutoPermission',
+    label: 'Allow Auto Permission Mode',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Offer the Auto permission mode, where the agent acts without asking. Off leaves Default and Plan; a saved Auto falls back to Default.',
+    group: 'chat',
+    tier: { min: 'nimble' }
+  },
 
   // ── Chat — Artifacts ────────────────────────────────────────────────────────
   {
@@ -958,7 +1076,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Let agents publish self-contained documents (HTML, SVG, Markdown, Mermaid) into the git-tracked `.kleron/artifacts/` store and open them in the Artifact panel',
-    group: 'artifacts'
+    group: 'artifacts',
+    tier: { min: 'lite' }
   },
   {
     key: 'artifacts.networkAllowlist',
@@ -995,7 +1114,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Master toggle — all chat speech (voice in/out) features are disabled when off',
-    group: 'voice'
+    group: 'voice',
+    tier: { min: 'lite' }
   },
   {
     key: 'chat.speech.tts.enabled',
@@ -1003,7 +1123,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Enable reading assistant messages aloud (Speak/Stop on each message)',
-    group: 'voice'
+    group: 'voice',
+    tier: 'ungated' // sub-setting of chat.speech.enabled
   },
   {
     key: 'chat.speech.tts.provider',
@@ -1039,7 +1160,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Enable dictating chat prompts with a mic button (speech-to-text)',
-    group: 'voice'
+    group: 'voice',
+    tier: 'ungated' // sub-setting of chat.speech.enabled
   },
   {
     key: 'chat.speech.stt.provider',
@@ -1106,7 +1228,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       "Attach Kleron's internal MCP server to agent CLI sessions — enables parity tools (kleron_ask_user, task checklist) and app tools for non-Claude agents",
-    group: 'bridge'
+    group: 'bridge',
+    tier: { min: 'lite' }
   },
   {
     key: 'agents.mcp.interactionTimeoutMinutes',
@@ -1146,7 +1269,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Generalize plan mode to non-Claude agents (Codex) — prompt-enforced read-only planning plus a blocking plan-approval card via kleron_propose_plan',
-    group: 'agents'
+    group: 'agents',
+    tier: { min: 'lite' }
   },
   {
     key: 'agents.showBackgroundTasks',
@@ -1176,7 +1300,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       'Expose the Delegator tools (kleron_delegate / _await / _status) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency.',
-    group: 'delegation'
+    group: 'delegation',
+    tier: { min: 'advanced' }
   },
   {
     key: 'agents.delegator.defaultDelegate',
@@ -1221,7 +1346,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       'Smart routing: when a kleron_delegate call omits `model`, profile the task and pick a delegate from the tier ladder. Explicit model ids are never rerouted. Off → the default delegate is used, as before.',
-    group: 'routing'
+    group: 'routing',
+    tier: 'ungated' // sub-setting of agents.delegator.enabled
   },
   {
     key: 'agents.delegator.router.profiles',
@@ -1279,7 +1405,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Let agents observe and drive the live preview — navigate it (within your dev-server origin only), screenshot it, and read its console and network. First use each session asks approval; the grant is shown while active and revocable. Off → the preview tools are not advertised to agents at all.',
-    group: 'bridge'
+    group: 'bridge',
+    tier: { min: 'advanced' }
   },
   {
     key: 'agents.preview.allowEvaluate',
@@ -1326,7 +1453,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Expose the git-tracked `.kleron/` kanban store and its kleron_kanban_* agent tools (create, move, query cards)',
-    group: 'kanban'
+    group: 'kanban',
+    tier: { min: 'lite' }
   },
   {
     key: 'kanban.autoInitBoard',
@@ -1434,7 +1562,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Enable the git-tracked `.kleron/wiki/` vault and its kleron_wiki_* agent tools (read, search, create, update docs)',
-    group: 'wiki'
+    group: 'wiki',
+    tier: { min: 'lite' }
   },
   {
     key: 'wiki.autoCreateVault',
@@ -1498,7 +1627,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       'Enable workstreams — higher-order grouping buckets (JIRA Epic/Story style) that give each card a stable, human-readable tag (e.g. WA-12) and an optional Streams view',
-    group: 'kanban'
+    group: 'kanban',
+    tier: { min: 'lite' }
   },
   {
     key: 'workstreams.typeName',
@@ -1856,7 +1986,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description: 'Surface guard `notify` actions as non-blocking toast/push alerts',
-    group: 'ouro'
+    group: 'ouro',
+    tier: 'ungated' // sub-setting of the Ouro panel (panels.enabled.ouro)
   },
   {
     key: 'ouro.notify.channel',
@@ -1873,7 +2004,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description: 'Raise a blocking modal when a guard `alarm` action fires',
-    group: 'ouro'
+    group: 'ouro',
+    tier: 'ungated' // sub-setting of the Ouro panel (panels.enabled.ouro)
   },
   {
     key: 'ouro.alarm.playSound',
@@ -1900,7 +2032,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Enable wellbeing features (reminders, alerts, timers)',
-    group: 'wellbeing'
+    group: 'wellbeing',
+    tier: { min: 'lite' }
   },
   {
     key: 'wellbeing.hydration.enabled',
@@ -1908,7 +2041,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Enable hydration reminders',
-    group: 'wellbeing'
+    group: 'wellbeing',
+    tier: 'ungated' // sub-setting of wellbeing.enabled
   },
   {
     key: 'wellbeing.hydration.intervalMinutes',
@@ -1934,7 +2068,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Enable posture check reminders',
-    group: 'wellbeing'
+    group: 'wellbeing',
+    tier: 'ungated' // sub-setting of wellbeing.enabled
   },
   {
     key: 'wellbeing.posture.intervalMinutes',
@@ -1960,7 +2095,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Enable get-up and move reminders',
-    group: 'wellbeing'
+    group: 'wellbeing',
+    tier: 'ungated' // sub-setting of wellbeing.enabled
   },
   {
     key: 'wellbeing.getUp.intervalMinutes',
@@ -1986,7 +2122,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Alert after cumulative hours of daily usage',
-    group: 'wellbeing'
+    group: 'wellbeing',
+    tier: 'ungated' // sub-setting of wellbeing.enabled
   },
   {
     key: 'wellbeing.extremeUsage.maxHours',
@@ -2042,6 +2179,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'record',
     default: {},
     description: 'Per-widget enabled/disabled state. Widgets not listed here default to enabled.',
-    group: 'widgets'
+    group: 'widgets',
+    tier: 'ungated' // per-widget toggles under panels.enabled.widget
   }
 ] as const

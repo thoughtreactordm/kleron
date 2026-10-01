@@ -176,12 +176,49 @@
                 class="text-xs text-dimmed"
                 >Press Enter to {{ gitOp === 'commit' ? 'commit' : 'create' }}</span
               >
-              <span
-                v-if="currentMode === 'file' || currentMode === 'command'"
-                class="text-xs text-dimmed text-center max-w-xs text-balance"
-                >Prefixes: <b>?</b> wiki · <b>#</b> kanban · <b>~</b> artifact ·
-                <b>&gt;</b> commands · <b>!</b> terminal · <b>@</b> chat</span
+            </div>
+          </template>
+
+          <template #footer>
+            <div class="flex w-full flex-wrap items-center justify-center gap-x-1 gap-y-0.5">
+              <UButton
+                v-for="scope in scopeHints"
+                :key="scope.mode"
+                :color="scope.active ? 'primary' : 'neutral'"
+                :variant="scope.active ? 'soft' : 'ghost'"
+                size="xs"
+                class="text-[11px] gap-1"
+                @click="enterScope(scope.mode)"
               >
+                <UKbd
+                  v-if="scope.prefix"
+                  :value="scope.prefix"
+                  size="sm"
+                />
+                <span>{{ scope.label }}</span>
+                <span
+                  v-if="scope.kbds.length"
+                  class="flex items-center gap-0.5 text-dimmed"
+                >
+                  <UKbd
+                    v-for="key in scope.kbds"
+                    :key="key"
+                    :value="key"
+                    variant="subtle"
+                    size="sm"
+                  />
+                </span>
+              </UButton>
+              <span
+                v-if="currentMode !== 'file'"
+                class="flex items-center gap-1 px-1 text-[11px] text-dimmed"
+              >
+                <UKbd
+                  value="backspace"
+                  size="sm"
+                />
+                <span>exit scope</span>
+              </span>
             </div>
           </template>
         </UCommandPalette>
@@ -193,7 +230,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, watchEffect, nextTick, useTemplateRef } from 'vue'
 import { useCommandRegistry } from '../composables/useCommandRegistry'
-import { bindingToKbds } from '../composables/useShortcuts'
+import { bindingToKbds, useShortcuts } from '../composables/useShortcuts'
+import type { ShortcutAction } from '@shared/shortcuts'
 import { useFileOpen } from '../composables/useFileOpen'
 import { useAgentConfig } from '../composables/useAgentConfig'
 import { useAntigravityModels } from '../composables/useAntigravityModels'
@@ -305,6 +343,7 @@ const emit = defineEmits<{
 }>()
 
 const { commands } = useCommandRegistry()
+const { resolve: resolveShortcut } = useShortcuts()
 const { openFile } = useFileOpen()
 const { agents } = useAgentConfig()
 const antigravity = useAntigravityModels()
@@ -315,6 +354,10 @@ const workspaceStore = useWorkspaceStore()
 const chatStore = useChatStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
+// Commands for turned-off panels and Editor Mode aren't offered (WS24-2/3).
+const offeredCommands = computed(() =>
+  commands.value.filter((cmd) => layoutStore.isCommandOffered(cmd.id))
+)
 const gitStore = useGitStore()
 const kanbanStore = useKanbanStore()
 const { openWiki } = useWikiPanel()
@@ -505,8 +548,48 @@ const emptyLabel = computed(() => {
 })
 
 const paletteUi = computed(() => {
-  return { viewport: 'max-h-[min(400px,50vh)]' }
+  return { viewport: 'max-h-[min(400px,50vh)]', footer: 'px-1.5 py-1' }
 })
+
+// ── Scope hints footer ─────────────────────────────────────────────────────
+// Lists every search scope with its prefix and the shortcut that opens the
+// palette straight into it. Clicking one switches scope in place.
+
+const SCOPES: { mode: PaletteMode; prefix: string; label: string; action?: ShortcutAction }[] = [
+  { mode: 'file', prefix: '', label: 'Files', action: 'commandPalette.fileSearch' },
+  { mode: 'command', prefix: '>', label: 'Commands', action: 'commandPalette.toggle' },
+  { mode: 'terminal', prefix: '!', label: 'Terminal', action: 'commandPalette.terminalRun' },
+  { mode: 'chat', prefix: '@', label: 'Chat', action: 'commandPalette.chatRun' },
+  { mode: 'wiki', prefix: '?', label: 'Wiki' },
+  { mode: 'kanban', prefix: '#', label: 'Kanban' },
+  { mode: 'artifact', prefix: '~', label: 'Artifacts' }
+]
+
+const scopeHints = computed(() =>
+  SCOPES.map((s) => ({
+    ...s,
+    // The git sub-phase is reached from command mode, so it lights Commands.
+    active: currentMode.value === s.mode || (s.mode === 'command' && isGitMode.value),
+    kbds: s.action ? bindingToKbds(resolveShortcut(s.action)) : []
+  }))
+)
+
+async function enterScope(mode: PaletteMode): Promise<void> {
+  gitPhase.value = 'none'
+  gitOp.value = null
+  clearAllModes()
+  const prefix = SCOPES.find((s) => s.mode === mode)?.prefix ?? ''
+  // Routing through the prefix reuses the searchTerm watcher's mode entry
+  // (chat phase reset, model loading) instead of duplicating it here.
+  // Cleared first so the watcher still fires when a PM-mode query already
+  // equals the prefix (e.g. searching the wiki for a literal "?").
+  searchTerm.value = ''
+  await nextTick()
+  searchTerm.value = prefix
+  await nextTick()
+  measureBadgePad()
+  paletteWrapperRef.value?.querySelector('input')?.focus()
+}
 
 // ── Mode switching ─────────────────────────────────────────────────────────
 
@@ -772,7 +855,7 @@ async function runChatCommand(prompt: string): Promise<void> {
     agent,
     source: 'chat',
     prompt,
-    effort: chatStore.selectedEffort,
+    effort: chatStore.effectiveEffortFor(chatStore.currentConversationId),
     fafo: chatStore.fafoMode
   })
 
@@ -1105,7 +1188,7 @@ const groups = computed((): any[] => {
   if (currentMode.value === 'command') {
     const query = effectiveQuery.value.toLowerCase()
 
-    const scored = commands.value
+    const scored = offeredCommands.value
       .map((cmd) => {
         const labelScore = fuzzyScore(query, cmd.label)
         const catScore = fuzzyScore(query, cmd.category) * 0.5
@@ -1133,7 +1216,7 @@ const groups = computed((): any[] => {
     if (!query) {
       const recentIds = getRecents(projectPath, 'command')
       if (recentIds.length) {
-        const cmdMap = new Map(commands.value.map((c) => [c.id, c]))
+        const cmdMap = new Map(offeredCommands.value.map((c) => [c.id, c]))
         const recentItems = recentIds.map((id) => cmdMap.get(id)).filter((c) => c != null)
         if (recentItems.length) {
           result.push({

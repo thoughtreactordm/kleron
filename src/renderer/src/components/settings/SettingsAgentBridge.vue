@@ -15,6 +15,9 @@
         :label="label('agents.mcp.enabled')"
         description="Attach Kleron's internal MCP server to agent sessions — gives non-Claude agents interactive questions, task checklists, and app tools. Your agent CLI configs are never edited; the one exception is Cursor, which only reads MCP servers from a file, so a temporary `kleron` entry is added to the project's .cursor/mcp.json while a Cursor chat runs."
       >
+        <template #hint>
+          <SettingTierBadge setting-key="agents.mcp.enabled" />
+        </template>
         <USwitch v-model="agentsMcpEnabled" />
       </UFormField>
       <UFormField
@@ -98,6 +101,9 @@
           :label="label('agents.preview.control')"
           description="Allow agents to observe and drive the live preview — navigate it (within your dev-server origin only), reload it, and read what it renders. The first preview action each session asks your approval, and while a grant is active the Preview panel shows it and lets you stop it. Off → the preview tools are not offered to agents at all."
         >
+          <template #hint>
+            <SettingTierBadge setting-key="agents.preview.control" />
+          </template>
           <USwitch
             v-model="agentsPreviewControl"
             :disabled="!agentsMcpEnabled"
@@ -141,6 +147,7 @@ import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingTierBadge from './SettingTierBadge.vue'
 import SettingsMcpLibrary from './SettingsMcpLibrary.vue'
 
 const props = defineProps<{

@@ -1,4 +1,4 @@
-import { ref, shallowRef, computed } from 'vue'
+import { ref, shallowRef, computed, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type {
   AddPanelPositionOptions,
@@ -9,11 +9,14 @@ import type {
   EdgeGroupPosition
 } from 'dockview-core'
 import { useSettingsStore } from './settings'
+import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
+import { useSettingsNavigationStore } from './settingsNavigation'
 import { useAppStore } from './app'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from './terminal'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import {
   PANEL_METADATA,
+  isPanelAvailable as isPanelAvailableFor,
   panelCapabilities,
   type PanelSlot,
   type WorkspaceMode,
@@ -22,6 +25,7 @@ import {
 } from '@shared/panels'
 import { panelKind, parsePanelId, chatPanelId, widgetPanelId } from '@shared/panelId'
 import { widgetHasPanelSurface } from '@shared/widgets'
+import { COMMAND_SETTING_GATES, commandPanelId } from '@shared/commands'
 import { useChatStore } from './chat'
 import { useWidgetStore } from './widgets'
 import {
@@ -268,6 +272,28 @@ export function restoreAutoHideEdges(api: DockviewApi): void {
   autoHideEdges.value = next
 }
 
+/** Whether `panelId`'s feature flag lets it be opened (WS24-2). */
+function panelAvailable(panelId: string): boolean {
+  const settings = useSettingsStore()
+  return isPanelAvailableFor(panelId, (key) => settings.get(key))
+}
+
+/**
+ * Remove every docked panel `available` rejects — layout restore and custom
+ * presets replay snapshots that may name a panel since turned off. Emptied
+ * groups collapse with their last panel; emptied edge rails are dropped.
+ * Returns the removed ids.
+ */
+export function dropUnavailablePanels(
+  api: DockviewApi,
+  available: (panelId: string) => boolean = panelAvailable
+): string[] {
+  const dropped = api.panels.filter((p) => !available(p.id))
+  for (const panel of dropped) api.removePanel(panel)
+  if (dropped.length > 0) cleanupEmptyEdgeGroups(api)
+  return dropped.map((p) => p.id)
+}
+
 function applyPanelConstraints(api: DockviewApi, panelId: string): void {
   const panel = api.getPanel(panelId)
   if (!panel) return
@@ -293,6 +319,13 @@ export function applyAllConstraints(api: DockviewApi): void {
 // a global runtime panel named `'chat'`. The Chat Mode root is the semantic
 // `CHAT_SEED`; Editor Mode topologies are *derived* from these by
 // `toEditorTopology`, never hand-authored per preset.
+
+interface ConversationPanelOptions {
+  referenceId?: string
+  referenceGroup?: DockviewGroupPanel
+  direction?: Direction
+  title?: string
+}
 
 /** One tabbed grid group. `ids[0]` is the group anchor; the rest tab into it. */
 interface GroupPlacement {
@@ -380,6 +413,45 @@ export function toEditorTopology(chat: PresetTopology): PresetTopology {
     g.relativeTo === chatAnchor ? { ...g, relativeTo: newAnchor } : g
   )
   return { groups: [newRoot, ...reanchored], edges: [...chat.edges] }
+}
+
+/**
+ * Drop unavailable panels from a topology (WS24-2) so a preset never seeds a
+ * turned-off panel. An emptied group disappears, and anything placed relative
+ * to a dropped id re-anchors onto what took its place: the group's surviving
+ * anchor, else wherever that group itself would have gone. An emptied root
+ * promotes the next surviving group. The chat seed is always kept.
+ */
+export function filterTopology(
+  topology: PresetTopology,
+  available: (panelId: string) => boolean
+): PresetTopology {
+  const keep = (id: string): boolean => id === CHAT_SEED || available(id)
+  // Dropped id → the id now standing in for it (null: the root position).
+  const standIn = new Map<string, string | null>()
+  const resolve = (id: string | null): string | null =>
+    id !== null && standIn.has(id) ? standIn.get(id)! : id
+
+  const groups: GroupPlacement[] = []
+  for (const group of topology.groups) {
+    const ids = group.ids.filter(keep)
+    let relativeTo = resolve(group.relativeTo)
+    let direction = group.direction
+    if (relativeTo === null && groups.length > 0) {
+      // Its reference was an emptied root — hang it off the promoted one.
+      relativeTo = groups[0].ids[0]
+      direction ??= 'right'
+    }
+    const target = ids[0] ?? relativeTo
+    for (const id of group.ids) if (!keep(id)) standIn.set(id, target)
+    if (ids.length === 0) continue
+    groups.push(relativeTo === null ? { ids, relativeTo: null } : { ids, relativeTo, direction })
+  }
+
+  const edges = topology.edges
+    .map((edge) => ({ ...edge, ids: edge.ids.filter(keep) }))
+    .filter((edge) => edge.ids.length > 0)
+  return { groups, edges }
 }
 
 /** Built-in presets offered in the current mode. Chat-only topologies are omitted in Editor Mode. */
@@ -473,7 +545,7 @@ function buildTopology(api: DockviewApi, topology: PresetTopology, mode: Workspa
 function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
   const topology = PRESET_TOPOLOGIES[preset]
   const active = workspaceMode.value === 'editor' ? toEditorTopology(topology) : topology
-  buildTopology(api, active, workspaceMode.value)
+  buildTopology(api, filterTopology(active, panelAvailable), workspaceMode.value)
 }
 
 /**
@@ -678,6 +750,155 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  // ── Panel availability (WS24-2) ───────────────────────────────────────
+  // A panel whose feature flag resolves false can't be opened and isn't
+  // offered; an open one closes when its flag flips off.
+
+  /** Whether a panel may be opened. Resolves the kind from `<kind>-<n>` / `<kind>:<subid>`. */
+  function isPanelAvailable(panelId: string): boolean {
+    return panelAvailable(panelId)
+  }
+
+  /** True when `panelId` may open; otherwise explain why with a toast. */
+  function guardPanel(panelId: string): boolean {
+    if (panelAvailable(panelId)) return true
+    const meta = PANEL_METADATA[panelKind(panelId)]
+    toastTurnedOff(meta?.title ?? panelId, meta?.icon)
+    return false
+  }
+
+  /** "<feature> is turned off in this mode", with an Open Settings → Layout action. */
+  function toastTurnedOff(title: string, icon?: string): void {
+    try {
+      useToast().add({
+        title: `${title} is turned off in this mode`,
+        description: 'Enable it in Settings → Layout.',
+        color: 'neutral',
+        icon,
+        actions: [
+          {
+            label: 'Open Settings',
+            onClick: () => {
+              // No project → the Settings panel can't mount; use the slideover.
+              const nav = useSettingsNavigationStore()
+              if (useAppStore().currentProject) {
+                nav.requestSection('layout')
+                ensurePanel('settings')
+              } else {
+                nav.open('layout')
+              }
+            }
+          }
+        ]
+      })
+    } catch {
+      console.warn('[layout]', title, 'is turned off')
+    }
+  }
+
+  /** Close every docked or popped-out panel whose flag is now off, then persist. */
+  function closeUnavailablePanels(): void {
+    for (const id of [...poppedOutPanels.value]) {
+      if (panelAvailable(id)) continue
+      poppedOutPanels.value.delete(id)
+      window.api.popoutClose(id).catch((err) => console.warn('[layout] popout close failed', err))
+    }
+    const api = dockviewApi.value
+    if (!api || dropUnavailablePanels(api).length === 0) return
+    // The other mode's snapshot is pruned when it is next restored.
+    persistLayout()
+  }
+
+  const unavailableKinds = computed(() =>
+    Object.keys(PANEL_METADATA)
+      .filter((kind) => !panelAvailable(kind))
+      .join(',')
+  )
+  watch(unavailableKinds, closeUnavailablePanels)
+
+  /** Palette/menu filter: hides commands for turned-off panels, Editor Mode and chat bounds. */
+  function isCommandOffered(commandId: string): boolean {
+    if (commandId === 'layout:toggle-mode') return editorModeAllowed.value
+    const gate = COMMAND_SETTING_GATES[commandId]
+    if (gate) return useSettingsStore().get(gate) !== false
+    const panelId = commandPanelId(commandId)
+    return !panelId || panelAvailable(panelId)
+  }
+
+  // ── Lite locks (WS24-3) ───────────────────────────────────────────────
+  // Chat Mode only and one open chat, as ordinary overridable settings.
+
+  const editorModeAllowed = computed(
+    () => useSettingsStore().get('layout.allowEditorMode') !== false
+  )
+  const multipleChatsAllowed = computed(
+    () => useSettingsStore().get('chat.allowMultipleChats') !== false
+  )
+
+  // The outgoing Editor snapshot is persisted by the flip as usual.
+  watch(editorModeAllowed, (allowed) => {
+    if (!allowed && workspaceMode.value === 'editor') void setWorkspaceMode('chat')
+  })
+
+  /**
+   * The conversation that stays open under one-chat: the chat-zone occupant,
+   * else the active or first docked chat, else the first popped-out chat.
+   */
+  function keptChatConvId(api: DockviewApi | null): string | null {
+    const docked = api?.panels.filter((p) => panelKind(p.id) === 'chat') ?? []
+    const zone = api ? chatZoneGroup(api) : undefined
+    const keep =
+      (zone?.activePanel ?? zone?.panels[0])?.id ??
+      docked.find((p) => p.api.isActive)?.id ??
+      docked[0]?.id ??
+      [...poppedOutPanels.value].find((id) => panelKind(id) === 'chat')
+    return keep ? (parsePanelId(keep).conversationId ?? null) : null
+  }
+
+  /** Chats left open by {@link closeExtraChatPanels} because a turn was live. */
+  const lingeringChats = ref<string[]>([])
+
+  /**
+   * One open chat: close every chat panel but the kept one. A chat with a live
+   * turn stays open until the turn ends. Conversations stay in history.
+   */
+  function closeExtraChatPanels(): void {
+    if (multipleChatsAllowed.value) {
+      lingeringChats.value = []
+      return
+    }
+    const api = dockviewApi.value
+    const chat = useChatStore()
+    const keep = keptChatConvId(api)
+    const lingering: string[] = []
+    const shouldClose = (id: string): boolean => {
+      const convId = parsePanelId(id).conversationId
+      if (panelKind(id) !== 'chat' || !convId || convId === keep) return false
+      if (!chat.isStreamingFor(convId)) return true
+      lingering.push(convId)
+      return false
+    }
+
+    for (const id of [...poppedOutPanels.value]) {
+      if (!shouldClose(id)) continue
+      poppedOutPanels.value.delete(id)
+      window.api.popoutClose(id).catch((err) => console.warn('[layout] popout close failed', err))
+    }
+    const extras = api?.panels.filter((p) => shouldClose(p.id)) ?? []
+    for (const panel of extras) api?.removePanel(panel)
+    lingeringChats.value = lingering
+    if (extras.length > 0) persistLayout()
+  }
+
+  watch(multipleChatsAllowed, closeExtraChatPanels)
+  // Re-run once a lingering chat's turn ends.
+  watch(
+    () => lingeringChats.value.some((convId) => !useChatStore().isStreamingFor(convId)),
+    (settled) => {
+      if (settled) closeExtraChatPanels()
+    }
+  )
+
   async function hydrate(): Promise<void> {
     const settings = useSettingsStore()
     const chatPreset = (settings.get(PRESET_SETTINGS_KEY) as string) || DEFAULT_PRESET
@@ -695,7 +916,8 @@ export const useLayoutStore = defineStore('layout', () => {
     const projectPath = currentProjectPath()
     const hasChatV3 = hasV3Snapshot('chat', projectPath)
     const hasLegacy = !hasChatV3 && readLegacyLayout(projectPath) != null
-    workspaceMode.value = hasLegacy ? 'chat' : (storedMode ?? defaultMode)
+    const mode = hasLegacy ? 'chat' : (storedMode ?? defaultMode)
+    workspaceMode.value = editorModeAllowed.value ? mode : 'chat'
     writeStoredMode(workspaceMode.value)
 
     loadSavedStateForProject(projectPath)
@@ -765,6 +987,7 @@ export const useLayoutStore = defineStore('layout', () => {
         try {
           const snapshot = savedState.value
           runDockRebuild(() => api.fromJSON(snapshot))
+          dropUnavailablePanels(api)
           // A snapshot that restores to an empty grid is a broken workspace, not a
           // valid layout — fall through to the default preset rather than present a
           // blank, un-interactable dock. (See the persistLayout floor below: an
@@ -893,6 +1116,7 @@ export const useLayoutStore = defineStore('layout', () => {
     await closeAllPopouts()
     rememberActivePreset(name)
     runDockRebuild(() => api.fromJSON(layout))
+    dropUnavailablePanels(api)
     await repairChatPanels(api)
     if (workspaceMode.value === 'chat') lockChatZone(api)
     syncChatZoneConvId(api)
@@ -951,7 +1175,7 @@ export const useLayoutStore = defineStore('layout', () => {
     const existing = api.getPanel(panelId)
     if (existing) {
       api.removePanel(existing)
-    } else {
+    } else if (guardPanel(panelId)) {
       const meta = PANEL_METADATA[panelId]
       if (meta) {
         api.addPanel({
@@ -987,7 +1211,7 @@ export const useLayoutStore = defineStore('layout', () => {
     if (!api) return ''
 
     const meta = PANEL_METADATA[baseId]
-    if (!meta?.multiInstance) return ''
+    if (!meta?.multiInstance || !guardPanel(baseId)) return ''
 
     let n = 2
     while (api.getPanel(`${baseId}-${n}`)) n++
@@ -1034,15 +1258,21 @@ export const useLayoutStore = defineStore('layout', () => {
    * window. Otherwise add `chat:<conversationId>` — into the empty chat zone
    * in Chat Mode, or as a standard neighbour when the zone is already occupied
    * (so "+ New Chat Panel" / "Open in new panel" never stack into the zone).
+   *
+   * With `chat.allowMultipleChats` off, a new conversation replaces the open
+   * chat in its group instead of spawning a second panel (WS24-3).
    */
-  async function openConversationPanel(
+  function openConversationPanel(
     conversationId: string,
-    opts?: {
-      referenceId?: string
-      referenceGroup?: DockviewGroupPanel
-      direction?: Direction
-      title?: string
-    }
+    opts?: ConversationPanelOptions
+  ): Promise<string> {
+    return mountConversationPanel(conversationId, opts, !multipleChatsAllowed.value)
+  }
+
+  async function mountConversationPanel(
+    conversationId: string,
+    opts?: ConversationPanelOptions,
+    singleChat = false
   ): Promise<string> {
     const api = dockviewApi.value
     const id = chatPanelId(conversationId)
@@ -1064,6 +1294,15 @@ export const useLayoutStore = defineStore('layout', () => {
     }
 
     if (!api) return ''
+
+    const docked = singleChat ? keptChatConvId(api) : null
+    if (docked && api.getPanel(chatPanelId(docked))) {
+      // Replacing the only chat leaves it: unapplied worktree changes get a
+      // prompt first (WS24-13). Staying keeps the current chat in place.
+      if (!(await confirmLeaveChat(docked))) return chatPanelId(docked)
+      await swapConversationPanel(docked, conversationId)
+      return id
+    }
 
     const meta = PANEL_METADATA.chat
     let position: Parameters<typeof api.addPanel>[0]['position']
@@ -1100,6 +1339,8 @@ export const useLayoutStore = defineStore('layout', () => {
     })
     applyPanelConstraints(api, id)
     syncChatZoneConvId(api)
+    // Only a popped-out chat was open; the new docked one replaces it.
+    if (singleChat) closeExtraChatPanels()
     return id
   }
 
@@ -1165,7 +1406,7 @@ export const useLayoutStore = defineStore('layout', () => {
     useChatStore().ensureConvState(toConvId)
 
     if (!api) {
-      await openConversationPanel(toConvId)
+      await mountConversationPanel(toConvId)
       return
     }
 
@@ -1183,7 +1424,7 @@ export const useLayoutStore = defineStore('layout', () => {
       return
     }
 
-    await openConversationPanel(
+    await mountConversationPanel(
       toConvId,
       from?.group ? { referenceGroup: from.group, direction: 'within' } : undefined
     )
@@ -1286,7 +1527,7 @@ export const useLayoutStore = defineStore('layout', () => {
     const existing = api.getPanel(panelId)
     if (existing) {
       existing.api.setActive()
-    } else {
+    } else if (guardPanel(panelId)) {
       const meta = PANEL_METADATA[panelId]
       if (meta) {
         api.addPanel({
@@ -1299,6 +1540,11 @@ export const useLayoutStore = defineStore('layout', () => {
         applyPanelConstraints(api, panelId)
       }
     }
+  }
+
+  /** Ids of every open panel, docked or popped out. */
+  function openPanelIds(): string[] {
+    return [...(dockviewApi.value?.panels.map((p) => p.id) ?? []), ...poppedOutPanels.value]
   }
 
   function isPanelOpen(panelId: string): boolean {
@@ -1318,6 +1564,7 @@ export const useLayoutStore = defineStore('layout', () => {
     const api = dockviewApi.value
     if (!api) return ''
     const id = widgetPanelId(widgetId)
+    if (!guardPanel(id)) return ''
     const existing = api.getPanel(id)
     if (existing) {
       existing.api.setActive()
@@ -1495,10 +1742,15 @@ export const useLayoutStore = defineStore('layout', () => {
 
   /**
    * Flip Chat Mode ↔ Editor Mode. Saves the outgoing snapshot first; a failed
-   * write cancels the flip. Defers while a Dockview drag is in flight.
+   * write cancels the flip. Defers while a Dockview drag is in flight. Refuses
+   * Editor Mode when `layout.allowEditorMode` is off.
    */
   async function setWorkspaceMode(next: WorkspaceMode): Promise<boolean> {
     if (next === workspaceMode.value) return true
+    if (next === 'editor' && !editorModeAllowed.value) {
+      toastTurnedOff('Editor Mode', 'i-lucide-layout-panel-left')
+      return false
+    }
     if (isPanelDragging.value) {
       pendingMode = next
       return true
@@ -1574,7 +1826,7 @@ export const useLayoutStore = defineStore('layout', () => {
 
     const kind = panelKind(panelId)
     const meta = PANEL_METADATA[kind]
-    if (!meta) return
+    if (!meta || !panelAvailable(panelId)) return
 
     if (!api.getPanel(panelId)) {
       api.addPanel({
@@ -1716,8 +1968,14 @@ export const useLayoutStore = defineStore('layout', () => {
     cycleTab,
     cycleGroup,
     ensurePanel,
+    isPanelAvailable,
+    isCommandOffered,
+    editorModeAllowed,
+    multipleChatsAllowed,
+    guardPanel,
     openWidgetPanel,
     isPanelOpen,
+    openPanelIds,
     launchConversation,
     pinToEdge,
     toggleEdgeAutoHide,

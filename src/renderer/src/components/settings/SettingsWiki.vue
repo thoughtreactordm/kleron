@@ -7,6 +7,9 @@
           :label="label('wiki.enabled')"
           description="Enable the .kleron/wiki/ vault and its kleron_wiki_* agent tools (read, search, create, and update docs). Turn off to hide the vault and remove the agent tools."
         >
+          <template #hint>
+            <SettingTierBadge setting-key="wiki.enabled" />
+          </template>
           <USwitch v-model="wikiEnabled" />
         </UFormField>
         <UFormField
@@ -98,6 +101,7 @@ import type { WikiMode } from '@renderer/types/wiki'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingTierBadge from './SettingTierBadge.vue'
 
 const WIKI_MODE_ITEMS = [
   { label: 'Read', value: 'read' },

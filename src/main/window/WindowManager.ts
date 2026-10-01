@@ -19,6 +19,7 @@ import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
 import { installAppZoom } from './appZoom'
 import { forwardEditContextMenu } from './editContextMenu'
 import { devRendererUrl } from './rendererUrl'
+import { guardedQuit, mayClose, resetCloseGuard } from './closeGuard'
 const icon = app.isPackaged
   ? path.join(process.resourcesPath, 'icon.png')
   : path.join(__dirname, '../../resources/icon.png')
@@ -88,7 +89,13 @@ export function setupApplicationMenu(): void {
       { role: 'hideOthers' },
       { role: 'unhide' },
       { type: 'separator' },
-      { role: 'quit' }
+      // Not `role: 'quit'`: Quit goes through the close guard so unapplied chat
+      // changes get a prompt first (WS24-13).
+      {
+        label: `Quit ${app.name}`,
+        accelerator: 'Command+Q',
+        click: () => guardedQuit(mainWindow)
+      }
     ]
   }
 
@@ -120,6 +127,7 @@ export function setupApplicationMenu(): void {
 }
 
 export function createWindow(): void {
+  resetCloseGuard()
   const chrome = currentWindowChrome()
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -147,7 +155,14 @@ export function createWindow(): void {
     mainWindow?.show()
   })
 
-  mainWindow.on('close', () => {
+  mainWindow.on('close', (event) => {
+    // Unapplied chat worktree changes get a prompt first (WS24-13). The close
+    // resumes once the renderer answers.
+    if (!mayClose(mainWindow, false)) {
+      event.preventDefault()
+      return
+    }
+
     // Close all popout windows before tearing down the main window
     closeAllPopoutWindows()
 
@@ -283,7 +298,7 @@ export function createTray(): void {
     Menu.buildFromTemplate([
       { label: 'Show', click: () => mainWindow?.show() },
       { type: 'separator' },
-      { label: 'Quit', click: () => app.quit() }
+      { label: 'Quit', click: () => guardedQuit(mainWindow) }
     ])
   )
   tray.on('double-click', () => mainWindow?.show())

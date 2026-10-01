@@ -141,7 +141,8 @@ export function createApiMock(): ApiMock {
     capabilitiesRefresh: vi.fn(async () => ({})),
     settingsGetAll: vi.fn(async () => ({})),
     settingsSet: vi.fn(async () => {}),
-    settingsReset: vi.fn(async () => {})
+    settingsReset: vi.fn(async () => {}),
+    settingsGetOverrideKeys: vi.fn(async () => [] as string[])
   }
 
   const emit = <T>(arr: Handler<T>[], payload: T): void => arr.slice().forEach((h) => h(payload))

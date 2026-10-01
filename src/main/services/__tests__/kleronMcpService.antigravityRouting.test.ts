@@ -37,6 +37,11 @@ vi.mock('../windowBroadcast', () => ({ broadcast: vi.fn(), onBroadcast: () => ()
 
 import { kleronMcpService } from '../KleronMcpService'
 import { broadcast } from '../windowBroadcast'
+import { settingsService } from '../SettingsService'
+
+// A fresh profile has no experience mode, which hides every tool but the
+// pre-mode whitelist (WS24-4). This suite is about routing, not gating.
+vi.spyOn(settingsService, 'getMode').mockReturnValue('advanced')
 import type { KleronMcpEndpoint } from '../../../shared/adapters/types'
 
 /** Real HTTP round trip through the MCP endpoint, exactly as an external MCP client would call it. */

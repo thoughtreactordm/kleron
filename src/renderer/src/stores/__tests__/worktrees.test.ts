@@ -2,8 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setupHarness, type ApiMock } from './_harness'
 import { useWorktreesStore } from '../worktrees'
 import { useAppStore } from '../app'
+import { useChatStore } from '../chat'
+import { useTaskBindingsStore } from '../taskBindings'
 import type { WorktreeInfo } from '../../types/worktree'
 import type { Project } from '../../types'
+
+// Apply/Discard refresh the Git panel; the real git store polls IPC on creation.
+vi.mock('../git', () => ({ useGitStore: () => ({ refresh: vi.fn(async () => {}) }) }))
+
+// The task-bindings store (consulted to skip card worktrees) toasts on setup.
+beforeEach(() => {
+  vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
+})
 
 // ---------------------------------------------------------------------------
 // B5: worktree ↔ conversation binding + hydration on project open.
@@ -109,5 +119,74 @@ describe('worktrees store — hydrate on project open', () => {
     await store.hydrate()
     expect(chat.api.worktreeList).not.toHaveBeenCalled()
     expect(store.worktrees).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// WS24-13: chat Changes card — pending changes, Apply, Discard.
+// ---------------------------------------------------------------------------
+
+describe('worktrees store — chat changes', () => {
+  let chat: ApiMock
+  let store: ReturnType<typeof useWorktreesStore>
+  const change = { path: 'a.txt', status: 'M', additions: 1, deletions: 0, patch: '' }
+
+  beforeEach(() => {
+    chat = setupHarness()
+    openProject()
+    store = useWorktreesStore()
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [change] }))
+    chat.api.worktreeApplyToIndex = vi.fn(async () => ({ ok: true, files: [change] }))
+    chat.api.worktreeDiscardChanges = vi.fn(async () => {})
+    store.add(wt({ id: 'wt-a', path: '/proj/.claude/worktrees/wt-a', conversationId: 'conv-1' }))
+  })
+
+  it('loads a chat worktree’s changes, scoped to its owning folder', async () => {
+    expect(await store.refreshConversationChanges('conv-1')).toEqual([change])
+    expect(chat.api.worktreeChanges).toHaveBeenCalledWith('wt-a', '/proj')
+    expect(store.changesForConversation('conv-1')).toEqual([change])
+    expect(store.changesForConversation('conv-2')).toEqual([])
+  })
+
+  it('leaves kanban-card worktrees to Merge', async () => {
+    useTaskBindingsStore().bindings = [
+      { taskId: 'T1', worktreeId: 'wt-a', conversationId: 'conv-1', createdAt: '' }
+    ]
+    expect(store.forConversation('conv-1')).toBeUndefined()
+    expect(await store.refreshConversationChanges('conv-1')).toEqual([])
+  })
+
+  it('Apply removes the worktree and unbinds the chat on success', async () => {
+    const chatStore = useChatStore()
+    chatStore.bindChatWorktree('wt-a', '/proj/.claude/worktrees/wt-a', 'claude', 'conv-1')
+
+    const result = await store.applyForConversation('conv-1')
+
+    expect(result.ok).toBe(true)
+    expect(store.byId('wt-a')).toBeUndefined()
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBeUndefined()
+  })
+
+  it('a refused Apply keeps the worktree and its binding', async () => {
+    chat.api.worktreeApplyToIndex = vi.fn(async () => ({
+      ok: false,
+      reason: 'conflict',
+      files: ['a.txt'],
+      error: 'conflict'
+    }))
+    const chatStore = useChatStore()
+    chatStore.bindChatWorktree('wt-a', '/proj/.claude/worktrees/wt-a', 'claude', 'conv-1')
+
+    const result = await store.applyForConversation('conv-1')
+
+    expect(result).toMatchObject({ ok: false, files: ['a.txt'] })
+    expect(store.byId('wt-a')).toBeDefined()
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBe('wt-a')
+  })
+
+  it('Discard removes the worktree', async () => {
+    await store.discardForConversation('conv-1')
+    expect(chat.api.worktreeDiscardChanges).toHaveBeenCalledWith('wt-a', '/proj')
+    expect(store.byId('wt-a')).toBeUndefined()
   })
 })

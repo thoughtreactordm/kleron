@@ -2,6 +2,8 @@ import { useCommandRegistry } from './useCommandRegistry'
 import { useProjectPicker } from './useProjectPicker'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useAppStore } from '@renderer/stores/app'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { openSettingsAt } from './usePanelCommands'
 
 /**
  * Workspace command palette + File-menu wiring (WS19-16).
@@ -27,14 +29,39 @@ function noWorkspace(): boolean {
   return true
 }
 
-const ADD_REJECTIONS: Record<'duplicate' | 'nested' | 'claimed', string> = {
+/** Multi-folder workspaces are allowed (WS24-10, `workspaces.enabled`). */
+export function workspacesEnabled(): boolean {
+  return useSettingsStore().get('workspaces.enabled') !== false
+}
+
+/** True (and points at the setting) when multi-folder workspaces are off — callers should bail. */
+export function workspacesRefused(): boolean {
+  if (workspacesEnabled()) return false
+  useToast().add({
+    title: 'Multi-folder workspaces are off',
+    description: 'Turn on Multi-Folder Workspaces in Settings → General to use workspaces.',
+    color: 'warning',
+    icon: 'i-lucide-columns-2',
+    actions: [
+      {
+        label: 'Open Settings',
+        icon: 'i-lucide-settings',
+        onClick: () => openSettingsAt({ query: 'workspaces.enabled' })
+      }
+    ]
+  })
+  return true
+}
+
+const ADD_REJECTIONS: Record<'duplicate' | 'nested' | 'claimed' | 'disabled', string> = {
   duplicate: 'That folder is already in the workspace.',
   nested: 'That folder overlaps a folder already in the workspace.',
-  claimed: 'That folder is open in another Kleron window.'
+  claimed: 'That folder is open in another Kleron window.',
+  disabled: 'Multi-folder workspaces are turned off in Settings → General.'
 }
 
 export async function addFolderToWorkspace(): Promise<void> {
-  if (noWorkspace()) return
+  if (workspacesRefused() || noWorkspace()) return
   const folderPath = await window.api.openFolder()
   if (!folderPath) return
   const result = await useWorkspaceStore().addFolder(folderPath)
@@ -49,7 +76,7 @@ export async function addFolderToWorkspace(): Promise<void> {
 }
 
 export async function saveWorkspaceAs(): Promise<void> {
-  if (noWorkspace()) return
+  if (workspacesRefused() || noWorkspace()) return
   const filePath = await window.api.workspaceSaveAsDialog()
   if (!filePath) return
   const result = await useWorkspaceStore().saveAs(filePath)
@@ -61,8 +88,17 @@ export async function saveWorkspaceAs(): Promise<void> {
 }
 
 export async function openWorkspaceFromDialog(): Promise<void> {
+  if (workspacesRefused()) return
   const filePath = await window.api.workspaceOpenDialog()
-  if (!filePath) return
+  if (filePath) await openWorkspaceAt(filePath)
+}
+
+/**
+ * Open a workspace file (dialog or a Recent entry) and report the outcome by
+ * toast. Resolves true when the workspace opened, even with some folders missing.
+ */
+export async function openWorkspaceAt(filePath: string): Promise<boolean> {
+  if (workspacesRefused()) return false
   const result = await useAppStore().openWorkspaceFile(filePath)
   if (!result.ok) {
     useToast().add({
@@ -71,7 +107,7 @@ export async function openWorkspaceFromDialog(): Promise<void> {
       color: 'warning',
       icon: 'i-lucide-folder-x'
     })
-    return
+    return false
   }
   if (result.unavailable.length > 0) {
     useToast().add({
@@ -81,14 +117,19 @@ export async function openWorkspaceFromDialog(): Promise<void> {
       icon: 'i-lucide-triangle-alert'
     })
   }
+  return true
 }
 
 export function useWorkspaceCommands(): void {
   const { registerAction } = useCommandRegistry()
 
   registerAction('workspace:add-folder', () => void addFolderToWorkspace())
-  registerAction('workspace:remove-folder', () => useProjectPicker().openProjectPicker())
-  registerAction('workspace:switch-active-repo', () => useProjectPicker().openProjectPicker())
+  registerAction('workspace:remove-folder', () => {
+    if (!workspacesRefused()) useProjectPicker().openProjectPicker()
+  })
+  registerAction('workspace:switch-active-repo', () => {
+    if (!workspacesRefused()) useProjectPicker().openProjectPicker()
+  })
   registerAction('file:saveWorkspaceAs', () => void saveWorkspaceAs())
   registerAction('file:openWorkspace', () => void openWorkspaceFromDialog())
 }

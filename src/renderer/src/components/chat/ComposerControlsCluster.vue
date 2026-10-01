@@ -80,7 +80,7 @@
       <span class="text-xs text-muted tabular-nums whitespace-nowrap">{{ ollamaCtxLabel }}</span>
     </div>
     <UTooltip
-      v-if="!embedded"
+      v-if="!embedded && chatStore.fafoAllowed"
       :text="fafoTooltip"
     >
       <div
@@ -153,6 +153,7 @@ import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { adapterOf, usesStreamSession } from '@renderer/composables/useAgentConfig'
 import { isHttpAgenticBrand } from '@shared/adapters'
+import { resolvePermissionMode } from '@shared/agents/chatBounds'
 import type { EffortLevel } from '../../types'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
@@ -173,7 +174,6 @@ const settingsStore = useSettingsStore()
 
 const convId = computed(() => props.conversationId ?? null)
 const composerAgent = computed(() => chatStore.agentConfigFor(convId.value))
-const composerEffort = computed(() => chatStore.effortFor(convId.value))
 const composerFafo = computed<boolean>({
   get: () => chatStore.fafoFor(convId.value),
   set: (v) => chatStore.setFafoFor(convId.value, v)
@@ -237,26 +237,25 @@ const EFFORT_OPTIONS: { value: EffortLevel | null; label: string }[] = [
   { value: 'none', label: 'None' }
 ]
 
-const showEffortPicker = computed(() => composerAgent.value?.supportsEffort)
+const showEffortPicker = computed(
+  () => composerAgent.value?.supportsEffort && settingsStore.get('chat.showEffortPicker') !== false
+)
+
+// The effort the next send uses — the selection, bounded by chat.effortCeiling
+// (WS24-9), so a selection above the ceiling shows what actually runs.
+const sentEffort = computed(() => chatStore.effectiveEffortFor(convId.value))
 
 const effortLabel = computed(
-  () => EFFORT_OPTIONS.find((o) => o.value === composerEffort.value)?.label ?? 'Default'
+  () => EFFORT_OPTIONS.find((o) => o.value === sentEffort.value)?.label ?? 'Default'
 )
 
 const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
-  const brand = composerAgent.value?.brand
-  const validEfforts = composerAgent.value?.validEfforts
-  const options = validEfforts
-    ? EFFORT_OPTIONS.filter((o) => o.value === null || validEfforts.includes(o.value))
-    : brand === 'claude'
-      ? EFFORT_OPTIONS.filter((o) => o.value !== 'none')
-      : EFFORT_OPTIONS.filter(
-          (o) => o.value !== 'max' && o.value !== 'ultracode' && o.value !== 'none'
-        )
+  const offered = chatStore.effortOptionsFor(composerAgent.value)
+  const options = EFFORT_OPTIONS.filter((o) => offered.includes(o.value))
   return [
     options.map((opt) => ({
       label: opt.label,
-      icon: composerEffort.value === opt.value ? 'i-lucide-check' : 'i-lucide-circle',
+      icon: sentEffort.value === opt.value ? 'i-lucide-check' : 'i-lucide-circle',
       onSelect: () => {
         chatStore.setComposerEffort(convId.value, opt.value)
       }
@@ -330,9 +329,15 @@ const httpAgenticSupportsPlan = computed(() => {
 })
 
 const availablePermissionModes = computed(() => {
-  const allowed = [...(permissionAdapter.value?.capabilities.permissionModes ?? [])]
+  const brandModes = permissionAdapter.value?.capabilities.permissionModes
+  const allowed = [...(brandModes ?? [])]
   if (httpAgenticSupportsPlan.value && !allowed.includes('plan')) allowed.push('plan')
-  return PERMISSION_MODES.filter((m) => allowed.includes(m.value))
+  // Auto drops out when chat.allowAutoPermission is off (WS24-9).
+  const allowAuto = settingsStore.get('chat.allowAutoPermission') !== false
+  return PERMISSION_MODES.filter(
+    (m) =>
+      allowed.includes(m.value) && resolvePermissionMode(m.value, allowAuto, brandModes) === m.value
+  )
 })
 
 const showPermissionMode = computed(

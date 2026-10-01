@@ -3,7 +3,7 @@ taskId: 01M37R4QW4ZW1B8BDV95WE2Z6B
 title: >-
   Worktree change semantics: Apply = squash into checkout, staged not committed;
   DiffTab Apply stages
-status: todo
+status: in-review
 priority: high
 labels:
   - experience-modes
@@ -13,9 +13,9 @@ labels:
 workstream: WS24
 workstreamId: WS24-11
 effort: high
-order: 40
+order: 1
 created: '2026-09-23T18:23:42.978Z'
-updated: '2026-09-23T18:23:42.978Z'
+updated: '2026-09-29T19:11:33.790Z'
 ---
 **Goal:** Give chat worktree changes a predictable landing: **Apply leaves the result staged in the checkout, not committed**, so the user reviews and commits it themselves. This is the main-process foundation for the Changes card (WS24-13), and it fixes the current gaps. Applies in **every mode**. Spec: [[spec-experience-modes]] § 4.9.
 

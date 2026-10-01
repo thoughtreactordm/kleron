@@ -1,5 +1,6 @@
 import { computed, type ComputedRef, type Ref } from 'vue'
 import { SETTINGS_METADATA, SETTINGS_SECTIONS, type SettingsSectionId } from '@shared/settings'
+import { useSettingsStore } from '@renderer/stores/settings'
 
 export interface SearchableEntry {
   id: string
@@ -13,6 +14,13 @@ export interface SearchableEntry {
  * metadata entry of its own. Rendered behind `vis('<id>')` like a setting.
  */
 const EXTRA_ENTRIES: SearchableEntry[] = [
+  {
+    id: 'experience.switcher',
+    section: 'general',
+    label: 'Experience Mode',
+    description:
+      'Switch between Lite, Nimble and Advanced, and see the settings you have customized away from your mode'
+  },
   {
     id: 'mcp.library',
     section: 'bridge',
@@ -39,6 +47,12 @@ export const SEARCH_REGISTRY: readonly SearchableEntry[] = [
   ...EXTRA_ENTRIES
 ]
 
+/**
+ * Search token listing the settings that diverge from the active experience
+ * mode (WS24-6), like VS Code's `@modified`.
+ */
+export const CUSTOMIZED_QUERY = '@customized'
+
 const SECTION_SEARCH_TEXT = new Map<SettingsSectionId, string>(
   SETTINGS_SECTIONS.map((s) => [
     s.id,
@@ -58,6 +72,10 @@ export function useSettingsSearch(query: Ref<string>): {
   const matchedEntries = computed<Set<string> | null>(() => {
     if (!hasQuery.value) return null
     const q = normalizedQuery.value
+    if (q === CUSTOMIZED_QUERY) {
+      const customized = useSettingsStore().customizedKeys as ReadonlySet<string>
+      return new Set(SEARCH_REGISTRY.filter((e) => customized.has(e.id)).map((e) => e.id))
+    }
     const matched = new Set<string>()
 
     for (const entry of SEARCH_REGISTRY) {

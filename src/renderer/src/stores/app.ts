@@ -4,6 +4,7 @@ import type { Project, RecentProject } from '../types'
 import type { OpenWorkspaceResult } from '@shared/workspace'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { useWorkspaceStore } from './workspace'
+import { useOnboardingStore } from './onboarding'
 
 export const useAppStore = defineStore('app', () => {
   const currentProject = ref<Project | null>(null)
@@ -19,8 +20,13 @@ export const useAppStore = defineStore('app', () => {
    * Open (or switch to) a project. Returns `false` without touching the current
    * project when it's already open in another Kleron instance — no two instances
    * may share a project's watchers/SQLite/board writes.
+   *
+   * Until an experience mode is picked (WS24-5) it opens the onboarding wizard
+   * instead and returns `true`: the request was handled, and callers must not
+   * report it as "already open".
    */
   async function openProject(project: Project): Promise<boolean> {
+    if (!useOnboardingStore().requireMode()) return true
     const lifecycle = useProjectLifecycle()
     const workspaceStore = useWorkspaceStore()
 
@@ -74,6 +80,8 @@ export const useAppStore = defineStore('app', () => {
    * workspace and would collapse the multi-folder one main just loaded.
    */
   async function openWorkspaceFile(filePath: string): Promise<OpenWorkspaceResult> {
+    // Same experience-mode gate as openProject.
+    if (!useOnboardingStore().requireMode()) return { ok: true, unavailable: [] }
     const lifecycle = useProjectLifecycle()
     const workspaceStore = useWorkspaceStore()
 

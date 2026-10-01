@@ -128,6 +128,8 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import type { DiffTab } from '@renderer/types/code'
 import { useCodeStore } from '@renderer/stores/code'
 import { useReviewStore } from '@renderer/stores/reviewStore'
+import { useGitStore } from '@renderer/stores/git'
+import { notifyError } from '@renderer/utils/notifyError'
 import {
   createMergeEditor,
   diffActions,
@@ -140,6 +142,7 @@ const props = defineProps<{ tab: DiffTab }>()
 
 const codeStore = useCodeStore()
 const reviewStore = useReviewStore()
+const gitStore = useGitStore()
 const toast = useToast()
 
 const containerRef = ref<HTMLElement | null>(null)
@@ -328,11 +331,13 @@ function toggleLayout(): void {
 // ── Apply ───────────────────────────────────────────────────────────────────
 
 /**
- * Write the modified side to disk.
+ * Write the modified side to disk, then stage it in the repo that owns it.
  *
  * This is the whole "act on it" payoff: a diff that started as an agent
  * proposal, was edited and had chunks reverted, lands on disk as whatever the
- * reviewer left in the buffer.
+ * reviewer left in the buffer. Staging (WS24-11) makes an accepted diff show up
+ * as reviewed work in the Git panel. Files outside any repo, or ignored ones, are
+ * written but not staged.
  */
 async function applyToFile(): Promise<void> {
   const target = applyTarget.value
@@ -351,6 +356,19 @@ async function applyToFile(): Promise<void> {
     // saving the reverted changes straight back over this write.
     const { conflicted } = codeStore.adoptExternalWrite(target, content)
 
+    let staged = false
+    try {
+      staged = await window.api.gitStageOwnedFile(target)
+      if (staged) gitStore.refresh()
+    } catch (err) {
+      notifyError({
+        title: 'Applied, but could not stage the file',
+        error: err,
+        description: `${props.tab.title} was written to disk but not staged. Stage it from the Git panel.`
+      })
+      return
+    }
+
     if (conflicted.length > 0) {
       toast.add({
         title: 'Applied — but an open editor is out of sync',
@@ -360,7 +378,7 @@ async function applyToFile(): Promise<void> {
       })
     } else {
       toast.add({
-        title: 'Applied to file',
+        title: staged ? 'Applied and staged' : 'Applied to file',
         description: props.tab.title,
         color: 'success',
         icon: 'i-lucide-check'

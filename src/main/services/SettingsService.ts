@@ -3,10 +3,16 @@ import fs from 'fs'
 import path from 'path'
 import { EventEmitter } from 'events'
 import {
+  isExperienceMode,
+  MODE_SETTING_KEYS,
   migrateStoredSettings,
+  parseExperienceMode,
+  resolveDefault,
+  resolveModeDefaults,
   SETTINGS_DEFAULTS,
   SETTINGS_METADATA,
-  type SettingsSchema
+  type SettingsSchema,
+  type StoredExperienceMode
 } from '@shared/settings'
 
 // ---------------------------------------------------------------------------
@@ -70,14 +76,16 @@ function validateValue(key: keyof SettingsSchema, value: unknown): string | null
 // ---------------------------------------------------------------------------
 
 export class SettingsService extends EventEmitter {
-  private filePath: string
   private userOverrides: Partial<SettingsSchema> = {}
   private fileWatcher: fs.FSWatcher | null = null
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
 
-  constructor() {
-    super()
-    this.filePath = path.join(app.getPath('userData'), 'settings.json')
+  /**
+   * Resolved on each use, not in the constructor: the singleton below is built
+   * at import time, before the dev build re-paths userData to `<name>-dev`.
+   */
+  private get filePath(): string {
+    return path.join(app.getPath('userData'), 'settings.json')
   }
 
   /** Read settings.json from disk and merge with defaults. */
@@ -97,22 +105,37 @@ export class SettingsService extends EventEmitter {
     }
   }
 
-  /** Return the resolved value for a single key (override ?? default). */
+  /** The experience mode, read from the overrides — it has no mode layer of its own. */
+  getMode(): StoredExperienceMode {
+    return parseExperienceMode(this.userOverrides['experience.mode'])
+  }
+
+  /** Return the resolved value for a single key (override ?? mode default ?? default). */
   get<K extends keyof SettingsSchema>(key: K): SettingsSchema[K] {
     if (key in this.userOverrides) {
       return this.userOverrides[key] as SettingsSchema[K]
     }
-    return SETTINGS_DEFAULTS[key]
+    return resolveDefault(key, this.getMode())
   }
 
-  /** Return the full resolved settings object (defaults merged with overrides). */
+  /** Return the full resolved settings object (defaults, then the mode layer, then overrides). */
   getAll(): SettingsSchema {
-    return { ...SETTINGS_DEFAULTS, ...this.userOverrides }
+    return {
+      ...SETTINGS_DEFAULTS,
+      ...resolveModeDefaults(this.getMode()),
+      ...this.userOverrides
+    }
+  }
+
+  /** Keys the user has set explicitly — these survive a mode switch. */
+  getOverrideKeys(): (keyof SettingsSchema)[] {
+    return Object.keys(this.userOverrides) as (keyof SettingsSchema)[]
   }
 
   /**
    * Validate, write to file, update in-memory overrides, and broadcast.
-   * Throws if validation fails.
+   * Throws if validation fails. A value equal to the default is still stored:
+   * it is an explicit choice, and must outlive a mode switch.
    */
   set<K extends keyof SettingsSchema>(key: K, value: SettingsSchema[K]): void {
     const error = validateValue(key, value)
@@ -124,11 +147,26 @@ export class SettingsService extends EventEmitter {
   }
 
   /**
-   * Remove the key from the user overrides file so it falls back to default.
-   * Broadcasts the updated settings.
+   * Remove the key from the user overrides file so it falls back to the mode
+   * default. Broadcasts the updated settings.
    */
   reset<K extends keyof SettingsSchema>(key: K): void {
     delete this.userOverrides[key]
+    this.persist()
+    this.emit('changed', this.getAll())
+  }
+
+  /**
+   * Switch experience mode in one write and one broadcast (WS24-6). Overrides
+   * survive unless `resetCustomizations`, which also drops every override on a
+   * mode key so it takes the new mode's default.
+   */
+  switchMode(mode: unknown, resetCustomizations: boolean): void {
+    if (!isExperienceMode(mode)) throw new Error(`Unknown experience mode: ${String(mode)}`)
+    this.userOverrides['experience.mode'] = mode
+    if (resetCustomizations) {
+      for (const key of MODE_SETTING_KEYS) delete this.userOverrides[key]
+    }
     this.persist()
     this.emit('changed', this.getAll())
   }

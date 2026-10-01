@@ -1,3 +1,4 @@
+import { notifyError } from '@renderer/utils/notifyError'
 import { useAppStore } from '../stores/app'
 import { useChatStore } from '../stores/chat'
 import { useSettingsStore } from '../stores/settings'
@@ -385,6 +386,14 @@ function buildCommandParts(
   return undefined
 }
 
+/**
+ * Why a send stopped when isolation is required (FAFO disallowed) but no
+ * worktree could be made. Never silently fall back to the project root.
+ */
+function isolationFailedMessage(reason: string): string {
+  return `${reason}. This chat must run in an isolated worktree, so it wasn't sent. Fix the repository (it needs git), then retry.`
+}
+
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useKickoff() {
   const appStore = useAppStore()
@@ -412,8 +421,9 @@ export function useKickoff() {
    *   with `conversationId`), and bind it to the chat thread so later turns
    *   reuse it.
    *
-   * Never throws: worktree-creation failures fall back to the project root
-   * with a warning toast, matching the one-shot path's behavior.
+   * A worktree-creation failure falls back to the project root with a warning
+   * toast only while FAFO is allowed. When it's disallowed (WS24-12) it throws,
+   * so the send fails with a Retry instead of silently running unisolated.
    */
   async function resolveStreamCwd(opts: {
     agent: AgentConfig
@@ -428,10 +438,19 @@ export function useKickoff() {
     // from. Falls back to the project root for legacy/unpinned conversations.
     const cwd = chatStore.cwdFor(opts.conversationId) ?? project.path
 
-    if (opts.fafo) return cwd
+    if (opts.fafo && chatStore.fafoAllowed) return cwd
 
-    const session = chatStore.chatSession
+    const session = chatStore.getChatSessionFor(opts.conversationId)
     if (session.worktreeId && session.worktreePath) return session.worktreePath
+
+    // The session binding is in-memory only, but the worktree record persists
+    // with its conversation. After a restart, pick the kept worktree back up
+    // rather than cutting a second one beside it (WS24-13 Keep for later).
+    const kept = worktreesStore.byConversationId(opts.conversationId)[0]
+    if (kept) {
+      chatStore.bindChatWorktree(kept.id, kept.path, opts.agent.id, opts.conversationId)
+      return kept.path
+    }
 
     try {
       const wtInfo = await window.api.worktreeCreate({
@@ -449,7 +468,7 @@ export function useKickoff() {
         conversationId: opts.conversationId,
         createdAt: wtInfo.createdAt
       })
-      chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, opts.agent.id)
+      chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, opts.agent.id, opts.conversationId)
       return wtInfo.path
     } catch (err: unknown) {
       const msg =
@@ -458,6 +477,7 @@ export function useKickoff() {
           : typeof err === 'object' && err !== null && 'message' in err
             ? String((err as { message: unknown }).message)
             : String(err)
+      if (!chatStore.fafoAllowed) throw new Error(isolationFailedMessage(msg))
       toast.add({
         title: 'Worktree creation failed',
         description: `${msg} — agent will run in project root.`,
@@ -492,10 +512,12 @@ export function useKickoff() {
       prompt,
       mode = 'auto',
       remoteControl,
-      effort,
-      fafo = false,
       userMsgId
     } = opts
+    // Chat bounds (WS24-9): clamp to the effort ceiling, and never skip the
+    // worktree when FAFO is disallowed.
+    const effort = chatStore.boundedEffort(agent, opts.effort)
+    const fafo = (opts.fafo ?? false) && chatStore.fafoAllowed
 
     const project = appStore.currentProject
     // Spec runs are inherently project-scoped (worktrees, file paths), so they still
@@ -609,6 +631,13 @@ export function useKickoff() {
                 : typeof err === 'object' && err !== null && 'message' in err
                   ? String((err as { message: unknown }).message)
                   : String(err)
+            if (!chatStore.fafoAllowed) {
+              notifyError({
+                title: 'Worktree creation failed',
+                description: isolationFailedMessage(msg)
+              })
+              return null
+            }
             toast.add({
               title: 'Worktree creation failed',
               description: `${msg} — agent will run in project root.`,
@@ -834,6 +863,13 @@ export function useKickoff() {
             : typeof err === 'object' && err !== null && 'message' in err
               ? String((err as { message: unknown }).message)
               : String(err)
+        if (!chatStore.fafoAllowed) {
+          notifyError({
+            title: 'Worktree creation failed',
+            description: isolationFailedMessage(msg)
+          })
+          return null
+        }
         toast.add({
           title: 'Worktree creation failed',
           description: `${msg} — agent will run in project root.`,
@@ -932,7 +968,8 @@ export function useKickoff() {
    * can warn (the old worktree would be orphaned); pass `force: true` to proceed.
    */
   async function kickoffCard(opts: KickoffCardOptions): Promise<KickoffCardResult> {
-    const { card, agent, effort = null, mode = 'auto', force = false } = opts
+    const { card, agent, mode = 'auto', force = false } = opts
+    const effort = chatStore.boundedEffort(agent, opts.effort)
 
     const project = appStore.currentProject
     if (!project) {

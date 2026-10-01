@@ -132,7 +132,11 @@ export function useKanbanCommands(): void {
       })
       return
     }
-    const result = await kickoffCard({ card, agent, effort: chatStore.selectedEffort })
+    const result = await kickoffCard({
+      card,
+      agent,
+      effort: chatStore.effectiveEffortFor(chatStore.currentConversationId)
+    })
     if (result.status === 'orphan-confirm-needed') {
       toast.add({
         title: 'Card already bound',

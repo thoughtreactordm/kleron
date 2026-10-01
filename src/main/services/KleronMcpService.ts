@@ -29,6 +29,7 @@ import {
   KLERON_TOOLS,
   clearKleronToolConversation,
   kleronToolGateInput,
+  exposesKleronTool,
   nudgeBlocks,
   type KleronTool,
   type KleronToolContext
@@ -451,7 +452,7 @@ export class KleronMcpService {
     })
     const ctx = this.toolContext(binding)
     for (const tool of KLERON_TOOLS) {
-      if (tool.gate(gateInput)) this.registerKleronTool(mcp, binding, ctx, tool)
+      if (exposesKleronTool(tool, gateInput)) this.registerKleronTool(mcp, binding, ctx, tool)
     }
     return mcp
   }

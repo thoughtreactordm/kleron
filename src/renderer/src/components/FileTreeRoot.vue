@@ -39,7 +39,7 @@
         Unavailable
       </UBadge>
       <UTooltip
-        v-if="!isPmRoot && !isWorktreeRoot"
+        v-if="!isPmRoot && !isWorktreeRoot && workspacesEnabled()"
         text="Remove folder from workspace"
       >
         <UButton
@@ -101,6 +101,7 @@ import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useVisibleNodes } from '@renderer/composables/useVisibleNodes'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 import { useGitStore } from '@renderer/stores/git'
 import FileTreeNode from './FileTreeNode.vue'
 

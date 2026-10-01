@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { DockviewApi, SerializedDockview } from 'dockview-core'
 import { setupHarness } from './_harness'
+import { useSettingsStore } from '../settings'
 import { useLayoutStore, dockviewApi, isPanelDragging, workspaceMode } from '../layout'
 import { LEGACY_V2_KEY, readSnapshot, snapshotKey, writeSnapshot } from '../layoutStorage'
 import { chatPanelId } from '@shared/panelId'
@@ -173,6 +174,37 @@ describe('layout — mode flip + dual persistence', () => {
     expect(ok).toBe(false)
     expect(workspaceMode.value).toBe('chat')
     expect(panels.map((p) => p.id)).toEqual(['explorer'])
+  })
+
+  it('refuses Editor Mode when it is not allowed', async () => {
+    const toast = vi.fn()
+    vi.stubGlobal('useToast', () => ({ add: toast }))
+    useSettingsStore()._data['layout.allowEditorMode'] = false
+    const { api, panels } = fakeApi(['explorer'])
+    dockviewApi.value = api
+
+    expect(await layout.setWorkspaceMode('editor')).toBe(false)
+    expect(await layout.toggleWorkspaceMode()).toBe(false)
+    expect(workspaceMode.value).toBe('chat')
+    expect(panels.map((p) => p.id)).toEqual(['explorer'])
+    expect(toast.mock.calls[0][0].title).toBe('Editor Mode is turned off in this mode')
+    expect(layout.isCommandOffered('layout:toggle-mode')).toBe(false)
+    vi.unstubAllGlobals()
+  })
+
+  it('falls back to Chat Mode, saving Editor, when Editor Mode is turned off', async () => {
+    writeSnapshot('chat', snapshotOf(['explorer', chatPanelId('c1')]))
+    workspaceMode.value = 'editor'
+    const { api, panels } = fakeApi(['terminal', 'editor'])
+    dockviewApi.value = api
+
+    useSettingsStore()._data['layout.allowEditorMode'] = false
+    await vi.waitFor(() => expect(workspaceMode.value).toBe('chat'))
+    expect(Object.keys(readSnapshot('editor')?.panels ?? {}).sort()).toEqual(
+      ['editor', 'terminal'].sort()
+    )
+    expect(panels.some((p) => p.id === 'explorer')).toBe(true)
+    expect(panels.some((p) => p.id.startsWith('chat:'))).toBe(true)
   })
 
   it('defers the flip while a Dockview drag is active, then applies it', async () => {

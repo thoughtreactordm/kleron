@@ -17,4 +17,6 @@ Kleron is an Electron-based **agentic command center** — a panel-based workspa
 
 Kleron organizes work into panels. The Chat panel is always visible at the center. Other panels dock into left, right, or bottom slots.
 
+Which panels and features are on depends on your experience mode (Lite, Nimble or Advanced). See [[experience-modes]].
+
 For task tracking and documentation, see [[Project Management Layer]].

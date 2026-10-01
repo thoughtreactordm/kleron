@@ -9,6 +9,7 @@
 
 import { menuSchema, isPaletteCommandAction, type MenuOwnedActionId } from './menuSchema'
 import { PANEL_METADATA } from './panels'
+import { EXPERIENCE_MODE_COPY, MODE_ORDER, type ExperienceMode } from './settings/modes'
 import type { ShortcutAction } from './shortcuts'
 import { BUILT_IN_THEMES, DARK_SURFACES, type DarkSurface } from './theme/themes'
 
@@ -190,6 +191,38 @@ const FOCUS_PANEL_SEEDS: CommandSeed[] = Object.values(PANEL_METADATA)
     category: 'Panels' as CommandCategory,
     icon: meta.icon
   }))
+
+/**
+ * The panel a view/focus command opens (`view:git`, `panel:focus-git` → `git`),
+ * or null for any other command. Lets the palette and menus hide commands for
+ * panels that are turned off (WS24-2).
+ */
+export function commandPanelId(commandId: string): string | null {
+  const match = /^(?:view:|panel:focus-)(.+)$/.exec(commandId)
+  return match && PANEL_METADATA[match[1]] ? match[1] : null
+}
+
+/**
+ * Commands offered only while a boolean setting is on (WS24-9 chat bounds,
+ * WS24-10 workspaces). The palette and menus hide them; their handlers refuse
+ * when the setting is off.
+ */
+export const COMMAND_SETTING_GATES: Readonly<
+  Record<
+    string,
+    'chat.allowFafo' | 'chat.showEffortPicker' | 'chat.allowAutoPermission' | 'workspaces.enabled'
+  >
+> = {
+  'chat:toggle-fafo': 'chat.allowFafo',
+  'chat:effort-increase': 'chat.showEffortPicker',
+  'chat:effort-decrease': 'chat.showEffortPicker',
+  'chat:permission-allow-always': 'chat.allowAutoPermission',
+  'workspace:add-folder': 'workspaces.enabled',
+  'workspace:remove-folder': 'workspaces.enabled',
+  'workspace:switch-active-repo': 'workspaces.enabled',
+  'file:saveWorkspaceAs': 'workspaces.enabled',
+  'file:openWorkspace': 'workspaces.enabled'
+}
 
 const PANEL_PICKER_SEEDS: CommandSeed[] = [
   {
@@ -1005,6 +1038,32 @@ const ONBOARDING_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Experience mode command seeds — palette-only (WS24-6)
+// ---------------------------------------------------------------------------
+
+/** Palette command switching to an experience mode (through the summary modal). */
+export function modeCommandId(mode: ExperienceMode): string {
+  return `experience:switch-${mode}`
+}
+
+const EXPERIENCE_MODE_SEEDS: CommandSeed[] = [
+  ...MODE_ORDER.map(
+    (mode): CommandSeed => ({
+      id: modeCommandId(mode),
+      label: `Switch Experience Mode: ${EXPERIENCE_MODE_COPY[mode].label}…`,
+      category: 'General',
+      icon: EXPERIENCE_MODE_COPY[mode].icon
+    })
+  ),
+  {
+    id: 'experience:show-customized',
+    label: 'Show Customized Settings',
+    category: 'General',
+    icon: 'i-lucide-sliders-horizontal'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Combined seed registry
 // ---------------------------------------------------------------------------
 
@@ -1029,7 +1088,8 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...ARTIFACT_SEEDS,
   ...SETTINGS_SEEDS,
   ...APPEARANCE_SEEDS,
-  ...ONBOARDING_SEEDS
+  ...ONBOARDING_SEEDS,
+  ...EXPERIENCE_MODE_SEEDS
 ]
 
 // ---------------------------------------------------------------------------

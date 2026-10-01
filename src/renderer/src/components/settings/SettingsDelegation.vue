@@ -17,6 +17,9 @@
         :label="label('agents.delegator.enabled')"
         description="Expose the delegate tools (kleron_delegate / _await / _status) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency."
       >
+        <template #hint>
+          <SettingTierBadge setting-key="agents.delegator.enabled" />
+        </template>
         <USwitch v-model="delegatorEnabled" />
       </UFormField>
       <UFormField
@@ -246,6 +249,7 @@ import {
   normalizeCommandAllowlist
 } from '@shared/delegate/commandAllowlist'
 import SettingsSection from './SettingsSection.vue'
+import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null

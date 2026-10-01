@@ -30,7 +30,7 @@ import {
   defineTool,
   type KleronToolContext
 } from './core'
-import { gateAlways, gatePreviewControl, gatePreviewEvaluate, gatePreviewInput } from './gate'
+import { gatePreviewPanel, gatePreviewControl, gatePreviewEvaluate, gatePreviewInput } from './gate'
 
 /**
  * Session-scoped approval for preview control (WS18-2). The first action of a
@@ -97,7 +97,7 @@ export const previewStatus = defineTool({
     "Check whether a live preview (dev server) is running for the user's project. " +
     'Returns the running state and the localhost URL when available.',
   inputSchema: {},
-  gate: gateAlways,
+  gate: gatePreviewPanel,
   async handler() {
     const sessions = previewSessionsForProject()
     const live = sessions.find((s) => s.status === 'ready' || s.status === 'starting')
@@ -118,7 +118,7 @@ export const previewStart = defineTool({
     "Start (or resume) the live preview dev server for the user's project and return its " +
     'localhost URL. Requires user approval. Use after making changes the user should see running.',
   inputSchema: {},
-  gate: gateAlways,
+  gate: gatePreviewPanel,
   async handler(_args, ctx) {
     const projectRoot = getCurrentProjectPath()
     if (!projectRoot) return textResult('No project is open in Kleron.', true)
@@ -165,7 +165,7 @@ export const previewStop = defineTool({
   description:
     "Stop the running live preview dev server(s) for the user's project. Requires user approval.",
   inputSchema: {},
-  gate: gateAlways,
+  gate: gatePreviewPanel,
   async handler(_args, ctx) {
     const sessions = previewSessionsForProject()
     if (sessions.length === 0) return textResult(JSON.stringify({ stopped: 0 }))

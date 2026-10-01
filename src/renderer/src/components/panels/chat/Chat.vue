@@ -399,6 +399,31 @@
           @clear="clearQueue"
         />
 
+        <ChatChangesCard
+          v-if="effectiveConvId"
+          :conversation-id="effectiveConvId"
+          :streaming="convIsStreaming"
+        />
+
+        <UAlert
+          v-if="projectGit.isolationBlocked"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-git-branch"
+          title="Chat needs git in this project"
+          description="Kleron runs every chat in an isolated worktree, which needs a git repository. Initialize one here to start chatting."
+          :actions="[
+            {
+              label: 'Initialize git',
+              color: 'warning',
+              variant: 'solid',
+              loading: projectGit.initializing,
+              onClick: () => void projectGit.initialize()
+            }
+          ]"
+          class="mb-2"
+        />
+
         <UChatPrompt
           v-model="input"
           :maxrows="COMPOSER_MAX_ROWS"
@@ -542,6 +567,9 @@ import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { useAppStore } from '@renderer/stores/app'
+import { useProjectGitStore } from '@renderer/stores/projectGit'
+import { notifyError } from '@renderer/utils/notifyError'
+import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
 import { useMarkdownStore } from '@renderer/stores/markdown'
@@ -560,6 +588,7 @@ import ChatTaskChecklist from '@renderer/components/chat/ChatTaskChecklist.vue'
 import ChatWaitingBar from '@renderer/components/chat/ChatWaitingBar.vue'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
+import ChatChangesCard from '@renderer/components/chat/ChatChangesCard.vue'
 import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
 import { resolveCardHint } from '@shared/contextCards'
@@ -584,6 +613,7 @@ const layoutStore = useLayoutStore()
 const contextCardsStore = useContextCardsStore()
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
+const projectGit = useProjectGitStore()
 // When embedded (project-less welcome chat), render a streamlined chrome.
 const { embedded } = useChatEmbed()
 
@@ -780,7 +810,10 @@ const convCardCount = computed(() => convPinnedCards.value.length)
 /** Empty composer is enough when pins (or a staged gag GIF) carry the prompt (WS10-5). */
 const canSubmitWithoutText = computed(() => convCardCount.value > 0 || !!pendingGagGif.value)
 const canSubmit = computed(
-  () => !chatStore.isReplayingHistory && (!!input.value.trim() || canSubmitWithoutText.value)
+  () =>
+    !chatStore.isReplayingHistory &&
+    !projectGit.isolationBlocked &&
+    (!!input.value.trim() || canSubmitWithoutText.value)
 )
 const promptPlaceholder = computed(() => {
   if (chatStore.isReplayingHistory) return 'Reconstructing conversation history...'
@@ -1243,10 +1276,11 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   let streamCwd = cwd
   if (session.worktreePath) streamCwd = session.worktreePath
 
+  const sendEffort = chatStore.effectiveEffortFor(composerKey.value)
   const retryEffort =
-    agent.brand === 'openai' && agent.capability && composerEffort.value
-      ? normalizeReasoningEffort(agent.capability, composerEffort.value)
-      : composerEffort.value
+    agent.brand === 'openai' && agent.capability && sendEffort
+      ? normalizeReasoningEffort(agent.capability, sendEffort)
+      : sendEffort
 
   // WS20-9: replay needs EVERY prior user turn, but `convMessages` is only the
   // loaded tail window — read the full thread from the DB (fall back to the
@@ -1348,7 +1382,10 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   }
 }
 
-function onConversationSelect(conversationId: string): void {
+async function onConversationSelect(conversationId: string): Promise<void> {
+  const leaving = effectiveConvId.value
+  // Switching away with unapplied worktree changes prompts first (WS24-13).
+  if (leaving && leaving !== conversationId && !(await confirmLeaveChat(leaving))) return
   if (props.conversationId && workspaceMode.value === 'chat') {
     void layoutStore.replaceChatZoneConversation(conversationId)
     return
@@ -1411,8 +1448,11 @@ function clearPendingGagGif(): void {
 }
 
 async function clearChatThread(): Promise<void> {
-  clearPendingGagGif()
   const oldId = effectiveConvId.value
+  // Clear detaches to a fresh conversation and the worktree stays with the old
+  // one, so unapplied changes get the leave prompt first (WS24-13).
+  if (!(await confirmLeaveChat(oldId))) return
+  clearPendingGagGif()
 
   // An empty / fresh thread is already "cleared" — nothing to preserve and no
   // live session worth detaching from. Keep the cheap in-place reset (which also
@@ -1684,10 +1724,11 @@ async function dispatchQueued(
 
   const agent = composerAgent.value
   if (agent) {
+    const sendEffort = chatStore.effectiveEffortFor(composerKey.value)
     const normalizedEffort =
-      agent.capability && composerEffort.value
-        ? normalizeReasoningEffort(agent.capability, composerEffort.value)
-        : composerEffort.value
+      agent.capability && sendEffort
+        ? normalizeReasoningEffort(agent.capability, sendEffort)
+        : sendEffort
     if (usesStreamSession(agent, settingsStore)) {
       await streamSessionKickoff(agent, queued.agentPrompt, queued.imageBlocks, convId)
     } else {
@@ -1872,7 +1913,7 @@ async function streamSessionKickoff(
     const isAlive = await window.api.claudeStreamIsAlive(convId)
 
     if (!isAlive) {
-      const effort = chatStore.effortFor(convId)
+      const effort = chatStore.effectiveEffortFor(convId)
       const session = chatStore.getChatSessionFor(convId)
       const messages = chatStore.getMessagesFor(convId)
 
@@ -1995,11 +2036,20 @@ async function streamSessionKickoff(
     // Worktree-create or process-spawn failed: clear the placeholder so it
     // doesn't hang as a perpetual spinner, and surface the error.
     chatStore.completeAgentMessage(terminalId, false, 'error')
-    toast.add({
+    notifyError({
       title: 'Failed to start agent',
-      description: err instanceof Error ? err.message : String(err),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
+      error: err,
+      actions: [
+        {
+          label: 'Retry',
+          icon: 'i-lucide-rotate-ccw',
+          onClick: () => {
+            retryLastMessage().catch((retryErr) =>
+              notifyError({ title: 'Retry failed', error: retryErr })
+            )
+          }
+        }
+      ]
     })
   }
 }

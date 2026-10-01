@@ -80,8 +80,9 @@
       </UDropdownMenu>
     </div>
 
-    <!-- Add folder -->
+    <!-- Add folder — hidden while multi-folder workspaces are off (WS24-10) -->
     <button
+      v-if="allowMultiFolder"
       type="button"
       class="flex items-center gap-2 w-full px-3 py-1.5 text-sm text-left hover:bg-elevated cursor-pointer disabled:cursor-not-allowed disabled:text-dimmed"
       :disabled="busy"
@@ -100,6 +101,7 @@
 import { ref, computed, watch, nextTick } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 import PickerSectionLabel from '../PickerSectionLabel.vue'
 import type { WorkspaceFolder } from '@shared/workspace'
 
@@ -116,6 +118,11 @@ const props = defineProps<{
   /** Host popover open state; a fresh open refreshes per-folder git info. */
   active?: boolean
 }>()
+
+// With `workspaces.enabled` off (WS24-10) the rows stay (they are the way back
+// from a worktree, and an already-open multi-root keeps working), but adding and
+// removing folders is hidden.
+const allowMultiFolder = computed(() => workspacesEnabled())
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -249,15 +256,19 @@ function menuItemsFor(folder: WorkspaceFolder): DropdownMenuItem[][] {
         onSelect: () => void onSetPmRoot(folder)
       }
     ],
-    [
-      {
-        label: 'Remove from Workspace',
-        icon: 'i-lucide-trash-2',
-        color: 'error' as const,
-        disabled: isPmRoot,
-        onSelect: () => void onRemoveFolder(folder)
-      }
-    ]
+    ...(allowMultiFolder.value
+      ? [
+          [
+            {
+              label: 'Remove from Workspace',
+              icon: 'i-lucide-trash-2',
+              color: 'error' as const,
+              disabled: isPmRoot,
+              onSelect: () => void onRemoveFolder(folder)
+            }
+          ]
+        ]
+      : [])
   ]
 }
 

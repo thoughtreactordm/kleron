@@ -51,7 +51,7 @@
         </div>
 
         <div
-          v-if="recentWorkspaces.length > 0"
+          v-if="workspacesEnabled() && recentWorkspaces.length > 0"
           class="flex flex-col"
         >
           <p class="mb-2 type-section-label text-muted">Recent Workspaces</p>
@@ -142,9 +142,26 @@
       </aside>
 
       <!-- Right: floating, project-less blank-slate chat -->
-      <main class="h-full min-h-0 min-w-0 p-4">
+      <main class="flex h-full min-h-0 min-w-0 flex-col gap-3 p-4">
+        <!-- Experience-mode gate (WS24-5): projects and Settings stay locked until
+             a mode is picked; the chat below can help choose one. -->
+        <UAlert
+          v-if="settingsStore.mode === 'unset'"
+          title="Choose your experience mode"
+          description="Pick Lite, Nimble or Advanced to open projects and Settings. Not sure? Ask the chat below."
+          icon="i-lucide-sparkles"
+          color="primary"
+          variant="subtle"
+          :actions="[
+            {
+              label: 'Choose mode',
+              trailingIcon: 'i-lucide-arrow-right',
+              onClick: onboarding.requireMode
+            }
+          ]"
+        />
         <div
-          class="flex h-full min-h-0 flex-col overflow-hidden rounded-xl bg-default/60 shadow-sm backdrop-blur-lg"
+          class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-default/60 shadow-sm backdrop-blur-lg"
         >
           <DockviewProviders>
             <Chat />
@@ -160,8 +177,11 @@ import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { useAppStore } from '@renderer/stores/app'
+import { useOnboardingStore } from '@renderer/stores/onboarding'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useDialog } from '@renderer/composables/useDialog'
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
+import { workspacesEnabled, workspacesRefused } from '@renderer/composables/useWorkspaceCommands'
 import DockviewProviders from '@renderer/components/panels/DockviewProviders.vue'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
 import Logo from '@renderer/components/layout/Logo.vue'
@@ -173,6 +193,8 @@ provideChatEmbed({ embedded: true })
 
 const router = useRouter()
 const store = useAppStore()
+const onboarding = useOnboardingStore()
+const settingsStore = useSettingsStore()
 const { openFolder } = useDialog()
 const recentProjects = ref<RecentProject[]>([])
 const recentWorkspaces = ref<RecentWorkspace[]>([])
@@ -271,6 +293,7 @@ async function handleRemoveRecent(path: string): Promise<void> {
 
 async function handleOpenRecentWorkspace(path: string): Promise<void> {
   openError.value = ''
+  if (workspacesRefused()) return
   const result = await store.openWorkspaceFile(path)
   if (!result.ok) {
     openError.value = 'Could not open workspace — none of its folders could be opened.'

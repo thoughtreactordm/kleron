@@ -1,4 +1,7 @@
 import type { Component } from 'vue'
+import { panelKind } from './panelId'
+import type { ExperienceMode } from './settings/modes'
+import type { SettingsSchema } from './settings/types'
 
 export type PanelSlot = 'left' | 'right' | 'bottom' | 'center'
 
@@ -87,11 +90,24 @@ export interface PanelMeta {
   internal?: boolean
   /** Search aliases for the add-panel picker (matched alongside the title). */
   keywords?: string[]
+  /**
+   * The boolean setting that makes this panel available (WS24-2). Absent means
+   * always available. A panel whose flag resolves false can't be opened, isn't
+   * offered anywhere, and is closed when the flag flips off.
+   */
+  featureKey?: keyof SettingsSchema
+  /**
+   * Lowest experience mode the panel is on in by default — documentation, kept
+   * honest by a test against `featureKey`'s metadata tier. `lite` with no
+   * `featureKey` is the explicit always-available declaration.
+   */
+  minTier: ExperienceMode
 }
 
 export const PANEL_METADATA: Record<string, PanelMeta> = {
   chat: {
     id: 'chat',
+    minTier: 'lite',
     title: 'Chat',
     icon: 'i-lucide-message-square',
     keywords: ['conversation', 'agent', 'message'],
@@ -104,6 +120,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   explorer: {
     id: 'explorer',
+    minTier: 'lite',
     title: 'Explorer',
     icon: 'i-lucide-folder-tree',
     keywords: ['files', 'tree', 'folder', 'sidebar'],
@@ -112,6 +129,8 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   terminal: {
     id: 'terminal',
+    featureKey: 'panels.enabled.terminal',
+    minTier: 'nimble',
     title: 'Terminal',
     icon: 'i-lucide-terminal',
     keywords: ['shell', 'console', 'pty'],
@@ -121,6 +140,8 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   agents: {
     id: 'agents',
+    featureKey: 'panels.enabled.agents',
+    minTier: 'nimble',
     title: 'Agents',
     icon: 'i-lucide-bot',
     keywords: ['subagents', 'swarm', 'orchestration'],
@@ -129,6 +150,8 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   git: {
     id: 'git',
+    featureKey: 'panels.enabled.git',
+    minTier: 'nimble',
     title: 'Git',
     icon: 'i-lucide-git-branch',
     keywords: ['source control', 'scm', 'commit', 'branch'],
@@ -136,8 +159,11 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     minWidth: 200
   },
   // Docks wide by default — a commit graph needs room across, not a sidebar.
+  // Shares Git's availability flag.
   history: {
     id: 'history',
+    featureKey: 'panels.enabled.git',
+    minTier: 'nimble',
     title: 'History',
     icon: 'i-lucide-git-graph',
     keywords: ['git', 'log', 'graph', 'commits', 'branches'],
@@ -147,6 +173,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   markdown: {
     id: 'markdown',
+    minTier: 'lite',
     title: 'Markdown',
     icon: 'i-lucide-file-text',
     keywords: ['notes', 'md', 'document'],
@@ -155,6 +182,8 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   wiki: {
     id: 'wiki',
+    featureKey: 'wiki.enabled',
+    minTier: 'lite',
     title: 'Wiki',
     icon: 'i-lucide-book-open-text',
     keywords: ['docs', 'knowledge', 'notes'],
@@ -164,6 +193,8 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   editor: {
     id: 'editor',
+    featureKey: 'panels.enabled.editor',
+    minTier: 'nimble',
     title: 'Editor',
     icon: 'i-lucide-code',
     keywords: ['code', 'file'],
@@ -173,6 +204,8 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   preview: {
     id: 'preview',
+    featureKey: 'panels.enabled.preview',
+    minTier: 'nimble',
     title: 'Preview',
     icon: 'i-lucide-monitor',
     keywords: ['browser', 'web', 'app'],
@@ -181,6 +214,8 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   media: {
     id: 'media',
+    featureKey: 'panels.enabled.media',
+    minTier: 'lite',
     title: 'Media',
     icon: 'i-lucide-image',
     keywords: ['image', 'video', 'viewer'],
@@ -190,6 +225,8 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   artifact: {
     id: 'artifact',
+    featureKey: 'artifacts.enabled',
+    minTier: 'lite',
     title: 'Artifact',
     icon: 'i-lucide-shapes',
     keywords: ['html', 'render', 'canvas'],
@@ -199,6 +236,8 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   insights: {
     id: 'insights',
+    featureKey: 'panels.enabled.insights',
+    minTier: 'nimble',
     title: 'Insights',
     icon: 'i-lucide-zap',
     keywords: ['devtools', 'network', 'console'],
@@ -207,6 +246,8 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   wellbeing: {
     id: 'wellbeing',
+    featureKey: 'panels.enabled.wellbeing',
+    minTier: 'lite',
     title: 'Wellbeing',
     icon: 'i-lucide-heart-pulse',
     keywords: ['breaks', 'health', 'timer'],
@@ -214,6 +255,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   settings: {
     id: 'settings',
+    minTier: 'lite',
     title: 'Settings',
     icon: 'i-lucide-settings',
     keywords: ['preferences', 'config', 'options'],
@@ -222,6 +264,8 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   kanban: {
     id: 'kanban',
+    featureKey: 'kanban.enabled',
+    minTier: 'lite',
     title: 'Kanban',
     icon: 'i-lucide-layout-dashboard',
     keywords: ['board', 'tasks', 'cards'],
@@ -231,6 +275,8 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   ouro: {
     id: 'ouro',
+    featureKey: 'panels.enabled.ouro',
+    minTier: 'advanced',
     title: 'Ouro',
     icon: 'i-lucide-orbit',
     keywords: ['loop', 'automation'],
@@ -247,6 +293,8 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   // entries are seeded per enabled widget in WS3-5. No `WidgetPanel.vue` yet.
   widget: {
     id: 'widget',
+    featureKey: 'panels.enabled.widget',
+    minTier: 'advanced',
     title: 'Widget',
     icon: 'i-lucide-blocks',
     defaultSlot: 'right',
@@ -254,4 +302,17 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     internal: true,
     minWidth: 280
   }
+}
+
+/**
+ * Whether a panel may be opened given the resolved settings (WS24-2). Resolves
+ * the base kind from `<kind>-<n>` / `<kind>:<subid>` ids. Ids with no metadata
+ * (dynamic timer panels) are not gated here.
+ */
+export function isPanelAvailable(
+  panelId: string,
+  get: (key: keyof SettingsSchema) => unknown
+): boolean {
+  const key = PANEL_METADATA[panelKind(panelId)]?.featureKey
+  return !key || get(key) !== false
 }

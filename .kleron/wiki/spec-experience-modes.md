@@ -109,7 +109,7 @@ Principles:
   - One `resolveEffectiveEffort(agent, requested, settings)` used by every send path: composer, restored selection, card kickoff, `/task`, and Ouro/delegate if they pass effort.
   - Clamp to the highest level ≤ `chat.effortCeiling` that the brand supports. With the picker hidden, send the (brand-clamped) ceiling.
   - When the picker is shown, it only offers levels ≤ the ceiling.
-- **Permission** (`chat.allowAutoPermission`): the toggle offers Default + Plan, and a stored `'auto'` resolves to `'default'`. Non-Claude brands' auto-approve equivalents are bounded where they exist; each CLI's real flags must be verified.
+- **Permission** (`chat.allowAutoPermission`): the toggle offers Default + Plan, and a stored `'auto'` resolves to `'default'`. Non-Claude brands' auto-approve equivalents are bounded where they exist; each CLI's real flags must be verified. Audit (WS24-9): Antigravity and Ollama have a Default mode, so the bound applies. Codex (`--dangerously-bypass-approvals-and-sandbox`, codex-cli 0.153) and Cursor (`--force`) exec is inherently autonomous, with no Default mode. They keep Auto/Plan, and the forced worktree bounds them. A sandboxed Codex exec (`--sandbox workspace-write`) was considered and rejected: git in a worktree writes outside the sandbox, and shell network is blocked.
 - **Non-git projects** (WS24-12), whenever FAFO is disallowed:
   - On open, a modal offers `git init` + an initial commit (reusing the `kleron_create_project` init path, respecting `.gitignore`).
   - Declined → chat sends are blocked with an Initialize action.
@@ -119,6 +119,9 @@ Principles:
 ### 4.8 Workspaces (WS24-10)
 - `workspaces.enabled` (min advanced) hides add/remove folder, switch active repo, save/open workspace (commands, TopMenu, Picker folders section, Explorer, Welcome), and refuses workspace-file opens.
 - An already-open multi-root workspace keeps working until closed. `workspace.restoreLast` restores only the PM root while the flag is off.
+- As built: there is no `workspace.restoreLast` key. The reopen path (`startup.reopenLastProject`, and every `project:setPath`) skips the persisted multi-folder snapshot while the flag is off, and keeps it on disk, so turning the flag back on brings the folders back on the next open. Main also refuses `workspace:addFolder`, `workspace:open` and `workspace:saveAs`. Refusals in the renderer show a toast with an Open Settings action.
+- The Picker's Folders rows stay visible for a single folder while a worktree is active, because a folder row is the way back from a worktree. Only Add Folder and Remove from Workspace are hidden. No Kleron MCP tool mutates workspace folders, so nothing on the agent side needed gating.
+- There is no drag-drop or OS open-file path for workspace files. The Open Workspace dialog and the three Recent lists (File menu, Picker, Welcome) are the only ways to open one.
 
 ### 4.9 Changes flow (WS24-11, WS24-13)
 
@@ -158,3 +161,27 @@ Audit (2026-09-23): chat diff cards are informational only. DiffTab **Apply writ
     - agent edits accumulate in the Changes card, Apply stages them, and switching chats with pending changes prompts
   - In Nimble: no workspace entry points and no Ouro.
   - Lite → Advanced keeps overrides and the summary modal lists the delta. An existing profile boots into Advanced unchanged.
+
+## 7. Tier decisions (WS24-7)
+
+The audit on 2026-09-29 walked all 232 keys in `metadata.ts` and all 18 panels. Every governed key declares a tier, and every panel matches the § 3 table. The calls below are the non-obvious ones. Every `'ungated'` tier carries a one-line reason comment in `metadata.ts`, and the governance test enforces it. User-facing summary: [[experience-modes]].
+
+| Key or surface | Tier | Why |
+|---|---|---|
+| `agents.mcp.enabled` | min lite | MCP carries the kanban, wiki and `ask_user` tools, and it is how the WS24-4 gate reaches agents at all. Lite needs it. |
+| `agents.planFlow.enabled` | min lite | Lite keeps Plan permission (D9), and plan cards are how a plan reaches the user. |
+| `agents.delegator.enabled` | min advanced | Off by default, so no mode changes it. The tier marks it as an orchestration extra, next to Ouro. |
+| `workstreams.enabled`, `wellbeing.enabled`, `chat.speech.enabled` | min lite | Off by default everywhere (§ 3 principle 2). The tier only records that Lite may turn them on. |
+| `history` panel | nimble via `panels.enabled.git` | Commit history is part of the Git surface, so it shares Git's flag. |
+| `editor.lsp.enabled`, `editor.hover.enabled` | ungated | The LSP only attaches inside the Editor panel, which is Nimble. Lite never starts a server, and Nimble keeps IntelliSense as part of the editor. |
+| `editor.formatOnSave` | base (off) in every mode | Off by default. The editor it belongs to is already gated. |
+| `chat.densityMode` | base (`default`) in every mode | Lite users still need to see what an isolated agent is doing before they Apply. `quiet` hides tool calls and `compact` collapses rounds. **Alternative for sign-off:** Lite = `compact`. |
+| `chat.tools.autoExpandMode` | base (`active-only`) | Same reasoning as density. |
+| `general.minimalTopMenu` | base (off) | Gating already hides Lite's menu entries. A `true` Lite value would also break the rule that a mode never turns on something that is off by default. |
+| `preview.autoStartOnProjectOpen` | base (off) | Off by default, and the Preview panel is Nimble. |
+| `explorer.hideIgnoredFiles` | base (off) | Same rule as above. Ignored-file status is also not emitted yet (backlog), so it would do nothing. |
+| `startup.openAgents` | n/a | The card's candidate list names it, but the key does not exist. |
+| Ouro sub-settings, delegator router, wellbeing timers, TTS/STT, `widgets.enabled` | ungated | Sub-settings of a flag that is already gated. |
+| Pending cards (WS24-9, -10, -13) | as § 3 | Their keys (`chat.allowFafo`, `chat.showEffortPicker`, `chat.effortCeiling`, `chat.allowAutoPermission`, `workspaces.enabled`) already carry tiers from WS24-1. They stay `hidden` until each card wires its control. WS24-9 unhid the four chat-bound keys (Settings → Chat → Guardrails). WS24-10 unhid `workspaces.enabled` (Settings → General). |
+
+Copy check: the WS24-4 steer derives its "features off" list from these tiers, so it matches by construction. The shared mode copy that the WS24-5 step and switch modal use now names Editor Mode and FAFO under Nimble.

@@ -1,0 +1,300 @@
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { execFileSync } from 'child_process'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { setSingleFolderWorkspace } from '../../services/projectState'
+import { stageOwnedFile } from '../gitService'
+import {
+  applyWorktreeToIndex,
+  createWorktree,
+  discardWorktreeChanges,
+  getWorktreeChanges,
+  initProjectRepo,
+  isGitWorkTree,
+  listWorktrees,
+  type WorktreeInfo
+} from '../WorktreeService'
+
+// Real git against a temp repo: the point of WS24-11 is what lands in the
+// checkout's index, so mocking git would test nothing.
+
+let repo: string
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, { cwd, encoding: 'utf8' })
+}
+
+function write(dir: string, file: string, content: string): void {
+  fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
+  fs.writeFileSync(path.join(dir, file), content)
+}
+
+const head = (): string => git(repo, 'rev-parse', 'HEAD').trim()
+const status = (): string => git(repo, 'status', '--porcelain')
+
+async function newWorktree(): Promise<WorktreeInfo> {
+  return createWorktree({ projectPath: repo, agentLabel: 'claude', terminalId: 't1' })
+}
+
+async function worktreeExists(id: string): Promise<boolean> {
+  return (await listWorktrees(repo)).some((w) => w.id === id)
+}
+
+beforeEach(() => {
+  repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-wt-')))
+  git(repo, 'init', '-q', '-b', 'main')
+  git(repo, 'config', 'user.email', 'test@example.com')
+  git(repo, 'config', 'user.name', 'Test')
+  write(repo, 'a.txt', 'one\ntwo\nthree\n')
+  write(repo, 'b.txt', 'bee\n')
+  write(repo, '.gitignore', '.claude/worktrees/\n')
+  git(repo, 'add', '-A')
+  git(repo, 'commit', '-qm', 'init')
+  setSingleFolderWorkspace(repo)
+})
+
+afterEach(() => {
+  setSingleFolderWorkspace(null)
+  fs.rmSync(repo, { recursive: true, force: true })
+})
+
+describe('applyWorktreeToIndex', () => {
+  it('stages uncommitted worktree changes without committing, then removes the worktree', async () => {
+    const wt = await newWorktree()
+    const before = head()
+    write(wt.path, 'a.txt', 'one\nTWO\nthree\n')
+    write(wt.path, 'src/new.ts', 'export {}\n')
+
+    const result = await applyWorktreeToIndex(wt.id, { folderPath: repo })
+
+    expect(result).toEqual({
+      ok: true,
+      files: [
+        { path: 'a.txt', status: 'M', additions: 1, deletions: 1 },
+        { path: 'src/new.ts', status: 'A', additions: 1, deletions: 0 }
+      ]
+    })
+    expect(head()).toBe(before)
+    expect(status()).toBe('M  a.txt\nA  src/new.ts\n')
+    expect(fs.existsSync(path.join(repo, '.git', 'MERGE_HEAD'))).toBe(false)
+    expect(await worktreeExists(wt.id)).toBe(false)
+    expect(git(repo, 'branch', '--list', wt.branch).trim()).toBe('')
+  })
+
+  it('merges over a diverged HEAD while unrelated changes are staged', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'one\ntwo\nthree\nfour\n')
+    git(wt.path, 'commit', '-qam', 'agent commit')
+
+    write(repo, 'z.txt', 'zed\n')
+    git(repo, 'add', 'z.txt')
+    git(repo, 'commit', '-qm', 'diverge')
+    write(repo, 'b.txt', 'user staged\n')
+    git(repo, 'add', 'b.txt')
+    const before = head()
+
+    const result = await applyWorktreeToIndex(wt.id, { folderPath: repo })
+
+    expect(result.ok).toBe(true)
+    expect(head()).toBe(before)
+    expect(status()).toBe('M  a.txt\nM  b.txt\n')
+    expect(fs.readFileSync(path.join(repo, 'b.txt'), 'utf8')).toBe('user staged\n')
+  })
+
+  it('returns the conflicting files and leaves the checkout and worktree untouched', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'one\nagent\nthree\n')
+    write(repo, 'a.txt', 'one\nuser\nthree\n')
+    git(repo, 'commit', '-qam', 'user edit')
+    const before = head()
+
+    const result = await applyWorktreeToIndex(wt.id, { folderPath: repo })
+
+    expect(result).toMatchObject({ ok: false, reason: 'conflict', files: ['a.txt'] })
+    expect(head()).toBe(before)
+    expect(status()).toBe('')
+    expect(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe('one\nuser\nthree\n')
+    expect(await worktreeExists(wt.id)).toBe(true)
+  })
+
+  it('refuses when the checkout has uncommitted changes to an overlapping path', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'one\nagent\nthree\n')
+    write(wt.path, 'b.txt', 'agent bee\n')
+    write(repo, 'b.txt', 'user dirty\n')
+
+    const result = await applyWorktreeToIndex(wt.id, { folderPath: repo })
+
+    expect(result).toMatchObject({ ok: false, reason: 'dirty-overlap', files: ['b.txt'] })
+    expect(status()).toBe(' M b.txt\n')
+    expect(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe('one\ntwo\nthree\n')
+    expect(await worktreeExists(wt.id)).toBe(true)
+  })
+
+  it('treats an untracked checkout file at a path the worktree adds as an overlap', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'c.txt', 'agent\n')
+    write(repo, 'c.txt', 'user\n')
+
+    const result = await applyWorktreeToIndex(wt.id, { folderPath: repo })
+
+    expect(result).toMatchObject({ ok: false, reason: 'dirty-overlap', files: ['c.txt'] })
+    expect(await worktreeExists(wt.id)).toBe(true)
+  })
+
+  it('removes a worktree with no changes and reports nothing applied', async () => {
+    const wt = await newWorktree()
+
+    expect(await applyWorktreeToIndex(wt.id, { folderPath: repo })).toEqual({
+      ok: true,
+      files: []
+    })
+    expect(await worktreeExists(wt.id)).toBe(false)
+  })
+
+  it('runs beforeRemove only on success', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'b.txt', 'agent\n')
+    write(repo, 'b.txt', 'dirty\n')
+    const removed: string[] = []
+    const beforeRemove = async (w: WorktreeInfo): Promise<void> => {
+      removed.push(w.id)
+    }
+
+    await applyWorktreeToIndex(wt.id, { folderPath: repo, beforeRemove })
+    expect(removed).toEqual([])
+
+    git(repo, 'checkout', '--', 'b.txt')
+    await applyWorktreeToIndex(wt.id, { folderPath: repo, beforeRemove })
+    expect(removed).toEqual([wt.id])
+  })
+
+  it('rejects an unknown worktree id', async () => {
+    await expect(applyWorktreeToIndex('wt-nope', { folderPath: repo })).rejects.toThrow(
+      /no longer exists/
+    )
+  })
+})
+
+describe('getWorktreeChanges', () => {
+  it('reports committed, uncommitted and untracked changes without touching the worktree index', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'one\ntwo\nthree\nfour\n')
+    git(wt.path, 'commit', '-qam', 'agent commit')
+    write(wt.path, 'b.txt', 'changed\n')
+    write(wt.path, 'new.txt', 'brand new\n')
+
+    const { files } = await getWorktreeChanges(wt.id, repo)
+
+    expect(
+      files.map(({ path: p, status: st, additions, deletions }) => [p, st, additions, deletions])
+    ).toEqual([
+      ['a.txt', 'M', 1, 0],
+      ['b.txt', 'M', 1, 1],
+      ['new.txt', 'A', 1, 0]
+    ])
+    expect(files[0].patch).toContain('+four')
+    expect(files[2].patch).toContain('+brand new')
+    // The real index is untouched: b.txt stays unstaged, new.txt untracked.
+    expect(git(wt.path, 'status', '--porcelain')).toBe(' M b.txt\n?? new.txt\n')
+  })
+
+  it('is empty for an untouched worktree', async () => {
+    const wt = await newWorktree()
+    expect(await getWorktreeChanges(wt.id, repo)).toEqual({ files: [] })
+  })
+})
+
+describe('discardWorktreeChanges', () => {
+  it('removes the worktree and branch without touching the checkout', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+
+    await discardWorktreeChanges(wt.id, { folderPath: repo })
+
+    expect(await worktreeExists(wt.id)).toBe(false)
+    expect(git(repo, 'branch', '--list', wt.branch).trim()).toBe('')
+    expect(status()).toBe('')
+  })
+})
+
+describe('stageOwnedFile (DiffTab Apply)', () => {
+  it('stages an applied file in the repo that owns it', async () => {
+    write(repo, 'a.txt', 'applied\n')
+    expect(await stageOwnedFile(path.join(repo, 'a.txt'))).toBe(true)
+    expect(status()).toBe('M  a.txt\n')
+  })
+
+  it('stages in a worktree, not the checkout, when the file lives there', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'b.txt', 'in worktree\n')
+    expect(await stageOwnedFile(path.join(wt.path, 'b.txt'))).toBe(true)
+    expect(git(wt.path, 'status', '--porcelain')).toBe('M  b.txt\n')
+    expect(status()).toBe('')
+  })
+
+  it('is a no-op for an ignored file', async () => {
+    write(repo, '.claude/worktrees/x.txt', 'ignored\n')
+    expect(await stageOwnedFile(path.join(repo, '.claude/worktrees/x.txt'))).toBe(false)
+    expect(status()).toBe('')
+  })
+
+  it('is a no-op outside any repo', async () => {
+    const plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-plain-')))
+    try {
+      setSingleFolderWorkspace(plain)
+      write(plain, 'f.txt', 'x\n')
+      expect(await stageOwnedFile(path.join(plain, 'f.txt'))).toBe(false)
+    } finally {
+      fs.rmSync(plain, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('initProjectRepo (WS24-12)', () => {
+  let plain: string
+
+  beforeEach(() => {
+    plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-plain-')))
+  })
+
+  afterEach(() => {
+    fs.rmSync(plain, { recursive: true, force: true })
+  })
+
+  it('initializes a plain folder with a default .gitignore and an initial commit', async () => {
+    write(plain, 'index.js', 'hi\n')
+    write(plain, 'node_modules/dep/index.js', 'dep\n')
+    expect(await isGitWorkTree(plain)).toBe(false)
+
+    await initProjectRepo(plain)
+
+    expect(await isGitWorkTree(plain)).toBe(true)
+    const tracked = git(plain, 'ls-files').trim().split('\n')
+    expect(tracked).toEqual(['.gitignore', 'index.js'])
+    expect(fs.readFileSync(path.join(plain, '.gitignore'), 'utf8')).toContain('.claude/worktrees/')
+    expect(git(plain, 'status', '--porcelain')).toBe('')
+  })
+
+  it('keeps an existing .gitignore, adding only the worktrees entry', async () => {
+    write(plain, '.gitignore', 'secret.txt\n')
+    write(plain, 'secret.txt', 'x\n')
+    write(plain, 'node_modules/dep.js', 'kept\n')
+
+    await initProjectRepo(plain)
+
+    const ignore = fs.readFileSync(path.join(plain, '.gitignore'), 'utf8')
+    expect(ignore).toContain('secret.txt')
+    expect(ignore).not.toContain('node_modules/')
+    expect(git(plain, 'ls-files').trim().split('\n')).toEqual(['.gitignore', 'node_modules/dep.js'])
+  })
+
+  it('leaves a folder that can host a worktree', async () => {
+    write(plain, 'a.txt', 'a\n')
+    await initProjectRepo(plain)
+    setSingleFolderWorkspace(plain)
+    const wt = await createWorktree({ projectPath: plain, agentLabel: 'claude', terminalId: 't' })
+    expect(fs.existsSync(path.join(wt.path, 'a.txt'))).toBe(true)
+  })
+})

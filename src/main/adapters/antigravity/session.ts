@@ -54,6 +54,7 @@ import type { DelegatorAssertiveness } from '../../../shared/settings/types'
 import { routingProfileSummaries, type RoutingProfileSummary } from '../../../shared/delegate/route'
 import { getAdapter } from '../../../shared/adapters'
 import { gatedKleronToolNames, kleronToolGateInput } from '../../kleron-tools'
+import { currentExperienceModeSteer } from '../../kleron-tools/modeSteer'
 
 /** Sent once per session before the first real turn; stays in the cascade's history. */
 const MCP_WARMUP_TEXT =
@@ -456,7 +457,8 @@ export class AntigravitySession {
       delegatorRouterEnabled: this.delegatorRouterEnabled(),
       delegatorRoutingProfiles: this.delegatorRoutingProfiles(),
       mcpServerName: entry.mcpServerName,
-      kleronToolNames: entry.mcpServerName ? this.advertisedKleronToolNames() : undefined
+      kleronToolNames: entry.mcpServerName ? this.advertisedKleronToolNames() : undefined,
+      modeSteer: entry.mcpServerName ? currentExperienceModeSteer(entry.cwd) : undefined
     })
   }
 

@@ -3,7 +3,7 @@ taskId: 01M37R4ESHNGRY1DRQFPMZ1640
 title: >-
   Workspaces gating: workspaces.enabled hides multi-folder entry points
   (Advanced-only by default)
-status: todo
+status: in-review
 priority: medium
 labels:
   - experience-modes
@@ -13,9 +13,9 @@ workstreamId: WS24-10
 dependsOn:
   - 01M37NY917H47P08CM6HTA4F7F
 effort: medium
-order: 39
+order: 27
 created: '2026-09-23T18:23:33.679Z'
-updated: '2026-09-23T18:23:33.679Z'
+updated: '2026-09-29T18:35:17.730Z'
 ---
 **Goal:** Multi-folder workspaces (WS19) are off by default in Lite and Nimble. `workspaces.enabled` (bool, min **advanced**; key lands in WS24-1). Single-folder projects are unaffected. Spec: [[spec-experience-modes]] § 4.8.
 

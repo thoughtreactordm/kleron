@@ -94,6 +94,7 @@ import { ref, computed } from 'vue'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import type { DiffCardFile } from '../../types/chat'
 import CodePreview from '../shared/CodePreview.vue'
+import { reconstructFromPatch, stripDiffHeaders } from '@renderer/utils/patch'
 
 const PREVIEW_LINES = 12
 const SLICE_PREVIEW_LINES = 8
@@ -130,12 +131,6 @@ const headerLabel = computed(() => {
   const n = props.files.length
   return `Net changes · ${n} file${n === 1 ? '' : 's'}`
 })
-
-function stripDiffHeaders(patch: string): string {
-  const lines = patch.split('\n')
-  const hunkStart = lines.findIndex((l) => l.startsWith('@@'))
-  return hunkStart >= 0 ? lines.slice(hunkStart).join('\n') : patch
-}
 
 const previewCode = computed(() => {
   if (props.files.length === 0) return ''
@@ -178,23 +173,6 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
   // the file down to the changed regions.
   const { original, modified } = reconstructFromPatch(file.patch)
   editorPanel.openDiff(absPath, original, modified, { readOnly: true, applyPath: null })
-}
-
-/** Best-effort before/after from a unified patch (enough for slice Diff view). */
-function reconstructFromPatch(patch: string): { original: string; modified: string } {
-  const original: string[] = []
-  const modified: string[] = []
-  for (const line of patch.split('\n')) {
-    if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) continue
-    if (line.startsWith('+')) modified.push(line.slice(1))
-    else if (line.startsWith('-')) original.push(line.slice(1))
-    else if (line.startsWith(' ')) {
-      const body = line.slice(1)
-      original.push(body)
-      modified.push(body)
-    }
-  }
-  return { original: original.join('\n'), modified: modified.join('\n') }
 }
 </script>
 

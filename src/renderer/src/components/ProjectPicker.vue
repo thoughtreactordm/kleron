@@ -87,6 +87,7 @@
           <!-- Folders (+ Add Folder) — clicking one makes it the active repo,
                the way back from a selected worktree (WS19-13). -->
           <PickerFoldersSection
+            v-if="showFolders"
             :active="isProjectPickerOpen"
             @close="isProjectPickerOpen = false"
           />
@@ -109,7 +110,7 @@
 
           <!-- Recent — recent workspaces first, then recent projects -->
           <div
-            v-if="recentWorkspaces.length > 0"
+            v-if="workspacesEnabled() && recentWorkspaces.length > 0"
             class="mt-1 border-t border-default pt-1.5"
           >
             <PickerSectionLabel>Recent Workspaces</PickerSectionLabel>
@@ -161,6 +162,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
+import { openWorkspaceAt, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 import PickerSectionLabel from './PickerSectionLabel.vue'
 import PickerFoldersSection from './picker/PickerFoldersSection.vue'
 import PickerBranchesSection from './picker/PickerBranchesSection.vue'
@@ -183,6 +185,12 @@ const workspaceName = computed(
 )
 
 const isMultiRoot = computed(() => workspaceStore.isMultiRoot)
+
+// With multi-folder workspaces off (WS24-10), a single folder needs no Folders
+// section, except on a worktree, where its row is the way back to the folder.
+const showFolders = computed(
+  () => workspacesEnabled() || isMultiRoot.value || workspaceStore.activeRepo?.kind === 'worktree'
+)
 
 // The folder the Picker currently targets (the active repo). Shown as a badge
 // beside the workspace name so a multi-folder workspace makes clear which folder
@@ -258,25 +266,7 @@ function onOpenRecent(r: RecentProject): void {
 async function onOpenRecentWorkspace(w: RecentWorkspace): Promise<void> {
   busy.value = true
   try {
-    const result = await appStore.openWorkspaceFile(w.path)
-    if (!result.ok) {
-      toast.add({
-        title: 'Could not open workspace',
-        description: 'None of its folders could be opened.',
-        color: 'warning',
-        icon: 'i-lucide-folder-x'
-      })
-      return
-    }
-    if (result.unavailable.length > 0) {
-      toast.add({
-        title: 'Some folders unavailable',
-        description: `${result.unavailable.length} folder(s) are missing or open elsewhere.`,
-        color: 'warning',
-        icon: 'i-lucide-triangle-alert'
-      })
-    }
-    isProjectPickerOpen.value = false
+    if (await openWorkspaceAt(w.path)) isProjectPickerOpen.value = false
   } finally {
     busy.value = false
   }

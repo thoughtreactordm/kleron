@@ -3,7 +3,7 @@ taskId: 01M37NZJSVRW4C1QM9JMD2RDZC
 title: >-
   Onboarding gate: required mode step, dismissal semantics, welcome CTA,
   project/settings blocks
-status: todo
+status: in-review
 priority: high
 labels:
   - experience-modes
@@ -16,13 +16,15 @@ dependsOn:
   - 01M37NYMQ61EXPDW0ZKSRNB4B3
   - 01M37NZ7MKWM7PSBDP617AJHYX
 effort: medium
-order: 35
+order: 4
 created: '2026-09-23T17:45:56.793Z'
-updated: '2026-09-23T17:45:56.793Z'
+updated: '2026-09-29T17:08:32.846Z'
 ---
+
 **Goal:** Picking a mode becomes the first, required onboarding step and a hard gate on the renderer. Until a mode is picked, only the welcome-page chat works. Spec: [[spec-experience-modes]] § 4.5.
 
 ### Scope
+
 - **`steps/ExperienceModeStep.vue`**, the first step in `OnboardingWizard.vue`'s `steps` array. It replaces the scaffold `welcome` step or folds its copy into this step's header.
   - Three selectable cards (Lite / Nimble / Advanced), each with an icon, a one-line pitch, and the panels and features it includes (from the spec's tier table).
   - A note that anything can be turned back on later in Settings.
@@ -39,6 +41,7 @@ updated: '2026-09-23T17:45:56.793Z'
 - Copy for the three modes lives in one shared place (e.g. `modes.ts` labels/descriptions), so the step, the settings section (WS24-6), and the agent steer (WS24-4) all read the same text.
 
 ### Verify
+
 - Fresh profile (empty settings.json):
   - The wizard opens on the mode step, and Next is disabled until a mode is chosen.
   - Dismissing it → the welcome chat works; opening a project or Settings reopens the wizard; the CTA is visible.
@@ -48,4 +51,5 @@ updated: '2026-09-23T17:45:56.793Z'
 - Verify in the live app with screenshots. `npm run lint && npm run typecheck` green.
 
 ### Lifecycle / sign-off
+
 Push → in-review. Needs human GUI verification.

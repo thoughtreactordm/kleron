@@ -1,6 +1,7 @@
 import { PANEL_METADATA } from '@shared/panels'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useOnboardingStore } from '@renderer/stores/onboarding'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useInsightsFeedStore, type InsightsTab } from '@renderer/stores/insightsFeed'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -12,25 +13,35 @@ import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { useCommandRegistry } from './useCommandRegistry'
 import { useProjectPicker } from './useProjectPicker'
+import { useModeSwitch } from './useModeSwitch'
+import { CUSTOMIZED_QUERY } from './useSettingsSearch'
 import { BUILT_IN_THEMES, DARK_SURFACES } from '@shared/theme'
-import { darkSurfaceCommandId, themeCommandId } from '@shared/commands'
+import { darkSurfaceCommandId, modeCommandId, themeCommandId } from '@shared/commands'
+import { MODE_ORDER } from '@shared/settings/schema'
+
+/**
+ * Open Settings at a section and/or search query. Settings live in the Dockview
+ * panel when a project is open, but the panel can't mount on the welcome screen —
+ * there, fall back to the right-side slideover. Until an experience mode is
+ * picked, both route to the onboarding wizard.
+ */
+export function openSettingsAt(target: { section?: SettingsSectionId; query?: string }): void {
+  if (!useOnboardingStore().requireMode()) return
+  const settingsNavigation = useSettingsNavigationStore()
+  if (target.section) settingsNavigation.requestSection(target.section)
+  if (target.query) settingsNavigation.requestQuery(target.query)
+  if (useAppStore().currentProject) useLayoutStore().ensurePanel('settings')
+  else settingsNavigation.open()
+}
 
 export function usePanelCommands(): void {
-  const appStore = useAppStore()
   const layoutStore = useLayoutStore()
   const feedStore = useInsightsFeedStore()
-  const settingsNavigation = useSettingsNavigationStore()
+  const onboarding = useOnboardingStore()
   const { registerAction } = useCommandRegistry()
 
-  // Settings live in the Dockview panel when a project is open, but the panel can't
-  // mount on the welcome screen — there, fall back to the right-side slideover.
   function openSettingsSection(section: SettingsSectionId): void {
-    settingsNavigation.requestSection(section)
-    if (appStore.currentProject) {
-      layoutStore.ensurePanel('settings')
-    } else {
-      settingsNavigation.open()
-    }
+    openSettingsAt({ section })
   }
 
   const panelIds = Object.keys(PANEL_METADATA).filter((id) => !PANEL_METADATA[id].internal)
@@ -112,6 +123,15 @@ export function usePanelCommands(): void {
   registerAction('vercel-gateway:refresh-models', () => {
     void useCatalogModels('vercel-gateway').listModels(true)
   })
+
+  // Experience modes (WS24-6): each switch goes through the summary modal.
+  const { requestModeSwitch } = useModeSwitch()
+  for (const mode of MODE_ORDER) {
+    registerAction(modeCommandId(mode), () => {
+      if (onboarding.requireMode()) void requestModeSwitch(mode)
+    })
+  }
+  registerAction('experience:show-customized', () => openSettingsAt({ query: CUSTOMIZED_QUERY }))
 
   registerAction('picker:open', () => useProjectPicker().openProjectPicker())
 

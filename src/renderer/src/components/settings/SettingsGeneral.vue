@@ -1,5 +1,32 @@
 <template>
   <SettingsSection section="general">
+    <div
+      v-show="vis('experience.switcher')"
+      class="mb-8 space-y-3"
+    >
+      <p class="type-section-label text-muted">Experience mode</p>
+      <ExperienceModePicker
+        :model-value="currentMode"
+        :current="currentMode"
+        @update:model-value="onPickMode"
+      />
+      <div class="flex items-center gap-2 text-sm text-muted">
+        <template v-if="customizedCount > 0">
+          <UButton
+            variant="link"
+            color="primary"
+            size="sm"
+            class="px-0"
+            icon="i-lucide-sliders-horizontal"
+            :label="`${customizedCount} ${customizedCount === 1 ? 'setting' : 'settings'} customized`"
+            @click="settingsNavigation.requestQuery(CUSTOMIZED_QUERY)"
+          />
+          <span>— kept when you switch modes.</span>
+        </template>
+        <span v-else>No settings customized — everything follows your mode.</span>
+      </div>
+    </div>
+
     <div class="space-y-6">
       <UFormField
         v-show="vis('startup.reopenLastProject')"
@@ -7,6 +34,17 @@
         description="Reopen the project you had open when Kleron last closed, along with any extra workspace folders it had."
       >
         <USwitch v-model="reopenLastProject" />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('workspaces.enabled')"
+        :label="label('workspaces.enabled')"
+        description="Let a workspace span several folders: add and remove folders, switch the active repo, and save or open workspace files. Off keeps one folder per project. A multi-folder workspace already open keeps working until you close it."
+      >
+        <template #hint>
+          <SettingTierBadge setting-key="workspaces.enabled" />
+        </template>
+        <USwitch v-model="workspacesEnabled" />
       </UFormField>
 
       <UFormField
@@ -106,9 +144,13 @@ import { useAppStore } from '@renderer/stores/app'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
-import type { SettingsSchema } from '@shared/settings/schema'
+import type { ExperienceMode, SettingsSchema } from '@shared/settings/schema'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useModeSwitch } from '@renderer/composables/useModeSwitch'
+import { CUSTOMIZED_QUERY } from '@renderer/composables/useSettingsSearch'
 import SettingsSection from './SettingsSection.vue'
+import ExperienceModePicker from './ExperienceModePicker.vue'
+import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -132,6 +174,18 @@ const capStore = useCapabilitiesStore()
 const onboarding = useOnboardingStore()
 const settingsNavigation = useSettingsNavigationStore()
 
+const { requestModeSwitch } = useModeSwitch()
+
+// The picker stays on the active mode until a switch is applied from the summary.
+const currentMode = computed(() =>
+  settingsStore.mode === 'unset' ? undefined : settingsStore.mode
+)
+const customizedCount = computed(() => settingsStore.customizedKeys.size)
+
+function onPickMode(mode: ExperienceMode | undefined): void {
+  if (mode && mode !== currentMode.value) void requestModeSwitch(mode)
+}
+
 function rerunOnboarding(): void {
   // Close settings so the wizard isn't stacked behind the slideover.
   settingsNavigation.close()
@@ -151,6 +205,11 @@ const gatingEnabled = computed({
 const reopenLastProject = computed({
   get: () => settingsStore.get('startup.reopenLastProject'),
   set: (v: boolean) => settingsStore.set('startup.reopenLastProject', v)
+})
+
+const workspacesEnabled = computed({
+  get: () => settingsStore.get('workspaces.enabled'),
+  set: (v: boolean) => settingsStore.set('workspaces.enabled', v)
 })
 
 const minimalTopMenu = computed({

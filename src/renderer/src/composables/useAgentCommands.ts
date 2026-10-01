@@ -65,7 +65,7 @@ export function useAgentCommands(): void {
   })
 
   registerAction('chat:permission-allow-always', () => {
-    if (!requireActiveChat()) return
+    if (!layout.isCommandOffered('chat:permission-allow-always') || !requireActiveChat()) return
     chatStore.allowFocusedAlways()
     toast.add({ title: MODE_TOAST.auto.label, icon: MODE_TOAST.auto.icon })
   })
@@ -84,7 +84,7 @@ export function useAgentCommands(): void {
   })
 
   function cycleEffort(step: 1 | -1): void {
-    if (!requireActiveChat()) return
+    if (!layout.isCommandOffered('chat:effort-increase') || !requireActiveChat()) return
     const result = chatStore.cycleEffort(step)
     if (!result) {
       toast.add({ title: 'Selected agent has no adjustable effort', icon: 'i-lucide-brain' })
@@ -97,7 +97,7 @@ export function useAgentCommands(): void {
   registerAction('chat:effort-decrease', () => cycleEffort(-1))
 
   registerAction('chat:toggle-fafo', () => {
-    if (!requireActiveChat()) return
+    if (!layout.isCommandOffered('chat:toggle-fafo') || !requireActiveChat()) return
     const on = chatStore.toggleFafo()
     toast.add({
       title: on ? 'FAFO ON — next kickoff runs on the current branch, no worktree' : 'FAFO off',

@@ -6,6 +6,9 @@
         :label="label('chat.speech.enabled')"
         description="Voice input and output for chat. Local providers keep audio on-device; nothing is sent to the cloud."
       >
+        <template #hint>
+          <SettingTierBadge setting-key="chat.speech.enabled" />
+        </template>
         <USwitch v-model="chatSpeechEnabled" />
       </UFormField>
     </div>
@@ -186,6 +189,7 @@ import { useSpeech } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null

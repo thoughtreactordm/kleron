@@ -357,3 +357,28 @@ describe('legacy appearance keys → theme token layer', () => {
     expect(migrateStoredSettings(raw)).toBe(false)
   })
 })
+
+// WS24: existing installs land on Advanced so nothing they use disappears.
+describe('experience mode migration', () => {
+  it('assigns Advanced to an install that finished onboarding', () => {
+    const raw: Record<string, unknown> = { 'onboarding.completed': true }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['experience.mode']).toBe('advanced')
+    expect(migrateStoredSettings(raw)).toBe(false)
+  })
+
+  it('leaves a fresh install unset so it meets the mode gate', () => {
+    const raw: Record<string, unknown> = { 'onboarding.completed': false }
+    expect(migrateStoredSettings(raw)).toBe(false)
+    expect(raw['experience.mode']).toBeUndefined()
+  })
+
+  it('never replaces a mode that is already stored', () => {
+    const raw: Record<string, unknown> = {
+      'onboarding.completed': true,
+      'experience.mode': 'lite'
+    }
+    expect(migrateStoredSettings(raw)).toBe(false)
+    expect(raw['experience.mode']).toBe('lite')
+  })
+})

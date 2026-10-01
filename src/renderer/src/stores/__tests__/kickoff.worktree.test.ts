@@ -4,6 +4,7 @@ import { useKickoff } from '../../composables/useKickoff'
 import { useChatStore } from '../chat'
 import { useWorktreesStore } from '../worktrees'
 import { useAppStore } from '../app'
+import { useSettingsStore } from '../settings'
 import type { AgentConfig, Project } from '../../types'
 
 // ---------------------------------------------------------------------------
@@ -79,6 +80,33 @@ describe('useKickoff.resolveStreamCwd — stream-path worktrees (B3)', () => {
     expect(h.api.worktreeCreate).not.toHaveBeenCalled()
     expect(chat.chatSession.worktreeId).toBeUndefined()
     expect(worktrees.activeWorktrees).toEqual([])
+  })
+
+  it('FAFO requested but disallowed (Lite) → still creates and runs in a worktree', async () => {
+    useSettingsStore().set('chat.allowFafo', false)
+    ;(h.api.worktreeCreate as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      id: 'wt-c1',
+      branch: 'wt/c1',
+      path: '/proj/.claude/worktrees/wt-c1',
+      status: 'running',
+      agentLabel: 'Claude',
+      terminalId: 'stream:c1',
+      createdAt: '2026-06-01T00:00:00Z'
+    })
+    chat.setFafoFor('c1', true)
+    const { resolveStreamCwd } = useKickoff()
+
+    const cwd = await resolveStreamCwd({
+      agent,
+      conversationId: 'c1',
+      terminalId: 'stream:c1',
+      fafo: true
+    })
+
+    expect(cwd).toBe('/proj/.claude/worktrees/wt-c1')
+    expect(h.api.worktreeCreate).toHaveBeenCalledOnce()
+    // The toggle itself reads as off, so every other kickoff path agrees.
+    expect(chat.fafoFor('c1')).toBe(false)
   })
 
   it('reuses the already-bound worktree instead of creating a new one', async () => {

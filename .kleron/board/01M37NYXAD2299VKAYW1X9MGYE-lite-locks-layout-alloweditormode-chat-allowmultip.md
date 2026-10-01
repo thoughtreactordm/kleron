@@ -1,7 +1,7 @@
 ---
 taskId: 01M37NYXAD2299VKAYW1X9MGYE
 title: 'Lite locks: layout.allowEditorMode + chat.allowMultipleChats enforcement'
-status: todo
+status: in-review
 priority: medium
 labels:
   - experience-modes
@@ -12,9 +12,9 @@ workstreamId: WS24-3
 dependsOn:
   - 01M37NY917H47P08CM6HTA4F7F
 effort: medium
-order: 33
+order: 25
 created: '2026-09-23T17:45:34.796Z'
-updated: '2026-09-23T17:45:34.796Z'
+updated: '2026-09-29T16:40:40.772Z'
 ---
 **Goal:** Enforce Lite's two workspace constraints as ordinary, overridable settings (decision D2): Chat Mode only, and one open chat. Both keys are added by WS24-1 with tier min nimble. Spec: [[spec-experience-modes]] § 4.3.
 

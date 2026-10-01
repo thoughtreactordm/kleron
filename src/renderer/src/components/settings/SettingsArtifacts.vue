@@ -6,6 +6,9 @@
         :label="label('artifacts.enabled')"
         description="Let agents publish self-contained documents (HTML, SVG, Markdown, Mermaid) into the git-tracked .kleron/artifacts/ store and open them in the Artifact panel."
       >
+        <template #hint>
+          <SettingTierBadge setting-key="artifacts.enabled" />
+        </template>
         <USwitch v-model="artifactsEnabled" />
       </UFormField>
 
@@ -68,6 +71,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { LOOP_EXECUTOR_IDS, LOOP_EXECUTOR_OPTIONS, loopExecutorOption } from '@shared/loop'
 import SettingsSection from './SettingsSection.vue'
+import SettingTierBadge from './SettingTierBadge.vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 
 const props = defineProps<{

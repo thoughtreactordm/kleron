@@ -4,6 +4,7 @@ import { previewApi } from './preview'
 import type { TerminalShellInfo } from '@shared/terminalShell'
 import type { WidgetDiscoveryResult } from '@shared/widgets'
 import type { AgentImageBlock } from '@shared/agentImages'
+import type { WorktreeApplyResult, WorktreeFileChange } from '@shared/worktree'
 import type { GitStatusResult } from '@shared/gitHealth'
 import type { EditCommand, EditContextMenuParams } from '@shared/contextMenu'
 import type {
@@ -194,6 +195,8 @@ const api = {
   gitHeadSha: () => ipcRenderer.invoke('git:headSha') as Promise<string | null>,
   gitDiffNames: (ref: string) => ipcRenderer.invoke('git:diffNames', { ref }) as Promise<string[]>,
   gitStage: (filepath: string) => ipcRenderer.invoke('git:stage', { filepath }) as Promise<void>,
+  gitStageOwnedFile: (filepath: string) =>
+    ipcRenderer.invoke('git:stageOwnedFile', { filepath }) as Promise<boolean>,
   gitUnstage: (filepath: string) =>
     ipcRenderer.invoke('git:unstage', { filepath }) as Promise<void>,
   gitCommit: (message: string) => ipcRenderer.invoke('git:commit', { message }) as Promise<void>,
@@ -281,6 +284,17 @@ const api = {
     }>,
   worktreeDiscard: (wtPath: string, branchName: string) =>
     ipcRenderer.invoke('worktree:discard', { wtPath, branchName }) as Promise<void>,
+  worktreeApplyToIndex: (worktreeId: string, folderPath?: string) =>
+    ipcRenderer.invoke('worktree:applyToIndex', {
+      worktreeId,
+      folderPath
+    }) as Promise<WorktreeApplyResult>,
+  worktreeChanges: (worktreeId: string, folderPath?: string) =>
+    ipcRenderer.invoke('worktree:changes', { worktreeId, folderPath }) as Promise<{
+      files: WorktreeFileChange[]
+    }>,
+  worktreeDiscardChanges: (worktreeId: string, folderPath?: string) =>
+    ipcRenderer.invoke('worktree:discardChanges', { worktreeId, folderPath }) as Promise<void>,
   worktreeGetDiff: (branchName: string, worktreePath?: string) =>
     ipcRenderer.invoke('worktree:getDiff', { branchName, worktreePath }) as Promise<{
       files: string[]
@@ -303,6 +317,9 @@ const api = {
     }>,
   /** Project paths currently open in OTHER live Kleron instances. */
   getClaimedByOthers: () => ipcRenderer.invoke('project:getClaimedByOthers') as Promise<string[]>,
+  projectGitState: (dir: string) =>
+    ipcRenderer.invoke('project:gitState', dir) as Promise<{ isRepo: boolean }>,
+  projectInitGit: (dir: string) => ipcRenderer.invoke('project:initGit', dir) as Promise<void>,
   /** Is this project open in another live instance right now? */
   isProjectClaimed: (projectPath: string) =>
     ipcRenderer.invoke('project:isClaimed', projectPath) as Promise<boolean>,
@@ -360,6 +377,18 @@ const api = {
   },
 
   // Ctrl+W close-tab shortcut — intercepted in main to prevent Chromium closing the window
+  /** Main asks before the window closes or the app quits (WS24-13 leave-chat gate). */
+  onRequestClose: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('app:request-close', handler)
+    return () => {
+      ipcRenderer.removeListener('app:request-close', handler)
+    }
+  },
+  /** Tell main the renderer is handling the close (stops its no-answer timeout). */
+  ackClose: (): void => ipcRenderer.send('app:close-ack'),
+  /** Answer a close request: true closes or quits, false cancels. */
+  respondClose: (proceed: boolean): void => ipcRenderer.send('app:close-response', proceed),
   onCloseTab: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('shortcut:close-tab', handler)
@@ -383,12 +412,19 @@ const api = {
   settingsSet: (key: string, value: unknown) =>
     ipcRenderer.invoke('settings:set', key, value) as Promise<void>,
   settingsReset: (key: string) => ipcRenderer.invoke('settings:reset', key) as Promise<void>,
+  settingsGetOverrideKeys: () =>
+    ipcRenderer.invoke('settings:getOverrideKeys') as Promise<string[]>,
+  settingsSwitchMode: (mode: string, resetCustomizations: boolean) =>
+    ipcRenderer.invoke('settings:switchMode', mode, resetCustomizations) as Promise<void>,
   settingsOpenFile: () => ipcRenderer.invoke('settings:openFile') as Promise<void>,
   settingsGetFilePath: () => ipcRenderer.invoke('settings:getFilePath') as Promise<string>,
   settingsWriteFile: (content: string) =>
     ipcRenderer.invoke('settings:writeFile', content) as Promise<void>,
-  onSettingsChanged: (callback: (settings: Record<string, unknown>) => void): (() => void) => {
-    const handler = (_: unknown, settings: Record<string, unknown>): void => callback(settings)
+  onSettingsChanged: (
+    callback: (settings: Record<string, unknown>, overrideKeys: string[]) => void
+  ): (() => void) => {
+    const handler = (_: unknown, settings: Record<string, unknown>, overrideKeys: string[]): void =>
+      callback(settings, overrideKeys)
     ipcRenderer.on('settings:changed', handler)
     return () => {
       ipcRenderer.removeListener('settings:changed', handler)

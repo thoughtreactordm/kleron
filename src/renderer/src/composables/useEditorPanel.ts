@@ -1,6 +1,6 @@
 import { useCodeStore } from '@renderer/stores/code'
 import { useAppStore } from '@renderer/stores/app'
-import { dockviewApi, resolvePosition } from '@renderer/stores/layout'
+import { dockviewApi, useLayoutStore } from '@renderer/stores/layout'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { notifyError } from '@renderer/utils/notifyError'
 import {
@@ -68,6 +68,7 @@ export function useEditorPanel(): {
 } {
   const codeStore = useCodeStore()
   const appStore = useAppStore()
+  const layout = useLayoutStore()
 
   function ensureVisible(): void {
     const api = dockviewApi.value
@@ -81,18 +82,14 @@ export function useEditorPanel(): {
       if (primary) {
         primary.api.setActive()
       } else {
-        api.addPanel({
-          id: 'editor',
-          component: 'editorPanel',
-          title: 'Editor',
-          tabComponent: 'panelTab',
-          position: resolvePosition(api, 'right')
-        })
+        layout.ensurePanel('editor')
       }
     }
   }
 
   async function openFile(filePath: string, options?: EditorOpenOptions): Promise<boolean> {
+    // Editor turned off (WS24-2): the guard explains; nothing lands in a hidden tab.
+    if (!layout.guardPanel('editor')) return false
     let resolved: string
     let content: string
 
@@ -143,6 +140,7 @@ export function useEditorPanel(): {
     modified: string,
     options?: DiffOpenOptions
   ): void {
+    if (!layout.guardPanel('editor')) return
     codeStore.openDiff(filePath, original, modified, {
       readOnly: options?.readOnly ?? true,
       modifiedFromDisk: options?.modifiedFromDisk ?? false,

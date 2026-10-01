@@ -3,6 +3,7 @@ import type { PreviewApi } from './preview'
 import type { TerminalShellInfo } from '../shared/terminalShell'
 import type { AgentImageBlock } from '../shared/agentImages'
 import type { GitStatusResult } from '../shared/gitHealth'
+import type { WorktreeApplyResult, WorktreeFileChange } from '../shared/worktree'
 import type { EditCommand, EditContextMenuParams } from '../shared/contextMenu'
 import type {
   Workspace,
@@ -97,6 +98,8 @@ declare global {
       gitHeadSha: () => Promise<string | null>
       gitDiffNames: (ref: string) => Promise<string[]>
       gitStage: (filepath: string) => Promise<void>
+      /** Stage an absolute path in its owning repo; false when outside any repo or ignored. */
+      gitStageOwnedFile: (filepath: string) => Promise<boolean>
       gitUnstage: (filepath: string) => Promise<void>
       gitCommit: (message: string) => Promise<void>
       gitAmendCommit: (message?: string) => Promise<void>
@@ -172,6 +175,18 @@ declare global {
         worktreePath?: string
       ) => Promise<{ success: boolean; merged: boolean; error?: string }>
       worktreeDiscard: (wtPath: string, branchName: string) => Promise<void>
+      /** Stage a chat worktree's changes in its checkout, uncommitted, then remove it (WS24-11). */
+      worktreeApplyToIndex: (
+        worktreeId: string,
+        folderPath?: string
+      ) => Promise<WorktreeApplyResult>
+      /** Everything a chat worktree changed since it branched, with per-file diffs (WS24-13). */
+      worktreeChanges: (
+        worktreeId: string,
+        folderPath?: string
+      ) => Promise<{ files: WorktreeFileChange[] }>
+      /** Remove a chat worktree and its branch, dropping its changes. */
+      worktreeDiscardChanges: (worktreeId: string, folderPath?: string) => Promise<void>
       worktreeGetDiff: (
         branchName: string,
         worktreePath?: string
@@ -185,6 +200,10 @@ declare global {
       getStartupProject: () => Promise<string | null>
       projectSetPath: (pathOrNull: string | null) => Promise<{ ok: boolean; reason?: 'claimed' }>
       getClaimedByOthers: () => Promise<string[]>
+      /** Whether a workspace folder is inside a git working tree (WS24-12). */
+      projectGitState: (dir: string) => Promise<{ isRepo: boolean }>
+      /** `git init` a workspace folder with a .gitignore and an initial commit. */
+      projectInitGit: (dir: string) => Promise<void>
       isProjectClaimed: (projectPath: string) => Promise<boolean>
       onProjectClaimsChanged: (callback: () => void) => () => void
       onProjectReopen: (callback: (path: string) => void) => () => void
@@ -200,6 +219,12 @@ declare global {
       workspaceSaveAsDialog: () => Promise<string | null>
       workspaceOpenDialog: () => Promise<string | null>
       onWorkspaceChanged: (callback: () => void) => () => void
+      /** Main asks before the window closes or the app quits (WS24-13 leave-chat gate). */
+      onRequestClose: (callback: () => void) => () => void
+      /** Tell main the renderer is handling the close (stops its no-answer timeout). */
+      ackClose: () => void
+      /** Answer a close request: true closes or quits, false cancels. */
+      respondClose: (proceed: boolean) => void
       onCloseTab: (callback: () => void) => () => void
       onMenuAction: (callback: (action: string) => void) => () => void
       // Settings IPC (WS-A-2)
@@ -207,10 +232,14 @@ declare global {
       settingsGetAll: () => Promise<Record<string, unknown>>
       settingsSet: (key: string, value: unknown) => Promise<void>
       settingsReset: (key: string) => Promise<void>
+      settingsGetOverrideKeys: () => Promise<string[]>
+      settingsSwitchMode: (mode: string, resetCustomizations: boolean) => Promise<void>
       settingsOpenFile: () => Promise<void>
       settingsGetFilePath: () => Promise<string>
       settingsWriteFile: (content: string) => Promise<void>
-      onSettingsChanged: (callback: (settings: Record<string, unknown>) => void) => () => void
+      onSettingsChanged: (
+        callback: (settings: Record<string, unknown>, overrideKeys: string[]) => void
+      ) => () => void
       onSettingsOpenFile: (callback: (filePath: string, content: string) => void) => () => void
       // Provider API keys (WS2-8) — plaintext never rides settings:get / getAll.
       secretsStatus: () => Promise<import('../shared/settings/secrets').SecretsStatus>

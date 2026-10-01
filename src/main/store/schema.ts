@@ -40,7 +40,9 @@ export const ALLOWED_STORE_KEYS = new Set([
   'activeProject',
   'insights.savedViews',
   'chat.lastConversationId',
-  'worktrees.records'
+  'worktrees.records',
+  // Project paths whose "initialize git?" prompt was declined (WS24-12).
+  'gitInitDeclined'
 ])
 
 export const ALLOWED_STORE_KEY_PREFIXES = ['timeline_', 'wellbeing_']

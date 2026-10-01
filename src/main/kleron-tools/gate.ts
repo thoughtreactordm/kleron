@@ -7,11 +7,14 @@ import { settingsService } from '../services/SettingsService'
 import { exposesKleronTaskTools } from './taskToolPolicy'
 import { exposesRoutePreviewTool } from './delegatorToolPolicy'
 import type { AdapterCapabilities } from '../../shared/adapters/types'
+import type { KleronTool } from './core'
 
 // ── Gating ───────────────────────────────────────────────────────────────────
 
 /** The capability/settings inputs each tool's `gate` predicate consults. */
 export interface KleronToolGateInput {
+  /** An experience mode is picked (`experience.mode !== 'unset'`). Off → the pre-mode whitelist only. */
+  modeSelected: boolean
   /** Brand ships native AskUserQuestion/Task* tools (skip the parity verbs). */
   nativeInteractionTools: boolean
   /**
@@ -33,6 +36,10 @@ export interface KleronToolGateInput {
   /** Expose the diagnostic kleron_delegate_route tool. */
   routePreviewToolEnabled: boolean
   artifactsEnabled: boolean
+  /** The Preview panel is available (panels.enabled.preview). */
+  previewEnabled: boolean
+  /** The Ouro panel and its loops are available (panels.enabled.ouro). */
+  ouroEnabled: boolean
   /** Let agents observe/drive the live preview (navigate/screenshot/console). */
   previewControlEnabled: boolean
   /** Let agents run arbitrary JS in the preview (kleron_preview_evaluate). */
@@ -66,6 +73,7 @@ export function kleronToolGateInput(opts: {
 }): KleronToolGateInput {
   return {
     ...opts,
+    modeSelected: modeSelected(),
     planFlowEnabled: safeBool('agents.planFlow.enabled', true),
     kanbanEnabled: safeBool('kanban.enabled', true),
     workstreamsEnabled: safeBool('workstreams.enabled', false),
@@ -74,10 +82,59 @@ export function kleronToolGateInput(opts: {
     routerEnabled: safeBool('agents.delegator.router.enabled', false),
     routePreviewToolEnabled: safeBool('agents.delegator.router.exposePreviewTool', false),
     artifactsEnabled: safeBool('artifacts.enabled', true),
+    previewEnabled: safeBool('panels.enabled.preview', true),
+    ouroEnabled: safeBool('panels.enabled.ouro', true),
     previewControlEnabled: safeBool('agents.preview.control', true),
     previewAllowEvaluate: safeBool('agents.preview.allowEvaluate', false),
     previewAllowInput: safeBool('agents.preview.allowInput', false)
   }
+}
+
+/** True once the user has picked an experience mode. Unreadable settings count as picked. */
+export function modeSelected(): boolean {
+  try {
+    return settingsService.getMode() !== 'unset'
+  } catch {
+    return true
+  }
+}
+
+/**
+ * The only tools an agent sees before a mode is picked (spec D6): enough to
+ * recommend and apply one. `kleron_change_settings` restricts itself to
+ * `experience.mode` meanwhile.
+ */
+export const PRE_MODE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'kleron_change_settings',
+  'kleron_workspace_info'
+])
+
+/** The refusal a project tool returns when reached before a mode is picked (stale catalog). */
+export const PICK_MODE_FIRST = 'Pick an experience mode first (Lite / Nimble / Advanced).'
+
+/**
+ * Why a `kleron_change_settings` call must be refused before a mode is picked,
+ * or null when it may proceed: until then `experience.mode` is the only key.
+ */
+export function preModeSettingsError(keys: readonly string[], selected: boolean): string | null {
+  if (selected) return null
+  const others = keys.filter((key) => key !== 'experience.mode')
+  if (others.length === 0) return null
+  return (
+    `${PICK_MODE_FIRST} Until then experience.mode is the only setting you can change ` +
+    `(refused: ${others.join(', ')}).`
+  )
+}
+
+/**
+ * Whether to expose `tool`: its own gate once a mode is picked, the pre-mode
+ * whitelist before. Every consumer filters through this, not `tool.gate`.
+ */
+export function exposesKleronTool(
+  tool: Pick<KleronTool, 'name' | 'gate'>,
+  g: KleronToolGateInput
+): boolean {
+  return g.modeSelected ? tool.gate(g) : PRE_MODE_TOOL_NAMES.has(tool.name)
 }
 
 // Gate predicates (named for readability at the registration sites).
@@ -93,9 +150,12 @@ export const gateProposePlan = (g: KleronToolGateInput): boolean =>
   g.planFlow === 'emulated' && g.planFlowEnabled && g.transport === 'stream-session'
 export const gateDelegator = (g: KleronToolGateInput): boolean => g.delegatorEnabled
 export const gateRoutePreview = (g: KleronToolGateInput): boolean => exposesRoutePreviewTool(g)
-export const gatePreviewControl = (g: KleronToolGateInput): boolean => g.previewControlEnabled
+export const gatePreviewPanel = (g: KleronToolGateInput): boolean => g.previewEnabled
+export const gatePreviewControl = (g: KleronToolGateInput): boolean =>
+  gatePreviewPanel(g) && g.previewControlEnabled
 export const gatePreviewEvaluate = (g: KleronToolGateInput): boolean =>
-  g.previewControlEnabled && g.previewAllowEvaluate
+  gatePreviewControl(g) && g.previewAllowEvaluate
 export const gatePreviewInput = (g: KleronToolGateInput): boolean =>
-  g.previewControlEnabled && g.previewAllowInput
+  gatePreviewControl(g) && g.previewAllowInput
 export const gateArtifacts = (g: KleronToolGateInput): boolean => g.artifactsEnabled
+export const gateOuro = (g: KleronToolGateInput): boolean => g.ouroEnabled

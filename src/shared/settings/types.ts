@@ -9,6 +9,8 @@ import type { DecisionTransportId } from '../decision/types'
 import type { RoutingProfiles } from '../delegate/route'
 import type { SettingsSectionId } from './sections'
 import type { DarkSurface, ThemeOverrides } from '../theme'
+import type { ReasoningEffort } from '../modelCapabilities'
+import type { SettingTier, StoredExperienceMode } from './modes'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -82,6 +84,9 @@ export type ChatToolAutoExpandMode = 'active-only' | 'always' | 'never'
  */
 export type WorkingDirScope = 'activeRepo' | 'pmRoot'
 
+/** Highest reasoning effort a chat may send (WS24-9). `unlimited` = no clamp. */
+export type ChatEffortCeiling = Exclude<ReasoningEffort, 'none'> | 'unlimited'
+
 /**
  * Sticky last-used composer agent + effort. One settings key (not three)
  * so new chats inherit the pair together. Empty `agentId` means "fall back
@@ -106,6 +111,10 @@ export interface SettingsSchema {
   'onboarding.completed': boolean
   /** Whether the feature tour has run (fires once on first project open; suppresses re-fire) */
   'onboarding.tourShown': boolean
+
+  // Experience mode (WS24)
+  /** Lite / Nimble / Advanced default layer; `unset` until the onboarding gate picks one */
+  'experience.mode': StoredExperienceMode
 
   // General
   /** Delete files immediately without confirmation dialog */
@@ -306,6 +315,24 @@ export interface SettingsSchema {
   'layout.editorCustomLayouts': Record<string, object>
   /** Saved popout window bounds keyed by panel ID */
   'layout.popoutBounds': Record<string, { x: number; y: number; width: number; height: number }>
+  /** Offer Editor Mode (toggle, command, shortcut). Off pins the workspace to Chat Mode (WS24-3) */
+  'layout.allowEditorMode': boolean
+
+  // Panels — availability (WS24-2). Off removes the panel everywhere it can be opened.
+  'panels.enabled.editor': boolean
+  'panels.enabled.terminal': boolean
+  'panels.enabled.git': boolean
+  'panels.enabled.preview': boolean
+  'panels.enabled.agents': boolean
+  'panels.enabled.insights': boolean
+  'panels.enabled.media': boolean
+  'panels.enabled.wellbeing': boolean
+  'panels.enabled.ouro': boolean
+  'panels.enabled.widget': boolean
+
+  // Workspaces
+  /** Allow multi-folder workspaces (add/remove folders, switch active repo, workspace files) (WS24-10) */
+  'workspaces.enabled': boolean
 
   // Chat
   /** Default agent ID used when opening a new chat session */
@@ -351,6 +378,16 @@ export interface SettingsSchema {
   'chat.tools.autoExpandMode': ChatToolAutoExpandMode
   /** Number of tool calls shown per message round before folding remaining calls behind a toggle */
   'chat.tools.maxVisibleCalls': number
+  /** Allow more than one open chat; off swaps the chat zone's conversation instead (WS24-3) */
+  'chat.allowMultipleChats': boolean
+  /** Offer FAFO (run in the checkout). Off forces every chat into a worktree (WS24-9) */
+  'chat.allowFafo': boolean
+  /** Show the composer effort picker. Hidden → chats send `chat.effortCeiling` (WS24-9) */
+  'chat.showEffortPicker': boolean
+  /** Highest effort any send path may use, clamped per brand (WS24-9) */
+  'chat.effortCeiling': ChatEffortCeiling
+  /** Offer the Auto permission mode. Off → a stored `auto` resolves to `default` (WS24-9) */
+  'chat.allowAutoPermission': boolean
 
   // Chat — Artifacts (.kleron/artifacts/ agent-authored documents)
   /** Expose the `kleron_create_artifact` tool / `create_artifact` marker verb and the Artifact panel */
@@ -675,4 +712,10 @@ export interface SettingMetadata {
    * redact it to ''; writes go through SecretsService, not settings:set.
    */
   secret?: boolean
+  /**
+   * How this key behaves across experience modes (WS24). Required on feature
+   * flags (`*.enabled`, `panels.enabled.*`, `chat.allow*`, `chat.show*`) —
+   * see the governance test in `__tests__/modes.test.ts`.
+   */
+  tier?: SettingTier
 }

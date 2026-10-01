@@ -72,7 +72,7 @@ export interface WorkspaceFile {
 /** Result of `workspace:addFolder`. */
 export type AddFolderResult =
   | { ok: true; folder: WorkspaceFolder }
-  | { ok: false; reason: 'claimed' | 'duplicate' | 'nested' }
+  | { ok: false; reason: 'claimed' | 'duplicate' | 'nested' | 'disabled' }
 
 /** Result of `workspace:removeFolder`. */
 export type RemoveFolderResult = { ok: boolean; reason?: 'pm-root' }

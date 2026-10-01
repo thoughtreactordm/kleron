@@ -213,11 +213,36 @@ export function handleWorktreeMerged(branch: string): void {
 }
 
 /**
+ * The commit message for a task worktree's auto-commit on Merge: the bound card's
+ * title when there is one, otherwise the branch. Never throws.
+ */
+export function mergeCommitMessageFor(branch: string): string {
+  try {
+    const projectPath = getCurrentProjectPath()
+    const binding = projectPath
+      ? findByWorktreeId(storeFor(projectPath), worktreeIdFromBranch(branch))
+      : null
+    const card = binding ? kanbanService.getCard(binding.taskId) : null
+    if (card) {
+      const ref = card.workstreamId ? ` (${card.workstreamId})` : ''
+      return `chore: ${card.title}${ref}`
+    }
+  } catch (err) {
+    console.error('[TaskWorktreeService] merge message lookup failed:', err)
+  }
+  return `chore: worktree changes from ${branch}`
+}
+
+/**
  * A worktree branch was discarded. If a card is bound to it, remove the binding
  * but leave the card status untouched, and surface a toast explaining the card
  * was left as-is. Best-effort — never throws into the discard handler.
+ * `description` overrides the toast text (an Apply is not a discard).
  */
-export function handleWorktreeDiscarded(branch: string): void {
+export function handleWorktreeDiscarded(
+  branch: string,
+  description = 'The worktree was discarded — its linked card was left unchanged.'
+): void {
   try {
     const projectPath = getCurrentProjectPath()
     if (!projectPath) return
@@ -229,7 +254,7 @@ export function handleWorktreeDiscarded(branch: string): void {
     emitChanged(projectPath, {
       color: 'info',
       title: 'Card unlinked from worktree',
-      description: 'The worktree was discarded — its linked card was left unchanged.'
+      description
     })
   } catch (err) {
     console.error('[TaskWorktreeService] discard unbind failed:', err)

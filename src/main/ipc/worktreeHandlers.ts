@@ -1,7 +1,11 @@
 import { ipcMain } from 'electron'
 import * as WorktreeService from '../git/WorktreeService'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
-import { handleWorktreeMerged, handleWorktreeDiscarded } from '../services/TaskWorktreeService'
+import {
+  handleWorktreeMerged,
+  handleWorktreeDiscarded,
+  mergeCommitMessageFor
+} from '../services/TaskWorktreeService'
 
 export function registerWorktreeHandlers(): void {
   ipcMain.handle(
@@ -23,7 +27,11 @@ export function registerWorktreeHandlers(): void {
       if (worktreePath) {
         await getPreviewSessionManager().stopByProjectRoot(worktreePath)
       }
-      const result = await WorktreeService.mergeWorktree(branchName, worktreePath)
+      const result = await WorktreeService.mergeWorktree(
+        branchName,
+        worktreePath,
+        mergeCommitMessageFor(branchName)
+      )
       // Merge→done automation: only on a real merge (post the auto-commit
       // fallback path). The bound card moves to `done` + the binding is removed;
       // the kanban watcher reconciles the UI, so we push nothing optimistic.
@@ -47,6 +55,46 @@ export function registerWorktreeHandlers(): void {
       handleWorktreeDiscarded(branchName)
       return WorktreeService.removeWorktree(wtPath, branchName)
     }
+  )
+
+  // Chat worktrees (WS24-11): Apply stages the changes in the checkout without
+  // committing; Discard drops them. Previews stop only once the worktree is
+  // actually going away, so a refused Apply leaves a running preview alone.
+  const stopPreview = async (wt: WorktreeService.WorktreeInfo): Promise<void> => {
+    await getPreviewSessionManager().stopByProjectRoot(wt.path)
+  }
+
+  ipcMain.handle(
+    'worktree:applyToIndex',
+    async (_e, { worktreeId, folderPath }: { worktreeId: string; folderPath?: string }) =>
+      WorktreeService.applyWorktreeToIndex(worktreeId, {
+        folderPath,
+        beforeRemove: async (wt) => {
+          await stopPreview(wt)
+          handleWorktreeDiscarded(
+            wt.branch,
+            'The worktree was applied as staged changes — its linked card was left unchanged.'
+          )
+        }
+      })
+  )
+
+  ipcMain.handle(
+    'worktree:discardChanges',
+    async (_e, { worktreeId, folderPath }: { worktreeId: string; folderPath?: string }) =>
+      WorktreeService.discardWorktreeChanges(worktreeId, {
+        folderPath,
+        beforeRemove: async (wt) => {
+          await stopPreview(wt)
+          handleWorktreeDiscarded(wt.branch)
+        }
+      })
+  )
+
+  ipcMain.handle(
+    'worktree:changes',
+    async (_e, { worktreeId, folderPath }: { worktreeId: string; folderPath?: string }) =>
+      WorktreeService.getWorktreeChanges(worktreeId, folderPath)
   )
 
   ipcMain.handle(

@@ -1,6 +1,9 @@
 import path from 'path'
-import { readFile, appendFile } from 'fs/promises'
+import os from 'os'
+import { execFile } from 'child_process'
+import { readFile, appendFile, mkdtemp, rm } from 'fs/promises'
 import { getGit, createGit } from './gitService'
+import type { WorktreeApplyResult, AppliedFile, WorktreeFileChange } from '../../shared/worktree'
 
 export interface WorktreeInfo {
   id: string // e.g. 'wt-1711234567890-a1b2c3'
@@ -33,6 +36,64 @@ export async function ensureGitignore(projectPath: string): Promise<void> {
   if (!alreadyPresent) {
     await appendFile(gitignorePath, '\n# Agent worktrees\n.claude/worktrees/\n', 'utf-8')
   }
+}
+
+/** Whether `dir` sits inside a git working tree, which is all worktree isolation needs. */
+export async function isGitWorkTree(dir: string): Promise<boolean> {
+  try {
+    return (await createGit(dir).revparse(['--is-inside-work-tree'])).trim() === 'true'
+  } catch {
+    return false
+  }
+}
+
+/** Written only when the folder has no .gitignore, so the first commit skips common junk. */
+const DEFAULT_GITIGNORE = [
+  '# Dependencies and build output',
+  'node_modules/',
+  'dist/',
+  'build/',
+  'out/',
+  '.venv/',
+  'venv/',
+  '__pycache__/',
+  '',
+  '# Logs, OS files and secrets',
+  '*.log',
+  '.DS_Store',
+  'Thumbs.db',
+  '.env',
+  '.env.*',
+  ''
+].join('\n')
+
+/**
+ * Make a plain folder usable for worktree isolation (WS24-12): `git init`, a
+ * .gitignore (an existing one is kept as-is), and an initial commit of the
+ * current contents, because worktrees need a HEAD. The commit uses the user's
+ * git identity, or a Kleron one when none is configured.
+ */
+export async function initProjectRepo(dir: string): Promise<void> {
+  const git = createGit(dir)
+  await git.init()
+  try {
+    await readFile(path.join(dir, '.gitignore'), 'utf-8')
+  } catch {
+    await appendFile(path.join(dir, '.gitignore'), DEFAULT_GITIGNORE, 'utf-8')
+  }
+  await ensureGitignore(dir)
+  await git.add(['-A'])
+  const identity = (await git.getConfig('user.email')).value
+    ? []
+    : ['-c', 'user.name=Kleron', '-c', 'user.email=kleron@localhost']
+  await git.raw([
+    ...identity,
+    'commit',
+    '--allow-empty',
+    '--no-verify',
+    '-m',
+    'chore: initial commit'
+  ])
 }
 
 /**
@@ -133,10 +194,12 @@ export async function listWorktrees(folderPath?: string): Promise<WorktreeInfo[]
  * Merge a worktree branch into the current branch.
  * If the branch has no commits ahead, auto-commits uncommitted worktree changes first.
  * Detects conflicts, aborts automatically, and returns a structured result.
+ * `commitMessage` names that auto-commit; callers derive it from the bound card.
  */
 export async function mergeWorktree(
   branchName: string,
-  worktreePath?: string
+  worktreePath?: string,
+  commitMessage = `chore: agent changes from ${branchName}`
 ): Promise<{ success: boolean; merged: boolean; error?: string }> {
   const git = getGit()
   const status = await git.status()
@@ -152,7 +215,7 @@ export async function mergeWorktree(
     if (wtStatus.trim().length > 0) {
       // Stage all and commit in the worktree
       await git.raw(['-C', worktreePath, 'add', '-A'])
-      await git.raw(['-C', worktreePath, 'commit', '-m', `chore: agent changes from ${branchName}`])
+      await git.raw(['-C', worktreePath, 'commit', '-m', commitMessage])
     } else {
       return {
         success: true,
@@ -191,9 +254,14 @@ export async function mergeWorktree(
 /**
  * Remove a worktree directory and delete its branch.
  * Uses --force to handle Windows file locking; errors are logged but not thrown.
+ * `repoPath` targets the owning repo; it defaults to the active one.
  */
-export async function removeWorktree(wtPath: string, branchName: string): Promise<void> {
-  const git = getGit()
+export async function removeWorktree(
+  wtPath: string,
+  branchName: string,
+  repoPath?: string
+): Promise<void> {
+  const git = repoPath ? createGit(repoPath) : getGit()
 
   try {
     await git.raw(['worktree', 'remove', '--force', wtPath])
@@ -283,4 +351,299 @@ export async function getWorktreeDiff(
   }
 
   return { files, patches }
+}
+
+// ── Apply to index (WS24-11) ────────────────────────────────────────────────
+//
+// A chat worktree lands in the checkout as staged, uncommitted changes, so the
+// user reviews and commits them. `git merge --squash` is not used: on a
+// non-fast-forward merge it refuses whenever the index holds *any* staged change,
+// even on unrelated paths. Instead we compute the merge result without touching
+// the checkout, then `git apply --index` the difference, which is atomic and
+// leaves no MERGE_HEAD or moved HEAD behind.
+
+interface GitRun {
+  code: number
+  stdout: string
+  stderr: string
+}
+
+/** Run git, reporting the exit code instead of throwing on a non-zero one. */
+function runGit(cwd: string, args: string[], env?: Record<string, string>): Promise<GitRun> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'git',
+      ['-c', 'core.quotepath=false', ...args],
+      {
+        cwd,
+        encoding: 'utf8',
+        maxBuffer: 256 * 1024 * 1024,
+        env: env ? { ...process.env, ...env } : undefined
+      },
+      (err, stdout, stderr) => {
+        // A numeric code is git's exit status; anything else (ENOENT, maxBuffer)
+        // means git never produced a usable result.
+        if (err && typeof err.code !== 'number') return reject(err)
+        resolve({ code: err ? (err.code as number) : 0, stdout, stderr })
+      }
+    )
+  })
+}
+
+async function gitOk(cwd: string, args: string[], env?: Record<string, string>): Promise<string> {
+  const res = await runGit(cwd, args, env)
+  if (res.code !== 0) {
+    throw new Error(`git ${args[0]} failed: ${res.stderr.trim() || `exit ${res.code}`}`)
+  }
+  return res.stdout
+}
+
+function splitZ(out: string): string[] {
+  return out.split('\0').filter(Boolean)
+}
+
+/** Every path `git status` reports as changed, including untracked and both sides of a rename. */
+async function dirtyPaths(cwd: string): Promise<Set<string>> {
+  const tokens = splitZ(await gitOk(cwd, ['status', '--porcelain', '-z', '--untracked-files=all']))
+  const paths = new Set<string>()
+  for (let i = 0; i < tokens.length; i++) {
+    const entry = tokens[i]
+    paths.add(entry.slice(3))
+    // Renames and copies carry their original path as the next token.
+    if (/[RC]/.test(entry.slice(0, 2))) paths.add(tokens[++i])
+  }
+  return paths
+}
+
+/** A worktree by id, plus the main checkout it was cut from. */
+async function resolveWorktree(
+  worktreeId: string,
+  folderPath?: string
+): Promise<{ wt: WorktreeInfo; checkout: string }> {
+  const wt = (await listWorktrees(folderPath)).find((w) => w.id === worktreeId)
+  if (!wt) throw new Error(`Worktree ${worktreeId} no longer exists.`)
+  // `git worktree list` always names the main worktree first.
+  const list = await gitOk(wt.path, ['worktree', 'list', '--porcelain'])
+  const checkout = /^worktree (.+)$/m.exec(list)?.[1]
+  if (!checkout) throw new Error(`Could not find the checkout that owns ${wt.path}.`)
+  return { wt, checkout }
+}
+
+/** Per-file status and line counts for `git diff <range>`. */
+async function appliedFiles(
+  cwd: string,
+  range: string[],
+  env?: Record<string, string>
+): Promise<AppliedFile[]> {
+  const args = ['--no-renames', ...range]
+  const statusTokens = splitZ(await gitOk(cwd, ['diff', '--name-status', '-z', ...args], env))
+  const counts = new Map<string, { additions: number; deletions: number }>()
+  for (const line of splitZ(await gitOk(cwd, ['diff', '--numstat', '-z', ...args], env))) {
+    const [add, del, file] = line.split('\t')
+    // Binary files report `-` for both counts.
+    counts.set(file, { additions: Number(add) || 0, deletions: Number(del) || 0 })
+  }
+  const files: AppliedFile[] = []
+  for (let i = 0; i + 1 < statusTokens.length; i += 2) {
+    const file = statusTokens[i + 1]
+    files.push({
+      path: file,
+      status: statusTokens[i] as AppliedFile['status'],
+      ...(counts.get(file) ?? { additions: 0, deletions: 0 })
+    })
+  }
+  return files
+}
+
+/**
+ * Stage a chat worktree's changes in its checkout, then remove the worktree.
+ *
+ * 1. Commits uncommitted worktree changes on the throwaway branch. That commit
+ *    only feeds the squash and never lands as-is.
+ * 2. Refuses, touching nothing, if the checkout has uncommitted changes to a path
+ *    the worktree changes, or if the merge would conflict.
+ * 3. Applies the merge result to the checkout's index and working tree.
+ * 4. Removes the worktree and branch only after that succeeds.
+ *
+ * `beforeRemove` runs just before removal (the IPC layer stops previews there).
+ */
+export async function applyWorktreeToIndex(
+  worktreeId: string,
+  opts: { folderPath?: string; beforeRemove?: (wt: WorktreeInfo) => Promise<void> } = {}
+): Promise<WorktreeApplyResult> {
+  const { wt, checkout } = await resolveWorktree(worktreeId, opts.folderPath)
+  const remove = async (): Promise<void> => {
+    await opts.beforeRemove?.(wt)
+    await removeWorktree(wt.path, wt.branch, checkout)
+  }
+
+  if ((await gitOk(wt.path, ['status', '--porcelain'])).trim()) {
+    await gitOk(wt.path, ['add', '-A'])
+    await gitOk(wt.path, [
+      '-c',
+      'user.name=Kleron',
+      '-c',
+      'user.email=kleron@localhost',
+      'commit',
+      '--no-verify',
+      '-m',
+      `kleron: squash source for ${wt.branch}`
+    ])
+  }
+
+  const mergeBase = (await gitOk(checkout, ['merge-base', 'HEAD', wt.branch])).trim()
+  const branchFiles = splitZ(
+    await gitOk(checkout, ['diff', '--name-only', '-z', '--no-renames', mergeBase, wt.branch])
+  )
+  if (branchFiles.length === 0) {
+    await remove()
+    return { ok: true, files: [] }
+  }
+
+  const dirty = await dirtyPaths(checkout)
+  const overlap = branchFiles.filter((f) => dirty.has(f))
+  if (overlap.length > 0) {
+    return {
+      ok: false,
+      reason: 'dirty-overlap',
+      files: overlap,
+      error: 'The checkout has uncommitted changes to files this chat also changed.'
+    }
+  }
+
+  // Pre-flight on the object database only. `--write-tree` needs git 2.38+.
+  let from = 'HEAD'
+  let to: string
+  const tree = await runGit(checkout, [
+    'merge-tree',
+    '--write-tree',
+    '--name-only',
+    '--no-messages',
+    'HEAD',
+    wt.branch
+  ])
+  if (tree.code === 0 || tree.code === 1) {
+    const [treeId, ...conflicted] = tree.stdout.split('\n').filter(Boolean)
+    if (tree.code === 1) {
+      return {
+        ok: false,
+        reason: 'conflict',
+        files: [...new Set(conflicted)],
+        error: 'These changes conflict with the checkout.'
+      }
+    }
+    to = treeId
+  } else {
+    // Older git: treat any file both sides changed since the merge base as a
+    // conflict. This is conservative, but it never touches the checkout.
+    const headFiles = new Set(
+      splitZ(
+        await gitOk(checkout, ['diff', '--name-only', '-z', '--no-renames', mergeBase, 'HEAD'])
+      )
+    )
+    const both = branchFiles.filter((f) => headFiles.has(f))
+    if (both.length > 0) {
+      return {
+        ok: false,
+        reason: 'conflict',
+        files: both,
+        error: 'These files changed in both the chat and the checkout.'
+      }
+    }
+    from = mergeBase
+    to = wt.branch
+  }
+
+  const files = await appliedFiles(checkout, [from, to])
+  if (files.length === 0) {
+    // The checkout already contains these changes.
+    await remove()
+    return { ok: true, files: [] }
+  }
+
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'kleron-apply-'))
+  try {
+    // git writes the patch itself so non-UTF-8 content survives byte for byte.
+    // The flags pin a plain patch regardless of the user's diff config.
+    const patchFile = path.join(tmp, 'changes.patch')
+    await gitOk(checkout, [
+      'diff',
+      '--binary',
+      '--full-index',
+      '--no-renames',
+      '--no-color',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--no-relative',
+      '--src-prefix=a/',
+      '--dst-prefix=b/',
+      `--output=${patchFile}`,
+      from,
+      to
+    ])
+    await gitOk(checkout, ['apply', '--index', patchFile])
+  } finally {
+    await rm(tmp, { recursive: true, force: true })
+  }
+
+  await remove()
+  return { ok: true, files }
+}
+
+/** Throw away a chat worktree's changes: remove the worktree and its branch. */
+export async function discardWorktreeChanges(
+  worktreeId: string,
+  opts: { folderPath?: string; beforeRemove?: (wt: WorktreeInfo) => Promise<void> } = {}
+): Promise<void> {
+  const { wt, checkout } = await resolveWorktree(worktreeId, opts.folderPath)
+  await opts.beforeRemove?.(wt)
+  await removeWorktree(wt.path, wt.branch, checkout)
+}
+
+/** Longest patch the Changes card is sent per file; the rest is elided. */
+const MAX_PATCH_CHARS = 100_000
+
+/**
+ * Everything a chat worktree changed relative to where it branched from the
+ * checkout: commits, uncommitted edits and untracked files together, which is
+ * exactly what an Apply would stage (WS24-13). Built in a throwaway index, so
+ * the worktree's own index and files are never touched while an agent works.
+ */
+export async function getWorktreeChanges(
+  worktreeId: string,
+  folderPath?: string
+): Promise<{ files: WorktreeFileChange[] }> {
+  const { wt, checkout } = await resolveWorktree(worktreeId, folderPath)
+  const mergeBase = (await gitOk(checkout, ['merge-base', 'HEAD', wt.branch])).trim()
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'kleron-changes-'))
+  try {
+    const env = { GIT_INDEX_FILE: path.join(tmp, 'index') }
+    await gitOk(wt.path, ['read-tree', 'HEAD'], env)
+    await gitOk(wt.path, ['add', '-A'], env)
+    const range = ['--cached', mergeBase]
+    const files = await appliedFiles(wt.path, range, env)
+    if (files.length === 0) return { files: [] }
+    const patch = await gitOk(
+      wt.path,
+      ['diff', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', ...range],
+      env
+    )
+    // git emits one `diff --git` section per file, in the same order as the
+    // name-status listing above.
+    const sections = patch.split(/^(?=diff --git )/m).filter((p) => p.startsWith('diff --git '))
+    return {
+      files: files.map((file, i) => {
+        const section = sections[i] ?? ''
+        return {
+          ...file,
+          patch:
+            section.length > MAX_PATCH_CHARS
+              ? `${section.slice(0, MAX_PATCH_CHARS)}\n... (diff truncated)`
+              : section
+        }
+      })
+    }
+  } finally {
+    await rm(tmp, { recursive: true, force: true })
+  }
 }

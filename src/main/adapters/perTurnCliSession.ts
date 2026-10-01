@@ -23,6 +23,7 @@ import { buildAgentSpawnEnv } from '../platform/environment'
 import { broadcast } from '../services/windowBroadcast'
 import { kleronMcpService } from '../services/KleronMcpService'
 import { kleronMcpInteractionBroker } from '../services/KleronMcpInteractionBroker'
+import { currentExperienceModeSteer } from '../kleron-tools/modeSteer'
 import { getAdapter } from '../../shared/adapters'
 import type { AgentBrand, KleronMcpEndpoint } from '../../shared/adapters/types'
 import { STREAM_TERMINAL_PREFIX } from '../../shared/streamEvents'
@@ -46,6 +47,8 @@ export interface PerTurnSessionEntry {
   mcpToken: string | undefined
   mcpArgs: string[]
   mcpEnv: Record<string, string> | undefined
+  /** The experience-mode steer this CLI conversation last received, if any. */
+  modeSteerSent: string | undefined
 }
 
 export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnSessionEntry> {
@@ -85,6 +88,21 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   }
 
   /**
+   * Prefix the turn with the experience-mode steer (WS24-4) when it differs from
+   * what this CLI conversation last received. These CLIs take no system prompt,
+   * and a resumed conversation keeps the earlier prefix, so it is resent only on
+   * the first turn and after a mode or feature change. MCP-gated like the steers
+   * on the other brands: it names Kleron tools.
+   */
+  private withModeSteer(entry: E, text: string): string {
+    if (!entry.mcpToken) return text
+    const steer = currentExperienceModeSteer(entry.cwd)
+    if (!steer || steer === entry.modeSteerSent) return text
+    entry.modeSteerSent = steer
+    return `<kleron-context>\n${steer}\n</kleron-context>\n\n${text}`
+  }
+
+  /**
    * Register a session and attach its parser. No process is spawned — the CLI
    * runs per turn (see sendUser). Returns the stable terminal id.
    */
@@ -111,7 +129,8 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       startedAt: Date.now(),
       mcpToken: undefined,
       mcpArgs: [],
-      mcpEnv: undefined
+      mcpEnv: undefined,
+      modeSteerSent: undefined
     } as PerTurnSessionEntry as E
 
     // Kleron MCP bridge — issued once for the session, reused on every turn's
@@ -161,7 +180,8 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
 
     this.beforeSpawn?.(entry)
 
-    const args = this.buildTurnArgs(entry, text)
+    const prompt = this.withModeSteer(entry, text)
+    const args = this.buildTurnArgs(entry, prompt)
     this.slog('spawn-turn', conversationId, {
       resume: !!entry.resumeId,
       resumeId: entry.resumeId,
@@ -176,7 +196,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     })
     entry.proc = proc
 
-    if (this.promptViaStdin) proc.stdin?.write(text, 'utf-8')
+    if (this.promptViaStdin) proc.stdin?.write(prompt, 'utf-8')
     proc.stdin?.end()
 
     proc.stdout?.on('data', (chunk: Buffer) => {

@@ -21,7 +21,7 @@ import {
 } from '../services/loop/ouroLifecycle'
 import type { ToolResult } from './toolResult'
 import type { KleronTool, KleronToolContext } from './core'
-import type { KleronToolGateInput } from './gate'
+import { gateOuro, type KleronToolGateInput } from './gate'
 import {
   checkpointDecisionShape,
   loopGraphCreateShape,
@@ -58,11 +58,6 @@ async function gateOr(
   } catch (err) {
     return { error: textResult(errMessage(err), true) }
   }
-}
-
-const gateAlways = (_g?: KleronToolGateInput): boolean => {
-  void _g
-  return true
 }
 
 function defineTool<S extends z.ZodRawShape>(spec: {
@@ -103,7 +98,7 @@ const ouroListLoops = defineTool({
     'node/edge counts, defaults, timestamps). Prefer this before kleron_ouro_get_loop — ' +
     'do not dump every graph body into context.',
   inputSchema: {},
-  gate: gateAlways,
+  gate: gateOuro,
   async handler() {
     try {
       const graphs = loopGraphService.list()
@@ -122,7 +117,7 @@ const ouroGetLoop = defineTool({
   inputSchema: {
     loopId: z.string().describe('Loop graph id (filename slug under .kleron/loops/)')
   },
-  gate: gateAlways,
+  gate: gateOuro,
   async handler({ loopId }) {
     try {
       const graph = loopGraphService.get(loopId)
@@ -149,7 +144,7 @@ const ouroListRuns = defineTool({
       .optional()
       .describe('Filter by run status (idle|running|paused|awaiting-remote|done|failed|killed)')
   },
-  gate: gateAlways,
+  gate: gateOuro,
   async handler({ loopId, status }) {
     try {
       let runs = loopRunService.list(loopId)
@@ -177,7 +172,7 @@ const ouroGetRun = defineTool({
   inputSchema: {
     runId: z.string().describe('Persisted run id')
   },
-  gate: gateAlways,
+  gate: gateOuro,
   async handler({ runId }) {
     try {
       const run = loopRunService.get(runId)
@@ -197,7 +192,7 @@ const ouroListIterations = defineTool({
   inputSchema: {
     runId: z.string().describe('Persisted run id')
   },
-  gate: gateAlways,
+  gate: gateOuro,
   async handler({ runId }) {
     try {
       return textResult(JSON.stringify(loopRunService.listIterations(runId)))
@@ -216,7 +211,7 @@ const ouroCreateLoop = defineTool({
     'Accepts the full typed graph payload (any v1 node kind), not only an empty shell. ' +
     'Requires user approval. Graph writes are project-root-confined, atomic, and git-tracked.',
   inputSchema: loopGraphCreateShape,
-  gate: gateAlways,
+  gate: gateOuro,
   async handler(args, ctx) {
     const input = asCreateInput(args)
     const gate = await gateOr(
@@ -243,7 +238,7 @@ const ouroUpdateLoop = defineTool({
     'Preserves the immutable graph id and LoopGraphService idempotent no-op writes. ' +
     'Requires user approval.',
   inputSchema: loopGraphUpdateShape,
-  gate: gateAlways,
+  gate: gateOuro,
   async handler(args, ctx) {
     const { loopId, patch } = asUpdateInput(args)
     const gate = await gateOr(
@@ -271,7 +266,7 @@ const ouroDeleteLoop = defineTool({
   inputSchema: {
     loopId: z.string().describe('Loop graph id to delete')
   },
-  gate: gateAlways,
+  gate: gateOuro,
   async handler({ loopId }, ctx) {
     const gate = await gateOr(
       ctx,
@@ -305,7 +300,7 @@ const ouroRunLoop = defineTool({
       .optional()
       .describe('Optional entry/cursor node override for the start')
   },
-  gate: gateAlways,
+  gate: gateOuro,
   async handler({ loopId, activeNodeId }, ctx) {
     const gate = await gateOr(
       ctx,
@@ -331,7 +326,7 @@ const ouroPauseRun = defineTool({
     runId: z.string().describe('Run id to pause'),
     reason: z.string().optional().describe('Optional pause reason surfaced in the UI')
   },
-  gate: gateAlways,
+  gate: gateOuro,
   async handler({ runId, reason }, ctx) {
     const gate = await gateOr(
       ctx,
@@ -357,7 +352,7 @@ const ouroResumeRun = defineTool({
   inputSchema: {
     runId: z.string().describe('Run id to resume')
   },
-  gate: gateAlways,
+  gate: gateOuro,
   async handler({ runId }, ctx) {
     const gate = await gateOr(
       ctx,
@@ -383,7 +378,7 @@ const ouroDecideRun = defineTool({
     'edit-and-continue (editedText required for edit). Prefer this at checkpoint gates instead ' +
     'of resume. Requires user approval.',
   inputSchema: checkpointDecisionShape,
-  gate: gateAlways,
+  gate: gateOuro,
   async handler({ runId, decision, editedText, note }, ctx) {
     if (decision === 'edit-and-continue' && editedText === undefined) {
       return textResult('edit-and-continue requires editedText.', true)
@@ -411,7 +406,7 @@ const ouroStopRun = defineTool({
   inputSchema: {
     runId: z.string().describe('Run id to stop')
   },
-  gate: gateAlways,
+  gate: gateOuro,
   async handler({ runId }, ctx) {
     const gate = await gateOr(
       ctx,
@@ -437,7 +432,7 @@ const ouroKillRun = defineTool({
   inputSchema: {
     runId: z.string().describe('Run id to kill')
   },
-  gate: gateAlways,
+  gate: gateOuro,
   async handler({ runId }, ctx) {
     const gate = await gateOr(
       ctx,
@@ -464,7 +459,7 @@ const ouroDeleteRun = defineTool({
   inputSchema: {
     runId: z.string().describe('Run id whose history should be deleted')
   },
-  gate: gateAlways,
+  gate: gateOuro,
   async handler({ runId }, ctx) {
     const gate = await gateOr(
       ctx,

@@ -1,0 +1,15 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`experienceModeSteer > describes the modes and how to apply one while unset 1`] = `
+"Kleron has no experience mode yet, so its project tools stay hidden until the user picks one:
+- Lite (\`lite\`): Chat-first. One conversation at a time, agents work in isolated worktrees, and the power tools stay out of the way.
+- Nimble (\`nimble\`): The full workspace — editor, terminal, git and preview — without the orchestration extras.
+- Advanced (\`advanced\`): Everything Kleron has, including multi-folder workspaces, Ouro loops, widgets and agent preview control.
+Help the user choose: if it is unclear how they want to work, ask. Recommend one mode, and once they agree apply it with kleron_change_settings { "experience.mode": "<mode>" }. Until then do not try to open or create projects or change other settings."
+`;
+
+exports[`experienceModeSteer > names what advanced mode switches off 1`] = `"Kleron is in Advanced mode. Every feature is available."`;
+
+exports[`experienceModeSteer > names what lite mode switches off 1`] = `"Kleron is in Lite mode. These features are off: Allow Editor Mode, Editor Panel, Terminal Panel, Git Panel, Preview Panel, Agents Panel, Insights Panel, Ouro Panel, Widget Panel, Multi-Folder Workspaces, Allow Multiple Open Chats, Allow FAFO, Show Effort Picker, Allow Auto Permission Mode, Let Agents Drive the Preview. Do not use or suggest them. If the user asks for one, tell them they can turn it on in Settings or switch experience mode."`;
+
+exports[`experienceModeSteer > names what nimble mode switches off 1`] = `"Kleron is in Nimble mode. These features are off: Ouro Panel, Widget Panel, Multi-Folder Workspaces, Let Agents Drive the Preview. Do not use or suggest them. If the user asks for one, tell them they can turn it on in Settings or switch experience mode."`;

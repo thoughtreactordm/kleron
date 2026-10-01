@@ -33,6 +33,10 @@
 
         <OnboardingWizard />
 
+        <GitInitModal />
+
+        <LeaveChatModal />
+
         <FeatureTour />
 
         <RemoteControlModal
@@ -72,6 +76,7 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
+import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
@@ -126,6 +131,9 @@ import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import CommandPalette from './components/CommandPalette.vue'
 import SettingsSlideover from './components/settings/SettingsSlideover.vue'
 import OnboardingWizard from './components/onboarding/OnboardingWizard.vue'
+import GitInitModal from './components/GitInitModal.vue'
+import LeaveChatModal from './components/chat/LeaveChatModal.vue'
+import { confirmLeaveAllChats } from '@renderer/composables/useLeaveChatGate'
 import FeatureTour from './components/onboarding/FeatureTour.vue'
 import TopMenu from './components/TopMenu.vue'
 import PanelHost from './components/layout/PanelHost.vue'
@@ -267,6 +275,21 @@ let unsubscribePopoutClosed: (() => void) | null = null
 let unsubscribePopoutDockBack: (() => void) | null = null
 let unsubscribePopoutDispatch: (() => void) | null = null
 let unsubscribeCloseTab: (() => void) | null = null
+let unsubscribeRequestClose: (() => void) | null = null
+
+// Quit / window close (WS24-13): chats with unapplied worktree changes get the
+// leave-chat prompt first. Any failure lets the close go ahead, so a bug here
+// can never trap the window.
+async function handleRequestClose(): Promise<void> {
+  window.api.ackClose()
+  let proceed = true
+  try {
+    proceed = await confirmLeaveAllChats()
+  } catch (err) {
+    console.error('[App] leave-chat check before close failed:', err)
+  }
+  window.api.respondClose(proceed)
+}
 let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
 function handleBeforeUnload(): void {
@@ -307,7 +330,7 @@ async function handlePopoutDispatch(payload: PopoutDispatch): Promise<void> {
       agent,
       source: 'chat',
       prompt: payload.prompt,
-      effort: chatStore.selectedEffort,
+      effort: chatStore.effectiveEffortFor(chatStore.currentConversationId),
       fafo: chatStore.fafoMode
     })
     layoutStore.ensurePanel('terminal')
@@ -380,11 +403,20 @@ onMounted(async () => {
   // `ctrl_k`-family chord whose second key is `ctrl_w` (e.g. Open Project Picker)
   // has to be resolved from this IPC rather than the keydown path.
   unsubscribeCloseTab = window.api.onCloseTab(handleCloseTabShortcut)
+  unsubscribeRequestClose = window.api.onRequestClose(() => void handleRequestClose())
   // Card↔worktree bindings (D1/D3). The store keeps a reactive mirror for the
   // kanban card badges/popovers, reloads per-project, and surfaces the optional
   // toast main attaches (e.g. a discard that left a card's status as-is). The
   // board itself reconciles separately via the kanban watcher.
   taskBindingsStore.init()
+
+  // Forced isolation (WS24-12): offer `git init` when a non-git project opens
+  // while FAFO is disallowed.
+  useProjectGitStore().init()
+
+  // Settings first: the startup project open below goes through the experience
+  // mode gate (WS24-5), which reads `experience.mode`.
+  await settingsStore.hydrate()
 
   try {
     const startupPath = await window.api.getStartupProject()
@@ -397,7 +429,6 @@ onMounted(async () => {
   }
 
   initStdoutParser()
-  await settingsStore.hydrate()
   await wellbeingStore.hydrate()
   await layoutStore.hydrate()
   // Fire-and-forget: detection spawns shells (~seconds) and must not block paint.
@@ -434,8 +465,9 @@ onMounted(async () => {
   })
 
   // First-launch onboarding — settings are hydrated above, so the flag is
-  // authoritative here. Re-launch is available via palette + Settings.
-  if (!settingsStore.get('onboarding.completed')) {
+  // authoritative here. Re-launch is available via palette + Settings. A missing
+  // experience mode reopens it too: dismissing without one doesn't complete it.
+  if (!settingsStore.get('onboarding.completed') || settingsStore.mode === 'unset') {
     onboardingStore.open()
   }
 
@@ -468,6 +500,7 @@ onUnmounted(() => {
   unsubscribePopoutDockBack?.()
   unsubscribePopoutDispatch?.()
   unsubscribeCloseTab?.()
+  unsubscribeRequestClose?.()
   taskBindingsStore.teardown()
 })
 
@@ -690,7 +723,11 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   }
 
   const permAlwaysKey = resolve('chat.permission.allowAlways')
-  if (permAlwaysKey && matchesNuxtShortcut(e, permAlwaysKey)) {
+  if (
+    permAlwaysKey &&
+    layoutStore.isCommandOffered('chat:permission-allow-always') &&
+    matchesNuxtShortcut(e, permAlwaysKey)
+  ) {
     e.preventDefault()
     e.stopPropagation()
     chatStore.allowFocusedAlways()
@@ -718,7 +755,11 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   }
 
   const effortUpKey = resolve('chat.effort.increase')
-  if (effortUpKey && matchesNuxtShortcut(e, effortUpKey)) {
+  if (
+    effortUpKey &&
+    layoutStore.isCommandOffered('chat:effort-increase') &&
+    matchesNuxtShortcut(e, effortUpKey)
+  ) {
     e.preventDefault()
     e.stopPropagation()
     const result = chatStore.cycleEffort(1)
@@ -728,7 +769,11 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   }
 
   const effortDownKey = resolve('chat.effort.decrease')
-  if (effortDownKey && matchesNuxtShortcut(e, effortDownKey)) {
+  if (
+    effortDownKey &&
+    layoutStore.isCommandOffered('chat:effort-decrease') &&
+    matchesNuxtShortcut(e, effortDownKey)
+  ) {
     e.preventDefault()
     e.stopPropagation()
     const result = chatStore.cycleEffort(-1)
@@ -738,7 +783,11 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   }
 
   const fafoKey = resolve('chat.fafo.toggle')
-  if (fafoKey && matchesNuxtShortcut(e, fafoKey)) {
+  if (
+    fafoKey &&
+    layoutStore.isCommandOffered('chat:toggle-fafo') &&
+    matchesNuxtShortcut(e, fafoKey)
+  ) {
     e.preventDefault()
     e.stopPropagation()
     const on = chatStore.toggleFafo()
@@ -1006,7 +1055,8 @@ defineShortcuts(
     if (presetAgentic) map[presetAgentic] = () => layoutStore.applyPreset('Agentic')
 
     const toggleMode = resolve('layout.toggleMode')
-    if (toggleMode) map[toggleMode] = () => void layoutStore.toggleWorkspaceMode()
+    if (toggleMode && layoutStore.editorModeAllowed)
+      map[toggleMode] = () => void layoutStore.toggleWorkspaceMode()
 
     const toggleColorMode = resolve('appearance.toggleColorMode')
     if (toggleColorMode) {

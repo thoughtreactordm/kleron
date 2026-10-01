@@ -1,5 +1,7 @@
 import { useWikiStore } from '@renderer/stores/wiki'
-import { dockviewApi, resolvePosition } from '@renderer/stores/layout'
+import { useLayoutStore } from '@renderer/stores/layout'
+import { notifyError } from '@renderer/utils/notifyError'
+import { useMarkdownPanel } from './useMarkdownPanel'
 import type { WikiMode } from '@renderer/types/wiki'
 
 /**
@@ -12,25 +14,21 @@ export function useWikiPanel(): {
   ensureVisible: () => void
 } {
   const wikiStore = useWikiStore()
+  const layout = useLayoutStore()
+  const { openMarkdown } = useMarkdownPanel()
 
   function ensureVisible(): void {
-    const api = dockviewApi.value
-    if (!api) return
-    const panel = api.getPanel('wiki')
-    if (panel) {
-      panel.api.setActive()
-    } else {
-      api.addPanel({
-        id: 'wiki',
-        component: 'wikiPanel',
-        title: 'Wiki',
-        tabComponent: 'panelTab',
-        position: resolvePosition(api, 'right')
-      })
-    }
+    layout.ensurePanel('wiki')
   }
 
   function openWiki(filePath: string, opts?: { mode?: WikiMode; newTab?: boolean }): void {
+    // Wiki turned off (WS24-2): the doc is still markdown, so show it there.
+    if (!layout.isPanelAvailable('wiki')) {
+      openMarkdown(filePath).catch((error) =>
+        notifyError({ title: `Couldn't open ${filePath}`, error, icon: 'i-lucide-file-x' })
+      )
+      return
+    }
     if (opts?.newTab) {
       wikiStore.openInNewTab({ path: filePath, mode: opts.mode })
     } else {

@@ -13,6 +13,7 @@
 // =============================================================================
 
 import { store } from '../store'
+import { settingsService } from './SettingsService'
 import { getWorkspace } from './projectState'
 import type { PersistedWorkspace } from '../../shared/workspace'
 
@@ -61,6 +62,26 @@ export function persistCurrentWorkspace(): void {
 /** The persisted snapshot for a PM root, or null when none is stored. */
 export function loadPersistedWorkspace(pmRootPath: string): PersistedWorkspace | null {
   return allWorkspaces()[pmRootPath] ?? null
+}
+
+/**
+ * Multi-folder workspaces are allowed (WS24-10, `workspaces.enabled`). When off,
+ * adding folders and opening or saving workspace files is refused, and a reopen
+ * lands on the PM root alone. An already-open multi-root workspace keeps working.
+ */
+export function workspacesEnabled(): boolean {
+  return settingsService.get('workspaces.enabled') !== false
+}
+
+/**
+ * The multi-folder snapshot to restore when opening `pmRootPath`, or null to
+ * open it as a single folder. The snapshot itself is kept while the flag is off,
+ * so turning it back on brings the folders back on the next open.
+ */
+export function restorableWorkspace(pmRootPath: string): PersistedWorkspace | null {
+  if (!workspacesEnabled()) return null
+  const persisted = loadPersistedWorkspace(pmRootPath)
+  return persisted && persisted.folders.length > 1 ? persisted : null
 }
 
 /**
