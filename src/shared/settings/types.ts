@@ -505,6 +505,8 @@ export interface SettingsSchema {
   'prose.rails.navigator': boolean
   /** Show the Prose table-of-contents rail (right column) */
   'prose.rails.toc': boolean
+  /** Where `.md` files outside pinned folders and the wiki vault open */
+  'prose.openIn': 'prose' | 'editor'
 
   // Project Management — Wiki (.kleron/wiki/ vault)
   /** Enable the wiki vault and its `kleron_wiki_*` agent tools */

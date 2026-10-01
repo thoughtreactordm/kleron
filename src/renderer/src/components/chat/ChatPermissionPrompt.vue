@@ -221,7 +221,6 @@
 import { computed, reactive } from 'vue'
 import type { PermissionRequest } from '@shared/streamEvents'
 import { useChatStore } from '@renderer/stores/chat'
-import { useProseStore } from '@renderer/stores/prose'
 import { useProsePanel } from '@renderer/composables/useProsePanel'
 import ChatPlanCard from './ChatPlanCard.vue'
 import { planQuestionDismiss, DISMISS_RESUME_TEXT } from './questionDismiss'
@@ -298,18 +297,7 @@ async function rejectPlan(req: PermissionRequest): Promise<void> {
   if (needsResume && detached) emit('resume', REJECT_PLAN_TEXT)
 }
 function openPlanMarkdown(req: PermissionRequest): void {
-  const proseStore = useProseStore()
-  const { ensureVisible } = useProsePanel()
-  const filePath = planFilePath(req) ?? ''
-  proseStore.openTab({
-    id: crypto.randomUUID(),
-    filename: filePath ? (filePath.split('/').pop() ?? 'plan.md') : 'plan.md',
-    filepath: filePath,
-    title: 'Agent Plan',
-    isDirty: false,
-    content: planContent(req)
-  })
-  ensureVisible()
+  void useProsePanel().openPlan(planContent(req), planFilePath(req))
 }
 
 // ── AskUserQuestion ────────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 import { computed, ref, onMounted, onUnmounted, type ComputedRef, type Ref } from 'vue'
-import { useEditorPanel } from '@renderer/composables/useEditorPanel'
+import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { chatFileRoots } from '@renderer/composables/chatFileRoots'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 
@@ -34,7 +34,7 @@ const OVERLAY_PANEL_RATIO = 0.9
  */
 export function useFileRefPreview(): UseFileRefPreviewReturn {
   const activeFileRef = ref<ActiveFileRef | null>(null)
-  const editorPanel = useEditorPanel()
+  const { openChatFile } = useFileOpen()
 
   const fileRefOverlayStyle = computed<Record<string, string>>(() => {
     if (!activeFileRef.value) return {} as Record<string, string>
@@ -94,7 +94,7 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
           const decodedPath = decodeURIComponent(url.pathname).replace(/^\/([a-zA-Z]:)/, '$1')
           const lineMatch = (url.hash || url.search).match(/L?(\d+)/i)
           const line = lineMatch ? parseInt(lineMatch[1], 10) : undefined
-          void editorPanel.openFile(decodedPath, { line, roots: chatFileRoots() })
+          void openChatFile(decodedPath, { line, roots: chatFileRoots() })
           return
         }
       } catch {
@@ -152,7 +152,7 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
       }
     } else {
       // Left part → open in editor
-      void editorPanel.openFile(referencedPath, { line, roots: chatFileRoots() })
+      void openChatFile(referencedPath, { line, roots: chatFileRoots() })
       // Close any open preview
       activeFileRef.value = null
     }

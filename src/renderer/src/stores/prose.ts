@@ -168,6 +168,7 @@ export const useProseStore = defineStore('prose', () => {
     if (idx === -1) return
 
     tabs.value.splice(idx, 1)
+    if (saveToTabId.value === id) saveToTabId.value = null
 
     if (activeTabId.value === id) {
       const next = tabs.value[idx] ?? tabs.value[idx - 1] ?? null
@@ -221,6 +222,9 @@ export const useProseStore = defineStore('prose', () => {
   function requestCreate(kind: 'doc' | 'folder'): void {
     createRequest.value = { kind, nonce: (createRequest.value?.nonce ?? 0) + 1 }
   }
+
+  /** The tab the panel's Save to… dialog is open for (WS27-8). */
+  const saveToTabId = ref<string | null>(null)
 
   /** Set by the search shortcut and palette entry; the navigator focuses its search box and clears it. */
   const searchFocusRequested = ref(false)
@@ -425,6 +429,7 @@ export const useProseStore = defineStore('prose', () => {
     focusTitleTabId,
     createRequest,
     requestCreate,
+    saveToTabId,
     searchFocusRequested,
     revealMatch,
     clearAll,

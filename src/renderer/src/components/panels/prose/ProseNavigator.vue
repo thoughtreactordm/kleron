@@ -22,7 +22,7 @@
           color="neutral"
           variant="ghost"
           aria-label="New doc"
-          @click="startCreate('new-doc')"
+          @click="newDoc"
         />
       </UTooltip>
       <UTooltip text="New folder">
@@ -264,7 +264,7 @@ const proseStore = useProseStore()
 const workspaceStore = useWorkspaceStore()
 const settingsStore = useSettingsStore()
 const { openDoc } = useProseFiles()
-const { refFor, absPathOf, pinPath, pickAndPin } = useProsePins()
+const { refFor, absPathOf, inPin, pinLabel, pinPath, pickAndPin } = useProsePins()
 const dirs = useProseDirs()
 
 function toPosix(p: string): string {
@@ -408,7 +408,7 @@ const pinViews = computed<PinView[]>(() =>
   proseStore.pins.map((pin) => {
     const folder = workspaceStore.folders.find((f) => f.id === pin.rootId)
     const path = absPathOf(pin)
-    const label = pin.label ?? (pin.relPath ? basename(pin.relPath) : (folder?.name ?? 'Folder'))
+    const label = pinLabel(pin)
     const tooltip = [folder?.name, pin.relPath].filter(Boolean).join('/')
     let items: ProseNavItem[]
     if (!path || folder?.available === false) items = [placeholder(pin.id, 'Folder unavailable')]
@@ -495,14 +495,9 @@ watch(
 
 // ── Loose tabs: open docs outside every pin ─────────────────────────────────
 
-const looseItems = computed<ProseNavItem[]>(() => {
-  const pinPaths = pinViews.value.map((v) => v.path).filter((p): p is string => !!p)
-  return proseStore.tabs
-    .filter((tab) => {
-      if (!tab.filepath) return true
-      const path = toPosix(tab.filepath)
-      return !pinPaths.some((p) => path.startsWith(`${p}/`))
-    })
+const looseItems = computed<ProseNavItem[]>(() =>
+  proseStore.tabs
+    .filter((tab) => !tab.filepath || !inPin(tab.filepath))
     .map((tab) => ({
       key: tab.filepath ? toPosix(tab.filepath) : `tab:${tab.id}`,
       label: tab.filename || tab.title || 'Untitled',
@@ -512,7 +507,7 @@ const looseItems = computed<ProseNavItem[]>(() => {
       icon: tab.filepath ? 'i-lucide-file-text' : 'i-lucide-file-plus',
       tooltip: tab.filepath || undefined
     }))
-})
+)
 
 // ── Open ────────────────────────────────────────────────────────────────────
 
@@ -534,18 +529,30 @@ async function open(item: ProseNavItem): Promise<void> {
 
 // ── Create, rename (WS27-6) ─────────────────────────────────────────────────
 
+/** Folder of the active doc when it's under a pin. */
+function activeFolder(): { ref: ProseRef; path: string } | null {
+  const filepath = proseStore.activeTab?.filepath
+  if (!filepath) return null
+  const dir = dirOf(toPosix(filepath))
+  const ref = pinViewFor(dir) ? refFor(dir) : null
+  return ref ? { ref, path: dir } : null
+}
+
 /** Folder of the active doc when it's under a pin, else the first pin. */
 function defaultFolder(): { ref: ProseRef; path: string } | null {
-  const filepath = proseStore.activeTab?.filepath
-  if (filepath) {
-    const dir = dirOf(toPosix(filepath))
-    const ref = pinViewFor(dir) ? refFor(dir) : null
-    if (ref) return { ref, path: dir }
-  }
+  const active = activeFolder()
+  if (active) return active
   const first = pinViews.value.find((v) => v.path)
   return first
     ? { ref: { rootId: first.pin.rootId, relPath: first.pin.relPath }, path: first.path! }
     : null
+}
+
+/** New doc with no pinned folder in play: a loose untitled tab, saved later with Save to… (spec D13). */
+function newDoc(): void {
+  const folder = activeFolder()
+  if (folder) startCreate('new-doc', folder)
+  else proseStore.newDoc()
 }
 
 function startCreate(
@@ -640,7 +647,8 @@ watch(
     const request = proseStore.createRequest
     if (!request || !proseStore.configLoaded) return
     proseStore.createRequest = null
-    startCreate(request.kind === 'doc' ? 'new-doc' : 'new-folder')
+    if (request.kind === 'doc') newDoc()
+    else startCreate('new-folder')
   },
   { immediate: true }
 )
@@ -792,11 +800,23 @@ function createEntries(folder: { ref: ProseRef; path: string }): ContextMenuItem
   ]
 }
 
-/** Recent, Favorites and Loose rows: open, star, reveal. */
+/** Recent, Favorites and Loose rows: open, star, reveal; Loose rows can be saved into a pin. */
 function fileMenu(item: ProseNavItem): ContextMenuItem[][] {
   const ref = item.ref ?? (item.path ? refFor(item.path) : null)
+  const tabId = item.kind === 'tab' ? item.tabId : undefined
   return [
-    [{ label: 'Open', icon: 'i-lucide-file-text', onSelect: () => void open(item) }],
+    [
+      { label: 'Open', icon: 'i-lucide-file-text', onSelect: () => void open(item) },
+      ...(tabId
+        ? [
+            {
+              label: 'Save to…',
+              icon: 'i-lucide-folder-input',
+              onSelect: () => (proseStore.saveToTabId = tabId)
+            }
+          ]
+        : [])
+    ],
     ...(ref ? [[favoriteEntry(ref)]] : []),
     ...(item.path ? [[revealEntry(item.path)]] : [])
   ]

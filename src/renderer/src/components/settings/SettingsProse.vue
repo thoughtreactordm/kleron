@@ -3,6 +3,21 @@
     <UCard>
       <div class="space-y-4">
         <UFormField
+          v-show="vis('prose.openIn')"
+          :label="label('prose.openIn')"
+          description="Where markdown files open from the Explorer, chat and the palette. Files under a pinned folder always open in Prose, and wiki docs always open in the Wiki."
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="prose.openIn" />
+          </template>
+          <USelect
+            v-model="openIn"
+            :items="OPEN_IN_ITEMS"
+            value-key="value"
+            class="w-48"
+          />
+        </UFormField>
+        <UFormField
           v-show="vis('prose.rails.navigator')"
           :label="label('prose.rails.navigator')"
           description="Show the navigator rail on the left of the Prose panel: pinned folders, recent docs and loose tabs. Collapse it live by dragging the divider."
@@ -41,6 +56,16 @@ const props = defineProps<{
 const { vis, label } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
+
+const OPEN_IN_ITEMS = [
+  { label: 'Prose', value: 'prose', icon: 'i-lucide-feather' },
+  { label: 'Editor', value: 'editor', icon: 'i-lucide-code' }
+]
+
+const openIn = computed({
+  get: () => settingsStore.get('prose.openIn') as 'prose' | 'editor',
+  set: (v: 'prose' | 'editor') => settingsStore.set('prose.openIn', v)
+})
 
 const navigatorRail = computed({
   get: () => settingsStore.get('prose.rails.navigator') as boolean,

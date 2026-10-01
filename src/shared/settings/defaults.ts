@@ -248,6 +248,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Prose panel
   'prose.rails.navigator': true,
   'prose.rails.toc': true,
+  'prose.openIn': 'prose',
 
   // Project Management — Wiki
   'wiki.enabled': true,

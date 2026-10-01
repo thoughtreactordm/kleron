@@ -28,6 +28,19 @@
       @click="emit('save')"
     />
     <UTooltip
+      v-if="loose"
+      text="Save into a pinned folder"
+    >
+      <UButton
+        icon="i-lucide-folder-input"
+        label="Save to…"
+        size="sm"
+        variant="ghost"
+        color="neutral"
+        @click="proseStore.saveToTabId = tab.id"
+      />
+    </UTooltip>
+    <UTooltip
       text="Toggle source mode"
       :kbds="toggleKbds"
     >
@@ -50,9 +63,10 @@ import type { Editor } from '@tiptap/vue-3'
 import type { EditorToolbarItem, TabsItem } from '@nuxt/ui'
 import { useProseStore } from '@renderer/stores/prose'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { useProsePins } from '@renderer/composables/useProsePins'
 import type { ProseMode, ProseTab } from '@renderer/types'
 
-defineProps<{
+const props = defineProps<{
   tab: ProseTab
   /** The WYSIWYG editor; absent in source mode. */
   editor?: Editor
@@ -62,6 +76,10 @@ const emit = defineEmits<{ save: [] }>()
 
 const proseStore = useProseStore()
 const { resolve } = useShortcuts()
+const { inPin } = useProsePins()
+
+/** Untitled, or a file outside every pin (spec D13). */
+const loose = computed(() => !props.tab.filepath || !inPin(props.tab.filepath))
 
 const MODE_ITEMS: TabsItem[] = [
   { label: 'WYSIWYG', value: 'wysiwyg', icon: 'i-lucide-pilcrow' },

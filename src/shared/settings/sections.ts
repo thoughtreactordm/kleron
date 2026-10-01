@@ -191,8 +191,9 @@ export const SETTINGS_SECTIONS = [
     label: 'Prose',
     icon: 'i-lucide-feather',
     category: 'Workspace',
-    description: 'The Prose panel for writing markdown docs: its navigator and contents rails.',
-    keywords: 'markdown writing docs notes navigator toc'
+    description:
+      'The Prose panel for writing markdown docs: where markdown opens, and its navigator and contents rails.',
+    keywords: 'markdown writing docs notes navigator toc open editor'
   },
   {
     id: 'terminal',

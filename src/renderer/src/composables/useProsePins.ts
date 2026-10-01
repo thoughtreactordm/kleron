@@ -1,4 +1,4 @@
-import { normalizeProseRelPath, type ProseRef } from '@shared/prose'
+import { normalizeProseRelPath, type ProsePin, type ProseRef } from '@shared/prose'
 import { useProseStore } from '@renderer/stores/prose'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useProsePanel } from './useProsePanel'
@@ -15,6 +15,8 @@ function toPosix(p: string): string {
 export function useProsePins(): {
   refFor: (absPath: string) => ProseRef | null
   absPathOf: (ref: ProseRef) => string | null
+  inPin: (absPath: string) => boolean
+  pinLabel: (pin: ProsePin) => string
   pinPath: (absPath: string) => Promise<void>
   pickAndPin: () => Promise<void>
 } {
@@ -38,6 +40,22 @@ export function useProsePins(): {
     if (!folder) return null
     const root = toPosix(folder.path).replace(/\/$/, '')
     return ref.relPath ? `${root}/${ref.relPath}` : root
+  }
+
+  /** True when `absPath` is a pinned folder or lies inside one (spec D14). */
+  function inPin(absPath: string): boolean {
+    const path = toPosix(absPath)
+    return proseStore.pins.some((pin) => {
+      const root = absPathOf(pin)
+      return !!root && (path === root || path.startsWith(`${root}/`))
+    })
+  }
+
+  /** A pin's own label, else its folder's name. */
+  function pinLabel(pin: ProsePin): string {
+    if (pin.label) return pin.label
+    if (pin.relPath) return pin.relPath.slice(pin.relPath.lastIndexOf('/') + 1)
+    return workspaceStore.folders.find((f) => f.id === pin.rootId)?.name ?? 'Folder'
   }
 
   async function pinPath(absPath: string): Promise<void> {
@@ -68,5 +86,5 @@ export function useProsePins(): {
     if (picked) await pinPath(picked)
   }
 
-  return { refFor, absPathOf, pinPath, pickAndPin }
+  return { refFor, absPathOf, inPin, pinLabel, pinPath, pickAndPin }
 }

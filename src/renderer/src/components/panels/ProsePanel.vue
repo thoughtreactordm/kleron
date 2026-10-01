@@ -216,6 +216,8 @@
         </template>
       </USplitter>
 
+      <ProseSaveToModal />
+
       <UModal
         v-model:open="closeConfirmOpen"
         title="Unsaved changes"
@@ -251,6 +253,7 @@ import { EditorView } from '@codemirror/view'
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import ProseToolbar from './prose/ProseToolbar.vue'
 import ProseNavigator from './prose/ProseNavigator.vue'
+import ProseSaveToModal from './prose/ProseSaveToModal.vue'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
 import { useProseStore } from '@renderer/stores/prose'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
@@ -283,7 +286,8 @@ const toast = useToast()
 
 async function saveTab(id: string): Promise<void> {
   try {
-    await saveDoc(id)
+    // An untitled tab opens Save to… instead, which reports its own result.
+    if (!(await saveDoc(id))) return
     toast.add({ title: 'Saved', color: 'success', icon: 'i-lucide-check' })
   } catch (err) {
     notifyError({

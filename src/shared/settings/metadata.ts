@@ -1574,6 +1574,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'prose',
     tier: { min: 'lite' }
   },
+  {
+    key: 'prose.openIn',
+    label: 'Open Markdown In',
+    valueType: 'string',
+    default: 'prose',
+    description:
+      'Where markdown files open when they are outside your pinned folders and the wiki vault. Files under a pin always open in Prose.',
+    group: 'prose',
+    enum: ['prose', 'editor'],
+    tier: 'ungated' // a routing choice, the same in every mode; Prose itself is Lite
+  },
 
   // ── Project Management — Wiki ─────────────────────────────────────────────
   {

@@ -82,7 +82,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { useEditorPanel } from '@renderer/composables/useEditorPanel'
+import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { chatFileRoots } from '@renderer/composables/chatFileRoots'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { findExistingProjectFile } from '@renderer/utils/resolveProjectFilePath'
@@ -134,13 +134,13 @@ const previewEndLine = computed(() => {
 
 // ── Actions ───────────────────────────────────────────────────────────────────
 
-const editorPanel = useEditorPanel()
+const { openChatFile } = useFileOpen()
 
 function handleOpen(): void {
   const loaded = fileContent.value && loadedPath.value
   // With the preview's copy, open the exact file it came from: the same
   // relative path can exist in both the worktree and the main checkout.
-  void editorPanel.openFile(loaded ? loadedPath.value! : props.filePath, {
+  void openChatFile(loaded ? loadedPath.value! : props.filePath, {
     line: props.line,
     // Hand over the preview's copy only once it has actually loaded. `content`
     // is checked for nullish, and `''` is not nullish — passing the empty
