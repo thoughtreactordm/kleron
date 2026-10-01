@@ -1585,6 +1585,27 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['prose', 'editor'],
     tier: 'ungated' // a routing choice, the same in every mode; Prose itself is Lite
   },
+  {
+    key: 'prose.autosave',
+    label: 'Autosave',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Save Prose docs automatically after a pause in typing, on blur and on tab switch. Off: save by hand, with a dirty dot and a close guard.',
+    group: 'prose',
+    tier: { min: 'lite' }
+  },
+  {
+    key: 'prose.autosaveDelayMs',
+    label: 'Autosave Delay',
+    valueType: 'number',
+    default: 1000,
+    description: 'Idle time in milliseconds before a Prose doc autosaves',
+    group: 'prose',
+    min: 250,
+    max: 10000,
+    tier: 'ungated' // sub-setting of prose.autosave
+  },
 
   // ── Project Management — Wiki ─────────────────────────────────────────────
   {

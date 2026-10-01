@@ -45,7 +45,9 @@ function toProseTab(doc: MarkdownDoc): ProseTab {
     mode: fidelity.kind === 'loss' ? 'source' : 'wysiwyg',
     fidelity,
     wysiwygFrom: doc.content,
-    wysiwygBody: fidelity.serializedBody
+    wysiwygBody: fidelity.serializedBody,
+    conflict: null,
+    orphaned: false
   }
 }
 
@@ -169,6 +171,52 @@ export const useProseStore = defineStore('prose', () => {
     tab.title = title
     tab.savedContent = content
     tab.isDirty = tab.content !== content
+    tab.conflict = null
+    tab.orphaned = false
+  }
+
+  /** Replace a tab's text with `content` as read from disk, dropping any unsaved edits. */
+  function reloadTab(id: string, content: string): void {
+    const tab = getTab(id)
+    if (!tab) return
+    tab.content = content
+    tab.savedContent = content
+    tab.isDirty = false
+    tab.conflict = null
+    tab.orphaned = false
+    guard(tab)
+    // Same rule as opening: WYSIWYG never edits text it would lose.
+    if (tab.mode === 'wysiwyg' && tab.fidelity.kind === 'loss') tab.mode = 'source'
+  }
+
+  /**
+   * Reconcile a tab with what is on disk now (WS27-11). Text equal to the last
+   * read or write is our own echo; a clean tab reloads; unsaved edits turn an
+   * outside change into a conflict, so nothing is overwritten silently.
+   */
+  function applyDiskContent(id: string, disk: string): 'unchanged' | 'reloaded' | 'conflict' {
+    const tab = getTab(id)
+    if (!tab) return 'unchanged'
+    tab.orphaned = false
+    if (disk === tab.savedContent) {
+      tab.conflict = null
+      return 'unchanged'
+    }
+    if (disk === tab.content) {
+      markSaved(id, tab.filename, tab.filepath, tab.title, disk)
+      return 'unchanged'
+    }
+    if (tab.isDirty) {
+      tab.conflict = disk
+      return 'conflict'
+    }
+    reloadTab(id, disk)
+    return 'reloaded'
+  }
+
+  function markOrphaned(id: string): void {
+    const tab = getTab(id)
+    if (tab) tab.orphaned = true
   }
 
   function closeTab(id: string): void {
@@ -431,6 +479,9 @@ export const useProseStore = defineStore('prose', () => {
     setMode,
     toggleMode,
     markSaved,
+    reloadTab,
+    applyDiskContent,
+    markOrphaned,
     closeTab,
     relocateTabs,
     closeTabsUnder,

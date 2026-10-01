@@ -79,6 +79,7 @@ import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
@@ -176,6 +177,7 @@ const taskBindingsStore = useTaskBindingsStore()
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
 const { openWiki } = useWikiPanel()
+const { flushAutosave: flushProseAutosave } = useProseFiles()
 const { openArtifact } = useArtifactPanel()
 const kanbanSidePanel = useKanbanSidePanel()
 const onboardingStore = useOnboardingStore()
@@ -283,6 +285,8 @@ let unsubscribeRequestClose: (() => void) | null = null
 // can never trap the window.
 async function handleRequestClose(): Promise<void> {
   window.api.ackClose()
+  // Prose autosave reports its own failures, and a failed doc stays dirty in its tab.
+  await flushProseAutosave()
   let proceed = true
   try {
     proceed = await confirmLeaveAllChats()

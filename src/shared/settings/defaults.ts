@@ -249,6 +249,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'prose.rails.navigator': true,
   'prose.rails.toc': true,
   'prose.openIn': 'prose',
+  'prose.autosave': true,
+  'prose.autosaveDelayMs': 1000,
 
   // Project Management — Wiki
   'wiki.enabled': true,

@@ -3,6 +3,7 @@
     <div
       class="size-full overflow-hidden flex flex-col"
       @keydown="onKeydown"
+      @focusout="onFocusOut"
     >
       <USplitter
         ref="splitterRef"
@@ -118,6 +119,8 @@
                   <span class="truncate">{{ tab.filepath }}</span>
                 </div>
               </UTooltip>
+
+              <ProseDiskAlert :tab="tab" />
 
               <template v-if="tab.mode === 'source'">
                 <ProseToolbar
@@ -256,9 +259,11 @@ import ProseToolbar from './prose/ProseToolbar.vue'
 import ProseNavigator from './prose/ProseNavigator.vue'
 import ProseProperties from './prose/ProseProperties.vue'
 import ProseSaveToModal from './prose/ProseSaveToModal.vue'
+import ProseDiskAlert from './prose/ProseDiskAlert.vue'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
 import { useProseStore } from '@renderer/stores/prose'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
+import { useProseSync } from '@renderer/composables/useProseSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -296,6 +301,48 @@ async function saveTab(id: string): Promise<void> {
       title: 'Save failed',
       description: `${err instanceof Error ? err.message : 'Unknown error'}. Check the file is writable, then save again.`
     })
+  }
+}
+
+// ── Autosave and live reload (WS27-11) ─────────────────────────────────────
+
+const { flush: flushAutosave } = useProseSync(preserveView)
+
+/** Autosave when focus leaves the panel, not on moves within it. */
+function onFocusOut(e: FocusEvent): void {
+  const next = e.relatedTarget as Node | null
+  if (next && (e.currentTarget as HTMLElement).contains(next)) return
+  void flushAutosave()
+}
+
+/**
+ * Snapshot a tab's cursor and scroll before an outside edit reloads it, and
+ * return what puts them back, clamped to the new text. A reload that switched
+ * the tab to source mode has a new editor, so there is nothing to restore.
+ */
+function preserveView(tabId: string): () => void {
+  const editor = editorsByTab.get(tabId)
+  if (editor && !editor.isDestroyed) {
+    const { from, to } = editor.state.selection
+    const scroller = editor.view.dom.parentElement
+    const top = scroller?.scrollTop ?? 0
+    return () => {
+      if (editor.isDestroyed) return
+      const max = editor.state.doc.content.size
+      editor.commands.setTextSelection({ from: Math.min(from, max), to: Math.min(to, max) })
+      if (scroller) scroller.scrollTop = top
+    }
+  }
+  const view = sourceEditors.get(tabId)?.getEditor()
+  if (!view) return () => {}
+  const { anchor, head } = view.state.selection.main
+  const top = view.scrollDOM.scrollTop
+  return () => {
+    const live = sourceEditors.get(tabId)?.getEditor()
+    if (live !== view) return
+    const length = view.state.doc.length
+    view.dispatch({ selection: { anchor: Math.min(anchor, length), head: Math.min(head, length) } })
+    view.scrollDOM.scrollTop = top
   }
 }
 
@@ -756,7 +803,9 @@ function onTabSelect(id: string): void {
   selectedText.value = ''
 }
 
-function onCloseTab(id: string): void {
+async function onCloseTab(id: string): Promise<void> {
+  // Autosave writes pending edits first; only what it couldn't save asks.
+  await flushAutosave()
   const tab = proseStore.getTab(id)
   if (!tab) return
 

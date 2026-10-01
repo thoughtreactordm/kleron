@@ -507,6 +507,10 @@ export interface SettingsSchema {
   'prose.rails.toc': boolean
   /** Where `.md` files outside pinned folders and the wiki vault open */
   'prose.openIn': 'prose' | 'editor'
+  /** Write Prose docs automatically after an idle pause, on blur and on tab switch */
+  'prose.autosave': boolean
+  /** Idle time in ms before a Prose autosave */
+  'prose.autosaveDelayMs': number
 
   // Project Management — Wiki (.kleron/wiki/ vault)
   /** Enable the wiki vault and its `kleron_wiki_*` agent tools */

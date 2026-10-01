@@ -32,4 +32,8 @@ export interface ProseTab extends MarkdownDoc {
   wysiwygFrom: string
   /** The body WYSIWYG is loaded with. Changes only when the guard re-runs. */
   wysiwygBody: string
+  /** Disk text from an external write that landed on unsaved edits; autosave waits until it's resolved. */
+  conflict: string | null
+  /** The file was deleted on disk while open. */
+  orphaned: boolean
 }

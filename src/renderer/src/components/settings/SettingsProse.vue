@@ -18,6 +18,31 @@
           />
         </UFormField>
         <UFormField
+          v-show="vis('prose.autosave')"
+          :label="label('prose.autosave')"
+          description="Save docs automatically after a pause in typing, when focus leaves the panel and on tab switch. Agent edits to an open doc still load live either way; edits on both sides raise a conflict prompt."
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="prose.autosave" />
+          </template>
+          <USwitch v-model="autosave" />
+        </UFormField>
+        <UFormField
+          v-if="autosave"
+          v-show="vis('prose.autosaveDelayMs')"
+          :label="label('prose.autosaveDelayMs')"
+          description="Idle time in milliseconds before a doc saves (250–10000)."
+        >
+          <UInput
+            v-model.number="autosaveDelay"
+            type="number"
+            :min="250"
+            :max="10000"
+            :step="250"
+            class="w-32"
+          />
+        </UFormField>
+        <UFormField
           v-show="vis('prose.rails.navigator')"
           :label="label('prose.rails.navigator')"
           description="Show the navigator rail on the left of the Prose panel: pinned folders, recent docs and loose tabs. Collapse it live by dragging the divider."
@@ -65,6 +90,16 @@ const OPEN_IN_ITEMS = [
 const openIn = computed({
   get: () => settingsStore.get('prose.openIn') as 'prose' | 'editor',
   set: (v: 'prose' | 'editor') => settingsStore.set('prose.openIn', v)
+})
+
+const autosave = computed({
+  get: () => settingsStore.get('prose.autosave') as boolean,
+  set: (v: boolean) => settingsStore.set('prose.autosave', v)
+})
+
+const autosaveDelay = computed({
+  get: () => settingsStore.get('prose.autosaveDelayMs') as number,
+  set: (v: number) => settingsStore.set('prose.autosaveDelayMs', v)
 })
 
 const navigatorRail = computed({
