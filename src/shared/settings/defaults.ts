@@ -252,6 +252,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'prose.autosave': true,
   'prose.autosaveDelayMs': 1000,
   'prose.navigator.showAssets': false,
+  'prose.ai.enabled': true,
 
   // Project Management — Wiki
   'wiki.enabled': true,

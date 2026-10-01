@@ -1616,6 +1616,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'prose',
     tier: 'ungated' // sub-setting of prose.rails.navigator
   },
+  {
+    key: 'prose.ai.enabled',
+    label: 'Inline AI Actions',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Offer Rewrite, Expand, Summarize and Continue in Prose docs, run on a smart-routed writing model',
+    group: 'prose',
+    tier: { min: 'lite' }
+  },
 
   // ── Project Management — Wiki ─────────────────────────────────────────────
   {

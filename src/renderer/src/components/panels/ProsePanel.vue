@@ -172,6 +172,7 @@
                   :markdown="PROSE_MARKDOWN_OPTIONS"
                   :image="false"
                   :extensions="extensionsFor(tab.id)"
+                  :handlers="handlersFor(tab.id)"
                   placeholder="Write… (type / for commands, : for emoji)"
                   class="flex-1 min-h-0 flex flex-col"
                   :ui="{ content: 'overflow-y-auto' }"
@@ -189,7 +190,13 @@
                   />
                   <UEditorSuggestionMenu
                     :editor="editor"
-                    :items="suggestionItems"
+                    :items="slashItems"
+                  />
+                  <ProseAiMenu
+                    v-if="aiEnabled && editor"
+                    :editor="editor"
+                    :tab-id="tab.id"
+                    :doc-name="docNameOf(tab.id)"
                   />
                   <UEditorEmojiMenu
                     :editor="editor"
@@ -217,6 +224,7 @@
                     {{ registerEditor(editor, tab.id) }}
                   </template>
                 </UEditor>
+                <ProseAiSuggestion :tab-id="tab.id" />
               </UContextMenu>
             </div>
 
@@ -270,6 +278,8 @@ import ProseProperties from './prose/ProseProperties.vue'
 import ProseSaveToModal from './prose/ProseSaveToModal.vue'
 import ProseDiskAlert from './prose/ProseDiskAlert.vue'
 import ProseBlockHandle from './prose/ProseBlockHandle.vue'
+import ProseAiMenu from './prose/ProseAiMenu.vue'
+import ProseAiSuggestion from './prose/ProseAiSuggestion.vue'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
 import { useProseStore } from '@renderer/stores/prose'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
@@ -283,7 +293,10 @@ import { moveBlock } from '@renderer/utils/proseBlocks'
 import { markdownHeadings } from '@renderer/utils/markdownHeadings'
 import { findDocMatch } from '@renderer/utils/proseMatch'
 import { firstTextMatch } from '@shared/textSearch'
-import { useEditorMenuItems } from '@renderer/composables/useEditorMenuItems'
+import { PROSE_AI_HANDLER, useEditorMenuItems } from '@renderer/composables/useEditorMenuItems'
+import { proseAiExtension, startProseAi } from '@renderer/composables/useProseAi'
+import { PROSE_AI_ICONS, PROSE_AI_LABELS } from '@renderer/utils/proseAi'
+import { PROSE_AI_ACTIONS, type ProseAiAction } from '@shared/prose'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import DocTabBar, { type DocTab } from './_shared/DocTabBar.vue'
@@ -292,13 +305,13 @@ import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
-import type { ContextMenuItem } from '@nuxt/ui'
+import type { ContextMenuItem, EditorCustomHandlers } from '@nuxt/ui'
 import type { MarkdownDoc } from '@renderer/types'
 
 const proseStore = useProseStore()
 const contextCardsStore = useContextCardsStore()
 const settingsStore = useSettingsStore()
-const { suggestionItems, emojiItems } = useEditorMenuItems()
+const { suggestionItems, emojiItems, aiItems } = useEditorMenuItems()
 const { saveDoc } = useProseFiles()
 const { resolve } = useShortcuts()
 const toast = useToast()
@@ -326,10 +339,49 @@ const extensionsByTab = new Map<string, Extensions>()
 function extensionsFor(tabId: string): Extensions {
   let extensions = extensionsByTab.get(tabId)
   if (!extensions) {
-    extensions = [...PROSE_EXTENSIONS, imageExtension(tabId)]
+    extensions = [...PROSE_EXTENSIONS, imageExtension(tabId), proseAiExtension(tabId)]
     extensionsByTab.set(tabId, extensions)
   }
   return extensions
+}
+
+// ── Inline AI actions (WS27-14) ────────────────────────────────────────────
+// Bubble menu, slash items and the context menu all start a run through
+// useProseAi; the suggestion renders in the editor until accepted or rejected.
+
+const aiEnabled = computed(() => settingsStore.get('prose.ai.enabled') as boolean)
+const slashItems = computed(() =>
+  aiEnabled.value ? [...suggestionItems, aiItems] : suggestionItems
+)
+
+function docNameOf(tabId: string): string | undefined {
+  const tab = proseStore.getTab(tabId)
+  return tab ? tab.filename || tab.title || undefined : undefined
+}
+
+function runAi(tabId: string, editor: Editor, action: ProseAiAction): void {
+  startProseAi(tabId, editor, action, { docName: docNameOf(tabId) })
+}
+
+const handlersByTab = new Map<string, EditorCustomHandlers>()
+
+/** The slash menu's AI items run through this handler kind (see `useEditorMenuItems`). */
+function handlersFor(tabId: string): EditorCustomHandlers {
+  let handlers = handlersByTab.get(tabId)
+  if (!handlers) {
+    handlers = {
+      [PROSE_AI_HANDLER]: {
+        canExecute: () => aiEnabled.value,
+        isActive: () => false,
+        execute: (editor: Editor, item: { action: ProseAiAction }) => {
+          runAi(tabId, editor, item.action)
+          return editor.chain()
+        }
+      }
+    }
+    handlersByTab.set(tabId, handlers)
+  }
+  return handlers
 }
 
 function sourceView(tabId: string): EditorView | null {
@@ -716,7 +768,10 @@ function registerEditor(editor: Editor, tabId: string): undefined {
   })
   editor.on('destroy', () => {
     if (editorsByTab.get(tabId) === editor) editorsByTab.delete(tabId)
-    if (!proseStore.getTab(tabId)) extensionsByTab.delete(tabId)
+    if (!proseStore.getTab(tabId)) {
+      extensionsByTab.delete(tabId)
+      handlersByTab.delete(tabId)
+    }
     bumpToc()
   })
 
@@ -798,7 +853,7 @@ function pinSelectionToChat(tab: MarkdownDoc): void {
 
 function getProseContextItems(tab: MarkdownDoc): ContextMenuItem[][] {
   if (!hasSelection.value || proseStore.activeTabId !== tab.id) return []
-  return [
+  const groups: ContextMenuItem[][] = [
     [
       {
         label: 'Pin to Chat',
@@ -807,6 +862,17 @@ function getProseContextItems(tab: MarkdownDoc): ContextMenuItem[][] {
       }
     ]
   ]
+  const editor = editorsByTab.get(tab.id)
+  if (aiEnabled.value && editor && !editor.isDestroyed) {
+    groups.push(
+      PROSE_AI_ACTIONS.map((action) => ({
+        label: PROSE_AI_LABELS[action],
+        icon: PROSE_AI_ICONS[action],
+        onSelect: () => runAi(tab.id, editor, action)
+      }))
+    )
+  }
+  return groups
 }
 
 function handleDragStart(event: DragEvent, tab: MarkdownDoc): void {

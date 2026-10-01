@@ -1285,6 +1285,12 @@ const api = {
     ipcRenderer.invoke('prose:save-image', doc, source) as Promise<
       import('../shared/prose').ProseImageResult
     >,
+  proseAiStart: (prompt: string) =>
+    ipcRenderer.invoke('prose:ai-start', prompt) as Promise<import('../shared/prose').ProseAiStart>,
+  proseAiAwait: (jobId: string) =>
+    ipcRenderer.invoke('prose:ai-await', jobId) as Promise<import('../shared/prose').ProseAiResult>,
+  proseAiCancel: (jobId: string) =>
+    ipcRenderer.invoke('prose:ai-cancel', jobId) as Promise<boolean>,
   onProseConfigChanged: (
     callback: (state: import('../shared/prose').ProseState) => void
   ): (() => void) => {

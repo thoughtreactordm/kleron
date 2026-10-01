@@ -14,6 +14,8 @@
 // Everything in this module is pure (no fs, no electron) so it stays testable.
 // =============================================================================
 
+import { DETACHED_TASK_OWNER_PREFIX } from './streamEvents'
+
 export const PROSE_CONFIG_FILE = 'prose.json'
 export const PROSE_CHANGED_CHANNEL = 'prose:config-changed'
 /** How many Recent docs are kept per project. */
@@ -749,4 +751,28 @@ export function rewriteProseLinks(
       return outsideCode(line)
     })
     .join('\n')
+}
+
+// ── Inline AI actions (WS27-14) ─────────────────────────────────────────────
+
+export const PROSE_AI_ACTIONS = ['rewrite', 'expand', 'summarize', 'continue'] as const
+export type ProseAiAction = (typeof PROSE_AI_ACTIONS)[number]
+
+/**
+ * The delegate-job owner Prose AI runs are filed under. It stands in for a
+ * conversation id, and rides the jobs' task events as their `agentId`.
+ */
+export const PROSE_AI_OWNER = `${DETACHED_TASK_OWNER_PREFIX}prose`
+
+/** `prose:ai-start`: the job, or why none started (`unconfigured`: no model to route to). */
+export type ProseAiStart =
+  | { jobId: string; model: string }
+  | { error: string; unconfigured?: boolean }
+
+/** `prose:ai-await`: a finished job; `text` is the markdown the model wrote. */
+export interface ProseAiResult {
+  success: boolean
+  text: string
+  model: string
+  error?: string
 }

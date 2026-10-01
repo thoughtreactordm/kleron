@@ -212,7 +212,11 @@ export function commandPanelId(commandId: string): string | null {
 export const COMMAND_SETTING_GATES: Readonly<
   Record<
     string,
-    'chat.allowFafo' | 'chat.showEffortPicker' | 'chat.allowAutoPermission' | 'workspaces.enabled'
+    | 'chat.allowFafo'
+    | 'chat.showEffortPicker'
+    | 'chat.allowAutoPermission'
+    | 'workspaces.enabled'
+    | 'prose.ai.enabled'
   >
 > = {
   'chat:toggle-fafo': 'chat.allowFafo',
@@ -223,7 +227,11 @@ export const COMMAND_SETTING_GATES: Readonly<
   'workspace:remove-folder': 'workspaces.enabled',
   'workspace:switch-active-repo': 'workspaces.enabled',
   'file:saveWorkspaceAs': 'workspaces.enabled',
-  'file:openWorkspace': 'workspaces.enabled'
+  'file:openWorkspace': 'workspaces.enabled',
+  'prose:ai-rewrite': 'prose.ai.enabled',
+  'prose:ai-expand': 'prose.ai.enabled',
+  'prose:ai-summarize': 'prose.ai.enabled',
+  'prose:ai-continue': 'prose.ai.enabled'
 }
 
 const PANEL_PICKER_SEEDS: CommandSeed[] = [
@@ -891,6 +899,30 @@ const PROSE_SEEDS: CommandSeed[] = [
     label: 'Prose: New Folder',
     category: 'Prose',
     icon: 'i-lucide-folder-plus'
+  },
+  {
+    id: 'prose:ai-rewrite',
+    label: 'Prose: Rewrite Selection',
+    category: 'Prose',
+    icon: 'i-lucide-wand-sparkles'
+  },
+  {
+    id: 'prose:ai-expand',
+    label: 'Prose: Expand Selection',
+    category: 'Prose',
+    icon: 'i-lucide-unfold-vertical'
+  },
+  {
+    id: 'prose:ai-summarize',
+    label: 'Prose: Summarize Selection',
+    category: 'Prose',
+    icon: 'i-lucide-list-collapse'
+  },
+  {
+    id: 'prose:ai-continue',
+    label: 'Prose: Continue Writing',
+    category: 'Prose',
+    icon: 'i-lucide-pen-line'
   }
 ]
 

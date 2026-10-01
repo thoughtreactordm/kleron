@@ -84,6 +84,17 @@ export interface BackgroundTask {
   route?: DelegateRouteInfo
 }
 
+/**
+ * Task events whose `agentId` starts with this belong to no chat: a panel's
+ * own delegate jobs (e.g. Prose AI actions). The Agents panel lists them on
+ * their own, and they are never persisted.
+ */
+export const DETACHED_TASK_OWNER_PREFIX = 'detached:'
+
+export function isDetachedTaskOwner(agentId: string): boolean {
+  return agentId.startsWith(DETACHED_TASK_OWNER_PREFIX)
+}
+
 /** Brand-neutral view of a spawned agent: Claude `Agent`/`Task` (task_type
  *  `local_agent`), Antigravity `invoke_subagent` children, and `kleron_delegate`
  *  jobs all normalize to this. Later events may carry only the fields they

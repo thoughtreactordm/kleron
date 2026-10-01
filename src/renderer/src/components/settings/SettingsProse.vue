@@ -70,6 +70,16 @@
           </template>
           <USwitch v-model="tocRail" />
         </UFormField>
+        <UFormField
+          v-show="vis('prose.ai.enabled')"
+          :label="label('prose.ai.enabled')"
+          description="Offer Rewrite, Expand, Summarize and Continue writing from the selection bubble, the / menu and the right-click menu. Each runs as a delegate job routed as writing work, so it uses your default delegate or smart-routing ladder. The answer shows as a suggestion to accept or reject."
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="prose.ai.enabled" />
+          </template>
+          <USwitch v-model="aiActions" />
+        </UFormField>
       </div>
     </UCard>
   </SettingsSection>
@@ -118,6 +128,11 @@ const navigatorRail = computed({
 const showAssets = computed({
   get: () => settingsStore.get('prose.navigator.showAssets') as boolean,
   set: (v: boolean) => settingsStore.set('prose.navigator.showAssets', v)
+})
+
+const aiActions = computed({
+  get: () => settingsStore.get('prose.ai.enabled') as boolean,
+  set: (v: boolean) => settingsStore.set('prose.ai.enabled', v)
 })
 
 const tocRail = computed({

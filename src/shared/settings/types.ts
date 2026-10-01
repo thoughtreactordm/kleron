@@ -513,6 +513,8 @@ export interface SettingsSchema {
   'prose.autosaveDelayMs': number
   /** List `assets/` folders (pasted and dropped images) in the Prose navigator */
   'prose.navigator.showAssets': boolean
+  /** Offer inline AI actions (rewrite, expand, summarize, continue) in Prose docs */
+  'prose.ai.enabled': boolean
 
   // Project Management — Wiki (.kleron/wiki/ vault)
   /** Enable the wiki vault and its `kleron_wiki_*` agent tools */

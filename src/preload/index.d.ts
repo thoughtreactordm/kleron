@@ -755,6 +755,11 @@ declare global {
         doc: import('../shared/prose').ProseRef,
         source: import('../shared/prose').ProseImageSource
       ) => Promise<import('../shared/prose').ProseImageResult>
+      /** Start an inline AI action on the delegate service, routed as writing work (WS27-14). */
+      proseAiStart: (prompt: string) => Promise<import('../shared/prose').ProseAiStart>
+      /** Block until a Prose AI job finishes. */
+      proseAiAwait: (jobId: string) => Promise<import('../shared/prose').ProseAiResult>
+      proseAiCancel: (jobId: string) => Promise<boolean>
       onProseConfigChanged: (
         callback: (state: import('../shared/prose').ProseState) => void
       ) => () => void

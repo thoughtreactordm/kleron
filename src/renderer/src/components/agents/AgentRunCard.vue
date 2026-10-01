@@ -169,47 +169,14 @@
         <span class="font-medium text-highlighted">Subagents</span>
         <span class="tabular-nums">{{ subagents.length }}</span>
       </div>
-      <UButton
+      <SubagentRow
         v-for="task in subagents"
         :key="task.id"
-        color="neutral"
-        variant="ghost"
-        block
-        size="xs"
-        class="justify-between gap-1.5 px-0.5 py-1 text-left"
-        @click.stop="openSubagentModal(task.id)"
-      >
-        <span class="flex min-w-0 items-center gap-1.5">
-          <UIcon
-            :name="SUBAGENT_STATUS_ICONS[task.status]"
-            class="size-3.5 shrink-0"
-            :class="task.status === 'running' ? 'animate-spin text-primary' : 'text-dimmed'"
-          />
-          <span class="truncate">{{ subagentTitle(task) }}</span>
-          <span
-            v-if="subagentModel(task)"
-            class="shrink-0 truncate font-mono text-dimmed"
-            >{{ subagentModel(task) }}</span
-          >
-        </span>
-        <span class="flex shrink-0 items-center gap-1.5">
-          <span class="tabular-nums text-dimmed">{{ subagentDuration(task, now) }}</span>
-          <DelegateRouteBadge
-            v-if="task.route"
-            :route="task.route"
-          />
-          <UBadge
-            :label="SUBAGENT_STATUS_LABELS[task.status]"
-            :color="SUBAGENT_STATUS_COLORS[task.status]"
-            size="sm"
-            variant="subtle"
-          />
-          <UIcon
-            name="i-lucide-maximize-2"
-            class="size-3 shrink-0 text-dimmed"
-          />
-        </span>
-      </UButton>
+        :task="task"
+        :model="subagentModel(task)"
+        :now="now"
+        @open="openSubagentModal(task.id)"
+      />
     </div>
 
     <!-- Worktree actions — only for runs isolated in a worktree (FAFO/main runs
@@ -274,17 +241,9 @@ import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import type { BackgroundTask } from '@shared/streamEvents'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { backgroundTaskIcon } from '@renderer/utils/backgroundTaskIcon'
-import {
-  subagentTitle,
-  SUBAGENT_STATUS_LABELS,
-  SUBAGENT_STATUS_COLORS,
-  SUBAGENT_STATUS_ICONS,
-  subagentDuration,
-  displayableModel,
-  useSharedNowWhile
-} from '@renderer/composables/useSubagentStatus'
+import { displayableModel, useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
-import DelegateRouteBadge from '@renderer/components/chat/DelegateRouteBadge.vue'
+import SubagentRow from './SubagentRow.vue'
 
 const props = defineProps<{ run: AgentRun }>()
 
