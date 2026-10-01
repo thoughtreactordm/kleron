@@ -3,7 +3,7 @@ taskId: 01M3WWZH48XK71DZ9FKZ9JH311
 title: >-
   Live ACP contract probe: V3 engine fixtures, enforcement + auth decisions,
   fake ACP agent harness
-status: todo
+status: in-progress
 priority: high
 labels:
   - kiro
@@ -13,9 +13,9 @@ labels:
 workstream: WS28
 workstreamId: WS28-1
 effort: high
-order: 46
+order: 3
 created: '2026-10-01T23:32:18.181Z'
-updated: '2026-10-01T23:32:18.181Z'
+updated: '2026-10-01T23:45:42.507Z'
 ---
 **Goal:** Replace the spec's assumptions with captured behavior from the installed Kiro CLI, lock the decisions every runtime card depends on, and leave behind fixtures plus a fake ACP agent so later cards can be tested without a live account. Spec: [[kiro-cli-acp-integration]] § KIRO-0.
 

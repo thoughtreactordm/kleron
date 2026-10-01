@@ -254,6 +254,10 @@ or declare Kiro native execution governed by Kiro's own policy rather than false
 Kleron command-gate parity. This decision is locked by the contract-probe card before the
 runtime cards begin.
 
+> **Locked by WS28-1:** Kiro does use the advertised client methods for read, write and
+> shell, but runs `delete_file`, `list_directory`, `grep_search` and MCP tools itself. The
+> enforcement path is both layers. See "Probe findings" § 2.
+
 ## Permissions and security
 
 Kiro V3 sends `session/request_permission` as an agent-to-client request with an
@@ -372,10 +376,12 @@ decision still marked open.
 - **Permission contract:** the existing contract only fits Claude (`allow | deny`, no
   option list). WS28-3 extends it additively and owns the shared types and the renderer
   card.
-- **Open, decided in WS28-1:**
-  - Auth: stderr reports `acp-callback` via `_kiro/auth/getAccessToken`.
-  - Shell/write enforcement path.
-  - Privacy defaults: `contentCollection` and remote sessions at `app.kiro.dev`.
+- **Decided in WS28-1** (see "Probe findings" below):
+  - Auth: keep `--auth-method=cli`; the client never sees `_kiro/auth/getAccessToken`.
+  - Shell/write enforcement: client-vended execution plus Kleron policy on every
+    permission request.
+  - Privacy defaults: surface `contentCollection` read-only; ignore remote sessions.
+  - `autopilot` does **not** suppress per-tool approvals (corrects the bullet above).
 - **Added scope:**
   - `agent_thought_chunk` → `agent:thinking`.
   - Title from `session_info_update`.
@@ -398,6 +404,241 @@ decision still marked open.
 | KIRO-7 | WS28-9 | Dynamic catalog. Only card that edits `useAgentConfig` |
 | KIRO-8 | WS28-10 | Hardening and signoff |
 | KIRO-9 | WS28-11 | Optional delegate runner (backlog) |
+
+## Probe findings (WS28-1, 2026-10-01)
+
+Captured live from `kiro-cli 2.27.0` (KAS 0.66.22, V3 engine) on a Google-login account,
+mostly with `claude-haiku-4.5`. The probe is `scripts/spike-kiro-acp-probe.mjs`; it writes
+raw transcripts to `/tmp/kiro-probe/raw/` and sanitizes them into
+`src/main/adapters/kiro/__fixtures__/` (one NDJSON file per scenario, with `stderr` and
+probe-note lines interleaved). The fake agent in
+`src/main/adapters/kiro/__tests__/fakeAcpAgent.ts` replays any fixture through the SDK's
+agent-side app and can script a crash or stall at any point. Where a finding comes from
+reading the KAS bundle (`~/.local/share/kiro-cli/kas/<ver>/…/acp-server.js`) rather than
+the wire, it says so.
+
+### Locked decisions
+
+**1. Auth: keep `--auth-method=cli` (path a).**
+
+- Across 20+ probe sessions launched with the flag, the client never received
+  `_kiro/auth/getAccessToken`. The stderr line `--auth=acp-callback` describes KAS's
+  internal mode: the `kiro-cli` wrapper sits between KAS and the client and answers the
+  callback from its own credential store.
+- Without the flag, KAS sends `_kiro/auth/getAccessToken` to the client 9+ times, from
+  `initialize` onward (fixture `auth-callback`).
+  - A failed reply ends the prompt with JSON-RPC `-32000 "Auth refresh callback failed: …"`.
+  - It also sends a `session_info_update` with `_meta.kiro.kind: "display_error"` and
+    `errorType: "TokenExpiredError"`, then `turn_end` with `stopReason: "error"`.
+  - Mid-session expiry should produce this same shape.
+- Refresh uses the same callback, so the wrapper handles it in-process. The probe could
+  not force a token expiry; a long-session soak belongs to WS28-10.
+- **Signed out:** the child exits with code 1 about 300 ms after spawn, before it answers
+  `initialize`. Stderr reads `error: You are not logged in, please log in with kiro-cli
+  login` (fixture `signed-out`).
+  - The transport must race `initialize` against child exit.
+  - Map that line to the remedy "Run `kiro-cli login`".
+- Kleron never implements the callback and never reads Kiro's token files.
+
+**2. Enforcement: client-vended execution plus Kleron policy on every permission
+request.**
+
+- **What runs through the client:** with `fs.readTextFile`, `fs.writeTextFile` and
+  `terminal` advertised, Kiro routes `read_file`, `fs_write` (create and replace) and
+  `execute_bash` through `fs/read_text_file`, `fs/write_text_file` and `terminal/create`.
+  - This holds with `autopilot` on or off (fixtures `enforcement-client-caps`,
+    `enforcement-autopilot-off`).
+  - Without the client capabilities, the same tools run natively in KAS
+    (`enforcement-native`).
+- **What runs natively even when the capabilities are advertised**
+  (`enforcement-other-tools`):
+  - `list_directory` and `grep_search`, both read-only.
+  - `delete_file`. It reads the file through the client to snapshot it, then deletes it
+    in-process.
+  - MCP tools.
+- **Wire shape of `terminal/create`:** a single shell `command` string, no `args`, `cwd`,
+  and `env` = [`KIRO_SESSION_ID`, `AWS_SDK_UA_APP_ID`]. Run it through a shell, and apply
+  the command policy to the whole string.
+- **Permission comes first.** `session/request_permission` precedes execution for writes,
+  shell, delete, MCP calls and reads outside the workspace. Reads, lists and greps inside
+  the workspace never ask.
+- **Paths arrive un-normalized** (`/ws/../outside.txt`). Resolve before any root check.
+- **Locked:**
+  - WS28-6 advertises all three capabilities and enforces root confinement and the command
+    policy inside the handlers. That is the hard boundary for read, write and shell.
+  - WS28-7 runs the same policy and confinement on every `session/request_permission`
+    before presenting it, and answers a Kleron denial with Kiro's `reject_once` option.
+    That is the only Kleron gate for `delete_file` and MCP.
+  - Native `list_directory` and `grep_search` stay under Kiro's own policy. This is a
+    documented residual: they are read-only. Whether an out-of-root list or grep prompts
+    was not probed; an out-of-root `read_file` does.
+- **Cancel does not clean up terminals.** Kiro sends no `terminal/kill` or
+  `terminal/release` and leaves `terminal/wait_for_exit` pending (fixture `cancel`).
+  Kleron must kill and release every terminal the session owns on cancel, and settle the
+  pending waits.
+
+**5. Config.**
+
+- **Initial values** go in `_meta.kiro` on `session/new`. KAS parses `modelId`, `modeId`,
+  `effortLevel` and `shellType`; a plain `model` key is ignored silently.
+  - Also parsed but not probed: `noReplay`, `replayLimit` and `policyPreset` (from the
+    bundle schema).
+  - Always send `shellType`. It suppresses the `_kiro/terminal/shell_type` probe, and
+    without it Kiro cannot parse commands, so shell prompts lose their "always" options.
+- **`session/set_config_option`** takes `configId` plus a string `value`.
+  - IDs: `model`, `mode`, `autopilot` (`"on"`/`"off"`, not a boolean),
+    `memoryReflection`, `contentCollection`, and per model `effortLevel` and `thinking`.
+  - The response carries the full `configOptions`, and a `config_option_update` follows.
+- **Invalid models are accepted silently** by both `session/new` and
+  `set_config_option`.
+  - The first prompt then fails with `-32000`,
+    `data.errorType: "InvalidModelError"`, plus a `display_error` update
+    (`config-invalid-new`).
+  - Kleron must validate against the advertised options before applying.
+- **Effort is per model.** The model option's `_meta.kiro` carries `hasEffort`,
+  `effortLevels`, `defaultEffortLevel` and `thinkingToggleable`.
+  - None of this account's 9 models has effort.
+  - Setting `effortLevel` on such a model is a silent no-op.
+  - Build effort choices only from `effortLevels`. Model options also carry
+    `rateMultiplier` and `rateUnit: "Credit"` for the picker.
+- **The model list can arrive late.** In one run, `session/new` returned no `model`
+  option, and it appeared in a `config_option_update` on the first prompt. Catalog
+  discovery (WS28-9) must merge `config_option_update`, not only read the
+  `session/new` response.
+- **`autopilot` does not gate tool approvals.**
+  - Per-tool prompts appear either way.
+  - `off` adds a turn-level "Review changes" `session/request_permission` after file
+    edits (`toolCallId: "turn_approval_…"`, options `accept`/`reject`).
+  - WS28-7 maps Kleron's permission modes onto that review step, not onto tool approval.
+
+**9. Privacy: surface read-only, change nothing.**
+
+- **`contentCollection` defaults to `enabled`.** It is a session config option, mirrored
+  in `_kiro/governance/state.features.contentCollection`. KAS reads
+  `KIRO_CONTENT_COLLECTION_ENABLED`.
+  - The name implies Kiro may retain content to improve the service. The wire doesn't
+    show what is retained.
+  - Kleron never sets it or the env var. WS28-2 shows the live value read-only in the Kiro
+    setup/diagnostic hint, pointing to Kiro's own settings.
+- **Remote sessions:** `kiro-cli` hands KAS a remote-sessions endpoint (`app.kiro.dev`),
+  and `initialize` advertises `sessionSources: [local, remote]` and
+  `executionTargets: [local, cloud-sandbox]`.
+  - Every probe session reported `source: "local"` and `executionTarget: local`.
+  - Kleron never requests remote placement, ignores remote entries in
+    `_kiro/sessions/changed`, and does not surface the feature.
+  - Whether local session metadata syncs to `app.kiro.dev` was not observable on the
+    ACP wire.
+
+**10. Minimum version and engine detection.**
+
+- **Minimum version:** `kiro-cli` **2.27.0** (KAS 0.66.22), the only version probed. Read
+  it from `kiro-cli --version` during capability detection, alongside the
+  missing-executable check. Below the minimum, disable the Kiro choice with the remedy
+  "Run `kiro-cli update`".
+- **V3 at `initialize`:** `agentCapabilities._meta.kiro.replayMarking === true`, a
+  non-empty `extensionMethods`, no `agentInfo`, and two `authMethods`.
+- **V2** (`kiro-cli acp` without `--agent-engine=v3`, fixture `engine-v2`): `agentInfo:
+  { name: "Kiro CLI Agent", version: "2.27.0" }`, no `_meta.kiro`, `authMethods: []`,
+  `embeddedContext: false`, `_kiro.dev/*` notifications and `kiro_*` mode IDs.
+- Missing V3 markers fail the session start with "Kiro CLI is too old for ACP V3: run
+  `kiro-cli update`".
+
+### Recorded behavior
+
+**Permissions (3).**
+
+- **Options:** writes, delete and MCP offer `accept` (allow_once), `always-accept`
+  (allow_always), `reject` (reject_once) and `always-reject` (reject_always). Shell offers
+  the same unless Kiro cannot parse the command (`consent.persistableConsent: false`);
+  then it offers only `accept`/`reject`.
+- **`_meta.kiro`:** `toolId`, `consentRound`, and
+  `consent: { capability: fs_write | shell | mcp | …, resource, askType: "implicit",
+  workspaceRoot }`. Shell adds `command`. MCP adds `agentManagesTrust` and
+  `mcpTool.identity`.
+- **Mirror updates:** each request is mirrored by a `session_info_update` with
+  `kind: "pending_interaction"`, and followed by `interaction_resolved`.
+- **Rejection:** a rejected tool ends `failed`, with `rawOutput.message: "The user
+  rejected this tool call."`. The turn continues to `end_turn` (`permission-reject`).
+
+**Replay (4).**
+
+- **Marking:** on `session/load`, every transcript update arrives *before* the load
+  response and carries `_meta.kiro.replay: true`.
+  - That covers user and agent chunks, plus the turn_start, turn_end, turn_completion and
+    context_usage updates.
+  - Replayed agent text comes coalesced, one chunk per message.
+  - Live chunks carry a different key, `_meta.kiro.replayId`. Don't confuse the two.
+- **One live update arrives unmarked:** a `config_option_update` precedes the load
+  response. The response itself also carries `modes` and `configOptions`.
+  - **Rule:** drop updates with `replay === true`. Don't blanket-suppress until load
+    resolves.
+- **Killed turns replay** as `turn_completion` with `status: "aborted"` and `turn_end`
+  with `stopReason: "cancelled"`, including the partial text (`crash-reload`).
+
+**Streaming (6).**
+
+- **`session_info_update` kinds observed:**
+  - `turn_start` and `turn_end` (`stopReason`).
+  - `turn_completion`: `promptTurnSummaries[{ unit: "credit", usage, usedTools }]`,
+    `elapsedTime`, and `status` of success, failed or aborted. Usage is credits only, with
+    no token counts.
+  - `context_usage` (`usagePercentage`), plus an unkinded context breakdown.
+  - `focus_update` (`title`, `status`, `activity`).
+  - `user_message_id_assigned`, `pending_interaction`, `interaction_resolved` and
+    `display_error`.
+- **Title:** the top-level `title` on `session_info_update`. It is first set to the
+  truncated prompt, then to a generated title.
+- **Tool calls:**
+  - `kind` is read, edit, execute, search, delete or other.
+  - Diff content is `{ type: "diff", path: "file:///abs", oldText, newText }`. Note the
+    `file://` URI; `locations` and `rawInput` use plain absolute paths.
+  - Shell content is `{ type: "terminal", terminalId }`, with the final
+    `rawOutput.output` and `exitCode`.
+  - Status is not monotonic: write tools start `in_progress`, drop back to `pending` while
+    awaiting approval, then finish `completed` or `failed`.
+- **Not seen:**
+  - `plan`: KAS 0.66.22 has no emitter. Its todo-style tracking goes through an "Update
+    Session Information" tool.
+  - `agent_thought_chunk`: emitted only for reasoning operations, and no model on this
+    account reasons. The fake agent can script it.
+- **Image prompts work:** the model read "KLERON 42" from a PNG (`image`).
+- **Extra notification:** `_kiro/system/notify { level, message }`, for example "high
+  load".
+
+**MCP (7).**
+
+- **Attach:** `{ type: "http", name, url, headers: [] }` in `mcpServers` works on
+  `session/new` and `session/load`. `_kiro/mcp/status` goes connecting → connected and
+  lists the tools both times (`mcp-new`, `mcp-load`).
+- **`server/discover`:** Kiro sends this nonstandard request to the MCP server before
+  `initialize`. WS28-8 must check that Kleron's endpoint answers it harmlessly.
+- **Permission:** every MCP call needs one (`capability: "mcp"`).
+- **`authType: "oauth"`** is reported even for an unauthenticated server.
+- **Global config:** the probe account has no global `mcp.json` and no powers, so
+  global loading wasn't observed. Built-in global steering docs do load in every process.
+
+**Isolation and lifecycle (8).**
+
+- **Concurrency:** two concurrent processes in different cwds each saw only their own
+  session and cwd. KAS rejects a second in-flight prompt for one session (from the
+  bundle; not probed).
+- **Cancel:** `session/cancel` settles the prompt within about 6 ms with `cancelled`, and
+  the session stays usable.
+- **SIGKILL:** emits nothing, and the pending prompt never settles. Kleron must settle the
+  turn on child exit. `session/load` in a fresh process recovers the session.
+- **Stopping:** stdin EOF often doesn't exit the child within 3 s. Stop by closing stdin,
+  sending SIGTERM after a grace period, then SIGKILL.
+- **Cold start:** `initialize` takes 0.4–0.8 s, and `session/new` another 0.2–0.45 s.
+- **Memory:** an idle process tree uses about **465 MB RSS** (`kiro-cli` 60 MB,
+  `kiro-cli-chat` 92 MB, KAS node 313 MB). That makes the idle reap
+  (`kiro.idleTimeoutMinutes`) important. Revisit pooling if users keep many Kiro chats.
+
+**SDK note for WS28-4.** The SDK's `client()` app keeps `_meta.kiro` intact on
+`session/update` and on `session/request_permission`. It answers unregistered
+agent-to-client requests (such as `_kiro/terminal/shell_type`) with a JSON-RPC error.
+Kiro's `_kiro/*` notifications are delivered only to a handler registered with
+`onNotification(method, parser, …)`; in the harness, unregistered ones were dropped without
+errors.
 
 ## Card cuts
 
