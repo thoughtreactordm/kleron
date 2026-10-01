@@ -245,6 +245,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.viewMode': 'board',
   'kanban.sidePanelWidth': 380,
 
+  // Prose panel
+  'prose.rails.navigator': true,
+  'prose.rails.toc': true,
+
   // Project Management — Wiki
   'wiki.enabled': true,
   'wiki.autoCreateVault': false,

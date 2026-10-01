@@ -69,7 +69,7 @@ import { ref, computed, provide, onMounted } from 'vue'
 import type { ComputedRef } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAppStore } from '@renderer/stores/app'
-import { useMarkdownStore } from '@renderer/stores/markdown'
+import { useProseStore } from '@renderer/stores/prose'
 import { useCodeStore } from '@renderer/stores/code'
 import { useInsightsStore } from '@renderer/stores/insights'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -81,7 +81,7 @@ import FileTreeRoot from './FileTreeRoot.vue'
 import InsightsPopover from './InsightsPopover.vue'
 
 const store = useAppStore()
-const markdownStore = useMarkdownStore()
+const proseStore = useProseStore()
 const codeStore = useCodeStore()
 const insightsStore = useInsightsStore()
 const settingsStore = useSettingsStore()
@@ -100,7 +100,7 @@ const hideIgnoredFiles = computed({
 // it's provided once here rather than per root (WS19-11). Ditto onFileClick and
 // the insights view. Only expandedPaths / refreshDir are per-root (FileTreeRoot).
 const activeFilePath: ComputedRef<string | null> = computed(
-  () => codeStore.activeTab?.filepath ?? markdownStore.activeTab?.filepath ?? null
+  () => codeStore.activeTab?.filepath ?? proseStore.activeTab?.filepath ?? null
 )
 provide('activeFilePath', activeFilePath)
 

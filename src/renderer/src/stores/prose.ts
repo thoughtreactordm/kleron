@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import type { MarkdownDoc } from '../types'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
-export const useMarkdownStore = defineStore('markdown', () => {
+export const useProseStore = defineStore('prose', () => {
   const tabs = ref<MarkdownDoc[]>([])
   const activeTabId = ref<string | null>(null)
 

@@ -328,7 +328,6 @@ async function handlePopoutDispatch(payload: PopoutDispatch): Promise<void> {
     if (!agent) return
     await kickoff({
       agent,
-      source: 'chat',
       prompt: payload.prompt,
       effort: chatStore.effectiveEffortFor(chatStore.currentConversationId),
       fafo: chatStore.fafoMode
@@ -994,7 +993,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
       ['agents.toggle', 'agents'],
       ['git.toggle', 'git'],
       ['history.toggle', 'history'],
-      ['markdown.toggle', 'markdown'],
+      ['prose.toggle', 'prose'],
       ['editor.toggle', 'editor'],
       ['preview.toggle', 'preview'],
       ['insights.toggle', 'insights']

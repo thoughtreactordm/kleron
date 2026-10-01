@@ -1554,6 +1554,27 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 1200
   },
 
+  // ── Prose panel ───────────────────────────────────────────────────────────
+  {
+    key: 'prose.rails.navigator',
+    label: 'Show Navigator',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Show the navigator rail (pinned folders, recent and loose docs) beside the Prose editor',
+    group: 'prose',
+    tier: { min: 'lite' }
+  },
+  {
+    key: 'prose.rails.toc',
+    label: 'Show Table of Contents',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show the table-of-contents rail beside the Prose editor',
+    group: 'prose',
+    tier: { min: 'lite' }
+  },
+
   // ── Project Management — Wiki ─────────────────────────────────────────────
   {
     key: 'wiki.enabled',

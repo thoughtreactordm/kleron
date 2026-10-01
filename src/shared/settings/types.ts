@@ -500,6 +500,12 @@ export interface SettingsSchema {
   /** Persisted pixel width of the right-docked card detail side panel */
   'kanban.sidePanelWidth': number
 
+  // Prose panel (WS27)
+  /** Show the Prose navigator rail (left column) */
+  'prose.rails.navigator': boolean
+  /** Show the Prose table-of-contents rail (right column) */
+  'prose.rails.toc': boolean
+
   // Project Management — Wiki (.kleron/wiki/ vault)
   /** Enable the wiki vault and its `kleron_wiki_*` agent tools */
   'wiki.enabled': boolean

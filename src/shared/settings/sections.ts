@@ -187,6 +187,14 @@ export const SETTINGS_SECTIONS = [
     keywords: 'lsp intellisense autocomplete completions'
   },
   {
+    id: 'prose',
+    label: 'Prose',
+    icon: 'i-lucide-feather',
+    category: 'Workspace',
+    description: 'The Prose panel for writing markdown docs: its navigator and contents rails.',
+    keywords: 'markdown writing docs notes navigator toc'
+  },
+  {
     id: 'terminal',
     label: 'Terminal',
     icon: 'i-lucide-terminal',

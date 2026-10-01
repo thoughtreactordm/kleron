@@ -1,5 +1,5 @@
 import { useAppStore } from '../stores/app'
-import { useMarkdownStore } from '../stores/markdown'
+import { useProseStore } from '../stores/prose'
 import type { MarkdownDoc } from '../types'
 
 function extractTitle(content: string): string | null {
@@ -25,16 +25,16 @@ function generateFilename(content: string): string {
   return `doc-${Date.now()}.md`
 }
 
-export function useMarkdownFiles(): {
+export function useProseFiles(): {
   saveDoc: (tabId?: string) => Promise<void>
   saveAllDirty: () => Promise<void>
   openDoc: (filepath: string) => Promise<void>
 } {
   const appStore = useAppStore()
-  const markdownStore = useMarkdownStore()
+  const proseStore = useProseStore()
 
   async function saveDoc(tabId?: string): Promise<void> {
-    const tab = tabId ? markdownStore.getTab(tabId) : markdownStore.activeTab
+    const tab = tabId ? proseStore.getTab(tabId) : proseStore.activeTab
     if (!tab) return
 
     const project = appStore.currentProject
@@ -57,18 +57,18 @@ export function useMarkdownFiles(): {
     const title = extractTitle(tab.content) ?? filename.replace(/\.md$/, '')
 
     await window.api.fsWriteFile(filepath, tab.content)
-    markdownStore.markSaved(tab.id, filename, filepath, title)
+    proseStore.markSaved(tab.id, filename, filepath, title)
   }
 
   async function saveAllDirty(): Promise<void> {
-    const dirtyTabs = markdownStore.tabs.filter((t) => t.isDirty)
+    const dirtyTabs = proseStore.tabs.filter((t) => t.isDirty)
     await Promise.all(dirtyTabs.map((t) => saveDoc(t.id)))
   }
 
   async function openDoc(filepath: string): Promise<void> {
-    const existing = markdownStore.findByPath(filepath)
+    const existing = proseStore.findByPath(filepath)
     if (existing) {
-      markdownStore.setActive(existing.id)
+      proseStore.setActive(existing.id)
       return
     }
 
@@ -85,7 +85,7 @@ export function useMarkdownFiles(): {
       isDirty: false,
       content
     }
-    markdownStore.openTab(doc)
+    proseStore.openTab(doc)
   }
 
   return { saveDoc, saveAllDirty, openDoc }

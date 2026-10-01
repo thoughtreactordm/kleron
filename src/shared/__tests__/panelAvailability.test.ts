@@ -35,7 +35,7 @@ describe('isPanelAvailable', () => {
 
   it('never gates always-available panels or ids without metadata', () => {
     const allOff = (): boolean => false
-    for (const id of ['chat', 'explorer', 'markdown', 'settings', 'timer-abc']) {
+    for (const id of ['chat', 'explorer', 'prose', 'settings', 'timer-abc']) {
       expect(isPanelAvailable(id, allOff), id).toBe(true)
     }
   })

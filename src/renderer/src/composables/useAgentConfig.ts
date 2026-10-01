@@ -35,21 +35,17 @@ const CURSOR_AGENT_BASE = {
   cliCommand: 'agent',
   icon: 'simple-icons:cursor',
   brand: 'cursor' as const,
-  promptMode: 'inline-prompt' as const,
   shell: AGENT_SHELL,
   headlessFlags: '-p --force --trust --output-format stream-json',
   supportsResume: true,
   supportsEffort: false,
-  supportsVision: false,
-  specFilePromptTemplate:
-    'Read and implement the full specification in this file. Treat it as the single source of truth: {path}'
+  supportsVision: false
 }
 
 const CLAUDE_BASE = {
   icon: 'simple-icons:claude',
   brand: 'claude' as const,
   cliCommand: 'claude',
-  promptMode: 'inline-prompt' as const,
   shell: AGENT_SHELL,
   headlessFlags: CLAUDE_HEADLESS,
   supportsRemoteControl: true,
@@ -164,7 +160,6 @@ const PHASE1_AGENTS: AgentConfig[] = [
     icon: 'simple-icons:openai',
     brand: 'openai' as const,
     cliCommand: CODEX_CMD,
-    promptMode: 'inline-prompt' as const,
     shell: AGENT_SHELL,
     // --dangerously-bypass-approvals-and-sandbox (not --full-auto): codex's
     // workspace-write sandbox blocks the MCP client's localhost HTTP calls

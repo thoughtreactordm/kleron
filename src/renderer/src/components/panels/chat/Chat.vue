@@ -572,8 +572,8 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
-import { useMarkdownStore } from '@renderer/stores/markdown'
-import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
+import { useProseStore } from '@renderer/stores/prose'
+import { useProsePanel } from '@renderer/composables/useProsePanel'
 import { useLayoutStore, workspaceMode } from '@renderer/stores/layout'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
@@ -1172,8 +1172,8 @@ async function rejectPlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Pro
 }
 
 async function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
-  const markdownStore = useMarkdownStore()
-  const { ensureVisible } = useMarkdownPanel()
+  const proseStore = useProseStore()
+  const { ensureVisible } = useProsePanel()
 
   let content = part.content
   const filePath = part.filePath ?? ''
@@ -1188,7 +1188,7 @@ async function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' 
     }
   }
 
-  markdownStore.openTab({
+  proseStore.openTab({
     id: crypto.randomUUID(),
     filename,
     filepath: filePath,
@@ -1734,7 +1734,6 @@ async function dispatchQueued(
     } else {
       await kickoff({
         agent,
-        source: 'chat',
         prompt: queued.agentPrompt,
         effort: normalizedEffort,
         fafo: composerFafo.value,

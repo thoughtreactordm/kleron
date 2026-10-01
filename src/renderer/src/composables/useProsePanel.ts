@@ -1,33 +1,33 @@
-import { useMarkdownFiles } from './useMarkdownFiles'
+import { useProseFiles } from './useProseFiles'
 import { dockviewApi, resolvePosition } from '@renderer/stores/layout'
 
-export function useMarkdownPanel(): {
-  openMarkdown: (filePath: string) => Promise<void>
+export function useProsePanel(): {
+  openProse: (filePath: string) => Promise<void>
   ensureVisible: () => void
 } {
-  const { openDoc } = useMarkdownFiles()
+  const { openDoc } = useProseFiles()
 
   function ensureVisible(): void {
     const api = dockviewApi.value
     if (!api) return
-    const panel = api.getPanel('markdown')
+    const panel = api.getPanel('prose')
     if (panel) {
       panel.api.setActive()
     } else {
       api.addPanel({
-        id: 'markdown',
-        component: 'markdownPanel',
-        title: 'Markdown',
+        id: 'prose',
+        component: 'prosePanel',
+        title: 'Prose',
         tabComponent: 'panelTab',
         position: resolvePosition(api, 'right')
       })
     }
   }
 
-  async function openMarkdown(filePath: string): Promise<void> {
+  async function openProse(filePath: string): Promise<void> {
     await openDoc(filePath)
     ensureVisible()
   }
 
-  return { openMarkdown, ensureVisible }
+  return { openProse, ensureVisible }
 }

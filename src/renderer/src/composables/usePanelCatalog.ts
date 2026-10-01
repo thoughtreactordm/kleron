@@ -58,7 +58,7 @@ const ENTRY_SHORTCUTS: Record<string, ShortcutAction> = {
   agents: 'agents.toggle',
   git: 'git.toggle',
   history: 'history.toggle',
-  markdown: 'markdown.toggle',
+  prose: 'prose.toggle',
   preview: 'preview.toggle',
   insights: 'insights.toggle',
   settings: 'settings.toggle'

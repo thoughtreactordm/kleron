@@ -17,6 +17,7 @@
 
 import type { SerializedDockview } from 'dockview-core'
 import type { WorkspaceMode } from '@shared/panels'
+import { renameLegacyPanels } from '@shared/panelId'
 
 export const LAYOUT_SNAPSHOT_PREFIX = 'layout-state-v3'
 export const LAYOUT_MODE_KEY = 'layout-mode-v1'
@@ -108,7 +109,8 @@ export function writeSnapshot(
 
 export function parseSnapshot(raw: string): SerializedDockview | null {
   try {
-    return JSON.parse(raw) as SerializedDockview
+    // A snapshot saved before a panel rename restores under the new id.
+    return renameLegacyPanels(JSON.parse(raw) as SerializedDockview)
   } catch {
     return null
   }

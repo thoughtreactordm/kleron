@@ -76,3 +76,47 @@ export function widgetPanelId(widgetId: string): string {
 export function isWidgetPanelId(id: string): boolean {
   return parsePanelId(id).kind === 'widget'
 }
+
+/**
+ * Panel ids retired by a rename, mapped to their successor (WS27: Markdown →
+ * Prose). Saved layouts, custom presets and shortcut overrides written before
+ * the rename still name the old id; they are rewritten on read, not discarded.
+ */
+export const RENAMED_PANELS: Record<string, { id: string; component: string; title: string }> = {
+  markdown: { id: 'prose', component: 'prosePanel', title: 'Prose' }
+}
+
+/**
+ * A copy of a serialized dockview layout with every renamed panel moved to its
+ * new id, component and title. Group ids, view lists, active views and tab
+ * groups all reference panels by id, so every exact-match string is rewritten;
+ * `params` is left alone because it is panel payload, not layout. Returns the
+ * input itself when nothing was renamed.
+ */
+export function renameLegacyPanels<T>(state: T): T {
+  let changed = false
+  const walk = (value: unknown, key?: string): unknown => {
+    if (typeof value === 'string') {
+      const renamed = RENAMED_PANELS[value]
+      if (!renamed) return value
+      changed = true
+      return renamed.id
+    }
+    if (Array.isArray(value)) return value.map((v) => walk(v))
+    if (!value || typeof value !== 'object' || key === 'params') return value
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) {
+      const renamed = RENAMED_PANELS[k]
+      if (renamed && key === 'panels') {
+        changed = true
+        const panel = walk(v) as Record<string, unknown>
+        out[renamed.id] = { ...panel, contentComponent: renamed.component, title: renamed.title }
+      } else {
+        out[k] = walk(v, k)
+      }
+    }
+    return out
+  }
+  const result = walk(state) as T
+  return changed ? result : state
+}

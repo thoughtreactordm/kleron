@@ -1,4 +1,4 @@
-import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
+import { useProsePanel } from '@renderer/composables/useProsePanel'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { useMediaPanel, isMediaPath } from '@renderer/composables/useMediaPanel'
@@ -10,7 +10,7 @@ import { parseArtifactPath } from '@shared/artifacts'
  * media routing added WS9-3; artifact routing added WS14-10):
  * - inside `.kleron/artifacts/`  → ArtifactPanel (rendered, not raw source)
  * - .md inside `.kleron/`        → WikiPanel (browser-style reader/editor)
- * - .md elsewhere                → MarkdownPanel (TipTap rich editor — unchanged)
+ * - .md elsewhere                → ProsePanel (TipTap rich editor)
  * - image / audio / video        → MediaPanel (display + native playback)
  * - any other file               → EditorPanel (transient or pinned tab)
  */
@@ -41,7 +41,7 @@ function isKleronMarkdown(filepath: string): boolean {
 export function useFileOpen(): {
   openFile: (filepath: string, options?: OpenFileOptions) => Promise<void>
 } {
-  const { openMarkdown } = useMarkdownPanel()
+  const { openProse } = useProsePanel()
   const { openWiki } = useWikiPanel()
   const { openMedia } = useMediaPanel()
   const { openArtifact } = useArtifactPanel()
@@ -65,7 +65,7 @@ export function useFileOpen(): {
       if (isKleronMarkdown(filepath)) {
         openWiki(filepath)
       } else {
-        await openMarkdown(filepath)
+        await openProse(filepath)
       }
       return
     }
