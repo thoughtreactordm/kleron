@@ -20,8 +20,18 @@
         </template>
 
         <template #toc>
+          <!-- Source mode has no heading elements, so its headings come from the text -->
           <DocToc
-            v-if="tocTarget"
+            v-if="sourceToc"
+            class="flex-1 min-h-0"
+            :container="null"
+            :headings="sourceToc.headings"
+            :active="sourceToc.active"
+            :rebuild-key="0"
+            @navigate="goToSourceHeading"
+          />
+          <DocToc
+            v-else-if="tocTarget"
             class="flex-1 min-h-0"
             :container="tocTarget.container"
             :scroll-root="tocTarget.scrollRoot"
@@ -134,6 +144,7 @@
                   class="rounded-none shrink-0"
                 />
                 <MarkdownEditor
+                  :ref="(el) => setSourceEditor(tab.id, el)"
                   class="flex-1 min-h-0"
                   :model-value="tab.content"
                   @update:model-value="(v: string) => proseStore.updateContent(tab.id, v)"
@@ -236,6 +247,7 @@
 <script setup lang="ts">
 import type { SplitterItem } from '@nuxt/ui'
 import type { Editor } from '@tiptap/core'
+import { EditorView } from '@codemirror/view'
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import ProseToolbar from './prose/ProseToolbar.vue'
 import ProseNavigator from './prose/ProseNavigator.vue'
@@ -246,6 +258,7 @@ import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { notifyError } from '@renderer/utils/notifyError'
 import { PROSE_MARKDOWN_OPTIONS } from '@renderer/utils/proseFidelity'
+import { markdownHeadings } from '@renderer/utils/markdownHeadings'
 import { useEditorMenuItems } from '@renderer/composables/useEditorMenuItems'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
@@ -412,6 +425,80 @@ const tocTarget = computed(() => {
   const container = editor.view.dom as HTMLElement
   return { container, scrollRoot: container.parentElement }
 })
+
+// ── Contents rail in source mode ────────────────────────────────────────────
+// Headings are parsed from the text; scroll-spy and navigation go through the
+// tab's CodeMirror view.
+
+interface SourceEditor {
+  getEditor: () => EditorView | null
+}
+// Plain map, like `editorsByTab`; `sourceEditorsKey` is what reactivity sees.
+const sourceEditors = new Map<string, SourceEditor>()
+const sourceEditorsKey = ref(0)
+
+function setSourceEditor(tabId: string, el: unknown): void {
+  const next = (el as SourceEditor | null) ?? undefined
+  if (sourceEditors.get(tabId) === next) return
+  if (next) sourceEditors.set(tabId, next)
+  else sourceEditors.delete(tabId)
+  sourceEditorsKey.value++
+}
+
+function activeSourceView(): EditorView | null {
+  void sourceEditorsKey.value
+  const tab = proseStore.activeTab
+  if (!tab || tab.mode !== 'source') return null
+  return sourceEditors.get(tab.id)?.getEditor() ?? null
+}
+
+/** 1-based line at the top of the reading band in the active source editor. */
+const sourceProbeLine = ref(1)
+
+watch(
+  [() => proseStore.activeTabId, () => proseStore.activeTab?.mode, sourceEditorsKey],
+  (_value, _old, onCleanup) => {
+    const view = activeSourceView()
+    if (!view) return
+    const scroller = view.scrollDOM
+    // The top quarter counts as "current", like the WYSIWYG scroll-spy's band.
+    const update = (): void => {
+      if (scroller.scrollTop <= 0) {
+        sourceProbeLine.value = 1
+        return
+      }
+      const block = view.lineBlockAtHeight(scroller.scrollTop + scroller.clientHeight * 0.25)
+      sourceProbeLine.value = view.state.doc.lineAt(block.from).number
+    }
+    update()
+    scroller.addEventListener('scroll', update, { passive: true })
+    onCleanup(() => scroller.removeEventListener('scroll', update))
+  },
+  { immediate: true, flush: 'post' }
+)
+
+const sourceToc = computed(() => {
+  const tab = proseStore.activeTab
+  if (!tab || tab.mode !== 'source') return null
+  const headings = markdownHeadings(tab.content)
+  let active = -1
+  headings.forEach((h, i) => {
+    if (h.line <= sourceProbeLine.value) active = i
+  })
+  return { headings, active }
+})
+
+function goToSourceHeading(index: number): void {
+  const view = activeSourceView()
+  const heading = sourceToc.value?.headings[index]
+  if (!view || !heading) return
+  const pos = view.state.doc.line(Math.min(heading.line, view.state.doc.lines)).from
+  view.dispatch({
+    selection: { anchor: pos },
+    effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: 8 })
+  })
+  view.focus()
+}
 
 /**
  * Register TipTap selection and TOC listeners on the editor instance.

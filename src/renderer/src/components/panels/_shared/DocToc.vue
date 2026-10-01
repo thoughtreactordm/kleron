@@ -5,11 +5,11 @@
   >
     <p class="type-supporting text-dimmed uppercase tracking-wide mb-2 px-2">On this page</p>
     <ul
-      v-if="headings.length > 0"
+      v-if="shown.length > 0"
       class="flex flex-col gap-0.5"
     >
       <li
-        v-for="(h, i) in headings"
+        v-for="(h, i) in shown"
         :key="h.id"
       >
         <UTooltip
@@ -20,7 +20,7 @@
             type="button"
             class="block w-full text-left truncate rounded px-2 py-1 type-supporting transition-colors hover:bg-elevated"
             :class="[
-              i === activeIndex ? 'text-primary font-medium bg-elevated/60' : 'text-muted',
+              i === shownActive ? 'text-primary font-medium bg-elevated/60' : 'text-muted',
               INDENT[h.depth] ?? INDENT[INDENT.length - 1]
             ]"
             @click="scrollTo(i)"
@@ -40,7 +40,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch, nextTick } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, nextTick } from 'vue'
 
 interface TocHeading {
   id: string
@@ -53,6 +53,14 @@ const props = withDefaults(
   defineProps<{
     /** The rendered-content container to scan for headings. */
     container: HTMLElement | null
+    /**
+     * Headings supplied by the parent instead of scanned from `container` —
+     * for views with no heading elements, like a source editor. The parent
+     * then owns scroll-spy (`active`) and scrolling (`navigate`).
+     */
+    headings?: { text: string; level: number }[] | null
+    /** Index into `headings` of the current one, when `headings` is given. */
+    active?: number
     /** The scrolling ancestor to scroll-spy against; defaults to `container`. */
     scrollRoot?: HTMLElement | null
     /** Bumped by the parent whenever content/theme re-renders, to rebuild. */
@@ -62,12 +70,23 @@ const props = withDefaults(
     /** IntersectionObserver root margin — the band that counts as "current". */
     rootMargin?: string
   }>(),
-  { scrollRoot: null, levels: () => [1, 2, 3], rootMargin: '0px 0px -70% 0px' }
+  {
+    scrollRoot: null,
+    headings: null,
+    active: -1,
+    levels: () => [1, 2, 3],
+    rootMargin: '0px 0px -70% 0px'
+  }
 )
+
+const emit = defineEmits<{
+  /** A supplied heading was clicked; the index is into the `headings` prop. */
+  navigate: [index: number]
+}>()
 
 const INDENT = ['', 'pl-4', 'pl-6', 'pl-8']
 
-const headings = ref<TocHeading[]>([])
+const scanned = ref<TocHeading[]>([])
 const activeIndex = ref(-1)
 
 // Heading elements are tracked here rather than tagged with ids: the container
@@ -87,14 +106,14 @@ function rebuild(): void {
   const root = props.container
   if (!root) {
     elements = []
-    headings.value = []
+    scanned.value = []
     return
   }
 
   const top = Math.min(...props.levels)
   const selector = props.levels.map((l) => `h${l}`).join(', ')
   elements = Array.from(root.querySelectorAll<HTMLElement>(selector))
-  headings.value = elements.map((el, i) => {
+  scanned.value = elements.map((el, i) => {
     const text = el.textContent?.trim() ?? ''
     return { id: `${i}:${text}`, text, depth: Number(el.tagName.slice(1)) - top }
   })
@@ -120,7 +139,36 @@ function rebuild(): void {
   for (const el of elements) observer.observe(el)
 }
 
+// Supplied headings are filtered to `levels` for display, so keep each one's
+// index into the prop for `navigate` and for mapping `active`.
+const supplied = computed(() => {
+  if (!props.headings) return null
+  const top = Math.min(...props.levels)
+  return props.headings.flatMap((h, index) =>
+    props.levels.includes(h.level)
+      ? [{ id: `${index}:${h.text}`, text: h.text, depth: h.level - top, index }]
+      : []
+  )
+})
+
+const shown = computed<TocHeading[]>(() => supplied.value ?? scanned.value)
+
+const shownActive = computed(() => {
+  if (!supplied.value) return activeIndex.value
+  // The last listed heading at or before the parent's current one.
+  let found = supplied.value.length > 0 ? 0 : -1
+  supplied.value.forEach((h, i) => {
+    if (h.index <= props.active) found = i
+  })
+  return found
+})
+
 function scrollTo(index: number): void {
+  if (supplied.value) {
+    const h = supplied.value[index]
+    if (h) emit('navigate', h.index)
+    return
+  }
   const el = elements[index]
   if (!el?.isConnected) return
   el.scrollIntoView({ behavior: 'smooth', block: 'start' })
