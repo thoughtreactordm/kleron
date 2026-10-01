@@ -37,6 +37,7 @@
     "palettes": "node scripts/make-palettes.mjs"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "^1.6.0",
     "@biomejs/js-api": "^4.0.0",
     "@biomejs/wasm-nodejs": "^2.4.13",
     "@biomejs/wasm-web": "^2.4.13",

@@ -1,0 +1,4 @@
+{"dir":"client","t":3,"msg":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"kleron-probe","version":"0.0.0"}}}}
+{"dir":"stderr","t":314,"line":"error: You are not logged in, please log in with kiro-cli login"}
+{"dir":"note","t":316,"event":"exit","code":1,"signal":null}
+{"dir":"note","t":180103,"event":"driver-error","message":"initialize timed out after 180000ms"}
