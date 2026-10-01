@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYVBGE4ZMM9GWAWFHEYBA6
 title: 'Prose open routing: loose tabs, Save to…, prose.openIn'
-status: todo
+status: in-review
 priority: medium
 labels:
   - renderer
@@ -13,9 +13,9 @@ workstreamId: WS27-8
 dependsOn:
   - 01M3VYTQZVQD95J9J2B5E3S5Q0
 effort: medium
-order: 53
+order: 5
 created: '2026-10-01T14:45:44.075Z'
-updated: '2026-10-01T14:45:44.075Z'
+updated: '2026-10-01T19:32:28.041Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Decide where markdown opens, and give chat plans a home. Spec: [[spec-prose-panel]] (D13, D14).
 

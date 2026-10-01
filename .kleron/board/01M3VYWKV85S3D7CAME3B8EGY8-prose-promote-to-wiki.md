@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYWKV85S3D7CAME3B8EGY8
 title: 'Prose: Promote to Wiki'
-status: todo
+status: in-review
 priority: low
 labels:
   - renderer
@@ -12,9 +12,9 @@ workstreamId: WS27-15
 dependsOn:
   - 01M3VYVP3EVG566RQQHH596WZK
 effort: medium
-order: 60
+order: 1
 created: '2026-10-01T14:46:25.381Z'
-updated: '2026-10-01T14:46:25.381Z'
+updated: '2026-10-01T20:59:45.991Z'
 ---
 **Agent:** _tbd_ (effort: medium) · A bridge from free-form writing into the project wiki. Spec: [[spec-prose-panel]] (D7, Promote to Wiki).
 

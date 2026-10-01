@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYV4YZ6QYVPKF2EZP60HND
 title: Prose search across pins
-status: todo
+status: in-review
 priority: medium
 labels:
   - renderer
@@ -13,9 +13,9 @@ workstreamId: WS27-7
 dependsOn:
   - 01M3VYTQZVQD95J9J2B5E3S5Q0
 effort: medium
-order: 52
+order: 1
 created: '2026-10-01T14:45:37.372Z'
-updated: '2026-10-01T14:45:37.372Z'
+updated: '2026-10-01T18:57:39.760Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Full-text search scoped to pinned folders. Spec: [[spec-prose-panel]] (D11).
 

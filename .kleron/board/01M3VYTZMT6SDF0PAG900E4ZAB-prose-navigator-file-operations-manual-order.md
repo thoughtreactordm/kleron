@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYTZMT6SDF0PAG900E4ZAB
 title: Prose navigator file operations + manual order
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - renderer
@@ -12,9 +12,9 @@ workstreamId: WS27-6
 dependsOn:
   - 01M3VYTQZVQD95J9J2B5E3S5Q0
 effort: high
-order: 3
+order: 0
 created: '2026-10-01T14:45:31.926Z'
-updated: '2026-10-01T17:51:38.875Z'
+updated: '2026-10-01T18:46:01.516Z'
 ---
 **Agent:** _tbd_ (effort: high) · Create, rename, move, reorder and delete docs and folders from the navigator. Spec: [[spec-prose-panel]] (D8, D12).
 

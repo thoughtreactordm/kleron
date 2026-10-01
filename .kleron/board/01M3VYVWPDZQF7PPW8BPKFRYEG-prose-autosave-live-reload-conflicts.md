@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYVWPDZQF7PPW8BPKFRYEG
 title: Prose autosave + live reload + conflicts
-status: todo
+status: in-review
 priority: high
 labels:
   - renderer
@@ -13,9 +13,9 @@ workstreamId: WS27-11
 dependsOn:
   - 01M3VYTGXBBEF3QAXKNBVPSPND
 effort: high
-order: 56
+order: 1
 created: '2026-10-01T14:46:01.673Z'
-updated: '2026-10-01T14:46:01.673Z'
+updated: '2026-10-01T20:12:40.358Z'
 ---
 **Agent:** _tbd_ (effort: high) · Notion-style saving that coexists with agents editing the same files. Spec: [[spec-prose-panel]] (D5, D15, Live reload and conflicts).
 

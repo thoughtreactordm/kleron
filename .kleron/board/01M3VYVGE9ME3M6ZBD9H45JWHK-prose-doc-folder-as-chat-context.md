@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYVGE9ME3M6ZBD9H45JWHK
 title: Prose doc/folder as chat context
-status: todo
+status: in-review
 priority: low
 labels:
   - renderer
@@ -13,9 +13,9 @@ workstreamId: WS27-9
 dependsOn:
   - 01M3VYTQZVQD95J9J2B5E3S5Q0
 effort: medium
-order: 54
+order: 1
 created: '2026-10-01T14:45:49.126Z'
-updated: '2026-10-01T14:45:49.126Z'
+updated: '2026-10-01T19:40:14.393Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Let agents work on a whole writing project. Spec: [[spec-prose-panel]] (D15).
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYW7FP93EJR36CDVM36S84
 title: Prose paste/drop images to assets/
-status: todo
+status: in-review
 priority: medium
 labels:
   - renderer
@@ -13,9 +13,9 @@ workstreamId: WS27-13
 dependsOn:
   - 01M3VYTGXBBEF3QAXKNBVPSPND
 effort: medium
-order: 58
+order: 1
 created: '2026-10-01T14:46:12.723Z'
-updated: '2026-10-01T14:46:12.723Z'
+updated: '2026-10-01T20:28:17.326Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Images in writing projects without manual file wrangling. Spec: [[spec-prose-panel]] (D16).
 

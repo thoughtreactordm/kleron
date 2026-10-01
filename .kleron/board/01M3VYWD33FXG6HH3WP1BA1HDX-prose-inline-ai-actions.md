@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYWD33FXG6HH3WP1BA1HDX
 title: Prose inline AI actions
-status: todo
+status: in-review
 priority: medium
 labels:
   - renderer
@@ -13,9 +13,9 @@ workstreamId: WS27-14
 dependsOn:
   - 01M3VYTGXBBEF3QAXKNBVPSPND
 effort: high
-order: 59
+order: 0
 created: '2026-10-01T14:46:18.464Z'
-updated: '2026-10-01T14:46:18.464Z'
+updated: '2026-10-01T20:49:32.005Z'
 ---
 **Agent:** _tbd_ (effort: high) · Rewrite, Expand, Summarize and Continue, routed through the delegator. Spec: [[spec-prose-panel]] (D15, Inline AI actions).
 

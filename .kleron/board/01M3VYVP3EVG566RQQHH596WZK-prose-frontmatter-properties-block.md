@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYVP3EVG566RQQHH596WZK
 title: Prose frontmatter properties block
-status: todo
+status: in-review
 priority: medium
 labels:
   - renderer
@@ -12,9 +12,9 @@ workstreamId: WS27-10
 dependsOn:
   - 01M3VYTGXBBEF3QAXKNBVPSPND
 effort: medium
-order: 55
+order: 0
 created: '2026-10-01T14:45:54.923Z'
-updated: '2026-10-01T14:45:54.923Z'
+updated: '2026-10-01T20:03:42.962Z'
 ---
 **Agent:** _tbd_ (effort: medium) · An editable Obsidian/Notion-style properties header. Spec: [[spec-prose-panel]] (D6).
 

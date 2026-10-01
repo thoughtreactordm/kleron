@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYW23VWX4GK06E34MNC631
 title: Prose block drag handles + turn-into
-status: todo
+status: in-review
 priority: medium
 labels:
   - renderer
@@ -13,9 +13,9 @@ workstreamId: WS27-12
 dependsOn:
   - 01M3VYTGXBBEF3QAXKNBVPSPND
 effort: medium
-order: 57
+order: 0
 created: '2026-10-01T14:46:07.224Z'
-updated: '2026-10-01T14:46:07.224Z'
+updated: '2026-10-01T20:20:02.927Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Notion-like block manipulation. Spec: [[spec-prose-panel]] (D16).
 
