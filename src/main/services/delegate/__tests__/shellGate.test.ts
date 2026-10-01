@@ -248,7 +248,10 @@ describe('the generated hook script', () => {
       `${shellHookCommand(process.execPath, scriptPath, 'before-shell-hook')} <<'CURSOR_HOOK_EOF'\n` +
       `${JSON.stringify(payload)}\n` +
       `CURSOR_HOOK_EOF`
-    const env = { ...process.env, [SHELL_GATE_URL_ENV]: `${url}/before-shell-hook` }
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      [SHELL_GATE_URL_ENV]: `${url}/before-shell-hook`
+    }
     delete env.ELECTRON_RUN_AS_NODE
     const out = await new Promise<string>((resolve, reject) => {
       const child = spawn(command, { shell: true, env })
