@@ -8,6 +8,7 @@
 //   - openai                     → CodexExecSession           (re-spawn-per-turn `codex exec resume`)
 //   - cursor                     → CursorExecSession          (re-spawn-per-turn `agent --resume`)
 //   - antigravity                → AntigravitySession         (Cascade RPC to the Antigravity language server)
+//   - kiro                       → KiroAcpSession             (one `kiro-cli acp` process per conversation)
 //   - ollama/openrouter/kimi/vercel-gateway → HttpAgenticSession (in-process HTTP-agentic runtime)
 //
 // The brand for a conversation is recorded at start() and consulted for every
@@ -23,6 +24,7 @@ import { codexExecSession } from '../adapters/codex/session'
 import { cursorExecSession } from '../adapters/cursor/session'
 import { httpAgenticSession } from '../adapters/http-agentic/session'
 import { antigravitySession } from '../adapters/antigravity/session'
+import { kiroAcpSession } from '../adapters/kiro/session'
 import type { AgentBrand } from '../../shared/adapters/types'
 import { isHttpAgenticBrand } from '../../shared/adapters'
 import type { AgentImageBlock } from '@shared/agentImages'
@@ -87,9 +89,7 @@ export class AgentSessionService {
     if (brand === 'cursor') return cursorExecSession
     if (brand === 'antigravity') return antigravitySession
     if (isHttpAgenticBrand(brand)) return httpAgenticSession
-    // Kiro's ACP transport lands in WS28-4; until then it must not fall
-    // through to Claude's stream-json session.
-    if (brand === 'kiro') throw new Error('Kiro chat is not yet available in this build.')
+    if (brand === 'kiro') return kiroAcpSession
     return claudeStreamSessionService
   }
 
@@ -149,6 +149,7 @@ export class AgentSessionService {
     cursorExecSession.stopAll()
     httpAgenticSession.stopAll()
     antigravitySession.stopAll()
+    kiroAcpSession.stopAll()
   }
 }
 
