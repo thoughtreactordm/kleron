@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
-import type { ClaudePermissionMode, PermissionDecision } from '../services/ClaudeStreamSession'
+import type { ClaudePermissionMode } from '../services/ClaudeStreamSession'
+import type { PermissionDecision } from '@shared/permissions'
 import type { AgentImageBlock } from '@shared/agentImages'
 import { agentSessionService, type AgentSessionStartOpts } from '../services/AgentSessionService'
 import {
@@ -42,7 +43,8 @@ export function registerClaudeStreamHandlers(): void {
         '[ipc] respondToPermission reached',
         conversationId,
         decision?.requestId,
-        decision?.behavior
+        decision?.behavior,
+        decision?.optionId ?? ''
       )
       // Kleron MCP bridge interactions (kleron_ask_user etc.) reuse this
       // channel — route by requestId prefix instead of the Claude CLI stdin.

@@ -35,6 +35,7 @@ import {
   type BackgroundTask,
   type StreamEvent
 } from '@shared/streamEvents'
+import { defaultOptionId, optionBehavior, type PermissionDecision } from '@shared/permissions'
 import type { AgentBrand } from '@shared/adapters/types'
 import { HTTP_AGENTIC_BRANDS, isHttpAgenticBrand } from '@shared/adapters'
 import { isOuroConversationId, isOuroStreamTerminalId } from '@shared/loop'
@@ -1190,6 +1191,7 @@ export const useChatStore = defineStore('chat', () => {
     if (!list) return
     for (const req of list) {
       if (req.toolName === 'AskUserQuestion' || req.toolName === 'ExitPlanMode') continue
+      if (!autoAllowable(req)) continue
       // Auto-decisions land well inside the ack window, so they always deliver
       // in-band — nothing to resume.
       void respondToPermission(convKey, {
@@ -1324,7 +1326,7 @@ export const useChatStore = defineStore('chat', () => {
   /** Allow the focused conversation's first pending gated tool. Returns its name, or null. */
   function allowFocusedPermission(): string | null {
     const req = firstFocusedGatedRequest()
-    if (!req) return null
+    if (!req || req.policyDenied) return null
     allowPermission(keyFor(_currentConvId.value), req.requestId)
     return req.toolName
   }
@@ -1368,6 +1370,15 @@ export const useChatStore = defineStore('chat', () => {
     return isHttpAgenticBrand(agentConfigFor(convKey)?.brand)
   }
 
+  /**
+   * Whether Auto / always-allow may answer a request without the card. Never a
+   * policy-denied one, and never an option list with no allow_once to echo.
+   */
+  function autoAllowable(req: PermissionRequest): boolean {
+    if (req.policyDenied) return false
+    return !req.options || !!defaultOptionId(req.options, 'allow')
+  }
+
   /** Route an incoming permission request to its owning conversation's queue. */
   function ingestPermissionRequest(terminalId: string, req: PermissionRequest): void {
     const convKey = ownerKeyOf(terminalId)
@@ -1377,17 +1388,20 @@ export const useChatStore = defineStore('chat', () => {
     // allowed when the thread is in Auto mode OR the specific tool was marked
     // "always allow" (agents.mcp.alwaysAllow) on a prior prompt.
     const interactive = req.toolName === 'AskUserQuestion' || req.toolName === 'ExitPlanMode'
+    const needsCard = interactive || !autoAllowable(req)
     const alwaysAllowed =
-      !interactive &&
-      (settingsStore.get('agents.mcp.alwaysAllow') as string[]).includes(req.toolName)
+      !needsCard && (settingsStore.get('agents.mcp.alwaysAllow') as string[]).includes(req.toolName)
     // Auto silently allows generic gated tools. HTTP-agentic brands are safe here
     // because getPermissionMode never hands them an INHERITED Auto — only one the
     // user explicitly chose on the Ollama composer's own selector.
-    if (!interactive && (alwaysAllowed || getPermissionMode(convKey) === 'auto')) {
+    if (!needsCard && (alwaysAllowed || getPermissionMode(convKey) === 'auto')) {
+      // Not queued yet, so respondToPermission can't look up its options.
+      const optionId = defaultOptionId(req.options, 'allow')
       void respondToPermission(convKey, {
         requestId: req.requestId,
         behavior: 'allow',
-        updatedInput: req.toolInput
+        updatedInput: req.toolInput,
+        ...(optionId && { optionId })
       })
       return
     }
@@ -1410,6 +1424,36 @@ export const useChatStore = defineStore('chat', () => {
       return
     }
     pendingPermissions.set(convKey, [...list, req])
+  }
+
+  // Dev fixture (WS28-3): queue a synthetic option-list card on the focused
+  // thread, e.g. `__kleronPermissionFixture()` or `__kleronPermissionFixture('policy')`.
+  // The chosen optionId shows in main's `[ipc] respondToPermission reached` log.
+  if (import.meta.env.DEV) {
+    ;(window as unknown as Record<string, unknown>).__kleronPermissionFixture = (
+      variant: 'options' | 'always-only' | 'policy' = 'options'
+    ): void => {
+      const convKey = keyFor(_currentConvId.value)
+      const req: PermissionRequest = {
+        requestId: `fixture-${Date.now()}`,
+        toolName: 'shell',
+        toolInput: { command: 'rm -rf build' },
+        description: 'Synthetic ACP permission request',
+        options:
+          variant === 'always-only'
+            ? [
+                { optionId: 'fx-allow-always', name: 'Always allow', kind: 'allow_always' },
+                { optionId: 'fx-reject-always', name: 'Never allow', kind: 'reject_always' }
+              ]
+            : [
+                { optionId: 'fx-allow-once', name: 'Allow once', kind: 'allow_once' },
+                { optionId: 'fx-allow-always', name: 'Always allow', kind: 'allow_always' },
+                { optionId: 'fx-reject-once', name: 'Reject', kind: 'reject_once' }
+              ],
+        ...(variant === 'policy' && { policyDenied: { reason: 'Blocked by command policy.' } })
+      }
+      pendingPermissions.set(convKey, [...(pendingPermissions.get(convKey) ?? []), req])
+    }
   }
 
   /** Persist a tool name to the always-allow list (silent-approve on future prompts). */
@@ -1451,14 +1495,23 @@ export const useChatStore = defineStore('chat', () => {
    */
   async function respondToPermission(
     convKey: string,
-    decision: {
-      requestId: string
-      behavior: 'allow' | 'deny'
-      updatedInput?: Record<string, unknown>
-      message?: string
-      interrupt?: boolean
-    }
+    decision: PermissionDecision
   ): Promise<boolean> {
+    const req = pendingPermissions.get(convKey)?.find((r) => r.requestId === decision.requestId)
+    // Kleron's policy already refused this one; no path may turn it into an allow.
+    if (req?.policyDenied && decision.behavior === 'allow') {
+      decision = {
+        requestId: decision.requestId,
+        behavior: 'deny',
+        message: req.policyDenied.reason
+      }
+    }
+    // Option-list agents expect an optionId back. Decisions made off the card
+    // (Auto, shortcuts, legacy allow/deny) pick the matching once-option.
+    if (req?.options && !decision.optionId) {
+      const optionId = defaultOptionId(req.options, decision.behavior)
+      if (optionId) decision = { ...decision, optionId }
+    }
     dropPermission(convKey, decision.requestId)
     if (convKey === DRAFT_KEY) return false // no live session backs the draft thread
     // Strip any Vue reactive Proxies from updatedInput before IPC serialization.
@@ -1506,6 +1559,24 @@ export const useChatStore = defineStore('chat', () => {
   /** Deny a gated tool, optionally with feedback shown to the agent. */
   function denyPermission(convKey: string, requestId: string, message?: string): Promise<boolean> {
     return respondToPermission(convKey, { requestId, behavior: 'deny', message })
+  }
+
+  /** Answer an option-list request with one of its agent-supplied options. */
+  function choosePermissionOption(
+    convKey: string,
+    requestId: string,
+    optionId: string
+  ): Promise<boolean> {
+    const req = pendingPermissions.get(convKey)?.find((r) => r.requestId === requestId)
+    const option = req?.options?.find((o) => o.optionId === optionId)
+    if (!req || !option) return Promise.resolve(false)
+    const behavior = optionBehavior(option.kind)
+    return respondToPermission(convKey, {
+      requestId,
+      behavior,
+      optionId,
+      ...(behavior === 'allow' && { updatedInput: req.toolInput })
+    })
   }
 
   /**
@@ -3205,6 +3276,7 @@ export const useChatStore = defineStore('chat', () => {
     respondToPermission,
     allowPermission,
     denyPermission,
+    choosePermissionOption,
     answerQuestions,
     isInteractionDetached,
     clearPermissions,

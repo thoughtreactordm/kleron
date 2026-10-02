@@ -4,6 +4,7 @@
 
 import type { ArtifactOpenPayload } from './artifacts'
 import type { DelegateRouteInfo } from './delegate/route'
+import type { PermissionOption } from './permissions'
 
 export type StreamEventType =
   | 'agent:started'
@@ -167,6 +168,13 @@ export interface PermissionRequest {
   /** Anthropic tool_use id the permission gates. */
   toolUseId?: string
   permissionSuggestions?: PermissionSuggestion[]
+  /**
+   * Agent-supplied choices (ACP). When present the card renders exactly these
+   * and replies with the chosen `optionId`; absent means Claude's allow/deny.
+   */
+  options?: PermissionOption[]
+  /** Kleron's command policy already refused this request — shown as denied, never allowable. */
+  policyDenied?: { reason: string }
 }
 
 export interface StreamEvent {
