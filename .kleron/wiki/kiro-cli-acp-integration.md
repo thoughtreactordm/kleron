@@ -64,8 +64,10 @@ the generic SDK transport must not leak Kiro semantics into the rest of the app.
 - Reimplementing Kiro's agent loop, tools, specs, hooks, skills, powers, or compaction.
 - Importing or editing the user's Kiro configuration as part of normal startup.
 - Mirroring every Kiro slash command in the first release.
-- Treating Kiro account quota as available unless the live protocol advertises a reliable
-  account-level usage source. Turn/context metering and provider quota are separate.
+- Reading Kiro's account quota from its API. ACP advertises no account-level usage
+  source, and the API behind it needs Kiro's token. The plan allotment comes from
+  kiro-cli's own `/usage` command instead (see "Usage"). Turn/context metering and plan
+  quota are separate.
 - Making Kiro a delegate target in the primary-chat workstream.
 - Building a generic UI for every optional or future Kiro extension before one is needed.
 - Supporting ACP v2 while it remains experimental. Negotiate stable ACP v1 and ignore
@@ -262,8 +264,24 @@ between turns.
 
 Usage covers `context_usage` → `agent:usage { contextPercentUsed }` (a new brand-neutral
 field the HUD prefers over token math) and `turn_completion` → `turnCount`. Kiro meters
-in **credits** (`promptTurnSummaries[].usage`), which have no HUD field yet, so they are
-left for KIRO-8. `display_error`, `focus_update`, the turn markers and the interaction
+in **credits** (`promptTurnSummaries[].usage`). Each `turn_completion` also emits
+`turnCreditsUsed`, a running session `creditsUsed` and `creditUnit`. These are brand-neutral
+credit fields, kept apart from `costUsd` because credits are not dollars. Aborted turns
+still bill. Replayed completions are dropped with the rest of the replay, so a reload
+never double-counts.
+
+The account-level allotment is a `ProviderUsageService` fetcher
+(`src/main/services/usage/kiroUsage.ts`). It runs `kiro-cli chat --no-interactive /usage`,
+which prints the plan, its reset date and the credits used of the allotment
+(`Estimated Usage | resets on 2026-11-01 | KIRO FREE` /
+`Credits (4.31 of 50 covered in plan), 8.6%`). The command makes no model call and
+bills nothing (verified live). It goes through kiro-cli rather than `GetUsageLimits`, so
+Kleron still never holds a Kiro token. Each run leaves an empty session stub under
+`~/.kiro/sessions/cli`, so it runs from a dedicated temp cwd and refreshes at most once
+per 10 minutes on activity (`activityMinGapMs`). Output it can't parse surfaces as a
+snapshot error, never as numbers. The enterprise rolling-30-day format
+(`used (N days left)`, `Additional credits:`) is handled from strings found in the
+binary only. It stays unverified until a real enterprise sample is captured. `display_error`, `focus_update`, the turn markers and the interaction
 kinds are informational and ignored.
 
 ## Client-vended filesystem and terminal operations

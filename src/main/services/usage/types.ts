@@ -24,6 +24,11 @@ export interface UsageFetchContext {
 
 export interface ProviderUsageFetcher {
   brand: AgentBrand
+  /**
+   * Minimum gap between activity-triggered refreshes, for fetchers whose fetch
+   * is costly or leaves state behind (Kiro spawns a CLI). Defaults to a minute.
+   */
+  activityMinGapMs?: number
   fetch(ctx: UsageFetchContext): Promise<ProviderUsageSnapshot>
 }
 

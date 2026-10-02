@@ -55,6 +55,16 @@
         <span>{{ costSummary }}</span>
       </div>
 
+      <!-- Metered credits, for brands that bill in credits instead of dollars (Kiro) -->
+      <UTooltip
+        v-if="creditSummary"
+        :text="creditSummary.title"
+      >
+        <div class="flex items-center gap-1.5 text-muted/60">
+          <span>{{ creditSummary.label }}</span>
+        </div>
+      </UTooltip>
+
       <!-- Context window bar -->
       <div
         v-if="contextPct !== null"
@@ -364,6 +374,27 @@ const costSummary = computed<string | null>(() => {
   return `$${cost < 1 ? cost.toFixed(4) : cost.toFixed(2)}`
 })
 
+function formatCredits(value: number): string {
+  return value < 1 ? value.toFixed(3) : value.toFixed(2)
+}
+
+/** Session credits inline; the last turn and its share of the plan in the tooltip. */
+const creditSummary = computed<{ label: string; title: string } | null>(() => {
+  const s = snapshot.value
+  const total = positive(s?.creditsUsed)
+  if (total == null) return null
+  const unit = s?.creditUnit ?? 'credits'
+  const turn = positive(s?.turnCreditsUsed)
+  const allotment = provider.value?.credits.find((c) => c.unit === 'credits')?.total
+  const share =
+    turn != null && allotment ? ` (${((turn / allotment) * 100).toFixed(2)}% of plan)` : ''
+  const last = turn != null ? `Last turn ${formatCredits(turn)} ${unit}${share}. ` : ''
+  return {
+    label: `${formatCredits(total)} ${unit}`,
+    title: `${last}Session total ${formatCredits(total)} ${unit}.`
+  }
+})
+
 const contextBarColor = computed<'success' | 'warning' | 'error'>(() => {
   const pct = contextPct.value ?? 0
   if (pct < 50) return 'success'
@@ -563,6 +594,7 @@ const SOURCE_LABELS: Record<ProviderUsageSource, string> = {
   'language-server': 'language server',
   'api-key': 'API key',
   'ide-state': 'IDE login',
+  'cli-command': 'CLI command',
   none: 'no source'
 }
 
@@ -615,6 +647,7 @@ const hasContent = computed(
         !!tokenSummary.value ||
         !!cacheSummary.value ||
         !!costSummary.value ||
+        !!creditSummary.value ||
         !!sessionLifetime.value ||
         !!rateLimitPill.value ||
         snapshot.value.cacheMissReason === 'tools_changed'))

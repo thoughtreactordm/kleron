@@ -124,10 +124,12 @@ export class ProviderUsageService {
 
   /**
    * The user just used this brand: wake its poller. Fetches immediately unless a
-   * fetch ran within the last minute, so a burst of turns costs one request.
+   * fetch ran within the last minute (or the fetcher's own gap), so a burst of
+   * turns costs one request.
    */
   recordActivity(brand: AgentBrand): void {
-    if (!this.fetchers.has(brand)) return
+    const fetcher = this.fetchers.get(brand)
+    if (!fetcher) return
     const state = this.state(brand)
     const now = this.now()
     state.lastActivityAt = now
@@ -135,7 +137,8 @@ export class ProviderUsageService {
       state.timer = setInterval(() => this.pollTick(brand), POLL_INTERVAL_MS)
       state.timer.unref?.()
     }
-    if (now - state.lastFetchAt >= ACTIVITY_REFRESH_MIN_GAP_MS) void this.refresh(brand)
+    const minGap = fetcher.activityMinGapMs ?? ACTIVITY_REFRESH_MIN_GAP_MS
+    if (now - state.lastFetchAt >= minGap) void this.refresh(brand)
   }
 
   /** Stop every poller (app quit / tests). */

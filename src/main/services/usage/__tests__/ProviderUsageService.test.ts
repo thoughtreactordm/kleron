@@ -134,6 +134,25 @@ describe('ProviderUsageService', () => {
     service.dispose()
   })
 
+  it("honours a fetcher's own activity gap", async () => {
+    const fetch = vi.fn(async (ctx: UsageFetchContext) => snapshotFor('claude', ctx.now, 1))
+    const service = new ProviderUsageService({
+      fetchers: [{ brand: 'claude', activityMinGapMs: 10 * 60 * 1000, fetch }],
+      now: () => Date.now(),
+      log: () => {}
+    })
+    service.recordActivity('claude')
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+    service.recordActivity('claude')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+    service.recordActivity('claude')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    service.dispose()
+  })
+
   it('passes a per-call context stamped with the fetch time', async () => {
     let seen: UsageFetchContext | null = null
     const { service } = build(async (ctx) => {

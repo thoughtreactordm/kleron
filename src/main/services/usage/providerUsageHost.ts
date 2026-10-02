@@ -20,6 +20,7 @@ import { broadcast } from '../windowBroadcast'
 import { createAntigravityUsageFetcher } from './antigravityUsage'
 import { createClaudeUsageFetcher } from './claudeUsage'
 import { createCodexUsageFetcher } from './codexUsage'
+import { createKiroUsageFetcher } from './kiroUsage'
 import { createOpenRouterUsageFetcher } from './openrouterUsage'
 import { ProviderUsageService } from './ProviderUsageService'
 import type { ProviderUsageFetcher } from './types'
@@ -62,6 +63,7 @@ export function createDefaultUsageFetchers(): ProviderUsageFetcher[] {
     createClaudeUsageFetcher({ userAgent: claudeUserAgentProbe() }),
     createCodexUsageFetcher({}),
     createAntigravityUsageFetcher({ server: AntigravityServerManager.shared() }),
+    createKiroUsageFetcher(),
     createOpenRouterUsageFetcher({
       getBaseUrl: () => resolveOpenRouterConfig().baseUrl,
       // Attribution headers; the fetcher sets Authorization itself.
