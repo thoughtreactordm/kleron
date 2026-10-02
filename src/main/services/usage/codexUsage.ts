@@ -471,6 +471,14 @@ const defaultStat = async (p: string): Promise<{ mtimeMs: number; isDirectory: b
 // ProviderUsageFetcher factory
 // ---------------------------------------------------------------------------
 
+function codexSignedOut(ctx: UsageFetchContext): ProviderUsageSnapshot {
+  return makeUsageSnapshot('openai', {
+    updatedAt: ctx.now,
+    signedOut: true,
+    error: `No Codex login found in ${resolveCodexHome(ctx.env, ctx.homeDir)}. Run \`codex login\`.`
+  })
+}
+
 export function createCodexUsageFetcher(
   options: CodexUsageFetcherOptions = {}
 ): ProviderUsageFetcher {
@@ -478,24 +486,31 @@ export function createCodexUsageFetcher(
   const listDirFn = options.listDir ?? defaultListDir
   const statFn = options.stat ?? defaultStat
 
+  async function readAuth(
+    ctx: UsageFetchContext
+  ): Promise<{ auth: CodexAuthFile | null; apiKey?: string; accessToken?: string }> {
+    const auth = await readJsonFile<CodexAuthFile>(
+      resolveCodexAuthPath(ctx.env, ctx.homeDir),
+      readFileFn
+    )
+    return {
+      auth,
+      apiKey: auth?.OPENAI_API_KEY?.trim(),
+      accessToken: auth?.tokens?.access_token?.trim()
+    }
+  }
+
   return {
     brand: 'openai',
+    async checkSignedOut(ctx) {
+      const { auth, apiKey, accessToken } = await readAuth(ctx)
+      return !auth || (!accessToken && !apiKey) ? codexSignedOut(ctx) : null
+    },
     async fetch(ctx): Promise<ProviderUsageSnapshot> {
       try {
-        const codexHome = resolveCodexHome(ctx.env, ctx.homeDir)
-        const authPath = resolveCodexAuthPath(ctx.env, ctx.homeDir)
-        const auth = await readJsonFile<CodexAuthFile>(authPath, readFileFn)
+        const { auth, apiKey, accessToken } = await readAuth(ctx)
 
-        const apiKey = auth?.OPENAI_API_KEY?.trim()
-        const accessToken = auth?.tokens?.access_token?.trim()
-
-        if (!auth || (!accessToken && !apiKey)) {
-          return makeUsageSnapshot('openai', {
-            updatedAt: ctx.now,
-            signedOut: true,
-            error: `No Codex login found in ${codexHome}. Run \`codex login\`.`
-          })
-        }
+        if (!auth || (!accessToken && !apiKey)) return codexSignedOut(ctx)
 
         // API-key-only login (OPENAI_API_KEY set, no tokens)
         if (!accessToken && apiKey) {

@@ -117,6 +117,16 @@
               />
             </template>
             <span
+              v-else-if="provider?.signedOut"
+              class="flex items-center gap-1 text-warning"
+            >
+              <UIcon
+                name="i-lucide-log-in"
+                class="size-3"
+              />
+              {{ usageNotice }}
+            </span>
+            <span
               v-else
               class="text-muted/60"
               >{{ usageNotice }}</span
@@ -160,6 +170,16 @@
             >
               {{ provider.error }}
             </p>
+            <UButton
+              v-if="provider?.signedOut && brand"
+              :label="signInLabel"
+              icon="i-lucide-log-in"
+              size="xs"
+              color="warning"
+              variant="subtle"
+              block
+              @click="signIn(brand)"
+            />
             <p
               v-else-if="!popoverWindows.length && usageNotice"
               class="text-muted"
@@ -277,8 +297,10 @@ import { useUsageStore } from '@renderer/stores/usage'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { timeAgo } from '@renderer/utils/timeAgo'
+import { useProviderAccounts } from '@renderer/composables/useProviderAccounts'
 import { agentBrandIcon, agentBrandLabel } from '@shared/agentBrands'
 import {
+  PROVIDER_SIGN_IN,
   formatCredit,
   formatResetCountdown,
   isOverPacing,
@@ -617,6 +639,15 @@ async function refresh(): Promise<void> {
     refreshing.value = false
   }
 }
+
+const { signIn } = useProviderAccounts()
+
+const signInLabel = computed(() => {
+  const remedy = brand.value ? PROVIDER_SIGN_IN[brand.value] : undefined
+  if (remedy?.kind === 'cli') return `Sign in (${remedy.command})`
+  if (remedy?.kind === 'api-key') return 'Add API key'
+  return 'Re-check sign-in'
+})
 
 function openStatus(): void {
   const url = provider.value?.statusUrl

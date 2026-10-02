@@ -114,6 +114,7 @@ import SettingsRouting from './SettingsRouting.vue'
 import SettingsOuro from './SettingsOuro.vue'
 import SettingsOllama from './SettingsOllama.vue'
 import SettingsProviders from './SettingsProviders.vue'
+import SettingsAccounts from './SettingsAccounts.vue'
 import SettingsEditor from './SettingsEditor.vue'
 import SettingsLanguageServers from './SettingsLanguageServers.vue'
 import SettingsTerminal from './SettingsTerminal.vue'
@@ -139,6 +140,7 @@ const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
   delegation: SettingsDelegation,
   routing: SettingsRouting,
   ouro: SettingsOuro,
+  accounts: SettingsAccounts,
   ollama: SettingsOllama,
   providers: SettingsProviders,
   editor: SettingsEditor,

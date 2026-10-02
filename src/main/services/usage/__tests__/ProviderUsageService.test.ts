@@ -162,4 +162,59 @@ describe('ProviderUsageService', () => {
     await service.refresh('claude')
     expect(seen).toMatchObject({ now: 1_790_000_000_000, homeDir: '/home/u', platform: 'linux' })
   })
+
+  describe('probeSignIn', () => {
+    const signedOut = (): ProviderUsageSnapshot =>
+      makeUsageSnapshot('claude', { updatedAt: Date.now(), signedOut: true, error: 'no login' })
+
+    function buildProbe(checkSignedOut: ProviderUsageFetcher['checkSignedOut']): {
+      service: ProviderUsageService
+      published: ProviderUsageSnapshot[]
+      fetch: ReturnType<typeof vi.fn>
+    } {
+      const fetch = vi.fn(async () => snapshotFor('claude', Date.now(), 10))
+      const published: ProviderUsageSnapshot[] = []
+      const service = new ProviderUsageService({
+        fetchers: [{ brand: 'claude', fetch, checkSignedOut }],
+        now: () => Date.now(),
+        publish: (s) => published.push(s),
+        log: () => {}
+      })
+      return { service, published, fetch }
+    }
+
+    it('publishes a signed-out snapshot without fetching', async () => {
+      const { service, published, fetch } = buildProbe(async () => signedOut())
+      await service.probeSignIn()
+      expect(fetch).not.toHaveBeenCalled()
+      expect(published).toHaveLength(1)
+      expect(published[0].signedOut).toBe(true)
+      expect(service.getAll()).toHaveLength(1)
+    })
+
+    it('publishes nothing when credentials are present', async () => {
+      const { service, published } = buildProbe(async () => null)
+      await service.probeSignIn()
+      expect(published).toHaveLength(0)
+      expect(service.getAll()).toHaveLength(0)
+    })
+
+    it('never replaces a snapshot a real fetch produced', async () => {
+      const check = vi.fn(async () => signedOut())
+      const { service, published } = buildProbe(check)
+      await service.refresh('claude')
+      await service.probeSignIn()
+      expect(check).not.toHaveBeenCalled()
+      expect(published).toHaveLength(1)
+      expect(published[0].available).toBe(true)
+    })
+
+    it('swallows a failing check', async () => {
+      const { service, published } = buildProbe(async () => {
+        throw new Error('EACCES')
+      })
+      await expect(service.probeSignIn()).resolves.toBeUndefined()
+      expect(published).toHaveLength(0)
+    })
+  })
 })

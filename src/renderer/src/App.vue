@@ -70,6 +70,7 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useUsageStore } from '@renderer/stores/usage'
+import { useSignInAlerts } from '@renderer/composables/useProviderAccounts'
 import { useGitStore } from '@renderer/stores/git'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useTerminalStore } from '@renderer/stores/terminal'
@@ -446,6 +447,7 @@ onMounted(async () => {
     useAgentRunsStore().init()
     useBackgroundTasksStore().init()
     useUsageStore().init()
+    useSignInAlerts()
     registerBuiltinWidgets()
     useWidgetStore().loadExternalWidgets()
     useWidgetCommands()

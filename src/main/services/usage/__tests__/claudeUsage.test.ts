@@ -345,7 +345,7 @@ describe('createClaudeUsageFetcher', () => {
     const snap = await fetcher.fetch(ctx({ fetch: fetch as unknown as typeof globalThis.fetch }))
     expect(snap.available).toBe(false)
     expect(snap.signedOut).toBe(true)
-    expect(snap.error).toMatch(/claude login/)
+    expect(snap.error).toMatch(/claude auth login/)
     expect(snap.planName).toBe('Pro')
   })
 })

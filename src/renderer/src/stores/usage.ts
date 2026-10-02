@@ -189,11 +189,17 @@ export const useUsageStore = defineStore('usage', () => {
     providerByBrand.value = { ...providerByBrand.value, [snapshot.brand]: snapshot }
   }
 
-  /** Subscribe to main's pushes and hydrate whatever is already cached. Idempotent. */
+  /**
+   * Subscribe to main's pushes, hydrate whatever is already cached, and run the
+   * cheap startup sign-in check (its signed-out results arrive as pushes). Idempotent.
+   */
   function init(): void {
     if (unsubscribeUsage) return
     unsubscribeUsage = window.api.onUsageUpdate(setProvider)
     void window.api.usageGetAll().then((all) => all.forEach(setProvider))
+    window.api.usageProbeSignIn().catch((err: unknown) => {
+      console.warn('[usage] startup sign-in check failed', err)
+    })
   }
 
   /**

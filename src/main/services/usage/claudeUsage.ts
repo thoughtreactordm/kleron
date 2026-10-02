@@ -3,7 +3,7 @@
 // Source: the same endpoint the Claude Code CLI polls for `/usage`,
 // `GET https://api.anthropic.com/api/oauth/usage`, authenticated with the CLI's
 // own OAuth access token. Kleron never refreshes that token itself — the CLI
-// rotates it in the background — so a 401 means "run `claude login`".
+// rotates it in the background — so a 401 means "run `claude auth login`".
 //
 // Credentials live where the CLI put them:
 //   • macOS: keychain item `Claude Code-credentials` (or the `-<sha256(configDir):8>`
@@ -320,18 +320,23 @@ export interface ClaudeUsageFetcherOptions {
   readers?: ClaudeCredentialReaders
 }
 
+function claudeSignedOut(ctx: UsageFetchContext): ProviderUsageSnapshot {
+  return makeUsageSnapshot('claude', {
+    updatedAt: ctx.now,
+    signedOut: true,
+    error: `No Claude Code login found in ${resolveClaudeConfigDir(ctx.env, ctx.homeDir)}. Run \`claude auth login\`.`
+  })
+}
+
 export function createClaudeUsageFetcher(options: ClaudeUsageFetcherOptions): ProviderUsageFetcher {
   return {
     brand: 'claude',
+    async checkSignedOut(ctx) {
+      return (await readClaudeCredentials(ctx, options.readers)) ? null : claudeSignedOut(ctx)
+    },
     async fetch(ctx): Promise<ProviderUsageSnapshot> {
       const creds = await readClaudeCredentials(ctx, options.readers)
-      if (!creds) {
-        return makeUsageSnapshot('claude', {
-          updatedAt: ctx.now,
-          signedOut: true,
-          error: `No Claude Code login found in ${resolveClaudeConfigDir(ctx.env, ctx.homeDir)}. Run \`claude login\`.`
-        })
-      }
+      if (!creds) return claudeSignedOut(ctx)
       const planName = describeClaudePlan(creds)
       try {
         const raw = await fetchJson(ctx, CLAUDE_USAGE_URL, {
@@ -357,7 +362,7 @@ export function createClaudeUsageFetcher(options: ClaudeUsageFetcherOptions): Pr
         const message =
           err instanceof UsageHttpError
             ? err.status === 401
-              ? 'Claude login expired. Run `claude login` to refresh it.'
+              ? 'Claude login expired. Run `claude auth login` to refresh it.'
               : err.status === 403
                 ? 'The usage API refused this account (403).'
                 : err.status === 429

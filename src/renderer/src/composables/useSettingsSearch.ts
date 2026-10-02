@@ -28,6 +28,13 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     description: 'MCP servers configured in Claude Code and Codex for this project and your account'
   },
   {
+    id: 'accounts.list',
+    section: 'accounts',
+    label: 'Agent Accounts',
+    description:
+      'Sign-in state for Claude, Codex, Kiro, Antigravity, OpenRouter and Vercel AI Gateway, with sign-in and re-check shortcuts'
+  },
+  {
     id: 'kiro.status',
     section: 'agents',
     label: 'Kiro CLI Status',

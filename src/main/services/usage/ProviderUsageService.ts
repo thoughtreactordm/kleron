@@ -90,13 +90,8 @@ export class ProviderUsageService {
     if (!fetcher) return Promise.resolve(this.unmetered(brand))
     const state = this.state(brand)
     if (state.inflight) return state.inflight
-    const startedAt = this.now()
-    state.lastFetchAt = startedAt
-    const ctx: UsageFetchContext = {
-      ...this.ctxBase,
-      now: startedAt,
-      log: (message) => this.log(`${brand}: ${message}`)
-    }
+    const ctx = this.context(brand)
+    state.lastFetchAt = ctx.now
     state.inflight = fetcher
       .fetch(ctx)
       .catch((err: unknown) =>
@@ -120,6 +115,31 @@ export class ProviderUsageService {
         return merged
       })
     return state.inflight
+  }
+
+  /**
+   * Startup sign-in check: for each brand with nothing cached, run its cheap
+   * local `checkSignedOut` and publish the result when the brand is definitely
+   * signed out. Never starts a poller, never hits the network, and never
+   * replaces a snapshot a real fetch produced meanwhile.
+   */
+  async probeSignIn(): Promise<void> {
+    await Promise.all(
+      [...this.fetchers.values()].map(async (fetcher) => {
+        if (!fetcher.checkSignedOut) return
+        const state = this.state(fetcher.brand)
+        if (state.snapshot || state.inflight) return
+        const snapshot = await fetcher
+          .checkSignedOut(this.context(fetcher.brand))
+          .catch((err: unknown) => {
+            this.log(`${fetcher.brand}: sign-in check failed: ${String(err)}`)
+            return null
+          })
+        if (!snapshot || state.snapshot || state.inflight) return
+        state.snapshot = snapshot
+        this.publish(snapshot)
+      })
+    )
   }
 
   /**
@@ -158,6 +178,10 @@ export class ProviderUsageService {
       return
     }
     void this.refresh(brand)
+  }
+
+  private context(brand: AgentBrand): UsageFetchContext {
+    return { ...this.ctxBase, now: this.now(), log: (message) => this.log(`${brand}: ${message}`) }
   }
 
   private state(brand: AgentBrand): BrandState {

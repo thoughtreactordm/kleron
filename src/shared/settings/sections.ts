@@ -152,6 +152,15 @@ export const SETTINGS_SECTIONS = [
 
   // ── Models & Providers ───────────────────────────────────────────────────
   {
+    id: 'accounts',
+    label: 'Accounts',
+    icon: 'i-lucide-user-round-check',
+    category: 'Models & Providers',
+    description:
+      'Which agent CLIs and providers you are signed in to, with a shortcut to sign back in. Kleron never stores CLI logins; each CLI keeps its own.',
+    keywords: 'login sign in signed out auth authentication claude codex kiro antigravity'
+  },
+  {
     id: 'ollama',
     label: 'Local Models',
     icon: 'simple-icons:ollama',

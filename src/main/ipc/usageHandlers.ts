@@ -10,6 +10,7 @@ export function registerUsageHandlers(): void {
   ipcMain.handle(USAGE_IPC.refresh, (_e, brand: AgentBrand) =>
     getProviderUsageService().refresh(brand)
   )
+  ipcMain.handle(USAGE_IPC.probeSignIn, () => getProviderUsageService().probeSignIn())
   ipcMain.handle(USAGE_IPC.activity, (_e, brand: AgentBrand) => {
     getProviderUsageService().recordActivity(brand)
   })
