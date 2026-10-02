@@ -36,6 +36,8 @@ export interface KiroUpdateMeta {
 export interface KiroInfoMeta extends KiroUpdateMeta {
   /** On `context_usage`: percent of the model's context window in use (0–100). */
   contextUsage?: { usagePercentage?: number }
+  /** On `turn_completion`: what the turn billed. Aborted turns still bill. */
+  promptTurnSummaries?: Array<{ unit?: string; unitPlural?: string; usage?: number }>
 }
 
 /** `tool_call` / `tool_call_update` → `_meta.kiro`. */

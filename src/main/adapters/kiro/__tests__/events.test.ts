@@ -268,6 +268,38 @@ describe('normalizeKiroUpdate', () => {
     expect(usage.filter((e) => e.turnCount != null).map((e) => e.turnCount)).toEqual([1, 2])
   })
 
+  it('reports per-turn credits and a running session total', () => {
+    const state = createKiroEventState()
+    const completion = (summaries: unknown[]): ReturnType<typeof normalizeKiroUpdate> =>
+      normalizeKiroUpdate(
+        update({
+          sessionUpdate: 'session_info_update',
+          _meta: { kiro: { kind: 'turn_completion', promptTurnSummaries: summaries } }
+        }),
+        state,
+        { cwd: '/' }
+      )
+    const credit = (usage: number): unknown => ({ unit: 'credit', unitPlural: 'credits', usage })
+    const [first] = completion([credit(0.05)])
+    expect(first).toMatchObject({ turnCreditsUsed: 0.05, creditsUsed: 0.05, creditUnit: 'credits' })
+    const [second] = completion([credit(0.02), credit(0.01)])
+    expect(second.turnCreditsUsed).toBeCloseTo(0.03)
+    expect(second.creditsUsed).toBeCloseTo(0.08)
+    // A failed turn bills nothing: the turn still counts, the credits don't move.
+    const [failed] = completion([])
+    expect(failed).toMatchObject({ turnCount: 3 })
+    expect(failed.creditsUsed).toBeUndefined()
+  })
+
+  it('bills credits from a captured stream, aborted turns included', () => {
+    const { events } = run('cancel')
+    const billed = of(events, 'agent:usage').filter((e) => e.turnCreditsUsed != null)
+    expect(billed.length).toBe(2)
+    expect(billed[1].creditsUsed).toBeCloseTo(
+      billed[0].turnCreditsUsed! + billed[1].turnCreditsUsed!
+    )
+  })
+
   it('surfaces the session title', () => {
     const { events } = run('auth-callback')
     expect(of(events, 'agent:title').map((e) => e.title)).toContain('Reply with exactly: pong')

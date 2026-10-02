@@ -61,6 +61,8 @@ export interface KiroEventState {
   ignored: Map<string, number>
   /** `turn_completion` updates seen this session. */
   turnsCompleted: number
+  /** Credits billed this session, summed from `turn_completion`. */
+  creditsUsed: number
 }
 
 export interface KiroEventContext {
@@ -69,7 +71,7 @@ export interface KiroEventContext {
 }
 
 export function createKiroEventState(): KiroEventState {
-  return { tools: new Map(), ignored: new Map(), turnsCompleted: 0 }
+  return { tools: new Map(), ignored: new Map(), turnsCompleted: 0, creditsUsed: 0 }
 }
 
 export function normalizeKiroUpdate(
@@ -382,11 +384,21 @@ function infoEvents(update: InfoUpdate, state: KiroEventState): KiroEvent[] {
     }
   } else if (kiro?.kind === 'turn_completion') {
     state.turnsCompleted++
+    const billed = (kiro.promptTurnSummaries ?? []).filter(
+      (s) => typeof s.usage === 'number' && Number.isFinite(s.usage)
+    )
+    const turnCredits = billed.reduce((sum, s) => sum + (s.usage ?? 0), 0)
+    state.creditsUsed += turnCredits
     out.push({
       type: 'agent:usage',
       message: 'usage snapshot',
       usageSource: 'kiro',
-      turnCount: state.turnsCompleted
+      turnCount: state.turnsCompleted,
+      ...(billed.length && {
+        turnCreditsUsed: turnCredits,
+        creditsUsed: state.creditsUsed,
+        creditUnit: billed[0].unitPlural ?? 'credits'
+      })
     })
   }
   if (out.length) return out

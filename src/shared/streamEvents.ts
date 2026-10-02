@@ -224,6 +224,12 @@ export interface StreamEvent {
   turnCacheReadTokens?: number
   /** Per-turn cost in USD. */
   turnCostUsd?: number
+  /** Metered usage (session-wide) for brands billed in credits, not USD (Kiro). */
+  creditsUsed?: number
+  /** Per-turn metered usage in `creditUnit`. */
+  turnCreditsUsed?: number
+  /** Plural unit name for the credit fields, as the brand reports it (e.g. `credits`). */
+  creditUnit?: string
   /** Raw unparseable line content. */
   line?: string
   /** CLI session identifier (Claude `session_id`) — used to resume a session on subsequent turns. */
