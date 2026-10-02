@@ -317,6 +317,7 @@ const replayCost = computed(() => usageStore.getReplayCost(conversationId.value)
 
 const contextPct = computed<number | null>(() => {
   const s = snapshot.value
+  if (s?.contextPercentUsed != null) return Math.min(100, Math.round(s.contextPercentUsed))
   if (!s?.contextUsedTokens || !s.contextLimit) return null
   // Clamp to 100: before the authoritative window arrives the fallback
   // denominator can undershoot the true window on turn 1, so never render a

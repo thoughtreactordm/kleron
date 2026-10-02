@@ -227,6 +227,45 @@ Tool updates are patches, not replacements. Maintain a per-entry map keyed by
 ACP paths are absolute on the wire. Convert display/file-card paths to workspace-relative
 paths and reject client filesystem operations outside the allowed workspace roots.
 
+### As built (WS28-5)
+
+`src/main/adapters/kiro/events.ts` does the mapping. Reviewer decisions from 2026-10-01:
+
+- **`plan` updates are ignored** and counted in the turn-end debug log. Kiro's
+  `taskSource` is `'mcp'`, so Kleron's checklist comes from the MCP task tools, and a
+  second checklist built from ACP plans would compete with it. No WS28-1 capture contains a
+  `plan` update; Kiro reports progress through `focus_update` instead.
+- **Title and config changes are brand-neutral events.**
+  - `session_info_update.title` becomes `agent:title`. The renderer applies it through the
+    auto-title rules: a `titleManuallySet` chat is never retitled, and once the agent has
+    titled a chat the Ollama auto-title stands down.
+  - `config_option_update` and `current_mode_update` become `agent:config` carrying
+    `{ model?, mode?, options? }`. The chat store records it per conversation
+    (`agentReportedConfigFor`). WS28-9 reflects it into the composer and refreshes the
+    catalog cache from it.
+
+Tool naming reuses names the renderer already knows, so cards render without a Kiro branch:
+
+| ACP `kind` | `toolName` | Notes |
+|---|---|---|
+| `read` / `delete` | `Read` / `Delete` | `file_path` relative |
+| `edit` | `Edit` / `Write` | Held until the diff arrives. Whole-file `oldText`/`newText` is trimmed to the changed region (`old_string`/`new_string`). A new file becomes `Write` + `content`. A failed edit is a plain chip, not a diff. |
+| `execute` | `Bash` (`agent:shell-cmd`) | Result is `rawOutput.output`. A non-zero `exitCode` sets `isError`. |
+| `search` / `fetch` | `Grep` / `WebFetch` | |
+| MCP (`_meta.kiro.serverName`) | `mcp__<server>__<tool>` | Arguments are unwrapped from `{ tool_id, arguments }`. |
+| other | the ACP `title` | |
+
+Results are capped at 2000 characters, with an `… (output truncated)` marker. At settle,
+any tool card Kiro left open gets one error result, and the tool map is cleared.
+Transcript updates outside a turn are dropped. Titles, usage and config changes can arrive
+between turns.
+
+Usage covers `context_usage` → `agent:usage { contextPercentUsed }` (a new brand-neutral
+field the HUD prefers over token math) and `turn_completion` → `turnCount`. Kiro meters
+in **credits** (`promptTurnSummaries[].usage`), which have no HUD field yet, so they are
+left for KIRO-8. `display_error`, `focus_update`, the turn markers and the interaction
+kinds are informational and ignored.
+
 ## Client-vended filesystem and terminal operations
 
 ACP allows the agent to ask the client to read/write files and create/manage terminals.

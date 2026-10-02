@@ -19,6 +19,7 @@ export interface AgentUsageSnapshot {
   turnCostUsd?: number
   contextUsedTokens?: number
   contextLimit?: number
+  contextPercentUsed?: number
   fiveHourResetsAt?: number
   fiveHourPercentUsed?: number
   sevenDayResetsAt?: number
@@ -72,6 +73,7 @@ export const useUsageStore = defineStore('usage', () => {
       turnCostUsd: event.turnCostUsd ?? prev.turnCostUsd,
       contextUsedTokens: event.contextUsedTokens ?? prev.contextUsedTokens,
       contextLimit: event.contextLimit ?? prev.contextLimit,
+      contextPercentUsed: event.contextPercentUsed ?? prev.contextPercentUsed,
       fiveHourResetsAt: event.fiveHourResetsAt ?? prev.fiveHourResetsAt,
       fiveHourPercentUsed: event.fiveHourPercentUsed ?? prev.fiveHourPercentUsed,
       sevenDayResetsAt: event.sevenDayResetsAt ?? prev.sevenDayResetsAt,

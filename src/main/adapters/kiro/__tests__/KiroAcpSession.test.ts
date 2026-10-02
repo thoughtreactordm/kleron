@@ -20,13 +20,20 @@ interface Harness {
   logs: Array<{ event: string; conversationId: string; meta?: Record<string, unknown> }>
   spawned: Spawned[]
   live(): number
-  /** Lifecycle events for one conversation, by type (text deltas left out). */
+  /** Lifecycle events for one conversation, by type (content events left out). */
   types(conversationId: string): string[]
   /** The assistant text streamed for one conversation. */
   text(conversationId: string): string
 }
 
-const TEXT_EVENTS = new Set(['agent:reasoning', 'agent:thinking'])
+const LIFECYCLE_EVENTS = new Set([
+  'agent:started',
+  'agent:complete',
+  'agent:error',
+  'agent:warning',
+  'turn:start',
+  'turn:end'
+])
 
 /** A fake child: the fake ACP agent plus an exit that fires on terminate or crash. */
 function fakeProcess(spawned: Spawned, stderr: string[] = []): KiroProcess {
@@ -90,7 +97,7 @@ function harness(
     live: () => spawned.filter((s) => s.alive).length,
     types: (id) =>
       events
-        .filter((e) => e.agentId === `stream:${id}` && !TEXT_EVENTS.has(e.type))
+        .filter((e) => e.agentId === `stream:${id}` && LIFECYCLE_EVENTS.has(e.type))
         .map((e) => e.type),
     text: (id) =>
       events
@@ -166,6 +173,28 @@ describe('KiroAcpSession', () => {
     expect((created?.params as { _meta: unknown })._meta).toEqual({
       kiro: { shellType: expect.any(String), modelId: 'auto' }
     })
+  })
+
+  it('normalizes live tool calls into chat events', async () => {
+    const h = (current = harness([{ fixture: 'streaming' }]))
+    await h.session.start({ conversationId: 's', cwd: '/tmp/kiro-probe/ws-stream' })
+    h.session.sendUser('s', 'edit notes.txt')
+    await until(() => turnEnds(h, 's') === 1)
+    const turn = h.events.slice(h.events.findIndex((e) => e.type === 'turn:start'))
+    const types = new Set(turn.map((e) => e.type))
+    for (const type of [
+      'agent:reasoning',
+      'agent:tool-use',
+      'agent:file-edit',
+      'agent:shell-cmd'
+    ]) {
+      expect(types).toContain(type)
+    }
+    expect(turn.find((e) => e.type === 'agent:file-edit')?.toolInput).toMatchObject({
+      file_path: 'notes.txt'
+    })
+    expect(JSON.stringify(h.events)).not.toContain('file://')
+    expect(turnEnds(h, 's')).toBe(1)
   })
 
   it('settles on the prompt response, not on Kiro’s turn_end info update', async () => {

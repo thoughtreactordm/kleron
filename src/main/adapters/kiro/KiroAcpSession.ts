@@ -13,7 +13,8 @@
  *   turn, exactly once; Kiro's own `session_info_update` `turn_end` does not.
  * - **replay**: updates `session/load` replays carry `_meta.kiro.replay` and are
  *   dropped before normalization, so history already in chat.db never reaches
- *   `parser:event` / TurnJournal a second time.
+ *   `parser:event` / TurnJournal a second time. Live updates become StreamEvents
+ *   in `events.ts`.
  * - **stall**: a turn with no inbound traffic for `kiro.turnTimeoutMs` is
  *   cancelled and settled with an actionable warning. Agent-to-client requests
  *   Kleron is still answering (a permission card, a running shell) count as
@@ -47,6 +48,12 @@ import {
   planCascadeStallResponse,
   type CascadeStallState
 } from '../antigravity/cascadeStallWatchdog'
+import {
+  createKiroEventState,
+  normalizeKiroUpdate,
+  settleKiroTurn,
+  type KiroEventState
+} from './events'
 import type { KiroExit, KiroProcess } from './kiroProcess'
 import {
   kiroMeta,
@@ -91,7 +98,7 @@ export interface KiroSessionDeps {
   mcpServers?(conversationId: string): McpServer[] | Promise<McpServer[]>
   /** Extra workspace roots, sent as `additionalDirectories` when non-empty. */
   additionalDirectories?(conversationId: string): string[]
-  /** WS28-5 normalizes live updates into StreamEvents here. Replay never reaches it. */
+  /** Every live update, after it is normalized. Replay never reaches it. */
   onUpdate?(conversationId: string, update: SessionNotification['update']): void
   /** WS28-7 answers permissions here. Without it every request is rejected once. */
   onPermission?(
@@ -159,6 +166,8 @@ interface KiroEntry {
   spawning: KiroLink | null
   connecting: Promise<KiroLink> | null
   turn: KiroTurn | null
+  /** Tool-call patches and ignored-kind counts for `events.ts`. Outlives re-spawns. */
+  events: KiroEventState
   dead: boolean
   startedEmitted: boolean
   idleTimer: ReturnType<typeof setTimeout> | null
@@ -233,6 +242,7 @@ export class KiroAcpSession {
       spawning: null,
       connecting: null,
       turn: null,
+      events: createKiroEventState(),
       dead: false,
       startedEmitted: false,
       idleTimer: null,
@@ -564,22 +574,15 @@ export class KiroAcpSession {
       return
     }
     bump(link.updateKinds, update.sessionUpdate)
-    // Streamed text deltas; the renderer coalesces consecutive parts. Tool
-    // calls, plans and the rest are WS28-5's normalization.
-    if (
-      (update.sessionUpdate === 'agent_message_chunk' ||
-        update.sessionUpdate === 'agent_thought_chunk') &&
-      update.content.type === 'text' &&
-      entry.turn
-    ) {
-      this.emit(entry, {
-        type: update.sessionUpdate === 'agent_message_chunk' ? 'agent:reasoning' : 'agent:thinking',
-        message: '',
-        content: update.content.text
-      })
-    }
     // A `session_info_update` of kind `turn_end` is informational: only the
     // `session/prompt` response settles a turn.
+    // Transcript outside a turn has no bubble to land in; titles, usage and
+    // config changes may arrive between turns.
+    if (entry.turn || !TRANSCRIPT_UPDATES.has(update.sessionUpdate)) {
+      for (const event of normalizeKiroUpdate(update, entry.events, { cwd: entry.cwd })) {
+        this.emit(entry, event)
+      }
+    }
     this.deps.onUpdate?.(entry.conversationId, update)
   }
 
@@ -715,6 +718,7 @@ export class KiroAcpSession {
   private finishTurn(entry: KiroEntry, turn: KiroTurn): boolean {
     if (turn.settled) return false
     turn.settled = true
+    entry.events.tools.clear()
     if (turn.watchdog) clearInterval(turn.watchdog)
     turn.watchdog = null
     if (entry.turn === turn) entry.turn = null
@@ -729,11 +733,19 @@ export class KiroAcpSession {
     message: '' | 'interrupted',
     warning?: string
   ): void {
-    if (!this.finishTurn(entry, turn)) return
+    if (turn.settled) return
+    // Close any tool card Kiro left open, before finishTurn clears the map.
+    for (const event of settleKiroTurn(entry.events)) this.emit(entry, event)
+    this.finishTurn(entry, turn)
     const card = turn.stallMessage ?? warning
     if (card) this.emit(entry, { type: 'agent:warning', message: card })
     this.emit(entry, { type: 'turn:end', message })
-    this.log('turn-end', entry.conversationId, { message, stalled: !!turn.stallMessage })
+    this.log('turn-end', entry.conversationId, {
+      message,
+      stalled: !!turn.stallMessage,
+      ignored: Object.fromEntries(entry.events.ignored)
+    })
+    entry.events.ignored.clear()
     this.resetIdleTimer(entry)
   }
 

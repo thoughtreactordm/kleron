@@ -31,6 +31,7 @@ import type { ContextCard } from '@shared/contextCards'
 import {
   INTERACTION_BUSY_MESSAGE,
   STREAM_TERMINAL_PREFIX,
+  type AgentConfigReport,
   type PermissionRequest,
   type BackgroundTask,
   type StreamEvent
@@ -275,6 +276,11 @@ export const useChatStore = defineStore('chat', () => {
     agentId: string | null
     effort: EffortLevel | null
     /**
+     * The model/mode the agent itself last reported (`agent:config`), merged
+     * across updates. Not the user's choice: that is `agentId`/`effort`.
+     */
+    agentReportedConfig: AgentConfigReport | null
+    /**
      * FAFO ("Fuck Around and Find Out") — next kickoff runs in the project root
      * on the current branch, bypassing worktree isolation. Per-chat, but never
      * persisted across reloads on purpose.
@@ -399,6 +405,7 @@ export const useChatStore = defineStore('chat', () => {
       queueDispatching: false,
       agentId: sticky.agentId,
       effort: sticky.effort,
+      agentReportedConfig: null,
       fafoMode: false,
       freshMode: settingsStore.get('chat.freshMode') as boolean,
       draft: '',
@@ -1377,6 +1384,18 @@ export const useChatStore = defineStore('chat', () => {
   function autoAllowable(req: PermissionRequest): boolean {
     if (req.policyDenied) return false
     return !req.options || !!defaultOptionId(req.options, 'allow')
+  }
+
+  /** Record an agent-side model/mode change against its conversation. */
+  function ingestAgentConfig(terminalId: string, config: AgentConfigReport): void {
+    const convKey = ownerKeyOf(terminalId)
+    if (!convKey) return
+    const state = ensureConvState(convKey)
+    state.agentReportedConfig = { ...state.agentReportedConfig, ...config }
+  }
+
+  function agentReportedConfigFor(convId: string | null): AgentConfigReport | null {
+    return readState(convId).agentReportedConfig
   }
 
   /** Route an incoming permission request to its owning conversation's queue. */
@@ -2687,6 +2706,27 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  /**
+   * A title the agent generated itself (ACP `session_info_update`). Same rules
+   * as the auto-title: a user rename wins, and once the agent has titled the
+   * chat the Ollama pass stands down.
+   */
+  async function applyAgentTitle(terminalId: string, rawTitle: string): Promise<void> {
+    const conversationId = ownerKeyOf(terminalId)
+    if (!conversationId || conversationId === DRAFT_KEY) return
+    const conv = conversations.value.find((c) => c.id === conversationId)
+    if (!conv || conv.titleManuallySet) return
+    titledConversations.add(conversationId)
+    const title = rawTitle.trim().slice(0, 80)
+    if (!title || title === conv.title) return
+    try {
+      await window.api.chatUpdateConversation(conversationId, { title })
+      conv.title = title
+    } catch (err) {
+      console.debug('[agent-title] keeping the current title:', err)
+    }
+  }
+
   // ── Sidebar state (persists across ChatPanel remounts) ─────────────────
   const sidebarOpen = ref(false)
   const conversations = ref<ConversationSummary[]>([])
@@ -3273,6 +3313,9 @@ export const useChatStore = defineStore('chat', () => {
     ingestTaskUpdate,
     ingestPermissionRequest,
     ingestStreamEvent,
+    ingestAgentConfig,
+    agentReportedConfigFor,
+    applyAgentTitle,
     respondToPermission,
     allowPermission,
     denyPermission,

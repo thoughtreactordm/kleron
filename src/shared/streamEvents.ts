@@ -28,6 +28,10 @@ export type StreamEventType =
   | 'agent:task-done'
   | 'agent:artifact'
   | 'agent:screenshot'
+  /** The agent named the conversation (ACP `session_info_update.title`). */
+  | 'agent:title'
+  /** The agent changed its own model/mode/options mid-session. */
+  | 'agent:config'
   | 'turn:start'
   | 'turn:end'
   | 'turn:waiting'
@@ -228,6 +232,8 @@ export interface StreamEvent {
   contextUsedTokens?: number
   /** Model context window limit (e.g. 200_000 or 1_000_000). */
   contextLimit?: number
+  /** Context window use (0–100) for brands that report a percentage, not tokens (Kiro). */
+  contextPercentUsed?: number
   /** Unix epoch (seconds) when the 5h rate-limit window resets. */
   fiveHourResetsAt?: number
   /** Actual 5h window usage percentage (0–100) reported by the API. */
@@ -265,6 +271,31 @@ export interface StreamEvent {
   /** A screenshot the agent captured — present on `agent:screenshot` (WS18-3);
    *  lands an inline image card in the transcript as visible proof of the shot. */
   screenshot?: AgentScreenshotPayload
+  /** The agent-generated conversation title — present on `agent:title`. */
+  title?: string
+  /** The agent's own model/mode change — present on `agent:config`. */
+  config?: AgentConfigReport
+}
+
+/**
+ * Payload carried by `agent:config`: what the agent says its session now runs
+ * (ACP `config_option_update` / `current_mode_update`). Ids are agent-native
+ * and opaque. Fields the update didn't carry are absent, so consumers merge.
+ */
+export interface AgentConfigReport {
+  model?: string
+  mode?: string
+  /** The full advertised option set, when the update carried one. */
+  options?: AgentConfigOption[]
+}
+
+/** One agent-advertised select option (model, mode, effort, …). */
+export interface AgentConfigOption {
+  id: string
+  name: string
+  category?: string
+  currentValue: string
+  values: Array<{ value: string; name: string }>
 }
 
 /** Payload carried by an `agent:screenshot` StreamEvent (WS18-3). */
