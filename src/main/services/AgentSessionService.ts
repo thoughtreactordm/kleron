@@ -87,6 +87,9 @@ export class AgentSessionService {
     if (brand === 'cursor') return cursorExecSession
     if (brand === 'antigravity') return antigravitySession
     if (isHttpAgenticBrand(brand)) return httpAgenticSession
+    // Kiro's ACP transport lands in WS28-4; until then it must not fall
+    // through to Claude's stream-json session.
+    if (brand === 'kiro') throw new Error('Kiro chat is not yet available in this build.')
     return claudeStreamSessionService
   }
 
@@ -97,9 +100,11 @@ export class AgentSessionService {
   async start(opts: AgentSessionStartOpts): Promise<string> {
     this.ensureTapped()
     const brand = opts.brand ?? 'claude'
+    // Resolve first so a brand with no session impl fails before it is recorded.
+    const impl = this.implFor(brand)
     this.brandOf.set(opts.conversationId, brand)
     this.modelOf.set(opts.conversationId, opts.model?.trim() || undefined)
-    return this.implFor(brand).start(opts)
+    return impl.start(opts)
   }
 
   sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean {

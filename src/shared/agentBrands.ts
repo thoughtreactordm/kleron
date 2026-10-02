@@ -24,7 +24,8 @@ export const AGENT_BRAND_LABELS: Record<AgentBrand, string> = {
   openrouter: 'OpenRouter',
   'vercel-gateway': 'Vercel AI Gateway',
   kimi: 'Kimi',
-  antigravity: 'Google'
+  antigravity: 'Google',
+  kiro: 'Kiro'
 }
 
 /** Brand glyph, for surfaces that show an icon next to the group heading. */
@@ -36,7 +37,9 @@ export const AGENT_BRAND_ICONS: Record<AgentBrand, string> = {
   openrouter: 'simple-icons:openrouter',
   'vercel-gateway': 'simple-icons:vercel',
   kimi: 'i-lucide-bot',
-  antigravity: 'simple-icons:google'
+  antigravity: 'simple-icons:google',
+  // simple-icons has no Kiro glyph; the ghost is Kiro's mascot.
+  kiro: 'i-lucide-ghost'
 }
 
 /** Label for a brand key that may not be a known {@link AgentBrand} (e.g. `'other'`). */

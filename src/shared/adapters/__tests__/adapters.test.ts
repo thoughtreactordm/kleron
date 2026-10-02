@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ADAPTERS, getAdapter, isHttpAgenticBrand } from '../index'
+import { ADAPTERS, getAdapter, hasNoCliTransport, isHttpAgenticBrand } from '../index'
 import type { AgentBrand, KleronMcpEndpoint } from '../types'
 import { BRAND_CAPABILITY } from '../../capabilities'
 
@@ -19,8 +19,11 @@ describe('adapter registry', () => {
       'ollama',
       'openrouter',
       'vercel-gateway',
-      'kimi'
+      'kimi',
+      'antigravity',
+      'kiro'
     ]
+    expect(new Set(brands)).toEqual(new Set(Object.keys(ADAPTERS)))
     for (const brand of brands) {
       expect(getAdapter(brand)).toBe(ADAPTERS[brand])
       expect(ADAPTERS[brand].brand).toBe(brand)
@@ -100,5 +103,37 @@ describe('brands without MCP attachment', () => {
       expect(ADAPTERS[brand].mcpInjection.kind).toBe('none')
       expect(ADAPTERS[brand].mcpInjection.buildArgs(ENDPOINT)).toEqual([])
     }
+  })
+})
+
+describe('kiro adapter', () => {
+  const kiro = ADAPTERS.kiro
+
+  it('is CLI-gated by cli.kiro and never a one-shot terminal spawn', () => {
+    expect(kiro.capabilityId).toBe('cli.kiro')
+    expect(BRAND_CAPABILITY.kiro).toBe('cli.kiro')
+    expect(hasNoCliTransport('kiro')).toBe(true)
+    expect(isHttpAgenticBrand('kiro')).toBe(false)
+  })
+
+  it('attaches MCP over ACP session/new, not spawn argv', () => {
+    expect(kiro.capabilities.mcp).toBe('streamable-http')
+    expect(kiro.mcpInjection.kind).toBe('none')
+    expect(kiro.mcpInjection.buildArgs(ENDPOINT)).toEqual([])
+  })
+
+  it('gates shell in-process (client-vended terminal/create)', () => {
+    expect(kiro.shellGate.wire).toBe('in-process')
+  })
+
+  it('declares the ACP stream-session shape', () => {
+    expect(kiro.parser).toBe('none')
+    expect(kiro.capabilities).toMatchObject({
+      multiTurn: 'stream-session',
+      taskSource: 'mcp',
+      nativeInteractionTools: false,
+      usesMarkerFallback: false,
+      permissionModes: ['default', 'auto', 'plan']
+    })
   })
 })

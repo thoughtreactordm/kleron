@@ -292,6 +292,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'antigravity.overrideIdeVersion': '',
   'antigravity.turnTimeoutMs': 120_000,
   'antigravity.backgroundWaitMaxSeconds': 900,
+  'kiro.turnTimeoutMs': 120_000,
+  'kiro.idleTimeoutMinutes': 30,
   'secrets.allowPlaintextFallback': true,
 
   // Decision service

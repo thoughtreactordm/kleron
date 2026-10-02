@@ -23,6 +23,7 @@ export type AgentBrand =
   | 'vercel-gateway'
   | 'kimi'
   | 'antigravity'
+  | 'kiro'
 
 /**
  * Parser dispatch key consumed by StreamParserService.attach().

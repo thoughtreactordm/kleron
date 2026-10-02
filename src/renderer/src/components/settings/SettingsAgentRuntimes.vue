@@ -142,6 +142,75 @@
     </div>
 
     <div
+      v-show="anyVis('kiro.status', 'kiro.turnTimeoutMs', 'kiro.idleTimeoutMinutes')"
+      class="mt-8"
+    >
+      <p class="type-section-label text-muted mb-1">Kiro</p>
+      <p class="text-xs text-muted mb-4">
+        Kiro CLI over ACP, one process per chat. Auth rides your <code>kiro-cli login</code>; Kleron
+        never reads Kiro's tokens.
+      </p>
+      <div class="space-y-6">
+        <UFormField
+          v-show="vis('kiro.status')"
+          label="Status"
+        >
+          <UAlert
+            :color="kiroStatus.color"
+            variant="subtle"
+            :icon="kiroStatus.icon"
+            :title="kiroStatus.title"
+            :description="kiroStatus.description"
+            :actions="[
+              {
+                label: 'Re-check',
+                icon: 'i-lucide-refresh-cw',
+                color: 'neutral',
+                variant: 'outline',
+                loading: capStore.isDetecting,
+                onClick: () => capStore.refresh()
+              }
+            ]"
+          />
+          <p class="text-xs text-muted mt-2">
+            Sign-in or connection trouble: run <code>kiro-cli login</code>, or
+            <code>kiro-cli doctor</code> to diagnose. Kiro's content collection is on by default;
+            Kleron leaves it alone, so change it in Kiro's own settings.
+          </p>
+        </UFormField>
+        <UFormField
+          v-show="vis('kiro.turnTimeoutMs')"
+          :label="label('kiro.turnTimeoutMs')"
+          description="How long a Kiro prompt may go without settling while the process is still alive before Kleron cancels it and reports a stall. Default: 120000"
+        >
+          <UInput
+            :model-value="kiroTurnTimeoutMs"
+            type="number"
+            :min="30000"
+            :max="600000"
+            :step="10000"
+            class="w-40"
+            @update:model-value="setKiroTurnTimeoutMs($event)"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('kiro.idleTimeoutMinutes')"
+          :label="label('kiro.idleTimeoutMinutes')"
+          description="Minutes a chat's Kiro process may sit idle before Kleron stops it to free memory. The next message resumes the same Kiro session. Default: 30"
+        >
+          <UInput
+            :model-value="kiroIdleTimeoutMinutes"
+            type="number"
+            :min="1"
+            :max="480"
+            class="w-32"
+            @update:model-value="setKiroIdleTimeoutMinutes($event)"
+          />
+        </UFormField>
+      </div>
+    </div>
+
+    <div
       v-show="anyVis('agents.httpAgentic.temperature', 'ollama.numCtx')"
       class="mt-8"
     >
@@ -186,6 +255,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useCapabilitiesStore } from '@renderer/stores/capabilities'
+import { KIRO_MIN_VERSION } from '@shared/capabilities'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
@@ -197,6 +268,7 @@ const props = defineProps<{
 const { vis, anyVis, label } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
+const capStore = useCapabilitiesStore()
 
 const agentsPlanFlowEnabled = computed({
   get: () => settingsStore.get('agents.planFlow.enabled') as boolean,
@@ -252,6 +324,60 @@ function setAntigravityBackgroundWaitMaxSeconds(value: string | number): void {
   const n = Math.round(Number(value))
   if (!Number.isFinite(n)) return
   settingsStore.set('antigravity.backgroundWaitMaxSeconds', Math.min(7200, Math.max(0, n)))
+}
+
+// ── Kiro ──────────────────────────────────────────────────────────────────────
+
+const kiroStatus = computed(() => {
+  const result = capStore.result('cli.kiro')
+  if (!result) {
+    return {
+      color: 'neutral' as const,
+      icon: 'i-lucide-loader',
+      title: 'Checking for kiro-cli…',
+      description: undefined
+    }
+  }
+  if (result.available) {
+    return {
+      color: 'success' as const,
+      icon: 'i-lucide-circle-check',
+      title: result.version ? `kiro-cli ${result.version} detected` : 'kiro-cli detected',
+      description: undefined
+    }
+  }
+  if (result.version) {
+    return {
+      color: 'warning' as const,
+      icon: 'i-lucide-circle-alert',
+      title: `kiro-cli ${result.version} is too old`,
+      description: capStore.hintFor('cli.kiro')
+    }
+  }
+  return {
+    color: 'neutral' as const,
+    icon: 'i-lucide-circle-x',
+    title: 'kiro-cli not found',
+    description: `Install Kiro CLI ${KIRO_MIN_VERSION} or newer and sign in with \`kiro-cli login\`, then re-check.`
+  }
+})
+
+const kiroTurnTimeoutMs = computed(() => settingsStore.get('kiro.turnTimeoutMs') as number)
+
+function setKiroTurnTimeoutMs(value: string | number): void {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return
+  settingsStore.set('kiro.turnTimeoutMs', Math.min(600_000, Math.max(30_000, n)))
+}
+
+const kiroIdleTimeoutMinutes = computed(
+  () => settingsStore.get('kiro.idleTimeoutMinutes') as number
+)
+
+function setKiroIdleTimeoutMinutes(value: string | number): void {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return
+  settingsStore.set('kiro.idleTimeoutMinutes', Math.min(480, Math.max(1, n)))
 }
 
 // ── Local agent loop ──────────────────────────────────────────────────────────

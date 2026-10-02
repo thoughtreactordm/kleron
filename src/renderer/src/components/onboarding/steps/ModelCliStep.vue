@@ -222,7 +222,8 @@ const brands = computed<BrandRow[]>(() => {
   const cliBrands: Array<{ key: keyof typeof BRAND_CAPABILITY; icon: string }> = [
     { key: 'claude', icon: 'simple-icons:claude' },
     { key: 'openai', icon: 'simple-icons:openai' },
-    { key: 'cursor', icon: 'simple-icons:cursor' }
+    { key: 'cursor', icon: 'simple-icons:cursor' },
+    { key: 'kiro', icon: AGENT_BRAND_ICONS.kiro }
   ]
   const rows: BrandRow[] = cliBrands.map(({ key, icon }) => {
     const cap = BRAND_CAPABILITY[key]
@@ -233,7 +234,7 @@ const brands = computed<BrandRow[]>(() => {
       label: meta.label,
       icon,
       status: available ? 'detected' : 'missing',
-      hint: available ? undefined : meta.hint
+      hint: available ? undefined : capStore.hintFor(cap)
     }
   })
   rows.push(antigravityRow())

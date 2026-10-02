@@ -236,7 +236,7 @@ import { useFileOpen } from '../composables/useFileOpen'
 import { useAgentConfig } from '../composables/useAgentConfig'
 import { useAntigravityModels } from '../composables/useAntigravityModels'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
-import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
+import { BRAND_CAPABILITY } from '@shared/capabilities'
 import { agentBrandLabel } from '@shared/agentBrands'
 import { useKickoff } from '../composables/useKickoff'
 import { useAppStore } from '../stores/app'
@@ -1149,7 +1149,7 @@ const groups = computed((): any[] => {
                     label: `${brandLabel} · not installed`,
                     icon: brandAgents[0]?.icon ?? 'i-lucide-bot',
                     disabled: true,
-                    suffix: CAPABILITY_META[cap].hint,
+                    suffix: capStore.hintFor(cap),
                     onSelect: () => {}
                   }
                 ]

@@ -180,6 +180,7 @@ The audit on 2026-09-29 walked all 232 keys in `metadata.ts` and all 18 panels. 
 | `general.minimalTopMenu` | base (off) | Gating already hides Lite's menu entries. A `true` Lite value would also break the rule that a mode never turns on something that is off by default. |
 | `preview.autoStartOnProjectOpen` | base (off) | Off by default, and the Preview panel is Nimble. |
 | `explorer.hideIgnoredFiles` | base (off) | Same rule as above. Ignored-file status is also not emitted yet (backlog), so it would do nothing. |
+| Kiro brand, `kiro.turnTimeoutMs`, `kiro.idleTimeoutMinutes` (WS28-2) | ungated, every mode | Like Claude, Codex and Cursor, Kiro has no `*.enabled` flag. Only the `cli.kiro` capability gates it, and only on whether `kiro-cli` is installed and new enough. The two timeouts are runtime tuning for that brand, not features. |
 | `startup.openAgents` | n/a | The card's candidate list names it, but the key does not exist. |
 | Ouro sub-settings, delegator router, wellbeing timers, TTS/STT, `widgets.enabled` | ungated | Sub-settings of a flag that is already gated. |
 | Pending cards (WS24-9, -10, -13) | as § 3 | Their keys (`chat.allowFafo`, `chat.showEffortPicker`, `chat.effortCeiling`, `chat.allowAutoPermission`, `workspaces.enabled`) already carry tiers from WS24-1. They stay `hidden` until each card wires its control. WS24-9 unhid the four chat-bound keys (Settings → Chat → Guardrails). WS24-10 unhid `workspaces.enabled` (Settings → General). |

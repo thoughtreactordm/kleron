@@ -1,7 +1,12 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-import type { CapabilityId, CapabilityMap } from '@shared/capabilities'
+import {
+  capabilityHint,
+  type CapabilityId,
+  type CapabilityMap,
+  type CapabilityResult
+} from '@shared/capabilities'
 import { useSettingsStore } from './settings'
 
 /**
@@ -57,5 +62,15 @@ export const useCapabilitiesStore = defineStore('capabilities', () => {
     return result ? result.available : true
   }
 
-  return { isDetecting, hydrated, hydrate, refresh, isAvailable }
+  /** The raw probe result (version, outdated hint), or undefined before hydration. */
+  function result(id: CapabilityId): CapabilityResult | undefined {
+    return _map.value[id]
+  }
+
+  /** Remedy for an unavailable capability: the probe's own hint (e.g. "update") or the install hint. */
+  function hintFor(id: CapabilityId): string {
+    return capabilityHint(id, _map.value[id])
+  }
+
+  return { isDetecting, hydrated, hydrate, refresh, isAvailable, result, hintFor }
 })

@@ -43,6 +43,7 @@ export type UsageSource =
   | 'vercel-gateway'
   | 'kimi'
   | 'antigravity'
+  | 'kiro'
 
 export const STREAM_TERMINAL_PREFIX = 'stream:'
 

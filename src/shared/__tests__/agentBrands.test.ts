@@ -20,7 +20,8 @@ const ALL_BRANDS: readonly AgentBrand[] = [
   'openrouter',
   'vercel-gateway',
   'kimi',
-  'antigravity'
+  'antigravity',
+  'kiro'
 ]
 
 describe('AGENT_BRAND_LABELS / AGENT_BRAND_ICONS', () => {

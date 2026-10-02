@@ -99,7 +99,7 @@ import { useKickoff } from '@renderer/composables/useKickoff'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
-import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
+import { BRAND_CAPABILITY } from '@shared/capabilities'
 import { agentBrandLabel } from '@shared/agentBrands'
 import type { AgentConfig } from '@renderer/types'
 
@@ -162,7 +162,7 @@ const kickOffItems = computed<DropdownMenuItem[][]>(() => {
         return {
           label: `${brandLabel} · not installed`,
           icon,
-          description: CAPABILITY_META[cap].hint,
+          description: capStore.hintFor(cap),
           disabled: true
         }
       }

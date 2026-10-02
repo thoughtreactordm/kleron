@@ -320,6 +320,25 @@ const PHASE1_AGENTS: AgentConfig[] = [
     label: 'Fable 5',
     model: 'claude-fable-5',
     metered: true
+  },
+  // -- Kiro (via `kiro-cli acp`) --
+  // One seed entry on Kiro's own `auto` router until WS28-9 builds the list
+  // from the live session's advertised models. `cliCommand` is nominal: Kiro is
+  // a NO_CLI_BRANDS brand and never runs as a one-shot terminal spawn.
+  {
+    id: 'kiro-auto',
+    label: 'Auto',
+    model: 'auto',
+    brand: 'kiro',
+    icon: 'i-lucide-ghost',
+    cliCommand: 'kiro-cli',
+    shell: AGENT_SHELL,
+    supportsRemoteControl: false,
+    supportsResume: true,
+    supportsEffort: false,
+    supportsStreamInput: false,
+    supportsVision: false,
+    supportsToolUse: true
   }
 ]
 

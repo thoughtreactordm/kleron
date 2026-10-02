@@ -327,7 +327,7 @@ import type { AgentConfig, EffortLevel } from '@renderer/types'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { DEFAULT_KANBAN_COLUMNS } from '@shared/kanban'
 import { kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
-import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
+import { BRAND_CAPABILITY } from '@shared/capabilities'
 import { agentBrandLabel } from '@shared/agentBrands'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
@@ -420,7 +420,7 @@ const agentMenuItems = computed<DropdownMenuItem[][]>(() => {
       return {
         label: `${label} · not installed`,
         icon,
-        description: CAPABILITY_META[cap].hint,
+        description: capStore.hintFor(cap),
         disabled: true
       }
     }
@@ -500,7 +500,7 @@ const setAgentMenuItems = computed<DropdownMenuItem[][]>(() => {
       return {
         label: `${label} · not installed`,
         icon,
-        description: CAPABILITY_META[cap].hint,
+        description: capStore.hintFor(cap),
         disabled: true
       }
     }

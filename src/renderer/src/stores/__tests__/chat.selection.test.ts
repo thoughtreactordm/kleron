@@ -33,6 +33,7 @@ const CAP_UNAVAILABLE_CURSOR: CapabilityMap = {
   'cli.claude': { id: 'cli.claude', available: true, checkedAt: 1 },
   'cli.cursor': { id: 'cli.cursor', available: false, checkedAt: 1 },
   'cli.codex': { id: 'cli.codex', available: true, checkedAt: 1 },
+  'cli.kiro': { id: 'cli.kiro', available: true, checkedAt: 1 },
   'speech.piper': { id: 'speech.piper', available: true, checkedAt: 1 },
   'speech.whisper': { id: 'speech.whisper', available: true, checkedAt: 1 }
 }
@@ -41,6 +42,7 @@ const CAP_ALL_AVAILABLE: CapabilityMap = {
   'cli.claude': { id: 'cli.claude', available: true, checkedAt: 2 },
   'cli.cursor': { id: 'cli.cursor', available: true, checkedAt: 2 },
   'cli.codex': { id: 'cli.codex', available: true, checkedAt: 2 },
+  'cli.kiro': { id: 'cli.kiro', available: true, checkedAt: 2 },
   'speech.piper': { id: 'speech.piper', available: true, checkedAt: 2 },
   'speech.whisper': { id: 'speech.whisper', available: true, checkedAt: 2 }
 }

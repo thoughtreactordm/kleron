@@ -124,7 +124,8 @@ import { computed, ref, watch } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem, NavigationMenuItem } from '@nuxt/ui'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
-import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
+import { BRAND_CAPABILITY } from '@shared/capabilities'
+import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { AGENT_BRAND_LABELS, agentBrandLabel, agentBrandIcon } from '@shared/agentBrands'
 import { featuredCatalogModels } from '@shared/httpAgentic'
 import { isHttpAgenticBrand } from '@shared/adapters'
@@ -189,6 +190,7 @@ const emit = defineEmits<{
 }>()
 
 const { agents, getAgentById, isAgentAvailable } = useAgentConfig()
+const capStore = useCapabilitiesStore()
 const antigravity = useAntigravityModels()
 
 // Open state is a model so a parent (e.g. a keyboard shortcut in
@@ -383,7 +385,7 @@ const trailingById = computed(() => {
         badges: [],
         metered: false,
         available: false,
-        unavailableHint: CAPABILITY_META[cap].hint
+        unavailableHint: capStore.hintFor(cap)
       })
     }
   }
@@ -502,7 +504,7 @@ const footerHint = computed(() => {
   const brand = activeBrand.value
   if (!brand) return ''
   const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
-  if (cap && !brandAvailable(brand)) return CAPABILITY_META[cap].hint
+  if (cap && !brandAvailable(brand)) return capStore.hintFor(cap)
   if (brand === 'antigravity') {
     if (antigravityPending.value && antigravity.loading.value)
       return `Discovering ${agentBrandLabel(brand)} models…`
