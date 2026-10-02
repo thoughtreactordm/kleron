@@ -3,7 +3,7 @@ taskId: 01M3WX038F6T07KCF8D2WRXH58
 title: >-
   Kiro brand foundation: brand/usage types, cli.kiro capability, KIRO_ADAPTER,
   all WS28 settings keys
-status: todo
+status: in-review
 priority: high
 labels:
   - kiro
@@ -15,9 +15,9 @@ workstreamId: WS28-2
 dependsOn:
   - 01M3WWZH48XK71DZ9FKZ9JH311
 effort: medium
-order: 47
+order: 28
 created: '2026-10-01T23:32:36.747Z'
-updated: '2026-10-01T23:32:36.747Z'
+updated: '2026-10-02T00:05:02.388Z'
 ---
 **Goal:** Represent Kiro everywhere a brand is enumerated, detect the CLI, and land **every new WS28 settings key** here, so the downstream cards can run in parallel without colliding in the schema (the same pattern as WS24-1). No live chat yet. Spec: [[kiro-cli-acp-integration]] § KIRO-1.
 

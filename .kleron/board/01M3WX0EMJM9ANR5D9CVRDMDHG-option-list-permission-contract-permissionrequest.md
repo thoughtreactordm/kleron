@@ -3,7 +3,7 @@ taskId: 01M3WX0EMJM9ANR5D9CVRDMDHG
 title: >-
   Option-list permission contract: PermissionRequest.options +
   PermissionDecision.optionId, card renders agent-supplied choices
-status: todo
+status: in-review
 priority: high
 labels:
   - kiro
@@ -14,9 +14,9 @@ labels:
 workstream: WS28
 workstreamId: WS28-3
 effort: medium
-order: 48
+order: 29
 created: '2026-10-01T23:32:48.398Z'
-updated: '2026-10-01T23:32:48.398Z'
+updated: '2026-10-02T00:19:16.787Z'
 ---
 **Goal:** The permission contract only fits Claude. `PermissionDecision` (`src/main/services/ClaudeStreamSession.ts:183`) is `allow | deny`, and `PermissionRequest` (`src/shared/streamEvents.ts:159`) can't carry an agent-supplied option list. ACP agents send an authoritative `options[]` (`allow_once`, `allow_always`, `reject_once`, `reject_always`, each with an `optionId`) and expect the exact `optionId` back. This card extends the contract **additively**, so the Claude path is unchanged. It is brand-agnostic, depends on no other WS28 card, and can start immediately. Spec: [[kiro-cli-acp-integration]] § Permissions and security.
 

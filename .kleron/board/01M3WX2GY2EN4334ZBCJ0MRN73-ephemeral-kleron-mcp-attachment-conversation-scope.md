@@ -3,7 +3,7 @@ taskId: 01M3WX2GY2EN4334ZBCJ0MRN73
 title: >-
   Ephemeral Kleron MCP attachment: conversation-scoped HTTP endpoint in
   mcpServers on every new/load, revoke on stop/crash
-status: todo
+status: in-review
 priority: medium
 labels:
   - kiro
@@ -14,9 +14,9 @@ workstreamId: WS28-8
 dependsOn:
   - 01M3WX130JPF24032S4EJ1QPCP
 effort: medium
-order: 53
+order: 1
 created: '2026-10-01T23:33:56.287Z'
-updated: '2026-10-01T23:33:56.287Z'
+updated: '2026-10-02T02:10:54.957Z'
 ---
 **Goal:** Kiro chats get Kleron's MCP tools (ask/plan/task/kanban/wiki/preview/delegate) under the same gates as every other brand, without touching Kiro's configuration. Spec: [[kiro-cli-acp-integration]] § Kleron MCP attachment, KIRO-6.
 

@@ -3,7 +3,7 @@ taskId: 01M3WX2YGBPHQ6METZNRJDNCSD
 title: >-
   Dynamic Kiro catalog: models/modes/effort from configOptions, plan-mode
   mapping, images, stale-selection recovery
-status: todo
+status: in-progress
 priority: medium
 labels:
   - kiro
@@ -15,9 +15,9 @@ workstreamId: WS28-9
 dependsOn:
   - 01M3WX130JPF24032S4EJ1QPCP
 effort: high
-order: 54
+order: 1
 created: '2026-10-01T23:34:10.183Z'
-updated: '2026-10-01T23:34:10.183Z'
+updated: '2026-10-02T02:11:04.370Z'
 ---
 **Goal:** The agent selector offers exactly what the installed Kiro account advertises, with no static model array. Spec: [[kiro-cli-acp-integration]] § Models, modes, effort, agents, and images, KIRO-7.
 

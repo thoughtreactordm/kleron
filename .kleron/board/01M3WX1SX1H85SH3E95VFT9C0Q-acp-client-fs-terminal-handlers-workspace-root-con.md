@@ -3,7 +3,7 @@ taskId: 01M3WX1SX1H85SH3E95VFT9C0Q
 title: >-
   ACP client fs/* + terminal/* handlers: workspace-root confinement,
   session-owned terminal registry, command gate
-status: todo
+status: in-review
 priority: high
 labels:
   - kiro
@@ -15,9 +15,9 @@ workstreamId: WS28-6
 dependsOn:
   - 01M3WX130JPF24032S4EJ1QPCP
 effort: high
-order: 51
+order: 1
 created: '2026-10-01T23:33:32.701Z'
-updated: '2026-10-01T23:33:32.701Z'
+updated: '2026-10-02T01:18:20.105Z'
 ---
 **Goal:** When Kiro asks the client to read or write files or run commands, Kleron does it inside the allowed roots and under its command policy. **Implement only what WS28-1 proved Kiro uses.** If the probe locked the "Kiro-native execution" path, this card shrinks to `fs/read_text_file` confinement (if used), and enforcement moves to WS28-7. Advertise in `initialize` only the client capabilities that are fully implemented. Spec: [[kiro-cli-acp-integration]] § Client-vended filesystem and terminal operations, KIRO-4.
 

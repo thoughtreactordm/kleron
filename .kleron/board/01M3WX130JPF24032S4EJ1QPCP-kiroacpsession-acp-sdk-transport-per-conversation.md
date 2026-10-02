@@ -3,7 +3,7 @@ taskId: 01M3WX130JPF24032S4EJ1QPCP
 title: >-
   KiroAcpSession: ACP SDK transport, per-conversation process lifecycle,
   load/replay suppression, stall watchdog
-status: todo
+status: in-review
 priority: high
 labels:
   - kiro
@@ -15,9 +15,9 @@ workstreamId: WS28-4
 dependsOn:
   - 01M3WX038F6T07KCF8D2WRXH58
 effort: high
-order: 49
+order: 30
 created: '2026-10-01T23:33:09.262Z'
-updated: '2026-10-01T23:33:09.262Z'
+updated: '2026-10-02T00:43:42.539Z'
 ---
 **Goal:** A working Kiro session behind `AgentSessionService`: start, resume, prompt, cancel, stop, crash and idle-reap. Each Kleron conversation gets its own `kiro-cli acp` process. This card emits only `agent:started`, `turn:start`, `turn:end`, `agent:error` and `agent:complete`; rich events are WS28-5. Spec: [[kiro-cli-acp-integration]] § Runtime shape, KIRO-2.
 

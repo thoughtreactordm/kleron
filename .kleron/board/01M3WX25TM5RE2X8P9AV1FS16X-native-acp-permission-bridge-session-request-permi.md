@@ -3,7 +3,7 @@ taskId: 01M3WX25TM5RE2X8P9AV1FS16X
 title: >-
   Native ACP permission bridge: session/request_permission → option-list card,
   policy pre-check, autopilot ↔ permission mode
-status: todo
+status: in-review
 priority: high
 labels:
   - kiro
@@ -16,9 +16,9 @@ dependsOn:
   - 01M3WX130JPF24032S4EJ1QPCP
   - 01M3WX0EMJM9ANR5D9CVRDMDHG
 effort: high
-order: 52
+order: 1
 created: '2026-10-01T23:33:44.913Z'
-updated: '2026-10-01T23:33:44.913Z'
+updated: '2026-10-02T01:48:46.368Z'
 ---
 **Goal:** Kiro's mid-turn permission requests use Kleron's existing permission cards, using the option-list contract from WS28-3. Kleron's command policy runs before the user ever sees a shell request. Spec: [[kiro-cli-acp-integration]] § Permissions and security, KIRO-5.
 

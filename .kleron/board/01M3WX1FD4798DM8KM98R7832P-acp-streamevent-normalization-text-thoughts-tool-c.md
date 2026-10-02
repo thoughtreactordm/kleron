@@ -3,7 +3,7 @@ taskId: 01M3WX1FD4798DM8KM98R7832P
 title: >-
   ACP → StreamEvent normalization: text, thoughts, tool-call patches, diffs,
   shell, usage, title, config updates
-status: todo
+status: in-review
 priority: high
 labels:
   - kiro
@@ -15,9 +15,9 @@ workstreamId: WS28-5
 dependsOn:
   - 01M3WX130JPF24032S4EJ1QPCP
 effort: high
-order: 50
+order: 31
 created: '2026-10-01T23:33:21.952Z'
-updated: '2026-10-01T23:33:21.952Z'
+updated: '2026-10-02T00:59:51.395Z'
 ---
 **Goal:** Kiro turns render through the existing chat paths (prose, thinking, tool cards, diff cards, shell cards, usage HUD) with **no `brand === 'kiro'` branch in the renderer**. Spec: [[kiro-cli-acp-integration]] § ACP-to-StreamEvent normalization, KIRO-3.
 
