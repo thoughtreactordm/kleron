@@ -564,6 +564,20 @@ export class KiroAcpSession {
       return
     }
     bump(link.updateKinds, update.sessionUpdate)
+    // Streamed text deltas; the renderer coalesces consecutive parts. Tool
+    // calls, plans and the rest are WS28-5's normalization.
+    if (
+      (update.sessionUpdate === 'agent_message_chunk' ||
+        update.sessionUpdate === 'agent_thought_chunk') &&
+      update.content.type === 'text' &&
+      entry.turn
+    ) {
+      this.emit(entry, {
+        type: update.sessionUpdate === 'agent_message_chunk' ? 'agent:reasoning' : 'agent:thinking',
+        message: '',
+        content: update.content.text
+      })
+    }
     // A `session_info_update` of kind `turn_end` is informational: only the
     // `session/prompt` response settles a turn.
     this.deps.onUpdate?.(entry.conversationId, update)

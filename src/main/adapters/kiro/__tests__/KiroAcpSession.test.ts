@@ -20,9 +20,13 @@ interface Harness {
   logs: Array<{ event: string; conversationId: string; meta?: Record<string, unknown> }>
   spawned: Spawned[]
   live(): number
-  /** Events for one conversation, by type. */
+  /** Lifecycle events for one conversation, by type (text deltas left out). */
   types(conversationId: string): string[]
+  /** The assistant text streamed for one conversation. */
+  text(conversationId: string): string
 }
+
+const TEXT_EVENTS = new Set(['agent:reasoning', 'agent:thinking'])
 
 /** A fake child: the fake ACP agent plus an exit that fires on terminate or crash. */
 function fakeProcess(spawned: Spawned, stderr: string[] = []): KiroProcess {
@@ -84,7 +88,15 @@ function harness(
     logs,
     spawned,
     live: () => spawned.filter((s) => s.alive).length,
-    types: (id) => events.filter((e) => e.agentId === `stream:${id}`).map((e) => e.type)
+    types: (id) =>
+      events
+        .filter((e) => e.agentId === `stream:${id}` && !TEXT_EVENTS.has(e.type))
+        .map((e) => e.type),
+    text: (id) =>
+      events
+        .filter((e) => e.agentId === `stream:${id}` && e.type === 'agent:reasoning')
+        .map((e) => e.content)
+        .join('')
   }
 }
 
@@ -138,6 +150,10 @@ describe('KiroAcpSession', () => {
     }
     const started = h.events.find((e) => e.type === 'agent:started' && e.agentId === 'stream:a')
     expect(started?.sessionId).toBe(idA)
+    // Each turn's answer streamed into its own conversation.
+    expect(h.text('a')).not.toBe('')
+    expect(h.text('b')).not.toBe('')
+    expect(h.text('a')).not.toBe(h.text('b'))
     // Each conversation's prompts went to its own process, with its own session id.
     const prompts = (s: Spawned): unknown[] =>
       s.fake.received
@@ -210,6 +226,7 @@ describe('KiroAcpSession', () => {
     // Only the one live update survived the load; none of the replay did.
     expect(h.updates.map((u) => u.update.sessionUpdate)).toEqual(['config_option_update'])
     expect(h.logs.find((l) => l.event === 'session-load')?.meta?.replayDropped).toBeGreaterThan(0)
+    expect(h.text('r')).toBe('')
 
     h.session.sendUser('r', 'Add 1 to that number.')
     await until(() => turnEnds(h, 'r') === 1)
@@ -217,7 +234,14 @@ describe('KiroAcpSession', () => {
       ({ update }) => (update._meta as { kiro?: { replay?: boolean } } | undefined)?.kiro?.replay
     )
     expect(replayed).toEqual([])
-    expect(h.updates.some((u) => u.update.sessionUpdate === 'agent_message_chunk')).toBe(true)
+    // Exactly the live answer reaches the chat, none of the replayed history.
+    const live = h.updates
+      .map(({ update }) => update)
+      .filter((u) => u.sessionUpdate === 'agent_message_chunk')
+      .map((u) => (u.content.type === 'text' ? u.content.text : ''))
+      .join('')
+    expect(live).not.toBe('')
+    expect(h.text('r')).toBe(live)
   })
 
   it('falls back to session/new with a warning when the resume id is refused', async () => {
