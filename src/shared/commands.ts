@@ -450,6 +450,12 @@ const AGENT_SEEDS: CommandSeed[] = [
     label: 'Clear Always-Allowed Agent Tools',
     category: 'Agent',
     icon: 'i-lucide-shield-x'
+  },
+  {
+    id: 'agents:refresh-kiro-models',
+    label: 'Refresh Kiro Models',
+    category: 'Agent',
+    icon: 'i-lucide-refresh-cw'
   }
 ]
 

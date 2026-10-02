@@ -94,14 +94,6 @@
       "cardCounter": 24
     },
     {
-      "tag": "WS26",
-      "name": "Error Handling & Feedback",
-      "description": "Centralize and standardize user-facing error reporting across the app. Replaces hand-rolled useToast error calls and ad-hoc helpers with the shared notifyError utility, backed by a 3-second deduplication window and errorStrategy classification. Installs a rate-limited global safety net for unhandled rejections and Vue component errors that suppresses HMR and benign browser noise. Audits fire-and-forget UI promises so user actions never fail silently, aligns filesystem IPC error contracts and workspace boundary checks, and attaches recovery actions (Retry, Copy command, Open settings) where fixes exist.",
-      "color": "red",
-      "order": 25,
-      "cardCounter": 9
-    },
-    {
       "tag": "WS17",
       "name": "Agent Mode",
       "description": "Break chat out of its privileged center-column position so the workspace can run as a pure panel grid. Today `chat` is a hardcoded singleton: `layout.ts:126` seeds it as a fixed panel, every layout preset positions panels via `referencePanel: 'chat'`, and `panelId === 'chat'` is special-cased to block close/move (`layout.ts:536`, `:638`). Agent Mode makes the chat zone hideable and promotes conversations to ordinary Dockview panels — multiple chats open side by side, closable, stackable, dockable like any other panel — with a toggle that switches between chat-centric and grid layouts without losing either arrangement. Extracted from the 1.0 Clean Up doc as a feature epic rather than a cleanup item.",
@@ -181,6 +173,22 @@
       "color": "lime",
       "order": 24,
       "cardCounter": 21
+    },
+    {
+      "tag": "WS26",
+      "name": "Error Handling & Feedback",
+      "description": "Centralize and standardize user-facing error reporting across the app. Replaces hand-rolled useToast error calls and ad-hoc helpers with the shared notifyError utility, backed by a 3-second deduplication window and errorStrategy classification. Installs a rate-limited global safety net for unhandled rejections and Vue component errors that suppresses HMR and benign browser noise. Audits fire-and-forget UI promises so user actions never fail silently, aligns filesystem IPC error contracts and workspace boundary checks, and attaches recovery actions (Retry, Copy command, Open settings) where fixes exist.",
+      "color": "red",
+      "order": 25,
+      "cardCounter": 9
+    },
+    {
+      "tag": "WS28",
+      "name": "Kiro ACP Integration",
+      "description": "Kiro becomes a first-class Kleron chat agent. Kleron spawns `kiro-cli acp --agent-engine=v3` and acts as the Agent Client Protocol (ACP) client, using the official `@agentclientprotocol/sdk` stable v1. One `KiroAcpSession` sits behind `AgentSessionService` with one process per conversation. ACP updates are normalized at the adapter edge into the existing StreamEvents, so the chat cards, permission cards, TurnJournal, persistence and AgentsPanel are reused rather than forked. The conversation-scoped Kleron MCP endpoint goes into `mcpServers` on every `session/new` and `session/load`; Kiro's own config is never written. Models, modes and effort come from the live session's `configOptions`; nothing is hard-coded. A live contract probe (WS28-1) gates the runtime cards. It must lock the shell/write enforcement path, auth behavior, and the minimum V3 engine version. A Kiro delegate runner is an optional follow-on. Spec: [[kiro-cli-acp-integration]].",
+      "color": "blue",
+      "order": 26,
+      "cardCounter": 11
     }
   ],
   "config": {

@@ -2,15 +2,18 @@
 // interaction card: claim the broker slot, emit the synthetic
 // `agent:permission-request`, await the user, and drop the card if the wait
 // fails. Shared by the Kleron MCP bridge (CLI brands), the in-process
-// http-agentic loop, and Antigravity's native permission step.
+// http-agentic loop, and the Antigravity and Kiro native permission steps.
 
-import type { StreamEvent } from '../../shared/streamEvents'
+import type { PermissionRequest, StreamEvent } from '../../shared/streamEvents'
 import type { PermissionDecision } from './ClaudeStreamSession'
 import { InteractionDetachedError, kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
 import { settingsService } from './SettingsService'
 import { broadcast } from './windowBroadcast'
 
-export interface KleronDecisionRequest {
+export interface KleronDecisionRequest extends Pick<
+  PermissionRequest,
+  'description' | 'toolUseId' | 'options'
+> {
   toolName: string
   toolInput: Record<string, unknown>
   message: string
@@ -61,8 +64,11 @@ export async function requestKleronDecision(opts: {
   emit: (partial: Omit<StreamEvent, 'agentId' | 'timestamp'>) => void
   request: KleronDecisionRequest
   detachable?: boolean
+  /** The owner gave up (its turn ended): cancel this interaction and drop its card. */
+  signal?: AbortSignal
 }): Promise<PermissionDecision> {
-  const { conversationId, request } = opts
+  const { conversationId, request, signal } = opts
+  signal?.throwIfAborted()
   const requestId = kleronMcpInteractionBroker.nextRequestId()
   const dropCard = (): void => {
     broadcast('kleronMcp:interaction-cancelled', { conversationId, requestId })
@@ -80,15 +86,20 @@ export async function requestKleronDecision(opts: {
     // otherwise leave a card on screen with no interaction behind it.
     onDetachedExpiry: dropCard
   })
+  const { message, ...card } = request
   opts.emit({
     type: 'agent:permission-request',
-    message: request.message,
-    permission: { requestId, toolName: request.toolName, toolInput: request.toolInput }
+    message,
+    permission: { requestId, ...card }
   })
+  const abort = (): void => void kleronMcpInteractionBroker.cancel(requestId, 'Cancelled')
+  signal?.addEventListener('abort', abort, { once: true })
   try {
     return await pending
   } catch (err) {
     if (!(err instanceof InteractionDetachedError)) dropCard()
     throw err
+  } finally {
+    signal?.removeEventListener('abort', abort)
   }
 }

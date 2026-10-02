@@ -15,6 +15,7 @@ import { registerUsageHandlers } from './ipc/usageHandlers'
 import { disposeProviderUsageService } from './services/usage/providerUsageHost'
 import { registerHttpAgenticHandlers } from './ipc/httpAgenticHandlers'
 import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
+import { registerKiroHandlers } from './ipc/kiroHandlers'
 import { registerSpeechHandlers } from './ipc/speechHandlers'
 import { SpeechService } from './services/speech/SpeechService'
 import { registerCapabilityHandlers } from './ipc/capabilityHandlers'
@@ -192,6 +193,7 @@ app.whenReady().then(() => {
   registerUsageHandlers()
   registerHttpAgenticHandlers()
   registerAntigravityHandlers()
+  registerKiroHandlers()
   registerSpeechHandlers()
   registerCapabilityHandlers()
   registerMcpLibraryHandlers()

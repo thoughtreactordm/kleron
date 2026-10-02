@@ -28,6 +28,13 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     description: 'MCP servers configured in Claude Code and Codex for this project and your account'
   },
   {
+    id: 'kiro.status',
+    section: 'agents',
+    label: 'Kiro CLI Status',
+    description:
+      'Detected kiro-cli version, whether it is new enough for ACP, and the login and doctor remedies'
+  },
+  {
     id: 'preview.buildConfigs',
     section: 'preview',
     label: 'Build Configurations',

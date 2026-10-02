@@ -72,6 +72,7 @@ export type ProviderUsageSource =
   | 'language-server'
   | 'api-key'
   | 'ide-state'
+  | 'cli-command'
   | 'none'
 
 /** The normalized account-level usage picture for one agent brand. */
@@ -241,7 +242,7 @@ export function formatCredit(c: ProviderUsageCredits, locale?: string): string {
   const format = (value: number): string =>
     c.unit === 'usd'
       ? formatMoney(value, c.currency, locale)
-      : Math.round(value).toLocaleString(locale)
+      : value.toLocaleString(locale, { maximumFractionDigits: 2 })
   if (c.spent != null) {
     if (c.unlimited) return `${format(c.spent)} spent · unlimited`
     if (c.total != null && c.total > 0) return `${format(c.spent)} spent of ${format(c.total)}`

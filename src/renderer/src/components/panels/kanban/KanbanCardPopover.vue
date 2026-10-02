@@ -327,10 +327,9 @@ import type { AgentConfig, EffortLevel } from '@renderer/types'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { DEFAULT_KANBAN_COLUMNS } from '@shared/kanban'
 import { kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
-import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
+import { BRAND_CAPABILITY } from '@shared/capabilities'
 import { agentBrandLabel } from '@shared/agentBrands'
-import { useAgentConfig } from '@renderer/composables/useAgentConfig'
-import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
+import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
 import { useCardWorktree } from '@renderer/composables/useCardWorktree'
@@ -359,18 +358,17 @@ const kanban = useKanbanStore()
 const bindings = useTaskBindingsStore()
 const settingsStore = useSettingsStore()
 const { agents } = useAgentConfig()
-const antigravity = useAntigravityModels()
 const { kickoffCard } = useKickoff()
 const { openWiki } = useWikiPanel()
 const toast = useToast()
 
 const popoverOpen = ref(false)
-// Antigravity/Google discovery is lazy (spawns a language server) and only
+// Antigravity and Kiro discovery is lazy (each spawns a process) and only
 // fires when a picker opens — mirrors AgentSelector.vue's own trigger, needed
 // here because this popover builds its own agent menu instead of using
 // <AgentSelector>.
 watch(popoverOpen, (isOpen) => {
-  if (isOpen) antigravity.ensureModelsLoaded()
+  if (isOpen) ensureLazyCatalogsLoaded()
 })
 const cw = useCardWorktree(toRef(() => props.card.taskId))
 const badge = computed(() => cw.badge.value)
@@ -420,7 +418,7 @@ const agentMenuItems = computed<DropdownMenuItem[][]>(() => {
       return {
         label: `${label} · not installed`,
         icon,
-        description: CAPABILITY_META[cap].hint,
+        description: capStore.hintFor(cap),
         disabled: true
       }
     }
@@ -500,7 +498,7 @@ const setAgentMenuItems = computed<DropdownMenuItem[][]>(() => {
       return {
         label: `${label} · not installed`,
         icon,
-        description: CAPABILITY_META[cap].hint,
+        description: capStore.hintFor(cap),
         disabled: true
       }
     }

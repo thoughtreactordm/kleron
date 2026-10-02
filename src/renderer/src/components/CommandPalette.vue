@@ -233,10 +233,9 @@ import { useCommandRegistry } from '../composables/useCommandRegistry'
 import { bindingToKbds, useShortcuts } from '../composables/useShortcuts'
 import type { ShortcutAction } from '@shared/shortcuts'
 import { useFileOpen } from '../composables/useFileOpen'
-import { useAgentConfig } from '../composables/useAgentConfig'
-import { useAntigravityModels } from '../composables/useAntigravityModels'
+import { useAgentConfig, ensureLazyCatalogsLoaded } from '../composables/useAgentConfig'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
-import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
+import { BRAND_CAPABILITY } from '@shared/capabilities'
 import { agentBrandLabel } from '@shared/agentBrands'
 import { useKickoff } from '../composables/useKickoff'
 import { useAppStore } from '../stores/app'
@@ -306,6 +305,7 @@ const BRAND_BADGE_COLORS: Record<string, string> = {
   cursor: 'secondary',
   ollama: 'neutral',
   antigravity: 'info',
+  kiro: 'warning',
   openrouter: 'neutral',
   'vercel-gateway': 'neutral',
   kimi: 'neutral'
@@ -346,7 +346,6 @@ const { commands } = useCommandRegistry()
 const { resolve: resolveShortcut } = useShortcuts()
 const { openFile } = useFileOpen()
 const { agents } = useAgentConfig()
-const antigravity = useAntigravityModels()
 const capStore = useCapabilitiesStore()
 const { kickoff } = useKickoff()
 const store = useAppStore()
@@ -614,7 +613,7 @@ watch(searchTerm, (val) => {
     isCommandMode.value = false
     isTerminalMode.value = false
     chatPhase.value = 'agent'
-    antigravity.ensureModelsLoaded()
+    ensureLazyCatalogsLoaded()
     chatSelectedAgent.value = null
     searchTerm.value = val.replace(/^@\s*/, '')
   }
@@ -712,7 +711,7 @@ watch(
     isArtifactMode.value = newMode === 'artifact'
     if (newMode === 'chat') {
       chatPhase.value = 'agent'
-      antigravity.ensureModelsLoaded()
+      ensureLazyCatalogsLoaded()
       chatSelectedAgent.value = null
     }
     gitPhase.value = 'none'
@@ -739,7 +738,7 @@ watch(
     isArtifactMode.value = props.mode === 'artifact'
     if (props.mode === 'chat') {
       chatPhase.value = 'agent'
-      antigravity.ensureModelsLoaded()
+      ensureLazyCatalogsLoaded()
       chatSelectedAgent.value = null
     }
     gitPhase.value = 'none'
@@ -829,7 +828,7 @@ function chipAgent(agent: AgentConfig): void {
 function unchipAgent(): void {
   chatSelectedAgent.value = null
   chatPhase.value = 'agent'
-  antigravity.ensureModelsLoaded()
+  ensureLazyCatalogsLoaded()
   searchTerm.value = ''
   nextTick(measureBadgePad)
 }
@@ -1149,7 +1148,7 @@ const groups = computed((): any[] => {
                     label: `${brandLabel} · not installed`,
                     icon: brandAgents[0]?.icon ?? 'i-lucide-bot',
                     disabled: true,
-                    suffix: CAPABILITY_META[cap].hint,
+                    suffix: capStore.hintFor(cap),
                     onSelect: () => {}
                   }
                 ]

@@ -1925,6 +1925,29 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'agents'
   },
   {
+    key: 'kiro.turnTimeoutMs',
+    label: 'Turn Timeout (ms)',
+    valueType: 'number',
+    default: 120_000,
+    min: 30_000,
+    max: 600_000,
+    step: 10_000,
+    description:
+      'How long a Kiro prompt may go without settling while the process is still alive before Kleron cancels it and reports a stall.',
+    group: 'agents'
+  },
+  {
+    key: 'kiro.idleTimeoutMinutes',
+    label: 'Idle Process Timeout (minutes)',
+    valueType: 'number',
+    default: 30,
+    min: 1,
+    max: 480,
+    description:
+      "Minutes a chat's Kiro process may sit idle before Kleron stops it to free memory. The next message resumes the same Kiro session.",
+    group: 'agents'
+  },
+  {
     key: 'secrets.allowPlaintextFallback',
     label: 'Allow Plaintext Fallback',
     valueType: 'boolean',

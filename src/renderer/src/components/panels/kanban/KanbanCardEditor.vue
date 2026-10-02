@@ -293,8 +293,7 @@ import type { AgentConfig } from '@renderer/types'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
-import { useAgentConfig } from '@renderer/composables/useAgentConfig'
-import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
+import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import { agentBrandLabel } from '@shared/agentBrands'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import { kanbanPriorityColor, kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
@@ -316,11 +315,10 @@ const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
 const sidePanel = useKanbanSidePanel()
 const { agents, isAgentAvailable, getAgentById } = useAgentConfig()
-const antigravity = useAntigravityModels()
-// Antigravity/Google discovery is lazy (spawns a language server) — this
+// Antigravity and Kiro discovery is lazy (each spawns a process) — this
 // editor is v-if-mounted only while open, so onMounted is the open trigger,
 // mirroring AgentSelector.vue's own popover-open trigger.
-onMounted(() => antigravity.ensureModelsLoaded())
+onMounted(() => ensureLazyCatalogsLoaded())
 
 const isNew = computed(() => props.card === null)
 const bodyMode = ref<'edit' | 'view'>('edit')

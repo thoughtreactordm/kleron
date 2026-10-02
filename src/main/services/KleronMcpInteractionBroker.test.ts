@@ -103,6 +103,23 @@ describe('KleronMcpInteractionBroker', () => {
     await assertion
   })
 
+  describe('cancel(requestId)', () => {
+    it('cancels only that interaction and frees its slot', async () => {
+      const mine = broker.nextRequestId()
+      const other = broker.nextRequestId()
+      const pending = waitFor(mine)
+      const unrelated = waitFor(other, 'conv-2')
+      expect(broker.cancel(mine)).toBe(true)
+      await expect(pending).rejects.toThrow('Cancelled')
+      expect(broker.hasPendingFor('conv-1')).toBe(false)
+      expect(broker.hasPendingFor('conv-2')).toBe(true)
+      expect(broker.cancel(mine)).toBe(false)
+      expect(broker.resolve({ requestId: mine, behavior: 'allow' })).toBe('unknown')
+      broker.resolve({ requestId: other, behavior: 'allow' })
+      await unrelated
+    })
+  })
+
   describe('per-conversation admission', () => {
     it('refuses a parallel batch for the same conversation (one tick, N wait())', async () => {
       // Grok/Cursor emit several kleron_ask_user calls in one assistant turn.

@@ -594,6 +594,13 @@ export interface SettingsSchema {
    */
   'antigravity.backgroundWaitMaxSeconds': number
   /**
+   * Stall watchdog (ms) for a Kiro ACP prompt that never settles while the
+   * process stays alive. The turn is cancelled and surfaced as an error.
+   */
+  'kiro.turnTimeoutMs': number
+  /** Minutes a Kiro conversation's ACP process may sit idle before it is reaped (resumed on the next send). */
+  'kiro.idleTimeoutMinutes': number
+  /**
    * When OS encryption (Electron safeStorage / keyring) is unavailable, store
    * provider API keys as prefixed plaintext in settings.json. Off → refuse to save.
    */

@@ -4,6 +4,7 @@ import { previewApi } from './preview'
 import type { TerminalShellInfo } from '@shared/terminalShell'
 import type { WidgetDiscoveryResult } from '@shared/widgets'
 import type { AgentImageBlock } from '@shared/agentImages'
+import type { PermissionDecision } from '@shared/permissions'
 import type { WorktreeApplyResult, WorktreeFileChange } from '@shared/worktree'
 import type { GitStatusResult } from '@shared/gitHealth'
 import type { EditCommand, EditContextMenuParams } from '@shared/contextMenu'
@@ -670,6 +671,23 @@ const api = {
     }>,
   antigravityIsInstalled: () => ipcRenderer.invoke('antigravity:isInstalled') as Promise<boolean>,
 
+  // Kiro model/mode catalog — discovered through a throwaway ACP session in
+  // main and kept current by live sessions (`kiro:catalogChanged`).
+  kiroListModels: (force?: boolean) =>
+    ipcRenderer.invoke('kiro:listModels', force === true) as Promise<
+      import('../shared/kiroCatalog').KiroCatalogResult
+    >,
+  onKiroCatalogChanged: (
+    callback: (result: import('../shared/kiroCatalog').KiroCatalogResult) => void
+  ): (() => void) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      result: import('../shared/kiroCatalog').KiroCatalogResult
+    ): void => callback(result)
+    ipcRenderer.on('kiro:catalogChanged', handler)
+    return () => ipcRenderer.removeListener('kiro:catalogChanged', handler)
+  },
+
   // Capability detection — which agent CLIs / bundled engines are present
   capabilitiesDetect: () =>
     ipcRenderer.invoke('capabilities:detect') as Promise<
@@ -971,16 +989,7 @@ const api = {
     mode: 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
   ) =>
     ipcRenderer.invoke('claudeStream:setPermissionMode', conversationId, mode) as Promise<boolean>,
-  claudeStreamRespondToPermission: (
-    conversationId: string,
-    decision: {
-      requestId: string
-      behavior: 'allow' | 'deny'
-      updatedInput?: Record<string, unknown>
-      message?: string
-      interrupt?: boolean
-    }
-  ) =>
+  claudeStreamRespondToPermission: (conversationId: string, decision: PermissionDecision) =>
     ipcRenderer.invoke('claudeStream:respondToPermission', conversationId, decision) as Promise<{
       delivered: boolean
       needsResume: boolean

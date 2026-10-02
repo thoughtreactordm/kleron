@@ -1,5 +1,6 @@
 // KleronMcpInteractionBroker — pending-interaction registry for BLOCKING
-// Kleron MCP tools (kleron_ask_user, kleron_propose_plan, gated domain tools).
+// Kleron MCP tools (kleron_ask_user, kleron_propose_plan, gated domain tools)
+// and native agent permission steps (Antigravity, Kiro) that share their slot.
 //
 // A blocking tool call holds its MCP HTTP response open while the renderer
 // shows the existing permission/questionnaire card. The renderer answers via
@@ -228,6 +229,11 @@ export class KleronMcpInteractionBroker {
       if (entry.conversationId === conversationId) return true
     }
     return false
+  }
+
+  /** Cancel one pending interaction (its owner gave up on it). False when it wasn't pending. */
+  cancel(requestId: string, reason = 'Cancelled'): boolean {
+    return this.cancelWhere((e) => e.requestId === requestId, reason).length > 0
   }
 
   /** Cancel all pending interactions for a conversation (process exit, interrupt, chat end). */

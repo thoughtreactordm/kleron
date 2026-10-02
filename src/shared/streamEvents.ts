@@ -4,6 +4,7 @@
 
 import type { ArtifactOpenPayload } from './artifacts'
 import type { DelegateRouteInfo } from './delegate/route'
+import type { PermissionOption } from './permissions'
 
 export type StreamEventType =
   | 'agent:started'
@@ -27,6 +28,10 @@ export type StreamEventType =
   | 'agent:task-done'
   | 'agent:artifact'
   | 'agent:screenshot'
+  /** The agent named the conversation (ACP `session_info_update.title`). */
+  | 'agent:title'
+  /** The agent changed its own model/mode/options mid-session. */
+  | 'agent:config'
   | 'turn:start'
   | 'turn:end'
   | 'turn:waiting'
@@ -43,6 +48,7 @@ export type UsageSource =
   | 'vercel-gateway'
   | 'kimi'
   | 'antigravity'
+  | 'kiro'
 
 export const STREAM_TERMINAL_PREFIX = 'stream:'
 
@@ -166,6 +172,13 @@ export interface PermissionRequest {
   /** Anthropic tool_use id the permission gates. */
   toolUseId?: string
   permissionSuggestions?: PermissionSuggestion[]
+  /**
+   * Agent-supplied choices (ACP). When present the card renders exactly these
+   * and replies with the chosen `optionId`; absent means Claude's allow/deny.
+   */
+  options?: PermissionOption[]
+  /** Kleron's command policy already refused this request — shown as denied, never allowable. */
+  policyDenied?: { reason: string }
 }
 
 export interface StreamEvent {
@@ -211,6 +224,12 @@ export interface StreamEvent {
   turnCacheReadTokens?: number
   /** Per-turn cost in USD. */
   turnCostUsd?: number
+  /** Metered usage (session-wide) for brands billed in credits, not USD (Kiro). */
+  creditsUsed?: number
+  /** Per-turn metered usage in `creditUnit`. */
+  turnCreditsUsed?: number
+  /** Plural unit name for the credit fields, as the brand reports it (e.g. `credits`). */
+  creditUnit?: string
   /** Raw unparseable line content. */
   line?: string
   /** CLI session identifier (Claude `session_id`) — used to resume a session on subsequent turns. */
@@ -219,6 +238,8 @@ export interface StreamEvent {
   contextUsedTokens?: number
   /** Model context window limit (e.g. 200_000 or 1_000_000). */
   contextLimit?: number
+  /** Context window use (0–100) for brands that report a percentage, not tokens (Kiro). */
+  contextPercentUsed?: number
   /** Unix epoch (seconds) when the 5h rate-limit window resets. */
   fiveHourResetsAt?: number
   /** Actual 5h window usage percentage (0–100) reported by the API. */
@@ -256,6 +277,31 @@ export interface StreamEvent {
   /** A screenshot the agent captured — present on `agent:screenshot` (WS18-3);
    *  lands an inline image card in the transcript as visible proof of the shot. */
   screenshot?: AgentScreenshotPayload
+  /** The agent-generated conversation title — present on `agent:title`. */
+  title?: string
+  /** The agent's own model/mode change — present on `agent:config`. */
+  config?: AgentConfigReport
+}
+
+/**
+ * Payload carried by `agent:config`: what the agent says its session now runs
+ * (ACP `config_option_update` / `current_mode_update`). Ids are agent-native
+ * and opaque. Fields the update didn't carry are absent, so consumers merge.
+ */
+export interface AgentConfigReport {
+  model?: string
+  mode?: string
+  /** The full advertised option set, when the update carried one. */
+  options?: AgentConfigOption[]
+}
+
+/** One agent-advertised select option (model, mode, effort, …). */
+export interface AgentConfigOption {
+  id: string
+  name: string
+  category?: string
+  currentValue: string
+  values: Array<{ value: string; name: string }>
 }
 
 /** Payload carried by an `agent:screenshot` StreamEvent (WS18-3). */
