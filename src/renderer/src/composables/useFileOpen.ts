@@ -1,8 +1,13 @@
-import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
+import { useProsePanel } from '@renderer/composables/useProsePanel'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
-import { useEditorPanel } from '@renderer/composables/useEditorPanel'
+import { useEditorPanel, type EditorOpenOptions } from '@renderer/composables/useEditorPanel'
 import { useMediaPanel, isMediaPath } from '@renderer/composables/useMediaPanel'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
+import { useProsePins } from '@renderer/composables/useProsePins'
+import { useAppStore } from '@renderer/stores/app'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { lookupProjectFile } from '@renderer/utils/resolveProjectFilePath'
+import { notifyError } from '@renderer/utils/notifyError'
 import { parseArtifactPath } from '@shared/artifacts'
 
 /**
@@ -10,7 +15,8 @@ import { parseArtifactPath } from '@shared/artifacts'
  * media routing added WS9-3; artifact routing added WS14-10):
  * - inside `.kleron/artifacts/`  → ArtifactPanel (rendered, not raw source)
  * - .md inside `.kleron/`        → WikiPanel (browser-style reader/editor)
- * - .md elsewhere                → MarkdownPanel (TipTap rich editor — unchanged)
+ * - .md under a Prose pin        → ProsePanel (TipTap rich editor)
+ * - .md elsewhere                → `prose.openIn`: ProsePanel or EditorPanel (WS27-8)
  * - image / audio / video        → MediaPanel (display + native playback)
  * - any other file               → EditorPanel (transient or pinned tab)
  */
@@ -38,14 +44,28 @@ function isKleronMarkdown(filepath: string): boolean {
   return norm.includes('/.kleron/') || norm.startsWith('.kleron/')
 }
 
+function isMarkdownPath(filepath: string): boolean {
+  return filepath.split('.').pop()?.toLowerCase() === 'md'
+}
+
 export function useFileOpen(): {
   openFile: (filepath: string, options?: OpenFileOptions) => Promise<void>
+  openChatFile: (filepath: string, options?: EditorOpenOptions) => Promise<void>
 } {
-  const { openMarkdown } = useMarkdownPanel()
+  const { openProse } = useProsePanel()
   const { openWiki } = useWikiPanel()
   const { openMedia } = useMediaPanel()
   const { openArtifact } = useArtifactPanel()
+  const { inPin } = useProsePins()
+  const settingsStore = useSettingsStore()
   const editorPanel = useEditorPanel()
+
+  /** Where a markdown file opens (spec D14): wiki vault, then pins, then the setting. */
+  function markdownTarget(filepath: string): 'wiki' | 'prose' | 'editor' {
+    if (isKleronMarkdown(filepath)) return 'wiki'
+    if (inPin(filepath)) return 'prose'
+    return settingsStore.get('prose.openIn') === 'editor' ? 'editor' : 'prose'
+  }
 
   async function openFile(filepath: string, options?: OpenFileOptions): Promise<void> {
     const ext = filepath.split('.').pop()?.toLowerCase() ?? ''
@@ -62,12 +82,15 @@ export function useFileOpen(): {
     }
 
     if (ext === 'md') {
-      if (isKleronMarkdown(filepath)) {
+      const target = markdownTarget(filepath)
+      if (target === 'wiki') {
         openWiki(filepath)
-      } else {
-        await openMarkdown(filepath)
+        return
       }
-      return
+      if (target === 'prose') {
+        await openProse(filepath)
+        return
+      }
     }
 
     if (isMediaPath(filepath)) {
@@ -82,5 +105,28 @@ export function useFileOpen(): {
     })
   }
 
-  return { openFile }
+  /**
+   * Open a path a chat wrote. Relative paths resolve against the chat's roots,
+   * and markdown follows the same routing as {@link openFile}; everything else
+   * opens in the EditorPanel, which reports its own failures.
+   */
+  async function openChatFile(filepath: string, options?: EditorOpenOptions): Promise<void> {
+    if (isMarkdownPath(filepath)) {
+      const roots = options?.roots ?? [useAppStore().currentProject?.path]
+      const found = await lookupProjectFile(filepath, roots)
+      const target = found.path ? markdownTarget(found.path) : 'editor'
+      if (found.path && target !== 'editor') {
+        try {
+          if (target === 'wiki') openWiki(found.path)
+          else await openProse(found.path)
+        } catch (err) {
+          notifyError({ title: `Couldn't open ${filepath}`, error: err, icon: 'i-lucide-file-x' })
+        }
+        return
+      }
+    }
+    await editorPanel.openFile(filepath, options)
+  }
+
+  return { openFile, openChatFile }
 }

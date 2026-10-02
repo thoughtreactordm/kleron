@@ -35,7 +35,7 @@ declare global {
       platform: NodeJS.Platform
       windowsBuild: number
       diagnosticsEnabled: boolean
-      openFolder: () => Promise<string | null>
+      openFolder: (opts?: { title?: string; defaultPath?: string }) => Promise<string | null>
       openExternal: (url: string) => Promise<void>
       /** Resolves true only when the OS clipboard actually holds the text afterwards. */
       clipboardWriteText: (text: string) => Promise<boolean>
@@ -711,6 +711,73 @@ declare global {
       wikiGetBacklinks: (target: string) => Promise<import('../shared/wiki').WikiBacklink[]>
       wikiGetIndex: () => Promise<import('../shared/wiki').WikiIndexEntry[]>
       onWikiChanged: (callback: () => void) => () => void
+      // Prose navigator state (WS27-2 — .kleron/prose.json + local Recent)
+      proseGetConfig: () => Promise<import('../shared/prose').ProseState>
+      prosePin: (
+        ref: import('../shared/prose').ProseRef,
+        label?: string
+      ) => Promise<import('../shared/prose').ProseState>
+      proseUnpin: (pinId: string) => Promise<import('../shared/prose').ProseState>
+      proseSetPinLabel: (
+        pinId: string,
+        label: string | null
+      ) => Promise<import('../shared/prose').ProseState>
+      proseSetFavorite: (
+        ref: import('../shared/prose').ProseRef,
+        favorite: boolean
+      ) => Promise<import('../shared/prose').ProseState>
+      proseSetOrder: (
+        folder: import('../shared/prose').ProseRef,
+        names: string[]
+      ) => Promise<import('../shared/prose').ProseState>
+      proseCreateDoc: (
+        folder: import('../shared/prose').ProseRef,
+        input: string
+      ) => Promise<import('../shared/prose').ProseEntryResult>
+      proseCreateFolder: (
+        folder: import('../shared/prose').ProseRef,
+        name: string
+      ) => Promise<import('../shared/prose').ProseEntryResult>
+      proseMove: (
+        from: import('../shared/prose').ProseRef,
+        toFolder: import('../shared/prose').ProseRef,
+        name: string,
+        order?: string[]
+      ) => Promise<import('../shared/prose').ProseMoveResult>
+      proseTrash: (
+        ref: import('../shared/prose').ProseRef
+      ) => Promise<import('../shared/prose').ProseEntryResult>
+      proseTouchRecent: (
+        ref: import('../shared/prose').ProseRef
+      ) => Promise<import('../shared/prose').ProseState>
+      /** Null when a newer search from this window superseded it. */
+      proseSearch: (query: string) => Promise<import('../shared/prose').ProseSearchResult[] | null>
+      /** Markdown docs under a folder, capped, for a chat context card. */
+      proseListDocs: (
+        folder: import('../shared/prose').ProseRef
+      ) => Promise<import('../shared/prose').ProseDocListing>
+      /** Store an image in the `assets/` folder beside a doc; returns its relative link. */
+      proseSaveImage: (
+        doc: import('../shared/prose').ProseRef,
+        source: import('../shared/prose').ProseImageSource
+      ) => Promise<import('../shared/prose').ProseImageResult>
+      /** What promoting a doc to the wiki will do, for the confirm dialog (WS27-15). */
+      prosePromotePlan: (
+        ref: import('../shared/prose').ProseRef
+      ) => Promise<import('../shared/prose').ProsePromotePlan>
+      /** Move a doc into the wiki as `name`; returns the new wiki doc's path. */
+      prosePromote: (
+        ref: import('../shared/prose').ProseRef,
+        name: string
+      ) => Promise<import('../shared/prose').ProsePromoteResult>
+      /** Start an inline AI action on the delegate service, routed as writing work (WS27-14). */
+      proseAiStart: (prompt: string) => Promise<import('../shared/prose').ProseAiStart>
+      /** Block until a Prose AI job finishes. */
+      proseAiAwait: (jobId: string) => Promise<import('../shared/prose').ProseAiResult>
+      proseAiCancel: (jobId: string) => Promise<boolean>
+      onProseConfigChanged: (
+        callback: (state: import('../shared/prose').ProseState) => void
+      ) => () => void
       // Artifact store (WS14 — .kleron/artifacts versioned agent output)
       artifactsList: () => Promise<import('../shared/artifacts').ArtifactMeta[]>
       artifactsGet: (id: string) => Promise<import('../shared/artifacts').ArtifactMeta | null>

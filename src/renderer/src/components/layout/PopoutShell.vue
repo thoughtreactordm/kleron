@@ -91,7 +91,7 @@ import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
 import GitPanel from '../panels/GitPanel.vue'
 import HistoryPanel from '../panels/HistoryPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
-import MarkdownPanel from '../panels/MarkdownPanel.vue'
+import ProsePanel from '../panels/ProsePanel.vue'
 import WikiPanel from '../panels/wiki/WikiPanel.vue'
 import PreviewPanel from '../panels/PreviewPanel.vue'
 import InsightsPanel from '../panels/InsightsPanel.vue'
@@ -107,7 +107,7 @@ const PANEL_COMPONENTS: Record<string, Component> = {
   agents: AgentsPanelWrapper,
   git: GitPanel,
   history: HistoryPanel,
-  markdown: MarkdownPanel,
+  prose: ProsePanel,
   wiki: WikiPanel,
   editor: EditorPanel,
   preview: PreviewPanel,

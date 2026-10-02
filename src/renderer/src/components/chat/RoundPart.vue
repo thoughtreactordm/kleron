@@ -84,7 +84,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ChatMessagePart } from '../../types'
-import { useEditorPanel } from '@renderer/composables/useEditorPanel'
+import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { chatFileRoots } from '@renderer/composables/chatFileRoots'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
@@ -107,7 +107,7 @@ defineProps<{
 const settingsStore = useSettingsStore()
 const quiet = computed(() => (settingsStore.get('chat.densityMode') as ChatDensityMode) === 'quiet')
 
-const editorPanel = useEditorPanel()
+const { openChatFile } = useFileOpen()
 const wikiPanel = useWikiPanel()
 const wikiIndex = useWikiIndex()
 const kanbanSidePanel = useKanbanSidePanel()
@@ -124,7 +124,7 @@ function docRefFor(part: RoundInnerPart): string | null {
 }
 
 function openFile(filePath: string): void {
-  editorPanel.openFile(filePath, { roots: chatFileRoots() })
+  void openChatFile(filePath, { roots: chatFileRoots() })
 }
 
 function openCard(taskId: string): void {

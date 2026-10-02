@@ -14,7 +14,11 @@ export type ShortcutAction =
   | 'agents.toggle'
   | 'git.toggle'
   | 'history.toggle'
-  | 'markdown.toggle'
+  | 'prose.toggle'
+  | 'prose.toggleSource'
+  | 'prose.search'
+  | 'prose.moveBlockUp'
+  | 'prose.moveBlockDown'
   | 'editor.toggle'
   | 'editor.goToDefinition'
   | 'editor.findReferences'
@@ -102,7 +106,15 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'agents.toggle': 'ctrl_shift_t',
   'git.toggle': 'ctrl_shift_g',
   'history.toggle': 'ctrl_shift_h',
-  'markdown.toggle': 'ctrl_shift_m',
+  'prose.toggle': 'ctrl_shift_m',
+  // Panel-scoped (ProsePanel). Ctrl+E is TipTap's inline code.
+  'prose.toggleSource': 'ctrl_alt_s',
+  // Panel-scoped too: the navigator's search across pins.
+  'prose.search': 'ctrl_shift_f',
+  // Panel-scoped: move the caret's block in a WYSIWYG doc. Alt+←/→ are the
+  // Wiki's back/forward; nothing else binds Alt+↑/↓.
+  'prose.moveBlockUp': 'alt_arrowup',
+  'prose.moveBlockDown': 'alt_arrowdown',
   'editor.toggle': 'ctrl_shift_d',
   // Code navigation — F12 / Shift+F12 are reserved by the DevTools toggle
   // (WindowManager), so these default to conflict-free combos instead.

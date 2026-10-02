@@ -90,7 +90,7 @@ src/
 
 - **Top Header**: Logo | File/View/Go menus | Layout preset selector (Planning / Building / Debugging / Review) | `+`
 - **Panel layout**: dockable panels arranged around an omnipresent **Chat** panel in the center column. Panels dock into left / right / bottom slots with tab stacking and drag-to-move.
-- **Panel inventory**: ChatPanel (center, always-visible), FileExplorerPanel (left), TerminalPanel (bottom), AgentsPanel (right), GitPanel (right), MarkdownPanel (right), EditorPanel (right — tabbed CodeMirror with diff support), PreviewPanel (right), InsightsPanel (right), WellbeingPanel, SettingsPanel, DynamicTimerPanel
+- **Panel inventory**: ChatPanel (center, always-visible), FileExplorerPanel (left), TerminalPanel (bottom), AgentsPanel (right), GitPanel (right), ProsePanel (right), EditorPanel (right — tabbed CodeMirror with diff support), PreviewPanel (right), InsightsPanel (right), WellbeingPanel, SettingsPanel, DynamicTimerPanel
 
 ## Milestones
 

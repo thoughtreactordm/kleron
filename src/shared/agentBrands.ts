@@ -2,7 +2,7 @@
  * Human-facing display metadata for each {@link AgentBrand}.
  *
  * Single source of truth: several renderer surfaces build their own
- * brand-grouped agent picker (AgentSelector, SpecToolbar's Kickoff menu, the
+ * brand-grouped agent picker (AgentSelector, the
  * Kanban card popover/editor, the global CommandPalette) and each used to
  * hand-roll its own partial `Record<string, string>` copy of these labels.
  * Those copies drifted — most were missing `openrouter`, `kimi`, and

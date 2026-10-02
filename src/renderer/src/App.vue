@@ -79,6 +79,7 @@ import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
@@ -112,6 +113,7 @@ import { useOuroCommands } from '@renderer/composables/useOuroCommands'
 import { getActiveOuroCheckpoint } from '@renderer/composables/useOuroCheckpoint'
 import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
+import { useProseCommands } from '@renderer/composables/useProseCommands'
 import { useWikiOpenHandlers } from '@renderer/composables/useWikiOpenHandlers'
 import { useArtifactCommands } from '@renderer/composables/useArtifactCommands'
 import { useArtifactOpenHandlers } from '@renderer/composables/useArtifactOpenHandlers'
@@ -175,6 +177,7 @@ const taskBindingsStore = useTaskBindingsStore()
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
 const { openWiki } = useWikiPanel()
+const { flushAutosave: flushProseAutosave } = useProseFiles()
 const { openArtifact } = useArtifactPanel()
 const kanbanSidePanel = useKanbanSidePanel()
 const onboardingStore = useOnboardingStore()
@@ -282,6 +285,8 @@ let unsubscribeRequestClose: (() => void) | null = null
 // can never trap the window.
 async function handleRequestClose(): Promise<void> {
   window.api.ackClose()
+  // Prose autosave reports its own failures, and a failed doc stays dirty in its tab.
+  await flushProseAutosave()
   let proceed = true
   try {
     proceed = await confirmLeaveAllChats()
@@ -328,7 +333,6 @@ async function handlePopoutDispatch(payload: PopoutDispatch): Promise<void> {
     if (!agent) return
     await kickoff({
       agent,
-      source: 'chat',
       prompt: payload.prompt,
       effort: chatStore.effectiveEffortFor(chatStore.currentConversationId),
       fafo: chatStore.fafoMode
@@ -455,6 +459,7 @@ onMounted(async () => {
     useOuroCommands()
     useOnboardingCommands()
     useWikiCommands()
+    useProseCommands()
     useWikiOpenHandlers()
     useArtifactCommands()
     useArtifactOpenHandlers()
@@ -994,7 +999,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
       ['agents.toggle', 'agents'],
       ['git.toggle', 'git'],
       ['history.toggle', 'history'],
-      ['markdown.toggle', 'markdown'],
+      ['prose.toggle', 'prose'],
       ['editor.toggle', 'editor'],
       ['preview.toggle', 'preview'],
       ['insights.toggle', 'insights']

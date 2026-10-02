@@ -572,8 +572,7 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
-import { useMarkdownStore } from '@renderer/stores/markdown'
-import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
+import { useProsePanel } from '@renderer/composables/useProsePanel'
 import { useLayoutStore, workspaceMode } from '@renderer/stores/layout'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
@@ -1172,31 +1171,7 @@ async function rejectPlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Pro
 }
 
 async function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
-  const markdownStore = useMarkdownStore()
-  const { ensureVisible } = useMarkdownPanel()
-
-  let content = part.content
-  const filePath = part.filePath ?? ''
-  let filename = 'plan.md'
-
-  if (filePath) {
-    try {
-      content = await window.api.fsReadFile(filePath)
-      filename = filePath.split('/').pop() ?? 'plan.md'
-    } catch {
-      // File may have been deleted — fall back to stored content
-    }
-  }
-
-  markdownStore.openTab({
-    id: crypto.randomUUID(),
-    filename,
-    filepath: filePath,
-    title: 'Agent Plan',
-    isDirty: false,
-    content
-  })
-  ensureVisible()
+  await useProsePanel().openPlan(part.content, part.filePath)
 }
 
 async function retryLastMessage(): Promise<void> {
@@ -1743,7 +1718,6 @@ async function dispatchQueued(
     } else {
       await kickoff({
         agent,
-        source: 'chat',
         prompt: queued.agentPrompt,
         effort: normalizedEffort,
         fafo: composerFafo.value,

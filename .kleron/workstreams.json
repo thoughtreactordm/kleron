@@ -183,11 +183,19 @@
       "cardCounter": 9
     },
     {
+      "tag": "WS27",
+      "name": "Prose Panel",
+      "description": "Upgrade the legacy Markdown panel into Prose: a Notion/Obsidian-style writing surface for prose-first projects. TipTap (UEditor) WYSIWYG with a CodeMirror source-mode toggle and a round-trip fidelity guard (loss-prone files open in source mode; writes happen only on real edits). Debounced autosave, an editable frontmatter properties block, block drag handles, and paste/drop images into assets/. A left navigator rail (USidebar + UTree) with disk-backed pinned folders from any workspace root, Recent, Favorites, Loose tabs, search across pins, and real file operations. Manual order and pins live in the git-tracked .kleron/prose.json. Reuses the Wiki tab bar and TOC rail as shared components; the Wiki stays independent, and a Promote to Wiki action moves a doc into the vault. Removes Kick Off, Auto/Confirm and Remote. Agent hooks: selection → chat, doc/folder as chat context, inline AI actions via kleron_delegate with accept/reject, live reload of agent edits with a conflict prompt. All lite tier. Target 0.26.0. Spec: [[spec-prose-panel]].",
+      "color": "blue",
+      "order": 26,
+      "cardCounter": 17
+    },
+    {
       "tag": "WS28",
       "name": "Kiro ACP Integration",
       "description": "Kiro becomes a first-class Kleron chat agent. Kleron spawns `kiro-cli acp --agent-engine=v3` and acts as the Agent Client Protocol (ACP) client, using the official `@agentclientprotocol/sdk` stable v1. One `KiroAcpSession` sits behind `AgentSessionService` with one process per conversation. ACP updates are normalized at the adapter edge into the existing StreamEvents, so the chat cards, permission cards, TurnJournal, persistence and AgentsPanel are reused rather than forked. The conversation-scoped Kleron MCP endpoint goes into `mcpServers` on every `session/new` and `session/load`; Kiro's own config is never written. Models, modes and effort come from the live session's `configOptions`; nothing is hard-coded. A live contract probe (WS28-1) gates the runtime cards. It must lock the shell/write enforcement path, auth behavior, and the minimum V3 engine version. A Kiro delegate runner is an optional follow-on. Spec: [[kiro-cli-acp-integration]].",
       "color": "blue",
-      "order": 26,
+      "order": 27,
       "cardCounter": 11
     }
   ],

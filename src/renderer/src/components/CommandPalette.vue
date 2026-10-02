@@ -373,7 +373,7 @@ const isPopout = isPopoutWindow()
 const popoutHost = popoutHostPanelId()
 // Panels that can display a file the file-open router lands on — a file-mode
 // selection runs locally when the pop-out hosts one of these.
-const FILE_DISPLAY_HOSTS = new Set(['editor', 'markdown', 'wiki'])
+const FILE_DISPLAY_HOSTS = new Set(['editor', 'prose', 'wiki'])
 
 const searchTerm = ref('')
 const isCommandMode = ref(false)
@@ -852,7 +852,6 @@ async function runChatCommand(prompt: string): Promise<void> {
 
   await kickoff({
     agent,
-    source: 'chat',
     prompt,
     effort: chatStore.effectiveEffortFor(chatStore.currentConversationId),
     fafo: chatStore.fafoMode
@@ -1644,7 +1643,7 @@ function artifactIcon(type: string): string {
       return 'i-lucide-image'
     case 'mermaid':
       return 'i-lucide-git-graph'
-    case 'markdown':
+    case 'prose':
       return 'i-lucide-file-text'
     default:
       return 'i-lucide-file'

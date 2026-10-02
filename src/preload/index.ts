@@ -52,7 +52,8 @@ const api = {
   windowsBuild,
   diagnosticsEnabled,
 
-  openFolder: () => ipcRenderer.invoke('dialog:openFolder') as Promise<string | null>,
+  openFolder: (opts?: { title?: string; defaultPath?: string }) =>
+    ipcRenderer.invoke('dialog:openFolder', opts) as Promise<string | null>,
   openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url) as Promise<void>,
   clipboardWriteText: (text: string) =>
     ipcRenderer.invoke('clipboard:writeText', text) as Promise<boolean>,
@@ -1236,6 +1237,87 @@ const api = {
     ipcRenderer.on('wiki:changed', handler)
     return () => {
       ipcRenderer.removeListener('wiki:changed', handler)
+    }
+  },
+  // Prose navigator state (WS27-2 — .kleron/prose.json + local Recent)
+  proseGetConfig: () =>
+    ipcRenderer.invoke('prose:get-config') as Promise<import('../shared/prose').ProseState>,
+  prosePin: (ref: import('../shared/prose').ProseRef, label?: string) =>
+    ipcRenderer.invoke('prose:pin', ref, label) as Promise<import('../shared/prose').ProseState>,
+  proseUnpin: (pinId: string) =>
+    ipcRenderer.invoke('prose:unpin', pinId) as Promise<import('../shared/prose').ProseState>,
+  proseSetPinLabel: (pinId: string, label: string | null) =>
+    ipcRenderer.invoke('prose:set-pin-label', pinId, label) as Promise<
+      import('../shared/prose').ProseState
+    >,
+  proseSetFavorite: (ref: import('../shared/prose').ProseRef, favorite: boolean) =>
+    ipcRenderer.invoke('prose:set-favorite', ref, favorite) as Promise<
+      import('../shared/prose').ProseState
+    >,
+  proseSetOrder: (folder: import('../shared/prose').ProseRef, names: string[]) =>
+    ipcRenderer.invoke('prose:set-order', folder, names) as Promise<
+      import('../shared/prose').ProseState
+    >,
+  proseCreateDoc: (folder: import('../shared/prose').ProseRef, input: string) =>
+    ipcRenderer.invoke('prose:create-doc', folder, input) as Promise<
+      import('../shared/prose').ProseEntryResult
+    >,
+  proseCreateFolder: (folder: import('../shared/prose').ProseRef, name: string) =>
+    ipcRenderer.invoke('prose:create-folder', folder, name) as Promise<
+      import('../shared/prose').ProseEntryResult
+    >,
+  proseMove: (
+    from: import('../shared/prose').ProseRef,
+    toFolder: import('../shared/prose').ProseRef,
+    name: string,
+    order?: string[]
+  ) =>
+    ipcRenderer.invoke('prose:move', from, toFolder, name, order) as Promise<
+      import('../shared/prose').ProseMoveResult
+    >,
+  proseTrash: (ref: import('../shared/prose').ProseRef) =>
+    ipcRenderer.invoke('prose:trash', ref) as Promise<import('../shared/prose').ProseEntryResult>,
+  proseTouchRecent: (ref: import('../shared/prose').ProseRef) =>
+    ipcRenderer.invoke('prose:touch-recent', ref) as Promise<import('../shared/prose').ProseState>,
+  proseSearch: (query: string) =>
+    ipcRenderer.invoke('prose:search', query) as Promise<
+      import('../shared/prose').ProseSearchResult[] | null
+    >,
+  proseListDocs: (folder: import('../shared/prose').ProseRef) =>
+    ipcRenderer.invoke('prose:list-docs', folder) as Promise<
+      import('../shared/prose').ProseDocListing
+    >,
+  proseSaveImage: (
+    doc: import('../shared/prose').ProseRef,
+    source: import('../shared/prose').ProseImageSource
+  ) =>
+    ipcRenderer.invoke('prose:save-image', doc, source) as Promise<
+      import('../shared/prose').ProseImageResult
+    >,
+  prosePromotePlan: (ref: import('../shared/prose').ProseRef) =>
+    ipcRenderer.invoke('prose:promote-plan', ref) as Promise<
+      import('../shared/prose').ProsePromotePlan
+    >,
+  prosePromote: (ref: import('../shared/prose').ProseRef, name: string) =>
+    ipcRenderer.invoke('prose:promote', ref, name) as Promise<
+      import('../shared/prose').ProsePromoteResult
+    >,
+  proseAiStart: (prompt: string) =>
+    ipcRenderer.invoke('prose:ai-start', prompt) as Promise<import('../shared/prose').ProseAiStart>,
+  proseAiAwait: (jobId: string) =>
+    ipcRenderer.invoke('prose:ai-await', jobId) as Promise<import('../shared/prose').ProseAiResult>,
+  proseAiCancel: (jobId: string) =>
+    ipcRenderer.invoke('prose:ai-cancel', jobId) as Promise<boolean>,
+  onProseConfigChanged: (
+    callback: (state: import('../shared/prose').ProseState) => void
+  ): (() => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      state: import('../shared/prose').ProseState
+    ): void => callback(state)
+    ipcRenderer.on('prose:config-changed', handler)
+    return () => {
+      ipcRenderer.removeListener('prose:config-changed', handler)
     }
   },
 

@@ -1554,6 +1554,79 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 1200
   },
 
+  // ── Prose panel ───────────────────────────────────────────────────────────
+  {
+    key: 'prose.rails.navigator',
+    label: 'Show Navigator',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Show the navigator rail (pinned folders, recent and loose docs) beside the Prose editor',
+    group: 'prose',
+    tier: { min: 'lite' }
+  },
+  {
+    key: 'prose.rails.toc',
+    label: 'Show Table of Contents',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show the table-of-contents rail beside the Prose editor',
+    group: 'prose',
+    tier: { min: 'lite' }
+  },
+  {
+    key: 'prose.openIn',
+    label: 'Open Markdown In',
+    valueType: 'string',
+    default: 'prose',
+    description:
+      'Where markdown files open when they are outside your pinned folders and the wiki vault. Files under a pin always open in Prose.',
+    group: 'prose',
+    enum: ['prose', 'editor'],
+    tier: 'ungated' // a routing choice, the same in every mode; Prose itself is Lite
+  },
+  {
+    key: 'prose.autosave',
+    label: 'Autosave',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Save Prose docs automatically after a pause in typing, on blur and on tab switch. Off: save by hand, with a dirty dot and a close guard.',
+    group: 'prose',
+    tier: { min: 'lite' }
+  },
+  {
+    key: 'prose.autosaveDelayMs',
+    label: 'Autosave Delay',
+    valueType: 'number',
+    default: 1000,
+    description: 'Idle time in milliseconds before a Prose doc autosaves',
+    group: 'prose',
+    min: 250,
+    max: 10000,
+    tier: 'ungated' // sub-setting of prose.autosave
+  },
+  {
+    key: 'prose.navigator.showAssets',
+    label: 'Show Assets Folders',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'List the assets/ folders that hold pasted and dropped images in the Prose navigator',
+    group: 'prose',
+    tier: 'ungated' // sub-setting of prose.rails.navigator
+  },
+  {
+    key: 'prose.ai.enabled',
+    label: 'Inline AI Actions',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Offer Rewrite, Expand, Summarize and Continue in Prose docs, run on a smart-routed writing model',
+    group: 'prose',
+    tier: { min: 'lite' }
+  },
+
   // ── Project Management — Wiki ─────────────────────────────────────────────
   {
     key: 'wiki.enabled',

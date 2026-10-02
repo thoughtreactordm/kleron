@@ -128,6 +128,10 @@ export interface WikiDocCreate {
   body?: string
   /** Explicit vault-relative name (slug derived from the title when omitted). */
   name?: string
+  /** ISO-8601; now when omitted. A promoted Prose doc keeps its own. */
+  created?: string
+  /** Foreign frontmatter keys to write, such as a promoted doc's properties. */
+  extra?: Record<string, unknown>
 }
 
 /** Mutable fields on an existing doc. The filename (`name`) is immutable. */

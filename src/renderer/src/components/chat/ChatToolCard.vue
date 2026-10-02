@@ -126,7 +126,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick } from 'vue'
 import type { ChatMessagePart } from '../../types'
-import { useEditorPanel } from '@renderer/composables/useEditorPanel'
+import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { chatFileRoots } from '@renderer/composables/chatFileRoots'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
@@ -150,7 +150,7 @@ const props = defineProps<{
   keepExpanded?: boolean
 }>()
 
-const editorPanel = useEditorPanel()
+const { openChatFile } = useFileOpen()
 const wikiPanel = useWikiPanel()
 const wikiIndex = useWikiIndex()
 const kanbanSidePanel = useKanbanSidePanel()
@@ -240,7 +240,7 @@ const cardId = computed(() => toolCardId(props.toolUse.toolName, props.toolUse.t
 const docRef = computed(() => toolDocRef(props.toolUse.toolName, props.toolUse.toolInput))
 
 function openFile(filePath: string): void {
-  editorPanel.openFile(filePath, { roots: chatFileRoots() })
+  void openChatFile(filePath, { roots: chatFileRoots() })
 }
 
 function openCard(taskId: string): void {

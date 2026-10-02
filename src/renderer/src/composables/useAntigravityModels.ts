@@ -97,7 +97,7 @@ async function listModels(force = false): Promise<void> {
 }
 
 /**
- * The lazy-discovery trigger every picker (AgentSelector, SpecToolbar,
+ * The lazy-discovery trigger every picker (AgentSelector,
  * CommandPalette, the two Kanban pickers) should call from its own open/mount
  * hook, instead of hand-rolling `void listModels()` plus a duplicated
  * explanatory comment. Discovery stays deliberately lazy here — it can spawn

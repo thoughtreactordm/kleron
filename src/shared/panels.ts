@@ -171,12 +171,12 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     minWidth: 360,
     minHeight: 160
   },
-  markdown: {
-    id: 'markdown',
+  prose: {
+    id: 'prose',
     minTier: 'lite',
-    title: 'Markdown',
-    icon: 'i-lucide-file-text',
-    keywords: ['notes', 'md', 'document'],
+    title: 'Prose',
+    icon: 'i-lucide-feather',
+    keywords: ['markdown', 'notes', 'md', 'document', 'writing'],
     defaultSlot: 'right',
     minWidth: 240
   },

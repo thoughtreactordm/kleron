@@ -382,3 +382,39 @@ describe('experience mode migration', () => {
     expect(raw['experience.mode']).toBe('lite')
   })
 })
+
+describe('Markdown → Prose panel rename', () => {
+  const markdownPreset = {
+    grid: {
+      root: { type: 'leaf', data: { id: '1', views: ['markdown'], activeView: 'markdown' } },
+      width: 800,
+      height: 600,
+      orientation: 'HORIZONTAL'
+    },
+    panels: {
+      markdown: { id: 'markdown', contentComponent: 'markdownPanel', title: 'Markdown' }
+    }
+  }
+
+  it('moves custom presets onto the prose panel', () => {
+    const raw: Record<string, unknown> = { 'layout.customLayouts': { Writing: markdownPreset } }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['layout.customLayouts']).toEqual({
+      Writing: {
+        ...markdownPreset,
+        grid: {
+          ...markdownPreset.grid,
+          root: { type: 'leaf', data: { id: '1', views: ['prose'], activeView: 'prose' } }
+        },
+        panels: { prose: { id: 'prose', contentComponent: 'prosePanel', title: 'Prose' } }
+      }
+    })
+    expect(migrateStoredSettings(raw)).toBe(false)
+  })
+
+  it('keeps a rebound Markdown shortcut on the Prose toggle', () => {
+    const raw: Record<string, unknown> = { shortcuts: { 'markdown.toggle': 'ctrl_alt_p' } }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['shortcuts']).toEqual({ 'prose.toggle': 'ctrl_alt_p' })
+  })
+})

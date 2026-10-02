@@ -500,6 +500,22 @@ export interface SettingsSchema {
   /** Persisted pixel width of the right-docked card detail side panel */
   'kanban.sidePanelWidth': number
 
+  // Prose panel (WS27)
+  /** Show the Prose navigator rail (left column) */
+  'prose.rails.navigator': boolean
+  /** Show the Prose table-of-contents rail (right column) */
+  'prose.rails.toc': boolean
+  /** Where `.md` files outside pinned folders and the wiki vault open */
+  'prose.openIn': 'prose' | 'editor'
+  /** Write Prose docs automatically after an idle pause, on blur and on tab switch */
+  'prose.autosave': boolean
+  /** Idle time in ms before a Prose autosave */
+  'prose.autosaveDelayMs': number
+  /** List `assets/` folders (pasted and dropped images) in the Prose navigator */
+  'prose.navigator.showAssets': boolean
+  /** Offer inline AI actions (rewrite, expand, summarize, continue) in Prose docs */
+  'prose.ai.enabled': boolean
+
   // Project Management — Wiki (.kleron/wiki/ vault)
   /** Enable the wiki vault and its `kleron_wiki_*` agent tools */
   'wiki.enabled': boolean

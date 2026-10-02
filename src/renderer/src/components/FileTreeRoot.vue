@@ -100,6 +100,7 @@ import type { WorkspaceFolder } from '../../../shared/workspace'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useVisibleNodes } from '@renderer/composables/useVisibleNodes'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
+import { explorerRevealTarget, isLiveReveal } from '@renderer/composables/useExplorerReveal'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 import { useGitStore } from '@renderer/stores/git'
@@ -196,6 +197,13 @@ watch(
   },
   { immediate: true }
 )
+
+// Reveal in Explorer (WS27-6): a collapsed root opens so its nodes can expand.
+watch(explorerRevealTarget, (target) => {
+  if (!isLiveReveal(target)) return
+  const root = props.folder.path.replace(/\\/g, '/')
+  if (target.path.startsWith(`${root}/`)) collapsed.value = false
+})
 
 let cleanupFsWatcher: (() => void) | null = null
 

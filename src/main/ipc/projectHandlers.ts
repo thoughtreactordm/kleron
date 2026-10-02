@@ -50,11 +50,15 @@ import { kanbanWatcher } from '../services/KanbanWatcher'
 import { loopWatcher } from '../services/loop/LoopWatcher'
 import { workstreamWatcher } from '../services/WorkstreamWatcher'
 import { wikiWatcher } from '../services/WikiWatcher'
+import { proseConfigService } from '../services/ProseConfigService'
 import { maybeAutoInitKanban } from './kanbanHandlers'
 import { maybeAutoInitWiki } from './wikiHandlers'
 import { pruneStaleBindings } from '../services/TaskWorktreeService'
 import { syncUserServerProjectRoot } from './lspHandlers'
 import type { FileWatcherService } from '../services/FileWatcherService'
+
+/** `dialog:openFolder` options. Callers other than Open Project pass their own title. */
+type OpenFolderOptions = { title?: string; defaultPath?: string }
 
 export function registerProjectHandlers(fileWatcherService: FileWatcherService): void {
   ipcMain.handle('project:getStartupProject', () => getCurrentProjectPath())
@@ -150,6 +154,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       kanbanWatcher.start(pathOrNull)
       workstreamWatcher.start(pathOrNull)
       wikiWatcher.start(pathOrNull)
+      proseConfigService.start(pathOrNull)
       loopWatcher.start(pathOrNull)
       maybeAutoInitKanban()
       maybeAutoInitWiki()
@@ -160,6 +165,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       kanbanWatcher.stop()
       workstreamWatcher.stop()
       wikiWatcher.stop()
+      proseConfigService.stop()
       loopWatcher.stop()
     }
     return { ok: true as const }
@@ -244,6 +250,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       kanbanWatcher.start(newPm)
       workstreamWatcher.start(newPm)
       wikiWatcher.start(newPm)
+      proseConfigService.start(newPm)
       loopWatcher.start(newPm)
       maybeAutoInitKanban()
       maybeAutoInitWiki()
@@ -287,6 +294,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
           kanbanWatcher.start(pmRoot)
           workstreamWatcher.start(pmRoot)
           wikiWatcher.start(pmRoot)
+          proseConfigService.start(pmRoot)
           loopWatcher.start(pmRoot)
           maybeAutoInitKanban()
           maybeAutoInitWiki()
@@ -299,10 +307,11 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     return result
   })
 
-  ipcMain.handle('dialog:openFolder', async () => {
+  ipcMain.handle('dialog:openFolder', async (_e, opts?: OpenFolderOptions) => {
     const result = await dialog.showOpenDialog({
       properties: ['openDirectory'],
-      title: 'Open Project Folder'
+      title: opts?.title ?? 'Open Project Folder',
+      defaultPath: opts?.defaultPath
     })
     if (result.canceled || result.filePaths.length === 0) return null
     // Return the picked path only. The actual open — claim, watchers, git,

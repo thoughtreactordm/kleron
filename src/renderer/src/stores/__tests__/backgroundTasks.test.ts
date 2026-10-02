@@ -673,3 +673,51 @@ describe('backgroundTasks store — subagentsFor (drawer tab source)', () => {
     expect(store.subagentsFor('conv-b').map((t) => t.id)).toEqual(['sa-b'])
   })
 })
+
+describe('backgroundTasks store — detached owners (panel jobs with no chat)', () => {
+  let mock: ApiMock
+
+  beforeEach(() => {
+    mock = setupHarness()
+    useBackgroundTasksStore().init()
+  })
+
+  it('retains a detached subagent without persisting it, newest 20 only', () => {
+    const store = useBackgroundTasksStore()
+    const upsert = mock.api.chatUpsertSubagentRun as ReturnType<typeof vi.fn>
+    const owner = 'detached:prose'
+
+    for (let i = 1; i <= 22; i++) {
+      mock.emitParserEvent(
+        streamEvent('agent:task-started', owner, {
+          backgroundTask: delegateTask({
+            id: `dlg-${i}`,
+            startedAt: i,
+            subagent: { source: 'kleron-delegate', prompt: `p${i}` }
+          })
+        })
+      )
+    }
+    mock.emitParserEvent(
+      streamEvent('agent:task-done', owner, {
+        backgroundTask: delegateTask({ id: 'dlg-22', status: 'done', finishedAt: 50 })
+      })
+    )
+
+    expect(upsert).not.toHaveBeenCalled()
+    const detached = store.detachedSubagents()
+    expect(detached).toHaveLength(20)
+    expect(detached[0]).toMatchObject({ owner, task: { id: 'dlg-3' } })
+    expect(detached.at(-1)?.task.status).toBe('done')
+  })
+
+  it('ignores task events from an unknown, non-detached agent', () => {
+    const store = useBackgroundTasksStore()
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', 'no-such-terminal', {
+        backgroundTask: delegateTask({ subagent: { source: 'kleron-delegate' } })
+      })
+    )
+    expect(store.detachedSubagents()).toHaveLength(0)
+  })
+})

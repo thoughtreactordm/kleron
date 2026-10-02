@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parsePanelId, panelKind, chatPanelId, isChatPanelId } from '../panelId'
+import { parsePanelId, panelKind, chatPanelId, isChatPanelId, renameLegacyPanels } from '../panelId'
 
 describe('parsePanelId', () => {
   it('parses a bare singleton id as its own kind', () => {
@@ -52,5 +52,35 @@ describe('chatPanelId / isChatPanelId', () => {
   it('recognizes the legacy bare chat id but not other panels', () => {
     expect(isChatPanelId('chat')).toBe(true)
     expect(isChatPanelId('editor-2')).toBe(false)
+  })
+})
+
+describe('renameLegacyPanels', () => {
+  it('rewrites a markdown panel everywhere the layout references it', () => {
+    const layout = {
+      grid: {
+        root: { data: { id: '7', views: ['explorer', 'markdown'], activeView: 'markdown' } }
+      },
+      panels: {
+        explorer: { id: 'explorer', contentComponent: 'explorerPanel' },
+        markdown: { id: 'markdown', contentComponent: 'markdownPanel', title: 'Markdown' }
+      },
+      popoutGroups: [{ data: { id: '9', views: ['markdown'] } }]
+    }
+    expect(renameLegacyPanels(layout)).toEqual({
+      grid: { root: { data: { id: '7', views: ['explorer', 'prose'], activeView: 'prose' } } },
+      panels: {
+        explorer: { id: 'explorer', contentComponent: 'explorerPanel' },
+        prose: { id: 'prose', contentComponent: 'prosePanel', title: 'Prose' }
+      },
+      popoutGroups: [{ data: { id: '9', views: ['prose'] } }]
+    })
+  })
+
+  it('leaves panel params untouched', () => {
+    const layout = {
+      panels: { 'editor-2': { id: 'editor-2', params: { language: 'markdown' } } }
+    }
+    expect(renameLegacyPanels(layout)).toBe(layout)
   })
 })

@@ -7,12 +7,14 @@
       @keydown="onKeydown"
     >
       <template v-if="instance && instance.tabs.length > 0">
-        <WikiTabBar
-          :tabs="instance.tabs"
+        <DocTabBar
+          :tabs="docTabs"
           :active-tab-id="instance.activeTabId"
+          default-icon="i-lucide-book-open-text"
+          new-label="New wiki doc"
           @select="(id) => wikiStore.setActive(id, instanceId)"
           @close="onCloseTab"
-          @new-doc="() => wikiStore.newDoc(instanceId)"
+          @new="() => wikiStore.newDoc(instanceId)"
         />
 
         <WikiToolbar
@@ -108,7 +110,7 @@ import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import DockviewProviders from '../DockviewProviders.vue'
 import WikiEmptyState from './WikiEmptyState.vue'
-import WikiTabBar from './WikiTabBar.vue'
+import DocTabBar, { type DocTab } from '../_shared/DocTabBar.vue'
 import WikiToolbar from './WikiToolbar.vue'
 import WikiReadView from './WikiReadView.vue'
 import WikiEditView from './WikiEditView.vue'
@@ -136,6 +138,10 @@ const instanceId = computed(
 )
 
 const instance = computed(() => wikiStore.getInstance(instanceId.value))
+
+const docTabs = computed<DocTab[]>(
+  () => instance.value?.tabs.map((t) => ({ id: t.id, title: t.title, dirty: t.isDirty })) ?? []
+)
 
 const activeTab = computed(() => {
   const inst = instance.value
