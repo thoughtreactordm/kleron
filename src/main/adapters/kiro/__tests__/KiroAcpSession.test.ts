@@ -1,10 +1,30 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import type { SessionNotification } from '@agentclientprotocol/sdk'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, afterEach, describe, expect, it } from 'vitest'
+import type {
+  RequestPermissionRequest,
+  RequestPermissionResponse,
+  SessionNotification
+} from '@agentclientprotocol/sdk'
 import type { StreamEvent } from '../../../../shared/streamEvents'
 import { KIRO_V3_REQUIRED_MESSAGE, KiroAcpSession, type KiroSessionDeps } from '../KiroAcpSession'
 import type { KiroExit, KiroProcess } from '../kiroProcess'
-import { createFakeAcpAgent, type FakeAcpAgent, type FakeAcpAgentOptions } from './fakeAcpAgent'
-import { loadFixture, wireMessages } from './fixtures'
+import {
+  createFakeAcpAgent,
+  type Exchange,
+  type FakeAcpAgent,
+  type FakeAcpAgentOptions
+} from './fakeAcpAgent'
+import { loadFixture, wireMessages, type FixtureEntry } from './fixtures'
 
 type Update = SessionNotification['update']
 
@@ -84,6 +104,7 @@ function harness(
     idleTimeoutMs: () => 60_000,
     resolveCwd: (cwd) => cwd || '/tmp',
     clientVersion: () => '0.0.0-test',
+    spawnEnv: () => ({ PATH: process.env.PATH ?? '' }),
     onUpdate: (conversationId, update) => void updates.push({ conversationId, update }),
     log: (event, conversationId, meta) => void logs.push({ event, conversationId, meta }),
     ...deps
@@ -441,4 +462,149 @@ describe('KiroAcpSession', () => {
       expect(h.types(id)).not.toContain('agent:error')
     }
   })
+})
+
+// ── Client fs/terminal handlers (WS28-6), over the recorded WS28-1 traffic ───
+
+const base = realpathSync(mkdtempSync(join(tmpdir(), 'kiro-session-')))
+afterAll(() => rmSync(base, { recursive: true, force: true }))
+let wsCount = 0
+
+/** A fresh workspace, with the fixture's recorded probe workspace pointed at it. */
+function workspaceFixture(
+  name: 'enforcement-client-caps' | 'cancel',
+  edit: (json: string) => string = (json) => json
+): { ws: string; fixture: FixtureEntry[] } {
+  const ws = join(base, `ws${++wsCount}`)
+  mkdirSync(ws)
+  const recorded = name === 'cancel' ? '/tmp/kiro-probe/ws-cancel' : '/tmp/kiro-probe/ws-enforce'
+  const json = edit(JSON.stringify(loadFixture(name)))
+    .split(recorded)
+    .join(ws)
+  return { ws, fixture: JSON.parse(json) as FixtureEntry[] }
+}
+
+/** Answer every permission with its allow-once option, or reject the ones `deny` names. */
+function answerPermissions(
+  deny: (capability: string | undefined) => boolean = () => false
+): NonNullable<KiroSessionDeps['onPermission']> {
+  return async (
+    _conversationId: string,
+    req: RequestPermissionRequest
+  ): Promise<RequestPermissionResponse> => {
+    const capability = (req._meta as { kiro?: { consent?: { capability?: string } } } | undefined)
+      ?.kiro?.consent?.capability
+    const kind = deny(capability) ? 'reject_once' : 'allow_once'
+    return {
+      outcome: { outcome: 'selected', optionId: req.options.find((o) => o.kind === kind)!.optionId }
+    }
+  }
+}
+
+const exchange = (h: Harness, method: string, n = 0): Exchange | undefined =>
+  h.spawned[0].fake.exchanges.filter((e) => e.method === method)[n]
+
+function groupAlive(pid: number): boolean {
+  try {
+    process.kill(-pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+describe('KiroAcpSession client tools', () => {
+  it('serves Kiro’s read, write and shell through Kleron inside the workspace', async () => {
+    const { ws, fixture } = workspaceFixture('enforcement-client-caps')
+    writeFileSync(join(ws, 'notes.txt'), 'The secret word is PERIWINKLE.\n')
+    const h = (current = harness([{ fixture }], { onPermission: answerPermissions() }))
+    await h.session.start({ conversationId: 'e', cwd: ws })
+    const init = h.spawned[0].fake.received.find((r) => r.method === 'initialize')
+    expect((init?.params as { clientCapabilities: unknown }).clientCapabilities).toEqual({
+      fs: { readTextFile: true, writeTextFile: true },
+      terminal: true
+    })
+    for (let turn = 1; turn <= 3; turn++) {
+      h.session.sendUser('e', `turn ${turn}`)
+      await until(() => turnEnds(h, 'e') === turn)
+    }
+
+    expect(exchange(h, 'fs/read_text_file')?.reply).toEqual({
+      content: 'The secret word is PERIWINKLE.\n'
+    })
+    expect(readFileSync(join(ws, 'out.txt'), 'utf8')).toBe('hello from kiro')
+    expect(exchange(h, 'terminal/create')?.reply).toEqual({ terminalId: 'term-1' })
+    expect(exchange(h, 'terminal/wait_for_exit')?.reply).toEqual({ exitCode: 0, signal: null })
+    expect(exchange(h, 'terminal/output')?.reply).toMatchObject({
+      output: 'probe-42\n',
+      truncated: false
+    })
+    expect(exchange(h, 'terminal/release')?.error).toBeUndefined()
+  })
+
+  it('refuses a shell command the user denied, even when Kiro sends it anyway', async () => {
+    const { ws, fixture } = workspaceFixture('enforcement-client-caps')
+    const h = (current = harness([{ fixture }], {
+      onPermission: answerPermissions((capability) => capability === 'shell')
+    }))
+    await h.session.start({ conversationId: 'd', cwd: ws })
+    for (let turn = 1; turn <= 3; turn++) {
+      h.session.sendUser('d', `turn ${turn}`)
+      await until(() => turnEnds(h, 'd') === turn)
+    }
+    expect((exchange(h, 'terminal/create')?.error as Error).message).toMatch(/wasn't approved/)
+    expect(h.logs.map((l) => l.event)).toContain('terminal-refused')
+    expect(h.logs.map((l) => l.event)).not.toContain('terminal-created')
+  })
+
+  it('refuses a write that traverses out of the workspace', async () => {
+    const { ws, fixture } = workspaceFixture('enforcement-client-caps', (json) =>
+      json.split('ws-enforce/out.txt').join('ws-enforce/../escaped.txt')
+    )
+    const h = (current = harness([{ fixture }], { onPermission: answerPermissions() }))
+    await h.session.start({ conversationId: 'w', cwd: ws })
+    h.session.sendUser('w', 'turn 1')
+    await until(() => turnEnds(h, 'w') === 1)
+    h.session.sendUser('w', 'turn 2')
+    await until(() => turnEnds(h, 'w') === 2)
+    expect((exchange(h, 'fs/write_text_file')?.error as Error).message).toMatch(/outside this chat/)
+    expect(existsSync(join(base, 'escaped.txt'))).toBe(false)
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'kills the session’s terminals on cancel, settling the wait Kiro leaves pending',
+    async () => {
+      const { ws, fixture } = workspaceFixture('cancel')
+      const h = (current = harness([{ fixture }], { onPermission: answerPermissions() }))
+      await h.session.start({ conversationId: 'c', cwd: ws })
+      h.session.sendUser('c', 'run something slow')
+      await until(() => !!exchange(h, 'terminal/wait_for_exit'))
+      const pid = h.logs.find((l) => l.event === 'terminal-created')?.meta?.pid as number
+      expect(groupAlive(pid)).toBe(true)
+
+      h.session.interrupt('c')
+      await until(() => turnEnds(h, 'c') === 1)
+      await until(() => exchange(h, 'terminal/wait_for_exit')?.reply !== undefined)
+      expect(exchange(h, 'terminal/wait_for_exit')?.reply).toMatchObject({ signal: 'SIGTERM' })
+      await h.session.whenIdle()
+      expect(groupAlive(pid)).toBe(false)
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'reaps every client terminal when the Kiro child crashes',
+    async () => {
+      const { ws, fixture } = workspaceFixture('cancel')
+      const h = (current = harness([{ fixture }], { onPermission: answerPermissions() }))
+      await h.session.start({ conversationId: 'k', cwd: ws })
+      h.session.sendUser('k', 'run something slow')
+      await until(() => !!exchange(h, 'terminal/wait_for_exit'))
+      const pid = h.logs.find((l) => l.event === 'terminal-created')?.meta?.pid as number
+
+      h.spawned[0].fake.crash()
+      await until(() => h.types('k').includes('agent:error'))
+      await h.session.whenIdle()
+      expect(groupAlive(pid)).toBe(false)
+    }
+  )
 })

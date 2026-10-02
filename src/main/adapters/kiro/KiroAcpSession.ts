@@ -54,6 +54,8 @@ import {
   settleKiroTurn,
   type KiroEventState
 } from './events'
+import { KiroClientTools, kiroShell } from './clientTools'
+import { KiroApprovals, kiroAllowedRoots } from './executionPolicy'
 import type { KiroExit, KiroProcess } from './kiroProcess'
 import {
   kiroMeta,
@@ -65,7 +67,16 @@ import {
 const LOG_TAG = '[KiroAcpSession]'
 
 /** Agent-to-client requests Kleron answers. Anything else gets method-not-found from the SDK. */
-const HANDLED_CLIENT_REQUESTS = new Set(['session/request_permission'])
+const HANDLED_CLIENT_REQUESTS = new Set([
+  'session/request_permission',
+  'fs/read_text_file',
+  'fs/write_text_file',
+  'terminal/create',
+  'terminal/output',
+  'terminal/wait_for_exit',
+  'terminal/kill',
+  'terminal/release'
+])
 
 /** Transcript content. Seen while `session/load` is pending, it is replay even if unmarked. */
 const TRANSCRIPT_UPDATES = new Set([
@@ -94,6 +105,8 @@ export interface KiroSessionDeps {
   idleTimeoutMs(): number
   resolveCwd(cwd: string | undefined): string
   clientVersion(): string
+  /** Env for client terminals (`buildAgentSpawnEnv` in the app). */
+  spawnEnv(): Record<string, string>
   /** WS28-8 supplies the Kleron MCP endpoint here, for both new and load. */
   mcpServers?(conversationId: string): McpServer[] | Promise<McpServer[]>
   /** Extra workspace roots, sent as `additionalDirectories` when non-empty. */
@@ -105,7 +118,7 @@ export interface KiroSessionDeps {
     conversationId: string,
     request: RequestPermissionRequest
   ): Promise<RequestPermissionResponse>
-  /** A conversation's child process is gone, for any reason (WS28-6 releases terminals). */
+  /** A conversation's child process is gone, for any reason (its terminals are already reaped). */
   onProcessExit?(conversationId: string): void
   /** A conversation's session was stopped for good (WS28-8 revokes its MCP bridge). */
   onSessionEnd?(conversationId: string): void
@@ -168,6 +181,12 @@ interface KiroEntry {
   turn: KiroTurn | null
   /** Tool-call patches and ignored-kind counts for `events.ts`. Outlives re-spawns. */
   events: KiroEventState
+  /** What Kiro may touch: the cwd plus the `additionalDirectories` last sent to Kiro. */
+  roots: string[]
+  /** Shell commands the user approved; `terminal/create` needs one. */
+  approvals: KiroApprovals
+  /** fs/terminal handlers and the session-owned terminal registry. */
+  tools: KiroClientTools
   dead: boolean
   startedEmitted: boolean
   idleTimer: ReturnType<typeof setTimeout> | null
@@ -190,11 +209,6 @@ function bump(map: Map<string, number>, key: string): void {
 }
 
 const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
-
-/** Kiro parses commands for its "always allow" options by shell; probed with bash. */
-function shellType(): string {
-  return process.platform === 'win32' ? 'powershell' : 'bash'
-}
 
 /** Describe an exit the user can act on. */
 function describeExit(exit: KiroExit | null, stderr: string[]): string {
@@ -231,10 +245,19 @@ export class KiroAcpSession {
   async start(opts: KiroStartOpts): Promise<string> {
     const { conversationId } = opts
     if (this.sessions.has(conversationId)) this.stop(conversationId)
+    const cwd = this.deps.resolveCwd(opts.cwd)
+    const approvals = new KiroApprovals()
+    const tools = new KiroClientTools({
+      roots: () => entry.roots,
+      sessionId: () => entry.sessionId,
+      approvals,
+      spawnEnv: () => this.deps.spawnEnv(),
+      log: (event, meta) => this.log(event, conversationId, meta)
+    })
     const entry: KiroEntry = {
       conversationId,
       terminalId: `stream:${conversationId}`,
-      cwd: this.deps.resolveCwd(opts.cwd),
+      cwd,
       model: opts.model?.trim() || undefined,
       agentLabel: opts.agentLabel ?? 'Kiro',
       sessionId: opts.resumeSessionId,
@@ -243,6 +266,9 @@ export class KiroAcpSession {
       connecting: null,
       turn: null,
       events: createKiroEventState(),
+      roots: kiroAllowedRoots(cwd),
+      approvals,
+      tools,
       dead: false,
       startedEmitted: false,
       idleTimer: null,
@@ -339,6 +365,8 @@ export class KiroAcpSession {
     }
     if (link) this.closeLink(entry, link, 'stop')
     if (entry.spawning) this.closeLink(entry, entry.spawning, 'stop')
+    this.reapTerminals(entry)
+    entry.approvals.clear()
     this.deps.onSessionEnd?.(conversationId)
     this.emit(entry, { type: 'agent:complete', message: 'Session ended' })
     this.deps.broadcast('terminal:exit', { id: entry.terminalId, exitCode: 0 })
@@ -391,11 +419,21 @@ export class KiroAcpSession {
     }
 
     // Every handler is registered before `initialize` goes out.
+    const { tools } = entry
+    const handle = <T>(answer: () => T | Promise<T>): Promise<T> =>
+      this.trackClientRequest(link, async () => answer())
     const app = client({ name: 'kleron' })
       .onNotification('session/update', ({ params }) => this.onUpdate(entry, link, params))
       .onRequest('session/request_permission', ({ params }) =>
-        this.trackClientRequest(link, () => this.answerPermission(entry, params))
+        handle(() => this.answerPermission(entry, params))
       )
+      .onRequest('fs/read_text_file', ({ params }) => handle(() => tools.readTextFile(params)))
+      .onRequest('fs/write_text_file', ({ params }) => handle(() => tools.writeTextFile(params)))
+      .onRequest('terminal/create', ({ params }) => handle(() => tools.createTerminal(params)))
+      .onRequest('terminal/output', ({ params }) => handle(() => tools.terminalOutput(params)))
+      .onRequest('terminal/wait_for_exit', ({ params }) => handle(() => tools.waitForExit(params)))
+      .onRequest('terminal/kill', ({ params }) => handle(() => tools.killTerminal(params)))
+      .onRequest('terminal/release', ({ params }) => handle(() => tools.releaseTerminal(params)))
     link.conn = app.connect(this.tapInbound(entry, link, proc.stream))
     entry.spawning = link
 
@@ -416,11 +454,11 @@ export class KiroAcpSession {
       const init = await this.request(link, () =>
         link.conn.agent.request('initialize', {
           protocolVersion: PROTOCOL_VERSION,
-          // fs/terminal stay off until WS28-6 vends them; until then Kiro runs
-          // its own tools and every write/shell still asks permission.
+          // All three are fully implemented in `clientTools.ts`. With them on,
+          // Kiro's read_file, fs_write and execute_bash run through Kleron.
           clientCapabilities: {
-            fs: { readTextFile: false, writeTextFile: false },
-            terminal: false
+            fs: { readTextFile: true, writeTextFile: true },
+            terminal: true
           },
           clientInfo: { name: 'kleron', version: this.deps.clientVersion() }
         })
@@ -435,6 +473,8 @@ export class KiroAcpSession {
 
       const mcpServers = (await this.deps.mcpServers?.(conversationId)) ?? []
       const extraDirs = this.deps.additionalDirectories?.(conversationId) ?? []
+      // The roots Kiro is told about are exactly the roots Kleron allows.
+      entry.roots = kiroAllowedRoots(entry.cwd, extraDirs)
       const common = {
         cwd: entry.cwd,
         mcpServers,
@@ -460,7 +500,7 @@ export class KiroAcpSession {
       }
       if (!sessionId) {
         const meta: KiroSessionNewMeta = {
-          shellType: shellType(),
+          shellType: kiroShell().type,
           ...(entry.model ? { modelId: entry.model } : {})
         }
         const created = await this.request(link, () =>
@@ -552,7 +592,12 @@ export class KiroAcpSession {
     entry: KiroEntry,
     params: RequestPermissionRequest
   ): Promise<RequestPermissionResponse> {
-    if (this.deps.onPermission) return this.deps.onPermission(entry.conversationId, params)
+    if (this.deps.onPermission) {
+      const response = await this.deps.onPermission(entry.conversationId, params)
+      // Recorded before the reply goes out: Kiro's `terminal/create` follows it.
+      entry.approvals.record(params, response)
+      return response
+    }
     const reject =
       params.options.find((o) => o.kind === 'reject_once') ??
       params.options.find((o) => o.kind.startsWith('reject'))
@@ -594,9 +639,20 @@ export class KiroAcpSession {
     link.closing = true
     if (entry.link === link) entry.link = null
     link.conn.close()
-    const reap = link.proc.terminate().then((exit) => {
-      this.log('reaped', entry.conversationId, { reason, ...exit })
-    })
+    this.track(
+      link.proc.terminate().then((exit) => {
+        this.log('reaped', entry.conversationId, { reason, ...exit })
+      })
+    )
+  }
+
+  /** Kill and forget every client terminal the entry owns, in the background. */
+  private reapTerminals(entry: KiroEntry): void {
+    if (entry.tools.terminalCount) this.track(entry.tools.releaseAll())
+  }
+
+  /** Background work `whenIdle()` waits for. */
+  private track(reap: Promise<unknown>): void {
     this.reaping.add(reap)
     void reap.finally(() => this.reaping.delete(reap))
   }
@@ -611,6 +667,7 @@ export class KiroAcpSession {
       updates: Object.fromEntries(link.updateKinds),
       kiro: Object.fromEntries(link.kiroNotifications)
     })
+    this.reapTerminals(entry)
     this.deps.onProcessExit?.(entry.conversationId)
     if (link.closing) return
     // The transport died without us asking. Make sure the child is gone too.
@@ -668,6 +725,9 @@ export class KiroAcpSession {
     const link = entry.link
     if (!link || !entry.sessionId) return turn.done // runTurn checks the flag once connected
     void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {})
+    // Kiro neither kills nor releases its terminals on cancel, and leaves
+    // `wait_for_exit` pending. Killing them settles those waits.
+    this.track(entry.tools.killAll())
     const graceMs = this.deps.cancelGraceMs ?? DEFAULT_CANCEL_GRACE_MS
     const settled = await Promise.race([
       turn.done.then(() => true),
@@ -719,6 +779,8 @@ export class KiroAcpSession {
     if (turn.settled) return false
     turn.settled = true
     entry.events.tools.clear()
+    entry.approvals.endTurn()
+    this.reapTerminals(entry)
     if (turn.watchdog) clearInterval(turn.watchdog)
     turn.watchdog = null
     if (entry.turn === turn) entry.turn = null

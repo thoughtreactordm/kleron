@@ -102,7 +102,7 @@ delegate is deliberately a bounded, non-interactive job.
 | MCP bridge | `KleronMcpService` | Issue once per conversation; pass in `session/new` and every `session/load` |
 | MCP interactions | `KleronMcpInteractionBroker` | Existing Kleron question/plan/task tools remain unchanged |
 | Native permissions | Existing permission event/card/response path | Add ACP request correlation and response routing |
-| Shell policy | `src/main/services/delegate/commandPolicy.ts` and shell-gate conventions | Enforce before any client-vended `terminal/create` |
+| Shell policy | `src/main/adapters/kiro/executionPolicy.ts` (not the delegate `commandPolicy.ts`; see "As built (WS28-6)") | Enforce before any client-vended `terminal/create` |
 | Agent catalog | `useAgentConfig` plus main-side discovery patterns | Populate Kiro dynamically; no static model array |
 
 ## Adapter contract
@@ -296,6 +296,59 @@ runtime cards begin.
 > **Locked by WS28-1:** Kiro does use the advertised client methods for read, write and
 > shell, but runs `delete_file`, `list_directory`, `grep_search` and MCP tools itself. The
 > enforcement path is both layers. See "Probe findings" § 2.
+
+### As built (WS28-6)
+
+`src/main/adapters/kiro/executionPolicy.ts` holds the shared helper,
+`evaluateKiroExecution(op, roots)`. `clientTools.ts` calls it from every fs/terminal
+handler, and WS28-7 calls the same helper on each `session/request_permission`.
+
+- **Allowed roots:** the conversation's resolved cwd (a worktree included), plus every
+  other WS19 workspace root that is also sent to Kiro as `additionalDirectories`. Nothing
+  else. `kiroAllowedRoots()` builds the set when each link connects, from the same list
+  passed to `session/new`/`session/load`, so the roots Kiro is told about and the roots
+  Kleron allows can't drift apart. The `additionalDirectories` dep is not wired yet, so
+  today the root set is the cwd alone.
+- **Paths:** must be absolute. They are resolved first (Kiro sends `/ws/../x` raw), then
+  checked on the real path, so a symlink that leaves the root is refused. This is strict
+  for reads too: a worktree's junctioned `node_modules` that points outside is not
+  readable through the client. Reads cap at 10 MiB. A missing file answers ENOENT
+  (`-32603`, the probed shape), which is how Kiro detects a new file before writing it.
+  Writes create parent directories.
+- **Shell gate: approval-bound, not the delegate allowlist.** The delegate
+  `commandPolicy.ts` allowlist admits only verify commands and hard-denies git, rm, `ls`
+  and interpreters. No interactive chat brand runs through it, and it would make Kiro chat
+  mostly unusable. The user chose (2026-10-01) to bind `terminal/create` to approval
+  instead:
+  - A command runs only if the user approved **that exact string** in this session's
+    `session/request_permission` (`_meta.kiro.command`), and only with a cwd inside the
+    roots.
+  - `allow_once` permits one run and expires at turn end. `allow_always` permits that
+    exact string for the session's lifetime, in memory only.
+  - Kiro's own saved permission rules don't count. A command Kiro runs without asking is
+    refused with a reason Kiro relays.
+  - Approving `ls` never approves `ls && …`.
+  - Approvals are recorded in `KiroAcpSession` once the `onPermission` answer resolves
+    and before the reply is sent. WS28-7 needs no extra wiring for this.
+  - Until WS28-7 lands, every permission is rejected, so no client shell command can run
+    yet.
+- **Terminal env:** only `KIRO_*` and `AWS_SDK_UA_APP_ID` pass through, because the user
+  approves a command, not an env map (`BASH_ENV` or `LD_PRELOAD` would run unseen code).
+  Other names are dropped, and only their names are logged.
+- **Argv:** a `terminal/create` with non-empty `args` is refused. Kiro sends one shell
+  string, run in the advertised `shellType` shell (`bash`, or `powershell` on Windows).
+- **Registry:** terminal ids are `term-N` per session entry, and requests naming another
+  `sessionId` are refused. Output keeps the last 1 MiB (or Kiro's smaller
+  `outputByteLimit`), cut at a character boundary, with a truncation marker on
+  `terminal/output`.
+- **Reaping:** each command leads its own process group on POSIX and is killed with
+  `taskkill /T` on Windows. SIGTERM goes first, then SIGKILL after 2 s.
+  - Cancel kills every terminal, which settles the `wait_for_exit` Kiro leaves pending.
+  - Turn end, stop, idle reap and crash kill and release all terminals, and also sweep
+    jobs the shell backgrounded.
+  - `whenIdle()` awaits the reaps.
+- **Logs:** commands and refusal reasons are passed through `redactKiroStderr` and
+  truncated. Env values are never logged.
 
 ## Permissions and security
 

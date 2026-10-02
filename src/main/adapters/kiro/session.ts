@@ -3,6 +3,7 @@
  * services. Kept separate so the class itself stays reachable from vitest.
  */
 import { app } from 'electron'
+import { buildAgentSpawnEnv } from '../../platform/environment'
 import { settingsService } from '../../services/SettingsService'
 import { broadcast } from '../../services/windowBroadcast'
 import { resolveAgentCwd } from '../../util/resolveCwd'
@@ -27,5 +28,6 @@ export const kiroAcpSession = new KiroAcpSession({
   turnTimeoutMs: () => setting('kiro.turnTimeoutMs', 120_000),
   idleTimeoutMs: () => setting('kiro.idleTimeoutMinutes', 30) * 60_000,
   resolveCwd: resolveAgentCwd,
-  clientVersion: () => app.getVersion()
+  clientVersion: () => app.getVersion(),
+  spawnEnv: buildAgentSpawnEnv
 })
