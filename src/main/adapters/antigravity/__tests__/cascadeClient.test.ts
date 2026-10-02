@@ -25,6 +25,8 @@ type FakeServer = {
   endpointEpoch: ReturnType<typeof vi.fn>
   callRpc: ReturnType<typeof vi.fn>
   resolveModelEnum: ReturnType<typeof vi.fn>
+  installedIdeVersion: ReturnType<typeof vi.fn>
+  getAvailableModels: ReturnType<typeof vi.fn>
 }
 
 function fakeServer(epoch = 'epoch-1'): FakeServer {
@@ -32,7 +34,10 @@ function fakeServer(epoch = 'epoch-1'): FakeServer {
     ensureRunning: vi.fn().mockResolvedValue({ httpsPort: 1, csrf: epoch, owned: true }),
     endpointEpoch: vi.fn().mockReturnValue(epoch),
     callRpc: vi.fn().mockResolvedValue({}),
-    resolveModelEnum: vi.fn().mockResolvedValue('MODEL_RESOLVED')
+    resolveModelEnum: vi.fn().mockResolvedValue('MODEL_RESOLVED'),
+    // Read by the once-per-epoch contract check (ensureContract).
+    installedIdeVersion: vi.fn().mockResolvedValue('2.15.1'),
+    getAvailableModels: vi.fn().mockResolvedValue(new Map())
   }
 }
 
@@ -374,6 +379,72 @@ describe('AntigravityCascadeClient.ensureWorkspaceTracked', () => {
     server.endpointEpoch.mockReturnValue('epoch-2')
     await c.ensureWorkspaceTracked('C:\\proj')
     expect(callsTo(server, 'AddTrackedWorkspace')).toHaveLength(2)
+  })
+})
+
+describe('AntigravityCascadeClient.ensureContract', () => {
+  // The check is cached per epoch at module level, so each test uses its own.
+  it('fails with an actionable message, before tracking anything, when a required RPC is missing', async () => {
+    const server = fakeServer('epoch-contract-missing')
+    server.callRpc.mockImplementation(async (method: string) => {
+      if (method === 'GetCascadeTrajectorySteps') {
+        // The live missing-method response (WS21-24 E8).
+        throw new Error('Antigravity GetCascadeTrajectorySteps HTTP 404: 404 page not found\n')
+      }
+      return {}
+    })
+    await expect(client(server).ensureWorkspaceTracked('C:\\proj')).rejects.toThrow(
+      'Antigravity 2.15.1 no longer offers GetCascadeTrajectorySteps'
+    )
+    expect(callsTo(server, 'AddTrackedWorkspace')).toHaveLength(0)
+  })
+
+  it('runs once per server incarnation, across clients', async () => {
+    const server = fakeServer('epoch-contract-once')
+    await client(server).ensureWorkspaceTracked('C:\\a')
+    await client(server).ensureWorkspaceTracked('C:\\b')
+    expect(callsTo(server, 'GetServerConfiguration')).toHaveLength(1)
+  })
+
+  it('checks again after a fatal result instead of locking chats out until a restart', async () => {
+    const server = fakeServer('epoch-contract-recheck')
+    server.callRpc.mockImplementationOnce(async () => ({})) // GetServerConfiguration
+    server.callRpc.mockImplementationOnce(async () => {
+      throw new Error('Antigravity GetCascadeTrajectorySteps HTTP 404: 404 page not found\n')
+    })
+    await expect(client(server).ensureWorkspaceTracked('C:\\proj')).rejects.toThrow(
+      'no longer offers'
+    )
+    // The next attempt re-runs the check; this time the method answers.
+    await client(server).ensureWorkspaceTracked('C:\\proj')
+    expect(callsTo(server, 'GetCascadeTrajectorySteps')).toHaveLength(2)
+    expect(callsTo(server, 'AddTrackedWorkspace')).toHaveLength(1)
+  })
+})
+
+describe('AntigravityCascadeClient.stopCascade', () => {
+  it('sends the cancel and the tree stop together, not one after the other', async () => {
+    const server = fakeServer()
+    const pending: string[] = []
+    server.callRpc.mockImplementation((method: string) => {
+      pending.push(method)
+      return new Promise((resolve) =>
+        setTimeout(() => resolve({ stoppedConversationIds: ['c1'] }), 10)
+      )
+    })
+    const stop = client(server).stopCascade('c1')
+    // Both are already in flight before either has answered.
+    expect(pending).toEqual(['CancelCascadeInvocation', 'ForceStopCascadeTree'])
+    await expect(stop).resolves.toEqual({ stopped: ['c1'] })
+  })
+
+  it('never rejects, and a failed cancel does not stop the tree stop', async () => {
+    const server = fakeServer()
+    server.callRpc.mockImplementation(async (method: string) => {
+      if (method === 'CancelCascadeInvocation') throw new Error('ECONNRESET')
+      return { stoppedConversationIds: ['c1', 'child-1'] }
+    })
+    await expect(client(server).stopCascade('c1')).resolves.toEqual({ stopped: ['c1', 'child-1'] })
   })
 })
 

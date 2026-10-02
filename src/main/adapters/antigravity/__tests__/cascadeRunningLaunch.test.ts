@@ -40,7 +40,12 @@ function fakeClient(): {
 
 async function runTurn(fake: ReturnType<typeof fakeClient>): Promise<CascadeProtocolEvent[]> {
   const protocol = new AntigravityCascadeProtocol({
-    cascadeClient: fake as unknown as AntigravityCascadeClient,
+    cascadeClient: {
+      ...fake,
+      // Forwards to the cancel mock, as the real stopCascade starts with a cancel.
+      stopCascade: (id: string, signal?: AbortSignal) =>
+        fake.cancelInvocation(id, true, undefined, signal).then(() => ({ stopped: [] }))
+    } as unknown as AntigravityCascadeClient,
     pollIntervalMs: 0
   })
   const out: CascadeProtocolEvent[] = []

@@ -137,7 +137,7 @@
       "description": "Hardening the Antigravity adapter's Cascade protocol and session lifecycle. Covers the 2026-09-22 audit of AntigravityCascadeProtocol.ts / session.ts (RPC polling resilience, silent step-error suppression, subagent alignment, restart races, idle-timer safety) and the background-task + tool-discovery epic from the session 47f00c38 forensic trace: gating launch detection, consuming RUNNING launch steps, stripping WAITING_FOR_MESSAGES scaffolding, non-interactive headless spawns, prompt steering, registry-derived tool advertising, and confirming the waiting-bar settles.",
       "color": "sky",
       "order": 20,
-      "cardCounter": 23
+      "cardCounter": 37
     },
     {
       "tag": "WS22",

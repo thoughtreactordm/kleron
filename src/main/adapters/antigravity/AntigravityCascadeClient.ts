@@ -59,7 +59,13 @@
 
 import { existsSync } from 'fs'
 import { fileURLToPath } from 'url'
-import { AntigravityServerManager } from './AntigravityServerManager'
+import { AntigravityServerManager, DEFAULT_ANTIGRAVITY_MODEL_KEY } from './AntigravityServerManager'
+import {
+  contractErrorMessage,
+  runCascadeContractCheck,
+  trackedWorkspaceLimitFrom,
+  type CascadeContractReport
+} from './cascadeContract'
 import { buildMcpServersConfig, type McpEndpointInput } from './cascadeMcpConfig'
 import { buildAppendPromptSectionsConfig } from './cascadeSystemPrompt'
 
@@ -402,6 +408,22 @@ export function trackedWorkspaceUriToPath(uri: string): string | null {
  */
 const sweptEpochs = new Set<string>()
 
+/**
+ * One contract check per server incarnation, shared across clients for the
+ * same reason as `sweptEpochs`. The settled report is kept separately so the
+ * tracked-workspace error can read the server's cap without awaiting.
+ */
+const contractChecks = new Map<string, Promise<CascadeContractReport>>()
+const contractReports = new Map<string, CascadeContractReport>()
+
+function logContractReport(report: CascadeContractReport): void {
+  // Plain console: this module stays Electron-free for the live harness, and
+  // the diagnostics console tee records it in diagnostics.jsonl.
+  const line = `[antigravity:contract] ${JSON.stringify(report)}`
+  if (report.problems.length > 0) console.warn(line)
+  else console.info(line)
+}
+
 export function buildStartCascadeRequest(
   workspacePath: string,
   modelEnum: string
@@ -536,6 +558,18 @@ export function buildCancelCascadeInvocationRequest(
 }
 
 /**
+ * `ForceStopCascadeTreeRequest {conversation_id (1)}`. [LIVE 2026-10-02,
+ * WS21-24 E4] Returns `{stoppedConversationIds}` and moves a RUNNING step to
+ * CANCELED within ~5s, like CancelCascadeInvocation. Neither ends the OS
+ * process the step started. The conversation still takes the next turn.
+ */
+export function buildForceStopCascadeTreeRequest(conversationId: string): {
+  conversationId: string
+} {
+  return { conversationId }
+}
+
+/**
  * `HandleCascadeUserInteractionRequest {cascadeId (1), interaction:
  * CascadeUserInteraction (2)}`. [LIVE] as of 2026-09-16 for the `permission`
  * arm without `remoteControlDetails`: confirmed 200 with an empty response
@@ -570,7 +604,7 @@ export class AntigravityCascadeClient {
     timeoutMs = ADD_TRACKED_WORKSPACE_TIMEOUT_MS,
     abortSignal?: AbortSignal
   ): Promise<void> {
-    await this.server.ensureRunning()
+    await this.ensureContract()
     const epoch = this.server.endpointEpoch() ?? ''
     let tracked = this.trackedByEpoch.get(epoch)
     if (!tracked) {
@@ -598,8 +632,9 @@ export class AntigravityCascadeClient {
       if (!isTooManyTrackedWorkspacesError(err)) throw err
       const freed = await this.sweepStaleWorkspaces(timeoutMs, abortSignal).catch(() => [])
       if (freed.length === 0) {
+        const limit = trackedWorkspaceLimitFrom(contractReports.get(epoch), TRACKED_WORKSPACE_LIMIT)
         throw new Error(
-          `Antigravity's language server tracks at most ${TRACKED_WORKSPACE_LIMIT} workspaces ` +
+          `Antigravity's language server tracks at most ${limit} workspaces ` +
             'and every tracked folder still exists, so this one cannot be added. Restart the ' +
             'Antigravity language server (restart Kleron, or the Antigravity IDE if it owns the ' +
             'server) to clear the list.'
@@ -608,6 +643,40 @@ export class AntigravityCascadeClient {
       await add()
     }
     tracked.add(workspacePath)
+  }
+
+  /**
+   * Check, once per server incarnation, that the server still offers what
+   * Kleron depends on, and log one `[antigravity:contract]` report. A server
+   * missing a required RPC fails here with an actionable message, before any
+   * cascade starts, rather than mid-turn with a raw HTTP error.
+   */
+  async ensureContract(): Promise<CascadeContractReport> {
+    const ep = await this.server.ensureRunning()
+    const epoch = this.server.endpointEpoch() ?? ''
+    let check = contractChecks.get(epoch)
+    if (!check) {
+      check = runCascadeContractCheck({
+        callRpc: (method, body, timeoutMs) => this.server.callRpc(method, body, timeoutMs),
+        getAvailableModels: () => this.server.getAvailableModels(ep),
+        ideVersion: () => this.server.installedIdeVersion(),
+        defaultModelKey: DEFAULT_ANTIGRAVITY_MODEL_KEY,
+        owned: ep.owned
+      }).then((report) => {
+        contractReports.set(epoch, report)
+        logContractReport(report)
+        return report
+      })
+      contractChecks.set(epoch, check)
+    }
+    const report = await check
+    if (report.fatal) {
+      // Not cached: a misread must not lock Gemini chats out until the server
+      // restarts. The next attempt checks again.
+      contractChecks.delete(epoch)
+      throw new Error(contractErrorMessage(report))
+    }
+    return report
   }
 
   /** Stop tracking a workspace, freeing one of the server's tracked-workspace slots. */
@@ -789,6 +858,37 @@ export class AntigravityCascadeClient {
       timeoutMs,
       abortSignal
     )
+  }
+
+  /**
+   * The one way to stop a cascade server-side: end its generation and its
+   * background tasks (CancelCascadeInvocation) and every subagent cascade
+   * under it (ForceStopCascadeTree). Both go out together, so a caller that
+   * waits on this is never racing the second one, and neither failing stops
+   * the other. Resolves once both settle; never rejects.
+   */
+  async stopCascade(cascadeId: string, abortSignal?: AbortSignal): Promise<{ stopped: string[] }> {
+    const [, tree] = await Promise.allSettled([
+      this.cancelInvocation(cascadeId, true, undefined, abortSignal),
+      this.forceStopCascadeTree(cascadeId)
+    ])
+    return { stopped: tree.status === 'fulfilled' ? tree.value : [] }
+  }
+
+  /**
+   * Stop a conversation and every descendant cascade (subagents). See
+   * buildForceStopCascadeTreeRequest. Returns the ids the server stopped.
+   */
+  async forceStopCascadeTree(
+    conversationId: string,
+    timeoutMs = CANCEL_CASCADE_INVOCATION_TIMEOUT_MS
+  ): Promise<string[]> {
+    const res = await this.server.callRpc<{ stoppedConversationIds?: string[] }>(
+      'ForceStopCascadeTree',
+      buildForceStopCascadeTreeRequest(conversationId),
+      timeoutMs
+    )
+    return res?.stoppedConversationIds ?? []
   }
 
   /**

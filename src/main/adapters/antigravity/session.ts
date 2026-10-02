@@ -127,6 +127,12 @@ interface AntigravitySessionEntry {
    */
   turnPromise: Promise<void> | null
   /**
+   * The server-side stop `interrupt()` fired. `driveTurn()` waits for it
+   * before sending: otherwise the stop could land after the new turn's send
+   * and cancel the turn the user just started. Never rejects.
+   */
+  stopping: Promise<void> | null
+  /**
    * Set just before aborting the CURRENT turn's controller from a
    * parked-restart `sendUser()`, so `startTurn()`'s own settlement handler
    * knows this particular abort was already accounted for (the new turn owns
@@ -418,6 +424,7 @@ export class AntigravitySession {
       outstanding: new Map(),
       parked: false,
       turnPromise: null,
+      stopping: null,
       pendingClose: false,
       knownChildren: new Map(),
       trajectoryCursor: null
@@ -837,6 +844,13 @@ export class AntigravitySession {
     initialText: string,
     signal: AbortSignal
   ): Promise<void> {
+    // A Stop's server-side stop may still be in flight. Sending first would
+    // let it land afterwards and cancel this turn instead (code review, WS21-26).
+    if (entry.stopping) {
+      const stopping = entry.stopping
+      await stopping
+      if (entry.stopping === stopping) entry.stopping = null
+    }
     const previousCascadeId = entry.cascadeId
     const { cascadeId, resumed } = await this.cascadeClient.ensureCascade({
       workspacePath: entry.cwd,
@@ -1328,8 +1342,21 @@ export class AntigravitySession {
     kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Interrupted')
     this.abandonOutstanding(entry)
     entry.abort?.abort()
-    if (entry.cascadeId) {
-      void this.cascadeClient.cancelInvocation(entry.cascadeId).catch(() => {})
+    if (entry.cascadeId) entry.stopping = this.stopCascade(entry, entry.cascadeId)
+  }
+
+  /**
+   * Server-side stop through the client's one stop path (generation, background
+   * tasks and subagent cascades). [LIVE 2026-10-02, WS21-24 E4] the
+   * conversation still takes the next turn, and an OS process a command
+   * already started keeps running (WS21-37).
+   */
+  private async stopCascade(entry: AntigravitySessionEntry, cascadeId: string): Promise<void> {
+    try {
+      const { stopped } = await this.cascadeClient.stopCascade(cascadeId)
+      slog('stop-cascade', entry.conversationId, { stopped: stopped.length })
+    } catch (err) {
+      slog('stop-cascade-failed', entry.conversationId, { error: String(err) })
     }
   }
 
@@ -1375,9 +1402,7 @@ export class AntigravitySession {
       entry.pendingClose = true
       entry.abort.abort()
     }
-    if (entry.cascadeId) {
-      void this.cascadeClient.cancelInvocation(entry.cascadeId).catch(() => {})
-    }
+    if (entry.cascadeId) void this.stopCascade(entry, entry.cascadeId)
     // Session end: revoke the bridge AND drop per-conversation tool state
     // (bound card, task counter, preview grants, delegate jobs), like http-agentic.
     kleronMcpService.revokeByConversation(conversationId)

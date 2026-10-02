@@ -414,6 +414,53 @@ row they both ran.
 - `disable_tool_call_execution_outside_workspace` is field 26 of `TeamConfig`,
   a cloud team setting, so it cannot be set by a client either.
 
+## Schema RPC probes — `[LIVE 2026-10-02]` (WS21-24)
+
+RPCs taken from the published protos
+(github.com/jkfujinami/antigravity-grpc-schemas, Antigravity v2.1.1), run
+against the IDE hub (`owned: false`) by `__live__/schemaRpcs.live.ts` and
+`__live__/waitingAndStop.live.ts`.
+
+- **E1 `StreamAgentStateUpdates` works on our transport.** Connect streaming:
+  `Content-Type: application/connect+json`, `Connect-Protocol-Version: 1`, the
+  usual `x-codeium-csrf-token`, body
+  `{conversationId, subscriberId}` in a 5-byte envelope (flag byte + uint32 BE
+  length). HTTP 200, `application/connect+json`, and a frame per update. Each
+  frame is `{update: {...}}` carrying `stepsUpdate`, `status`, and
+  `fullyIdle` on settle. Push updates can replace polling (WS21-30).
+- **E2 run status is available unary.** `GetAllCascadeTrajectories {}`
+  returns `trajectorySummaries[<cascadeId>].status` as
+  `CASCADE_RUN_STATUS_IDLE` / `CASCADE_RUN_STATUS_RUNNING`, plus `stepCount`
+  and `lastUserInputStepIndex`. `GetConversationMetadata` has no status.
+  `fullyIdle` was only seen on the stream.
+- **E3 a WAITING step times out to ERROR, and is not retried.** With
+  `userInteractionTimeoutSeconds: 20`, the step went WAITING → ERROR at ~20s
+  and the model moved on with a planner response; no new WAITING step
+  appeared (contrary to omnigent's report). Answering the old index then
+  returns HTTP 500 `input not registered for step N`. The protocol re-reads
+  the step before answering and treats that error as stale (WS21-25).
+- **E4 stopping cancels the step but not the process.** With a `run_command`
+  step RUNNING (`ping -n 90`), both `ForceStopCascadeTree {conversationId}`
+  (returns `{stoppedConversationIds}`) and `CancelCascadeInvocation
+  {killBackgroundTasks: true}` moved the step to CANCELED within ~5s, and in
+  both cases **the ping process kept running**. After either stop the same
+  cascade took the next turn normally. Stop now calls both (WS21-26); the
+  orphaned process is WS21-37.
+- **E5 `GetServerConfiguration {}`** returns `{config: {antigravityHub,
+  appDataDir, configDir, maxNumTrackedWorkspaces, sidecars, standalone,
+  subclientType}}`. The IDE hub reported `standalone: true`,
+  `antigravityHub: true`, `maxNumTrackedWorkspaces: 10`. The contract check
+  reads this (WS21-27).
+- **E6 `metadata.stepGenerationVersion` is not set** on WAITING steps (the
+  step's metadata keys include `createdAt`, `executionId`,
+  `finishedGeneratingAt`, `generatorModel`, ... but not this one). The
+  WS21-25 guard ignores it when absent.
+- **E7 turn diffs and revert previews work.** `GetTurnDiff {conversationId,
+  stepIndex}` returned `fileDiffs` keyed by file URI with `additions` and
+  `modifiedContents`, plus `totalAdditions` and `turnEndIndexExclusive`.
+  `GetRevertPreview {cascadeId, stepIndex}` returned `codeEditPreviews` with
+  per-file diffs. `RevertToCascadeStep` was not called (WS21-36).
+
 ## Not ported here
 
 The old stateless `GetModelResponse` text-loop transport (prompt-embedded

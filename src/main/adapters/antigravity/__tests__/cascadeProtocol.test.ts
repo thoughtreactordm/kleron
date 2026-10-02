@@ -5,6 +5,7 @@ import {
   isCascadeTurnTerminal,
   mapCascadeStepToEvents,
   quotaErrorMessage,
+  STALE_ANSWER_NOTICE,
   STOP_REASON_CLIENT_STREAM_ERROR,
   STOP_REASON_MAX_TOKENS,
   stripWaitingForMessages,
@@ -41,7 +42,11 @@ function fakeClient(): FakeClient {
 }
 
 function client(fake: FakeClient): AntigravityCascadeClient {
-  return fake as unknown as AntigravityCascadeClient
+  // The real stopCascade cancels the invocation (and stops the subagent tree);
+  // forwarding to the cancel mock keeps the cancel assertions meaningful.
+  const stopCascade = (id: string, signal?: AbortSignal): Promise<{ stopped: string[] }> =>
+    fake.cancelInvocation(id, true, undefined, signal).then(() => ({ stopped: [] }))
+  return { ...fake, stopCascade } as unknown as AntigravityCascadeClient
 }
 
 // Each poll costs `perPollMs` of wall time, so stall budgets are reached in a
@@ -1603,6 +1608,7 @@ describe('WAITING with an interaction handler', () => {
     fake.getCascadeTrajectorySteps
       .mockResolvedValueOnce(priorTurn)
       .mockResolvedValueOnce({ steps: [echo('t1'), announce, waiting] })
+      .mockResolvedValueOnce({ steps: [waiting] }) // re-read before answering
       .mockResolvedValueOnce({ steps: [ran, terminalPlannerResponse] })
     // The param isn't read in the body, but it must stay typed so the mock's
     // recorded call args below (`handler.mock.calls[0][0]`) infer correctly.
@@ -1638,10 +1644,136 @@ describe('WAITING with an interaction handler', () => {
       undefined,
       undefined
     )
-    // The WAITING step was not consumed: the next poll re-fetches from it.
+    // Call 3 re-reads the step before answering. The WAITING step was not
+    // consumed: the next poll (call 4) re-fetches from it.
     expect(fake.getCascadeTrajectorySteps).toHaveBeenNthCalledWith(3, 'c1', 5, undefined, undefined)
+    expect(fake.getCascadeTrajectorySteps).toHaveBeenNthCalledWith(4, 'c1', 5, undefined, undefined)
     expect(fake.cancelInvocation).not.toHaveBeenCalled()
     expect(events.map((e) => e.type)).toEqual(['tool_call', 'tool_result', 'text', 'complete'])
+  })
+
+  // The user can take minutes to answer. The server may have retried the
+  // step at a higher index, or moved it on, by the time the answer is sent.
+  const timedOut: CascadeStep = { ...waiting, status: 'CORTEX_STEP_STATUS_ERROR' }
+
+  it('sends the answer to a retried step that asks the same thing, without asking the user again', async () => {
+    const fake = fakeClient()
+    fake.getCascadeTrajectorySteps
+      .mockResolvedValueOnce(priorTurn)
+      .mockResolvedValueOnce({ steps: [echo('t1'), announce, waiting] })
+      .mockResolvedValueOnce({ steps: [timedOut, waiting] }) // re-read: retried at 6
+      .mockResolvedValueOnce({ steps: [timedOut, ran, terminalPlannerResponse] })
+    const handler = vi.fn(async () => ({ runCommand: { confirm: true } }))
+
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client(fake),
+      pollIntervalMs: 0,
+      interactionHandler: handler
+    })
+    await collect(
+      protocol.run({ cascadeId: 'c1', modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318', userMessage: 'hi' })
+    )
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(fake.handleUserInteraction).toHaveBeenCalledTimes(1)
+    expect(fake.handleUserInteraction).toHaveBeenCalledWith(
+      'c1',
+      { trajectoryId: 't1', stepIndex: 6, runCommand: { confirm: true } },
+      undefined,
+      undefined
+    )
+    expect(fake.cancelInvocation).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing when the step moved on before the answer, and keeps the turn going', async () => {
+    const fake = fakeClient()
+    fake.getCascadeTrajectorySteps
+      .mockResolvedValueOnce(priorTurn)
+      .mockResolvedValueOnce({ steps: [echo('t1'), announce, waiting] })
+      .mockResolvedValueOnce({ steps: [ran] }) // re-read: no longer waiting
+      .mockResolvedValueOnce({ steps: [ran, terminalPlannerResponse] })
+
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client(fake),
+      pollIntervalMs: 0,
+      interactionHandler: async () => ({ runCommand: { confirm: true } })
+    })
+    const events = await collect(
+      protocol.run({ cascadeId: 'c1', modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318', userMessage: 'hi' })
+    )
+
+    expect(fake.handleUserInteraction).not.toHaveBeenCalled()
+    expect(fake.cancelInvocation).not.toHaveBeenCalled()
+    expect(events.at(-1)?.type).toBe('complete')
+    // The user's card shows the decision they made, so the chat says it wasn't applied.
+    expect(events).toContainEqual({ type: 'error', error: STALE_ANSWER_NOTICE, fatal: false })
+  })
+
+  it('ends as an abort, not a failure, when Stop lands during the re-read', async () => {
+    const fake = fakeClient()
+    const controller = new AbortController()
+    fake.getCascadeTrajectorySteps
+      .mockResolvedValueOnce(priorTurn)
+      .mockResolvedValueOnce({ steps: [echo('t1'), announce, waiting] })
+      .mockImplementationOnce(async () => {
+        // The user presses Stop while the re-read is in flight.
+        controller.abort()
+        throw new Error('Operation cancelled')
+      })
+
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client(fake),
+      pollIntervalMs: 0,
+      interactionHandler: async () => ({ runCommand: { confirm: true } })
+    })
+    const events = await collect(
+      protocol.run({
+        cascadeId: 'c1',
+        modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318',
+        userMessage: 'hi',
+        abortSignal: controller.signal
+      })
+    )
+
+    expect(fake.handleUserInteraction).not.toHaveBeenCalled()
+    // No giveUp: it would send a second cancel and a fatal error for a turn the user stopped.
+    expect(fake.cancelInvocation).not.toHaveBeenCalled()
+    expect(events.some((e) => e.type === 'error' && e.fatal !== false)).toBe(false)
+  })
+
+  it('re-reads once on "input not registered" and answers the retried step instead of ending the turn', async () => {
+    const fake = fakeClient()
+    fake.getCascadeTrajectorySteps
+      .mockResolvedValueOnce(priorTurn)
+      .mockResolvedValueOnce({ steps: [echo('t1'), announce, waiting] })
+      .mockResolvedValueOnce({ steps: [waiting] }) // re-read: still current
+      .mockResolvedValueOnce({ steps: [timedOut, waiting] }) // after the rejection: retried at 6
+      .mockResolvedValueOnce({ steps: [timedOut, ran, terminalPlannerResponse] })
+    fake.handleUserInteraction
+      .mockRejectedValueOnce(
+        new Error(
+          'Antigravity HandleCascadeUserInteraction HTTP 500: input not registered for step 5'
+        )
+      )
+      .mockResolvedValueOnce(undefined)
+
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client(fake),
+      pollIntervalMs: 0,
+      interactionHandler: async () => ({ runCommand: { confirm: true } })
+    })
+    await collect(
+      protocol.run({ cascadeId: 'c1', modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318', userMessage: 'hi' })
+    )
+
+    expect(fake.handleUserInteraction).toHaveBeenCalledTimes(2)
+    expect(fake.handleUserInteraction).toHaveBeenLastCalledWith(
+      'c1',
+      { trajectoryId: 't1', stepIndex: 6, runCommand: { confirm: true } },
+      undefined,
+      undefined
+    )
+    expect(fake.cancelInvocation).not.toHaveBeenCalled()
   })
 
   it('answers a step exactly once: a still-WAITING step on later polls is in-flight, not a new prompt and not a stall', async () => {

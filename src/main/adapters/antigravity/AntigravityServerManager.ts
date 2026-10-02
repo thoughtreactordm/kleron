@@ -1175,7 +1175,7 @@ function parseLsofListenerPorts(output: string): number[] {
 }
 
 /** Match a key or displayName (case-insensitive) against a catalog; null on a miss. */
-function matchModelInCatalog(
+export function matchModelInCatalog(
   catalog: Map<string, AntigravityModelInfo>,
   keyOrDisplayName: string
 ): string | null {

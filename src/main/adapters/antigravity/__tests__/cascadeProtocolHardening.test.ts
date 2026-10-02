@@ -31,7 +31,11 @@ function fakeClient(): FakeClient {
 }
 
 function client(fake: FakeClient): AntigravityCascadeClient {
-  return fake as unknown as AntigravityCascadeClient
+  // The real stopCascade cancels the invocation (and stops the subagent tree);
+  // forwarding to the cancel mock keeps the cancel assertions meaningful.
+  const stopCascade = (id: string, signal?: AbortSignal): Promise<{ stopped: string[] }> =>
+    fake.cancelInvocation(id, true, undefined, signal).then(() => ({ stopped: [] }))
+  return { ...fake, stopCascade } as unknown as AntigravityCascadeClient
 }
 
 async function collect(gen: AsyncGenerator<CascadeProtocolEvent>): Promise<CascadeProtocolEvent[]> {
@@ -252,6 +256,7 @@ describe('AntigravityCascadeProtocol -- bounded interaction waits', () => {
     fake.getCascadeTrajectorySteps
       .mockResolvedValueOnce({ steps: [] })
       .mockResolvedValueOnce({ steps: [echo('t1'), waiting] })
+      .mockResolvedValueOnce({ steps: [waiting] }) // re-read before answering
       .mockResolvedValueOnce({ steps: [terminalPlannerResponse] })
 
     const protocol = new AntigravityCascadeProtocol({
@@ -287,6 +292,7 @@ describe('AntigravityCascadeProtocol.resume -- seeded trajectoryId', () => {
     // No USER_INPUT echo anywhere: a resume never sends a message.
     fake.getCascadeTrajectorySteps
       .mockResolvedValueOnce({ steps: [waiting] })
+      .mockResolvedValueOnce({ steps: [waiting] }) // re-read before answering
       .mockResolvedValueOnce({ steps: [ran, terminalPlannerResponse] })
 
     const protocol = new AntigravityCascadeProtocol({

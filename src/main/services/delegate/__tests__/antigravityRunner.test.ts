@@ -32,6 +32,7 @@ const {
   interface ClientInstance {
     startCascade: ReturnType<typeof vi.fn>
     cancelInvocation: ReturnType<typeof vi.fn>
+    stopCascade: ReturnType<typeof vi.fn>
   }
   interface ProtocolInstance {
     opts: ProtocolOpts
@@ -56,7 +57,8 @@ const {
   const clientCtor = vi.fn(() => {
     const inst: ClientInstance = {
       startCascade: vi.fn().mockResolvedValue({ cascadeId: 'cascade-1' }),
-      cancelInvocation: vi.fn().mockResolvedValue(undefined)
+      cancelInvocation: vi.fn().mockResolvedValue(undefined),
+      stopCascade: vi.fn().mockResolvedValue({ stopped: [] })
     }
     clientInstances.push(inst)
     return inst
@@ -154,7 +156,7 @@ describe('runAntigravityDelegate write guard', () => {
     expect(result.error).toMatch(/wrote outside the project root/)
     expect(result.error).toContain('Reverted: removed the file it created')
     expect(consumedAfter).toBe(false)
-    expect(clientInstances[0].cancelInvocation).toHaveBeenCalledWith('cascade-1', true)
+    expect(clientInstances[0].stopCascade).toHaveBeenCalledWith('cascade-1')
     expect(revertMock).toHaveBeenCalledWith(clientInstances[0], 'cascade-1', 'call-9')
   })
 
@@ -188,7 +190,7 @@ describe('runAntigravityDelegate', () => {
     expect(result.success).toBe(true)
     expect(result.text).toBe('hello world')
     expect(result.model).toBe('gemini-3-flash-agent')
-    expect(clientInstances[0].cancelInvocation).not.toHaveBeenCalled()
+    expect(clientInstances[0].stopCascade).not.toHaveBeenCalled()
   })
 
   it('fails when an error event arrives after text, even though text was emitted', async () => {
@@ -204,7 +206,7 @@ describe('runAntigravityDelegate', () => {
     expect(result.text).toBe('')
     // The run did not end with 'complete' -- the cascade must be cancelled,
     // not left orphaned server-side.
-    expect(clientInstances[0].cancelInvocation).toHaveBeenCalledWith('cascade-1', true)
+    expect(clientInstances[0].stopCascade).toHaveBeenCalledWith('cascade-1')
   })
 
   it('fails a run that ends with neither complete nor error', async () => {
@@ -217,7 +219,7 @@ describe('runAntigravityDelegate', () => {
 
     expect(result.success).toBe(false)
     expect(result.error).toMatch(/without completing/)
-    expect(clientInstances[0].cancelInvocation).toHaveBeenCalledWith('cascade-1', true)
+    expect(clientInstances[0].stopCascade).toHaveBeenCalledWith('cascade-1')
   })
 
   it('cancels the cascade and fails with the cancel message on external abort mid-run', async () => {
@@ -239,7 +241,7 @@ describe('runAntigravityDelegate', () => {
     const result = await resultPromise
     expect(result.success).toBe(false)
     expect(result.error).toBe('Delegate was cancelled.')
-    expect(clientInstances[0].cancelInvocation).toHaveBeenCalledWith('cascade-1', true)
+    expect(clientInstances[0].stopCascade).toHaveBeenCalledWith('cascade-1')
   })
 
   it('times out after the wall-clock budget, cancels the cascade, and reports the exact message', async () => {
@@ -257,7 +259,7 @@ describe('runAntigravityDelegate', () => {
 
     expect(result.success).toBe(false)
     expect(result.error).toBe('Delegate timed out after 5s.')
-    expect(clientInstances[0].cancelInvocation).toHaveBeenCalledWith('cascade-1', true)
+    expect(clientInstances[0].stopCascade).toHaveBeenCalledWith('cascade-1')
   })
 
   it('passes the combined abort signal into startCascade and protocol.run', async () => {

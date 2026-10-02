@@ -88,6 +88,11 @@ import {
 } from './AntigravityCascadeClient'
 import type { McpEndpointInput } from './cascadeMcpConfig'
 import {
+  STATUS_WAITING,
+  checkWaitingStep,
+  isInputNotRegisteredError
+} from './cascadeInteractionGuard'
+import {
   DEFAULT_IDLE_STALL_MS,
   DEFAULT_MAX_STALL_NUDGES,
   STALL_NUDGE_TEXT,
@@ -135,7 +140,7 @@ const STATUS_ERROR = 'CORTEX_STEP_STATUS_ERROR'
 const STATUS_CANCELED = 'CORTEX_STEP_STATUS_CANCELED'
 // Confirmed live (step3-results.md cancellation probe): a cancelled
 // generation transitions to DONE, not CANCELED -- the tell is `stopReason`.
-const STATUS_WAITING = 'CORTEX_STEP_STATUS_WAITING'
+// STATUS_WAITING lives in cascadeInteractionGuard.ts, which needs it too.
 const STATUS_INVALID = 'CORTEX_STEP_STATUS_INVALID'
 const STATUS_CLEARED = 'CORTEX_STEP_STATUS_CLEARED'
 const STATUS_INTERRUPTED = 'CORTEX_STEP_STATUS_INTERRUPTED'
@@ -343,9 +348,17 @@ export type CascadeInteractionHandler = (
   request: CascadeInteractionRequest
 ) => Promise<CascadeUserInteractionDecision | null>
 
+/** Shown in the chat when an answer reached a step that had already moved on (WS21-25). */
+export const STALE_ANSWER_NOTICE =
+  "Antigravity moved on before your answer reached it, so that answer wasn't applied. " +
+  'If it still needs one, it will ask again.'
+
 type AnswerOutcome =
-  | { outcome: 'answered' }
+  /** `stepIndex` is the step actually answered, which can be a newer retry of the one asked about. */
+  | { outcome: 'answered'; stepIndex: number }
   | { outcome: 'aborted' }
+  /** The step moved on before the answer was sent; nothing was sent, and the next poll sees its new state. */
+  | { outcome: 'stale'; reason: string }
   | { outcome: 'failed'; error: string }
 
 /**
@@ -941,20 +954,91 @@ export class AntigravityCascadeProtocol {
           : 'Kleron declined to answer a Cascade user interaction it could not identify; cancelled the turn.'
       }
     }
+    // The user may have taken minutes. Re-read the step before answering: the
+    // server can move it out of WAITING, regenerate it, or retry it at a higher
+    // index. A retry asking the same thing gets this decision; anything else is
+    // stale and is left for the next poll, which asks afresh if it still waits.
+    let target = stepIndex
+    const before = await this.recheckWaitingStep(cascadeId, step, stepIndex, abortSignal)
+    // A Stop during the re-read: the turn is ending, so nothing is sent.
+    if (abortSignal?.aborted) return { outcome: 'aborted' }
+    if (before.kind === 'stale') return { outcome: 'stale', reason: before.reason }
+    if (before.kind === 'moved') target = before.stepIndex
     // `...decision` FIRST: a handler returning its own `trajectoryId`/
     // `stepIndex` (the two fields this protocol exists to get right -- see
     // `CascadeInteractionHandler`'s contract) would otherwise override the
     // resolved ones and answer the wrong step.
-    const interaction = { ...decision, trajectoryId, stepIndex } as CascadeUserInteraction
+    const send = (index: number): Promise<void> =>
+      this.cascadeClient.handleUserInteraction(
+        cascadeId,
+        { ...decision, trajectoryId, stepIndex: index } as CascadeUserInteraction,
+        undefined,
+        abortSignal
+      )
     try {
-      await this.cascadeClient.handleUserInteraction(cascadeId, interaction, undefined, abortSignal)
+      await send(target)
     } catch (err) {
-      return {
-        outcome: 'failed',
-        error: `HandleCascadeUserInteraction was rejected (${describeError(err)}); cancelled the turn.`
+      if (abortSignal?.aborted) return { outcome: 'aborted' }
+      // "input not registered for step N": the step moved between the re-read
+      // and the send. Re-read once more rather than ending the turn.
+      if (!isInputNotRegisteredError(err)) {
+        return {
+          outcome: 'failed',
+          error: `HandleCascadeUserInteraction was rejected (${describeError(err)}); cancelled the turn.`
+        }
+      }
+      const after = await this.recheckWaitingStep(cascadeId, step, target, abortSignal)
+      if (abortSignal?.aborted) return { outcome: 'aborted' }
+      if (after.kind !== 'moved') {
+        return {
+          outcome: 'stale',
+          reason: after.kind === 'stale' ? after.reason : 'step not registered'
+        }
+      }
+      target = after.stepIndex
+      try {
+        await send(target)
+      } catch (retryErr) {
+        if (abortSignal?.aborted) return { outcome: 'aborted' }
+        if (isInputNotRegisteredError(retryErr))
+          return { outcome: 'stale', reason: 'step not registered' }
+        return {
+          outcome: 'failed',
+          error: `HandleCascadeUserInteraction was rejected (${describeError(retryErr)}); cancelled the turn.`
+        }
       }
     }
-    return { outcome: 'answered' }
+    return { outcome: 'answered', stepIndex: target }
+  }
+
+  /**
+   * Fresh read of the WAITING step the handler was asked about, from its own
+   * index onward. A failed read reports the step as current, so the guard can
+   * never block an answer the old code would have sent.
+   */
+  private async recheckWaitingStep(
+    cascadeId: string,
+    original: CascadeStep,
+    stepIndex: number,
+    abortSignal: AbortSignal | undefined
+  ): Promise<ReturnType<typeof checkWaitingStep>> {
+    try {
+      const fresh = await this.cascadeClient.getCascadeTrajectorySteps(
+        cascadeId,
+        stepIndex,
+        undefined,
+        abortSignal
+      )
+      const check = checkWaitingStep({ steps: fresh.steps ?? [], stepIndex, original })
+      if (check.kind === 'moved') {
+        slog('interaction-recheck', { cascadeId, stepIndex, kind: 'moved', to: check.stepIndex })
+      } else if (check.kind === 'stale') {
+        slog('interaction-recheck', { cascadeId, stepIndex, kind: 'stale', reason: check.reason })
+      }
+      return check
+    } catch {
+      return { kind: 'current' }
+    }
   }
 
   /**
@@ -970,10 +1054,9 @@ export class AntigravityCascadeProtocol {
       // before it left the client, leaving the cascade parked server-side,
       // which is the exact failure this method exists to prevent. Its own
       // short budget instead, so a hung cancel still cannot stall the caller.
-      await this.cascadeClient.cancelInvocation(
+      // stopCascade also stops any subagent cascades this turn spawned.
+      await this.cascadeClient.stopCascade(
         cascadeId,
-        true,
-        undefined,
         AbortSignal.timeout(CANCEL_INVOCATION_TIMEOUT_MS)
       )
     } catch {
@@ -1098,7 +1181,18 @@ export class AntigravityCascadeProtocol {
             yield* this.giveUp(cascadeId, answer.error)
             return
           }
-          answeredStepIndexes.set(stepIndex, this.now())
+          if (answer.outcome === 'answered') {
+            // A retried step answered in place of this one is marked too, so
+            // the poll that reaches it treats it as in flight, not as new.
+            answeredStepIndexes.set(stepIndex, this.now())
+            answeredStepIndexes.set(answer.stepIndex, this.now())
+          }
+          // 'stale': nothing was sent. Re-read from this index next poll; a
+          // step still waiting there asks the handler afresh. Say so, since the
+          // user's card already shows the decision they made.
+          if (answer.outcome === 'stale') {
+            yield { type: 'error', error: STALE_ANSWER_NOTICE, fatal: false }
+          }
           pending = { status, fingerprint: pendingStepFingerprint(step) }
           break
         }
