@@ -25,10 +25,15 @@
  * card. A decision that arrives after that is a logged no-op. Nothing waits
  * forever: the card times out on the shared interaction timeout.
  *
- * `_meta.kiro` (consent, MCP annotations) is a display hint and never feeds
- * the policy. The one field read for more than display is the shell
- * `command`, and that can only narrow what runs: the approval binds to that
- * exact string (`KiroApprovals`), and the card shows that same string.
+ * Kiro asks before every MCP call, Kleron's own included. A call to the Kleron
+ * MCP server this process was given (WS28-8) is allowed once without a card,
+ * like Cursor's `--approve-mcps`: those tools carry Kleron's own gates (mode,
+ * preview grants, their own question and plan cards). See {@link isKleronMcpCall}.
+ *
+ * Otherwise `_meta.kiro` (consent, MCP annotations) is a display hint and
+ * never feeds the policy. The one field read for more than display is the
+ * shell `command`, and that can only narrow what runs: the approval binds to
+ * that exact string (`KiroApprovals`), and the card shows that same string.
  *
  * Electron-free (vitest has no electron stub); `KiroAcpSession` owns one
  * instance per conversation and the app injects `requestKleronDecision`.
@@ -84,6 +89,8 @@ export interface KiroPermissionsOptions {
   emit(partial: KiroEvent): void
   /** Absent: every request that passes the policy is rejected once. */
   decide?: KiroDecide
+  /** The name of the Kleron MCP server attached to the live process, if any. */
+  kleronMcpServer?(): string | undefined
   log(event: string, meta?: Record<string, unknown>): void
 }
 
@@ -141,6 +148,24 @@ function shellCommand(call: KiroToolCall, meta: Partial<KiroPermissionMeta> | un
   if (typeof meta?.command === 'string') return meta.command
   const command = rawInput(call).command
   return typeof command === 'string' ? command : ''
+}
+
+/**
+ * True for a call to Kleron's own MCP server `server`: an `mcp` consent whose
+ * identity and title (`@<server>/<tool>`) both name it. Kiro owns the server
+ * namespace, and a user's own server can't share the name Kleron declared.
+ */
+export function isKleronMcpCall(
+  call: KiroToolCall,
+  meta: Partial<KiroPermissionMeta> | undefined,
+  server: string | undefined
+): boolean {
+  return (
+    !!server &&
+    meta?.consent?.capability === 'mcp' &&
+    meta.mcpTool?.identity?.serverName === server &&
+    !!call.title?.startsWith(`@${server}/`)
+  )
 }
 
 /**
@@ -212,6 +237,10 @@ export class KiroPermissions {
     }
     const call = peekKiroToolCall(this.opts.events(), params.toolCall)
     const meta = kiroMeta<KiroPermissionMeta>(params)
+    if (isKleronMcpCall(call, meta, this.opts.kleronMcpServer?.())) {
+      this.opts.log('permission-kleron-mcp', { ...corr, tool: meta?.mcpTool?.identity?.toolName })
+      return onceResponse(options, 'allow')
+    }
     const card = this.card(call, meta, options)
 
     const denial = kiroPolicyDenial(call, meta, this.opts.roots())

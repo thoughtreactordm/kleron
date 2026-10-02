@@ -858,3 +858,242 @@ describe('KiroAcpSession permissions', () => {
     expect(h.types('m')).not.toContain('agent:warning')
   })
 })
+
+/** A fake `attachMcp` issuing one endpoint per call, each releasing into the broker. */
+function fakeMcp(broker = new KleronMcpInteractionBroker()): {
+  issued: Array<{ conversationId: string; token: string; url: string; released: boolean }>
+  broker: KleronMcpInteractionBroker
+  attachMcp: NonNullable<KiroSessionDeps['attachMcp']>
+} {
+  const issued: ReturnType<typeof fakeMcp>['issued'] = []
+  return {
+    issued,
+    broker,
+    attachMcp: async ({ conversationId }) => {
+      const token = `tok-${conversationId}-${issued.length + 1}`
+      const rec = { conversationId, token, url: `http://127.0.0.1:1/mcp/${token}`, released: false }
+      issued.push(rec)
+      return {
+        server: { type: 'http', name: 'kleron', url: rec.url, headers: [] },
+        release: () => {
+          rec.released = true
+          broker.cancelBySessionToken(token)
+        }
+      }
+    }
+  }
+}
+
+const declared = (s: Spawned, method: 'session/new' | 'session/load'): unknown =>
+  (s.fake.received.find((r) => r.method === method)?.params as { mcpServers?: unknown })?.mcpServers
+
+/** The `mcp-*` fixtures with their probe server renamed to Kleron's. */
+const kleronMcpFixture = (
+  name: 'mcp-new' | 'mcp-load',
+  edit = (json: string): string => json
+): FixtureEntry[] =>
+  JSON.parse(edit(JSON.stringify(loadFixture(name)).split('kleron-probe').join('kleron')))
+
+describe('KiroAcpSession Kleron MCP', () => {
+  it('declares the endpoint on session/new and auto-allows Kleron’s own tool calls', async () => {
+    const mcp = fakeMcp()
+    const asked: string[] = []
+    const h = (current = harness([{ fixture: kleronMcpFixture('mcp-new') }], {
+      attachMcp: mcp.attachMcp,
+      requestDecision: async ({ request }) => {
+        asked.push(request.toolName)
+        return { requestId: 'x', behavior: 'deny' }
+      }
+    }))
+    await h.session.start({ conversationId: 'm', cwd: '/tmp/m' })
+    expect(declared(h.spawned[0], 'session/new')).toEqual([
+      { type: 'http', name: 'kleron', url: mcp.issued[0].url, headers: [] }
+    ])
+    h.session.sendUser('m', 'call the echo tool')
+    await until(() => turnEnds(h, 'm') === 1)
+
+    expect(asked).toEqual([])
+    expect(permissionReplies(h)).toEqual([selected('accept')])
+    expect(h.logs.filter((l) => l.event === 'mcp-status').map((l) => l.meta?.status)).toEqual([
+      'connecting',
+      'connected'
+    ])
+    expect(h.types('m')).not.toContain('agent:warning')
+  })
+
+  it('still asks for another server’s MCP call', async () => {
+    const mcp = fakeMcp()
+    const asked: string[] = []
+    const h = (current = harness([{ fixture: 'mcp-new' }], {
+      attachMcp: mcp.attachMcp,
+      requestDecision: async ({ request }) => {
+        asked.push(request.toolName)
+        return { requestId: 'x', behavior: 'deny' }
+      }
+    }))
+    await h.session.start({ conversationId: 'o', cwd: '/tmp/o' })
+    h.session.sendUser('o', 'call the echo tool')
+    await until(() => turnEnds(h, 'o') === 1)
+    // `kleron-probe` is not the server Kleron declared.
+    expect(asked).toHaveLength(1)
+    expect(permissionReplies(h)).toEqual([selected('reject')])
+  })
+
+  it('declares it on session/load too, so a resumed chat keeps its tools', async () => {
+    const mcp = fakeMcp()
+    const h = (current = harness([{ fixture: kleronMcpFixture('mcp-load') }], {
+      attachMcp: mcp.attachMcp
+    }))
+    await h.session.start({ conversationId: 'l', cwd: '/tmp/l', resumeSessionId: 'sess_prior' })
+    expect(h.spawned[0].fake.received.some((r) => r.method === 'session/new')).toBe(false)
+    expect(declared(h.spawned[0], 'session/load')).toEqual([
+      { type: 'http', name: 'kleron', url: mcp.issued[0].url, headers: [] }
+    ])
+  })
+
+  it('declares nothing with MCP off', async () => {
+    const h = (current = harness([{ fixture: 'basic-prompt' }], { attachMcp: async () => null }))
+    await h.session.start({ conversationId: 'n', cwd: '/tmp/n' })
+    expect(declared(h.spawned[0], 'session/new')).toEqual([])
+  })
+
+  it('carries on without MCP when issuing the endpoint fails', async () => {
+    const h = (current = harness([{ fixture: 'basic-prompt' }], {
+      attachMcp: () => Promise.reject(new Error('port in use'))
+    }))
+    await h.session.start({ conversationId: 'f', cwd: '/tmp/f' })
+    expect(declared(h.spawned[0], 'session/new')).toEqual([])
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({ event: 'mcp-attach-failed', meta: { error: 'port in use' } })
+    )
+  })
+
+  it('gives two concurrent chats distinct endpoints, each on its own process', async () => {
+    const mcp = fakeMcp()
+    const h = (current = harness([{ fixture: 'basic-prompt' }, { fixture: 'streaming' }], {
+      attachMcp: mcp.attachMcp
+    }))
+    await Promise.all([
+      h.session.start({ conversationId: 'a', cwd: '/tmp/a' }),
+      h.session.start({ conversationId: 'b', cwd: '/tmp/b' })
+    ])
+    const urls = h.spawned.map((s) => (declared(s, 'session/new') as Array<{ url: string }>)[0].url)
+    expect(new Set(urls).size).toBe(2)
+    for (const id of ['a', 'b']) {
+      const own = mcp.issued.filter((i) => i.conversationId === id).map((i) => i.url)
+      expect(own).toHaveLength(1)
+      expect(urls).toContain(own[0])
+    }
+  })
+
+  it('revokes on stop, clearing a pending Kleron interaction', async () => {
+    const mcp = fakeMcp()
+    const ended: string[] = []
+    const h = (current = harness([{ fixture: 'basic-prompt' }], {
+      attachMcp: mcp.attachMcp,
+      onSessionEnd: (id) => void ended.push(id)
+    }))
+    await h.session.start({ conversationId: 's', cwd: '/tmp/s' })
+    const pending = mcp.broker.wait({
+      requestId: mcp.broker.nextRequestId(),
+      conversationId: 's',
+      sessionToken: mcp.issued[0].token,
+      toolName: 'kleron_ask_user'
+    })
+    const cleared = expect(pending).rejects.toThrow('Cancelled')
+    h.session.stop('s')
+    await cleared
+    expect(mcp.issued[0].released).toBe(true)
+    expect(mcp.broker.hasPendingFor('s')).toBe(false)
+    expect(ended).toEqual(['s'])
+  })
+
+  it('revokes on a crash, clearing a pending Kleron interaction', async () => {
+    const mcp = fakeMcp()
+    const h = (current = harness(
+      [{ fixture: 'basic-prompt', crash: { method: 'session/prompt', afterOutbound: 3 } }],
+      { attachMcp: mcp.attachMcp }
+    ))
+    await h.session.start({ conversationId: 'k', cwd: '/tmp/k' })
+    const pending = mcp.broker.wait({
+      requestId: mcp.broker.nextRequestId(),
+      conversationId: 'k',
+      sessionToken: mcp.issued[0].token,
+      toolName: 'kleron_ask_user'
+    })
+    const cleared = expect(pending).rejects.toThrow('Cancelled')
+    h.session.sendUser('k', 'pong?')
+    await until(() => h.types('k').includes('agent:error'))
+    await cleared
+    expect(mcp.issued[0].released).toBe(true)
+  })
+
+  it('revokes on idle reap and declares a fresh endpoint on the re-spawned load', async () => {
+    let idleMs = 60_000
+    const mcp = fakeMcp()
+    const h = (current = harness([{ fixture: 'replay-load-seed' }, { fixture: 'replay-load' }], {
+      attachMcp: mcp.attachMcp,
+      idleTimeoutMs: () => idleMs
+    }))
+    await h.session.start({ conversationId: 'i', cwd: '/tmp/i' })
+    h.session.sendUser('i', 'remember 41')
+    idleMs = 30
+    await until(() => turnEnds(h, 'i') === 1)
+    await until(() => h.logs.some((l) => l.event === 'idle-reap'))
+    expect(mcp.issued[0].released).toBe(true)
+
+    idleMs = 60_000
+    h.session.sendUser('i', 'add 1')
+    await until(() => turnEnds(h, 'i') === 2)
+    expect(mcp.issued).toHaveLength(2)
+    expect(mcp.issued[1].released).toBe(false)
+    expect(declared(h.spawned[1], 'session/load')).toEqual([
+      expect.objectContaining({ name: 'kleron', url: mcp.issued[1].url })
+    ])
+  })
+
+  it('warns once, without the tokenized URL, when Kiro can’t reach the server', async () => {
+    const fixture = kleronMcpFixture('mcp-new', (json) =>
+      json
+        .split('"status":"connected"')
+        .join('"status":"failed","errorMessage":"fetch failed: http://127.0.0.1:1/mcp/secret-tok"')
+    )
+    const h = (current = harness([{ fixture }], { attachMcp: fakeMcp().attachMcp }))
+    await h.session.start({ conversationId: 'w', cwd: '/tmp/w' })
+    await until(() => h.types('w').includes('agent:warning'))
+    const warnings = h.events.filter((e) => e.type === 'agent:warning')
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0].message).toMatch(/Agent Bridge \(MCP\)/)
+    expect(JSON.stringify([h.events, h.logs])).not.toContain('secret-tok')
+  })
+
+  it('leads the first prompt with the mode steer, and only when it changes', async () => {
+    let steer = 'Mode: Lite.'
+    const h = (current = harness([{ fixture: 'replay-load-seed' }], {
+      attachMcp: fakeMcp().attachMcp,
+      modeSteer: () => steer
+    }))
+    await h.session.start({ conversationId: 'd', cwd: '/tmp/d' })
+    h.session.sendUser('d', 'one')
+    await until(() => turnEnds(h, 'd') === 1)
+    steer = 'Mode: Nimble.'
+    h.session.sendUser('d', 'two')
+    await until(() => turnEnds(h, 'd') === 2)
+    const prompts = h.spawned[0].fake.received
+      .filter((r) => r.method === 'session/prompt')
+      .map((r) => (r.params as { prompt: Array<{ text?: string }> }).prompt.map((b) => b.text))
+    expect(prompts).toEqual([
+      ['<kleron-context>\nMode: Lite.\n</kleron-context>', 'one'],
+      ['<kleron-context>\nMode: Nimble.\n</kleron-context>', 'two']
+    ])
+  })
+
+  it('sends no steer without Kleron’s tools', async () => {
+    const h = (current = harness([{ fixture: 'basic-prompt' }], { modeSteer: () => 'Mode: Lite.' }))
+    await h.session.start({ conversationId: 'z', cwd: '/tmp/z' })
+    h.session.sendUser('z', 'hi')
+    await until(() => turnEnds(h, 'z') === 1)
+    const prompt = h.spawned[0].fake.received.find((r) => r.method === 'session/prompt')
+    expect((prompt?.params as { prompt: unknown[] }).prompt).toEqual([{ type: 'text', text: 'hi' }])
+  })
+})

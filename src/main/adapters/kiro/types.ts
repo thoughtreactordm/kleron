@@ -48,16 +48,33 @@ export interface KiroToolMeta {
  * `_meta.kiro` on a `session/request_permission` (WS28-1 "Permissions").
  * Untrusted display hints: only `command` is read for anything but display,
  * and it can only narrow what runs (an approval binds to that exact string).
+ * The one exception is `mcpTool`, which identifies a call to Kleron's own MCP
+ * server (see `isKleronMcpCall` in `permissions.ts`).
  */
 export interface KiroPermissionMeta {
   toolId?: string
   /** Set on shell requests: the exact string `terminal/create` will carry. */
   command?: string
   consent?: { capability?: string }
+  /** Set on MCP calls: the server and tool as Kiro resolved them. */
+  mcpTool?: { identity?: { serverName?: string; toolName?: string } }
   /** `turn_approval` on the "Review changes" step `autopilot: off` adds. */
   type?: string
   /** On a turn approval: the files the turn changed. */
   files?: Array<{ path?: string }>
+}
+
+/** `_kiro/mcp/status` params (WS28-1 "MCP"): one entry per server the session declared. */
+export interface KiroMcpStatusParams {
+  sessionId?: string
+  servers?: Array<{
+    name?: string
+    /** `connecting`, `connected` or `failed`. */
+    status?: string
+    /** On `failed`, e.g. `fetch failed`. May quote the server URL. */
+    errorMessage?: string
+    tools?: unknown[]
+  }>
 }
 
 /** Read `_meta.kiro` off any ACP object without trusting its shape. */

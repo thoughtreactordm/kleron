@@ -3,7 +3,9 @@
  * services. Kept separate so the class itself stays reachable from vitest.
  */
 import { app } from 'electron'
+import { currentExperienceModeSteer } from '../../kleron-tools/modeSteer'
 import { buildAgentSpawnEnv } from '../../platform/environment'
+import { kleronMcpService } from '../../services/KleronMcpService'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
 import { settingsService } from '../../services/SettingsService'
 import { broadcast } from '../../services/windowBroadcast'
@@ -32,6 +34,25 @@ export const kiroAcpSession = new KiroAcpSession({
   clientVersion: () => app.getVersion(),
   spawnEnv: buildAgentSpawnEnv,
   requestDecision: requestKleronDecision,
+  // Declared per process as an ACP HTTP server: Kiro's own MCP config is
+  // never written. The name maps Kiro's `@kleron/<tool>` titles onto the
+  // `mcp__kleron__<tool>` names the chat already renders.
+  attachMcp: async ({ conversationId, terminalId, agentLabel }) => {
+    if (!settingsService.get('agents.mcp.enabled')) return null
+    const endpoint = await kleronMcpService.issueSession({
+      conversationId,
+      brand: 'kiro',
+      agentLabel,
+      transport: 'stream-session',
+      terminalId
+    })
+    return {
+      server: { type: 'http', name: 'kleron', url: endpoint.url, headers: [] },
+      release: () => kleronMcpService.revoke(endpoint.sessionToken)
+    }
+  },
+  modeSteer: currentExperienceModeSteer,
+  onSessionEnd: (conversationId) => kleronMcpService.revokeByConversation(conversationId),
   allowAutoPermission: () => {
     try {
       return settingsService.get('chat.allowAutoPermission') !== false

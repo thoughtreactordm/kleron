@@ -27,6 +27,13 @@
  * - **permissions** go through `permissions.ts` (policy pre-check, then the
  *   shared permission card). Kleron's permission mode maps onto Kiro's
  *   `autopilot` and `mode` config options, re-applied after every new/load.
+ * - **Kleron MCP** (WS28-8): each process gets its own conversation-scoped
+ *   endpoint, declared as an HTTP `mcpServers` entry on its `session/new` or
+ *   `session/load` (Kiro doesn't persist client-supplied servers), and released
+ *   by token when that process goes (stop, idle reap, crash). Releasing by
+ *   token means a late exit can never revoke the endpoint of the process that
+ *   replaced it. Kiro has no client instruction surface, so the experience-mode
+ *   steer rides ahead of the prompt, as it does for the per-turn CLIs.
  *
  * Electron-free (vitest has no electron stub): everything electron-bound comes
  * in through {@link KiroSessionDeps}; `session.ts` wires the real ones.
@@ -69,6 +76,7 @@ import type { KiroExit, KiroProcess } from './kiroProcess'
 import {
   kiroMeta,
   type KiroAgentCapabilitiesMeta,
+  type KiroMcpStatusParams,
   type KiroSessionNewMeta,
   type KiroUpdateMeta
 } from './types'
@@ -146,8 +154,17 @@ export interface KiroSessionDeps {
   clientVersion(): string
   /** Env for client terminals (`buildAgentSpawnEnv` in the app). */
   spawnEnv(): Record<string, string>
-  /** WS28-8 supplies the Kleron MCP endpoint here, for both new and load. */
-  mcpServers?(conversationId: string): McpServer[] | Promise<McpServer[]>
+  /**
+   * Issue the Kleron MCP endpoint for one process, or null when MCP is off.
+   * Called once per spawn; the attachment is released when that process goes.
+   */
+  attachMcp?(opts: {
+    conversationId: string
+    terminalId: string
+    agentLabel: string
+  }): Promise<KiroMcpAttachment | null>
+  /** The experience-mode steer (`currentExperienceModeSteer` in the app). */
+  modeSteer?(cwd: string): string | null
   /** Extra workspace roots, sent as `additionalDirectories` when non-empty. */
   additionalDirectories?(conversationId: string): string[]
   /** Every live update, after it is normalized. Replay never reaches it. */
@@ -168,6 +185,13 @@ export interface KiroSessionDeps {
   /** Test overrides. */
   watchdogTickMs?: number
   cancelGraceMs?: number
+}
+
+/** A live Kleron MCP endpoint, as Kiro is told about it. */
+export interface KiroMcpAttachment {
+  server: McpServer
+  /** Revoke the endpoint. Idempotent. */
+  release(): void
 }
 
 export interface KiroStartOpts {
@@ -194,6 +218,10 @@ interface KiroLink {
   replayDropped: number
   kiroNotifications: Map<string, number>
   updateKinds: Map<string, number>
+  /** This process's Kleron MCP endpoint; null once released. */
+  mcp: KiroMcpAttachment | null
+  /** Kleron's server status, as `_kiro/mcp/status` last reported it. */
+  mcpStatus: string | undefined
 }
 
 interface KiroTurn {
@@ -237,6 +265,10 @@ interface KiroEntry {
   configApplied: Promise<void>
   /** A plan-mode failure has been reported this session. */
   planWarned: boolean
+  /** A Kleron MCP connection failure has been reported this session. */
+  mcpWarned: boolean
+  /** The mode steer this Kiro session last saw; reset when a new session starts. */
+  modeSteerSent: string | undefined
   dead: boolean
   startedEmitted: boolean
   idleTimer: ReturnType<typeof setTimeout> | null
@@ -312,6 +344,7 @@ export class KiroAcpSession {
       events: () => entry.events,
       emit: (partial) => this.emit(entry, partial),
       decide: this.deps.requestDecision,
+      kleronMcpServer: () => entry.link?.mcp?.server.name,
       log: (event, meta) => this.log(event, conversationId, meta)
     })
     const entry: KiroEntry = {
@@ -335,6 +368,8 @@ export class KiroAcpSession {
       config: { values: new Map(), choices: new Map(), baseMode: undefined },
       configApplied: Promise.resolve(),
       planWarned: false,
+      mcpWarned: false,
+      modeSteerSent: undefined,
       dead: false,
       startedEmitted: false,
       idleTimer: null,
@@ -499,7 +534,9 @@ export class KiroAcpSession {
       clientRequestsInFlight: 0,
       replayDropped: 0,
       kiroNotifications: new Map(),
-      updateKinds: new Map()
+      updateKinds: new Map(),
+      mcp: null,
+      mcpStatus: undefined
     }
 
     // Every handler is registered before `initialize` goes out.
@@ -555,7 +592,10 @@ export class KiroAcpSession {
       })
       if (kiro?.replayMarking !== true) throw new KiroLinkError(KIRO_V3_REQUIRED_MESSAGE)
 
-      const mcpServers = (await this.deps.mcpServers?.(conversationId)) ?? []
+      link.mcp = await this.attachMcp(entry)
+      // Went down while the endpoint was issued: onLinkDown/closeLink missed it.
+      if (link.closing || link.down) this.releaseMcp(link)
+      const mcpServers = link.mcp ? [link.mcp.server] : []
       const extraDirs = this.deps.additionalDirectories?.(conversationId) ?? []
       // The roots Kiro is told about are exactly the roots Kleron allows.
       entry.roots = kiroAllowedRoots(entry.cwd, extraDirs)
@@ -592,6 +632,8 @@ export class KiroAcpSession {
           link.conn.agent.request('session/new', { ...common, _meta: { kiro: meta } })
         )
         sessionId = created.sessionId
+        // A fresh Kiro session has never seen the mode steer.
+        entry.modeSteerSent = undefined
         this.recordConfig(entry, created.configOptions)
         this.log('session-new', conversationId, { resumeRequested: !!resumeId })
         if (resumeId) {
@@ -661,11 +703,67 @@ export class KiroAcpSession {
           }
         } else if (m.method?.startsWith('_kiro')) {
           bump(link.kiroNotifications, m.method)
+          if (m.method === '_kiro/mcp/status') {
+            this.onMcpStatus(entry, link, (msg as { params?: KiroMcpStatusParams }).params)
+          }
         }
         controller.enqueue(msg)
       }
     })
     return { readable: stream.readable.pipeThrough(tap), writable: stream.writable }
+  }
+
+  /** Issue this process's Kleron MCP endpoint. Best-effort: a failure never blocks the chat. */
+  private async attachMcp(entry: KiroEntry): Promise<KiroMcpAttachment | null> {
+    try {
+      return (
+        (await this.deps.attachMcp?.({
+          conversationId: entry.conversationId,
+          terminalId: entry.terminalId,
+          agentLabel: entry.agentLabel
+        })) ?? null
+      )
+    } catch (err) {
+      this.log('mcp-attach-failed', entry.conversationId, { error: errorMessage(err) })
+      return null
+    }
+  }
+
+  private releaseMcp(link: KiroLink): void {
+    const mcp = link.mcp
+    link.mcp = null
+    mcp?.release()
+  }
+
+  /**
+   * Log Kleron's server status as Kiro reports it, and raise one warning per
+   * session if Kiro can't reach it. The chat itself carries on without it.
+   */
+  private onMcpStatus(
+    entry: KiroEntry,
+    link: KiroLink,
+    params: KiroMcpStatusParams | undefined
+  ): void {
+    const name = link.mcp?.server.name
+    const server = name ? params?.servers?.find((s) => s?.name === name) : undefined
+    if (!server?.status || server.status === link.mcpStatus) return
+    link.mcpStatus = server.status
+    // The error can quote the endpoint URL, and that carries the session token.
+    const error = server.errorMessage?.replace(/\bhttps?:\/\/\S+/g, '<url>')
+    this.log('mcp-status', entry.conversationId, {
+      status: server.status,
+      ...(Array.isArray(server.tools) ? { tools: server.tools.length } : {}),
+      ...(error ? { error } : {})
+    })
+    if (server.status !== 'failed' || entry.mcpWarned) return
+    entry.mcpWarned = true
+    this.emit(entry, {
+      type: 'agent:warning',
+      message:
+        `Kiro couldn't connect to Kleron's tools${error ? ` (${error})` : ''}, so this chat ` +
+        "can't use Kleron's questions, task list, kanban, wiki or preview tools. " +
+        'Stop the session and send again to reconnect. If it keeps failing, check Settings → Agent Bridge (MCP).'
+    })
   }
 
   private async trackClientRequest<T>(link: KiroLink, answer: () => Promise<T>): Promise<T> {
@@ -798,6 +896,7 @@ export class KiroAcpSession {
   private closeLink(entry: KiroEntry, link: KiroLink, reason: string): void {
     link.closing = true
     if (entry.link === link) entry.link = null
+    this.releaseMcp(link)
     link.conn.close()
     this.track(
       link.proc.terminate().then((exit) => {
@@ -828,8 +927,10 @@ export class KiroAcpSession {
       kiro: Object.fromEntries(link.kiroNotifications)
     })
     this.reapTerminals(entry)
-    // Nobody is left to read a reply; free the slot and drop the cards.
+    // Nobody is left to read a reply; free the slot and drop the cards. The
+    // endpoint goes too, with any Kleron interaction still waiting on it.
     entry.permissions.cancelAll('link-down')
+    this.releaseMcp(link)
     this.deps.onProcessExit?.(entry.conversationId)
     if (link.closing) return
     // The transport died without us asking. Make sure the child is gone too.
@@ -871,9 +972,10 @@ export class KiroAcpSession {
       this.settleTurn(entry, turn, 'interrupted')
       return
     }
+    const blocks = this.withModeSteer(entry, link, prompt)
     try {
       const res = await this.request(link, () =>
-        link.conn.agent.request('session/prompt', { sessionId: entry.sessionId!, prompt })
+        link.conn.agent.request('session/prompt', { sessionId: entry.sessionId!, prompt: blocks })
       )
       this.settleTurn(entry, turn, res.stopReason === 'cancelled' ? 'interrupted' : '')
     } catch (err) {
@@ -882,6 +984,19 @@ export class KiroAcpSession {
       const message = `Kiro couldn't complete this turn: ${errorMessage(err)}`
       this.settleTurn(entry, turn, '', message)
     }
+  }
+
+  /**
+   * Lead the prompt with the experience-mode steer when this Kiro session
+   * hasn't seen it yet. Only with Kleron's tools attached, since the steer
+   * names them.
+   */
+  private withModeSteer(entry: KiroEntry, link: KiroLink, prompt: ContentBlock[]): ContentBlock[] {
+    if (!link.mcp) return prompt
+    const steer = this.deps.modeSteer?.(entry.cwd)
+    if (!steer || steer === entry.modeSteerSent) return prompt
+    entry.modeSteerSent = steer
+    return [{ type: 'text', text: `<kleron-context>\n${steer}\n</kleron-context>` }, ...prompt]
   }
 
   /**

@@ -431,6 +431,41 @@ Kiro has native permission prompts but not Kleron's app-specific question, plan-
 kanban semantics. Keep `nativeInteractionTools: false` so the current Kleron MCP parity and
 domain tools are registered. Those tools continue to synthesize the same existing events.
 
+### As built (WS28-8)
+
+- **One endpoint per process, not per entry.** `KiroSessionDeps.attachMcp` (wired in
+  `kiro/session.ts`) issues a `stream-session` binding on each spawn. It is declared as
+  `{ type: 'http', name: 'kleron', url, headers: [] }` on that process's `session/new` or
+  `session/load`. The process's link releases it by token (`kleronMcpService.revoke`) on
+  stop, idle reap, stall recycle, failed connect and crash. Revoking by token, not by
+  conversation, means a late exit from a reaped process can't revoke the endpoint of the
+  process that replaced it. Kiro doesn't persist client servers, so a new token per process
+  costs nothing. Stop also runs `revokeByConversation` (`onSessionEnd`) to clear the
+  conversation's tool state, the same as other brands. Idle reap keeps that state (preview
+  grants, delegate jobs), because the chat continues.
+- **Server name `kleron`.** Kiro titles calls `@kleron/<tool>`, which `events.ts` maps to the
+  `mcp__kleron__<tool>` names the chat already renders.
+- **Kleron's own MCP calls skip the permission card.** Kiro asks before every MCP call. A
+  request whose `consent.capability` is `mcp`, whose `mcpTool.identity.serverName` is the
+  server this process was given, and whose title is `@kleron/…` is answered allow-once
+  without a card (`isKleronMcpCall`). This is the same choice as Cursor's `--approve-mcps`:
+  those tools carry Kleron's own gates. It is the one place `_meta.kiro` decides an allow.
+  Other servers' MCP calls still get the card.
+- **`server/discover`:** Kleron's stateless SDK server answers it with method-not-found, and
+  Kiro connects anyway (checked live on KAS 0.66.22).
+- **`_kiro/mcp/status`:** logged as `mcp-status` on each status change, with the tool count
+  and the error with any URL redacted. On `failed` (`errorMessage`, e.g. `fetch failed`), one
+  `agent:warning` per session names the remedy (stop and resend, or Settings → Agent Bridge).
+  `_kiro/openExternalUrl` is left to the SDK's method-not-found.
+- **Gates:** tool exposure is `buildServerFor` with `brand: 'kiro'`. That applies the same
+  WS24-4 mode, preview-control and delegator gates as every brand. With `planFlow: 'none'`,
+  `kleron_propose_plan` is not exposed; plan mode is Kiro's own `mode: plan` (WS28-7/9).
+- **Mode steer:** Kiro has no client instruction surface, so the `currentExperienceModeSteer`
+  text rides as a leading `<kleron-context>` text block on the prompt. This happens only with
+  Kleron's server attached, and only when the steer changed since this Kiro session last saw
+  it (reset on `session/new`), as the per-turn CLIs do. Kiro's echo of it
+  (`user_message_chunk`) is dropped like every user chunk.
+
 ## Models, modes, effort, agents, and images
 
 The picker must not ship a partial static Kiro model list.
