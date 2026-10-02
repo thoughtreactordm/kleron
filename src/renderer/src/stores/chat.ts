@@ -46,9 +46,11 @@ import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { catalogBrands } from '@shared/httpAgentic'
 import {
-  ensureModelsForAgent,
+  ensureModelsForAgent as ensureAntigravityModelsForAgent,
   useAntigravityModels
 } from '@renderer/composables/useAntigravityModels'
+import { ensureKiroModelsForAgent, KIRO_AGENT_PREFIX } from '@renderer/composables/useKiroModels'
+import { notifyError } from '@renderer/utils/notifyError'
 import { reportCritical } from '@shared/errorStrategy'
 import {
   brandEfforts,
@@ -138,7 +140,14 @@ function parseEffort(raw: string | null | undefined): EffortLevel | null {
 }
 
 export const useChatStore = defineStore('chat', () => {
-  const { availableAgents, defaultAgent, isAgentAvailable, getAgentById } = useAgentConfig()
+  const { availableAgents, defaultAgent, isAgentAvailable, getAgentById, kiroFallbackFor } =
+    useAgentConfig()
+
+  /** Load the lazy catalog (Antigravity, Kiro) a restored or sticky selection needs. */
+  function ensureModelsForAgent(agentId: string | null | undefined): void {
+    ensureAntigravityModelsForAgent(agentId)
+    ensureKiroModelsForAgent(agentId)
+  }
   const settingsStore = useSettingsStore()
 
   /**
@@ -614,14 +623,27 @@ export const useChatStore = defineStore('chat', () => {
   watch(availableAgents, () => {
     const fallbackId = defaultAgent.value?.id ?? null
     const focusedKey = keyFor(_currentConvId.value)
+    const staleKiro = new Map<string, string>()
     for (const [key, state] of convStates) {
       if (!state.agentId) continue
       ensureModelsForAgent(state.agentId)
       const agent = getAgentById(state.agentId)
       if (agent && isAgentAvailable(agent)) continue
-      state.agentId = fallbackId
+      // A Kiro model the account no longer advertises keeps the brand and
+      // moves to Kiro's default model, instead of the global default agent.
+      const kiroDefault = kiroFallbackFor(state.agentId)
+      if (kiroDefault)
+        staleKiro.set(state.agentId.slice(KIRO_AGENT_PREFIX.length), kiroDefault.label)
+      state.agentId = kiroDefault?.id ?? fallbackId
       persistComposerSelection(key)
       if (key === focusedKey) persistStickySelection(state.agentId, state.effort)
+    }
+    for (const [model, fallback] of staleKiro) {
+      notifyError({
+        title: `Kiro model "${model}" is no longer available`,
+        description: `Kiro doesn't offer it to this account anymore, so those chats now use ${fallback}. Pick another Kiro model in the agent selector to change it.`,
+        icon: 'i-lucide-triangle-alert'
+      })
     }
   })
   /**

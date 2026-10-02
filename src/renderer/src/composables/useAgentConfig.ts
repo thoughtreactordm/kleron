@@ -12,8 +12,11 @@ import type { AgentBrand, KleronAgentAdapter } from '@shared/adapters/types'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
+import { KIRO_AGENT_PREFIX, useKiroModels } from '@renderer/composables/useKiroModels'
 import { catalogBrands, type CatalogModelInfo } from '@shared/httpAgentic'
 import { agentBrandIcon } from '@shared/agentBrands'
+import { KIRO_ADAPTER } from '@shared/adapters/kiro'
+import { kiroEfforts, kiroHasPlanMode, type KiroCatalog } from '@shared/kiroCatalog'
 
 /** Stable id prefix for synthesized Ollama agents (model name follows). */
 export const OLLAMA_AGENT_PREFIX = 'ollama:'
@@ -320,25 +323,6 @@ const PHASE1_AGENTS: AgentConfig[] = [
     label: 'Fable 5',
     model: 'claude-fable-5',
     metered: true
-  },
-  // -- Kiro (via `kiro-cli acp`) --
-  // One seed entry on Kiro's own `auto` router until WS28-9 builds the list
-  // from the live session's advertised models. `cliCommand` is nominal: Kiro is
-  // a NO_CLI_BRANDS brand and never runs as a one-shot terminal spawn.
-  {
-    id: 'kiro-auto',
-    label: 'Auto',
-    model: 'auto',
-    brand: 'kiro',
-    icon: 'i-lucide-ghost',
-    cliCommand: 'kiro-cli',
-    shell: AGENT_SHELL,
-    supportsRemoteControl: false,
-    supportsResume: true,
-    supportsEffort: false,
-    supportsStreamInput: false,
-    supportsVision: false,
-    supportsToolUse: true
   }
 ]
 
@@ -422,6 +406,61 @@ function buildAntigravityAgents(models: { key: string; displayName: string }[]):
   }))
 }
 
+/** Kiro without Plan, for an account that doesn't advertise a `plan` mode. */
+const KIRO_ADAPTER_NO_PLAN: KleronAgentAdapter = {
+  ...KIRO_ADAPTER,
+  capabilities: {
+    ...KIRO_ADAPTER.capabilities,
+    permissionModes: KIRO_ADAPTER.capabilities.permissionModes?.filter((m) => m !== 'plan')
+  }
+}
+
+/**
+ * Synthesize an AgentConfig per model the Kiro account advertises (`kiro:<model
+ * id>`), Kiro's default first. Everything comes from the catalog: effort only
+ * where the model advertises Kleron-named levels, images only when Kiro's
+ * `initialize` reports them, and Plan only when Kiro has a `plan` mode (until
+ * the catalog has `loaded`, Plan stays offered). `cliCommand` is nominal: Kiro
+ * has no CLI transport and never runs as a one-shot spawn.
+ */
+function buildKiroAgents(catalog: KiroCatalog, loaded = true): AgentConfig[] {
+  const adapter = !loaded || kiroHasPlanMode(catalog) ? KIRO_ADAPTER : KIRO_ADAPTER_NO_PLAN
+  const models = [...catalog.models].sort(
+    (a, b) => Number(b.id === catalog.defaultModel) - Number(a.id === catalog.defaultModel)
+  )
+  return models.map((m) => {
+    const efforts = kiroEfforts(m.effortLevels)
+    return {
+      id: `${KIRO_AGENT_PREFIX}${m.id}`,
+      label: m.name,
+      model: m.id,
+      brand: 'kiro' as const,
+      adapter,
+      icon: agentBrandIcon('kiro'),
+      cliCommand: 'kiro-cli',
+      shell: AGENT_SHELL,
+      supportsRemoteControl: false,
+      supportsResume: true,
+      supportsEffort: efforts.length > 0,
+      ...(efforts.length ? { validEfforts: efforts } : {}),
+      supportsStreamInput: false,
+      supportsVision: catalog.image,
+      supportsToolUse: true
+    }
+  })
+}
+
+/**
+ * The lazy-discovery trigger every agent picker calls when it opens: loads the
+ * Antigravity and Kiro catalogs, each guarded against re-fetching what it
+ * already has. Discovery stays lazy (both spawn a process); this only
+ * centralizes the trigger.
+ */
+export function ensureLazyCatalogsLoaded(): void {
+  useAntigravityModels().ensureModelsLoaded()
+  useKiroModels().ensureModelsLoaded()
+}
+
 /** The capability that gates an agent, or undefined if its brand isn't gated. */
 export function agentCapability(agent: AgentConfig): CapabilityId | undefined {
   return agent.brand ? BRAND_CAPABILITY[agent.brand as keyof typeof BRAND_CAPABILITY] : undefined
@@ -494,6 +533,7 @@ export function useAgentConfig() {
   const ollama = useOllamaModels()
   const catalogs = catalogBrands().map((brand) => ({ brand, state: useCatalogModels(brand) }))
   const antigravity = useAntigravityModels()
+  const kiro = useKiroModels()
 
   // Full list — kept UNFILTERED so getAgentById and persisted ids still resolve
   // even when a brand's CLI is missing (it renders disabled, not removed).
@@ -502,7 +542,8 @@ export function useAgentConfig() {
       ...PHASE1_AGENTS,
       ...buildOllamaAgents(ollama.installed.value),
       ...catalogs.flatMap((c) => buildCatalogAgents(c.brand, c.state.models.value)),
-      ...buildAntigravityAgents(antigravity.models.value)
+      ...buildAntigravityAgents(antigravity.models.value),
+      ...buildKiroAgents(kiro.catalog.value)
     ]
   })
 
@@ -539,8 +580,31 @@ export function useAgentConfig() {
       return buildAntigravityAgents([{ key: modelKey, displayName: modelKey }])[0]
     }
 
+    // Same for Kiro, but only until its catalog lists models: after that an
+    // unknown model is stale, and `kiroFallbackFor` decides what replaces it.
+    if (id.startsWith(KIRO_AGENT_PREFIX) && kiro.catalog.value.models.length === 0) {
+      const model = id.slice(KIRO_AGENT_PREFIX.length)
+      const provisional = {
+        ...kiro.catalog.value,
+        models: [{ id: model, name: model, effortLevels: [] }]
+      }
+      return buildKiroAgents(provisional, false)[0]
+    }
+
     return undefined
   }
 
-  return { agents, availableAgents, defaultAgent, isAgentAvailable, getAgentById }
+  /**
+   * The Kiro agent to use in place of a stale Kiro selection: Kiro's default
+   * model, keeping the brand. Undefined when `id` isn't a Kiro agent, is still
+   * advertised, or the catalog lists no models yet.
+   */
+  function kiroFallbackFor(id: string | null | undefined): AgentConfig | undefined {
+    if (!id?.startsWith(KIRO_AGENT_PREFIX)) return undefined
+    const kiroAgents = agents.value.filter((a) => a.brand === 'kiro')
+    if (!kiroAgents.length || kiroAgents.some((a) => a.id === id)) return undefined
+    return kiroAgents[0]
+  }
+
+  return { agents, availableAgents, defaultAgent, isAgentAvailable, getAgentById, kiroFallbackFor }
 }

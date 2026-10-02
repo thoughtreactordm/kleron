@@ -54,6 +54,7 @@ import {
   type Stream
 } from '@agentclientprotocol/sdk'
 import type { AgentImageBlock } from '../../../shared/agentImages'
+import { kiroEffortValue } from '../../../shared/kiroCatalog'
 import type { PermissionDecision } from '../../../shared/permissions'
 import type { ClaudePermissionMode } from '../../services/ClaudeStreamSession'
 import type { StreamEvent } from '../../../shared/streamEvents'
@@ -123,16 +124,33 @@ interface KiroConfig {
   baseMode: string | undefined
 }
 
+/** What Kleron asks of a Kiro session: the composer's model, effort and mode. */
+interface KiroWanted {
+  mode: KiroPermissionMode
+  model: string | undefined
+  /** Kleron's effort level; mapped onto the model's advertised `effortLevel` values. */
+  effort: string | undefined
+}
+
 /**
- * The config Kiro should run with in a Kleron mode. `autopilot` is on only
- * in Auto: `off` adds Kiro's turn-level "Review changes" step, and neither
- * value skips per-tool approval (WS28-1 finding 5), so Auto's no-card edits
- * come from the renderer answering allow-once, after Kleron's policy.
- * Plan selects Kiro's `plan` mode; leaving it restores the previous mode,
- * and any other mode Kiro is in is left alone.
+ * The config Kiro should run with. Model first, then effort, because effort
+ * values are per model and the model's set response re-advertises them.
+ * An effort the current model doesn't advertise is left out: Kiro would
+ * accept it silently and ignore it.
+ *
+ * `autopilot` is on only in Auto: `off` adds Kiro's turn-level "Review
+ * changes" step, and neither value skips per-tool approval (WS28-1 finding
+ * 5), so Auto's no-card edits come from the renderer answering allow-once,
+ * after Kleron's policy. Plan selects Kiro's `plan` mode; leaving it restores
+ * the previous mode, and any other mode Kiro is in is left alone.
  */
-function kiroConfigFor(mode: KiroPermissionMode, config: KiroConfig): Array<[string, string]> {
-  const out: Array<[string, string]> = [['autopilot', mode === 'auto' ? 'on' : 'off']]
+function kiroConfigFor(wanted: KiroWanted, config: KiroConfig): Array<[string, string]> {
+  const { mode } = wanted
+  const out: Array<[string, string]> = []
+  if (wanted.model) out.push(['model', wanted.model])
+  const effort = kiroEffortValue(wanted.effort, config.choices.get('effortLevel') ?? [])
+  if (effort) out.push(['effortLevel', effort])
+  out.push(['autopilot', mode === 'auto' ? 'on' : 'off'])
   if (mode === 'plan') {
     out.push(['mode', 'plan'])
   } else if (config.values.get('mode') === 'plan') {
@@ -169,6 +187,10 @@ export interface KiroSessionDeps {
   additionalDirectories?(conversationId: string): string[]
   /** Every live update, after it is normalized. Replay never reaches it. */
   onUpdate?(conversationId: string, update: SessionNotification['update']): void
+  /** Every config Kiro reports (new/load/set responses, `config_option_update`): the catalog cache. */
+  onConfigOptions?(options: readonly SessionConfigOption[]): void
+  /** Kiro's default model per the catalog, for a selection Kiro no longer advertises. */
+  defaultModel?(): string | undefined
   /**
    * Claim the conversation's blocking-interaction slot, show the card and
    * await the user (`requestKleronDecision` in the app). Without it every
@@ -198,6 +220,8 @@ export interface KiroStartOpts {
   conversationId: string
   cwd: string
   model?: string
+  /** Kleron's effort level, applied only where the model advertises it. */
+  effort?: string
   resumeSessionId?: string
   agentLabel?: string
 }
@@ -241,6 +265,7 @@ interface KiroEntry {
   terminalId: string
   cwd: string
   model: string | undefined
+  effort: string | undefined
   agentLabel: string
   /** The resume anchor: the live Kiro session id, kept across re-spawns. */
   sessionId: string | undefined
@@ -265,6 +290,8 @@ interface KiroEntry {
   configApplied: Promise<void>
   /** A plan-mode failure has been reported this session. */
   planWarned: boolean
+  /** The stale-model fallback has been reported this session. */
+  modelWarned: boolean
   /** A Kleron MCP connection failure has been reported this session. */
   mcpWarned: boolean
   /** The mode steer this Kiro session last saw; reset when a new session starts. */
@@ -352,6 +379,7 @@ export class KiroAcpSession {
       terminalId: `stream:${conversationId}`,
       cwd,
       model: opts.model?.trim() || undefined,
+      effort: opts.effort?.trim() || undefined,
       agentLabel: opts.agentLabel ?? 'Kiro',
       sessionId: opts.resumeSessionId,
       link: null,
@@ -368,6 +396,7 @@ export class KiroAcpSession {
       config: { values: new Map(), choices: new Map(), baseMode: undefined },
       configApplied: Promise.resolve(),
       planWarned: false,
+      modelWarned: false,
       mcpWarned: false,
       modeSteerSent: undefined,
       dead: false,
@@ -376,7 +405,11 @@ export class KiroAcpSession {
       startedAt: Date.now()
     }
     this.sessions.set(conversationId, entry)
-    this.log('start', conversationId, { resume: !!opts.resumeSessionId, model: entry.model })
+    this.log('start', conversationId, {
+      resume: !!opts.resumeSessionId,
+      model: entry.model,
+      effort: entry.effort
+    })
     try {
       await this.ensureLink(entry)
     } catch (err) {
@@ -626,7 +659,11 @@ export class KiroAcpSession {
       if (!sessionId) {
         const meta: KiroSessionNewMeta = {
           shellType: kiroShell().type,
-          ...(entry.model ? { modelId: entry.model } : {})
+          // Initial values only: syncConfig validates both against what this
+          // session advertises before the first prompt (Kiro accepts unknown
+          // ones silently and fails the prompt later).
+          ...(entry.model ? { modelId: entry.model } : {}),
+          ...(entry.effort ? { effortLevel: entry.effort } : {})
         }
         const created = await this.request(link, () =>
           link.conn.agent.request('session/new', { ...common, _meta: { kiro: meta } })
@@ -799,6 +836,7 @@ export class KiroAcpSession {
     entry: KiroEntry,
     options: readonly SessionConfigOption[] | null | undefined
   ): void {
+    if (options?.length) this.deps.onConfigOptions?.(options)
     for (const option of kiroConfigOptions(options ?? [])) {
       entry.config.values.set(option.id, option.currentValue)
       entry.config.choices.set(
@@ -822,12 +860,20 @@ export class KiroAcpSession {
   /**
    * Send `session/set_config_option` for each value that differs from what
    * Kiro reported, and only for a value Kiro advertised (it accepts unknown
-   * values silently). A failure is logged; only a missed Plan is worth a card,
-   * because Kiro would then act instead of planning.
+   * values silently). The wanted config is recomputed after every set, since
+   * a model change re-advertises its effort values. A failure is logged; only
+   * a missed Plan is worth a card, because Kiro would then act instead of
+   * planning.
    */
   private async syncConfig(entry: KiroEntry, link: KiroLink): Promise<void> {
-    const mode = entry.permissionMode
-    for (const [configId, value] of kiroConfigFor(mode, entry.config)) {
+    this.recoverStaleModel(entry)
+    const handled = new Set<string>()
+    for (;;) {
+      const wanted = { mode: entry.permissionMode, model: entry.model, effort: entry.effort }
+      const next = kiroConfigFor(wanted, entry.config).find(([id]) => !handled.has(id))
+      if (!next) return
+      const [configId, value] = next
+      handled.add(configId)
       if (link.down || entry.dead || entry.link !== link || !entry.sessionId) return
       if (entry.config.values.get(configId) === value) continue
       let failure: string | null = null
@@ -860,6 +906,29 @@ export class KiroAcpSession {
     }
   }
 
+  /**
+   * A selected model this session doesn't advertise (retired, or another
+   * account's) would fail the first prompt. Fall back to Kiro's default,
+   * keeping the brand, and say so once.
+   */
+  private recoverStaleModel(entry: KiroEntry): void {
+    const models = entry.config.choices.get('model')
+    if (!entry.model || !models?.length || models.includes(entry.model)) return
+    const preferred = this.deps.defaultModel?.()
+    const fallback =
+      (preferred && models.includes(preferred) ? preferred : undefined) ??
+      (models.includes('auto') ? 'auto' : models[0])
+    this.log('model-unavailable', entry.conversationId, { model: entry.model, fallback })
+    const stale = entry.model
+    entry.model = fallback
+    if (entry.modelWarned) return
+    entry.modelWarned = true
+    this.emit(entry, {
+      type: 'agent:warning',
+      message: `Kiro no longer offers the model "${stale}", so this chat uses "${fallback}" instead. Pick another Kiro model in the agent selector to change it.`
+    })
+  }
+
   private onUpdate(entry: KiroEntry, link: KiroLink, params: SessionNotification): void {
     const { update } = params
     // Replayed transcript is already in chat.db. Drop it before normalization.
@@ -873,7 +942,12 @@ export class KiroAcpSession {
     }
     bump(link.updateKinds, update.sessionUpdate)
     if (update.sessionUpdate === 'config_option_update') {
+      const hadModels = entry.config.choices.has('model')
       this.recordConfig(entry, update.configOptions)
+      // A model list that arrived late (WS28-1): the selection can apply now.
+      if (!hadModels && entry.config.choices.has('model') && entry.link === link) {
+        void this.applyConfig(entry, link)
+      }
     } else if (update.sessionUpdate === 'current_mode_update') {
       entry.config.values.set('mode', update.currentModeId)
     }

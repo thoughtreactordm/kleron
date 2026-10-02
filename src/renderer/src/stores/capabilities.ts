@@ -8,6 +8,7 @@ import {
   type CapabilityResult
 } from '@shared/capabilities'
 import { useSettingsStore } from './settings'
+import { useKiroModels } from '@renderer/composables/useKiroModels'
 
 /**
  * Runtime dependency availability (agent CLIs + bundled speech engines).
@@ -45,9 +46,14 @@ export const useCapabilitiesStore = defineStore('capabilities', () => {
     return load(false)
   }
 
-  /** Force a re-probe — e.g. after the user installs a CLI mid-session. */
-  function refresh(): Promise<void> {
-    return load(true)
+  /**
+   * Force a re-probe — e.g. after the user installs a CLI mid-session. Kiro's
+   * catalog re-discovers with it, when Kiro was already in use (it has no
+   * list command, so a capability refresh is its refresh point).
+   */
+  async function refresh(): Promise<void> {
+    await load(true)
+    useKiroModels().refreshIfLoaded()
   }
 
   /**

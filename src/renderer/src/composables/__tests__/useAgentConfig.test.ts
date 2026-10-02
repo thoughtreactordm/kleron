@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 
-import { useAgentConfig, usesStreamSession } from '../useAgentConfig'
+import { adapterOf, useAgentConfig, usesStreamSession } from '../useAgentConfig'
+import { useKiroModels } from '../useKiroModels'
+import { EMPTY_KIRO_CATALOG, type KiroCatalog } from '@shared/kiroCatalog'
+import { resolveEffectiveEffort } from '@shared/agents/chatBounds'
 import type { AgentConfig } from '@renderer/types'
 
 describe('useAgentConfig', () => {
@@ -93,5 +96,83 @@ describe('usesStreamSession', () => {
       brand: 'antigravity',
       supportsToolUse: true
     })
+  })
+})
+
+describe('Kiro catalog agents', () => {
+  const kiro = useKiroModels()
+  const CATALOG: KiroCatalog = {
+    models: [
+      { id: 'claude-sonnet-4.5', name: 'Claude Sonnet 4.5', effortLevels: [] },
+      { id: 'auto', name: 'Auto', effortLevels: [] },
+      { id: 'opus-x', name: 'Opus X', effortLevels: ['low', 'medium', 'high', 'turbo'] }
+    ],
+    defaultModel: 'auto',
+    modes: [
+      { id: 'vibe', name: 'Default' },
+      { id: 'plan', name: 'Plan' }
+    ],
+    defaultMode: 'vibe',
+    image: true
+  }
+
+  afterEach(() => {
+    kiro.catalog.value = EMPTY_KIRO_CATALOG
+  })
+
+  function kiroAgents(catalog: KiroCatalog): AgentConfig[] {
+    setActivePinia(createPinia())
+    kiro.catalog.value = catalog
+    return useAgentConfig().agents.value.filter((a) => a.brand === 'kiro')
+  }
+
+  it('lists exactly the advertised models, Kiro’s default first, with no static entries', () => {
+    expect(kiroAgents(EMPTY_KIRO_CATALOG)).toEqual([])
+    const agents = kiroAgents(CATALOG)
+    expect(agents.map((a) => [a.id, a.label])).toEqual([
+      ['kiro:auto', 'Auto'],
+      ['kiro:claude-sonnet-4.5', 'Claude Sonnet 4.5'],
+      ['kiro:opus-x', 'Opus X']
+    ])
+  })
+
+  it('offers effort only where the model advertises Kleron-named levels, under the ceiling', () => {
+    const [auto, , opus] = kiroAgents(CATALOG)
+    expect(auto.supportsEffort).toBe(false)
+    expect(auto.validEfforts).toBeUndefined()
+    expect(opus.supportsEffort).toBe(true)
+    expect(opus.validEfforts).toEqual(['low', 'medium', 'high'])
+    // The WS24-9 ceiling clamps to the model's own levels.
+    expect(resolveEffectiveEffort(opus, 'high', { ceiling: 'medium', pickerShown: true })).toBe(
+      'medium'
+    )
+  })
+
+  it('gates images and Plan on what Kiro advertises', () => {
+    const [withAll] = kiroAgents(CATALOG)
+    expect(withAll.supportsVision).toBe(true)
+    expect(adapterOf(withAll)?.capabilities.permissionModes).toContain('plan')
+
+    const [bare] = kiroAgents({
+      ...CATALOG,
+      image: false,
+      modes: [{ id: 'vibe', name: 'Default' }]
+    })
+    expect(bare.supportsVision).toBe(false)
+    expect(adapterOf(bare)?.capabilities.permissionModes).toEqual(['default', 'auto'])
+  })
+
+  it('keeps a restored selection until the catalog answers, then falls back to Kiro’s default', () => {
+    setActivePinia(createPinia())
+    const config = useAgentConfig()
+    // Not loaded yet: a provisional agent, so the selection isn't clobbered.
+    expect(config.getAgentById('kiro:retired')?.brand).toBe('kiro')
+    expect(config.kiroFallbackFor('kiro:retired')).toBeUndefined()
+
+    kiro.catalog.value = CATALOG
+    expect(config.getAgentById('kiro:retired')).toBeUndefined()
+    expect(config.kiroFallbackFor('kiro:retired')?.id).toBe('kiro:auto')
+    expect(config.kiroFallbackFor('kiro:opus-x')).toBeUndefined()
+    expect(config.kiroFallbackFor('claude-sonnet')).toBeUndefined()
   })
 })

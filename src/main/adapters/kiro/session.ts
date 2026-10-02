@@ -10,6 +10,7 @@ import { requestKleronDecision } from '../../services/requestKleronDecision'
 import { settingsService } from '../../services/SettingsService'
 import { broadcast } from '../../services/windowBroadcast'
 import { resolveAgentCwd } from '../../util/resolveCwd'
+import { createKiroCatalogStore, discoverKiroCatalog } from './catalog'
 import { KiroAcpSession } from './KiroAcpSession'
 import { spawnKiroProcess } from './kiroProcess'
 
@@ -23,6 +24,20 @@ function setting<K extends 'kiro.turnTimeoutMs' | 'kiro.idleTimeoutMinutes'>(
     return fallback
   }
 }
+
+/**
+ * The Kiro model/mode catalog, discovered through a throwaway session and kept
+ * current by live sessions. Every change is pushed to the renderer.
+ */
+export const kiroCatalog = createKiroCatalogStore({
+  discover: () =>
+    discoverKiroCatalog({
+      spawn: spawnKiroProcess,
+      clientVersion: () => app.getVersion(),
+      log: (event, meta) => console.log(`[KiroCatalog] ${JSON.stringify({ event, ...meta })}`)
+    }),
+  onChange: (result) => broadcast('kiro:catalogChanged', result)
+})
 
 export const kiroAcpSession = new KiroAcpSession({
   spawn: spawnKiroProcess,
@@ -52,6 +67,8 @@ export const kiroAcpSession = new KiroAcpSession({
     }
   },
   modeSteer: currentExperienceModeSteer,
+  onConfigOptions: (options) => kiroCatalog.applyLive(options),
+  defaultModel: () => kiroCatalog.current()?.catalog.defaultModel,
   onSessionEnd: (conversationId) => kleronMcpService.revokeByConversation(conversationId),
   allowAutoPermission: () => {
     try {

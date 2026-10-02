@@ -1097,3 +1097,120 @@ describe('KiroAcpSession Kleron MCP', () => {
     expect((prompt?.params as { prompt: unknown[] }).prompt).toEqual([{ type: 'text', text: 'hi' }])
   })
 })
+
+// ── Model and effort selection (WS28-9) ─────────────────────────────────────
+
+/** Kiro's effort option for the current model, as a model with effort would advertise it. */
+const EFFORT_OPTION = {
+  type: 'select',
+  id: 'effortLevel',
+  name: 'Effort',
+  currentValue: 'medium',
+  options: ['low', 'medium', 'high'].map((value) => ({ value, name: value }))
+}
+
+/** A fixture whose `session/new` also advertises {@link EFFORT_OPTION}. */
+function withEffortOption(entries: FixtureEntry[]): FixtureEntry[] {
+  const out = structuredClone(entries)
+  const created = wireMessages(out).find(
+    ({ msg }) => !!(msg.result as { configOptions?: unknown } | undefined)?.configOptions
+  )
+  ;(created!.msg.result as { configOptions: unknown[] }).configOptions.push(EFFORT_OPTION)
+  return out
+}
+
+const configSetsOf = (h: Harness): unknown[] =>
+  h.spawned[0].fake.received
+    .filter((r) => r.method === 'session/set_config_option')
+    .map((r) => {
+      const { configId, value } = r.params as { configId: string; value: string }
+      return [configId, value]
+    })
+
+describe('KiroAcpSession model and effort', () => {
+  it('falls back to Kiro’s default when the selected model is no longer advertised', async () => {
+    const reported: unknown[] = []
+    const h = (current = harness(
+      [
+        {
+          fixture: withConfigSteps(loadFixture('concurrent-a'), [
+            ['model', 'auto'],
+            ['autopilot', 'off']
+          ])
+        }
+      ],
+      { onConfigOptions: (options) => void reported.push(options) }
+    ))
+    await h.session.start({ conversationId: 'k', cwd: '/tmp/k', model: 'retired-model' })
+    h.session.sendUser('k', 'hi')
+    await until(() => turnEnds(h, 'k') === 1)
+
+    // The stale id goes out as the initial value, then is corrected before the prompt.
+    const created = h.spawned[0].fake.received.find((r) => r.method === 'session/new')
+    expect(created?.params).toMatchObject({ _meta: { kiro: { modelId: 'retired-model' } } })
+    expect(configSetsOf(h)).toEqual([
+      ['model', 'auto'],
+      ['autopilot', 'off']
+    ])
+    const methods = h.spawned[0].fake.received.map((r) => r.method)
+    expect(methods.lastIndexOf('session/set_config_option')).toBeLessThan(
+      methods.indexOf('session/prompt')
+    )
+    const warning = h.events.find((e) => e.type === 'agent:warning')
+    expect(warning?.message).toMatch(/no longer offers the model "retired-model".*"auto"/)
+    expect(h.events.find((e) => e.type === 'turn:start')?.model).toBe('auto')
+    // Every reported config reaches the catalog cache.
+    expect(reported.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('applies an advertised model without a warning', async () => {
+    const h = (current = harness([
+      {
+        fixture: withConfigSteps(loadFixture('concurrent-a'), [
+          ['model', 'claude-sonnet-4.5'],
+          ['autopilot', 'off']
+        ])
+      }
+    ]))
+    // The fixture's session reports haiku, so the selection is set before the prompt.
+    await h.session.start({ conversationId: 'm2', cwd: '/tmp/m2', model: 'claude-sonnet-4.5' })
+    h.session.sendUser('m2', 'hi')
+    await until(() => turnEnds(h, 'm2') === 1)
+    expect(configSetsOf(h)).toEqual([
+      ['model', 'claude-sonnet-4.5'],
+      ['autopilot', 'off']
+    ])
+    expect(h.types('m2')).not.toContain('agent:warning')
+  })
+
+  it('sets effort only where the model advertises it, in Kiro’s own token', async () => {
+    const h = (current = harness([
+      {
+        fixture: withConfigSteps(withEffortOption(loadFixture('concurrent-a')), [
+          ['effortLevel', 'high'],
+          ['autopilot', 'off']
+        ])
+      }
+    ]))
+    await h.session.start({ conversationId: 'e', cwd: '/tmp/e', effort: 'HIGH' })
+    h.session.sendUser('e', 'hi')
+    await until(() => turnEnds(h, 'e') === 1)
+    const created = h.spawned[0].fake.received.find((r) => r.method === 'session/new')
+    expect(created?.params).toMatchObject({ _meta: { kiro: { effortLevel: 'HIGH' } } })
+    expect(configSetsOf(h)).toEqual([
+      ['effortLevel', 'high'],
+      ['autopilot', 'off']
+    ])
+  })
+
+  it('leaves effort alone on a model that advertises none', async () => {
+    const h = (current = harness([
+      { fixture: withConfigSteps(loadFixture('concurrent-a'), [['autopilot', 'off']]) }
+    ]))
+    await h.session.start({ conversationId: 'n', cwd: '/tmp/n', effort: 'high' })
+    h.session.sendUser('n', 'hi')
+    await until(() => turnEnds(h, 'n') === 1)
+    expect(configSetsOf(h)).toEqual([['autopilot', 'off']])
+    expect(h.types('n')).not.toContain('agent:warning')
+  })
+})

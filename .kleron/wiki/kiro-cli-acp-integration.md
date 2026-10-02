@@ -911,6 +911,29 @@ fallback, and actionable catalog/auth errors. Reuse existing selector components
 model list; stale choices recover visibly; plan appears only when advertised; image support
 matches negotiation.
 
+**Implementation decisions (WS28-9, 2026-10-01):**
+
+- **No Kiro mode sub-select in the first release.** Kleron's Plan maps to Kiro `plan`
+  only when it is advertised; when it isn't, the Kiro agents carry an adapter without
+  `plan`, so the composer hides it. Kleron's Default returns to the session's base mode
+  (Kiro's advertised default, `vibe` today). `spec`, `quick-spec`, `bug-fix`,
+  `autonomous` and custom agents stay unexposed. Revisit if the reviewer wants a
+  sub-select.
+- **Effort source:** each model value's `_meta.kiro.effortLevels` (when `hasEffort`), plus
+  a live `effortLevel` option for the model it is advertised on. Only values that name a
+  Kleron level (case-insensitive) reach the picker; Kiro's own token goes back on the
+  wire. No such values means no picker. The WS24-9 ceiling clamps through `validEfforts`.
+- **Discovery timing:** most captures carry the model list on the `session/new` response
+  or a `config_option_update` just before it. Two (`basic-prompt`, `streaming`) received it
+  only on the first prompt, which a throwaway session never sends. Discovery waits 2 s for
+  a late list, then reports a retryable `no-models`. The next picker open retries, and
+  live sessions fill the cache through `config_option_update`.
+- **Agent ids** are `kiro:<model id>`, replacing the KIRO-1 seed `kiro-auto`.
+- **Mid-session changes:** a model switch in the composer still ends the session, as for
+  every brand. `session/set_config_option` (validated against the session's advertised
+  values) applies the model and effort after `session/new`, after `session/load`, and
+  when a late model list arrives.
+
 ### KIRO-8 — Integration hardening and signoff
 
 **Depends on:** KIRO-3 through KIRO-7.

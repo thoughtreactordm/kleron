@@ -96,8 +96,7 @@ import { computed, ref, watch } from 'vue'
 import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useMarkdownFiles } from '@renderer/composables/useMarkdownFiles'
 import { useKickoff } from '@renderer/composables/useKickoff'
-import { useAgentConfig } from '@renderer/composables/useAgentConfig'
-import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
+import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { BRAND_CAPABILITY } from '@shared/capabilities'
 import { agentBrandLabel } from '@shared/agentBrands'
@@ -111,21 +110,20 @@ const specStore = useMarkdownStore()
 const { saveDoc } = useMarkdownFiles()
 const { kickoff } = useKickoff()
 const { agents } = useAgentConfig()
-const antigravity = useAntigravityModels()
 const capStore = useCapabilitiesStore()
 const toast = useToast()
 
 const executionMode = ref<ExecutionMode>('auto')
 const remoteControl = ref(false)
 
-// Antigravity/Google discovery is lazy (spawns a ~120MB language server) and
-// only fires when a picker opens — AgentSelector.vue does this for the main
-// agent picker. This dropdown reads the same shared `antigravity.models` ref
-// via useAgentConfig(), so without its own trigger here, "Google" never
-// appears in this menu unless AgentSelector happened to populate it first.
+// Antigravity and Kiro discovery is lazy (each spawns a process) and only
+// fires when a picker opens — AgentSelector.vue does this for the main agent
+// picker. This dropdown reads the same shared catalogs via useAgentConfig(),
+// so without its own trigger here, Google and Kiro never appear in this menu
+// unless AgentSelector happened to populate them first.
 const kickoffOpen = ref(false)
 watch(kickoffOpen, (isOpen) => {
-  if (isOpen) antigravity.ensureModelsLoaded()
+  if (isOpen) ensureLazyCatalogsLoaded()
 })
 
 const remoteControlTooltip = computed(() =>

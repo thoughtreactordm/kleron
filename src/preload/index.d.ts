@@ -360,6 +360,12 @@ declare global {
         health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
       }>
       antigravityIsInstalled: () => Promise<boolean>
+      kiroListModels: (
+        force?: boolean
+      ) => Promise<import('../shared/kiroCatalog').KiroCatalogResult>
+      onKiroCatalogChanged: (
+        callback: (result: import('../shared/kiroCatalog').KiroCatalogResult) => void
+      ) => () => void
       // Capability detection
       capabilitiesDetect: () => Promise<import('@shared/capabilities').CapabilityMap>
       capabilitiesRefresh: () => Promise<import('@shared/capabilities').CapabilityMap>

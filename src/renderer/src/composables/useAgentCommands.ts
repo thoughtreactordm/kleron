@@ -8,6 +8,8 @@ import { agentBrandLabel } from '@shared/agentBrands'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import { listRoutingProfiles } from '@shared/delegate/route'
 import { useSpeech, speakableText } from './useSpeech'
+import { useKiroModels } from './useKiroModels'
+import { notifyError } from '@renderer/utils/notifyError'
 import { useSpeechToText } from './useSpeechToText'
 
 const DENSITY_CYCLE: ChatDensityMode[] = ['default', 'spacious', 'compact', 'quiet']
@@ -255,6 +257,29 @@ export function useAgentCommands(): void {
           : undefined,
       icon: 'i-lucide-route',
       color: 'neutral'
+    })
+  })
+
+  // Kiro has no list command: this re-runs main's throwaway-session discovery.
+  registerAction('agents:refresh-kiro-models', async () => {
+    const kiro = useKiroModels()
+    await kiro.listModels(true)
+    const health = kiro.health.value
+    if (health.state === 'degraded') {
+      notifyError({
+        title: "Couldn't refresh Kiro models",
+        description: health.detail,
+        actions: health.retryable
+          ? [{ label: 'Retry', onClick: () => void kiro.listModels(true) }]
+          : undefined
+      })
+      return
+    }
+    const count = kiro.catalog.value.models.length
+    toast.add({
+      title: `Kiro models refreshed: ${count} available`,
+      icon: 'i-lucide-refresh-cw',
+      color: 'success'
     })
   })
 

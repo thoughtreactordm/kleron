@@ -6,6 +6,8 @@ import { useSettingsStore } from '../settings'
 import { useCapabilitiesStore } from '../capabilities'
 import { useAgentConfig } from '../../composables/useAgentConfig'
 import { useAntigravityModels } from '../../composables/useAntigravityModels'
+import { useKiroModels } from '../../composables/useKiroModels'
+import { EMPTY_KIRO_CATALOG, type KiroCatalogResult } from '@shared/kiroCatalog'
 import type { AgentConfig } from '../../types'
 import type { CapabilityMap } from '@shared/capabilities'
 
@@ -395,6 +397,48 @@ describe('per-conversation composer selection', () => {
     expect(chat.selectedAgent?.id).not.toBe('cursor-sonnet')
     chat.currentConversationId = 'conv-B'
     expect(chat.selectedAgent?.id).not.toBe('cursor-sonnet')
+  })
+
+  it('moves a stale Kiro model to Kiro’s default, keeping the brand, and says so', async () => {
+    const kiro = useKiroModels()
+    kiro.catalog.value = EMPTY_KIRO_CATALOG
+    const result: KiroCatalogResult = {
+      catalog: {
+        ...EMPTY_KIRO_CATALOG,
+        models: [
+          { id: 'auto', name: 'Auto', effortLevels: [] },
+          { id: 'claude-sonnet-4.5', name: 'Claude Sonnet 4.5', effortLevels: [] }
+        ],
+        defaultModel: 'auto'
+      },
+      health: { state: 'ok' }
+    }
+    let answer!: (r: KiroCatalogResult) => void
+    h.api.kiroListModels = vi.fn(() => new Promise<KiroCatalogResult>((r) => (answer = r)))
+    const toast = vi.fn()
+    vi.stubGlobal('useToast', () => ({ add: toast }))
+
+    // Restored before the catalog answers: kept, and discovery is asked for.
+    chat.currentConversationId = 'conv-kiro'
+    chat.selectedAgent = catalogAgent('kiro:retired-model')
+    mockRefresh(h, CAP_ALL_AVAILABLE)
+    await useCapabilitiesStore().refresh()
+    await nextTick()
+    expect(chat.selectedAgent?.id).toBe('kiro:retired-model')
+    expect(h.api.kiroListModels).toHaveBeenCalled()
+
+    // The catalog lands without it: Kiro's default, not the global default agent.
+    answer(result)
+    await vi.waitFor(() => expect(kiro.loaded.value).toBe(true))
+    await nextTick()
+    expect(chat.selectedAgent?.id).toBe('kiro:auto')
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Kiro model "retired-model" is no longer available' })
+    )
+
+    vi.unstubAllGlobals()
+    kiro.catalog.value = EMPTY_KIRO_CATALOG
+    kiro.loaded.value = false
   })
 
   it('preserves Antigravity selection across reload when catalog is initially empty', async () => {

@@ -122,8 +122,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem, NavigationMenuItem } from '@nuxt/ui'
-import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
+import { useKiroModels } from '@renderer/composables/useKiroModels'
 import { BRAND_CAPABILITY } from '@shared/capabilities'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { AGENT_BRAND_LABELS, agentBrandLabel, agentBrandIcon } from '@shared/agentBrands'
@@ -160,6 +161,7 @@ const BRAND_ORDER: string[] = [
   'ollama',
   'kimi',
   'antigravity',
+  'kiro',
   'other'
 ]
 
@@ -192,6 +194,7 @@ const emit = defineEmits<{
 const { agents, getAgentById, isAgentAvailable } = useAgentConfig()
 const capStore = useCapabilitiesStore()
 const antigravity = useAntigravityModels()
+const kiro = useKiroModels()
 
 // Open state is a model so a parent (e.g. a keyboard shortcut in
 // AgentSelectorBar) can pop the picker without a mouse; defaults closed for the
@@ -217,7 +220,7 @@ watch(open, (isOpen) => {
     searchTerm.value = ''
     paletteValue.value = props.selectedId ?? undefined
     activeBrand.value = defaultBrand()
-    antigravity.ensureModelsLoaded()
+    ensureLazyCatalogsLoaded()
   }
 })
 
@@ -246,7 +249,8 @@ function brandAvailable(brand: string): boolean {
   const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
   if (!cap) return true
   const sample = filteredAgents.value.find((a) => a.brand === brand)
-  return sample ? isAgentAvailable(sample) : true
+  // A lazy catalog brand (Kiro) can have no agents yet: ask the capability.
+  return sample ? isAgentAvailable(sample) : capStore.isAvailable(cap)
 }
 
 /**
@@ -309,21 +313,59 @@ const agentsByBrand = computed(() => {
   return byBrand
 })
 
-/**
- * Antigravity is installed but its lazy catalog hasn't landed yet. The brand
- * still takes its rail slot (with a loading row) so it doesn't snap in later.
- */
-const antigravityPending = computed(
-  () =>
-    antigravity.installed.value &&
-    !agentsByBrand.value.has('antigravity') &&
-    (!props.brands?.length || props.brands.includes('antigravity'))
-)
+/** A brand whose catalog is discovered lazily, so it can be listed before its models are. */
+interface LazyCatalog {
+  /** Hold the brand's rail slot even with no models yet. */
+  reserve: boolean
+  loading: boolean
+  /** Discovery health, as a ready-to-show remedy. */
+  hint: string | undefined
+}
 
-/** Brands with at least one agent (plus a pending Antigravity), in display order. */
+/**
+ * Antigravity and Kiro discover their models lazily. Antigravity reserves its
+ * slot once installed; Kiro always does, so a missing CLI reads "not
+ * installed" like the other CLI brands. A discovery failure degrades only the
+ * brand's own entries.
+ */
+const lazyCatalogs = computed<Record<string, LazyCatalog>>(() => ({
+  antigravity: {
+    reserve: antigravity.installed.value,
+    loading: antigravity.loading.value,
+    hint:
+      antigravity.health.value.state === 'degraded'
+        ? (antigravity.health.value.detail ??
+          'Antigravity model discovery is degraded; this model may not work.')
+        : undefined
+  },
+  kiro: {
+    reserve: true,
+    loading: kiro.loading.value,
+    hint:
+      kiro.health.value.state === 'degraded'
+        ? (kiro.health.value.detail ?? 'Kiro model discovery failed. Refresh Kiro models to retry.')
+        : undefined
+  }
+}))
+
+/**
+ * A lazy-catalog brand with no models listed yet. It still takes its rail
+ * slot (with a loading or degraded row) so it doesn't snap in later.
+ */
+function catalogPending(brand: string): boolean {
+  return (
+    !!lazyCatalogs.value[brand]?.reserve &&
+    !agentsByBrand.value.has(brand) &&
+    (!props.brands?.length || props.brands.includes(brand as AgentBrand))
+  )
+}
+
+/** Brands with at least one agent (plus pending lazy catalogs), in display order. */
 const brandKeys = computed(() => {
   const keys = Array.from(agentsByBrand.value.keys())
-  if (antigravityPending.value) keys.push('antigravity')
+  for (const brand of Object.keys(lazyCatalogs.value)) {
+    if (catalogPending(brand)) keys.push(brand)
+  }
   return sortBrands(keys)
 })
 
@@ -355,27 +397,23 @@ function brandCurated(brand: string): boolean {
 }
 
 /**
- * Antigravity has no BRAND_CAPABILITY entry (auth rides the IDE login, not a
- * detected CLI), so it never hits the unavailable/disabled path above. Its
- * discovery health is a softer signal — most degraded reasons still return a
- * clickable seed-model fallback that may or may not actually work — so it
- * surfaces as a per-agent warning hint instead of gating the brand out.
+ * Discovery health is a softer signal than a missing CLI: Antigravity's
+ * degraded reasons still return a clickable seed fallback, and Kiro keeps its
+ * last good catalog through a transient failure. So it surfaces as a per-agent
+ * warning hint instead of gating the brand out.
  */
-function antigravityHealthHint(): string | undefined {
-  const health = antigravity.health.value
-  if (health.state !== 'degraded') return undefined
-  return health.detail ?? 'Antigravity model discovery is degraded; this model may not work.'
+function catalogHealthHint(brand: string | undefined): string | undefined {
+  return brand ? lazyCatalogs.value[brand]?.hint : undefined
 }
 
 const trailingById = computed(() => {
   const map = new Map<string, AgentSelectorTrailingMeta>()
-  const antigravityHint = antigravityHealthHint()
   for (const agent of filteredAgents.value) {
     map.set(agent.id, {
       badges: capabilityBadges(agent),
       metered: !!agent.metered,
       available: isAgentAvailable(agent),
-      healthHint: agent.brand === 'antigravity' ? antigravityHint : undefined
+      healthHint: catalogHealthHint(agent.brand)
     })
   }
   for (const brand of Object.keys(AGENT_BRAND_LABELS)) {
@@ -406,7 +444,7 @@ function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
         {
           id: `brand-${brand}-unavailable`,
           label: `${brandLabel} · not installed`,
-          icon: brandAgents[0]?.icon ?? 'i-lucide-bot',
+          icon: brandAgents[0]?.icon ?? agentBrandIcon(brand) ?? 'i-lucide-bot',
           disabled: true,
           keywords: `${brandLabel} not installed`
         }
@@ -414,16 +452,17 @@ function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
     }
   }
 
-  if (brand === 'antigravity' && antigravityPending.value) {
+  if (catalogPending(brand)) {
+    const { loading, hint } = lazyCatalogs.value[brand]
     return {
       id: `brand-${brand}`,
       label: brandLabel,
       items: [
         {
           id: `brand-${brand}-pending`,
-          label: antigravity.loading.value ? 'Loading models…' : 'No models found',
+          label: loading ? 'Loading models…' : hint ? 'Models unavailable' : 'No models found',
           icon: 'i-lucide-circle-off',
-          loading: antigravity.loading.value,
+          loading,
           disabled: true
         }
       ]
@@ -505,12 +544,10 @@ const footerHint = computed(() => {
   if (!brand) return ''
   const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
   if (cap && !brandAvailable(brand)) return capStore.hintFor(cap)
-  if (brand === 'antigravity') {
-    if (antigravityPending.value && antigravity.loading.value)
-      return `Discovering ${agentBrandLabel(brand)} models…`
-    const hint = antigravityHealthHint()
-    if (hint) return hint
-  }
+  if (catalogPending(brand) && lazyCatalogs.value[brand].loading)
+    return `Discovering ${agentBrandLabel(brand)} models…`
+  const hint = catalogHealthHint(brand)
+  if (hint) return hint
   if (brandCurated(brand)) {
     const count = brandDisplayAgents(brand).length
     return `${count} featured · ${agentBrandLabel(brand)} · search for the full catalog`
