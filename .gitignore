@@ -18,11 +18,10 @@ components.d.ts
 
 # Untracked local dev tooling — removed from the repo, kept out going forward.
 # Was project-scoped Claude Code commands/skills/settings, an AI-generated
-# planning-doc dump, VS Code workspace settings, and a stale macOS CI workflow.
+# planning-doc dump, and VS Code workspace settings.
 .claude/
 .planning/
 .vscode/
-.github/workflows/build-mac.yml
 
 # Kanban card files are tracked so project management state travels with the
 # repo. Only the transient atomic-write temp files are ignored.

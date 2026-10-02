@@ -51,7 +51,7 @@ const SHA256 = {
   // macOS/Windows pins must be filled from a host of that OS (assets differ per platform).
   'piper_macos_x64.tar.gz': '',
   'piper_macos_aarch64.tar.gz': '',
-  'piper_windows_amd64.zip': '',
+  'piper_windows_amd64.zip': 'f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea',
   // Voice files are platform-agnostic — safe to pin here.
   'en_US-lessac-medium.onnx': '5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f',
   'en_US-lessac-medium.onnx.json':

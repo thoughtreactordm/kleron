@@ -72,6 +72,14 @@ function groupAlive(pid: number): boolean {
   }
 }
 
+/**
+ * Wait for the group led by `pid` to die. A job the shell backgrounded is an
+ * orphan, so init reaps it, not us: it can outlive the kill by a moment.
+ */
+async function expectGroupGone(pid: number): Promise<void> {
+  await vi.waitFor(() => expect(groupAlive(pid)).toBe(false), { timeout: 2000, interval: 20 })
+}
+
 const rigs: Rig[] = []
 afterEach(async () => {
   await Promise.all(rigs.splice(0).map((r) => r.tools.releaseAll()))
@@ -267,7 +275,7 @@ describe.skipIf(process.platform === 'win32')('KiroClientTools terminals (POSIX 
     const wait = r.tools.waitForExit({ sessionId: SID, terminalId })
     await r.tools.killTerminal({ sessionId: SID, terminalId })
     expect(await wait).toMatchObject({ signal: 'SIGTERM' })
-    expect(groupAlive(pid)).toBe(false)
+    await expectGroupGone(pid)
     // Killed but not released: still readable.
     expect(r.tools.terminalOutput({ sessionId: SID, terminalId }).exitStatus).toMatchObject({
       signal: 'SIGTERM'
@@ -288,6 +296,6 @@ describe.skipIf(process.platform === 'win32')('KiroClientTools terminals (POSIX 
     await new Promise((resolve) => setTimeout(resolve, 300))
     await r.tools.releaseAll()
     expect(r.tools.terminalCount).toBe(0)
-    for (const pid of pids) expect(groupAlive(pid)).toBe(false)
+    for (const pid of pids) await expectGroupGone(pid)
   })
 })

@@ -10,7 +10,8 @@ export default defineConfig(
       '**/node_modules',
       '**/dist',
       '**/out',
-      '**/.claude/worktrees',
+      // Gitignored local Claude Code config and scratch files (worktrees included).
+      '**/.claude',
       // Throwaway spike/verification scripts — experimental, not shipped or built.
       '**/spike/**',
       'scripts/spike-*'
