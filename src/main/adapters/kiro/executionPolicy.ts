@@ -25,7 +25,7 @@ import type {
   RequestPermissionResponse
 } from '@agentclientprotocol/sdk'
 import { isRealPathWithinRoot } from '../../util/pathConfinement'
-import { kiroMeta } from './types'
+import { kiroMeta, type KiroPermissionMeta } from './types'
 
 export type KiroExecution =
   | { kind: 'read' | 'write'; path: string }
@@ -34,14 +34,6 @@ export type KiroExecution =
 export type KiroExecutionDecision =
   | { allow: true; /** The normalized absolute path (fs) or cwd (shell). */ path: string }
   | { allow: false; reason: string }
-
-/** `_meta.kiro` on a `session/request_permission` (WS28-1 "Permissions"). */
-interface KiroPermissionMeta {
-  toolId?: string
-  /** Set on shell requests: the exact string `terminal/create` will carry. */
-  command?: string
-  consent?: { capability?: string }
-}
 
 /** The conversation cwd first, then the extra roots; absolute and de-duplicated. */
 export function kiroAllowedRoots(

@@ -378,6 +378,41 @@ Security invariants:
 - Session IDs are opaque and scoped by brand in Kleron's persistence.
 - No normal integration path writes `~/.kiro` or project `.kiro` configuration.
 
+### As built (WS28-7)
+
+`src/main/adapters/kiro/permissions.ts` (`KiroPermissions`, one per conversation):
+
+- **Policy first.** `kiroPolicyDenial` runs `evaluateKiroExecution` on the tool call's
+  standard ACP `kind`, `locations` and `rawInput`, merged from the `tool_call` updates
+  before the request (`peekKiroToolCall`). Shell is checked on its command and cwd. Read,
+  edit, delete and move are checked on every path they name, and refused if they name
+  none. MCP, search and the turn review go to the user. A denial is answered `reject_once`
+  at once and shown as a `policyDenied` card with a `kiro-policy:` request id. Replying to
+  that card reaches `KiroAcpSession.respondToPermission`, which only logs it.
+- **The card** goes through `requestKleronDecision`: the shared broker slot, the card
+  emit, and the drop on timeout or cancel. Kiro's options pass through as supplied.
+  `toolUseId` is the `toolCallId`, and the name and input are what the tool chip would
+  show. A shell card shows `_meta.kiro.command`, the exact string the approval binds to.
+  A busy slot is answered `reject_once`. `requestKleronDecision` gained an `AbortSignal`,
+  so Kiro cancels only its own card, never a detached Kleron MCP question.
+- **The reply** is always a once-option (`kiroPermissionResponse`). An `*_always` choice is
+  answered in its once form, and a deny, a reject option or an unknown option all deny.
+- **Lifecycle.** Interrupt, turn end, stop and link-down answer pending requests
+  `cancelled` and abort their cards. A later decision is logged as `permission-stale`.
+- **Modes.** Main maps `default` → `autopilot: off`, `acceptEdits`/`bypassPermissions`
+  → `auto` → `autopilot: on`, and `plan` → Kiro `mode: plan` (leaving it restores the
+  previous mode). `chat.allowAutoPermission: false` turns Auto into Default in main as
+  well as in the renderer. Auto's card-free edits come from the renderer answering
+  allow-once after Kleron's policy, because `autopilot` never skips per-tool approval.
+  Values are applied with `session/set_config_option` after every new/load and on every
+  toggle, and only values Kiro advertised are sent. They are not sent in `_meta.kiro`,
+  because KAS's `_meta` schema doesn't parse `autopilot` (finding 5). A turn waits for
+  pending config changes under its stall watchdog. A missed Plan shows a warning, and a
+  missed `autopilot` is only logged.
+- **Shell policy is structural.** It checks the cwd, an empty command and NUL bytes, not
+  the command's content (WS28-6). In Auto, the denials a user will actually see are
+  out-of-workspace paths and cwds.
+
 ## Kleron MCP attachment
 
 When `agents.mcp.enabled` is on:

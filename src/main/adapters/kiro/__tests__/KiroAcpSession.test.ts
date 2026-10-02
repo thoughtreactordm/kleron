@@ -10,13 +10,12 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
-import type {
-  RequestPermissionRequest,
-  RequestPermissionResponse,
-  SessionNotification
-} from '@agentclientprotocol/sdk'
+import type { SessionNotification } from '@agentclientprotocol/sdk'
+import type { PermissionDecision } from '../../../../shared/permissions'
 import type { StreamEvent } from '../../../../shared/streamEvents'
+import { KleronMcpInteractionBroker } from '../../../services/KleronMcpInteractionBroker'
 import { KIRO_V3_REQUIRED_MESSAGE, KiroAcpSession, type KiroSessionDeps } from '../KiroAcpSession'
+import type { KiroDecide } from '../permissions'
 import type { KiroExit, KiroProcess } from '../kiroProcess'
 import {
   createFakeAcpAgent,
@@ -484,19 +483,14 @@ function workspaceFixture(
   return { ws, fixture: JSON.parse(json) as FixtureEntry[] }
 }
 
-/** Answer every permission with its allow-once option, or reject the ones `deny` names. */
-function answerPermissions(
-  deny: (capability: string | undefined) => boolean = () => false
-): NonNullable<KiroSessionDeps['onPermission']> {
-  return async (
-    _conversationId: string,
-    req: RequestPermissionRequest
-  ): Promise<RequestPermissionResponse> => {
-    const capability = (req._meta as { kiro?: { consent?: { capability?: string } } } | undefined)
-      ?.kiro?.consent?.capability
-    const kind = deny(capability) ? 'reject_once' : 'allow_once'
+/** Answer every card with its allow-once option, or reject the ones `deny` names (by card tool name). */
+function answerPermissions(deny: (toolName: string) => boolean = () => false): KiroDecide {
+  return async ({ request }): Promise<PermissionDecision> => {
+    const kind = deny(request.toolName) ? 'reject_once' : 'allow_once'
     return {
-      outcome: { outcome: 'selected', optionId: req.options.find((o) => o.kind === kind)!.optionId }
+      requestId: 'kleron-mcp:test',
+      behavior: kind === 'allow_once' ? 'allow' : 'deny',
+      optionId: request.options?.find((o) => o.kind === kind)?.optionId
     }
   }
 }
@@ -517,7 +511,7 @@ describe('KiroAcpSession client tools', () => {
   it('serves Kiro’s read, write and shell through Kleron inside the workspace', async () => {
     const { ws, fixture } = workspaceFixture('enforcement-client-caps')
     writeFileSync(join(ws, 'notes.txt'), 'The secret word is PERIWINKLE.\n')
-    const h = (current = harness([{ fixture }], { onPermission: answerPermissions() }))
+    const h = (current = harness([{ fixture }], { requestDecision: answerPermissions() }))
     await h.session.start({ conversationId: 'e', cwd: ws })
     const init = h.spawned[0].fake.received.find((r) => r.method === 'initialize')
     expect((init?.params as { clientCapabilities: unknown }).clientCapabilities).toEqual({
@@ -545,7 +539,7 @@ describe('KiroAcpSession client tools', () => {
   it('refuses a shell command the user denied, even when Kiro sends it anyway', async () => {
     const { ws, fixture } = workspaceFixture('enforcement-client-caps')
     const h = (current = harness([{ fixture }], {
-      onPermission: answerPermissions((capability) => capability === 'shell')
+      requestDecision: answerPermissions((toolName) => toolName === 'Bash')
     }))
     await h.session.start({ conversationId: 'd', cwd: ws })
     for (let turn = 1; turn <= 3; turn++) {
@@ -561,7 +555,7 @@ describe('KiroAcpSession client tools', () => {
     const { ws, fixture } = workspaceFixture('enforcement-client-caps', (json) =>
       json.split('ws-enforce/out.txt').join('ws-enforce/../escaped.txt')
     )
-    const h = (current = harness([{ fixture }], { onPermission: answerPermissions() }))
+    const h = (current = harness([{ fixture }], { requestDecision: answerPermissions() }))
     await h.session.start({ conversationId: 'w', cwd: ws })
     h.session.sendUser('w', 'turn 1')
     await until(() => turnEnds(h, 'w') === 1)
@@ -575,7 +569,7 @@ describe('KiroAcpSession client tools', () => {
     'kills the session’s terminals on cancel, settling the wait Kiro leaves pending',
     async () => {
       const { ws, fixture } = workspaceFixture('cancel')
-      const h = (current = harness([{ fixture }], { onPermission: answerPermissions() }))
+      const h = (current = harness([{ fixture }], { requestDecision: answerPermissions() }))
       await h.session.start({ conversationId: 'c', cwd: ws })
       h.session.sendUser('c', 'run something slow')
       await until(() => !!exchange(h, 'terminal/wait_for_exit'))
@@ -595,7 +589,7 @@ describe('KiroAcpSession client tools', () => {
     'reaps every client terminal when the Kiro child crashes',
     async () => {
       const { ws, fixture } = workspaceFixture('cancel')
-      const h = (current = harness([{ fixture }], { onPermission: answerPermissions() }))
+      const h = (current = harness([{ fixture }], { requestDecision: answerPermissions() }))
       await h.session.start({ conversationId: 'k', cwd: ws })
       h.session.sendUser('k', 'run something slow')
       await until(() => !!exchange(h, 'terminal/wait_for_exit'))
@@ -607,4 +601,260 @@ describe('KiroAcpSession client tools', () => {
       expect(groupAlive(pid)).toBe(false)
     }
   )
+})
+
+// ── Permission bridge and modes (WS28-7) ─────────────────────────────────────
+
+const permissionReplies = (h: Harness): unknown[] =>
+  h.spawned[0].fake.exchanges
+    .filter((e) => e.method === 'session/request_permission')
+    .map((e) => e.reply)
+
+const cards = (h: Harness): NonNullable<StreamEvent['permission']>[] =>
+  h.events.flatMap((e) =>
+    e.type === 'agent:permission-request' && e.permission ? [e.permission] : []
+  )
+
+const selected = (optionId: string): unknown => ({ outcome: { outcome: 'selected', optionId } })
+const CANCELLED = { outcome: { outcome: 'cancelled' } }
+
+/** Run the client-caps fixture's three turns: read, write (asks), shell (asks). */
+async function runEnforcementTurns(h: Harness, id: string): Promise<void> {
+  for (let turn = 1; turn <= 3; turn++) {
+    h.session.sendUser(id, `turn ${turn}`)
+    await until(() => turnEnds(h, id) === turn)
+  }
+}
+
+/**
+ * The fixture plus one recorded `session/set_config_option` step per expected
+ * set, each answering with the config so far, as Kiro does.
+ */
+function withConfigSteps(entries: FixtureEntry[], sets: Array<[string, string]>): FixtureEntry[] {
+  type Option = { id: string; currentValue: string }
+  const created = wireMessages(entries).find(
+    ({ msg }) => !!(msg.result as { configOptions?: unknown } | undefined)?.configOptions
+  )
+  let options = structuredClone((created!.msg.result as { configOptions: Option[] }).configOptions)
+  const out = [...entries]
+  sets.forEach(([configId, value], i) => {
+    options = options.map((o) => (o.id === configId ? { ...o, currentValue: value } : o))
+    const id = 9000 + i
+    out.push(
+      {
+        dir: 'client',
+        t: 0,
+        msg: {
+          jsonrpc: '2.0',
+          id,
+          method: 'session/set_config_option',
+          params: { configId, value }
+        }
+      },
+      { dir: 'agent', t: 0, msg: { jsonrpc: '2.0', id, result: { configOptions: options } } }
+    )
+  })
+  return out
+}
+
+describe('KiroAcpSession permissions', () => {
+  it('asks with Kiro’s options, tied to the tool call, and replies with the chosen once-option', async () => {
+    const { ws, fixture } = workspaceFixture('enforcement-client-caps')
+    const answer = answerPermissions((toolName) => toolName === 'Bash')
+    const asked: Array<Parameters<KiroDecide>[0]['request']> = []
+    const h = (current = harness([{ fixture }], {
+      // The app's requestKleronDecision emits the card from this request.
+      requestDecision: (opts) => {
+        asked.push(opts.request)
+        return answer(opts)
+      }
+    }))
+    await h.session.start({ conversationId: 'p', cwd: ws })
+    await runEnforcementTurns(h, 'p')
+
+    expect(asked.map((c) => c.toolName)).toEqual(['Write', 'Bash'])
+    const requests = h.spawned[0].fake.exchanges.filter(
+      (e) => e.method === 'session/request_permission'
+    )
+    const [write, shell] = requests.map(
+      (e) => e.params as { toolCall: { toolCallId: string }; options: unknown[] }
+    )
+    // Kiro's options, exactly as supplied, on a card tied to its tool call.
+    expect(asked[0]).toMatchObject({
+      toolUseId: write.toolCall.toolCallId,
+      options: write.options,
+      toolInput: { file_path: 'out.txt' }
+    })
+    expect(asked[1]).toMatchObject({
+      toolUseId: shell.toolCall.toolCallId,
+      toolInput: { command: 'echo probe-$((6*7))' }
+    })
+    expect(permissionReplies(h)).toEqual([selected('accept'), selected('reject')])
+  })
+
+  it('refuses a policy-denied write itself: shown as denied, never asked', async () => {
+    const { ws, fixture } = workspaceFixture('enforcement-client-caps', (json) =>
+      json.split('ws-enforce/out.txt').join('ws-enforce/../escaped.txt')
+    )
+    const asked: string[] = []
+    const allow = answerPermissions()
+    const h = (current = harness([{ fixture }], {
+      requestDecision: (opts) => {
+        asked.push(opts.request.toolName)
+        return allow(opts)
+      }
+    }))
+    await h.session.start({ conversationId: 'q', cwd: ws })
+    // Auto changes nothing here: the policy runs before any mode does.
+    h.session.setPermissionMode('q', 'acceptEdits')
+    await runEnforcementTurns(h, 'q')
+
+    expect(asked).toEqual(['Bash'])
+    const denied = cards(h).find((c) => c.policyDenied)
+    expect(denied?.policyDenied?.reason).toMatch(/outside this chat/)
+    expect(permissionReplies(h)[0]).toEqual(selected('reject'))
+    // Dismissing the denied card afterwards is a no-op, never an allow.
+    expect(
+      h.session.respondToPermission('q', {
+        requestId: denied!.requestId,
+        behavior: 'allow',
+        optionId: 'accept'
+      })
+    ).toBe(false)
+    expect(existsSync(join(base, 'escaped.txt'))).toBe(false)
+  })
+
+  it('refuses a second blocking request while another card holds the slot', async () => {
+    const { ws, fixture } = workspaceFixture('enforcement-client-caps')
+    const broker = new KleronMcpInteractionBroker()
+    const decide: KiroDecide = ({ conversationId, request, signal }) => {
+      const requestId = broker.nextRequestId()
+      const pending = broker.wait({ requestId, conversationId, toolName: request.toolName })
+      signal.addEventListener('abort', () => broker.cancel(requestId))
+      return pending
+    }
+    // A Kleron MCP question already waits on the user in this conversation.
+    const held = broker.wait({
+      requestId: broker.nextRequestId(),
+      conversationId: 'b',
+      toolName: 'kleron_ask_user'
+    })
+    held.catch(() => {})
+    const h = (current = harness([{ fixture }], { requestDecision: decide }))
+    await h.session.start({ conversationId: 'b', cwd: ws })
+    await runEnforcementTurns(h, 'b')
+
+    expect(permissionReplies(h)).toEqual([selected('reject'), selected('reject')])
+    expect(h.logs.filter((l) => l.event === 'permission-busy')).toHaveLength(2)
+    expect(cards(h)).toEqual([])
+    expect(broker.hasPendingFor('b')).toBe(true) // the question's card is untouched
+    broker.cancelAll()
+  })
+
+  it('answers a pending card cancelled on interrupt and ignores the late answer', async () => {
+    const { ws, fixture } = workspaceFixture('cancel')
+    let late!: (d: PermissionDecision) => void
+    let signal: AbortSignal | undefined
+    const h = (current = harness([{ fixture }], {
+      requestDecision: (opts) =>
+        new Promise((resolve) => {
+          signal = opts.signal
+          late = resolve
+        })
+    }))
+    await h.session.start({ conversationId: 'i', cwd: ws })
+    h.session.sendUser('i', 'run something slow')
+    await until(() => !!signal)
+
+    h.session.interrupt('i')
+    await until(() => turnEnds(h, 'i') === 1)
+    expect(permissionReplies(h)).toEqual([CANCELLED])
+    expect(signal?.aborted).toBe(true)
+    // The shell never ran: nobody approved it.
+    expect(h.logs.map((l) => l.event)).not.toContain('terminal-created')
+
+    late({ requestId: 'kleron-mcp:late', behavior: 'allow', optionId: 'accept' })
+    await until(() => h.logs.some((l) => l.event === 'permission-stale'))
+  })
+
+  it('never leaves a request hanging when the session stops mid-card', async () => {
+    const { ws, fixture } = workspaceFixture('cancel')
+    let signal: AbortSignal | undefined
+    const h = (current = harness([{ fixture }], {
+      requestDecision: (opts) => {
+        signal = opts.signal
+        return new Promise<never>(() => {})
+      }
+    }))
+    await h.session.start({ conversationId: 's', cwd: ws })
+    h.session.sendUser('s', 'run something slow')
+    await until(() => !!signal)
+    h.session.stop('s')
+    await h.session.whenIdle()
+    expect(signal?.aborted).toBe(true)
+    expect(h.logs.filter((l) => l.event === 'permission-cancelled')).toHaveLength(1)
+  })
+
+  it('never hangs a start or a turn on a config change Kiro never answers', async () => {
+    const fixture = withConfigSteps(loadFixture('basic-prompt'), [['autopilot', 'off']])
+    const h = (current = harness(
+      [{ fixture, stall: { method: 'session/set_config_option' } }, { fixture: 'basic-prompt' }],
+      { turnTimeoutMs: () => 150, watchdogTickMs: 20, cancelGraceMs: 50 }
+    ))
+    await h.session.start({ conversationId: 'h', cwd: '/tmp/h' })
+    h.session.sendUser('h', 'hi')
+    await until(() => turnEnds(h, 'h') === 1)
+    expect(h.types('h')).toEqual(['agent:started', 'turn:start', 'agent:warning', 'turn:end'])
+    expect(h.spawned[0].fake.received.map((r) => r.method)).not.toContain('session/prompt')
+  })
+
+  it('maps each composer mode onto autopilot and Kiro’s plan mode, before the next prompt', async () => {
+    const sets: Array<[string, string]> = [
+      ['autopilot', 'off'], // start: Default asks
+      ['autopilot', 'on'], // Auto
+      ['autopilot', 'off'], // Plan…
+      ['mode', 'plan'],
+      ['mode', 'vibe'], // …and back to Default
+      ['autopilot', 'on'] // Auto again, just before a send
+    ]
+    let allowAuto = true
+    const h = (current = harness(
+      [{ fixture: withConfigSteps(loadFixture('basic-prompt'), sets) }],
+      {
+        allowAutoPermission: () => allowAuto
+      }
+    ))
+    const configSets = (): unknown[] =>
+      h.spawned[0].fake.received
+        .filter((r) => r.method === 'session/set_config_option')
+        .map((r) => {
+          const { configId, value } = r.params as { configId: string; value: string }
+          return [configId, value]
+        })
+    await h.session.start({ conversationId: 'm', cwd: '/tmp/m' })
+    await until(() => configSets().length === 1)
+
+    h.session.setPermissionMode('m', 'acceptEdits')
+    await until(() => configSets().length === 2)
+    h.session.setPermissionMode('m', 'plan')
+    await until(() => configSets().length === 4)
+    h.session.setPermissionMode('m', 'default')
+    await until(() => configSets().length === 5)
+
+    // `chat.allowAutoPermission` off: a requested Auto resolves to Default.
+    allowAuto = false
+    expect(h.session.setPermissionMode('m', 'acceptEdits')).toBe(true)
+    expect(h.logs.findLast((l) => l.event === 'permission-mode')?.meta?.mode).toBe('default')
+
+    allowAuto = true
+    h.session.setPermissionMode('m', 'acceptEdits')
+    h.session.sendUser('m', 'hi')
+    await until(() => turnEnds(h, 'm') === 1)
+    expect(configSets()).toEqual(sets)
+    const methods = h.spawned[0].fake.received.map((r) => r.method)
+    expect(methods.lastIndexOf('session/set_config_option')).toBeLessThan(
+      methods.indexOf('session/prompt')
+    )
+    expect(h.types('m')).not.toContain('agent:warning')
+  })
 })

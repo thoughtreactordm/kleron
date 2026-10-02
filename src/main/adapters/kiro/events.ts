@@ -26,7 +26,8 @@ import type {
   SessionConfigOption,
   SessionNotification,
   ToolCallContent,
-  ToolCallLocation
+  ToolCallLocation,
+  ToolCallUpdate
 } from '@agentclientprotocol/sdk'
 import type { AgentConfigOption, StreamEvent } from '../../../shared/streamEvents'
 import { kiroMeta, type KiroInfoMeta, type KiroToolMeta } from './types'
@@ -37,7 +38,7 @@ export type KiroEvent = Omit<StreamEvent, 'agentId' | 'timestamp'>
 /** Tool result text kept per event, like Antigravity's results. */
 export const KIRO_RESULT_MAX_CHARS = 2000
 
-interface KiroToolCall {
+export interface KiroToolCall {
   callId: string
   title?: string
   kind?: string
@@ -156,15 +157,26 @@ function toolEvents(update: ToolUpdate, state: KiroEventState, ctx: KiroEventCon
 function mergeToolCall(state: KiroEventState, update: ToolUpdate): KiroToolCall {
   let call = state.tools.get(update.toolCallId)
   if (!call) {
-    call = {
-      callId: update.toolCallId,
-      content: [],
-      locations: [],
-      announced: false,
-      settled: false
-    }
+    call = newToolCall(update.toolCallId)
     state.tools.set(update.toolCallId, call)
   }
+  return patchToolCall(call, update)
+}
+
+/**
+ * A tool call as merged so far, with `patch` laid over a copy. The state is
+ * left alone: the permission bridge reads the call a request names this way.
+ */
+export function peekKiroToolCall(state: KiroEventState, patch: ToolCallUpdate): KiroToolCall {
+  const known = state.tools.get(patch.toolCallId)
+  return patchToolCall(known ? { ...known } : newToolCall(patch.toolCallId), patch)
+}
+
+function newToolCall(callId: string): KiroToolCall {
+  return { callId, content: [], locations: [], announced: false, settled: false }
+}
+
+function patchToolCall(call: KiroToolCall, update: ToolCallUpdate): KiroToolCall {
   if (update.title != null) call.title = update.title
   if (update.kind != null) call.kind = update.kind
   if (update.status != null) call.status = update.status
@@ -175,6 +187,19 @@ function mergeToolCall(state: KiroEventState, update: ToolUpdate): KiroToolCall 
   const serverName = kiroMeta<KiroToolMeta>(update)?.serverName
   if (typeof serverName === 'string') call.serverName = serverName
   return call
+}
+
+/** The name and input a tool call's chip shows, for a permission card about it. */
+export function kiroToolDisplay(
+  call: KiroToolCall,
+  ctx: KiroEventContext
+): { toolName: string; toolInput: Record<string, unknown>; message: string } {
+  const event = toolUseEvent(call, ctx)
+  return {
+    toolName: event.toolName ?? call.title ?? 'Tool',
+    toolInput: record(event.toolInput),
+    message: event.message
+  }
 }
 
 function toolUseEvent(call: KiroToolCall, ctx: KiroEventContext): KiroEvent {
@@ -381,9 +406,14 @@ function configEvent(options: SessionConfigOption[]): KiroEvent {
     config: {
       ...(model ? { model } : {}),
       ...(mode ? { mode } : {}),
-      options: options.flatMap(toConfigOption)
+      options: kiroConfigOptions(options)
     }
   }
+}
+
+/** Kiro's select options, flattened: what the composer and the mode mapping read. */
+export function kiroConfigOptions(options: readonly SessionConfigOption[]): AgentConfigOption[] {
+  return options.flatMap(toConfigOption)
 }
 
 function toConfigOption(option: SessionConfigOption): AgentConfigOption[] {

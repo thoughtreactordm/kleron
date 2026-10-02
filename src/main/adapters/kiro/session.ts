@@ -4,6 +4,7 @@
  */
 import { app } from 'electron'
 import { buildAgentSpawnEnv } from '../../platform/environment'
+import { requestKleronDecision } from '../../services/requestKleronDecision'
 import { settingsService } from '../../services/SettingsService'
 import { broadcast } from '../../services/windowBroadcast'
 import { resolveAgentCwd } from '../../util/resolveCwd'
@@ -29,5 +30,13 @@ export const kiroAcpSession = new KiroAcpSession({
   idleTimeoutMs: () => setting('kiro.idleTimeoutMinutes', 30) * 60_000,
   resolveCwd: resolveAgentCwd,
   clientVersion: () => app.getVersion(),
-  spawnEnv: buildAgentSpawnEnv
+  spawnEnv: buildAgentSpawnEnv,
+  requestDecision: requestKleronDecision,
+  allowAutoPermission: () => {
+    try {
+      return settingsService.get('chat.allowAutoPermission') !== false
+    } catch {
+      return true
+    }
+  }
 })

@@ -24,6 +24,9 @@
  * - **crash**: an unexpected exit mid-turn settles that turn with one
  *   `agent:error` and marks the entry dead (the renderer re-starts it with the
  *   resume id). There is no fallback to another brand.
+ * - **permissions** go through `permissions.ts` (policy pre-check, then the
+ *   shared permission card). Kleron's permission mode maps onto Kiro's
+ *   `autopilot` and `mode` config options, re-applied after every new/load.
  *
  * Electron-free (vitest has no electron stub): everything electron-bound comes
  * in through {@link KiroSessionDeps}; `session.ts` wires the real ones.
@@ -35,13 +38,17 @@ import {
   type AnyMessage,
   type ClientConnection,
   type ContentBlock,
+  type JsonRpcId,
   type McpServer,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
+  type SessionConfigOption,
   type SessionNotification,
   type Stream
 } from '@agentclientprotocol/sdk'
 import type { AgentImageBlock } from '../../../shared/agentImages'
+import type { PermissionDecision } from '../../../shared/permissions'
+import type { ClaudePermissionMode } from '../../services/ClaudeStreamSession'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import {
   initialCascadeStallState,
@@ -50,12 +57,14 @@ import {
 } from '../antigravity/cascadeStallWatchdog'
 import {
   createKiroEventState,
+  kiroConfigOptions,
   normalizeKiroUpdate,
   settleKiroTurn,
   type KiroEventState
 } from './events'
 import { KiroClientTools, kiroShell } from './clientTools'
 import { KiroApprovals, kiroAllowedRoots } from './executionPolicy'
+import { KiroPermissions, type KiroDecide } from './permissions'
 import type { KiroExit, KiroProcess } from './kiroProcess'
 import {
   kiroMeta,
@@ -95,6 +104,36 @@ const EXIT_STATUS_WAIT_MS = 1000
 
 export const KIRO_V3_REQUIRED_MESSAGE = 'Kiro CLI is too old for ACP V3: run `kiro-cli update`.'
 
+/** Kleron's composer modes, as they apply to Kiro. */
+export type KiroPermissionMode = 'default' | 'auto' | 'plan'
+
+/** Kiro's session config options, as last reported (`select` options only). */
+interface KiroConfig {
+  values: Map<string, string>
+  choices: Map<string, string[]>
+  /** The last non-plan `mode`, to return to when Kleron leaves Plan. */
+  baseMode: string | undefined
+}
+
+/**
+ * The config Kiro should run with in a Kleron mode. `autopilot` is on only
+ * in Auto: `off` adds Kiro's turn-level "Review changes" step, and neither
+ * value skips per-tool approval (WS28-1 finding 5), so Auto's no-card edits
+ * come from the renderer answering allow-once, after Kleron's policy.
+ * Plan selects Kiro's `plan` mode; leaving it restores the previous mode,
+ * and any other mode Kiro is in is left alone.
+ */
+function kiroConfigFor(mode: KiroPermissionMode, config: KiroConfig): Array<[string, string]> {
+  const out: Array<[string, string]> = [['autopilot', mode === 'auto' ? 'on' : 'off']]
+  if (mode === 'plan') {
+    out.push(['mode', 'plan'])
+  } else if (config.values.get('mode') === 'plan') {
+    const back = config.baseMode ?? config.choices.get('mode')?.find((v) => v !== 'plan')
+    if (back) out.push(['mode', back])
+  }
+  return out
+}
+
 export interface KiroSessionDeps {
   /** Spawn `kiro-cli acp` in `cwd`. Tests hand back the fake ACP agent. */
   spawn(cwd: string, onStderrLine: (line: string) => void): KiroProcess
@@ -113,11 +152,14 @@ export interface KiroSessionDeps {
   additionalDirectories?(conversationId: string): string[]
   /** Every live update, after it is normalized. Replay never reaches it. */
   onUpdate?(conversationId: string, update: SessionNotification['update']): void
-  /** WS28-7 answers permissions here. Without it every request is rejected once. */
-  onPermission?(
-    conversationId: string,
-    request: RequestPermissionRequest
-  ): Promise<RequestPermissionResponse>
+  /**
+   * Claim the conversation's blocking-interaction slot, show the card and
+   * await the user (`requestKleronDecision` in the app). Without it every
+   * request that passes Kleron's policy is rejected once.
+   */
+  requestDecision?: KiroDecide
+  /** `chat.allowAutoPermission` (WS24-9). False turns a requested Auto into Default. */
+  allowAutoPermission?(): boolean
   /** A conversation's child process is gone, for any reason (its terminals are already reaped). */
   onProcessExit?(conversationId: string): void
   /** A conversation's session was stopped for good (WS28-8 revokes its MCP bridge). */
@@ -187,6 +229,14 @@ interface KiroEntry {
   approvals: KiroApprovals
   /** fs/terminal handlers and the session-owned terminal registry. */
   tools: KiroClientTools
+  /** `session/request_permission` correlation, policy pre-check and pending cards. */
+  permissions: KiroPermissions
+  permissionMode: KiroPermissionMode
+  config: KiroConfig
+  /** Settles once queued `session/set_config_option` calls are done. A turn waits on it. */
+  configApplied: Promise<void>
+  /** A plan-mode failure has been reported this session. */
+  planWarned: boolean
   dead: boolean
   startedEmitted: boolean
   idleTimer: ReturnType<typeof setTimeout> | null
@@ -254,6 +304,16 @@ export class KiroAcpSession {
       spawnEnv: () => this.deps.spawnEnv(),
       log: (event, meta) => this.log(event, conversationId, meta)
     })
+    const permissions = new KiroPermissions({
+      conversationId,
+      roots: () => entry.roots,
+      sessionId: () => entry.sessionId,
+      cwd: () => entry.cwd,
+      events: () => entry.events,
+      emit: (partial) => this.emit(entry, partial),
+      decide: this.deps.requestDecision,
+      log: (event, meta) => this.log(event, conversationId, meta)
+    })
     const entry: KiroEntry = {
       conversationId,
       terminalId: `stream:${conversationId}`,
@@ -269,6 +329,12 @@ export class KiroAcpSession {
       roots: kiroAllowedRoots(cwd),
       approvals,
       tools,
+      permissions,
+      // The renderer pushes the real mode right after start; until then, ask.
+      permissionMode: 'default',
+      config: { values: new Map(), choices: new Map(), baseMode: undefined },
+      configApplied: Promise.resolve(),
+      planWarned: false,
       dead: false,
       startedEmitted: false,
       idleTimer: null,
@@ -340,13 +406,30 @@ export class KiroAcpSession {
     void this.cancelTurn(entry, entry.turn)
   }
 
-  /** Not applied yet: WS28-7 maps Kleron's permission modes onto Kiro's `autopilot` option. */
-  setPermissionMode(): boolean {
-    return false
+  /**
+   * Map the composer's mode onto Kiro (see {@link kiroConfigFor}). Applied now
+   * when the process is up, else after the next new/load; a turn waits for it.
+   */
+  setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {
+    const entry = this.sessions.get(conversationId)
+    if (!entry || entry.dead) return false
+    entry.permissionMode = this.kleronMode(mode)
+    this.log('permission-mode', conversationId, { requested: mode, mode: entry.permissionMode })
+    const link = entry.link
+    if (link && !link.down) void this.applyConfig(entry, link)
+    return true
   }
 
-  /** Kiro's option-list permissions resolve through WS28-7's broker, not here. */
-  respondToPermission(): boolean {
+  /**
+   * A live Kiro card is a broker interaction, answered before the facade is
+   * reached. What lands here is a dismissed policy card (Kiro already has its
+   * `reject_once`) or a reply for a request already settled: both are no-ops.
+   */
+  respondToPermission(conversationId: string, decision: PermissionDecision): boolean {
+    this.log('permission-stale', conversationId, {
+      requestId: decision.requestId,
+      policyCard: KiroPermissions.isPolicyCard(decision.requestId)
+    })
     return false
   }
 
@@ -359,6 +442,7 @@ export class KiroAcpSession {
     this.clearIdleTimer(entry)
     const turn = entry.turn
     if (turn) this.finishTurn(entry, turn)
+    entry.permissions.cancelAll('stop')
     const link = entry.link
     if (link && turn && entry.sessionId) {
       void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {})
@@ -424,8 +508,8 @@ export class KiroAcpSession {
       this.trackClientRequest(link, async () => answer())
     const app = client({ name: 'kleron' })
       .onNotification('session/update', ({ params }) => this.onUpdate(entry, link, params))
-      .onRequest('session/request_permission', ({ params }) =>
-        handle(() => this.answerPermission(entry, params))
+      .onRequest('session/request_permission', ({ params, requestId }) =>
+        handle(() => this.answerPermission(entry, params, requestId))
       )
       .onRequest('fs/read_text_file', ({ params }) => handle(() => tools.readTextFile(params)))
       .onRequest('fs/write_text_file', ({ params }) => handle(() => tools.writeTextFile(params)))
@@ -486,9 +570,10 @@ export class KiroAcpSession {
       if (resumeId && init.agentCapabilities?.loadSession) {
         link.loading = true
         try {
-          await this.request(link, () =>
+          const loaded = await this.request(link, () =>
             link.conn.agent.request('session/load', { ...common, sessionId: resumeId })
           )
+          this.recordConfig(entry, loaded?.configOptions)
           sessionId = resumeId
           this.log('session-load', conversationId, { replayDropped: link.replayDropped })
         } catch (err) {
@@ -507,6 +592,7 @@ export class KiroAcpSession {
           link.conn.agent.request('session/new', { ...common, _meta: { kiro: meta } })
         )
         sessionId = created.sessionId
+        this.recordConfig(entry, created.configOptions)
         this.log('session-new', conversationId, { resumeRequested: !!resumeId })
         if (resumeId) {
           this.emit(entry, {
@@ -520,6 +606,9 @@ export class KiroAcpSession {
       entry.sessionId = sessionId
       entry.link = link
       entry.spawning = null
+      // A fresh process starts from Kiro's defaults (`autopilot: on`). The
+      // next turn waits for this, under its stall watchdog.
+      void this.applyConfig(entry, link)
       if (!entry.startedEmitted) {
         entry.startedEmitted = true
         this.emit(entry, {
@@ -590,21 +679,87 @@ export class KiroAcpSession {
 
   private async answerPermission(
     entry: KiroEntry,
-    params: RequestPermissionRequest
+    params: RequestPermissionRequest,
+    rpcId: JsonRpcId
   ): Promise<RequestPermissionResponse> {
-    if (this.deps.onPermission) {
-      const response = await this.deps.onPermission(entry.conversationId, params)
-      // Recorded before the reply goes out: Kiro's `terminal/create` follows it.
-      entry.approvals.record(params, response)
-      return response
+    const response = await entry.permissions.answer(params, rpcId)
+    // Recorded before the reply goes out: Kiro's `terminal/create` follows it.
+    entry.approvals.record(params, response)
+    return response
+  }
+
+  private kleronMode(mode: ClaudePermissionMode): KiroPermissionMode {
+    if (mode === 'plan') return 'plan'
+    if (mode === 'acceptEdits' || mode === 'bypassPermissions') {
+      return this.deps.allowAutoPermission?.() === false ? 'default' : 'auto'
     }
-    const reject =
-      params.options.find((o) => o.kind === 'reject_once') ??
-      params.options.find((o) => o.kind.startsWith('reject'))
-    this.log('permission-rejected', entry.conversationId, { reason: 'no-handler' })
-    return reject
-      ? { outcome: { outcome: 'selected', optionId: reject.optionId } }
-      : { outcome: { outcome: 'cancelled' } }
+    return 'default'
+  }
+
+  /** Note Kiro's reported config (new/load/set responses, `config_option_update`). */
+  private recordConfig(
+    entry: KiroEntry,
+    options: readonly SessionConfigOption[] | null | undefined
+  ): void {
+    for (const option of kiroConfigOptions(options ?? [])) {
+      entry.config.values.set(option.id, option.currentValue)
+      entry.config.choices.set(
+        option.id,
+        option.values.map((v) => v.value)
+      )
+      if (option.id === 'mode' && option.currentValue !== 'plan') {
+        entry.config.baseMode = option.currentValue
+      }
+    }
+  }
+
+  /** Queue a sync of Kiro's config to the entry's mode. Never rejects. */
+  private applyConfig(entry: KiroEntry, link: KiroLink): Promise<void> {
+    entry.configApplied = entry.configApplied
+      .then(() => this.syncConfig(entry, link))
+      .catch((err) => this.log('config-failed', entry.conversationId, { error: errorMessage(err) }))
+    return entry.configApplied
+  }
+
+  /**
+   * Send `session/set_config_option` for each value that differs from what
+   * Kiro reported, and only for a value Kiro advertised (it accepts unknown
+   * values silently). A failure is logged; only a missed Plan is worth a card,
+   * because Kiro would then act instead of planning.
+   */
+  private async syncConfig(entry: KiroEntry, link: KiroLink): Promise<void> {
+    const mode = entry.permissionMode
+    for (const [configId, value] of kiroConfigFor(mode, entry.config)) {
+      if (link.down || entry.dead || entry.link !== link || !entry.sessionId) return
+      if (entry.config.values.get(configId) === value) continue
+      let failure: string | null = null
+      if (!entry.config.choices.get(configId)?.includes(value)) {
+        failure = 'not offered by this Kiro version'
+      } else {
+        try {
+          const res = await this.request(link, () =>
+            link.conn.agent.request('session/set_config_option', {
+              sessionId: entry.sessionId!,
+              configId,
+              value
+            })
+          )
+          this.recordConfig(entry, res.configOptions)
+          this.log('config-set', entry.conversationId, { configId, value })
+        } catch (err) {
+          failure = errorMessage(err)
+        }
+      }
+      if (failure === null) continue
+      this.log('config-unapplied', entry.conversationId, { configId, value, reason: failure })
+      if (configId === 'mode' && value === 'plan' && !entry.planWarned) {
+        entry.planWarned = true
+        this.emit(entry, {
+          type: 'agent:warning',
+          message: `Kiro couldn't switch to its plan mode (${failure}), so it may act instead of planning. Switch the composer back to Default to approve each step.`
+        })
+      }
+    }
   }
 
   private onUpdate(entry: KiroEntry, link: KiroLink, params: SessionNotification): void {
@@ -619,6 +774,11 @@ export class KiroAcpSession {
       return
     }
     bump(link.updateKinds, update.sessionUpdate)
+    if (update.sessionUpdate === 'config_option_update') {
+      this.recordConfig(entry, update.configOptions)
+    } else if (update.sessionUpdate === 'current_mode_update') {
+      entry.config.values.set('mode', update.currentModeId)
+    }
     // A `session_info_update` of kind `turn_end` is informational: only the
     // `session/prompt` response settles a turn.
     // Transcript outside a turn has no bubble to land in; titles, usage and
@@ -668,6 +828,8 @@ export class KiroAcpSession {
       kiro: Object.fromEntries(link.kiroNotifications)
     })
     this.reapTerminals(entry)
+    // Nobody is left to read a reply; free the slot and drop the cards.
+    entry.permissions.cancelAll('link-down')
     this.deps.onProcessExit?.(entry.conversationId)
     if (link.closing) return
     // The transport died without us asking. Make sure the child is gone too.
@@ -701,6 +863,14 @@ export class KiroAcpSession {
       return
     }
     this.armWatchdog(entry, turn, link)
+    // A mode the renderer pushed just before this send lands first. The
+    // watchdog is already armed, so a Kiro that never answers can't hang it.
+    await entry.configApplied
+    if (turn.settled) return
+    if (turn.cancelRequested) {
+      this.settleTurn(entry, turn, 'interrupted')
+      return
+    }
     try {
       const res = await this.request(link, () =>
         link.conn.agent.request('session/prompt', { sessionId: entry.sessionId!, prompt })
@@ -725,6 +895,8 @@ export class KiroAcpSession {
     const link = entry.link
     if (!link || !entry.sessionId) return turn.done // runTurn checks the flag once connected
     void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {})
+    // ACP: a cancelled turn's pending permission requests are answered `cancelled`.
+    entry.permissions.cancelAll('interrupted')
     // Kiro neither kills nor releases its terminals on cancel, and leaves
     // `wait_for_exit` pending. Killing them settles those waits.
     this.track(entry.tools.killAll())
@@ -779,6 +951,7 @@ export class KiroAcpSession {
     if (turn.settled) return false
     turn.settled = true
     entry.events.tools.clear()
+    entry.permissions.cancelAll('turn-end')
     entry.approvals.endTurn()
     this.reapTerminals(entry)
     if (turn.watchdog) clearInterval(turn.watchdog)
