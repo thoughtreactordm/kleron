@@ -3,7 +3,7 @@ taskId: 01M3WX39FX5D1HCVEH6DXC08SC
 title: >-
   Kiro integration hardening + signoff: verification matrix, cross-platform
   spawn, redaction, process cost, regression
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - kiro
@@ -19,9 +19,9 @@ dependsOn:
   - 01M3WX2GY2EN4334ZBCJ0MRN73
   - 01M3WX2YGBPHQ6METZNRJDNCSD
 effort: high
-order: 55
+order: 4
 created: '2026-10-01T23:34:21.434Z'
-updated: '2026-10-02T02:46:49.493Z'
+updated: '2026-10-02T02:59:15.071Z'
 ---
 **Goal:** Run the spec's full verification matrix against a live account, close the remaining cross-cutting gaps, and confirm the existing brands haven't regressed. Spec: [[kiro-cli-acp-integration]] § Verification matrix, KIRO-8.
 
