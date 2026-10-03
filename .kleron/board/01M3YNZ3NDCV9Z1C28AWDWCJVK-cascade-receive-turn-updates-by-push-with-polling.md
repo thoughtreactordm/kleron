@@ -1,7 +1,7 @@
 ---
 taskId: 01M3YNZ3NDCV9Z1C28AWDWCJVK
 title: 'cascade: receive turn updates by push, with polling as the fallback'
-status: backlog
+status: in-review
 priority: medium
 labels:
   - antigravity
@@ -58,3 +58,13 @@ Live: a long turn with tool calls and a background task looks the same as with p
 ## Experience modes
 
 All modes: live text and step updates are core chat behaviour. If thinking is shown, it follows the existing thinking-display setting rather than a new per-mode gate.
+
+## As built (2026-10-02)
+
+- `AntigravityServerManager.streamRpc` and `AntigravityCascadeClient.streamAgentState` open the Connect stream with the E1 framing; `connectFraming.ts` decodes it. Open streams close whenever the endpoint changes.
+- `cascadeStepFeed.ts`: the stream is a wake signal plus step cache (frames carry full steps, E9). The consume loop reads the cache from its cursor, re-syncs from the unary read every 3 s and on gaps, reopens up to 3 times on a drop, and otherwise finishes the leg on polling. `run()` subscribes before the send and gates the send on the server reporting idle.
+- Live text and thinking stream as suffixes while the planner step is `GENERATING`; the DONE step emits only the remainder. A rewrite or a token-capped draft gets an explicit notice instead of garbled text, because the chat has no retract primitive. A `text_replace` stream event is the follow-up if rewrites prove common.
+- The stall watchdog treats a frame since the last iteration as liveness, so it no longer nudges a model that is still generating.
+- Setting `antigravity.transport` (Auto / Poll only) in Settings → Agent runtimes → Antigravity; each leg logs `transport` with its mode and any fallback reason.
+- Not done: `cost_summary` is not consumed yet (the ctx card stays open).
+- Tests: `cascadeReplay.test.ts` runs the recorded fixtures on both transports, plus stream-never-opens fallback, mid-turn drop with no duplicate or missing cards, and piecewise text with no repeated piece.

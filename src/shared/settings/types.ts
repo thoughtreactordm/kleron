@@ -610,6 +610,12 @@ export interface SettingsSchema {
    */
   'antigravity.backgroundWaitMaxSeconds': number
   /**
+   * How a Cascade turn's updates reach Kleron (WS21-30). 'auto' subscribes to
+   * the language server's push stream and falls back to polling when it is
+   * unavailable; 'poll' never subscribes.
+   */
+  'antigravity.transport': 'auto' | 'poll'
+  /**
    * Stall watchdog (ms) for a Kiro ACP prompt that never settles while the
    * process stays alive. The turn is cancelled and surfaced as an error.
    */

@@ -43,7 +43,14 @@ export interface ProbeStack {
   }>
 }
 
-export function createProbeStack(opts?: { allowCommands?: string[] }): ProbeStack {
+export function createProbeStack(opts?: {
+  allowCommands?: string[]
+  /**
+   * 'poll' keeps every step on the tapped unary reads, which the fixture
+   * recorder needs; the default 'auto' exercises the push feed (WS21-30).
+   */
+  transport?: 'auto' | 'poll'
+}): ProbeStack {
   const server = AntigravityServerManager.shared()
   const client = new AntigravityCascadeClient(server)
   const interactions: ProbeStack['interactions'] = []
@@ -80,7 +87,8 @@ export function createProbeStack(opts?: { allowCommands?: string[] }): ProbeStac
 
   const protocol = new AntigravityCascadeProtocol({
     cascadeClient: client,
-    interactionHandler
+    interactionHandler,
+    transport: opts?.transport ?? 'auto'
   })
 
   return {

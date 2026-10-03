@@ -1998,6 +1998,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'agents'
   },
   {
+    key: 'antigravity.transport',
+    label: 'Turn Updates',
+    valueType: 'string',
+    default: 'auto',
+    description:
+      'How Kleron follows a Gemini turn. Auto subscribes to the language server’s push updates (live text, faster tool cards) and falls back to polling when the stream is unavailable. Poll never subscribes.',
+    group: 'agents',
+    enum: ['auto', 'poll']
+  },
+  {
     key: 'kiro.turnTimeoutMs',
     label: 'Turn Timeout (ms)',
     valueType: 'number',

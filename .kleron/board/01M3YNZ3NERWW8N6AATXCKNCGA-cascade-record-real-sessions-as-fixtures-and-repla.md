@@ -1,7 +1,7 @@
 ---
 taskId: 01M3YNZ3NERWW8N6AATXCKNCGA
 title: 'cascade: record real sessions as fixtures and replay them offline'
-status: backlog
+status: in-review
 priority: medium
 labels:
   - antigravity
@@ -43,3 +43,11 @@ avenor adds a safeguard. `TestRPC115FixturesAreRedacted` ([`rpc_fixtures_test.go
 ## Test
 
 The protocol and session suites run against the starter fixtures in `npm test`, with no network. Recording a fixture again and replaying it gives the same events.
+
+## As built (2026-10-02)
+
+- `AntigravityServerManager.setWireTap` observes every unary RPC with a per-call `seq`; `__live__/cascadeFixtureRecorder.ts` writes redacted NDJSON and collapses identical consecutive polls. `__live__/recordFixtures.live.ts` records the starter set with the protocol on `transport: 'poll'`, since steps consumed from the push stream never reach the tap.
+- `__tests__/fakeCascadeServer.ts` replays a fixture to the real client and protocol. Trajectory reads are rebuilt into states in response order (reads overlap live) and served one state per poll, so the number of polls need not match the recording; the stream is derived from the same states; the contract check's probes are answered like the real server.
+- `cascadeFixtureRedaction.test.ts` fails on any committed fixture with a home path, drive path, loopback port, token, key or non-zero pid.
+- Recorded: basic turn, tool calls, permission allowed and denied, background task, subagent, cancel mid-turn, resumed session. Not recorded: an exhausted quota (not reproducible on demand) and stream frames (the fake synthesizes them).
+- Not shared with the Kiro adapter: its fake replays JSON-RPC through the ACP SDK; only the fixture-loader shape was copied.

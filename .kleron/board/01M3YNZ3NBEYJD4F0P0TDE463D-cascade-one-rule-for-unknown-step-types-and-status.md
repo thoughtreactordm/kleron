@@ -1,7 +1,7 @@
 ---
 taskId: 01M3YNZ3NBEYJD4F0P0TDE463D
 title: 'cascade: one rule for unknown step types and statuses'
-status: backlog
+status: in-review
 priority: medium
 labels:
   - antigravity
@@ -35,3 +35,10 @@ ACP's rule is to tolerate the unknown ([extensibility.mdx](https://github.com/ag
 - Unit: a step with `CORTEX_STEP_TYPE_SOMETHING_NEW` renders as generic and the turn continues.
 - Unit: a status `CORTEX_STEP_STATUS_SOMETHING_NEW` holds the batch and doesn't end the turn.
 - Unit: two unknown steps of the same type produce one diagnostics entry.
+
+## As built (2026-10-02)
+
+- `cascadeUnknownValues.ts` holds the known step types and statuses and `UnknownValueLog`, which reports each (cascade, kind, value) once as `[antigravity:unknown-value] {kind, value, cascadeId, stepIndex, serverVersion}` through the diagnostics console tee. The protocol notes every step's type and status and the arm of any `requestedInteraction` it cannot name.
+- Unknown status: held like `RUNNING` (already the case; now logged). Unknown type: rendered through the tool-card path when it carries a tool call, skipped otherwise. This departs from "render as a generic step using whatever text it carries": a step without a tool call has no text shape Kleron can trust, so it is logged rather than shown.
+- Unknown interaction kind: logged, then the handler is asked with `kind: null` and the session declines as before. The neutral "Antigravity is asking for something Kleron can't answer" card with a Stop button needs renderer work and is not done here.
+- The PROTOCOL.md "Unknown values" paragraph is in the Phase 2 section.

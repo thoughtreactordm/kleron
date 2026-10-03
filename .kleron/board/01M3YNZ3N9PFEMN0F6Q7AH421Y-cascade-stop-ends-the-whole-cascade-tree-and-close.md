@@ -43,3 +43,5 @@ ACP sets out what a complete cancel looks like ([prompt-turn.mdx](https://github
 - Unit: Stop with a pending permission card closes it as cancelled, and nothing is sent to the server for it.
 - Unit: a tool update arriving after Stop updates its card and doesn't reopen the turn.
 - Live: start a turn that spawns a subagent and a background `run_command`, press Stop, and confirm with `GetAllCascadeTrajectories` or the IDE that nothing is still running.
+
+**Live result (2026-10-02, Antigravity 2.19.1, `__live__/subagentStop.live.ts` row S1):** with a native child running `ping -n 45`, `stopCascade(parent)` returned both the child's and the parent's ids. `GetAllCascadeTrajectories` showed the child `CANCELING` two seconds later and `IDLE` by eight, and its `RUN_COMMAND` step ended as `CANCELED`. The tree stop reaches a running child. Whether the child's process survives, as the parent's did in E4, is WS21-37.

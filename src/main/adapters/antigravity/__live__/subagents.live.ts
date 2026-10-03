@@ -53,6 +53,9 @@ function formatSteps(steps: CascadeStep[]): RecordedStep[] {
     if (
       typeUpper.includes('SUBAGENT') ||
       typeUpper.includes('SYSTEM') ||
+      // 2.19.1 inserts an ERROR_MESSAGE step between the child's report and
+      // the parent's final PLANNER_RESPONSE (first seen 2026-10-02). Keep it.
+      typeUpper.includes('ERROR_MESSAGE') ||
       rawJson.includes('invokeSubagent') ||
       rawJson.includes('systemMessage')
     ) {

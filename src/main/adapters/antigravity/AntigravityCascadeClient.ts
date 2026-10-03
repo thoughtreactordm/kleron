@@ -912,4 +912,59 @@ export class AntigravityCascadeClient {
       abortSignal
     )
   }
+
+  /**
+   * Subscribe to the server's push updates for one cascade (WS21-30,
+   * `StreamAgentStateUpdates`; frame shape `[LIVE 2026-10-02]` in
+   * PROTOCOL.md, E9). `onUpdate` receives each frame's `update`. Resolves
+   * when the server ends the stream or the caller aborts; rejects on an HTTP
+   * or transport error, which the caller treats as "fall back to polling".
+   * The first frame is the cascade's current state, `fullyIdle: true` when
+   * nothing is running; later frames omit `fullyIdle` while it is false.
+   */
+  async streamAgentState(
+    cascadeId: string,
+    onUpdate: (update: CascadeAgentStateUpdate) => void,
+    abortSignal?: AbortSignal
+  ): Promise<void> {
+    const subscriberId = `kleron-${Math.random().toString(36).slice(2, 10)}`
+    await this.server.streamRpc(
+      'StreamAgentStateUpdates',
+      { conversationId: cascadeId, subscriberId },
+      (frame) => {
+        const update = (frame as { update?: CascadeAgentStateUpdate } | null)?.update
+        if (update && typeof update === 'object') onUpdate(update)
+      },
+      abortSignal
+    )
+  }
+}
+
+/**
+ * One `StreamAgentStateUpdates` frame's `update` (`AgentStateUpdate` in the
+ * published schema). Confirmed live 2026-10-02 (PROTOCOL.md, E9): the three
+ * status fields are `CASCADE_RUN_STATUS_IDLE` | `RUNNING`; `fullyIdle` is
+ * present only when true; `stepsUpdate` carries FULL step objects at the
+ * given absolute indices, re-sent as a step changes (a `PLANNER_RESPONSE`
+ * arrives many times while `GENERATING`, its `plannerResponse.response`
+ * growing). Fields not listed here (`activeHook`, `stepHooks`,
+ * `executorMetadata`, `backgroundTasksUpdate`, `costSummary`) are ignored
+ * for now.
+ */
+export interface CascadeAgentStateUpdate {
+  conversationId?: string
+  trajectoryId?: string
+  status?: string
+  executableStatus?: string
+  executorLoopStatus?: string
+  fullyIdle?: boolean
+  mainTrajectoryUpdate?: {
+    trajectoryType?: string
+    stepsUpdate?: {
+      indices?: number[]
+      steps?: CascadeStep[]
+      totalLength?: number
+    }
+  }
+  [k: string]: unknown
 }

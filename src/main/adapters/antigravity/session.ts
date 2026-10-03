@@ -260,9 +260,7 @@ export class AntigravitySession {
   private sessions = new Map<string, AntigravitySessionEntry>()
   private readonly server = AntigravityServerManager.shared()
   private readonly cascadeClient = new AntigravityCascadeClient(this.server)
-  private readonly cascadeProtocol = new AntigravityCascadeProtocol({
-    cascadeClient: this.cascadeClient
-  })
+  private readonly cascadeProtocol = new AntigravityCascadeProtocol(this.protocolOptions())
   /** Poll cadence while parked on background work. Overridable for tests only. */
   private readonly parkPollIntervalMs: number
 
@@ -314,6 +312,28 @@ export class AntigravitySession {
       return settingsService.get('antigravity.backgroundWaitMaxSeconds')
     } catch {
       return 900
+    }
+  }
+
+  /** Push updates with a polling fallback, or polling only (WS21-30). */
+  private transportSetting(): 'auto' | 'poll' {
+    try {
+      return settingsService.get('antigravity.transport') === 'poll' ? 'poll' : 'auto'
+    } catch {
+      return 'auto'
+    }
+  }
+
+  /**
+   * Shared by the no-handler instance and the per-turn 'ask' instances. The
+   * transport is a getter, read at each leg's start, so a settings change
+   * applies to the next turn without rebuilding the shared instance.
+   */
+  private protocolOptions(): ConstructorParameters<typeof AntigravityCascadeProtocol>[0] {
+    return {
+      cascadeClient: this.cascadeClient,
+      transport: () => this.transportSetting(),
+      serverVersion: () => this.server.runningOwnedIdeVersion()
     }
   }
 
@@ -882,7 +902,7 @@ export class AntigravitySession {
     const protocol =
       interactionMode === 'ask'
         ? new AntigravityCascadeProtocol({
-            cascadeClient: this.cascadeClient,
+            ...this.protocolOptions(),
             interactionHandler: this.buildInteractionHandler(entry, pendingCalls)
           })
         : this.cascadeProtocol
@@ -1179,6 +1199,9 @@ export class AntigravitySession {
         message: '',
         content: ev.content.trim().length === 0 ? '(model returned no text)' : ev.content
       })
+    } else if (ev.type === 'thinking') {
+      // Streamed reasoning (WS21-30), rendered the way Kiro's thought chunks are.
+      this.emit(entry, { type: 'agent:thinking', message: '', content: ev.content })
     } else if (ev.type === 'stall_nudge') {
       slog('stall-nudge', entry.conversationId, { idleMs: ev.idleMs, attempt: ev.attempt })
     } else if (ev.type === 'error') {

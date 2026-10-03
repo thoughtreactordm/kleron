@@ -85,7 +85,8 @@
         anyVis(
           'antigravity.overrideIdeVersion',
           'antigravity.turnTimeoutMs',
-          'antigravity.backgroundWaitMaxSeconds'
+          'antigravity.backgroundWaitMaxSeconds',
+          'antigravity.transport'
         )
       "
       class="mt-8"
@@ -136,6 +137,18 @@
             :step="60"
             class="w-40"
             @update:model-value="setAntigravityBackgroundWaitMaxSeconds($event)"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('antigravity.transport')"
+          :label="label('antigravity.transport')"
+          description="Auto follows a Gemini turn through the language server's push updates, so text appears as it's written and tool cards update at once, and falls back to polling if the stream is unavailable. Poll never subscribes. Applies from the next turn."
+        >
+          <USelect
+            v-model="antigravityTransport"
+            :items="ANTIGRAVITY_TRANSPORT_ITEMS"
+            value-key="value"
+            class="w-48"
           />
         </UFormField>
       </div>
@@ -325,6 +338,16 @@ function setAntigravityBackgroundWaitMaxSeconds(value: string | number): void {
   if (!Number.isFinite(n)) return
   settingsStore.set('antigravity.backgroundWaitMaxSeconds', Math.min(7200, Math.max(0, n)))
 }
+
+const ANTIGRAVITY_TRANSPORT_ITEMS: { label: string; value: 'auto' | 'poll'; icon: string }[] = [
+  { label: 'Auto (push, poll fallback)', value: 'auto', icon: 'i-lucide-radio' },
+  { label: 'Poll only', value: 'poll', icon: 'i-lucide-timer-reset' }
+]
+
+const antigravityTransport = computed({
+  get: () => settingsStore.get('antigravity.transport') as 'auto' | 'poll',
+  set: (v: 'auto' | 'poll') => settingsStore.set('antigravity.transport', v)
+})
 
 // ── Kiro ──────────────────────────────────────────────────────────────────────
 

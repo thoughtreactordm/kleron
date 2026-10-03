@@ -1,7 +1,7 @@
 ---
 taskId: 01M3YNZ3NC72DBM3RQ0MRXN416
 title: "cascade: end turns on the server's idle signal"
-status: backlog
+status: in-review
 priority: medium
 labels:
   - antigravity
@@ -37,3 +37,9 @@ The same stream carries `background_tasks_update`, with structured background-ta
 - Unit: a turn with a background `run_command` stays open while the server reports a running task, and ends when it reports fully idle.
 - Unit: an initial idle state before any progress doesn't end the turn.
 - Live: run a turn that launches a background task and a subagent; it ends exactly once, after both finish.
+
+## As built (2026-10-02)
+
+- On the push feed a leg ends when the server reports `CASCADE_RUN_STATUS_IDLE` with `fullyIdle: true` after a `RUNNING` frame, the leg consumed at least one step, and the cache holds nothing beyond the cursor. The idle snapshot that opens every subscription cannot end a turn (tested).
+- The step-shape rules stay primary: a final planner text still ends the leg while background work runs, and the session's park-and-resume path is unchanged. Idle is the additional terminator for shapes the step rules miss (tested with a planner step whose tool result never arrives).
+- Not done: `background_tasks_update` and `task_details` are not consumed, so WS21-7 and WS21-8 banner matching stays the main path. Revisit once a live turn with a background task and a subagent has been watched end to end on the stream.
