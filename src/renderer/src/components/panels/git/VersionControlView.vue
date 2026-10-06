@@ -145,7 +145,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import type { AlertProps } from '@nuxt/ui'
 import { useGitStore } from '@renderer/stores/git'
 import { copyToClipboard } from '@renderer/utils/clipboard'
@@ -165,7 +165,7 @@ const {
   errors,
   commitUrl,
   clearError,
-  refreshAll,
+  queueAllForReview,
   manualRefresh,
   loadGithubBase,
   handleFileClick,
@@ -218,17 +218,11 @@ const mergeBranches = computed(() =>
   [...gitStore.branches.local, ...gitStore.branches.remote].filter((b) => b !== gitStore.branch)
 )
 
-// --- Event subscription ---
-let unsubGitChanged: (() => void) | null = null
+// The window's git:changed handler refreshes the store; re-queue review diffs
+// when its file lists land rather than running a second refresh of our own.
+watch(() => gitStore.unstagedFiles, queueAllForReview)
 
 onMounted(() => {
-  unsubGitChanged = window.api.onGitChanged(() => {
-    refreshAll()
-  })
   loadGithubBase()
-})
-
-onUnmounted(() => {
-  unsubGitChanged?.()
 })
 </script>

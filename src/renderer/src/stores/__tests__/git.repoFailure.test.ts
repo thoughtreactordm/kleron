@@ -24,11 +24,16 @@ function stubGit(mock: ApiMock, status: () => GitStatusResult): void {
     gitStatusesForRoots: vi.fn(async (roots: string[]) =>
       Object.fromEntries(roots.map((r) => [r, []]))
     ),
-    gitFileStatus: vi.fn(async () => ({ staged: [], unstaged: [], untracked: [] })),
+    gitPanelStatus: vi.fn(async () => ({
+      staged: [],
+      unstaged: [],
+      untracked: [],
+      unpushed: 0,
+      hasUpstream: false,
+      ahead: 0,
+      behind: 0
+    })),
     gitLog: vi.fn(async () => []),
-    gitUnpushedCount: vi.fn(async () => 0),
-    gitHasUpstream: vi.fn(async () => false),
-    gitAheadBehind: vi.fn(async () => ({ ahead: 0, behind: 0 })),
     gitBranches: vi.fn(async () => ({ local: ['main'], remote: [] }))
   })
 }
@@ -49,7 +54,7 @@ describe('git store — repo git cannot read', () => {
 
     expect(git.repoFailure).toEqual(UNSAFE)
     expect(git.branch).toBeNull()
-    expect(mock.api.gitFileStatus).not.toHaveBeenCalled()
+    expect(mock.api.gitPanelStatus).not.toHaveBeenCalled()
     expect(mock.api.gitLog).not.toHaveBeenCalled()
     expect(mock.api.gitBranches).not.toHaveBeenCalled()
   })
@@ -66,7 +71,7 @@ describe('git store — repo git cannot read', () => {
 
     expect(git.repoFailure).toBeNull()
     expect(git.branch).toBe('master')
-    expect(mock.api.gitFileStatus).toHaveBeenCalledTimes(1)
+    expect(mock.api.gitPanelStatus).toHaveBeenCalledTimes(1)
   })
 
   it('waits quietly while main has no active repo yet', async () => {
@@ -78,13 +83,13 @@ describe('git store — repo git cannot read', () => {
     await git.refresh()
 
     expect(git.repoFailure).toBeNull()
-    expect(mock.api.gitFileStatus).not.toHaveBeenCalled()
+    expect(mock.api.gitPanelStatus).not.toHaveBeenCalled()
   })
 
   it('does not reject when a panel call fails transiently', async () => {
     stubGit(mock, () => ({ ok: true, branch: 'main', isDirty: false }))
     Object.assign(mock.api, {
-      gitFileStatus: vi.fn(async () => {
+      gitPanelStatus: vi.fn(async () => {
         throw new Error('index.lock exists')
       })
     })

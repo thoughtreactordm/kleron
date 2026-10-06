@@ -121,7 +121,6 @@ declare global {
       gitBranches: () => Promise<{ local: string[]; remote: string[] }>
       gitCreateBranch: (name: string, checkout?: boolean) => Promise<void>
       gitCheckoutBranch: (name: string) => Promise<void>
-      gitUnpushedCount: () => Promise<number>
       gitFileStatuses: () => Promise<{ filepath: string; status: string }[]>
       gitStatusesForRoots: (
         roots: string[]
@@ -129,18 +128,20 @@ declare global {
       gitBranchesForRoots: (
         roots: string[]
       ) => Promise<Record<string, { branch: string | null; dirty: boolean }>>
-      gitFileStatus: () => Promise<{
+      gitPanelStatus: () => Promise<{
         staged: Array<{ path: string; status: string }>
         unstaged: Array<{ path: string; status: string }>
         untracked: string[]
+        unpushed: number
+        hasUpstream: boolean
+        ahead: number
+        behind: number
       }>
       gitStagedDiff: () => Promise<string>
       gitDiffPatch: (
         ref: string,
         cwd?: string
       ) => Promise<Array<{ filePath: string; patch: string; additions: number; deletions: number }>>
-      gitHasUpstream(): Promise<boolean>
-      gitAheadBehind(): Promise<{ ahead: number; behind: number }>
       gitStash(): Promise<void>
       gitStashPop(): Promise<void>
       gitDiscardAll(): Promise<void>

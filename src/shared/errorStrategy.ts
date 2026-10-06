@@ -98,7 +98,7 @@ export function reportCritical(context: string, err: unknown): CriticalError {
  * flashing the UI. Usage:
  *
  * ```ts
- * const count = await window.api.gitUnpushedCount().catch(swallowTransient(0, 'git unpushed count'))
+ * const branches = await window.api.gitBranches().catch(swallowTransient({ local: [], remote: [] }, 'git branches'))
  * ```
  */
 export function swallowTransient<T>(fallback: T, context: string): (err: unknown) => T {

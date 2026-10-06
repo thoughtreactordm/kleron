@@ -387,20 +387,13 @@ export function registerGitHandlers(): void {
     await getGit().checkout(assertSafeRef(name))
   })
 
-  ipcMain.handle('git:unpushedCount', async () => {
-    try {
-      const g = getGit()
-      const status = await g.status()
-      const branch = status.current ?? 'HEAD'
-      const output = await g.raw(['rev-list', '--count', `origin/${branch}..${branch}`])
-      return parseInt(output.trim(), 10) || 0
-    } catch {
-      return 0
-    }
-  })
-
-  ipcMain.handle('git:fileStatus', async () => {
-    const status = await getGit().status()
+  // Everything the Git panel derives from `git status`, from ONE status run. This
+  // was four channels (file lists, unpushed count, upstream, ahead/behind), each
+  // running its own full status. In a large repo that cost four untracked-file
+  // walks per panel refresh.
+  ipcMain.handle('git:panelStatus', async () => {
+    const g = getGit()
+    const status = await g.status()
     const staged = status.files
       .filter((f) => f.index !== ' ' && f.index !== '?')
       .map((f) => ({ path: f.path, status: f.index }))
@@ -410,7 +403,25 @@ export function registerGitHandlers(): void {
     const untracked = status.files
       .filter((f) => f.index === '?' && f.working_dir === '?')
       .map((f) => f.path)
-    return { staged, unstaged, untracked }
+
+    let unpushed = 0
+    try {
+      const branch = status.current ?? 'HEAD'
+      const output = await g.raw(['rev-list', '--count', `origin/${branch}..${branch}`])
+      unpushed = parseInt(output.trim(), 10) || 0
+    } catch {
+      // No origin counterpart for this branch: nothing to push to, so 0.
+    }
+
+    return {
+      staged,
+      unstaged,
+      untracked,
+      unpushed,
+      hasUpstream: status.tracking !== null,
+      ahead: status.ahead,
+      behind: status.behind
+    }
   })
 
   ipcMain.handle('git:stagedDiff', async () => {
@@ -433,18 +444,6 @@ export function registerGitHandlers(): void {
         }))
     )
     return files.filter((f) => f.patch)
-  })
-
-  ipcMain.handle('git:hasUpstream', async () => {
-    const git = getGit()
-    const status = await git.status()
-    return status.tracking !== null
-  })
-
-  ipcMain.handle('git:aheadBehind', async () => {
-    const git = getGit()
-    const status = await git.status()
-    return { ahead: status.ahead, behind: status.behind }
   })
 
   ipcMain.handle('git:stash', async () => {

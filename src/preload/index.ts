@@ -224,7 +224,6 @@ const api = {
     ipcRenderer.invoke('git:createBranch', { name, checkout }) as Promise<void>,
   gitCheckoutBranch: (name: string) =>
     ipcRenderer.invoke('git:checkoutBranch', { name }) as Promise<void>,
-  gitUnpushedCount: () => ipcRenderer.invoke('git:unpushedCount') as Promise<number>,
   gitFileStatuses: () =>
     ipcRenderer.invoke('git:fileStatuses') as Promise<{ filepath: string; status: string }[]>,
   gitStatusesForRoots: (roots: string[]) =>
@@ -235,20 +234,21 @@ const api = {
     ipcRenderer.invoke('git:branchesForRoots', roots) as Promise<
       Record<string, { branch: string | null; dirty: boolean }>
     >,
-  gitFileStatus: () =>
-    ipcRenderer.invoke('git:fileStatus') as Promise<{
+  gitPanelStatus: () =>
+    ipcRenderer.invoke('git:panelStatus') as Promise<{
       staged: Array<{ path: string; status: string }>
       unstaged: Array<{ path: string; status: string }>
       untracked: string[]
+      unpushed: number
+      hasUpstream: boolean
+      ahead: number
+      behind: number
     }>,
   gitStagedDiff: () => ipcRenderer.invoke('git:stagedDiff') as Promise<string>,
   gitDiffPatch: (ref: string, cwd?: string) =>
     ipcRenderer.invoke('git:diffPatch', { ref, cwd }) as Promise<
       Array<{ filePath: string; patch: string; additions: number; deletions: number }>
     >,
-  gitHasUpstream: () => ipcRenderer.invoke('git:hasUpstream') as Promise<boolean>,
-  gitAheadBehind: () =>
-    ipcRenderer.invoke('git:aheadBehind') as Promise<{ ahead: number; behind: number }>,
   gitStash: () => ipcRenderer.invoke('git:stash') as Promise<void>,
   gitStashPop: () => ipcRenderer.invoke('git:stashPop') as Promise<void>,
   gitDiscardAll: () => ipcRenderer.invoke('git:discardAll') as Promise<void>,

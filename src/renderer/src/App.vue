@@ -273,7 +273,6 @@ watch(
 
 let unsubscribeProjectReopen: (() => void) | null = null
 let unsubscribeGitChanged: (() => void) | null = null
-let unsubscribeFsChanged: (() => void) | null = null
 let unsubscribeRemoteControlUrl: (() => void) | null = null
 let unsubscribePopoutClosed: (() => void) | null = null
 let unsubscribePopoutDockBack: (() => void) | null = null
@@ -296,8 +295,6 @@ async function handleRequestClose(): Promise<void> {
   }
   window.api.respondClose(proceed)
 }
-let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
-
 function handleBeforeUnload(): void {
   wellbeingStore.flushPersist()
 }
@@ -381,14 +378,9 @@ onMounted(async () => {
     const name = getProjectFolderName(path)
     store.openProject({ path, name }).then(() => router.push('/welcome'))
   })
-  unsubscribeGitChanged = window.api.onGitChanged(() => gitStore.refresh())
-  unsubscribeFsChanged = window.api.onFsChanged(() => {
-    if (fsGitRefreshTimer !== null) clearTimeout(fsGitRefreshTimer)
-    fsGitRefreshTimer = setTimeout(() => {
-      fsGitRefreshTimer = null
-      gitStore.refresh()
-    }, 500)
-  })
+  // No fs:changed subscription here: the main-process watcher already follows
+  // every working-tree change with a root-tagged git:changed.
+  unsubscribeGitChanged = window.api.onGitChanged((change) => gitStore.refresh(change))
   unsubscribeRemoteControlUrl = window.api.onRemoteControlUrl(({ id, url }) => {
     terminalStore.setRemoteControlUrl(id, url)
     rcModalUrl.value = url
@@ -500,8 +492,6 @@ onUnmounted(() => {
   wellbeingStore.dispose()
   unsubscribeProjectReopen?.()
   unsubscribeGitChanged?.()
-  unsubscribeFsChanged?.()
-  if (fsGitRefreshTimer !== null) clearTimeout(fsGitRefreshTimer)
   unsubscribeRemoteControlUrl?.()
   unsubscribePopoutClosed?.()
   unsubscribePopoutDockBack?.()
