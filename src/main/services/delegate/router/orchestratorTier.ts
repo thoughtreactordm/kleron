@@ -17,7 +17,7 @@ const KNOWN_ORCHESTRATORS: ReadonlyArray<[RegExp, Tier]> = [
 ]
 
 /**
- * The tier of a well-known model family by name (`claude-haiku-4.5` → cheap,
+ * The tier of a well-known model family by name (`claude-haiku-5.5` → cheap,
  * `gpt-5` → strong), else undefined. Accepts a bare model or `brand:model`.
  */
 export function knownModelTier(id: string): Tier | undefined {
