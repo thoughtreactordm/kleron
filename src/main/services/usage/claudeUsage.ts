@@ -11,6 +11,11 @@
 //     the file below, so the keychain miss always falls back to the file.
 //   • everywhere: `<CLAUDE_CONFIG_DIR | ~/.claude>/.credentials.json`.
 //
+// The CLI only refreshes its access token while it runs, so at boot (after a
+// sleep, say) the stored token is often expired while the login is fine. That
+// state is "not started", not "signed out": the next Claude turn rotates the
+// token and the activity refresh picks it up.
+//
 // Windows are percent-used with ISO reset times. Known ids get conventional
 // labels; unknown ids (Anthropic adds model-specific windows over time) are
 // still surfaced with a humanized label so nothing silently disappears.
@@ -53,14 +58,20 @@ export interface ClaudeCredentials {
   rateLimitTier?: string
   /** Unix ms when the access token expires, when the CLI recorded it. */
   expiresAt?: number
+  /** The CLI stored a refresh token, so an expired access token is recoverable. */
+  refreshable?: boolean
+  /** Unix ms when the refresh token itself expires, when the CLI recorded it. */
+  refreshTokenExpiresAt?: number
 }
 
 interface CredentialsFile {
   claudeAiOauth?: {
     accessToken?: string
+    refreshToken?: string
     subscriptionType?: string
     rateLimitTier?: string
     expiresAt?: number
+    refreshTokenExpiresAt?: number
   }
 }
 
@@ -92,8 +103,25 @@ function fromFileShape(parsed: CredentialsFile | null): ClaudeCredentials | null
     accessToken: oauth.accessToken,
     ...(oauth.subscriptionType && { subscriptionType: oauth.subscriptionType }),
     ...(oauth.rateLimitTier && { rateLimitTier: oauth.rateLimitTier }),
-    ...(typeof oauth.expiresAt === 'number' && { expiresAt: oauth.expiresAt })
+    ...(typeof oauth.expiresAt === 'number' && { expiresAt: oauth.expiresAt }),
+    ...(oauth.refreshToken && { refreshable: true }),
+    ...(typeof oauth.refreshTokenExpiresAt === 'number' && {
+      refreshTokenExpiresAt: oauth.refreshTokenExpiresAt
+    })
   }
+}
+
+/** Treat a token this close to expiry as expired, so clock skew can't turn it into a 401. */
+const TOKEN_EXPIRY_SKEW_MS = 60_000
+
+/**
+ * The access token has expired but the CLI can still refresh it: the user is
+ * signed in, the CLI just hasn't run since. False when either expiry is unknown.
+ */
+export function claudeTokenAwaitingRefresh(creds: ClaudeCredentials, now: number): boolean {
+  if (creds.expiresAt == null || creds.expiresAt > now + TOKEN_EXPIRY_SKEW_MS) return false
+  if (!creds.refreshable) return false
+  return creds.refreshTokenExpiresAt == null || creds.refreshTokenExpiresAt > now
 }
 
 export interface ClaudeCredentialReaders {
@@ -338,6 +366,16 @@ export function createClaudeUsageFetcher(options: ClaudeUsageFetcherOptions): Pr
       const creds = await readClaudeCredentials(ctx, options.readers)
       if (!creds) return claudeSignedOut(ctx)
       const planName = describeClaudePlan(creds)
+      // The usage endpoint would 401 on the stale token and read as a sign-out.
+      if (claudeTokenAwaitingRefresh(creds, ctx.now)) {
+        return makeUsageSnapshot('claude', {
+          updatedAt: ctx.now,
+          planName,
+          source: 'oauth-api',
+          notStarted: true,
+          error: 'Claude Code refreshes its login on the next turn; usage shows after that.'
+        })
+      }
       try {
         const raw = await fetchJson(ctx, CLAUDE_USAGE_URL, {
           method: 'GET',

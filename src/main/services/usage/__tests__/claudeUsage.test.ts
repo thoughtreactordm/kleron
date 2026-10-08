@@ -348,4 +348,54 @@ describe('createClaudeUsageFetcher', () => {
     expect(snap.error).toMatch(/claude auth login/)
     expect(snap.planName).toBe('Pro')
   })
+
+  describe('expired access token', () => {
+    const readersWith = (oauth: Record<string, unknown>): typeof readers => ({
+      readFile: async () =>
+        JSON.stringify({ claudeAiOauth: { accessToken: 'tok', subscriptionType: 'pro', ...oauth } }),
+      readKeychain: async () => ''
+    })
+
+    it('waits for the CLI to refresh instead of reporting a sign-out', async () => {
+      const fetch = vi.fn()
+      const fetcher = createClaudeUsageFetcher({
+        userAgent: async () => 'ua',
+        readers: readersWith({
+          expiresAt: NOW - 1000,
+          refreshToken: 'r',
+          refreshTokenExpiresAt: NOW + 86_400_000
+        })
+      })
+      const snap = await fetcher.fetch(ctx({ fetch }))
+      expect(fetch).not.toHaveBeenCalled()
+      expect(snap.signedOut).toBeUndefined()
+      expect(snap.notStarted).toBe(true)
+      expect(snap.planName).toBe('Pro')
+    })
+
+    it('still fetches while the token is valid', async () => {
+      const fetch = vi.fn(async () => new Response(JSON.stringify(LIVE_BODY), { status: 200 }))
+      const fetcher = createClaudeUsageFetcher({
+        userAgent: async () => 'ua',
+        readers: readersWith({ expiresAt: NOW + 3_600_000, refreshToken: 'r' })
+      })
+      const snap = await fetcher.fetch(ctx({ fetch: fetch as unknown as typeof globalThis.fetch }))
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(snap.available).toBe(true)
+    })
+
+    it('reports signed out once the refresh token has expired too', async () => {
+      const fetch = vi.fn(async () => new Response('{}', { status: 401 }))
+      const fetcher = createClaudeUsageFetcher({
+        userAgent: async () => 'ua',
+        readers: readersWith({
+          expiresAt: NOW - 1000,
+          refreshToken: 'r',
+          refreshTokenExpiresAt: NOW - 1000
+        })
+      })
+      const snap = await fetcher.fetch(ctx({ fetch: fetch as unknown as typeof globalThis.fetch }))
+      expect(snap.signedOut).toBe(true)
+    })
+  })
 })
