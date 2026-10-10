@@ -131,12 +131,13 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { ContextCard } from '@shared/contextCards'
 import type { ContextMenuItem } from '@nuxt/ui'
-import { dockviewApi } from '@renderer/stores/layout'
+import { dockviewApi, useLayoutStore } from '@renderer/stores/layout'
 import { PRESET_TIMERS, type DynamicTimerConfig } from '@shared/wellbeing'
 
 const wellbeingStore = useWellbeingStore()
 const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
+const layoutStore = useLayoutStore()
 
 const stats = computed(() => wellbeingStore.stats)
 
@@ -176,22 +177,10 @@ function isTimerPanelOpen(timerId: string): boolean {
   return api.panels.some((p) => p.id === `timer-${timerId}`)
 }
 
+// Routed through the layout store so a programmatic open always lands in the
+// main grid, never an edge rail — see resolvePosition in stores/layout.ts.
 function openTimerPanel(timerId: string, name: string): void {
-  const api = dockviewApi.value
-  if (!api) return
-  const panelId = `timer-${timerId}`
-  const existing = api.panels.find((p) => p.id === panelId)
-  if (existing) {
-    existing.focus()
-    return
-  }
-  api.addPanel({
-    id: panelId,
-    component: 'dynamicTimerPanel',
-    title: name,
-    tabComponent: 'panelTab',
-    params: { timerId }
-  })
+  layoutStore.openTimerPanel(timerId, name)
 }
 
 function pinStatsToChat(): void {

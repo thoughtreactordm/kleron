@@ -1,6 +1,6 @@
 import { useProseFiles } from './useProseFiles'
 import { useProseStore } from '@renderer/stores/prose'
-import { dockviewApi, resolvePosition } from '@renderer/stores/layout'
+import { useLayoutStore } from '@renderer/stores/layout'
 
 export function useProsePanel(): {
   openProse: (filePath: string) => Promise<void>
@@ -9,22 +9,12 @@ export function useProsePanel(): {
 } {
   const { openDoc } = useProseFiles()
   const proseStore = useProseStore()
+  const layoutStore = useLayoutStore()
 
+  // Routed through the layout store so a programmatic open always lands in the
+  // main grid, never an edge rail — see resolvePosition in stores/layout.ts.
   function ensureVisible(): void {
-    const api = dockviewApi.value
-    if (!api) return
-    const panel = api.getPanel('prose')
-    if (panel) {
-      panel.api.setActive()
-    } else {
-      api.addPanel({
-        id: 'prose',
-        component: 'prosePanel',
-        title: 'Prose',
-        tabComponent: 'panelTab',
-        position: resolvePosition(api, 'right')
-      })
-    }
+    layoutStore.ensurePanel('prose')
   }
 
   async function openProse(filePath: string): Promise<void> {
