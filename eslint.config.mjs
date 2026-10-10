@@ -54,5 +54,29 @@ export default defineConfig(
       ]
     }
   },
+  {
+    // Edge rails hold only what a preset seeds there plus what the user places
+    // there deliberately (a rail's own `+` picker, or a drag). Programmatic
+    // panel opens must go through the layout store instead, so they always
+    // land in the main grid — see the rule on resolvePosition in
+    // stores/layout.ts. These three files are the sanctioned direct callers.
+    files: ['src/renderer/**/*.{ts,vue}'],
+    ignores: [
+      'src/renderer/src/stores/layout.ts',
+      'src/renderer/src/components/layout/PanelHost.vue',
+      'src/renderer/src/composables/usePanelCatalog.ts'
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'CallExpression[callee.type="MemberExpression"][callee.property.name="addPanel"]',
+          message:
+            'Place panels through the layout store (ensurePanel / addInstancePanel / openWidgetPanel / resolvePosition). Programmatic opens must land in the main grid, never in an edge rail. See the rule on resolvePosition in stores/layout.ts.'
+        }
+      ]
+    }
+  },
   eslintConfigPrettier
 )
