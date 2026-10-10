@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DockviewApi } from 'dockview-core'
 import { setupHarness } from './_harness'
 import { PANEL_METADATA, type PanelMeta } from '@shared/panels'
+import { chatPanelId } from '@shared/panelId'
 import { useSettingsStore } from '../settings'
 import { useWidgetStore } from '../widgets'
-import { dockviewApi, useLayoutStore } from '../layout'
+import { dockviewApi, useLayoutStore, workspaceMode } from '../layout'
 
 // ---------------------------------------------------------------------------
 // 2026-10-09 edge-rail placement rule: an edge rail holds only what a preset
@@ -262,5 +263,60 @@ describe('edge-rail placement — programmatic opens stay in the main grid', () 
     expect(id).toBe('widget:w1')
     expect(adds).toHaveLength(1)
     expectLandsInGrid(api, grid, adds[0].position)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// mountConversationPanel's referenceId fallback, reached via
+// openConversationPanel: a referenceId naming a panel that sits in a rail is
+// not a valid split anchor, same rule as addInstancePanel's check above.
+// ---------------------------------------------------------------------------
+describe('openConversationPanel referenceId fallback', () => {
+  let layout: ReturnType<typeof useLayoutStore>
+
+  beforeEach(() => {
+    setupHarness()
+    vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
+    layout = useLayoutStore()
+    workspaceMode.value = 'chat'
+    dockviewApi.value = null
+  })
+
+  afterEach(() => {
+    workspaceMode.value = 'chat'
+  })
+
+  it('a chat opened beside a rail-resident chat lands in the main grid, not the rail', async () => {
+    const { api, rail, grid, adds } = makeFakeApi()
+    rail.panels.push(makePanel(chatPanelId('c0'), rail))
+    dockviewApi.value = api
+
+    await layout.openConversationPanel('c1', { referenceId: chatPanelId('c0') })
+
+    expect(adds).toHaveLength(1)
+    expect(adds[0].id).toBe(chatPanelId('c1'))
+    // chat:c0 living in the rail makes the rail chatZoneGroup's occupied
+    // zone, so this falls through to resolvePosition(api, 'center') — the
+    // same main-grid fallback used when there is no reference at all.
+    expect(adds[0].position).not.toEqual({
+      referencePanel: chatPanelId('c0'),
+      direction: 'right'
+    })
+    expect(adds[0].position).toEqual({ referenceGroup: grid, direction: 'right' })
+  })
+
+  it('control: a chat opened beside a grid-resident chat splits off that panel directly', async () => {
+    const { api, grid, adds } = makeFakeApi()
+    grid!.panels.push(makePanel(chatPanelId('c0'), grid!))
+    dockviewApi.value = api
+
+    await layout.openConversationPanel('c1', { referenceId: chatPanelId('c0') })
+
+    expect(adds).toHaveLength(1)
+    expect(adds[0].id).toBe(chatPanelId('c1'))
+    expect(adds[0].position).toEqual({
+      referencePanel: chatPanelId('c0'),
+      direction: 'right'
+    })
   })
 })
