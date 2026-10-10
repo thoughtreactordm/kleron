@@ -174,7 +174,7 @@ function makeGridApi(config: {
     getPanel: (id: string) => panels.find((p) => p.id === id),
     addGroup: () => {
       const group = {
-        api: { id: `g-opened-${opened.length}`, location: { type: 'grid' } },
+        api: { id: `g-opened-${opened.length}`, location: { type: 'grid' as const } },
         panels: []
       }
       groups.push(group)
