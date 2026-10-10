@@ -63,6 +63,7 @@ src/
 - **No Nuxt meta-framework runtime** — no Nuxt-specific APIs, SSR, or auto-imports that depend on the Nuxt server engine. `@nuxt/ui` is used purely as a Vue 3 component library.
 - **Renderer is a standard Vue 3 SPA** — Vue Router handles navigation. All features are panels; only `/welcome` survives as a route.
 - **Strict process isolation** — main (`src/main/`) and renderer (`src/renderer/`) communicate only via contextBridge/preload (`src/preload/`). Never import main modules in renderer or vice versa. Shared types live in `src/shared/`.
+- **Programmatic panel opens stay off the rails** — every programmatic open (file click, a Settings button, a palette command, an agent opening a doc) goes through the layout store's `resolvePosition` ladder, which only ever targets main-grid groups. Edge rails hold what a preset seeds there (Explorer, Agents, Git) plus whatever the user places there via a rail's `+` or a drag; direct `api.addPanel` outside the store, `PanelHost`, and the picker is lint-banned.
 - Keep components focused and composable. Prefer small, single-responsibility components.
 - Do not over-engineer. Only build what the current phase requires.
 
