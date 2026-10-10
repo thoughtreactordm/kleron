@@ -250,15 +250,17 @@ function directionForSlot(slot: PanelSlot): Direction {
  *   1. reuse a non-protected main-grid group already serving the slot (tab into it);
  *   2. otherwise split from the active group, when it is a main-grid group;
  *   3. otherwise split from the first main-grid group;
- *   4. with no main-grid group at all, add without a position (becomes root).
+ *   4. with no main-grid group at all, open one and tab into it.
  *
  * Steps 2–3 split *adjacent to* their reference group, so splitting from the
  * chat zone yields a neighbour beside it — it never re-enters the zone.
+ *
+ * Step 4 must never degrade to an unpositioned add: Dockview resolves a
+ * position-less `addPanel` against the active group, and when a rail is all
+ * that is on screen the rail *is* the active group (2026-10-10, alpha13: Editor
+ * Mode with an empty grid, a markdown click put Prose into the left rail).
  */
-export function resolvePosition(
-  api: DockviewApi,
-  slot: PanelSlot
-): AddPanelPositionOptions | undefined {
+export function resolvePosition(api: DockviewApi, slot: PanelSlot): AddPanelPositionOptions {
   const zone = chatZoneGroup(api)
 
   // 1. reuse a non-protected main-grid group already serving this slot
@@ -282,8 +284,10 @@ export function resolvePosition(
     return { referenceGroup: first, direction: directionForSlot(slot) }
   }
 
-  // 4. no main-grid group — add unpositioned; Dockview makes it the root
-  return undefined
+  // 4. no main-grid group — open one. `addGroup()` with no options always
+  // creates it at grid location [0], independent of the active group.
+  const opened = api.addGroup()
+  return { referenceGroup: opened, direction: 'within' }
 }
 
 const EDGE_POSITIONS: EdgeGroupPosition[] = ['top', 'bottom', 'left', 'right']

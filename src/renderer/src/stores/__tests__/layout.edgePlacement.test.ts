@@ -96,15 +96,22 @@ function makeFakeApi(opts?: { omit?: string; noGrid?: boolean }): {
         target = allPanels().find((p) => p.id === call.position!.referencePanel)?.group
       }
       if (!target) {
-        // Dockview makes an unpositioned add its own root group.
-        target = makeGroup(`root-${call.id}`, { type: 'grid' })
-        groups.push(target)
+        // Faithful to Dockview: an unpositioned add goes to the ACTIVE group,
+        // which in this fixture is the rail. (This is what put Prose into the
+        // rail on alpha13 when the main grid was empty.)
+        target = rail
       } else if (!groups.includes(target)) {
         groups.push(target)
       }
       const panel = makePanel(call.id, target)
       target.panels.push(panel)
       return panel
+    },
+    addGroup: () => {
+      // A bare addGroup() always lands in the main grid (location [0]).
+      const opened = makeGroup(`opened-${groups.length}`, { type: 'grid' })
+      groups.push(opened)
+      return opened
     },
     removePanel: (panel: FakePanel) => {
       panel.group.panels = panel.group.panels.filter((p) => p !== panel)
@@ -118,10 +125,11 @@ function makeFakeApi(opts?: { omit?: string; noGrid?: boolean }): {
 }
 
 /**
- * Assert that a recorded `addPanel` position lands in `grid` — whichever
+ * Assert that a recorded `addPanel` position lands in the main grid — whichever
  * shape won: tabbed/split directly off the grid group, split off a panel that
- * itself lives in the grid group, or unpositioned when there is no grid group
- * at all (becomes the new root).
+ * itself lives in the grid group, or tabbed into a grid group the ladder opened
+ * itself when none existed. An unpositioned add is always a failure: Dockview
+ * would send it to the active group, the rail.
  */
 function expectLandsInGrid(
   api: DockviewApi,
@@ -129,11 +137,16 @@ function expectLandsInGrid(
   position: RecordedAdd['position']
 ): void {
   if (position === undefined) {
-    expect(grid).toBeUndefined()
-    return
+    throw new Error('unpositioned add: Dockview sends it to the active group, the rail')
   }
   if (position.referenceGroup) {
-    expect(position.referenceGroup).toBe(grid)
+    if (grid) {
+      expect(position.referenceGroup).toBe(grid)
+    } else {
+      // No grid group existed: the ladder must have opened one.
+      expect(position.referenceGroup.api.location.type).toBe('grid')
+      expect(api.groups as unknown[]).toContain(position.referenceGroup)
+    }
   } else if (position.referencePanel) {
     expect(api.getPanel(position.referencePanel)?.group).toBe(grid)
   } else {
@@ -216,15 +229,25 @@ describe('edge-rail placement — programmatic opens stay in the main grid', () 
     expectLandsInGrid(api, grid, adds[0].position)
   })
 
-  it('a rail-only dock (no main-grid group) adds the panel unpositioned, becoming the root', () => {
-    const { api, adds } = makeFakeApi({ noGrid: true })
+  it('a rail-only dock opens a fresh main-grid group for the panel, never the active rail (alpha13 Prose regression)', () => {
+    // 2026-10-10 on alpha13: Editor Mode, every main-grid panel closed, a
+    // markdown click from the Explorer rail put Prose INTO the rail. The old
+    // step 4 returned no position and Dockview sent the add to the active
+    // group, which was the rail.
+    const { api, rail, adds } = makeFakeApi({ noGrid: true })
     dockviewApi.value = api
-    settings._data['panels.enabled.editor'] = true
+    allow(PANEL_METADATA.prose)
 
-    layout.ensurePanel('editor')
+    layout.ensurePanel('prose')
 
     expect(adds).toHaveLength(1)
-    expect(adds[0].position).toBeUndefined()
+    const position = adds[0].position
+    expect(position).toBeDefined()
+    expect(position?.referenceGroup).toBeDefined()
+    expect(position?.referenceGroup).not.toBe(rail)
+    expect(position?.referenceGroup?.api.location.type).toBe('grid')
+    expect(api.panels.find((p) => p.id === 'prose')?.group).not.toBe(rail)
+    expect(rail.panels.map((p) => p.id)).toEqual(['explorer', 'agents', 'git'])
   })
 
   it('openTimerPanel lands in the main grid, not the rail', () => {

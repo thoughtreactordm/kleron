@@ -154,7 +154,7 @@ describe('serializeLayout', () => {
 function makeGridApi(config: {
   groups: { location?: 'grid' | 'edge' | 'floating' | 'popout'; panelIds: string[] }[]
   activeIndex?: number
-}): { api: DockviewApi; groups: unknown[] } {
+}): { api: DockviewApi; groups: unknown[]; opened: unknown[] } {
   const groups = config.groups.map((g) => {
     const group = {
       api: { id: `g-${g.panelIds.join('-') || 'empty'}`, location: { type: g.location ?? 'grid' } },
@@ -164,13 +164,25 @@ function makeGridApi(config: {
     return group
   })
   const panels = groups.flatMap((g) => g.panels)
+  // Groups the ladder opened itself via `api.addGroup()` (step 4). Mirrors
+  // Dockview: a bare addGroup() always lands in the main grid.
+  const opened: (typeof groups)[number][] = []
   const api = {
     groups,
     panels,
     activeGroup: config.activeIndex != null ? groups[config.activeIndex] : undefined,
-    getPanel: (id: string) => panels.find((p) => p.id === id)
+    getPanel: (id: string) => panels.find((p) => p.id === id),
+    addGroup: () => {
+      const group = {
+        api: { id: `g-opened-${opened.length}`, location: { type: 'grid' } },
+        panels: []
+      }
+      groups.push(group)
+      opened.push(group)
+      return group
+    }
   } as unknown as DockviewApi
-  return { api, groups }
+  return { api, groups, opened }
 }
 
 describe('chatZoneGroup', () => {
@@ -243,9 +255,15 @@ describe('resolvePosition fallback ladder', () => {
     expect(resolvePosition(api, 'right')).toEqual({ referenceGroup: groups[1], direction: 'right' })
   })
 
-  it('4. adds unpositioned (root) when only edge groups exist', () => {
-    const { api } = makeGridApi({ groups: [{ location: 'edge', panelIds: ['explorer'] }] })
-    expect(resolvePosition(api, 'right')).toBeUndefined()
+  it('4. opens a main-grid group when only edge groups exist, never an unpositioned add', () => {
+    const { api, groups, opened } = makeGridApi({
+      groups: [{ location: 'edge', panelIds: ['explorer'] }],
+      activeIndex: 0
+    })
+    const position = resolvePosition(api, 'right')
+    expect(opened).toHaveLength(1)
+    expect(position).toEqual({ referenceGroup: opened[0], direction: 'within' })
+    expect(groups).toContain(opened[0])
   })
 
   it('maps left/bottom slots to their split directions', () => {
@@ -310,14 +328,24 @@ describe('resolvePosition', () => {
     })
   })
 
-  it('a rail-only dock returns undefined (root)', () => {
-    const { api } = makeGridApi({
+  it('a rail-only dock opens a fresh main-grid group instead of an unpositioned add', () => {
+    // Dockview resolves a position-less addPanel against the active group, and
+    // with only rails on screen the active group IS a rail (2026-10-10,
+    // alpha13: Editor Mode, empty grid, a markdown click put Prose into the
+    // rail). The ladder has to open the grid group itself.
+    const { api, groups, opened } = makeGridApi({
       groups: [
         { location: 'edge', panelIds: ['explorer'] },
         { location: 'edge', panelIds: ['agents', 'git'] }
-      ]
+      ],
+      activeIndex: 0
     })
-    expect(resolvePosition(api, 'right')).toBeUndefined()
+    const position = resolvePosition(api, 'right')
+    expect(opened).toHaveLength(1)
+    expect(position).toEqual({ referenceGroup: opened[0], direction: 'within' })
+    expect(opened[0]).not.toBe(groups[0])
+    expect(opened[0]).not.toBe(groups[1])
+    expect((opened[0] as { api: { location: { type: string } } }).api.location.type).toBe('grid')
   })
 
   it('in Chat Mode a grid group holding a chat panel is still skipped as the zone, even when it also serves the slot', () => {
