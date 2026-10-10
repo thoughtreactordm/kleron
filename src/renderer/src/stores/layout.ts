@@ -221,8 +221,9 @@ export function lockChatZone(api: DockviewApi): void {
   }
 }
 
-function isEdgeGroup(group: DockviewGroupPanel): boolean {
-  return group.api.location.type === 'edge'
+/** True for a group docked in the main grid — not an edge rail, a floating window, or a popout. */
+export function isMainGridGroup(group: DockviewGroupPanel): boolean {
+  return group.api.location.type === 'grid'
 }
 
 function directionForSlot(slot: PanelSlot): Direction {
@@ -232,13 +233,23 @@ function directionForSlot(slot: PanelSlot): Direction {
 /**
  * Translate a panel's defaultSlot into a concrete Dockview position.
  *
+ * Product rule (2026-10-09): an edge rail holds only what a preset seeds there
+ * (Explorer, Agents, Git) plus what the user places there deliberately — via
+ * that rail's own `+` picker (`usePanelCatalog.ts`'s explicit `referenceGroup`)
+ * or by dragging a tab in. Every programmatic open (a file click, a Settings
+ * button, a palette command, an agent opening a doc) goes through this function
+ * instead, and every step below considers only main-grid groups, so it can
+ * never land in a rail — nor in a floating window or a popout. The other
+ * sanctioned paths into a rail are preset edge seeding (`addEdgePlacement`) and
+ * `pinToEdge`.
+ *
  * The fallback ladder (spec §4) — the intended default, not a frozen algorithm;
  * what matters is that it terminates in a valid placement that never stacks into
  * the protected zone and never depends on a specific main-grid anchor:
  *
- *   1. reuse a non-protected group already serving the slot (tab into it);
- *   2. otherwise split from the active non-edge group;
- *   3. otherwise split from the first non-edge group;
+ *   1. reuse a non-protected main-grid group already serving the slot (tab into it);
+ *   2. otherwise split from the active group, when it is a main-grid group;
+ *   3. otherwise split from the first main-grid group;
  *   4. with no main-grid group at all, add without a position (becomes root).
  *
  * Steps 2–3 split *adjacent to* their reference group, so splitting from the
@@ -250,23 +261,23 @@ export function resolvePosition(
 ): AddPanelPositionOptions | undefined {
   const zone = chatZoneGroup(api)
 
-  // 1. reuse a non-protected group already serving this slot
+  // 1. reuse a non-protected main-grid group already serving this slot
   if (slot !== 'center') {
     for (const group of api.groups) {
-      if (group === zone) continue
+      if (group === zone || !isMainGridGroup(group)) continue
       const serves = group.panels.some((p) => PANEL_METADATA[panelKind(p.id)]?.defaultSlot === slot)
       if (serves) return { referenceGroup: group, direction: 'within' }
     }
   }
 
-  // 2. split from the active non-edge group
+  // 2. split from the active group, when it is a main-grid group
   const active = api.activeGroup
-  if (active && !isEdgeGroup(active)) {
+  if (active && isMainGridGroup(active)) {
     return { referenceGroup: active, direction: directionForSlot(slot) }
   }
 
-  // 3. split from the first non-edge group
-  const first = api.groups.find((g) => !isEdgeGroup(g))
+  // 3. split from the first main-grid group
+  const first = api.groups.find((g) => isMainGridGroup(g))
   if (first) {
     return { referenceGroup: first, direction: directionForSlot(slot) }
   }
@@ -1288,9 +1299,14 @@ export const useLayoutStore = defineStore('layout', () => {
       position = { referenceGroup: opts.referenceGroup, direction: opts.direction ?? 'right' }
     } else {
       const referenceId = opts?.referenceId ?? baseId
-      position = api.getPanel(referenceId)
-        ? { referencePanel: referenceId, direction: opts?.direction ?? 'right' }
-        : resolvePosition(api, meta.defaultSlot)
+      const reference = api.getPanel(referenceId)
+      // A reference panel sitting in an edge rail (or a floating/popped-out
+      // group) is not a valid split anchor for a programmatic open — fall back
+      // to the same main-grid ladder used when there is no reference at all.
+      position =
+        reference?.group && isMainGridGroup(reference.group)
+          ? { referencePanel: referenceId, direction: opts?.direction ?? 'right' }
+          : resolvePosition(api, meta.defaultSlot)
     }
 
     api.addPanel({
@@ -1388,15 +1404,19 @@ export const useLayoutStore = defineStore('layout', () => {
     }
 
     const meta = PANEL_METADATA.chat
+    const reference = opts?.referenceId ? api.getPanel(opts.referenceId) : undefined
     let position: Parameters<typeof api.addPanel>[0]['position']
     // Which branch placed the panel — carried on the `chat-zone` trace below.
     let placement: string
     if (opts?.referenceGroup) {
       position = { referenceGroup: opts.referenceGroup, direction: opts.direction ?? 'right' }
       placement = `referenceGroup ${opts.referenceGroup.api.id} ${opts.direction ?? 'right'}`
-    } else if (opts?.referenceId && api.getPanel(opts.referenceId)) {
-      position = { referencePanel: opts.referenceId, direction: opts.direction ?? 'right' }
-      placement = `referencePanel ${opts.referenceId} ${opts.direction ?? 'right'}`
+    } else if (reference?.group && isMainGridGroup(reference.group)) {
+      // A reference panel sitting in an edge rail (or a floating/popped-out
+      // group) is not a valid split anchor — fall through to the same
+      // main-grid branches used when there is no reference at all.
+      position = { referencePanel: reference.id, direction: opts?.direction ?? 'right' }
+      placement = `referencePanel ${reference.id} ${opts?.direction ?? 'right'}`
     } else if (workspaceMode.value === 'chat') {
       const zone = chatZoneGroup(api)
       if (zone && zone.panels.length > 0) {
@@ -1734,6 +1754,33 @@ export const useLayoutStore = defineStore('layout', () => {
         ...(cfg.minHeight ? { minimumHeight: cfg.minHeight } : {})
       })
     }
+    return id
+  }
+
+  /**
+   * Open (or focus, if already docked) a dynamic timer panel (WellbeingPanel's
+   * pop-to-panel button). Ids are `timer-<timerId>` with no corresponding
+   * `PANEL_METADATA` kind — nothing gates availability and `applyPanelConstraints`
+   * already no-ops for an id it has no metadata for.
+   */
+  function openTimerPanel(timerId: string, name: string): string {
+    const api = dockviewApi.value
+    if (!api) return ''
+    const id = `timer-${timerId}`
+    const existing = api.getPanel(id)
+    if (existing) {
+      existing.api.setActive()
+      return id
+    }
+    api.addPanel({
+      id,
+      component: 'dynamicTimerPanel',
+      title: name,
+      tabComponent: 'panelTab',
+      params: { timerId },
+      position: resolvePosition(api, 'right')
+    })
+    applyPanelConstraints(api, id)
     return id
   }
 
@@ -2129,6 +2176,7 @@ export const useLayoutStore = defineStore('layout', () => {
     multipleChatsAllowed,
     guardPanel,
     openWidgetPanel,
+    openTimerPanel,
     isPanelOpen,
     openPanelIds,
     launchConversation,
