@@ -1404,6 +1404,10 @@ export const useLayoutStore = defineStore('layout', () => {
     }
 
     const meta = PANEL_METADATA.chat
+    // A reference panel sitting in an edge rail (or a floating/popped-out
+    // group) is not a valid split anchor: the branch below only fires for a
+    // genuine main-grid reference, otherwise this falls through to the same
+    // main-grid branches used when there is no reference at all.
     const reference = opts?.referenceId ? api.getPanel(opts.referenceId) : undefined
     let position: Parameters<typeof api.addPanel>[0]['position']
     // Which branch placed the panel — carried on the `chat-zone` trace below.
@@ -1412,9 +1416,6 @@ export const useLayoutStore = defineStore('layout', () => {
       position = { referenceGroup: opts.referenceGroup, direction: opts.direction ?? 'right' }
       placement = `referenceGroup ${opts.referenceGroup.api.id} ${opts.direction ?? 'right'}`
     } else if (reference?.group && isMainGridGroup(reference.group)) {
-      // A reference panel sitting in an edge rail (or a floating/popped-out
-      // group) is not a valid split anchor — fall through to the same
-      // main-grid branches used when there is no reference at all.
       position = { referencePanel: reference.id, direction: opts?.direction ?? 'right' }
       placement = `referencePanel ${reference.id} ${opts?.direction ?? 'right'}`
     } else if (workspaceMode.value === 'chat') {
@@ -1760,8 +1761,9 @@ export const useLayoutStore = defineStore('layout', () => {
   /**
    * Open (or focus, if already docked) a dynamic timer panel (WellbeingPanel's
    * pop-to-panel button). Ids are `timer-<timerId>` with no corresponding
-   * `PANEL_METADATA` kind — nothing gates availability and `applyPanelConstraints`
-   * already no-ops for an id it has no metadata for.
+   * `PANEL_METADATA` kind, so nothing gates availability. `applyPanelConstraints`
+   * is still called for parity with every other panel-adding function here —
+   * it no-ops until a timer kind ever gets real metadata.
    */
   function openTimerPanel(timerId: string, name: string): string {
     const api = dockviewApi.value

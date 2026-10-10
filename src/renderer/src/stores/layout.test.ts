@@ -258,11 +258,11 @@ describe('resolvePosition fallback ladder', () => {
   })
 })
 
-// WS: 2026-10-09 edge-rail placement rule — a rail holds only what a preset
-// seeded there (Explorer, Agents, Git) plus what the user placed there via a
-// rail's own `+` or a drag. These exercise `resolvePosition` against the full
-// range of non-grid locations Dockview reports (edge, floating, popout), not
-// just edge, since a programmatic open must never land in any of them.
+// Product rule (2026-10-09): a rail holds only what a preset seeded there
+// (Explorer, Agents, Git) plus what the user placed there via a rail's own
+// `+` or a drag. These exercise `resolvePosition` against the full range of
+// non-grid locations Dockview reports (edge, floating, popout), not just
+// edge, since a programmatic open must never land in any of them.
 describe('resolvePosition', () => {
   beforeEach(() => {
     workspaceMode.value = 'chat'
