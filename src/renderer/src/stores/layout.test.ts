@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { DockviewApi, EdgeGroupPosition } from 'dockview-core'
 import {
   cleanupEmptyEdgeGroups,
@@ -152,7 +152,7 @@ describe('serializeLayout', () => {
 // A grid fake for the placement/role helpers, which read `groups`, `panels`,
 // `activeGroup`, and group locations rather than the edge-only surface above.
 function makeGridApi(config: {
-  groups: { location?: 'grid' | 'edge'; panelIds: string[] }[]
+  groups: { location?: 'grid' | 'edge' | 'floating' | 'popout'; panelIds: string[] }[]
   activeIndex?: number
 }): { api: DockviewApi; groups: unknown[] } {
   const groups = config.groups.map((g) => {
@@ -255,6 +255,80 @@ describe('resolvePosition fallback ladder', () => {
       referenceGroup: groups[0],
       direction: 'below'
     })
+  })
+})
+
+// WS: 2026-10-09 edge-rail placement rule — a rail holds only what a preset
+// seeded there (Explorer, Agents, Git) plus what the user placed there via a
+// rail's own `+` or a drag. These exercise `resolvePosition` against the full
+// range of non-grid locations Dockview reports (edge, floating, popout), not
+// just edge, since a programmatic open must never land in any of them.
+describe('resolvePosition', () => {
+  beforeEach(() => {
+    workspaceMode.value = 'chat'
+  })
+
+  afterEach(() => {
+    workspaceMode.value = 'chat'
+  })
+
+  it('a rail holding agents and git is never chosen for slot right even when it comes first in api.groups', () => {
+    // Before the fix, step 1 scanned every group including edge rails: Agents
+    // and Git both default to 'right', so the rail "served" the slot and a
+    // right-slot panel would tab into it instead of the main grid.
+    const { api, groups } = makeGridApi({
+      groups: [{ location: 'edge', panelIds: ['agents', 'git'] }, { panelIds: ['terminal'] }],
+      activeIndex: 1
+    })
+    expect(resolvePosition(api, 'right')).toEqual({ referenceGroup: groups[1], direction: 'right' })
+  })
+
+  it('an active rail is skipped and the first grid group is split instead', () => {
+    const { api, groups } = makeGridApi({
+      groups: [
+        { location: 'edge', panelIds: ['explorer', 'agents', 'git'] },
+        { panelIds: ['terminal'] }
+      ],
+      activeIndex: 0
+    })
+    expect(resolvePosition(api, 'right')).toEqual({ referenceGroup: groups[1], direction: 'right' })
+  })
+
+  it('a floating group and a popout group are never chosen, even when each serves the slot', () => {
+    // Before the fix, step 1 only excluded edge groups — a floating window or a
+    // popped-out panel "serving" the slot could still be tabbed into.
+    const { api, groups } = makeGridApi({
+      groups: [
+        { location: 'floating', panelIds: ['wiki'] },
+        { location: 'popout', panelIds: ['editor'] },
+        { panelIds: ['kanban'] }
+      ]
+    })
+    expect(resolvePosition(api, 'right')).toEqual({
+      referenceGroup: groups[2],
+      direction: 'within'
+    })
+  })
+
+  it('a rail-only dock returns undefined (root)', () => {
+    const { api } = makeGridApi({
+      groups: [
+        { location: 'edge', panelIds: ['explorer'] },
+        { location: 'edge', panelIds: ['agents', 'git'] }
+      ]
+    })
+    expect(resolvePosition(api, 'right')).toBeUndefined()
+  })
+
+  it('in Chat Mode a grid group holding a chat panel is still skipped as the zone, even when it also serves the slot', () => {
+    // The zone's own occupant never serves a non-center slot, but a foreign tab
+    // stacked into it hypothetically could — the explicit zone check in step 1
+    // has to hold independently of the new main-grid check.
+    const { api, groups } = makeGridApi({
+      groups: [{ panelIds: ['chat:a', 'kanban'] }, { panelIds: ['terminal'] }],
+      activeIndex: 1
+    })
+    expect(resolvePosition(api, 'right')).toEqual({ referenceGroup: groups[1], direction: 'right' })
   })
 })
 

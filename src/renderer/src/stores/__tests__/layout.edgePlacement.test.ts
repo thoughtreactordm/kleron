@@ -1,0 +1,266 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { DockviewApi } from 'dockview-core'
+import { setupHarness } from './_harness'
+import { PANEL_METADATA, type PanelMeta } from '@shared/panels'
+import { useSettingsStore } from '../settings'
+import { useWidgetStore } from '../widgets'
+import { dockviewApi, useLayoutStore } from '../layout'
+
+// ---------------------------------------------------------------------------
+// 2026-10-09 edge-rail placement rule: an edge rail holds only what a preset
+// seeded there (Explorer, Agents, Git) plus what the user placed there
+// deliberately — a rail's own `+` picker, or a drag. Every programmatic open
+// must land in the main grid instead. This fixture mirrors the bug report
+// exactly: an ACTIVE left rail seeded like a built-in preset, plus one
+// ordinary main-grid group.
+// ---------------------------------------------------------------------------
+
+interface FakeGroup {
+  api: {
+    id: string
+    location: { type: string; position?: string }
+    setConstraints: ReturnType<typeof vi.fn>
+  }
+  panels: FakePanel[]
+}
+
+interface FakePanel {
+  id: string
+  group: FakeGroup
+  api: { setActive: ReturnType<typeof vi.fn> }
+}
+
+interface RecordedAdd {
+  id: string
+  position: { referenceGroup?: FakeGroup; referencePanel?: string; direction?: string } | undefined
+}
+
+function makeGroup(id: string, location: { type: string; position?: string }): FakeGroup {
+  return { api: { id, location, setConstraints: vi.fn() }, panels: [] }
+}
+
+function makePanel(id: string, group: FakeGroup): FakePanel {
+  return { id, group, api: { setActive: vi.fn() } }
+}
+
+/**
+ * An active left rail seeded like a preset would (Explorer, Agents, Git) plus
+ * one main-grid group (Terminal) — the exact shape from the bug report. `omit`
+ * drops whichever of those four occupants collides with the kind under test
+ * and swaps in a neutral filler, so every kind in the catalog — including the
+ * rail's own three occupants and the grid's — exercises the same "not yet
+ * open" add path instead of the unrelated focus-if-open branch. `noGrid` drops
+ * the main-grid group entirely, for the root-fallback case.
+ */
+function makeFakeApi(opts?: { omit?: string; noGrid?: boolean }): {
+  api: DockviewApi
+  rail: FakeGroup
+  grid: FakeGroup | undefined
+  adds: RecordedAdd[]
+} {
+  const rail = makeGroup('rail', { type: 'edge', position: 'left' })
+  rail.panels = ['explorer', 'agents', 'git']
+    .filter((id) => id !== opts?.omit)
+    .map((id) => makePanel(id, rail))
+
+  const groups: FakeGroup[] = [rail]
+  let grid: FakeGroup | undefined
+  if (!opts?.noGrid) {
+    grid = makeGroup('grid', { type: 'grid' })
+    grid.panels = [opts?.omit === 'terminal' ? 'grid-filler' : 'terminal'].map((id) =>
+      makePanel(id, grid!)
+    )
+    groups.push(grid)
+  }
+
+  const adds: RecordedAdd[] = []
+  const allPanels = (): FakePanel[] => groups.flatMap((g) => g.panels)
+
+  const api = {
+    get groups() {
+      return groups
+    },
+    get panels() {
+      return allPanels()
+    },
+    activeGroup: rail,
+    getPanel: (id: string) => allPanels().find((p) => p.id === id),
+    addPanel: (call: {
+      id: string
+      position?: { referenceGroup?: FakeGroup; referencePanel?: string }
+    }) => {
+      adds.push({ id: call.id, position: call.position })
+      let target = call.position?.referenceGroup
+      if (!target && call.position?.referencePanel) {
+        target = allPanels().find((p) => p.id === call.position!.referencePanel)?.group
+      }
+      if (!target) {
+        // Dockview makes an unpositioned add its own root group.
+        target = makeGroup(`root-${call.id}`, { type: 'grid' })
+        groups.push(target)
+      } else if (!groups.includes(target)) {
+        groups.push(target)
+      }
+      const panel = makePanel(call.id, target)
+      target.panels.push(panel)
+      return panel
+    },
+    removePanel: (panel: FakePanel) => {
+      panel.group.panels = panel.group.panels.filter((p) => p !== panel)
+    },
+    getEdgeGroup: () => undefined,
+    removeEdgeGroup: vi.fn(),
+    toJSON: () => ({})
+  } as unknown as DockviewApi
+
+  return { api, rail, grid, adds }
+}
+
+/**
+ * Assert that a recorded `addPanel` position lands in `grid` — whichever
+ * shape won: tabbed/split directly off the grid group, split off a panel that
+ * itself lives in the grid group, or unpositioned when there is no grid group
+ * at all (becomes the new root).
+ */
+function expectLandsInGrid(
+  api: DockviewApi,
+  grid: FakeGroup | undefined,
+  position: RecordedAdd['position']
+): void {
+  if (position === undefined) {
+    expect(grid).toBeUndefined()
+    return
+  }
+  if (position.referenceGroup) {
+    expect(position.referenceGroup).toBe(grid)
+  } else if (position.referencePanel) {
+    expect(api.getPanel(position.referencePanel)?.group).toBe(grid)
+  } else {
+    throw new Error('recorded position has neither referenceGroup nor referencePanel')
+  }
+}
+
+const KINDS = Object.values(PANEL_METADATA).filter((m) => !m.internal && m.id !== 'chat')
+const MULTI_INSTANCE_KINDS = KINDS.filter((m) => m.multiInstance)
+
+describe('edge-rail placement — programmatic opens stay in the main grid', () => {
+  let layout: ReturnType<typeof useLayoutStore>
+  let settings: ReturnType<typeof useSettingsStore>
+
+  beforeEach(() => {
+    setupHarness()
+    vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
+    layout = useLayoutStore()
+    settings = useSettingsStore()
+    dockviewApi.value = null
+  })
+
+  /** Force the kind's feature flag on, regardless of the schema default. */
+  function allow(meta: PanelMeta): void {
+    // Every `featureKey` used by PANEL_METADATA is boolean-typed; the cast
+    // sidesteps the generic-key write TS can't resolve against the full
+    // (heterogeneous) SettingsSchema.
+    if (meta.featureKey)
+      (settings._data as unknown as Record<string, boolean>)[meta.featureKey] = true
+  }
+
+  it.each(KINDS.map((m) => m.id))('ensurePanel(%s) lands in the main grid, not the rail', (id) => {
+    const meta = PANEL_METADATA[id]
+    const { api, grid, adds } = makeFakeApi({ omit: id })
+    dockviewApi.value = api
+    allow(meta)
+
+    layout.ensurePanel(id)
+
+    expect(adds).toHaveLength(1)
+    expectLandsInGrid(api, grid, adds[0].position)
+  })
+
+  it.each(KINDS.map((m) => m.id))('togglePanel(%s) lands in the main grid, not the rail', (id) => {
+    const meta = PANEL_METADATA[id]
+    const { api, grid, adds } = makeFakeApi({ omit: id })
+    dockviewApi.value = api
+    allow(meta)
+
+    layout.togglePanel(id)
+
+    expect(adds).toHaveLength(1)
+    expectLandsInGrid(api, grid, adds[0].position)
+  })
+
+  it.each(MULTI_INSTANCE_KINDS.map((m) => m.id))(
+    'addInstancePanel(%s) lands in the main grid, not the rail',
+    (id) => {
+      const meta = PANEL_METADATA[id]
+      const { api, grid, adds } = makeFakeApi({ omit: id })
+      dockviewApi.value = api
+      allow(meta)
+
+      expect(layout.addInstancePanel(id)).not.toBe('')
+
+      expect(adds).toHaveLength(1)
+      expectLandsInGrid(api, grid, adds[0].position)
+    }
+  )
+
+  it('with the primary editor panel sitting in the rail, addInstancePanel("editor") still lands in the grid group', () => {
+    const { api, rail, grid, adds } = makeFakeApi()
+    rail.panels.push(makePanel('editor', rail))
+    dockviewApi.value = api
+    settings._data['panels.enabled.editor'] = true
+
+    expect(layout.addInstancePanel('editor')).not.toBe('')
+
+    expect(adds).toHaveLength(1)
+    expectLandsInGrid(api, grid, adds[0].position)
+  })
+
+  it('a rail-only dock (no main-grid group) adds the panel unpositioned, becoming the root', () => {
+    const { api, adds } = makeFakeApi({ noGrid: true })
+    dockviewApi.value = api
+    settings._data['panels.enabled.editor'] = true
+
+    layout.ensurePanel('editor')
+
+    expect(adds).toHaveLength(1)
+    expect(adds[0].position).toBeUndefined()
+  })
+
+  it('openTimerPanel lands in the main grid, not the rail', () => {
+    const { api, grid, adds } = makeFakeApi()
+    dockviewApi.value = api
+
+    const id = layout.openTimerPanel('t1', 'Focus')
+
+    expect(id).toBe('timer-t1')
+    expect(adds).toHaveLength(1)
+    expectLandsInGrid(api, grid, adds[0].position)
+  })
+
+  // Cheap to stub: `widgets` is a plain settable ref record, and a `panel`
+  // block with no explicit `surfaces` already opts into the panel surface.
+  it('openWidgetPanel lands in the main grid, not the rail', () => {
+    const { api, grid, adds } = makeFakeApi()
+    dockviewApi.value = api
+    useWidgetStore().widgets.w1 = {
+      manifest: {
+        id: 'w1',
+        name: 'Widget One',
+        author: 'test',
+        type: 'thin',
+        icon: 'i-lucide-blocks',
+        trigger: {},
+        panel: { title: 'Widget One' }
+      },
+      data: {},
+      status: 'active',
+      source: 'builtin'
+    }
+
+    const id = layout.openWidgetPanel('w1')
+
+    expect(id).toBe('widget:w1')
+    expect(adds).toHaveLength(1)
+    expectLandsInGrid(api, grid, adds[0].position)
+  })
+})
