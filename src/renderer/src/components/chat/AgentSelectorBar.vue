@@ -8,7 +8,7 @@
       :class="compact ? '' : 'flex-wrap'"
     >
       <UButton
-        v-if="!embedded"
+        v-if="!embedded && showHistory"
         :icon="chatStore.sidebarOpen ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'"
         variant="ghost"
         color="neutral"
@@ -86,6 +86,12 @@ const props = defineProps<{
    * permission mode) is scoped to that panel's thread.
    */
   conversationId?: string | null
+  /**
+   * True only for the chat-zone pane. That pane alone carries the history
+   * toggle (Lite mode has no other way to reach past chats); child chat panels
+   * show no toggle and open past chats from the Agents panel instead.
+   */
+  showHistory?: boolean
 }>()
 
 const emit = defineEmits<{

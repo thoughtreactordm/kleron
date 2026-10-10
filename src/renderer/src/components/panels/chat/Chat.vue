@@ -511,6 +511,7 @@
             <AgentSelectorBar
               :streaming="convIsStreaming"
               :conversation-id="composerKey"
+              :show-history="showSidebar"
               @agent-change="onAgentChange"
               @clear-chat="clearChatThread"
             />
