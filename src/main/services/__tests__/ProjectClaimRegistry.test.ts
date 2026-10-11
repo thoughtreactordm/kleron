@@ -58,6 +58,13 @@ describe('ProjectClaimRegistry', () => {
     expect(claimProject('/proj/c')).toBe(true)
   })
 
+  it('prunes a claim created before system boot even if PID is alive (machine restart recovery)', () => {
+    const preBootTime = new Date(Date.now() - (os.uptime() + 3600) * 1000).toISOString()
+    writeRegistry({ '/proj/reboot': { pid: LIVE_OTHER_PID, claimedAt: preBootTime } })
+    expect(isClaimedByOther('/proj/reboot')).toBe(false)
+    expect(claimProject('/proj/reboot')).toBe(true)
+  })
+
   it('release frees this process’s claim', () => {
     claimProject('/proj/a')
     releaseProject('/proj/a')

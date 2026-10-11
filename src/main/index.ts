@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, powerMonitor, shell } from 'electron'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -339,6 +339,11 @@ app.whenReady().then(() => {
     // On macOS it's common to re-create a window in the app when the
     // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+
+  // On OS shutdown / logoff, release project claims before Windows terminates the app
+  powerMonitor.on('shutdown', () => {
+    releaseAllForThisProcess()
   })
 })
 
