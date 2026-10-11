@@ -8,7 +8,7 @@
       :class="compact ? '' : 'flex-wrap'"
     >
       <UButton
-        v-if="!embedded && showHistory"
+        v-if="showHistory"
         :icon="chatStore.sidebarOpen ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'"
         variant="ghost"
         color="neutral"

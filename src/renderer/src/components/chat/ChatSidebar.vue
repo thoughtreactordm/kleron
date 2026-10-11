@@ -236,6 +236,7 @@ import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
@@ -251,6 +252,8 @@ const emit = defineEmits<{
 
 const chatStore = useChatStore()
 const layoutStore = useLayoutStore()
+// The welcome-screen chat has no panel layout to open a conversation into.
+const { embedded } = useChatEmbed()
 const agentRunsStore = useAgentRunsStore()
 const worktreesStore = useWorktreesStore()
 
@@ -324,8 +327,9 @@ function cancelEdit(): void {
 function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
   return [
     [
-      // One-chat mode has no second panel to open into (WS24-3).
-      ...(layoutStore.multipleChatsAllowed
+      // One-chat mode has no second panel to open into (WS24-3), and neither
+      // has the project-less welcome chat.
+      ...(!embedded && layoutStore.multipleChatsAllowed
         ? [
             {
               label: 'Open in new panel',

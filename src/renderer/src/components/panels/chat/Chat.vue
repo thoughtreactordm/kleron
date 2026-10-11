@@ -17,7 +17,7 @@
       leave-to-class="!w-0 opacity-0"
     >
       <div
-        v-if="chatStore.sidebarOpen && !embedded && showSidebar"
+        v-if="chatStore.sidebarOpen && showSidebar"
         class="shrink-0 overflow-hidden"
         :style="{ width: `${sidebarWidth}px`, minWidth: '180px', maxWidth: '360px' }"
       >
@@ -226,10 +226,7 @@
           :conversation-id="effectiveConvId"
           @action="onContextCardAction"
         />
-        <ChatUsageHUD
-          v-if="!embedded"
-          :conversation-id="effectiveConvId"
-        />
+        <ChatUsageHUD :conversation-id="effectiveConvId" />
         <!-- Session timed-out indicator -->
         <div
           v-if="currentSessionStatus === 'timed-out'"
