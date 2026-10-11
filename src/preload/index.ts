@@ -1,3 +1,4 @@
+import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shared/theme/noctalia'
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { previewApi } from './preview'
@@ -491,6 +492,18 @@ const api = {
   // Appearance IPC (WS-B-1)
   setTitleBarOverlay: (color: string, symbolColor?: string) =>
     ipcRenderer.invoke('window:setTitleBarOverlay', color, symbolColor) as Promise<void>,
+  noctaliaStatus: () => ipcRenderer.invoke('theme:noctaliaStatus') as Promise<NoctaliaStatus>,
+  noctaliaRetry: () => ipcRenderer.invoke('theme:noctaliaRetry') as Promise<NoctaliaStatus>,
+  noctaliaSetup: (version: NoctaliaVersion) =>
+    ipcRenderer.invoke('theme:noctaliaSetup', version) as Promise<NoctaliaSetupResult>,
+  onNoctaliaChanged: (callback: (status: NoctaliaStatus) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, status: NoctaliaStatus): void =>
+      callback(status)
+    ipcRenderer.on('theme:noctaliaChanged', handler)
+    return () => {
+      ipcRenderer.removeListener('theme:noctaliaChanged', handler)
+    }
+  },
   setNativeColorMode: (mode: 'system' | 'light' | 'dark') =>
     ipcRenderer.invoke('window:setNativeColorMode', mode) as Promise<void>,
 

@@ -107,6 +107,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Appearance
   'appearance.colorMode': 'dark',
   'theme.name': DEFAULT_THEME_ID,
+  'theme.colorSource': 'kleron',
   'theme.darkSurface': 'default',
   'theme.overrides': {},
   'appearance.terminalAnsiPalette': 'default',

@@ -15,6 +15,16 @@
       </UFormField>
 
       <UFormField
+        v-if="isLinux"
+        v-show="vis('theme.colorSource')"
+        :label="label('theme.colorSource')"
+        description="Sync colors with your desktop."
+      >
+        <NoctaliaControl />
+      </UFormField>
+
+      <UFormField
+        v-if="!syncingNoctalia"
         v-show="vis('theme.name')"
         :label="label('theme.name')"
         class="settings-row-stacked"
@@ -26,12 +36,17 @@
       <UFormField
         v-show="vis('theme.overrides')"
         :label="label('theme.overrides')"
-        description="Change any color, surface, text weight, font, radius or timing over the selected theme. Contrast is checked against WCAG 2.1 AA as you edit."
+        :description="
+          syncingNoctalia
+            ? 'Noctalia supplies colors; other overrides still apply.'
+            : 'Change any color, surface, text weight, font, radius or timing over the selected theme. Contrast is checked against WCAG 2.1 AA as you edit.'
+        "
       >
         <ThemeEditorControl v-model="themeOverrides" />
       </UFormField>
 
       <UFormField
+        v-if="!syncingNoctalia"
         v-show="vis('theme.darkSurface')"
         :label="label('theme.darkSurface')"
         :description="darkSurfaceDescription"
@@ -40,7 +55,7 @@
           v-model="darkSurface"
           :items="DARK_SURFACE_ITEMS"
           value-key="value"
-          :disabled="isLightAppearance"
+          :disabled="isLightAppearance || syncingNoctalia"
           class="w-48"
         />
       </UFormField>
@@ -70,6 +85,7 @@ import type { DarkSurface, ThemeOverrides } from '@shared/theme'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import NoctaliaControl from './theme/NoctaliaControl.vue'
 import ThemePicker from './theme/ThemePicker.vue'
 import ThemeEditorControl from './theme/ThemeEditorControl.vue'
 
@@ -80,6 +96,10 @@ const props = defineProps<{
 const { vis, label } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
+const isLinux = window.api.platform === 'linux'
+const syncingNoctalia = computed(
+  () => isLinux && settingsStore.get('theme.colorSource') === 'noctalia'
+)
 const isLightAppearance = computed(() => resolvedColorMode.value === 'light')
 
 const COLOR_MODE_ITEMS = [
@@ -100,9 +120,11 @@ const UI_SCALE_ITEMS = UI_SCALE_STEPS.map((value) => ({
 }))
 
 const darkSurfaceDescription = computed(() =>
-  isLightAppearance.value
-    ? 'A dark-mode refinement — it applies again when you switch to dark.'
-    : 'Dim deepens every background one step; OLED takes the window to true black while panels and popovers keep their depth.'
+  syncingNoctalia.value
+    ? 'Noctalia controls background colors while sync is enabled.'
+    : isLightAppearance.value
+      ? 'A dark-mode refinement — it applies again when you switch to dark.'
+      : 'Dim deepens every background one step; OLED takes the window to true black while panels and popovers keep their depth.'
 )
 
 const colorMode = computed({

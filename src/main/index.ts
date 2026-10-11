@@ -91,6 +91,7 @@ import {
   createTray
 } from './window/WindowManager'
 import { registerCloseGuard } from './window/closeGuard'
+import { installNoctaliaThemeSync, stopNoctaliaThemeSync } from './theme/noctalia'
 import { installWindowThemeSync } from './window/windowTheme'
 import { installAppZoomSync } from './window/appZoom'
 import { registerPopoutHandlers, closeAllPopoutWindows } from './window/PopoutWindowManager'
@@ -182,6 +183,7 @@ app.whenReady().then(() => {
   )
   settingsService.load()
   settingsService.watchFile()
+  installNoctaliaThemeSync()
   installWindowThemeSync()
   installAppZoomSync(() => getPreviewSessionManager().reapplyBounds())
   registerSettingsHandlers(() => getMainWindow())
@@ -357,6 +359,7 @@ app.on('before-quit', () => {
   wikiWatcher.stop()
   proseConfigService.stop()
   loopWatcher.stop()
+  stopNoctaliaThemeSync()
   settingsService.stopWatching()
   languageServerManager.shutdownAll()
   kleronMcpService.stopAll().catch(() => {})

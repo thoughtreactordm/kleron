@@ -818,6 +818,7 @@ export const useLayoutStore = defineStore('layout', () => {
 
   /** Palette/menu filter: hides commands for turned-off panels, Editor Mode and chat bounds. */
   function isCommandOffered(commandId: string): boolean {
+    if (commandId === 'settings:open-noctalia') return window.api.platform === 'linux'
     if (commandId === 'layout:toggle-mode') return editorModeAllowed.value
     const gate = COMMAND_SETTING_GATES[commandId]
     if (gate) return useSettingsStore().get(gate) !== false

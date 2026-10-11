@@ -168,6 +168,7 @@ The audit on 2026-09-29 walked all 232 keys in `metadata.ts` and all 18 panels. 
 
 | Key or surface | Tier | Why |
 |---|---|---|
+| `theme.colorSource` | ungated, every mode | Optional Linux appearance preference, off by default; desktop palette sync does not add workflow complexity. |
 | `agents.mcp.enabled` | min lite | MCP carries the kanban, wiki and `ask_user` tools, and it is how the WS24-4 gate reaches agents at all. Lite needs it. |
 | `agents.planFlow.enabled` | min lite | Lite keeps Plan permission (D9), and plan cards are how a plan reaches the user. |
 | `agents.delegator.enabled` | min advanced | Off by default, so no mode changes it. The tier marks it as an orchestration extra, next to Ouro. |

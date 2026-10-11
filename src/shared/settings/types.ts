@@ -258,6 +258,8 @@ export interface SettingsSchema {
   'appearance.colorMode': ColorModePreference
   /** Built-in theme id (see `BUILT_IN_THEMES`). An unknown id shows the default and is kept. */
   'theme.name': string
+  /** Optional Linux desktop palette; saved Kleron colors remain untouched. */
+  'theme.colorSource': 'kleron' | 'noctalia'
   /** How deep dark surfaces sit — default, dim (one step deeper) or OLED true black. Dark only. */
   'theme.darkSurface': DarkSurface
   /** User token overrides over the selected theme, keyed by token id (see `PUBLIC_TOKENS`). */

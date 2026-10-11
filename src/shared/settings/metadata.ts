@@ -602,6 +602,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['system', 'light', 'dark']
   },
   {
+    key: 'theme.colorSource',
+    label: 'Color Source',
+    valueType: 'string',
+    default: 'kleron',
+    description: 'Use Kleron colors or sync the Noctalia desktop palette on Linux.',
+    group: 'appearance',
+    enum: ['kleron', 'noctalia'],
+    tier: 'ungated' // appearance preference available in every experience mode
+  },
+  {
     key: 'theme.name',
     label: 'Theme',
     valueType: 'string',

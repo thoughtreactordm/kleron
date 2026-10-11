@@ -1,3 +1,4 @@
+import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shared/theme/noctalia'
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
 import type { TerminalShellInfo } from '../shared/terminalShell'
@@ -268,6 +269,10 @@ declare global {
       mcpLibraryList: () => Promise<import('../shared/mcpRegistry').McpLibraryResult>
       // Appearance IPC (WS-B-1)
       setTitleBarOverlay: (color: string, symbolColor?: string) => Promise<void>
+      noctaliaStatus: () => Promise<NoctaliaStatus>
+      noctaliaRetry: () => Promise<NoctaliaStatus>
+      noctaliaSetup: (version: NoctaliaVersion) => Promise<NoctaliaSetupResult>
+      onNoctaliaChanged: (callback: (status: NoctaliaStatus) => void) => () => void
       setNativeColorMode: (mode: 'system' | 'light' | 'dark') => Promise<void>
       // File listing for command palette (CMND-02)
       fsListAllFiles: (rootDir: string) => Promise<string[]>

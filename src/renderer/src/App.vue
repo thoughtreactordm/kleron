@@ -100,7 +100,7 @@ import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync, resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
-import { usePanelCommands } from '@renderer/composables/usePanelCommands'
+import { usePanelCommands, openSettingsAt } from '@renderer/composables/usePanelCommands'
 import { useContextCommands } from '@renderer/composables/useContextCommands'
 import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
 import { useAgentCommands } from '@renderer/composables/useAgentCommands'
@@ -1054,6 +1054,11 @@ defineShortcuts(
     const toggleMode = resolve('layout.toggleMode')
     if (toggleMode && layoutStore.editorModeAllowed)
       map[toggleMode] = () => void layoutStore.toggleWorkspaceMode()
+
+    const noctaliaSettings = resolve('appearance.noctaliaSettings')
+    if (noctaliaSettings && window.api.platform === 'linux') {
+      map[noctaliaSettings] = () => openSettingsAt({ section: 'appearance', query: 'color source' })
+    }
 
     const toggleColorMode = resolve('appearance.toggleColorMode')
     if (toggleColorMode) {

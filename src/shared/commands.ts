@@ -1056,6 +1056,12 @@ const DARK_SURFACE_LABELS: Record<DarkSurface, string> = {
 
 const APPEARANCE_SEEDS: CommandSeed[] = [
   {
+    id: 'settings:open-noctalia',
+    label: 'Settings: Noctalia Theme Sync',
+    category: 'General',
+    icon: 'i-lucide-palette'
+  },
+  {
     id: 'appearance:light',
     label: 'Appearance: Light Mode',
     category: 'General',
@@ -1213,6 +1219,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'go:references': 'editor.findReferences',
   'settings:open-mcp': 'settings.openMcp',
   'appearance:toggle': 'appearance.toggleColorMode',
+  'settings:open-noctalia': 'appearance.noctaliaSettings',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
   'kanban:fire-todo': 'kanban.fireTodo',
