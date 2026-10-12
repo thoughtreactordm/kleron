@@ -6,10 +6,11 @@ priority: low
 labels:
   - chat
   - ux
-effort: small
+workstream: WS10
+workstreamId: WS10-15
 order: 131
 created: '2026-09-28T15:00:00.000Z'
-updated: '2026-09-28T15:00:00.000Z'
+updated: '2026-10-12T13:10:54.801Z'
 ---
 **Kleron silently reinstates a cancelled prompt into the composer after Stop — the text just reappears with no explanation.**
 

@@ -7,10 +7,11 @@ labels:
   - chat
   - git
   - ux
-effort: large
+workstream: WS10
+workstreamId: WS10-17
 order: 132
 created: '2026-09-28T15:00:00.000Z'
-updated: '2026-09-28T15:00:00.000Z'
+updated: '2026-10-12T13:11:14.244Z'
 ---
 **There is no way to roll a conversation back to an earlier prompt, or revert the workspace to the git state it was in at that point — unlike Claude Code CLI's native `/rewind`.**
 
@@ -46,4 +47,3 @@ The git-checkout path planned on this card remains for Claude and other CLI bran
 For Gemini, workspace restore can use the server RPC instead of git checkout.
 Kleron still needs to handle its own chat DB message truncation and reset the session's trajectory cursor (`trajectoryCursor` in `session.ts`) to match the cut.
 Probe: `__live__/schemaRpcs.live.ts`, case E7b (`npm run probe:cascade`); results land in `docs/plans/cascade-probe-results/schema-rpcs-E7b-*.json`.
-
