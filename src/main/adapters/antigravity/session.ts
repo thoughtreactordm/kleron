@@ -35,7 +35,7 @@ import type {
   PermissionDecision,
   StreamSessionStartOpts
 } from '../../services/ClaudeStreamSession'
-import type { StreamEvent, BackgroundTask } from '../../../shared/streamEvents'
+import { clipToolResult, type StreamEvent, type BackgroundTask } from '../../../shared/streamEvents'
 import { AntigravityServerManager } from './AntigravityServerManager'
 import { AntigravityCascadeClient, type CascadeInteractionMode } from './AntigravityCascadeClient'
 import {
@@ -1175,7 +1175,7 @@ export class AntigravitySession {
       this.emit(entry, {
         type: 'agent:tool-result',
         callId: ev.id,
-        content: ev.result.slice(0, 2000),
+        ...clipToolResult(ev.result),
         isError: false,
         message: ev.description ?? 'Tool result'
       })
@@ -1188,7 +1188,7 @@ export class AntigravitySession {
       this.emit(entry, {
         type: 'agent:tool-result',
         callId: ev.id,
-        content: ev.error,
+        ...clipToolResult(ev.error),
         isError: true,
         message: ev.description ?? 'Tool error'
       })

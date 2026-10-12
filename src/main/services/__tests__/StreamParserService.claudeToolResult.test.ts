@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { StreamEvent, TransportMode } from '../../../shared/streamEvents'
+import {
+  TOOL_RESULT_MAX_CHARS,
+  type StreamEvent,
+  type TransportMode
+} from '../../../shared/streamEvents'
 
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 
@@ -85,7 +89,7 @@ describe('Claude parent-level tool_result', () => {
     expect(results[0].isError).toBe(true)
   })
 
-  it('caps content at 500 chars so a large tool output cannot flood the transcript', () => {
+  it('caps content at TOOL_RESULT_MAX_CHARS and flags the cut', () => {
     const frame = {
       type: 'user',
       parent_tool_use_id: null,
@@ -95,14 +99,15 @@ describe('Claude parent-level tool_result', () => {
           {
             tool_use_id: 'toolu_big',
             type: 'tool_result',
-            content: [{ type: 'text', text: 'x'.repeat(5000) }]
+            content: [{ type: 'text', text: 'x'.repeat(TOOL_RESULT_MAX_CHARS + 1000) }]
           }
         ]
       }
     }
     const results = run([frame]).filter((e) => e.type === 'agent:tool-result')
 
-    expect(results[0].content).toHaveLength(500)
+    expect(results[0].content).toHaveLength(TOOL_RESULT_MAX_CHARS)
+    expect(results[0].truncated).toBe(true)
   })
 
   it('emits nothing for an echoed user prompt carrying no tool_result block', () => {

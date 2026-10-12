@@ -29,14 +29,15 @@ import type {
   ToolCallLocation,
   ToolCallUpdate
 } from '@agentclientprotocol/sdk'
-import type { AgentConfigOption, StreamEvent } from '../../../shared/streamEvents'
+import {
+  clipToolResult,
+  type AgentConfigOption,
+  type StreamEvent
+} from '../../../shared/streamEvents'
 import { kiroMeta, type KiroInfoMeta, type KiroToolMeta } from './types'
 
 export type KiroUpdate = SessionNotification['update']
 export type KiroEvent = Omit<StreamEvent, 'agentId' | 'timestamp'>
-
-/** Tool result text kept per event, like Antigravity's results. */
-export const KIRO_RESULT_MAX_CHARS = 2000
 
 export interface KiroToolCall {
   callId: string
@@ -306,16 +307,14 @@ function toolResultEvent(call: KiroToolCall): KiroEvent {
   const exitCode = typeof output.exitCode === 'number' ? output.exitCode : undefined
   const isError = call.status === 'failed' || (exitCode !== undefined && exitCode !== 0)
   const text = resultText(call, output) || (call.status === 'failed' ? 'Tool call failed.' : '')
-  const content =
-    text.length > KIRO_RESULT_MAX_CHARS
-      ? `${text.slice(0, KIRO_RESULT_MAX_CHARS)}\n… (output truncated)`
-      : text
+  const clipped = clipToolResult(text)
   return {
     type: 'agent:tool-result',
-    message: `Result: ${clip(content, 100)}`,
+    message: `Result: ${clip(clipped.content, 100)}`,
     callId: call.callId,
-    content,
-    isError
+    ...clipped,
+    isError,
+    ...(exitCode !== undefined && { exitCode })
   }
 }
 

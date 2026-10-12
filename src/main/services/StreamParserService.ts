@@ -14,6 +14,7 @@ import type {
   SubagentStep,
   UsageSource
 } from '../../shared/streamEvents'
+import { clipToolResult } from '../../shared/streamEvents'
 
 const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 const SHELL_CMD_TOOLS = new Set(['Bash'])
@@ -1006,7 +1007,7 @@ export class AgentParser {
             `Result: ${content.slice(0, 100)}${content.length > 100 ? '\u2026' : ''}`,
             {
               callId: obj.tool_use_id as string,
-              content: content.slice(0, 500),
+              ...clipToolResult(content),
               isError
             }
           )
@@ -1297,7 +1298,7 @@ export class AgentParser {
             this.makeEvent(
               'agent:tool-result',
               `Result: ${content.slice(0, 100)}${content.length > 100 ? '…' : ''}`,
-              { callId, content: content.slice(0, 500), isError: false }
+              { callId, ...clipToolResult(content), isError: false }
             )
           ]
         }
@@ -1376,7 +1377,7 @@ export class AgentParser {
             this.makeEvent(
               'agent:tool-result',
               `Result: ${text.slice(0, 100)}${text.length > 100 ? '…' : ''}`,
-              { callId: b.tool_use_id, content: text.slice(0, 500), isError }
+              { callId: b.tool_use_id, ...clipToolResult(text), isError }
             )
           )
         }

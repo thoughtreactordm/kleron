@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   createKiroEventState,
   displayPath,
-  KIRO_RESULT_MAX_CHARS,
   normalizeKiroUpdate,
   settleKiroTurn,
   type KiroEvent,
@@ -10,6 +9,7 @@ import {
   type KiroUpdate
 } from '../events'
 import { kiroMeta, type KiroUpdateMeta } from '../types'
+import { TOOL_RESULT_MAX_CHARS } from '../../../../shared/streamEvents'
 import { fixtureNames, loadFixture, wireMessages } from './fixtures'
 
 const TRANSCRIPT = new Set([
@@ -249,14 +249,15 @@ describe('normalizeKiroUpdate', () => {
         sessionUpdate: 'tool_call_update',
         toolCallId: 's',
         status: 'completed',
-        rawOutput: { output: 'x'.repeat(KIRO_RESULT_MAX_CHARS + 500), exitCode: 2 }
+        rawOutput: { output: 'x'.repeat(TOOL_RESULT_MAX_CHARS + 500), exitCode: 2 }
       }),
       state,
       ctx
     )
     expect(result.isError).toBe(true)
-    expect(result.content).toHaveLength(KIRO_RESULT_MAX_CHARS + '\n… (output truncated)'.length)
-    expect(result.content?.endsWith('… (output truncated)')).toBe(true)
+    expect(result.content).toHaveLength(TOOL_RESULT_MAX_CHARS)
+    expect(result.truncated).toBe(true)
+    expect(result.exitCode).toBe(2)
   })
 
   it('reports context use and completed turns as kiro usage', () => {

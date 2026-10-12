@@ -1,10 +1,12 @@
 <template>
   <div
     ref="rootRef"
-    class="tool-card"
+    class="chat-card"
+    :class="{ 'tool-card--error': result?.isError }"
+    :style="{ '--tool-hue': hue }"
   >
     <div
-      class="tool-card-header"
+      class="chat-card-header tool-card-header"
       :class="{ 'tool-card-header--clickable': hasBody }"
       :role="hasBody ? 'button' : undefined"
       :tabindex="hasBody ? 0 : undefined"
@@ -12,11 +14,19 @@
       @keydown.enter.prevent="toggleExpanded"
       @keydown.space.prevent="toggleExpanded"
     >
-      <div class="flex items-center gap-2 min-w-0">
-        <UIcon
-          :name="toolIcon(toolUse.toolName)"
-          class="size-3.5 shrink-0 text-secondary"
-        />
+      <!-- Baseline row so the summary and the smaller mono detail share a text
+           line; the chip and badges centre themselves. -->
+      <div class="flex flex-1 items-baseline gap-2 min-w-0">
+        <span
+          class="chat-card-chip inline-flex size-5 shrink-0 items-center justify-center self-center rounded-sm"
+          aria-hidden="true"
+        >
+          <UIcon
+            :name="toolIcon(toolUse.toolName)"
+            class="size-3.5 text-(--tool-hue)"
+            :class="{ 'motion-safe:animate-pulse': running }"
+          />
+        </span>
         <span
           class="text-sm text-muted truncate"
           :class="{
@@ -32,15 +42,42 @@
           size="sm"
           variant="subtle"
           color="neutral"
-          class="ml-0.5 shrink-0 font-mono"
+          class="ml-0.5 shrink-0 self-center font-mono"
         />
+        <!-- Result facts sit right-justified; takes no room once the row overflows. -->
+        <span
+          class="-ms-2 flex-1"
+          aria-hidden="true"
+        />
+        <template
+          v-for="(fact, i) in facts"
+          :key="i"
+        >
+          <UBadge
+            v-if="fact.kind === 'badge'"
+            :label="fact.label || undefined"
+            :icon="fact.icon"
+            :color="fact.color ?? 'neutral'"
+            size="sm"
+            variant="subtle"
+            class="shrink-0 self-center font-mono"
+          />
+          <!-- Trailing detail (last output line, card title) gives way first. -->
+          <span
+            v-else
+            class="min-w-0 shrink-[4] truncate font-mono text-xs text-dimmed"
+            :title="fact.title"
+          >
+            {{ fact.label }}
+          </span>
+        </template>
         <UBadge
-          v-if="result?.isError"
+          v-if="result?.isError && !facts.some((f) => f.color === 'error')"
           label="Error"
           size="sm"
           variant="subtle"
           color="error"
-          class="shrink-0"
+          class="shrink-0 self-center"
         />
       </div>
       <div class="flex items-center gap-1 shrink-0">
@@ -55,8 +92,9 @@
           />
           Open card
         </button>
+        <!-- The doc widget carries its own Open. -->
         <button
-          v-if="docRef"
+          v-if="docRef && widget?.kind !== 'doc'"
           class="inline-flex items-center gap-1 text-xs text-secondary hover:text-secondary/80 transition-colors px-1"
           @click.stop="openDoc(docRef)"
         >
@@ -72,7 +110,17 @@
           class="size-3 shrink-0 text-muted opacity-50"
         />
         <UButton
-          v-if="hasBody"
+          v-if="hasBody && widget"
+          label="Raw"
+          icon="i-lucide-braces"
+          size="xs"
+          :variant="expanded ? 'soft' : 'ghost'"
+          color="neutral"
+          :aria-pressed="expanded"
+          @click.stop="toggleExpanded"
+        />
+        <UButton
+          v-else-if="hasBody"
           :icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
           size="xs"
           variant="ghost"
@@ -80,6 +128,14 @@
           @click.stop="toggleExpanded"
         />
       </div>
+    </div>
+
+    <!-- Rich result: stays visible when collapsed; the body is then the raw result. -->
+    <div
+      v-if="widget"
+      class="border-t border-muted p-1.5"
+    >
+      <KleronToolWidget :spec="widget" />
     </div>
 
     <div
@@ -115,9 +171,17 @@
           >
             <UIcon :name="result.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'" />
           </span>
-          <span class="tool-card-section-text">{{ result.isError ? 'Error' : 'Result' }}</span>
+          <span class="tool-card-section-text">{{
+            result.isError ? 'Error' : widget ? 'Raw' : 'Result'
+          }}</span>
         </div>
-        <pre class="tool-card-pre">{{ result.content }}</pre>
+        <ToolResultBody :blocks="resultBlocks" />
+        <p
+          v-if="result.truncated"
+          class="mt-1.5 text-xs text-dimmed"
+        >
+          Clipped at {{ TOOL_RESULT_MAX_CHARS.toLocaleString() }} characters
+        </p>
       </div>
     </div>
   </div>
@@ -134,7 +198,13 @@ import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatToolAutoExpandMode } from '@shared/settings/schema'
-import { toolIcon, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
+import { toolIcon, toolHue, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
+import { toolFacts } from '@renderer/utils/toolFacts'
+import { parseToolResult } from '@renderer/utils/toolResultBlocks'
+import { resolveKleronWidget } from '@renderer/utils/kleronToolWidget'
+import { TOOL_RESULT_MAX_CHARS } from '@shared/streamEvents'
+import ToolResultBody from './ToolResultBody.vue'
+import KleronToolWidget from './kleron/KleronToolWidget.vue'
 
 type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }> & { count?: number }
 type ToolResultPart = Extract<ChatMessagePart, { type: 'tool-result' }>
@@ -162,6 +232,40 @@ const autoExpandMode = computed(
 )
 
 const thinking = computed(() => props.thinking ?? [])
+
+/** Category hue; an error result overrides it so failures read at a glance. */
+const hue = computed(() =>
+  props.result?.isError ? 'var(--ui-error)' : toolHue(props.toolUse.toolName)
+)
+/** Text facts lead and badges trail, so the status icon lands rightmost. */
+const facts = computed(() => {
+  const all = toolFacts(props.toolUse, props.result)
+  return [...all.filter((f) => f.kind === 'text'), ...all.filter((f) => f.kind === 'badge')]
+})
+
+/** Still waiting on its result while the turn streams. */
+const running = computed(() => !!props.streaming && !props.result)
+/** Parsed lazily — only evaluated once the body is expanded and rendered. */
+const resultBlocks = computed(() =>
+  props.result
+    ? parseToolResult(props.result.content, {
+        toolName: props.toolUse.toolName,
+        toolInput: props.toolUse.toolInput,
+        truncated: props.result.truncated
+      })
+    : []
+)
+/** Rich Kleron result; errors never get one. */
+const widget = computed(() =>
+  props.result && !props.result.isError
+    ? resolveKleronWidget(
+        props.toolUse.toolName,
+        props.toolUse.toolInput,
+        props.result.content,
+        props.result.truncated
+      )
+    : null
+)
 const hasBody = computed(
   () => thinking.value.length > 0 || !!(props.result?.content && props.result.content.length > 0)
 )
@@ -173,6 +277,7 @@ const hasBody = computed(
  * - 'active-only' (default): open while this card is actively running (no result yet),
  *   auto-collapsing the moment its result arrives so the chat stream stays compact.
  * A manual user toggle (`userManualState`) is sticky for the rest of the stream.
+ * With a widget the body is only the raw result, so it stays shut until asked.
  */
 const expanded = ref(false)
 const userManualState = ref<'expanded' | 'collapsed' | null>(null)
@@ -184,10 +289,15 @@ watch(
       props.keepExpanded,
       hasBody.value,
       !!props.result,
-      autoExpandMode.value
+      autoExpandMode.value,
+      !!widget.value
     ] as const,
-  ([streaming, keepExpanded, body, hasResult, mode]) => {
+  ([streaming, keepExpanded, body, hasResult, mode, hasWidget]) => {
     if (!body) {
+      expanded.value = false
+      return
+    }
+    if (hasWidget && userManualState.value !== 'expanded') {
       expanded.value = false
       return
     }
@@ -259,12 +369,13 @@ function openDoc(nameOrPath: string): void {
 </script>
 
 <style scoped>
-.tool-card {
-  --tool-card-bg: color-mix(in oklab, var(--ui-bg-elevated) 35%, var(--ui-bg));
-  border: 1px solid color-mix(in oklab, var(--ui-border) 88%, var(--ui-secondary));
-  border-radius: var(--ui-radius);
-  background: var(--tool-card-bg);
-  overflow: hidden;
+.tool-card--error {
+  --tool-card-bg: color-mix(
+    in oklab,
+    var(--ui-bg-elevated) 35%,
+    color-mix(in oklab, var(--ui-error) 6%, var(--ui-bg))
+  );
+  --tool-card-border: color-mix(in oklab, var(--ui-border) 70%, var(--ui-error));
 }
 
 .tool-card-header {
@@ -272,7 +383,7 @@ function openDoc(nameOrPath: string): void {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.25rem 0.55rem;
+  padding: 0.25rem 0.55rem 0.25rem 0.3rem;
 }
 
 .tool-card-header--clickable {
@@ -280,11 +391,11 @@ function openDoc(nameOrPath: string): void {
 }
 
 .tool-card-header--clickable:hover {
-  background: color-mix(in oklab, var(--tool-card-bg) 85%, var(--ui-secondary));
+  background-color: color-mix(in oklab, var(--tool-card-bg) 90%, var(--tool-hue));
 }
 
 .tool-card-body {
-  border-top: 1px solid color-mix(in oklab, var(--ui-border-muted) 90%, var(--ui-secondary));
+  border-top: 1px solid color-mix(in oklab, var(--ui-border-muted) 90%, var(--tool-hue));
 }
 
 .tool-card-section {
@@ -304,7 +415,7 @@ function openDoc(nameOrPath: string): void {
   align-items: center;
   gap: 0.375rem;
   margin-bottom: 0.25rem;
-  color: color-mix(in oklab, var(--ui-text-muted) 70%, var(--ui-secondary));
+  color: color-mix(in oklab, var(--ui-text-muted) 70%, var(--tool-hue));
 }
 
 /*

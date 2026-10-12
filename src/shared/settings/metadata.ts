@@ -1023,7 +1023,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'number',
     default: 4,
     description:
-      'Maximum number of tool calls shown per message round before folding remaining calls behind a "Show all" toggle.',
+      'Maximum number of tool calls shown per message round. Earlier calls fold behind a "Show all" toggle; Kleron tool calls always stay visible.',
     group: 'chat'
   },
   {

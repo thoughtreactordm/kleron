@@ -225,7 +225,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, ref, resolveComponent, type VNode } from 'vue'
+import { computed, h, nextTick, ref, resolveComponent, watch, type VNode } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import type { TableColumn, TableRow, DropdownMenuItem } from '@nuxt/ui'
 import type { Column, SortingState, ColumnPinningState } from '@tanstack/vue-table'
@@ -602,6 +602,24 @@ const virtualGroups = computed(() =>
     .map((vRow) => ({ vRow, group: groups.value[vRow.index] }))
     // Guard against a transient index/length mismatch while `groups` is updating.
     .filter((entry) => entry.group)
+)
+
+// A stream opened from elsewhere (chat's workstream rows): scroll it to the top
+// once this view and its group exist, then drop the request.
+watch(
+  [() => kanban.focusedStream, groups, scrollParent],
+  ([tag]) => {
+    if (!tag || !scrollParent.value) return
+    const index = groups.value.findIndex((g) => g.key === tag)
+    // Not loaded yet, or a stream that no longer exists (then drop the request).
+    if (index < 0) {
+      if (kanban.workstreams.length) kanban.focusedStream = null
+      return
+    }
+    kanban.focusedStream = null
+    void nextTick(() => rowVirtualizer.value.scrollToIndex(index, { align: 'start' }))
+  },
+  { immediate: true }
 )
 
 /** Report a rendered group's real height back to the virtualizer (dynamic sizing). */

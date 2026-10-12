@@ -101,6 +101,20 @@ export function isDetachedTaskOwner(agentId: string): boolean {
   return agentId.startsWith(DETACHED_TASK_OWNER_PREFIX)
 }
 
+/**
+ * Tool-result text kept per event, across every brand. Results are display-only
+ * (never re-injected as history), so the cap bounds chat.db growth, not prompts.
+ * Large enough for typical JSON payloads to arrive whole and parse.
+ */
+export const TOOL_RESULT_MAX_CHARS = 8000
+
+/** Clip tool-result text to {@link TOOL_RESULT_MAX_CHARS}, flagging the cut. */
+export function clipToolResult(text: string): { content: string; truncated?: true } {
+  return text.length > TOOL_RESULT_MAX_CHARS
+    ? { content: text.slice(0, TOOL_RESULT_MAX_CHARS), truncated: true }
+    : { content: text }
+}
+
 /** Brand-neutral view of a spawned agent: Claude `Agent`/`Task` (task_type
  *  `local_agent`), Antigravity `invoke_subagent` children, and `kleron_delegate`
  *  jobs all normalize to this. Later events may carry only the fields they
@@ -213,6 +227,10 @@ export interface StreamEvent {
   content?: string
   /** Whether the tool result is an error. */
   isError?: boolean
+  /** Shell exit code for command tool results, when the brand reports one. */
+  exitCode?: number
+  /** Tool result content was clipped to TOOL_RESULT_MAX_CHARS. */
+  truncated?: boolean
   /** Cost in USD (session-wide). */
   costUsd?: number
   /** Brand/source that produced this usage snapshot. */

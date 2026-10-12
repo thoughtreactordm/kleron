@@ -590,10 +590,11 @@ import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import ChatChangesCard from '@renderer/components/chat/ChatChangesCard.vue'
 import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
-import { resolveCardHint } from '@shared/contextCards'
+import { isCustomCardHint, resolveCardHint } from '@shared/contextCards'
 import { dataUriToImageBlock, type AgentImageBlock } from '@shared/agentImages'
 import { imageCardToPart } from '@renderer/utils/imageScale'
 import { kanbanContextCardToPart } from '@renderer/utils/kanbanContextCard'
+import { contextCardToPart } from '@renderer/utils/contextCardDisplay'
 import { perfSpanUntilPaint } from '@renderer/utils/perfMarks'
 import {
   agentContentForHistory,
@@ -1058,6 +1059,53 @@ watch(
     if (sig && sig.convId === effectiveConvId.value) void showEarlierMessages()
   }
 )
+
+/** Older pages to fetch looking for a revealed message before giving up. */
+const REVEAL_MAX_PAGES = 20
+const REVEAL_FLASH = ['ring-2', 'ring-primary/50', 'rounded-lg']
+
+// A `chat_search` hit parks its target in the store, because this panel may
+// only now be mounting or swapping to that conversation; `immediate` lets a
+// freshly mounted panel take it.
+watch(
+  () => [chatStore.revealMessageRequest, effectiveConvId.value] as const,
+  ([req, convId]) => {
+    if (!req || !convId || req.convId !== convId) return
+    const messageId = chatStore.takeRevealMessage(convId)
+    if (messageId) void revealMessage(convId, messageId)
+  },
+  { immediate: true }
+)
+
+/** Page older history in until `messageId` is loaded, then centre and flash it. */
+async function revealMessage(convId: string, messageId: string): Promise<void> {
+  await chatStore.hydrateConversation(convId)
+  const loaded = (): boolean => chatStore.getMessagesFor(convId).some((m) => m.id === messageId)
+  for (let page = 0; !loaded() && chatStore.hasMoreOlderFor(convId); page++) {
+    if (page === REVEAL_MAX_PAGES) break
+    await chatStore.loadOlderMessages(convId)
+  }
+  if (!loaded()) {
+    notifyError({
+      title: 'Message not found',
+      description:
+        'That chat no longer has the message. It may have been cleared or deleted. Search again for a fresh result.'
+    })
+    return
+  }
+  // Leave the reader at the message rather than re-pinning to the bottom.
+  stickToBottom = false
+  await nextTick()
+  requestAnimationFrame(() => {
+    const el = scrollContainerRef.value?.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(messageId)}"]`
+    )
+    if (!el) return
+    el.scrollIntoView({ block: 'center' })
+    el.classList.add(...REVEAL_FLASH)
+    setTimeout(() => el.classList.remove(...REVEAL_FLASH), 1600)
+  })
+}
 
 // ── Agent selection and submission ──────────────────────────────────────
 
@@ -1535,18 +1583,22 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     .map((c) => imageCardToPart(c))
     .filter((p): p is Extract<ChatMessagePart, { type: 'image' }> => p !== null)
 
-  // Kanban pins get a compact card preview on the user bubble (alongside images).
-  const kanbanParts = convPinnedCards.value
-    .map((c) => kanbanContextCardToPart(c))
-    .filter((p): p is Extract<ChatMessagePart, { type: 'kanban-card' }> => p !== null)
+  // Every other pin gets a compact card preview on the user bubble, in pin
+  // order (kanban cards keep their richer dedicated part).
+  const pinParts = (
+    await Promise.all(
+      convPinnedCards.value.map(async (c) => kanbanContextCardToPart(c) ?? contextCardToPart(c))
+    )
+  ).filter((p): p is NonNullable<typeof p> => p !== null)
 
-  const transcriptParts: ChatMessagePart[] = [...kanbanParts, ...imageParts]
-  // When the send is pin-only kanban cards, the transcript preview is enough —
-  // skip a redundant intent label like "work this card" under the card chrome.
-  const onlyKanbanPins =
+  const transcriptParts: ChatMessagePart[] = [...pinParts, ...imageParts]
+  // A pin-only send is fully shown by its previews — skip a redundant default
+  // intent label like "work this card" under them. Custom intents still show.
+  const pinsSpeakForThemselves =
     !typedText &&
-    convPinnedCards.value.length > 0 &&
-    convPinnedCards.value.every((c) => c.type === 'kanban-card')
+    transcriptParts.length === convPinnedCards.value.length &&
+    transcriptParts.length > 0 &&
+    !convPinnedCards.value.some(isCustomCardHint)
 
   let imageBlocks: AgentImageBlock[] | undefined
   let serializeOpts: ImageSerializeOpts | undefined
@@ -1604,7 +1656,9 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     agentPrompt,
     text: uiText,
     displayContent:
-      retry?.displayContent ?? resolveDisplayContent(typedText) ?? (onlyKanbanPins ? '' : uiText),
+      retry?.displayContent ??
+      resolveDisplayContent(typedText) ??
+      (pinsSpeakForThemselves ? '' : uiText),
     gagGif: selectedGagGif ?? undefined,
     imageBlocks,
     parts: transcriptParts.length ? transcriptParts : undefined,

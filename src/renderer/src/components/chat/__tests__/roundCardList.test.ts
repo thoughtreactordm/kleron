@@ -1,7 +1,11 @@
 import { describe, expect, it, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { groupRoundParts, type RoundInnerPart } from '@renderer/composables/useMessageSegments'
+import {
+  capRoundGroups,
+  groupRoundParts,
+  type RoundInnerPart
+} from '@renderer/composables/useMessageSegments'
 
 describe('RoundCardList capping logic', () => {
   beforeEach(() => {
@@ -60,5 +64,44 @@ describe('RoundCardList capping logic', () => {
     if (first.kind === 'tool-card') {
       expect(first.result).toBeDefined()
     }
+  })
+
+  function callIds(groups: ReturnType<typeof groupRoundParts>): string[] {
+    return groups.map((g) => (g.kind === 'tool-card' ? (g.toolUse.callId ?? '') : g.kind))
+  }
+
+  it('keeps the most recent calls when capped', () => {
+    const { visible, hiddenCount } = capRoundGroups(groupRoundParts(makeToolParts(6, true)), 4)
+    expect(callIds(visible)).toEqual(['call-3', 'call-4', 'call-5', 'call-6'])
+    expect(hiddenCount).toBe(2)
+  })
+
+  it('never folds Kleron tool calls, namespaced or bare', () => {
+    const parts = makeToolParts(6)
+    parts.splice(
+      0,
+      0,
+      {
+        type: 'tool-use',
+        toolName: 'mcp__kleron__kleron_kanban_move_card',
+        summary: 'move',
+        callId: 'k-1'
+      },
+      { type: 'tool-result', callId: 'k-1', content: '{}' }
+    )
+    parts.splice(
+      6,
+      0,
+      { type: 'tool-use', toolName: 'kleron_wiki_read', summary: 'read', callId: 'k-2' },
+      { type: 'tool-result', callId: 'k-2', content: '{}' }
+    )
+    const { visible, hiddenCount } = capRoundGroups(groupRoundParts(parts), 2)
+    expect(callIds(visible)).toEqual(['k-1', 'k-2', 'call-5', 'call-6'])
+    expect(hiddenCount).toBe(4)
+  })
+
+  it('shows everything under the cap', () => {
+    const groups = groupRoundParts(makeToolParts(3))
+    expect(capRoundGroups(groups, 4)).toEqual({ visible: groups, hiddenCount: 0 })
   })
 })

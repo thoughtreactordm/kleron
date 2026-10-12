@@ -2,6 +2,7 @@ import { computed, type ComputedRef, type Ref } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { currentTheme } from '@renderer/utils/shiki'
 import { buildEditSliceDiff, type EditSliceFile } from '@shared/editSliceDiff'
+import { kleronOp } from '@renderer/utils/toolPartUi'
 import { subagentSpecsFromToolUse } from './useSubagentSpecs'
 import type { ChatMessage, ChatMessagePart } from '../types'
 import type { ProgressState } from '@renderer/components/chat/GeneratingIndicator.vue'
@@ -129,8 +130,8 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
         out.push({ kind: 'image', part })
         continue
       }
-      // Kanban previews are a user-only transcript part rendered by UserMessage.vue.
-      if (part.type === 'kanban-card') continue
+      // Pin previews are a user-only transcript part rendered by UserMessage.vue.
+      if (part.type === 'kanban-card' || part.type === 'context-card') continue
       // Promote file-edit tool-uses with enough input into inline diff slices
       // (WS10-7) so each edit lands as a compact card mid-stream — not a chip.
       if (part.type === 'tool-use') {
@@ -411,4 +412,28 @@ export function groupRoundParts(parts: RoundInnerPart[]): RoundGroup[] {
   }
   flushThinking()
   return groups
+}
+
+/**
+ * Fold a round's groups down to the most recent `max`, so the running call is
+ * always on screen. Kleron tool calls never count against the cap and never
+ * fold — they carry board/wiki state the user needs to see.
+ */
+export function capRoundGroups(
+  groups: RoundGroup[],
+  max: number
+): { visible: RoundGroup[]; hiddenCount: number } {
+  let budget = max
+  const keep = new Set<RoundGroup>()
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const g = groups[i]
+    if (g.kind === 'tool-card' && kleronOp(g.toolUse.toolName) !== null) {
+      keep.add(g)
+    } else if (budget > 0) {
+      keep.add(g)
+      budget--
+    }
+  }
+  const visible = groups.filter((g) => keep.has(g))
+  return { visible, hiddenCount: groups.length - visible.length }
 }

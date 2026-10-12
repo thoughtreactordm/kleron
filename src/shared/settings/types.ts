@@ -378,7 +378,7 @@ export interface SettingsSchema {
   'chat.subagents.expandByDefault': boolean
   /** Auto-expansion mode for tool-call cards (active-only = expand while running, collapse on result) */
   'chat.tools.autoExpandMode': ChatToolAutoExpandMode
-  /** Number of tool calls shown per message round before folding remaining calls behind a toggle */
+  /** Most recent tool calls shown per message round; earlier ones fold behind a toggle (Kleron calls never fold) */
   'chat.tools.maxVisibleCalls': number
   /** Allow more than one open chat; off swaps the chat zone's conversation instead (WS24-3) */
   'chat.allowMultipleChats': boolean

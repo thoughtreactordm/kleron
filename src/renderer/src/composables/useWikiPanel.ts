@@ -2,6 +2,7 @@ import { useWikiStore } from '@renderer/stores/wiki'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useProsePanel } from './useProsePanel'
+import { useWikiIndex } from './useWikiIndex'
 import type { WikiMode } from '@renderer/types/wiki'
 
 /**
@@ -12,9 +13,11 @@ import type { WikiMode } from '@renderer/types/wiki'
 export function useWikiPanel(): {
   openWiki: (filePath: string, opts?: { mode?: WikiMode; newTab?: boolean }) => void
   ensureVisible: () => void
+  openDoc: (name: string) => void
 } {
   const wikiStore = useWikiStore()
   const layout = useLayoutStore()
+  const wikiIndex = useWikiIndex()
   const { openProse } = useProsePanel()
 
   function ensureVisible(): void {
@@ -37,5 +40,10 @@ export function useWikiPanel(): {
     ensureVisible()
   }
 
-  return { openWiki, ensureVisible }
+  /** Open a vault doc by its vault-relative name, even before the index lists it. */
+  function openDoc(name: string): void {
+    openWiki(wikiIndex.pathForEntry({ name, title: name, kind: 'wiki' }))
+  }
+
+  return { openWiki, ensureVisible, openDoc }
 }

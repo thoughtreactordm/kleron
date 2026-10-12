@@ -1854,7 +1854,9 @@ export const useChatStore = defineStore('chat', () => {
           type: 'tool-result',
           callId: event.callId,
           content: event.content ?? event.message,
-          isError: event.isError
+          isError: event.isError,
+          ...(event.exitCode != null && { exitCode: event.exitCode }),
+          ...(event.truncated && { truncated: true })
         })
         break
       case 'agent:artifact':
@@ -3056,6 +3058,22 @@ export const useChatStore = defineStore('chat', () => {
     showEarlierSignal.value = { convId, n: (showEarlierSignal.value?.n ?? 0) + 1 }
   }
 
+  /**
+   * "Open this chat at a message" request from a `chat_search` hit. Opening a
+   * conversation mounts or swaps its panel asynchronously, so the target waits
+   * here until the panel showing `convId` takes it and scrolls to it.
+   */
+  const revealMessageRequest = ref<{ convId: string; messageId: string } | null>(null)
+  function requestRevealMessage(convId: string, messageId: string): void {
+    revealMessageRequest.value = { convId, messageId }
+  }
+  function takeRevealMessage(convId: string | null): string | null {
+    const req = revealMessageRequest.value
+    if (!req || req.convId !== convId) return null
+    revealMessageRequest.value = null
+    return req.messageId
+  }
+
   /** Whether older (unloaded) messages exist below this conversation's window (WS20-9). */
   function hasMoreOlderFor(convId: string | null): boolean {
     return readState(convId).hasMoreOlder
@@ -3304,6 +3322,9 @@ export const useChatStore = defineStore('chat', () => {
     loadingOlderFor,
     showEarlierSignal,
     requestShowEarlier,
+    revealMessageRequest,
+    requestRevealMessage,
+    takeRevealMessage,
     getChatSessionFor,
     getPermissionsFor,
     getTasksFor,
@@ -3404,6 +3425,7 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
           return p.text
         case 'image':
         case 'kanban-card':
+        case 'context-card':
         case 'thinking':
         case 'tool-use':
         case 'tool-result':

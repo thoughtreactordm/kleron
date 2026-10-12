@@ -39,7 +39,7 @@
       "description": "Chat UX work: entrance/exit animations for chat items + rich UIs, chat density modes (Default/Cozy, Spacious, Compact, Quiet — global setting), the clipboard-paste/browser-drag image pinning bug (persistent attachments store), never-disable-chat queue + capability-gated interrupt for mid-turn steering, and pinning-as-implicit-prompt (hybrid hint chip, per-type defaults).",
       "color": "rose",
       "order": 9,
-      "cardCounter": 8
+      "cardCounter": 14
     },
     {
       "tag": "WS11",
@@ -107,10 +107,10 @@
     {
       "tag": "WS18",
       "name": "Agent-Driven Preview",
-      "description": "Promote the Preview panel from something the user watches into a surface agents can drive and read back. The CDP plumbing already exists — `cdp-wrappers.ts` wraps inspect / screenshot / evaluate / highlight plus a raw passthrough, and `previewInspectorIpc.ts` exposes all of it to the renderer — but agents only get `kleron_preview_start` / `_status` / `_stop` (`kleronTools.ts:455-535`), so they can boot a dev server and nothing else. This workstream gives agents navigation, input dispatch, screenshot and console/network readback through gated MCP tools, so an agent can change code, look at the running result, and iterate. Includes the permission/safety model for letting an agent drive a live browser context. Extracted from the 1.0 Clean Up doc as a feature epic rather than a cleanup item.",
+      "description": "Promote the Preview panel from something the user watches into a surface agents can drive and read back. Phase 1 (WS18-1..5, done, spec-agent-driven-preview) gave agents gated MCP tools for navigation, input dispatch, screenshot and console/network readback, plus the tiered permission model. Phase 2 (WS18-6..13, spec-preview-hardening) fixes what an audit found: agents start previews in non-web projects (no previewability check; the steer is unconditional), agents can't use the preview unless the user opened the panel (no reveal channel; start doesn't wait for ready), the native view glitches (the Preview panel lacks the Artifact view's visibility and bounds handling), and there are lifecycle, CDP readback and performance bugs. Phase 2 order: WS18-6 and WS18-9 in parallel, then 7 → 8 → 10 → 11; 12 and 13 are backlog.",
       "color": "orange",
       "order": 17,
-      "cardCounter": 5,
+      "cardCounter": 13,
       "dependsOn": [
         "WS14"
       ]

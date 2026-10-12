@@ -82,6 +82,12 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   let unsubscribe: (() => void) | null = null
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
+  /**
+   * Chat widgets read the board without the panel open. Once one has asked
+   * (`ensureLoaded`), the watchers outlive the panel's unmount `teardown()`.
+   */
+  let retained = false
+  let ensuring: Promise<void> | null = null
 
   // ── workstreams (W4) ────────────────────────────────────────────────────────
   /** The effective workstream registry snapshot (registry + resolved config). */
@@ -91,6 +97,8 @@ export const useKanbanStore = defineStore('kanban', () => {
    * `forceAssignment` is on. Resets to null when that stream is deleted.
    */
   const lastUsedWorkstream = ref<string | null>(null)
+  /** Stream the Streams view should scroll to once; it clears this when done. */
+  const focusedStream = ref<string | null>(null)
 
   let wsUnsubscribe: (() => void) | null = null
 
@@ -100,6 +108,13 @@ export const useKanbanStore = defineStore('kanban', () => {
   const columns = computed<KanbanColumn[]>(() =>
     [...(snapshot.value?.board.columns ?? [])].sort((a, b) => a.order - b.order)
   )
+
+  /** Column title for a status id; triage and unknown ids fall back to a label. */
+  const columnTitle = computed(() => {
+    const index = new Map(columns.value.map((c) => [c.id, c.title]))
+    return (status: string): string =>
+      index.get(status) ?? (status === TRIAGE_STATUS ? 'Triage' : status)
+  })
 
   const allCards = computed<KanbanCard[]>(() => snapshot.value?.cards ?? [])
 
@@ -566,6 +581,20 @@ export const useKanbanStore = defineStore('kanban', () => {
     }
   }
 
+  /**
+   * Load the board and keep its watchers live without the Kanban panel —
+   * for chat widgets. Never creates the board on disk (that's `initBoard`).
+   * Idempotent: concurrent and repeat callers share one load; a failed load
+   * is retried by the next caller.
+   */
+  function ensureLoaded(): Promise<void> {
+    retained = true
+    ensuring ??= init().then(() => {
+      if (error.value) ensuring = null
+    })
+    return ensuring
+  }
+
   // ── project lifecycle ─────────────────────────────────────────────────────
   // PROJECT-SCOPED: the board `snapshot`, workstream registry, selection and
   // per-column view state are all fetched for (or scoped to) the active project
@@ -598,8 +627,9 @@ export const useKanbanStore = defineStore('kanban', () => {
     if (unsubscribe) void Promise.all([load(), loadWorkstreams()])
   })
 
-  /** Drop both watcher subscriptions and any pending debounce. */
+  /** Drop both watcher subscriptions and any pending debounce (unless chat retains them). */
   function teardown(): void {
+    if (retained) return
     if (debounceTimer) {
       clearTimeout(debounceTimer)
       debounceTimer = null
@@ -626,9 +656,11 @@ export const useKanbanStore = defineStore('kanban', () => {
     // workstream state
     workstreamSnapshot,
     lastUsedWorkstream,
+    focusedStream,
     // getters
     board,
     columns,
+    columnTitle,
     allCards,
     cardsByColumn,
     triageCards,
@@ -669,6 +701,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     loadWorkstreams,
     setLastUsedWorkstream,
     init,
+    ensureLoaded,
     teardown
   }
 })
