@@ -1,7 +1,7 @@
 ---
 taskId: 01M4PXVBFAMR131YX250NSS01X
 title: Previewability gate + one preview target root
-status: in-review
+status: done
 priority: high
 labels:
   - main
@@ -12,9 +12,9 @@ labels:
 workstream: WS18
 workstreamId: WS18-6
 effort: medium
-order: 151
+order: 1
 created: '2026-10-12T02:07:45.123Z'
-updated: '2026-10-12T15:07:52.946Z'
+updated: '2026-10-12T18:13:34.382Z'
 ---
 **Agent:** _tbd_ (effort: medium) · stop agents reaching for the preview in projects that have nothing to preview.
 

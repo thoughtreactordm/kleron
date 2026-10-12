@@ -1,7 +1,7 @@
 ---
 taskId: 01M4PXW59CH6J03K56J4HTNAEJ
 title: 'Preview session lifecycle: run tokens, orphaned dev servers, stop/wake races'
-status: in-review
+status: done
 priority: high
 labels:
   - main
@@ -12,9 +12,9 @@ workstreamId: WS18-8
 dependsOn:
   - 01M4PXVS7DPQVXJB01EAJBZC4N
 effort: high
-order: 154
+order: 4
 created: '2026-10-12T02:08:11.560Z'
-updated: '2026-10-12T15:07:55.494Z'
+updated: '2026-10-12T18:13:36.554Z'
 ---
 **Agent:** _tbd_ (effort: high) · make start/stop/restart/wake leave exactly one dev server and one view.
 
