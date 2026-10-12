@@ -60,6 +60,29 @@ export interface AgentRun {
   updatedAt?: string
 }
 
+/** One conversation's runs folded into a single panel row (D2). */
+export interface ConversationRunGroup {
+  conversationId: string
+  title: string
+  agentLabel: string
+  agentIcon?: string
+  /** Every run for this conversation, newest activity first. runs[0] is the current one. */
+  runs: AgentRun[]
+  /** Distinct displayable models, newest first. */
+  models: string[]
+  /** Live run's status if one is active, else runs[0].status. */
+  status: AgentRunStatus
+  /** Sum of runs[].costUsd. */
+  costUsd: number
+  /** Earliest startedAt across runs. */
+  startedAt?: string
+  /** Latest updatedAt across runs. */
+  updatedAt?: string
+  /** From the live worktree binding (as today), else undefined. */
+  worktreeId?: string
+  branch?: string
+}
+
 /** Active runs (still on a live session) sort above terminal ("history") runs. */
 export function isActiveRunStatus(status: AgentRunStatus): boolean {
   return status === 'running' || status === 'idle'

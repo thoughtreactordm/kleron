@@ -61,7 +61,7 @@ describe('agentRuns store — persistence (C2)', () => {
     expect(run.filesChanged).toBe(7)
     // No live session ⇒ derives to 'done', and lands in history.
     expect(run.status).toBe('done')
-    expect(runs.historyRuns.map((r) => r.conversationId)).toContain('conv-hist')
+    expect(runs.historyGroups.map((g) => g.conversationId)).toContain('conv-hist')
   })
 
   it('carries a persisted run worktree id/branch when no live binding exists', async () => {

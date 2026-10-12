@@ -462,6 +462,12 @@ const AGENT_SEEDS: CommandSeed[] = [
     label: 'Refresh Kiro Models',
     category: 'Agent',
     icon: 'i-lucide-refresh-cw'
+  },
+  {
+    id: 'agents:clear-run-history',
+    label: 'Agents: Clear Run History',
+    category: 'Agent',
+    icon: 'i-lucide-history'
   }
 ]
 

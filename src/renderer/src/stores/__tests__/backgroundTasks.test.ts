@@ -7,7 +7,7 @@ import type { PersistedSubagentRun } from '@shared/chatDb'
 // ---------------------------------------------------------------------------
 // Subagent visibility: the existing running-only registry (`tasksFor`/
 // `countFor`) must keep its exact terminal-drops-immediately semantics —
-// ChatWaitingBar/AgentRunCard depend on it. The new retained subagent registry
+// ChatWaitingBar/AgentRunRow depend on it. The new retained subagent registry
 // is additive: it survives terminal status, merges partial `subagent` payloads
 // field-by-field, and never clobbers a known field with `undefined`.
 // ---------------------------------------------------------------------------
@@ -568,6 +568,18 @@ describe('backgroundTasks store — subagent run persistence', () => {
     await store.hydrateConversation('conv-a')
 
     expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it('hydrateConversation resolves false on a failed load and allows a retry', async () => {
+    const store = useBackgroundTasksStore()
+    const list = mock.api.chatListSubagentRuns as ReturnType<typeof vi.fn>
+    list.mockRejectedValueOnce(new Error('db locked')).mockResolvedValueOnce([])
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    expect(await store.hydrateConversation('conv-a')).toBe(false)
+    expect(await store.hydrateConversation('conv-a')).toBe(true)
+    expect(list).toHaveBeenCalledTimes(2)
+    consoleError.mockRestore()
   })
 
   it('a persisted run still "running" at hydrate time loads as abandoned, not failed, with no fabricated finishedAt/result', async () => {

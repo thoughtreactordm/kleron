@@ -356,9 +356,12 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
    * reach a real terminal event. It's loaded as `'abandoned'` (Kleron simply
    * stopped tracking it, not a failure) with no `finishedAt`/result — those
    * would be fabricated, since the CLI never actually reported them.
+   *
+   * Resolves `false` when the load failed (already logged), so a user-driven
+   * caller can report it; background callers can ignore the result.
    */
-  async function hydrateConversation(convId: string): Promise<void> {
-    if (hydratedConvIds.has(convId)) return
+  async function hydrateConversation(convId: string): Promise<boolean> {
+    if (hydratedConvIds.has(convId)) return true
     hydratedConvIds.add(convId)
     try {
       const rows = await window.api.chatListSubagentRuns(convId)
@@ -369,10 +372,12 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
           row.task.status === 'running' ? { ...row.task, status: 'abandoned' } : row.task
         map.set(row.taskId, { task, steps: row.steps })
       }
+      return true
     } catch (err) {
       console.error('[backgroundTasks] hydrate failed:', err)
       // Allow a later retry rather than permanently marking this conversation hydrated.
       hydratedConvIds.delete(convId)
+      return false
     }
   }
 

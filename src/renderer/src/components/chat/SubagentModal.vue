@@ -43,7 +43,7 @@ import SubagentDetail from './SubagentDetail.vue'
 import SubagentHeaderMeta from './SubagentHeaderMeta.vue'
 
 /**
- * A view into one subagent, opened from ChatWaitingBar and AgentRunCard. Reads
+ * A view into one subagent, opened from ChatWaitingBar and AgentRunRow. Reads
  * the retained registry by id, so it keeps updating after the task finishes and
  * the row that opened it is gone. Callers keep it mounted outside their `v-if`.
  */

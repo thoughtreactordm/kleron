@@ -1,6 +1,6 @@
 <template>
   <div
-    class="h-full flex flex-col overflow-hidden"
+    class="@container/agents h-full flex flex-col overflow-hidden"
     data-tour-id="agents"
   >
     <!-- Header -->
@@ -13,10 +13,10 @@
         <h2 class="type-panel-title text-highlighted">Agents</h2>
       </div>
       <span
-        v-if="totalCount > 0"
-        class="text-xs text-muted tabular-nums"
+        v-if="headerSummary"
+        class="text-xs text-muted tabular-nums truncate"
       >
-        {{ totalCount }}
+        {{ headerSummary }}
       </span>
     </div>
 
@@ -37,53 +37,75 @@
       </div>
     </div>
 
-    <!-- Run list -->
+    <!-- Run list: one row per conversation, sectioned per D8 -->
     <div
       v-else
-      class="flex-1 min-h-0 overflow-y-auto px-3 py-3 flex flex-col gap-4"
+      class="flex-1 min-h-0 overflow-y-auto px-2 py-3 flex flex-col gap-4"
     >
-      <!-- Running runs (live, on top) -->
       <section
-        v-if="runningRuns.length > 0"
-        class="flex flex-col gap-2"
+        v-for="section in sections"
+        :key="section.key"
+        class="flex flex-col gap-0.5"
       >
-        <h3 class="type-section-label text-dimmed flex items-center gap-1.5">
-          Active
-          <span class="text-muted tabular-nums">{{ runningRuns.length }}</span>
-        </h3>
-        <AgentRunCard
-          v-for="run in runningRuns"
-          :key="`${run.conversationId}::${run.model}`"
-          :run="run"
-          @open-subagent="openSubagentModal"
-        />
-      </section>
-
-      <!-- History runs (terminal, below) -->
-      <section
-        v-if="historyRuns.length > 0"
-        class="flex flex-col gap-2"
-      >
-        <div class="flex items-center justify-between gap-2">
-          <h3 class="type-section-label text-dimmed flex items-center gap-1.5">
-            History
-            <span class="text-muted tabular-nums">{{ historyRuns.length }}</span>
-          </h3>
-          <UTooltip text="Delete all runs in history">
-            <button
-              type="button"
-              class="type-micro text-dimmed hover:text-error transition-colors"
-              @click="agentRunsStore.clearHistory()"
+        <div class="flex items-center justify-between gap-2 px-1 min-h-6">
+          <h3 class="flex items-center">
+            <!-- D9: History collapses to this header alone -->
+            <UButton
+              v-if="section.key === 'history'"
+              color="neutral"
+              variant="link"
+              size="xs"
+              :icon="historyCollapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
+              :aria-expanded="!historyCollapsed"
+              class="type-section-label text-dimmed gap-1.5 -ml-0.5 p-0"
+              @click="historyCollapsed = !historyCollapsed"
             >
-              Clear
-            </button>
-          </UTooltip>
+              {{ section.label }}
+              <span class="text-muted tabular-nums">{{ section.count }}</span>
+            </UButton>
+            <span
+              v-else
+              class="type-section-label text-dimmed flex items-center gap-1.5"
+            >
+              {{ section.label }}
+              <span class="text-muted tabular-nums">{{ section.count }}</span>
+            </span>
+          </h3>
+          <UButton
+            v-if="section.key === 'history'"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            label="Clear"
+            @click="requestClearHistory"
+          />
         </div>
-        <AgentRunCard
-          v-for="run in historyRuns"
-          :key="`${run.conversationId}::${run.model}`"
-          :run="run"
-          @open-subagent="openSubagentModal"
+        <template
+          v-for="block in section.blocks"
+          :key="block.key"
+        >
+          <h4
+            v-if="block.label"
+            class="type-section-label text-dimmed px-1 pt-1.5 pb-0.5"
+          >
+            {{ block.label }}
+          </h4>
+          <AgentRunRow
+            v-for="group in block.groups"
+            :key="group.conversationId"
+            :group="group"
+            :relative-now="relativeNow"
+            @open-subagent="openSubagentModal"
+          />
+        </template>
+        <UButton
+          v-if="section.hidden > 0"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          :label="`Show ${section.hidden} more`"
+          class="self-start"
+          @click="historyLimit += HISTORY_PAGE_SIZE"
         />
       </section>
 
@@ -91,7 +113,7 @@
       <section
         v-for="group in detachedGroups"
         :key="group.owner"
-        class="flex flex-col gap-1"
+        class="flex flex-col gap-1 px-1"
       >
         <h3 class="type-section-label text-dimmed flex items-center gap-1.5">
           {{ group.label }}
@@ -117,21 +139,37 @@
   </div>
 </template>
 
+<script lang="ts">
+import { ref } from 'vue'
+import { HISTORY_PAGE_SIZE } from '../agents/runFormat'
+
+// D9: History's collapsed state and revealed count live at module scope, so
+// they survive the panel re-mounting (a dock move, a layout switch) for the
+// rest of the session without becoming a settings key.
+const historyCollapsed = ref(false)
+const historyLimit = ref(HISTORY_PAGE_SIZE)
+</script>
+
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
+import { useTimestamp } from '@vueuse/core'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { displayableModel, useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
+import { useClearRunHistory } from '@renderer/composables/useClearRunHistory'
 import { PROSE_AI_OWNER } from '@shared/prose'
+import type { ConversationRunGroup } from '@shared/agents/run'
 import type { BackgroundTask } from '@shared/streamEvents'
-import AgentRunCard from '../agents/AgentRunCard.vue'
+import { pageHistoryByDay } from '../agents/runFormat'
+import AgentRunRow from '../agents/AgentRunRow.vue'
 import SubagentRow from '../agents/SubagentRow.vue'
 import SubagentModal from '@renderer/components/chat/SubagentModal.vue'
 
 const agentRunsStore = useAgentRunsStore()
 // Bind to the reactive store getters so live cost/status updates flow through.
-const { runningRuns, historyRuns } = storeToRefs(agentRunsStore)
+const { needsInputGroups, runningGroups, idleGroups, historyGroups } = storeToRefs(agentRunsStore)
+const { requestClearHistory } = useClearRunHistory()
 
 const DETACHED_LABELS: Record<string, string> = { [PROSE_AI_OWNER]: 'Prose AI' }
 
@@ -152,11 +190,58 @@ const now = useSharedNowWhile(() =>
   detachedGroups.value.some((g) => g.tasks.some((t) => t.status === 'running'))
 )
 
+// Relative times ("3m ago") only change by the minute, so one slow panel-wide
+// clock serves every row instead of a 1s tick per row. It also re-buckets
+// History's day subheads when midnight passes.
+const relativeNow = useTimestamp({ interval: 60_000 })
+
+interface RunSection {
+  key: string
+  label: string
+  count: number
+  /** Rows under optional subheads; only History has more than one, labelled by day (D9). */
+  blocks: { key: string; label?: string; groups: ConversationRunGroup[] }[]
+  /** Rows held back behind "Show N more". */
+  hidden: number
+}
+
+function plainSection(key: string, label: string, groups: ConversationRunGroup[]): RunSection {
+  return { key, label, count: groups.length, blocks: [{ key, groups }], hidden: 0 }
+}
+
+const historySection = computed<RunSection>(() => {
+  const groups = historyGroups.value
+  const base = { key: 'history', label: 'History', count: groups.length }
+  if (historyCollapsed.value) return { ...base, blocks: [], hidden: 0 }
+  const { days, hidden } = pageHistoryByDay(groups, historyLimit.value, relativeNow.value)
+  return { ...base, blocks: days.map((d) => ({ ...d, groups: d.items })), hidden }
+})
+
+// D8 order. Needs input comes first so a waiting conversation tops the panel.
+const sections = computed(() =>
+  [
+    plainSection('needs-input', 'Needs input', needsInputGroups.value),
+    plainSection('running', 'Running', runningGroups.value),
+    plainSection('idle', 'Idle', idleGroups.value),
+    historySection.value
+  ].filter((s) => s.count > 0)
+)
+
 const totalCount = computed(
   () =>
-    runningRuns.value.length +
-    historyRuns.value.length +
+    sections.value.reduce((n, s) => n + s.count, 0) +
     detachedGroups.value.reduce((n, g) => n + g.tasks.length, 0)
+)
+
+// A11: what's happening now, not a sum of everything listed. Zero parts are hidden.
+const headerSummary = computed(() =>
+  [
+    runningGroups.value.length && `${runningGroups.value.length} running`,
+    needsInputGroups.value.length &&
+      `${needsInputGroups.value.length} ${needsInputGroups.value.length === 1 ? 'needs' : 'need'} input`
+  ]
+    .filter(Boolean)
+    .join(' · ')
 )
 
 // The id stays set on close so the modal doesn't flash empty during its close transition.

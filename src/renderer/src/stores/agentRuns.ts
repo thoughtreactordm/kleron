@@ -1,10 +1,13 @@
 import { defineStore } from 'pinia'
-import { reactive, computed, watch, nextTick } from 'vue'
+import { reactive, computed, watch, nextTick, type ComputedRef } from 'vue'
 import type { AgentCostData, HandoffData, StreamEvent, StreamEventType } from '@shared/streamEvents'
-import type { AgentRun, AgentRunStatus } from '@shared/agents/run'
+import type { AgentRun, AgentRunStatus, ConversationRunGroup } from '@shared/agents/run'
 import { MAIN_BRANCH_LABEL, isActiveRunStatus } from '@shared/agents/run'
+import { errorMessage } from '@shared/errorStrategy'
 import { isExecutorSessionId, isExecutorStreamTerminalId } from '@shared/executors'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { displayableModel } from '../composables/useSubagentStatus'
+import { notifyError } from '../utils/notifyError'
 import { useChatStore } from './chat'
 import { useWorktreesStore } from './worktrees'
 
@@ -35,6 +38,49 @@ function sameRun(a: AgentRun, b: AgentRun): boolean {
 /** Whether two lists hold the same objects in the same order. */
 function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
   return a.length === b.length && a.every((item, i) => item === b[i])
+}
+
+/** Whether two groups match field for field; list fields compare item by item. */
+function sameGroup(a: ConversationRunGroup, b: ConversationRunGroup): boolean {
+  const keys = Object.keys(b) as Array<keyof ConversationRunGroup>
+  return (
+    keys.length === Object.keys(a).length &&
+    keys.every((k) => {
+      const x = a[k]
+      const y = b[k]
+      return Array.isArray(x) && Array.isArray(y) ? sameItems<unknown>(x, y) : x === y
+    })
+  )
+}
+
+/** Fold one conversation's runs (newest first) into its panel row (D2). */
+function groupOf(convRuns: AgentRun[]): ConversationRunGroup {
+  // Only the conversation's current model can be live, so there is at most one.
+  const current = convRuns.find((r) => isActiveRunStatus(r.status)) ?? convRuns[0]
+  const models: string[] = []
+  let costUsd = 0
+  let startedAt: string | undefined
+  for (const run of convRuns) {
+    const model = displayableModel(run.model)
+    if (model && !models.includes(model)) models.push(model)
+    costUsd += run.costUsd
+    if (run.startedAt && (!startedAt || run.startedAt < startedAt)) startedAt = run.startedAt
+  }
+  return {
+    conversationId: current.conversationId,
+    title: current.title,
+    agentLabel: current.agentLabel,
+    agentIcon: current.agentIcon,
+    runs: convRuns,
+    models,
+    status: current.status,
+    costUsd,
+    startedAt,
+    // Runs arrive newest first, so the first run carries the latest activity.
+    updatedAt: convRuns[0].updatedAt,
+    worktreeId: current.worktreeId,
+    branch: current.branch === MAIN_BRANCH_LABEL ? undefined : current.branch
+  }
 }
 
 /**
@@ -274,17 +320,60 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     return prev && sameItems(prev, result) ? prev : result
   })
 
-  /** Live runs (running/idle) — rendered on top of the panel. */
-  const runningRuns = computed<AgentRun[]>((prev) => {
-    const next = runs.value.filter((r) => isActiveRunStatus(r.status))
-    return prev && sameItems(prev, next) ? prev : next
+  /** A filtered view of `source` that keeps its previous array while the picks are unchanged. */
+  function sharedFilter<T>(
+    source: () => readonly T[],
+    keep: (item: T) => boolean
+  ): ComputedRef<T[]> {
+    return computed<T[]>((prev) => {
+      const next = source().filter(keep)
+      return prev && sameItems(prev, next) ? prev : next
+    })
+  }
+
+  /**
+   * One row per conversation (D2), newest activity first. Built from `runs`,
+   * which is already newest first, so each conversation's first run fixes its
+   * position. Shared structurally like `runs`: an unchanged group keeps its
+   * object and an unchanged list keeps its array.
+   */
+  const conversationGroups = computed<ConversationRunGroup[]>((prev) => {
+    const prevById = new Map(prev?.map((g) => [g.conversationId, g]))
+    const byConv = new Map<string, AgentRun[]>()
+    for (const run of runs.value) {
+      const list = byConv.get(run.conversationId)
+      if (list) list.push(run)
+      else byConv.set(run.conversationId, [run])
+    }
+    const result: ConversationRunGroup[] = []
+    for (const [convId, convRuns] of byConv) {
+      const group = groupOf(convRuns)
+      const previous = prevById.get(convId)
+      result.push(previous && sameGroup(previous, group) ? previous : group)
+    }
+    return prev && sameItems(prev, result) ? prev : result
   })
 
-  /** Terminal runs (done/error/timed-out) — the history section below. */
-  const historyRuns = computed<AgentRun[]>((prev) => {
-    const next = runs.value.filter((r) => !isActiveRunStatus(r.status))
-    return prev && sameItems(prev, next) ? prev : next
-  })
+  const needsInputIds = computed(() => new Set(chatStore.conversationsNeedingInput))
+
+  // Panel sections (D8). They are disjoint: a conversation waiting on the user
+  // shows only under Needs input, whatever its run status.
+  const needsInputGroups = sharedFilter(
+    () => conversationGroups.value,
+    (g) => needsInputIds.value.has(g.conversationId)
+  )
+  const runningGroups = sharedFilter(
+    () => conversationGroups.value,
+    (g) => g.status === 'running' && !needsInputIds.value.has(g.conversationId)
+  )
+  const idleGroups = sharedFilter(
+    () => conversationGroups.value,
+    (g) => g.status === 'idle' && !needsInputIds.value.has(g.conversationId)
+  )
+  const historyGroups = sharedFilter(
+    () => conversationGroups.value,
+    (g) => !isActiveRunStatus(g.status) && !needsInputIds.value.has(g.conversationId)
+  )
 
   /**
    * The run owning a conversation, if any — the bridge for sidebar badges (C6).
@@ -310,15 +399,25 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     if (chatStore.agentActivity.get(convId)?.model === model) {
       chatStore.agentActivity.delete(convId)
     }
-    void window.api
-      .chatDeleteAgentRun(convId, model)
-      .catch((err) => console.error('[agentRuns] delete run failed:', err))
+    void window.api.chatDeleteAgentRun(convId, model).catch((error) =>
+      notifyError({
+        title: "Couldn't delete the agent run record",
+        error,
+        description: `${errorMessage(error)}. It's gone from the panel but may come back when the project reloads.`
+      })
+    )
   }
 
-  /** Delete every terminal (done/error/timed-out) run — the History section. */
+  /** Delete every run for a conversation — its whole panel row (D2). */
+  function deleteConversationRuns(convId: string): void {
+    const models = runs.value.filter((r) => r.conversationId === convId).map((r) => r.model)
+    for (const model of models) deleteRun(convId, model)
+  }
+
+  /** Delete every conversation in the History section, with all its runs. */
   function clearHistory(): void {
-    const targets = historyRuns.value.map((r) => ({ convId: r.conversationId, model: r.model }))
-    for (const t of targets) deleteRun(t.convId, t.model)
+    const convIds = historyGroups.value.map((g) => g.conversationId)
+    for (const convId of convIds) deleteConversationRuns(convId)
   }
 
   /**
@@ -458,11 +557,16 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
 
   return {
     runs,
-    runningRuns,
-    historyRuns,
     byConversationId,
+    // per-conversation groups (D2, D8)
+    conversationGroups,
+    needsInputGroups,
+    runningGroups,
+    idleGroups,
+    historyGroups,
     // deletion
     deleteRun,
+    deleteConversationRuns,
     clearHistory,
     dropConversation,
     // ingestion (exposed for tests / explicit wiring)

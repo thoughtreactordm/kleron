@@ -11,6 +11,7 @@ import { useSpeech, speakableText } from './useSpeech'
 import { useKiroModels } from './useKiroModels'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useSpeechToText } from './useSpeechToText'
+import { useClearRunHistory } from './useClearRunHistory'
 
 const DENSITY_CYCLE: ChatDensityMode[] = ['default', 'spacious', 'compact', 'quiet']
 const DENSITY_TOAST: Record<ChatDensityMode, { label: string; icon: string }> = {
@@ -28,6 +29,7 @@ export function useAgentCommands(): void {
   const backgroundTasksStore = useBackgroundTasksStore()
   const { speak, stop } = useSpeech()
   const dictation = useSpeechToText()
+  const { requestClearHistory } = useClearRunHistory()
   const toast = useToast()
 
   // Global chat shortcuts target the *visibly active* chat panel. When no chat
@@ -281,6 +283,11 @@ export function useAgentCommands(): void {
       icon: 'i-lucide-refresh-cw',
       color: 'success'
     })
+  })
+
+  // Confirms first; the modal mounts at the app root, so no Agents panel needed.
+  registerAction('agents:clear-run-history', () => {
+    void requestClearHistory()
   })
 
   registerAction('agents:clear-always-allowed', () => {
