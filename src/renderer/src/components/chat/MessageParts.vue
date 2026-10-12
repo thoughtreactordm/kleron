@@ -165,8 +165,7 @@
 
     <!-- Round: reasoning + tool activity between text chunks.
          Quiet suppresses rounds. Compact auto-collapses finished rounds.
-         default/spacious stay expanded with tool cards (spacious wraps the
-         group in a subtle box so airy spacing still reads as intentional). -->
+         default/spacious stay expanded with tool cards. -->
     <template v-else-if="seg.kind === 'round' && densityMode !== 'quiet'">
       <Transition
         name="chat-round"
@@ -176,6 +175,7 @@
           v-if="autoCollapseRounds"
           :key="'collapsed-' + idx"
           class="group chat-density-round"
+          :class="roundPaddingClass"
         >
           <UButton
             variant="ghost"
@@ -206,7 +206,7 @@
           v-else
           :key="'expanded-' + idx"
           class="chat-density-round"
-          :class="[roundPartsGapClass, useToolCards ? 'chat-round-box' : '']"
+          :class="[roundPartsGapClass, roundPaddingClass]"
         >
           <template v-if="useToolCards">
             <RoundCardList
@@ -302,6 +302,18 @@ function textSpacingClass(idx: number): string {
   return ''
 }
 
+/** Vertical breathing room around a round so tool activity separates from prose. */
+const roundPaddingClass = computed(() => {
+  switch (densityMode.value) {
+    case 'spacious':
+      return 'py-3'
+    case 'compact':
+      return 'py-1.5'
+    default:
+      return 'py-2'
+  }
+})
+
 /** Gap between thinking / tool rows inside a round. */
 const roundPartsGapClass = computed(() => {
   switch (densityMode.value) {
@@ -315,13 +327,3 @@ const roundPartsGapClass = computed(() => {
   }
 })
 </script>
-
-<style scoped>
-/* Subtle group shell for default/spacious tool-card rounds. */
-.chat-round-box {
-  border: 1px solid color-mix(in oklab, var(--ui-border) 92%, var(--ui-secondary));
-  border-radius: calc(var(--ui-radius) + 2px);
-  background: color-mix(in oklab, var(--ui-bg-elevated) 22%, var(--ui-bg));
-  padding: 0.45rem;
-}
-</style>

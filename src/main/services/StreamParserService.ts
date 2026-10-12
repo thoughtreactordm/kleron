@@ -14,6 +14,7 @@ import type {
   SubagentStep,
   UsageSource
 } from '../../shared/streamEvents'
+import { clipToolResult } from '../../shared/streamEvents'
 
 const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 const SHELL_CMD_TOOLS = new Set(['Bash'])
@@ -41,7 +42,12 @@ const STREAM_DEBUG = process.env.KLERON_STREAM_DEBUG === '1'
 // until the end-of-turn `result` event arrives, inflating the HUD past 100% on
 // turn 1. Opus 4.6 is deliberately absent: it is 200k unless the explicit
 // `claude-opus-4-6[1m]` variant is selected.
-const NATIVE_1M_MODEL = /opus-5|opus-4-8|opus-4-7|sonnet-5|fable/
+const NATIVE_1M_MODEL = /opus-5|opus-4-8|opus-4-7|sonnet-5|haiku-5|fable/
+
+// Bare Claude CLI aliases (`--model haiku`). The CLI resolves them, and from
+// 2.1.294 all three point at 1M-window models (Opus 5.5 / Sonnet 5.5 / Haiku
+// 5.5). An older CLI still on a 200k model is corrected by the `result` event.
+const NATIVE_1M_ALIAS = /^(opus|sonnet|haiku)$/
 
 // Context windows learned from authoritative `result.modelUsage`. Keyed by the
 // id the CLI reports, its `canonicalModel`, and Kleron's configured id (the
@@ -85,7 +91,7 @@ export function parentContextWindow(
 // Resolution order: (1) a window already learned from a prior `result` this
 // process; (2) the `[1m]` beta marker, which only survives on the *configured*
 // model id (the value passed to `--model`, e.g. "claude-opus-4-6[1m]"); (3) a
-// known natively-1M family. The model name echoed in the stream's `system/init`
+// known natively-1M family or bare CLI alias. The model name echoed in the stream's `system/init`
 // / `assistant` events is the bare API name with any marker stripped, so prefer
 // the configured id when known.
 function fallbackContextLimit(model: string | undefined): number {
@@ -93,7 +99,7 @@ function fallbackContextLimit(model: string | undefined): number {
   const learned = learnedContextWindows.get(model)
   if (learned) return learned
   if (/\[1m\]/.test(model)) return 1_000_000
-  if (NATIVE_1M_MODEL.test(model)) return 1_000_000
+  if (NATIVE_1M_MODEL.test(model) || NATIVE_1M_ALIAS.test(model)) return 1_000_000
   return 200_000
 }
 
@@ -1001,7 +1007,7 @@ export class AgentParser {
             `Result: ${content.slice(0, 100)}${content.length > 100 ? '\u2026' : ''}`,
             {
               callId: obj.tool_use_id as string,
-              content: content.slice(0, 500),
+              ...clipToolResult(content),
               isError
             }
           )
@@ -1292,7 +1298,7 @@ export class AgentParser {
             this.makeEvent(
               'agent:tool-result',
               `Result: ${content.slice(0, 100)}${content.length > 100 ? '…' : ''}`,
-              { callId, content: content.slice(0, 500), isError: false }
+              { callId, ...clipToolResult(content), isError: false }
             )
           ]
         }
@@ -1371,7 +1377,7 @@ export class AgentParser {
             this.makeEvent(
               'agent:tool-result',
               `Result: ${text.slice(0, 100)}${text.length > 100 ? '…' : ''}`,
-              { callId: b.tool_use_id, content: text.slice(0, 500), isError }
+              { callId: b.tool_use_id, ...clipToolResult(text), isError }
             )
           )
         }

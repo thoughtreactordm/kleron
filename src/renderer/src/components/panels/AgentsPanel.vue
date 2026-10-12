@@ -86,6 +86,26 @@
           @open-subagent="openSubagentModal"
         />
       </section>
+
+      <!-- Jobs a panel ran itself, outside any chat (Prose AI actions) -->
+      <section
+        v-for="group in detachedGroups"
+        :key="group.owner"
+        class="flex flex-col gap-1"
+      >
+        <h3 class="type-section-label text-dimmed flex items-center gap-1.5">
+          {{ group.label }}
+          <span class="text-muted tabular-nums">{{ group.tasks.length }}</span>
+        </h3>
+        <SubagentRow
+          v-for="task in group.tasks"
+          :key="task.id"
+          :task="task"
+          :model="displayableModel(task.subagent?.model)"
+          :now="now"
+          @open="openSubagentModal({ conversationId: group.owner, taskId: task.id })"
+        />
+      </section>
     </div>
 
     <SubagentModal
@@ -101,14 +121,43 @@
 import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { displayableModel, useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
+import { PROSE_AI_OWNER } from '@shared/prose'
+import type { BackgroundTask } from '@shared/streamEvents'
 import AgentRunCard from '../agents/AgentRunCard.vue'
+import SubagentRow from '../agents/SubagentRow.vue'
 import SubagentModal from '@renderer/components/chat/SubagentModal.vue'
 
 const agentRunsStore = useAgentRunsStore()
 // Bind to the reactive store getters so live cost/status updates flow through.
 const { runningRuns, historyRuns } = storeToRefs(agentRunsStore)
 
-const totalCount = computed(() => runningRuns.value.length + historyRuns.value.length)
+const DETACHED_LABELS: Record<string, string> = { [PROSE_AI_OWNER]: 'Prose AI' }
+
+// Subagents with no chat to hang off, grouped by the panel that ran them.
+const backgroundTasksStore = useBackgroundTasksStore()
+const detachedGroups = computed(() => {
+  const groups = new Map<string, BackgroundTask[]>()
+  for (const { owner, task } of backgroundTasksStore.detachedSubagents()) {
+    groups.set(owner, [...(groups.get(owner) ?? []), task])
+  }
+  return [...groups].map(([owner, tasks]) => ({
+    owner,
+    label: DETACHED_LABELS[owner] ?? 'Panel jobs',
+    tasks: tasks.reverse()
+  }))
+})
+const now = useSharedNowWhile(() =>
+  detachedGroups.value.some((g) => g.tasks.some((t) => t.status === 'running'))
+)
+
+const totalCount = computed(
+  () =>
+    runningRuns.value.length +
+    historyRuns.value.length +
+    detachedGroups.value.reduce((n, g) => n + g.tasks.length, 0)
+)
 
 // The id stays set on close so the modal doesn't flash empty during its close transition.
 const selectedConversationId = ref<string | null>(null)

@@ -376,6 +376,7 @@
           :tasks="convWaitingTasks.length ? convWaitingTasks : convRunningTasks"
           :parked="convWaitingTasks.length > 0"
           :conversation-id="effectiveConvId"
+          @stop="effectiveConvId && chatStore.stopParkedTurn(effectiveConvId)"
         />
 
         <ChatPermissionPrompt
@@ -572,9 +573,9 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
-import { useMarkdownStore } from '@renderer/stores/markdown'
-import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
-import { useLayoutStore, workspaceMode } from '@renderer/stores/layout'
+import { useProsePanel } from '@renderer/composables/useProsePanel'
+import { useLayoutStore, workspaceMode, dockviewApi } from '@renderer/stores/layout'
+import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import { useUsageStore } from '@renderer/stores/usage'
@@ -591,10 +592,11 @@ import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import ChatChangesCard from '@renderer/components/chat/ChatChangesCard.vue'
 import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
-import { resolveCardHint } from '@shared/contextCards'
+import { isCustomCardHint, resolveCardHint } from '@shared/contextCards'
 import { dataUriToImageBlock, type AgentImageBlock } from '@shared/agentImages'
 import { imageCardToPart } from '@renderer/utils/imageScale'
 import { kanbanContextCardToPart } from '@renderer/utils/kanbanContextCard'
+import { contextCardToPart } from '@renderer/utils/contextCardDisplay'
 import { perfSpanUntilPaint } from '@renderer/utils/perfMarks'
 import {
   agentContentForHistory,
@@ -1060,6 +1062,53 @@ watch(
   }
 )
 
+/** Older pages to fetch looking for a revealed message before giving up. */
+const REVEAL_MAX_PAGES = 20
+const REVEAL_FLASH = ['ring-2', 'ring-primary/50', 'rounded-lg']
+
+// A `chat_search` hit parks its target in the store, because this panel may
+// only now be mounting or swapping to that conversation; `immediate` lets a
+// freshly mounted panel take it.
+watch(
+  () => [chatStore.revealMessageRequest, effectiveConvId.value] as const,
+  ([req, convId]) => {
+    if (!req || !convId || req.convId !== convId) return
+    const messageId = chatStore.takeRevealMessage(convId)
+    if (messageId) void revealMessage(convId, messageId)
+  },
+  { immediate: true }
+)
+
+/** Page older history in until `messageId` is loaded, then centre and flash it. */
+async function revealMessage(convId: string, messageId: string): Promise<void> {
+  await chatStore.hydrateConversation(convId)
+  const loaded = (): boolean => chatStore.getMessagesFor(convId).some((m) => m.id === messageId)
+  for (let page = 0; !loaded() && chatStore.hasMoreOlderFor(convId); page++) {
+    if (page === REVEAL_MAX_PAGES) break
+    await chatStore.loadOlderMessages(convId)
+  }
+  if (!loaded()) {
+    notifyError({
+      title: 'Message not found',
+      description:
+        'That chat no longer has the message. It may have been cleared or deleted. Search again for a fresh result.'
+    })
+    return
+  }
+  // Leave the reader at the message rather than re-pinning to the bottom.
+  stickToBottom = false
+  await nextTick()
+  requestAnimationFrame(() => {
+    const el = scrollContainerRef.value?.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(messageId)}"]`
+    )
+    if (!el) return
+    el.scrollIntoView({ block: 'center' })
+    el.classList.add(...REVEAL_FLASH)
+    setTimeout(() => el.classList.remove(...REVEAL_FLASH), 1600)
+  })
+}
+
 // ── Agent selection and submission ──────────────────────────────────────
 
 function onAgentChange(id: string): void {
@@ -1172,31 +1221,7 @@ async function rejectPlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Pro
 }
 
 async function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
-  const markdownStore = useMarkdownStore()
-  const { ensureVisible } = useMarkdownPanel()
-
-  let content = part.content
-  const filePath = part.filePath ?? ''
-  let filename = 'plan.md'
-
-  if (filePath) {
-    try {
-      content = await window.api.fsReadFile(filePath)
-      filename = filePath.split('/').pop() ?? 'plan.md'
-    } catch {
-      // File may have been deleted — fall back to stored content
-    }
-  }
-
-  markdownStore.openTab({
-    id: crypto.randomUUID(),
-    filename,
-    filepath: filePath,
-    title: 'Agent Plan',
-    isDirty: false,
-    content
-  })
-  ensureVisible()
+  await useProsePanel().openPlan(part.content, part.filePath)
 }
 
 async function retryLastMessage(): Promise<void> {
@@ -1386,7 +1411,18 @@ async function onConversationSelect(conversationId: string): Promise<void> {
   const leaving = effectiveConvId.value
   // Switching away with unapplied worktree changes prompts first (WS24-13).
   if (leaving && leaving !== conversationId && !(await confirmLeaveChat(leaving))) return
-  if (props.conversationId && workspaceMode.value === 'chat') {
+  const viaZone = !!props.conversationId && workspaceMode.value === 'chat'
+  traceChatZone({
+    event: 'sidebar:select',
+    api: dockviewApi.value,
+    zoneConv: layoutStore.chatZoneConvId,
+    data: {
+      from: leaving,
+      to: conversationId,
+      route: viaZone ? 'replaceChatZoneConversation' : 'switchConversation'
+    }
+  })
+  if (viaZone) {
     void layoutStore.replaceChatZoneConversation(conversationId)
     return
   }
@@ -1399,7 +1435,18 @@ async function onNewChat(): Promise<void> {
     return
   }
   const id = await chatStore.createConversation()
-  if (workspaceMode.value === 'chat' && showSidebar.value) {
+  const viaZone = workspaceMode.value === 'chat' && showSidebar.value
+  traceChatZone({
+    event: 'sidebar:newChat',
+    api: dockviewApi.value,
+    zoneConv: layoutStore.chatZoneConvId,
+    data: {
+      from: effectiveConvId.value,
+      to: id,
+      route: viaZone ? 'replaceChatZoneConversation' : 'openConversationPanel'
+    }
+  })
+  if (viaZone) {
     await layoutStore.replaceChatZoneConversation(id)
   } else {
     await layoutStore.openConversationPanel(id)
@@ -1560,18 +1607,22 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     .map((c) => imageCardToPart(c))
     .filter((p): p is Extract<ChatMessagePart, { type: 'image' }> => p !== null)
 
-  // Kanban pins get a compact card preview on the user bubble (alongside images).
-  const kanbanParts = convPinnedCards.value
-    .map((c) => kanbanContextCardToPart(c))
-    .filter((p): p is Extract<ChatMessagePart, { type: 'kanban-card' }> => p !== null)
+  // Every other pin gets a compact card preview on the user bubble, in pin
+  // order (kanban cards keep their richer dedicated part).
+  const pinParts = (
+    await Promise.all(
+      convPinnedCards.value.map(async (c) => kanbanContextCardToPart(c) ?? contextCardToPart(c))
+    )
+  ).filter((p): p is NonNullable<typeof p> => p !== null)
 
-  const transcriptParts: ChatMessagePart[] = [...kanbanParts, ...imageParts]
-  // When the send is pin-only kanban cards, the transcript preview is enough —
-  // skip a redundant intent label like "work this card" under the card chrome.
-  const onlyKanbanPins =
+  const transcriptParts: ChatMessagePart[] = [...pinParts, ...imageParts]
+  // A pin-only send is fully shown by its previews — skip a redundant default
+  // intent label like "work this card" under them. Custom intents still show.
+  const pinsSpeakForThemselves =
     !typedText &&
-    convPinnedCards.value.length > 0 &&
-    convPinnedCards.value.every((c) => c.type === 'kanban-card')
+    transcriptParts.length === convPinnedCards.value.length &&
+    transcriptParts.length > 0 &&
+    !convPinnedCards.value.some(isCustomCardHint)
 
   let imageBlocks: AgentImageBlock[] | undefined
   let serializeOpts: ImageSerializeOpts | undefined
@@ -1629,7 +1680,9 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     agentPrompt,
     text: uiText,
     displayContent:
-      retry?.displayContent ?? resolveDisplayContent(typedText) ?? (onlyKanbanPins ? '' : uiText),
+      retry?.displayContent ??
+      resolveDisplayContent(typedText) ??
+      (pinsSpeakForThemselves ? '' : uiText),
     gagGif: selectedGagGif ?? undefined,
     imageBlocks,
     parts: transcriptParts.length ? transcriptParts : undefined,
@@ -1743,7 +1796,6 @@ async function dispatchQueued(
     } else {
       await kickoff({
         agent,
-        source: 'chat',
         prompt: queued.agentPrompt,
         effort: normalizedEffort,
         fafo: composerFafo.value,
@@ -1816,7 +1868,10 @@ async function pushQueued(id: string): Promise<void> {
     if (!target) return
 
     if (convIsStreaming.value) {
-      chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, { pauseQueue: false })
+      chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, {
+        pauseQueue: false,
+        endCommands: false
+      })
       // Let the interrupt settle so the kickoff below sees a turn-free session
       // rather than racing the streaming flags it is about to clear.
       await nextTick()

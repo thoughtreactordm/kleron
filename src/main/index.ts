@@ -15,6 +15,7 @@ import { registerUsageHandlers } from './ipc/usageHandlers'
 import { disposeProviderUsageService } from './services/usage/providerUsageHost'
 import { registerHttpAgenticHandlers } from './ipc/httpAgenticHandlers'
 import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
+import { registerKiroHandlers } from './ipc/kiroHandlers'
 import { registerSpeechHandlers } from './ipc/speechHandlers'
 import { SpeechService } from './services/speech/SpeechService'
 import { registerCapabilityHandlers } from './ipc/capabilityHandlers'
@@ -41,6 +42,7 @@ import { registerLoopHandlers } from './ipc/loopHandlers'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { pruneStaleBindings } from './services/TaskWorktreeService'
 import { registerWikiHandlers, maybeAutoInitWiki } from './ipc/wikiHandlers'
+import { registerProseHandlers } from './ipc/proseHandlers'
 import { registerArtifactHandlers } from './ipc/artifactHandlers'
 import {
   registerArtifactScheme,
@@ -51,6 +53,7 @@ import { kanbanWatcher } from './services/KanbanWatcher'
 import { workstreamWatcher } from './services/WorkstreamWatcher'
 import { workstreamService } from './services/WorkstreamService'
 import { wikiWatcher } from './services/WikiWatcher'
+import { proseConfigService } from './services/ProseConfigService'
 import { loopWatcher } from './services/loop/LoopWatcher'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
@@ -88,6 +91,7 @@ import {
   createTray
 } from './window/WindowManager'
 import { registerCloseGuard } from './window/closeGuard'
+import { installNoctaliaThemeSync, stopNoctaliaThemeSync } from './theme/noctalia'
 import { installWindowThemeSync } from './window/windowTheme'
 import { installAppZoomSync } from './window/appZoom'
 import { registerPopoutHandlers, closeAllPopoutWindows } from './window/PopoutWindowManager'
@@ -179,6 +183,7 @@ app.whenReady().then(() => {
   )
   settingsService.load()
   settingsService.watchFile()
+  installNoctaliaThemeSync()
   installWindowThemeSync()
   installAppZoomSync(() => getPreviewSessionManager().reapplyBounds())
   registerSettingsHandlers(() => getMainWindow())
@@ -192,6 +197,7 @@ app.whenReady().then(() => {
   registerUsageHandlers()
   registerHttpAgenticHandlers()
   registerAntigravityHandlers()
+  registerKiroHandlers()
   registerSpeechHandlers()
   registerCapabilityHandlers()
   registerMcpLibraryHandlers()
@@ -216,6 +222,7 @@ app.whenReady().then(() => {
   registerLoopHandlers()
   registerTaskBindingHandlers(() => getCurrentProjectPath())
   registerWikiHandlers()
+  registerProseHandlers()
   registerArtifactHandlers(() => getMainWindow())
   registerArtifactProtocolHandler()
   registerWorkstreamHandlers()
@@ -284,6 +291,7 @@ app.whenReady().then(() => {
         kanbanWatcher.start(activeProject)
         workstreamWatcher.start(activeProject)
         wikiWatcher.start(activeProject)
+        proseConfigService.start(activeProject)
         loopWatcher.start(activeProject)
         maybeAutoInitKanban()
         maybeAutoInitWiki()
@@ -349,7 +357,9 @@ app.on('before-quit', () => {
   kanbanWatcher.stop()
   workstreamWatcher.stop()
   wikiWatcher.stop()
+  proseConfigService.stop()
   loopWatcher.stop()
+  stopNoctaliaThemeSync()
   settingsService.stopWatching()
   languageServerManager.shutdownAll()
   kleronMcpService.stopAll().catch(() => {})

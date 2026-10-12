@@ -59,7 +59,13 @@
 
 import { existsSync } from 'fs'
 import { fileURLToPath } from 'url'
-import { AntigravityServerManager } from './AntigravityServerManager'
+import { AntigravityServerManager, DEFAULT_ANTIGRAVITY_MODEL_KEY } from './AntigravityServerManager'
+import {
+  contractErrorMessage,
+  runCascadeContractCheck,
+  trackedWorkspaceLimitFrom,
+  type CascadeContractReport
+} from './cascadeContract'
 import { buildMcpServersConfig, type McpEndpointInput } from './cascadeMcpConfig'
 import { buildAppendPromptSectionsConfig } from './cascadeSystemPrompt'
 
@@ -185,6 +191,22 @@ export interface CascadeStep {
   codeAction?: unknown
   runCommand?: unknown
   finish?: unknown
+  /**
+   * Set on a `run_command`/`schedule` step once the server hands it to a
+   * background task. Seen live on Antigravity 2.19.1 (WS21-38): absent while a
+   * command is still inside its `WaitMsBeforeAsync` window, present from the
+   * first RUNNING read after it goes async, and kept once it is DONE. `id` is
+   * `<cascadeId>/task-<stepIndex>`, the same string the later
+   * `task_notification` system message names as its sender.
+   */
+  taskDetails?: {
+    id?: string
+    title?: string
+    /** The command line, for a `run_command`. */
+    description?: string
+    logUri?: string
+    isDaemon?: boolean
+  }
   /**
    * `Step.systemMessage`, field 114 -- `CortexStepSystemMessage {message,
    * eventType, agentMessage: AgentMessage {id, recipient, sender, priority,
@@ -402,6 +424,22 @@ export function trackedWorkspaceUriToPath(uri: string): string | null {
  */
 const sweptEpochs = new Set<string>()
 
+/**
+ * One contract check per server incarnation, shared across clients for the
+ * same reason as `sweptEpochs`. The settled report is kept separately so the
+ * tracked-workspace error can read the server's cap without awaiting.
+ */
+const contractChecks = new Map<string, Promise<CascadeContractReport>>()
+const contractReports = new Map<string, CascadeContractReport>()
+
+function logContractReport(report: CascadeContractReport): void {
+  // Plain console: this module stays Electron-free for the live harness, and
+  // the diagnostics console tee records it in diagnostics.jsonl.
+  const line = `[antigravity:contract] ${JSON.stringify(report)}`
+  if (report.problems.length > 0) console.warn(line)
+  else console.info(line)
+}
+
 export function buildStartCascadeRequest(
   workspacePath: string,
   modelEnum: string
@@ -536,6 +574,18 @@ export function buildCancelCascadeInvocationRequest(
 }
 
 /**
+ * `ForceStopCascadeTreeRequest {conversation_id (1)}`. [LIVE 2026-10-02,
+ * WS21-24 E4] Returns `{stoppedConversationIds}` and moves a RUNNING step to
+ * CANCELED within ~5s, like CancelCascadeInvocation. Neither ends the OS
+ * process the step started. The conversation still takes the next turn.
+ */
+export function buildForceStopCascadeTreeRequest(conversationId: string): {
+  conversationId: string
+} {
+  return { conversationId }
+}
+
+/**
  * `HandleCascadeUserInteractionRequest {cascadeId (1), interaction:
  * CascadeUserInteraction (2)}`. [LIVE] as of 2026-09-16 for the `permission`
  * arm without `remoteControlDetails`: confirmed 200 with an empty response
@@ -570,7 +620,7 @@ export class AntigravityCascadeClient {
     timeoutMs = ADD_TRACKED_WORKSPACE_TIMEOUT_MS,
     abortSignal?: AbortSignal
   ): Promise<void> {
-    await this.server.ensureRunning()
+    await this.ensureContract()
     const epoch = this.server.endpointEpoch() ?? ''
     let tracked = this.trackedByEpoch.get(epoch)
     if (!tracked) {
@@ -598,8 +648,9 @@ export class AntigravityCascadeClient {
       if (!isTooManyTrackedWorkspacesError(err)) throw err
       const freed = await this.sweepStaleWorkspaces(timeoutMs, abortSignal).catch(() => [])
       if (freed.length === 0) {
+        const limit = trackedWorkspaceLimitFrom(contractReports.get(epoch), TRACKED_WORKSPACE_LIMIT)
         throw new Error(
-          `Antigravity's language server tracks at most ${TRACKED_WORKSPACE_LIMIT} workspaces ` +
+          `Antigravity's language server tracks at most ${limit} workspaces ` +
             'and every tracked folder still exists, so this one cannot be added. Restart the ' +
             'Antigravity language server (restart Kleron, or the Antigravity IDE if it owns the ' +
             'server) to clear the list.'
@@ -608,6 +659,40 @@ export class AntigravityCascadeClient {
       await add()
     }
     tracked.add(workspacePath)
+  }
+
+  /**
+   * Check, once per server incarnation, that the server still offers what
+   * Kleron depends on, and log one `[antigravity:contract]` report. A server
+   * missing a required RPC fails here with an actionable message, before any
+   * cascade starts, rather than mid-turn with a raw HTTP error.
+   */
+  async ensureContract(): Promise<CascadeContractReport> {
+    const ep = await this.server.ensureRunning()
+    const epoch = this.server.endpointEpoch() ?? ''
+    let check = contractChecks.get(epoch)
+    if (!check) {
+      check = runCascadeContractCheck({
+        callRpc: (method, body, timeoutMs) => this.server.callRpc(method, body, timeoutMs),
+        getAvailableModels: () => this.server.getAvailableModels(ep),
+        ideVersion: () => this.server.installedIdeVersion(),
+        defaultModelKey: DEFAULT_ANTIGRAVITY_MODEL_KEY,
+        owned: ep.owned
+      }).then((report) => {
+        contractReports.set(epoch, report)
+        logContractReport(report)
+        return report
+      })
+      contractChecks.set(epoch, check)
+    }
+    const report = await check
+    if (report.fatal) {
+      // Not cached: a misread must not lock Gemini chats out until the server
+      // restarts. The next attempt checks again.
+      contractChecks.delete(epoch)
+      throw new Error(contractErrorMessage(report))
+    }
+    return report
   }
 
   /** Stop tracking a workspace, freeing one of the server's tracked-workspace slots. */
@@ -792,6 +877,37 @@ export class AntigravityCascadeClient {
   }
 
   /**
+   * The one way to stop a cascade server-side: end its generation and its
+   * background tasks (CancelCascadeInvocation) and every subagent cascade
+   * under it (ForceStopCascadeTree). Both go out together, so a caller that
+   * waits on this is never racing the second one, and neither failing stops
+   * the other. Resolves once both settle; never rejects.
+   */
+  async stopCascade(cascadeId: string, abortSignal?: AbortSignal): Promise<{ stopped: string[] }> {
+    const [, tree] = await Promise.allSettled([
+      this.cancelInvocation(cascadeId, true, undefined, abortSignal),
+      this.forceStopCascadeTree(cascadeId)
+    ])
+    return { stopped: tree.status === 'fulfilled' ? tree.value : [] }
+  }
+
+  /**
+   * Stop a conversation and every descendant cascade (subagents). See
+   * buildForceStopCascadeTreeRequest. Returns the ids the server stopped.
+   */
+  async forceStopCascadeTree(
+    conversationId: string,
+    timeoutMs = CANCEL_CASCADE_INVOCATION_TIMEOUT_MS
+  ): Promise<string[]> {
+    const res = await this.server.callRpc<{ stoppedConversationIds?: string[] }>(
+      'ForceStopCascadeTree',
+      buildForceStopCascadeTreeRequest(conversationId),
+      timeoutMs
+    )
+    return res?.stoppedConversationIds ?? []
+  }
+
+  /**
    * Plan step 4: answer a step parked in `CORTEX_STEP_STATUS_WAITING`.
    * [LIVE] -- see buildHandleCascadeUserInteractionRequest. Only
    * `AntigravityCascadeProtocol` calls this, and only when a host opted in
@@ -812,4 +928,59 @@ export class AntigravityCascadeClient {
       abortSignal
     )
   }
+
+  /**
+   * Subscribe to the server's push updates for one cascade (WS21-30,
+   * `StreamAgentStateUpdates`; frame shape `[LIVE 2026-10-02]` in
+   * PROTOCOL.md, E9). `onUpdate` receives each frame's `update`. Resolves
+   * when the server ends the stream or the caller aborts; rejects on an HTTP
+   * or transport error, which the caller treats as "fall back to polling".
+   * The first frame is the cascade's current state, `fullyIdle: true` when
+   * nothing is running; later frames omit `fullyIdle` while it is false.
+   */
+  async streamAgentState(
+    cascadeId: string,
+    onUpdate: (update: CascadeAgentStateUpdate) => void,
+    abortSignal?: AbortSignal
+  ): Promise<void> {
+    const subscriberId = `kleron-${Math.random().toString(36).slice(2, 10)}`
+    await this.server.streamRpc(
+      'StreamAgentStateUpdates',
+      { conversationId: cascadeId, subscriberId },
+      (frame) => {
+        const update = (frame as { update?: CascadeAgentStateUpdate } | null)?.update
+        if (update && typeof update === 'object') onUpdate(update)
+      },
+      abortSignal
+    )
+  }
+}
+
+/**
+ * One `StreamAgentStateUpdates` frame's `update` (`AgentStateUpdate` in the
+ * published schema). Confirmed live 2026-10-02 (PROTOCOL.md, E9): the three
+ * status fields are `CASCADE_RUN_STATUS_IDLE` | `RUNNING`; `fullyIdle` is
+ * present only when true; `stepsUpdate` carries FULL step objects at the
+ * given absolute indices, re-sent as a step changes (a `PLANNER_RESPONSE`
+ * arrives many times while `GENERATING`, its `plannerResponse.response`
+ * growing). Fields not listed here (`activeHook`, `stepHooks`,
+ * `executorMetadata`, `backgroundTasksUpdate`, `costSummary`) are ignored
+ * for now.
+ */
+export interface CascadeAgentStateUpdate {
+  conversationId?: string
+  trajectoryId?: string
+  status?: string
+  executableStatus?: string
+  executorLoopStatus?: string
+  fullyIdle?: boolean
+  mainTrajectoryUpdate?: {
+    trajectoryType?: string
+    stepsUpdate?: {
+      indices?: number[]
+      steps?: CascadeStep[]
+      totalLength?: number
+    }
+  }
+  [k: string]: unknown
 }

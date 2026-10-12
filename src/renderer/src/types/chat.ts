@@ -1,5 +1,6 @@
 import type { AgentBrand } from '@shared/adapters/types'
 import type { ArtifactType } from '@shared/artifacts'
+import type { ContextCardType } from '@shared/contextCards'
 
 export type ChatMessageRole = 'user' | 'agent' | 'system'
 
@@ -29,7 +30,16 @@ export type ChatMessagePart =
        * `plan` markdown survive into plan-card extraction. */
       toolInput?: Record<string, unknown>
     }
-  | { type: 'tool-result'; callId?: string; content: string; isError?: boolean }
+  | {
+      type: 'tool-result'
+      callId?: string
+      content: string
+      isError?: boolean
+      /** Shell exit code, when the brand reports one structurally (Codex, Kiro). */
+      exitCode?: number
+      /** Content was clipped upstream (TOOL_RESULT_MAX_CHARS). */
+      truncated?: boolean
+    }
   | {
       type: 'multiple-choice'
       choices: Array<{ key: string; text: string }>
@@ -85,6 +95,28 @@ export type ChatMessagePart =
       labels: string[]
       workstreamId?: string
       bodyExcerpt?: string
+    }
+  | {
+      /**
+       * Compact preview of any other pinned context card (file, code selection,
+       * terminal output, element, insight, git diff, widget, pasted text)
+       * attached to a user message at send time. Kanban cards and images keep
+       * their richer dedicated parts. Persists via `message_parts`.
+       */
+      type: 'context-card'
+      cardType: ContextCardType
+      title: string
+      summary?: string
+      /** Bounded text excerpt of what was pinned. */
+      excerpt?: string
+      /** Set when the pin points at a file — the preview opens it in the editor. */
+      filePath?: string
+      /** 1-based line to land on when opening `filePath` (code selections). */
+      line?: number
+      /** Explorer pin of a folder rather than a file. */
+      isDirectory?: boolean
+      /** Downscaled element screenshot (preview element selections). */
+      thumbnailDataUri?: string
     }
   | {
       /**

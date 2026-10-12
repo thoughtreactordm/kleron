@@ -2,7 +2,8 @@
   <!-- System: centered muted -->
   <div
     v-if="msg.role === 'system'"
-    class="flex justify-center py-2"
+    :data-message-id="msg.id"
+    class="chat-msg-root flex justify-center py-2"
   >
     <p class="text-sm text-muted">{{ msg.content }}</p>
   </div>
@@ -10,13 +11,17 @@
   <!-- User message -->
   <UserMessage
     v-else-if="msg.role === 'user'"
+    :data-message-id="msg.id"
     :msg="msg"
     :on-markdown-click="onMarkdownClick"
   />
 
   <!-- Agent message -->
+  <!-- data-message-id falls through to the UChatMessage root; chat-search
+       hits scroll to it (Chat.vue `revealMessage`). -->
   <AgentMessage
     v-else
+    :data-message-id="msg.id"
     :msg="msg"
     :on-markdown-click="onMarkdownClick"
     @select-choice="(part, key) => emit('selectChoice', part, key)"

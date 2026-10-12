@@ -28,6 +28,8 @@ const GIT_REFS_PATTERN = /^\.git[\\/](HEAD|refs[\\/])/
 // descriptors.
 const USE_NATIVE_RECURSIVE_WATCH = process.platform === 'darwin'
 
+const GIT_POLL_INTERVAL_MS = 30_000
+
 /** Stands in for the changed entry when FSEvents does not name it. */
 const UNKNOWN_CHILD = '.unknown-change'
 
@@ -104,7 +106,7 @@ export interface GitChangedPayload {
 /**
  * Per-root watch state. Each workspace root gets its own file + `.git` watchers
  * and its own debounce bookkeeping so events from one folder never coalesce with
- * another's — the payloads are root-tagged (WS19-10). The 5-second git poll is
+ * another's — the payloads are root-tagged (WS19-10). The backup git poll is
  * the one thing kept shared across roots (see `gitPollTimer`).
  */
 interface RootWatch {
@@ -246,14 +248,16 @@ export class FileWatcherService {
 
   private startGitPolling(): void {
     if (this.gitPollTimer) return
-    // Safety net for any event the watchers miss. One timer fans a tick out to
-    // every root; refetches are guarded by a log-signature diff in the renderer,
-    // so an unchanged graph never re-renders.
+    // Safety net for any event the watchers miss, such as a commit in a worktree,
+    // whose `.git` is a file the git watcher cannot watch. One timer fans a tick
+    // out to every root. Each tick makes every window run `git status` per root
+    // plus the git panel's commands, which is heavy in a multi-folder workspace
+    // of large repos. So the interval is long: the watchers carry live updates.
     this.gitPollTimer = setInterval(() => {
       for (const entry of this.roots.values()) {
         this.emitGitChanged(entry, { refs: true, status: true })
       }
-    }, 5_000)
+    }, GIT_POLL_INTERVAL_MS)
   }
 
   private stopGitPolling(): void {

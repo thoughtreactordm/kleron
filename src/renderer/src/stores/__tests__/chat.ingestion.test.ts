@@ -181,7 +181,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     await flushFrame()
 
     chat.stopCurrentTurn(convId)
-    expect(h.api.claudeStreamInterrupt).toHaveBeenCalledWith(convId)
+    expect(h.api.claudeStreamInterrupt).toHaveBeenCalledWith(convId, { endCommands: true })
 
     const msgId = chat.startAgentMessage(term, 'Gemini')
     h.emitParserEvent(streamEvent('turn:start', term, { sessionId: 'cascade-1' }))

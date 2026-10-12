@@ -47,6 +47,18 @@ function kanbanCardSummary(card: KanbanCard): Record<string, unknown> {
 }
 
 /**
+ * A card for list-style reads (list_cards, get_board): every field except the
+ * markdown body and foreign frontmatter, which made whole-column lists blow
+ * past the agent's tool-result limit (a 212K-char in-review list was observed).
+ * `hasBody` tells the agent when kleron_kanban_get_card has more to read.
+ */
+function kanbanCardListing(card: KanbanCard): Record<string, unknown> {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { body, extra, ...rest } = card
+  return { ...rest, hasBody: body.trim().length > 0 }
+}
+
+/**
  * Cross-session assignment annotation for a card read (WS1-15). Lets an agent see
  * that another chat has already checked out a card before it starts working it,
  * without any enforcement. Undefined when the card is unassigned.
@@ -155,8 +167,9 @@ const noCardError =
 export const kanbanGetBoard = defineTool({
   name: 'kleron_kanban_get_board',
   description:
-    "Read the user's entire Kleron kanban board: its columns and every card. Returns null when " +
-    'no board has been created yet. This can be large — only use it when you need the whole-board ' +
+    "Read the user's entire Kleron kanban board: its columns and every card (without card bodies — " +
+    'use kleron_kanban_get_card for a body). Returns null when no board has been created yet. ' +
+    'This can be large — only use it when you need the whole-board ' +
     'picture. To find a specific card or a single workstream, prefer kleron_kanban_list_cards with ' +
     'a "workstream" (or "status") filter, or kleron_kanban_get_card by taskId.',
   inputSchema: {},
@@ -164,7 +177,10 @@ export const kanbanGetBoard = defineTool({
   gate: gateKanban,
   async handler() {
     try {
-      return textResult(JSON.stringify(kanbanService.getBoard()))
+      const snapshot = kanbanService.getBoard()
+      return textResult(
+        JSON.stringify(snapshot && { ...snapshot, cards: snapshot.cards.map(kanbanCardListing) })
+      )
     } catch (err) {
       return textResult(errMessage(err), true)
     }
@@ -175,7 +191,8 @@ export const kanbanListCards = defineTool({
   name: 'kleron_kanban_list_cards',
   description:
     'List kanban cards, filtered by column (status) and/or workstream. Returns cards sorted ' +
-    'by column then position. When you have been given a workstream tag or id (e.g. "WA" or ' +
+    'by column then position, without their markdown bodies (hasBody marks cards that have one; ' +
+    'read it with kleron_kanban_get_card). When you have been given a workstream tag or id (e.g. "WA" or ' +
     '"WA-12"), pass it as "workstream" to fetch just that stream\'s cards — prefer this over ' +
     'kleron_kanban_get_board, which returns the entire board.',
   inputSchema: {
@@ -198,8 +215,9 @@ export const kanbanListCards = defineTool({
       const filter = status || workstream ? { status, workstream } : undefined
       const byTask = bindingsByTask()
       const cards = kanbanService.listCards(filter).map((card) => {
+        const listing = kanbanCardListing(card)
         const assignment = assignmentFor(card.taskId, byTask, ctx.conversationId)
-        return assignment ? { ...card, assignment } : card
+        return assignment ? { ...listing, assignment } : listing
       })
       return textResult(JSON.stringify(cards))
     } catch (err) {
@@ -430,9 +448,11 @@ export const kanbanMoveCard = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('move the card', gate.message)
     try {
+      // Captured before the move so the chat can render From → To from history.
+      const previousStatus = kanbanService.getCard(taskId)?.status
       const card = kanbanService.moveCard(taskId, status, order)
       maybeReleaseOnReview(card)
-      return textResult(JSON.stringify(kanbanCardSummary(card)))
+      return textResult(JSON.stringify({ ...kanbanCardSummary(card), previousStatus }))
     } catch (err) {
       return textResult(errMessage(err), true)
     }

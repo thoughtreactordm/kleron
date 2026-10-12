@@ -14,6 +14,27 @@ interface StepRecord {
   index: number
   type: string
   status: string
+  // Only set on SYSTEM_MESSAGE steps. 2.19.1 appends one after a cancelled,
+  // then resumed, turn (first seen 2026-10-02); this records what it says.
+  systemMessage?: {
+    eventType: string | null
+    message: string | null
+    sender: string | null
+    content: string | null
+  }
+}
+
+function describeSystemMessage(step: CascadeStep): StepRecord['systemMessage'] | undefined {
+  if (step.type !== 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE') return undefined
+  const sm = step.systemMessage
+  const clip = (value: unknown): string | null =>
+    typeof value === 'string' ? value.slice(0, 600) : null
+  return {
+    eventType: clip(sm?.eventType),
+    message: clip(sm?.message),
+    sender: clip(sm?.agentMessage?.sender),
+    content: clip(sm?.agentMessage?.content)
+  }
 }
 
 describe('F: cancel and missing cascades', () => {
@@ -83,7 +104,8 @@ describe('F: cancel and missing cascades', () => {
               return steps.map((step, index) => ({
                 index,
                 type: String(step.type),
-                status: String(step.status)
+                status: String(step.status),
+                systemMessage: describeSystemMessage(step)
               }))
             } catch {
               return []

@@ -23,7 +23,7 @@ import {
   type KleronDecisionRequest
 } from '../../services/requestKleronDecision'
 import type { StreamSessionStartOpts } from '../../services/ClaudeStreamSession'
-import type { StreamEvent } from '../../../shared/streamEvents'
+import { clipToolResult, type StreamEvent } from '../../../shared/streamEvents'
 import type {
   AdapterCapabilities,
   AgentBrand,
@@ -649,7 +649,7 @@ export class HttpAgenticSession {
     this.emit(entry, {
       type: 'agent:tool-result',
       callId,
-      content: content.slice(0, 2000),
+      ...clipToolResult(content),
       isError,
       message: isError ? 'Tool error' : 'Tool result'
     })

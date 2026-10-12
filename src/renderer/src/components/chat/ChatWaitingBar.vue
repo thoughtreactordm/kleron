@@ -18,27 +18,40 @@
     v-if="tasks.length"
     class="mb-2 rounded-lg border border-default bg-elevated/40"
   >
-    <button
-      type="button"
-      class="flex w-full items-center gap-2 px-3 py-2 text-left"
-      @click="collapsed = !collapsed"
-    >
-      <UIcon
-        name="i-lucide-loader-circle"
-        class="size-4 shrink-0 animate-spin text-primary"
-      />
-      <span class="type-item-title text-highlighted">{{ headline }}</span>
-      <span
-        v-if="parked"
-        class="text-xs text-muted"
-        >the agent will continue automatically</span
+    <div class="flex items-center gap-1 pr-2">
+      <button
+        type="button"
+        class="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left"
+        @click="collapsed = !collapsed"
       >
-      <UIcon
-        name="i-lucide-chevron-down"
-        class="ml-auto size-4 shrink-0 text-muted transition-transform"
-        :class="collapsed ? '-rotate-90' : ''"
+        <UIcon
+          name="i-lucide-loader-circle"
+          class="size-4 shrink-0 animate-spin text-primary"
+        />
+        <span class="type-item-title text-highlighted">{{ headline }}</span>
+        <span
+          v-if="parked"
+          class="text-xs text-muted"
+          >the agent will continue automatically</span
+        >
+        <UIcon
+          name="i-lucide-chevron-down"
+          class="ml-auto size-4 shrink-0 text-muted transition-transform"
+          :class="collapsed ? '-rotate-90' : ''"
+        />
+      </button>
+      <!-- A parked turn has no streaming bubble, so the composer's Stop has
+           nothing to stop. This ends the wait and the commands behind it. -->
+      <UButton
+        v-if="parked"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        icon="i-lucide-square"
+        label="Stop"
+        @click="emit('stop')"
       />
-    </button>
+    </div>
     <ul
       v-show="!collapsed"
       class="flex flex-col gap-1 px-3 pb-2.5"
@@ -133,6 +146,11 @@ const props = defineProps<{
    * but nothing is being "waited on" yet.
    */
   parked?: boolean
+}>()
+
+const emit = defineEmits<{
+  /** Stop a parked turn and the background work it waits on. */
+  stop: []
 }>()
 
 const collapsed = ref(false)

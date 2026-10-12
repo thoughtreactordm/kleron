@@ -1,3 +1,4 @@
+import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shared/theme/noctalia'
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
 import type { TerminalShellInfo } from '../shared/terminalShell'
@@ -35,7 +36,7 @@ declare global {
       platform: NodeJS.Platform
       windowsBuild: number
       diagnosticsEnabled: boolean
-      openFolder: () => Promise<string | null>
+      openFolder: (opts?: { title?: string; defaultPath?: string }) => Promise<string | null>
       openExternal: (url: string) => Promise<void>
       /** Resolves true only when the OS clipboard actually holds the text afterwards. */
       clipboardWriteText: (text: string) => Promise<boolean>
@@ -121,7 +122,6 @@ declare global {
       gitBranches: () => Promise<{ local: string[]; remote: string[] }>
       gitCreateBranch: (name: string, checkout?: boolean) => Promise<void>
       gitCheckoutBranch: (name: string) => Promise<void>
-      gitUnpushedCount: () => Promise<number>
       gitFileStatuses: () => Promise<{ filepath: string; status: string }[]>
       gitStatusesForRoots: (
         roots: string[]
@@ -129,18 +129,20 @@ declare global {
       gitBranchesForRoots: (
         roots: string[]
       ) => Promise<Record<string, { branch: string | null; dirty: boolean }>>
-      gitFileStatus: () => Promise<{
+      gitPanelStatus: () => Promise<{
         staged: Array<{ path: string; status: string }>
         unstaged: Array<{ path: string; status: string }>
         untracked: string[]
+        unpushed: number
+        hasUpstream: boolean
+        ahead: number
+        behind: number
       }>
       gitStagedDiff: () => Promise<string>
       gitDiffPatch: (
         ref: string,
         cwd?: string
       ) => Promise<Array<{ filePath: string; patch: string; additions: number; deletions: number }>>
-      gitHasUpstream(): Promise<boolean>
-      gitAheadBehind(): Promise<{ ahead: number; behind: number }>
       gitStash(): Promise<void>
       gitStashPop(): Promise<void>
       gitDiscardAll(): Promise<void>
@@ -267,6 +269,10 @@ declare global {
       mcpLibraryList: () => Promise<import('../shared/mcpRegistry').McpLibraryResult>
       // Appearance IPC (WS-B-1)
       setTitleBarOverlay: (color: string, symbolColor?: string) => Promise<void>
+      noctaliaStatus: () => Promise<NoctaliaStatus>
+      noctaliaRetry: () => Promise<NoctaliaStatus>
+      noctaliaSetup: (version: NoctaliaVersion) => Promise<NoctaliaSetupResult>
+      onNoctaliaChanged: (callback: (status: NoctaliaStatus) => void) => () => void
       setNativeColorMode: (mode: 'system' | 'light' | 'dark') => Promise<void>
       // File listing for command palette (CMND-02)
       fsListAllFiles: (rootDir: string) => Promise<string[]>
@@ -346,6 +352,7 @@ declare global {
         brand: import('@shared/adapters/types').AgentBrand
       ) => Promise<import('@shared/providerUsage').ProviderUsageSnapshot>
       usageActivity: (brand: import('@shared/adapters/types').AgentBrand) => Promise<void>
+      usageProbeSignIn: () => Promise<void>
       onUsageUpdate: (
         callback: (snapshot: import('@shared/providerUsage').ProviderUsageSnapshot) => void
       ) => () => void
@@ -360,6 +367,12 @@ declare global {
         health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
       }>
       antigravityIsInstalled: () => Promise<boolean>
+      kiroListModels: (
+        force?: boolean
+      ) => Promise<import('../shared/kiroCatalog').KiroCatalogResult>
+      onKiroCatalogChanged: (
+        callback: (result: import('../shared/kiroCatalog').KiroCatalogResult) => void
+      ) => () => void
       // Capability detection
       capabilitiesDetect: () => Promise<import('@shared/capabilities').CapabilityMap>
       capabilitiesRefresh: () => Promise<import('@shared/capabilities').CapabilityMap>
@@ -549,7 +562,10 @@ declare global {
         text: string,
         images?: AgentImageBlock[]
       ) => Promise<boolean>
-      claudeStreamInterrupt: (conversationId: string) => Promise<void>
+      claudeStreamInterrupt: (
+        conversationId: string,
+        opts?: { endCommands?: boolean }
+      ) => Promise<void>
       claudeStreamSetPermissionMode: (
         conversationId: string,
         mode: 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
@@ -705,6 +721,73 @@ declare global {
       wikiGetBacklinks: (target: string) => Promise<import('../shared/wiki').WikiBacklink[]>
       wikiGetIndex: () => Promise<import('../shared/wiki').WikiIndexEntry[]>
       onWikiChanged: (callback: () => void) => () => void
+      // Prose navigator state (WS27-2 — .kleron/prose.json + local Recent)
+      proseGetConfig: () => Promise<import('../shared/prose').ProseState>
+      prosePin: (
+        ref: import('../shared/prose').ProseRef,
+        label?: string
+      ) => Promise<import('../shared/prose').ProseState>
+      proseUnpin: (pinId: string) => Promise<import('../shared/prose').ProseState>
+      proseSetPinLabel: (
+        pinId: string,
+        label: string | null
+      ) => Promise<import('../shared/prose').ProseState>
+      proseSetFavorite: (
+        ref: import('../shared/prose').ProseRef,
+        favorite: boolean
+      ) => Promise<import('../shared/prose').ProseState>
+      proseSetOrder: (
+        folder: import('../shared/prose').ProseRef,
+        names: string[]
+      ) => Promise<import('../shared/prose').ProseState>
+      proseCreateDoc: (
+        folder: import('../shared/prose').ProseRef,
+        input: string
+      ) => Promise<import('../shared/prose').ProseEntryResult>
+      proseCreateFolder: (
+        folder: import('../shared/prose').ProseRef,
+        name: string
+      ) => Promise<import('../shared/prose').ProseEntryResult>
+      proseMove: (
+        from: import('../shared/prose').ProseRef,
+        toFolder: import('../shared/prose').ProseRef,
+        name: string,
+        order?: string[]
+      ) => Promise<import('../shared/prose').ProseMoveResult>
+      proseTrash: (
+        ref: import('../shared/prose').ProseRef
+      ) => Promise<import('../shared/prose').ProseEntryResult>
+      proseTouchRecent: (
+        ref: import('../shared/prose').ProseRef
+      ) => Promise<import('../shared/prose').ProseState>
+      /** Null when a newer search from this window superseded it. */
+      proseSearch: (query: string) => Promise<import('../shared/prose').ProseSearchResult[] | null>
+      /** Markdown docs under a folder, capped, for a chat context card. */
+      proseListDocs: (
+        folder: import('../shared/prose').ProseRef
+      ) => Promise<import('../shared/prose').ProseDocListing>
+      /** Store an image in the `assets/` folder beside a doc; returns its relative link. */
+      proseSaveImage: (
+        doc: import('../shared/prose').ProseRef,
+        source: import('../shared/prose').ProseImageSource
+      ) => Promise<import('../shared/prose').ProseImageResult>
+      /** What promoting a doc to the wiki will do, for the confirm dialog (WS27-15). */
+      prosePromotePlan: (
+        ref: import('../shared/prose').ProseRef
+      ) => Promise<import('../shared/prose').ProsePromotePlan>
+      /** Move a doc into the wiki as `name`; returns the new wiki doc's path. */
+      prosePromote: (
+        ref: import('../shared/prose').ProseRef,
+        name: string
+      ) => Promise<import('../shared/prose').ProsePromoteResult>
+      /** Start an inline AI action on the delegate service, routed as writing work (WS27-14). */
+      proseAiStart: (prompt: string) => Promise<import('../shared/prose').ProseAiStart>
+      /** Block until a Prose AI job finishes. */
+      proseAiAwait: (jobId: string) => Promise<import('../shared/prose').ProseAiResult>
+      proseAiCancel: (jobId: string) => Promise<boolean>
+      onProseConfigChanged: (
+        callback: (state: import('../shared/prose').ProseState) => void
+      ) => () => void
       // Artifact store (WS14 — .kleron/artifacts versioned agent output)
       artifactsList: () => Promise<import('../shared/artifacts').ArtifactMeta[]>
       artifactsGet: (id: string) => Promise<import('../shared/artifacts').ArtifactMeta | null>

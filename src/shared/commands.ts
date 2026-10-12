@@ -30,6 +30,7 @@ export type CommandCategory =
   | 'Chat'
   | 'Kanban'
   | 'Wiki'
+  | 'Prose'
   | 'Ouro'
   | 'Artifacts'
 
@@ -47,6 +48,7 @@ export const CATEGORY_ORDER: CommandCategory[] = [
   'Chat',
   'Kanban',
   'Wiki',
+  'Prose',
   'Ouro',
   'Artifacts'
 ]
@@ -90,7 +92,7 @@ const MENU_ACTION_CATEGORY: Record<MenuOwnedActionId, CommandCategory> = {
   'view:agents': 'Panels',
   'view:terminal': 'Panels',
   'view:chat': 'Panels',
-  'view:markdown': 'Panels',
+  'view:prose': 'Panels',
   'view:git': 'Panels',
   'view:history': 'Panels',
   'view:editor': 'Panels',
@@ -130,7 +132,7 @@ const MENU_ACTION_ICON: Partial<Record<MenuOwnedActionId, string>> = {
   'view:explorer': 'i-lucide-folder-tree',
   'view:agents': 'i-lucide-bot',
   'view:terminal': 'i-lucide-terminal',
-  'view:markdown': 'i-lucide-file-text',
+  'view:prose': 'i-lucide-feather',
   'view:git': 'i-lucide-git-branch',
   'view:history': 'i-lucide-git-graph',
   'view:editor': 'i-lucide-code',
@@ -210,7 +212,11 @@ export function commandPanelId(commandId: string): string | null {
 export const COMMAND_SETTING_GATES: Readonly<
   Record<
     string,
-    'chat.allowFafo' | 'chat.showEffortPicker' | 'chat.allowAutoPermission' | 'workspaces.enabled'
+    | 'chat.allowFafo'
+    | 'chat.showEffortPicker'
+    | 'chat.allowAutoPermission'
+    | 'workspaces.enabled'
+    | 'prose.ai.enabled'
   >
 > = {
   'chat:toggle-fafo': 'chat.allowFafo',
@@ -221,7 +227,11 @@ export const COMMAND_SETTING_GATES: Readonly<
   'workspace:remove-folder': 'workspaces.enabled',
   'workspace:switch-active-repo': 'workspaces.enabled',
   'file:saveWorkspaceAs': 'workspaces.enabled',
-  'file:openWorkspace': 'workspaces.enabled'
+  'file:openWorkspace': 'workspaces.enabled',
+  'prose:ai-rewrite': 'prose.ai.enabled',
+  'prose:ai-expand': 'prose.ai.enabled',
+  'prose:ai-summarize': 'prose.ai.enabled',
+  'prose:ai-continue': 'prose.ai.enabled'
 }
 
 const PANEL_PICKER_SEEDS: CommandSeed[] = [
@@ -450,6 +460,12 @@ const AGENT_SEEDS: CommandSeed[] = [
     label: 'Clear Always-Allowed Agent Tools',
     category: 'Agent',
     icon: 'i-lucide-shield-x'
+  },
+  {
+    id: 'agents:refresh-kiro-models',
+    label: 'Refresh Kiro Models',
+    category: 'Agent',
+    icon: 'i-lucide-refresh-cw'
   }
 ]
 
@@ -850,6 +866,79 @@ const WIKI_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Prose command seeds — palette-only (WS27)
+// ---------------------------------------------------------------------------
+
+const PROSE_SEEDS: CommandSeed[] = [
+  {
+    id: 'prose:toggle-source',
+    label: 'Prose: Toggle Source Mode',
+    category: 'Prose',
+    icon: 'i-lucide-code-xml'
+  },
+  {
+    id: 'prose:toggle-navigator',
+    label: 'Prose: Toggle Navigator',
+    category: 'Prose',
+    icon: 'i-lucide-panel-left'
+  },
+  {
+    id: 'prose:search',
+    label: 'Prose: Search Pinned Folders',
+    category: 'Prose',
+    icon: 'i-lucide-search'
+  },
+  {
+    id: 'prose:pin-folder',
+    label: 'Prose: Pin Folder…',
+    category: 'Prose',
+    icon: 'i-lucide-pin'
+  },
+  {
+    id: 'prose:new-doc',
+    label: 'Prose: New Doc',
+    category: 'Prose',
+    icon: 'i-lucide-file-plus'
+  },
+  {
+    id: 'prose:new-folder',
+    label: 'Prose: New Folder',
+    category: 'Prose',
+    icon: 'i-lucide-folder-plus'
+  },
+  {
+    id: 'prose:promote-to-wiki',
+    label: 'Prose: Promote to Wiki',
+    category: 'Prose',
+    icon: 'i-lucide-book-up'
+  },
+  {
+    id: 'prose:ai-rewrite',
+    label: 'Prose: Rewrite Selection',
+    category: 'Prose',
+    icon: 'i-lucide-wand-sparkles'
+  },
+  {
+    id: 'prose:ai-expand',
+    label: 'Prose: Expand Selection',
+    category: 'Prose',
+    icon: 'i-lucide-unfold-vertical'
+  },
+  {
+    id: 'prose:ai-summarize',
+    label: 'Prose: Summarize Selection',
+    category: 'Prose',
+    icon: 'i-lucide-list-collapse'
+  },
+  {
+    id: 'prose:ai-continue',
+    label: 'Prose: Continue Writing',
+    category: 'Prose',
+    icon: 'i-lucide-pen-line'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Artifact command seeds — palette-only (WS14-3)
 // ---------------------------------------------------------------------------
 
@@ -966,6 +1055,12 @@ const DARK_SURFACE_LABELS: Record<DarkSurface, string> = {
 }
 
 const APPEARANCE_SEEDS: CommandSeed[] = [
+  {
+    id: 'settings:open-noctalia',
+    label: 'Settings: Noctalia Theme Sync',
+    category: 'General',
+    icon: 'i-lucide-palette'
+  },
   {
     id: 'appearance:light',
     label: 'Appearance: Light Mode',
@@ -1085,6 +1180,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...KANBAN_SEEDS,
   ...OURO_SEEDS,
   ...WIKI_SEEDS,
+  ...PROSE_SEEDS,
   ...ARTIFACT_SEEDS,
   ...SETTINGS_SEEDS,
   ...APPEARANCE_SEEDS,
@@ -1109,7 +1205,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'view:explorer': 'fileExplorer.toggle',
   'view:agents': 'agents.toggle',
   'view:terminal': 'terminal.toggle',
-  'view:markdown': 'markdown.toggle',
+  'view:prose': 'prose.toggle',
   'view:git': 'git.toggle',
   'view:history': 'history.toggle',
   'view:editor': 'editor.toggle',
@@ -1123,6 +1219,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'go:references': 'editor.findReferences',
   'settings:open-mcp': 'settings.openMcp',
   'appearance:toggle': 'appearance.toggleColorMode',
+  'settings:open-noctalia': 'appearance.noctaliaSettings',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
   'kanban:fire-todo': 'kanban.fireTodo',
@@ -1131,6 +1228,9 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Wiki
   'wiki:back': 'wiki.back',
   'wiki:forward': 'wiki.forward',
+  // Prose
+  'prose:toggle-source': 'prose.toggleSource',
+  'prose:search': 'prose.search',
   // Artifacts
   'artifact:open-latest': 'artifacts.openLatest',
   'artifact:refine': 'artifacts.refine',

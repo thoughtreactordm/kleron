@@ -8,6 +8,7 @@
 //   - openai                     → CodexExecSession           (re-spawn-per-turn `codex exec resume`)
 //   - cursor                     → CursorExecSession          (re-spawn-per-turn `agent --resume`)
 //   - antigravity                → AntigravitySession         (Cascade RPC to the Antigravity language server)
+//   - kiro                       → KiroAcpSession             (one `kiro-cli acp` process per conversation)
 //   - ollama/openrouter/kimi/vercel-gateway → HttpAgenticSession (in-process HTTP-agentic runtime)
 //
 // The brand for a conversation is recorded at start() and consulted for every
@@ -23,6 +24,7 @@ import { codexExecSession } from '../adapters/codex/session'
 import { cursorExecSession } from '../adapters/cursor/session'
 import { httpAgenticSession } from '../adapters/http-agentic/session'
 import { antigravitySession } from '../adapters/antigravity/session'
+import { kiroAcpSession } from '../adapters/kiro/session'
 import type { AgentBrand } from '../../shared/adapters/types'
 import { isHttpAgenticBrand } from '../../shared/adapters'
 import type { AgentImageBlock } from '@shared/agentImages'
@@ -41,11 +43,21 @@ export interface AgentSessionStartOpts extends StreamSessionStartOpts {
   agentLabel?: string
 }
 
+/**
+ * `endCommands`: the user pressed Stop, so a brand that can end the background
+ * commands its turn started should (Antigravity, WS21-37). Pushing a queued
+ * message interrupts without it.
+ */
+export interface InterruptOptions {
+  endCommands?: boolean
+}
+
 /** The common surface both transports implement (mirrors ClaudeStreamSessionService). */
 interface AgentSessionImpl {
   start(opts: StreamSessionStartOpts & { agentLabel?: string; brand?: AgentBrand }): Promise<string>
   sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean
-  interrupt(conversationId: string): void
+  /** `endCommands`: the user's own Stop, which may also end background commands. */
+  interrupt(conversationId: string, opts?: InterruptOptions): void
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean
   stop(conversationId: string): void
@@ -87,6 +99,7 @@ export class AgentSessionService {
     if (brand === 'cursor') return cursorExecSession
     if (brand === 'antigravity') return antigravitySession
     if (isHttpAgenticBrand(brand)) return httpAgenticSession
+    if (brand === 'kiro') return kiroAcpSession
     return claudeStreamSessionService
   }
 
@@ -97,17 +110,19 @@ export class AgentSessionService {
   async start(opts: AgentSessionStartOpts): Promise<string> {
     this.ensureTapped()
     const brand = opts.brand ?? 'claude'
+    // Resolve first so a brand with no session impl fails before it is recorded.
+    const impl = this.implFor(brand)
     this.brandOf.set(opts.conversationId, brand)
     this.modelOf.set(opts.conversationId, opts.model?.trim() || undefined)
-    return this.implFor(brand).start(opts)
+    return impl.start(opts)
   }
 
   sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean {
     return this.resolve(conversationId).sendUser(conversationId, text, images)
   }
 
-  interrupt(conversationId: string): void {
-    this.resolve(conversationId).interrupt(conversationId)
+  interrupt(conversationId: string, opts?: InterruptOptions): void {
+    this.resolve(conversationId).interrupt(conversationId, opts)
   }
 
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {
@@ -144,6 +159,7 @@ export class AgentSessionService {
     cursorExecSession.stopAll()
     httpAgenticSession.stopAll()
     antigravitySession.stopAll()
+    kiroAcpSession.stopAll()
   }
 }
 

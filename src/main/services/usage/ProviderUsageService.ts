@@ -90,13 +90,8 @@ export class ProviderUsageService {
     if (!fetcher) return Promise.resolve(this.unmetered(brand))
     const state = this.state(brand)
     if (state.inflight) return state.inflight
-    const startedAt = this.now()
-    state.lastFetchAt = startedAt
-    const ctx: UsageFetchContext = {
-      ...this.ctxBase,
-      now: startedAt,
-      log: (message) => this.log(`${brand}: ${message}`)
-    }
+    const ctx = this.context(brand)
+    state.lastFetchAt = ctx.now
     state.inflight = fetcher
       .fetch(ctx)
       .catch((err: unknown) =>
@@ -123,11 +118,38 @@ export class ProviderUsageService {
   }
 
   /**
+   * Startup sign-in check: for each brand with nothing cached, run its cheap
+   * local `checkSignedOut` and publish the result when the brand is definitely
+   * signed out. Never starts a poller, never hits the network, and never
+   * replaces a snapshot a real fetch produced meanwhile.
+   */
+  async probeSignIn(): Promise<void> {
+    await Promise.all(
+      [...this.fetchers.values()].map(async (fetcher) => {
+        if (!fetcher.checkSignedOut) return
+        const state = this.state(fetcher.brand)
+        if (state.snapshot || state.inflight) return
+        const snapshot = await fetcher
+          .checkSignedOut(this.context(fetcher.brand))
+          .catch((err: unknown) => {
+            this.log(`${fetcher.brand}: sign-in check failed: ${String(err)}`)
+            return null
+          })
+        if (!snapshot || state.snapshot || state.inflight) return
+        state.snapshot = snapshot
+        this.publish(snapshot)
+      })
+    )
+  }
+
+  /**
    * The user just used this brand: wake its poller. Fetches immediately unless a
-   * fetch ran within the last minute, so a burst of turns costs one request.
+   * fetch ran within the last minute (or the fetcher's own gap), so a burst of
+   * turns costs one request.
    */
   recordActivity(brand: AgentBrand): void {
-    if (!this.fetchers.has(brand)) return
+    const fetcher = this.fetchers.get(brand)
+    if (!fetcher) return
     const state = this.state(brand)
     const now = this.now()
     state.lastActivityAt = now
@@ -135,7 +157,8 @@ export class ProviderUsageService {
       state.timer = setInterval(() => this.pollTick(brand), POLL_INTERVAL_MS)
       state.timer.unref?.()
     }
-    if (now - state.lastFetchAt >= ACTIVITY_REFRESH_MIN_GAP_MS) void this.refresh(brand)
+    const minGap = fetcher.activityMinGapMs ?? ACTIVITY_REFRESH_MIN_GAP_MS
+    if (now - state.lastFetchAt >= minGap) void this.refresh(brand)
   }
 
   /** Stop every poller (app quit / tests). */
@@ -155,6 +178,10 @@ export class ProviderUsageService {
       return
     }
     void this.refresh(brand)
+  }
+
+  private context(brand: AgentBrand): UsageFetchContext {
+    return { ...this.ctxBase, now: this.now(), log: (message) => this.log(`${brand}: ${message}`) }
   }
 
   private state(brand: AgentBrand): BrandState {

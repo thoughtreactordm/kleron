@@ -119,8 +119,9 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import type { ContextCard, ContextCardType } from '@shared/contextCards'
+import type { ContextCard } from '@shared/contextCards'
 import { CARD_INTENT_DEFAULTS, isCustomCardHint, resolveCardHint } from '@shared/contextCards'
+import { CONTEXT_CARD_ICONS } from '@renderer/utils/contextCardDisplay'
 import ContextCardPreview from './ContextCardPreview.vue'
 
 const props = defineProps<{
@@ -141,20 +142,7 @@ const QUICK_ACTIONS = [
   { verb: 'Review', label: 'Review', icon: 'i-lucide-scan-eye' }
 ] as const
 
-const ICON_MAP: Record<ContextCardType, string> = {
-  file: 'i-lucide-file',
-  'code-selection': 'i-lucide-code',
-  'terminal-output': 'i-lucide-terminal',
-  'element-selection': 'i-lucide-mouse-pointer',
-  insight: 'i-lucide-lightbulb',
-  'git-diff': 'i-lucide-git-branch',
-  'kanban-card': 'i-lucide-kanban',
-  'widget-output': 'i-lucide-layout-grid',
-  image: 'i-lucide-image',
-  'pasted-text': 'i-lucide-clipboard-paste'
-}
-
-const typeIcon = computed(() => ICON_MAP[props.card.type] ?? 'i-lucide-file')
+const typeIcon = computed(() => CONTEXT_CARD_ICONS[props.card.type] ?? 'i-lucide-file')
 
 const thumbnailUrl = computed(() => {
   const meta = props.card.source?.metadata

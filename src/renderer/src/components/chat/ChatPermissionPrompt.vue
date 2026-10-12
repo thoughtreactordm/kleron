@@ -157,7 +157,46 @@
         </div>
       </div>
 
-      <!-- Generic gated tool — allow / deny -->
+      <!-- Policy-denied — Kleron already refused it; no allow control -->
+      <div
+        v-else-if="req.policyDenied"
+        class="rounded-lg border border-error/40 bg-error/5"
+      >
+        <div class="flex items-center gap-2 px-3 py-2">
+          <UIcon
+            name="i-lucide-shield-x"
+            class="size-4 shrink-0 text-error"
+          />
+          <span class="type-item-title text-highlighted"
+            >Blocked <code class="font-mono">{{ req.toolName }}</code></span
+          >
+          <UBadge
+            label="Denied by policy"
+            size="sm"
+            color="error"
+            variant="subtle"
+          />
+        </div>
+        <p class="px-3 pb-1 text-xs text-muted">
+          {{ req.policyDenied?.reason }}
+        </p>
+        <pre
+          class="mx-3 mb-2 max-h-32 overflow-auto rounded-md bg-default/60 px-2 py-1.5 text-xs text-muted"
+          >{{ inputPreview(req) }}</pre
+        >
+        <div class="flex gap-2 border-t border-default px-3 py-2">
+          <UButton
+            icon="i-lucide-x"
+            label="Dismiss"
+            size="sm"
+            color="neutral"
+            variant="soft"
+            @click="decideTool(req, false)"
+          />
+        </div>
+      </div>
+
+      <!-- Generic gated tool — allow / deny, or the agent's own options -->
       <div
         v-else
         class="rounded-lg border border-warning/40 bg-warning/5"
@@ -182,7 +221,34 @@
           class="mx-3 mb-2 max-h-32 overflow-auto rounded-md bg-default/60 px-2 py-1.5 text-xs text-muted"
           >{{ inputPreview(req) }}</pre
         >
-        <div class="flex gap-2 border-t border-default px-3 py-2">
+        <div
+          v-if="optionActions(req)"
+          class="flex gap-2 border-t border-default px-3 py-2"
+        >
+          <UButton
+            v-for="opt in optionActions(req)!.options"
+            :key="opt.optionId"
+            :icon="opt.kind === 'allow_once' ? 'i-lucide-check' : 'i-lucide-x'"
+            :label="opt.name"
+            size="sm"
+            :color="opt.kind === 'allow_once' ? 'primary' : 'neutral'"
+            variant="soft"
+            @click="decideTool(req, opt.kind === 'allow_once', opt.optionId)"
+          />
+          <UButton
+            v-if="optionActions(req)!.cancel"
+            icon="i-lucide-x"
+            label="Cancel"
+            size="sm"
+            color="neutral"
+            variant="soft"
+            @click="decideTool(req, false)"
+          />
+        </div>
+        <div
+          v-else
+          class="flex gap-2 border-t border-default px-3 py-2"
+        >
           <UButton
             icon="i-lucide-check"
             label="Allow"
@@ -221,10 +287,10 @@
 import { computed, reactive } from 'vue'
 import type { PermissionRequest } from '@shared/streamEvents'
 import { useChatStore } from '@renderer/stores/chat'
-import { useMarkdownStore } from '@renderer/stores/markdown'
-import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
+import { useProsePanel } from '@renderer/composables/useProsePanel'
 import ChatPlanCard from './ChatPlanCard.vue'
 import { planQuestionDismiss, DISMISS_RESUME_TEXT } from './questionDismiss'
+import { permissionCardActions, type PermissionCardActions } from './permissionCard'
 
 const props = defineProps<{
   requests: PermissionRequest[]
@@ -298,18 +364,7 @@ async function rejectPlan(req: PermissionRequest): Promise<void> {
   if (needsResume && detached) emit('resume', REJECT_PLAN_TEXT)
 }
 function openPlanMarkdown(req: PermissionRequest): void {
-  const markdownStore = useMarkdownStore()
-  const { ensureVisible } = useMarkdownPanel()
-  const filePath = planFilePath(req) ?? ''
-  markdownStore.openTab({
-    id: crypto.randomUUID(),
-    filename: filePath ? (filePath.split('/').pop() ?? 'plan.md') : 'plan.md',
-    filepath: filePath,
-    title: 'Agent Plan',
-    isDirty: false,
-    content: planContent(req)
-  })
-  ensureVisible()
+  void useProsePanel().openPlan(planContent(req), planFilePath(req))
 }
 
 // ── AskUserQuestion ────────────────────────────────────────────────────
@@ -503,16 +558,30 @@ function inputPreview(req: PermissionRequest): string {
     return ''
   }
 }
+/** The agent-supplied option row for a request, or null for Claude's allow/deny row. */
+function optionActions(
+  req: PermissionRequest
+): Extract<PermissionCardActions, { kind: 'options' }> | null {
+  const actions = permissionCardActions(req)
+  return actions.kind === 'options' ? actions : null
+}
 /**
- * Allow or deny a gated tool. A detached allow cannot run the tool — the call
+ * Allow or deny a gated tool, or pick one of its agent-supplied options
+ * (`optionId`, whose kind decides `allow`). A detached allow cannot run the tool — the call
  * it would have unblocked already returned — so the agent is told to reissue
  * it. A detached deny still needs saying, or the agent is left waiting on a
  * card that has quietly disappeared.
  */
-async function decideTool(req: PermissionRequest, allow: boolean): Promise<void> {
-  const needsResume = allow
-    ? await store.allowPermission(convKey.value, req.requestId)
-    : await store.denyPermission(convKey.value, req.requestId)
+async function decideTool(
+  req: PermissionRequest,
+  allow: boolean,
+  optionId?: string
+): Promise<void> {
+  const needsResume = optionId
+    ? await store.choosePermissionOption(convKey.value, req.requestId, optionId)
+    : allow
+      ? await store.allowPermission(convKey.value, req.requestId)
+      : await store.denyPermission(convKey.value, req.requestId)
   if (!needsResume) return
   emit(
     'resume',

@@ -26,19 +26,6 @@ export interface AgentConfig {
   validEfforts?: EffortLevel[]
   /** Model-specific behavior and transport metadata used to harden provider-specific paths. */
   capability?: ModelCapability
-  /**
-   * How the spec is passed to the CLI when source is 'spec'.
-   * - 'file-flag': uses `flagFormat` to pass the file path (e.g. `--file {path}`)
-   * - 'inline-prompt': reads the file content and passes it as a quoted string
-   * Defaults to 'file-flag' when omitted.
-   */
-  promptMode?: 'file-flag' | 'inline-prompt'
-  /**
-   * Template for how the spec file path is passed to the CLI.
-   * `{path}` is replaced with the absolute path at kick-off time.
-   * Only used when `promptMode` is 'file-flag' (the default).
-   */
-  flagFormat?: string
   shell: ResolvedTerminalShellId
   /**
    * Flags for auto (headless) mode. When omitted, defaults to a generic set.
@@ -46,16 +33,6 @@ export interface AgentConfig {
    * Cursor: -p --force --output-format stream-json (no --verbose or --dangerously-skip-permissions)
    */
   headlessFlags?: string
-  /**
-   * When true (default), auto mode with spec source pipes file content via stdin.
-   * When false, uses specFilePromptTemplate with {path} replaced (e.g. Cursor reads files via tool calls).
-   */
-  promptFromStdin?: boolean
-  /**
-   * Template for spec source when promptFromStdin is false. {path} is replaced with the spec file path.
-   * Cursor agent reads referenced files via tool calls, so we pass the path in the prompt.
-   */
-  specFilePromptTemplate?: string
   /**
    * When true, this agent supports the --remote-control flag, making the session
    * controllable from the Claude app (claude.ai/code). Only applicable in confirm mode.

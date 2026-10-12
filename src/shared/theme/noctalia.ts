@@ -1,0 +1,108 @@
+import type { ThemeOverrides } from './resolve'
+import type { ThemeMode } from './themes'
+
+export type ThemeColorSource = 'kleron' | 'noctalia'
+export type NoctaliaVersion = 'auto' | 'v4' | 'v5'
+
+/** Versioned, color-only exchange format; never import arbitrary CSS or settings. */
+export const NOCTALIA_ROLES = [
+  'primary',
+  'on_primary',
+  'secondary',
+  'error',
+  'surface',
+  'surface_container_low',
+  'surface_container',
+  'surface_container_high',
+  'on_surface',
+  'on_surface_variant',
+  'outline',
+  'outline_variant',
+  'inverse_surface',
+  'inverse_on_surface'
+] as const
+
+export type NoctaliaColors = Record<(typeof NOCTALIA_ROLES)[number], string>
+export interface NoctaliaPalette {
+  version: 1
+  light: NoctaliaColors
+  dark: NoctaliaColors
+}
+
+export interface NoctaliaStatus {
+  state: 'disabled' | 'waiting' | 'synced' | 'error' | 'unsupported'
+  palette: NoctaliaPalette | null
+  message: string
+  palettePath: string
+}
+
+export interface NoctaliaSetupResult {
+  version: 'v4' | 'v5'
+  message: string
+}
+
+export function parseNoctaliaPalette(raw: unknown): NoctaliaPalette {
+  if (!raw || typeof raw !== 'object' || (raw as NoctaliaPalette).version !== 1) {
+    throw new Error('Unsupported Noctalia palette format. Run Set up Noctalia again.')
+  }
+  const result = { version: 1 } as NoctaliaPalette
+  for (const mode of ['light', 'dark'] as const) {
+    const colors = (raw as NoctaliaPalette)[mode]
+    if (!colors || typeof colors !== 'object') throw new Error(`Missing ${mode} palette.`)
+    result[mode] = {} as NoctaliaColors
+    for (const role of NOCTALIA_ROLES) {
+      const color = colors[role]
+      if (typeof color !== 'string' || !/^#[\da-f]{6}$/i.test(color)) {
+        throw new Error(`Invalid Noctalia color: ${mode}.${role}. Regenerate the Noctalia theme.`)
+      }
+      result[mode][role] = color
+    }
+  }
+  return result
+}
+
+/** Both template engines support these explicit light/dark Material roles. */
+export function noctaliaTemplate(): string {
+  const variant = (mode: ThemeMode): Record<string, string> =>
+    Object.fromEntries(NOCTALIA_ROLES.map((role) => [role, `{{colors.${role}.${mode}.hex}}`]))
+  return (
+    JSON.stringify({ version: 1, light: variant('light'), dark: variant('dark') }, null, 2) + '\n'
+  )
+}
+
+/** External colors win while syncing; saved typography/shape/motion still apply. */
+export function withNoctaliaColors(
+  overrides: ThemeOverrides,
+  palette: NoctaliaPalette | null,
+  mode: ThemeMode
+): ThemeOverrides {
+  if (!palette) return overrides
+  const c = palette[mode]
+  return {
+    ...overrides,
+    'color.primary': { mode: 'seed', seed: c.primary },
+    'color.secondary': { mode: 'seed', seed: c.secondary },
+    'color.error': { mode: 'seed', seed: c.error },
+    'color.neutral': { mode: 'seed', seed: c.surface },
+    'accent.primary': c.primary,
+    'accent.secondary': c.secondary,
+    'accent.error': c.error,
+    'surface.base': c.surface,
+    'surface.muted': c.surface_container_low,
+    'surface.elevated': c.surface_container,
+    'surface.accented': c.surface_container_high,
+    'surface.inverted': c.inverse_surface,
+    'text.base': c.on_surface,
+    'text.highlighted': c.on_surface,
+    'text.toned': c.on_surface_variant,
+    'text.muted': c.on_surface_variant,
+    'text.dimmed': c.on_surface_variant,
+    'text.inverted': c.inverse_on_surface,
+    // Desktop outlines are too prominent across a dense panel layout. Use
+    // surface steps for separators and the softer outline for control edges.
+    'border.base': c.surface_container_high,
+    'border.muted': c.surface_container,
+    'border.accented': c.outline_variant,
+    'border.inverted': c.inverse_surface
+  }
+}

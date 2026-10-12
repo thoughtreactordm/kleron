@@ -1,7 +1,11 @@
 <template>
+  <!-- Responsive by container width, not viewport: the chat column can be narrow
+       on a wide screen. As it thins, detail drops out of the row (widest-first:
+       replay, cache, cost, tokens, turns) into the info popover, the bars
+       shrink, and below @md only labels and percentages remain. -->
   <div
     v-if="hasContent"
-    class="flex items-center justify-between px-2 pb-1.5 text-xs text-muted/80 font-mono"
+    class="@container flex min-w-0 items-center justify-between gap-3 whitespace-nowrap px-2 pb-1.5 text-xs text-muted/80 font-mono"
   >
     <!-- Left: Session lifetime & turn count -->
     <div
@@ -15,7 +19,7 @@
       <span v-if="sessionLifetime">{{ sessionLifetime }}</span>
       <span
         v-if="turnCount"
-        class="text-muted/60"
+        class="hidden text-muted/60 @lg:inline"
         >{{ turnCount }} {{ turnCount === 1 ? 'turn' : 'turns' }}</span
       >
     </div>
@@ -25,11 +29,11 @@
     />
 
     <!-- Right: everything else -->
-    <div class="flex items-center gap-3">
+    <div class="flex min-w-0 items-center gap-3">
       <!-- Token totals -->
       <div
         v-if="tokenSummary"
-        class="flex items-center gap-1.5 text-muted/60"
+        class="hidden items-center gap-1.5 text-muted/60 @2xl:flex"
       >
         <UIcon
           name="i-lucide-coins"
@@ -41,7 +45,7 @@
       <!-- Cache token totals -->
       <div
         v-if="cacheSummary"
-        class="flex items-center gap-1.5 text-muted/60"
+        class="hidden items-center gap-1.5 text-muted/60 @4xl:flex"
       >
         <span>cache</span>
         <span>{{ cacheSummary }}</span>
@@ -50,10 +54,20 @@
       <!-- Dollar cost, when the stream reports one -->
       <div
         v-if="costSummary"
-        class="flex items-center gap-1.5 text-muted/60"
+        class="hidden items-center gap-1.5 text-muted/60 @3xl:flex"
       >
         <span>{{ costSummary }}</span>
       </div>
+
+      <!-- Metered credits, for brands that bill in credits instead of dollars (Kiro) -->
+      <UTooltip
+        v-if="creditSummary"
+        :text="creditSummary.title"
+      >
+        <div class="hidden items-center gap-1.5 text-muted/60 @3xl:flex">
+          <span>{{ creditSummary.label }}</span>
+        </div>
+      </UTooltip>
 
       <!-- Context window bar -->
       <div
@@ -65,7 +79,7 @@
           :model-value="contextPct"
           :color="contextBarColor"
           size="xs"
-          class="w-24"
+          class="hidden w-12 @md:flex @3xl:w-20"
           :ui="{ base: 'h-1.5' }"
         />
         <span :class="contextTextColor">{{ contextPct }}%</span>
@@ -90,13 +104,13 @@
                 :model-value="sessionChip.percentUsed"
                 :color="snapshot?.isUsingOverage ? 'error' : usageColor(sessionChip.percentUsed)"
                 size="xs"
-                class="w-24"
+                class="hidden w-12 @md:flex @3xl:w-20"
                 :ui="{ base: 'h-1.5' }"
               />
               <span :class="sessionChip.textClass">{{ sessionChip.percentUsed }}%</span>
               <span
                 v-if="sessionChip.countdown"
-                class="text-muted/60"
+                class="hidden text-muted/60 @xl:inline"
                 >{{ sessionChip.countdown }}</span
               >
               <UIcon
@@ -106,6 +120,16 @@
                 :class="hiddenAlert.class"
               />
             </template>
+            <span
+              v-else-if="provider?.signedOut"
+              class="flex items-center gap-1 text-warning"
+            >
+              <UIcon
+                name="i-lucide-log-in"
+                class="size-3"
+              />
+              {{ usageNotice }}
+            </span>
             <span
               v-else
               class="text-muted/60"
@@ -150,6 +174,16 @@
             >
               {{ provider.error }}
             </p>
+            <UButton
+              v-if="provider?.signedOut && brand"
+              :label="signInLabel"
+              icon="i-lucide-log-in"
+              size="xs"
+              color="warning"
+              variant="subtle"
+              block
+              @click="signIn(brand)"
+            />
             <p
               v-else-if="!popoverWindows.length && usageNotice"
               class="text-muted"
@@ -231,32 +265,62 @@
         >
       </div>
 
-      <!-- Cache miss warning -->
-      <div
-        v-if="snapshot?.cacheMissReason === 'tools_changed'"
-        class="flex items-center gap-1 text-warning"
+      <!-- Cache miss warning: the icon stays, the text needs room -->
+      <UTooltip
+        v-if="cacheMissed"
+        text="Cache miss: tools changed"
       >
-        <UIcon
-          name="i-lucide-triangle-alert"
-          class="size-3"
-        />
-        <span>cache miss: tools changed</span>
-      </div>
+        <div class="flex items-center gap-1 text-warning">
+          <UIcon
+            name="i-lucide-triangle-alert"
+            class="size-3"
+          />
+          <span class="hidden @2xl:inline">cache miss: tools changed</span>
+        </div>
+      </UTooltip>
 
       <!-- Replay cost summary (E2) -->
       <div
-        v-if="replayCost && (replayCost.costUsd > 0 || replayCost.turnCount > 0)"
-        class="flex items-center gap-1.5 text-muted/60"
+        v-if="replaySummary"
+        class="hidden items-center gap-1.5 text-muted/60 @5xl:flex"
       >
         <UIcon
           name="i-lucide-history"
           class="size-3"
         />
-        <span
-          >context reconstruction: ${{ replayCost.costUsd.toFixed(4) }} ({{ replayCost.turnCount }}
-          {{ replayCost.turnCount === 1 ? 'turn' : 'turns' }})</span
-        >
+        <span>context reconstruction: {{ replaySummary }}</span>
       </div>
+
+      <!-- Session details the row has no room for at this width -->
+      <UPopover
+        v-if="infoButtonClass"
+        :ui="{ content: 'w-64' }"
+      >
+        <UButton
+          icon="i-lucide-info"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          aria-label="Session details"
+          :class="infoButtonClass"
+          :ui="{ base: 'p-0.5 text-muted/60', leadingIcon: 'size-3.5' }"
+        />
+
+        <template #content>
+          <div class="space-y-1.5 p-3 font-sans text-xs">
+            <div class="pb-1 font-medium">Session details</div>
+            <div
+              v-for="row in detailRows"
+              :key="row.label"
+              class="flex items-center justify-between gap-3"
+              :class="row.class"
+            >
+              <span :class="row.class ? '' : 'text-muted'">{{ row.label }}</span>
+              <span class="font-mono">{{ row.value }}</span>
+            </div>
+          </div>
+        </template>
+      </UPopover>
     </div>
   </div>
 </template>
@@ -267,8 +331,10 @@ import { useUsageStore } from '@renderer/stores/usage'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { timeAgo } from '@renderer/utils/timeAgo'
+import { useProviderAccounts } from '@renderer/composables/useProviderAccounts'
 import { agentBrandIcon, agentBrandLabel } from '@shared/agentBrands'
 import {
+  PROVIDER_SIGN_IN,
   formatCredit,
   formatResetCountdown,
   isOverPacing,
@@ -317,6 +383,7 @@ const replayCost = computed(() => usageStore.getReplayCost(conversationId.value)
 
 const contextPct = computed<number | null>(() => {
   const s = snapshot.value
+  if (s?.contextPercentUsed != null) return Math.min(100, Math.round(s.contextPercentUsed))
   if (!s?.contextUsedTokens || !s.contextLimit) return null
   // Clamp to 100: before the authoritative window arrives the fallback
   // denominator can undershoot the true window on turn 1, so never render a
@@ -361,6 +428,27 @@ const costSummary = computed<string | null>(() => {
   const cost = Math.max(0, rawCost - replay)
   if (cost <= 0) return null
   return `$${cost < 1 ? cost.toFixed(4) : cost.toFixed(2)}`
+})
+
+function formatCredits(value: number): string {
+  return value < 1 ? value.toFixed(3) : value.toFixed(2)
+}
+
+/** Session credits inline; the last turn and its share of the plan in the tooltip. */
+const creditSummary = computed<{ label: string; title: string } | null>(() => {
+  const s = snapshot.value
+  const total = positive(s?.creditsUsed)
+  if (total == null) return null
+  const unit = s?.creditUnit ?? 'credits'
+  const turn = positive(s?.turnCreditsUsed)
+  const allotment = provider.value?.credits.find((c) => c.unit === 'credits')?.total
+  const share =
+    turn != null && allotment ? ` (${((turn / allotment) * 100).toFixed(2)}% of plan)` : ''
+  const last = turn != null ? `Last turn ${formatCredits(turn)} ${unit}${share}. ` : ''
+  return {
+    label: `${formatCredits(total)} ${unit}`,
+    title: `${last}Session total ${formatCredits(total)} ${unit}.`
+  }
 })
 
 const contextBarColor = computed<'success' | 'warning' | 'error'>(() => {
@@ -562,6 +650,7 @@ const SOURCE_LABELS: Record<ProviderUsageSource, string> = {
   'language-server': 'language server',
   'api-key': 'API key',
   'ide-state': 'IDE login',
+  'cli-command': 'CLI command',
   none: 'no source'
 }
 
@@ -585,6 +674,15 @@ async function refresh(): Promise<void> {
   }
 }
 
+const { signIn } = useProviderAccounts()
+
+const signInLabel = computed(() => {
+  const remedy = brand.value ? PROVIDER_SIGN_IN[brand.value] : undefined
+  if (remedy?.kind === 'cli') return `Sign in (${remedy.command})`
+  if (remedy?.kind === 'api-key') return 'Add API key'
+  return 'Re-check sign-in'
+})
+
 function openStatus(): void {
   const url = provider.value?.statusUrl
   if (url) void window.api.openExternal(url)
@@ -604,9 +702,51 @@ const rateLimitPill = computed<{ label: string; class: string } | null>(() => {
   return null
 })
 
+const cacheMissed = computed(() => snapshot.value?.cacheMissReason === 'tools_changed')
+
+const replaySummary = computed<string | null>(() => {
+  const r = replayCost.value
+  if (!r || (r.costUsd <= 0 && r.turnCount <= 0)) return null
+  return `$${r.costUsd.toFixed(4)} (${r.turnCount} ${r.turnCount === 1 ? 'turn' : 'turns'})`
+})
+
+/** Everything the info popover lists; the inline row drops these as it narrows. */
+const detailRows = computed(() => {
+  const s = snapshot.value
+  const rows: { label: string; value: string; class?: string }[] = []
+  if (sessionLifetime.value) rows.push({ label: 'Session', value: sessionLifetime.value })
+  if (turnCount.value) rows.push({ label: 'Turns', value: String(turnCount.value) })
+  if (tokenSummary.value) rows.push({ label: 'Tokens', value: tokenSummary.value })
+  const cacheRead = positive(s?.cacheReadTokens)
+  const cacheCreate = positive(s?.cacheCreateTokens)
+  if (cacheRead != null) rows.push({ label: 'Cache read', value: formatTokens(cacheRead) })
+  if (cacheCreate != null) rows.push({ label: 'Cache write', value: formatTokens(cacheCreate) })
+  if (costSummary.value) rows.push({ label: 'Cost', value: costSummary.value })
+  if (creditSummary.value) rows.push({ label: 'Credits', value: creditSummary.value.label })
+  if (replaySummary.value)
+    rows.push({ label: 'Context reconstruction', value: replaySummary.value })
+  if (cacheMissed.value)
+    rows.push({ label: 'Cache miss', value: 'tools changed', class: 'text-warning' })
+  return rows
+})
+
+/**
+ * Shows the info button below the widest breakpoint at which a present detail is
+ * still hidden inline, so it disappears once the row can carry everything.
+ * Literal class names, so Tailwind keeps them.
+ */
+const infoButtonClass = computed<string | null>(() => {
+  if (replaySummary.value) return '@5xl:hidden'
+  if (cacheSummary.value) return '@4xl:hidden'
+  if (costSummary.value || creditSummary.value) return '@3xl:hidden'
+  if (tokenSummary.value) return '@2xl:hidden'
+  if (turnCount.value) return '@lg:hidden'
+  return null
+})
+
 const hasContent = computed(
   () =>
-    !!(replayCost.value && (replayCost.value.costUsd > 0 || replayCost.value.turnCount > 0)) ||
+    !!replaySummary.value ||
     !!sessionChip.value ||
     !!usageNotice.value ||
     (!!snapshot.value &&
@@ -614,8 +754,9 @@ const hasContent = computed(
         !!tokenSummary.value ||
         !!cacheSummary.value ||
         !!costSummary.value ||
+        !!creditSummary.value ||
         !!sessionLifetime.value ||
         !!rateLimitPill.value ||
-        snapshot.value.cacheMissReason === 'tools_changed'))
+        cacheMissed.value))
 )
 </script>

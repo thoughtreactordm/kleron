@@ -28,7 +28,12 @@ import {
   setEditorTheme,
   type ThemeVariant
 } from '@renderer/codemirror/theme'
+import { withNoctaliaColors, type NoctaliaStatus } from '@shared/theme/noctalia'
+import { notifyError } from '@renderer/utils/notifyError'
 import { applyTheme } from '@renderer/theme/applyTheme'
+
+/** Desktop palette snapshot shared by theme application and the Appearance control. */
+export const noctaliaStatus = shallowRef<NoctaliaStatus | null>(null)
 
 /**
  * Last resolved light/dark after settings + OS. Components that need to branch
@@ -188,6 +193,35 @@ export function useThemeSync(): void {
     storageKey: null
   })
 
+  if (window.api.platform === 'linux') {
+    let disposed = false
+    let receivedUpdate = false
+    let lastError = ''
+    const update = (status: NoctaliaStatus): void => {
+      noctaliaStatus.value = status
+      if (status.state === 'error' && status.message !== lastError) {
+        notifyError({ title: 'Noctalia theme sync failed', description: status.message })
+      }
+      lastError = status.state === 'error' ? status.message : ''
+    }
+    const unsubscribe = window.api.onNoctaliaChanged((status) => {
+      receivedUpdate = true
+      update(status)
+    })
+    window.api
+      .noctaliaStatus()
+      .then((status) => {
+        if (!disposed && !receivedUpdate) update(status)
+      })
+      .catch((error) => {
+        if (!disposed) notifyError({ title: 'Could not read Noctalia theme status', error })
+      })
+    onScopeDispose(() => {
+      disposed = true
+      unsubscribe()
+    })
+  }
+
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 
   function repaint(): void {
@@ -196,7 +230,13 @@ export function useThemeSync(): void {
       mode: resolvedColorMode.value,
       darkSurface: settings.get('theme.darkSurface'),
       // One validation gate between whatever is on disk and the resolver.
-      overrides: parseOverrides(settings.get('theme.overrides')),
+      overrides: withNoctaliaColors(
+        parseOverrides(settings.get('theme.overrides')),
+        window.api.platform === 'linux' && settings.get('theme.colorSource') === 'noctalia'
+          ? (noctaliaStatus.value?.palette ?? null)
+          : null,
+        resolvedColorMode.value
+      ),
       reducedMotion: reducedMotion.value
     })
     applyTheme(currentTheme.value)
@@ -247,6 +287,8 @@ export function useThemeSync(): void {
     () => [
       resolvedColorMode.value,
       settings.get('theme.name'),
+      settings.get('theme.colorSource'),
+      noctaliaStatus.value?.palette,
       settings.get('theme.darkSurface'),
       settings.get('theme.overrides'),
       reducedMotion.value

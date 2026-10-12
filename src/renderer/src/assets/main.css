@@ -101,6 +101,39 @@ html:not(.dark) {
   }
 }
 
+/*
+ * Chat cards (tool calls, diffs): a surface and header tinted by the card's
+ * `--tool-hue`. The header wash is clear behind the icon chip and builds toward
+ * the trailing edge; it's a background-image, so hover colours layer under it.
+ */
+@layer components {
+  .chat-card {
+    --tool-card-bg: color-mix(in oklab, var(--ui-bg-elevated) 35%, var(--ui-bg));
+    --tool-card-border: color-mix(in oklab, var(--ui-border) 90%, var(--tool-hue));
+    border: 1px solid var(--tool-card-border);
+    border-radius: var(--ui-radius);
+    background: var(--tool-card-bg);
+    overflow: hidden;
+  }
+
+  .chat-card-header {
+    background-image: linear-gradient(
+      to left,
+      color-mix(in oklab, var(--tool-hue) var(--tool-wash, 5%), transparent),
+      transparent 65%
+    );
+  }
+
+  /* Hues read louder on dark surfaces; keep the wash quieter there. */
+  html.dark .chat-card-header {
+    --tool-wash: 3%;
+  }
+
+  .chat-card-chip {
+    background: color-mix(in oklab, var(--tool-hue) 14%, transparent);
+  }
+}
+
 /* Custom scrollbars — themed via Nuxt UI CSS variables */
 ::-webkit-scrollbar {
   width: 6px;

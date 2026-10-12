@@ -106,6 +106,10 @@ export function usePanelCommands(): void {
     openSettingsSection('languageServers')
   })
 
+  registerAction('settings:open-noctalia', () => {
+    openSettingsAt({ section: 'appearance', query: 'color source' })
+  })
+
   registerAction('settings:open-appearance', () => {
     openSettingsSection('appearance')
   })

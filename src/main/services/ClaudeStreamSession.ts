@@ -16,6 +16,7 @@ import type { DelegatorAssertiveness } from '../../shared/settings/types'
 import { delegatorGuidance } from './delegate/delegatorGuidance'
 import { routingProfileSummaries, type RoutingProfileSummary } from '../../shared/delegate/route'
 import type { AgentImageBlock } from '@shared/agentImages'
+import type { PermissionDecision } from '@shared/permissions'
 
 // ---------------------------------------------------------------------------
 // IPC batching — coalesce rapid stdout chunks into one message per event loop
@@ -171,22 +172,9 @@ function makeTerminalId(conversationId: string): string {
 /** Permission modes the Claude CLI accepts via a `set_permission_mode` control request. */
 export type ClaudePermissionMode = 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
 
-/**
- * Host decision answering a `can_use_tool` control_request.
- *
- * - `allow` runs the tool. `updatedInput` overrides the tool's input — for
- *   AskUserQuestion this is how the user's selection is injected (an `answers`
- *   map keyed by question text → chosen label, plus optional `annotations`).
- * - `deny` blocks the tool. `message` is shown to the agent (e.g. plan-mode
- *   rejection feedback). `interrupt: true` also halts the current turn.
- */
-export interface PermissionDecision {
-  requestId: string
-  behavior: 'allow' | 'deny'
-  updatedInput?: Record<string, unknown>
-  message?: string
-  interrupt?: boolean
-}
+// Moved to src/shared/permissions.ts; re-exported so existing importers stay put.
+// Claude's control protocol has no option list, so `optionId` is ignored here.
+export type { PermissionDecision } from '@shared/permissions'
 
 export class ClaudeStreamSessionService {
   private sessions = new Map<string, SessionEntry>()

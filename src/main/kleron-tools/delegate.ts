@@ -42,7 +42,7 @@ export const delegate = defineTool({
       .string()
       .optional()
       .describe(
-        'Brand-qualified delegate id (e.g. "ollama:qwen3:8b", "openrouter:anthropic/claude-haiku-4.5" or "claude:haiku"); overrides smart routing and the configured default. Omit it to let Kleron choose'
+        'Brand-qualified delegate id (e.g. "ollama:qwen3:8b", "openrouter:anthropic/claude-haiku-5.5" or "claude:haiku"); overrides smart routing and the configured default. Omit it to let Kleron choose'
       ),
     profile: z
       .string()

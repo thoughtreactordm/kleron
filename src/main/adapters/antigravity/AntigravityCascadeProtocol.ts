@@ -88,6 +88,11 @@ import {
 } from './AntigravityCascadeClient'
 import type { McpEndpointInput } from './cascadeMcpConfig'
 import {
+  STATUS_WAITING,
+  checkWaitingStep,
+  isInputNotRegisteredError
+} from './cascadeInteractionGuard'
+import {
   DEFAULT_IDLE_STALL_MS,
   DEFAULT_MAX_STALL_NUDGES,
   STALL_NUDGE_TEXT,
@@ -97,8 +102,48 @@ import {
   type CascadeStallPlan,
   type CascadeStallState
 } from './cascadeStallWatchdog'
+import {
+  CascadeStreamCache,
+  CascadeStreamSubscription,
+  RUN_STATUS_IDLE,
+  RUN_STATUS_RUNNING,
+  type StepFeedMode
+} from './cascadeStepFeed'
+export type { StepFeedMode } from './cascadeStepFeed'
+import {
+  KNOWN_STEP_STATUSES,
+  KNOWN_STEP_TYPES,
+  UnknownValueLog,
+  type UnknownValueEntry
+} from './cascadeUnknownValues'
 
 export const DEFAULT_POLL_INTERVAL_MS = 500
+// WS21-30 push feed. The first frame (the idle snapshot) arrives within tens
+// of milliseconds live; two seconds leaves room for a busy server.
+export const DEFAULT_STREAM_OPEN_TIMEOUT_MS = 2_000
+// Longest the loop trusts frames alone: a unary re-sync at this cadence
+// catches a missed frame without costing more than one poll every 3 s.
+export const DEFAULT_STREAM_RESYNC_MS = 3_000
+export const DEFAULT_MAX_STREAM_REOPENS = 3
+export const DEFAULT_SEND_GATE_MS = 3_000
+
+/** What `emitLiveText` has sent for one GENERATING planner step. */
+interface LiveTextState {
+  text: string
+  thinking: string
+}
+
+/** The feed one leg of `consume` runs on. */
+interface StepFeed {
+  mode: StepFeedMode
+  sub: CascadeStreamSubscription | null
+  reopens: number
+  reason?: string
+}
+
+const REVISED_ANSWER_NOTICE = '\n\n(Antigravity revised its answer; the final version follows.)\n\n'
+const DRAFT_CUT_OFF_NOTICE =
+  "\n\n(Antigravity's draft was cut off at the output limit; it is writing the answer again.)\n\n"
 // Budget for ONE in-flight step to show no visible change -- not a cap on the
 // turn. A turn used to carry a total wall-clock deadline; it was dropped
 // because every path already terminates (an alive turn is bounded server-side
@@ -135,7 +180,7 @@ const STATUS_ERROR = 'CORTEX_STEP_STATUS_ERROR'
 const STATUS_CANCELED = 'CORTEX_STEP_STATUS_CANCELED'
 // Confirmed live (step3-results.md cancellation probe): a cancelled
 // generation transitions to DONE, not CANCELED -- the tell is `stopReason`.
-const STATUS_WAITING = 'CORTEX_STEP_STATUS_WAITING'
+// STATUS_WAITING lives in cascadeInteractionGuard.ts, which needs it too.
 const STATUS_INVALID = 'CORTEX_STEP_STATUS_INVALID'
 const STATUS_CLEARED = 'CORTEX_STEP_STATUS_CLEARED'
 const STATUS_INTERRUPTED = 'CORTEX_STEP_STATUS_INTERRUPTED'
@@ -167,7 +212,7 @@ function isBackgroundLaunchStep(step: CascadeStep): boolean {
   if (step.status !== STATUS_RUNNING) return false
   const name = step.metadata?.toolCall?.name
   if (!name || !BACKGROUND_LAUNCH_TOOLS.has(name)) return false
-  return detectBackgroundTaskLaunch(extractResultPayload(step)) !== null
+  return backgroundLaunchOf(step, extractResultPayload(step)) !== null
 }
 
 /**
@@ -281,6 +326,10 @@ export type CascadeProtocolEvent =
       toolCallId: string
       toolName: string
       description?: string
+      /** `taskDetails.description`: the command line, which Stop matches to end it (WS21-37). */
+      commandLine?: string
+      /** `taskDetails.isDaemon`: a long-lived server Stop leaves running (WS21-37). */
+      isDaemon?: boolean
     }
   // Emitted right after the `tool_result` of an `invoke_subagent` step.
   // `children` is never empty when this fires (see `extractSubagentChildren`).
@@ -299,6 +348,10 @@ export type CascadeProtocolEvent =
   // typed `agentMessage` fields and fall back to regexing the raw `message`
   // text -- see `extractSystemMessage`.
   | { type: 'system_message'; sender?: string; content: string }
+  // Reasoning text while a PLANNER_RESPONSE is GENERATING, as the stream
+  // delivers it (WS21-30). Its 'text' arrives the same way, in pieces; the
+  // DONE step then carries only what was not sent yet.
+  | { type: 'thinking'; content: string }
   // `cursor` is the absolute index of the next unconsumed step -- what a
   // later `resume()` call (see below) must be given so a woken cascade picks
   // up exactly where this leg left off. `trajectoryId` is this leg's harvest,
@@ -343,9 +396,17 @@ export type CascadeInteractionHandler = (
   request: CascadeInteractionRequest
 ) => Promise<CascadeUserInteractionDecision | null>
 
+/** Shown in the chat when an answer reached a step that had already moved on (WS21-25). */
+export const STALE_ANSWER_NOTICE =
+  "Antigravity moved on before your answer reached it, so that answer wasn't applied. " +
+  'If it still needs one, it will ask again.'
+
 type AnswerOutcome =
-  | { outcome: 'answered' }
+  /** `stepIndex` is the step actually answered, which can be a newer retry of the one asked about. */
+  | { outcome: 'answered'; stepIndex: number }
   | { outcome: 'aborted' }
+  /** The step moved on before the answer was sent; nothing was sent, and the next poll sees its new state. */
+  | { outcome: 'stale'; reason: string }
   | { outcome: 'failed'; error: string }
 
 /**
@@ -507,6 +568,28 @@ function detectBackgroundTaskLaunch(
   if (!idMatch) return null
   const descMatch = resultText.match(BACKGROUND_TASK_DESCRIPTION_RE)
   return { taskId: idMatch[1], description: descMatch?.[1]?.trim() }
+}
+
+/**
+ * The step's own `taskDetails` first: the banner above is only in the
+ * model-facing transcript, never on the RPC wire, so on its own it never
+ * matched a live step (WS21-38; D1 recorded `capturedTaskId: null` on both
+ * 2.17.0 and 2.19.1). The banner stays as the fallback for that shape.
+ */
+function backgroundLaunchOf(
+  step: CascadeStep,
+  resultText: string
+): { taskId: string; description?: string; commandLine?: string; isDaemon?: boolean } | null {
+  const details = step.taskDetails
+  if (typeof details?.id === 'string' && details.id) {
+    return {
+      taskId: details.id,
+      description: details.title ?? details.description,
+      commandLine: details.description,
+      isDaemon: details.isDaemon === true
+    }
+  }
+  return detectBackgroundTaskLaunch(resultText)
 }
 
 // The generic-text fallback shape observed on-disk for an `invoke_subagent`
@@ -739,14 +822,16 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
       // (STEP_TYPE_INVOKE_SUBAGENT) or as untyped GENERIC text -- see each
       // helper's own header for the on-disk evidence.
       if (BACKGROUND_LAUNCH_TOOLS.has(toolCall.name)) {
-        const launch = detectBackgroundTaskLaunch(result)
+        const launch = backgroundLaunchOf(step, result)
         if (launch) {
           events.push({
             type: 'background_task_started',
             taskId: launch.taskId,
             toolCallId: toolCall.id,
             toolName: toolCall.name,
-            description: launch.description
+            description: launch.description,
+            ...(launch.commandLine ? { commandLine: launch.commandLine } : {}),
+            ...(launch.isDaemon ? { isDaemon: true } : {})
           })
         }
       }
@@ -839,6 +924,12 @@ export class AntigravityCascadeProtocol {
   private readonly interactionHandler: CascadeInteractionHandler | null
   private readonly retryDelays: readonly number[]
   private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>
+  private readonly transport: () => 'auto' | 'poll'
+  private readonly streamOpenTimeoutMs: number
+  private readonly streamResyncMs: number
+  private readonly maxStreamReopens: number
+  private readonly sendGateMs: number
+  private readonly unknowns: UnknownValueLog
 
   constructor(opts: {
     cascadeClient: AntigravityCascadeClient
@@ -855,6 +946,26 @@ export class AntigravityCascadeProtocol {
     interactionHandler?: CascadeInteractionHandler
     retryDelays?: readonly number[]
     sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
+    /**
+     * 'auto' (default) subscribes to StreamAgentStateUpdates for each leg and
+     * falls back to polling when the stream will not open or keeps dropping;
+     * 'poll' never subscribes (the `antigravity.transport` setting). A
+     * function is read at each leg's start, so a shared instance follows a
+     * settings change.
+     */
+    transport?: 'auto' | 'poll' | (() => 'auto' | 'poll')
+    /** How long to wait for the stream's first frame before polling instead. */
+    streamOpenTimeoutMs?: number
+    /** Longest the loop runs on frames alone before re-syncing from a unary read. */
+    streamResyncMs?: number
+    /** Reconnects allowed per leg before the leg finishes on polling. */
+    maxStreamReopens?: number
+    /** How long `run()` waits for the server to report idle before sending. */
+    sendGateMs?: number
+    /** Where once-per-cascade unknown step types, statuses and interaction kinds go. */
+    onUnknownValue?: (entry: UnknownValueEntry) => void
+    /** The server version to stamp on unknown-value reports. */
+    serverVersion?: () => string | null
   }) {
     this.cascadeClient = opts.cascadeClient
     this.pollIntervalMs = opts.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
@@ -865,6 +976,181 @@ export class AntigravityCascadeProtocol {
     this.interactionHandler = opts.interactionHandler ?? null
     this.retryDelays = opts.retryDelays ?? EXECUTOR_BUSY_BACKOFF_MS
     this.sleep = opts.sleep ?? delay
+    const transport = opts.transport ?? 'auto'
+    this.transport = typeof transport === 'function' ? transport : () => transport
+    this.streamOpenTimeoutMs = opts.streamOpenTimeoutMs ?? DEFAULT_STREAM_OPEN_TIMEOUT_MS
+    this.streamResyncMs = opts.streamResyncMs ?? DEFAULT_STREAM_RESYNC_MS
+    this.maxStreamReopens = opts.maxStreamReopens ?? DEFAULT_MAX_STREAM_REOPENS
+    this.sendGateMs = opts.sendGateMs ?? DEFAULT_SEND_GATE_MS
+    this.unknowns = new UnknownValueLog(
+      opts.onUnknownValue ??
+        ((entry) => {
+          // Plain console, like the contract report: the diagnostics console
+          // tee records it in diagnostics.jsonl under this tag.
+          console.warn(`[antigravity:unknown-value] ${JSON.stringify(entry)}`)
+        }),
+      opts.serverVersion
+    )
+  }
+
+  // ---- Push feed (WS21-30) -------------------------------------------------
+
+  /** Test fakes of the client often stop at the unary surface; they poll, quietly. */
+  private canStream(): boolean {
+    return (
+      this.transport() === 'auto' &&
+      typeof (this.cascadeClient as { streamAgentState?: unknown }).streamAgentState === 'function'
+    )
+  }
+
+  private subscribe(
+    cascadeId: string,
+    abortSignal: AbortSignal | undefined,
+    cache = new CascadeStreamCache(this.now)
+  ): CascadeStreamSubscription {
+    return new CascadeStreamSubscription(
+      cache,
+      (onUpdate, signal) => this.cascadeClient.streamAgentState(cascadeId, onUpdate, signal),
+      abortSignal
+    )
+  }
+
+  /**
+   * Decide the leg's feed: a subscription `run()` already opened, a fresh
+   * one, or none. A stream that does not deliver its first frame within
+   * `streamOpenTimeoutMs` is closed and the leg polls, with the reason kept
+   * for the `transport` event and the log.
+   */
+  private async openFeed(
+    cascadeId: string,
+    abortSignal: AbortSignal | undefined,
+    preopened: CascadeStreamSubscription | undefined
+  ): Promise<StepFeed> {
+    if (preopened) {
+      if (preopened.healthy) return { mode: 'stream', sub: preopened, reopens: 0 }
+      const reason = preopened.error ?? 'stream did not open in time'
+      slog('stream-fallback', { cascadeId, reason })
+      return { mode: 'poll', sub: null, reopens: 0, reason }
+    }
+    if (this.transport() !== 'auto') {
+      return { mode: 'poll', sub: null, reopens: 0, reason: 'transport setting' }
+    }
+    if (!this.canStream())
+      return { mode: 'poll', sub: null, reopens: 0, reason: 'no stream support' }
+    const sub = this.subscribe(cascadeId, abortSignal)
+    if (await sub.opened(this.streamOpenTimeoutMs)) return { mode: 'stream', sub, reopens: 0 }
+    sub.close()
+    const reason = sub.error ?? 'stream did not open in time'
+    slog('stream-fallback', { cascadeId, reason })
+    return { mode: 'poll', sub: null, reopens: 0, reason }
+  }
+
+  /**
+   * The stream dropped mid-leg. Reopen on the same cache (the server keeps
+   * generating and does not replay frames; the caller re-syncs from a unary
+   * read before trusting the cache again). False once the reopen budget is
+   * spent or a reopen fails: the leg finishes on polling.
+   */
+  private async reopenFeed(
+    feed: StepFeed,
+    cascadeId: string,
+    abortSignal: AbortSignal | undefined
+  ): Promise<boolean> {
+    const old = feed.sub
+    if (!old) return false
+    old.close()
+    feed.sub = null
+    if (feed.reopens >= this.maxStreamReopens) {
+      feed.reason = `stream dropped ${feed.reopens + 1} times`
+      slog('stream-fallback', { cascadeId, reason: feed.reason })
+      return false
+    }
+    feed.reopens++
+    const sub = this.subscribe(cascadeId, abortSignal, old.cache)
+    if (await sub.opened(this.streamOpenTimeoutMs)) {
+      feed.sub = sub
+      slog('stream-reopened', { cascadeId, attempt: feed.reopens })
+      return true
+    }
+    sub.close()
+    feed.reason = sub.error ?? 'stream did not reopen'
+    slog('stream-fallback', { cascadeId, reason: feed.reason })
+    return false
+  }
+
+  /**
+   * Text and thinking of a planner step still GENERATING, as the growing
+   * `plannerResponse` shows it: only the suffix past what was already sent,
+   * and only while the new text extends the old (a rewrite waits for the
+   * DONE step, where `reconcileLiveText` says so explicitly).
+   */
+  private *emitLiveText(
+    stepIndex: number,
+    step: CascadeStep,
+    liveText: Map<number, LiveTextState>
+  ): Generator<CascadeProtocolEvent> {
+    if (step.type !== STEP_TYPE_PLANNER_RESPONSE) return
+    const pr = step.plannerResponse ?? {}
+    const state = liveText.get(stepIndex) ?? { text: '', thinking: '' }
+    const thinking = typeof pr.thinking === 'string' ? pr.thinking : ''
+    if (thinking.length > state.thinking.length && thinking.startsWith(state.thinking)) {
+      yield { type: 'thinking', content: thinking.slice(state.thinking.length) }
+      state.thinking = thinking
+    }
+    const visible = typeof pr.response === 'string' ? stripWaitingForMessages(pr.response) : ''
+    if (visible.length > state.text.length && visible.startsWith(state.text)) {
+      yield { type: 'text', content: visible.slice(state.text.length) }
+      state.text = visible
+    }
+    liveText.set(stepIndex, state)
+  }
+
+  /**
+   * The DONE planner step's events, adjusted for what `emitLiveText` already
+   * sent for it: 'text' carries only the remainder; a final text that does
+   * not extend the streamed one is preceded by an explicit notice rather
+   * than appended as garble; a token-capped draft that was streamed gets a
+   * notice too, since the server is about to write it again.
+   */
+  private reconcileLiveText(
+    stepIndex: number,
+    step: CascadeStep,
+    events: CascadeProtocolEvent[],
+    liveText: Map<number, LiveTextState>
+  ): CascadeProtocolEvent[] {
+    const state = liveText.get(stepIndex)
+    if (!state || (state.text.length === 0 && state.thinking.length === 0)) return events
+    liveText.delete(stepIndex)
+    const out: CascadeProtocolEvent[] = []
+    const finalThinking = step.plannerResponse?.thinking
+    if (
+      typeof finalThinking === 'string' &&
+      finalThinking.length > state.thinking.length &&
+      finalThinking.startsWith(state.thinking)
+    ) {
+      out.push({ type: 'thinking', content: finalThinking.slice(state.thinking.length) })
+    }
+    let sawText = false
+    for (const ev of events) {
+      if (ev.type !== 'text') {
+        out.push(ev)
+        continue
+      }
+      sawText = true
+      if (ev.content.startsWith(state.text)) {
+        const rest = ev.content.slice(state.text.length)
+        if (rest.length > 0) out.push({ type: 'text', content: rest })
+      } else {
+        out.push({ type: 'text', content: REVISED_ANSWER_NOTICE + ev.content })
+      }
+    }
+    if (!sawText && state.text.length > 0) {
+      if (step.plannerResponse?.stopReason === STOP_REASON_MAX_TOKENS) {
+        out.push({ type: 'text', content: DRAFT_CUT_OFF_NOTICE })
+      }
+      // Cancelled or failed: the error event in `events` already says why.
+    }
+    return out
   }
 
   /**
@@ -886,6 +1172,12 @@ export class AntigravityCascadeProtocol {
     const handler = this.interactionHandler
     if (!handler) return { outcome: 'failed', error: waitingUnansweredMessage(step) }
     const kind = describeRequestedInteraction(step.requestedInteraction)
+    if (kind === null) {
+      // WS21-28: name the arm Kleron could not identify, once per cascade.
+      const ri = step.requestedInteraction
+      const arms = ri && typeof ri === 'object' ? Object.keys(ri as object).join(',') : 'none'
+      this.unknowns.note('interaction-kind', arms, null, { cascadeId, stepIndex })
+    }
     // The WAITING step's own metadata first (never seen populated there
     // live, but it is the authoritative spot if it ever is), else the id
     // harvested from this turn's USER_INPUT echo.
@@ -941,20 +1233,91 @@ export class AntigravityCascadeProtocol {
           : 'Kleron declined to answer a Cascade user interaction it could not identify; cancelled the turn.'
       }
     }
+    // The user may have taken minutes. Re-read the step before answering: the
+    // server can move it out of WAITING, regenerate it, or retry it at a higher
+    // index. A retry asking the same thing gets this decision; anything else is
+    // stale and is left for the next poll, which asks afresh if it still waits.
+    let target = stepIndex
+    const before = await this.recheckWaitingStep(cascadeId, step, stepIndex, abortSignal)
+    // A Stop during the re-read: the turn is ending, so nothing is sent.
+    if (abortSignal?.aborted) return { outcome: 'aborted' }
+    if (before.kind === 'stale') return { outcome: 'stale', reason: before.reason }
+    if (before.kind === 'moved') target = before.stepIndex
     // `...decision` FIRST: a handler returning its own `trajectoryId`/
     // `stepIndex` (the two fields this protocol exists to get right -- see
     // `CascadeInteractionHandler`'s contract) would otherwise override the
     // resolved ones and answer the wrong step.
-    const interaction = { ...decision, trajectoryId, stepIndex } as CascadeUserInteraction
+    const send = (index: number): Promise<void> =>
+      this.cascadeClient.handleUserInteraction(
+        cascadeId,
+        { ...decision, trajectoryId, stepIndex: index } as CascadeUserInteraction,
+        undefined,
+        abortSignal
+      )
     try {
-      await this.cascadeClient.handleUserInteraction(cascadeId, interaction, undefined, abortSignal)
+      await send(target)
     } catch (err) {
-      return {
-        outcome: 'failed',
-        error: `HandleCascadeUserInteraction was rejected (${describeError(err)}); cancelled the turn.`
+      if (abortSignal?.aborted) return { outcome: 'aborted' }
+      // "input not registered for step N": the step moved between the re-read
+      // and the send. Re-read once more rather than ending the turn.
+      if (!isInputNotRegisteredError(err)) {
+        return {
+          outcome: 'failed',
+          error: `HandleCascadeUserInteraction was rejected (${describeError(err)}); cancelled the turn.`
+        }
+      }
+      const after = await this.recheckWaitingStep(cascadeId, step, target, abortSignal)
+      if (abortSignal?.aborted) return { outcome: 'aborted' }
+      if (after.kind !== 'moved') {
+        return {
+          outcome: 'stale',
+          reason: after.kind === 'stale' ? after.reason : 'step not registered'
+        }
+      }
+      target = after.stepIndex
+      try {
+        await send(target)
+      } catch (retryErr) {
+        if (abortSignal?.aborted) return { outcome: 'aborted' }
+        if (isInputNotRegisteredError(retryErr))
+          return { outcome: 'stale', reason: 'step not registered' }
+        return {
+          outcome: 'failed',
+          error: `HandleCascadeUserInteraction was rejected (${describeError(retryErr)}); cancelled the turn.`
+        }
       }
     }
-    return { outcome: 'answered' }
+    return { outcome: 'answered', stepIndex: target }
+  }
+
+  /**
+   * Fresh read of the WAITING step the handler was asked about, from its own
+   * index onward. A failed read reports the step as current, so the guard can
+   * never block an answer the old code would have sent.
+   */
+  private async recheckWaitingStep(
+    cascadeId: string,
+    original: CascadeStep,
+    stepIndex: number,
+    abortSignal: AbortSignal | undefined
+  ): Promise<ReturnType<typeof checkWaitingStep>> {
+    try {
+      const fresh = await this.cascadeClient.getCascadeTrajectorySteps(
+        cascadeId,
+        stepIndex,
+        undefined,
+        abortSignal
+      )
+      const check = checkWaitingStep({ steps: fresh.steps ?? [], stepIndex, original })
+      if (check.kind === 'moved') {
+        slog('interaction-recheck', { cascadeId, stepIndex, kind: 'moved', to: check.stepIndex })
+      } else if (check.kind === 'stale') {
+        slog('interaction-recheck', { cascadeId, stepIndex, kind: 'stale', reason: check.reason })
+      }
+      return check
+    } catch {
+      return { kind: 'current' }
+    }
   }
 
   /**
@@ -970,10 +1333,9 @@ export class AntigravityCascadeProtocol {
       // before it left the client, leaving the cascade parked server-side,
       // which is the exact failure this method exists to prevent. Its own
       // short budget instead, so a hung cancel still cannot stall the caller.
-      await this.cascadeClient.cancelInvocation(
+      // stopCascade also stops any subagent cascades this turn spawned.
+      await this.cascadeClient.stopCascade(
         cascadeId,
-        true,
-        undefined,
         AbortSignal.timeout(CANCEL_INVOCATION_TIMEOUT_MS)
       )
     } catch {
@@ -1005,7 +1367,37 @@ export class AntigravityCascadeProtocol {
     sendParams: Omit<SendCascadeMessageParams, 'text'>,
     timeoutMs: number,
     abortSignal: AbortSignal | undefined,
-    seedTrajectoryId?: string
+    seedTrajectoryId?: string,
+    preopened?: CascadeStreamSubscription
+  ): AsyncGenerator<CascadeProtocolEvent> {
+    // WS21-30: on the push feed the poll delay becomes a wake-up and the poll
+    // read becomes the step cache; the unary read stays the source of truth
+    // through periodic re-syncs. A feed that will not open hands the leg to
+    // plain polling, which is what every leg did before.
+    const feed = await this.openFeed(cascadeId, abortSignal, preopened)
+    try {
+      yield* this.consumeLoop(
+        cascadeId,
+        cursorStart,
+        sendParams,
+        timeoutMs,
+        abortSignal,
+        seedTrajectoryId,
+        feed
+      )
+    } finally {
+      feed.sub?.close()
+    }
+  }
+
+  private async *consumeLoop(
+    cascadeId: string,
+    cursorStart: number,
+    sendParams: Omit<SendCascadeMessageParams, 'text'>,
+    timeoutMs: number,
+    abortSignal: AbortSignal | undefined,
+    seedTrajectoryId: string | undefined,
+    feed: StepFeed
   ): AsyncGenerator<CascadeProtocolEvent> {
     let cursor = cursorStart
     let stall: CascadeStallState = initialCascadeStallState(this.now())
@@ -1019,18 +1411,60 @@ export class AntigravityCascadeProtocol {
       (sendParams.userInteractionTimeoutSeconds ?? DEFAULT_USER_INTERACTION_TIMEOUT_SECONDS) * 1000
     let consecutivePollErrors = 0
     const MAX_POLL_RETRIES = 3
+    /** What `emitLiveText` already sent per planner step, so DONE sends only the rest. */
+    const liveText = new Map<number, LiveTextState>()
+    /** Steps this leg consumed: the server's idle signal only ends a leg that got somewhere. */
+    let progressed = 0
+    let lastSyncAt = this.now()
+    let framesAtLastIteration = feed.sub?.cache.framesSeen ?? 0
+
+    // Which feed each leg ran on, for diagnostics (the WS21-30 card asks for it).
+    slog('transport', {
+      cascadeId,
+      mode: feed.mode,
+      ...(feed.reason ? { reason: feed.reason } : {})
+    })
 
     while (true) {
       if (abortSignal?.aborted) return
 
-      let resp
+      if (feed.mode === 'stream' && feed.sub && !feed.sub.healthy) {
+        // Dropped mid-leg. Reopen on the same cache; the read below re-syncs
+        // from the server before the cache is trusted again.
+        const reopened = await this.reopenFeed(feed, cascadeId, abortSignal)
+        if (abortSignal?.aborted) return
+        if (!reopened) {
+          feed.mode = 'poll'
+          slog('transport', { cascadeId, mode: 'poll', reason: feed.reason ?? 'stream dropped' })
+        } else {
+          lastSyncAt = 0
+        }
+      }
+
+      let steps: CascadeStep[]
       try {
-        resp = await this.cascadeClient.getCascadeTrajectorySteps(
-          cascadeId,
-          cursor,
-          undefined,
-          abortSignal
-        )
+        if (feed.mode === 'stream' && feed.sub) {
+          const cache = feed.sub.cache
+          if (cache.hasGapFrom(cursor) || this.now() - lastSyncAt >= this.streamResyncMs) {
+            const resp = await this.cascadeClient.getCascadeTrajectorySteps(
+              cascadeId,
+              cursor,
+              undefined,
+              abortSignal
+            )
+            cache.mergeSnapshot(cursor, Array.isArray(resp?.steps) ? resp.steps : [])
+            lastSyncAt = this.now()
+          }
+          steps = cache.from(cursor)
+        } else {
+          const resp = await this.cascadeClient.getCascadeTrajectorySteps(
+            cascadeId,
+            cursor,
+            undefined,
+            abortSignal
+          )
+          steps = Array.isArray(resp?.steps) ? resp.steps : []
+        }
         consecutivePollErrors = 0
       } catch (err) {
         if (abortSignal?.aborted) return
@@ -1047,7 +1481,6 @@ export class AntigravityCascadeProtocol {
         yield* this.giveUp(cascadeId, describeError(err))
         return
       }
-      const steps = Array.isArray(resp?.steps) ? resp.steps : []
 
       let advanced = 0
       let turnDone = false
@@ -1058,6 +1491,11 @@ export class AntigravityCascadeProtocol {
         const stepIndex = cursor + i
         harvestedTrajectoryId =
           step.metadata?.sourceTrajectoryStepInfo?.trajectoryId ?? harvestedTrajectoryId
+        // WS21-28: a value Kleron has not seen is logged once per cascade and
+        // otherwise handled by the rules below (an unknown status is "not
+        // finished"; an unknown type with a tool call renders as a tool card).
+        this.unknowns.note('step-type', step.type, KNOWN_STEP_TYPES, { cascadeId, stepIndex })
+        this.unknowns.note('step-status', status, KNOWN_STEP_STATUSES, { cascadeId, stepIndex })
         if (status === STATUS_WAITING) {
           // Hang risk (doc 04 §3.1): a cascade parked in WAITING produces no
           // further steps and no error on its own. Without a handler (the
@@ -1098,7 +1536,18 @@ export class AntigravityCascadeProtocol {
             yield* this.giveUp(cascadeId, answer.error)
             return
           }
-          answeredStepIndexes.set(stepIndex, this.now())
+          if (answer.outcome === 'answered') {
+            // A retried step answered in place of this one is marked too, so
+            // the poll that reaches it treats it as in flight, not as new.
+            answeredStepIndexes.set(stepIndex, this.now())
+            answeredStepIndexes.set(answer.stepIndex, this.now())
+          }
+          // 'stale': nothing was sent. Re-read from this index next poll; a
+          // step still waiting there asks the handler afresh. Say so, since the
+          // user's card already shows the decision they made.
+          if (answer.outcome === 'stale') {
+            yield { type: 'error', error: STALE_ANSWER_NOTICE, fatal: false }
+          }
           pending = { status, fingerprint: pendingStepFingerprint(step) }
           break
         }
@@ -1108,6 +1557,9 @@ export class AntigravityCascadeProtocol {
           // rather than losing the step's eventual result (doc 04 §3.2). Its
           // mere presence is the server asserting liveness, which is what
           // keeps the watchdog from nudging a slow step.
+          // Live text only on the push feed, so `transport: 'poll'` restores
+          // the one-piece answer every leg had before WS21-30.
+          if (feed.mode === 'stream') yield* this.emitLiveText(stepIndex, step, liveText)
           pending = { status: status ?? '', fingerprint: pendingStepFingerprint(step) }
           break
         }
@@ -1126,14 +1578,44 @@ export class AntigravityCascadeProtocol {
         } catch (err) {
           yield { type: 'error', error: `Failed to map step: ${describeError(err)}`, fatal: false }
         }
+        // Outside the try: a step that failed to map still settles what was
+        // streamed for it (nothing more to say), rather than leaving it open.
+        stepEvents = this.reconcileLiveText(stepIndex, step, stepEvents, liveText)
         for (const ev of stepEvents) yield ev
         advanced++
-        if (isCascadeTurnTerminal(step)) {
+        // WS21-38: a message sent while the server is still answering a
+        // background task that just finished is queued behind that answer, and
+        // the pre-send count can land before it. That answer is shown, but it
+        // cannot end the turn while the message's USER_INPUT already follows:
+        // ending there took it as the reply and dropped the work the model then
+        // did for the message.
+        const inputFollows = steps.slice(i + 1).some((s) => s.type === STEP_TYPE_USER_INPUT)
+        if (isCascadeTurnTerminal(step) && !inputFollows) {
           turnDone = true
           break
         }
       }
       cursor += advanced
+      progressed += advanced
+
+      // WS21-29: the server's own idle signal ends a leg whose step shapes
+      // did not. Only after RUNNING was seen, this leg consumed something and
+      // the cache holds nothing more, so the idle snapshot that opens every
+      // subscription never ends a turn on its own.
+      if (!turnDone && !pending && feed.mode === 'stream' && feed.sub) {
+        const cache = feed.sub.cache
+        if (
+          progressed > 0 &&
+          cache.sawRunning &&
+          cache.status === RUN_STATUS_IDLE &&
+          cache.fullyIdle &&
+          !cache.hasGapFrom(cursor) &&
+          cache.from(cursor).length === 0
+        ) {
+          slog('server-idle-end', { cascadeId, cursor })
+          turnDone = true
+        }
+      }
 
       if (turnDone) {
         // Only present when this leg actually saw one, so a turn that never
@@ -1147,10 +1629,17 @@ export class AntigravityCascadeProtocol {
       }
       if (abortSignal?.aborted) return
 
+      // On the stream, a frame since the last iteration is the server
+      // asserting liveness (a GENERATING planner step is re-sent as it
+      // grows), so the watchdog does not nudge a model that is still working.
+      const framesNow = feed.sub?.cache.framesSeen ?? 0
+      const liveness = feed.mode === 'stream' && framesNow > framesAtLastIteration ? 1 : 0
+      framesAtLastIteration = framesNow
+
       const plan = planCascadeStallResponse(
         {
           now: this.now(),
-          consumed: advanced,
+          consumed: advanced + liveness,
           remaining: steps.length - advanced,
           pendingStep: pending
         },
@@ -1185,7 +1674,12 @@ export class AntigravityCascadeProtocol {
         return
       }
 
-      await delay(this.pollIntervalMs, abortSignal)
+      if (feed.mode === 'stream' && feed.sub) {
+        // Wake on the next frame, a lifecycle change, or the re-sync cadence.
+        await feed.sub.cache.nextChange(this.streamResyncMs, abortSignal)
+      } else {
+        await delay(this.pollIntervalMs, abortSignal)
+      }
     }
   }
 
@@ -1295,14 +1789,41 @@ export class AntigravityCascadeProtocol {
       ...(interactionMode ? { interactionMode } : {})
     }
 
+    // WS21-30: subscribe before the send so no frame is missed, and gate the
+    // send on the server reporting idle (avenor's ReleaseAfterReady), which
+    // makes the "executor has not processed the previous input" retry rare.
+    let preopened: CascadeStreamSubscription | undefined
+    if (this.canStream()) {
+      const sub = this.subscribe(cascadeId, abortSignal)
+      preopened = sub
+      if (await sub.opened(this.streamOpenTimeoutMs)) {
+        const gateUntil = this.now() + this.sendGateMs
+        while (
+          sub.healthy &&
+          sub.cache.status === RUN_STATUS_RUNNING &&
+          this.now() < gateUntil &&
+          !abortSignal?.aborted
+        ) {
+          await sub.cache.nextChange(gateUntil - this.now(), abortSignal)
+        }
+      } else {
+        sub.close()
+      }
+    }
+    if (abortSignal?.aborted) {
+      preopened?.close()
+      return
+    }
+
     try {
       await this.sendWithExecutorRetry(sendParams, timeoutMs, abortSignal)
     } catch (err) {
+      preopened?.close()
       yield { type: 'error', error: describeError(err), fatal: true }
       return
     }
 
-    yield* this.consume(cascadeId, cursor, sendParams, timeoutMs, abortSignal)
+    yield* this.consume(cascadeId, cursor, sendParams, timeoutMs, abortSignal, undefined, preopened)
   }
 
   /**

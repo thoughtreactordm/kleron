@@ -28,7 +28,7 @@ import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
 import GitPanel from '../panels/GitPanel.vue'
 import HistoryPanel from '../panels/HistoryPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
-import MarkdownPanel from '../panels/MarkdownPanel.vue'
+import ProsePanel from '../panels/ProsePanel.vue'
 import WikiPanel from '../panels/wiki/WikiPanel.vue'
 import PreviewPanel from '../panels/PreviewPanel.vue'
 import MediaPanel from '../panels/MediaPanel.vue'
@@ -49,7 +49,7 @@ export default {
     agentsPanel: AgentsPanelWrapper,
     gitPanel: GitPanel,
     historyPanel: HistoryPanel,
-    markdownPanel: MarkdownPanel,
+    prosePanel: ProsePanel,
     wikiPanel: WikiPanel,
     editorPanel: EditorPanel,
     previewPanel: PreviewPanel,
@@ -72,12 +72,7 @@ export default {
 <script setup lang="ts">
 import { onBeforeUnmount } from 'vue'
 import { DockviewVue } from 'dockview-vue'
-import type {
-  DockviewApi,
-  DockviewReadyEvent,
-  DockviewTheme,
-  EdgeGroupPosition
-} from 'dockview-core'
+import type { DockviewReadyEvent, DockviewTheme, EdgeGroupPosition } from 'dockview-core'
 import { positionToDirection } from 'dockview-core'
 import {
   useLayoutStore,
@@ -89,16 +84,19 @@ import {
   cleanupEmptyEdgeGroups,
   autoHideEdges,
   chatZoneGroup,
+  lockChatZone,
   panelCapabilitiesFor,
   workspaceMode
 } from '@renderer/stores/layout'
 import { PANEL_METADATA } from '@shared/panels'
 import { panelKind, parsePanelId, chatPanelId } from '@shared/panelId'
 import { useChatStore } from '@renderer/stores/chat'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import { disposeMediaInstance } from '@renderer/composables/useMediaPanel'
 import { disposeArtifactInstance } from '@renderer/composables/useArtifactPanel'
 import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
+import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 
 const layout = useLayoutStore()
 
@@ -116,11 +114,6 @@ function debouncedPersist(): void {
     persistTimer = null
     layout.persistLayout()
   }, 500)
-}
-
-function lockChatGroup(api: DockviewApi): void {
-  const group = chatZoneGroup(api)
-  if (group) group.header.hidden = true
 }
 
 let draggedPanelId: string | null = null
@@ -229,7 +222,7 @@ function onReady(event: DockviewReadyEvent): void {
   event.api.onDidAddPanel((added) => {
     if (ejecting) return
     if (panelKind(added.id) === 'chat') {
-      layout.syncChatZoneConvId(event.api)
+      layout.syncChatZoneConvId(event.api, 'onDidAddPanel')
       return
     }
 
@@ -262,7 +255,7 @@ function onReady(event: DockviewReadyEvent): void {
     layout.setActivePanel(panel?.id ?? null)
     const convId = panel ? parsePanelId(panel.id).conversationId : undefined
     if (convId) useChatStore().setCurrentConversation(convId)
-    layout.syncChatZoneConvId(event.api)
+    layout.syncChatZoneConvId(event.api, 'onDidActivePanelChange')
   })
   // Seed the initial active panel — onDidActivePanelChange only fires on change,
   // so without this the very first active panel isn't recorded until a switch.
@@ -273,33 +266,87 @@ function onReady(event: DockviewReadyEvent): void {
   event.api.onDidActiveGroupChange((group) => layout.noteActiveGroup(group))
   layout.noteActiveGroup(event.api.activeGroup)
 
+  // The chat-zone role follows Dockview's group iteration order (creation
+  // order — see chatZoneGroup), so group churn is what reorders it. Trace each
+  // add/remove outside dock rebuilds; the restore/preset sync covers those.
+  event.api.onDidAddGroup((group) => {
+    if (isDockRebuilding()) return
+    traceChatZone({
+      event: 'group:add',
+      api: event.api,
+      zoneGroup: chatZoneGroup(event.api)?.api.id ?? null,
+      zoneConv: layout.chatZoneConvId,
+      data: { group: group.api.id, location: group.api.location.type }
+    })
+  })
+  event.api.onDidRemoveGroup((group) => {
+    if (isDockRebuilding()) return
+    traceChatZone({
+      event: 'group:remove',
+      api: event.api,
+      zoneGroup: chatZoneGroup(event.api)?.api.id ?? null,
+      zoneConv: layout.chatZoneConvId,
+      data: { group: group.api.id }
+    })
+  })
+
   // Safety net: ensure a chat-zone occupant in Chat Mode if the chat panel was
   // removed programmatically. Editor Mode has no chat zone, so this does nothing.
   // Skipped mid-rebuild: the store re-seeds the zone once the new tree is built,
   // and re-adding here would corrupt the clear in progress (see runDockRebuild).
   event.api.onDidRemovePanel((removed) => {
     layout.forgetPanel(removed.id)
-    if (
-      !isDockRebuilding() &&
-      panelKind(removed.id) === 'chat' &&
-      workspaceMode.value === 'chat' &&
-      !chatZoneGroup(event.api)
-    ) {
+    const isChatPanel = !isDockRebuilding() && panelKind(removed.id) === 'chat'
+    const removedConv = isChatPanel ? parsePanelId(removed.id).conversationId : undefined
+    if (isChatPanel) {
+      traceChatZone({
+        event: 'onDidRemovePanel',
+        api: event.api,
+        zoneGroup: chatZoneGroup(event.api)?.api.id ?? null,
+        zoneConv: layout.chatZoneConvId,
+        data: { removed: removed.id, zoneGone: !chatZoneGroup(event.api) }
+      })
+    }
+    // The chat-zone safety net below re-adds a chat for the same conversation
+    // when the last chat in the zone is removed in Chat Mode.
+    const zoneNeedsChat = isChatPanel && workspaceMode.value === 'chat' && !chatZoneGroup(event.api)
+    let reAddedConv: string | undefined
+    if (zoneNeedsChat) {
       const chat = useChatStore()
-      const removedConv = parsePanelId(removed.id).conversationId
       const stillExists = !!removedConv && chat.conversations.some((c) => c.id === removedConv)
       const convId = stillExists
         ? removedConv
         : (chat.currentConversationId ?? chat.sortedConversations[0]?.id)
       if (convId) {
+        reAddedConv = convId
+        // A position-less addPanel opens inside Dockview's active group (which
+        // then holds the first chat panel), or in a fresh group at grid slot
+        // [0] when none is active (which lands last in the group map). Either
+        // way the zone role stops following the center position — record
+        // where it landed.
+        const activeGroupBefore = event.api.activeGroup?.api.id ?? null
+        const reAddedId = chatPanelId(convId)
         event.api.addPanel({
-          id: chatPanelId(convId),
+          id: reAddedId,
           component: 'chatPanel',
           title: 'Chat',
           tabComponent: 'panelTab',
           params: { conversationId: convId }
         })
-        lockChatGroup(event.api)
+        lockChatZone(event.api)
+        traceChatZone({
+          event: 'safety-net:re-add',
+          api: event.api,
+          zoneGroup: chatZoneGroup(event.api)?.api.id ?? null,
+          zoneConv: layout.chatZoneConvId,
+          data: {
+            removed: removed.id,
+            removedConvStillExists: stillExists,
+            conv: convId,
+            activeGroupBefore,
+            landedGroup: event.api.getPanel(reAddedId)?.group.api.id ?? null
+          }
+        })
       } else {
         void chat.createConversation().then((id) => {
           if (chatZoneGroup(event.api)) return
@@ -310,8 +357,37 @@ function onReady(event: DockviewReadyEvent): void {
             tabComponent: 'panelTab',
             params: { conversationId: id }
           })
-          lockChatGroup(event.api)
+          lockChatZone(event.api)
+          traceChatZone({
+            event: 'safety-net:re-add-new',
+            api: event.api,
+            zoneGroup: chatZoneGroup(event.api)?.api.id ?? null,
+            zoneConv: layout.chatZoneConvId,
+            data: {
+              removed: removed.id,
+              conv: id,
+              landedGroup: event.api.getPanel(chatPanelId(id))?.group.api.id ?? null
+            }
+          })
         })
+      }
+    }
+    // `antigravity.endCommandsOnClose`: closing a Gemini chat's tab ends its
+    // session, and the main process then ends the background commands it
+    // started. Dock rebuilds and preset switches remove and re-add panels, and
+    // the safety net above re-adds the same chat, so neither counts as closing.
+    if (isChatPanel && removedConv && reAddedConv !== removedConv) {
+      const settings = useSettingsStore()
+      if (settings.get('antigravity.endCommandsOnClose') === true) {
+        const chat = useChatStore()
+        // The composer's selected agent first; a conversation whose composer
+        // state is not loaded falls back to the brand of its last message.
+        const brand = chat.agentConfigFor(removedConv)?.brand ?? chat.conversationBrand(removedConv)
+        // Straight to main rather than chat.endSession(): the store only knows a
+        // session is live while a turn streams or after a hydrate, and a turn
+        // parked on background work is neither. Main no-ops when nothing is
+        // alive, and the store's bookkeeping follows the session-end events.
+        if (brand === 'antigravity') void window.api.claudeStreamEnd(removedConv)
       }
     }
 
@@ -331,7 +407,7 @@ function onReady(event: DockviewReadyEvent): void {
       }
     }
 
-    layout.syncChatZoneConvId(event.api)
+    layout.syncChatZoneConvId(event.api, 'onDidRemovePanel')
 
     queueMicrotask(() => cleanupEmptyEdgeGroups(event.api))
   })
@@ -383,7 +459,7 @@ function onReady(event: DockviewReadyEvent): void {
   event.api.onDidLayoutChange(() => {
     debouncedPersist()
     queueMicrotask(() => cleanupEmptyEdgeGroups(event.api))
-    layout.syncChatZoneConvId(event.api)
+    layout.syncChatZoneConvId(event.api, 'onDidLayoutChange')
   })
 
   // ── Edge group hover expand/collapse ──────────────────────────────────

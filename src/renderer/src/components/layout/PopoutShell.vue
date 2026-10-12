@@ -91,7 +91,7 @@ import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
 import GitPanel from '../panels/GitPanel.vue'
 import HistoryPanel from '../panels/HistoryPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
-import MarkdownPanel from '../panels/MarkdownPanel.vue'
+import ProsePanel from '../panels/ProsePanel.vue'
 import WikiPanel from '../panels/wiki/WikiPanel.vue'
 import PreviewPanel from '../panels/PreviewPanel.vue'
 import InsightsPanel from '../panels/InsightsPanel.vue'
@@ -107,7 +107,7 @@ const PANEL_COMPONENTS: Record<string, Component> = {
   agents: AgentsPanelWrapper,
   git: GitPanel,
   history: HistoryPanel,
-  markdown: MarkdownPanel,
+  prose: ProsePanel,
   wiki: WikiPanel,
   editor: EditorPanel,
   preview: PreviewPanel,
@@ -142,7 +142,6 @@ const panelComponentParams = computed(() => {
 const ready = ref(false)
 let unsubSettings: (() => void) | null = null
 let unsubGitChanged: (() => void) | null = null
-let unsubFsChanged: (() => void) | null = null
 
 onMounted(async () => {
   // Capture-phase so the palette shortcut fires before an embedded widget
@@ -179,9 +178,9 @@ onMounted(async () => {
   // Populate agent availability so the palette's chat mode can list agents.
   useCapabilitiesStore().hydrate()
 
-  // Subscribe to git change broadcasts
-  unsubGitChanged = window.api.onGitChanged(() => useGitStore().refresh())
-  unsubFsChanged = window.api.onFsChanged(() => useGitStore().refresh())
+  // Subscribe to git change broadcasts. Working-tree edits arrive here too: the
+  // main-process watcher follows each one with a root-tagged git:changed.
+  unsubGitChanged = window.api.onGitChanged((change) => useGitStore().refresh(change))
 
   // Fetch panel params stored by the parent window during pop-out
   popoutParams.value = await window.api.popoutGetParams(props.panelId)
@@ -193,7 +192,6 @@ onUnmounted(() => {
   document.removeEventListener('keydown', handlePaletteKeydown, { capture: true })
   unsubSettings?.()
   unsubGitChanged?.()
-  unsubFsChanged?.()
   destroyStdoutParser()
   useAgentRunsStore().destroy()
   useWellbeingStore().dispose()

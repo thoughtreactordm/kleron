@@ -3,7 +3,14 @@ import type { StreamEvent } from '@shared/streamEvents'
 const TURN_START = 'turn:start'
 const TURN_TERMINAL = new Set(['turn:end', 'turn:waiting', 'agent:complete', 'agent:error'])
 /** Not replayable: transient or handled by their own stores. */
-const SKIP = new Set(['agent:raw', 'agent:usage', 'agent:permission-request', 'agent:cost-update'])
+const SKIP = new Set([
+  'agent:raw',
+  'agent:usage',
+  'agent:permission-request',
+  'agent:cost-update',
+  'agent:title',
+  'agent:config'
+])
 const MAX_EVENTS = 1000 // matches StreamParserService MAX_RING_BUFFER
 
 interface JournalEntry {

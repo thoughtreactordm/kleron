@@ -56,6 +56,7 @@ window.__kleronDiag.health()             // run the dock probe now
 | `hmr:full-reload` | renderer (dev) | Vite gave up on HMR; `data.path` is the file that forced it |
 | `hmr:invalidate`, `hmr:ws`, `vite:error` | renderer (dev) | module invalidation, dev-server socket drops, compile errors |
 | `dock:health` | renderer | DOM probe ~0.5 s after each HMR update and 3 s after mount. `error` level when the dock lost panels, its content containers are all empty, or `.panel-host` unmounted. |
+| `chat-zone` | renderer | Chat Mode chat-zone role (the chat with the history sidebar). `sync:*` entries fire only when the role moves; the rest record the actions that can move it: `openConversationPanel`, `replaceChatZoneConversation`, `safety-net:re-add`, `group:add` / `group:remove`, `deleteConversation`, `sidebar:*`, `history:gained` / `history:lost`. Every entry carries Dockview's group order in `msg` and `data.groups`. See below. |
 
 ## Reading a grey-screen incident
 
@@ -79,6 +80,47 @@ window.__kleronDiag?.registerProbe('layout', () => ({
   restoreGeneration
 }))
 ```
+
+## Reading a chat-zone hand-over
+
+The chat-zone role — the chat that owns the history sidebar and the hidden tab
+strip — is recomputed from Dockview's group order, not from screen position.
+`chatZoneGroup` in `layout.ts` takes the group of the first chat panel in
+`api.panels`, and Dockview builds that list from its group map in creation
+order. Nothing on screen shows that order, so every `chat-zone` entry carries it.
+The shape of `msg`:
+
+```
+sync:onDidAddPanel: zone g-2/9f8e7d6c; order g-2*[terminal,editor,kanban,chat:9f8e7d6c] g-4:edge[explorer] g-7#[chat:0d1e2f3a]
+```
+
+`zone` is the group id and (shortened) conversation id the store now treats as
+the zone. `order` lists every group in iteration order: `*` marks the active
+group, `#` a hidden tab strip (the zone lock), `:edge` a rail; the brackets hold
+the group's panel ids. In this example the chat tab just opened in the
+right-hand group `g-2` took the role, because `g-2` precedes the recreated
+center group `g-7` in the map. `data.groups` has the same thing with full ids.
+
+To follow one incident, filter the file to `"tag":"chat-zone"` and read in order:
+
+1. `deleteConversation` / `onDidRemovePanel` — which conversation went, whether
+   it was focused, and whether its panel was the zone's (`zoneGone`).
+2. `group:remove`, then `safety-net:re-add` or `group:add` — the zone group was
+   destroyed and a chat was put back. `landedGroup` and its place in `order`
+   (last, when it is a new group) are the state the next step depends on.
+3. The first `sync:*` whose `zone` names a different group — the role moved;
+   `order` shows why, and the reason after `sync:` names the path.
+4. `history:gained` / `history:lost` — which panels showed the change.
+
+```powershell
+Select-String -Path "$env:APPDATA\Kleron-dev\logs\diagnostics.jsonl" -Pattern '"tag":"chat-zone"' |
+  ForEach-Object { $_.Line | ConvertFrom-Json } |
+  Select-Object -Last 40 ts, msg |
+  Format-Table -Wrap
+```
+
+Packaged builds only write the file when `diagnostics.mode` is `on` (`auto` is
+off once packaged), and their profile is `Kleron`, not `Kleron-dev`.
 
 ## Terminal echo
 

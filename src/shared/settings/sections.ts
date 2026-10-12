@@ -152,6 +152,15 @@ export const SETTINGS_SECTIONS = [
 
   // ── Models & Providers ───────────────────────────────────────────────────
   {
+    id: 'accounts',
+    label: 'Accounts',
+    icon: 'i-lucide-user-round-check',
+    category: 'Models & Providers',
+    description:
+      'Which agent CLIs and providers you are signed in to, with a shortcut to sign back in. Kleron never stores CLI logins; each CLI keeps its own.',
+    keywords: 'login sign in signed out auth authentication claude codex kiro antigravity'
+  },
+  {
     id: 'ollama',
     label: 'Local Models',
     icon: 'simple-icons:ollama',
@@ -185,6 +194,15 @@ export const SETTINGS_SECTIONS = [
     category: 'Workspace',
     description: 'Autocomplete, hover documentation and the language servers behind them.',
     keywords: 'lsp intellisense autocomplete completions'
+  },
+  {
+    id: 'prose',
+    label: 'Prose',
+    icon: 'i-lucide-feather',
+    category: 'Workspace',
+    description:
+      'The Prose panel for writing markdown docs: where markdown opens, and its navigator and contents rails.',
+    keywords: 'markdown writing docs notes navigator toc open editor'
   },
   {
     id: 'terminal',

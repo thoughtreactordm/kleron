@@ -8,9 +8,13 @@
     >
       <button
         v-if="!isRenaming"
+        ref="rowRef"
         draggable="true"
         class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
-        :class="[{ 'bg-elevated text-primary': isActive }, ignoredClass]"
+        :class="[
+          { 'bg-elevated text-primary': isActive, 'ring-1 ring-inset ring-primary': revealed },
+          ignoredClass
+        ]"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @click="handleClick"
         @dragstart="handleDragStart"
@@ -66,9 +70,10 @@
     >
       <button
         v-if="!isRenaming"
+        ref="rowRef"
         draggable="true"
         class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
-        :class="ignoredClass"
+        :class="[{ 'ring-1 ring-inset ring-primary': revealed }, ignoredClass]"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @click="handleClick"
         @dragstart="handleDragStart"
@@ -179,12 +184,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue'
+import { ref, computed, watch, inject, nextTick, onUnmounted } from 'vue'
 import type { Ref, ComputedRef } from 'vue'
 import type { InsightView } from '../stores/insights'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useVisibleNodes } from '@renderer/composables/useVisibleNodes'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
+import { useProsePins } from '@renderer/composables/useProsePins'
+import { explorerRevealTarget, isLiveReveal } from '@renderer/composables/useExplorerReveal'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { parseArtifactPath } from '@shared/artifacts'
 import { fileIcon, directoryIcon } from '@renderer/utils/fileIcon'
@@ -203,6 +210,7 @@ const { openFile } = useFileOpen()
 const { openArtifact } = useArtifactPanel()
 const gitStore = useGitStore()
 const toast = useToast()
+const { pinPath } = useProsePins()
 const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
 const skipDeleteConfirm = computed(() => settingsStore.get('general.skipDeleteConfirm'))
@@ -307,6 +315,30 @@ watch(
       isOpen.value = true
     } else if (!view) {
       isOpen.value = false
+    }
+  },
+  { immediate: true }
+)
+
+// Reveal in Explorer (WS27-6): open each folder on the way to the target,
+// then scroll the target's row into view and outline it briefly.
+const rowRef = ref<HTMLElement | null>(null)
+const revealed = ref(false)
+watch(
+  explorerRevealTarget,
+  async (target) => {
+    if (!isLiveReveal(target)) return
+    const own = props.node.path.replace(/\\/g, '/')
+    if (props.node.type === 'directory' && target.path.startsWith(`${own}/`)) {
+      if (localChildren.value === undefined) {
+        localChildren.value = await readDirectory(props.node.path)
+      }
+      isOpen.value = true
+    } else if (target.path === own) {
+      await nextTick()
+      rowRef.value?.scrollIntoView({ block: 'nearest' })
+      revealed.value = true
+      setTimeout(() => (revealed.value = false), 1500)
     }
   },
   { immediate: true }
@@ -665,6 +697,11 @@ const dirContextItems = computed<ContextMenuItem[][]>(() => [
       label: 'Pin to Chat',
       icon: 'i-lucide-pin',
       onSelect: pinToChat
+    },
+    {
+      label: 'Pin to Prose',
+      icon: 'i-lucide-feather',
+      onSelect: () => void pinPath(props.node.path)
     }
   ],
   [

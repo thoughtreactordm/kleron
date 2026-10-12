@@ -72,41 +72,16 @@
 import { computed } from 'vue'
 import type { ContextCard, ContextCardType } from '@shared/contextCards'
 import CodePreview from '@renderer/components/shared/CodePreview.vue'
+import { CONTEXT_CARD_ICONS, CONTEXT_CARD_LABELS } from '@renderer/utils/contextCardDisplay'
 
 const props = defineProps<{
   card: ContextCard
 }>()
 
-const ICON_MAP: Record<ContextCardType, string> = {
-  file: 'i-lucide-file',
-  'code-selection': 'i-lucide-code',
-  'terminal-output': 'i-lucide-terminal',
-  'element-selection': 'i-lucide-mouse-pointer',
-  insight: 'i-lucide-lightbulb',
-  'git-diff': 'i-lucide-git-branch',
-  'kanban-card': 'i-lucide-kanban',
-  'widget-output': 'i-lucide-layout-grid',
-  image: 'i-lucide-image',
-  'pasted-text': 'i-lucide-clipboard-paste'
-}
-
-const LABEL_MAP: Record<ContextCardType, string> = {
-  file: 'File',
-  'code-selection': 'Code',
-  'terminal-output': 'Terminal',
-  'element-selection': 'Element',
-  insight: 'Insight',
-  'git-diff': 'Git Diff',
-  'kanban-card': 'Card',
-  'widget-output': 'Widget',
-  image: 'Image',
-  'pasted-text': 'Pasted Text'
-}
-
 const CODE_TYPES: Set<ContextCardType> = new Set(['code-selection', 'file', 'git-diff'])
 
-const typeIcon = computed(() => ICON_MAP[props.card.type] ?? 'i-lucide-file')
-const typeLabel = computed(() => LABEL_MAP[props.card.type] ?? props.card.type)
+const typeIcon = computed(() => CONTEXT_CARD_ICONS[props.card.type] ?? 'i-lucide-file')
+const typeLabel = computed(() => CONTEXT_CARD_LABELS[props.card.type] ?? props.card.type)
 
 const isCodeContent = computed(() => CODE_TYPES.has(props.card.type))
 

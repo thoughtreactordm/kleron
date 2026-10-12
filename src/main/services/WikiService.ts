@@ -49,8 +49,9 @@ import {
   type WikiResolveVia,
   type WikiSearchResult
 } from '../../shared/wiki'
+import { scoreTextMatch, searchTerms } from '../../shared/textSearch'
 
-const KNOWN_FRONTMATTER_KEYS = new Set(['title', 'created', 'updated'])
+export const KNOWN_FRONTMATTER_KEYS = new Set(['title', 'created', 'updated'])
 
 /** A cached linkable node plus the body text its outlinks are parsed from. */
 interface CacheEntry {
@@ -172,9 +173,9 @@ export class WikiService {
       name,
       title,
       body: input.body ?? '',
-      created: now,
+      created: input.created ?? now,
       updated: now,
-      extra: {}
+      extra: { ...input.extra }
     }
     atomicWrite(abs, serializeDoc(doc))
     this.indexFile(abs)
@@ -339,32 +340,13 @@ export class WikiService {
 
   /** Scored title + content search over the vault (no external dependency). */
   search(query: string): WikiSearchResult[] {
-    const q = query.trim().toLowerCase()
-    if (!q) return []
-    const terms = q.split(/\s+/).filter(Boolean)
+    const terms = searchTerms(query)
+    if (!terms.length) return []
 
     const results: WikiSearchResult[] = []
     for (const doc of this.list()) {
-      const title = doc.title.toLowerCase()
-      const body = doc.body.toLowerCase()
-      let score = 0
-      let bestIndex = -1
-      for (const term of terms) {
-        if (title === term) score += 50
-        else if (title.includes(term)) score += 10
-        if (doc.name.toLowerCase().includes(term)) score += 5
-        const occurrences = countOccurrences(body, term)
-        score += occurrences
-        if (occurrences > 0 && bestIndex < 0) bestIndex = body.indexOf(term)
-      }
-      if (score > 0) {
-        results.push({
-          name: doc.name,
-          title: doc.title,
-          score,
-          excerpt: bestIndex >= 0 ? excerptAround(doc.body, bestIndex) : ''
-        })
-      }
+      const { score, excerpt } = scoreTextMatch(doc, terms)
+      if (score > 0) results.push({ name: doc.name, title: doc.title, score, excerpt })
     }
     return results.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
   }
@@ -630,29 +612,6 @@ function slugify(title: string): string {
 function firstHeading(body: string): string | null {
   const m = body.match(/^#{1,2}\s+(.+?)\s*$/m)
   return m ? m[1].trim() : null
-}
-
-/** Count non-overlapping occurrences of `term` in `haystack` (both lowercased). */
-function countOccurrences(haystack: string, term: string): number {
-  if (!term) return 0
-  let count = 0
-  let from = 0
-  for (;;) {
-    const i = haystack.indexOf(term, from)
-    if (i < 0) break
-    count++
-    from = i + term.length
-  }
-  return count
-}
-
-/** A ~120-char excerpt centered on `index`, with ellipses. */
-function excerptAround(body: string, index: number): string {
-  const radius = 60
-  const start = Math.max(0, index - radius)
-  const end = Math.min(body.length, index + radius)
-  const slice = body.slice(start, end).replace(/\s+/g, ' ').trim()
-  return `${start > 0 ? '…' : ''}${slice}${end < body.length ? '…' : ''}`
 }
 
 /** Write `content` to `filePath` atomically via a same-directory temp + rename. */

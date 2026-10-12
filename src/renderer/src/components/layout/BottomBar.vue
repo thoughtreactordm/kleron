@@ -27,6 +27,55 @@
         <span class="tabular-nums font-medium">{{ needsInputCount }} waiting</span>
       </button>
     </UTooltip>
+    <!-- Global attention: agent accounts that are signed out, with a sign-in
+         shortcut per brand. -->
+    <UPopover v-if="signedOut.length > 0">
+      <UTooltip :text="signedOutTitle">
+        <button
+          type="button"
+          class="flex items-center gap-1.5 rounded px-1.5 text-warning hover:bg-warning/10 transition-colors cursor-pointer"
+          aria-label="Signed-out agent accounts"
+        >
+          <UIcon
+            name="i-lucide-log-in"
+            class="size-3.5"
+          />
+          <span class="font-medium">{{ signedOutLabel }}</span>
+        </button>
+      </UTooltip>
+      <template #content>
+        <div class="w-72 space-y-2 p-3 text-xs">
+          <div
+            v-for="account in signedOut"
+            :key="account.brand"
+            class="flex items-center gap-2"
+          >
+            <UIcon
+              :name="account.icon"
+              class="size-3.5 shrink-0"
+            />
+            <span class="flex-1 truncate font-medium">{{ account.label }}</span>
+            <UButton
+              :label="account.signIn.kind === 'api-key' ? 'Add key' : 'Sign in'"
+              size="xs"
+              color="warning"
+              variant="subtle"
+              @click="signIn(account.brand)"
+            />
+          </div>
+          <div class="border-t border-default pt-2">
+            <UButton
+              label="All accounts"
+              size="xs"
+              variant="link"
+              color="neutral"
+              trailing-icon="i-lucide-arrow-right"
+              @click="openSettingsAt({ section: 'accounts' })"
+            />
+          </div>
+        </div>
+      </template>
+    </UPopover>
     <WidgetHost />
   </div>
 </template>
@@ -35,6 +84,8 @@
 import { computed } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useProviderAccounts } from '@renderer/composables/useProviderAccounts'
+import { openSettingsAt } from '@renderer/composables/usePanelCommands'
 import WidgetHost from './WidgetHost.vue'
 
 // Global attention indicator for background conversations needing input.
@@ -45,4 +96,15 @@ function focusNeedsInput(): void {
   const id = chatStore.conversationsNeedingInput[0]
   if (id) layoutStore.openConversationPanel(id)
 }
+
+// Global attention indicator for signed-out agent accounts.
+const { signedOut, signIn } = useProviderAccounts()
+const signedOutLabel = computed(() =>
+  signedOut.value.length === 1
+    ? `${signedOut.value[0].label} signed out`
+    : `${signedOut.value.length} signed out`
+)
+const signedOutTitle = computed(
+  () => `Signed out of ${signedOut.value.map((a) => a.label).join(', ')} — click to sign in`
+)
 </script>

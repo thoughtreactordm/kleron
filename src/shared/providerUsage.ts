@@ -15,6 +15,7 @@
 // ---------------------------------------------------------------------------
 
 import type { AgentBrand } from './adapters/types'
+import type { SecretSettingKey } from './settings/secrets'
 
 /** One rolling quota window (or per-model quota) on a provider account. */
 export interface ProviderUsageWindow {
@@ -72,6 +73,7 @@ export type ProviderUsageSource =
   | 'language-server'
   | 'api-key'
   | 'ide-state'
+  | 'cli-command'
   | 'none'
 
 /** The normalized account-level usage picture for one agent brand. */
@@ -110,6 +112,8 @@ export const USAGE_IPC = {
   refresh: 'usage:refresh',
   /** invoke(brand) → wake the brand's poller because the user just used it. */
   activity: 'usage:activity',
+  /** invoke() → cheap local sign-in check for brands with nothing cached yet. */
+  probeSignIn: 'usage:probeSignIn',
   /** main → renderer push of one snapshot. */
   update: 'usage:update'
 } as const
@@ -241,7 +245,7 @@ export function formatCredit(c: ProviderUsageCredits, locale?: string): string {
   const format = (value: number): string =>
     c.unit === 'usd'
       ? formatMoney(value, c.currency, locale)
-      : Math.round(value).toLocaleString(locale)
+      : value.toLocaleString(locale, { maximumFractionDigits: 2 })
   if (c.spent != null) {
     if (c.unlimited) return `${format(c.spent)} spent · unlimited`
     if (c.total != null && c.total > 0) return `${format(c.spent)} spent of ${format(c.total)}`
@@ -367,6 +371,38 @@ export const PROVIDER_STATUS_URLS: Partial<Record<AgentBrand, string>> = {
   openrouter: 'https://status.openrouter.ai',
   'vercel-gateway': 'https://www.vercel-status.com',
   kimi: 'https://platform.moonshot.ai'
+}
+
+/**
+ * How a user signs back in to a brand. Kleron never handles the credentials
+ * itself: CLI brands run their own login command in a terminal, key brands
+ * point at the key field in Settings, and Antigravity rides its IDE's login.
+ */
+export type ProviderSignIn =
+  | { kind: 'cli'; command: string }
+  | { kind: 'api-key'; secret: SecretSettingKey; keysUrl: string }
+  | { kind: 'app'; hint: string }
+
+/**
+ * Sign-in remedy per brand with a usage fetcher, in Accounts-list order.
+ * CLI commands were verified against each CLI's own `--help`; note Claude's is
+ * `claude auth login` — a bare `claude login` starts a chat with "login" as the prompt.
+ */
+export const PROVIDER_SIGN_IN: Partial<Record<AgentBrand, ProviderSignIn>> = {
+  claude: { kind: 'cli', command: 'claude auth login' },
+  openai: { kind: 'cli', command: 'codex login' },
+  kiro: { kind: 'cli', command: 'kiro-cli login' },
+  antigravity: { kind: 'app', hint: 'Sign in from the Antigravity IDE, then re-check.' },
+  openrouter: {
+    kind: 'api-key',
+    secret: 'openrouter.apiKey',
+    keysUrl: 'https://openrouter.ai/keys'
+  },
+  'vercel-gateway': {
+    kind: 'api-key',
+    secret: 'vercelGateway.apiKey',
+    keysUrl: 'https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai%2Fapi-keys'
+  }
 }
 
 /** Build a snapshot with sensible empties so fetchers only fill what they know. */

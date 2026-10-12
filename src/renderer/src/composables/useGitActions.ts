@@ -6,6 +6,15 @@ import { useReviewStore } from '@renderer/stores/reviewStore'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { basename, join } from 'path-browserify'
 
+// HEAD content of each changed file, valid for one HEAD commit. Review diffs are
+// re-queued after every git refresh, and each re-queue used to spawn one
+// `git show` per changed file. HEAD content only changes when HEAD moves, so a
+// new HEAD sha starts a fresh map. Module-level so every panel shares it.
+let headBlobs: { sha: string; byPath: Map<string, Promise<string>> } = {
+  sha: '',
+  byPath: new Map()
+}
+
 /**
  * Return shape for {@link useGitActions}.
  *
@@ -33,7 +42,8 @@ export interface UseGitActions {
   clearError: (action: string) => void
 
   // --- Refresh ---
-  refreshAll: () => Promise<void>
+  /** Open (or update) a review diff for every unstaged file. */
+  queueAllForReview: () => void
   manualRefresh: () => Promise<void>
   loadGithubBase: () => Promise<void>
 
@@ -141,6 +151,22 @@ export function useGitActions(): UseGitActions {
 
   // --- Review queueing ---
 
+  /** A file's content at HEAD, read once per HEAD commit (see `headBlobs`). */
+  function headContent(relativePath: string): Promise<string> {
+    const sha = gitStore.commitLog[0]?.fullHash
+    const read = (): Promise<string> =>
+      window.api.gitGetFileAtRef('HEAD', relativePath).catch(() => '')
+    // No commits yet, or the log hasn't loaded: nothing safe to key on.
+    if (!sha) return read()
+    if (headBlobs.sha !== sha) headBlobs = { sha, byPath: new Map() }
+    let content = headBlobs.byPath.get(relativePath)
+    if (!content) {
+      content = read()
+      headBlobs.byPath.set(relativePath, content)
+    }
+    return content
+  }
+
   function queueAllForReview(): void {
     const projectPath = store.currentProject?.path.replace(/\\/g, '/')
     if (!projectPath) return
@@ -154,7 +180,8 @@ export function useGitActions(): UseGitActions {
       const abs = join(projectPath, entry.path)
       const isDeleted = entry.status === 'D'
       Promise.all([
-        window.api.gitGetFileAtRef('HEAD', entry.path).catch(() => ''),
+        // Untracked files have no HEAD version, so don't spawn git to learn that.
+        entry.status === '?' ? '' : headContent(entry.path),
         isDeleted ? '' : window.api.fsReadFile(abs).catch(() => '')
       ]).then(([originalContent, modifiedContent]) => {
         reviewStore.openDiff({
@@ -172,15 +199,6 @@ export function useGitActions(): UseGitActions {
 
   // A repo git can't read is reported by `gitStore.repoFailure` (set by the
   // store's status probe), so a failure here is only a transient blip.
-  async function refreshAll(): Promise<void> {
-    try {
-      await gitStore.refreshPanel()
-      queueAllForReview()
-    } catch (e) {
-      console.debug('[transient] git panel refresh:', errorMessage(e))
-    }
-  }
-
   async function manualRefresh(): Promise<void> {
     refreshing.value = true
     try {
@@ -459,7 +477,7 @@ export function useGitActions(): UseGitActions {
     rebaseTarget,
     commitUrl,
     clearError,
-    refreshAll,
+    queueAllForReview,
     manualRefresh,
     loadGithubBase,
     handleFileClick,

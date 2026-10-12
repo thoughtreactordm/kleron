@@ -6,10 +6,11 @@ priority: medium
 labels:
   - chat
   - ux
-effort: small
+workstream: WS10
+workstreamId: WS10-16
 order: 130
 created: '2026-09-28T15:00:00.000Z'
-updated: '2026-09-28T15:00:00.000Z'
+updated: '2026-10-12T13:11:00.351Z'
 ---
 **Stopping a turn leaves the partial reply sitting in the transcript with no indication the user cut it off.**
 

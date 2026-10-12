@@ -1,7 +1,7 @@
 // delegateId.ts — parse a brand-qualified delegate id into a runner target.
 //
 // A delegate is addressed as `<brand>:<model>` — e.g. `ollama:qwen3:8b`,
-// `claude:haiku` or `openrouter:anthropic/claude-haiku-4.5`. Only the FIRST colon
+// `claude:haiku` or `openrouter:anthropic/claude-haiku-5.5`. Only the FIRST colon
 // splits brand from model, so model ids that themselves contain colons (Ollama's
 // `name:tag`, OpenRouter's `:free` variants) or slashes survive intact.
 //

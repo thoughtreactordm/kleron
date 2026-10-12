@@ -55,7 +55,7 @@ export type MenuOwnedActionId =
   | 'view:agents'
   | 'view:terminal'
   | 'view:chat'
-  | 'view:markdown'
+  | 'view:prose'
   | 'view:git'
   | 'view:history'
   | 'view:editor'
@@ -207,7 +207,7 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'Agents Panel', action: 'view:agents', kbds: ['ctrl', 'shift', 't'] },
         { label: 'Terminal Panel', action: 'view:terminal', kbds: ['ctrl', '`'] },
         { label: 'Chat Panel', action: 'view:chat' },
-        { label: 'Markdown Panel', action: 'view:markdown', kbds: ['ctrl', 'shift', 'm'] },
+        { label: 'Prose Panel', action: 'view:prose', kbds: ['ctrl', 'shift', 'm'] },
         { label: 'Git Panel', action: 'view:git', kbds: ['ctrl', 'shift', 'g'] },
         { label: 'History Panel', action: 'view:history', kbds: ['ctrl', 'shift', 'h'] },
         { label: 'Editor Panel', action: 'view:editor', kbds: ['ctrl', 'shift', 'd'] },

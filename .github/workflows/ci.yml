@@ -1,0 +1,52 @@
+# The fast gate: the same `lint && typecheck && test:run` the workflow docs
+# demand locally. Packaging lives in build.yml.
+name: CI
+
+on:
+  # Feature branches are gated through their PR; pushes are only checked where
+  # work lands directly.
+  push:
+    branches: [main, '**/integration']
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      # The Electron binary can't be skipped: some main-process suites import
+      # the `electron` package, which throws when its binary is missing.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-${{ runner.os }}-
+
+      - run: npm ci
+
+      - run: npm run lint
+
+      # The Nuxt UI Vite plugin writes the gitignored auto-imports.d.ts and
+      # components.d.ts that vue-tsc needs (useToast, defineShortcuts, ...).
+      # `npm run build` gets them the same way, through its `prebuild` hook.
+      - run: npx electron-vite build
+
+      - run: npm run typecheck
+
+      - run: npm run test:run

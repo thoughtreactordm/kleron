@@ -9,6 +9,7 @@ import type {
   HandoffData,
   TransportMode
 } from '../../shared/streamEvents'
+import { clipToolResult } from '../../shared/streamEvents'
 
 const MAX_RING_BUFFER = 1000
 
@@ -321,8 +322,9 @@ export class CodexParser {
           const statusStr = statusParts.length > 0 ? ` (${statusParts.join(', ')})` : ''
           return [
             this.makeEvent('agent:tool-result', `Shell result${statusStr}`, {
-              content: item.aggregated_output?.slice(0, 500),
-              isError: item.exit_code != null && item.exit_code !== 0
+              ...(item.aggregated_output != null && clipToolResult(item.aggregated_output)),
+              isError: item.exit_code != null && item.exit_code !== 0,
+              ...(item.exit_code != null && { exitCode: item.exit_code })
             })
           ]
         }
@@ -350,10 +352,9 @@ export class CodexParser {
               'agent:tool-result',
               `Modified ${filePaths.length || changes.length} file(s)`,
               {
-                content:
-                  filePaths.length > 0
-                    ? filePaths.join(', ')
-                    : JSON.stringify(changes).slice(0, 500)
+                ...clipToolResult(
+                  filePaths.length > 0 ? filePaths.join(', ') : JSON.stringify(changes)
+                )
               }
             )
           ]
@@ -384,7 +385,7 @@ export class CodexParser {
             this.makeEvent(
               'agent:tool-result',
               `Result: ${resultStr.slice(0, 100)}${resultStr.length > 100 ? '\u2026' : ''}`,
-              { content: resultStr.slice(0, 500) }
+              clipToolResult(resultStr)
             )
           ]
         }

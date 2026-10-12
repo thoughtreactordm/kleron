@@ -40,11 +40,16 @@ function stubGit(mock: ApiMock, statuses: RawStatus[], byRoot?: Record<string, R
       if (byRoot) return byRoot
       return Object.fromEntries(roots.map((r) => [r, statuses]))
     }),
-    gitFileStatus: vi.fn(async () => ({ staged: [], unstaged: [], untracked: [] })),
+    gitPanelStatus: vi.fn(async () => ({
+      staged: [],
+      unstaged: [],
+      untracked: [],
+      unpushed: 0,
+      hasUpstream: false,
+      ahead: 0,
+      behind: 0
+    })),
     gitLog: vi.fn(async () => []),
-    gitUnpushedCount: vi.fn(async () => 0),
-    gitHasUpstream: vi.fn(async () => false),
-    gitAheadBehind: vi.fn(async () => ({ ahead: 0, behind: 0 })),
     gitBranches: vi.fn(async () => ({ local: ['main'], remote: [] }))
   })
 }

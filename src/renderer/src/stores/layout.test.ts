@@ -168,6 +168,27 @@ describe('chatZoneGroup', () => {
     const { api } = makeGridApi({ groups: [{ panelIds: ['chat'] }] })
     expect(chatZoneGroup(api)).toBeUndefined()
   })
+
+  it('keeps the zone when the chat shares its group with other tabs', () => {
+    const { api, groups } = makeGridApi({
+      groups: [{ panelIds: ['chat:conv-a', 'prose'] }, { panelIds: ['wiki'] }]
+    })
+    expect(chatZoneGroup(api)).toBe(groups[0])
+  })
+
+  it('never hosts the zone in an edge rail, even when the rail holds the first chat', () => {
+    const { api, groups } = makeGridApi({
+      groups: [{ location: 'edge', panelIds: ['chat:conv-a'] }, { panelIds: ['chat:conv-b'] }]
+    })
+    expect(chatZoneGroup(api)).toBe(groups[1])
+  })
+
+  it('has no zone when the only chat sits in an edge rail', () => {
+    const { api } = makeGridApi({
+      groups: [{ location: 'edge', panelIds: ['chat:conv-a'] }, { panelIds: ['wiki'] }]
+    })
+    expect(chatZoneGroup(api)).toBeUndefined()
+  })
 })
 
 describe('resolvePosition fallback ladder', () => {

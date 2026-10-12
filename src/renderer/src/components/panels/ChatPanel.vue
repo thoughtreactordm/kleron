@@ -19,8 +19,9 @@ import { computed, watch } from 'vue'
 import DockviewProviders from './DockviewProviders.vue'
 import Chat from './chat/Chat.vue'
 import { useChatStore } from '@renderer/stores/chat'
-import { useLayoutStore, workspaceMode } from '@renderer/stores/layout'
+import { useLayoutStore, workspaceMode, dockviewApi } from '@renderer/stores/layout'
 import { parsePanelId } from '@shared/panelId'
+import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 
 const props = defineProps<{
   params?: {
@@ -65,6 +66,28 @@ watch(
   convTitle,
   (title) => {
     if (title) props.params?.api?.setTitle?.(title)
+  },
+  { immediate: true }
+)
+
+// The history sidebar rides on the chat-zone role. Trace every hand-over from
+// the panel's own point of view, so the diagnostics log names the panel (and
+// the group it sits in) that gained or lost the sidebar — the symptom the
+// `chat-zone` sync entries explain.
+watch(
+  isChatZone,
+  (now, before) => {
+    if (now === before || (!now && before === undefined)) return
+    traceChatZone({
+      event: now ? 'history:gained' : 'history:lost',
+      api: dockviewApi.value,
+      zoneConv: layout.chatZoneConvId,
+      data: {
+        panel: panelId.value,
+        conv: conversationId.value,
+        group: dockviewApi.value?.getPanel(panelId.value)?.group.api.id ?? null
+      }
+    })
   },
   { immediate: true }
 )

@@ -1,13 +1,29 @@
 <template>
-  <div class="diff-card">
-    <!-- Header -->
-    <div class="diff-card-header">
-      <div class="flex items-center gap-2 min-w-0">
-        <UIcon
-          :name="isSlice ? 'i-lucide-file-pen' : 'i-lucide-git-compare'"
-          class="size-4 shrink-0 text-primary"
-        />
-        <span class="type-item-title text-highlighted truncate">
+  <div
+    class="chat-card diff-card"
+    :style="{ '--tool-hue': hue }"
+  >
+    <!-- Header: same chip + wash as ChatToolCard so file changes read as tool cards. -->
+    <div
+      class="chat-card-header diff-card-header"
+      role="button"
+      tabindex="0"
+      :aria-expanded="expanded"
+      @click="expanded = !expanded"
+      @keydown.enter.prevent="expanded = !expanded"
+      @keydown.space.prevent="expanded = !expanded"
+    >
+      <div class="flex flex-1 items-baseline gap-2 min-w-0">
+        <span
+          class="chat-card-chip inline-flex size-5 shrink-0 items-center justify-center self-center rounded-sm"
+          aria-hidden="true"
+        >
+          <UIcon
+            :name="isSlice ? 'i-lucide-file-pen' : 'i-lucide-git-compare'"
+            class="size-3.5 text-(--tool-hue)"
+          />
+        </span>
+        <span class="text-sm text-muted truncate">
           {{ headerLabel }}
         </span>
         <UBadge
@@ -16,12 +32,17 @@
           size="sm"
           variant="subtle"
           color="neutral"
-          class="shrink-0"
+          class="shrink-0 self-center"
         />
-        <span class="text-xs font-mono text-success">+{{ totalAdditions }}</span>
-        <span class="text-xs font-mono text-error">&minus;{{ totalDeletions }}</span>
+        <!-- Line counts sit right-justified, like ChatToolCard's result facts. -->
+        <span
+          class="-ms-2 flex-1"
+          aria-hidden="true"
+        />
+        <span class="shrink-0 text-xs font-mono text-success">+{{ totalAdditions }}</span>
+        <span class="shrink-0 text-xs font-mono text-error">&minus;{{ totalDeletions }}</span>
       </div>
-      <div class="flex items-center gap-1">
+      <div class="flex items-center gap-1 shrink-0">
         <UButton
           v-if="isSlice && primaryFile"
           icon="i-lucide-columns-2"
@@ -29,14 +50,14 @@
           variant="ghost"
           color="neutral"
           label="Diff"
-          @click="openInEditor(primaryFile)"
+          @click.stop="openInEditor(primaryFile)"
         />
         <UButton
           :icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
           size="xs"
           variant="ghost"
           color="neutral"
-          @click="expanded = !expanded"
+          @click.stop="expanded = !expanded"
         />
       </div>
     </div>
@@ -95,8 +116,11 @@ import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import type { DiffCardFile } from '../../types/chat'
 import CodePreview from '../shared/CodePreview.vue'
 import { reconstructFromPatch, stripDiffHeaders } from '@renderer/utils/patch'
+import { toolHue } from '@renderer/utils/toolPartUi'
 
 const PREVIEW_LINES = 12
+/** File changes share the write-tool category hue. */
+const hue = toolHue('Write')
 const SLICE_PREVIEW_LINES = 8
 
 const props = withDefaults(
@@ -177,14 +201,6 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
 </script>
 
 <style scoped>
-.diff-card {
-  --diff-card-bg: color-mix(in oklab, var(--ui-bg-elevated) 55%, var(--ui-bg));
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius);
-  background: var(--diff-card-bg);
-  overflow: hidden;
-}
-
 .diff-card-preview--slice {
   max-height: 180px;
 }
@@ -193,8 +209,14 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid var(--ui-border-muted);
+  gap: 0.5rem;
+  padding: 0.25rem 0.55rem 0.25rem 0.3rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--ui-border-muted) 90%, var(--tool-hue));
+  cursor: pointer;
+}
+
+.diff-card-header:hover {
+  background-color: color-mix(in oklab, var(--tool-card-bg) 90%, var(--tool-hue));
 }
 
 .diff-card-preview {
@@ -210,7 +232,7 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
   left: 0;
   right: 0;
   height: 2rem;
-  background: linear-gradient(transparent, var(--diff-card-bg));
+  background: linear-gradient(transparent, var(--tool-card-bg));
   pointer-events: none;
 }
 
@@ -229,7 +251,7 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.35rem 0.75rem;
-  background: color-mix(in oklab, var(--diff-card-bg) 70%, var(--ui-bg));
+  background: color-mix(in oklab, var(--tool-card-bg) 70%, var(--ui-bg));
   border-bottom: 1px solid var(--ui-border-muted);
 }
 

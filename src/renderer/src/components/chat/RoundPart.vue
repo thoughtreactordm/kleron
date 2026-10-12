@@ -28,6 +28,7 @@
     <UIcon
       :name="toolIcon(part.toolName)"
       class="size-4 shrink-0"
+      :style="{ color: toolHue(part.toolName) }"
     />
     <span class="truncate">{{ part.summary }}</span>
     <UBadge
@@ -75,16 +76,17 @@
     :icon="part.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'"
     :ui="part.isError ? { leadingIcon: 'text-error', label: 'text-error' } : undefined"
   >
-    <pre class="text-xs text-muted overflow-x-auto rounded bg-elevated p-2 max-h-40">{{
-      part.content
-    }}</pre>
+    <ToolResultBody
+      :blocks="parseToolResult(part.content, { toolName: '', truncated: part.truncated })"
+      class="rounded bg-elevated p-2"
+    />
   </UChatTool>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ChatMessagePart } from '../../types'
-import { useEditorPanel } from '@renderer/composables/useEditorPanel'
+import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { chatFileRoots } from '@renderer/composables/chatFileRoots'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
@@ -92,7 +94,9 @@ import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatDensityMode } from '@shared/settings/schema'
-import { toolIcon, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
+import { toolIcon, toolHue, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
+import { parseToolResult } from '@renderer/utils/toolResultBlocks'
+import ToolResultBody from './ToolResultBody.vue'
 
 type RoundInnerPart = Extract<
   ChatMessagePart,
@@ -107,7 +111,7 @@ defineProps<{
 const settingsStore = useSettingsStore()
 const quiet = computed(() => (settingsStore.get('chat.densityMode') as ChatDensityMode) === 'quiet')
 
-const editorPanel = useEditorPanel()
+const { openChatFile } = useFileOpen()
 const wikiPanel = useWikiPanel()
 const wikiIndex = useWikiIndex()
 const kanbanSidePanel = useKanbanSidePanel()
@@ -124,7 +128,7 @@ function docRefFor(part: RoundInnerPart): string | null {
 }
 
 function openFile(filePath: string): void {
-  editorPanel.openFile(filePath, { roots: chatFileRoots() })
+  void openChatFile(filePath, { roots: chatFileRoots() })
 }
 
 function openCard(taskId: string): void {

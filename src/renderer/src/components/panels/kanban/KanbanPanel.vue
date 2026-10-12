@@ -180,38 +180,6 @@
         @update:open="onSwarmDialogOpenChange"
       />
 
-      <!-- Delete confirm -->
-      <UModal
-        :open="!!deletingCard"
-        title="Delete card?"
-        @update:open="
-          (v) => {
-            if (!v) deletingCard = null
-          }
-        "
-      >
-        <template #body>
-          <p class="text-sm text-default">
-            Permanently delete <strong>{{ deletingCard?.title }}</strong
-            >? This cannot be undone.
-          </p>
-        </template>
-        <template #footer>
-          <div class="flex items-center justify-end gap-2">
-            <UButton
-              variant="ghost"
-              label="Cancel"
-              @click="deletingCard = null"
-            />
-            <UButton
-              color="error"
-              label="Delete"
-              @click="confirmDelete"
-            />
-          </div>
-        </template>
-      </UModal>
-
       <!-- Discard unsaved changes confirm -->
       <UModal
         :open="sidePanel.confirmDiscardOpen.value"
@@ -282,13 +250,12 @@ import { storeToRefs } from 'pinia'
 import type { KanbanCard, KanbanColumn, KanbanCardDensity, KanbanViewMode } from '@shared/kanban'
 import { TRIAGE_STATUS } from '@shared/kanban'
 import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
-import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
+import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 import DockviewProviders from '../DockviewProviders.vue'
 import KanbanToolbar from './KanbanToolbar.vue'
 import KanbanTriageSection from './KanbanTriageSection.vue'
@@ -301,10 +268,10 @@ import KanbanWorkstreamPanel from './KanbanWorkstreamPanel.vue'
 
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
-const contextCardsStore = useContextCardsStore()
 const kanban = useKanbanStore()
 const swarm = useSwarmDispatch()
 const sidePanel = useKanbanSidePanel()
+const { pinToChat, requestDelete } = useKanbanCardActions()
 const toast = useToast()
 
 // The board snapshot, columns, and card groupings all live in the kanban store
@@ -323,7 +290,6 @@ const cardDensity = computed<KanbanCardDensity>({
 })
 
 const boardRef = ref<InstanceType<typeof KanbanBoard> | null>(null)
-const deletingCard = ref<KanbanCard | null>(null)
 const bulkDeleteOpen = ref(false)
 
 // Board ⇄ Streams layout. The chosen mode persists in settings (like density),
@@ -488,40 +454,6 @@ async function createCard(status: string, title: string, workstream?: string): P
   }
 }
 
-function requestDelete(card: KanbanCard): void {
-  if (settingsStore.get('kanban.confirmCardDelete')) {
-    deletingCard.value = card
-  } else {
-    void doDelete(card)
-  }
-}
-
-async function confirmDelete(): Promise<void> {
-  if (!deletingCard.value) return
-  const card = deletingCard.value
-  deletingCard.value = null
-  await doDelete(card)
-}
-
-async function doDelete(card: KanbanCard): Promise<void> {
-  try {
-    await kanban.deleteCard(card.taskId)
-    toast.add({
-      title: 'Card deleted',
-      description: card.title,
-      icon: 'i-lucide-trash-2',
-      color: 'neutral'
-    })
-  } catch (e) {
-    toast.add({
-      title: 'Could not delete card',
-      description: e instanceof Error ? e.message : String(e),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
-  }
-}
-
 function requestDeleteSelected(): void {
   if (!kanban.hasCardSelection) return
   if (settingsStore.get('kanban.confirmCardDelete')) {
@@ -570,17 +502,6 @@ async function openFile(card: KanbanCard): Promise<void> {
   }
 }
 
-function pinToChat(card: KanbanCard): void {
-  const col = columns.value.find((c) => c.id === card.status)
-  contextCardsStore.add(buildKanbanContextCard(card, col?.title))
-  toast.add({
-    title: 'Pinned to chat',
-    description: card.title,
-    icon: 'i-lucide-pin',
-    color: 'success'
-  })
-}
-
 async function onAcceptTriage(card: KanbanCard, toStatus: string): Promise<void> {
   try {
     await kanban.moveCard(card.taskId, toStatus)
@@ -595,7 +516,7 @@ async function onAcceptTriage(card: KanbanCard, toStatus: string): Promise<void>
 }
 
 async function onDismissTriage(card: KanbanCard): Promise<void> {
-  requestDelete(card)
+  await requestDelete(card)
 }
 
 onMounted(() => {

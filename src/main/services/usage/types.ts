@@ -24,7 +24,20 @@ export interface UsageFetchContext {
 
 export interface ProviderUsageFetcher {
   brand: AgentBrand
+  /**
+   * Minimum gap between activity-triggered refreshes, for fetchers whose fetch
+   * is costly or leaves state behind (Kiro spawns a CLI). Defaults to a minute.
+   */
+  activityMinGapMs?: number
   fetch(ctx: UsageFetchContext): Promise<ProviderUsageSnapshot>
+  /**
+   * Cheap, local, network-free sign-in check (a credential file read), run at
+   * startup before the brand's first turn. Returns the signed-out snapshot when
+   * there are definitely no credentials, else null — null never means "signed in",
+   * only "can't tell without a real fetch". Omit when the check would spawn a
+   * process or hit the network.
+   */
+  checkSignedOut?(ctx: UsageFetchContext): Promise<ProviderUsageSnapshot | null>
 }
 
 /** Thrown by {@link fetchJson} for HTTP statuses the caller marked fatal (no retry). */
@@ -175,7 +188,7 @@ export function createApiKeyUsageFetcher(options: ApiKeyUsageFetcherOptions): Pr
           updatedAt: ctx.now,
           signedOut: true,
           source: 'api-key',
-          error: `No ${label} API key set (Settings → AI).`
+          error: `No ${label} API key set (Settings → Providers & Keys).`
         })
       }
       const baseUrl = ((options.getBaseUrl?.() ?? '').trim() || options.defaultBaseUrl).replace(

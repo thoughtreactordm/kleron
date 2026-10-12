@@ -602,6 +602,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['system', 'light', 'dark']
   },
   {
+    key: 'theme.colorSource',
+    label: 'Color Source',
+    valueType: 'string',
+    default: 'kleron',
+    description: 'Use Kleron colors or sync the Noctalia desktop palette on Linux.',
+    group: 'appearance',
+    enum: ['kleron', 'noctalia'],
+    tier: 'ungated' // appearance preference available in every experience mode
+  },
+  {
     key: 'theme.name',
     label: 'Theme',
     valueType: 'string',
@@ -1013,7 +1023,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'number',
     default: 4,
     description:
-      'Maximum number of tool calls shown per message round before folding remaining calls behind a "Show all" toggle.',
+      'Maximum number of tool calls shown per message round. Earlier calls fold behind a "Show all" toggle; Kleron tool calls always stay visible.',
     group: 'chat'
   },
   {
@@ -1554,6 +1564,79 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 1200
   },
 
+  // ── Prose panel ───────────────────────────────────────────────────────────
+  {
+    key: 'prose.rails.navigator',
+    label: 'Show Navigator',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Show the navigator rail (pinned folders, recent and loose docs) beside the Prose editor',
+    group: 'prose',
+    tier: { min: 'lite' }
+  },
+  {
+    key: 'prose.rails.toc',
+    label: 'Show Table of Contents',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show the table-of-contents rail beside the Prose editor',
+    group: 'prose',
+    tier: { min: 'lite' }
+  },
+  {
+    key: 'prose.openIn',
+    label: 'Open Markdown In',
+    valueType: 'string',
+    default: 'prose',
+    description:
+      'Where markdown files open when they are outside your pinned folders and the wiki vault. Files under a pin always open in Prose.',
+    group: 'prose',
+    enum: ['prose', 'editor'],
+    tier: 'ungated' // a routing choice, the same in every mode; Prose itself is Lite
+  },
+  {
+    key: 'prose.autosave',
+    label: 'Autosave',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Save Prose docs automatically after a pause in typing, on blur and on tab switch. Off: save by hand, with a dirty dot and a close guard.',
+    group: 'prose',
+    tier: { min: 'lite' }
+  },
+  {
+    key: 'prose.autosaveDelayMs',
+    label: 'Autosave Delay',
+    valueType: 'number',
+    default: 1000,
+    description: 'Idle time in milliseconds before a Prose doc autosaves',
+    group: 'prose',
+    min: 250,
+    max: 10000,
+    tier: 'ungated' // sub-setting of prose.autosave
+  },
+  {
+    key: 'prose.navigator.showAssets',
+    label: 'Show Assets Folders',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'List the assets/ folders that hold pasted and dropped images in the Prose navigator',
+    group: 'prose',
+    tier: 'ungated' // sub-setting of prose.rails.navigator
+  },
+  {
+    key: 'prose.ai.enabled',
+    label: 'Inline AI Actions',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Offer Rewrite, Expand, Summarize and Continue in Prose docs, run on a smart-routed writing model',
+    group: 'prose',
+    tier: { min: 'lite' }
+  },
+
   // ── Project Management — Wiki ─────────────────────────────────────────────
   {
     key: 'wiki.enabled',
@@ -1922,6 +2005,49 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 60,
     description:
       'How long a Gemini turn that ended with timers, background commands, or subagents still running stays parked so the chat can resume when they report back. 0 ends the turn immediately.',
+    group: 'agents'
+  },
+  {
+    key: 'antigravity.endCommandsOnClose',
+    label: 'End commands when a chat closes',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "When a Gemini chat's session ends (you close its tab, delete it, switch its model, or it idles out), also end the background commands it started. Off leaves them running, which is what a dev server or a long build expects. The Stop button always ends them.",
+    group: 'agents',
+    tier: { min: 'nimble' }
+  },
+  {
+    key: 'antigravity.transport',
+    label: 'Turn Updates',
+    valueType: 'string',
+    default: 'auto',
+    description:
+      'How Kleron follows a Gemini turn. Auto subscribes to the language server’s push updates (live text, faster tool cards) and falls back to polling when the stream is unavailable. Poll never subscribes.',
+    group: 'agents',
+    enum: ['auto', 'poll']
+  },
+  {
+    key: 'kiro.turnTimeoutMs',
+    label: 'Turn Timeout (ms)',
+    valueType: 'number',
+    default: 120_000,
+    min: 30_000,
+    max: 600_000,
+    step: 10_000,
+    description:
+      'How long a Kiro prompt may go without settling while the process is still alive before Kleron cancels it and reports a stall.',
+    group: 'agents'
+  },
+  {
+    key: 'kiro.idleTimeoutMinutes',
+    label: 'Idle Process Timeout (minutes)',
+    valueType: 'number',
+    default: 30,
+    min: 1,
+    max: 480,
+    description:
+      "Minutes a chat's Kiro process may sit idle before Kleron stops it to free memory. The next message resumes the same Kiro session.",
     group: 'agents'
   },
   {

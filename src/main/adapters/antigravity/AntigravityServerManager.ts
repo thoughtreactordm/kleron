@@ -25,6 +25,8 @@ import * as fs from 'fs'
 import { randomUUID } from 'crypto'
 import { acquireSpawnLock, releaseSpawnLock } from './spawnLock'
 import { delay } from './AntigravityCascadeProtocol'
+import { emitWireEvent, type CascadeWireTap } from './cascadeWireTap'
+import { ConnectFrameDecoder, encodeConnectEnvelope, isEndOfStream } from './connectFraming'
 import { buildAgentSpawnEnv, resolveLoginShellPATH } from '../../platform/environment'
 import { resolveExecutable } from '../../platform/executable'
 
@@ -174,6 +176,8 @@ export interface AntigravityEndpoint {
   csrf: string
   /** true when we spawned this server ourselves (mode B); false when attached (mode A). */
   owned: boolean
+  /** The language server's process id, when known: Stop ends commands under it (WS21-37). */
+  pid?: number
 }
 
 export interface AntigravityModelInfo {
@@ -240,6 +244,16 @@ export class AntigravityServerManager {
   private endpoint: AntigravityEndpoint | null = null
   private child: ChildProcess | null = null
   private startPromise: Promise<AntigravityEndpoint> | null = null
+  /** WS21-31 recorder hook; see `cascadeWireTap.ts`. Null when nothing observes. */
+  private wireTap: CascadeWireTap | null = null
+  private wireTapInstalledAt = 0
+  private wireSeq = 0
+  /**
+   * Server-stream requests currently open (`streamRpc`). Their state lives in
+   * the server's memory, so they are destroyed whenever the endpoint changes:
+   * a stream left open across a respawn would hang on a dead socket.
+   */
+  private readonly openStreams = new Set<ReturnType<typeof https.request>>()
   /** Cache of key -> enum, valid for the current endpoint only. */
   private enumCache = new Map<string, string>()
   /** Cache of the last fetched catalog, used for synchronous reverse-lookups. */
@@ -446,6 +460,7 @@ export class AntigravityServerManager {
 
     this.startPromise = (async () => {
       this.endpoint = null
+      this.closeOpenStreams('endpoint reset')
       this.enumCache.clear()
 
       const attached = await this.discoverRunningHub()
@@ -489,8 +504,41 @@ export class AntigravityServerManager {
     }
     this.child = null
     this.endpoint = null
+    this.closeOpenStreams('server stopped')
     this.spawnedIdeVersion = null
     this.enumCache.clear()
+  }
+
+  /**
+   * Install (or remove, with null) the observer every Cascade RPC and stream
+   * frame is reported to. One tap at a time; the live harness uses it to
+   * record fixtures (WS21-31).
+   */
+  setWireTap(tap: CascadeWireTap | null): void {
+    this.wireTap = tap
+    this.wireTapInstalledAt = Date.now()
+  }
+
+  private tapEvent(
+    dir: 'client' | 'server',
+    seq: number,
+    method: string,
+    fields: { body?: unknown; ok?: boolean; error?: string }
+  ): void {
+    emitWireEvent(this.wireTap, {
+      dir,
+      t: Date.now() - this.wireTapInstalledAt,
+      seq,
+      method,
+      ...fields
+    })
+  }
+
+  private closeOpenStreams(reason: string): void {
+    for (const req of this.openStreams) {
+      req.destroy(new Error(`Antigravity stream closed: ${reason}`))
+    }
+    this.openStreams.clear()
   }
 
   // ---- RPC ---------------------------------------------------------------
@@ -513,7 +561,7 @@ export class AntigravityServerManager {
   ): Promise<T> {
     const ep = this.endpoint ?? (await this.ensureRunning())
     try {
-      return await this.rpc<T>(method, body, ep, timeoutMs, abortSignal)
+      return await this.tappedRpc<T>(method, body, ep, timeoutMs, abortSignal)
     } catch (err) {
       if (abortSignal?.aborted) throw err
       if (err instanceof AntigravityVersionGateError) throw err
@@ -537,12 +585,159 @@ export class AntigravityServerManager {
       // `owned: false`.
       if (isConnRefused || !(await this.isHealthy(ep))) {
         if (ep.owned) this.stop()
-        else this.endpoint = null
+        else {
+          this.endpoint = null
+          this.closeOpenStreams('endpoint unhealthy')
+        }
       }
 
       const retryEp = await this.ensureRunning()
-      return this.rpc<T>(method, body, retryEp, timeoutMs, abortSignal)
+      return this.tappedRpc<T>(method, body, retryEp, timeoutMs, abortSignal)
     }
+  }
+
+  /** `rpc` with the wire tap around it: the request before, the outcome after. */
+  private async tappedRpc<T>(
+    method: string,
+    body: unknown,
+    ep: AntigravityEndpoint,
+    timeoutMs: number,
+    abortSignal?: AbortSignal
+  ): Promise<T> {
+    const seq = ++this.wireSeq
+    this.tapEvent('client', seq, method, { body })
+    try {
+      const res = await this.rpc<T>(method, body, ep, timeoutMs, abortSignal)
+      this.tapEvent('server', seq, method, { ok: true, body: res })
+      return res
+    } catch (err) {
+      this.tapEvent('server', seq, method, {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err)
+      })
+      throw err
+    }
+  }
+
+  /**
+   * Open a Connect server stream on the current endpoint and hand each
+   * decoded frame to `onFrame` until the server ends the stream, the caller
+   * aborts, or the endpoint changes. Resolves on a clean end, rejects on an
+   * HTTP error, a transport error, or a Connect end-of-stream error.
+   *
+   * Framing confirmed live (PROTOCOL.md, WS21-24 row E1): request and
+   * response bodies are 5-byte envelopes, flag byte then big-endian uint32
+   * length then JSON. Flag 0x02 marks Connect's end-of-stream message, whose
+   * JSON carries `error` when the server failed.
+   */
+  async streamRpc(
+    method: string,
+    body: unknown,
+    onFrame: (frame: unknown) => void,
+    abortSignal?: AbortSignal
+  ): Promise<void> {
+    const ep = this.endpoint ?? (await this.ensureRunning())
+    const envelope = encodeConnectEnvelope(body)
+
+    return new Promise<void>((resolve, reject) => {
+      let settled = false
+      let detachAbort: (() => void) | undefined
+      const req = https.request({
+        host: '127.0.0.1',
+        port: ep.httpsPort,
+        path: `/${SERVICE}/${method}`,
+        method: 'POST',
+        rejectUnauthorized: false,
+        headers: {
+          'Content-Type': 'application/connect+json',
+          'Connect-Protocol-Version': '1',
+          'Content-Length': envelope.length,
+          'x-codeium-csrf-token': ep.csrf
+        }
+      })
+      const finish = (err: Error | null): void => {
+        if (settled) return
+        settled = true
+        this.openStreams.delete(req)
+        detachAbort?.()
+        if (err) reject(err)
+        else resolve()
+      }
+      this.openStreams.add(req)
+
+      req.on('response', (res) => {
+        const status = res.statusCode ?? 0
+        if (status >= 400) {
+          const chunks: Buffer[] = []
+          res.on('data', (c) => chunks.push(c as Buffer))
+          res.on('end', () => {
+            const text = Buffer.concat(chunks).toString('utf8')
+            finish(new Error(`Antigravity ${method} HTTP ${status}: ${text.slice(0, 300)}`))
+          })
+          return
+        }
+        const decoder = new ConnectFrameDecoder()
+        res.on('data', (chunk: Buffer) => {
+          for (const frame of decoder.push(chunk)) {
+            let decoded: unknown
+            try {
+              decoded = JSON.parse(frame.payload)
+            } catch {
+              finish(
+                new Error(`Antigravity ${method} bad stream frame: ${frame.payload.slice(0, 200)}`)
+              )
+              req.destroy()
+              return
+            }
+            if (isEndOfStream(frame)) {
+              // Connect end-of-stream: `{error?: {code, message}, metadata?}`.
+              const end = decoded as { error?: { code?: string; message?: string } } | null
+              if (end?.error) {
+                finish(
+                  new Error(
+                    `Antigravity ${method} stream error ${end.error.code ?? ''}: ${end.error.message ?? ''}`.trim()
+                  )
+                )
+              } else {
+                finish(null)
+              }
+              req.destroy()
+              return
+            }
+            try {
+              onFrame(decoded)
+            } catch (err) {
+              finish(err instanceof Error ? err : new Error(String(err)))
+              req.destroy()
+              return
+            }
+          }
+        })
+        res.on('end', () => finish(null))
+        res.on('error', (e) => finish(e instanceof Error ? e : new Error(String(e))))
+      })
+      req.on('error', (e) => {
+        // A destroy from our side (abort, endpoint change) is a clean end for
+        // the caller; it decides what to do next from its own state.
+        if (settled) return
+        const msg = e instanceof Error ? e.message : String(e)
+        if (/Operation cancelled|Antigravity stream closed/.test(msg)) finish(null)
+        else finish(e instanceof Error ? e : new Error(msg))
+      })
+      if (abortSignal) {
+        if (abortSignal.aborted) {
+          req.destroy(new Error('Operation cancelled'))
+        } else {
+          const onAbort = (): void => {
+            req.destroy(new Error('Operation cancelled'))
+          }
+          abortSignal.addEventListener('abort', onAbort, { once: true })
+          detachAbort = () => abortSignal.removeEventListener('abort', onAbort)
+        }
+      }
+      req.write(envelope)
+      req.end()
+    })
   }
 
   /**
@@ -865,11 +1060,12 @@ export class AntigravityServerManager {
       `$csrf = if ($p.CommandLine -match '--csrf_token (\\S+)') { $matches[1] } else { '' }; ` +
       `$ports = Get-NetTCPConnection -State Listen -OwningProcess $p.ProcessId -ErrorAction SilentlyContinue | ` +
       `Select-Object -ExpandProperty LocalPort | Sort-Object; ` +
-      `Write-Output ($csrf + '|' + ($ports -join ','))`
+      `Write-Output ($csrf + '|' + ($ports -join ',') + '|' + $p.ProcessId)`
     const out = await this.runPowerShell(ps).catch(() => '')
     const line = out.trim()
     if (!line || line === 'NONE') return null
-    const [csrf, ports] = line.split('|')
+    const [csrf, ports, pidText] = line.split('|')
+    const pid = Number(pidText) || undefined
     const portList = (ports || '')
       .split(',')
       .map((x) => parseInt(x, 10))
@@ -882,7 +1078,7 @@ export class AntigravityServerManager {
     // reports no hub, and Kleron spawns a second language_server instead of
     // attaching to the user's running editor. The macOS path already does this.
     for (const httpsPort of portList) {
-      const ep: AntigravityEndpoint = { httpsPort, csrf, owned: false }
+      const ep: AntigravityEndpoint = { httpsPort, csrf, owned: false, ...(pid ? { pid } : {}) }
       if (await this.isHealthy(ep)) return ep
     }
     return null
@@ -933,7 +1129,8 @@ export class AntigravityServerManager {
         const ep: AntigravityEndpoint = {
           httpsPort,
           csrf: processInfo.csrf,
-          owned: false
+          owned: false,
+          pid: processInfo.pid
         }
         if (await this.isHealthy(ep)) return ep
       }
@@ -1010,7 +1207,12 @@ export class AntigravityServerManager {
         }
       })
 
-      const ep: AntigravityEndpoint = { httpsPort: port, csrf, owned: true }
+      const ep: AntigravityEndpoint = {
+        httpsPort: port,
+        csrf,
+        owned: true,
+        ...(child.pid ? { pid: child.pid } : {})
+      }
       const deadline = Date.now() + 60_000
       let bindFailed = false
       while (Date.now() < deadline) {
@@ -1175,7 +1377,7 @@ function parseLsofListenerPorts(output: string): number[] {
 }
 
 /** Match a key or displayName (case-insensitive) against a catalog; null on a miss. */
-function matchModelInCatalog(
+export function matchModelInCatalog(
   catalog: Map<string, AntigravityModelInfo>,
   keyOrDisplayName: string
 ): string | null {

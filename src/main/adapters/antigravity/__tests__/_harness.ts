@@ -30,6 +30,7 @@ export interface FakeProtocolInstance {
 export interface FakeClientInstance {
   ensureCascade: ReturnType<typeof vi.fn>
   cancelInvocation: ReturnType<typeof vi.fn>
+  stopCascade: ReturnType<typeof vi.fn>
   sendUserCascadeMessage: ReturnType<typeof vi.fn>
   getCascadeTrajectorySteps: ReturnType<typeof vi.fn>
 }
@@ -75,6 +76,7 @@ export function createClientCtor(defaultSteps: unknown[] = []): FakeClientCtor {
           resumed: !!params?.persistedCascadeId
         })),
       cancelInvocation: vi.fn().mockResolvedValue(undefined),
+      stopCascade: vi.fn().mockResolvedValue({ stopped: [] }),
       sendUserCascadeMessage: vi.fn().mockResolvedValue(undefined),
       getCascadeTrajectorySteps: vi.fn().mockResolvedValue({ steps: defaultSteps })
     }

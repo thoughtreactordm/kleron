@@ -559,6 +559,20 @@
   }
 }
 
+/* Every message root (user, agent, system). Off-screen messages skip style,
+   layout and paint entirely: a 50-message thread of tool cards and Shiki
+   previews reaches ~20k nodes, and without this one full style recalc cost
+   ~250ms, which every keystroke and every one-second HUD tick then paid.
+   Measured on 2026-10-03: 617ms -> 42ms for two forced recalcs at 50 messages.
+   `auto` keeps a message's last rendered height as its placeholder once it has
+   been on screen, so scrollHeight stays accurate for sticky-bottom and the
+   "Show earlier messages" anchor; 400px is only the guess for never-rendered
+   ones. */
+.chat-msg-root {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 400px;
+}
+
 /* Applied by useMountEntrance() to messages added after initial render */
 .chat-msg-entrance {
   animation: chat-msg-in 350ms cubic-bezier(0.16, 1, 0.3, 1) both;

@@ -258,6 +258,8 @@ export interface SettingsSchema {
   'appearance.colorMode': ColorModePreference
   /** Built-in theme id (see `BUILT_IN_THEMES`). An unknown id shows the default and is kept. */
   'theme.name': string
+  /** Optional Linux desktop palette; saved Kleron colors remain untouched. */
+  'theme.colorSource': 'kleron' | 'noctalia'
   /** How deep dark surfaces sit — default, dim (one step deeper) or OLED true black. Dark only. */
   'theme.darkSurface': DarkSurface
   /** User token overrides over the selected theme, keyed by token id (see `PUBLIC_TOKENS`). */
@@ -376,7 +378,7 @@ export interface SettingsSchema {
   'chat.subagents.expandByDefault': boolean
   /** Auto-expansion mode for tool-call cards (active-only = expand while running, collapse on result) */
   'chat.tools.autoExpandMode': ChatToolAutoExpandMode
-  /** Number of tool calls shown per message round before folding remaining calls behind a toggle */
+  /** Most recent tool calls shown per message round; earlier ones fold behind a toggle (Kleron calls never fold) */
   'chat.tools.maxVisibleCalls': number
   /** Allow more than one open chat; off swaps the chat zone's conversation instead (WS24-3) */
   'chat.allowMultipleChats': boolean
@@ -500,6 +502,22 @@ export interface SettingsSchema {
   /** Persisted pixel width of the right-docked card detail side panel */
   'kanban.sidePanelWidth': number
 
+  // Prose panel (WS27)
+  /** Show the Prose navigator rail (left column) */
+  'prose.rails.navigator': boolean
+  /** Show the Prose table-of-contents rail (right column) */
+  'prose.rails.toc': boolean
+  /** Where `.md` files outside pinned folders and the wiki vault open */
+  'prose.openIn': 'prose' | 'editor'
+  /** Write Prose docs automatically after an idle pause, on blur and on tab switch */
+  'prose.autosave': boolean
+  /** Idle time in ms before a Prose autosave */
+  'prose.autosaveDelayMs': number
+  /** List `assets/` folders (pasted and dropped images) in the Prose navigator */
+  'prose.navigator.showAssets': boolean
+  /** Offer inline AI actions (rewrite, expand, summarize, continue) in Prose docs */
+  'prose.ai.enabled': boolean
+
   // Project Management — Wiki (.kleron/wiki/ vault)
   /** Enable the wiki vault and its `kleron_wiki_*` agent tools */
   'wiki.enabled': boolean
@@ -593,6 +611,27 @@ export interface SettingsSchema {
    * model stops talking.
    */
   'antigravity.backgroundWaitMaxSeconds': number
+  /**
+   * When a Gemini chat's session ends (you close its tab, delete it, switch its
+   * model, or it idles out), also end the background commands it started. Off
+   * leaves them running, which is what a dev server or a long build expects.
+   * The Stop button always ends them. App quit is not claimed: the process
+   * listing takes a second or two and the app may exit first.
+   */
+  'antigravity.endCommandsOnClose': boolean
+  /**
+   * How a Cascade turn's updates reach Kleron (WS21-30). 'auto' subscribes to
+   * the language server's push stream and falls back to polling when it is
+   * unavailable; 'poll' never subscribes.
+   */
+  'antigravity.transport': 'auto' | 'poll'
+  /**
+   * Stall watchdog (ms) for a Kiro ACP prompt that never settles while the
+   * process stays alive. The turn is cancelled and surfaced as an error.
+   */
+  'kiro.turnTimeoutMs': number
+  /** Minutes a Kiro conversation's ACP process may sit idle before it is reaped (resumed on the next send). */
+  'kiro.idleTimeoutMinutes': number
   /**
    * When OS encryption (Electron safeStorage / keyring) is unavailable, store
    * provider API keys as prefixed plaintext in settings.json. Off → refuse to save.

@@ -12,6 +12,8 @@
 import { BrowserWindow, nativeTheme } from 'electron'
 import { resolveColorMode } from '@shared/settings/colorMode'
 import { parseOverrides, selectTheme, windowChrome, type WindowChrome } from '@shared/theme'
+import { withNoctaliaColors } from '@shared/theme/noctalia'
+import { getNoctaliaStatus, onNoctaliaChanged } from '../theme/noctalia'
 import { settingsService } from '../services/SettingsService'
 
 export function currentWindowChrome(): WindowChrome {
@@ -23,7 +25,13 @@ export function currentWindowChrome(): WindowChrome {
     themeId: settingsService.get('theme.name'),
     mode,
     darkSurface: settingsService.get('theme.darkSurface'),
-    overrides: parseOverrides(settingsService.get('theme.overrides'))
+    overrides: withNoctaliaColors(
+      parseOverrides(settingsService.get('theme.overrides')),
+      process.platform === 'linux' && settingsService.get('theme.colorSource') === 'noctalia'
+        ? getNoctaliaStatus().palette
+        : null,
+      mode
+    )
   })
   return windowChrome(resolved)
 }
@@ -55,4 +63,5 @@ export function installWindowThemeSync(): void {
   }
   settingsService.on('changed', apply)
   nativeTheme.on('updated', apply)
+  onNoctaliaChanged(apply)
 }

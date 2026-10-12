@@ -468,7 +468,8 @@ describe('AntigravitySession -- background tasks and self-resuming turns', () =>
     const turnEnds = parserEvents().filter((e) => e.type === 'turn:end')
     expect(turnEnds).toHaveLength(1)
     expect(turnEnds[0].message).toBe('interrupted')
-    expect(clientInstances[0].cancelInvocation).toHaveBeenCalledWith('cascade-1')
+    // One stop path: generation, background tasks and the subagent tree (WS21-26).
+    expect(clientInstances[0].stopCascade).toHaveBeenCalledWith('cascade-1')
   })
 
   it('stop() while parked: cancels server-side and clears outstanding as abandoned, not failed', async () => {
@@ -494,7 +495,7 @@ describe('AntigravitySession -- background tasks and self-resuming turns', () =>
 
     const done = parserEvents().find((e) => e.type === 'agent:task-done')
     expect(done?.backgroundTask).toMatchObject({ id: 'task-1', status: 'abandoned' })
-    expect(clientInstances[0].cancelInvocation).toHaveBeenCalledWith('cascade-1')
+    expect(clientInstances[0].stopCascade).toHaveBeenCalledWith('cascade-1')
   })
 
   it('sendUser() while parked: accepted without a server-side cancel, restarts a fresh turn, and outstanding survives to clear later', async () => {
@@ -524,7 +525,7 @@ describe('AntigravitySession -- background tasks and self-resuming turns', () =>
     await waitForEventCount('turn:start', 2)
     await waitForEventType('turn:end')
 
-    expect(clientInstances[0].cancelInvocation).not.toHaveBeenCalled()
+    expect(clientInstances[0].stopCascade).not.toHaveBeenCalled()
     expect(parserEvents().filter((e) => e.type === 'turn:end')).toHaveLength(1)
     const done = parserEvents().find((e) => e.type === 'agent:task-done')
     expect(done?.backgroundTask).toMatchObject({ id: 'task-1', status: 'done' })
@@ -568,7 +569,40 @@ describe('AntigravitySession -- background tasks and self-resuming turns', () =>
     expect(
       parserEvents().some((e) => e.type === 'agent:reasoning' && e.content === 'second reply')
     ).toBe(true)
-    expect(clientInstances[0].cancelInvocation).toHaveBeenCalledWith('cascade-1')
+    expect(clientInstances[0].stopCascade).toHaveBeenCalledWith('cascade-1')
+  })
+
+  it('a turn sent after Stop waits for the server-side stop, so the stop cannot cancel it (code review, WS21-26)', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+    nextRunEvents.push(async function* () {
+      yield { type: 'text', content: 'first' }
+      yield { type: 'complete', cursor: 1 }
+    })
+    nextRunEvents.push(async function* () {
+      yield { type: 'text', content: 'second' }
+      yield { type: 'complete', cursor: 2 }
+    })
+    session.sendUser('c1', 'first')
+    await waitForEventType('turn:end')
+
+    // The session's own client is the most recently constructed fake.
+    const client = clientInstances[clientInstances.length - 1]
+    // The stop is slow to come back from the server.
+    let finishStop: () => void = () => {}
+    client.stopCascade.mockImplementationOnce(
+      () => new Promise((resolve) => (finishStop = () => resolve({ stopped: [] })))
+    )
+    session.interrupt('c1')
+    expect(session.sendUser('c1', 'second')).toBe(true)
+
+    await new Promise((r) => setTimeout(r, 30))
+    // Only the first turn has reached the server; the second is held back.
+    expect(client.ensureCascade).toHaveBeenCalledTimes(1)
+
+    finishStop()
+    await waitForEventCount('turn:end', 2)
+    expect(client.ensureCascade).toHaveBeenCalledTimes(2)
   })
 
   it('gives up quietly once backgroundWaitMaxSeconds elapses: outstanding tasks marked abandoned, turn:end, no server-side cancel', async () => {
@@ -591,7 +625,7 @@ describe('AntigravitySession -- background tasks and self-resuming turns', () =>
 
     const done = parserEvents().find((e) => e.type === 'agent:task-done')
     expect(done?.backgroundTask).toMatchObject({ id: 'task-1', status: 'abandoned' })
-    expect(clientInstances[0].cancelInvocation).not.toHaveBeenCalled()
+    expect(clientInstances[0].stopCascade).not.toHaveBeenCalled()
   })
 
   it('a task already older than the wait (a daemon) never parks the turn', async () => {

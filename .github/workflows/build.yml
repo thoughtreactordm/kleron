@@ -1,0 +1,115 @@
+# Packaged builds for Windows and Linux, unsigned.
+#
+# Each job runs the real `npm run build:<platform>` script rather than calling
+# electron-builder directly, so the Piper/whisper fetch and `smoke:lsp` (which
+# boots every packaged language server from a copy outside the repo) are part
+# of every build.
+#
+# macOS is left out for now because the repo is private and macOS runner
+# minutes bill at 10x. Build it locally with `npm run build:mac`. To bring it
+# back, add a `mac` input and a matrix entry
+# `{"platform":"mac","os":"macos-latest","artifacts":"dist/*/*.dmg"}`.
+# Keep it arm64-only, matching `mac.target` in electron-builder.yml, and do not
+# add `--universal`. Piper and whisper are fetched for one arch and bundled
+# through `extraResources`, which electron-builder does not merge per arch, so a
+# universal DMG would ship arm64 TTS/STT binaries inside the Intel slice.
+#
+# Windows minutes bill at 2x, so builds run on demand: dispatch the workflow,
+# or add the `build` label to a PR (useful for changes to packaging, native
+# deps, or the lockfile).
+name: Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Windows (x64 NSIS installer)
+        type: boolean
+        default: true
+      linux:
+        description: Linux (x64 AppImage, deb, snap)
+        type: boolean
+        default: true
+  pull_request:
+    types: [labeled, synchronize, reopened]
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Turns the dispatch toggles into the matrix, so unselected platforms never
+  # start a runner. Job-level `if` cannot see matrix values.
+  plan:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'build') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'build'))
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          WINDOWS: ${{ inputs.windows }}
+          LINUX: ${{ inputs.linux }}
+        run: |
+          entries=()
+          # A labelled PR builds everything.
+          if [ "$DISPATCH" != true ] || [ "$WINDOWS" = true ]; then
+            entries+=('{"platform":"win","os":"windows-latest","artifacts":"dist/*/*-setup.exe"}')
+          fi
+          if [ "$DISPATCH" != true ] || [ "$LINUX" = true ]; then
+            entries+=('{"platform":"linux","os":"ubuntu-latest","artifacts":"dist/*/*.AppImage\ndist/*/*.deb\ndist/*/*.snap"}')
+          fi
+          if [ ${#entries[@]} -eq 0 ]; then
+            echo "::error::No platform selected."
+            exit 1
+          fi
+          matrix=$(IFS=,; echo "{\"include\":[${entries[*]}]}")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    name: build (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      # Electron and electron-builder (NSIS, AppImage, fpm, ...) download their
+      # own toolchains into these per-OS caches on every cold run.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-${{ runner.os }}-
+
+      - run: npm ci
+
+      - run: npm run build:${{ matrix.platform }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kleron-${{ matrix.platform }}
+          path: ${{ matrix.artifacts }}
+          if-no-files-found: error
+          retention-days: 14

@@ -293,7 +293,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import type { ColorModePreference } from '@shared/settings/schema'
 import { stepUiScale } from '@shared/settings/defaults'
 import { useDialog } from '@renderer/composables/useDialog'
-import { useMarkdownFiles } from '@renderer/composables/useMarkdownFiles'
+import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { basename } from 'path-browserify'
 import type { RecentProject, RecentWorkspace } from '@renderer/types'
 import {
@@ -356,7 +356,7 @@ const colorModeItems = computed<DropdownMenuItem[][]>(() => {
 })
 const router = useRouter()
 const { openFolder } = useDialog()
-const { saveDoc: saveMarkdownDoc, saveAllDirty: saveAllDirtyMarkdown } = useMarkdownFiles()
+const { saveDoc: saveProseDoc, saveAllDirty: saveAllDirtyProse } = useProseFiles()
 const recentProjects = ref<RecentProject[]>([])
 const recentWorkspaces = ref<RecentWorkspace[]>([])
 const showAbout = ref(false)
@@ -542,10 +542,10 @@ const actionHandlers: Record<MenuOwnedActionId, () => void> = {
   'file:openRecent': () => {}, // handled inline via dynamic submenu rendering
   'file:save': async () => {
     await codeStore.saveActiveTab()
-    await saveMarkdownDoc()
+    await saveProseDoc()
   },
   'file:saveAll': async () => {
-    await Promise.all([codeStore.saveAllDirty(), saveAllDirtyMarkdown()])
+    await Promise.all([codeStore.saveAllDirty(), saveAllDirtyProse()])
   },
   'file:saveWorkspaceAs': () => void saveWorkspaceAs(),
   'file:openWorkspace': () => void openWorkspaceFromDialog(),
@@ -566,7 +566,7 @@ const actionHandlers: Record<MenuOwnedActionId, () => void> = {
   'view:agents': () => toggleDockviewPanel('agents'),
   'view:terminal': () => toggleDockviewPanel('terminal'),
   'view:chat': () => void layoutStore.launchConversation(),
-  'view:markdown': () => toggleDockviewPanel('markdown'),
+  'view:prose': () => toggleDockviewPanel('prose'),
   'view:git': () => toggleDockviewPanel('git'),
   'view:history': () => toggleDockviewPanel('history'),
   'view:editor': () => toggleDockviewPanel('editor'),
@@ -648,7 +648,7 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
     'view:agents': 'agents',
     'view:terminal': 'terminal',
     'view:chat': 'chat',
-    'view:markdown': 'markdown',
+    'view:prose': 'prose',
     'view:git': 'git',
     'view:history': 'history',
     'view:editor': 'editor',

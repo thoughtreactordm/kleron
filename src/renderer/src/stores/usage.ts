@@ -17,8 +17,12 @@ export interface AgentUsageSnapshot {
   turnCacheReadTokens?: number
   costUsd?: number
   turnCostUsd?: number
+  creditsUsed?: number
+  turnCreditsUsed?: number
+  creditUnit?: string
   contextUsedTokens?: number
   contextLimit?: number
+  contextPercentUsed?: number
   fiveHourResetsAt?: number
   fiveHourPercentUsed?: number
   sevenDayResetsAt?: number
@@ -70,8 +74,12 @@ export const useUsageStore = defineStore('usage', () => {
       turnCacheReadTokens: event.turnCacheReadTokens ?? prev.turnCacheReadTokens,
       costUsd: event.costUsd ?? prev.costUsd,
       turnCostUsd: event.turnCostUsd ?? prev.turnCostUsd,
+      creditsUsed: event.creditsUsed ?? prev.creditsUsed,
+      turnCreditsUsed: event.turnCreditsUsed ?? prev.turnCreditsUsed,
+      creditUnit: event.creditUnit ?? prev.creditUnit,
       contextUsedTokens: event.contextUsedTokens ?? prev.contextUsedTokens,
       contextLimit: event.contextLimit ?? prev.contextLimit,
+      contextPercentUsed: event.contextPercentUsed ?? prev.contextPercentUsed,
       fiveHourResetsAt: event.fiveHourResetsAt ?? prev.fiveHourResetsAt,
       fiveHourPercentUsed: event.fiveHourPercentUsed ?? prev.fiveHourPercentUsed,
       sevenDayResetsAt: event.sevenDayResetsAt ?? prev.sevenDayResetsAt,
@@ -181,11 +189,17 @@ export const useUsageStore = defineStore('usage', () => {
     providerByBrand.value = { ...providerByBrand.value, [snapshot.brand]: snapshot }
   }
 
-  /** Subscribe to main's pushes and hydrate whatever is already cached. Idempotent. */
+  /**
+   * Subscribe to main's pushes, hydrate whatever is already cached, and run the
+   * cheap startup sign-in check (its signed-out results arrive as pushes). Idempotent.
+   */
   function init(): void {
     if (unsubscribeUsage) return
     unsubscribeUsage = window.api.onUsageUpdate(setProvider)
     void window.api.usageGetAll().then((all) => all.forEach(setProvider))
+    window.api.usageProbeSignIn().catch((err: unknown) => {
+      console.warn('[usage] startup sign-in check failed', err)
+    })
   }
 
   /**

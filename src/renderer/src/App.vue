@@ -70,6 +70,7 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useUsageStore } from '@renderer/stores/usage'
+import { useSignInAlerts } from '@renderer/composables/useProviderAccounts'
 import { useGitStore } from '@renderer/stores/git'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useTerminalStore } from '@renderer/stores/terminal'
@@ -79,6 +80,7 @@ import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
@@ -98,7 +100,7 @@ import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync, resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
-import { usePanelCommands } from '@renderer/composables/usePanelCommands'
+import { usePanelCommands, openSettingsAt } from '@renderer/composables/usePanelCommands'
 import { useContextCommands } from '@renderer/composables/useContextCommands'
 import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
 import { useAgentCommands } from '@renderer/composables/useAgentCommands'
@@ -112,6 +114,7 @@ import { useOuroCommands } from '@renderer/composables/useOuroCommands'
 import { getActiveOuroCheckpoint } from '@renderer/composables/useOuroCheckpoint'
 import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
+import { useProseCommands } from '@renderer/composables/useProseCommands'
 import { useWikiOpenHandlers } from '@renderer/composables/useWikiOpenHandlers'
 import { useArtifactCommands } from '@renderer/composables/useArtifactCommands'
 import { useArtifactOpenHandlers } from '@renderer/composables/useArtifactOpenHandlers'
@@ -175,6 +178,7 @@ const taskBindingsStore = useTaskBindingsStore()
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
 const { openWiki } = useWikiPanel()
+const { flushAutosave: flushProseAutosave } = useProseFiles()
 const { openArtifact } = useArtifactPanel()
 const kanbanSidePanel = useKanbanSidePanel()
 const onboardingStore = useOnboardingStore()
@@ -269,7 +273,6 @@ watch(
 
 let unsubscribeProjectReopen: (() => void) | null = null
 let unsubscribeGitChanged: (() => void) | null = null
-let unsubscribeFsChanged: (() => void) | null = null
 let unsubscribeRemoteControlUrl: (() => void) | null = null
 let unsubscribePopoutClosed: (() => void) | null = null
 let unsubscribePopoutDockBack: (() => void) | null = null
@@ -282,6 +285,8 @@ let unsubscribeRequestClose: (() => void) | null = null
 // can never trap the window.
 async function handleRequestClose(): Promise<void> {
   window.api.ackClose()
+  // Prose autosave reports its own failures, and a failed doc stays dirty in its tab.
+  await flushProseAutosave()
   let proceed = true
   try {
     proceed = await confirmLeaveAllChats()
@@ -290,8 +295,6 @@ async function handleRequestClose(): Promise<void> {
   }
   window.api.respondClose(proceed)
 }
-let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
-
 function handleBeforeUnload(): void {
   wellbeingStore.flushPersist()
 }
@@ -328,7 +331,6 @@ async function handlePopoutDispatch(payload: PopoutDispatch): Promise<void> {
     if (!agent) return
     await kickoff({
       agent,
-      source: 'chat',
       prompt: payload.prompt,
       effort: chatStore.effectiveEffortFor(chatStore.currentConversationId),
       fafo: chatStore.fafoMode
@@ -376,14 +378,9 @@ onMounted(async () => {
     const name = getProjectFolderName(path)
     store.openProject({ path, name }).then(() => router.push('/welcome'))
   })
-  unsubscribeGitChanged = window.api.onGitChanged(() => gitStore.refresh())
-  unsubscribeFsChanged = window.api.onFsChanged(() => {
-    if (fsGitRefreshTimer !== null) clearTimeout(fsGitRefreshTimer)
-    fsGitRefreshTimer = setTimeout(() => {
-      fsGitRefreshTimer = null
-      gitStore.refresh()
-    }, 500)
-  })
+  // No fs:changed subscription here: the main-process watcher already follows
+  // every working-tree change with a root-tagged git:changed.
+  unsubscribeGitChanged = window.api.onGitChanged((change) => gitStore.refresh(change))
   unsubscribeRemoteControlUrl = window.api.onRemoteControlUrl(({ id, url }) => {
     terminalStore.setRemoteControlUrl(id, url)
     rcModalUrl.value = url
@@ -442,6 +439,7 @@ onMounted(async () => {
     useAgentRunsStore().init()
     useBackgroundTasksStore().init()
     useUsageStore().init()
+    useSignInAlerts()
     registerBuiltinWidgets()
     useWidgetStore().loadExternalWidgets()
     useWidgetCommands()
@@ -455,6 +453,7 @@ onMounted(async () => {
     useOuroCommands()
     useOnboardingCommands()
     useWikiCommands()
+    useProseCommands()
     useWikiOpenHandlers()
     useArtifactCommands()
     useArtifactOpenHandlers()
@@ -493,8 +492,6 @@ onUnmounted(() => {
   wellbeingStore.dispose()
   unsubscribeProjectReopen?.()
   unsubscribeGitChanged?.()
-  unsubscribeFsChanged?.()
-  if (fsGitRefreshTimer !== null) clearTimeout(fsGitRefreshTimer)
   unsubscribeRemoteControlUrl?.()
   unsubscribePopoutClosed?.()
   unsubscribePopoutDockBack?.()
@@ -994,7 +991,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
       ['agents.toggle', 'agents'],
       ['git.toggle', 'git'],
       ['history.toggle', 'history'],
-      ['markdown.toggle', 'markdown'],
+      ['prose.toggle', 'prose'],
       ['editor.toggle', 'editor'],
       ['preview.toggle', 'preview'],
       ['insights.toggle', 'insights']
@@ -1057,6 +1054,11 @@ defineShortcuts(
     const toggleMode = resolve('layout.toggleMode')
     if (toggleMode && layoutStore.editorModeAllowed)
       map[toggleMode] = () => void layoutStore.toggleWorkspaceMode()
+
+    const noctaliaSettings = resolve('appearance.noctaliaSettings')
+    if (noctaliaSettings && window.api.platform === 'linux') {
+      map[noctaliaSettings] = () => openSettingsAt({ section: 'appearance', query: 'color source' })
+    }
 
     const toggleColorMode = resolve('appearance.toggleColorMode')
     if (toggleColorMode) {

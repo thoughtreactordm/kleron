@@ -106,7 +106,7 @@ describe('chat store — message queue', () => {
     expect(chat.isQueuePaused('conv-1')).toBe(true)
     // Stop discards nothing the user typed.
     expect(chat.getQueueFor('conv-1')).toHaveLength(1)
-    expect(h.api.claudeStreamInterrupt).toHaveBeenCalledWith('conv-1')
+    expect(h.api.claudeStreamInterrupt).toHaveBeenCalledWith('conv-1', { endCommands: true })
   })
 
   it('an empty queue is not paused by a stop — there is nothing to hold back', () => {
@@ -119,10 +119,10 @@ describe('chat store — message queue', () => {
     chat.startAgentMessage(streamTerminal('conv-1'), 'Claude')
     chat.enqueueMessage('conv-1', queued('a', 'first'))
 
-    chat.stopCurrentTurn('conv-1', { pauseQueue: false })
+    chat.stopCurrentTurn('conv-1', { pauseQueue: false, endCommands: false })
 
     expect(chat.isQueuePaused('conv-1')).toBe(false)
-    expect(h.api.claudeStreamInterrupt).toHaveBeenCalledWith('conv-1')
+    expect(h.api.claudeStreamInterrupt).toHaveBeenCalledWith('conv-1', { endCommands: false })
   })
 
   it('only one dispatch claim is granted at a time', () => {

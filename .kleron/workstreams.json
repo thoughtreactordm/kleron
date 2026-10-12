@@ -39,7 +39,7 @@
       "description": "Chat UX work: entrance/exit animations for chat items + rich UIs, chat density modes (Default/Cozy, Spacious, Compact, Quiet — global setting), the clipboard-paste/browser-drag image pinning bug (persistent attachments store), never-disable-chat queue + capability-gated interrupt for mid-turn steering, and pinning-as-implicit-prompt (hybrid hint chip, per-type defaults).",
       "color": "rose",
       "order": 9,
-      "cardCounter": 8
+      "cardCounter": 17
     },
     {
       "tag": "WS11",
@@ -94,14 +94,6 @@
       "cardCounter": 24
     },
     {
-      "tag": "WS26",
-      "name": "Error Handling & Feedback",
-      "description": "Centralize and standardize user-facing error reporting across the app. Replaces hand-rolled useToast error calls and ad-hoc helpers with the shared notifyError utility, backed by a 3-second deduplication window and errorStrategy classification. Installs a rate-limited global safety net for unhandled rejections and Vue component errors that suppresses HMR and benign browser noise. Audits fire-and-forget UI promises so user actions never fail silently, aligns filesystem IPC error contracts and workspace boundary checks, and attaches recovery actions (Retry, Copy command, Open settings) where fixes exist.",
-      "color": "red",
-      "order": 25,
-      "cardCounter": 9
-    },
-    {
       "tag": "WS17",
       "name": "Agent Mode",
       "description": "Break chat out of its privileged center-column position so the workspace can run as a pure panel grid. Today `chat` is a hardcoded singleton: `layout.ts:126` seeds it as a fixed panel, every layout preset positions panels via `referencePanel: 'chat'`, and `panelId === 'chat'` is special-cased to block close/move (`layout.ts:536`, `:638`). Agent Mode makes the chat zone hideable and promotes conversations to ordinary Dockview panels — multiple chats open side by side, closable, stackable, dockable like any other panel — with a toggle that switches between chat-centric and grid layouts without losing either arrangement. Extracted from the 1.0 Clean Up doc as a feature epic rather than a cleanup item.",
@@ -115,10 +107,10 @@
     {
       "tag": "WS18",
       "name": "Agent-Driven Preview",
-      "description": "Promote the Preview panel from something the user watches into a surface agents can drive and read back. The CDP plumbing already exists — `cdp-wrappers.ts` wraps inspect / screenshot / evaluate / highlight plus a raw passthrough, and `previewInspectorIpc.ts` exposes all of it to the renderer — but agents only get `kleron_preview_start` / `_status` / `_stop` (`kleronTools.ts:455-535`), so they can boot a dev server and nothing else. This workstream gives agents navigation, input dispatch, screenshot and console/network readback through gated MCP tools, so an agent can change code, look at the running result, and iterate. Includes the permission/safety model for letting an agent drive a live browser context. Extracted from the 1.0 Clean Up doc as a feature epic rather than a cleanup item.",
+      "description": "Promote the Preview panel from something the user watches into a surface agents can drive and read back. Phase 1 (WS18-1..5, done, spec-agent-driven-preview) gave agents gated MCP tools for navigation, input dispatch, screenshot and console/network readback, plus the tiered permission model. Phase 2 (WS18-6..13, spec-preview-hardening) fixes what an audit found: agents start previews in non-web projects (no previewability check; the steer is unconditional), agents can't use the preview unless the user opened the panel (no reveal channel; start doesn't wait for ready), the native view glitches (the Preview panel lacks the Artifact view's visibility and bounds handling), and there are lifecycle, CDP readback and performance bugs. Phase 2 order: WS18-6 and WS18-9 in parallel, then 7 → 8 → 10 → 11; 12 and 13 are backlog.",
       "color": "orange",
       "order": 17,
-      "cardCounter": 5,
+      "cardCounter": 13,
       "dependsOn": [
         "WS14"
       ]
@@ -145,7 +137,7 @@
       "description": "Hardening the Antigravity adapter's Cascade protocol and session lifecycle. Covers the 2026-09-22 audit of AntigravityCascadeProtocol.ts / session.ts (RPC polling resilience, silent step-error suppression, subagent alignment, restart races, idle-timer safety) and the background-task + tool-discovery epic from the session 47f00c38 forensic trace: gating launch detection, consuming RUNNING launch steps, stripping WAITING_FOR_MESSAGES scaffolding, non-interactive headless spawns, prompt steering, registry-derived tool advertising, and confirming the waiting-bar settles.",
       "color": "sky",
       "order": 20,
-      "cardCounter": 23
+      "cardCounter": 40
     },
     {
       "tag": "WS22",
@@ -181,6 +173,30 @@
       "color": "lime",
       "order": 24,
       "cardCounter": 21
+    },
+    {
+      "tag": "WS26",
+      "name": "Error Handling & Feedback",
+      "description": "Centralize and standardize user-facing error reporting across the app. Replaces hand-rolled useToast error calls and ad-hoc helpers with the shared notifyError utility, backed by a 3-second deduplication window and errorStrategy classification. Installs a rate-limited global safety net for unhandled rejections and Vue component errors that suppresses HMR and benign browser noise. Audits fire-and-forget UI promises so user actions never fail silently, aligns filesystem IPC error contracts and workspace boundary checks, and attaches recovery actions (Retry, Copy command, Open settings) where fixes exist.",
+      "color": "red",
+      "order": 25,
+      "cardCounter": 9
+    },
+    {
+      "tag": "WS27",
+      "name": "Prose Panel",
+      "description": "Upgrade the legacy Markdown panel into Prose: a Notion/Obsidian-style writing surface for prose-first projects. TipTap (UEditor) WYSIWYG with a CodeMirror source-mode toggle and a round-trip fidelity guard (loss-prone files open in source mode; writes happen only on real edits). Debounced autosave, an editable frontmatter properties block, block drag handles, and paste/drop images into assets/. A left navigator rail (USidebar + UTree) with disk-backed pinned folders from any workspace root, Recent, Favorites, Loose tabs, search across pins, and real file operations. Manual order and pins live in the git-tracked .kleron/prose.json. Reuses the Wiki tab bar and TOC rail as shared components; the Wiki stays independent, and a Promote to Wiki action moves a doc into the vault. Removes Kick Off, Auto/Confirm and Remote. Agent hooks: selection → chat, doc/folder as chat context, inline AI actions via kleron_delegate with accept/reject, live reload of agent edits with a conflict prompt. All lite tier. Target 0.26.0. Spec: [[spec-prose-panel]].",
+      "color": "blue",
+      "order": 26,
+      "cardCounter": 17
+    },
+    {
+      "tag": "WS28",
+      "name": "Kiro ACP Integration",
+      "description": "Kiro becomes a first-class Kleron chat agent. Kleron spawns `kiro-cli acp --agent-engine=v3` and acts as the Agent Client Protocol (ACP) client, using the official `@agentclientprotocol/sdk` stable v1. One `KiroAcpSession` sits behind `AgentSessionService` with one process per conversation. ACP updates are normalized at the adapter edge into the existing StreamEvents, so the chat cards, permission cards, TurnJournal, persistence and AgentsPanel are reused rather than forked. The conversation-scoped Kleron MCP endpoint goes into `mcpServers` on every `session/new` and `session/load`; Kiro's own config is never written. Models, modes and effort come from the live session's `configOptions`; nothing is hard-coded. A live contract probe (WS28-1) gates the runtime cards. It must lock the shell/write enforcement path, auth behavior, and the minimum V3 engine version. A Kiro delegate runner is an optional follow-on. Spec: [[kiro-cli-acp-integration]].",
+      "color": "blue",
+      "order": 27,
+      "cardCounter": 11
     }
   ],
   "config": {

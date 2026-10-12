@@ -107,6 +107,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Appearance
   'appearance.colorMode': 'dark',
   'theme.name': DEFAULT_THEME_ID,
+  'theme.colorSource': 'kleron',
   'theme.darkSurface': 'default',
   'theme.overrides': {},
   'appearance.terminalAnsiPalette': 'default',
@@ -245,6 +246,15 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.viewMode': 'board',
   'kanban.sidePanelWidth': 380,
 
+  // Prose panel
+  'prose.rails.navigator': true,
+  'prose.rails.toc': true,
+  'prose.openIn': 'prose',
+  'prose.autosave': true,
+  'prose.autosaveDelayMs': 1000,
+  'prose.navigator.showAssets': false,
+  'prose.ai.enabled': true,
+
   // Project Management — Wiki
   'wiki.enabled': true,
   'wiki.autoCreateVault': false,
@@ -292,6 +302,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'antigravity.overrideIdeVersion': '',
   'antigravity.turnTimeoutMs': 120_000,
   'antigravity.backgroundWaitMaxSeconds': 900,
+  'antigravity.endCommandsOnClose': false,
+  'antigravity.transport': 'auto',
+  'kiro.turnTimeoutMs': 120_000,
+  'kiro.idleTimeoutMinutes': 30,
   'secrets.allowPlaintextFallback': true,
 
   // Decision service

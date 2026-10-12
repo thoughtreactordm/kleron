@@ -2,13 +2,12 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { useAppStore } from '../stores/app'
 import { useChatStore } from '../stores/chat'
 import { useSettingsStore } from '../stores/settings'
-import { useMarkdownFiles } from './useMarkdownFiles'
 import { useTerminalStore } from '../stores/terminal'
 import { useWorktreesStore } from '../stores/worktrees'
 import { useKanbanStore } from '../stores/kanban'
 import { useTaskBindingsStore } from '../stores/taskBindings'
 import { useLayoutStore } from '../stores/layout'
-import type { AgentConfig, ChatMessage, EffortLevel, MarkdownDoc } from '@renderer/types'
+import type { AgentConfig, ChatMessage, EffortLevel } from '@renderer/types'
 import { adapterOf, resumeSessionFor } from './useAgentConfig'
 import {
   agentContentForHistory,
@@ -19,8 +18,6 @@ import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 import type { KanbanCard, TaskWorktreeBinding } from '@shared/kanban'
 import { hasNoCliTransport } from '@shared/adapters'
-
-type KickoffSource = 'spec' | 'chat'
 
 // ───────────────────────────────────────────────────────────────────────────
 // Card kickoff payload assembly (D3)
@@ -206,9 +203,7 @@ function buildMultiTurnPrompt(currentPrompt: string, priorMessages: ChatMessage[
 
 interface KickoffOptions {
   agent: AgentConfig
-  source?: KickoffSource
-  specDoc?: MarkdownDoc | null
-  /** Free-form prompt forwarded to the CLI when source is 'chat'. */
+  /** Free-form prompt forwarded to the CLI. */
   prompt?: string
   mode?: ExecutionMode
   /** When true, starts the session with --remote-control so it can be steered from the Claude app. Only valid in confirm mode with agents that support it. */
@@ -238,30 +233,16 @@ function escapeForShell(text: string, shell: ResolvedTerminalShellId): string {
   return "'" + text.replace(/'/g, "'\\''") + "'"
 }
 
-function escapePathForShell(path: string, shell: ResolvedTerminalShellId): string {
-  return escapeForShell(path.replace(/\\/g, '/'), shell)
-}
-
 interface CommandParts {
-  /** For piped input: the command that reads the file and pipes to the agent */
-  pipe?: string
   /** The agent command with flags and prompt (if any) */
   agent: string
   /** Prompt data to write to the process's stdin (avoids shell escaping issues) */
   stdinData?: string
 }
 
-/**
- * Build the full command parts.
- *
- * In auto mode with spec source, pipes file content via stdin so that CLI
- * flags and the prompt don't collide in argument parsing.
- * In confirm mode, uses the original subexpression / inline approach.
- */
+/** Build the full command parts for a one-shot chat turn. */
 function buildCommandParts(
   agent: AgentConfig,
-  source: KickoffSource,
-  specDoc: MarkdownDoc | null,
   prompt: string | undefined,
   mode: ExecutionMode,
   remoteControl?: boolean,
@@ -292,76 +273,23 @@ function buildCommandParts(
 
   // Remote control: build --remote-control command (confirm mode only)
   if (remoteControl && mode === 'confirm' && agent.supportsRemoteControl) {
-    const sessionName = specDoc?.title
-      ? `Kleron · ${agent.label} · ${specDoc.title}`
-      : `Kleron · ${agent.label}`
+    const sessionName = `Kleron · ${agent.label}`
     const rcFlag = `--remote-control ${escapeForShell(sessionName, agent.shell)}`
     const rcModelFlag = agent.model ? `--model '${agent.model}'` : ''
     const rcEffortFlag =
       normalizedEffort && agent.supportsEffort ? `--effort ${normalizedEffort}` : ''
     const rcParts = [agent.cliCommand, rcFlag, rcModelFlag, rcEffortFlag].filter(Boolean).join(' ')
 
-    if (source === 'spec' && specDoc?.filepath) {
-      const escapedPath = escapePathForShell(specDoc.filepath, agent.shell)
-      if (agent.promptMode === 'inline-prompt') {
-        if (isPowerShellShell(agent.shell)) {
-          return { agent: `${rcParts} (Get-Content ${escapedPath} -Raw)` }
-        }
-        return { agent: `${rcParts} "$(cat ${escapedPath})"` }
-      }
-      const escaped = escapePathForShell(specDoc.filepath, agent.shell)
-      const args = (agent.flagFormat ?? '').replace('{path}', escaped)
-      return { agent: `${rcParts} ${args}` }
-    }
-
-    if (source === 'chat' && prompt) {
+    if (prompt) {
       const escaped = escapeForShell(prompt, agent.shell)
       return { agent: `${rcParts} ${escaped}` }
     }
 
-    // No spec or prompt — open a bare remote-control session
+    // No prompt — open a bare remote-control session
     return { agent: rcParts }
   }
 
-  if (source === 'spec' && specDoc?.filepath) {
-    const escapedPath = escapePathForShell(specDoc.filepath, agent.shell)
-
-    if (mode === 'auto') {
-      if (agent.promptFromStdin === false && agent.specFilePromptTemplate) {
-        // Cursor agent etc.: pass file path in prompt — agent reads file via tool calls
-        const rawPath = specDoc.filepath.replace(/\\/g, '/')
-        const promptText = agent.specFilePromptTemplate.replace('{path}', rawPath)
-        const escapedPrompt = escapeForShell(promptText, agent.shell)
-        return {
-          agent: `${agent.cliCommand} ${flags.trim()} ${escapedPrompt}`
-        }
-      }
-      // Pipe file content to stdin — Claude and others that support it.
-      if (isPowerShellShell(agent.shell)) {
-        return {
-          pipe: `Get-Content ${escapedPath} -Raw`,
-          agent: `${agent.cliCommand} ${flags.trim()}`
-        }
-      }
-      return {
-        pipe: `cat ${escapedPath}`,
-        agent: `${agent.cliCommand} ${flags.trim()}`
-      }
-    }
-
-    // Confirm mode — use original subexpression approach
-    if (agent.promptMode === 'inline-prompt') {
-      if (isPowerShellShell(agent.shell)) {
-        return { agent: `${agent.cliCommand} (Get-Content ${escapedPath} -Raw)` }
-      }
-      return { agent: `${agent.cliCommand} "$(cat ${escapedPath})"` }
-    }
-    const escaped = escapePathForShell(specDoc.filepath, agent.shell)
-    const args = (agent.flagFormat ?? '').replace('{path}', escaped)
-    return { agent: `${agent.cliCommand} ${args}` }
-  }
-
-  if (source === 'chat' && prompt) {
+  if (prompt) {
     if (mode === 'auto') {
       // Codex always uses stdin (with `-` marker) to avoid shell escaping issues.
       // Other agents use stdin for non-resume turns (multi-turn history can contain
@@ -404,7 +332,6 @@ export function useKickoff() {
   const kanbanStore = useKanbanStore()
   const taskBindingsStore = useTaskBindingsStore()
   const layoutStore = useLayoutStore()
-  const { saveDoc } = useMarkdownFiles()
   const toast = useToast()
 
   /**
@@ -488,86 +415,16 @@ export function useKickoff() {
     }
   }
 
-  async function kickoff(opts: KickoffOptions): Promise<string | null>
-  /** @deprecated Use the options-object overload. */
-  async function kickoff(
-    agent: AgentConfig,
-    specDoc: MarkdownDoc | null,
-    source?: KickoffSource
-  ): Promise<string | null>
-  async function kickoff(
-    agentOrOpts: AgentConfig | KickoffOptions,
-    specDocArg?: MarkdownDoc | null,
-    sourceArg?: KickoffSource
-  ): Promise<string | null> {
-    const isLegacy = 'cliCommand' in agentOrOpts
-    const opts: KickoffOptions = isLegacy
-      ? { agent: agentOrOpts as unknown as AgentConfig, specDoc: specDocArg, source: sourceArg }
-      : (agentOrOpts as KickoffOptions)
-
-    const {
-      agent,
-      specDoc = null,
-      source = 'spec',
-      prompt,
-      mode = 'auto',
-      remoteControl,
-      userMsgId
-    } = opts
+  async function kickoff(opts: KickoffOptions): Promise<string | null> {
+    const { agent, prompt, mode = 'auto', remoteControl, userMsgId } = opts
     // Chat bounds (WS24-9): clamp to the effort ceiling, and never skip the
     // worktree when FAFO is disallowed.
     const effort = chatStore.boundedEffort(agent, opts.effort)
     const fafo = (opts.fafo ?? false) && chatStore.fafoAllowed
 
+    // Chat can run project-less from the welcome screen — it falls back to the
+    // home directory with no worktree (see cwd handling below).
     const project = appStore.currentProject
-    // Spec runs are inherently project-scoped (worktrees, file paths), so they still
-    // require an open project. Chat can run project-less from the welcome screen — it
-    // falls back to the home directory with no worktree (see cwd handling below).
-    if (source === 'spec' && !project) {
-      toast.add({
-        title: 'No project open',
-        description: 'Open a project folder first to run agents.',
-        color: 'warning',
-        icon: 'i-lucide-folder-open'
-      })
-      return null
-    }
-
-    if (source === 'spec') {
-      if (!specDoc) {
-        toast.add({
-          title: 'No spec open',
-          description: 'Open or create a spec document first.',
-          color: 'warning',
-          icon: 'i-lucide-file-text'
-        })
-        return null
-      }
-
-      if (specDoc.isDirty) {
-        try {
-          await saveDoc()
-          toast.add({ title: 'Saved', color: 'success', icon: 'i-lucide-check' })
-        } catch (err) {
-          toast.add({
-            title: 'Save failed',
-            description: err instanceof Error ? err.message : 'Unknown error',
-            color: 'error',
-            icon: 'i-lucide-alert-circle'
-          })
-          return null
-        }
-      }
-
-      if (!specDoc.filepath) {
-        toast.add({
-          title: 'Spec has no file path',
-          color: 'error',
-          icon: 'i-lucide-alert-circle'
-        })
-        return null
-      }
-    }
 
     // The conversation's pinned working directory (WS19-14): a persisted pin for
     // an existing conversation, else the active-repo default for a fresh draft
@@ -578,8 +435,7 @@ export function useKickoff() {
     // ── Stream-session branch (C1, builds on B6) ────────────────────
     // When the agent supports stream-input and the feature flag is on,
     // route through the persistent stream-json transport instead of a
-    // one-shot terminal process. Not gated on source — spec autostart
-    // and chat turns both enter here.
+    // one-shot terminal process.
     //
     // `hasNoCliTransport` brands (Antigravity: drives a Cascade RPC client
     // directly via AgentSessionService) must never fall through to the
@@ -591,10 +447,7 @@ export function useKickoff() {
       hasNoCliTransport(agent.brand) ||
       (mode === 'auto' && agent.supportsStreamInput && settingsStore.get('chat.claudeStreamInput'))
     ) {
-      const convTitle =
-        source === 'spec' && specDoc?.title
-          ? specDoc.title
-          : (prompt?.slice(0, 80) ?? 'Agent session')
+      const convTitle = prompt?.slice(0, 80) ?? 'Agent session'
       const convId = await chatStore.ensureConversation(convTitle)
       void layoutStore.openConversationPanel(convId)
 
@@ -605,47 +458,7 @@ export function useKickoff() {
         // ── Resolve working directory ──────────────────────────────
         let streamCwd = cwd
 
-        if (source === 'spec' && !fafo && project) {
-          try {
-            const wtInfo = await window.api.worktreeCreate({
-              projectPath: cwd,
-              agentLabel: agent.label,
-              terminalId
-            })
-            worktreesStore.add({
-              id: wtInfo.id,
-              branch: wtInfo.branch,
-              path: wtInfo.path,
-              status: 'running',
-              agentLabel: agent.label,
-              terminalId,
-              conversationId: convId,
-              createdAt: wtInfo.createdAt
-            })
-            chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, agent.id)
-            streamCwd = wtInfo.path
-          } catch (err: unknown) {
-            const msg =
-              err instanceof Error
-                ? err.message
-                : typeof err === 'object' && err !== null && 'message' in err
-                  ? String((err as { message: unknown }).message)
-                  : String(err)
-            if (!chatStore.fafoAllowed) {
-              notifyError({
-                title: 'Worktree creation failed',
-                description: isolationFailedMessage(msg)
-              })
-              return null
-            }
-            toast.add({
-              title: 'Worktree creation failed',
-              description: `${msg} — agent will run in project root.`,
-              color: 'warning',
-              icon: 'i-lucide-alert-triangle'
-            })
-          }
-        } else if (!fafo) {
+        if (!fafo) {
           const sess = chatStore.chatSession
           if (sess.worktreePath) {
             streamCwd = sess.worktreePath
@@ -677,25 +490,9 @@ export function useKickoff() {
         chatStore.clearSessionEndState(convId)
       }
 
-      const text = source === 'spec' && specDoc ? specDoc.content : prompt
-      if (text) {
-        if (source === 'spec' && specDoc) {
-          const specLabel = specDoc.title ?? specDoc.filepath?.split('/').pop() ?? 'Untitled'
-          const userMsg: ChatMessage = {
-            id: crypto.randomUUID(),
-            role: 'user',
-            content: specDoc.content,
-            displayContent: `Spec: ${specLabel}`,
-            timestamp: new Date().toISOString()
-          }
-          chatStore.addMessage(userMsg)
-          chatStore
-            .persistMessage(convId, userMsg)
-            .catch((err: unknown) => console.error('[chat-persist] spec user message:', err))
-        }
-
+      if (prompt) {
         chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
-        const sent = await window.api.claudeStreamSendUser(convId, text)
+        const sent = await window.api.claudeStreamSendUser(convId, prompt)
         if (!sent) {
           // A rejected send leaves the optimistic bubble with nothing to close
           // it except the previous turn's turn:end ("no text output").
@@ -721,12 +518,11 @@ export function useKickoff() {
     ])
 
     // Decide whether this chat turn can resume the prior CLI session.
-    // Resume requires: chat source, a previously captured session id, an agent
+    // Resume requires: a previously captured session id, an agent
     // that supports --resume, and the same agent.id as the session was opened
     // with (different model => different session).
     const session = chatStore.chatSession
     const canResumeChat =
-      source === 'chat' &&
       mode === 'auto' &&
       !!agent.supportsResume &&
       !!session.claudeSessionId &&
@@ -735,12 +531,11 @@ export function useKickoff() {
     // When resuming, the CLI carries its own conversation state, so don't
     // re-inject the XML history blob — just send the bare new user turn.
     const effectivePrompt =
-      source === 'chat' && prompt && !canResumeChat
+      prompt && !canResumeChat
         ? buildMultiTurnPrompt(prompt, historyBeforeCurrentTurn(chatStore.messages))
         : prompt
 
-    // Kleron MCP bridge — ephemeral per-spawn attachment (auto-mode chat runs
-    // only: spec runs have no conversation to route interaction cards to).
+    // Kleron MCP bridge — ephemeral per-spawn attachment (auto-mode runs only).
     // Best-effort: bridge failures must never block the kickoff.
     let mcpEndpoint: Awaited<ReturnType<typeof window.api.kleronMcpIssueSession>> | null = null
     let mcpEnv: Record<string, string> | undefined
@@ -748,7 +543,6 @@ export function useKickoff() {
     const adapter = adapterOf(agent)
     if (
       mode === 'auto' &&
-      source === 'chat' &&
       adapter &&
       adapter.mcpInjection.kind !== 'none' &&
       (settingsStore.get('agents.mcp.enabled') as boolean) &&
@@ -779,8 +573,6 @@ export function useKickoff() {
 
     const parts = buildCommandParts(
       agent,
-      source,
-      specDoc,
       effectivePrompt,
       mode,
       remoteControl,
@@ -789,13 +581,11 @@ export function useKickoff() {
       mcpFlags
     )
 
-    // Assemble the final shell command. For auto mode with piped input:
-    //   Get-Content ... | claude -p --verbose ...; exit $LASTEXITCODE
-    // Exit suffix forces the shell to terminate — ConPTY on Windows doesn't
+    // Assemble the final shell command. In auto mode the exit suffix forces the shell to terminate — ConPTY on Windows doesn't
     // always propagate child exit to the PTY cleanly.
     let command: string | undefined
     if (parts) {
-      const base = parts.pipe ? `${parts.pipe} | ${parts.agent}` : parts.agent
+      const base = parts.agent
       if (mode === 'auto') {
         command = isPowerShellShell(agent.shell)
           ? `${base}; exit $LASTEXITCODE`
@@ -809,16 +599,11 @@ export function useKickoff() {
     //
     // Chat threads bind to a single worktree on the first turn and reuse it for
     // every subsequent turn so the agent can see and test code it produced
-    // earlier in the conversation. Spec kickoffs always create a fresh worktree
-    // (one worktree per spec run, unchanged from prior behavior).
+    // earlier in the conversation.
     let worktreeId: string | undefined
     let worktreeCwd = cwd
     const reuseChatWorktree =
-      !fafo &&
-      source === 'chat' &&
-      mode === 'auto' &&
-      !!session.worktreePath &&
-      !!session.worktreeId
+      !fafo && mode === 'auto' && !!session.worktreePath && !!session.worktreeId
     if (fafo) {
       // Run directly in the project root on the live branch. No worktree, and
       // do not touch chatSession — if the user toggles FAFO off next turn, we
@@ -846,14 +631,11 @@ export function useKickoff() {
           status: 'running',
           agentLabel: agent.label,
           terminalId: tempTabId,
-          conversationId:
-            source === 'chat' ? (chatStore.currentConversationId ?? undefined) : undefined,
+          conversationId: chatStore.currentConversationId ?? undefined,
           createdAt: wtInfo.createdAt
         })
         // Bind this worktree to the chat thread so the next turn reuses it.
-        if (source === 'chat') {
-          chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, agent.id)
-        }
+        chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, agent.id)
       } catch (err: unknown) {
         // Worktree creation failed — fall back to running in project root.
         // IPC-serialized errors may not be Error instances — extract message defensively.
@@ -909,9 +691,7 @@ export function useKickoff() {
       appStore.isTerminalPanelOpen = true
     }
 
-    if (source === 'chat') {
-      chatStore.startAgentMessage(tabId, agent.label, agent.icon, agent.model ?? '')
-    }
+    chatStore.startAgentMessage(tabId, agent.label, agent.icon, agent.model ?? '')
 
     return tabId
   }
@@ -1041,7 +821,6 @@ export function useKickoff() {
         // picks up the worktree we just bound to the chat session.
         const tid = await kickoff({
           agent,
-          source: 'chat',
           prompt: payload,
           mode,
           effort

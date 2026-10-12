@@ -114,4 +114,30 @@ describe('chat store — parked waiting-bar state', () => {
     expect(chat.getWaitingTasksFor('conv-A')).toEqual([])
     expect(chat.getWaitingTasksFor('conv-B')).toHaveLength(1)
   })
+
+  // WS21-38. Chat.vue's queue watcher drains on the streaming flag's true →
+  // false edge, so a parked turn must read as NOT streaming: that edge is
+  // what sends a message queued during the command straight to the session's
+  // restart-while-parked path. If `turn:waiting` ever stopped clearing the
+  // flag, queued messages would sit until the background task finished.
+  it('a parked turn is not streaming, so the composer queue can drain into it', () => {
+    const term = streamTerminal('conv-A')
+    chat.startAgentMessage(term, 'Antigravity')
+    expect(chat.isStreamingFor('conv-A')).toBe(true)
+
+    h.emitParserEvent(
+      streamEvent('turn:waiting', term, {
+        pendingTaskCount: 1,
+        pendingTasks: [subagentTask('child-1')]
+      })
+    )
+
+    expect(chat.isStreamingFor('conv-A')).toBe(false)
+    expect(chat.getWaitingTasksFor('conv-A')).toHaveLength(1)
+
+    // The drained message opens the next turn: streaming again, park cleared.
+    chat.startAgentMessage(term, 'Antigravity')
+    expect(chat.isStreamingFor('conv-A')).toBe(true)
+    expect(chat.getWaitingTasksFor('conv-A')).toEqual([])
+  })
 })

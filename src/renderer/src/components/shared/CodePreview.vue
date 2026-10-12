@@ -40,11 +40,15 @@ const props = withDefaults(
     startLine?: number
     endLine?: number
     showLineNumbers?: boolean
+    /** Gutter number for the first line of `code`, when `code` is already an
+     *  excerpt (e.g. a Read result from line 120). Ignored with startLine. */
+    firstLineNumber?: number
   }>(),
   {
     startLine: undefined,
     endLine: undefined,
-    showLineNumbers: true
+    showLineNumbers: true,
+    firstLineNumber: undefined
   }
 )
 
@@ -89,7 +93,12 @@ async function highlight(): Promise<void> {
   try {
     const highlighter = await getHighlighter()
     const lang = resolveLanguage(props.language)
-    const { slicedCode, lineOffset } = applyLineRange(props.code, props.startLine, props.endLine)
+    const range = applyLineRange(props.code, props.startLine, props.endLine)
+    const { slicedCode } = range
+    const lineOffset =
+      props.startLine === undefined && props.endLine === undefined
+        ? (props.firstLineNumber ?? range.lineOffset)
+        : range.lineOffset
 
     const highlighted = highlighter.codeToHtml(slicedCode, {
       lang,
@@ -152,6 +161,7 @@ watch(
     props.startLine,
     props.endLine,
     props.showLineNumbers,
+    props.firstLineNumber,
     currentTheme.value
   ],
   () => {

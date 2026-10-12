@@ -12,6 +12,7 @@
 // wherever the old value expressed one.
 
 import { DEFAULT_ROUTING_PROFILE_ID, normalizeRoutingProfile } from '../delegate/route'
+import { renameLegacyPanels } from '../panelId'
 import { SETTINGS_METADATA } from './metadata'
 import { isStoredSecretValue } from './secrets'
 import type { RampSpec, ThemeOverrides } from '../theme'
@@ -245,6 +246,24 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
   // installs meet the mode gate.
   if (raw['onboarding.completed'] === true && raw['experience.mode'] === undefined) {
     raw['experience.mode'] = 'advanced'
+    changed = true
+  }
+
+  // WS27: the Markdown panel became Prose. Custom presets name panels by id, and
+  // shortcut overrides key off the panel's toggle action.
+  for (const key of ['layout.customLayouts', 'layout.editorCustomLayouts']) {
+    const presets = raw[key]
+    if (!presets || typeof presets !== 'object') continue
+    const renamed = renameLegacyPanels(presets)
+    if (renamed !== presets) {
+      raw[key] = renamed
+      changed = true
+    }
+  }
+  const shortcuts = raw['shortcuts'] as Record<string, unknown> | undefined
+  if (shortcuts && 'markdown.toggle' in shortcuts) {
+    const { 'markdown.toggle': binding, ...rest } = shortcuts
+    raw['shortcuts'] = { 'prose.toggle': binding, ...rest }
     changed = true
   }
 

@@ -20,11 +20,18 @@
 
       <!-- Right-rail TOC -->
       <Transition name="wiki-aside-r">
-        <WikiToc
+        <div
           v-if="showToc"
-          :container="viewerContentEl"
-          :rebuild-key="viewerRebuildKey"
-        />
+          class="shrink-0 w-56 overflow-hidden border-l border-default"
+        >
+          <!-- Fixed-width inner so content never reflows while the rail animates -->
+          <DocToc
+            class="w-56"
+            :container="viewerContentEl"
+            :scroll-root="scrollContainer"
+            :rebuild-key="viewerRebuildKey"
+          />
+        </div>
       </Transition>
     </div>
 
@@ -46,7 +53,7 @@ import type { WikilinkResolver } from '@renderer/utils/markdownWikilink'
 import { parseFrontmatter, type FrontmatterEntry } from '@renderer/utils/frontmatter'
 import { getWikiScroll, saveWikiScroll } from '@renderer/utils/wikiScrollMemory'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
-import WikiToc from './WikiToc.vue'
+import DocToc from '../_shared/DocToc.vue'
 import WikiFrontmatter from './WikiFrontmatter.vue'
 import WikiBacklinks from './WikiBacklinks.vue'
 

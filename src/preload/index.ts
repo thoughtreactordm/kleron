@@ -1,9 +1,11 @@
+import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shared/theme/noctalia'
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { previewApi } from './preview'
 import type { TerminalShellInfo } from '@shared/terminalShell'
 import type { WidgetDiscoveryResult } from '@shared/widgets'
 import type { AgentImageBlock } from '@shared/agentImages'
+import type { PermissionDecision } from '@shared/permissions'
 import type { WorktreeApplyResult, WorktreeFileChange } from '@shared/worktree'
 import type { GitStatusResult } from '@shared/gitHealth'
 import type { EditCommand, EditContextMenuParams } from '@shared/contextMenu'
@@ -51,7 +53,8 @@ const api = {
   windowsBuild,
   diagnosticsEnabled,
 
-  openFolder: () => ipcRenderer.invoke('dialog:openFolder') as Promise<string | null>,
+  openFolder: (opts?: { title?: string; defaultPath?: string }) =>
+    ipcRenderer.invoke('dialog:openFolder', opts) as Promise<string | null>,
   openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url) as Promise<void>,
   clipboardWriteText: (text: string) =>
     ipcRenderer.invoke('clipboard:writeText', text) as Promise<boolean>,
@@ -222,7 +225,6 @@ const api = {
     ipcRenderer.invoke('git:createBranch', { name, checkout }) as Promise<void>,
   gitCheckoutBranch: (name: string) =>
     ipcRenderer.invoke('git:checkoutBranch', { name }) as Promise<void>,
-  gitUnpushedCount: () => ipcRenderer.invoke('git:unpushedCount') as Promise<number>,
   gitFileStatuses: () =>
     ipcRenderer.invoke('git:fileStatuses') as Promise<{ filepath: string; status: string }[]>,
   gitStatusesForRoots: (roots: string[]) =>
@@ -233,20 +235,21 @@ const api = {
     ipcRenderer.invoke('git:branchesForRoots', roots) as Promise<
       Record<string, { branch: string | null; dirty: boolean }>
     >,
-  gitFileStatus: () =>
-    ipcRenderer.invoke('git:fileStatus') as Promise<{
+  gitPanelStatus: () =>
+    ipcRenderer.invoke('git:panelStatus') as Promise<{
       staged: Array<{ path: string; status: string }>
       unstaged: Array<{ path: string; status: string }>
       untracked: string[]
+      unpushed: number
+      hasUpstream: boolean
+      ahead: number
+      behind: number
     }>,
   gitStagedDiff: () => ipcRenderer.invoke('git:stagedDiff') as Promise<string>,
   gitDiffPatch: (ref: string, cwd?: string) =>
     ipcRenderer.invoke('git:diffPatch', { ref, cwd }) as Promise<
       Array<{ filePath: string; patch: string; additions: number; deletions: number }>
     >,
-  gitHasUpstream: () => ipcRenderer.invoke('git:hasUpstream') as Promise<boolean>,
-  gitAheadBehind: () =>
-    ipcRenderer.invoke('git:aheadBehind') as Promise<{ ahead: number; behind: number }>,
   gitStash: () => ipcRenderer.invoke('git:stash') as Promise<void>,
   gitStashPop: () => ipcRenderer.invoke('git:stashPop') as Promise<void>,
   gitDiscardAll: () => ipcRenderer.invoke('git:discardAll') as Promise<void>,
@@ -489,6 +492,18 @@ const api = {
   // Appearance IPC (WS-B-1)
   setTitleBarOverlay: (color: string, symbolColor?: string) =>
     ipcRenderer.invoke('window:setTitleBarOverlay', color, symbolColor) as Promise<void>,
+  noctaliaStatus: () => ipcRenderer.invoke('theme:noctaliaStatus') as Promise<NoctaliaStatus>,
+  noctaliaRetry: () => ipcRenderer.invoke('theme:noctaliaRetry') as Promise<NoctaliaStatus>,
+  noctaliaSetup: (version: NoctaliaVersion) =>
+    ipcRenderer.invoke('theme:noctaliaSetup', version) as Promise<NoctaliaSetupResult>,
+  onNoctaliaChanged: (callback: (status: NoctaliaStatus) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, status: NoctaliaStatus): void =>
+      callback(status)
+    ipcRenderer.on('theme:noctaliaChanged', handler)
+    return () => {
+      ipcRenderer.removeListener('theme:noctaliaChanged', handler)
+    }
+  },
   setNativeColorMode: (mode: 'system' | 'light' | 'dark') =>
     ipcRenderer.invoke('window:setNativeColorMode', mode) as Promise<void>,
 
@@ -634,6 +649,7 @@ const api = {
     >,
   usageActivity: (brand: import('@shared/adapters/types').AgentBrand) =>
     ipcRenderer.invoke('usage:activity', brand) as Promise<void>,
+  usageProbeSignIn: () => ipcRenderer.invoke('usage:probeSignIn') as Promise<void>,
   onUsageUpdate: (
     callback: (snapshot: import('@shared/providerUsage').ProviderUsageSnapshot) => void
   ) => {
@@ -669,6 +685,23 @@ const api = {
       health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
     }>,
   antigravityIsInstalled: () => ipcRenderer.invoke('antigravity:isInstalled') as Promise<boolean>,
+
+  // Kiro model/mode catalog — discovered through a throwaway ACP session in
+  // main and kept current by live sessions (`kiro:catalogChanged`).
+  kiroListModels: (force?: boolean) =>
+    ipcRenderer.invoke('kiro:listModels', force === true) as Promise<
+      import('../shared/kiroCatalog').KiroCatalogResult
+    >,
+  onKiroCatalogChanged: (
+    callback: (result: import('../shared/kiroCatalog').KiroCatalogResult) => void
+  ): (() => void) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      result: import('../shared/kiroCatalog').KiroCatalogResult
+    ): void => callback(result)
+    ipcRenderer.on('kiro:catalogChanged', handler)
+    return () => ipcRenderer.removeListener('kiro:catalogChanged', handler)
+  },
 
   // Capability detection — which agent CLIs / bundled engines are present
   capabilitiesDetect: () =>
@@ -964,23 +997,14 @@ const api = {
   }) => ipcRenderer.invoke('claudeStream:start', opts) as Promise<string>,
   claudeStreamSendUser: (conversationId: string, text: string, images?: AgentImageBlock[]) =>
     ipcRenderer.invoke('claudeStream:sendUser', conversationId, text, images) as Promise<boolean>,
-  claudeStreamInterrupt: (conversationId: string) =>
-    ipcRenderer.invoke('claudeStream:interrupt', conversationId) as Promise<void>,
+  claudeStreamInterrupt: (conversationId: string, opts?: { endCommands?: boolean }) =>
+    ipcRenderer.invoke('claudeStream:interrupt', conversationId, opts) as Promise<void>,
   claudeStreamSetPermissionMode: (
     conversationId: string,
     mode: 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
   ) =>
     ipcRenderer.invoke('claudeStream:setPermissionMode', conversationId, mode) as Promise<boolean>,
-  claudeStreamRespondToPermission: (
-    conversationId: string,
-    decision: {
-      requestId: string
-      behavior: 'allow' | 'deny'
-      updatedInput?: Record<string, unknown>
-      message?: string
-      interrupt?: boolean
-    }
-  ) =>
+  claudeStreamRespondToPermission: (conversationId: string, decision: PermissionDecision) =>
     ipcRenderer.invoke('claudeStream:respondToPermission', conversationId, decision) as Promise<{
       delivered: boolean
       needsResume: boolean
@@ -1227,6 +1251,87 @@ const api = {
     ipcRenderer.on('wiki:changed', handler)
     return () => {
       ipcRenderer.removeListener('wiki:changed', handler)
+    }
+  },
+  // Prose navigator state (WS27-2 — .kleron/prose.json + local Recent)
+  proseGetConfig: () =>
+    ipcRenderer.invoke('prose:get-config') as Promise<import('../shared/prose').ProseState>,
+  prosePin: (ref: import('../shared/prose').ProseRef, label?: string) =>
+    ipcRenderer.invoke('prose:pin', ref, label) as Promise<import('../shared/prose').ProseState>,
+  proseUnpin: (pinId: string) =>
+    ipcRenderer.invoke('prose:unpin', pinId) as Promise<import('../shared/prose').ProseState>,
+  proseSetPinLabel: (pinId: string, label: string | null) =>
+    ipcRenderer.invoke('prose:set-pin-label', pinId, label) as Promise<
+      import('../shared/prose').ProseState
+    >,
+  proseSetFavorite: (ref: import('../shared/prose').ProseRef, favorite: boolean) =>
+    ipcRenderer.invoke('prose:set-favorite', ref, favorite) as Promise<
+      import('../shared/prose').ProseState
+    >,
+  proseSetOrder: (folder: import('../shared/prose').ProseRef, names: string[]) =>
+    ipcRenderer.invoke('prose:set-order', folder, names) as Promise<
+      import('../shared/prose').ProseState
+    >,
+  proseCreateDoc: (folder: import('../shared/prose').ProseRef, input: string) =>
+    ipcRenderer.invoke('prose:create-doc', folder, input) as Promise<
+      import('../shared/prose').ProseEntryResult
+    >,
+  proseCreateFolder: (folder: import('../shared/prose').ProseRef, name: string) =>
+    ipcRenderer.invoke('prose:create-folder', folder, name) as Promise<
+      import('../shared/prose').ProseEntryResult
+    >,
+  proseMove: (
+    from: import('../shared/prose').ProseRef,
+    toFolder: import('../shared/prose').ProseRef,
+    name: string,
+    order?: string[]
+  ) =>
+    ipcRenderer.invoke('prose:move', from, toFolder, name, order) as Promise<
+      import('../shared/prose').ProseMoveResult
+    >,
+  proseTrash: (ref: import('../shared/prose').ProseRef) =>
+    ipcRenderer.invoke('prose:trash', ref) as Promise<import('../shared/prose').ProseEntryResult>,
+  proseTouchRecent: (ref: import('../shared/prose').ProseRef) =>
+    ipcRenderer.invoke('prose:touch-recent', ref) as Promise<import('../shared/prose').ProseState>,
+  proseSearch: (query: string) =>
+    ipcRenderer.invoke('prose:search', query) as Promise<
+      import('../shared/prose').ProseSearchResult[] | null
+    >,
+  proseListDocs: (folder: import('../shared/prose').ProseRef) =>
+    ipcRenderer.invoke('prose:list-docs', folder) as Promise<
+      import('../shared/prose').ProseDocListing
+    >,
+  proseSaveImage: (
+    doc: import('../shared/prose').ProseRef,
+    source: import('../shared/prose').ProseImageSource
+  ) =>
+    ipcRenderer.invoke('prose:save-image', doc, source) as Promise<
+      import('../shared/prose').ProseImageResult
+    >,
+  prosePromotePlan: (ref: import('../shared/prose').ProseRef) =>
+    ipcRenderer.invoke('prose:promote-plan', ref) as Promise<
+      import('../shared/prose').ProsePromotePlan
+    >,
+  prosePromote: (ref: import('../shared/prose').ProseRef, name: string) =>
+    ipcRenderer.invoke('prose:promote', ref, name) as Promise<
+      import('../shared/prose').ProsePromoteResult
+    >,
+  proseAiStart: (prompt: string) =>
+    ipcRenderer.invoke('prose:ai-start', prompt) as Promise<import('../shared/prose').ProseAiStart>,
+  proseAiAwait: (jobId: string) =>
+    ipcRenderer.invoke('prose:ai-await', jobId) as Promise<import('../shared/prose').ProseAiResult>,
+  proseAiCancel: (jobId: string) =>
+    ipcRenderer.invoke('prose:ai-cancel', jobId) as Promise<boolean>,
+  onProseConfigChanged: (
+    callback: (state: import('../shared/prose').ProseState) => void
+  ): (() => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      state: import('../shared/prose').ProseState
+    ): void => callback(state)
+    ipcRenderer.on('prose:config-changed', handler)
+    return () => {
+      ipcRenderer.removeListener('prose:config-changed', handler)
     }
   },
 

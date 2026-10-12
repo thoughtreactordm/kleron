@@ -1175,8 +1175,8 @@ export async function runAntigravityDelegate(
     }
 
     if (outsideWrite) {
-      // Stop further steps before touching the file, then undo the write.
-      await client.cancelInvocation(cascadeId, true).catch(() => undefined)
+      // Stop further steps, and any subagents, before touching the file; then undo the write.
+      await client.stopCascade(cascadeId)
       const outcome = outsideWriteCallId
         ? await revertEscapedWrite(client, cascadeId, outsideWriteCallId)
         : 'Not reverted: the write could not be identified.'
@@ -1213,7 +1213,7 @@ export async function runAntigravityDelegate(
   } finally {
     deadline.dispose()
     if (cascadeId && !completed) {
-      void client.cancelInvocation(cascadeId, true).catch(() => {})
+      void client.stopCascade(cascadeId)
     }
   }
 }

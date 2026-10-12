@@ -114,6 +114,7 @@ import SettingsRouting from './SettingsRouting.vue'
 import SettingsOuro from './SettingsOuro.vue'
 import SettingsOllama from './SettingsOllama.vue'
 import SettingsProviders from './SettingsProviders.vue'
+import SettingsAccounts from './SettingsAccounts.vue'
 import SettingsEditor from './SettingsEditor.vue'
 import SettingsLanguageServers from './SettingsLanguageServers.vue'
 import SettingsTerminal from './SettingsTerminal.vue'
@@ -121,6 +122,7 @@ import SettingsFilesGit from './SettingsFilesGit.vue'
 import SettingsPreview from './SettingsPreview.vue'
 import SettingsKanban from './SettingsKanban.vue'
 import SettingsWiki from './SettingsWiki.vue'
+import SettingsProse from './SettingsProse.vue'
 
 /** The tab component for each section in SETTINGS_SECTIONS. */
 const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
@@ -138,10 +140,12 @@ const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
   delegation: SettingsDelegation,
   routing: SettingsRouting,
   ouro: SettingsOuro,
+  accounts: SettingsAccounts,
   ollama: SettingsOllama,
   providers: SettingsProviders,
   editor: SettingsEditor,
   languageServers: SettingsLanguageServers,
+  prose: SettingsProse,
   terminal: SettingsTerminal,
   files: SettingsFilesGit,
   preview: SettingsPreview,

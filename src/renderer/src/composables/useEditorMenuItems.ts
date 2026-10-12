@@ -1,4 +1,16 @@
 import type { EditorSuggestionMenuItem } from '@nuxt/ui'
+import { PROSE_AI_ACTIONS } from '@shared/prose'
+import { PROSE_AI_ICONS, PROSE_AI_LABELS } from '@renderer/utils/proseAi'
+
+/** Handler kind for the AI slash items; the editor supplies it via `UEditor`'s `handlers`. */
+export const PROSE_AI_HANDLER = 'proseAi'
+
+const AI_DESCRIPTIONS = {
+  rewrite: 'Reword this paragraph',
+  expand: 'Add detail to this paragraph',
+  summarize: 'Condense this paragraph',
+  continue: 'Write what comes next'
+} as const
 
 export interface EmojiItem {
   name: string
@@ -303,5 +315,17 @@ export function useEditorMenuItems() {
     }
   ]
 
-  return { suggestionItems, emojiItems }
+  // Inline AI actions (WS27-14): only editors that pass a `proseAi` handler add these.
+  const aiItems: EditorSuggestionMenuItem[] = [
+    { type: 'label', label: 'AI' },
+    ...PROSE_AI_ACTIONS.map((action) => ({
+      kind: PROSE_AI_HANDLER,
+      action,
+      label: PROSE_AI_LABELS[action],
+      description: AI_DESCRIPTIONS[action],
+      icon: PROSE_AI_ICONS[action]
+    }))
+  ]
+
+  return { suggestionItems, emojiItems, aiItems }
 }

@@ -1,8 +1,14 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-import type { CapabilityId, CapabilityMap } from '@shared/capabilities'
+import {
+  capabilityHint,
+  type CapabilityId,
+  type CapabilityMap,
+  type CapabilityResult
+} from '@shared/capabilities'
 import { useSettingsStore } from './settings'
+import { useKiroModels } from '@renderer/composables/useKiroModels'
 
 /**
  * Runtime dependency availability (agent CLIs + bundled speech engines).
@@ -40,9 +46,14 @@ export const useCapabilitiesStore = defineStore('capabilities', () => {
     return load(false)
   }
 
-  /** Force a re-probe — e.g. after the user installs a CLI mid-session. */
-  function refresh(): Promise<void> {
-    return load(true)
+  /**
+   * Force a re-probe — e.g. after the user installs a CLI mid-session. Kiro's
+   * catalog re-discovers with it, when Kiro was already in use (it has no
+   * list command, so a capability refresh is its refresh point).
+   */
+  async function refresh(): Promise<void> {
+    await load(true)
+    useKiroModels().refreshIfLoaded()
   }
 
   /**
@@ -57,5 +68,15 @@ export const useCapabilitiesStore = defineStore('capabilities', () => {
     return result ? result.available : true
   }
 
-  return { isDetecting, hydrated, hydrate, refresh, isAvailable }
+  /** The raw probe result (version, outdated hint), or undefined before hydration. */
+  function result(id: CapabilityId): CapabilityResult | undefined {
+    return _map.value[id]
+  }
+
+  /** Remedy for an unavailable capability: the probe's own hint (e.g. "update") or the install hint. */
+  function hintFor(id: CapabilityId): string {
+    return capabilityHint(id, _map.value[id])
+  }
+
+  return { isDetecting, hydrated, hydrate, refresh, isAvailable, result, hintFor }
 })

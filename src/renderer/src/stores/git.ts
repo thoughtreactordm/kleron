@@ -57,7 +57,7 @@ export const useGitStore = defineStore('git', () => {
   let notifiedFailure: string | null = null
 
   function setRepoFailure(failure: GitRepoFailure | null): void {
-    // Unchanged across polls: don't re-trigger the panel's reactivity every 5s.
+    // Unchanged across polls: don't re-trigger the panel's reactivity on every poll.
     const current = repoFailure.value
     if (current?.kind === failure?.kind && current?.message === failure?.message) return
     repoFailure.value = failure
@@ -93,28 +93,23 @@ export const useGitStore = defineStore('git', () => {
     // Transient git polling (errorStrategy bucket 2): on failure keep a safe
     // fallback and do NOT flash the UI — `swallowTransient` documents that the
     // silence is intentional, not an accidental empty catch.
-    const [fileStatus, log, count, upstream, ab, branchList] = await Promise.all([
-      window.api.gitFileStatus(),
+    const [panelStatus, log, branchList] = await Promise.all([
+      window.api.gitPanelStatus(),
       window.api.gitLog(20),
-      window.api.gitUnpushedCount().catch(swallowTransient(0, 'git unpushed count')),
-      window.api.gitHasUpstream().catch(swallowTransient(false, 'git has-upstream')),
-      window.api
-        .gitAheadBehind()
-        .catch(swallowTransient({ ahead: 0, behind: 0 }, 'git ahead/behind')),
       window.api.gitBranches().catch(swallowTransient({ local: [], remote: [] }, 'git branches'))
     ])
 
-    const untrackedEntries = (fileStatus.untracked || []).map((p) => ({ path: p, status: '?' }))
-    const unstagedEntries = fileStatus.unstaged || []
+    const untrackedEntries = (panelStatus.untracked || []).map((p) => ({ path: p, status: '?' }))
+    const unstagedEntries = panelStatus.unstaged || []
     const seen = new Set(unstagedEntries.map((e) => e.path))
     const allUnstaged = [...unstagedEntries, ...untrackedEntries.filter((e) => !seen.has(e.path))]
-    stagedFiles.value = fileStatus.staged || []
+    stagedFiles.value = panelStatus.staged || []
     unstagedFiles.value = allUnstaged
     commitLog.value = log
-    unpushedCount.value = count
-    hasUpstream.value = upstream
-    ahead.value = ab.ahead
-    behind.value = ab.behind
+    unpushedCount.value = panelStatus.unpushed
+    hasUpstream.value = panelStatus.hasUpstream
+    ahead.value = panelStatus.ahead
+    behind.value = panelStatus.behind
     branches.value = branchList
   }
 
@@ -131,24 +126,28 @@ export const useGitStore = defineStore('git', () => {
 
   /**
    * Pull the cheap per-root status feed and fold it into `statusesByRoot`. Driven
-   * by the shared git poll timer from WS19-10 (which fans a `git:changed` event to
-   * every root, landing here via `refresh()`), plus workspace folder changes.
+   * by root-tagged `git:changed` events (landing here via `refresh()`), plus
+   * workspace folder changes. `only` limits the work to the roots that changed;
+   * each root costs a full `git status --ignored`, which is slow in a big repo.
    */
-  async function refreshRootStatuses(): Promise<void> {
-    const roots = currentRoots()
-    if (!roots.length) return
+  async function refreshRootStatuses(only?: string[]): Promise<void> {
+    const allRoots = currentRoots()
+    if (!allRoots.length) return
+    const roots = only ? allRoots.filter((r) => only.some((o) => samePath(o, r))) : allRoots
 
-    let byRoot: Record<string, FileStatusEntry[]>
-    try {
-      byRoot = await window.api.gitStatusesForRoots(roots)
-    } catch {
-      // Transient git failure — keep last known colours rather than clearing.
-      return
+    let byRoot: Record<string, FileStatusEntry[]> = {}
+    if (roots.length) {
+      try {
+        byRoot = await window.api.gitStatusesForRoots(roots)
+      } catch {
+        // Transient git failure — keep last known colours rather than clearing.
+        return
+      }
     }
 
     // Drop roots that are no longer part of the workspace.
     for (const key of [...statusesByRoot.value.keys()]) {
-      if (!roots.includes(key)) statusesByRoot.value.delete(key)
+      if (!allRoots.includes(key)) statusesByRoot.value.delete(key)
     }
     for (const root of roots) {
       applyRootStatus(root, byRoot[root] ?? [])
@@ -165,7 +164,7 @@ export const useGitStore = defineStore('git', () => {
     }
 
     // Only touch changed keys so a root whose tree is unchanged does not
-    // invalidate every FileTreeNode computed on each 5s poll.
+    // invalidate every FileTreeNode computed on each poll.
     for (const key of existing.files.keys()) {
       if (!built.files.has(key)) existing.files.delete(key)
     }
@@ -186,12 +185,63 @@ export const useGitStore = defineStore('git', () => {
     }
   }
 
+  function isActiveRoot(root: string): boolean {
+    // No workspace yet (early boot, or a popout that never loads one): we can't
+    // tell, so treat every root as the active repo, which is the safe choice.
+    const active = workspaceStore.activeRepoPath
+    return !active || samePath(root, active)
+  }
+
+  // Requests queued for the next refresh pass. Every window receives one
+  // `git:changed` per root, and a pass spawns several git processes, so requests
+  // are merged and only one pass runs at a time. Without this, a pass slower than
+  // the event rate (a large repo on macOS) started the next one on top of it, and
+  // git processes piled up.
+  let queuedAll = false
+  let queuedActive = false
+  const queuedRoots = new Set<string>()
+  let draining: Promise<void> | null = null
+
   /**
-   * Never rejects: it runs from the `git:changed` poll with no caller to catch
-   * it (App.vue, PopoutShell.vue). A repo git can't read is reported through
+   * Refresh git state. With no argument, everything: the active repo's branch and
+   * panel, and every root's decorations. With a `root` (a `git:changed` payload),
+   * only that root's decorations, plus the active repo's state when the root is
+   * the active repo or its refs moved. A ref move in another folder can still be
+   * the active worktree's commit, since a worktree's refs live in its parent repo.
+   *
+   * Never rejects: it runs from `git:changed` with no caller to catch it
+   * (App.vue, PopoutShell.vue). A repo git can't read is reported through
    * `repoFailure`; anything else is a transient blip that keeps last-known state.
+   * Resolves once the pass that includes this request has finished.
    */
-  async function refresh(): Promise<void> {
+  function refresh(change?: { root?: string; refs?: boolean }): Promise<void> {
+    if (!change?.root) {
+      queuedAll = true
+    } else {
+      queuedRoots.add(change.root)
+      if (change.refs || isActiveRoot(change.root)) queuedActive = true
+    }
+    draining ??= (async () => {
+      try {
+        // The main process emits one event per root in the same tick. Let the
+        // rest of the burst arrive so it shares this pass.
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        while (queuedAll || queuedRoots.size) {
+          const roots = queuedAll ? undefined : [...queuedRoots]
+          const active = queuedAll || queuedActive
+          queuedAll = false
+          queuedActive = false
+          queuedRoots.clear()
+          await runRefresh(roots, active)
+        }
+      } finally {
+        draining = null
+      }
+    })()
+    return draining
+  }
+
+  async function runRefresh(roots: string[] | undefined, active: boolean): Promise<void> {
     if (!appStore.currentProject) {
       branch.value = null
       isDirty.value = false
@@ -199,8 +249,16 @@ export const useGitStore = defineStore('git', () => {
       return
     }
 
+    if (!active) {
+      await refreshRootStatuses(roots)
+      return
+    }
+
     // Branch/dirty is the active (pinned) repo only; decoration covers every root.
-    const [statusResult] = await Promise.allSettled([window.api.gitStatus(), refreshRootStatuses()])
+    const [statusResult] = await Promise.allSettled([
+      window.api.gitStatus(),
+      refreshRootStatuses(roots)
+    ])
 
     // A rejected IPC call itself (not a git failure, which `git:status` returns)
     // is transient: keep last known state.
@@ -391,6 +449,12 @@ function buildRootStatus(entries: FileStatusEntry[]): RootStatus {
   // Longest-first so the prefix scan settles on the most specific match.
   ignoredDirs.sort((a, b) => b.length - a.length)
   return { files, dirs, ignoredDirs }
+}
+
+/** Path equality across separator style and a trailing slash. */
+function samePath(a: string, b: string): boolean {
+  const norm = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '')
+  return norm(a) === norm(b)
 }
 
 function toRelative(absolutePath: string, projectRoot: string): string {

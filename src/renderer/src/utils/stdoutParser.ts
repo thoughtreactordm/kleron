@@ -101,6 +101,17 @@ export function initStdoutParser(): void {
       return
     }
 
+    // An agent's own title and model/mode changes belong to the conversation,
+    // not the streaming bubble, so they land whether or not it is focused.
+    if (event.type === 'agent:title') {
+      if (event.title) void chatStore.applyAgentTitle(event.agentId, event.title)
+      return
+    }
+    if (event.type === 'agent:config') {
+      if (event.config) chatStore.ingestAgentConfig(event.agentId, event.config)
+      return
+    }
+
     // Skip event types with no chat-relevant content.
     if (NON_CHAT_EVENTS.has(event.type)) return
     if (!CHAT_ROUTED_EVENTS.has(event.type)) return

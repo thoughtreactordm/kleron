@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { reactive } from 'vue'
 import type { StreamEvent, BackgroundTask, SubagentStep } from '@shared/streamEvents'
+import { isDetachedTaskOwner } from '@shared/streamEvents'
 import { useChatStore } from './chat'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
@@ -13,6 +14,9 @@ const SUBAGENT_STEP_TRIM_SLACK = 100
 /** Persisted step history is capped tighter than the in-memory list — only the
  *  terminal write ever persists steps, so this just bounds the DB row size. */
 const MAX_PERSISTED_SUBAGENT_STEPS = 200
+
+/** Detached owners (no chat, never persisted) keep only their newest subagents. */
+const MAX_DETACHED_SUBAGENTS = 20
 
 /** A retained subagent task plus its accumulated step history. */
 interface SubagentEntry {
@@ -151,6 +155,9 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
         steps: []
       })
       entry = map.get(task.id)!
+      if (isDetachedTaskOwner(convId) && map.size > MAX_DETACHED_SUBAGENTS) {
+        map.delete(map.keys().next().value!)
+      }
     }
 
     if (event.type === 'agent:task-updated' && event.subagentStep) {
@@ -160,7 +167,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
       }
     }
 
-    if (!existing || terminal) {
+    if ((!existing || terminal) && !isDetachedTaskOwner(convId)) {
       persistSubagentRun(convId, task.id, entry.task, terminal ? entry.steps : [])
     }
   }
@@ -175,7 +182,10 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     }
     const task = event.backgroundTask
     if (!task) return
-    const convId = chatStore.convIdForTerminal(event.agentId)
+    // A panel's own jobs (Prose AI) belong to no chat: their owner stands in for one.
+    const convId =
+      chatStore.convIdForTerminal(event.agentId) ??
+      (isDetachedTaskOwner(event.agentId) ? event.agentId : null)
     if (!convId) return
     const m = tasksMap(convId)
 
@@ -235,6 +245,16 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     const m = subagentsByConversation.get(convId)
     if (!m) return []
     return [...m.values()].map((e) => e.task).sort((a, b) => a.startedAt - b.startedAt)
+  }
+
+  /** Subagents that belong to no chat (see `isDetachedTaskOwner`), oldest first. */
+  function detachedSubagents(): { owner: string; task: BackgroundTask }[] {
+    const out: { owner: string; task: BackgroundTask }[] = []
+    for (const [owner, map] of subagentsByConversation) {
+      if (!isDetachedTaskOwner(owner)) continue
+      for (const entry of map.values()) out.push({ owner, task: entry.task })
+    }
+    return out.sort((a, b) => a.task.startedAt - b.task.startedAt)
   }
 
   /** A single retained subagent task by id (e.g. a `kleron_delegate` jobId). */
@@ -391,6 +411,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     countFor,
     subagentsForCall,
     subagentsFor,
+    detachedSubagents,
     subagentTask,
     subagentSteps,
     subagentExpandSignal,
