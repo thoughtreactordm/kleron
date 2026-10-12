@@ -3,7 +3,7 @@ taskId: 01M4PXWHTJRGAKMHVNZXPJDQZG
 title: >-
   Preview panel parity with the Artifact view: visibility, bounds, overlays,
   pop-out
-status: todo
+status: in-review
 priority: high
 labels:
   - renderer
@@ -13,9 +13,9 @@ labels:
 workstream: WS18
 workstreamId: WS18-9
 effort: medium
-order: 49
+order: 152
 created: '2026-10-12T02:08:24.397Z'
-updated: '2026-10-12T02:08:24.397Z'
+updated: '2026-10-12T15:07:53.779Z'
 ---
 **Agent:** _tbd_ (effort: medium) · fix the glitching: the native preview view should sit exactly in its panel, and only when the panel is visible.
 

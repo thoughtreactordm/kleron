@@ -5,9 +5,10 @@
 // preview session, subscribes to Runtime and Network events, normalizes them
 // into the unified InsightEvent shape, and emits them over IPC to the renderer.
 //
-// Domain enabling is idempotent and lifecycle-bound — when the strip is
-// collapsed the renderer calls `disable`, CDP domains are turned off, and the
-// hot path pays nothing. Re-enabling on show is cheap.
+// Domain claims are idempotent and lifecycle-bound — when the strip is
+// collapsed the renderer calls `disable` and the bridge releases its claims.
+// The manager refcounts them, so a domain only turns off when no other
+// consumer (e.g. the agent readback) still needs it.
 //
 // Network events are merged by requestId at the bridge layer before the event
 // reaches the renderer. `requestWillBeSent` creates the event; later callbacks
@@ -19,9 +20,15 @@
 
 import type { BrowserWindow } from 'electron'
 import { getPreviewSessionManager } from './PreviewSessionManager'
-import { getPreviewReadback } from './previewReadback'
+import {
+  monotonicDurationMs,
+  networkWallTimeMs,
+  oneBasedLine,
+  runtimeTimestampMs
+} from './cdpNormalize'
 import {
   INSIGHTS_CHANNELS,
+  type InsightBatchItem,
   type InsightEvent,
   type InsightEventUpdate,
   type InsightSeverity,
@@ -43,6 +50,18 @@ const CONSOLE_ARGS_MAX_LENGTH = 2000
 
 /** Maximum length for a single console arg string. */
 const CONSOLE_ARG_MAX_LENGTH = 500
+
+/** Domain-claim owner name (see PreviewSessionManager.enableDomain). */
+const OWNER = 'insights'
+
+/** Domains the strip needs: console/exceptions and network. */
+const DOMAINS = ['Runtime', 'Network'] as const
+
+/**
+ * How long events coalesce before one batched IPC send. Short enough that the
+ * strip still reads as live, long enough to fold a burst into one message.
+ */
+const INSIGHTS_FLUSH_WINDOW_MS = 50
 
 // -----------------------------------------------------------------------------
 // CDP event type shapes (narrow — only fields we read)
@@ -75,8 +94,13 @@ interface CdpExceptionThrown {
 interface CdpRequestWillBeSent {
   requestId: string
   request: { url: string; method: string }
+  /** MonotonicTime, seconds — durations only. */
   timestamp: number
+  /** Epoch seconds — the request's absolute start. */
+  wallTime?: number
   type?: string
+  /** Present when this request is a redirect hop of an earlier one with the same id. */
+  redirectResponse?: { url: string; status: number; mimeType?: string }
 }
 
 interface CdpResponseReceived {
@@ -117,9 +141,12 @@ interface SessionBridgeState {
   unsubscribeCdp: (() => void) | null
   /** Monotonic counter for event ids within this session. */
   eventCounter: number
-  /** In-flight network events keyed by CDP requestId, for lifecycle merging. */
-  pendingNetwork: Map<string, { eventId: string; startTimestamp: number }>
-  /** Whether CDP domains are currently enabled. */
+  /**
+   * In-flight network events keyed by CDP requestId, for lifecycle merging.
+   * `startMonotonic` is the request's MonotonicTime (seconds), for durations.
+   */
+  pendingNetwork: Map<string, { eventId: string; startMonotonic: number }>
+  /** Whether the strip wants this session's events (domains claimed). */
   enabled: boolean
 }
 
@@ -139,6 +166,8 @@ interface SessionBridgeState {
 export class InsightsBridge {
   private sessions = new Map<string, SessionBridgeState>()
   private getMainWindow: () => BrowserWindow | null
+  private pending: InsightBatchItem[] = []
+  private flushTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(getMainWindow: () => BrowserWindow | null) {
     this.getMainWindow = getMainWindow
@@ -149,24 +178,20 @@ export class InsightsBridge {
   // ---------------------------------------------------------------------------
 
   /**
-   * Enable CDP domains (Runtime, Network) for a session and start listening
-   * for events. Idempotent — calling enable on an already-enabled session is
-   * a no-op.
+   * Claim the Runtime and Network domains for a session and start listening.
+   * Idempotent. The subscription and claims live on the session, so they keep
+   * working across reloads and remounts; if the debugger isn't attached yet,
+   * the domains are enabled on attach, before the first page load.
    */
   async enable(sessionId: string): Promise<void> {
     let state = this.sessions.get(sessionId)
     if (state?.enabled) return
 
     const manager = getPreviewSessionManager()
-    const session = manager.get(sessionId)
-    if (!session) {
+    if (!manager.get(sessionId)) {
       throw new Error(`[InsightsBridge] no session id="${sessionId}"`)
     }
-    if (!session.debuggerAttached) {
-      throw new Error(`[InsightsBridge] session id="${sessionId}" debugger not attached`)
-    }
 
-    // Initialize state if this is the first enable for this session
     if (!state) {
       state = {
         sessionId,
@@ -177,73 +202,46 @@ export class InsightsBridge {
       }
       this.sessions.set(sessionId, state)
     }
-
-    // Enable CDP domains — idempotent per protocol spec
-    try {
-      await manager.sendCommand(sessionId, 'Runtime.enable')
-    } catch (e) {
-      console.warn('[InsightsBridge] Runtime.enable failed:', e)
-    }
-    try {
-      await manager.sendCommand(sessionId, 'Network.enable')
-    } catch (e) {
-      console.warn('[InsightsBridge] Network.enable failed:', e)
-    }
-
-    // Subscribe to CDP events
+    state.enabled = true
     state.unsubscribeCdp = manager.onCdpEvent(sessionId, (method, params) => {
       this.handleCdpEvent(sessionId, method, params)
     })
 
-    state.enabled = true
+    await Promise.all(
+      DOMAINS.map((domain) =>
+        manager.enableDomain(sessionId, domain, OWNER).catch((e) => {
+          console.warn(`[InsightsBridge] ${domain}.enable failed:`, e)
+        })
+      )
+    )
   }
 
   /**
-   * Disable CDP domains and stop listening. Idempotent.
+   * Stop listening and release this bridge's domain claims. Idempotent. The
+   * manager only disables a domain once no other consumer holds it, so the
+   * agent's readback keeps capturing after the panel closes.
    */
   async disable(sessionId: string): Promise<void> {
     const state = this.sessions.get(sessionId)
     if (!state?.enabled) return
-
-    // Unsubscribe from CDP events first
-    if (state.unsubscribeCdp) {
-      state.unsubscribeCdp()
-      state.unsubscribeCdp = null
-    }
-
-    // Disable CDP domains — best-effort, session may already be gone. But defer
-    // to the preview-readback collector when it's live: it owns Runtime/Network
-    // for the agent's console/network buffer, and turning them off here (on
-    // panel collapse) would blind a capture that's still running. Its own
-    // detach handles the domains when the session ends.
-    const manager = getPreviewSessionManager()
-    if (!getPreviewReadback().isCollecting(sessionId)) {
-      try {
-        await manager.sendCommand(sessionId, 'Runtime.disable')
-      } catch {
-        // Session may have been destroyed — safe to swallow
-      }
-      try {
-        await manager.sendCommand(sessionId, 'Network.disable')
-      } catch {
-        // Session may have been destroyed — safe to swallow
-      }
-    }
-
     state.enabled = false
+
+    state.unsubscribeCdp?.()
+    state.unsubscribeCdp = null
+    state.pendingNetwork.clear()
+
+    const manager = getPreviewSessionManager()
+    await Promise.all(DOMAINS.map((domain) => manager.disableDomain(sessionId, domain, OWNER)))
   }
 
   /**
-   * Tear down all state for a session. Called when the preview session ends.
+   * Drop per-document state when the session's view is torn down (stop,
+   * crash, fail, sleep — every path goes through disposeView). Requests still
+   * in flight will never finish. The subscription and claims are kept, so a
+   * restarted session keeps feeding an open strip.
    */
-  destroy(sessionId: string): void {
-    const state = this.sessions.get(sessionId)
-    if (!state) return
-
-    if (state.unsubscribeCdp) {
-      state.unsubscribeCdp()
-    }
-    this.sessions.delete(sessionId)
+  dropViewState(sessionId: string): void {
+    this.sessions.get(sessionId)?.pendingNetwork.clear()
   }
 
   /**
@@ -295,11 +293,11 @@ export class InsightsBridge {
       args: truncateArgs(args),
       stackTrace: params.stackTrace ? normalizeStackTrace(params.stackTrace) : undefined,
       sourceUrl: params.stackTrace?.callFrames[0]?.url,
-      lineNumber: params.stackTrace?.callFrames[0]?.lineNumber
+      lineNumber: oneBasedLine(params.stackTrace?.callFrames[0]?.lineNumber)
     }
 
     this.emit(sessionId, {
-      timestamp: cdpTimestampToMs(params.timestamp),
+      timestamp: runtimeTimestampMs(params.timestamp),
       category: 'console',
       severity: consoleLevelToSeverity(level),
       summary,
@@ -323,12 +321,12 @@ export class InsightsBridge {
       errorType,
       stackTrace: ex.stackTrace ? normalizeStackTrace(ex.stackTrace) : undefined,
       sourceUrl: ex.url,
-      lineNumber: ex.lineNumber,
+      lineNumber: oneBasedLine(ex.lineNumber),
       columnNumber: ex.columnNumber
     }
 
     this.emit(sessionId, {
-      timestamp: cdpTimestampToMs(params.timestamp),
+      timestamp: runtimeTimestampMs(params.timestamp),
       category: 'error',
       severity: 'error',
       summary,
@@ -344,12 +342,34 @@ export class InsightsBridge {
     const state = this.sessions.get(sessionId)
     if (!state) return
 
+    // A redirect reuses the requestId: close the previous hop with the
+    // redirect status rather than orphaning it as a row that never finishes.
+    const previous = params.redirectResponse
+      ? state.pendingNetwork.get(params.requestId)
+      : undefined
+    if (previous && params.redirectResponse) {
+      const { status, url, mimeType } = params.redirectResponse
+      this.emitUpdate(sessionId, {
+        id: previous.eventId,
+        patch: {
+          severity: status >= 400 ? 'error' : 'info',
+          summary: `${status} ${truncate(url, SUMMARY_MAX_LENGTH - 4)}`,
+          detail: {
+            status,
+            mimeType,
+            durationMs: monotonicDurationMs(previous.startMonotonic, params.timestamp)
+          }
+        }
+      })
+    }
+
     const eventId = this.nextEventId(state)
-    const timestamp = cdpTimestampToMs(params.timestamp)
+    // Wall clock, so network rows sort against console rows (Runtime epoch ms).
+    const timestamp = networkWallTimeMs(params.wallTime, Date.now())
 
     state.pendingNetwork.set(params.requestId, {
       eventId,
-      startTimestamp: timestamp
+      startMonotonic: params.timestamp
     })
 
     const detail: NetworkDetail = {
@@ -402,7 +422,7 @@ export class InsightsBridge {
     const pending = state.pendingNetwork.get(params.requestId)
     if (!pending) return
 
-    const durationMs = cdpTimestampToMs(params.timestamp) - pending.startTimestamp
+    const durationMs = monotonicDurationMs(pending.startMonotonic, params.timestamp)
 
     this.emitUpdate(sessionId, {
       id: pending.eventId,
@@ -424,7 +444,7 @@ export class InsightsBridge {
     const pending = state.pendingNetwork.get(params.requestId)
     if (!pending) return
 
-    const durationMs = cdpTimestampToMs(params.timestamp) - pending.startTimestamp
+    const durationMs = monotonicDurationMs(pending.startMonotonic, params.timestamp)
 
     this.emitUpdate(sessionId, {
       id: pending.eventId,
@@ -461,15 +481,31 @@ export class InsightsBridge {
   }
 
   private emitRaw(_sessionId: string, event: InsightEvent): void {
-    const window = this.getMainWindow()
-    if (!window || window.isDestroyed()) return
-    window.webContents.send(INSIGHTS_CHANNELS.EVENT, event)
+    this.enqueue({ kind: 'event', event })
   }
 
   private emitUpdate(_sessionId: string, update: InsightEventUpdate): void {
+    this.enqueue({ kind: 'update', update })
+  }
+
+  // A chatty page logs or fetches far faster than the strip can usefully
+  // repaint, and each network request alone produces up to three messages.
+  // Coalesce everything over a short window into one IPC send. Items carry
+  // their own sessionId, so one bridge-wide FIFO keeps ordering across
+  // sessions and keeps each update behind the event it patches.
+  private enqueue(item: InsightBatchItem): void {
+    this.pending.push(item)
+    if (this.flushTimer) return
+    this.flushTimer = setTimeout(() => this.flush(), INSIGHTS_FLUSH_WINDOW_MS)
+  }
+
+  private flush(): void {
+    this.flushTimer = null
+    const batch = this.pending
+    this.pending = []
     const window = this.getMainWindow()
     if (!window || window.isDestroyed()) return
-    window.webContents.send(INSIGHTS_CHANNELS.EVENT_UPDATE, update)
+    window.webContents.send(INSIGHTS_CHANNELS.BATCH, batch)
   }
 
   // ---------------------------------------------------------------------------
@@ -555,13 +591,6 @@ function consoleLevelToSeverity(level: ConsoleDetail['level']): InsightSeverity 
   }
 }
 
-/**
- * CDP timestamps are seconds since epoch (floating point). Convert to ms.
- */
-function cdpTimestampToMs(cdpTimestamp: number): number {
-  return Math.round(cdpTimestamp * 1000)
-}
-
 function normalizeStackTrace(raw: CdpRawStackTrace): CdpStackTrace {
   return {
     callFrames: raw.callFrames.map((f) => ({
@@ -588,6 +617,10 @@ export function getInsightsBridge(): InsightsBridge {
 
 export function initInsightsBridge(getMainWindow: () => BrowserWindow | null): InsightsBridge {
   if (instance) return instance
-  instance = new InsightsBridge(getMainWindow)
-  return instance
+  const bridge = new InsightsBridge(getMainWindow)
+  instance = bridge
+  getPreviewSessionManager().on('session:view-disposed', (e: { sessionId: string }) =>
+    bridge.dropViewState(e.sessionId)
+  )
+  return bridge
 }

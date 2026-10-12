@@ -19,9 +19,14 @@ import {
   previewSnapshot,
   previewConsole,
   previewNetwork,
+  previewWaitFor,
+  previewViewport,
   previewEvaluate,
   previewClick,
-  previewType
+  previewType,
+  previewPress,
+  previewHover,
+  previewScroll
 } from './preview'
 import {
   kanbanGetBoard,
@@ -81,9 +86,14 @@ export const KLERON_TOOLS: KleronTool[] = [
   previewSnapshot,
   previewConsole,
   previewNetwork,
+  previewWaitFor,
+  previewViewport,
   previewEvaluate,
   previewClick,
   previewType,
+  previewPress,
+  previewHover,
+  previewScroll,
   kanbanGetBoard,
   kanbanListCards,
   kanbanGetCard,

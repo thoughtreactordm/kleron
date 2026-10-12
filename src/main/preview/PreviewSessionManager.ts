@@ -5,29 +5,10 @@
 // Per WS-A spec (resolved OQ#1, 2026-04-09) all Preview Mode main-process
 // code lives under src/main/preview/.
 //
-// This file lands two bundled kanban cards together:
-//
-//   1. "Scaffold PreviewSessionManager skeleton + shared types"
-//      - Implements the full interface from WS-A §Architecture as a typed
-//        skeleton so downstream cards (WS-C, WS-D, WS-F) can import against
-//        stable shapes without stubbing.
-//
-//   2. "Implement per-worktree dev-server PTY spawn + URL detection"
-//      - Wires create() + start() + stop() against the existing PTY service
-//        and the previewUrlDetector. start(sessionId) transitions
-//        idle → starting → ready, populating session.url on first localhost
-//        match. Surfaces a `session:failed` event with reason
-//        `url-not-detected` when the watchdog expires, instead of spinning
-//        forever.
-//
-// Methods that belong to OTHER workstream cards are present here as stubs
-// so the interface compiles end-to-end and downstream PRs can land.
-//
-// **The spike at src/main/spike/previewSpike.ts is left in place for now.**
-// Its replacement is gated on the "Mount WebContentsView + wire CDP" and
-// "Wire cleanup ordering" cards landing — both of which depend on this
-// skeleton being in main first. Once those merge, the spike + its IPC
-// handlers in src/main/index.ts can be deleted.
+// Owns create / start / stop / sleep / wake, the per-session WebContentsView
+// and its CDP attach. Each dev-server start() is a run (devServerRun.ts): a
+// PTY, a URL detector and a watchdog whose callbacks are ignored once a newer
+// run or a stop has superseded them (WS18-8 D8).
 //
 // Reference: WS-A — Preview Session Layer §Architecture, §Lifecycle invariants.
 // =============================================================================
@@ -35,14 +16,26 @@
 import path from 'node:path'
 import { EventEmitter } from 'events'
 import { randomUUID } from 'crypto'
-import pty from 'node-pty'
+import pty, { type IPty } from 'node-pty'
 import { BrowserWindow, WebContentsView } from 'electron'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { currentWindowChrome } from '../window/windowTheme'
 import { getShellSpawnConfig } from '../services/shells'
-import { createPreviewUrlDetector } from './previewUrlDetector'
+import { DevServerRun } from './devServerRun'
 import { detectSupport as detectSupportFn } from './previewSupportDetection'
-import { clampPreviewZoom, stepPreviewZoom } from '@shared/preview/preview'
+import { CdpDomainRefs } from './cdpDomains'
+import {
+  settleOn,
+  settleProbeExpression,
+  type SettleEvent,
+  type SettleOutcome,
+  type SettleSource
+} from './previewSettle'
+import {
+  clampPreviewZoom,
+  normalizeManualPreviewUrl,
+  stepPreviewZoom
+} from '@shared/preview/preview'
 import type {
   PreviewSession,
   ProjectSupport,
@@ -76,29 +69,74 @@ function zoomKeyFromCode(code: string): 'in' | 'out' | 'reset' | null {
 const URL_DETECTION_TIMEOUT_MS = 30_000
 /** Bounded wait for an agent-driven navigate/reload to finish loading (WS18-2). */
 const PREVIEW_NAV_TIMEOUT_MS = 15_000
+/** Renderer crashes inside the window that mark the session crashed (C8). */
+const RENDER_CRASH_LIMIT = 3
+const RENDER_CRASH_WINDOW_MS = 30_000
+/** Chromium's net::ERR_CONNECTION_REFUSED: nothing is listening at the address. */
+const ERR_CONNECTION_REFUSED = -102
+/** Cap on each CDP domain enable while arming a debugger; the mount must not hang on one. */
+const ARM_ENABLE_TIMEOUT_MS = 3_000
+
+/** Chromium's net::ERR_ABORTED: the load was replaced by another navigation. */
+const ERR_ABORTED = -3
+
+/** True when `loadURL` rejected because another navigation replaced it. */
+function isAbortedLoad(err: unknown): boolean {
+  const e = err as { errno?: number; code?: string; message?: string }
+  return e?.errno === ERR_ABORTED || e?.code === 'ERR_ABORTED'
+}
 
 /**
- * Maximum time (ms) to wait for `debugger.detach()` + `removeChildView()` +
- * `webContents.close()` to complete before force-closing the webContents.
- *
- * In practice, all three calls are synchronous and complete in <1ms. This
- * timeout exists as a **production safety net** for the case where a wedged
- * CDP session blocks `debugger.detach()` and prevents the main process from
- * releasing the renderer, causing Electron to hang on quit. The timeout fires
- * on the next event-loop turn after the synchronous path completes (or after
- * 500ms if the path somehow blocks the event loop), ensuring the webContents
- * is always closed within a bounded window.
- *
- * **This will look like dead code in review.** That is intentional — the
- * failure mode it guards against (hung CDP session during app shutdown) is
- * rare, non-deterministic, and catastrophic when it hits. Do not remove.
+ * After an aborted first load, wait for the navigation that replaced it.
+ * Resolves when it finishes, or after `timeoutMs` (a slow page is still a
+ * page). Rejects, in `loadURL`'s wording, if it fails on the main frame.
  */
-const FORCE_DETACH_TIMEOUT_MS = 500
+function waitForReplacementLoad(
+  wc: WebContentsView['webContents'],
+  timeoutMs: number
+): Promise<void> {
+  if (!wc.isLoading()) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const done = (err?: Error): void => {
+      clearTimeout(timer)
+      wc.off('did-finish-load', onFinish)
+      wc.off('did-fail-load', onFail)
+      if (err) reject(err)
+      else resolve()
+    }
+    const onFinish = (): void => done()
+    const onFail = (
+      _event: unknown,
+      errorCode: number,
+      errorDescription: string,
+      validatedURL: string,
+      isMainFrame: boolean
+    ): void => {
+      // Yet another replacement (a second reload) keeps us waiting.
+      if (!isMainFrame || errorCode === ERR_ABORTED) return
+      done(
+        new Error(`loadURL failed: ${errorDescription} (${errorCode}) loading '${validatedURL}'`)
+      )
+    }
+    const timer = setTimeout(() => done(), timeoutMs)
+    wc.on('did-finish-load', onFinish)
+    wc.on('did-fail-load', onFail)
+  })
+}
+
+/** Reject with `${what} timed out` if `promise` hasn't settled within `ms`. */
+function boundedWait<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms)
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
 
 /**
  * Interval between automatic `Page.captureScreenshot` calls while a session is
  * in the `ready` state. The most-recent screenshot is retained as
- * `lastScreenshotDataUri` so that the BUILD crashed state can render the last
+ * `retainedScreenshotDataUri` so that the BUILD crashed state can render the last
  * known good view of the user's app after the dev server dies. Tuned
  * conservatively — the CDP screenshot round-trip is ~50ms and we don't need
  * high fidelity here; this is a retention buffer, not a live feed.
@@ -110,6 +148,7 @@ const DEFAULT_PROJECT_SUPPORT: ProjectSupport = {
   mode: 'preview-only',
   framework: 'unknown',
   bundler: 'unknown',
+  previewable: 'unknown',
   reason: 'No support detection performed (skeleton default)',
   devCommand: null,
   capabilities: {
@@ -125,8 +164,15 @@ const DEFAULT_PROJECT_SUPPORT: ProjectSupport = {
 
 interface InternalPreviewSessionRecord {
   session: PreviewSession
-  /** Cleanup hook installed in start() — clears the URL detection watchdog and detaches PTY listeners. */
-  cleanupRunning: (() => void) | null
+  /**
+   * Bumped by every dev-server start(). Callbacks from an earlier run (PTY
+   * exit, URL detection, mount) compare against it and do nothing (D8).
+   */
+  runId: number
+  /** The current dev-server run (PTY + detector + watchdog), or null. */
+  run: DevServerRun<IPty> | null
+  /** Recent `render-process-gone` times, for the reload cap (C8). */
+  renderCrashes: number[]
   /**
    * The WebContentsView hosting the user's dev server. Lazily created the
    * first time the session reaches `ready` (URL detected). Null until then,
@@ -148,6 +194,12 @@ interface InternalPreviewSessionRecord {
    */
   screenshotInterval: NodeJS.Timeout | null
   /**
+   * Last known good frame (JPEG data URI) from the retention loop, kept across
+   * crashes. Main-only: it never rides `session:changed`, which would clone
+   * and ship the whole JPEG to the renderer on every capture.
+   */
+  retainedScreenshotDataUri: string | null
+  /**
    * Guard against concurrent stop() calls. When true, a stop() is already
    * in-flight for this record — re-entrant calls return immediately. This
    * prevents double-teardown when both `mainWindow.on('close')` and
@@ -167,6 +219,60 @@ interface InternalPreviewSessionRecord {
    * view always remounts on the same partition.
    */
   partition: string | null
+  /**
+   * CDP event subscribers (onCdpEvent). Held on the record, not the view, so
+   * they survive debugger re-attaches and view remounts (WS18-10 D10).
+   */
+  cdpListeners: Set<(method: string, params: unknown) => void>
+  /** Which consumer owns which CDP domain; re-enabled on every attach. */
+  domainRefs: CdpDomainRefs
+  /** Bumped on every debugger attach, including re-attaches. */
+  debuggerEpoch: number
+  /**
+   * Domain enables started by consumers while an attach is being armed; null
+   * outside an arm. The mount awaits them so first-document events are
+   * captured before `loadURL`.
+   */
+  pendingEnables: Promise<unknown>[] | null
+  /** Why the session last failed (failSession), for the agent tools' errors. Cleared on start. */
+  lastFailure: PreviewFailure | null
+  /** Agent viewport emulation (kleron_preview_viewport); re-applied on every attach. */
+  viewportOverride: PreviewViewportOverride | null
+}
+
+/** `Emulation.setDeviceMetricsOverride` params an agent set (WS18-13). */
+export interface PreviewViewportOverride {
+  width: number
+  height: number
+  deviceScaleFactor: number
+  mobile: boolean
+}
+
+/** What navigate / reload report back to the agent tools. */
+export interface PreviewLoadResult {
+  url: string
+  ready: boolean
+  errored: boolean
+  /** What ended the wait: a load, DOM quiet plus paint, a failed load, or the timeout. */
+  settledBy: SettleOutcome['settledBy']
+  title: string
+}
+
+/** Options for the shared settle behind navigate / reload / settle (WS18-13). */
+export interface PreviewSettleOptions {
+  timeoutMs?: number
+  /** DOM-quiet window; see previewSettle. */
+  quietMs?: number
+  /** True while the page has requests in flight (readback's networkBusy). */
+  busy?: () => boolean
+}
+
+/** Payload of `session:debugger-attached`. */
+export interface DebuggerAttachedEvent {
+  sessionId: string
+  epoch: number
+  /** True for the first attach of a newly mounted view (a fresh page context). */
+  freshView: boolean
 }
 
 /**
@@ -175,7 +281,13 @@ interface InternalPreviewSessionRecord {
  *
  * The class extends EventEmitter so consumers can subscribe to lifecycle
  * events (`session:changed`, `session:url-detected`, `session:failed`,
- * `session:crashed`) per the WS-A spec.
+ * `session:crashed`) per the WS-A spec, plus the CDP lifecycle added by
+ * WS18-10: `session:debugger-attached` (DebuggerAttachedEvent, emitted before
+ * the first `loadURL` and on every re-attach), `session:navigated`
+ * ({ sessionId, url } on each main-frame navigation) and
+ * `session:view-disposed` ({ sessionId } when the view is torn down). WS18-7
+ * adds `session:surface` ({ sessionId } when the renderer reports new bounds or
+ * visibility), which the agent waits key off.
  */
 export class PreviewSessionManager extends EventEmitter {
   private records = new Map<string, InternalPreviewSessionRecord>()
@@ -217,11 +329,14 @@ export class PreviewSessionManager extends EventEmitter {
    *
    * `kind` defaults to `dev-server`. For `kind: 'static'` (WS14-4) there is no
    * worktree, projectRoot, or dev command — the session mounts `staticUrl`
-   * directly and worktreeId/projectRoot are left null.
+   * directly and worktreeId/projectRoot are left null. A `dev-server` session
+   * given a `staticUrl` is a manual-URL session (WS18-12 G1): it keeps its
+   * projectRoot but mounts that URL instead of running a command.
    */
   create(opts: CreatePreviewSessionOptions): PreviewSession {
     const now = Date.now()
     const kind = opts.kind ?? 'dev-server'
+    if (kind === 'dev-server' && opts.projectRoot) this.pruneStopped(opts.projectRoot)
     const session: PreviewSession = {
       id: randomUUID(),
       kind,
@@ -234,36 +349,57 @@ export class PreviewSessionManager extends EventEmitter {
       status: 'idle',
       devServerPtyId: null,
       url: null,
-      staticUrl: kind === 'static' ? (opts.staticUrl ?? null) : null,
+      staticUrl: opts.staticUrl ?? null,
       debuggerAttached: false,
       zoomFactor: clampPreviewZoom(opts.zoomFactor ?? 1),
-      lastScreenshotDataUri: null,
       lastErrorLog: null,
       lastActiveAt: now,
       createdAt: now
     }
     this.records.set(session.id, {
       session,
-      cleanupRunning: null,
+      runId: 0,
+      run: null,
+      renderCrashes: [],
       view: null,
       lastBounds: null,
       lastVisible: true,
       screenshotInterval: null,
+      retainedScreenshotDataUri: null,
       stopping: false,
       customCwd: opts.cwd ?? null,
       customEnv: opts.env ?? null,
-      partition: kind === 'static' ? (opts.partition ?? null) : null
+      partition: kind === 'static' ? (opts.partition ?? null) : null,
+      cdpListeners: new Set(),
+      domainRefs: new CdpDomainRefs(),
+      debuggerEpoch: 0,
+      pendingEnables: null,
+      lastFailure: null,
+      viewportOverride: null
     })
     this.emitChanged(session)
     return session
   }
 
   /**
-   * Spawn the worktree's dev server through the existing PTY service, attach
-   * the URL detector, transition idle → starting → ready on first localhost
-   * match. If no URL appears within URL_DETECTION_TIMEOUT_MS, emit
-   * `session:failed` with reason `url-not-detected` and leave the session in
-   * `starting` so the renderer can offer a "paste URL manually" UX hook.
+   * Drop a root's `stopped` dev-server records (C7). They are fully torn down,
+   * and left in place they pile up: every config switch stops one session and
+   * creates another.
+   */
+  private pruneStopped(projectRoot: string): void {
+    for (const [id, record] of this.records) {
+      const { session } = record
+      if (session.kind !== 'dev-server' || session.projectRoot !== projectRoot) continue
+      if (session.status === 'stopped' && !record.stopping) this.records.delete(id)
+    }
+  }
+
+  /**
+   * Spawn the worktree's dev server through the existing PTY service as a new
+   * run (D8), attach the URL detector, transition idle → starting → ready on
+   * first localhost match. If no URL appears within URL_DETECTION_TIMEOUT_MS,
+   * the run's dev server is killed and the session fails with
+   * `url-not-detected`.
    *
    * Returns the up-to-date session snapshot at the moment start() returns
    * (typically still `starting` — the transition to `ready` happens
@@ -281,10 +417,10 @@ export class PreviewSessionManager extends EventEmitter {
       return session
     }
 
-    // Static sessions (WS14-4) have no dev server: skip PTY spawn, custom-cwd
-    // resolution, and URL detection entirely. Mount the view directly at the
-    // pre-known URL.
-    if (session.kind === 'static') {
+    // Static and manual-URL sessions have no dev server: skip PTY spawn,
+    // custom-cwd resolution, and URL detection entirely. Mount the view
+    // directly at the pre-known URL.
+    if (session.kind === 'static' || session.staticUrl) {
       return this.startStatic(record)
     }
 
@@ -293,7 +429,8 @@ export class PreviewSessionManager extends EventEmitter {
       this.failSession(record, {
         reason: 'no-dev-command',
         message:
-          'No dev command resolved for this project. Configure preview.devCommand or rely on supported-project detection (not yet implemented).'
+          'No preview command is set for this folder. Add one in Settings → Preview, or enter ' +
+          'the URL of a server that is already running.'
       })
       return session
     }
@@ -313,6 +450,7 @@ export class PreviewSessionManager extends EventEmitter {
     session.url = null
     session.lastErrorLog = null
     session.lastActiveAt = Date.now()
+    record.lastFailure = null
     this.emitChanged(session)
 
     // Spawn through node-pty using the same shell + args shape as the
@@ -343,121 +481,121 @@ export class PreviewSessionManager extends EventEmitter {
       return session
     }
 
-    const ptyId = `preview:${session.id}`
-    ptyRegistry.set(ptyId, term)
-    session.devServerPtyId = ptyId
-
-    const detector = createPreviewUrlDetector({
-      onUrl: (url) => {
-        if (session.status !== 'starting') return
-        session.url = url
-        session.lastActiveAt = Date.now()
-        this.emit('session:url-detected', { session, url })
-        // Mount the WebContentsView and attach the CDP debugger before
-        // flipping the session into `ready`. mountSessionView is async; if it
-        // throws (no parent window, loadURL failure, debugger.attach failure)
-        // the session is failed instead of being marked ready, so downstream
-        // consumers never see a `ready` session whose view doesn't exist.
-        this.mountSessionView(record, url).then(
-          async () => {
-            if (session.status === 'starting') {
-              session.status = 'ready'
-              session.lastActiveAt = Date.now()
-              this.emitChanged(session)
-              // Kick off the retention screenshot loop so that if the dev
-              // server later dies we have a recent frame to render in the
-              // crashed state. Fires immediately + every interval while ready.
-              this.startScreenshotCapture(record)
-              // Enforce the concurrent-session cap: if this new session pushes
-              // us over the limit, sleep the least-recently-active session.
-              await this.enforceSessionCap(session.id).catch(() => {})
-            }
-          },
-          (err: Error) => {
-            this.failSession(record, {
-              reason: 'mount-error',
-              message: `Failed to mount preview view: ${err.message}`,
-              ptyTail: detector.getLogTail()
-            })
-          }
-        )
-      }
-    })
-
-    const dataDisposable = term.onData((chunk: string) => {
-      detector.feed(chunk)
-    })
-
-    const exitDisposable = term.onExit(({ exitCode }) => {
-      // If the dev server exited before URL detection, that's a crash on the
-      // starting path. If it exited after we already reached `ready`, classify
-      // as `crashed` (the user's dev server died — show the crashed-state UX
-      // when that card lands).
-      if (session.status === 'starting') {
-        session.lastErrorLog = detector.getLogTail()
+    const runId = ++record.runId
+    const run = new DevServerRun<IPty>({
+      runId,
+      ptyId: `preview:${session.id}`,
+      term,
+      registry: ptyRegistry,
+      isCurrent: () => record.runId === runId && record.run === run,
+      urlTimeoutMs: URL_DETECTION_TIMEOUT_MS,
+      onUrl: (url) => this.onRunUrl(record, run, url),
+      onExit: (exitCode) => this.onRunExit(record, run, exitCode),
+      onUrlTimeout: () =>
         this.failSession(record, {
-          reason: 'dev-server-exited',
-          message: `Dev server exited (code ${exitCode}) before a localhost URL was detected.`,
-          ptyTail: detector.getLogTail()
-        })
-      } else if (session.status === 'ready' || session.status === 'sleeping') {
-        // Dev server died out from under us. Stop the screenshot loop BEFORE
-        // disposing the view so we don't race a capture against a destroyed
-        // webContents; the last frame written is retained on the session and
-        // rendered by BuildCrashedState in the renderer.
-        this.stopScreenshotCapture(record)
-        session.lastErrorLog = detector.getLogTail()
-        // Tear down the WebContentsView + CDP debugger per the lifecycle
-        // invariants — holding a detached-renderer CDP session across a crash
-        // is exactly the "hangs on quit" failure mode WS-A §Lifecycle
-        // invariants warns about. disposeView is idempotent and guarded.
-        this.disposeView(record)
-        session.status = 'crashed'
-        session.lastActiveAt = Date.now()
-        this.emit('session:crashed', {
-          session,
-          reason: `Dev server exited unexpectedly (code ${exitCode})`
-        })
-        this.emitChanged(session)
-      }
-      // Cleanup
-      ptyRegistry.delete(ptyId)
-      detector.dispose()
-      dataDisposable.dispose()
-      exitDisposable.dispose()
-      record.cleanupRunning = null
+          reason: 'url-not-detected',
+          message:
+            `No localhost URL appeared in the dev-server output within ${URL_DETECTION_TIMEOUT_MS / 1000} s, ` +
+            'so the dev server was stopped. It may bind to a non-localhost address, print a tunnel URL, ' +
+            'or log in a format Kleron does not recognise. Check the output below, change the ' +
+            'preview command in Settings → Preview, or start the server yourself and enter its URL.',
+          ptyTail: run.logTail()
+        }),
+      onPortInUse: (port) => this.failSession(record, portInUseFailure(port, run.logTail()))
     })
-
-    // URL-detection watchdog. If no URL appears in time, surface the
-    // "paste URL manually" fallback path. The PTY itself stays alive — the
-    // user may choose to manually point at it once they figure out the URL.
-    const watchdog = setTimeout(() => {
-      if (session.status !== 'starting' || detector.hasMatched()) return
-      this.failSession(record, {
-        reason: 'url-not-detected',
-        message:
-          `No localhost URL detected from dev-server output within ${URL_DETECTION_TIMEOUT_MS}ms. ` +
-          `The dev server may be using a non-localhost bind, a tunnel URL, or a framework with non-standard logging. ` +
-          `Use the manual URL entry path to point this session at the running server.`,
-        ptyTail: detector.getLogTail()
-      })
-    }, URL_DETECTION_TIMEOUT_MS)
-
-    record.cleanupRunning = (): void => {
-      clearTimeout(watchdog)
-      dataDisposable.dispose()
-      exitDisposable.dispose()
-      detector.dispose()
-    }
+    record.run = run
+    session.devServerPtyId = run.ptyId
 
     return session
   }
 
   /**
-   * Start a `kind: 'static'` session (WS14-4). No PTY, no dev command, no URL
-   * detection — the load target is already known (`session.staticUrl`). We flip
-   * idle → starting, mount the WebContentsView (on the session's partition, if
-   * any) directly at that URL, attach the CDP debugger, and settle on `ready`.
+   * The current run printed its URL: mount the view and attach the debugger
+   * before flipping to `ready`, so consumers never see a `ready` session whose
+   * view doesn't exist. Every continuation re-checks the run, because a stop
+   * or restart can land while the mount is in flight.
+   */
+  private onRunUrl(
+    record: InternalPreviewSessionRecord,
+    run: DevServerRun<IPty>,
+    url: string
+  ): void {
+    const { session } = record
+    if (session.status !== 'starting') return
+    session.url = url
+    session.lastActiveAt = Date.now()
+    this.emit('session:url-detected', { session, url })
+    this.mountSessionView(record, url).then(
+      async () => {
+        if (!run.live() || session.status !== 'starting') return
+        session.status = 'ready'
+        session.lastActiveAt = Date.now()
+        this.emitChanged(session)
+        // Retention frames for the crashed state; fires now and on interval.
+        this.startScreenshotCapture(record)
+        // If this session pushes us over the cap, sleep the least recent one.
+        await this.enforceSessionCap(session.id).catch(() => {})
+      },
+      (err: Error) => {
+        // A stop or restart during the mount rejects loadURL; that is not a
+        // crash of the current run (C5).
+        if (!run.live() || session.status !== 'starting') return
+        this.failSession(record, {
+          reason: 'mount-error',
+          message: `Failed to mount preview view: ${err.message}`,
+          ptyTail: run.logTail()
+        })
+      }
+    )
+  }
+
+  /** The current run's dev server exited on its own (the run is already released). */
+  private onRunExit(
+    record: InternalPreviewSessionRecord,
+    run: DevServerRun<IPty>,
+    exitCode: number
+  ): void {
+    const { session } = record
+    record.run = null
+    session.devServerPtyId = null
+    if (session.status === 'starting') {
+      session.lastErrorLog = run.logTail()
+      // A server that dies on a taken port usually exits before the
+      // detector's settle window reports the conflict.
+      const conflict = run.portConflict()
+      this.failSession(
+        record,
+        conflict
+          ? portInUseFailure(conflict.port, run.logTail())
+          : {
+              reason: 'dev-server-exited',
+              message: `Dev server exited (code ${exitCode}) before a localhost URL was detected.`,
+              ptyTail: run.logTail()
+            }
+      )
+    } else if (session.status === 'ready' || session.status === 'sleeping') {
+      // Stop the retention loop before disposing the view so a capture can't
+      // race a destroyed webContents; the last frame stays on the record.
+      this.stopScreenshotCapture(record)
+      session.lastErrorLog = run.logTail()
+      this.disposeView(record)
+      session.status = 'crashed'
+      session.lastActiveAt = Date.now()
+      this.emit('session:crashed', {
+        session,
+        reason: `Dev server exited unexpectedly (code ${exitCode})`
+      })
+      this.emitChanged(session)
+    }
+  }
+
+  /**
+   * Start a `kind: 'static'` session (WS14-4), or a manual-URL `dev-server`
+   * session (WS18-12 G1). No PTY, no dev command, no URL detection — the load
+   * target is already known (`session.staticUrl`). We flip idle → starting,
+   * mount the WebContentsView (on the session's partition, if any; a manual
+   * URL uses the default session like any dev server) directly at that URL,
+   * attach the CDP debugger, and settle on `ready`.
    *
    * On mount failure the session is failed with `mount-error` rather than left
    * spinning, mirroring the dev-server path's contract that consumers never see
@@ -470,12 +608,17 @@ export class PreviewSessionManager extends EventEmitter {
   private async startStatic(record: InternalPreviewSessionRecord): Promise<PreviewSession> {
     const { session } = record
 
-    const staticUrl = session.staticUrl
-    if (!staticUrl || staticUrl.trim().length === 0) {
+    const manual = session.kind !== 'static'
+    // A manual URL is user-typed: re-check it is plain http(s) before loading.
+    const staticUrl = manual
+      ? normalizeManualPreviewUrl(session.staticUrl ?? '')
+      : session.staticUrl?.trim()
+    if (!staticUrl) {
       this.failSession(record, {
         reason: 'no-static-url',
-        message:
-          'Static preview session created without a staticUrl. Pass { kind: "static", staticUrl } to create().'
+        message: manual
+          ? `"${session.staticUrl}" is not an http or https URL the preview can open.`
+          : 'Static preview session created without a staticUrl. Pass { kind: "static", staticUrl } to create().'
       })
       return session
     }
@@ -484,15 +627,27 @@ export class PreviewSessionManager extends EventEmitter {
     session.url = null
     session.lastErrorLog = null
     session.lastActiveAt = Date.now()
+    record.lastFailure = null
     this.emitChanged(session)
 
     try {
       await this.mountSessionView(record, staticUrl)
     } catch (err) {
-      this.failSession(record, {
-        reason: 'mount-error',
-        message: `Failed to mount static preview view: ${(err as Error).message}`
-      })
+      const message = (err as Error).message
+      this.failSession(
+        record,
+        manual && message.includes('ERR_')
+          ? {
+              reason: 'server-unreachable',
+              message:
+                `Nothing answered at ${staticUrl} (${message.replace(/^loadURL failed: /, '')}). ` +
+                'Start the server, or check the address, then try again.'
+            }
+          : {
+              reason: 'mount-error',
+              message: `Failed to mount ${manual ? 'the' : 'static'} preview view: ${message}`
+            }
+      )
       return session
     }
 
@@ -520,9 +675,9 @@ export class PreviewSessionManager extends EventEmitter {
    *
    * Cleanup ordering (load-bearing — do not reorder):
    *   1. Stop screenshot capture loop
-   *   2. Clear PTY-attached listeners (cleanupRunning)
+   *   2. Release the run (PTY listeners, detector, watchdog)
    *   3. disposeView: debugger.detach → removeChildView → webContents.close
-   *   4. Kill dev-server PTY
+   *   4. Kill the dev server's process tree
    *   5. Flip status to `stopped` and broadcast
    */
   async stop(sessionId: string): Promise<void> {
@@ -540,32 +695,18 @@ export class PreviewSessionManager extends EventEmitter {
       // the rest of cleanup on the way past.
       this.stopScreenshotCapture(record)
 
-      if (record.cleanupRunning) {
-        try {
-          record.cleanupRunning()
-        } catch {
-          // Cleanup hooks must never throw past stop()
-        }
-        record.cleanupRunning = null
-      }
+      // Release the run first so its PTY exit doesn't race the teardown.
+      const run = record.run
+      record.run = null
+      run?.release()
 
       // Tear the embedded view down BEFORE killing the dev-server PTY. The
       // ordering inside disposeView (detach debugger → removeChildView → close)
       // is the load-bearing invariant from WS-A §Lifecycle invariants.
       this.disposeView(record)
 
-      if (session.devServerPtyId) {
-        const term = ptyRegistry.get(session.devServerPtyId)
-        if (term) {
-          try {
-            term.kill()
-          } catch {
-            // already dead — ignore
-          }
-          ptyRegistry.delete(session.devServerPtyId)
-        }
-        session.devServerPtyId = null
-      }
+      run?.kill()
+      session.devServerPtyId = null
 
       session.status = 'stopped'
       session.url = null
@@ -594,23 +735,15 @@ export class PreviewSessionManager extends EventEmitter {
 
   /**
    * Stop every active session. Called from `mainWindow.on('close')` and
-   * `app.on('before-quit')` to enforce the "quitting with active previews
-   * never hangs" invariant. Each session's stop() is raced against a
-   * FORCE_DETACH_TIMEOUT_MS deadline — if any individual teardown hangs
-   * (PTY kill blocks, CDP session wedged), the quit path proceeds anyway.
+   * `app.on('before-quit')`. stop()'s teardown is synchronous Electron and
+   * PTY calls, so there is nothing to race a timeout against: a call that
+   * blocked would block the event loop too (C9).
    *
    * Idempotent: safe to call from both close and before-quit in sequence.
    */
   async stopAll(): Promise<void> {
     const ids = Array.from(this.records.keys())
-    await Promise.all(
-      ids.map((id) =>
-        Promise.race([
-          this.stop(id).catch(() => {}),
-          new Promise<void>((resolve) => setTimeout(resolve, FORCE_DETACH_TIMEOUT_MS))
-        ])
-      )
-    )
+    await Promise.all(ids.map((id) => this.stop(id).catch(() => {})))
   }
 
   /**
@@ -625,6 +758,25 @@ export class PreviewSessionManager extends EventEmitter {
       if (record.session.projectRoot === projectRoot) {
         await this.stop(record.session.id)
       }
+    }
+  }
+
+  /**
+   * Stop every dev-server session whose projectRoot is not inside one of
+   * `roots` (C6). Called when the window's workspace changes: a project
+   * switch (roots = []), opening a workspace file, removing a folder. Without
+   * it the old folders' dev servers keep running with nothing to show them.
+   */
+  async stopDevServersOutside(roots: readonly string[]): Promise<void> {
+    const inside = (p: string): boolean =>
+      roots.some(
+        (root) => p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep)
+      )
+    for (const record of this.records.values()) {
+      const { session } = record
+      if (session.kind !== 'dev-server' || session.status === 'stopped') continue
+      if (session.projectRoot && inside(session.projectRoot)) continue
+      await this.stop(session.id).catch(() => {})
     }
   }
 
@@ -688,11 +840,15 @@ export class PreviewSessionManager extends EventEmitter {
       )
     }
 
-    // Enforce the cap before waking so we never exceed maxConcurrentPreviews.
+    // Enforce the cap before waking so we never exceed it (see enforceSessionCap).
     await this.enforceSessionCap(sessionId)
 
+    const runId = record.runId
     await this.mountSessionView(record, session.url)
 
+    // A stop, restart or crash may have landed during the mount (C4). Each of
+    // those disposes the view itself; just never overwrite it with `ready`.
+    if (session.status !== 'sleeping' || record.runId !== runId) return session
     session.status = 'ready'
     session.lastActiveAt = Date.now()
     this.emitChanged(session)
@@ -720,6 +876,8 @@ export class PreviewSessionManager extends EventEmitter {
    * over-subscription.
    */
   private async enforceSessionCap(excludeSessionId?: string): Promise<void> {
+    // Hard-coded: there is no setting yet (spec Q4, deferred until the
+    // lifecycle fixes have settled).
     const cap = 1
     const readySessions = Array.from(this.records.values())
       .filter(
@@ -750,6 +908,11 @@ export class PreviewSessionManager extends EventEmitter {
     return this.records.get(sessionId)?.session ?? null
   }
 
+  /** The last known good frame from the retention loop (JPEG data URI), if any. */
+  getRetainedScreenshot(sessionId: string): string | null {
+    return this.records.get(sessionId)?.retainedScreenshotDataUri ?? null
+  }
+
   getByWorktree(worktreeId: string): PreviewSession | null {
     for (const record of this.records.values()) {
       if (record.session.worktreeId === worktreeId) return record.session
@@ -757,51 +920,141 @@ export class PreviewSessionManager extends EventEmitter {
     return null
   }
 
+  /** Why the session last failed, or null. */
+  getLastFailure(sessionId: string): PreviewFailure | null {
+    return this.records.get(sessionId)?.lastFailure ?? null
+  }
+
+  // ---------------------------------------------------------------------------
+  // Agent waits (WS18-7)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * True when the view exists and the renderer last reported it visible with a
+   * non-zero rectangle, i.e. Chromium can paint it. A view nobody laid out sits
+   * at 0×0 and its screenshots hang.
+   */
+  hasSurface(sessionId: string): boolean {
+    const record = this.records.get(sessionId)
+    if (!record?.view || record.view.webContents.isDestroyed()) return false
+    const b = record.lastBounds
+    return record.lastVisible && !!b && b.width > 0 && b.height > 0
+  }
+
+  /**
+   * Resolve true once the session has a paintable surface (see hasSurface),
+   * false at the timeout. Relies on the renderer reporting visibility honestly
+   * (WS18-9), so a hidden or popped-out panel times out instead of lying.
+   */
+  waitForSurface(sessionId: string, timeoutMs: number): Promise<boolean> {
+    return this.waitFor(
+      ['session:surface', 'session:changed'],
+      () => this.hasSurface(sessionId),
+      timeoutMs
+    )
+  }
+
+  /**
+   * Resolve once the session has left `starting` (ready, crashed, …) or the
+   * timeout passes, with its status at that point.
+   */
+  async waitForStartup(sessionId: string, timeoutMs: number): Promise<PreviewSession | null> {
+    await this.waitFor(
+      ['session:changed'],
+      () => this.records.get(sessionId)?.session.status !== 'starting',
+      timeoutMs
+    )
+    return this.get(sessionId)
+  }
+
+  /** Re-check `done` on each of `events` until it holds or `timeoutMs` passes. */
+  private waitFor(events: string[], done: () => boolean, timeoutMs: number): Promise<boolean> {
+    if (done()) return Promise.resolve(true)
+    return new Promise((resolve) => {
+      const check = (): void => {
+        if (done()) finish(true)
+      }
+      const finish = (ok: boolean): void => {
+        clearTimeout(timer)
+        for (const e of events) this.off(e, check)
+        resolve(ok)
+      }
+      const timer = setTimeout(() => finish(done()), Math.max(0, timeoutMs))
+      for (const e of events) this.on(e, check)
+    })
+  }
+
   // ---------------------------------------------------------------------------
   // Agent-driven navigation (WS18-2)
   // ---------------------------------------------------------------------------
   //
   // Navigation uses Electron's native `webContents.loadURL` / `reload` (the same
-  // primitive `mountSessionView` uses), not CDP `Page.navigate`, and waits on the
-  // native `did-finish-load` / `did-fail-load` events with a bounded timeout so a
-  // wedged SPA returns a truthful `ready: false` rather than blocking forever.
+  // primitive `mountSessionView` uses), not CDP `Page.navigate`. Every wait —
+  // navigate, reload and the post-action settle — goes through one mechanism,
+  // `settleOn` (previewSettle): load, or DOM quiet plus the next paint, with a
+  // bounded timeout so a wedged SPA returns a truthful `ready: false` rather
+  // than blocking forever.
   //
   // The ORIGIN boundary is NOT enforced here — callers pass an already-resolved,
   // origin-checked absolute URL (see previewOrigin.resolvePreviewNavigation). The
   // manager only performs a load on a live, ready session.
 
-  private performLoad(
-    wc: WebContentsView['webContents'],
-    trigger: () => void,
-    timeoutMs: number
-  ): Promise<{ ready: boolean; errored: boolean }> {
-    return new Promise((resolve) => {
-      let settled = false
-      const finish = (result: { ready: boolean; errored: boolean }): void => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        wc.off('did-finish-load', onFinish)
-        wc.off('did-fail-load', onFail)
-        resolve(result)
+  /** Adapt a view's WebContents events and debugger to the electron-free settle. */
+  private settleSource(wc: WebContentsView['webContents'], busy?: () => boolean): SettleSource {
+    const listen = (event: SettleEvent, listener: () => void): (() => void) => {
+      switch (event) {
+        case 'load': {
+          wc.on('did-finish-load', listener)
+          return () => wc.off('did-finish-load', listener)
+        }
+        case 'fail': {
+          // Sub-frame failures (an ad iframe, a lazy chunk) don't mean the page
+          // failed — only fail on the main frame.
+          const onFail = (
+            _event: unknown,
+            _errorCode: number,
+            _errorDescription: string,
+            _validatedURL: string,
+            isMainFrame: boolean
+          ): void => {
+            if (isMainFrame) listener()
+          }
+          wc.on('did-fail-load', onFail)
+          return () => wc.off('did-fail-load', onFail)
+        }
+        case 'navStart': {
+          const onStart = (details: { isMainFrame: boolean; isSameDocument: boolean }): void => {
+            if (details.isMainFrame && !details.isSameDocument) listener()
+          }
+          wc.on('did-start-navigation', onStart)
+          return () => wc.off('did-start-navigation', onStart)
+        }
+        case 'commit': {
+          const onInPage = (_event: unknown, _url: string, isMainFrame: boolean): void => {
+            if (isMainFrame) listener()
+          }
+          wc.on('dom-ready', listener)
+          wc.on('did-navigate-in-page', onInPage)
+          return () => {
+            wc.off('dom-ready', listener)
+            wc.off('did-navigate-in-page', onInPage)
+          }
+        }
       }
-      const onFinish = (): void => finish({ ready: true, errored: false })
-      const onFail = (
-        _event: unknown,
-        _errorCode: number,
-        _errorDescription: string,
-        _validatedURL: string,
-        isMainFrame: boolean
-      ): void => {
-        // Sub-frame failures (an ad iframe, a lazy chunk) don't mean the page
-        // failed — only fail on the main frame.
-        if (isMainFrame) finish({ ready: false, errored: true })
-      }
-      const timer = setTimeout(() => finish({ ready: false, errored: false }), timeoutMs)
-      wc.on('did-finish-load', onFinish)
-      wc.on('did-fail-load', onFail)
-      trigger()
-    })
+    }
+    return {
+      on: listen,
+      probe: async (quietMs) => {
+        if (wc.isDestroyed() || !wc.debugger.isAttached()) throw new Error('no debugger')
+        const res = (await wc.debugger.sendCommand('Runtime.evaluate', {
+          expression: settleProbeExpression(quietMs),
+          awaitPromise: true,
+          returnByValue: true
+        })) as { exceptionDetails?: unknown }
+        if (res?.exceptionDetails) throw new Error('settle probe threw')
+      },
+      busy
+    }
   }
 
   private liveViewOrThrow(sessionId: string, op: string): InternalPreviewSessionRecord {
@@ -823,68 +1076,93 @@ export class PreviewSessionManager extends EventEmitter {
   async navigate(
     sessionId: string,
     url: string,
-    opts?: { timeoutMs?: number }
-  ): Promise<{ url: string; ready: boolean; errored: boolean; title: string }> {
+    opts?: PreviewSettleOptions
+  ): Promise<PreviewLoadResult> {
     const record = this.liveViewOrThrow(sessionId, 'navigate')
     const wc = record.view!.webContents
-    const outcome = await this.performLoad(
-      wc,
+    const outcome = await settleOn(
+      this.settleSource(wc, opts?.busy),
       () => {
         // loadURL rejects on client-side redirects / aborts; the load-event
         // listeners decide the real outcome, so the rejection is swallowed.
         void wc.loadURL(url).catch(() => {})
       },
-      opts?.timeoutMs ?? PREVIEW_NAV_TIMEOUT_MS
+      {
+        timeoutMs: opts?.timeoutMs ?? PREVIEW_NAV_TIMEOUT_MS,
+        quietMs: opts?.quietMs,
+        expectNavigation: true
+      }
     )
-    record.session.url = wc.getURL() || url
-    record.session.lastActiveAt = Date.now()
-    this.emitChanged(record.session)
-    return {
-      url: record.session.url ?? url,
-      ready: outcome.ready,
-      errored: outcome.errored,
-      title: wc.getTitle()
-    }
+    return this.loadResult(record, outcome, url)
   }
 
   /** Reload the session's current page. */
-  async reload(
-    sessionId: string,
-    opts?: { timeoutMs?: number }
-  ): Promise<{ url: string; ready: boolean; errored: boolean; title: string }> {
+  async reload(sessionId: string, opts?: PreviewSettleOptions): Promise<PreviewLoadResult> {
     const record = this.liveViewOrThrow(sessionId, 'reload')
     const wc = record.view!.webContents
-    const outcome = await this.performLoad(
-      wc,
-      () => wc.reload(),
-      opts?.timeoutMs ?? PREVIEW_NAV_TIMEOUT_MS
-    )
-    record.session.url = wc.getURL() || record.session.url
+    const outcome = await settleOn(this.settleSource(wc, opts?.busy), () => wc.reload(), {
+      timeoutMs: opts?.timeoutMs ?? PREVIEW_NAV_TIMEOUT_MS,
+      quietMs: opts?.quietMs,
+      expectNavigation: true
+    })
+    return this.loadResult(record, outcome, record.session.url ?? '')
+  }
+
+  private loadResult(
+    record: InternalPreviewSessionRecord,
+    outcome: SettleOutcome,
+    fallbackUrl: string
+  ): PreviewLoadResult {
+    const wc = record.view!.webContents
+    record.session.url = wc.getURL() || record.session.url || fallbackUrl
     record.session.lastActiveAt = Date.now()
     this.emitChanged(record.session)
     return {
-      url: record.session.url ?? '',
+      url: record.session.url ?? fallbackUrl,
       ready: outcome.ready,
       errored: outcome.errored,
+      settledBy: outcome.settledBy,
       title: wc.getTitle()
     }
   }
 
   /**
-   * Bounded post-action settle for agent input (WS18-4). Reuses `performLoad`'s
-   * did-finish-load wiring with a no-op trigger: if the input the caller just
-   * dispatched navigated the page, this resolves when the load completes;
-   * otherwise it resolves after `timeoutMs`. One mechanism, shared with
-   * navigate/reload — not a second wait primitive. The caller dispatches first,
-   * then awaits this, so an immediate follow-up screenshot sees the result.
+   * Bounded post-action settle for agent input and screenshots (WS18-4,
+   * WS18-13). The same `settleOn` as navigate/reload with a no-op trigger: if
+   * the input the caller just dispatched navigated the page, this resolves when
+   * the new page loads (or goes quiet); otherwise as soon as the DOM is quiet
+   * and painted. One mechanism, not a second wait primitive. The caller
+   * dispatches first, then awaits this, so an immediate follow-up screenshot
+   * sees the result.
    */
   async settle(
     sessionId: string,
-    timeoutMs: number
-  ): Promise<{ ready: boolean; errored: boolean }> {
+    opts: PreviewSettleOptions & { timeoutMs: number }
+  ): Promise<SettleOutcome> {
     const record = this.liveViewOrThrow(sessionId, 'settle')
-    const wc = record.view!.webContents
-    return this.performLoad(wc, () => {}, timeoutMs)
+    return settleOn(this.settleSource(record.view!.webContents, opts.busy), () => {}, opts)
+  }
+
+  /**
+   * Emulate a viewport size on the session's page (kleron_preview_viewport), or
+   * clear it with `null`. Kept on the record so a debugger re-attach re-applies
+   * it instead of silently snapping back to the panel size.
+   */
+  async setViewportOverride(
+    sessionId: string,
+    override: PreviewViewportOverride | null
+  ): Promise<void> {
+    const record = this.liveViewOrThrow(sessionId, 'setViewportOverride')
+    const dbg = record.view!.webContents.debugger
+    if (!dbg.isAttached()) throw new Error('The preview debugger is not attached.')
+    if (override) await dbg.sendCommand('Emulation.setDeviceMetricsOverride', override)
+    else await dbg.sendCommand('Emulation.clearDeviceMetricsOverride')
+    record.viewportOverride = override
+  }
+
+  /** The agent's current viewport emulation, or null when the page fills the panel. */
+  getViewportOverride(sessionId: string): PreviewViewportOverride | null {
+    return this.records.get(sessionId)?.viewportOverride ?? null
   }
 
   /** Read the live URL / title / status without touching the page. */
@@ -967,41 +1245,59 @@ export class PreviewSessionManager extends EventEmitter {
    * `Overlay.inspectNodeRequested` / `Overlay.nodeHighlightRequested`; WS-E's
    * insights strip can layer its own consumer on top later.
    *
-   * Throws if the session has no view or the debugger isn't attached — the
-   * IPC layer surfaces this to the renderer as a `no_session` / `detached`
-   * PreviewError, and the user is expected to wait for `status === 'ready'`.
+   * The subscription lives on the session, not the current view: it keeps
+   * receiving events across debugger re-attaches, reloads and remounts until
+   * unsubscribed, so consumers never have to resubscribe (D10). Pair it with
+   * `enableDomain` so the events actually flow. Throws only for an unknown
+   * session.
    */
   onCdpEvent(sessionId: string, listener: (method: string, params: unknown) => void): () => void {
     const record = this.records.get(sessionId)
     if (!record) {
       throw new Error(`[PreviewSessionManager.onCdpEvent] no session id="${sessionId}"`)
     }
-    const view = record.view
-    if (!view || view.webContents.isDestroyed()) {
-      throw new Error(
-        `[PreviewSessionManager.onCdpEvent] session id="${sessionId}" has no live view`
-      )
-    }
-    if (!view.webContents.debugger.isAttached()) {
-      throw new Error(
-        `[PreviewSessionManager.onCdpEvent] session id="${sessionId}" debugger is not attached`
-      )
-    }
-    // Electron forwards CDP events as `(event, method, params)` where the
-    // first arg is the Electron Event wrapper we don't care about.
-    const handler = (_event: unknown, method: string, params: unknown): void => {
-      listener(method, params)
-    }
-    view.webContents.debugger.on('message', handler)
+    record.cdpListeners.add(listener)
     return () => {
-      try {
-        if (!view.webContents.isDestroyed()) {
-          view.webContents.debugger.removeListener('message', handler)
-        }
-      } catch {
-        // The view may have been destroyed between subscription and
-        // unsubscribe — safe to swallow, the listener is already gone.
-      }
+      record.cdpListeners.delete(listener)
+    }
+  }
+
+  /**
+   * Claim a CDP domain (`'Runtime'`, `'Network'`, `'DOM'`, …) for `owner` on
+   * this session. The first claim sends `<domain>.enable`; the claim then
+   * outlives the debugger, and every (re-)attach re-enables all claimed
+   * domains before consumers hear about it. Safe to call before the view
+   * exists: the domain is enabled on the first attach, ahead of `loadURL`.
+   * Rejects if the enable itself fails.
+   */
+  async enableDomain(sessionId: string, domain: string, owner: string): Promise<void> {
+    const record = this.records.get(sessionId)
+    if (!record) {
+      throw new Error(`[PreviewSessionManager.enableDomain] no session id="${sessionId}"`)
+    }
+    if (!record.domainRefs.acquire(domain, owner)) return
+    const view = record.view
+    if (!view || view.webContents.isDestroyed() || !view.webContents.debugger.isAttached()) return
+    const enabling = view.webContents.debugger.sendCommand(`${domain}.enable`)
+    // Collected so an in-progress mount can wait for it before loading the page.
+    record.pendingEnables?.push(enabling.catch(() => undefined))
+    await enabling
+  }
+
+  /**
+   * Release `owner`'s claim on a CDP domain. The domain is only disabled when
+   * no other consumer still holds it, so closing the Insights panel can't
+   * blind the agent's readback. Best-effort: never throws.
+   */
+  async disableDomain(sessionId: string, domain: string, owner: string): Promise<void> {
+    const record = this.records.get(sessionId)
+    if (!record || !record.domainRefs.release(domain, owner)) return
+    const view = record.view
+    if (!view || view.webContents.isDestroyed() || !view.webContents.debugger.isAttached()) return
+    try {
+      await view.webContents.debugger.sendCommand(`${domain}.disable`)
+    } catch {
+      // Session going away — nothing to disable.
     }
   }
 
@@ -1038,8 +1334,8 @@ export class PreviewSessionManager extends EventEmitter {
 
   /**
    * Reposition / resize the embedded view. Called from the renderer's
-   * BuildCanvasRegion any time its layout changes (resize, sidebar toggle,
-   * tab switch, terminal panel drag, etc.).
+   * overlay tracker (useNativeViewOverlay) whenever the panel's rectangle
+   * changes: resize, sash drag, tab switch, a neighbouring group closing.
    *
    * Bounds are cached on the record so that a session whose URL has not yet
    * been detected can still receive bounds-update calls; the cached value is
@@ -1052,6 +1348,7 @@ export class PreviewSessionManager extends EventEmitter {
     const record = this.records.get(sessionId)
     if (!record) return
     record.lastBounds = { ...bounds }
+    this.emit('session:surface', { sessionId })
     const view = record.view
     if (!view || view.webContents.isDestroyed()) return
     try {
@@ -1104,15 +1401,16 @@ export class PreviewSessionManager extends EventEmitter {
   }
 
   /**
-   * Show / hide the embedded view without unmounting it. Used when switching
-   * top tabs (CHAT/CODE) so the user's preview disappears without losing the
-   * dev-server PTY or the CDP attach.
+   * Show / hide the embedded view without unmounting it: the panel is a
+   * background tab, collapsed, under a menu or modal, or closed. The dev-server
+   * PTY and the CDP attach survive.
    */
   setVisible(sessionId: string, visible: boolean): void {
     const record = this.records.get(sessionId)
     if (!record) return
     const unchanged = record.lastVisible === visible
     record.lastVisible = visible
+    if (!unchanged) this.emit('session:surface', { sessionId })
     const view = record.view
     if (!view || view.webContents.isDestroyed()) return
     // Redundant toggles are not free: hiding a WebContentsView releases its
@@ -1174,9 +1472,8 @@ export class PreviewSessionManager extends EventEmitter {
    * bridge. CDP commands originate from main, never from the preview's
    * page context.
    *
-   * The detach / removeChildView / close ordering for teardown lives in the
-   * "Wire cleanup ordering with lifecycle invariants" card. This method only
-   * owns the construction half; stop() handles the basic teardown.
+   * Teardown (detach → removeChildView → close) lives in disposeView. A mount
+   * that fails part-way disposes its own view before rethrowing.
    */
   private async mountSessionView(record: InternalPreviewSessionRecord, url: string): Promise<void> {
     if (!this.parentWindow || this.parentWindow.isDestroyed()) {
@@ -1194,6 +1491,11 @@ export class PreviewSessionManager extends EventEmitter {
         // No preload — see security note above.
         sandbox: true,
         contextIsolation: true,
+        // Deliberate (WS18-11 F5): a hidden preview (CODE tab, collapsed slot)
+        // is throttled like a background tab, so the user's app stops burning
+        // rAF and timer CPU while nobody can see it. The cost is a possible
+        // first-frame delay on re-show. Re-measure before flipping this off.
+        backgroundThrottling: true,
         // Static sessions (WS14-4) mount on a dedicated partition (e.g.
         // `artifact:<id>`) so cookies / storage never leak into the app's
         // default session. Dev-server sessions leave this undefined and use the
@@ -1216,6 +1518,22 @@ export class PreviewSessionManager extends EventEmitter {
       throw new Error(`addChildView failed: ${(err as Error).message}`)
     }
 
+    // A mount that fails part-way must not leave its view attached (C3) —
+    // unless a newer mount already replaced it.
+    try {
+      await this.wireSessionView(record, view, url)
+    } catch (err) {
+      if (record.view === view) this.disposeView(record)
+      throw err
+    }
+  }
+
+  /** The second half of a mount: listeners, debugger arm, first load. */
+  private async wireSessionView(
+    record: InternalPreviewSessionRecord,
+    view: WebContentsView,
+    url: string
+  ): Promise<void> {
     // Apply bounds + visibility from whatever the renderer has already told us.
     // Falls back to a 0x0 hidden view so the embed never flashes onto the chrome
     // before the canvas region has measured itself.
@@ -1297,33 +1615,72 @@ export class PreviewSessionManager extends EventEmitter {
       setImmediate(() => this.setZoom(record.session.id, next))
     })
     // Every committed navigation (HMR full reload, in-app links, agent
-    // navigate) restores Chromium's per-origin zoom — re-assert ours.
-    view.webContents.on('did-navigate', () => this.applyZoom(record))
+    // navigate) restores Chromium's per-origin zoom — re-assert ours. It also
+    // replaces the document, so node-scoped state (the picker) must reset.
+    view.webContents.on('did-navigate', (_event, navigatedUrl) => {
+      this.applyZoom(record)
+      if (record.view !== view) return
+      this.emit('session:navigated', { sessionId: record.session.id, url: navigatedUrl })
+    })
+
+    // --- CDP plumbing ---
+    // One fan-out per view into the session's listener set, so subscriptions
+    // outlive this view and any re-attach (see onCdpEvent).
+    view.webContents.debugger.on('message', (_event, method: string, params: unknown) => {
+      for (const listener of record.cdpListeners) {
+        try {
+          listener(method, params)
+        } catch (err) {
+          console.warn(
+            `[PreviewSession ${record.session.id}] CDP listener threw on ${method}:`,
+            err
+          )
+        }
+      }
+    })
+    // Logged so we learn whether Electron really detaches on reload/HMR
+    // (WS18-10 E1). did-finish-load re-attaches and re-arms either way.
+    view.webContents.debugger.on('detach', (_event, reason: string) => {
+      if (record.view !== view) return // our own disposeView
+      console.warn(`[PreviewSession ${record.session.id}] CDP debugger detached: ${reason}`)
+      if (record.session.debuggerAttached) {
+        record.session.debuggerAttached = false
+        this.emitChanged(record.session)
+      }
+    })
+
+    // Attach and arm BEFORE the first load so first-document console and
+    // network events are captured (D10 / E10). Re-check isDestroyed: the
+    // parent window may have closed between URL detection and now.
+    if (view.webContents.isDestroyed()) {
+      throw new Error('webContents was destroyed before debugger.attach')
+    }
+    // A never-navigated webContents has no document, and CDP domain enables
+    // sent to it never answer, so the mount would wait on them forever.
+    // about:blank gives them a target; enabled domains carry over to the
+    // real navigation below.
+    await view.webContents.loadURL('about:blank').catch(() => undefined)
+    try {
+      await this.armDebugger(record, view, true)
+    } catch (err) {
+      throw new Error(`debugger.attach failed: ${(err as Error).message}`)
+    }
 
     try {
       await view.webContents.loadURL(url)
     } catch (err) {
-      throw new Error(`loadURL failed: ${(err as Error).message}`)
+      if (!isAbortedLoad(err)) throw new Error(`loadURL failed: ${(err as Error).message}`)
+      // The page replaced its own first load: Vite's dependency optimizer
+      // reloads a cold page, and a client-side redirect does the same. That
+      // navigation is still under way, so wait for it rather than fail.
+      await waitForReplacementLoad(view.webContents, PREVIEW_NAV_TIMEOUT_MS)
     }
     this.applyZoom(record)
 
-    // --- HMR / page-reload lifecycle listeners ---
-    // Vite HMR may trigger a full page reload (location.reload()) when it can't
-    // hot-swap a module. Without these listeners the WebContentsView goes blank
-    // and the session manager has no idea the page is reloading, so the user
-    // sees the fallback "Starting preview…" text with no recovery path.
-    //
-    // did-start-loading: page is navigating/reloading — keep the view visible
-    //   so the last painted frame stays on screen during the brief reload.
-    // did-finish-load: reload completed — re-attach the CDP debugger if it was
-    //   detached during navigation, and take a fresh retention screenshot.
-    // did-fail-load: reload failed — log it but keep the session ready so the
-    //   user can retry or the dev server can recover on the next HMR cycle.
     // --- Renderer process crash handler ---
     // If the embedded page's renderer process crashes (bad JS from HMR, OOM,
-    // GPU fault, etc.), the WebContentsView goes blank but the session stays
-    // `ready` — the user sees "Starting preview…" behind the dead overlay.
-    // Detect this and reload the page to recover.
+    // GPU fault, etc.), the view goes blank while the session stays `ready`.
+    // Reload the page to recover, up to the crash-loop cap.
     view.webContents.on('render-process-gone', (_event, details) => {
       if (view.webContents.isDestroyed()) return
       if (record.session.status !== 'ready') return
@@ -1331,6 +1688,21 @@ export class PreviewSessionManager extends EventEmitter {
       console.warn(
         `[PreviewSession ${record.session.id}] renderer process gone: ${details.reason} (exit ${details.exitCode})`
       )
+      // A page that crashes its renderer on every load would reload forever
+      // (C8): stop after RENDER_CRASH_LIMIT crashes inside the window.
+      const now = Date.now()
+      record.renderCrashes = record.renderCrashes.filter((t) => now - t < RENDER_CRASH_WINDOW_MS)
+      record.renderCrashes.push(now)
+      if (record.renderCrashes.length >= RENDER_CRASH_LIMIT) {
+        record.renderCrashes = []
+        this.failSession(record, {
+          reason: 'page-crashed',
+          message:
+            `The page crashed ${RENDER_CRASH_LIMIT} times in ${RENDER_CRASH_WINDOW_MS / 1000} s ` +
+            `(last: ${details.reason}), so Kleron stopped reloading it. Fix the page, then restart the preview.`
+        })
+        return
+      }
       // Attempt to recover by reloading the page. The dev server should
       // still be running (the PTY didn't exit), so a fresh load should work.
       if (record.session.url) {
@@ -1361,42 +1733,118 @@ export class PreviewSessionManager extends EventEmitter {
       this.applyZoom(record)
       if (record.session.status !== 'ready') return
 
-      // Re-attach the CDP debugger if it was dropped during navigation.
-      try {
-        if (!view.webContents.debugger.isAttached()) {
-          view.webContents.debugger.attach('1.3')
-          record.session.debuggerAttached = true
-        }
-      } catch {
-        record.session.debuggerAttached = false
+      // Re-attach the CDP debugger if it was dropped during navigation; the
+      // arm re-enables every claimed domain so consumers keep receiving.
+      if (!view.webContents.debugger.isAttached()) {
+        this.armDebugger(record, view, false).then(
+          () => this.emitChanged(record.session),
+          (err) => {
+            console.warn(`[PreviewSession ${record.session.id}] debugger re-attach failed:`, err)
+            record.session.debuggerAttached = false
+            this.emitChanged(record.session)
+          }
+        )
       }
-      this.emitChanged(record.session)
       void this.captureRetentionScreenshot(record)
     })
 
-    view.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
-      if (view.webContents.isDestroyed()) return
-      if (record.session.status !== 'ready') return
-      if (errorCode !== -3) {
-        console.warn(
-          `[PreviewSession ${record.session.id}] did-fail-load: ${errorCode} ${errorDescription}`
-        )
+    // The server's own origin: a refused connection there means the server is
+    // gone, while one on any other origin (a typo in the URL bar) does not.
+    const serverOrigin = safeOrigin(url)
+    view.webContents.on(
+      'did-fail-load',
+      (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+        if (view.webContents.isDestroyed()) return
+        if (record.session.status !== 'ready') return
+        if (errorCode !== ERR_ABORTED) {
+          console.warn(
+            `[PreviewSession ${record.session.id}] did-fail-load: ${errorCode} ${errorDescription}`
+          )
+        }
+        // After ready, a refused main-frame load on the server's origin means
+        // the server died (or, for a manual URL, was stopped elsewhere) — mark
+        // the session crashed rather than leave Chromium's error page up (G4).
+        // Deferred so the view isn't torn down inside its own event.
+        if (
+          errorCode === ERR_CONNECTION_REFUSED &&
+          isMainFrame &&
+          serverOrigin !== null &&
+          safeOrigin(validatedURL) === serverOrigin
+        ) {
+          setImmediate(() => {
+            if (record.view !== view || record.session.status !== 'ready') return
+            this.failSession(record, {
+              reason: 'server-unreachable',
+              message:
+                `The server at ${serverOrigin} stopped answering (connection refused), so the ` +
+                'preview was closed. Restart the preview, or start the server again.',
+              ptyTail: record.run?.logTail()
+            })
+          })
+        }
       }
-    })
+    )
+  }
 
-    // Attach the CDP debugger after the page has loaded. Re-check isDestroyed
-    // because loadURL is awaited and the parent window may have been closed
-    // between URL detection and now.
-    if (view.webContents.isDestroyed()) {
-      throw new Error('webContents was destroyed before debugger.attach')
+  /**
+   * Attach the debugger if needed, re-enable every claimed domain, bump the
+   * epoch and tell consumers (`session:debugger-attached`), then wait for any
+   * domains they enabled in response. Used by the first mount (before
+   * `loadURL`) and by every re-attach. Throws if the attach fails.
+   */
+  private async armDebugger(
+    record: InternalPreviewSessionRecord,
+    view: WebContentsView,
+    freshView: boolean
+  ): Promise<void> {
+    if (!view.webContents.debugger.isAttached()) {
+      view.webContents.debugger.attach('1.3')
     }
-    try {
-      if (!view.webContents.debugger.isAttached()) {
-        view.webContents.debugger.attach('1.3')
+    record.session.debuggerAttached = true
+    record.debuggerEpoch += 1
+    // Sequential, in claim order: CSS.enable needs DOM enabled first. Each
+    // wait is bounded so one wedged enable can't strand the mount.
+    for (const domain of record.domainRefs.domains()) {
+      try {
+        await boundedWait(
+          view.webContents.debugger.sendCommand(`${domain}.enable`),
+          ARM_ENABLE_TIMEOUT_MS,
+          `${domain}.enable`
+        )
+      } catch (err) {
+        console.warn(`[PreviewSession ${record.session.id}] re-enable ${domain} failed:`, err)
       }
-      record.session.debuggerAttached = true
-    } catch (err) {
-      throw new Error(`debugger.attach failed: ${(err as Error).message}`)
+    }
+    // A fresh view (start, restart, wake) is a new page: drop an agent's
+    // emulation rather than surprise the user with a phone-sized page later.
+    if (freshView) record.viewportOverride = null
+    if (record.viewportOverride) {
+      try {
+        await view.webContents.debugger.sendCommand(
+          'Emulation.setDeviceMetricsOverride',
+          record.viewportOverride
+        )
+      } catch (err) {
+        console.warn(`[PreviewSession ${record.session.id}] re-apply viewport failed:`, err)
+      }
+    }
+    const event: DebuggerAttachedEvent = {
+      sessionId: record.session.id,
+      epoch: record.debuggerEpoch,
+      freshView
+    }
+    // Listeners claim domains synchronously; collect those enables and wait.
+    record.pendingEnables = []
+    try {
+      this.emit('session:debugger-attached', event)
+    } finally {
+      const pending = record.pendingEnables
+      record.pendingEnables = null
+      // Each entry already swallows its own rejection; a timeout is logged
+      // and the mount goes on to load the page.
+      await boundedWait(Promise.all(pending), ARM_ENABLE_TIMEOUT_MS, 'domain enables').catch(
+        (err) => console.warn(`[PreviewSession ${record.session.id}] ${(err as Error).message}`)
+      )
     }
   }
 
@@ -1406,40 +1854,11 @@ export class PreviewSessionManager extends EventEmitter {
    * invariants. Every step is `isDestroyed()`-guarded on both the parent
    * `BrowserWindow` and the child `WebContentsView` so partial teardown
    * states never throw past this method.
-   *
-   * **Force-detach timeout** (FORCE_DETACH_TIMEOUT_MS, default 500ms):
-   * A safety-net timer is armed before the synchronous teardown path runs.
-   * If the path completes normally (which it will in all observed cases —
-   * `debugger.detach()`, `removeChildView()`, and `webContents.close()` are
-   * all synchronous), the timer is cleared immediately. If the path somehow
-   * blocks the event loop (wedged CDP session, Electron internal deadlock),
-   * the timer fires on the next turn and force-closes the webContents,
-   * preventing the main process from hanging on quit.
-   *
-   * **This timeout will look like dead code in review.** That is intentional.
-   * The failure mode it guards against is rare, non-deterministic, and
-   * catastrophic when it hits (Electron hangs indefinitely on quit with an
-   * orphaned renderer process). Do not remove without an alternative guard.
    */
   private disposeView(record: InternalPreviewSessionRecord): void {
     const view = record.view
     if (!view) return
     record.view = null
-
-    // Arm the force-detach safety net. If the synchronous teardown path below
-    // completes normally, this timer is cleared before it ever fires. If it
-    // doesn't, we force-close the webContents after FORCE_DETACH_TIMEOUT_MS
-    // to prevent the main process from hanging. See constant comment above.
-    const forceTimer = setTimeout(() => {
-      try {
-        if (!view.webContents.isDestroyed()) {
-          view.webContents.close()
-        }
-      } catch {
-        // Last resort — if even close() fails, Electron will GC the orphaned
-        // view when the main process exits.
-      }
-    }, FORCE_DETACH_TIMEOUT_MS)
 
     // Step 1: Detach the CDP debugger. An attached debugger session can
     // prevent the WebContents from being released, which is the root cause
@@ -1475,10 +1894,11 @@ export class PreviewSessionManager extends EventEmitter {
       // close() throws on already-closed contents.
     }
 
-    // Normal path completed — disarm the safety net.
-    clearTimeout(forceTimer)
-
     record.session.debuggerAttached = false
+    // Per-document consumer state (in-flight requests) dies with the view.
+    // Subscriptions and domain claims live on the record and re-arm on the
+    // next mount.
+    this.emit('session:view-disposed', { sessionId: record.session.id })
   }
 
   // ---------------------------------------------------------------------------
@@ -1515,10 +1935,15 @@ export class PreviewSessionManager extends EventEmitter {
   }
 
   /**
-   * One-shot CDP screenshot. Writes the result into `session.lastScreenshotDataUri`
-   * and emits `session:changed` so the renderer mirrors the latest frame. All
-   * failures are swallowed — the capture loop is best-effort and must never
-   * crash the session it's supposed to be safeguarding.
+   * One-shot CDP screenshot into `record.retainedScreenshotDataUri`. Emits
+   * nothing: the frame is read on demand (getRetainedScreenshot), so an idle
+   * preview costs no IPC. All failures are swallowed — the capture loop is
+   * best-effort and must never crash the session it's supposed to be
+   * safeguarding.
+   *
+   * Skipped while the view is hidden or unmeasured: a hidden view has no
+   * fresh frame to give (the last visible one is what the crashed state
+   * wants), and Chromium may not produce one, leaving the CDP call to hang.
    */
   private async captureRetentionScreenshot(record: InternalPreviewSessionRecord): Promise<void> {
     const view = record.view
@@ -1526,6 +1951,7 @@ export class PreviewSessionManager extends EventEmitter {
     if (!view || view.webContents.isDestroyed()) return
     if (!view.webContents.debugger.isAttached()) return
     if (session.status !== 'ready') return
+    if (!record.lastVisible || !record.lastBounds?.width || !record.lastBounds.height) return
     try {
       const result = (await view.webContents.debugger.sendCommand('Page.captureScreenshot', {
         format: 'jpeg',
@@ -1535,8 +1961,7 @@ export class PreviewSessionManager extends EventEmitter {
       // Re-check status before committing — the loop may have fired during a
       // stop() that's mid-teardown, in which case we drop the frame.
       if (session.status !== 'ready') return
-      session.lastScreenshotDataUri = `data:image/jpeg;base64,${result.data}`
-      this.emitChanged(session)
+      record.retainedScreenshotDataUri = `data:image/jpeg;base64,${result.data}`
     } catch {
       // Capture can fail for benign reasons (page navigating, debugger
       // disconnecting mid-call). Keep the previous frame and try again next
@@ -1552,6 +1977,12 @@ export class PreviewSessionManager extends EventEmitter {
 
   private failSession(record: InternalPreviewSessionRecord, failure: PreviewFailure): void {
     const { session } = record
+    record.lastFailure = failure
+    // A failed run must not leave its dev server behind (C1).
+    const run = record.run
+    record.run = null
+    run?.kill()
+    session.devServerPtyId = null
     session.lastErrorLog = failure.ptyTail ?? session.lastErrorLog
     // Move to a terminal status. Without this the session is left in whatever
     // state it failed from — almost always `starting` — and the renderer keeps
@@ -1567,6 +1998,29 @@ export class PreviewSessionManager extends EventEmitter {
     session.lastActiveAt = Date.now()
     this.emit('session:failed', { session, failure })
     this.emitChanged(session)
+  }
+}
+
+/** The origin of `url`, or null when it doesn't parse. */
+function safeOrigin(url: string): string | null {
+  try {
+    return new URL(url).origin
+  } catch {
+    return null
+  }
+}
+
+/** The failure for a dev server whose port is already taken (G4). */
+function portInUseFailure(port: number | null, ptyTail: string): PreviewFailure {
+  const which = port === null ? "The dev server's port" : `Port ${port}`
+  const attach = port === null ? 'enter its URL' : `enter http://localhost:${port}`
+  return {
+    reason: 'port-in-use',
+    message:
+      `${which} is already in use, so the dev server couldn't start. Another process, maybe a ` +
+      'server you started in a terminal, is listening there. Stop it, change the port in the ' +
+      `preview command (Settings → Preview), or, if that is your app, ${attach} to attach to it.`,
+    ptyTail
   }
 }
 

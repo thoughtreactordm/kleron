@@ -9,6 +9,8 @@
 // previewReadbackBuffer.test.ts. The collector in previewReadback.ts owns the
 // session lifecycle, domain enable, and CDP subscription and feeds this.
 
+import { oneBasedLine } from './cdpNormalize'
+
 // ── Bounds ───────────────────────────────────────────────────────────────────
 /** Console ring capacity per session. */
 export const MAX_CONSOLE_ENTRIES = 500
@@ -24,6 +26,10 @@ const MAX_URL_CHARS = 500
 const CONSOLE_RESULT_CAP = 200
 /** How many network entries a single read returns (failures first). */
 const NETWORK_RESULT_CAP = 100
+/** An in-flight request older than this is a long poll, not page work (WS18-13 settle). */
+export const IN_FLIGHT_STALE_MS = 10_000
+/** CDP resource types that stay open by design and never count as in flight. */
+const STREAMING_TYPES = new Set(['EventSource', 'WebSocket'])
 
 export type PreviewConsoleLevel = 'debug' | 'info' | 'log' | 'warn' | 'error'
 
@@ -31,6 +37,7 @@ export interface PreviewConsoleEntry {
   level: PreviewConsoleLevel
   text: string
   source?: string
+  /** 1-based. */
   line?: number
   /** ms epoch, stamped at receipt. */
   at: number
@@ -89,6 +96,9 @@ export class PreviewSessionBuffer {
   private network: PreviewNetworkEntry[] = []
   private networkById = new Map<string, PreviewNetworkEntry>()
   private networkDropped = 0
+  /** Requests still loading (requestId → start), for settle / wait_for network idle. */
+  private inFlight = new Map<string, number>()
+  private lastNetworkAt = 0
 
   recordConsoleApi(params: CdpConsoleApiCalled, now: number): void {
     const text = (params.args ?? []).slice(0, 10).map(stringifyArg).join(' ')
@@ -96,7 +106,7 @@ export class PreviewSessionBuffer {
       level: mapConsoleType(params.type),
       text: truncateText(text),
       source: params.stackTrace?.callFrames?.[0]?.url || undefined,
-      line: normalizeLine(params.stackTrace?.callFrames?.[0]?.lineNumber),
+      line: oneBasedLine(params.stackTrace?.callFrames?.[0]?.lineNumber),
       at: now
     })
   }
@@ -109,12 +119,20 @@ export class PreviewSessionBuffer {
       level: 'error',
       text: truncateText(cls && !message.startsWith(cls) ? `${cls}: ${message}` : message),
       source: ex?.url || ex?.stackTrace?.callFrames?.[0]?.url || undefined,
-      line: normalizeLine(ex?.lineNumber ?? ex?.stackTrace?.callFrames?.[0]?.lineNumber),
+      line: oneBasedLine(ex?.lineNumber ?? ex?.stackTrace?.callFrames?.[0]?.lineNumber),
       at: now
     })
   }
 
   recordRequest(params: CdpRequestWillBeSent, now: number): void {
+    // A redirect reuses the requestId: close the previous hop with the redirect
+    // status instead of orphaning it as a row that never finishes.
+    const previous = params.redirectResponse ? this.networkById.get(params.requestId) : undefined
+    if (previous && params.redirectResponse) {
+      previous.status = params.redirectResponse.status
+      previous.mimeType = params.redirectResponse.mimeType
+      previous.durationMs = Math.max(0, now - previous.at)
+    }
     const entry: PreviewNetworkEntry = {
       requestId: params.requestId,
       method: params.request?.method ?? 'GET',
@@ -126,11 +144,19 @@ export class PreviewSessionBuffer {
     }
     this.network.push(entry)
     this.networkById.set(params.requestId, entry)
+    // Streams never finish, so they would hold the page busy forever.
+    if (!STREAMING_TYPES.has(params.type ?? '')) {
+      this.inFlight.set(params.requestId, now)
+      this.lastNetworkAt = now
+    }
     if (this.network.length > MAX_NETWORK_ENTRIES) {
       const overflow = this.network.length - MAX_NETWORK_ENTRIES
       const evicted = this.network.splice(0, overflow)
       this.networkDropped += overflow
-      for (const e of evicted) this.networkById.delete(e.requestId)
+      for (const e of evicted) {
+        // A redirect's earlier hop shares the id with the live one; keep the live mapping.
+        if (this.networkById.get(e.requestId) === e) this.networkById.delete(e.requestId)
+      }
     }
   }
 
@@ -143,12 +169,14 @@ export class PreviewSessionBuffer {
   }
 
   recordLoadingFinished(params: CdpLoadingFinished, now: number): void {
+    this.settleRequest(params.requestId, now)
     const entry = this.networkById.get(params.requestId)
     if (!entry) return
     entry.durationMs = Math.max(0, now - entry.at)
   }
 
   recordLoadingFailed(params: CdpLoadingFailed, now: number): void {
+    this.settleRequest(params.requestId, now)
     const entry = this.networkById.get(params.requestId)
     if (!entry) return
     entry.failed = true
@@ -193,6 +221,22 @@ export class PreviewSessionBuffer {
       droppedCount: this.networkDropped,
       entries
     }
+  }
+
+  /**
+   * Requests in flight and how long the network has been quiet. A request
+   * older than `IN_FLIGHT_STALE_MS` is treated as a long poll and not counted,
+   * so one hanging request can't keep the page busy forever.
+   */
+  networkActivity(now: number): { inFlight: number; quietForMs: number } {
+    for (const [id, startedAt] of this.inFlight) {
+      if (now - startedAt > IN_FLIGHT_STALE_MS) this.inFlight.delete(id)
+    }
+    return { inFlight: this.inFlight.size, quietForMs: Math.max(0, now - this.lastNetworkAt) }
+  }
+
+  private settleRequest(requestId: string, now: number): void {
+    if (this.inFlight.delete(requestId)) this.lastNetworkAt = now
   }
 
   private pushConsole(entry: PreviewConsoleEntry): void {
@@ -264,10 +308,6 @@ function truncateText(s: string): string {
     : s
 }
 
-function normalizeLine(line?: number): number | undefined {
-  return typeof line === 'number' && line > 0 ? line : undefined
-}
-
 function stringifyArg(arg: CdpRemoteObject): string {
   if (arg.type === 'string') return String(arg.value ?? '')
   if (arg.type === 'number' || arg.type === 'boolean') return String(arg.value)
@@ -332,8 +372,12 @@ export interface CdpExceptionThrown {
 export interface CdpRequestWillBeSent {
   requestId: string
   timestamp: number
+  /** Epoch seconds; `timestamp` is monotonic. */
+  wallTime?: number
   type?: string
   request: { url: string; method: string; headers?: Record<string, string> }
+  /** Present when this request is a redirect hop of an earlier one with the same id. */
+  redirectResponse?: { url: string; status: number; mimeType?: string }
 }
 export interface CdpResponseReceived {
   requestId: string

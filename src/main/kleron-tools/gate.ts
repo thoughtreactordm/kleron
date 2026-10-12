@@ -44,7 +44,7 @@ export interface KleronToolGateInput {
   previewControlEnabled: boolean
   /** Let agents run arbitrary JS in the preview (kleron_preview_evaluate). */
   previewAllowEvaluate: boolean
-  /** Let agents click/type/scroll in the preview (kleron_preview_click/type/scroll). */
+  /** Let agents drive input in the preview (kleron_preview_click/type/press/hover/scroll). */
   previewAllowInput: boolean
 }
 

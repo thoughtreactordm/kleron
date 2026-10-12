@@ -12,7 +12,9 @@
  *
  * - `dev-server` — the original mode: a PTY runs the project's dev command and
  *   the session mounts once a localhost URL is detected. Keyed to a worktree /
- *   projectRoot.
+ *   projectRoot. With a `staticUrl` and no command it is a manual-URL session
+ *   (WS18-12 G1): it attaches to a server the user already runs and spawns
+ *   nothing, but stays the project's preview for the panel and agent tools.
  * - `static` — no server. The session mounts a `WebContentsView` directly at a
  *   pre-known URL (e.g. an artifact served over `kleron-artifact://`), on an
  *   optional isolated partition. There is no PTY, no dev command, and no URL
@@ -66,11 +68,23 @@ export type ProjectFramework =
 
 export type ProjectBundler = 'vite' | 'webpack' | 'rspack' | 'turbopack' | 'none' | 'unknown'
 
+/**
+ * Whether a folder has anything the preview can render (WS18-6, spec D1).
+ * - `web`     — a recognised web framework or bundler with a dev command
+ * - `unknown` — a dev/start/serve script, but no web signal
+ * - `native`  — Electron or Tauri: the dev command opens a native window
+ * - `none`    — no command at all
+ * Native wins over web. Agents may only start `web` folders or folders with a
+ * user-saved preview config (D2).
+ */
+export type PreviewableKind = 'web' | 'unknown' | 'native' | 'none'
+
 export interface ProjectSupport {
   mode: ProjectMode
   framework: ProjectFramework
   bundler: ProjectBundler
-  /** Human-readable explanation, e.g. "Vite + Vue 3 detected". */
+  previewable: PreviewableKind
+  /** Human-readable explanation, e.g. "Vite + Vue 3 detected". Explains `previewable` when it is not `web`. */
   reason: string
   /** Auto-detected dev command, or null if user must paste a URL. */
   devCommand: string | null
@@ -109,9 +123,10 @@ export interface PreviewSession {
    */
   url: string | null
   /**
-   * Source URL for `static` sessions — the persistent load target. Unlike
-   * `url` (which stop() clears), this survives teardown so restart()/wake()
-   * can remount. Null for `dev-server` sessions.
+   * The persistent load target of a session with no dev server: a `static`
+   * session, or a manual-URL `dev-server` session. Unlike `url` (which stop()
+   * clears), this survives teardown so restart()/wake() can remount. Null for
+   * a dev-server session that runs a command.
    */
   staticUrl: string | null
   debuggerAttached: boolean
@@ -123,8 +138,8 @@ export interface PreviewSession {
    */
   zoomFactor: number
 
-  // Last known good snapshot, retained across crashes
-  lastScreenshotDataUri: string | null
+  // The last known good frame is retained main-side only (it is too large to
+  // ride every session:changed); see PreviewSessionManager.getRetainedScreenshot.
   lastErrorLog: string | null
 
   // Telemetry
@@ -143,6 +158,9 @@ export type PreviewFailureReason =
   | 'no-static-url' // kind:'static' session created without a staticUrl
   | 'spawn-error' // pty.spawn threw
   | 'mount-error' // WebContentsView mount, loadURL, or debugger.attach failed
+  | 'page-crashed' // the page's renderer kept crashing (reload cap reached)
+  | 'port-in-use' // the dev server reported its port is already taken
+  | 'server-unreachable' // the server refused the connection (manual URL down, or died after ready)
 
 export interface PreviewFailure {
   reason: PreviewFailureReason
@@ -179,6 +197,10 @@ export interface CreatePreviewSessionOptions {
    * Required for `kind: 'static'` — the URL the WebContentsView loads (e.g.
    * `kleron-artifact://<id>/latest`). start() fails with `no-static-url` if this
    * is missing on a static session.
+   *
+   * On a `dev-server` session it makes a manual-URL session: no command is
+   * run, the view loads this http(s) URL directly (see normalizeManualPreviewUrl).
+   * User-entered only — agents never supply it.
    */
   staticUrl?: string
   /**
@@ -195,6 +217,24 @@ export interface CreatePreviewSessionOptions {
    * the `preview.defaultZoom` setting here.
    */
   zoomFactor?: number
+}
+
+/**
+ * Normalize a user-typed preview URL: trim, default the scheme to http://, and
+ * accept only http(s) with a host. Returns null for anything else. Shared so
+ * the panel validates as you type and main re-checks before loading.
+ */
+export function normalizeManualPreviewUrl(input: string): string | null {
+  const trimmed = input.trim()
+  if (!trimmed) return null
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`
+  try {
+    const url = new URL(withScheme)
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname) return null
+    return url.toString()
+  } catch {
+    return null
+  }
 }
 
 // ---------------------------------------------------------------------------

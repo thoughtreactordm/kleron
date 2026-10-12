@@ -114,10 +114,11 @@ export interface InsightEvent {
 // -----------------------------------------------------------------------------
 
 export const INSIGHTS_CHANNELS = {
-  /** Push: main → renderer, new or updated InsightEvent. */
-  EVENT: 'preview:insights:event',
-  /** Push: main → renderer, existing event updated in place (network lifecycle). */
-  EVENT_UPDATE: 'preview:insights:event:update',
+  /**
+   * Push: main → renderer, an ordered batch of new events and in-place updates
+   * (network lifecycle), coalesced over a short flush window.
+   */
+  BATCH: 'preview:insights:batch',
   /** Request: renderer → main, enable CDP domains for insights. */
   ENABLE: 'preview:insights:enable',
   /** Request: renderer → main, disable CDP domains for insights. */
@@ -126,10 +127,18 @@ export const INSIGHTS_CHANNELS = {
 
 export type InsightsChannel = (typeof INSIGHTS_CHANNELS)[keyof typeof INSIGHTS_CHANNELS]
 
-/** Payload for INSIGHTS_CHANNELS.EVENT_UPDATE — partial patch keyed by event id. */
+/** Partial patch to an already-emitted event, keyed by event id. */
 export interface InsightEventUpdate {
   id: string
   patch: Partial<Pick<InsightEvent, 'severity' | 'summary'>> & {
     detail?: Partial<NetworkDetail>
   }
 }
+
+/**
+ * One entry of an INSIGHTS_CHANNELS.BATCH payload. Events and updates share
+ * one FIFO so an update never reaches the renderer before the event it patches.
+ */
+export type InsightBatchItem =
+  | { kind: 'event'; event: InsightEvent }
+  | { kind: 'update'; update: InsightEventUpdate }

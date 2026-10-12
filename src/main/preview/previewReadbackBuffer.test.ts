@@ -6,6 +6,7 @@ import {
   isSensitiveHeader,
   MAX_CONSOLE_ENTRIES,
   MAX_NETWORK_ENTRIES,
+  IN_FLIGHT_STALE_MS,
   type CdpConsoleApiCalled,
   type CdpRequestWillBeSent
 } from './previewReadbackBuffer'
@@ -37,7 +38,7 @@ describe('PreviewSessionBuffer — console', () => {
           text: 'Uncaught',
           exception: { className: 'TypeError', description: 'TypeError: x is not a function' },
           url: 'http://localhost:5173/app.js',
-          lineNumber: 42
+          lineNumber: 41
         }
       },
       5
@@ -47,7 +48,22 @@ describe('PreviewSessionBuffer — console', () => {
     expect(res.entries[0].level).toBe('error')
     expect(res.entries[0].text).toContain('TypeError')
     expect(res.entries[0].source).toBe('http://localhost:5173/app.js')
+    // CDP lines are 0-based; entries are 1-based.
     expect(res.entries[0].line).toBe(42)
+  })
+
+  it('keeps a frame on line 0 as line 1', () => {
+    const b = new PreviewSessionBuffer()
+    b.recordConsoleApi(
+      {
+        ...consoleEvent('error', 'first line'),
+        stackTrace: {
+          callFrames: [{ url: 'http://localhost/a.js', lineNumber: 0, functionName: '' }]
+        }
+      },
+      1
+    )
+    expect(b.readConsole().entries[0].line).toBe(1)
   })
 
   it('filters by minimum level', () => {
@@ -166,6 +182,51 @@ describe('PreviewSessionBuffer — network', () => {
     expect(JSON.stringify(entry)).not.toContain('sk-secret-token')
   })
 
+  it('closes a redirect hop instead of orphaning it', () => {
+    const b = new PreviewSessionBuffer()
+    b.recordRequest(request('r', 'http://localhost/old'), 10)
+    b.recordRequest(
+      {
+        ...request('r', 'http://localhost/new'),
+        redirectResponse: { url: 'http://localhost/old', status: 301, mimeType: 'text/html' }
+      },
+      25
+    )
+    b.recordResponse({
+      requestId: 'r',
+      response: { url: 'http://localhost/new', status: 200, mimeType: 'text/html' }
+    })
+    b.recordLoadingFinished({ requestId: 'r', timestamp: 0, encodedDataLength: 1 }, 40)
+
+    const entries = b.readNetwork({ failedOnly: false }).entries
+    expect(entries.map((e) => [e.url, e.status, e.durationMs])).toEqual([
+      ['http://localhost/old', 301, 15],
+      ['http://localhost/new', 200, 15]
+    ])
+  })
+
+  it('evicting an old redirect hop keeps the live hop correlated', () => {
+    const b = new PreviewSessionBuffer()
+    b.recordRequest(request('r', 'http://localhost/old'), 1)
+    for (let i = 0; i < MAX_NETWORK_ENTRIES - 1; i++) {
+      b.recordRequest(request(`f${i}`, `http://localhost/f${i}`), 2)
+    }
+    // Pushes the ring over capacity, evicting the first hop of 'r'.
+    b.recordRequest(
+      {
+        ...request('r', 'http://localhost/new'),
+        redirectResponse: { url: 'http://localhost/old', status: 302 }
+      },
+      3
+    )
+    b.recordResponse({
+      requestId: 'r',
+      response: { url: 'http://localhost/new', status: 500, mimeType: 'text/html' }
+    })
+    const failed = b.readNetwork().entries
+    expect(failed.map((e) => [e.url, e.status])).toEqual([['http://localhost/new', 500]])
+  })
+
   it('bounds the network ring and reports drops', () => {
     const b = new PreviewSessionBuffer()
     const n = MAX_NETWORK_ENTRIES + 20
@@ -201,5 +262,35 @@ describe('redaction helpers', () => {
 
   it('redactHeaders returns undefined for no headers', () => {
     expect(redactHeaders(undefined)).toBeUndefined()
+  })
+})
+
+describe('PreviewSessionBuffer — network activity (WS18-13 settle)', () => {
+  function req(id: string, type?: string): CdpRequestWillBeSent {
+    return {
+      requestId: id,
+      timestamp: 0,
+      type,
+      request: { url: `http://localhost/${id}`, method: 'GET' }
+    }
+  }
+
+  it('counts requests until they finish or fail', () => {
+    const b = new PreviewSessionBuffer()
+    b.recordRequest(req('1', 'Script'), 100)
+    b.recordRequest(req('2', 'Fetch'), 110)
+    expect(b.networkActivity(120)).toEqual({ inFlight: 2, quietForMs: 10 })
+    b.recordLoadingFinished({ requestId: '1', timestamp: 0, encodedDataLength: 0 }, 150)
+    b.recordLoadingFailed({ requestId: '2', timestamp: 0, errorText: 'x' }, 200)
+    expect(b.networkActivity(700)).toEqual({ inFlight: 0, quietForMs: 500 })
+  })
+
+  it('never counts streams, and drops long polls', () => {
+    const b = new PreviewSessionBuffer()
+    b.recordRequest(req('sse', 'EventSource'), 0)
+    b.recordRequest(req('ws', 'WebSocket'), 0)
+    expect(b.networkActivity(1).inFlight).toBe(0)
+    b.recordRequest(req('poll', 'XHR'), 0)
+    expect(b.networkActivity(IN_FLIGHT_STALE_MS + 1).inFlight).toBe(0)
   })
 })

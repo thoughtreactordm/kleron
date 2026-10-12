@@ -10,11 +10,12 @@
 // keeps *no* replay buffer, and it only enables its domains while that panel is
 // open. An agent asking "what errored?" needs the log to already exist —
 // captured on session-live, before the tool is ever called. So this collector
-// subscribes when a session goes `ready` and holds a bounded ring the tools read
-// back. (InsightsBridge.disable defers to us so its panel closing doesn't turn
-// the domains off underneath a live capture — see InsightsBridge.disable.)
+// subscribes when the session's debugger attaches (before the first page load)
+// and holds a bounded ring the tools read
+// back. Domains are claimed through the manager's refcount (enableDomain), so
+// the Insights panel closing can't turn them off underneath a live capture.
 //
-// This module owns only the lifecycle wiring — domain enable, CDP subscription,
+// This module owns only the lifecycle wiring — domain claims, CDP subscription,
 // and the settings gate. The bounded/redacted ring itself lives in the
 // electron-free previewReadbackBuffer so it can be unit tested.
 //
@@ -24,7 +25,7 @@
 // actually relative to.
 // =============================================================================
 
-import { getPreviewSessionManager } from './PreviewSessionManager'
+import { getPreviewSessionManager, type DebuggerAttachedEvent } from './PreviewSessionManager'
 import { settingsService } from '../services/SettingsService'
 import {
   PreviewSessionBuffer,
@@ -44,6 +45,9 @@ interface SessionState {
   unsubscribe: (() => void) | null
 }
 
+/** Domain-claim owner name (see PreviewSessionManager.enableDomain). */
+const OWNER = 'readback'
+
 class PreviewReadbackCollector {
   private readonly sessions = new Map<string, SessionState>()
   private started = false
@@ -53,75 +57,55 @@ class PreviewReadbackCollector {
     if (this.started) return
     this.started = true
     const manager = getPreviewSessionManager()
-    manager.on(
-      'session:changed',
-      (session: { id: string; status: string; debuggerAttached: boolean }) => {
-        this.onSessionChanged(session.id, session.status, session.debuggerAttached)
+    // Fires before the first loadURL of every mounted view (so first-document
+    // console and network land in the buffer) and again on any re-attach.
+    manager.on('session:debugger-attached', (event: DebuggerAttachedEvent) => {
+      this.arm(event.sessionId, event.freshView)
+    })
+    // A session may already be live if the collector starts after preview does.
+    const armLive = (): void => {
+      for (const s of manager.list()) {
+        if (s.debuggerAttached) this.arm(s.id, false)
       }
-    )
-    // A session may already be ready if the collector starts after preview does.
-    for (const s of manager.list()) {
-      this.onSessionChanged(s.id, s.status, s.debuggerAttached)
     }
+    armLive()
+    // Turning agents.preview.control on attaches to previews already running.
+    settingsService.onChange(armLive)
   }
 
-  private onSessionChanged(sessionId: string, status: string, debuggerAttached: boolean): void {
-    const live = status === 'ready' && debuggerAttached
-    const collecting = this.sessions.get(sessionId)?.unsubscribe != null
-    if (live && !collecting) {
-      this.attach(sessionId)
-    } else if (!live && collecting) {
-      // Keep the buffer (a just-crashed session's final errors stay readable);
-      // only drop the subscription, which would throw once the debugger detaches.
-      this.detach(sessionId)
-    }
-  }
-
-  /** True while this session's domains are owned by the collector (InsightsBridge defers). */
-  isCollecting(sessionId: string): boolean {
-    return this.sessions.get(sessionId)?.unsubscribe != null
-  }
-
-  private attach(sessionId: string): void {
+  /**
+   * Start (or keep) collecting for a session. The CDP subscription and domain
+   * claims live on the session, so they survive reloads and remounts; only a
+   * freshly mounted view resets the buffer, so a restarted session does not
+   * hand the agent a previous run's log.
+   */
+  private arm(sessionId: string, freshView: boolean): void {
     // Feature-gated: enabling Network domain disables the page's disk cache, so
     // don't pay that cost (or subscribe at all) when agents can't drive preview.
     if (!safeBool('agents.preview.control', true)) return
 
     const manager = getPreviewSessionManager()
-    // Fresh page context on (re)attach — a session that restarted should not
-    // hand the agent a previous run's log.
-    const state: SessionState = { buffer: new PreviewSessionBuffer(), unsubscribe: null }
-    this.sessions.set(sessionId, state)
+    let state = this.sessions.get(sessionId)
+    if (!state) {
+      state = { buffer: new PreviewSessionBuffer(), unsubscribe: null }
+      this.sessions.set(sessionId, state)
+    } else if (freshView) {
+      state.buffer = new PreviewSessionBuffer()
+    }
+    if (state.unsubscribe) return
 
+    const target = state
     try {
-      // Subscribe synchronously so a burst of session:changed events can't race a
-      // second attach onto the same session and double-count every console line.
-      state.unsubscribe = manager.onCdpEvent(sessionId, (method, params) => {
-        this.handleCdpEvent(state.buffer, method, params)
+      target.unsubscribe = manager.onCdpEvent(sessionId, (method, params) => {
+        this.handleCdpEvent(target.buffer, method, params)
       })
     } catch {
-      // Debugger detached between the ready signal and here — leave the (empty)
-      // buffer so a read reports "nothing captured" rather than "no session".
-      state.unsubscribe = null
+      // Session vanished between the event and here.
       return
     }
-
-    // Enable the domains the buffer needs (idempotent per CDP). Fire-and-forget:
-    // the listener is already registered, and events only start flowing once the
-    // domain is enabled, so there's nothing to miss by not awaiting.
-    void manager.sendCommand(sessionId, 'Runtime.enable').catch(() => undefined)
-    void manager.sendCommand(sessionId, 'Network.enable').catch(() => undefined)
-  }
-
-  private detach(sessionId: string): void {
-    const state = this.sessions.get(sessionId)
-    if (!state?.unsubscribe) return
-    try {
-      state.unsubscribe()
-    } catch {
-      // already gone
-    }
-    state.unsubscribe = null
+    // Claims are refcounted, so Insights closing its panel can't turn these off.
+    void manager.enableDomain(sessionId, 'Runtime', OWNER).catch(() => undefined)
+    void manager.enableDomain(sessionId, 'Network', OWNER).catch(() => undefined)
   }
 
   private handleCdpEvent(buffer: PreviewSessionBuffer, method: string, params: unknown): void {
@@ -174,10 +158,28 @@ class PreviewReadbackCollector {
     return buffer.readNetwork(opts)
   }
 
-  /** Test/teardown hook — drop a session's buffers entirely. */
+  /**
+   * True while the page has requests in flight (WS18-13): settle won't call a
+   * page quiet while it is still fetching a lazy chunk or its data. False when
+   * nothing is being captured, so a disabled readback never blocks a settle.
+   */
+  networkBusy(sessionId: string): boolean {
+    return (this.sessions.get(sessionId)?.buffer.networkActivity(Date.now()).inFlight ?? 0) > 0
+  }
+
+  /** In-flight count and quiet time for wait_for's networkIdle; null when not capturing. */
+  networkActivity(sessionId: string): { inFlight: number; quietForMs: number } | null {
+    return this.sessions.get(sessionId)?.buffer.networkActivity(Date.now()) ?? null
+  }
+
+  /** Test/teardown hook — drop a session's buffers, subscription and claims. */
   forget(sessionId: string): void {
-    this.detach(sessionId)
+    const state = this.sessions.get(sessionId)
+    state?.unsubscribe?.()
     this.sessions.delete(sessionId)
+    const manager = getPreviewSessionManager()
+    void manager.disableDomain(sessionId, 'Runtime', OWNER)
+    void manager.disableDomain(sessionId, 'Network', OWNER)
   }
 }
 

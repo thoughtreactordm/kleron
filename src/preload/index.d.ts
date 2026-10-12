@@ -487,11 +487,12 @@ declare global {
       onPreviewAgentControl: (
         callback: (payload: { conversationId: string; active: boolean; tiers: string[] }) => void
       ) => () => void
+      onKleronOpenPreview: (callback: (payload: { sessionId: string }) => void) => () => void
       previewRevokeAgentControl: (conversationId: string) => Promise<void>
       // Preview build config IPC (per-folder — pass the active repo path)
       previewConfigGet: (
         projectPath?: string
-      ) => Promise<import('../shared/previewConfig').ProjectPreviewConfig>
+      ) => Promise<import('../shared/previewConfig').ResolvedPreviewConfig>
       previewConfigSetConfigs: (
         configs: import('../shared/previewConfig').PreviewBuildConfig[],
         projectPath?: string

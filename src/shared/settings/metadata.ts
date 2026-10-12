@@ -1433,7 +1433,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Let agents click and type in the live preview via kleron_preview_click / _type — enough to open a modal, fill a form, or reach a state only interaction can produce. Triple-gated: this must be on, "Let Agents Drive the Preview" must be on, and each session asks its own separate approval before the first input (an observe grant never authorizes input). Off → the input tools are not advertised at all. Input mutates your running app and can hit real APIs — leave off unless you need it.',
+      'Let agents click, type, press keys, hover and scroll in the live preview via kleron_preview_click / _type / _press / _hover / _scroll — enough to open a modal, fill a form, tab through fields, or reach a state only interaction can produce. Triple-gated: this must be on, "Let Agents Drive the Preview" must be on, and each session asks its own separate approval before the first input (an observe grant never authorizes input). Off → the input tools are not advertised at all. Input mutates your running app and can hit real APIs — leave off unless you need it.',
     group: 'bridge'
   },
   {

@@ -3,7 +3,7 @@ taskId: 01M4PXWZN236Z0HHA6TGDS3CWJ
 title: >-
   Preview CDP readback correctness: debugger re-arm, Insights timestamps, domain
   ownership
-status: todo
+status: in-review
 priority: medium
 labels:
   - main
@@ -16,9 +16,9 @@ workstreamId: WS18-10
 dependsOn:
   - 01M4PXW59CH6J03K56J4HTNAEJ
 effort: medium
-order: 50
+order: 149
 created: '2026-10-12T02:08:38.557Z'
-updated: '2026-10-12T02:08:38.557Z'
+updated: '2026-10-12T14:47:43.708Z'
 ---
 **Agent:** _tbd_ (effort: medium) · console, network, screenshots and the inspector should keep working across reloads, and report accurate data.
 

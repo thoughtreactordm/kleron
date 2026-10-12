@@ -1,6 +1,10 @@
 import { ipcMain, type BrowserWindow } from 'electron'
 import { previewConfigService } from '../services/PreviewConfigService'
-import type { PreviewBuildConfig, ProjectPreviewConfig } from '../../shared/previewConfig'
+import type {
+  PreviewBuildConfig,
+  ProjectPreviewConfig,
+  ResolvedPreviewConfig
+} from '../../shared/previewConfig'
 
 export function registerPreviewConfigHandlers(
   getProjectPath: () => string | null,
@@ -15,8 +19,9 @@ export function registerPreviewConfigHandlers(
     return p
   }
 
-  ipcMain.handle('preview-config:get', (_event, projectPath?: string): ProjectPreviewConfig => {
-    return previewConfigService.get(resolveProject(projectPath))
+  ipcMain.handle('preview-config:get', (_event, projectPath?: string): ResolvedPreviewConfig => {
+    const root = resolveProject(projectPath)
+    return { ...previewConfigService.get(root), saved: previewConfigService.has(root) }
   })
 
   ipcMain.handle(

@@ -345,8 +345,7 @@ app.on('before-quit', () => {
   closeAllPopoutWindows()
 
   // Stop all preview sessions. Idempotent — safe to call even if
-  // mainWindow.on('close') already ran stopAll(). The force-detach timeout
-  // inside stopAll() ensures this never hangs past 500ms per session.
+  // mainWindow.on('close') already ran stopAll().
   getPreviewSessionManager()
     .stopAll()
     .catch(() => {})

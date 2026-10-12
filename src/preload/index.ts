@@ -878,6 +878,14 @@ const api = {
       ipcRenderer.removeListener('preview:agent-control', handler)
     }
   },
+  /** An agent tool needs the Preview panel shown (WS18-7): reveal it without taking focus. */
+  onKleronOpenPreview: (callback: (payload: { sessionId: string }) => void): (() => void) => {
+    const handler = (_: unknown, payload: { sessionId: string }): void => callback(payload)
+    ipcRenderer.on('kleron:open-preview', handler)
+    return () => {
+      ipcRenderer.removeListener('kleron:open-preview', handler)
+    }
+  },
   /** User-initiated revoke of a conversation's preview-control grant. */
   previewRevokeAgentControl: (conversationId: string): Promise<void> =>
     ipcRenderer.invoke('preview:revokeAgentControl', conversationId) as Promise<void>,
@@ -886,7 +894,7 @@ const api = {
   // workspace folder keeps its own configs; omitting it targets the PM root)
   previewConfigGet: (projectPath?: string) =>
     ipcRenderer.invoke('preview-config:get', projectPath) as Promise<
-      import('../shared/previewConfig').ProjectPreviewConfig
+      import('../shared/previewConfig').ResolvedPreviewConfig
     >,
   previewConfigSetConfigs: (
     configs: import('../shared/previewConfig').PreviewBuildConfig[],

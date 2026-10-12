@@ -2,14 +2,14 @@
 // counter) and the nudges appended to successful tool results.
 
 import { getCurrentProjectPath } from '../services/projectState'
-import { clearPreviewGrants } from './previewGrants'
+import { clearPreviewGrants, hasAnyPreviewGrant } from './previewGrants'
 import { kanbanService } from '../services/KanbanService'
 import { delegateJobService } from '../services/delegate'
 import { getBindingForConversation } from '../services/TaskWorktreeService'
 import type { KanbanCard } from '../../shared/kanban'
 import type { KleronTool } from './core'
 import { safeBool } from './gate'
-import { readyPreviewSession } from './preview'
+import { broadcastPreviewControl, readyPreviewSession } from './preview'
 
 // ── Card-binding + nudge + task counters (conversation-scoped module state) ──
 
@@ -26,7 +26,11 @@ export function clearKleronToolConversation(conversationId: string): void {
   boundTaskIdCache.delete(conversationId)
   taskCounters.delete(conversationId)
   delegateJobService.clearConversation(conversationId)
+  // Tell the renderer when this drops a live grant, or a cleared chat leaves
+  // "An agent is controlling this preview" up (WS18-7 B9).
+  const hadPreviewControl = hasAnyPreviewGrant(conversationId)
   clearPreviewGrants(conversationId)
+  if (hadPreviewControl) broadcastPreviewControl(conversationId)
 }
 
 export function nextTaskId(conversationId: string): number {

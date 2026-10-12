@@ -117,12 +117,13 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       }
     }
 
-    // Close chat database and stop preview sessions for the old PM root before
-    // switching.
+    // Close the chat database and stop every dev server before switching: the
+    // outgoing workspace's previews may run in any of its folders, not just the
+    // PM root (WS18-8 C6).
     if (currentProjectPath && currentProjectPath !== pathOrNull) {
       closeChatDatabase(currentProjectPath)
       await getPreviewSessionManager()
-        .stopByProjectRoot(currentProjectPath)
+        .stopDevServersOutside([])
         .catch(() => {})
     }
     // Release every outgoing root so another instance may take it — but keep the
@@ -207,6 +208,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       releaseProject(folder.path)
       // Reconcile watchers: start() stops only the removed root's watcher (WS19-10).
       fileWatcherService.start(getWorkspaceRoots())
+      void getPreviewSessionManager().stopDevServersOutside(getWorkspaceRoots())
       persistCurrentWorkspace()
       broadcastWorkspaceChanged()
     }
@@ -282,6 +284,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       for (const root of outgoingRoots) {
         if (!keptRoots.has(root)) releaseProject(root)
       }
+      void getPreviewSessionManager().stopDevServersOutside(getWorkspaceRoots())
       // Only stand up git + the PM watchers when this window actually owns the
       // PM root; a claimed PM root opens purely as disabled roots for the toast.
       if (isPmRootAvailable()) {

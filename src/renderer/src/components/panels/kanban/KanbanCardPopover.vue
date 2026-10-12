@@ -333,10 +333,10 @@ import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
 import { useCardWorktree } from '@renderer/composables/useCardWorktree'
-import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
+import { resolvePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -350,7 +350,6 @@ const emit = defineEmits<{
   delete: [card: KanbanCard]
 }>()
 
-const appStore = useAppStore()
 const chatStore = useChatStore()
 const capStore = useCapabilitiesStore()
 const previewSessions = usePreviewSessionsStore()
@@ -578,10 +577,11 @@ function confirmOrphan(): void {
 
 async function onPreview(): Promise<void> {
   const wt = cw.worktree.value
-  const project = appStore.currentProject
-  if (!wt || !project) return
+  // Same target folder as the panel, palette and agent tools (WS18-6 D4).
+  const root = resolvePreviewRoot()
+  if (!wt || !root) return
   try {
-    await previewSessions.createFromActiveConfig(project.path, wt.id)
+    await previewSessions.createFromActiveConfig(root, wt.id)
     toast.add({ title: 'Preview starting', color: 'success', icon: 'i-lucide-play' })
   } catch (err) {
     toast.add({

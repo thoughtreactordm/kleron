@@ -22,13 +22,14 @@
 import fs from 'fs'
 import path from 'path'
 import type {
+  PreviewableKind,
   ProjectBundler,
   ProjectCapabilities,
   ProjectMode,
   ProjectSupport
 } from '@shared/preview/preview'
 
-interface PackageJsonShape {
+export interface PackageJsonShape {
   name?: string
   scripts?: Record<string, string>
   dependencies?: Record<string, string>
@@ -134,13 +135,108 @@ function detectTailwind(projectRoot: string, pkg: PackageJsonShape | null): bool
   return false
 }
 
+// ── Previewability (WS18-6, spec D1) ────────────────────────────────────────
+
+/** Deps whose dev command launches a native Electron window. */
+const ELECTRON_DEPS = [
+  'electron',
+  'electron-vite',
+  'electron-forge',
+  '@electron-forge/cli',
+  'electron-builder'
+] as const
+
+const ELECTRON_VITE_CONFIG_NAMES = VITE_CONFIG_NAMES.map((name) => `electron.${name}`)
+
+/** Deps that mark a folder as a web app served by a dev server. */
+const WEB_DEPS = [
+  'vite',
+  'next',
+  'nuxt',
+  'astro',
+  '@sveltejs/kit',
+  'react-scripts',
+  '@angular/cli',
+  '@vue/cli-service',
+  'webpack-dev-server',
+  'parcel',
+  'gatsby',
+  '@remix-run/dev',
+  'vitepress',
+  '@docusaurus/core'
+] as const
+
+export interface Previewability {
+  previewable: PreviewableKind
+  /** Why, when not `web`; null keeps the capability reason. */
+  reason: string | null
+}
+
+/**
+ * Pure previewability classification over a package.json and a file-exists
+ * probe (relative to the folder). Native beats web: an electron-vite renderer
+ * needs its preload and won't run standalone.
+ */
+export function classifyPreviewability(
+  pkg: PackageJsonShape | null,
+  hasFile: (relPath: string) => boolean
+): Previewability {
+  const deps = { ...pkg?.dependencies, ...pkg?.devDependencies }
+  const electronDep = ELECTRON_DEPS.find((name) => name in deps)
+  if (electronDep || ELECTRON_VITE_CONFIG_NAMES.some(hasFile)) {
+    return {
+      previewable: 'native',
+      reason: `Electron desktop app (${electronDep ?? 'electron.vite.config'}) — its dev command opens a native window, not a web page the preview can load.`
+    }
+  }
+  if (Object.keys(deps).some((name) => name.startsWith('@tauri-apps/')) || hasFile('src-tauri')) {
+    return {
+      previewable: 'native',
+      reason:
+        'Tauri desktop app — its dev command opens a native window, not a web page the preview can load.'
+    }
+  }
+
+  const devCommand = pickDevCommand(pkg)
+  if (!devCommand) {
+    return {
+      previewable: 'none',
+      reason: pkg
+        ? 'No dev, start or serve script in package.json — there is nothing to run.'
+        : 'No package.json — there is no dev command to run.'
+    }
+  }
+
+  const webSignal =
+    WEB_DEPS.some((name) => name in deps) ||
+    VITE_CONFIG_NAMES.some(hasFile) ||
+    hasFile('index.html')
+  if (webSignal) return { previewable: 'web', reason: null }
+  return {
+    previewable: 'unknown',
+    reason: `"${devCommand}" exists, but nothing marks this folder as a web app (no Vite, Next, Nuxt or similar dependency).`
+  }
+}
+
 /**
  * Synchronous core. The exported `detectSupport` wraps this in a Promise to
  * match the spec interface — IO is small and fully on-disk so a sync read is
  * fine, but downstream callers always await.
  */
-function detectSupportSync(projectRoot: string): ProjectSupport {
+export function detectSupportSync(projectRoot: string): ProjectSupport {
   const pkg = readPackageJson(projectRoot)
+  const base = detectCapabilities(projectRoot, pkg)
+  const { previewable, reason } = classifyPreviewability(pkg, (rel) =>
+    fs.existsSync(path.join(projectRoot, rel))
+  )
+  return { ...base, previewable, reason: reason ?? base.reason }
+}
+
+/** Capability detection (mode, framework, bundler); previewability is layered on top. */
+function detectCapabilities(
+  projectRoot: string,
+  pkg: PackageJsonShape | null
+): Omit<ProjectSupport, 'previewable'> {
   const viteConfigPresent = hasViteConfig(projectRoot)
   const tailwindPresent = detectTailwind(projectRoot, pkg)
 

@@ -3,7 +3,7 @@ taskId: 01M4PXXWRWJX1C4PQ98SB5KRMR
 title: >-
   Preview agent interaction gaps: smart settle, wait_for, press/hover/scroll,
   insertText, viewport
-status: backlog
+status: in-progress
 priority: low
 labels:
   - main
@@ -18,9 +18,9 @@ dependsOn:
   - 01M4PXVS7DPQVXJB01EAJBZC4N
   - 01M4PXWZN236Z0HHA6TGDS3CWJ
 effort: medium
-order: 149
+order: 0
 created: '2026-10-12T02:09:08.375Z'
-updated: '2026-10-12T02:09:08.375Z'
+updated: '2026-10-12T15:34:19.030Z'
 ---
 **Agent:** _tbd_ (effort: medium) · give agents the interaction primitives the self-review loop keeps missing.
 

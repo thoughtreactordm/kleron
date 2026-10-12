@@ -3,7 +3,7 @@ taskId: 01M4PXX8SN2JJMY56FA8T63HHS
 title: >-
   Preview performance pass: idle IPC, hidden-view capture, Network domain,
   Insights batching
-status: backlog
+status: in-review
 priority: medium
 labels:
   - main
@@ -15,9 +15,9 @@ workstreamId: WS18-11
 dependsOn:
   - 01M4PXWZN236Z0HHA6TGDS3CWJ
 effort: medium
-order: 147
+order: 150
 created: '2026-10-12T02:08:47.920Z'
-updated: '2026-10-12T02:08:47.920Z'
+updated: '2026-10-12T14:47:44.083Z'
 ---
 **Agent:** _tbd_ (effort: medium) · cut what the preview costs while it sits idle, and measure the result.
 

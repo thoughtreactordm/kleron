@@ -12,6 +12,8 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
   const configs = ref<PreviewBuildConfig[]>([...DEFAULT_STATE.configs])
   const activeConfig = ref(DEFAULT_STATE.activeConfig)
   const hasProject = ref(false)
+  /** The user saved a config for this folder; false while it runs on detection-seeded defaults. */
+  const saved = ref(false)
   /**
    * The folder these configs belong to — the active repo (WS19 multi-root), so
    * each workspace folder keeps its own build configs. All writes and the
@@ -33,6 +35,7 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
       configs.value = [...DEFAULT_STATE.configs]
       activeConfig.value = DEFAULT_STATE.activeConfig
       hasProject.value = false
+      saved.value = false
       return
     }
     try {
@@ -42,10 +45,12 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
       configs.value = data.configs
       activeConfig.value = data.activeConfig
       hasProject.value = true
+      saved.value = data.saved
     } catch {
       configs.value = [...DEFAULT_STATE.configs]
       activeConfig.value = DEFAULT_STATE.activeConfig
       hasProject.value = false
+      saved.value = false
     }
   }
 
@@ -105,12 +110,15 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
     if (targetPath.value && projectPath !== targetPath.value) return
     configs.value = data.configs
     activeConfig.value = data.activeConfig
+    // Main only broadcasts after a write, so the folder now has a saved config.
+    saved.value = true
   }
 
   function clear(): void {
     configs.value = [...DEFAULT_STATE.configs]
     activeConfig.value = DEFAULT_STATE.activeConfig
     hasProject.value = false
+    saved.value = false
     targetPath.value = null
   }
 
@@ -118,6 +126,7 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
     configs,
     activeConfig,
     hasProject,
+    saved,
     targetPath,
     configNames,
     activeConfigObj,

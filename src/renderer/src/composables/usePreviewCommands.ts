@@ -4,34 +4,51 @@ import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { resolvePreviewRoot } from './usePreviewRoot'
 import { useProjectLifecycle } from './useProjectLifecycle'
+import { notifyError } from '@renderer/utils/notifyError'
 import type { SettingsSchema } from '@shared/settings/schema'
 import type { PreviewSession } from '@shared/preview/preview'
 
 export function usePreviewCommands(): void {
   const { registerAction } = useCommandRegistry()
 
+  // Every entry point targets the same folder as the panel and the agent tools
+  // (WS18-6 D4) — see usePreviewRoot.
   async function startPreview(): Promise<void> {
-    const projectRoot = useAppStore().currentProject?.path
-    if (!projectRoot) return
+    const projectRoot = resolvePreviewRoot()
+    if (!projectRoot) {
+      notifyError({
+        title: "Couldn't start the preview",
+        description: 'No folder is open. Open a project first.'
+      })
+      return
+    }
     const layoutStore = useLayoutStore()
     if (!layoutStore.isPanelOpen('preview')) {
       layoutStore.togglePanel('preview')
     } else {
       layoutStore.focusPanel('preview')
     }
-    await usePreviewSessionsStore().createFromActiveConfig(projectRoot, projectRoot)
+    try {
+      await usePreviewSessionsStore().createFromActiveConfig(projectRoot, projectRoot)
+    } catch (err) {
+      notifyError({ title: "Couldn't start the preview", error: err })
+    }
   }
 
   registerAction('preview:start', startPreview)
 
+  // An agent tool needs a painted surface (start, screenshot, click, type):
+  // show the panel without taking focus from chat (WS18-7 D6).
+  window.api.onKleronOpenPreview(() => useLayoutStore().revealPanel('preview'))
+
   // Settings → Preview → Auto-Start on Project Open.
   useProjectLifecycle().onProjectOpen(async (project) => {
     if (!useSettingsStore().get('preview.autoStartOnProjectOpen')) return
-    if (usePreviewSessionsStore().sessionForProject(project.path)) return
+    const root = resolvePreviewRoot() ?? project.path
+    if (usePreviewSessionsStore().sessionForProject(root)) return
     // The config store hydrates from its own open hook, but open hooks run in
     // registration order — make sure the incoming folder's configs are loaded.
     await usePreviewConfigStore().hydrate()
@@ -39,7 +56,7 @@ export function usePreviewCommands(): void {
   })
 
   registerAction('preview:stop', async () => {
-    const projectRoot = useAppStore().currentProject?.path
+    const projectRoot = resolvePreviewRoot()
     if (!projectRoot) return
     const previewStore = usePreviewSessionsStore()
     const session = previewStore.sessionForProject(projectRoot)
@@ -48,7 +65,7 @@ export function usePreviewCommands(): void {
   })
 
   registerAction('preview:reload', async () => {
-    const projectRoot = useAppStore().currentProject?.path
+    const projectRoot = resolvePreviewRoot()
     if (!projectRoot) return
     const session = usePreviewSessionsStore().sessionForProject(projectRoot)
     if (!session || session.status !== 'ready') return
@@ -57,7 +74,7 @@ export function usePreviewCommands(): void {
 
   registerAction('preview:switch-config', async () => {
     const configStore = usePreviewConfigStore()
-    const projectRoot = useAppStore().currentProject?.path
+    const projectRoot = resolvePreviewRoot()
     const previewStore = usePreviewSessionsStore()
 
     const configs = configStore.configs

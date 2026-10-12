@@ -30,6 +30,8 @@ export function useWebviewScreenSwap(
 ): {
   screenshotUri: Ref<string | null>
   isSwapped: ComputedRef<boolean>
+  /** A DOM overlay or panel drag wants the view out of the way (frame or not). */
+  wantsSwap: ComputedRef<boolean>
 } {
   const manageVisibility = options.manageVisibility ?? true
   const screenshotUri = ref<string | null>(null)
@@ -70,5 +72,5 @@ export function useWebviewScreenSwap(
     screenshotUri.value = null
   })
 
-  return { screenshotUri, isSwapped }
+  return { screenshotUri, isSwapped, wantsSwap: shouldSwap }
 }
