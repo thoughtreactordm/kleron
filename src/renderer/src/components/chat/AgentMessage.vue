@@ -5,7 +5,7 @@
     :parts="[]"
     side="left"
     variant="ghost"
-    :class="entranceClass"
+    :class="['chat-msg-root', entranceClass]"
   >
     <template #content>
       <div

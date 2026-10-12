@@ -574,7 +574,8 @@ import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
 import { useProsePanel } from '@renderer/composables/useProsePanel'
-import { useLayoutStore, workspaceMode } from '@renderer/stores/layout'
+import { useLayoutStore, workspaceMode, dockviewApi } from '@renderer/stores/layout'
+import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import { useUsageStore } from '@renderer/stores/usage'
@@ -1410,7 +1411,18 @@ async function onConversationSelect(conversationId: string): Promise<void> {
   const leaving = effectiveConvId.value
   // Switching away with unapplied worktree changes prompts first (WS24-13).
   if (leaving && leaving !== conversationId && !(await confirmLeaveChat(leaving))) return
-  if (props.conversationId && workspaceMode.value === 'chat') {
+  const viaZone = !!props.conversationId && workspaceMode.value === 'chat'
+  traceChatZone({
+    event: 'sidebar:select',
+    api: dockviewApi.value,
+    zoneConv: layoutStore.chatZoneConvId,
+    data: {
+      from: leaving,
+      to: conversationId,
+      route: viaZone ? 'replaceChatZoneConversation' : 'switchConversation'
+    }
+  })
+  if (viaZone) {
     void layoutStore.replaceChatZoneConversation(conversationId)
     return
   }
@@ -1423,7 +1435,18 @@ async function onNewChat(): Promise<void> {
     return
   }
   const id = await chatStore.createConversation()
-  if (workspaceMode.value === 'chat' && showSidebar.value) {
+  const viaZone = workspaceMode.value === 'chat' && showSidebar.value
+  traceChatZone({
+    event: 'sidebar:newChat',
+    api: dockviewApi.value,
+    zoneConv: layoutStore.chatZoneConvId,
+    data: {
+      from: effectiveConvId.value,
+      to: id,
+      route: viaZone ? 'replaceChatZoneConversation' : 'openConversationPanel'
+    }
+  })
+  if (viaZone) {
     await layoutStore.replaceChatZoneConversation(id)
   } else {
     await layoutStore.openConversationPanel(id)

@@ -4,7 +4,13 @@ import type { DockviewApi, SerializedDockview } from 'dockview-core'
 import { setupHarness } from './_harness'
 import { useChatStore } from '../chat'
 import { useSettingsStore } from '../settings'
-import { useLayoutStore, dockviewApi, repairChatPanels, workspaceMode } from '../layout'
+import {
+  useLayoutStore,
+  dockviewApi,
+  lockChatZone,
+  repairChatPanels,
+  workspaceMode
+} from '../layout'
 import { chatPanelId } from '@shared/panelId'
 import type { ConversationSummary } from '@shared/chatDb'
 
@@ -281,6 +287,23 @@ describe('layout — one open chat (WS24-3)', () => {
     await nextTick()
     expect(ids(api)).toEqual([chatPanelId('conv-a'), 'explorer'])
   })
+
+  it('keeps the zone chat under one-chat even while a prose tab is in front of it', async () => {
+    const zone = fakeGroup()
+    const zoneChat = fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' }, zone)
+    const prose = fakePanel('prose', undefined, zone)
+    ;(zone as unknown as { activePanel?: FakePanel }).activePanel = prose
+    const { api } = fakeApi([
+      zoneChat,
+      prose,
+      fakePanel(chatPanelId('conv-b'), { conversationId: 'conv-b' })
+    ])
+    dockviewApi.value = api
+
+    settings._data['chat.allowMultipleChats'] = false
+    await nextTick()
+    expect(ids(api)).toEqual([chatPanelId('conv-a'), 'prose'])
+  })
 })
 
 describe('layout — chat panel restore repair', () => {
@@ -408,5 +431,113 @@ describe('layout — restore fallback & generation guard', () => {
     // Assert that api1 received no further mutations after the second restore superseded it
     expect(api1.added.length).toBe(addedCount)
     expect(api1.removed.length).toBe(removedCount)
+  })
+})
+
+describe('layout — chat zone tab strip and conversation sync', () => {
+  let layout: ReturnType<typeof useLayoutStore>
+
+  function edgeGroup(id: string): FakeGroup {
+    const group = fakeGroup(id)
+    ;(group.api as { location: { type: string } }).location = { type: 'edge' }
+    return group
+  }
+
+  beforeEach(() => {
+    setupHarness()
+    useChatStore()
+    layout = useLayoutStore()
+    workspaceMode.value = 'chat'
+    dockviewApi.value = null
+  })
+
+  it('lockChatZone hides the strip of a zone that holds only chat', () => {
+    const zone = fakeGroup('g-zone')
+    fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' }, zone)
+    const { api } = fakeApi([...zone.panels])
+
+    lockChatZone(api)
+
+    expect(zone.header.hidden).toBe(true)
+  })
+
+  it('lockChatZone keeps the strip when another tab shares the zone', () => {
+    const zone = fakeGroup('g-zone')
+    // Hidden while the chat was alone; a prose tab then joined the group.
+    zone.header.hidden = true
+    fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' }, zone)
+    fakePanel('prose', undefined, zone)
+    const { api } = fakeApi([...zone.panels])
+
+    lockChatZone(api)
+
+    expect(zone.header.hidden).toBe(false)
+  })
+
+  it('lockChatZone gives a former zone its strip back', () => {
+    const zone = fakeGroup('g-zone')
+    const former = fakeGroup('g-former')
+    former.header.hidden = true
+    fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' }, zone)
+    fakePanel('prose', undefined, former)
+    const { api } = fakeApi([...zone.panels, ...former.panels])
+
+    lockChatZone(api)
+
+    expect(zone.header.hidden).toBe(true)
+    expect(former.header.hidden).toBe(false)
+  })
+
+  it('lockChatZone leaves edge rails alone', () => {
+    const zone = fakeGroup('g-zone')
+    const rail = edgeGroup('g-rail')
+    rail.header.hidden = true
+    fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' }, zone)
+    fakePanel('terminal', undefined, rail)
+    const { api } = fakeApi([...zone.panels, ...rail.panels])
+
+    lockChatZone(api)
+
+    expect(rail.header.hidden).toBe(true)
+  })
+
+  it('syncChatZoneConvId keeps the zone conversation while a prose tab is active', () => {
+    const zone = fakeGroup('g-zone')
+    fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' }, zone)
+    const prose = fakePanel('prose', undefined, zone)
+    ;(zone as unknown as { activePanel?: FakePanel }).activePanel = prose
+    const { api } = fakeApi([...zone.panels])
+    dockviewApi.value = api
+
+    layout.syncChatZoneConvId(api)
+
+    expect(layout.chatZoneConvId).toBe('conv-a')
+  })
+
+  it('syncChatZoneConvId clears the zone conversation when no grid group holds a chat', () => {
+    const rail = edgeGroup('g-rail')
+    fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' }, rail)
+    const { api } = fakeApi([...rail.panels])
+    dockviewApi.value = api
+
+    layout.syncChatZoneConvId(api)
+
+    expect(layout.chatZoneConvId).toBeNull()
+  })
+
+  it('replaceChatZoneConversation swaps out the chat, not the prose tab in front of it', async () => {
+    const zone = fakeGroup('g-zone')
+    const chatPanel = fakePanel(chatPanelId('conv-a'), { conversationId: 'conv-a' }, zone)
+    const prose = fakePanel('prose', undefined, zone)
+    ;(zone as unknown as { activePanel?: FakePanel }).activePanel = prose
+    const { api, added, removed } = fakeApi([chatPanel, prose])
+    dockviewApi.value = api
+
+    await layout.replaceChatZoneConversation('conv-b')
+
+    expect(added).toEqual([chatPanelId('conv-b')])
+    expect(removed).toEqual([chatPanelId('conv-a')])
+    expect(api.getPanel('prose')).toBe(prose)
+    expect(layout.chatZoneConvId).toBe('conv-b')
   })
 })

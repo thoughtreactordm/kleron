@@ -28,6 +28,7 @@ import { widgetHasPanelSurface } from '@shared/widgets'
 import { COMMAND_SETTING_GATES, commandPanelId } from '@shared/commands'
 import { useChatStore } from './chat'
 import { useWidgetStore } from './widgets'
+import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 import {
   hasV3Snapshot,
   parseSnapshot,
@@ -139,15 +140,33 @@ function currentProjectPath(): string | null {
  * The group holding the protected `chat-zone` role, or undefined.
  *
  * Chat privilege belongs to the role, not to the id `'chat'`: in Chat Mode the
- * zone is the group whose occupant is a chat-kind panel. Editor Mode has no chat
- * zone, so this is always undefined there.
+ * zone is the main-grid group of the first chat-kind panel. A chat sitting in
+ * an edge rail or a pop-out never carries the zone there. The zone may share
+ * its group with other tabs: tab drops into the zone are refused (PanelHost's
+ * `onWillShowOverlay` guard), but when the zone chat closes, the role passes to
+ * the next chat in panel order, which can sit in a group with other tabs. It is
+ * still the zone, it just keeps its tab strip (see `lockChatZone`). Editor Mode
+ * has no chat zone, so this is always undefined there.
  */
 export function chatZoneGroup(api: DockviewApi): DockviewGroupPanel | undefined {
   if (workspaceMode.value !== 'chat') return undefined
   for (const panel of api.panels) {
-    if (panelKind(panel.id) === 'chat') return panel.group
+    if (panelKind(panel.id) !== 'chat') continue
+    if (panel.group.api.location.type === 'grid') return panel.group
   }
   return undefined
+}
+
+/**
+ * The chat panel the zone shows: its active panel when that is a chat, else
+ * the first chat panel in the group. The zone can share its group with other
+ * tabs, so "the active panel" alone is wrong whenever a prose tab is in front;
+ * every reader of the zone's occupant goes through this.
+ */
+export function chatZoneOccupant(zone: DockviewGroupPanel): DockviewGroupPanel['activePanel'] {
+  const active = zone.activePanel
+  if (active && panelKind(active.id) === 'chat') return active
+  return zone.panels.find((p) => panelKind(p.id) === 'chat')
 }
 
 /** Layout role of a panel by id — `chat-zone` only for the zone occupant. */
@@ -170,10 +189,22 @@ export function touchMru(list: string[], id: string, cap = PANEL_MRU_CAP): strin
   return [id, ...list.filter((p) => p !== id)].slice(0, cap)
 }
 
-/** Hide the chat-zone group's header so its occupant reads as a fixed zone. */
-function lockChatZone(api: DockviewApi): void {
-  const group = chatZoneGroup(api)
-  if (group) group.header.hidden = true
+/**
+ * Hide the chat zone's tab strip so its occupant reads as a fixed pane, but only
+ * while the zone holds nothing else: once another tab shares the group (the
+ * role passed to a chat tabbed among other panels; see `chatZoneGroup`) the
+ * strip is the only way to reach it.
+ * Every other main-grid group gets its strip back, which is what a group that
+ * stopped being the zone needs; this is the only place that hides a header, so
+ * restoring the rest is safe.
+ */
+export function lockChatZone(api: DockviewApi): void {
+  const zone = chatZoneGroup(api)
+  for (const group of api.groups) {
+    if (group.api.location.type !== 'grid') continue
+    const hidden = group === zone && group.panels.every((p) => panelKind(p.id) === 'chat')
+    if (group.header.hidden !== hidden) group.header.hidden = hidden
+  }
 }
 
 function isEdgeGroup(group: DockviewGroupPanel): boolean {
@@ -849,7 +880,9 @@ export const useLayoutStore = defineStore('layout', () => {
     const docked = api?.panels.filter((p) => panelKind(p.id) === 'chat') ?? []
     const zone = api ? chatZoneGroup(api) : undefined
     const keep =
-      (zone?.activePanel ?? zone?.panels[0])?.id ??
+      // The zone's chat, even when a prose tab is in front of it; reading the
+      // active panel here resolved to no conversation and closed every chat.
+      (zone ? chatZoneOccupant(zone) : undefined)?.id ??
       docked.find((p) => p.api.isActive)?.id ??
       docked[0]?.id ??
       [...poppedOutPanels.value].find((id) => panelKind(id) === 'chat')
@@ -1051,7 +1084,7 @@ export const useLayoutStore = defineStore('layout', () => {
     await repairChatPanels(api, isCurrent)
     if (isCurrent && !isCurrent()) return
     if (workspaceMode.value === 'chat') lockChatZone(api)
-    syncChatZoneConvId(api)
+    syncChatZoneConvId(api, 'restore')
     applyAllConstraints(api)
     cleanupEmptyEdgeGroups(api)
     restoreAutoHideEdges(api)
@@ -1094,7 +1127,7 @@ export const useLayoutStore = defineStore('layout', () => {
     restoreAutoHideEdges(api)
     await repairChatPanels(api)
     if (workspaceMode.value === 'chat') lockChatZone(api)
-    syncChatZoneConvId(api)
+    syncChatZoneConvId(api, 'applyPreset')
     persistLayout()
   }
 
@@ -1120,7 +1153,7 @@ export const useLayoutStore = defineStore('layout', () => {
     dropUnavailablePanels(api)
     await repairChatPanels(api)
     if (workspaceMode.value === 'chat') lockChatZone(api)
-    syncChatZoneConvId(api)
+    syncChatZoneConvId(api, 'applyCustomPreset')
     cleanupEmptyEdgeGroups(api)
     restoreAutoHideEdges(api)
     persistLayout()
@@ -1241,15 +1274,32 @@ export const useLayoutStore = defineStore('layout', () => {
     return id
   }
 
-  function syncChatZoneConvId(api?: DockviewApi | null): void {
+  // Zone identity (group id + conversation id) of the last `chat-zone` trace.
+  // `syncChatZoneConvId` runs on every layout change, so it only logs when the
+  // role actually moves; `reason` names the path that moved it.
+  let lastZoneTraceKey: string | null = null
+
+  function syncChatZoneConvId(api?: DockviewApi | null, reason = 'sync'): void {
     const dv = api ?? dockviewApi.value
-    if (!dv) {
+    const zone = dv ? chatZoneGroup(dv) : undefined
+    if (!zone) {
       chatZoneConvId.value = null
       return
     }
-    const zone = chatZoneGroup(dv)
-    const occupant = zone?.activePanel ?? zone?.panels[0]
+    // A prose tab going active in the zone must not null the zone conversation
+    // (that killed the history toggle on every chat panel).
+    const occupant = chatZoneOccupant(zone)
     chatZoneConvId.value = occupant ? (parsePanelId(occupant.id).conversationId ?? null) : null
+    const traceKey = `${zone?.api.id ?? ''}|${chatZoneConvId.value ?? ''}`
+    if (traceKey !== lastZoneTraceKey) {
+      lastZoneTraceKey = traceKey
+      traceChatZone({
+        event: `sync:${reason}`,
+        api: dv,
+        zoneGroup: zone?.api.id ?? null,
+        zoneConv: chatZoneConvId.value
+      })
+    }
   }
 
   /**
@@ -1281,7 +1331,7 @@ export const useLayoutStore = defineStore('layout', () => {
 
     if (api?.getPanel(id)) {
       focusPanel(id)
-      syncChatZoneConvId(api)
+      syncChatZoneConvId(api, 'openConversationPanel:focus')
       return id
     }
 
@@ -1307,22 +1357,30 @@ export const useLayoutStore = defineStore('layout', () => {
 
     const meta = PANEL_METADATA.chat
     let position: Parameters<typeof api.addPanel>[0]['position']
+    // Which branch placed the panel — carried on the `chat-zone` trace below.
+    let placement: string
     if (opts?.referenceGroup) {
       position = { referenceGroup: opts.referenceGroup, direction: opts.direction ?? 'right' }
+      placement = `referenceGroup ${opts.referenceGroup.api.id} ${opts.direction ?? 'right'}`
     } else if (opts?.referenceId && api.getPanel(opts.referenceId)) {
       position = { referencePanel: opts.referenceId, direction: opts.direction ?? 'right' }
+      placement = `referencePanel ${opts.referenceId} ${opts.direction ?? 'right'}`
     } else if (workspaceMode.value === 'chat') {
       const zone = chatZoneGroup(api)
       if (zone && zone.panels.length > 0) {
         // Zone already occupied by a different conversation — place outside.
         position = resolvePosition(api, 'center')
+        placement = 'zone occupied, resolvePosition(center)'
       } else if (zone) {
         position = { referenceGroup: zone, direction: 'within' }
+        placement = `empty zone ${zone.api.id}`
       } else {
         position = resolvePosition(api, meta.defaultSlot)
+        placement = `no zone, resolvePosition(${meta.defaultSlot})`
       }
     } else {
       position = resolvePosition(api, meta.defaultSlot)
+      placement = `editor mode, resolvePosition(${meta.defaultSlot})`
     }
 
     const title =
@@ -1339,7 +1397,14 @@ export const useLayoutStore = defineStore('layout', () => {
       position
     })
     applyPanelConstraints(api, id)
-    syncChatZoneConvId(api)
+    traceChatZone({
+      event: 'openConversationPanel',
+      api,
+      zoneGroup: chatZoneGroup(api)?.api.id ?? null,
+      zoneConv: chatZoneConvId.value,
+      data: { conv: conversationId, placement, landedGroup: api.getPanel(id)?.group.api.id ?? null }
+    })
+    syncChatZoneConvId(api, 'openConversationPanel:add')
     // Only a popped-out chat was open; the new docked one replaces it.
     if (singleChat) closeExtraChatPanels()
     return id
@@ -1359,7 +1424,7 @@ export const useLayoutStore = defineStore('layout', () => {
     const existing = api.getPanel(id)
     if (existing) {
       existing.api.setActive()
-      syncChatZoneConvId(api)
+      syncChatZoneConvId(api, 'replaceChatZoneConversation:focus')
       return
     }
 
@@ -1373,7 +1438,8 @@ export const useLayoutStore = defineStore('layout', () => {
     }
 
     const zone = chatZoneGroup(api)
-    const previous = zone?.activePanel ?? zone?.panels[0]
+    // The chat being replaced, never a prose tab that happens to be in front.
+    const previous = zone ? chatZoneOccupant(zone) : undefined
     const title = useChatStore().conversations.find((c) => c.id === conversationId)?.title ?? 'Chat'
 
     api.addPanel({
@@ -1392,7 +1458,19 @@ export const useLayoutStore = defineStore('layout', () => {
       api.removePanel(previous)
     }
     lockChatZone(api)
-    syncChatZoneConvId(api)
+    traceChatZone({
+      event: 'replaceChatZoneConversation',
+      api,
+      zoneGroup: chatZoneGroup(api)?.api.id ?? null,
+      zoneConv: chatZoneConvId.value,
+      data: {
+        conv: conversationId,
+        previous: previous?.id ?? null,
+        zoneGroupBefore: zone?.api.id ?? null,
+        landedGroup: api.getPanel(id)?.group.api.id ?? null
+      }
+    })
+    syncChatZoneConvId(api, 'replaceChatZoneConversation:add')
   }
 
   /**
@@ -1430,7 +1508,7 @@ export const useLayoutStore = defineStore('layout', () => {
       from?.group ? { referenceGroup: from.group, direction: 'within' } : undefined
     )
     if (from) api.removePanel(from)
-    syncChatZoneConvId(api)
+    syncChatZoneConvId(api, 'swapConversationPanel')
   }
 
   /**
@@ -2000,7 +2078,7 @@ export const useLayoutStore = defineStore('layout', () => {
       if (!dv) return
       await repairChatPanels(dv)
       if (workspaceMode.value === 'chat') lockChatZone(dv)
-      syncChatZoneConvId(dv)
+      syncChatZoneConvId(dv, 'repairChatPanels')
     }
   }
 })

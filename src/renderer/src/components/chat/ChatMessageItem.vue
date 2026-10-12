@@ -3,7 +3,7 @@
   <div
     v-if="msg.role === 'system'"
     :data-message-id="msg.id"
-    class="flex justify-center py-2"
+    class="chat-msg-root flex justify-center py-2"
   >
     <p class="text-sm text-muted">{{ msg.content }}</p>
   </div>

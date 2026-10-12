@@ -42,6 +42,7 @@ import { HTTP_AGENTIC_BRANDS, isHttpAgenticBrand } from '@shared/adapters'
 import { isOuroConversationId, isOuroStreamTerminalId } from '@shared/loop'
 import { chatPanelId, parsePanelId } from '@shared/panelId'
 import { dockviewApi, useLayoutStore } from './layout'
+import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { catalogBrands } from '@shared/httpAgentic'
@@ -2864,6 +2865,20 @@ export const useChatStore = defineStore('chat', () => {
     // Otherwise the deleted session's `sessionStartedAt` lingers in the usage
     // store and the HUD timer keeps ticking from it under a fresh chat.
     useUsageStore().clearForConversation(conversationId)
+
+    // Deleting the chat zone's own conversation closes its panel, which is the
+    // one layout event that can hand the zone role (history sidebar) to another
+    // group — see chatZoneTrace.ts. Record the delete before anything moves.
+    traceChatZone({
+      event: 'deleteConversation',
+      api: dockviewApi.value,
+      zoneConv: useLayoutStore().chatZoneConvId,
+      data: {
+        conv: conversationId,
+        wasFocused: conversationId === _currentConvId.value,
+        panelGroup: dockviewApi.value?.getPanel(chatPanelId(conversationId))?.group.api.id ?? null
+      }
+    })
 
     if (conversationId === _currentConvId.value) {
       convStates.set(DRAFT_KEY, newConversationState())

@@ -5,7 +5,7 @@
     :parts="[]"
     side="right"
     :variant="msg.gagGif ? 'naked' : 'soft'"
-    :class="entranceClass"
+    :class="['chat-msg-root', entranceClass]"
   >
     <template #content>
       <!-- Pinned context — compact preview of each card sent with this turn. -->
