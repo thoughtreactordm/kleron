@@ -14,7 +14,7 @@ Krew introduces lightly personified agents, called **Krewlings**, with user-defi
 
 A **Krew Project** expresses a directive and must operate in its own integration worktree. Concurrent implementation assignments use separate task worktrees. Atomic commits keep changes organized. Integration requires peer review, affected domain-owner approval, and passing checks. The crew autonomously prepares a local result; pushing, opening a PR, and merging into the parent branch require human approval.
 
-Krew's relationship with Ouro will be decided after a Krew prototype. Keep Ouro available through the prototype; neither replacement nor an embedded graph designer is currently approved scope.
+Ouro was removed on 2026-10-12, ahead of the Krew prototype, so there is no Ouro relationship left to decide. An embedded graph designer is not approved scope.
 
 ## Scope at a glance
 
@@ -27,7 +27,7 @@ Krew's relationship with Ouro will be decided after a Krew prototype. Keep Ouro 
 | Continuity | Durable notes and scoped searchable history, Jev relevance ranking, restart recovery, bounded quota handoffs, and explicit resumption after reopening the app or repository. |
 | Autonomy | Existing agent permissions, approved finite limits and recurring stewardship allowances, working-hours inspections, quota reserves around 80%, and restricted automatic model switching. |
 | Delivery | Local integration is autonomous after gates; pushing/PRs/parent delivery need approval; wiki becomes canonical with parent delivery; cards require separate human acceptance, and mission completion is manual. |
-| Deferred | Dedicated activity feed, richer personas, background daemon, app-wide shared identities, and an Ouro replacement/designer decision. |
+| Deferred | Dedicated activity feed, richer personas, background daemon, app-wide shared identities, and a graph designer decision. |
 
 **First usable prototype:** complete one finite mission from template and approved brief through peer work, isolated implementation, review, local integration, recovery, and human acceptance. Scheduled stewardship and richer continuity remain part of the full first release, delivered after the vertical slice.
 
@@ -50,7 +50,7 @@ Krew's relationship with Ouro will be decided after a Krew prototype. Keep Ouro 
 | D13 | A dedicated dockable Krew panel is the primary management surface. | It houses projects, roster, responsibilities, and activity, connected to existing panels. Detailed layout remains open. |
 | D14 | Communication supports project rooms and direct Krewling chats. | Named speakers and mentions support shared direction; individual conversations are also available. D34–D36 define routing and context boundaries. |
 | D15 | First-release personification is name and role only. | Custom personas, backstories, voices, and working-style configuration are outside the selected initial scope. |
-| D16 | Decide Ouro's relationship after the Krew prototype. | Keep Ouro available; the prototype should establish whether its graph authoring helps Krew workflows. |
+| D16 | ~~Decide Ouro's relationship after the Krew prototype.~~ | Superseded: Ouro was removed on 2026-10-12. If the prototype shows graph authoring would help Krew, that is new scope. |
 | D17 | Krewlings belong to a repository roster. | Reuse identities across that repository's directives. Other repositories may copy role definitions but do not share the same teammate identity. |
 | D18 | Memory includes searchable history and durable notes. | Notes capture domain knowledge, decisions, and lessons linked to cards/wiki. Current-project direct chats are crew-searchable (D35); cross-project history is limited to the Krewling's own past assignments (D36). |
 | D19 | Wake-up triggers include work events and opt-in scheduled check-ins. | Assignments, help/review requests, dependency completion, and user messages can wake the crew; scheduled inspections may create and execute work within the mandate. |
@@ -130,7 +130,7 @@ The workstream should deliver a usable vertical slice before adding every autono
 4. **Review and local integration:** ownership checks, independent review, bounded revision rounds, serialized integration and validation, versioned wiki drafts, local-result review, and human delivery/acceptance gates.
 5. **Recovery and capacity:** checkpoints, close confirmation/draining, restart reconciliation, quota-aware waiting and controlled switching, recurring allowances, and clear intervention states.
 6. **Stewardship and continuity:** working-hours inspections, event deduplication/catch-up behavior, durable notes and Jev-ranked scoped history, template update adoption, and project archival.
-7. **Release validation:** end-to-end failure/recovery cases, all supported executor paths, commands, shortcuts, settings/tier metadata, and an explicit prototype-based decision on whether Ouro needs subsequent work.
+7. **Release validation:** end-to-end failure/recovery cases, all supported executor paths, commands, shortcuts, settings/tier metadata, and an explicit prototype-based decision on whether graph authoring is needed.
 
 Before task implementation, frontload UI states and shared data shapes. Shared IPC/preload/schema/database work must be sequenced to avoid overlapping ownership. Reuse existing services and stores where they already provide the required behavior; this outline does not authorize parallel replacement abstractions or agent dispatch.
 
@@ -138,7 +138,7 @@ Before task implementation, frontload UI states and shared data shapes. Shared I
 
 - `src/main/services/delegate/DelegateJobService.ts`: conversation-bound, in-memory jobs, bounded concurrency, result collection, lifecycle events, and routed failure escalation. Durable Krewling responsibility cannot rely on live job state alone.
 - `src/shared/delegate/route.ts`: routing profiles, task classes, complexity, capability needs, tier ladders, and escalation paths. Selecting a responsible peer and selecting an execution model are separate design questions.
-- `src/shared/loop/types.ts`: Ouro graph definitions, tasks, guards, branches, board sources, human checkpoints, and persisted run shapes. Evaluate reuse after the desired Krew lifecycle is settled.
+- `src/shared/loop/types.ts` (deleted; Ouro was removed on 2026-10-12, recoverable from git history before `62a000eb`): Ouro graph definitions, tasks, guards, branches, board sources, human checkpoints, and persisted run shapes.
 - `src/main/services/TaskWorktreeService.ts`: existing card/worktree/conversation bindings and chat checkout checks provide execution ownership foundations. These conversation bindings do not define durable domain stewardship.
 - `src/main/services/KanbanService.ts`: card writes resolve against the open project management root, not an agent's task worktree. The spec must decide how shared card/wiki metadata is committed alongside isolated code changes.
 - `src/shared/providerUsage.ts`: normalized account usage windows include percent used, reset times, durations, model/pool applicability, and source information. The existing display already marks 80% as its danger threshold; that is not an execution gate.
@@ -248,7 +248,7 @@ These are concrete engineering tasks within the proposed workstream, not permiss
 
 The first finite-mission prototype must demonstrate the entire local workflow plus restart recovery before stewardship is enabled. Full release must pass all acceptance scenarios and verify the selected Jev consumers, quota behavior, schedules, memory boundaries, and settings/tier coverage. Run the repository's required lint/typecheck and targeted behavioral tests; no broad refactor is justified by this feature alone.
 
-Ouro evaluation after the prototype asks whether users need editable branching/retry flows beyond the approved mandate and review policies, and whether the current runtime can satisfy Krew's durable identity/worktree/recovery requirements without parallel state machines. Record the evidence and a separate follow-up decision; do not migrate or delete existing Ouro loops as part of the initial prototype.
+Ouro was removed on 2026-10-12. After the prototype, record whether users need editable branching/retry flows beyond the approved mandate and review policies; if they do, that is new scope rather than an Ouro revival.
 
 ## Alignment record
 

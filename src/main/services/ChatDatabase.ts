@@ -371,8 +371,8 @@ export function createMessage(
   try {
     run()
   } catch (err) {
-    // Synthetic sessions (e.g. Ouro `ouro-*` keys) have no conversations row.
-    // Match upsertAgentRun: FK miss is non-fatal so loop turns don't spam IPC.
+    // Synthetic sessions (executor `exec-*` keys) have no conversations row.
+    // Match upsertAgentRun: FK miss is non-fatal so executor turns don't spam IPC.
     const code = (err as { code?: string } | null)?.code
     const message = err instanceof Error ? err.message : String(err)
     if (code === 'SQLITE_CONSTRAINT_FOREIGNKEY' || message.includes('FOREIGN KEY')) {
@@ -748,7 +748,7 @@ function rowToSubagentRun(row: SubagentRunRow): PersistedSubagentRun | null {
  * Insert or update a subagent's retained `{ task, steps }` snapshot. Keyed by
  * (conversationId, taskId) — mirrors upsertAgentRun's FK posture: the renderer
  * fires this from live parser events that don't gate on the conversation row
- * existing (e.g. a synthetic Ouro `ouro-*` session has none), so a FK miss is
+ * existing (e.g. a synthetic executor `exec-*` session has none), so a FK miss is
  * swallowed rather than thrown.
  */
 export function upsertSubagentRun(projectPath: string, input: UpsertSubagentRunInput): void {
@@ -768,7 +768,7 @@ export function upsertSubagentRun(projectPath: string, input: UpsertSubagentRunI
     })
   } catch (err) {
     // A FK miss (conversation not yet persisted, or never will be — e.g. an
-    // Ouro loop turn) is non-fatal, matching upsertAgentRun.
+    // executor turn) is non-fatal, matching upsertAgentRun.
     if (!(err instanceof Error) || !err.message.includes('FOREIGN KEY')) throw err
   }
 }

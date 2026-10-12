@@ -850,7 +850,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   panelEnabled('insights', 'Insights', 'nimble'),
   panelEnabled('media', 'Media', 'lite'),
   panelEnabled('wellbeing', 'Wellbeing', 'lite'),
-  panelEnabled('ouro', 'Ouro', 'advanced'),
   panelEnabled('widget', 'Widget', 'advanced'),
 
   // ── Workspaces ───────────────────────────────────────────────────────────
@@ -1114,6 +1113,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: '',
     description:
       "Model the default refine executor uses. Blank means that executor's own default (the Claude CLI default, or the Delegator's default delegate)",
+    group: 'artifacts'
+  },
+  {
+    key: 'artifacts.codexCloudEnvId',
+    label: 'Codex Cloud Environment ID',
+    valueType: 'string',
+    default: '',
+    description:
+      'Environment id Refine passes to `codex cloud exec --env` when it runs on Codex cloud. Required for that executor. Find it with an interactive `codex cloud`',
     group: 'artifacts'
   },
 
@@ -2058,97 +2066,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'If the OS keyring is unavailable, store provider API keys as prefixed plaintext in settings.json. Off refuses to save keys without encryption.',
     group: 'providers'
-  },
-
-  // ── Ouro ────────────────────────────────────────────────────────────────────
-  {
-    key: 'ouro.maxIterations',
-    label: 'Max Iterations',
-    valueType: 'number',
-    default: 10,
-    min: 1,
-    max: 1000,
-    step: 1,
-    description:
-      'Default maximum LoopBack iterations for new Ouro graphs. Individual graphs and LoopBack nodes can set a lower cap; this is the global ceiling when unset on the graph.',
-    group: 'ouro'
-  },
-  {
-    key: 'ouro.tokenBudget',
-    label: 'Token Budget',
-    valueType: 'number',
-    default: 0,
-    min: 0,
-    max: 10_000_000,
-    step: 1000,
-    description:
-      'Global token budget for an Ouro run. 0 = unlimited (graph/node caps still apply).',
-    group: 'ouro'
-  },
-  {
-    key: 'ouro.costBudgetUsd',
-    label: 'Cost Budget (USD)',
-    valueType: 'number',
-    default: 0,
-    min: 0,
-    max: 1000,
-    step: 0.5,
-    description:
-      'Global USD cost budget for an Ouro run. 0 = unlimited (graph/node caps still apply).',
-    group: 'ouro'
-  },
-  {
-    key: 'ouro.judgeModel',
-    label: 'Guard Judge Model',
-    valueType: 'string',
-    default: '',
-    description:
-      'Default model for hybrid guard LLM judges (brand-qualified id). Empty falls back to the Delegator default delegate.',
-    group: 'ouro'
-  },
-  {
-    key: 'ouro.notify.enabled',
-    label: 'Enable Notify',
-    valueType: 'boolean',
-    default: true,
-    description: 'Surface guard `notify` actions as non-blocking toast/push alerts',
-    group: 'ouro',
-    tier: 'ungated' // sub-setting of the Ouro panel (panels.enabled.ouro)
-  },
-  {
-    key: 'ouro.notify.channel',
-    label: 'Notify Channel',
-    valueType: 'string',
-    default: 'toast',
-    description: 'Where guard `notify` events land',
-    group: 'ouro',
-    enum: ['toast', 'push', 'both']
-  },
-  {
-    key: 'ouro.alarm.enabled',
-    label: 'Enable Alarm',
-    valueType: 'boolean',
-    default: true,
-    description: 'Raise a blocking modal when a guard `alarm` action fires',
-    group: 'ouro',
-    tier: 'ungated' // sub-setting of the Ouro panel (panels.enabled.ouro)
-  },
-  {
-    key: 'ouro.alarm.playSound',
-    label: 'Play Sound',
-    valueType: 'boolean',
-    default: true,
-    description: 'Play a sound with the alarm modal',
-    group: 'ouro'
-  },
-  {
-    key: 'ouro.codexCloudEnvId',
-    label: 'Codex Cloud Environment ID',
-    valueType: 'string',
-    default: '',
-    description:
-      'Default Codex Cloud environment id for Ouro Task nodes using the codex-cloud executor (`codex cloud exec --env`). Empty requires a per-node envId. Discover via interactive `codex cloud`.',
-    group: 'ouro'
   },
 
   // ── Wellbeing ───────────────────────────────────────────────────────────────

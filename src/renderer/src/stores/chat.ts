@@ -39,7 +39,7 @@ import {
 import { defaultOptionId, optionBehavior, type PermissionDecision } from '@shared/permissions'
 import type { AgentBrand } from '@shared/adapters/types'
 import { HTTP_AGENTIC_BRANDS, isHttpAgenticBrand } from '@shared/adapters'
-import { isOuroConversationId, isOuroStreamTerminalId } from '@shared/loop'
+import { isExecutorSessionId, isExecutorStreamTerminalId } from '@shared/executors'
 import { chatPanelId, parsePanelId } from '@shared/panelId'
 import { dockviewApi, useLayoutStore } from './layout'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
@@ -1759,11 +1759,11 @@ export const useChatStore = defineStore('chat', () => {
     hint?: { agentLabel?: string; model?: string }
   ): void {
     if (!isStreamTerminal(terminalId)) return
-    // Ouro loop sessions are not chat conversations — never open a bubble.
-    if (isOuroStreamTerminalId(terminalId)) return
+    // Executor sessions are not chat conversations — never open a bubble.
+    if (isExecutorStreamTerminalId(terminalId)) return
     if (findStreamingMessage(terminalId)) return
     const convKey = ownerKeyOf(terminalId)
-    if (!convKey || convKey === DRAFT_KEY || isOuroConversationId(convKey)) return
+    if (!convKey || convKey === DRAFT_KEY || isExecutorSessionId(convKey)) return
     const activity = agentActivity.get(convKey)
     startAgentMessage(
       terminalId,
@@ -2674,8 +2674,8 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function persistMessage(conversationId: string, msg: ChatMessage): Promise<void> {
-    // Synthetic Ouro session keys are not conversations rows — skip SQLite.
-    if (isOuroConversationId(conversationId)) return
+    // Synthetic executor session keys are not conversations rows — skip SQLite.
+    if (isExecutorSessionId(conversationId)) return
     const rawMsg = toRaw(msg)
     const rawParts = rawMsg.parts ? rawMsg.parts.map((p) => ({ ...toRaw(p) })) : undefined
     const rawGif = rawMsg.gagGif ? { ...toRaw(rawMsg.gagGif) } : undefined

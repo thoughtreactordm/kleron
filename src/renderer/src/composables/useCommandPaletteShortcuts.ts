@@ -9,7 +9,7 @@ import type { ShortcutAction } from '@shared/shortcuts'
  *
  * These are the only genuinely-global shortcuts in `App.vue` — a palette is
  * meaningful in any window. The rest of `App.vue`'s capture-phase shortcuts are
- * layout- or main-session-specific (panel toggles, presets, chat/editor/ouro)
+ * layout- or main-session-specific (panel toggles, presets, chat/editor)
  * and stay there.
  *
  * Returns a `handleKeydown(e)` that opens the palette in the matching mode and

@@ -141,14 +141,6 @@ export const SETTINGS_SECTIONS = [
     keywords:
       'router routing delegate profiles ladder tiers confidence threshold prefer local peer cap escalate budget'
   },
-  {
-    id: 'ouro',
-    label: 'Ouro Loops',
-    icon: 'i-lucide-infinity',
-    category: 'Agents',
-    description: 'Defaults and safety caps for the Ouro loop builder.',
-    keywords: 'loop builder guards budget alarm'
-  },
 
   // ── Models & Providers ───────────────────────────────────────────────────
   {

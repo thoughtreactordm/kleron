@@ -3,7 +3,7 @@ import { reactive, computed, watch, nextTick } from 'vue'
 import type { AgentCostData, HandoffData, StreamEvent, StreamEventType } from '@shared/streamEvents'
 import type { AgentRun, AgentRunStatus } from '@shared/agents/run'
 import { MAIN_BRANCH_LABEL, isActiveRunStatus } from '@shared/agents/run'
-import { isOuroConversationId, isOuroStreamTerminalId } from '@shared/loop'
+import { isExecutorSessionId, isExecutorStreamTerminalId } from '@shared/executors'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { useChatStore } from './chat'
 import { useWorktreesStore } from './worktrees'
@@ -148,10 +148,10 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
    * current model.
    */
   function ingestEvent(event: StreamEvent): void {
-    // Ouro loop sessions are not Agents-panel conversations.
-    if (isOuroStreamTerminalId(event.agentId)) return
+    // Executor sessions are not Agents-panel conversations.
+    if (isExecutorStreamTerminalId(event.agentId)) return
     const convId = chatStore.convIdForTerminal(event.agentId)
-    if (!convId || isOuroConversationId(convId)) return
+    if (!convId || isExecutorSessionId(convId)) return
     const m = ensureMetrics(
       convId,
       currentModelOf(convId) ?? '',
@@ -166,17 +166,17 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   }
 
   function ingestCost(cost: AgentCostData): void {
-    if (isOuroStreamTerminalId(cost.agentId)) return
+    if (isExecutorStreamTerminalId(cost.agentId)) return
     const convId = chatStore.convIdForTerminal(cost.agentId)
-    if (!convId || isOuroConversationId(convId)) return
+    if (!convId || isExecutorSessionId(convId)) return
     const m = ensureMetrics(convId, currentModelOf(convId) ?? '', '', Date.now())
     m.costUsd = cost.costUsd
   }
 
   function ingestHandoff(handoff: HandoffData): void {
-    if (isOuroStreamTerminalId(handoff.agentId)) return
+    if (isExecutorStreamTerminalId(handoff.agentId)) return
     const convId = chatStore.convIdForTerminal(handoff.agentId)
-    if (!convId || isOuroConversationId(convId)) return
+    if (!convId || isExecutorSessionId(convId)) return
     const m = ensureMetrics(
       convId,
       currentModelOf(convId) ?? '',

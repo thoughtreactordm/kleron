@@ -167,7 +167,7 @@ export const ARTIFACT_REFINE_CHANNEL = 'artifacts:refine-state'
 
 /**
  * Where a "Refine with…" run is dispatched (WS14-11). `executorId` names an
- * ExecutorRegistry registration (`LOOP_EXECUTOR_IDS`) and `agentId` is that
+ * ExecutorRegistry registration (`EXECUTOR_IDS`) and `agentId` is that
  * executor's own model id — a catalog agent for `local-agent`, a
  * `<brand>:<model>` delegate id for `delegate`, blank for its default.
  */

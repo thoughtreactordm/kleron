@@ -1,5 +1,5 @@
 import type { StreamEvent } from '@shared/streamEvents'
-import { isOuroStreamTerminalId } from '@shared/loop'
+import { isExecutorStreamTerminalId } from '@shared/executors'
 import { useTerminalStore } from '../stores/terminal'
 import { useChatStore } from '../stores/chat'
 import { useUsageStore } from '../stores/usage'
@@ -64,11 +64,11 @@ export function initStdoutParser(): void {
 
   // Main-process parser events — typed StreamEvents via IPC
   const unsubParser = window.api.onParserEvent((event: StreamEvent) => {
-    // Ouro loop turns reuse the stream transport with synthetic `ouro-*`
-    // conversation ids. LocalAgentExecutor already aggregates those events;
+    // Executor turns (e.g. artifact Refine) reuse the stream transport with
+    // synthetic `exec-*` conversation ids. LocalAgentExecutor already aggregates those events;
     // routing them into chat would create phantom bubbles and FK-fail on
     // persist (no conversations row).
-    if (isOuroStreamTerminalId(event.agentId)) return
+    if (isExecutorStreamTerminalId(event.agentId)) return
 
     // Usage snapshots feed the chat HUD only. Replay events must not stamp the
     // conversation's live snapshot; route them to replay cost tracking instead (F14).

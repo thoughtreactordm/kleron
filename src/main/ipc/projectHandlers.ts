@@ -47,7 +47,6 @@ import { WORKSPACE_FILE_NAME, type ActiveRepo } from '../../shared/workspace'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeChatDatabase } from '../services/ChatDatabase'
 import { kanbanWatcher } from '../services/KanbanWatcher'
-import { loopWatcher } from '../services/loop/LoopWatcher'
 import { workstreamWatcher } from '../services/WorkstreamWatcher'
 import { wikiWatcher } from '../services/WikiWatcher'
 import { proseConfigService } from '../services/ProseConfigService'
@@ -156,7 +155,6 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       workstreamWatcher.start(pathOrNull)
       wikiWatcher.start(pathOrNull)
       proseConfigService.start(pathOrNull)
-      loopWatcher.start(pathOrNull)
       maybeAutoInitKanban()
       maybeAutoInitWiki()
       // Drop bindings whose worktree no longer exists in the opened project.
@@ -167,7 +165,6 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       workstreamWatcher.stop()
       wikiWatcher.stop()
       proseConfigService.stop()
-      loopWatcher.stop()
     }
     return { ok: true as const }
   })
@@ -253,7 +250,6 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       workstreamWatcher.start(newPm)
       wikiWatcher.start(newPm)
       proseConfigService.start(newPm)
-      loopWatcher.start(newPm)
       maybeAutoInitKanban()
       maybeAutoInitWiki()
       // Move the persisted snapshot + boot pointer to the new PM root so the
@@ -298,7 +294,6 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
           workstreamWatcher.start(pmRoot)
           wikiWatcher.start(pmRoot)
           proseConfigService.start(pmRoot)
-          loopWatcher.start(pmRoot)
           maybeAutoInitKanban()
           maybeAutoInitWiki()
           // Persist so this opened workspace also survives a reboot (WS19-16).

@@ -417,4 +417,29 @@ describe('Markdown → Prose panel rename', () => {
     expect(migrateStoredSettings(raw)).toBe(true)
     expect(raw['shortcuts']).toEqual({ 'prose.toggle': 'ctrl_alt_p' })
   })
+
+  it('moves the Ouro Codex env id to Artifacts and drops the other Ouro keys', () => {
+    const raw: Record<string, unknown> = {
+      'ouro.codexCloudEnvId': 'env_123',
+      'ouro.maxIterations': 5,
+      'panels.enabled.ouro': false,
+      shortcuts: { 'ouro.checkpoint.approve': 'ctrl_enter', 'prose.toggle': 'ctrl_alt_p' }
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['artifacts.codexCloudEnvId']).toBe('env_123')
+    expect(raw).not.toHaveProperty('ouro.codexCloudEnvId')
+    expect(raw).not.toHaveProperty('ouro.maxIterations')
+    expect(raw).not.toHaveProperty('panels.enabled.ouro')
+    expect(raw['shortcuts']).toEqual({ 'prose.toggle': 'ctrl_alt_p' })
+  })
+
+  it('keeps an Artifacts Codex env id the user already set', () => {
+    const raw: Record<string, unknown> = {
+      'ouro.codexCloudEnvId': 'env_old',
+      'artifacts.codexCloudEnvId': 'env_new'
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['artifacts.codexCloudEnvId']).toBe('env_new')
+    expect(raw).not.toHaveProperty('ouro.codexCloudEnvId')
+  })
 })

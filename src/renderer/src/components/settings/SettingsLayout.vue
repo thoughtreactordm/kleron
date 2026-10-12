@@ -92,7 +92,6 @@ const PANEL_FLAG_KEYS = [
   'panels.enabled.insights',
   'panels.enabled.media',
   'panels.enabled.wellbeing',
-  'panels.enabled.ouro',
   'panels.enabled.widget'
 ] as const satisfies readonly (keyof SettingsSchema)[]
 const PANEL_FLAGS = PANEL_FLAG_KEYS.map((key) => ({

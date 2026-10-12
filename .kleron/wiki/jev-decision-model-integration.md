@@ -254,7 +254,7 @@ Today `DELEGATE_BRANDS = ['ollama', 'claude', 'antigravity']`. The router is onl
 - **HTTP delegate runner** — generalize `runKraDelegate` from Ollama to every `HTTP_AGENTIC_BRANDS` member (`openrouter`, `vercel-gateway`) via `resolveProvider(brand)`. Tool-less models → marker fallback, as in chat. Cost from `usage.cost` / pricing. `parseDelegateId` already splits on the first colon, so `openrouter:anthropic/claude-haiku-4.5` parses.
 - **Codex + Cursor CLI runners** — one-shot JSON modes in the style of `runClaudeDelegate`. **Verify each CLI's real flags** (non-interactive mode, JSON output, model selection, sandbox/permission confinement to project cwd, usage/cost fields) against `src/main/adapters/codex` and `src/main/adapters/cursor` — never copy flags across brands. Write confinement must match the existing delegate safety property (writes scoped to cwd; bash gated by `agents.delegator.allowBash`).
 - **Catalog enrichment** — `CatalogModelInfo` (post WS11-7) gains `contextLength?` and `pricing?: { promptPerM, completionPerM }` for OpenRouter + Vercel; Ollama context length via `/api/show`. Needed for `needsLongCtx` selection, "suggest from catalog", and cost fallback.
-- **Ouro** — `DelegateExecutor` accepts routing (omitted model) so loop nodes can auto-route.
+- **Executors** — `DelegateExecutor` accepts routing (omitted model), so delegate runs auto-route. (Built for Ouro loop nodes; artifact Refine uses it now that Ouro is gone.)
 
 ---
 

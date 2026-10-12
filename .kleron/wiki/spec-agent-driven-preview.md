@@ -104,7 +104,7 @@ The payoff the whole surface exists for: the agent changes the app, then **check
 
 **Discoverability is the whole problem** — tools that exist but are never invoked deliver nothing. Two levers, no third path (§10): a live preview injects a **nudge** on the tool results the agent already reads, and Claude — which ignores tool descriptions — additionally carries a **standing system-prompt steer** naming the loop. Both are gated on `agents.preview.control`: off → the tools are unadvertised and both nudge and steer go silent, so there is no half-state that steers toward tools that aren't there.
 
-Which brands run the loop unprompted and which need the steer turned up is a WS18-5 deliverable and what tunes the steer (§10). Wiring the loop as a first-class Ouro guard is a noted follow-up (§13.3).
+Which brands run the loop unprompted and which need the steer turned up is a WS18-5 deliverable and what tunes the steer (§10). Wiring the loop as a first-class Ouro guard was a noted follow-up, dropped when Ouro was removed (§13.3).
 
 ---
 
@@ -260,4 +260,4 @@ Sibling cards are reshaped to reference this spec's tier names, grant helper (`g
 
 1. **Companion origins.** A dev setup with an API on a second localhost port would fail the single-origin navigate guard. Deferred: add an opt-in `agents.preview.companionOrigins` list reusing `normalizeAllowlistEntry` only if a real project needs it.
 2. ~~**`insertText` vs per-key dispatch** for `type`~~ — resolved in WS18-13: `insertText` by default (200 characters in one round-trip), with per-key available as `perKey:true`.
-3. **Ouro guard** — wiring a "screenshot → judge → continue/escalate" preview step as a first-class Ouro guard is noted as a WS18-5 follow-up, landed only if it falls out cheaply ([[ws13-ouro-loop-editor]]).
+3. **Ouro guard** — wiring a "screenshot → judge → continue/escalate" preview step as a first-class Ouro guard was noted as a WS18-5 follow-up ([[ws13-ouro-loop-editor]]). Dropped: Ouro was removed on 2026-10-12.

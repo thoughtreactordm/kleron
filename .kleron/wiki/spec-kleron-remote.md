@@ -183,7 +183,7 @@ Recorded for a later decision. Checked against Claude Code 2.1.283, from the cod
   - The modal reopens on every match (`App.vue:387`).
   - The toggle isn't reset after a kickoff.
   - No version check, no tier and no tests.
-- **Ouro `claude-cloud` executor.** Despite the name it runs a local `claude --bg` session (`src/main/services/loop/executors/ClaudeCloudExecutor.ts:654`). It was live-tested once, on 2.1.217. Two problems:
+- **`claude-cloud` executor** (Ouro's, now used by artifact Refine). Despite the name it runs a local `claude --bg` session (`src/main/services/executors/ClaudeCloudExecutor.ts`). It was live-tested once, on 2.1.217. Two problems:
   - It falls back to the most recent worktree when no id matches, so it can merge the wrong session's work (`:284`).
   - A `blocked` session is mapped to `running` forever.
 - **`claude-web` contract (`--cloud` / `--teleport`).** Data only, with no executor (`src/shared/loop/remote.ts:107`).
@@ -210,4 +210,4 @@ Recorded for a later decision. Checked against Claude Code 2.1.283, from the cod
 
 ## Related
 
-[[spec-kanban-sync]] (desktop-to-desktop board sync, a separate problem) · [[ouro-remote-cli-spike]] (Claude and Codex remote CLI findings) · [[spec-experience-modes]] (tier governance) · [[spec-chat-performance]] (WS20 eviction and hydration)
+[[spec-kanban-sync]] (desktop-to-desktop board sync, a separate problem) · [[executors-remote-cli]] (Claude and Codex remote CLI findings) · [[spec-experience-modes]] (tier governance) · [[spec-chat-performance]] (WS20 eviction and hydration)

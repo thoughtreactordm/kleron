@@ -573,7 +573,6 @@ const actionHandlers: Record<MenuOwnedActionId, () => void> = {
   'view:preview': () => toggleDockviewPanel('preview'),
   'view:insights': () => toggleDockviewPanel('insights'),
   'view:wellbeing': () => toggleDockviewPanel('wellbeing'),
-  'view:ouro': () => toggleDockviewPanel('ouro'),
   'view:settings': () => toggleSettings(),
   'view:zoomIn': () => void stepAppZoom('in'),
   'view:zoomOut': () => void stepAppZoom('out'),
@@ -655,7 +654,6 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
     'view:preview': 'preview',
     'view:insights': 'insights',
     'view:wellbeing': 'wellbeing',
-    'view:ouro': 'ouro',
     'view:settings': 'settings'
   }
   let icon: string | undefined

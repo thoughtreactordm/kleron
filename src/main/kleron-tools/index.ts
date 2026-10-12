@@ -51,7 +51,6 @@ import { createArtifact, screenshotArtifact } from './artifacts'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
 import { delegate, delegateAwait, delegateStatus, delegateRoute } from './delegate'
-import { OURO_TOOLS } from './ouroTools'
 
 export type { KleronTool, KleronToolContext } from './core'
 export { kleronToolGateInput, exposesKleronTool, type KleronToolGateInput } from './gate'
@@ -123,9 +122,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   delegate,
   delegateAwait,
   delegateStatus,
-  delegateRoute,
-  // Ouro loops (LM-23) — graph CRUD + run lifecycle; same surface on MCP + http.
-  ...OURO_TOOLS
+  delegateRoute
 ]
 
 export function gatedKleronToolNames(gateInput: KleronToolGateInput): string[] {

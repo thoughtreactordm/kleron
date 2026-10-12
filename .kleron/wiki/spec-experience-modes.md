@@ -15,7 +15,7 @@ Kleron is shifting from a dev-centric tool toward end users. The feature surface
   - Chat Mode only, one open chat, no git or dev-preview surfaces.
   - Every chat is **safely bounded**: always isolated in a worktree, capped effort, no Auto permission mode.
   - Suited to procedural and discovery work.
-- **Nimble:** the middle ground. Adds the dev surfaces and mode switching, but keeps the advanced features (Ouro, Panel Widgets, multi-folder workspaces, agent preview control) off.
+- **Nimble:** the middle ground. Adds the dev surfaces and mode switching, but keeps the advanced features (Panel Widgets, multi-folder workspaces, agent preview control) off.
 - **Advanced:** exactly today's defaults.
 
 The mode is the **first onboarding step** and a **hard gate**. Until a mode is picked, only the welcome-page chat works. The user can't open projects or Settings, and agents refuse project and feature tools. Any feature a mode turns off can always be turned back on in Settings, in any mode.
@@ -50,7 +50,6 @@ The mode is the **first onboarding step** and a **hard gate**. Until a mode is p
 | Effort ceiling (`chat.effortCeiling`) | medium | unlimited | unlimited |
 | Auto permission mode (`chat.allowAutoPermission`) | – | ✓ | ✓ |
 | Multi-folder workspaces (`workspaces.enabled`) | – | – | ✓ |
-| Ouro (panel + `kleron_ouro_*` tools) | – | – | ✓ |
 | Panel Widgets | – | – | ✓ |
 | Agent preview control (`agents.preview.control`) | – | – | ✓ |
 
@@ -159,7 +158,7 @@ Audit (2026-09-23): chat diff cards are informational only. DiffTab **Apply writ
     - a card kicked off at `max` runs at medium
     - a plain folder prompts `git init`
     - agent edits accumulate in the Changes card, Apply stages them, and switching chats with pending changes prompts
-  - In Nimble: no workspace entry points and no Ouro.
+  - In Nimble: no workspace entry points.
   - Lite → Advanced keeps overrides and the summary modal lists the delta. An existing profile boots into Advanced unchanged.
 
 ## 7. Tier decisions (WS24-7)
@@ -171,7 +170,7 @@ The audit on 2026-09-29 walked all 232 keys in `metadata.ts` and all 18 panels. 
 | `theme.colorSource` | ungated, every mode | Optional Linux appearance preference, off by default; desktop palette sync does not add workflow complexity. |
 | `agents.mcp.enabled` | min lite | MCP carries the kanban, wiki and `ask_user` tools, and it is how the WS24-4 gate reaches agents at all. Lite needs it. |
 | `agents.planFlow.enabled` | min lite | Lite keeps Plan permission (D9), and plan cards are how a plan reaches the user. |
-| `agents.delegator.enabled` | min advanced | Off by default, so no mode changes it. The tier marks it as an orchestration extra, next to Ouro. |
+| `agents.delegator.enabled` | min advanced | Off by default, so no mode changes it. The tier marks it as an orchestration extra. |
 | `workstreams.enabled`, `wellbeing.enabled`, `chat.speech.enabled` | min lite | Off by default everywhere (§ 3 principle 2). The tier only records that Lite may turn them on. |
 | `history` panel | nimble via `panels.enabled.git` | Commit history is part of the Git surface, so it shares Git's flag. |
 | `editor.lsp.enabled`, `editor.hover.enabled` | ungated | The LSP only attaches inside the Editor panel, which is Nimble. Lite never starts a server, and Nimble keeps IntelliSense as part of the editor. |
@@ -184,7 +183,7 @@ The audit on 2026-09-29 walked all 232 keys in `metadata.ts` and all 18 panels. 
 | Kiro brand, `kiro.turnTimeoutMs`, `kiro.idleTimeoutMinutes` (WS28-2) | ungated, every mode | Like Claude, Codex and Cursor, Kiro has no `*.enabled` flag. Only the `cli.kiro` capability gates it, and only on whether `kiro-cli` is installed and new enough. The two timeouts are runtime tuning for that brand, not features. |
 | `antigravity.endCommandsOnClose` (WS21-37) | min nimble | Off by default, so no mode changes it. It ends processes behind the scenes when a Gemini chat closes, which a Lite user has no way to see or recover from; Nimble has the Agents panel and terminals to notice a stopped build. Not Advanced-only: it is a safety preference, not orchestration. |
 | `startup.openAgents` | n/a | The card's candidate list names it, but the key does not exist. |
-| Ouro sub-settings, delegator router, wellbeing timers, TTS/STT, `widgets.enabled` | ungated | Sub-settings of a flag that is already gated. |
+| Delegator router, wellbeing timers, TTS/STT, `widgets.enabled` | ungated | Sub-settings of a flag that is already gated. |
 | Pending cards (WS24-9, -10, -13) | as § 3 | Their keys (`chat.allowFafo`, `chat.showEffortPicker`, `chat.effortCeiling`, `chat.allowAutoPermission`, `workspaces.enabled`) already carry tiers from WS24-1. They stay `hidden` until each card wires its control. WS24-9 unhid the four chat-bound keys (Settings → Chat → Guardrails). WS24-10 unhid `workspaces.enabled` (Settings → General). |
 
 Copy check: the WS24-4 steer derives its "features off" list from these tiers, so it matches by construction. The shared mode copy that the WS24-5 step and switch modal use now names Editor Mode and FAFO under Nimble.

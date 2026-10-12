@@ -1,7 +1,7 @@
 /**
  * Kleron tools advertised to the in-process http-agentic loop.
  * MCP still exposes the full KLERON_TOOLS registry; this curated menu keeps
- * small local models focused. Ouro (LM-23) is included in full for parity.
+ * small local models focused.
  */
 export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_ask_user',
@@ -43,23 +43,7 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_preview_console',
   'kleron_delegate',
   'kleron_delegate_await',
-  'kleron_delegate_status',
-  // Ouro (LM-23) — full family for http-agentic parity with MCP (no omissions).
-  'kleron_ouro_list_loops',
-  'kleron_ouro_get_loop',
-  'kleron_ouro_list_runs',
-  'kleron_ouro_get_run',
-  'kleron_ouro_list_iterations',
-  'kleron_ouro_create_loop',
-  'kleron_ouro_update_loop',
-  'kleron_ouro_delete_loop',
-  'kleron_ouro_run_loop',
-  'kleron_ouro_pause_run',
-  'kleron_ouro_resume_run',
-  'kleron_ouro_decide_run',
-  'kleron_ouro_stop_run',
-  'kleron_ouro_kill_run',
-  'kleron_ouro_delete_run'
+  'kleron_delegate_status'
 ])
 
 /**

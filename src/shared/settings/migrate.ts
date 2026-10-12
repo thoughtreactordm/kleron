@@ -205,6 +205,17 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
+  // Ouro was removed. Artifact Refine still dispatches to Codex cloud, so the
+  // env id it shared moves to the Artifacts group. The other ouro.* keys and
+  // panels.enabled.ouro are dropped by the unrecognised-key sweep below.
+  if (raw['ouro.codexCloudEnvId'] !== undefined) {
+    if (raw['artifacts.codexCloudEnvId'] === undefined) {
+      raw['artifacts.codexCloudEnvId'] = raw['ouro.codexCloudEnvId']
+    }
+    delete raw['ouro.codexCloudEnvId']
+    changed = true
+  }
+
   // Smart routing profiles: the single ladder and its knobs became the Default
   // profile. The legacy keys are then dropped by the unrecognised-key sweep.
   const legacyRouter = Object.entries(LEGACY_ROUTER_KEYS).filter(([, key]) => key in raw)
@@ -264,6 +275,14 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
   if (shortcuts && 'markdown.toggle' in shortcuts) {
     const { 'markdown.toggle': binding, ...rest } = shortcuts
     raw['shortcuts'] = { 'prose.toggle': binding, ...rest }
+    changed = true
+  }
+  // The Ouro checkpoint shortcuts left with Ouro.
+  const current = raw['shortcuts'] as Record<string, unknown> | undefined
+  if (current && Object.keys(current).some((id) => id.startsWith('ouro.'))) {
+    raw['shortcuts'] = Object.fromEntries(
+      Object.entries(current).filter(([id]) => !id.startsWith('ouro.'))
+    )
     changed = true
   }
 

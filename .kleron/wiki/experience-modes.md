@@ -21,7 +21,6 @@ A mode never locks anything away. Any feature a mode leaves off can be turned ba
 | Auto permission mode | – (Default and Plan only) | ✓ | ✓ |
 | FAFO (run in the project folder instead of a worktree) | – | ✓ | ✓ |
 | Multi-folder workspaces | – | – | ✓ |
-| Ouro loops | – | – | ✓ |
 | Panel widgets | – | – | ✓ |
 | Agents driving the Preview | – | – | ✓ |
 
