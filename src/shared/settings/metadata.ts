@@ -2008,6 +2008,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'agents'
   },
   {
+    key: 'antigravity.endCommandsOnClose',
+    label: 'End commands when a chat closes',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "When a Gemini chat's session ends (you close its tab, delete it, switch its model, or it idles out), also end the background commands it started. Off leaves them running, which is what a dev server or a long build expects. The Stop button always ends them.",
+    group: 'agents',
+    tier: { min: 'nimble' }
+  },
+  {
     key: 'antigravity.transport',
     label: 'Turn Updates',
     valueType: 'string',

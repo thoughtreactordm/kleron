@@ -19,6 +19,7 @@
     "test": "vitest",
     "test:run": "vitest run",
     "probe:cascade": "vitest run --config vitest.live.config.ts",
+    "check:cascade-schema": "node scripts/check-cascade-schema.mjs",
     "check:asar": "electron scripts/check-asar-lock.cjs",
     "start": "electron-vite preview",
     "dev": "electron-vite dev",

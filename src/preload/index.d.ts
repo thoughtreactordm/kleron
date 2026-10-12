@@ -562,7 +562,10 @@ declare global {
         text: string,
         images?: AgentImageBlock[]
       ) => Promise<boolean>
-      claudeStreamInterrupt: (conversationId: string) => Promise<void>
+      claudeStreamInterrupt: (
+        conversationId: string,
+        opts?: { endCommands?: boolean }
+      ) => Promise<void>
       claudeStreamSetPermissionMode: (
         conversationId: string,
         mode: 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'

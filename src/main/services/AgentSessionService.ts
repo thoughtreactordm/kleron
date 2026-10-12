@@ -43,11 +43,21 @@ export interface AgentSessionStartOpts extends StreamSessionStartOpts {
   agentLabel?: string
 }
 
+/**
+ * `endCommands`: the user pressed Stop, so a brand that can end the background
+ * commands its turn started should (Antigravity, WS21-37). Pushing a queued
+ * message interrupts without it.
+ */
+export interface InterruptOptions {
+  endCommands?: boolean
+}
+
 /** The common surface both transports implement (mirrors ClaudeStreamSessionService). */
 interface AgentSessionImpl {
   start(opts: StreamSessionStartOpts & { agentLabel?: string; brand?: AgentBrand }): Promise<string>
   sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean
-  interrupt(conversationId: string): void
+  /** `endCommands`: the user's own Stop, which may also end background commands. */
+  interrupt(conversationId: string, opts?: InterruptOptions): void
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean
   stop(conversationId: string): void
@@ -111,8 +121,8 @@ export class AgentSessionService {
     return this.resolve(conversationId).sendUser(conversationId, text, images)
   }
 
-  interrupt(conversationId: string): void {
-    this.resolve(conversationId).interrupt(conversationId)
+  interrupt(conversationId: string, opts?: InterruptOptions): void {
+    this.resolve(conversationId).interrupt(conversationId, opts)
   }
 
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {

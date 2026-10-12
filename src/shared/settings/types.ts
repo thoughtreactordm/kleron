@@ -612,6 +612,14 @@ export interface SettingsSchema {
    */
   'antigravity.backgroundWaitMaxSeconds': number
   /**
+   * When a Gemini chat's session ends (you close its tab, delete it, switch its
+   * model, or it idles out), also end the background commands it started. Off
+   * leaves them running, which is what a dev server or a long build expects.
+   * The Stop button always ends them. App quit is not claimed: the process
+   * listing takes a second or two and the app may exit first.
+   */
+  'antigravity.endCommandsOnClose': boolean
+  /**
    * How a Cascade turn's updates reach Kleron (WS21-30). 'auto' subscribes to
    * the language server's push stream and falls back to polling when it is
    * unavailable; 'poll' never subscribes.

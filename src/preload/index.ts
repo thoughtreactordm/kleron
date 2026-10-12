@@ -997,8 +997,8 @@ const api = {
   }) => ipcRenderer.invoke('claudeStream:start', opts) as Promise<string>,
   claudeStreamSendUser: (conversationId: string, text: string, images?: AgentImageBlock[]) =>
     ipcRenderer.invoke('claudeStream:sendUser', conversationId, text, images) as Promise<boolean>,
-  claudeStreamInterrupt: (conversationId: string) =>
-    ipcRenderer.invoke('claudeStream:interrupt', conversationId) as Promise<void>,
+  claudeStreamInterrupt: (conversationId: string, opts?: { endCommands?: boolean }) =>
+    ipcRenderer.invoke('claudeStream:interrupt', conversationId, opts) as Promise<void>,
   claudeStreamSetPermissionMode: (
     conversationId: string,
     mode: 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'

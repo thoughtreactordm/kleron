@@ -64,13 +64,18 @@ describe('D: background tasks', () => {
             return entry
           })
 
+          // What the protocol detected (WS21-38: from the step's taskDetails),
+          // and separately whether the transcript banner ever reached the wire.
+          const started = events.find((e) => e.event.type === 'background_task_started')
+          const capturedTaskId =
+            started?.event.type === 'background_task_started' ? started.event.taskId : null
           const bannerRegex = /running as a background task with task id:\s*(\S+)/i
-          let capturedTaskId: string | null = null
+          let bannerTaskId: string | null = null
           for (const e of events) {
             if (e.event.type === 'tool_result') {
               const m = bannerRegex.exec(e.event.result)
               if (m?.[1]) {
-                capturedTaskId = m[1]
+                bannerTaskId = m[1]
                 break
               }
             }
@@ -114,6 +119,7 @@ describe('D: background tasks', () => {
             model: PROBE_MODEL,
             command: slowCmd,
             capturedTaskId,
+            bannerTaskId,
             events: recordedEvents,
             timeline,
             interactions: stack.interactions

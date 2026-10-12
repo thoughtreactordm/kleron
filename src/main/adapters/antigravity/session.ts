@@ -18,7 +18,11 @@
 // sidestepping that cache collision entirely rather than trying to
 // correlate it after the fact.
 
+import os from 'os'
+import path from 'path'
 import { settingsService } from '../../services/SettingsService'
+import { findOutsideRootsWrite, revertEscapedWrite } from '../../services/delegate/writeGuard'
+import { NO_MATCH_REASON, endBackgroundCommand } from './endBackgroundCommand'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { broadcast } from '../../services/windowBroadcast'
 import { kleronMcpService } from '../../services/KleronMcpService'
@@ -152,6 +156,13 @@ interface AntigravitySessionEntry {
    */
   knownChildren: Map<string, BackgroundTask>
   /**
+   * The command line behind each backgrounded `run_command` task, by task id,
+   * from the step's `taskDetails`. Stop uses it to find and end the process,
+   * which the server never does itself (WS21-37). Kept until the task reports
+   * back or is ended.
+   */
+  taskCommands: Map<string, { commandLine: string; isDaemon: boolean; startedAt: number }>
+  /**
    * Where the last completed leg left this cascade's trajectory, kept ACROSS
    * turns. `cursor` seeds the next turn's pre-send cursor capture so a
    * long-lived cascade stops re-fetching its whole history from offset 0 every
@@ -162,6 +173,9 @@ interface AntigravitySessionEntry {
    */
   trajectoryCursor: { cascadeId: string; cursor: number; trajectoryId?: string } | null
 }
+
+/** A backgrounded command Stop may end, keyed back to its task. */
+type TaskCommand = { taskId: string; commandLine: string; isDaemon: boolean; startedAt: number }
 
 /** What one `run()`/`resume()` leg reports when it reaches its terminal step. */
 type CascadeLegEnd = { cursor: number; trajectoryId?: string }
@@ -301,6 +315,14 @@ export class AntigravitySession {
       return settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
     } catch {
       return 60
+    }
+  }
+
+  private endCommandsOnClose(): boolean {
+    try {
+      return settingsService.get('antigravity.endCommandsOnClose') === true
+    } catch {
+      return false
     }
   }
 
@@ -447,6 +469,7 @@ export class AntigravitySession {
       stopping: null,
       pendingClose: false,
       knownChildren: new Map(),
+      taskCommands: new Map(),
       trajectoryCursor: null
     }
     if (this.sessions.has(conversationId)) this.stop(conversationId)
@@ -1017,8 +1040,64 @@ export class AntigravitySession {
         return { cursor: ev.cursor, ...(ev.trajectoryId ? { trajectoryId: ev.trajectoryId } : {}) }
       }
       this.handleProtocolEvent(entry, ev, pendingCalls)
+      const outside = ev.type === 'tool_call' ? this.outsideWrite(entry, ev.name, ev.args) : null
+      if (outside && ev.type === 'tool_call') {
+        await this.refuseOutsideWrite(entry, outside, ev.id)
+        return null
+      }
     }
     return null
+  }
+
+  /**
+   * WS21-39: the first path a tool call wrote outside this chat's roots, or
+   * null. Cascade's file tools are never gated, in any interaction mode
+   * (PROTOCOL.md, "Write scope in chat"), so this runs once the write has
+   * landed. The roots are the session's folder (a worktree chat's worktree)
+   * and the conversation's own Antigravity folder, where the server keeps its
+   * scratch files and plans.
+   */
+  private outsideWrite(
+    entry: AntigravitySessionEntry,
+    toolName: string,
+    args: Record<string, unknown> | undefined
+  ): string | null {
+    const roots = [entry.cwd]
+    if (entry.cascadeId) {
+      roots.push(path.join(os.homedir(), '.gemini', 'antigravity', 'brain', entry.cascadeId))
+    }
+    return findOutsideRootsWrite(roots, toolName, args)
+  }
+
+  /**
+   * Stop the turn, and any subagents, then undo the write, as delegates do
+   * (`writeGuard.ts`). The undo only applies while the file is still exactly
+   * what Gemini wrote.
+   */
+  private async refuseOutsideWrite(
+    entry: AntigravitySessionEntry,
+    target: string,
+    callId: string
+  ): Promise<void> {
+    const cascadeId = entry.cascadeId
+    this.abandonOutstanding(entry)
+    let outcome = 'It was not undone: the conversation could not be read back.'
+    if (cascadeId) {
+      await this.stopCascade(entry, cascadeId)
+      outcome = await revertEscapedWrite(this.cascadeClient, cascadeId, callId)
+    }
+    console.warn(
+      `[policy] refuse-write brand=antigravity conversation=${entry.conversationId} ` +
+        `${JSON.stringify(target)} — chat write outside the workspace; the turn was stopped. ${outcome}`
+    )
+    // A warning, not `agent:error`: the renderer ends the whole session on an
+    // error, and this only stops the turn. The turn then closes normally.
+    this.emit(entry, {
+      type: 'agent:warning',
+      message:
+        `Stopped: Gemini wrote a file outside this project (${target}), which Kleron does not ` +
+        `allow. ${outcome}`
+    })
   }
 
   /**
@@ -1218,7 +1297,7 @@ export class AntigravitySession {
         slog('protocol-nonfatal-error', entry.conversationId, { error: ev.error })
       }
     } else if (ev.type === 'background_task_started') {
-      this.onBackgroundTaskStarted(entry, ev)
+      this.onBackgroundTaskStarted(entry, ev, pendingCalls)
     } else if (ev.type === 'subagents_spawned') {
       this.onSubagentsSpawned(entry, ev, pendingCalls)
     } else if (ev.type === 'system_message') {
@@ -1236,7 +1315,8 @@ export class AntigravitySession {
    */
   private onBackgroundTaskStarted(
     entry: AntigravitySessionEntry,
-    ev: Extract<CascadeProtocolEvent, { type: 'background_task_started' }>
+    ev: Extract<CascadeProtocolEvent, { type: 'background_task_started' }>,
+    pendingCalls: Map<string, PendingToolCall>
   ): void {
     const task: BackgroundTask = {
       id: ev.taskId,
@@ -1247,6 +1327,21 @@ export class AntigravitySession {
       status: 'running'
     }
     entry.outstanding.set(task.id, task)
+    const announced = pendingCalls.get(ev.toolCallId)
+    // Prefer the tool call's exact CommandLine argument over the server's model-authored description.
+    const commandLine =
+      ev.toolName === 'run_command' &&
+      typeof announced?.args?.CommandLine === 'string' &&
+      announced.args.CommandLine.length > 0
+        ? announced.args.CommandLine
+        : ev.commandLine
+    if (commandLine) {
+      entry.taskCommands.set(task.id, {
+        commandLine,
+        isDaemon: ev.isDaemon === true,
+        startedAt: task.startedAt
+      })
+    }
     this.emit(entry, { type: 'agent:task-started', message: task.label, backgroundTask: task })
     slog('background-task-started', entry.conversationId, {
       taskId: task.id,
@@ -1342,6 +1437,7 @@ export class AntigravitySession {
         : {})
     }
     entry.outstanding.delete(sender)
+    entry.taskCommands.delete(sender)
     if (isSubagent) this.rememberChild(entry, task)
     this.emit(entry, { type: 'agent:task-done', message: task.label, backgroundTask: task })
     slog('system-message-task-done', entry.conversationId, { sender, isSubagent })
@@ -1356,16 +1452,103 @@ export class AntigravitySession {
    * `turn:end('interrupted')` via `startTurn()`'s own `.then()` (it checks
    * `controller.signal.aborted`), whether the turn was parked or not.
    */
-  interrupt(conversationId: string): void {
+  interrupt(conversationId: string, opts?: { endCommands?: boolean }): void {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) return
-    slog('interrupt', conversationId)
+    slog('interrupt', conversationId, { endCommands: opts?.endCommands === true })
     // Cancel any tool-permission card awaiting the user on a Kleron MCP tool
     // call before aborting — otherwise a live question card outlives the turn.
     kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Interrupted')
+    // Only the user's own Stop ends commands. Pushing a queued message also
+    // interrupts, and must not kill a build the turn just started.
+    const commands = opts?.endCommands ? this.takeTaskCommands(entry) : null
+    const stoppedTurn = entry.turnPromise
     this.abandonOutstanding(entry)
     entry.abort?.abort()
     if (entry.cascadeId) entry.stopping = this.stopCascade(entry, entry.cascadeId)
+    if (commands) void this.endCommands(entry, commands, stoppedTurn)
+  }
+
+  /**
+   * Every tracked command, split into the ones Stop ends and the daemons (a
+   * dev server) it leaves running. All are dropped from `taskCommands`: the
+   * turn that waited on them is over, so each is reported once.
+   */
+  private takeTaskCommands(entry: AntigravitySessionEntry): {
+    end: TaskCommand[]
+    leftRunning: TaskCommand[]
+  } {
+    const end: TaskCommand[] = []
+    const leftRunning: TaskCommand[] = []
+    for (const [taskId, command] of entry.taskCommands) {
+      ;(command.isDaemon ? leftRunning : end).push({ taskId, ...command })
+    }
+    entry.taskCommands.clear()
+    return { end, leftRunning }
+  }
+
+  /**
+   * WS21-37: the server never ends a backgrounded command, so Kleron finds the
+   * process under the language server by its command line and ends it. Says
+   * what happened in the chat once the stopped turn has settled.
+   */
+  private async endCommands(
+    entry: AntigravitySessionEntry,
+    commands: { end: TaskCommand[]; leftRunning: TaskCommand[] },
+    stoppedTurn: Promise<void> | null,
+    opts?: { notify?: boolean }
+  ): Promise<void> {
+    const notify = opts?.notify ?? true
+    if (commands.end.length === 0 && (!notify || commands.leftRunning.length === 0)) return
+    const serverPid = AntigravityServerManager.shared().currentEndpoint()?.pid ?? 0
+    const lines: string[] = []
+    for (const command of commands.end) {
+      const result = await endBackgroundCommand(serverPid, command.commandLine, command.startedAt)
+      slog('end-command', entry.conversationId, {
+        taskId: command.taskId,
+        ended: result.ended.length,
+        reason: result.reason
+      })
+      if (notify) {
+        lines.push(
+          result.ended.length > 0
+            ? `Stopped the command \`${command.commandLine}\`.`
+            : result.reason === NO_MATCH_REASON
+              ? // Nothing under the server matches: it has almost always finished already.
+                `The command \`${command.commandLine}\` had already finished.`
+              : `The command \`${command.commandLine}\` may still be running: ${result.reason}.`
+        )
+      }
+    }
+    if (!notify) return
+    for (const command of commands.leftRunning) {
+      lines.push(
+        `The command \`${command.commandLine}\` was left running, since Antigravity marked it ` +
+          'as a long-running server.'
+      )
+    }
+    await stoppedTurn?.catch(() => {})
+    if (entry.dead) return
+    this.notice(entry, lines.join('\n\n'))
+  }
+
+  /**
+   * A line in the chat outside any turn. A parked or stopped turn's bubble is
+   * already closed, so open one for the notice and close it again; a turn the
+   * user has since started takes the line instead.
+   */
+  private notice(entry: AntigravitySessionEntry, text: string): void {
+    const turnLive = entry.abort !== null && !entry.abort.signal.aborted
+    if (!turnLive) {
+      this.emit(entry, {
+        type: 'turn:start',
+        message: '',
+        model: entry.model,
+        sessionId: entry.cascadeId
+      })
+    }
+    this.emit(entry, { type: 'agent:reasoning', message: '', content: text })
+    if (!turnLive) this.emit(entry, { type: 'turn:end', message: '' })
   }
 
   /**
@@ -1420,12 +1603,18 @@ export class AntigravitySession {
     entry.dead = true
     this.clearIdleTimer(entry)
     kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Session ended')
+    // Commands are left running here unless `antigravity.endCommandsOnClose` is on:
+    // the idle timer and a session restart (a model switch) also end up in stop(),
+    // and neither should kill a dev server or a build the user asked for by default.
+    // Only the user's Stop ends commands unconditionally (see `interrupt`).
+    const commands = this.endCommandsOnClose() ? this.takeTaskCommands(entry) : null
     this.abandonOutstanding(entry)
     if (entry.abort) {
       entry.pendingClose = true
       entry.abort.abort()
     }
     if (entry.cascadeId) void this.stopCascade(entry, entry.cascadeId)
+    if (commands) void this.endCommands(entry, commands, null, { notify: false })
     // Session end: revoke the bridge AND drop per-conversation tool state
     // (bound card, task counter, preview grants, delegate jobs), like http-agentic.
     kleronMcpService.revokeByConversation(conversationId)

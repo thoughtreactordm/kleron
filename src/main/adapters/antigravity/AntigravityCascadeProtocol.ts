@@ -212,7 +212,7 @@ function isBackgroundLaunchStep(step: CascadeStep): boolean {
   if (step.status !== STATUS_RUNNING) return false
   const name = step.metadata?.toolCall?.name
   if (!name || !BACKGROUND_LAUNCH_TOOLS.has(name)) return false
-  return detectBackgroundTaskLaunch(extractResultPayload(step)) !== null
+  return backgroundLaunchOf(step, extractResultPayload(step)) !== null
 }
 
 /**
@@ -326,6 +326,10 @@ export type CascadeProtocolEvent =
       toolCallId: string
       toolName: string
       description?: string
+      /** `taskDetails.description`: the command line, which Stop matches to end it (WS21-37). */
+      commandLine?: string
+      /** `taskDetails.isDaemon`: a long-lived server Stop leaves running (WS21-37). */
+      isDaemon?: boolean
     }
   // Emitted right after the `tool_result` of an `invoke_subagent` step.
   // `children` is never empty when this fires (see `extractSubagentChildren`).
@@ -566,6 +570,28 @@ function detectBackgroundTaskLaunch(
   return { taskId: idMatch[1], description: descMatch?.[1]?.trim() }
 }
 
+/**
+ * The step's own `taskDetails` first: the banner above is only in the
+ * model-facing transcript, never on the RPC wire, so on its own it never
+ * matched a live step (WS21-38; D1 recorded `capturedTaskId: null` on both
+ * 2.17.0 and 2.19.1). The banner stays as the fallback for that shape.
+ */
+function backgroundLaunchOf(
+  step: CascadeStep,
+  resultText: string
+): { taskId: string; description?: string; commandLine?: string; isDaemon?: boolean } | null {
+  const details = step.taskDetails
+  if (typeof details?.id === 'string' && details.id) {
+    return {
+      taskId: details.id,
+      description: details.title ?? details.description,
+      commandLine: details.description,
+      isDaemon: details.isDaemon === true
+    }
+  }
+  return detectBackgroundTaskLaunch(resultText)
+}
+
 // The generic-text fallback shape observed on-disk for an `invoke_subagent`
 // result -- one `{"conversationId": "...", ...}` JSON blob per spawned child,
 // concatenated rather than wrapped in an array. Matched independently of
@@ -796,14 +822,16 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
       // (STEP_TYPE_INVOKE_SUBAGENT) or as untyped GENERIC text -- see each
       // helper's own header for the on-disk evidence.
       if (BACKGROUND_LAUNCH_TOOLS.has(toolCall.name)) {
-        const launch = detectBackgroundTaskLaunch(result)
+        const launch = backgroundLaunchOf(step, result)
         if (launch) {
           events.push({
             type: 'background_task_started',
             taskId: launch.taskId,
             toolCallId: toolCall.id,
             toolName: toolCall.name,
-            description: launch.description
+            description: launch.description,
+            ...(launch.commandLine ? { commandLine: launch.commandLine } : {}),
+            ...(launch.isDaemon ? { isDaemon: true } : {})
           })
         }
       }
@@ -1555,7 +1583,14 @@ export class AntigravityCascadeProtocol {
         stepEvents = this.reconcileLiveText(stepIndex, step, stepEvents, liveText)
         for (const ev of stepEvents) yield ev
         advanced++
-        if (isCascadeTurnTerminal(step)) {
+        // WS21-38: a message sent while the server is still answering a
+        // background task that just finished is queued behind that answer, and
+        // the pre-send count can land before it. That answer is shown, but it
+        // cannot end the turn while the message's USER_INPUT already follows:
+        // ending there took it as the reply and dropped the work the model then
+        // did for the message.
+        const inputFollows = steps.slice(i + 1).some((s) => s.type === STEP_TYPE_USER_INPUT)
+        if (isCascadeTurnTerminal(step) && !inputFollows) {
           turnDone = true
           break
         }

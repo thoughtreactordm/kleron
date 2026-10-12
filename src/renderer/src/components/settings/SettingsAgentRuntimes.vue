@@ -86,6 +86,7 @@
           'antigravity.overrideIdeVersion',
           'antigravity.turnTimeoutMs',
           'antigravity.backgroundWaitMaxSeconds',
+          'antigravity.endCommandsOnClose',
           'antigravity.transport'
         )
       "
@@ -138,6 +139,13 @@
             class="w-40"
             @update:model-value="setAntigravityBackgroundWaitMaxSeconds($event)"
           />
+        </UFormField>
+        <UFormField
+          v-show="vis('antigravity.endCommandsOnClose')"
+          :label="label('antigravity.endCommandsOnClose')"
+          description="When a Gemini chat's session ends (you close its tab, delete it, switch its model, or it idles out), also end the background commands it started. Off leaves them running, which is what a dev server or a long build expects. The Stop button always ends them."
+        >
+          <USwitch v-model="antigravityEndCommandsOnClose" />
         </UFormField>
         <UFormField
           v-show="vis('antigravity.transport')"
@@ -338,6 +346,11 @@ function setAntigravityBackgroundWaitMaxSeconds(value: string | number): void {
   if (!Number.isFinite(n)) return
   settingsStore.set('antigravity.backgroundWaitMaxSeconds', Math.min(7200, Math.max(0, n)))
 }
+
+const antigravityEndCommandsOnClose = computed({
+  get: () => settingsStore.get('antigravity.endCommandsOnClose') as boolean,
+  set: (v: boolean) => settingsStore.set('antigravity.endCommandsOnClose', v)
+})
 
 const ANTIGRAVITY_TRANSPORT_ITEMS: { label: string; value: 'auto' | 'poll'; icon: string }[] = [
   { label: 'Auto (push, poll fallback)', value: 'auto', icon: 'i-lucide-radio' },

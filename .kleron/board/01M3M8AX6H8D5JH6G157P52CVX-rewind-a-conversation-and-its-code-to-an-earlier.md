@@ -35,3 +35,15 @@ updated: '2026-09-28T15:00:00.000Z'
 ## Open questions
 - Conversation-only / code-only / both — the doc describes Claude Code CLI's three-mode picker; this card as scoped only has a single "revert files" toggle plus always-truncate-conversation. Confirm whether a code-only mode (keep chat, revert files) is in scope or deferred.
 - Whether killing/restarting the live stream session on rewind should happen immediately or lazily on the next send (mirroring `stopCurrentTurn`'s soft-stop / `!isAlive` replay design instead of a hard kill).
+
+## Gemini brand: the server can rewind (WS21-36, live 2026-10-03)
+
+For Antigravity chats, the language server can perform both the code revert and the conversation rewind.
+`GetRevertPreview {cascadeId, stepIndex}` returns per-file diff previews for workspace modifications made after a given step.
+`RevertToCascadeStep {cascadeId, stepIndex, overrideConfig: {plannerConfig: {requestedModel: {model}}}}` reverts workspace files and truncates the trajectory back to that step in a single call.
+Verified in a scratch workspace: a created file was deleted, a modified file was restored to its original contents, 16 trajectory steps were cut to 1, and the cascade continued normally.
+The git-checkout path planned on this card remains for Claude and other CLI brands.
+For Gemini, workspace restore can use the server RPC instead of git checkout.
+Kleron still needs to handle its own chat DB message truncation and reset the session's trajectory cursor (`trajectoryCursor` in `session.ts`) to match the cut.
+Probe: `__live__/schemaRpcs.live.ts`, case E7b (`npm run probe:cascade`); results land in `docs/plans/cascade-probe-results/schema-rpcs-E7b-*.json`.
+

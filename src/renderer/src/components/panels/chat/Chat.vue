@@ -376,6 +376,7 @@
           :tasks="convWaitingTasks.length ? convWaitingTasks : convRunningTasks"
           :parked="convWaitingTasks.length > 0"
           :conversation-id="effectiveConvId"
+          @stop="effectiveConvId && chatStore.stopParkedTurn(effectiveConvId)"
         />
 
         <ChatPermissionPrompt
@@ -1844,7 +1845,10 @@ async function pushQueued(id: string): Promise<void> {
     if (!target) return
 
     if (convIsStreaming.value) {
-      chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, { pauseQueue: false })
+      chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, {
+        pauseQueue: false,
+        endCommands: false
+      })
       // Let the interrupt settle so the kickoff below sees a turn-free session
       // rather than racing the streaming flags it is about to clear.
       await nextTick()

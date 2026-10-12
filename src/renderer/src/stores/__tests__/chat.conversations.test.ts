@@ -339,7 +339,7 @@ describe('chat store — stop semantics', () => {
     const prompt = chat.stopCurrentTurn()
 
     // Interrupt, never kill (STOP = interrupt semantics, per project policy).
-    expect(h.api.claudeStreamInterrupt).toHaveBeenCalledWith(c1)
+    expect(h.api.claudeStreamInterrupt).toHaveBeenCalledWith(c1, { endCommands: true })
     expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
     expect(chat.streamingTurnTerminalId).toBeNull()
     expect(chat.lastSubmittedPrompt).toBe('')
@@ -383,8 +383,8 @@ describe('chat store — stop semantics', () => {
     const prompt = chat.stopCurrentTurn(bg)
 
     // Interrupted the background stream's backend session, not the focused one.
-    expect(h.api.claudeStreamInterrupt).toHaveBeenCalledWith(bg)
-    expect(h.api.claudeStreamInterrupt).not.toHaveBeenCalledWith(fg)
+    expect(h.api.claudeStreamInterrupt).toHaveBeenCalledWith(bg, { endCommands: true })
+    expect(h.api.claudeStreamInterrupt).not.toHaveBeenCalledWith(fg, expect.anything())
     expect(prompt).toBe('background prompt')
     // Foreground turn is untouched and still streaming.
     expect(chat.streamingTurnTerminalId).toBe(streamTerminal(fg))

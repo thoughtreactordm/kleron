@@ -5,9 +5,15 @@
 // Probe results are written to docs/plans/cascade-probe-results/.
 import type { ClientRequest } from 'http'
 import * as https from 'https'
+import * as path from 'path'
+import { readFile } from 'fs/promises'
 import { describe, it, expect } from 'vitest'
 import { AntigravityServerManager } from '../AntigravityServerManager'
 import { AntigravityCascadeClient } from '../AntigravityCascadeClient'
+import {
+  buildEditSnapshotsFromCodeActionStep,
+  type CascadeCodeActionStep
+} from '../cascadeEditSnapshots'
 import {
   makeScratchWorkspace,
   createProbeStack,
@@ -400,6 +406,230 @@ describe('schema RPC probes (WS21-24)', () => {
     }
     expect(resultFile).toBeTruthy()
   }, 180_000)
+
+  // WS21-36. Three questions E7 left open: does `GetTurnDiff` say the same
+  // thing as the edit snapshots Kleron builds from `codeAction` steps; what
+  // does it return for a turn with no edits and for an index past the end;
+  // and does `RevertToCascadeStep` undo files only, or the trajectory too.
+  // The revert runs inside the scratch workspace and nowhere else.
+  it('E7b GetTurnDiff vs edit snapshots, and what RevertToCascadeStep undoes', async () => {
+    let resultFile = ''
+    const data: Record<string, unknown> = {}
+    let scratch: { dir: string; cleanup(): Promise<void> } | undefined
+
+    const fileState = async (dir: string): Promise<Record<string, string | null>> => {
+      const out: Record<string, string | null> = {}
+      for (const name of ['probe.txt', 'notes.txt']) {
+        out[name] = await readFile(path.join(dir, name), 'utf-8').catch(() => null)
+      }
+      return out
+    }
+    const summariseTurnDiff = (res: Record<string, unknown> | undefined): unknown => {
+      const fd = res?.fileDiffs
+      const entries: Array<[string, unknown]> = Array.isArray(fd)
+        ? fd.map((v, i) => [String(i), v])
+        : fd && typeof fd === 'object'
+          ? Object.entries(fd as Record<string, unknown>)
+          : []
+      return {
+        keys: scanKeys(res).keys,
+        totalAdditions: res?.totalAdditions,
+        turnEndIndexExclusive: res?.turnEndIndexExclusive,
+        fileDiffs: entries.map(([k, v]) => {
+          const d = (v ?? {}) as Record<string, unknown>
+          return {
+            key: sanitizePath(k),
+            keys: Object.keys(d),
+            additions: d.additions,
+            deletions: d.deletions,
+            originalContents: d.originalContents,
+            modifiedContents: d.modifiedContents
+          }
+        })
+      }
+    }
+    const call = async (method: string, body: Record<string, unknown>): Promise<unknown> => {
+      try {
+        const res = await stack.server.callRpc<Record<string, unknown>>(method, body, 15_000)
+        return { ok: true, res }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    }
+
+    const stack = createProbeStack()
+    try {
+      await stack.server.ensureRunning()
+      scratch = await makeScratchWorkspace('schema-e7b')
+      const dir = scratch.dir
+
+      await withCascade(stack.client, dir, PROBE_MODEL, async (cascadeId) => {
+        // Turn 1: one create and one modify, so both snapshot shapes appear.
+        await runTurn(stack.protocol, {
+          cascadeId,
+          modelKeyOrEnum: PROBE_MODEL,
+          userMessage:
+            'Using your file writing tools only: create probe.txt containing exactly the text hello, ' +
+            'then replace the entire content of notes.txt with the text edited. Make no other changes and do not run commands.',
+          interactionMode: 'auto-allow'
+        })
+        const steps1 = ((await stack.client.getCascadeTrajectorySteps(cascadeId, 0))?.steps ??
+          []) as CascadeCodeActionStep[]
+        const turn1Last = Math.max(0, steps1.length - 1)
+        data.turn1 = { stepCount: steps1.length, types: steps1.map((s) => s.type) }
+        data.filesAfterTurn1 = await fileState(dir)
+
+        // Kleron's own view of the same turn.
+        const snapshots = steps1
+          .map((s) => buildEditSnapshotsFromCodeActionStep(s))
+          .filter((s): s is NonNullable<typeof s> => s !== null)
+        data.snapshots = snapshots.map((s) => ({
+          path: sanitizePath(s.path),
+          file: path.basename(s.path),
+          beforeContent: s.beforeContent,
+          afterContent: s.afterContent
+        }))
+
+        // The server's view, asked two ways: at the turn's USER_INPUT and at its last step.
+        const atInput = (await call('GetTurnDiff', {
+          conversationId: cascadeId,
+          stepIndex: 0
+        })) as {
+          ok: boolean
+          res?: Record<string, unknown>
+          error?: string
+        }
+        const atLast = (await call('GetTurnDiff', {
+          conversationId: cascadeId,
+          stepIndex: turn1Last
+        })) as { ok: boolean; res?: Record<string, unknown>; error?: string }
+        data.turnDiffAtUserInput = atInput.ok ? summariseTurnDiff(atInput.res) : atInput
+        data.turnDiffAtLastStep = atLast.ok ? summariseTurnDiff(atLast.res) : atLast
+
+        // Field-by-field comparison against the snapshots, by file name.
+        const serverDiff = (atLast.ok ? atLast.res : atInput.res) ?? {}
+        const fd = serverDiff.fileDiffs
+        const serverFiles: Array<{ file: string; original?: unknown; modified?: unknown }> = (
+          Array.isArray(fd)
+            ? fd.map((v) => ['', v] as [string, unknown])
+            : Object.entries((fd ?? {}) as Record<string, unknown>)
+        ).map(([k, v]) => {
+          const d = (v ?? {}) as Record<string, unknown>
+          const uri = typeof d.absoluteUri === 'string' ? d.absoluteUri : k
+          return {
+            file: path.basename(uri),
+            original: d.originalContents,
+            modified: d.modifiedContents
+          }
+        })
+        data.comparison = snapshots.map((s) => {
+          const file = path.basename(s.path)
+          const server = serverFiles.find((f) => f.file === file)
+          return {
+            file,
+            serverHasFile: server !== undefined,
+            afterMatchesModified: server ? server.modified === s.afterContent : null,
+            beforeMatchesOriginal: server
+              ? (server.original ?? null) === (s.beforeContent ?? null) ||
+                (s.beforeContent === null && (server.original === '' || server.original == null))
+              : null
+          }
+        })
+        data.serverFilesNotInSnapshots = serverFiles
+          .filter((f) => !snapshots.some((s) => path.basename(s.path) === f.file))
+          .map((f) => f.file)
+
+        // Turn 2: no edits. What does GetTurnDiff say for it?
+        const turn2Start = steps1.length
+        await runTurn(stack.protocol, {
+          cascadeId,
+          modelKeyOrEnum: PROBE_MODEL,
+          userMessage: 'Reply with the single word ok. Do not use any tools.',
+          interactionMode: 'auto-allow'
+        })
+        const steps2 = (await stack.client.getCascadeTrajectorySteps(cascadeId, 0))?.steps ?? []
+        const noEdits = (await call('GetTurnDiff', {
+          conversationId: cascadeId,
+          stepIndex: turn2Start
+        })) as { ok: boolean; res?: Record<string, unknown>; error?: string }
+        data.turnDiffNoEdits = noEdits.ok ? summariseTurnDiff(noEdits.res) : noEdits
+        data.turnDiffPastEnd = await call('GetTurnDiff', {
+          conversationId: cascadeId,
+          stepIndex: 9_999
+        })
+
+        // Preview, then the real revert, to step 0 (before any edit).
+        const preview = (await call('GetRevertPreview', { cascadeId, stepIndex: 0 })) as {
+          ok: boolean
+          res?: Record<string, unknown>
+          error?: string
+        }
+        data.revertPreview = preview.ok
+          ? { keys: scanKeys(preview.res).keys, body: sanitizePath(preview.res) }
+          : preview
+        data.filesBeforeRevert = await fileState(dir)
+        data.trajectoryBeforeRevert = steps2.length
+
+        // Both request shapes are tried and both outcomes kept: the schema
+        // names the field one way, PROTOCOL.md's E7 note the other.
+        // `RevertToCascadeStepRequest` (published language_server.proto:1375)
+        // is {cascade_id, step_index, metadata, experiment_config,
+        // override_config: CascadeConfig}. The bare call answers "plan model
+        // not specified", so the third shape supplies the planner model the
+        // same way SendUserCascadeMessage does.
+        const modelEnum = await stack.server.resolveModelEnum(PROBE_MODEL)
+        const revertBare = await call('RevertToCascadeStep', { cascadeId, stepIndex: 0 })
+        const revertByConversationId = await call('RevertToCascadeStep', {
+          conversationId: cascadeId,
+          stepIndex: 0
+        })
+        const revertWithModel = await call('RevertToCascadeStep', {
+          cascadeId,
+          stepIndex: 0,
+          overrideConfig: { plannerConfig: { requestedModel: { model: modelEnum } } }
+        })
+        data.revert = sanitizePath({
+          bare: revertBare,
+          byConversationId: revertByConversationId,
+          withOverrideConfigModel: revertWithModel
+        })
+
+        // What changed: files, and the trajectory's length and tail.
+        await new Promise((r) => setTimeout(r, 1_500))
+        data.filesAfterRevert = await fileState(dir)
+        const steps3 = (await stack.client.getCascadeTrajectorySteps(cascadeId, 0))?.steps ?? []
+        data.trajectoryAfterRevert = {
+          stepCount: steps3.length,
+          tailTypes: steps3.slice(-4).map((s) => (s as { type?: string }).type),
+          tailStatuses: steps3.slice(-4).map((s) => (s as { status?: string }).status)
+        }
+
+        // Does the cascade still take a turn afterwards?
+        const after = await runTurn(stack.protocol, {
+          cascadeId,
+          modelKeyOrEnum: PROBE_MODEL,
+          userMessage: 'Reply with the single word ok. Do not use any tools.',
+          interactionMode: 'auto-allow'
+        })
+        data.turnAfterRevert = {
+          eventTypes: Array.from(new Set(after.map((e) => e.event.type))),
+          text: after
+            .filter((e) => e.event.type === 'text')
+            .map((e) => (e.event as { content?: string }).content)
+            .join('')
+            .slice(0, 80)
+        }
+        const steps4 = (await stack.client.getCascadeTrajectorySteps(cascadeId, 0))?.steps ?? []
+        data.trajectoryAfterNextTurn = steps4.length
+      })
+    } catch (err) {
+      data.error = err instanceof Error ? err.message : String(err)
+    } finally {
+      if (scratch) await scratch.cleanup().catch(() => undefined)
+      resultFile = await writeResult('schema-rpcs', 'E7b', data)
+    }
+    expect(resultFile).toBeTruthy()
+  }, 300_000)
 
   // How a missing method differs from a real method given an unknown id,
   // which is what the contract check's "missing" classification rests on,

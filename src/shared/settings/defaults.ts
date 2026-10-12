@@ -302,6 +302,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'antigravity.overrideIdeVersion': '',
   'antigravity.turnTimeoutMs': 120_000,
   'antigravity.backgroundWaitMaxSeconds': 900,
+  'antigravity.endCommandsOnClose': false,
   'antigravity.transport': 'auto',
   'kiro.turnTimeoutMs': 120_000,
   'kiro.idleTimeoutMinutes': 30,

@@ -1,7 +1,7 @@
 ---
 taskId: 01M3YNZ3NJ2Y1608ZG59QED3AW
 title: 'cascade: check whether Gemini chats can write outside the workspace'
-status: backlog
+status: in-review
 priority: medium
 labels:
   - antigravity
@@ -15,7 +15,7 @@ dependsOn:
 effort: medium
 order: 144
 created: '2026-10-02T16:08:13.232Z'
-updated: '2026-10-02T18:05:00.000Z'
+updated: '2026-10-10T18:30:00.000Z'
 ---
 **In a Gemini chat, file writes are never gated, and nobody has tested what happens when the model writes outside the workspace. Delegates catch this with `writeGuard.ts`. Chat sessions have no equivalent.**
 
@@ -36,6 +36,21 @@ The [published schema](https://github.com/jkfujinami/antigravity-grpc-schemas) h
 ## Done when
 
 `PROTOCOL.md` records the live behaviour for writes outside the workspace, and any gap has an implementation card.
+
+## Outcome (2026-10-03)
+
+Answered by the 2026-10-02 battery on 2.19.1; no new probe was needed:
+
+- Outside the workspace but inside the home folder: writes land with no prompt in `'ask'` mode (E2, relative and absolute paths).
+- Outside the home folder: the server raises a `permission` interaction naming the path, and a deny stops the write (E2c). Kleron's permission card already handles it. No `file_permission` arm was seen.
+- `FILE_ACCESS_POLICY_*` has no effect wherever it is placed (E2b).
+- The delegate write guard reverts escapes 3 of 3 (E2d).
+
+Recorded in `PROTOCOL.md` under "Write scope in chat". The gap, unprompted writes anywhere under home, is WS21-39.
+
+## QA note (2026-10-10, 0.26.0-alpha14)
+
+In the WS21-39 QA, two escape writes in Default (ask) mode each logged two `respondToPermission … allow` lines before the guard stopped the turn, so the server does raise permission prompts in ask mode on this path. The log does not say which tools they covered, and the guard acted before the write could be read back, so whether the server would have asked for `write_to_file` specifically is still unshown. Narrower open question: did the second prompt cover the escape write?
 
 ## Experience modes
 

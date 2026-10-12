@@ -176,6 +176,8 @@ export interface AntigravityEndpoint {
   csrf: string
   /** true when we spawned this server ourselves (mode B); false when attached (mode A). */
   owned: boolean
+  /** The language server's process id, when known: Stop ends commands under it (WS21-37). */
+  pid?: number
 }
 
 export interface AntigravityModelInfo {
@@ -1058,11 +1060,12 @@ export class AntigravityServerManager {
       `$csrf = if ($p.CommandLine -match '--csrf_token (\\S+)') { $matches[1] } else { '' }; ` +
       `$ports = Get-NetTCPConnection -State Listen -OwningProcess $p.ProcessId -ErrorAction SilentlyContinue | ` +
       `Select-Object -ExpandProperty LocalPort | Sort-Object; ` +
-      `Write-Output ($csrf + '|' + ($ports -join ','))`
+      `Write-Output ($csrf + '|' + ($ports -join ',') + '|' + $p.ProcessId)`
     const out = await this.runPowerShell(ps).catch(() => '')
     const line = out.trim()
     if (!line || line === 'NONE') return null
-    const [csrf, ports] = line.split('|')
+    const [csrf, ports, pidText] = line.split('|')
+    const pid = Number(pidText) || undefined
     const portList = (ports || '')
       .split(',')
       .map((x) => parseInt(x, 10))
@@ -1075,7 +1078,7 @@ export class AntigravityServerManager {
     // reports no hub, and Kleron spawns a second language_server instead of
     // attaching to the user's running editor. The macOS path already does this.
     for (const httpsPort of portList) {
-      const ep: AntigravityEndpoint = { httpsPort, csrf, owned: false }
+      const ep: AntigravityEndpoint = { httpsPort, csrf, owned: false, ...(pid ? { pid } : {}) }
       if (await this.isHealthy(ep)) return ep
     }
     return null
@@ -1126,7 +1129,8 @@ export class AntigravityServerManager {
         const ep: AntigravityEndpoint = {
           httpsPort,
           csrf: processInfo.csrf,
-          owned: false
+          owned: false,
+          pid: processInfo.pid
         }
         if (await this.isHealthy(ep)) return ep
       }
@@ -1203,7 +1207,12 @@ export class AntigravityServerManager {
         }
       })
 
-      const ep: AntigravityEndpoint = { httpsPort: port, csrf, owned: true }
+      const ep: AntigravityEndpoint = {
+        httpsPort: port,
+        csrf,
+        owned: true,
+        ...(child.pid ? { pid: child.pid } : {})
+      }
       const deadline = Date.now() + 60_000
       let bindFailed = false
       while (Date.now() < deadline) {

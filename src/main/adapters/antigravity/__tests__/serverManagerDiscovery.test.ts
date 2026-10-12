@@ -51,21 +51,27 @@ describe('AntigravityServerManager running hub discovery', () => {
       .spyOn(tm, 'isHealthy')
       .mockImplementation(async (endpoint) => endpoint.httpsPort === 57964)
 
-    await expect(tm.discoverRunningHub()).resolves.toEqual({
+    await expect(tm.discoverRunningHub()).resolves.toMatchObject({
       httpsPort: 57964,
       csrf: 'live-csrf',
       owned: false
     })
-    expect(healthy).toHaveBeenNthCalledWith(1, {
-      httpsPort: 57963,
-      csrf: 'live-csrf',
-      owned: false
-    })
-    expect(healthy).toHaveBeenNthCalledWith(2, {
-      httpsPort: 57964,
-      csrf: 'live-csrf',
-      owned: false
-    })
+    expect(healthy).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        httpsPort: 57963,
+        csrf: 'live-csrf',
+        owned: false
+      })
+    )
+    expect(healthy).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        httpsPort: 57964,
+        csrf: 'live-csrf',
+        owned: false
+      })
+    )
   })
 
   // The hub listens on both a TLS and a plain-HTTP port, and their numeric
@@ -134,17 +140,20 @@ describe('AntigravityServerManager running hub discovery', () => {
       .spyOn(tm, 'isHealthy')
       .mockImplementation(async (endpoint) => endpoint.httpsPort === 45573)
 
-    await expect(tm.discoverRunningHub()).resolves.toEqual({
+    await expect(tm.discoverRunningHub()).resolves.toMatchObject({
       httpsPort: 45573,
       csrf: 'live-csrf',
       owned: false
     })
     // The TLS port is not reliably the lower one, so both get probed.
-    expect(healthy).toHaveBeenNthCalledWith(1, {
-      httpsPort: 43695,
-      csrf: 'live-csrf',
-      owned: false
-    })
+    expect(healthy).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        httpsPort: 43695,
+        csrf: 'live-csrf',
+        owned: false
+      })
+    )
   })
 
   // The hub shares a socket with the IDE process, so `ss` prints multi-owner
@@ -172,7 +181,9 @@ describe('AntigravityServerManager running hub discovery', () => {
 
     await expect(tm.discoverRunningHub()).resolves.toBeNull()
     expect(healthy).toHaveBeenCalledTimes(1)
-    expect(healthy).toHaveBeenCalledWith({ httpsPort: 33805, csrf: 'live-csrf', owned: false })
+    expect(healthy).toHaveBeenCalledWith(
+      expect.objectContaining({ httpsPort: 33805, csrf: 'live-csrf', owned: false })
+    )
   })
 })
 

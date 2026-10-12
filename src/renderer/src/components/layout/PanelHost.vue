@@ -95,6 +95,7 @@ import {
 import { PANEL_METADATA } from '@shared/panels'
 import { panelKind, parsePanelId, chatPanelId } from '@shared/panelId'
 import { useChatStore } from '@renderer/stores/chat'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import { disposeMediaInstance } from '@renderer/composables/useMediaPanel'
 import { disposeArtifactInstance } from '@renderer/composables/useArtifactPanel'
@@ -279,19 +280,20 @@ function onReady(event: DockviewReadyEvent): void {
   // and re-adding here would corrupt the clear in progress (see runDockRebuild).
   event.api.onDidRemovePanel((removed) => {
     layout.forgetPanel(removed.id)
-    if (
-      !isDockRebuilding() &&
-      panelKind(removed.id) === 'chat' &&
-      workspaceMode.value === 'chat' &&
-      !chatZoneGroup(event.api)
-    ) {
+    const isChatPanel = !isDockRebuilding() && panelKind(removed.id) === 'chat'
+    const removedConv = isChatPanel ? parsePanelId(removed.id).conversationId : undefined
+    // The chat-zone safety net below re-adds a chat for the same conversation
+    // when the last chat in the zone is removed in Chat Mode.
+    const zoneNeedsChat = isChatPanel && workspaceMode.value === 'chat' && !chatZoneGroup(event.api)
+    let reAddedConv: string | undefined
+    if (zoneNeedsChat) {
       const chat = useChatStore()
-      const removedConv = parsePanelId(removed.id).conversationId
       const stillExists = !!removedConv && chat.conversations.some((c) => c.id === removedConv)
       const convId = stillExists
         ? removedConv
         : (chat.currentConversationId ?? chat.sortedConversations[0]?.id)
       if (convId) {
+        reAddedConv = convId
         event.api.addPanel({
           id: chatPanelId(convId),
           component: 'chatPanel',
@@ -312,6 +314,24 @@ function onReady(event: DockviewReadyEvent): void {
           })
           lockChatGroup(event.api)
         })
+      }
+    }
+    // `antigravity.endCommandsOnClose`: closing a Gemini chat's tab ends its
+    // session, and the main process then ends the background commands it
+    // started. Dock rebuilds and preset switches remove and re-add panels, and
+    // the safety net above re-adds the same chat, so neither counts as closing.
+    if (isChatPanel && removedConv && reAddedConv !== removedConv) {
+      const settings = useSettingsStore()
+      if (settings.get('antigravity.endCommandsOnClose') === true) {
+        const chat = useChatStore()
+        // The composer's selected agent first; a conversation whose composer
+        // state is not loaded falls back to the brand of its last message.
+        const brand = chat.agentConfigFor(removedConv)?.brand ?? chat.conversationBrand(removedConv)
+        // Straight to main rather than chat.endSession(): the store only knows a
+        // session is live while a turn streams or after a hydrate, and a turn
+        // parked on background work is neither. Main no-ops when nothing is
+        // alive, and the store's bookkeeping follows the session-end events.
+        if (brand === 'antigravity') void window.api.claudeStreamEnd(removedConv)
       }
     }
 

@@ -25,9 +25,12 @@ export function registerClaudeStreamHandlers(): void {
     }
   )
 
-  ipcMain.handle('claudeStream:interrupt', (_event, conversationId: string) => {
-    agentSessionService.interrupt(conversationId)
-  })
+  ipcMain.handle(
+    'claudeStream:interrupt',
+    (_event, conversationId: string, opts?: { endCommands?: boolean }) => {
+      agentSessionService.interrupt(conversationId, { endCommands: opts?.endCommands === true })
+    }
+  )
 
   ipcMain.handle(
     'claudeStream:setPermissionMode',

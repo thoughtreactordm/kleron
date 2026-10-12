@@ -303,6 +303,84 @@ describe('push feed behaviour (WS21-30, WS21-29)', () => {
   })
 })
 
+describe('background launches and queued messages (WS21-38)', () => {
+  it.each(['poll', 'auto'] as const)(
+    'a backgrounded run_command is detected from taskDetails, named by its task id (transport=%s)',
+    async (transport) => {
+      const r = rig('background-task', {
+        transport,
+        interactionHandler: async () => ({ permission: { allow: true } })
+      })
+      const cascadeId = r.fake.cascadeIds()[0]
+      const events: CascadeProtocolEvent[] = []
+      for await (const ev of r.protocol.run({
+        cascadeId,
+        modelKeyOrEnum: MODEL,
+        userMessage: 'run ping in the background',
+        interactionMode: 'ask',
+        timeoutMs: 5_000
+      })) {
+        events.push(ev)
+        if (ev.type === 'background_task_started') break
+      }
+      const started = events.find((e) => e.type === 'background_task_started') as
+        | Extract<CascadeProtocolEvent, { type: 'background_task_started' }>
+        | undefined
+      // The task id is the sender the later task_notification names, which is
+      // what lets the session resolve the task and resume the turn on it.
+      expect(started?.taskId).toBe(`${cascadeId}/task-2`)
+      expect(started?.description).toBe('Ping localhost')
+    }
+  )
+
+  const steps = (list: Array<Record<string, unknown>>): FixtureEntry[] => [
+    { dir: 'client', t: 0, method: 'StartCascade', body: {} },
+    { dir: 'server', t: 1, method: 'StartCascade', ok: true, body: { cascadeId: 'c1' } },
+    {
+      dir: 'client',
+      t: 2,
+      method: 'GetCascadeTrajectorySteps',
+      body: { cascadeId: 'c1', stepOffset: 0 }
+    },
+    { dir: 'server', t: 3, method: 'GetCascadeTrajectorySteps', ok: true, body: { steps: [] } },
+    { dir: 'client', t: 4, method: 'SendUserCascadeMessage', body: {} },
+    { dir: 'server', t: 5, method: 'SendUserCascadeMessage', ok: true, body: {} },
+    {
+      dir: 'client',
+      t: 6,
+      method: 'GetCascadeTrajectorySteps',
+      body: { cascadeId: 'c1', stepOffset: 0 }
+    },
+    { dir: 'server', t: 7, method: 'GetCascadeTrajectorySteps', ok: true, body: { steps: list } }
+  ]
+  const planner = (response: string): Record<string, unknown> => ({
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    plannerResponse: { response }
+  })
+
+  it.each(['poll', 'auto'] as const)(
+    'an answer queued ahead of the message does not end the turn the message started (transport=%s)',
+    async (transport) => {
+      // Seen live: the server answered a finished background task, the queued
+      // message's USER_INPUT landed behind that answer, and the turn ended on
+      // the answer while the model went on to do what the message asked.
+      const r = rig(
+        steps([
+          planner('The build finished.'),
+          { type: 'CORTEX_STEP_TYPE_USER_INPUT', status: 'CORTEX_STEP_STATUS_DONE' },
+          planner('Pushed the branch and opened the PR.')
+        ]),
+        { transport }
+      )
+      const { events } = await runTurn(r, 'once the build is done, open a PR')
+      expect(text(events)).toContain('The build finished.')
+      expect(text(events)).toContain('opened the PR')
+      expect(types(events).at(-1)).toBe('complete')
+    }
+  )
+})
+
 describe('unknown values (WS21-28)', () => {
   const unknownFixture = (status: string): FixtureEntry[] => [
     { dir: 'client', t: 0, method: 'StartCascade', body: {} },

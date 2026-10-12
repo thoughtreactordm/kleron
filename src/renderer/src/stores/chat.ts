@@ -2415,8 +2415,15 @@ export const useChatStore = defineStore('chat', () => {
    * `pauseQueue` (default true) suppresses the queue's auto-drain, so a manual
    * Stop isn't immediately undone by the backlog firing. The push path passes
    * false: there, interrupting is precisely how the next message gets in.
+   *
+   * `endCommands` (default true) lets the agent end background commands the
+   * turn started (WS21-37). The push path passes false, so promoting a queued
+   * message never kills a build the turn just launched.
    */
-  function stopCurrentTurn(convId?: string, opts?: { pauseQueue?: boolean }): string {
+  function stopCurrentTurn(
+    convId?: string,
+    opts?: { pauseQueue?: boolean; endCommands?: boolean }
+  ): string {
     const key = convId !== undefined ? keyFor(convId) : keyFor(_currentConvId.value)
     const state = convStates.get(key)
     if (!state) return ''
@@ -2438,7 +2445,7 @@ export const useChatStore = defineStore('chat', () => {
       // conversation history into the first prompt.
       state.softStopTerminal = state.streamingTurnTerminalId
       const streamConvId = state.streamingTurnTerminalId.slice(STREAM_PREFIX.length)
-      window.api.claudeStreamInterrupt(streamConvId)
+      window.api.claudeStreamInterrupt(streamConvId, { endCommands: opts?.endCommands !== false })
       completeAgentMessage(state.streamingTurnTerminalId, false)
     } else if (state.activeTerminalId) {
       const termId = state.activeTerminalId
@@ -2450,6 +2457,20 @@ export const useChatStore = defineStore('chat', () => {
 
     state.lastSubmittedPrompt = ''
     return prompt
+  }
+
+  /**
+   * Stop a turn parked on background work (WS21-37). Its bubble is already
+   * closed, so `stopCurrentTurn` finds nothing to interrupt; this ends the
+   * wait, pauses the queue like any Stop, and asks the session to end the
+   * commands the turn was waiting on.
+   */
+  function stopParkedTurn(convId: string): void {
+    const state = convStates.get(keyFor(convId))
+    if (!state?.backgroundWaitTasks.length) return
+    if (state.messageQueue.length > 0) state.queuePaused = true
+    state.backgroundWaitTasks = []
+    void window.api.claudeStreamInterrupt(convId, { endCommands: true })
   }
 
   // ── Slash commands (persists across ChatPanel remounts) ─────────────────
@@ -3269,6 +3290,7 @@ export const useChatStore = defineStore('chat', () => {
     startAgentMessage,
     ensureResumeMessage,
     setBackgroundWaiting,
+    stopParkedTurn,
     getWaitingTasksFor,
     setLastSubmittedPromptFor,
     usageTerminalIdFor,

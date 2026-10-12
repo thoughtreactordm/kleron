@@ -1,5 +1,6 @@
 /**
- * Write guard for Antigravity delegates.
+ * Write guard for Antigravity delegates and, since WS21-39, chat sessions
+ * (`adapters/antigravity/session.ts`), which stop the turn instead of the job.
  *
  * Cascade's native file tools write server-side and are NOT confined to the
  * workspace. Live probes (PROTOCOL.md, 2026-09-25):
@@ -18,6 +19,7 @@
  * what the delegate wrote. Electron-free, so the live probes can exercise it.
  */
 import { promises as fs } from 'fs'
+import { resolve } from 'path'
 import { fileURLToPath } from 'url'
 import type {
   AntigravityCascadeClient,
@@ -64,10 +66,26 @@ export function findOutsideRootWrite(
   toolName: string,
   args: Record<string, unknown> | undefined
 ): string | null {
+  return findOutsideRootsWrite([root], toolName, args)
+}
+
+/**
+ * `findOutsideRootWrite` against several allowed roots: a path escapes only
+ * when it is inside none of them. Chat sessions (WS21-39) allow the
+ * conversation's own Antigravity scratch folder as well as the workspace.
+ * A relative path is resolved against the first root.
+ */
+export function findOutsideRootsWrite(
+  roots: string[],
+  toolName: string,
+  args: Record<string, unknown> | undefined
+): string | null {
+  const [primary] = roots
   for (const path of cascadeWritePaths(toolName, args)) {
+    const target = resolve(primary, fromMaybeUri(path))
     // Real paths: a write through a link in the project that lands outside it
     // is an escape, and a macOS `/private/var` alias of the root is not.
-    if (!isRealPathWithinRoot(root, fromMaybeUri(path))) return path
+    if (!roots.some((root) => isRealPathWithinRoot(root, target))) return path
   }
   return null
 }

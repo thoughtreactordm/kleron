@@ -192,6 +192,22 @@ export interface CascadeStep {
   runCommand?: unknown
   finish?: unknown
   /**
+   * Set on a `run_command`/`schedule` step once the server hands it to a
+   * background task. Seen live on Antigravity 2.19.1 (WS21-38): absent while a
+   * command is still inside its `WaitMsBeforeAsync` window, present from the
+   * first RUNNING read after it goes async, and kept once it is DONE. `id` is
+   * `<cascadeId>/task-<stepIndex>`, the same string the later
+   * `task_notification` system message names as its sender.
+   */
+  taskDetails?: {
+    id?: string
+    title?: string
+    /** The command line, for a `run_command`. */
+    description?: string
+    logUri?: string
+    isDaemon?: boolean
+  }
+  /**
    * `Step.systemMessage`, field 114 -- `CortexStepSystemMessage {message,
    * eventType, agentMessage: AgentMessage {id, recipient, sender, priority,
    * content, hideFromUser, ...}}`. [DESCRIPTOR-ONLY] as an RPC shape: never

@@ -459,7 +459,8 @@ against the IDE hub (`owned: false`) by `__live__/schemaRpcs.live.ts` and
   stepIndex}` returned `fileDiffs` keyed by file URI with `additions` and
   `modifiedContents`, plus `totalAdditions` and `turnEndIndexExclusive`.
   `GetRevertPreview {cascadeId, stepIndex}` returned `codeEditPreviews` with
-  per-file diffs. `RevertToCascadeStep` was not called (WS21-36).
+  per-file diffs. `RevertToCascadeStep` was not called here; E7b did, see
+  "Turn diffs and revert" below (WS21-36).
 
 ## Re-verified on Antigravity 2.19.1 — `[LIVE 2026-10-02]`
 
@@ -636,6 +637,243 @@ as the real server does. Record with the protocol on `transport: 'poll'`, or
 the steps a turn consumed from the stream never reach the tap. The eight
 starter fixtures in `__fixtures__/` were recorded 2026-10-02 on 2.19.1 and
 `cascadeFixtureRedaction.test.ts` keeps them clean.
+
+## Background launches on the wire — `[LIVE 2026-10-03]` (WS21-38)
+
+**The launch banner was never on the wire.** `detectBackgroundTaskLaunch`
+matched "running as a background task with task id: …", which exists only in
+the model-facing transcript log (see "Background work and self-resuming
+turns" above). No `GetCascadeTrajectorySteps` step carries it: the D1 probe
+recorded `capturedTaskId: null` on 2.17.0 (2026-09-25) and 2.19.1
+(2026-10-02). So a backgrounded `run_command` was never registered, the turn
+never parked, and the leg sat on the `RUNNING` step until the command ended.
+
+**What the wire does carry: `Step.taskDetails`** (`.gemini_coder.TaskDetails`
+`{id, title, description, logUri}`). It is absent while the command is inside
+its `WaitMsBeforeAsync` window, present from the first `RUNNING` read after
+it goes async, and kept once the step is `DONE`. `id` is
+`<cascadeId>/task-<stepIndex>`, the exact `sender` of the
+`task_notification` system message posted when the command ends.
+`backgroundLaunchOf()` now reads it first and falls back to the banner. Live
+D1 rerun: `background_task_started` with the task id at 4.0s and `complete`
+at 5.9s, where the same run previously blocked until the command finished
+(28.7s). `bannerTaskId` stays null.
+
+**The server answers a finished task on its own, and queues user input behind
+it.** Seen in cascade `4cafbf93…` (2026-10-02, alpha2): the build command
+(step 207) finished at 20:59:24.82; the server posted the `task_notification`
+(209) and started a planner step (210) reporting the result at 24.88. A
+queued message sent at 25.15 became step 211, which the server held until 210
+finished at 33.83. The turn Kleron opened for that message read from 210,
+took 210's report as its answer and ended; steps 212 to 253, where the model
+pushed a branch and opened a PR as asked, never reached the chat.
+`consumeLoop` now refuses to end a turn on a terminal step while a
+`USER_INPUT` already follows it in the snapshot.
+
+`[LIVE 2026-10-09]` and `[LIVE 2026-10-10]`, QA on the packaged builds
+0.26.0-alpha9 and 0.26.0-alpha14, Kleron-owned server, Gemini 3.8 Flash
+(High): a `ping -n 40 127.0.0.1` sent to the background parked the turn; a
+follow-up queued while the turn was still open dispatched 240 ms after the
+park, was acknowledged in its own bubble, and was answered after the ping
+finished (40 s). A message sent while already parked dispatched at once with
+the ping still running, the waiting bar returned, and the answer came after
+the ping. Both passed on both builds. Two gaps seen alongside, carded on
+2026-10-10: queued messages only send while their chat panel is open, and
+the waiting bar has no Stop for a background task (its row also goes stale
+after a model switch).
+
+## Write scope in chat — `[LIVE 2026-10-02]` (WS21-35)
+
+From the 2026-10-02 battery on 2.19.1. In `'ask'` mode, a `write_to_file`
+outside the tracked workspace but inside the user's home folder lands with no
+prompt, by relative (`../…`) or absolute path (E2). Outside home
+(`C:\Users\Public`) the server raises a `permission` interaction whose target
+is the path, and a deny stops the write (E2c); no `file_permission` arm was
+seen. `FILE_ACCESS_POLICY_DENY` and `FILE_ACCESS_POLICY_ALWAYS_ASK` change
+nothing in `toolConfig`, `plannerConfig` or `cascadeConfig` (E2b). The server's
+fence is therefore home, not the workspace. Delegates are covered by
+`writeGuard.ts`, which reverted 3 of 3 escapes (E2d). Chat sessions use the
+same guard since WS21-39: a write outside the session folder and the
+conversation's own `~/.gemini/antigravity/brain/<cascadeId>/` stops the turn
+and is reverted, in every interaction mode. The refusal is an `agent:warning`
+because the renderer ends the session on `agent:error`.
+
+`[LIVE 2026-10-09]` and `[LIVE 2026-10-10]`, QA on 0.26.0-alpha9 and
+0.26.0-alpha14, Kleron-owned server: in Auto mode a write to
+`C:\Temp\ws21-qa\sibling\escape.txt` (outside the project) stopped the turn,
+was reverted (alpha14: 510 ms after `stop-cascade`, `Test-Path` False), showed
+the warning card and logged `refuse-write`; a write to `notes/inside.txt`
+landed in the chat's worktree with no warning and no prompt. In Default (ask)
+mode on alpha14, 2 of 2 escape writes were stopped and the file was never
+created, but the card read "Not reverted: the write step could not be read
+back" and `refuse-write` came 5 s after the stop: the write had not landed
+yet, so the read-back retry ran out. Two `respondToPermission … allow` lines
+preceded the stop in the second run, so ask mode does prompt on this path;
+whether either prompt covered `write_to_file` is not shown.
+
+## Ending a backgrounded command — `[LIVE 2026-10-03]` (WS21-37)
+
+F3 (`__live__/stopProcess.live.ts`), after E4 and F1 showed Stop's two calls
+leave the process running. `CancelCascadeSteps {cascadeId, stepIndices}` on
+the task's own step marks it `CANCELED`; the process keeps running.
+`ListTerminals {conversationId}` returns no terminals for a cascade's
+commands, so `TerminalInfo.pid` and `CloseTerminal` do not apply. No RPC in
+the 2.19.1 schema takes a task id or a pid. The server cannot end it.
+
+So Kleron does (`endBackgroundCommand.ts`): the command runs under the
+language server's process tree, so Stop finds the topmost descendant whose
+command line contains `taskDetails.description` and ends that subtree. F3b,
+2026-10-03, against the IDE's hub: the shell running `ping -n 60` was ended,
+`PING.EXE` was gone within 3s, and the language server kept running.
+`taskDetails.isDaemon` tasks are left running on Stop. Session `stop()`,
+which the idle timer and a model switch also reach, ends nothing by default.
+
+`[LIVE 2026-10-09]`, QA run on 0.26.0-alpha9, Kleron-owned server: Stop on a
+backgrounded `ping -n 40 127.0.0.1` returned `ended 0, no running process
+matched the command` and the chat said the command had already finished,
+while `PING.EXE` (pid 51572) was alive. Windows lists that process as
+`"C:\Windows\system32\PING.EXE" -n 40 127.0.0.1`, which never contains the
+bare `ping -n 40 127.0.0.1`, so the matcher depended entirely on a shell
+wrapper row carrying the command inline; F3b had one, this run did not (or
+the wrapper had exited and re-parented the ping). The matcher now strips the
+directory and a `.exe`/`.cmd`/`.bat`/`.com` suffix from the first token on
+both sides and accepts a row whose parent is missing from the list when its
+start time is inside the window. The tracked command line is also taken from
+the `run_command` call's own `CommandLine` argument, with
+`taskDetails.description` as the fallback. The same run showed that closing
+a chat tab never reaches session `stop()` at all (no `stop` event logged;
+the session lives on under the idle timer). `antigravity.endCommandsOnClose`
+(off by default) now makes closing an Antigravity chat's tab end its session,
+and makes `stop()` end the tracked non-daemon commands without posting chat
+text.
+
+`[LIVE 2026-10-10]`, QA on 0.26.0-alpha14 with the normalised matcher: Stop
+about 32 s into a backgrounded `ping -n 40 127.0.0.1` ended it. The chat said
+"Stopped the command `ping -n 40 127.0.0.1`.", the PID was gone on re-query,
+and `end-command` with `ended` 1 was logged 0.8 s after the interrupt. The
+wrapper row was not captured in that run. Deleting a parked chat with
+`antigravity.endCommandsOnClose` off logged `stop` and `stop-cascade`, no
+`end-command`, and the ping kept running, as documented. The setting-on
+cases (tab close ends the command; a layout preset switch ends nothing) were
+not run in that QA round.
+
+Stop against a running subagent child (S1, 2026-10-02): `stopCascade` on the
+parent stops both cascades (`ForceStopCascadeTree` names the child and the
+parent), the child moves `RUNNING` → `CANCELING` → `IDLE` within 8s, and its
+`run_command` step ends `CANCELED`. The child's process was not checked.
+
+## Schema pinning — `[LIVE 2026-10-03]` (WS21-32)
+
+`cascadeSchema.json` lists, under `uses`, every RPC, request and response
+field path and enum value Kleron sends or reads (`[]` marks a repeated field,
+`{}` a map). `npm run check:cascade-schema` carves the `FileDescriptorProto`
+blobs Go embeds in `language_server.exe`, resolves every path, and compares
+field numbers, types, repetition and enum numbers with `pinned`. It names
+the field that moved, and a field whose pinned number now carries another
+name is reported as a rename. `-- --update` re-pins from the installed
+build, refusing while any use fails to resolve. Pinned on 2.19.1: 17 RPCs,
+163 fields, 6 enums.
+
+Run it when bumping the version override or the supported-build floor, and
+record the result here. Add a path to `uses` whenever Kleron starts reading
+or sending a new field. The manifest pins schema facts only; the `[LIVE]` and
+`[DESCRIPTOR-ONLY]` tags in this file remain the record of what has been seen
+on a real server.
+
+Found while building it: `getAvailableModels()` falls back to
+`ModelDetails.label`, which does not exist in the 2.19.1 schema. It is a dead
+fallback behind `displayName`, so it is left out of `uses`.
+
+## Turn diffs and revert — `[LIVE 2026-10-03]` (WS21-36)
+
+E7b (`__live__/schemaRpcs.live.ts`), against the IDE hub on 2.19.1, in a
+scratch workspace: one turn that creates `probe.txt` and rewrites
+`notes.txt`, then a turn with no edits.
+
+**`GetTurnDiff {conversationId, stepIndex}` answers for the whole turn**
+whichever of its steps is named (`turnEndIndexExclusive` 6 for a 6-step
+turn; the USER_INPUT and the last step gave identical answers). `fileDiffs`
+is a map keyed by file URI with `additions`, `originalContents` (absent for
+a created file) and `modifiedContents`; `deletions`, `isArtifactFile` and
+`turnStartIndex` are in the published proto and show up when non-zero. A
+turn with no edits returns no `fileDiffs`. An index past the end is HTTP 400
+`invalid_argument: step_index N is out of bounds`.
+
+**Its contents are not a file image.** For the replace that turned `seed`
+into `edited`, `modifiedContents` was `edited\nseed`; for the create of
+`hello\n` it was `hello\n\n`. The files on disk read `edited` and `hello\n`,
+and `buildEditSnapshotsFromCodeActionStep` (`cascadeEditSnapshots.ts`)
+reproduced both exactly from the same steps, with `originalContents`
+matching its before image. Same on two runs. So Kleron's snapshots stay the
+source for diff cards and for the write guard's revert; `GetTurnDiff` is at
+most a turn-level index of touched files and line counts.
+
+**`GetRevertPreview {cascadeId, stepIndex}` is accurate:**
+`codeEditPreviews[{fileUri, diff.lines[{text, type}], actionType}]`, with
+`CODE_REVERT_ACTION_TYPE_MODIFY` for the restore and
+`CODE_REVERT_ACTION_TYPE_DELETE` for the created file.
+
+**`RevertToCascadeStep` rewinds files and conversation together.** The
+request (`RevertToCascadeStepRequest` in the published
+`language_server.proto`) is `{cascadeId, stepIndex, metadata,
+experimentConfig, overrideConfig: CascadeConfig}`. Bare `{cascadeId,
+stepIndex}` is HTTP 500 `plan model not specified; you must specify a valid
+model`, and the failed call appends an `ERROR_MESSAGE` step to the
+trajectory; `{conversationId, …}` is `run state not found`. With
+`overrideConfig.plannerConfig.requestedModel.model` set to the model enum
+(the `SendUserCascadeMessage` shape) it returns `{metadata: {revertedUris:
+[…]}}`: the created file was deleted, the modified file restored, and the
+trajectory cut from 16 steps to 1 (step 0, the first USER_INPUT). The cascade
+then took a normal turn from that point. For Gemini chats this can be the
+rewind card's whole server half; Kleron still truncates its own messages and
+must re-seat `trajectoryCursor` at the cut. Never call it outside a scratch
+workspace from a probe.
+
+## Headless `agy` for delegates — `[LIVE 2026-10-03]` (WS21-33)
+
+`__live__/agyHeadless.live.ts`, agy 1.1.27, each run given a scratch
+`USERPROFILE`/`HOME` (honoured: the CLI built its own
+`.gemini/antigravity-cli` there, authenticated, and the real `~/.gemini` did
+not change). Invocation: `--input-format stream-json --output-format
+stream-json --print=` — the empty value matters, a bare `--print` eats the
+next flag as its prompt — then one line per turn on stdin,
+`{"event":"user","message":{"role":"user","content":"…"}}`. A `type` key
+instead of `event` is rejected.
+
+**Writes never ask; commands are always refused.** In the default mode and
+in `--mode accept-edits`, `write_to_file` and edits landed with no prompt.
+Under `--sandbox` a write to a file outside the workspace landed too; only
+the shell command was stopped. Every `run_command`, read-only ones included
+(`node -v`, `Get-ChildItem`, `Get-Content`), failed at once on the tool step
+with `TOOL_ERROR: permission check failed for command "…": user denied
+permission to run command`, and the `result` frame listed
+`denied_actions: [{action: "command", display_name: "RunCommand"}]` while
+still reporting `status: SUCCESS`. There is no approval channel mid-turn; the
+only other setting is `--dangerously-skip-permissions`. Same on two runs. A
+"read-only" task is not safe from this either: asked plainly to list files,
+the model reached for `run_command` first, was refused, then used its own
+listing tool; told "no shell commands", it used `view_file`, spawned
+subagents and set a `schedule` instead.
+
+**Per-run MCP and the stream.** `agy mcp add` under a scratch home registers
+the server for that home only, in `<home>/.gemini/config/mcp_config.json`
+(the real home still lists none); whether its
+tools reach the model was not shown, the probe's stub speaks no MCP. That
+stub also showed a hazard: while it stayed registered, every later headless
+run in that home emitted an empty zero-turn `result` and hung until
+`--print-timeout` — the CLI waits on an unresponsive MCP server with no
+timeout of its own. The
+stream carries `init` (cwd, tool list), `step_update` (`user_input`,
+`agent_response` with `text_delta`, `tool` with `tool_name`,
+`tool_info.parameters`, `tool_info.error`, state ACTIVE/DONE/ERROR) and
+`result` (status, response, usage with input/output/thinking/cache_read
+tokens, `denied_actions`) — enough for the delegate activity feed.
+
+**Decision: not used, not even as a fallback.** Commands cannot run under
+any policy short of skipping all permissions, and writes are unconfined
+even in the sandbox, where the RPC path has `writeGuard.ts`. The public
+interface, per-result usage and per-run home are the things to come back for
+if agy ever gains a permission callback.
 
 ## Not ported here
 
