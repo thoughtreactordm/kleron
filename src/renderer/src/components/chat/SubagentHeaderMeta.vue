@@ -3,8 +3,15 @@
     <UIcon
       name="i-lucide-bot"
       class="size-4 shrink-0 text-primary"
+      :class="wrapTitle && 'mt-1 self-start'"
     />
-    <span class="truncate font-semibold text-highlighted">{{ title }}</span>
+    <!-- Wrapped, the title claims the rest of the icon's line so it doesn't
+         wrap into a narrow column beside the badges. -->
+    <span
+      class="font-semibold text-highlighted"
+      :class="wrapTitle ? 'min-w-0 basis-[calc(100%-1.5rem)] break-words' : 'truncate'"
+      >{{ title }}</span
+    >
     <UBadge
       v-if="role"
       :label="role"
@@ -60,5 +67,7 @@ defineProps<{
   statusColor: (typeof SUBAGENT_STATUS_COLORS)[keyof typeof SUBAGENT_STATUS_COLORS]
   isRunning: boolean
   durationLabel: string
+  /** Wrap a long title instead of truncating it (the modal has room; the drawer doesn't). */
+  wrapTitle?: boolean
 }>()
 </script>

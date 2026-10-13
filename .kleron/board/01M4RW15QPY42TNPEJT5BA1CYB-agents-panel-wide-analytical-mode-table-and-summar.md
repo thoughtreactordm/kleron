@@ -1,7 +1,7 @@
 ---
 taskId: 01M4RW15QPY42TNPEJT5BA1CYB
 title: 'Agents panel: wide analytical mode (table and summary strip)'
-status: backlog
+status: in-review
 priority: low
 labels:
   - agents-panel
@@ -12,9 +12,9 @@ workstreamId: WS9-21
 dependsOn:
   - 01M4RVZMXHGXJ60ZHCM06XKMR1
   - 01M4RVZZ77681BVDKS4ZSGKR65
-order: 149
+order: 3
 created: '2026-10-12T20:14:27.573Z'
-updated: '2026-10-12T20:14:27.573Z'
+updated: '2026-10-12T23:04:50.161Z'
 ---
 Spec: [[spec-agents-panel-density]] (see "Wide layout") · Findings **B4, B5** · Decision **D1** · Card 7 of 7 (after cards 2 and 3; land after 4–6 because all touch `AgentsPanel.vue`)
 

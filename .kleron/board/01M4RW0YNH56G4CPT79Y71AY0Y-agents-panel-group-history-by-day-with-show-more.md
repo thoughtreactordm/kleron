@@ -1,7 +1,7 @@
 ---
 taskId: 01M4RW0YNH56G4CPT79Y71AY0Y
 title: 'Agents panel: group History by day with show-more'
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - agents-panel
@@ -10,9 +10,9 @@ workstream: WS9
 workstreamId: WS9-20
 dependsOn:
   - 01M4RW0FRC210ZVWGRDPPGN4SN
-order: 3
+order: 1
 created: '2026-10-12T20:14:20.336Z'
-updated: '2026-10-12T21:34:16.192Z'
+updated: '2026-10-12T23:04:48.891Z'
 ---
 Spec: [[spec-agents-panel-density]] · Finding **A10** · Decision **D9** · Card 6 of 7 (after card 4, parallel with card 5)
 

@@ -21,7 +21,8 @@ import type {
   UpsertAgentRunInput,
   PersistedAgentRun,
   UpsertSubagentRunInput,
-  PersistedSubagentRun
+  PersistedSubagentRun,
+  SubagentRunCounts
 } from '../../shared/chatDb'
 import type { ChatMessagePart } from '../../renderer/src/types/chat'
 
@@ -771,6 +772,35 @@ export function upsertSubagentRun(projectPath: string, input: UpsertSubagentRunI
     // executor turn) is non-fatal, matching upsertAgentRun.
     if (!(err instanceof Error) || !err.message.includes('FOREIGN KEY')) throw err
   }
+}
+
+/**
+ * Every conversation's persisted subagent counts, keyed by conversation id.
+ * Corrupt rows are left out, as getSubagentRuns drops them; conversations with
+ * none are absent.
+ */
+export function countSubagentRuns(projectPath: string): Record<string, SubagentRunCounts> {
+  const db = getChatDatabase(projectPath)
+  const rows = db
+    .prepare(
+      `SELECT conversationId,
+              COUNT(*) AS total,
+              SUM(status = 'failed') AS failed,
+              SUM(status IN ('running', 'abandoned')) AS interrupted
+       FROM (
+         SELECT conversationId, json_extract(data, '$.task.status') AS status
+         FROM subagent_runs
+         WHERE json_valid(data)
+       )
+       GROUP BY conversationId`
+    )
+    .all() as ({ conversationId: string } & SubagentRunCounts)[]
+  return Object.fromEntries(
+    rows.map(({ conversationId, total, failed, interrupted }) => [
+      conversationId,
+      { total, failed, interrupted }
+    ])
+  )
 }
 
 /** All persisted subagent runs for one conversation. Corrupt rows are dropped. */

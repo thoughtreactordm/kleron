@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { reactive } from 'vue'
 import type { StreamEvent, BackgroundTask, SubagentStep } from '@shared/streamEvents'
 import { isDetachedTaskOwner } from '@shared/streamEvents'
+import type { SubagentRunCounts } from '@shared/chatDb'
 import { useChatStore } from './chat'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
@@ -312,8 +313,62 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
 
   /** Conversation ids hydrated from SQLite this session. Guards both against
    *  re-fetching on every panel remount (idempotent) and against a second
-   *  concurrent call double-fetching (the id is added before the `await`). */
-  const hydratedConvIds = new Set<string>()
+   *  concurrent call double-fetching (the id is added before the `await`).
+   *  Reactive so the Agents panel can tell a loaded conversation from one
+   *  still loading or never opened. */
+  const hydratedConvIds = reactive(new Set<string>())
+  const hydratingConvIds = reactive(new Set<string>())
+
+  /** Whether a conversation's subagent history has finished loading from SQLite. */
+  function isHydrated(convId: string): boolean {
+    return hydratedConvIds.has(convId) && !hydratingConvIds.has(convId)
+  }
+
+  /** Whether a conversation's subagent history is loading from SQLite right now. */
+  function isHydrating(convId: string): boolean {
+    return hydratingConvIds.has(convId)
+  }
+
+  /**
+   * Every conversation's persisted subagent counts, loaded once per project,
+   * so the Agents panel can say a finished conversation had subagents without
+   * hydrating it. Conversations hydrated or live this session read their own
+   * entries instead; these counts are only for the ones that aren't.
+   */
+  const persistedCounts = reactive(new Map<string, SubagentRunCounts>())
+  let persistedCountsLoad: Promise<void> | null = null
+
+  function loadPersistedCounts(): Promise<void> {
+    if (persistedCountsLoad) return persistedCountsLoad
+    const load: Promise<void> = window.api
+      .chatCountSubagentRuns()
+      .then((counts) => {
+        // A project switch mid-load starts a newer one; this answer is stale.
+        if (persistedCountsLoad !== load) return
+        for (const [convId, c] of Object.entries(counts)) persistedCounts.set(convId, c)
+      })
+      .catch((err) => {
+        // Rows then fall back to loading on expand, as before; allow a retry.
+        console.error('[backgroundTasks] subagent counts failed:', err)
+        if (persistedCountsLoad === load) persistedCountsLoad = null
+      })
+    persistedCountsLoad = load
+    return load
+  }
+
+  /**
+   * Reload the counts for the project that just opened. A panel mounted before
+   * the project opened may have loaded the scratch database's (empty) counts.
+   */
+  function reloadPersistedCounts(): Promise<void> {
+    persistedCounts.clear()
+    persistedCountsLoad = null
+    return loadPersistedCounts()
+  }
+
+  function persistedCountsFor(convId: string): SubagentRunCounts | undefined {
+    return persistedCounts.get(convId)
+  }
 
   /**
    * Persist a subagent's snapshot to SQLite (fire-and-forget) — never throws
@@ -363,6 +418,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
   async function hydrateConversation(convId: string): Promise<boolean> {
     if (hydratedConvIds.has(convId)) return true
     hydratedConvIds.add(convId)
+    hydratingConvIds.add(convId)
     try {
       const rows = await window.api.chatListSubagentRuns(convId)
       const map = subagentEntries(convId)
@@ -378,11 +434,24 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
       // Allow a later retry rather than permanently marking this conversation hydrated.
       hydratedConvIds.delete(convId)
       return false
+    } finally {
+      hydratingConvIds.delete(convId)
     }
   }
 
   /** Forget a conversation's tasks (e.g. on conversation delete). */
   function dropConversation(convId: string): void {
+    // Memory eviction lands here too, and the dropped subagents stay in SQLite,
+    // so keep their counts for the Agents panel.
+    const dropped = subagentsByConversation.get(convId)
+    if (dropped?.size) {
+      const tasks = [...dropped.values()].map((e) => e.task)
+      persistedCounts.set(convId, {
+        total: tasks.length,
+        failed: tasks.filter((t) => t.status === 'failed').length,
+        interrupted: tasks.filter((t) => t.status === 'running' || t.status === 'abandoned').length
+      })
+    }
     byConversation.delete(convId)
     subagentsByConversation.delete(convId)
     expandSignalByConversation.delete(convId)
@@ -406,6 +475,8 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     expandSignalByConversation.clear()
     drawerToggleSignalByConversation.clear()
     hydratedConvIds.clear()
+    persistedCounts.clear()
+    persistedCountsLoad = null
   }
 
   return {
@@ -425,6 +496,11 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     toggleSubagentDrawer,
     dropConversation,
     hydrateConversation,
+    isHydrated,
+    isHydrating,
+    loadPersistedCounts,
+    reloadPersistedCounts,
+    persistedCountsFor,
     init,
     destroy,
     clear
@@ -435,4 +511,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
 const lifecycle = useProjectLifecycle()
 lifecycle.onProjectClose(() => {
   useBackgroundTasksStore().clear()
+})
+lifecycle.onProjectOpen(async () => {
+  await useBackgroundTasksStore().reloadPersistedCounts()
 })

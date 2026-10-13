@@ -62,13 +62,17 @@ function close(): void {
 
 /**
  * Resolve to whether the user may leave `conversationId`. True right away when
- * its worktree has no unapplied changes. Otherwise the user picks:
+ * its worktree has no unapplied changes. Otherwise `onPrompt` fires and the
+ * user picks:
  * - Apply: stage the changes in the checkout. A conflict keeps them in chat.
  * - Discard: drop them.
  * - Keep for later: leave the worktree bound; the chat's card comes back on reopen.
  * - Cancel: stay.
  */
-export async function confirmLeaveChat(conversationId: string | null): Promise<boolean> {
+export async function confirmLeaveChat(
+  conversationId: string | null,
+  options: { onPrompt?: () => void } = {}
+): Promise<boolean> {
   if (!conversationId) return true
   const worktrees = useWorktreesStore()
   // Most chats have no worktree at all; skip the card-binding lookup for them.
@@ -80,6 +84,8 @@ export async function confirmLeaveChat(conversationId: string | null): Promise<b
   const files = await worktrees.refreshConversationChanges(conversationId)
   if (files.length === 0) return true
 
+  // From here the answer waits on the user, not on Kleron.
+  options.onPrompt?.()
   const choice = await ask(conversationId, files)
   if (choice === 'keep') {
     close()
@@ -133,16 +139,19 @@ export function notifyStaged(): void {
 
 /**
  * Walk every chat with unapplied changes through the gate, one prompt each.
- * False as soon as the user cancels one. Used before the app quits.
+ * False as soon as the user cancels one. Used before the app quits; `onPrompt`
+ * fires before each prompt that will wait on the user.
  */
-export async function confirmLeaveAllChats(): Promise<boolean> {
+export async function confirmLeaveAllChats(
+  options: { onPrompt?: () => void } = {}
+): Promise<boolean> {
   const worktrees = useWorktreesStore()
   await worktrees.refreshAllConversationChanges()
   const pending = worktrees.worktrees
     .map((w) => w.conversationId)
     .filter((id): id is string => !!id && worktrees.changesForConversation(id).length > 0)
   for (const convId of new Set(pending)) {
-    if (!(await confirmLeaveChat(convId))) return false
+    if (!(await confirmLeaveChat(convId, options))) return false
   }
   return true
 }

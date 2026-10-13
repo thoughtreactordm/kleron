@@ -199,6 +199,17 @@ export interface UpsertSubagentRunInput {
   steps: SubagentStep[]
 }
 
+/**
+ * A conversation's persisted subagents by outcome, so the Agents panel can
+ * summarise them without hydrating every `{ task, steps }` snapshot. A run
+ * persisted mid-flight counts as interrupted, the way hydration reads it.
+ */
+export interface SubagentRunCounts {
+  total: number
+  failed: number
+  interrupted: number
+}
+
 export interface PersistedSubagentRun {
   conversationId: string
   taskId: string

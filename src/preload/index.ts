@@ -992,6 +992,10 @@ const api = {
     ipcRenderer.invoke('chat:listSubagentRuns', conversationId) as Promise<
       import('../shared/chatDb').PersistedSubagentRun[]
     >,
+  chatCountSubagentRuns: () =>
+    ipcRenderer.invoke('chat:countSubagentRuns') as Promise<
+      Record<string, import('../shared/chatDb').SubagentRunCounts>
+    >,
 
   // Claude stream session IPC (M3 — B3)
   claudeStreamStart: (opts: {

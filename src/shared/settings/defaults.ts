@@ -214,6 +214,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.mcp.alwaysAllow': [],
   'agents.planFlow.enabled': true,
   'agents.showBackgroundTasks': true,
+  'agents.tableColumns': {},
   'agents.httpAgentic.temperature': 0.3,
   'agents.delegator.enabled': false,
   'agents.delegator.defaultDelegate': '',

@@ -1,5 +1,6 @@
 <template>
   <div
+    ref="root"
     class="@container/agents h-full flex flex-col overflow-hidden"
     data-tour-id="agents"
   >
@@ -37,77 +38,88 @@
       </div>
     </div>
 
-    <!-- Run list: one row per conversation, sectioned per D8 -->
     <div
       v-else
       class="flex-1 min-h-0 overflow-y-auto px-2 py-3 flex flex-col gap-4"
     >
-      <section
-        v-for="section in sections"
-        :key="section.key"
-        class="flex flex-col gap-0.5"
-      >
-        <div class="flex items-center justify-between gap-2 px-1 min-h-6">
-          <h3 class="flex items-center">
-            <!-- D9: History collapses to this header alone -->
+      <!-- D1: docked wide, the panel becomes an analytical table. It and the
+           list are different trees, so the swap is a v-if, not CSS. -->
+      <AgentRunTable
+        v-if="isWide"
+        :relative-now="relativeNow"
+        class="px-1"
+        @open-subagent="openSubagentModal"
+      />
+
+      <!-- Run list: one row per conversation, sectioned per D8 -->
+      <template v-else>
+        <section
+          v-for="section in sections"
+          :key="section.key"
+          class="flex flex-col gap-0.5"
+        >
+          <div class="flex items-center justify-between gap-2 px-1 min-h-6">
+            <h3 class="flex items-center">
+              <!-- D9: History collapses to this header alone -->
+              <UButton
+                v-if="section.key === 'history'"
+                color="neutral"
+                variant="link"
+                size="xs"
+                :icon="historyCollapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
+                :aria-expanded="!historyCollapsed"
+                class="type-section-label text-dimmed gap-1.5 -ml-0.5 p-0"
+                @click="historyCollapsed = !historyCollapsed"
+              >
+                {{ section.label }}
+                <span class="text-muted tabular-nums">{{ section.count }}</span>
+              </UButton>
+              <span
+                v-else
+                class="type-section-label text-dimmed flex items-center gap-1.5"
+              >
+                {{ section.label }}
+                <span class="text-muted tabular-nums">{{ section.count }}</span>
+              </span>
+            </h3>
             <UButton
               v-if="section.key === 'history'"
-              color="neutral"
-              variant="link"
               size="xs"
-              :icon="historyCollapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
-              :aria-expanded="!historyCollapsed"
-              class="type-section-label text-dimmed gap-1.5 -ml-0.5 p-0"
-              @click="historyCollapsed = !historyCollapsed"
+              variant="ghost"
+              color="neutral"
+              label="Clear"
+              @click="requestClearHistory"
+            />
+          </div>
+          <template
+            v-for="block in section.blocks"
+            :key="block.key"
+          >
+            <h4
+              v-if="block.label"
+              class="type-section-label text-dimmed px-1 pt-1.5 pb-0.5"
             >
-              {{ section.label }}
-              <span class="text-muted tabular-nums">{{ section.count }}</span>
-            </UButton>
-            <span
-              v-else
-              class="type-section-label text-dimmed flex items-center gap-1.5"
-            >
-              {{ section.label }}
-              <span class="text-muted tabular-nums">{{ section.count }}</span>
-            </span>
-          </h3>
+              {{ block.label }}
+            </h4>
+            <AgentRunRow
+              v-for="group in block.groups"
+              :key="group.conversationId"
+              :group="group"
+              :relative-now="relativeNow"
+              @open-subagent="openSubagentModal"
+            />
+          </template>
           <UButton
-            v-if="section.key === 'history'"
+            v-if="section.hidden > 0"
             size="xs"
             variant="ghost"
             color="neutral"
-            label="Clear"
-            @click="requestClearHistory"
+            :label="`Show ${section.hidden} more`"
+            class="self-start"
+            @click="historyLimit += HISTORY_PAGE_SIZE"
           />
-        </div>
-        <template
-          v-for="block in section.blocks"
-          :key="block.key"
-        >
-          <h4
-            v-if="block.label"
-            class="type-section-label text-dimmed px-1 pt-1.5 pb-0.5"
-          >
-            {{ block.label }}
-          </h4>
-          <AgentRunRow
-            v-for="group in block.groups"
-            :key="group.conversationId"
-            :group="group"
-            :relative-now="relativeNow"
-            @open-subagent="openSubagentModal"
-          />
-        </template>
-        <UButton
-          v-if="section.hidden > 0"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :label="`Show ${section.hidden} more`"
-          class="self-start"
-          @click="historyLimit += HISTORY_PAGE_SIZE"
-        />
-      </section>
+        </section>
+      </template>
 
       <!-- Jobs a panel ran itself, outside any chat (Prose AI actions) -->
       <section
@@ -153,7 +165,7 @@ const historyLimit = ref(HISTORY_PAGE_SIZE)
 <script setup lang="ts">
 import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useTimestamp } from '@vueuse/core'
+import { useResizeObserver, useTimestamp } from '@vueuse/core'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { displayableModel, useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
@@ -163,8 +175,18 @@ import type { ConversationRunGroup } from '@shared/agents/run'
 import type { BackgroundTask } from '@shared/streamEvents'
 import { pageHistoryByDay } from '../agents/runFormat'
 import AgentRunRow from '../agents/AgentRunRow.vue'
+import AgentRunTable from '../agents/AgentRunTable.vue'
 import SubagentRow from '../agents/SubagentRow.vue'
 import SubagentModal from '@renderer/components/chat/SubagentModal.vue'
+
+// D1: wide (analytical) mode from 42rem of panel width, the `@2xl` container size.
+const WIDE_MIN_REM = 42
+const root = ref<HTMLElement>()
+const isWide = ref(false)
+useResizeObserver(root, ([entry]) => {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+  isWide.value = entry.contentRect.width >= WIDE_MIN_REM * rem
+})
 
 const agentRunsStore = useAgentRunsStore()
 // Bind to the reactive store getters so live cost/status updates flow through.
@@ -175,6 +197,9 @@ const DETACHED_LABELS: Record<string, string> = { [PROSE_AI_OWNER]: 'Prose AI' }
 
 // Subagents with no chat to hang off, grouped by the panel that ran them.
 const backgroundTasksStore = useBackgroundTasksStore()
+// Which finished conversations had subagents, without loading them (D11). It
+// logs its own failure; rows then just load on expand.
+void backgroundTasksStore.loadPersistedCounts()
 const detachedGroups = computed(() => {
   const groups = new Map<string, BackgroundTask[]>()
   for (const { owner, task } of backgroundTasksStore.detachedSubagents()) {

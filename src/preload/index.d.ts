@@ -548,6 +548,9 @@ declare global {
       chatListSubagentRuns: (
         conversationId: string
       ) => Promise<import('../shared/chatDb').PersistedSubagentRun[]>
+      chatCountSubagentRuns: () => Promise<
+        Record<string, import('../shared/chatDb').SubagentRunCounts>
+      >
       // Claude stream session IPC (M3 — B3)
       claudeStreamStart: (opts: {
         conversationId: string

@@ -280,14 +280,15 @@ let unsubscribeRequestClose: (() => void) | null = null
 
 // Quit / window close (WS24-13): chats with unapplied worktree changes get the
 // leave-chat prompt first. Any failure lets the close go ahead, so a bug here
-// can never trap the window.
+// can never trap the window. The ack goes out only when a prompt will wait on
+// the user: until then main's no-answer timeout stands, so a check that stalls
+// lets the close go ahead instead of swallowing it.
 async function handleRequestClose(): Promise<void> {
-  window.api.ackClose()
-  // Prose autosave reports its own failures, and a failed doc stays dirty in its tab.
-  await flushProseAutosave()
   let proceed = true
   try {
-    proceed = await confirmLeaveAllChats()
+    // Prose autosave reports its own failures, and a failed doc stays dirty in its tab.
+    await flushProseAutosave()
+    proceed = await confirmLeaveAllChats({ onPrompt: () => window.api.ackClose() })
   } catch (err) {
     console.error('[App] leave-chat check before close failed:', err)
   }

@@ -213,7 +213,7 @@
       <div
         ref="scrollEl"
         class="flex flex-col gap-1.5 p-2 min-h-0 flex-1 overflow-y-auto"
-        :class="canScrollDown ? FADE_MASK : ''"
+        :class="canScrollDown ? SCROLL_FADE_MASK : ''"
         @scroll="updateScrollFade"
         @click.self="onSelectColumn"
       >
@@ -285,7 +285,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, nextTick, watch } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type {
   KanbanCard as KanbanCardType,
@@ -299,6 +299,7 @@ import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { SCROLL_FADE_MASK, useScrollFade } from '@renderer/composables/useScrollFade'
 import KanbanCard from './KanbanCard.vue'
 
 const props = defineProps<{
@@ -436,44 +437,12 @@ const allSelected = computed(
     columnCards.value.every((c) => kanban.selectedCardIds.has(c.taskId))
 )
 
-// Soft gradient fade on the bottom edge of the scroll area, shown only while
-// there's more to scroll — it signals overflow and softens the hard cut-off
-// without dimming the last card / Add button once you've reached the bottom.
-// Tailwind arbitrary mask utility (no scoped CSS); -webkit- pair for safety.
-const FADE_MASK =
-  '[mask-image:linear-gradient(to_bottom,black_90%,transparent)] ' +
-  '[-webkit-mask-image:linear-gradient(to_bottom,black_90%,transparent)]'
-
 const scrollEl = ref<HTMLElement | null>(null)
-const canScrollDown = ref(false)
-
-function updateScrollFade(): void {
-  const el = scrollEl.value
-  canScrollDown.value = !!el && el.scrollHeight - el.scrollTop - el.clientHeight > 4
-}
+const { canScrollDown, update: updateScrollFade } = useScrollFade(scrollEl)
 
 // Re-evaluate whenever the card list changes (height shifts without a scroll or
-// element-size change). The ResizeObserver below covers column resize.
+// element-size change). useScrollFade's ResizeObserver covers column resize.
 watch(columnCards, () => nextTick(updateScrollFade))
-
-// (Re)attach to the scroll element — the ref flips to null/back when the column
-// is collapsed/expanded, so observe it here rather than in onMounted.
-let resizeObserver: ResizeObserver | null = null
-watch(
-  scrollEl,
-  (el) => {
-    resizeObserver?.disconnect()
-    if (el) {
-      resizeObserver = new ResizeObserver(() => updateScrollFade())
-      resizeObserver.observe(el)
-      nextTick(updateScrollFade)
-    } else {
-      canScrollDown.value = false
-    }
-  },
-  { flush: 'post' }
-)
-onBeforeUnmount(() => resizeObserver?.disconnect())
 
 function onSelectColumn(): void {
   kanban.selectColumn(props.column.id)

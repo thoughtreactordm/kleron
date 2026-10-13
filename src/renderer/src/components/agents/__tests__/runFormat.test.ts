@@ -3,6 +3,10 @@ import {
   formatCost,
   formatCostCompact,
   formatDuration,
+  durationMs,
+  runGroupEnd,
+  runTotals,
+  workSummary,
   historyDayOf,
   pageHistoryByDay,
   HISTORY_PAGE_SIZE
@@ -139,6 +143,88 @@ describe('pageHistoryByDay', () => {
   })
 
   it('returns nothing for an empty history', () => {
-    expect(pageHistoryByDay([], HISTORY_PAGE_SIZE, justAfterMidnight)).toEqual({ days: [], hidden: 0 })
+    expect(pageHistoryByDay([], HISTORY_PAGE_SIZE, justAfterMidnight)).toEqual({
+      days: [],
+      hidden: 0
+    })
+  })
+})
+
+describe('durationMs', () => {
+  it('returns the span, clamped at zero, or undefined when it cannot be computed', () => {
+    expect(durationMs(local(12, 9, 0), local(12, 9, 2))).toBe(120_000)
+    expect(durationMs(local(12, 9, 2), local(12, 9, 0))).toBe(0)
+    expect(durationMs(undefined, local(12))).toBeUndefined()
+    expect(durationMs('not a date', local(12))).toBeUndefined()
+  })
+})
+
+describe('runGroupEnd', () => {
+  const now = new Date(2026, 9, 12, 10).getTime()
+
+  it('runs a live conversation to now', () => {
+    expect(runGroupEnd({ status: 'running', updatedAt: local(12, 9) }, now)).toBe(
+      new Date(now).toISOString()
+    )
+    expect(runGroupEnd({ status: 'idle', updatedAt: local(12, 9) }, now)).toBe(
+      new Date(now).toISOString()
+    )
+  })
+
+  it('ends a finished conversation at its last activity', () => {
+    expect(runGroupEnd({ status: 'done', updatedAt: local(12, 9) }, now)).toBe(local(12, 9))
+    expect(runGroupEnd({ status: 'error', updatedAt: undefined }, now)).toBeUndefined()
+  })
+})
+
+describe('runTotals', () => {
+  const groups = [
+    { updatedAt: local(12, 0, 2), costUsd: 0.5 },
+    { updatedAt: local(12, 0, 1), costUsd: 0.25 },
+    { updatedAt: local(11, 15), costUsd: 1 },
+    { updatedAt: local(6, 0, 0), costUsd: 2 },
+    { updatedAt: local(5, 23, 59), costUsd: 4 },
+    { updatedAt: undefined, costUsd: 8 }
+  ]
+
+  it('counts today by local day of last activity', () => {
+    const totals = runTotals(groups, justAfterMidnight)
+    expect(totals.conversationsToday).toBe(2)
+    expect(totals.costToday).toBeCloseTo(0.75)
+  })
+
+  it('sums the rolling week History covers, leaving older and undated out', () => {
+    expect(runTotals(groups, justAfterMidnight).costThisWeek).toBeCloseTo(3.75)
+  })
+
+  it('is all zeros for no conversations', () => {
+    expect(runTotals([], justAfterMidnight)).toEqual({
+      conversationsToday: 0,
+      costToday: 0,
+      costThisWeek: 0
+    })
+  })
+})
+
+describe('workSummary', () => {
+  const none = { subagents: 0, running: 0, failed: 0, abandoned: 0 }
+
+  it('says only how many when everything finished cleanly', () => {
+    expect(workSummary({ ...none, subagents: 3 })).toEqual([{ text: '3 subagents' }])
+    expect(workSummary({ ...none, subagents: 1 })).toEqual([{ text: '1 subagent' }])
+  })
+
+  it('adds running, failed and interrupted parts only when they apply', () => {
+    expect(workSummary({ subagents: 5, running: 1, failed: 2, abandoned: 1 })).toEqual([
+      { text: '5 subagents' },
+      { text: '1 running', tone: 'running' },
+      { text: '2 failed', tone: 'failed' },
+      { text: '1 interrupted', tone: 'muted' }
+    ])
+  })
+
+  it('reports running background tasks with no subagents, and nothing at all as empty', () => {
+    expect(workSummary({ ...none, running: 2 })).toEqual([{ text: '2 running', tone: 'running' }])
+    expect(workSummary(none)).toEqual([])
   })
 })

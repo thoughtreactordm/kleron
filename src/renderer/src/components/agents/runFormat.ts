@@ -4,6 +4,8 @@
 // component — there is no Vue component-test harness in this repo.
 // ---------------------------------------------------------------------------
 
+import { isActiveRunStatus, type ConversationRunGroup } from '@shared/agents/run'
+
 /** Format an accumulated session cost as an exact USD string, e.g. `$0.0123`. */
 export function formatCost(costUsd: number): string {
   if (!Number.isFinite(costUsd) || costUsd <= 0) return '$0.00'
@@ -28,11 +30,9 @@ export function formatCostCompact(costUsd: number): string {
  * span can't be computed (missing/invalid timestamps).
  */
 export function formatDuration(startIso?: string, endIso?: string): string {
-  if (!startIso || !endIso) return '—'
-  const start = Date.parse(startIso)
-  const end = Date.parse(endIso)
-  if (Number.isNaN(start) || Number.isNaN(end)) return '—'
-  let secs = Math.max(0, Math.round((end - start) / 1000))
+  const ms = durationMs(startIso, endIso)
+  if (ms === undefined) return '—'
+  let secs = Math.round(ms / 1000)
 
   const hours = Math.floor(secs / 3600)
   secs -= hours * 3600
@@ -44,6 +44,22 @@ export function formatDuration(startIso?: string, endIso?: string): string {
   return `${secs}s`
 }
 
+/** Milliseconds between two ISO timestamps (never negative), or undefined if either is missing or invalid. */
+export function durationMs(startIso?: string, endIso?: string): number | undefined {
+  if (!startIso || !endIso) return undefined
+  const start = Date.parse(startIso)
+  const end = Date.parse(endIso)
+  if (Number.isNaN(start) || Number.isNaN(end)) return undefined
+  return Math.max(0, end - start)
+}
+
+/** Where a conversation's duration ends: `now` while its run is live, else its last activity. */
+export function runGroupEnd(
+  group: Pick<ConversationRunGroup, 'status' | 'updatedAt'>,
+  now: number
+): string | undefined {
+  return isActiveRunStatus(group.status) ? new Date(now).toISOString() : group.updatedAt
+}
 // ---------------------------------------------------------------------------
 // History day grouping and paging (D9)
 // ---------------------------------------------------------------------------
@@ -101,4 +117,65 @@ export function pageHistoryByDay<T extends { updatedAt?: string }>(
     else days.push({ key, label: HISTORY_DAY_LABELS[key], items: [item] })
   }
   return { days, hidden: Math.max(0, items.length - Math.max(0, limit)) }
+}
+
+// ---------------------------------------------------------------------------
+// Wide-layout summary strip
+// ---------------------------------------------------------------------------
+
+export interface RunTotals {
+  conversationsToday: number
+  costToday: number
+  costThisWeek: number
+}
+
+/**
+ * Conversations and spend bucketed by the local day of their last activity.
+ * A conversation's whole cost counts on that day. "This week" is the same
+ * rolling seven days History's subheads cover (today, yesterday, this week).
+ */
+export function runTotals(
+  groups: readonly Pick<ConversationRunGroup, 'updatedAt' | 'costUsd'>[],
+  now: number
+): RunTotals {
+  const totals: RunTotals = { conversationsToday: 0, costToday: 0, costThisWeek: 0 }
+  for (const group of groups) {
+    const day = historyDayOf(group.updatedAt, now)
+    if (day === 'older') continue
+    totals.costThisWeek += group.costUsd
+    if (day !== 'today') continue
+    totals.conversationsToday++
+    totals.costToday += group.costUsd
+  }
+  return totals
+}
+
+// ---------------------------------------------------------------------------
+// Subagent summary
+// ---------------------------------------------------------------------------
+
+export interface WorkSummaryPart {
+  text: string
+  /** Colours the part; untoned parts take the surrounding text colour. */
+  tone?: 'running' | 'failed' | 'muted'
+}
+
+/**
+ * A conversation's subagents in plain words, only the parts that apply:
+ * `3 subagents · 1 running · 1 failed`. Running also counts in-flight
+ * background tasks. Empty when there is nothing to describe yet.
+ */
+export function workSummary(counts: {
+  subagents: number
+  running: number
+  failed: number
+  abandoned: number
+}): WorkSummaryPart[] {
+  const { subagents, running, failed, abandoned } = counts
+  const parts: WorkSummaryPart[] = []
+  if (subagents) parts.push({ text: `${subagents} ${subagents === 1 ? 'subagent' : 'subagents'}` })
+  if (running) parts.push({ text: `${running} running`, tone: 'running' })
+  if (failed) parts.push({ text: `${failed} failed`, tone: 'failed' })
+  if (abandoned) parts.push({ text: `${abandoned} interrupted`, tone: 'muted' })
+  return parts
 }

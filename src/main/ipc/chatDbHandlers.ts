@@ -15,7 +15,8 @@ import {
   deleteAgentRun,
   getAllAgentRuns,
   upsertSubagentRun,
-  getSubagentRuns
+  getSubagentRuns,
+  countSubagentRuns
 } from '../services/ChatDatabase'
 import type {
   ChatMessagesPageOptions,
@@ -116,5 +117,9 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
 
   ipcMain.handle('chat:listSubagentRuns', (_event, conversationId: string) => {
     return getSubagentRuns(requireProject(), conversationId)
+  })
+
+  ipcMain.handle('chat:countSubagentRuns', () => {
+    return countSubagentRuns(requireProject())
   })
 }

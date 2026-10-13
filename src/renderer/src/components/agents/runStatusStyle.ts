@@ -7,6 +7,7 @@
 // run reads identically in both surfaces. This tiny helper is the single source
 // of those class mappings, consumed by both.
 
+import type { BadgeProps } from '@nuxt/ui'
 import type { AgentRunStatus } from '@shared/agents/run'
 
 /** Human labels for each run status — the dot's tooltip and aria-label. */
@@ -16,6 +17,25 @@ export const RUN_STATUS_LABELS: Record<AgentRunStatus, string> = {
   done: 'Done',
   error: 'Error',
   'timed-out': 'Timed out'
+}
+
+export interface RunAttention {
+  label: string
+  icon: string
+  color: BadgeProps['color']
+}
+
+/** D5: only Needs input, Error and Timed out earn a text pill; every other status is the dot alone. */
+export function runAttention(
+  status: AgentRunStatus,
+  needsInput: boolean
+): RunAttention | undefined {
+  if (needsInput) return { label: 'Needs input', icon: 'i-lucide-hand', color: 'warning' }
+  if (status === 'error') return { label: 'Error', icon: 'i-lucide-circle-alert', color: 'error' }
+  if (status === 'timed-out') {
+    return { label: 'Timed out', icon: 'i-lucide-clock-alert', color: 'warning' }
+  }
+  return undefined
 }
 
 /** Tailwind classes for the small status dot — matches AgentRunRow's dot. */

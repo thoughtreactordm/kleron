@@ -447,6 +447,8 @@ export interface SettingsSchema {
   'agents.planFlow.enabled': boolean
   /** Show a live list of the agent's in-flight background tasks on Agents-panel run cards */
   'agents.showBackgroundTasks': boolean
+  /** Agents wide table: which row values get their own column when there's room (toolbar-managed, not edited here) */
+  'agents.tableColumns': Record<string, boolean>
   /** Sampling temperature for the in-process HTTP-agentic chat loop (ollama/openrouter/kimi) */
   'agents.httpAgentic.temperature': number
   /** Expose the Delegator tools (kleron_delegate*) so orchestrators offload bounded subtasks to cheaper models */
