@@ -3,7 +3,7 @@ taskId: 01M4PXXJKWPCE18X1FNWEYN522
 title: >-
   Preview: manual URL mode, detection-driven default config, port/health
   handling, smarter URL detection
-status: todo
+status: done
 priority: low
 labels:
   - main
@@ -16,9 +16,9 @@ dependsOn:
   - 01M4PXVBFAMR131YX250NSS01X
   - 01M4PXW59CH6J03K56J4HTNAEJ
 effort: medium
-order: 11
+order: 6
 created: '2026-10-12T02:08:57.976Z'
-updated: '2026-10-12T13:10:32.225Z'
+updated: '2026-10-12T18:13:39.321Z'
 ---
 **Agent:** _tbd_ (effort: medium) · close the UI-side gaps that make starting a preview fragile.
 

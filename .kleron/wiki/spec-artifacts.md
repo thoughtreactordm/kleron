@@ -104,7 +104,7 @@ Open via `addInstancePanel('artifact', { extraParams: { artifactId }, referenceI
 | Non-Claude brands — Route B automatically? | **Yes** — one `MarkerVerb`, all channels at once |
 | `react` content type | **Cut for v1** |
 | Generative media artifacts | **Cut entirely** — blocked behind the unstarted WS2-8/WS2-2 chain, plus owner reservations about raw image generation. Any revisit gets specced fresh. |
-| Refine (WS14-11) — new run path or reuse Ouro's? | **Reuse** — dispatch goes through the Ouro `ExecutorRegistry` (`getExecutorRegistry()`), so Local CLI / delegate / Claude cloud / Codex cloud are all reachable without a second one-shot runner. |
+| Refine (WS14-11) — new run path or reuse Ouro's? | **Reuse** — dispatch goes through the shared `ExecutorRegistry` (`getExecutorRegistry()`, originally Ouro's; it outlived Ouro's removal), so Local CLI / delegate / Claude cloud / Codex cloud are all reachable without a second one-shot runner. |
 | Refine transport — parse the reply, or have the model write a file? | **Write a file.** Main stages `.kleron/tmp/<runId>.<ext>` (gitignored), the prompt names it, and `ArtifactStoreService.addVersion` ingests it — the same append-only call `kleron_create_artifact` makes. A fenced block in the reply is the fallback for models that answer in prose; anything else fails loudly rather than appending commentary as a version. |
 
 ## 10. Card breakdown — WS14
@@ -134,4 +134,3 @@ Serialize on file overlap per CLAUDE.md: **WS14-5 / WS14-6** both own `ArtifactP
 ## Related
 - Reuses the multi-instance pattern from `useMediaPanel.ts` and the chat-part pattern from `plan` / `diff-card`.
 - Rendering builds on [[multi-panel-design]] (`addInstancePanel`, instance-keyed stores).
-- WS14-10 also unblocks richer [[ouro]] loop nodes via `DelegateExecutor`.

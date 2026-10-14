@@ -1,5 +1,5 @@
 import { ref, computed, watch, onBeforeUnmount, type Ref, type ComputedRef } from 'vue'
-import { useWebviewScreenSwap } from './useWebviewScreenSwap'
+import { useNativeViewOverlay } from './useNativeViewOverlay'
 import type { ArtifactBlockedRequest, ArtifactVersionRef } from '@shared/artifacts'
 import type { PreviewSession } from '@shared/preview/preview'
 import { errorMessage } from '@shared/errorStrategy'
@@ -60,163 +60,15 @@ export function useArtifactView(options: {
 
   const ready = computed(() => session.value?.status === 'ready')
 
-  /**
-   * PreviewSessionManager attaches every view to the main window's contentView,
-   * so a popped-out panel would report bounds in its own window's coordinates
-   * and paint the overlay across the main window instead. Refuse to mount and
-   * say why, rather than producing a stray floating view.
-   */
-  const inPopout = new URLSearchParams(window.location.search).has('popout')
-
-  // Swap the live view for a still frame while a DOM overlay or a panel drag
-  // would otherwise be painted underneath it. Visibility stays this file's job:
-  // the swap is only one of three inputs to it, and a second writer racing on
-  // the same channel is how the panel ends up hidden with nothing over it.
-  const { isSwapped, screenshotUri } = useWebviewScreenSwap(
-    computed(() => session.value?.id ?? null),
-    { manageVisibility: false }
-  )
-
-  // ── Bounds + visibility ───────────────────────────────────────────────────
-
-  interface Rect {
-    x: number
-    y: number
-    width: number
-    height: number
-  }
-
-  /**
-   * Last values pushed to main, so an unchanged rectangle costs one
-   * `getBoundingClientRect` instead of an IPC round-trip. This is what makes
-   * the polling below affordable — and it keeps a sash drag from firing
-   * hundreds of redundant `setVisible` calls at a native view that is already
-   * visible.
-   *
-   * Reset whenever the session changes: main caches bounds per session record,
-   * so a fresh view starts out knowing nothing.
-   */
-  let pushedBounds: Rect | null = null
-  let pushedVisible: boolean | null = null
-
-  function resetPushed(): void {
-    pushedBounds = null
-    pushedVisible = null
-  }
-
-  /**
-   * Push the area's rectangle to main.
-   *
-   * Bounds are **CSS pixels, not physical pixels**: Electron's `setBounds` takes
-   * device-independent pixels relative to the window, so scaling by
-   * `devicePixelRatio` displaces the view on any HiDPI display — that is the
-   * WS9-2 "preview webview off-screen on macOS" bug, and it is not reproduced
-   * here.
-   */
-  function reportBounds(): void {
-    const id = session.value?.id
-    const el = areaRef.value
-    if (!id || !el) return
-
-    const rect = el.getBoundingClientRect()
-    const next: Rect = {
-      x: Math.round(rect.left),
-      y: Math.round(rect.top),
-      width: Math.round(rect.width),
-      height: Math.round(rect.height)
-    }
-    if (
-      pushedBounds &&
-      pushedBounds.x === next.x &&
-      pushedBounds.y === next.y &&
-      pushedBounds.width === next.width &&
-      pushedBounds.height === next.height
-    ) {
-      return
-    }
-    pushedBounds = next
-    window.api.previewSetBounds(id, next)
-  }
-
-  function applyVisibility(): void {
-    const id = session.value?.id
-    if (!id) return
-    // A zero-sized rect means the panel is collapsed or detached from layout;
-    // showing the overlay then leaves it stranded at its last good bounds.
-    const rect = areaRef.value?.getBoundingClientRect()
-    const measured = !!rect && rect.width > 0 && rect.height > 0
-    const next = panelVisible.value && measured && !isSwapped.value
-    if (next === pushedVisible) return
-    pushedVisible = next
-    window.api.previewSetVisible(id, next)
-  }
-
-  function sync(): void {
-    reportBounds()
-    applyVisibility()
-  }
-
-  /**
-   * Re-measure for a short window after any layout signal, then keep a slow
-   * heartbeat running underneath.
-   *
-   * A ResizeObserver only reports size, and the panel moves without resizing
-   * more often than not: a sash dragged somewhere else in the grid, a sibling
-   * group closing, the blocked-request alert appearing above the view. Every
-   * one of those leaves the native overlay stranded at its old rectangle, which
-   * reads as "the artifact went blank" because it is now painting over a
-   * neighbour or off the edge of the window. Nothing in the DOM tells us this
-   * happened, so the rectangle has to be re-read.
-   *
-   * Cheap by construction: the pushes above are deduped, so a frame in which
-   * nothing moved is one `getBoundingClientRect` and no IPC at all.
-   */
-  const SETTLE_FRAMES = 30
-  const HEARTBEAT_MS = 250
-
-  let settleFrames = 0
-  let rafId: number | null = null
-
-  function pump(): void {
-    rafId = null
-    sync()
-    if (--settleFrames > 0) rafId = requestAnimationFrame(pump)
-  }
-
-  /**
-   * Sync now, then keep re-measuring for a settling window. The immediate pass
-   * matters on the restore edge — the still frame is dropped from the DOM the
-   * moment the overlay closes, so deferring the live view to the next frame
-   * would show a hole where the artifact is.
-   */
-  function scheduleSync(): void {
-    sync()
-    settleFrames = SETTLE_FRAMES
-    if (rafId === null) rafId = requestAnimationFrame(pump)
-  }
-
-  const heartbeat = window.setInterval(() => {
-    if (!session.value) return
-    sync()
-    recoverIfDead()
-  }, HEARTBEAT_MS)
-
-  let resizeObserver: ResizeObserver | null = null
-
-  watch(
+  // Bounds, visibility, the overlay screen swap, the heartbeat and the pop-out
+  // guard are shared with PreviewPanel (WS18-9). The heartbeat also drives
+  // dead-view recovery below.
+  const { screenshotUri, inPopout, forceSync } = useNativeViewOverlay({
+    session,
     areaRef,
-    (el) => {
-      resizeObserver?.disconnect()
-      resizeObserver = null
-      if (!el) return
-      resizeObserver = new ResizeObserver(() => scheduleSync())
-      resizeObserver.observe(el)
-    },
-    { immediate: true }
-  )
-
-  window.addEventListener('resize', scheduleSync)
-  watch([panelVisible, isSwapped, () => session.value?.status], () => scheduleSync())
+    panelVisible,
+    onHeartbeat: () => recoverIfDead()
+  })
 
   // ── Mount lifecycle ───────────────────────────────────────────────────────
 
@@ -228,13 +80,11 @@ export function useArtifactView(options: {
     mounting.value = true
     error.value = null
     try {
-      // The incoming session is a different view (or the same one remounted
-      // from scratch); main knows nothing of what we last pushed.
-      resetPushed()
       session.value = await window.api.artifactsOpenView(id, versionRef)
-      // Bounds must land before the first paint or the view flashes at 0,0.
-      sync()
-      scheduleSync()
+      // The incoming session is a different view (or the same one remounted
+      // from scratch); main knows nothing of what we last pushed. Bounds must
+      // land before the first paint or the view flashes at 0,0.
+      forceSync()
     } catch (e) {
       session.value = null
       error.value = unwrapIpcError(e)
@@ -331,12 +181,6 @@ export function useArtifactView(options: {
   onBeforeUnmount(() => {
     offPreview()
     offBlocked()
-    window.removeEventListener('resize', scheduleSync)
-    window.clearInterval(heartbeat)
-    if (rafId !== null) cancelAnimationFrame(rafId)
-    rafId = null
-    resizeObserver?.disconnect()
-    resizeObserver = null
     // Closing the panel tears the view down — unlike PreviewPanel there is no
     // dev server to keep warm, and a stranded overlay would paint over whatever
     // takes the panel's place.

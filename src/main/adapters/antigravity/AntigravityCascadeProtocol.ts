@@ -87,6 +87,7 @@ import {
   DEFAULT_USER_INTERACTION_TIMEOUT_SECONDS
 } from './AntigravityCascadeClient'
 import type { McpEndpointInput } from './cascadeMcpConfig'
+import { readCascadeStepUsage, type CascadeStepUsage } from './cascadeUsage'
 import {
   STATUS_WAITING,
   checkWaitingStep,
@@ -352,6 +353,10 @@ export type CascadeProtocolEvent =
   // delivers it (WS21-30). Its 'text' arrives the same way, in pieces; the
   // DONE step then carries only what was not sent yet.
   | { type: 'thinking'; content: string }
+  // One model call's token counts, from a consumed step's
+  // `metadata.modelUsage` (WS9-23). Emitted once per step the cursor passes,
+  // so steps a resumed leg starts beyond are never reported again.
+  | { type: 'usage'; usage: CascadeStepUsage }
   // `cursor` is the absolute index of the next unconsumed step -- what a
   // later `resume()` call (see below) must be given so a woken cascade picks
   // up exactly where this leg left off. `trajectoryId` is this leg's harvest,
@@ -1581,6 +1586,10 @@ export class AntigravityCascadeProtocol {
         // Outside the try: a step that failed to map still settles what was
         // streamed for it (nothing more to say), rather than leaving it open.
         stepEvents = this.reconcileLiveText(stepIndex, step, stepEvents, liveText)
+        // Read here, not in the mapping: a call costs tokens whether or not its
+        // step mapped cleanly (a token-capped draft maps to nothing at all).
+        const usage = readCascadeStepUsage(step)
+        if (usage) yield { type: 'usage', usage }
         for (const ev of stepEvents) yield ev
         advanced++
         // WS21-38: a message sent while the server is still answering a

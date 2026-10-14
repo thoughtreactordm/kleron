@@ -25,6 +25,10 @@ export interface CatalogModelInfo {
 export interface CatalogModelPricing {
   promptPerM: number
   completionPerM: number
+  /** Cached-input read rate; undefined when the catalog doesn't list one. */
+  cacheReadPerM?: number
+  /** Cache write (creation) rate; undefined when the catalog doesn't list one. */
+  cacheWritePerM?: number
 }
 
 export type CatalogListResult =

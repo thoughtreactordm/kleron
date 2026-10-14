@@ -3,7 +3,7 @@
 // =============================================================================
 // Hands an existing artifact to any configured model for a revision, whatever
 // agent happens to be driving chat. This is a CALLER, not new infrastructure:
-// dispatch goes through the Ouro `ExecutorRegistry`, so Local CLI / delegate /
+// dispatch goes through the shared `ExecutorRegistry`, so Local CLI / delegate /
 // Claude cloud / Codex cloud are all reachable on the one run path.
 //
 // Transport is a file, not the model's prose: the run stages a path under
@@ -40,7 +40,7 @@ import {
   type ArtifactVersionContent,
   type ArtifactVersionRef
 } from '../../../shared/artifacts'
-import type { ExecHandle, ExecStatus, Executor } from '../../../shared/loop'
+import type { ExecHandle, ExecStatus, Executor } from '../../../shared/executors'
 
 /** The slice of ArtifactStoreService a refinement needs. */
 export interface ArtifactRefineStore {
@@ -239,8 +239,6 @@ export class ArtifactRefineService {
 
       const handle = await state.executor.dispatch({
         runId: run.runId,
-        nodeId: 'artifact-refine',
-        iteration: 1,
         prompt,
         agentId,
         context: { cwd: root, artifactId: meta.id },

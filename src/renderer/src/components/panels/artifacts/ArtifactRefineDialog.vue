@@ -36,10 +36,10 @@
         </UFormField>
 
         <!-- Delegates are named by a brand-qualified id rather than picked from
-             the agent catalog, so they get their own select (mirrors Ouro's
-             node inspector). Codex cloud takes no model at all. -->
+             the agent catalog, so they get their own select. Codex cloud takes
+             no model at all. -->
         <UFormField
-          v-if="executorId === LOOP_EXECUTOR_IDS.DELEGATE"
+          v-if="executorId === EXECUTOR_IDS.DELEGATE"
           label="Model"
           :hint="agentHint"
         >
@@ -52,7 +52,7 @@
         </UFormField>
 
         <UFormField
-          v-else-if="executorId !== LOOP_EXECUTOR_IDS.CODEX_CLOUD"
+          v-else-if="executorId !== EXECUTOR_IDS.CODEX_CLOUD"
           label="Model"
           :hint="agentHint"
         >
@@ -60,7 +60,7 @@
             <div class="min-w-0 flex-1">
               <AgentSelector
                 :selected-id="agentId || null"
-                :brands="executorId === LOOP_EXECUTOR_IDS.CLAUDE_CLOUD ? ['claude'] : undefined"
+                :brands="executorId === EXECUTOR_IDS.CLAUDE_CLOUD ? ['claude'] : undefined"
                 variant="outline"
                 block
                 @select="agentId = $event"
@@ -111,12 +111,7 @@ import { computed, ref, watch } from 'vue'
 import AgentSelector from '../../shared/AgentSelector.vue'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useSettingsStore } from '@renderer/stores/settings'
-import {
-  LOOP_EXECUTOR_IDS,
-  LOOP_EXECUTOR_OPTIONS,
-  loopExecutorOption,
-  type LoopExecutorId
-} from '@shared/loop'
+import { EXECUTOR_IDS, EXECUTOR_OPTIONS, executorOption, type ExecutorId } from '@shared/executors'
 import type { ArtifactRefineTarget } from '@shared/artifacts'
 
 const props = defineProps<{
@@ -138,7 +133,7 @@ const settingsStore = useSettingsStore()
 const { agents, isAgentAvailable } = useAgentConfig()
 
 const instruction = ref('')
-const executorId = ref<LoopExecutorId>(LOOP_EXECUTOR_IDS.LOCAL_AGENT)
+const executorId = ref<ExecutorId>(EXECUTOR_IDS.LOCAL_AGENT)
 const agentId = ref('')
 const remember = ref(false)
 
@@ -154,19 +149,19 @@ watch(
     instruction.value = ''
     remember.value = false
     const saved = String(settingsStore.get('artifacts.refineExecutor') ?? '')
-    executorId.value = loopExecutorOption(saved)?.id ?? LOOP_EXECUTOR_IDS.LOCAL_AGENT
+    executorId.value = executorOption(saved)?.id ?? EXECUTOR_IDS.LOCAL_AGENT
     agentId.value = String(settingsStore.get('artifacts.refineAgent') ?? '')
   },
   { immediate: true }
 )
 
-const executorItems = LOOP_EXECUTOR_OPTIONS.map((o) => ({
+const executorItems = EXECUTOR_OPTIONS.map((o) => ({
   label: o.label,
   value: o.id,
   description: o.description
 }))
 
-const selectedExecutor = computed(() => loopExecutorOption(executorId.value))
+const selectedExecutor = computed(() => executorOption(executorId.value))
 
 const executorHint = computed(() => {
   const option = selectedExecutor.value
@@ -203,7 +198,7 @@ const delegateId = computed({
 
 /** Only the executors that take a model carry one — Codex cloud takes none. */
 const effectiveAgentId = computed(() =>
-  executorId.value === LOOP_EXECUTOR_IDS.CODEX_CLOUD ? '' : agentId.value.trim()
+  executorId.value === EXECUTOR_IDS.CODEX_CLOUD ? '' : agentId.value.trim()
 )
 
 function submit(): void {

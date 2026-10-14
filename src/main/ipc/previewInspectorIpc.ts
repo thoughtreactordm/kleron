@@ -46,7 +46,8 @@ import {
   type ResolveEditableRequest,
   type ResolveEditableResponse,
   type ScreenshotRequest,
-  type ScreenshotResponse
+  type ScreenshotResponse,
+  type SessionNavigatedEvent
 } from '@shared/preview/types'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import {
@@ -162,10 +163,24 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
 
   const picker = new PickerController(manager, sink)
 
-  // Clean up picker state on session crash so a re-entered session doesn't
-  // try to unsubscribe from a dead debugger.
+  // Clean up picker state on session crash or view teardown so a re-entered
+  // session starts picking from scratch.
   manager.on('session:crashed', (data: { session: { id: string } }) => {
     picker.forget(data.session.id)
+  })
+  manager.on('session:view-disposed', (data: { sessionId: string }) => {
+    picker.forget(data.sessionId)
+  })
+
+  // A navigation replaces the document: inspect mode and every nodeId die with
+  // it (E11). Exit picking and tell the renderer, which drops its picking
+  // state and re-resolves the selection by source.
+  manager.on('session:navigated', (data: { sessionId: string; url: string }) => {
+    if (picker.isPicking(data.sessionId)) void picker.exitPicker(data.sessionId)
+    const window = getMainWindow()
+    if (!window || window.isDestroyed()) return
+    const event: SessionNavigatedEvent = { sessionId: data.sessionId, url: data.url }
+    window.webContents.send(PREVIEW_CHANNELS.SESSION_NAVIGATED, event)
   })
 
   // ---- preview:picker:enter ------------------------------------------------
@@ -199,6 +214,9 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
         envelope,
         async (sessionId, req) => {
           const session = buildCdpSession(sessionId)
+          // Computed styles come back empty unless CSS is enabled, after DOM (E4).
+          await manager.enableDomain(sessionId, 'DOM', 'inspector')
+          await manager.enableDomain(sessionId, 'CSS', 'inspector')
           const element = await cdpInspect(session, req.backendNodeId, {
             withScreenshot: req.withScreenshot,
             withA11y: req.withA11y

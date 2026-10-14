@@ -30,6 +30,8 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   const sessions = ref<PreviewSession[]>([])
   /** Cached ProjectSupport for the currently-open project root. */
   const currentProjectSupport = ref<ProjectSupport | null>(null)
+  /** The root the latest detectSupport call asked about; older replies are dropped. */
+  let detectingRoot: string | null = null
   /** True while a detectSupport IPC call is in flight. */
   const isDetecting = ref(false)
   /** Set after subscribeEvents() runs once so HMR re-mounts don't double-subscribe. */
@@ -116,9 +118,31 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     else sessions.value[idx] = session
   }
 
-  /** Create + start a new preview session for the given project root. */
+  /**
+   * Bring up the preview for `opts.projectRoot`: reuse the root's live session
+   * when it runs the same command or manual URL (waking or restarting it as
+   * needed), else replace it with a new one (WS18-8 C7). The panel, palette and
+   * Kanban start all land here, so none of them can stack a second dev server
+   * on a root.
+   */
   async function createAndStart(opts: CreatePreviewSessionOptions): Promise<PreviewSession> {
     lastFailure.value = null
+    const existing = opts.projectRoot ? sessionForProject.value(opts.projectRoot) : null
+    if (existing && existing.kind === 'dev-server' && existing.status !== 'stopped') {
+      if (
+        existing.projectSupport.devCommand === (opts.devCommand ?? null) &&
+        existing.staticUrl === (opts.staticUrl ?? null)
+      ) {
+        let session = existing
+        if (existing.status === 'sleeping') session = await window.api.previewWake(existing.id)
+        else if (existing.status === 'crashed') {
+          session = await window.api.previewRestart(existing.id)
+        } else if (existing.status === 'idle') session = await window.api.previewStart(existing.id)
+        upsertSession(session)
+        return session
+      }
+      await window.api.previewStop(existing.id)
+    }
     // Deep-clone before sending across the contextBridge — Pinia / Vue
     // reactive proxies do not survive Electron's structured clone, which
     // surfaces as "An object could not be cloned" at the IPC boundary.
@@ -152,6 +176,25 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
       devCommand: config.command,
       cwd: config.cwd,
       env: config.env,
+      zoomFactor: clampPreviewZoom(useSettingsStore().get('preview.defaultZoom') as number)
+    })
+  }
+
+  /**
+   * Attach the preview to a server that is already running at `url` (WS18-12
+   * G1): a manual-URL session that spawns nothing. `url` should already be
+   * normalized (normalizeManualPreviewUrl); main re-checks it.
+   */
+  async function attachToUrl(
+    projectRoot: string,
+    worktreeId: string,
+    url: string
+  ): Promise<PreviewSession> {
+    return createAndStart({
+      worktreeId,
+      projectRoot,
+      devCommand: null,
+      staticUrl: url,
       zoomFactor: clampPreviewZoom(useSettingsStore().get('preview.defaultZoom') as number)
     })
   }
@@ -190,25 +233,41 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   }
 
   /**
+   * Wake a `sleeping` session in place — same dev server, fresh view. Restart
+   * would spawn a new server for no reason (WS18-9 G3).
+   */
+  async function wake(sessionId: string): Promise<void> {
+    lastFailure.value = null
+    const session = await window.api.previewWake(sessionId)
+    upsertSession(session)
+  }
+
+  /**
    * Run support detection for a project root and cache the result. Idempotent
    * — subsequent calls overwrite the cache. Safe to call when projectRoot is
    * empty (clears the cache).
    */
   async function detectSupport(projectRoot: string | null | undefined): Promise<void> {
+    detectingRoot = projectRoot ?? null
     if (!projectRoot) {
       currentProjectSupport.value = null
       return
     }
     isDetecting.value = true
     try {
-      currentProjectSupport.value = await window.api.previewDetectSupport(projectRoot)
+      const support = await window.api.previewDetectSupport(projectRoot)
+      // A folder switch mid-flight: a newer call owns the cache now.
+      if (detectingRoot !== projectRoot) return
+      currentProjectSupport.value = support
     } catch (err) {
+      if (detectingRoot !== projectRoot) return
       // Detection should never throw — but if it does, surface a preview-only
       // descriptor with the error reason rather than silently failing.
       currentProjectSupport.value = {
         mode: 'preview-only',
         framework: 'unknown',
         bundler: 'unknown',
+        previewable: 'unknown',
         reason: `Support detection failed: ${(err as Error).message}`,
         devCommand: null,
         capabilities: {
@@ -257,8 +316,10 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     upsertSession,
     createAndStart,
     createFromActiveConfig,
+    attachToUrl,
     stop,
     restart,
+    wake,
     setZoom,
     stepZoom,
     detectSupport,

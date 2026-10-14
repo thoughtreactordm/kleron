@@ -3,7 +3,12 @@ import os from 'os'
 import { execFile } from 'child_process'
 import { readFile, appendFile, mkdtemp, rm } from 'fs/promises'
 import { getGit, createGit } from './gitService'
-import type { WorktreeApplyResult, AppliedFile, WorktreeFileChange } from '../../shared/worktree'
+import type {
+  WorktreeApplyResult,
+  AppliedFile,
+  WorktreeChurn,
+  WorktreeFileChange
+} from '../../shared/worktree'
 
 export interface WorktreeInfo {
   id: string // e.g. 'wt-1711234567890-a1b2c3'
@@ -613,14 +618,7 @@ export async function getWorktreeChanges(
   worktreeId: string,
   folderPath?: string
 ): Promise<{ files: WorktreeFileChange[] }> {
-  const { wt, checkout } = await resolveWorktree(worktreeId, folderPath)
-  const mergeBase = (await gitOk(checkout, ['merge-base', 'HEAD', wt.branch])).trim()
-  const tmp = await mkdtemp(path.join(os.tmpdir(), 'kleron-changes-'))
-  try {
-    const env = { GIT_INDEX_FILE: path.join(tmp, 'index') }
-    await gitOk(wt.path, ['read-tree', 'HEAD'], env)
-    await gitOk(wt.path, ['add', '-A'], env)
-    const range = ['--cached', mergeBase]
+  return withWorktreeIndex(worktreeId, folderPath, async (wt, range, env) => {
     const files = await appliedFiles(wt.path, range, env)
     if (files.length === 0) return { files: [] }
     const patch = await gitOk(
@@ -643,6 +641,51 @@ export async function getWorktreeChanges(
         }
       })
     }
+  })
+}
+
+/**
+ * Line and file totals of everything a worktree changed since it branched,
+ * counted exactly like {@link getWorktreeChanges} (commits, uncommitted edits
+ * and untracked files) but without building patches (WS9-28).
+ */
+export async function getWorktreeChurn(
+  worktreeId: string,
+  folderPath?: string
+): Promise<WorktreeChurn> {
+  return withWorktreeIndex(worktreeId, folderPath, async (wt, range, env) => {
+    const churn: WorktreeChurn = { files: 0, additions: 0, deletions: 0 }
+    for (const line of splitZ(
+      await gitOk(wt.path, ['diff', '--numstat', '-z', '--no-renames', ...range], env)
+    )) {
+      const [add, del] = line.split('\t')
+      churn.files += 1
+      // Binary files report `-` for both counts.
+      churn.additions += Number(add) || 0
+      churn.deletions += Number(del) || 0
+    }
+    return churn
+  })
+}
+
+/**
+ * Run `fn` against a throwaway index holding the worktree's full working tree,
+ * with `range` diffing that index against the merge base with its checkout. The
+ * worktree's own index and files are never touched while an agent works.
+ */
+async function withWorktreeIndex<T>(
+  worktreeId: string,
+  folderPath: string | undefined,
+  fn: (wt: WorktreeInfo, range: string[], env: Record<string, string>) => Promise<T>
+): Promise<T> {
+  const { wt, checkout } = await resolveWorktree(worktreeId, folderPath)
+  const mergeBase = (await gitOk(checkout, ['merge-base', 'HEAD', wt.branch])).trim()
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'kleron-changes-'))
+  try {
+    const env = { GIT_INDEX_FILE: path.join(tmp, 'index') }
+    await gitOk(wt.path, ['read-tree', 'HEAD'], env)
+    await gitOk(wt.path, ['add', '-A'], env)
+    return await fn(wt, ['--cached', mergeBase], env)
   } finally {
     await rm(tmp, { recursive: true, force: true })
   }

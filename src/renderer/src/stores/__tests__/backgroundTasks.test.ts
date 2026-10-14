@@ -7,7 +7,7 @@ import type { PersistedSubagentRun } from '@shared/chatDb'
 // ---------------------------------------------------------------------------
 // Subagent visibility: the existing running-only registry (`tasksFor`/
 // `countFor`) must keep its exact terminal-drops-immediately semantics —
-// ChatWaitingBar/AgentRunCard depend on it. The new retained subagent registry
+// ChatWaitingBar/AgentRunRow depend on it. The new retained subagent registry
 // is additive: it survives terminal status, merges partial `subagent` payloads
 // field-by-field, and never clobbers a known field with `undefined`.
 // ---------------------------------------------------------------------------
@@ -559,6 +559,83 @@ describe('backgroundTasks store — subagent run persistence', () => {
     expect(store.subagentSteps('conv-a', 'dlg-2')).toHaveLength(1)
   })
 
+  it("loadPersistedCounts loads every conversation's counts once", async () => {
+    const store = useBackgroundTasksStore()
+    const count = mock.api.chatCountSubagentRuns as ReturnType<typeof vi.fn>
+    count.mockResolvedValue({ 'conv-a': { total: 3, failed: 1, interrupted: 0 } })
+
+    await store.loadPersistedCounts()
+    await store.loadPersistedCounts()
+
+    expect(count).toHaveBeenCalledTimes(1)
+    expect(store.persistedCountsFor('conv-a')).toEqual({ total: 3, failed: 1, interrupted: 0 })
+    expect(store.persistedCountsFor('conv-b')).toBeUndefined()
+  })
+
+  it('loadPersistedCounts allows a retry after a failed load', async () => {
+    const store = useBackgroundTasksStore()
+    const count = mock.api.chatCountSubagentRuns as ReturnType<typeof vi.fn>
+    count.mockRejectedValueOnce(new Error('db locked')).mockResolvedValueOnce({})
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await store.loadPersistedCounts()
+    await store.loadPersistedCounts()
+
+    expect(count).toHaveBeenCalledTimes(2)
+    consoleError.mockRestore()
+  })
+
+  it('reloadPersistedCounts replaces counts loaded before the project opened', async () => {
+    const store = useBackgroundTasksStore()
+    const count = mock.api.chatCountSubagentRuns as ReturnType<typeof vi.fn>
+    // Mounted before the project opened: the scratch database has none.
+    count.mockResolvedValueOnce({})
+    await store.loadPersistedCounts()
+
+    count.mockResolvedValueOnce({ 'conv-a': { total: 2, failed: 0, interrupted: 0 } })
+    await store.reloadPersistedCounts()
+
+    expect(count).toHaveBeenCalledTimes(2)
+    expect(store.persistedCountsFor('conv-a')).toEqual({ total: 2, failed: 0, interrupted: 0 })
+  })
+
+  it("a stale counts load does not overwrite a newer project's counts", async () => {
+    const store = useBackgroundTasksStore()
+    const count = mock.api.chatCountSubagentRuns as ReturnType<typeof vi.fn>
+    let resolveStale!: (v: Record<string, unknown>) => void
+    count.mockReturnValueOnce(new Promise((r) => (resolveStale = r)))
+    const stale = store.loadPersistedCounts()
+
+    count.mockResolvedValueOnce({ 'conv-b': { total: 1, failed: 0, interrupted: 0 } })
+    await store.reloadPersistedCounts()
+    resolveStale({ 'conv-old': { total: 9, failed: 0, interrupted: 0 } })
+    await stale
+
+    expect(store.persistedCountsFor('conv-old')).toBeUndefined()
+    expect(store.persistedCountsFor('conv-b')).toEqual({ total: 1, failed: 0, interrupted: 0 })
+  })
+
+  it('dropConversation keeps counts of the subagents it drops', async () => {
+    const store = useBackgroundTasksStore()
+    ;(mock.api.chatListSubagentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+      persistedSubagentRun({ task: delegateTask({ status: 'done', finishedAt: 5 }) }),
+      persistedSubagentRun({
+        taskId: 'dlg-2',
+        task: delegateTask({ id: 'dlg-2', status: 'failed', finishedAt: 6 })
+      }),
+      persistedSubagentRun({
+        taskId: 'dlg-3',
+        task: delegateTask({ id: 'dlg-3', status: 'running' })
+      })
+    ] satisfies PersistedSubagentRun[])
+    await store.hydrateConversation('conv-a')
+
+    store.dropConversation('conv-a')
+
+    expect(store.subagentsFor('conv-a')).toEqual([])
+    expect(store.persistedCountsFor('conv-a')).toEqual({ total: 3, failed: 1, interrupted: 1 })
+  })
+
   it('hydrateConversation is idempotent — a second call does not re-fetch', async () => {
     const store = useBackgroundTasksStore()
     const list = mock.api.chatListSubagentRuns as ReturnType<typeof vi.fn>
@@ -568,6 +645,18 @@ describe('backgroundTasks store — subagent run persistence', () => {
     await store.hydrateConversation('conv-a')
 
     expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it('hydrateConversation resolves false on a failed load and allows a retry', async () => {
+    const store = useBackgroundTasksStore()
+    const list = mock.api.chatListSubagentRuns as ReturnType<typeof vi.fn>
+    list.mockRejectedValueOnce(new Error('db locked')).mockResolvedValueOnce([])
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    expect(await store.hydrateConversation('conv-a')).toBe(false)
+    expect(await store.hydrateConversation('conv-a')).toBe(true)
+    expect(list).toHaveBeenCalledTimes(2)
+    consoleError.mockRestore()
   })
 
   it('a persisted run still "running" at hydrate time loads as abandoned, not failed, with no fabricated finishedAt/result', async () => {

@@ -28,6 +28,7 @@
 //   - WS-C — CDP Bridge & Selection Store §usePreviewStore
 // =============================================================================
 
+import { notifyError } from '@renderer/utils/notifyError'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { PreviewSelection, SelectedElement } from '@shared/preview/types'
@@ -130,12 +131,22 @@ export const usePreviewStore = defineStore('preview', () => {
     pickerHoverNodeId.value = backendNodeId
   }
 
+  /**
+   * Reachable from the palette and a shortcut with the Preview panel closed, so
+   * every failure is reported here rather than left in `lastPickerError` for a
+   * panel that may not exist (WS18-9 R9).
+   */
   async function enterPickerMode(): Promise<void> {
-    if (!activeSessionId.value) {
+    // The bridge only exists while the Preview panel is mounted (usePreview).
+    if (!activeSessionId.value || !bridge) {
       lastPickerError.value = {
         code: 'no_session',
         message: 'Cannot enter picker mode without an active preview session.'
       }
+      notifyError({
+        title: "Couldn't start the element picker",
+        description: 'Open the Preview panel and start a preview first.'
+      })
       return
     }
     // Clear any stale error from a previous pick attempt so the UI reflects
@@ -146,12 +157,12 @@ export const usePreviewStore = defineStore('preview', () => {
       await b.enterPickerMode(activeSessionId.value)
       pickerActive.value = true
     } catch (err) {
-      console.error('[usePreviewStore] enterPickerMode failed:', err)
       pickerActive.value = false
       lastPickerError.value = {
         code: 'picker_enter_failed',
         message: (err as Error).message
       }
+      notifyError({ title: "Couldn't start the element picker", error: err })
     }
   }
 
@@ -306,6 +317,9 @@ export const usePreviewStore = defineStore('preview', () => {
     // today we only need the bump + refresh.
     void url
     sessionEpoch.value += 1
+    // Main exits picking on navigation (the new document has no inspect mode).
+    pickerActive.value = false
+    pickerHoverNodeId.value = null
     // Fire-and-forget; errors are captured into lastPickerError by the action.
     void refreshSelection()
   }

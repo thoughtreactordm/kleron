@@ -6,7 +6,7 @@ import type { TerminalShellInfo } from '@shared/terminalShell'
 import type { WidgetDiscoveryResult } from '@shared/widgets'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { PermissionDecision } from '@shared/permissions'
-import type { WorktreeApplyResult, WorktreeFileChange } from '@shared/worktree'
+import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '@shared/worktree'
 import type { GitStatusResult } from '@shared/gitHealth'
 import type { EditCommand, EditContextMenuParams } from '@shared/contextMenu'
 import type {
@@ -296,6 +296,8 @@ const api = {
     ipcRenderer.invoke('worktree:changes', { worktreeId, folderPath }) as Promise<{
       files: WorktreeFileChange[]
     }>,
+  worktreeChurn: (worktreeId: string, folderPath?: string) =>
+    ipcRenderer.invoke('worktree:churn', { worktreeId, folderPath }) as Promise<WorktreeChurn>,
   worktreeDiscardChanges: (worktreeId: string, folderPath?: string) =>
     ipcRenderer.invoke('worktree:discardChanges', { worktreeId, folderPath }) as Promise<void>,
   worktreeGetDiff: (branchName: string, worktreePath?: string) =>
@@ -676,6 +678,11 @@ const api = {
       brand,
       force ? { force: true } : undefined
     ) as Promise<import('../shared/httpAgentic').CatalogListResult>,
+  // Catalog prices for agent runs' estimated cost, keyed by `runPricingKey`.
+  httpAgenticRunPricing: (reqs: import('@shared/agents/runCost').RunPricingRequest[]) =>
+    ipcRenderer.invoke('httpAgentic:runPricing', reqs) as Promise<
+      Record<string, import('@shared/agents/runCost').RunPricing | null>
+    >,
 
   // Antigravity Cascade model catalog — discovered live off the local
   // language server; falls back to a seed list (see ProviderCatalogHealth).
@@ -878,6 +885,14 @@ const api = {
       ipcRenderer.removeListener('preview:agent-control', handler)
     }
   },
+  /** An agent tool needs the Preview panel shown (WS18-7): reveal it without taking focus. */
+  onKleronOpenPreview: (callback: (payload: { sessionId: string }) => void): (() => void) => {
+    const handler = (_: unknown, payload: { sessionId: string }): void => callback(payload)
+    ipcRenderer.on('kleron:open-preview', handler)
+    return () => {
+      ipcRenderer.removeListener('kleron:open-preview', handler)
+    }
+  },
   /** User-initiated revoke of a conversation's preview-control grant. */
   previewRevokeAgentControl: (conversationId: string): Promise<void> =>
     ipcRenderer.invoke('preview:revokeAgentControl', conversationId) as Promise<void>,
@@ -886,7 +901,7 @@ const api = {
   // workspace folder keeps its own configs; omitting it targets the PM root)
   previewConfigGet: (projectPath?: string) =>
     ipcRenderer.invoke('preview-config:get', projectPath) as Promise<
-      import('../shared/previewConfig').ProjectPreviewConfig
+      import('../shared/previewConfig').ResolvedPreviewConfig
     >,
   previewConfigSetConfigs: (
     configs: import('../shared/previewConfig').PreviewBuildConfig[],
@@ -983,6 +998,10 @@ const api = {
   chatListSubagentRuns: (conversationId: string) =>
     ipcRenderer.invoke('chat:listSubagentRuns', conversationId) as Promise<
       import('../shared/chatDb').PersistedSubagentRun[]
+    >,
+  chatCountSubagentRuns: () =>
+    ipcRenderer.invoke('chat:countSubagentRuns') as Promise<
+      Record<string, import('../shared/chatDb').SubagentRunCounts>
     >,
 
   // Claude stream session IPC (M3 — B3)
@@ -1106,61 +1125,6 @@ const api = {
     ipcRenderer.on('kanban:changed', handler)
     return () => {
       ipcRenderer.removeListener('kanban:changed', handler)
-    }
-  },
-
-  // Ouro loop store (WS13 — graph CRUD + run lifecycle + live events)
-  loopListGraphs: () =>
-    ipcRenderer.invoke('loop:listGraphs') as Promise<import('../shared/loop').LoopGraph[]>,
-  loopGetGraph: (id: string) =>
-    ipcRenderer.invoke('loop:getGraph', id) as Promise<import('../shared/loop').LoopGraph | null>,
-  loopCreateGraph: (input: import('../shared/loop').LoopGraphCreate) =>
-    ipcRenderer.invoke('loop:createGraph', input) as Promise<import('../shared/loop').LoopGraph>,
-  loopUpdateGraph: (id: string, patch: import('../shared/loop').LoopGraphUpdate) =>
-    ipcRenderer.invoke('loop:updateGraph', id, patch) as Promise<
-      import('../shared/loop').LoopGraph
-    >,
-  loopDeleteGraph: (id: string) => ipcRenderer.invoke('loop:deleteGraph', id) as Promise<boolean>,
-  loopListRuns: (graphId?: string) =>
-    ipcRenderer.invoke('loop:listRuns', graphId) as Promise<import('../shared/loop').LoopRun[]>,
-  loopGetRun: (runId: string) =>
-    ipcRenderer.invoke('loop:getRun', runId) as Promise<import('../shared/loop').LoopRun | null>,
-  loopListIterations: (runId: string) =>
-    ipcRenderer.invoke('loop:listIterations', runId) as Promise<
-      import('../shared/loop').IterationRecord[]
-    >,
-  loopCreateRun: (input: import('../shared/loop').LoopRunCreate) =>
-    ipcRenderer.invoke('loop:createRun', input) as Promise<import('../shared/loop').LoopRun>,
-  loopStart: (runId: string, activeNodeId?: string | null) =>
-    ipcRenderer.invoke('loop:start', runId, activeNodeId) as Promise<
-      import('../shared/loop').LoopRun
-    >,
-  loopPause: (runId: string, reason?: string) =>
-    ipcRenderer.invoke('loop:pause', runId, reason) as Promise<import('../shared/loop').LoopRun>,
-  loopResume: (runId: string) =>
-    ipcRenderer.invoke('loop:resume', runId) as Promise<import('../shared/loop').LoopRun>,
-  loopDecide: (runId: string, input: import('../shared/loop').CheckpointDecisionInput) =>
-    ipcRenderer.invoke('loop:decide', runId, input) as Promise<import('../shared/loop').LoopRun>,
-  loopStop: (runId: string) =>
-    ipcRenderer.invoke('loop:stop', runId) as Promise<import('../shared/loop').LoopRun>,
-  loopKill: (runId: string) =>
-    ipcRenderer.invoke('loop:kill', runId) as Promise<import('../shared/loop').LoopRun>,
-  loopDeleteRun: (runId: string) => ipcRenderer.invoke('loop:deleteRun', runId) as Promise<boolean>,
-  onLoopChanged: (callback: () => void): (() => void) => {
-    const handler = (): void => callback()
-    ipcRenderer.on('loop:changed', handler)
-    return () => {
-      ipcRenderer.removeListener('loop:changed', handler)
-    }
-  },
-  onLoopRunEvent: (
-    callback: (event: import('../shared/loop').LoopRunEvent) => void
-  ): (() => void) => {
-    const handler = (_: unknown, event: import('../shared/loop').LoopRunEvent): void =>
-      callback(event)
-    ipcRenderer.on('loop:run-event', handler)
-    return () => {
-      ipcRenderer.removeListener('loop:run-event', handler)
     }
   },
 

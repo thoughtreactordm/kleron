@@ -21,9 +21,11 @@ import type {
   UpsertAgentRunInput,
   PersistedAgentRun,
   UpsertSubagentRunInput,
-  PersistedSubagentRun
+  PersistedSubagentRun,
+  SubagentRunCounts
 } from '../../shared/chatDb'
 import type { ChatMessagePart } from '../../renderer/src/types/chat'
+import type { UsageSource } from '../../shared/streamEvents'
 
 const nodeRequire = createRequire(__filename)
 
@@ -371,8 +373,8 @@ export function createMessage(
   try {
     run()
   } catch (err) {
-    // Synthetic sessions (e.g. Ouro `ouro-*` keys) have no conversations row.
-    // Match upsertAgentRun: FK miss is non-fatal so loop turns don't spam IPC.
+    // Synthetic sessions (executor `exec-*` keys) have no conversations row.
+    // Match upsertAgentRun: FK miss is non-fatal so executor turns don't spam IPC.
     const code = (err as { code?: string } | null)?.code
     const message = err instanceof Error ? err.message : String(err)
     if (code === 'SQLITE_CONSTRAINT_FOREIGNKEY' || message.includes('FOREIGN KEY')) {
@@ -620,6 +622,20 @@ interface AgentRunRow {
   cost_usd: number
   turn_count: number
   files_changed: number
+  input_tokens: number | null
+  output_tokens: number | null
+  cache_read_tokens: number | null
+  cache_create_tokens: number | null
+  usage_source: string | null
+  credits_used: number | null
+  credit_unit: string | null
+  tool_calls: number | null
+  tool_errors: number | null
+  busy_ms: number | null
+  waiting_ms: number | null
+  diff_files: number | null
+  lines_added: number | null
+  lines_removed: number | null
   started_at: string | null
   updated_at: string | null
 }
@@ -636,6 +652,20 @@ function rowToAgentRun(row: AgentRunRow): PersistedAgentRun {
     costUsd: row.cost_usd,
     turnCount: row.turn_count,
     filesChanged: row.files_changed,
+    inputTokens: row.input_tokens,
+    outputTokens: row.output_tokens,
+    cacheReadTokens: row.cache_read_tokens,
+    cacheCreateTokens: row.cache_create_tokens,
+    usageSource: row.usage_source as UsageSource | null,
+    creditsUsed: row.credits_used,
+    creditUnit: row.credit_unit,
+    toolCalls: row.tool_calls,
+    toolErrors: row.tool_errors,
+    busyMs: row.busy_ms,
+    waitingMs: row.waiting_ms,
+    diffFiles: row.diff_files,
+    linesAdded: row.lines_added,
+    linesRemoved: row.lines_removed,
     startedAt: row.started_at,
     updatedAt: row.updated_at
   }
@@ -655,10 +685,16 @@ export function upsertAgentRun(projectPath: string, input: UpsertAgentRunInput):
     db.prepare(
       `INSERT INTO agent_runs (
          conversation_id, model, agent_label, agent_icon, worktree_id, branch, status,
-         cost_usd, turn_count, files_changed, started_at, updated_at
+         cost_usd, turn_count, files_changed, input_tokens, output_tokens,
+         cache_read_tokens, cache_create_tokens, usage_source, credits_used, credit_unit,
+         tool_calls, tool_errors, busy_ms, waiting_ms, diff_files, lines_added,
+         lines_removed, started_at, updated_at
        ) VALUES (
          @conversationId, @model, @agentLabel, @agentIcon, @worktreeId, @branch, @status,
-         @costUsd, @turnCount, @filesChanged, @startedAt, @updatedAt
+         @costUsd, @turnCount, @filesChanged, @inputTokens, @outputTokens,
+         @cacheReadTokens, @cacheCreateTokens, @usageSource, @creditsUsed, @creditUnit,
+         @toolCalls, @toolErrors, @busyMs, @waitingMs, @diffFiles, @linesAdded,
+         @linesRemoved, @startedAt, @updatedAt
        )
        ON CONFLICT(conversation_id, model) DO UPDATE SET
          agent_label   = excluded.agent_label,
@@ -669,6 +705,20 @@ export function upsertAgentRun(projectPath: string, input: UpsertAgentRunInput):
          cost_usd      = excluded.cost_usd,
          turn_count    = excluded.turn_count,
          files_changed = excluded.files_changed,
+         input_tokens        = excluded.input_tokens,
+         output_tokens       = excluded.output_tokens,
+         cache_read_tokens   = excluded.cache_read_tokens,
+         cache_create_tokens = excluded.cache_create_tokens,
+         usage_source        = excluded.usage_source,
+         credits_used        = excluded.credits_used,
+         credit_unit         = excluded.credit_unit,
+         tool_calls          = excluded.tool_calls,
+         tool_errors         = excluded.tool_errors,
+         busy_ms             = excluded.busy_ms,
+         waiting_ms          = excluded.waiting_ms,
+         diff_files          = excluded.diff_files,
+         lines_added         = excluded.lines_added,
+         lines_removed       = excluded.lines_removed,
          started_at    = excluded.started_at,
          updated_at    = excluded.updated_at`
     ).run({
@@ -682,6 +732,20 @@ export function upsertAgentRun(projectPath: string, input: UpsertAgentRunInput):
       costUsd: input.costUsd,
       turnCount: input.turnCount,
       filesChanged: input.filesChanged,
+      inputTokens: input.inputTokens ?? null,
+      outputTokens: input.outputTokens ?? null,
+      cacheReadTokens: input.cacheReadTokens ?? null,
+      cacheCreateTokens: input.cacheCreateTokens ?? null,
+      usageSource: input.usageSource ?? null,
+      creditsUsed: input.creditsUsed ?? null,
+      creditUnit: input.creditUnit ?? null,
+      toolCalls: input.toolCalls ?? null,
+      toolErrors: input.toolErrors ?? null,
+      busyMs: input.busyMs ?? null,
+      waitingMs: input.waitingMs ?? null,
+      diffFiles: input.diffFiles ?? null,
+      linesAdded: input.linesAdded ?? null,
+      linesRemoved: input.linesRemoved ?? null,
       startedAt: input.startedAt ?? null,
       updatedAt: input.updatedAt ?? null
     })
@@ -748,7 +812,7 @@ function rowToSubagentRun(row: SubagentRunRow): PersistedSubagentRun | null {
  * Insert or update a subagent's retained `{ task, steps }` snapshot. Keyed by
  * (conversationId, taskId) — mirrors upsertAgentRun's FK posture: the renderer
  * fires this from live parser events that don't gate on the conversation row
- * existing (e.g. a synthetic Ouro `ouro-*` session has none), so a FK miss is
+ * existing (e.g. a synthetic executor `exec-*` session has none), so a FK miss is
  * swallowed rather than thrown.
  */
 export function upsertSubagentRun(projectPath: string, input: UpsertSubagentRunInput): void {
@@ -768,9 +832,38 @@ export function upsertSubagentRun(projectPath: string, input: UpsertSubagentRunI
     })
   } catch (err) {
     // A FK miss (conversation not yet persisted, or never will be — e.g. an
-    // Ouro loop turn) is non-fatal, matching upsertAgentRun.
+    // executor turn) is non-fatal, matching upsertAgentRun.
     if (!(err instanceof Error) || !err.message.includes('FOREIGN KEY')) throw err
   }
+}
+
+/**
+ * Every conversation's persisted subagent counts, keyed by conversation id.
+ * Corrupt rows are left out, as getSubagentRuns drops them; conversations with
+ * none are absent.
+ */
+export function countSubagentRuns(projectPath: string): Record<string, SubagentRunCounts> {
+  const db = getChatDatabase(projectPath)
+  const rows = db
+    .prepare(
+      `SELECT conversationId,
+              COUNT(*) AS total,
+              SUM(status = 'failed') AS failed,
+              SUM(status IN ('running', 'abandoned')) AS interrupted
+       FROM (
+         SELECT conversationId, json_extract(data, '$.task.status') AS status
+         FROM subagent_runs
+         WHERE json_valid(data)
+       )
+       GROUP BY conversationId`
+    )
+    .all() as ({ conversationId: string } & SubagentRunCounts)[]
+  return Object.fromEntries(
+    rows.map(({ conversationId, total, failed, interrupted }) => [
+      conversationId,
+      { total, failed, interrupted }
+    ])
+  )
 }
 
 /** All persisted subagent runs for one conversation. Corrupt rows are dropped. */

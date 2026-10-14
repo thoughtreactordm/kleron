@@ -329,7 +329,6 @@ export interface SettingsSchema {
   'panels.enabled.insights': boolean
   'panels.enabled.media': boolean
   'panels.enabled.wellbeing': boolean
-  'panels.enabled.ouro': boolean
   'panels.enabled.widget': boolean
 
   // Workspaces
@@ -399,10 +398,15 @@ export interface SettingsSchema {
    * and `file://` / localhost are refused regardless of what is listed here.
    */
   'artifacts.networkAllowlist': string[]
-  /** Executor the artifact "Refine with…" action opens on (a `LOOP_EXECUTOR_IDS` value) */
+  /** Executor the artifact "Refine with…" action opens on (a `EXECUTOR_IDS` value) */
   'artifacts.refineExecutor': string
   /** Model that executor refines with — a catalog agent id, or `<brand>:<model>` for a delegate */
   'artifacts.refineAgent': string
+  /**
+   * Codex Cloud environment id for `codex cloud exec --env` when Refine runs
+   * on the codex-cloud executor. Discover via interactive `codex cloud`.
+   */
+  'artifacts.codexCloudEnvId': string
 
   // Chat — Speech (TTS/STT)
   /** Master toggle — all chat speech features are disabled when false */
@@ -443,6 +447,8 @@ export interface SettingsSchema {
   'agents.planFlow.enabled': boolean
   /** Show a live list of the agent's in-flight background tasks on Agents-panel run cards */
   'agents.showBackgroundTasks': boolean
+  /** Agents wide table: which row values get their own column when there's room (toolbar-managed, not edited here) */
+  'agents.tableColumns': Record<string, boolean>
   /** Sampling temperature for the in-process HTTP-agentic chat loop (ollama/openrouter/kimi) */
   'agents.httpAgentic.temperature': number
   /** Expose the Delegator tools (kleron_delegate*) so orchestrators offload bounded subtasks to cheaper models */
@@ -471,7 +477,7 @@ export interface SettingsSchema {
   'agents.preview.control': boolean
   /** Let agents run arbitrary JS in the preview page (kleron_preview_evaluate). Triple-gated: needs preview.control on, this on, and a per-session grant. Default off (WS18-3) */
   'agents.preview.allowEvaluate': boolean
-  /** Let agents click/type in the preview (kleron_preview_click/type). Triple-gated: needs preview.control on, this on, and its own per-session input grant. Default off (WS18-4) */
+  /** Let agents click/type/press/hover/scroll in the preview (kleron_preview_click/type/press/hover/scroll). Triple-gated: needs preview.control on, this on, and its own per-session input grant. Default off (WS18-4) */
   'agents.preview.allowInput': boolean
 
   // Agents — Codex
@@ -683,32 +689,6 @@ export interface SettingsSchema {
     | 'bottom-right'
   /** User-defined dynamic timers (max 5) */
   'wellbeing.dynamicTimers': Record<string, DynamicTimerConfig>
-
-  // Ouro (loop builder) — global defaults / safety caps (LM-02)
-  /** Default max LoopBack iterations for new graphs (hard ceiling unless a node sets lower). */
-  'ouro.maxIterations': number
-  /** Global token budget across a run. `0` = unlimited. */
-  'ouro.tokenBudget': number
-  /** Global USD cost budget across a run. `0` = unlimited. */
-  'ouro.costBudgetUsd': number
-  /**
-   * Default guard-judge model id (brand-qualified, e.g. `ollama:qwen3:8b`).
-   * Empty = fall back to the Delegator default delegate.
-   */
-  'ouro.judgeModel': string
-  /** When a guard action is `notify`, surface a non-blocking toast/push. */
-  'ouro.notify.enabled': boolean
-  /** Where guard `notify` events land. */
-  'ouro.notify.channel': 'toast' | 'push' | 'both'
-  /** When a guard action is `alarm`, raise a blocking modal. */
-  'ouro.alarm.enabled': boolean
-  /** Play a sound with the alarm modal. */
-  'ouro.alarm.playSound': boolean
-  /**
-   * Default Codex Cloud environment id for `codex cloud exec --env`.
-   * Empty = require per-node `context.envId`. Discover via interactive `codex cloud`.
-   */
-  'ouro.codexCloudEnvId': string
 
   // Insights
   /** Which tab opens by default in the Insights panel */

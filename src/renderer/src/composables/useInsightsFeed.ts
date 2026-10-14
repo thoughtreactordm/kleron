@@ -13,7 +13,7 @@
 
 import { watch, onScopeDispose, type Ref } from 'vue'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
-import type { InsightEvent, InsightEventUpdate } from '@shared/preview/insights'
+import type { InsightBatchItem } from '@shared/preview/insights'
 
 export function useInsightsFeed(activeSessionId: Ref<string | null>): void {
   const store = useInsightsFeedStore()
@@ -22,12 +22,13 @@ export function useInsightsFeed(activeSessionId: Ref<string | null>): void {
   if (!api) return
 
   // -- Push-event subscriptions (always active while mounted) ----------------
-  const unsubEvent = api.onInsightEvent((event: InsightEvent) => {
-    store.ingest(event)
-  })
-
-  const unsubUpdate = api.onInsightEventUpdate((update: InsightEventUpdate) => {
-    store.update(update.id, update.patch)
+  // Main coalesces events and updates into one ordered batch; apply in order so
+  // each update lands after the event it patches.
+  const unsubBatch = api.onInsightBatch((items: InsightBatchItem[]) => {
+    for (const item of items) {
+      if (item.kind === 'event') store.ingest(item.event)
+      else store.update(item.update.id, item.update.patch)
+    }
   })
 
   // -- CDP domain enable/disable lifecycle -----------------------------------
@@ -69,8 +70,7 @@ export function useInsightsFeed(activeSessionId: Ref<string | null>): void {
 
   // -- Cleanup ---------------------------------------------------------------
   onScopeDispose(() => {
-    unsubEvent()
-    unsubUpdate()
+    unsubBatch()
     if (enabledSessionId) {
       api.insightsDisable(enabledSessionId).catch(() => {})
       enabledSessionId = null

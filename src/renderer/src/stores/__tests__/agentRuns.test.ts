@@ -1,10 +1,12 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useAgentRunsStore } from '../agentRuns'
 import { useChatStore } from '../chat'
 import { useWorktreesStore } from '../worktrees'
 import type { HandoffData, AgentCostData, StreamEvent } from '@shared/streamEvents'
 import type { WorktreeInfo } from '../../types/worktree'
+import type { AgentRun } from '@shared/agents/run'
 
 // ---------------------------------------------------------------------------
 // C1 regression guards: a first-class AgentRun must appear for every
@@ -124,6 +126,41 @@ describe('agentRuns store — run derivation', () => {
     expect(runs.byConversationId('multi')!.model).toBe('claude-sonnet-4-6')
   })
 
+  it('shows the icon of the agent that ran each run, not the conversation icon', () => {
+    const runs = useAgentRunsStore()
+    const chat = useChatStore()
+    const term = streamTerminal('switched')
+    // Created with Claude selected, then switched to Kiro before the first send.
+    chat.conversations = [
+      {
+        id: 'switched',
+        title: 'Switched',
+        pinned: false,
+        agentIcon: 'simple-icons:anthropic',
+        createdAt: 0,
+        updatedAt: 0,
+        messageCount: 0,
+        lastMessagePreview: null,
+        titleManuallySet: false
+      }
+    ]
+
+    chat.startAgentMessage(term, 'Kiro', 'i-lucide-ghost', 'claude-sonnet-4.5')
+    mock.emitParserEvent(streamEvent('agent:started', term, { agentLabel: 'Kiro' }))
+    expect(runs.byConversationId('switched')!.agentIcon).toBe('i-lucide-ghost')
+
+    // A later Claude run gets its own icon; the frozen Kiro run keeps the ghost.
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:anthropic', 'claude-opus-5-5')
+    mock.emitParserEvent(streamEvent('agent:started', term, { agentLabel: 'Claude' }))
+    const icons = Object.fromEntries(
+      runs.runs.filter((r) => r.conversationId === 'switched').map((r) => [r.model, r.agentIcon])
+    )
+    expect(icons).toEqual({
+      'claude-sonnet-4.5': 'i-lucide-ghost',
+      'claude-opus-5-5': 'simple-icons:anthropic'
+    })
+  })
+
   it('FAFO run reports (main) with no worktree id', () => {
     const runs = useAgentRunsStore()
     mock.emitParserEvent(
@@ -171,12 +208,12 @@ describe('agentRuns store — run derivation', () => {
     )
 
     expect(runs.byConversationId('live')!.status).toBe('running')
-    expect(runs.runningRuns.map((r) => r.conversationId)).toContain('live')
+    expect(runs.runningGroups.map((g) => g.conversationId)).toContain('live')
 
     // Completing the turn (error path) flips it to history.
     chat.completeAgentMessage(streamTerminal('live'), true, 'error')
     expect(runs.byConversationId('live')!.status).toBe('error')
-    expect(runs.historyRuns.map((r) => r.conversationId)).toContain('live')
+    expect(runs.historyGroups.map((g) => g.conversationId)).toContain('live')
   })
 })
 
@@ -275,11 +312,11 @@ describe('agentRuns store — structural sharing', () => {
   it('keeps the history array when only the live run changed', () => {
     const runs = useAgentRunsStore()
     seedRuns()
-    const history = runs.historyRuns
+    const history = runs.historyGroups
 
     mock.emitParserEvent(streamEvent('agent:reasoning', streamTerminal('live')))
 
-    expect(runs.historyRuns).toBe(history)
+    expect(runs.historyGroups).toBe(history)
   })
 
   it('gives the live run a new object carrying its new metrics', () => {
@@ -292,7 +329,7 @@ describe('agentRuns store — structural sharing', () => {
     const after = runs.byConversationId('live')!
     expect(after).not.toBe(before)
     expect(after.costUsd).toBe(0.3)
-    expect(runs.runningRuns).toContain(after)
+    expect(runs.conversationGroups.find((g) => g.conversationId === 'live')!.runs).toContain(after)
   })
 
   it('keeps the runs array when a recompute changes nothing', () => {
@@ -397,13 +434,13 @@ describe('agentRuns store — deletion', () => {
     mock.emitParserEvent(streamEvent('agent:started', done, { agentLabel: 'Claude' }))
     chat.completeAgentMessage(done, true, 'error')
 
-    expect(runs.runningRuns).toHaveLength(1)
-    expect(runs.historyRuns).toHaveLength(1)
+    expect(runs.runningGroups).toHaveLength(1)
+    expect(runs.historyGroups).toHaveLength(1)
 
     runs.clearHistory()
 
-    expect(runs.historyRuns).toHaveLength(0)
-    expect(runs.runningRuns.map((r) => r.conversationId)).toEqual(['live'])
+    expect(runs.historyGroups).toHaveLength(0)
+    expect(runs.runningGroups.map((g) => g.conversationId)).toEqual(['live'])
   })
 
   it('dropConversation prunes all of a conversation’s runs (ghost fix on delete)', () => {
@@ -423,5 +460,402 @@ describe('agentRuns store — deletion', () => {
     runs.dropConversation('gone')
 
     expect(runs.runs.filter((r) => r.conversationId === 'gone')).toHaveLength(0)
+  })
+})
+
+describe('agentRuns store — conversation groups', () => {
+  let mock: ApiMock
+
+  beforeEach(() => {
+    mock = setupHarness()
+    useAgentRunsStore().init()
+  })
+
+  /** One conversation that ran opus (with cost) then switched to sonnet. */
+  function seedModelSwitch(convId: string): void {
+    const chat = useChatStore()
+    const term = streamTerminal(convId)
+    // Cost rides on parser events with explicit times: ingestCost stamps the
+    // wall clock, which would out-date the harness's near-epoch timestamps.
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'claude-opus-4-8')
+    mock.emitParserEvent(streamEvent('turn:end', term, { costUsd: 0.4, timestamp: 10_000 }))
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'claude-sonnet-4-6')
+    mock.emitParserEvent(streamEvent('turn:end', term, { costUsd: 0.25, timestamp: 20_000 }))
+  }
+
+  function askUser(convId: string): void {
+    useChatStore().ingestPermissionRequest(streamTerminal(convId), {
+      requestId: `ask-${convId}`,
+      toolName: 'AskUserQuestion',
+      toolInput: {}
+    })
+  }
+
+  it('folds a model switch into one group with both models and the summed cost', () => {
+    const runs = useAgentRunsStore()
+    seedModelSwitch('multi')
+
+    expect(runs.runs.filter((r) => r.conversationId === 'multi')).toHaveLength(2)
+    expect(runs.conversationGroups).toHaveLength(1)
+    const group = runs.conversationGroups[0]
+    expect(group.runs).toHaveLength(2)
+    expect(group.models).toEqual(['claude-sonnet-4-6', 'claude-opus-4-8'])
+    expect(group.costUsd).toBeCloseTo(0.65)
+    expect(group.startedAt).toBe(group.runs.map((r) => r.startedAt!).sort()[0])
+    expect(group.updatedAt).toBe(group.runs[0].updatedAt)
+  })
+
+  it('sums token counts across a conversation’s runs per field', () => {
+    const runs = useAgentRunsStore()
+    const chat = useChatStore()
+    const term = streamTerminal('tok')
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'claude-opus-4-8')
+    mock.emitParserEvent(
+      streamEvent('agent:usage', term, {
+        inputTokens: 1_000,
+        outputTokens: 200,
+        cacheReadTokens: 5_000,
+        timestamp: 10_000
+      })
+    )
+    // Cumulative snapshots: the later one replaces, never adds to, the earlier.
+    mock.emitParserEvent(
+      streamEvent('agent:usage', term, {
+        inputTokens: 1_500,
+        outputTokens: 300,
+        cacheReadTokens: 8_000,
+        timestamp: 11_000
+      })
+    )
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'claude-sonnet-4-6')
+    mock.emitParserEvent(
+      streamEvent('agent:usage', term, { inputTokens: 500, outputTokens: 50, timestamp: 20_000 })
+    )
+
+    const group = runs.conversationGroups.find((g) => g.conversationId === 'tok')!
+    expect(group.inputTokens).toBe(2_000)
+    expect(group.outputTokens).toBe(350)
+    // Only the opus run reported cache reads; nobody reported cache writes.
+    expect(group.cacheReadTokens).toBe(8_000)
+    expect(group.cacheCreateTokens).toBeUndefined()
+  })
+
+  it('leaves tokens undefined for a run whose brand reports none', () => {
+    const runs = useAgentRunsStore()
+    seedModelSwitch('no-tokens')
+    const group = runs.conversationGroups.find((g) => g.conversationId === 'no-tokens')!
+    expect(group.runs.every((r) => r.inputTokens === undefined)).toBe(true)
+    expect(group.inputTokens).toBeUndefined()
+    expect(group.outputTokens).toBeUndefined()
+  })
+
+  it('takes the live run’s status over a newer frozen run', () => {
+    const runs = useAgentRunsStore()
+    seedModelSwitch('multi')
+    // The superseded opus run is 'done'; the current sonnet run is live.
+    expect(runs.conversationGroups[0].status).toBe('running')
+    expect(runs.runningGroups.map((g) => g.conversationId)).toEqual(['multi'])
+    expect(runs.historyGroups).toHaveLength(0)
+  })
+
+  it('falls back to the newest run’s status when nothing is live', () => {
+    const runs = useAgentRunsStore()
+    const chat = useChatStore()
+    seedModelSwitch('multi')
+    chat.completeAgentMessage(streamTerminal('multi'), true, 'error')
+
+    expect(runs.conversationGroups[0].status).toBe('error')
+    expect(runs.historyGroups.map((g) => g.conversationId)).toEqual(['multi'])
+    expect(runs.runningGroups).toHaveLength(0)
+  })
+
+  it('lists only displayable models, without duplicates', () => {
+    const runs = useAgentRunsStore()
+    const chat = useChatStore()
+    const term = streamTerminal('enum')
+    chat.startAgentMessage(term, 'Antigravity', undefined, 'MODEL_PLACEHOLDER_M318')
+    mock.emitParserEvent(streamEvent('agent:started', term))
+    chat.startAgentMessage(term, 'Antigravity', undefined, 'inherit')
+    mock.emitParserEvent(streamEvent('agent:started', term))
+    chat.startAgentMessage(term, 'Antigravity', undefined, 'gemini-3-pro')
+    mock.emitParserEvent(streamEvent('agent:started', term))
+
+    const group = runs.conversationGroups[0]
+    expect(group.runs).toHaveLength(3)
+    expect(group.models).toEqual(['gemini-3-pro'])
+  })
+
+  it('orders groups by newest activity and hides the (main) branch', () => {
+    const runs = useAgentRunsStore()
+    useWorktreesStore().add(worktree('older'))
+    mock.emitParserEvent(
+      streamEvent('agent:started', streamTerminal('older'), { timestamp: 5_000 })
+    )
+    mock.emitParserEvent(
+      streamEvent('agent:started', streamTerminal('newer'), { timestamp: 9_000 })
+    )
+
+    expect(runs.conversationGroups.map((g) => g.conversationId)).toEqual(['newer', 'older'])
+    const [newer, older] = runs.conversationGroups
+    expect(newer.branch).toBeUndefined()
+    expect(newer.worktreeId).toBeUndefined()
+    expect(older.branch).toBe('wt/older')
+    expect(older.worktreeId).toBe('wt-older')
+  })
+
+  it('shows a conversation that needs input only under needsInputGroups', () => {
+    const runs = useAgentRunsStore()
+    const chat = useChatStore()
+    const term = streamTerminal('ask')
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'claude-opus-4-8')
+    mock.emitParserEvent(streamEvent('agent:started', term))
+    askUser('ask')
+
+    expect(runs.needsInputGroups.map((g) => g.conversationId)).toEqual(['ask'])
+    expect(runs.runningGroups).toHaveLength(0)
+    expect(runs.idleGroups).toHaveLength(0)
+    expect(runs.historyGroups).toHaveLength(0)
+  })
+
+  it('keeps an untouched group’s object when another conversation streams', () => {
+    const runs = useAgentRunsStore()
+    mock.emitParserEvent(
+      streamEvent('agent:started', streamTerminal('quiet'), { timestamp: 1_000 })
+    )
+    mock.emitParserEvent(streamEvent('agent:started', streamTerminal('busy'), { timestamp: 2_000 }))
+    const quiet = runs.conversationGroups.find((g) => g.conversationId === 'quiet')
+    const busy = runs.conversationGroups.find((g) => g.conversationId === 'busy')
+
+    mock.emitParserCost(cost(streamTerminal('busy'), 1))
+
+    expect(runs.conversationGroups.find((g) => g.conversationId === 'quiet')).toBe(quiet)
+    expect(runs.conversationGroups.find((g) => g.conversationId === 'busy')).not.toBe(busy)
+  })
+
+  it('deleteConversationRuns removes every run for the conversation', () => {
+    const runs = useAgentRunsStore()
+    seedModelSwitch('multi')
+
+    runs.deleteConversationRuns('multi')
+
+    expect(runs.conversationGroups).toHaveLength(0)
+    expect(mock.api.chatDeleteAgentRun).toHaveBeenCalledWith('multi', 'claude-opus-4-8')
+    expect(mock.api.chatDeleteAgentRun).toHaveBeenCalledWith('multi', 'claude-sonnet-4-6')
+  })
+
+  it('clearHistory removes whole finished conversations and spares live ones', () => {
+    const runs = useAgentRunsStore()
+    const chat = useChatStore()
+    seedModelSwitch('finished')
+    chat.completeAgentMessage(streamTerminal('finished'), true, 'error')
+    seedModelSwitch('live')
+
+    runs.clearHistory()
+
+    expect(runs.conversationGroups.map((g) => g.conversationId)).toEqual(['live'])
+    expect(runs.conversationGroups[0].runs).toHaveLength(2)
+  })
+
+  it('reports a failed run delete through notifyError', async () => {
+    const toast = vi.fn()
+    vi.stubGlobal('useToast', () => ({ add: toast }))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const runs = useAgentRunsStore()
+    mock.emitParserEvent(streamEvent('agent:started', streamTerminal('conv-f')))
+    ;(mock.api.chatDeleteAgentRun as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error('disk full')
+    )
+
+    runs.deleteRun('conv-f', '')
+    await vi.waitFor(() => expect(toast).toHaveBeenCalled())
+
+    expect(toast.mock.calls[0][0]).toMatchObject({
+      title: "Couldn't delete the agent run record",
+      description: expect.stringContaining('may come back when the project reloads')
+    })
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('agentRuns store — tool and time activity (WS9-27)', () => {
+  let mock: ApiMock
+  const term = streamTerminal('act')
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    // Waits are stamped with the wall clock; keep it on the events' clock.
+    vi.setSystemTime(0)
+    mock = setupHarness()
+    useAgentRunsStore().init()
+    useChatStore().startAgentMessage(term, 'Claude', 'simple-icons:claude', 'claude-opus-4-8')
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function emit(
+    type: StreamEvent['type'],
+    timestamp: number,
+    extra: Partial<StreamEvent> = {}
+  ): void {
+    mock.emitParserEvent(streamEvent(type, term, { timestamp, ...extra }))
+  }
+
+  function run(): AgentRun {
+    return useAgentRunsStore().byConversationId('act')!
+  }
+
+  it('counts each call once per call id, and an error once per call id', () => {
+    emit('agent:tool-use', 1_000, { callId: 'a', toolName: 'Read' })
+    emit('agent:tool-result', 1_100, { callId: 'a' })
+    emit('agent:shell-cmd', 1_200, { callId: 'b', toolName: 'Bash' })
+    emit('agent:tool-result', 1_300, { callId: 'b', isError: true })
+    emit('agent:tool-result', 1_301, { callId: 'b', isError: true })
+    emit('agent:file-edit', 1_400, { callId: 'c', toolName: 'Edit' })
+    // A result with no announcement still counts as a call.
+    emit('agent:tool-result', 1_500, { callId: 'd', isError: true })
+
+    expect(run().toolCalls).toBe(4)
+    expect(run().toolErrors).toBe(2)
+  })
+
+  it('counts only results for events without a call id (Codex)', () => {
+    emit('agent:tool-use', 1_000, { toolName: 'web_fetch' })
+    emit('agent:tool-use', 1_100, { toolName: 'web_fetch' })
+    emit('agent:tool-result', 1_200, { isError: false })
+    emit('agent:tool-result', 1_300, { isError: true })
+
+    expect(run().toolCalls).toBe(2)
+    expect(run().toolErrors).toBe(1)
+  })
+
+  it('sums busy time per turn, leaving idle gaps out', () => {
+    emit('turn:start', 1_000)
+    emit('turn:end', 4_000)
+    emit('turn:start', 10_000)
+    expect(run().busySince).toBe(new Date(10_000).toISOString())
+    emit('turn:end', 12_000)
+
+    expect(run().busyMs).toBe(5_000)
+    expect(run().busySince).toBeUndefined()
+  })
+
+  it('times a wait on input and pauses the busy clock while it is open', async () => {
+    const chat = useChatStore()
+    emit('turn:start', 1_000)
+    vi.setSystemTime(3_000)
+    chat.ingestPermissionRequest(term, {
+      requestId: 'q',
+      toolName: 'AskUserQuestion',
+      toolInput: {}
+    })
+    await nextTick()
+    expect(run().waitingSince).toBe(new Date(3_000).toISOString())
+    expect(run().busySince).toBeUndefined()
+
+    vi.setSystemTime(8_000)
+    chat.clearPermissions('act')
+    await nextTick()
+    emit('turn:end', 9_000)
+
+    const r = run()
+    expect(r.waitingMs).toBe(5_000)
+    expect(r.busyMs).toBe(3_000)
+    const wall = Date.parse(r.updatedAt!) - Date.parse(r.startedAt!)
+    expect(r.busyMs! + r.waitingMs!).toBeLessThanOrEqual(wall)
+  })
+
+  it('shows no waiting time for a Codex run that never waited', () => {
+    emit('agent:usage', 1_000, { usageSource: 'codex', inputTokens: 10 })
+    expect(run().waitingMs).toBeUndefined()
+    expect(run().busyMs).toBe(0)
+  })
+
+  it('sums activity across a conversation’s runs', () => {
+    emit('agent:tool-use', 1_000, { callId: 'a' })
+    emit('turn:start', 1_000)
+    emit('turn:end', 2_000)
+    useChatStore().startAgentMessage(term, 'Claude', 'simple-icons:claude', 'claude-sonnet-4-6')
+    emit('agent:tool-use', 3_000, { callId: 'b' })
+    emit('turn:start', 3_000)
+    emit('turn:end', 6_000)
+
+    const group = useAgentRunsStore().conversationGroups[0]
+    expect(group.toolCalls).toBe(2)
+    expect(group.busyMs).toBe(4_000)
+  })
+})
+
+describe('agentRuns store — worktree churn (WS9-28)', () => {
+  let mock: ApiMock
+  const term = streamTerminal('churn')
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    mock = setupHarness()
+    useAgentRunsStore().init()
+    useChatStore().startAgentMessage(term, 'Claude', 'simple-icons:claude', 'claude-opus-4-8')
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const churnMock = (): ReturnType<typeof vi.fn> =>
+    mock.api.worktreeChurn as ReturnType<typeof vi.fn>
+
+  it('reads churn once per burst of turn ends, debounced, never on other events', async () => {
+    useWorktreesStore().add(worktree('churn'))
+    await nextTick()
+    await vi.runAllTimersAsync()
+    churnMock().mockClear()
+    churnMock().mockResolvedValue({ files: 9, additions: 412, deletions: 38 })
+
+    mock.emitParserEvent(streamEvent('agent:tool-use', term, { callId: 'a' }))
+    await vi.runAllTimersAsync()
+    expect(churnMock()).not.toHaveBeenCalled()
+
+    mock.emitParserEvent(streamEvent('turn:end', term))
+    mock.emitParserEvent(streamEvent('turn:waiting', term))
+    await vi.runAllTimersAsync()
+    expect(churnMock()).toHaveBeenCalledTimes(1)
+    expect(churnMock().mock.calls[0][0]).toBe('wt-churn')
+
+    const run = useAgentRunsStore().byConversationId('churn')!
+    expect([run.diffFiles, run.linesAdded, run.linesRemoved]).toEqual([9, 412, 38])
+  })
+
+  it('re-reads on worktree status change and keeps the last numbers once it is gone', async () => {
+    const worktrees = useWorktreesStore()
+    worktrees.add(worktree('churn'))
+    mock.emitParserEvent(streamEvent('turn:start', term))
+    churnMock().mockResolvedValue({ files: 2, additions: 10, deletions: 1 })
+    await nextTick()
+    await vi.runAllTimersAsync()
+
+    churnMock().mockClear()
+    churnMock().mockResolvedValue({ files: 3, additions: 20, deletions: 4 })
+    worktrees.updateStatus('wt-churn', 'discarding')
+    await nextTick()
+    await vi.runAllTimersAsync()
+    expect(churnMock()).toHaveBeenCalledTimes(1)
+
+    // Gone: a transient failure keeps the last-known numbers.
+    churnMock().mockRejectedValue(new Error('Worktree wt-churn no longer exists.'))
+    worktrees.remove('wt-churn')
+    mock.emitParserEvent(streamEvent('turn:end', term))
+    await vi.runAllTimersAsync()
+
+    const run = useAgentRunsStore().byConversationId('churn')!
+    expect([run.diffFiles, run.linesAdded, run.linesRemoved]).toEqual([3, 20, 4])
+    expect(run.branch).toBe('wt/churn')
+  })
+
+  it('never reads churn for a main-checkout run', async () => {
+    mock.emitParserEvent(streamEvent('turn:end', term))
+    await vi.runAllTimersAsync()
+    expect(churnMock()).not.toHaveBeenCalled()
+    expect(useAgentRunsStore().byConversationId('churn')!.linesAdded).toBeUndefined()
   })
 })

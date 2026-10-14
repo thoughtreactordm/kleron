@@ -1,7 +1,7 @@
 ---
 title: 'Spec: Agent-driven preview — tool surface + permission model'
 created: '2026-09-03T20:20:00.000Z'
-updated: '2026-09-03T20:20:00.000Z'
+updated: '2026-10-12T16:00:00.000Z'
 status: draft
 milestone: post-1.0 (polish / detail)
 owner: Michael
@@ -57,18 +57,24 @@ Eleven new tools, organized into three permission tiers (§4). Existing `kleron_
 | `kleron_preview_snapshot` | `{ selector?: string }` | pruned accessibility tree / role-name outline (text) | `Accessibility.getFullAXTree` (new) or `getPartialAXTree` for a subtree |
 | `kleron_preview_console` | `{ since?: number, level?: 'error'\|'warn'\|'log'\|'info' }` | buffered console lines (§7) | `Runtime.consoleAPICalled` + `Runtime.exceptionThrown` subscription |
 | `kleron_preview_network` | `{ failedOnly?: boolean }` | request list, failures by default (§7) | `Network.responseReceived` / `Network.loadingFailed` |
+| `kleron_preview_wait_for` *(WS18-13)* | `{ selector?, text?, gone?, networkIdle?, timeoutMs? }` | `met` + `waitedMs`, or an error naming what was still missing | polled page check over `Runtime.evaluate` (internal, not the evaluate tool) + readback's in-flight count |
+| `kleron_preview_viewport` *(WS18-13)* | `{ width?, height?, deviceScaleFactor?, mobile?, reset? }` | the override and the layout viewport the page now reports | `Emulation.setDeviceMetricsOverride` / `clearDeviceMetricsOverride` |
 
-`navigate`/`reload` mutate what is on screen but **cannot leave the dev-server origin** (§5) and submit no user data, so they sit in the observe tier. `snapshot` is the **text-legible alternative to `screenshot`** — the primary way a vision-less local model perceives the page.
+`navigate`/`reload` mutate what is on screen but **cannot leave the dev-server origin** (§5) and submit no user data, so they sit in the observe tier. `wait_for` only reads. `viewport` changes how the page lays out but submits nothing and reaches no API, so it is observe too (WS18-13 call). The override is kept on the session record and re-applied on a debugger re-attach. A fresh view (start, restart, wake) drops it, and so does the user revoking agent control. `snapshot` is the **text-legible alternative to `screenshot`** — the primary way a vision-less local model perceives the page.
 
 ### 3.2 Input tier — interact (default OFF)
 
 | Tool | Input | Returns |
 |---|---|---|
 | `kleron_preview_click` | `{ selector: string }` | settle status, or a distinct error for match-none / match-many / off-screen |
-| `kleron_preview_type` | `{ selector: string, text: string, submit?: boolean }` | settle status |
-| `kleron_preview_scroll` | `{ selector?: string, to?: 'top'\|'bottom' }` | settle status |
+| `kleron_preview_type` | `{ selector: string, text: string, clear?: boolean, submit?: boolean, perKey?: boolean }` | settle status |
+| `kleron_preview_press` *(WS18-13)* | `{ key: string, modifiers?: ('Alt'\|'Control'\|'Meta'\|'Shift')[] }` (`key` may be a chord, `"Shift+Tab"`) | settle status + the element focused afterwards |
+| `kleron_preview_hover` *(WS18-13)* | `{ selector: string }` | settle status |
+| `kleron_preview_scroll` *(WS18-13)* | `{ selector?: string, dy: number }` | settle status + page `scrollY` / `pageMovedBy` |
 
 Real CDP `Input` events, **not** `element.click()` via `evaluate` — synthetic DOM events skip pointer/focus behavior and produce false passes on exactly the interactions worth testing. Selector → center point via `DOM.getBoxModel` (already used by `screenshot()`); scroll-into-view before dispatch; `submit` sends Enter. Every input tool ends with the shared post-action settle (§3.4).
+
+**As built (WS18-13).** `type` inserts plain text with `Input.insertText` (one round-trip, still fires `input`); newlines and tabs are real Enter/Tab presses, and `perKey:true` restores per-character key events for pages that listen on keydown/keyup. `clear` selects the focused field's contents and deletes them with a real Backspace. `press` resolves key names through the electron-free table in `previewKeys.ts`, which supplies the virtual key codes that make Tab move focus and Enter submit. `scroll` dispatches a real `mouseWheel` at the selector's centre or the viewport's centre, replacing the `to: top|bottom` shape. It was cut in WS18-4 and came back because lazy lists load on real wheel input.
 
 ### 3.3 Power tier — evaluate (default OFF, opt-in)
 
@@ -82,21 +88,23 @@ Arbitrary JS in the page context. Genuinely useful (assert computed state, read 
 
 ### 3.4 Shared: wait-for-ready / post-action settle
 
-One mechanism, shared by `navigate`, `reload`, and all input tools (do not build two): after the action, wait on `Page.loadEventFired` + a short network-idle / DOM-mutation-quiet heuristic, with a **bounded timeout** that returns a truthful `ready: false` rather than blocking forever. This is what makes the self-review loop (WS18-5) work — a screenshot taken before HMR/SPA render "verifies" the wrong frame. There is **no** separate `kleron_preview_wait_stable` tool; folding the wait into the actions is one fewer thing for the model to get wrong.
+One mechanism, shared by `navigate`, `reload`, and all input tools (do not build two): after the action, wait on `Page.loadEventFired` + a short network-idle / DOM-mutation-quiet heuristic, with a **bounded timeout** that returns a truthful `ready: false` rather than blocking forever. This is what makes the self-review loop (WS18-5) work — a screenshot taken before HMR/SPA render "verifies" the wrong frame. Folding the wait into the actions is one fewer thing for the model to get wrong, and it stays the default.
+
+**As built (WS18-13).** The settle is `settleOn` in `previewSettle.ts`. It returns on whichever comes first: the page loaded, or the DOM went quiet and painted with no request in flight. The quiet-and-painted check is an in-page MutationObserver plus two rAFs, run over `Runtime.evaluate` as internal plumbing. The in-flight count comes from readback's buffer, ignoring EventSource/WebSocket and anything older than 10 s. A cross-document navigation discards the probe of the old page and re-probes at dom-ready, so a click that navigates is never reported settled on the page it left. Results carry `settledBy: load | quiet | error | timeout`. Caps: 1.5 s for actions that may navigate, 500 ms otherwise, and 600 ms for screenshots, which use a 250 ms quiet window because HMR can land a beat after the edit. `Page.lifecycleEvent` was not used: it is per-document, and an SPA route change never fires it. The deferred `wait_stable` shipped as **`kleron_preview_wait_for`**, for conditions the generic settle can't know about: a lazily rendered element, a spinner going away, the network going idle.
 
 ### 3.5 The self-review loop (WS18-5)
 
 The payoff the whole surface exists for: the agent changes the app, then **checks its own work** without the user prompting each step. The loop, per brand:
 
 1. **Edit** — the agent changes a component (its own file tools, outside this surface).
-2. **Settle** — HMR/SPA re-render takes a beat; the wait is folded into the next observe call (§3.4) and into `screenshot` itself, so the agent never races the frame. No `wait_stable` tool to forget.
+2. **Settle** — HMR/SPA re-render takes a beat; the wait is folded into the next observe call (§3.4) and into `screenshot` itself, so the agent never races the frame. No wait tool to forget: `wait_for` (WS18-13) is for an explicit condition, not routine settling.
 3. **Look** — vision-capable brands `screenshot`; vision-less/local brands `snapshot` + `console` (the curated look loop, §9). `current` confirms where the preview is first.
 4. **Judge** — compare what rendered against intent; read `console`/`network` for the errors a screenshot can't show.
 5. **Iterate or stop** — wrong → back to step 1; right → report. **Can't tell** (no session, dev server down, HMR stalled) → say so: the observe tools fail loud or return `running:false` with a note (§7) rather than letting a confident wrong "looks good" through.
 
 **Discoverability is the whole problem** — tools that exist but are never invoked deliver nothing. Two levers, no third path (§10): a live preview injects a **nudge** on the tool results the agent already reads, and Claude — which ignores tool descriptions — additionally carries a **standing system-prompt steer** naming the loop. Both are gated on `agents.preview.control`: off → the tools are unadvertised and both nudge and steer go silent, so there is no half-state that steers toward tools that aren't there.
 
-Which brands run the loop unprompted and which need the steer turned up is a WS18-5 deliverable and what tunes the steer (§10). Wiring the loop as a first-class Ouro guard is a noted follow-up (§13.3).
+Which brands run the loop unprompted and which need the steer turned up is a WS18-5 deliverable and what tunes the steer (§10). Wiring the loop as a first-class Ouro guard was a noted follow-up, dropped when Ouro was removed (§13.3).
 
 ---
 
@@ -204,7 +212,8 @@ kleron_preview_console
 - These four are the look loop a small model can actually *use*: go somewhere, know where it is, read the page as a role/name tree, read the errors — all **text**.
 - **`kleron_preview_screenshot` is deliberately excluded** from the curated set: the http-agentic path targets local models that usually **lack vision**, so an image is a dead end for them; `snapshot` is their perception path. (Vision-capable MCP brands still get screenshot via the full registry.)
 - `network` excluded to keep the set minimal (failures usually also surface in `console`); revisit if experience shows it earns its slot.
-- **`click`/`type`/`scroll`/`evaluate` are never curated** — input mutates the user's app and evaluate is arbitrary code; both are high-risk surfaces we do not hand to the smallest, least steerable models by default.
+- **`click`/`type`/`press`/`hover`/`scroll`/`evaluate` are never curated** — input mutates the user's app and evaluate is arbitrary code; both are high-risk surfaces we do not hand to the smallest, least steerable models by default.
+- **`wait_for` and `viewport` are not curated (WS18-13).** Both are observe tier and safe, but they serve the screenshot loop: a viewport change is only legible in an image, and the snapshot loop already settles through `navigate`. Keeping the curated set minimal outweighs them. Revisit `wait_for` if a text-only model is seen sleeping or re-polling `snapshot`.
 
 This is a starting policy, tunable once WS18-5's per-brand experiment reports which models use what.
 
@@ -240,6 +249,7 @@ An agent clicking the user's app while the user watches, with no indication of w
 | **WS18-2** navigation | `navigate`, `current`, `reload`; new `manager.navigate()`; origin guard; wait-for-ready; the `gatePreview` grant helper + observe grant; `agents.preview.control` | observe | navigate, current |
 | **WS18-3** readback | `screenshot` (WS14 transport), `snapshot`, `console`, `network`; ring buffer + redaction; `evaluate` behind `agents.preview.allowEvaluate` + evaluate grant | observe (+ evaluate) | snapshot, console |
 | **WS18-4** input | `click`, `type`, `scroll`; new `Input.*` wrappers; input grant + `agents.preview.allowInput`; per-action highlight; shared settle | input | none |
+| **WS18-13** interaction gaps | smart settle (`settleOn`: load, or DOM quiet + paint + no in-flight requests); `wait_for`, `viewport`; `press`, `hover`, `scroll`; `type` via `insertText` + `clear`/`perKey` | observe (wait_for, viewport) · input (press, hover, scroll) | none |
 | **WS18-5** self-review loop | the preview nudge (`previewNudge` in `nudgeBlocks`) + standing Claude steer (`PREVIEW_GUIDANCE`); settle folded into `screenshot`; console/network `running:false` honesty note; Ouro guard integration (if cheap); the per-brand "who uses it unprompted" experiment | — | — |
 
 Sibling cards are reshaped to reference this spec's tier names, grant helper (`gatePreview`), setting keys, and curated decisions rather than restating them.
@@ -249,5 +259,5 @@ Sibling cards are reshaped to reference this spec's tier names, grant helper (`g
 ## 13. Open questions (deferred, not blocking)
 
 1. **Companion origins.** A dev setup with an API on a second localhost port would fail the single-origin navigate guard. Deferred: add an opt-in `agents.preview.companionOrigins` list reusing `normalizeAllowlistEntry` only if a real project needs it.
-2. **`insertText` vs per-key dispatch** for `type` — default to faithful per-key; add `insertText` fast-path only if latency bites (WS18-4 detail).
-3. **Ouro guard** — wiring a "screenshot → judge → continue/escalate" preview step as a first-class Ouro guard is noted as a WS18-5 follow-up, landed only if it falls out cheaply ([[ws13-ouro-loop-editor]]).
+2. ~~**`insertText` vs per-key dispatch** for `type`~~ — resolved in WS18-13: `insertText` by default (200 characters in one round-trip), with per-key available as `perKey:true`.
+3. **Ouro guard** — wiring a "screenshot → judge → continue/escalate" preview step as a first-class Ouro guard was noted as a WS18-5 follow-up ([[ws13-ouro-loop-editor]]). Dropped: Ouro was removed on 2026-10-12.

@@ -18,7 +18,7 @@ export function onBroadcast(listener: BroadcastListener): () => void {
 /**
  * Send an IPC message to all open windows (main + popouts).
  * Silently skips destroyed windows. Also fans out to {@link onBroadcast} listeners
- * so main-process consumers (Ouro executors) can observe the same events.
+ * so main-process consumers (the executors) can observe the same events.
  */
 export function broadcast(channel: string, ...args: unknown[]): void {
   for (const listener of listeners) {

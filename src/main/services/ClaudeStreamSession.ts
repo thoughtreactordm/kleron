@@ -14,6 +14,7 @@ import { currentExperienceModeSteer } from '../kleron-tools/modeSteer'
 import { getAdapter } from '../../shared/adapters'
 import type { DelegatorAssertiveness } from '../../shared/settings/types'
 import { delegatorGuidance } from './delegate/delegatorGuidance'
+import { describePreviewTarget, getPreviewTargetRoot } from '../preview/previewTarget'
 import { routingProfileSummaries, type RoutingProfileSummary } from '../../shared/delegate/route'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { PermissionDecision } from '@shared/permissions'
@@ -156,7 +157,8 @@ const PREVIEW_GUIDANCE =
   'tools (kleron_preview_start, kleron_preview_screenshot, kleron_preview_snapshot, ' +
   'kleron_preview_console, kleron_preview_navigate). When you make a user-visible UI change, do ' +
   'not just assert it works — verify it: make sure a preview is running (kleron_preview_start ' +
-  'returns its URL), give HMR a moment, then screenshot it (kleron_preview_screenshot) to see what ' +
+  'shows the Preview panel, waits for the dev server and returns its URL; calling it again is ' +
+  'safe), give HMR a moment, then screenshot it (kleron_preview_screenshot) to see what ' +
   'actually rendered and read kleron_preview_console for errors, and iterate until it looks right. ' +
   'If you cannot verify — no dev server, the preview will not start, or the page is broken — say so ' +
   'plainly rather than claiming success.'
@@ -260,8 +262,13 @@ export class ClaudeStreamSessionService {
         if (level === 'force') args.push('--disallowedTools', 'Task')
       }
       // Preview self-review loop (WS18-5): standing instruction to verify
-      // user-visible changes, only when agents may actually drive the preview.
-      if (this.previewControlEnabled()) steers.push(PREVIEW_GUIDANCE)
+      // user-visible changes, only when agents may actually drive the preview
+      // AND the target folder is a web app or has a saved config (WS18-6 D3).
+      // Computed at spawn, so a later repo switch can make it stale; the start
+      // tool's refusal is the backstop.
+      if (this.previewControlEnabled() && this.previewTargetTrusted()) {
+        steers.push(PREVIEW_GUIDANCE)
+      }
       if (steers.length) args.push('--append-system-prompt', steers.join('\n\n'))
     }
 
@@ -711,6 +718,16 @@ export class ClaudeStreamSessionService {
       return settingsService.get('agents.preview.control') as boolean
     } catch {
       return true
+    }
+  }
+
+  /** Whether the preview target folder is one an agent may start (see previewTarget). */
+  private previewTargetTrusted(): boolean {
+    try {
+      const root = getPreviewTargetRoot()
+      return root ? describePreviewTarget(root).trusted : false
+    } catch {
+      return false
     }
   }
 

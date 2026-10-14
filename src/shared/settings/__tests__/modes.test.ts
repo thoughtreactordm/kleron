@@ -31,7 +31,7 @@ describe('resolveModeDefaults', () => {
     expect(lite['chat.allowMultipleChats']).toBe(false)
     expect(lite['chat.allowFafo']).toBe(false)
     expect(lite['workspaces.enabled']).toBe(false)
-    expect(lite['panels.enabled.ouro']).toBe(false)
+    expect(lite['panels.enabled.widget']).toBe(false)
     expect(lite['agents.preview.control']).toBe(false)
   })
 
@@ -46,7 +46,6 @@ describe('resolveModeDefaults', () => {
 
   it('turns off only Advanced-tier features in Nimble', () => {
     const nimble = resolveModeDefaults('nimble')
-    expect(nimble['panels.enabled.ouro']).toBe(false)
     expect(nimble['panels.enabled.widget']).toBe(false)
     expect(nimble['workspaces.enabled']).toBe(false)
     expect(nimble['agents.preview.control']).toBe(false)
@@ -170,7 +169,7 @@ describe('modeSwitchChanges', () => {
     )
     const keys = changes.map((c) => c.key)
     expect(keys).toContain('panels.enabled.editor')
-    expect(keys).toContain('panels.enabled.ouro')
+    expect(keys).toContain('panels.enabled.widget')
     expect(keys).not.toContain('panels.enabled.git')
     expect(changes.find((c) => c.key === 'panels.enabled.editor')).toEqual({
       key: 'panels.enabled.editor',

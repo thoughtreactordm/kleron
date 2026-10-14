@@ -13,7 +13,7 @@ updated: '2026-09-04T14:13:21.006Z'
 
 Kleron assumes exactly one open folder, and that assumption is load-bearing: `currentProject: ref<Project | null>` in `src/renderer/src/stores/app.ts:8`, a module-level `currentProjectPath` in `src/main/services/projectState.ts:11`, five singleton watchers each started with one path, and 28 of 29 git IPC channels calling an ambient `getGit()` with no path argument. A code editor cannot go to market in 2026 without workspaces, so this is the last foundational thing standing between Kleron and 1.0 RC.
 
-The bet that makes this tractable: **the PM layer does not go multi-root.** One folder in the workspace is the *PM root* and owns `.kleron/` (board, wiki, workstreams, loops, artifacts) and `chat.db`. Kanban, Wiki, Ouro and Chat then need no changes at all, `.kleron/` stays git-tracked inside a real repo per [[kleron-pm-files-tracked]], and the four singleton PM watchers keep working untouched. Only the Explorer, the Git panel and the file watcher genuinely become plural.
+The bet that makes this tractable: **the PM layer does not go multi-root.** One folder in the workspace is the *PM root* and owns `.kleron/` (board, wiki, workstreams, artifacts) and `chat.db`. Kanban, Wiki and Chat then need no changes at all, `.kleron/` stays git-tracked inside a real repo per [[kleron-pm-files-tracked]], and the four singleton PM watchers keep working untouched. Only the Explorer, the Git panel and the file watcher genuinely become plural.
 
 The second bet: **git stays pinned to one active repo.** We considered a VS Code-style stacked multi-repo Source Control view and rejected it — it forces the git store into a `Map` keyed by repo and a repo path threaded through all 29 IPC channels, for a view you'd rarely use. Instead `getGit()` re-points to whichever repo the Picker has active, and a separate lightweight per-root status feed exists solely to decorate the Explorer. The expensive refactor buys almost nothing; the cheap one buys everything visible.
 
@@ -21,7 +21,7 @@ The second bet: **git stays pinned to one active repo.** We considered a VS Code
 
 | Dimension | Decision | Rationale |
 |---|---|---|
-| PM layer ownership | **Primary root owns `.kleron/` + `chat.db`** | Keeps the PM layer git-tracked inside a repo; Kanban/Wiki/Ouro/Chat and their four watchers need zero changes |
+| PM layer ownership | **Primary root owns `.kleron/` + `chat.db`** | Keeps the PM layer git-tracked inside a repo; Kanban/Wiki/Chat and their watchers need zero changes |
 | Workspace definition | **Untitled in app state → `Save Workspace As…` writes `.kleron-workspace.json`** | VS Code's model. Adding a second folder never blocks on a file dialog; saved workspaces are portable and committable |
 | Git panel scope | **One active repo, pinned to the Picker** | Store stays largely singular and simply re-points; avoids threading a repo path through 29 channels |
 | Git panel switcher | **Mini-picker switches branch + worktree only** | Repo switching stays the Picker's job — one control per concern, no duplicated repo list |

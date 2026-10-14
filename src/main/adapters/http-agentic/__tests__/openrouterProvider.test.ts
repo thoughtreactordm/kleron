@@ -87,6 +87,33 @@ describe('parseOpenRouterModels', () => {
     expect(free.pricing).toEqual({ promptPerM: 0, completionPerM: 0 })
   })
 
+  it('keeps cache rates only when the catalog lists them', () => {
+    const [cached, plain] = parseOpenRouterModels({
+      data: [
+        {
+          id: 'a/cached',
+          pricing: {
+            prompt: '0.000003',
+            completion: '0.000015',
+            input_cache_read: '0.0000003',
+            input_cache_write: '0.00000375'
+          }
+        },
+        {
+          id: 'b/plain',
+          pricing: { prompt: '0.000001', completion: '0.000002', input_cache_read: '-1' }
+        }
+      ]
+    })
+    expect(cached.pricing).toEqual({
+      promptPerM: 3,
+      completionPerM: 15,
+      cacheReadPerM: 0.3,
+      cacheWritePerM: 3.75
+    })
+    expect(plain.pricing).toEqual({ promptPerM: 1, completionPerM: 2 })
+  })
+
   it('returns [] for a malformed payload', () => {
     expect(parseOpenRouterModels(null)).toEqual([])
     expect(parseOpenRouterModels({ data: 'nope' })).toEqual([])

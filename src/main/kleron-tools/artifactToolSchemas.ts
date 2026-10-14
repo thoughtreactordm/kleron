@@ -2,7 +2,7 @@
 // Zod schemas for the artifact tools (WS14-2 create, WS14-9 screenshot).
 // =============================================================================
 // Kept out of `artifacts.ts` so it stays importable without the Electron
-// runtime — the same split `ouroToolSchemas.ts` uses. Mirrors
+// runtime. Mirrors
 // `ArtifactIngestInput` in `src/shared/artifacts.ts`, and is the schema the
 // `create_artifact` marker verb's payload mirrors in turn: MCP tool schema,
 // http-agentic catalog and marker grammar all read from this one shape.

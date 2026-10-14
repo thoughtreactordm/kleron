@@ -4,17 +4,25 @@
 // =============================================================================
 // The guard runs on the window's `close` event (the X button, and on Linux and
 // Windows the path every quit takes) and on Kleron's own Quit entries (the macOS
-// app menu and the tray). It deliberately does NOT hook `before-quit`: other
+// app menu and the tray). It deliberately never cancels `before-quit`: other
 // `before-quit` listeners (PTYs, previews) run regardless of preventDefault, so a
 // quit cancelled there would still tear half the app down.
 //
-// If the renderer never answers (crashed, hung, mid-reload), the close goes
-// ahead after a short timeout, so a broken renderer can never trap the window.
+// Every quit Kleron starts passes the guard before `app.quit()`. A `before-quit`
+// the guard hasn't approved therefore came from outside: SIGTERM or SIGINT
+// (Electron turns both into a quit, before any Node signal handler runs), OS
+// logout, or the macOS dock. Those go through unasked; cancelling them would
+// leave a process only SIGKILL can stop.
+//
+// If the renderer never answers (crashed, hung, mid-reload, or a check that
+// stalls), the close goes ahead after a short timeout, so nothing in the
+// renderer can trap the window. The renderer stops that timeout (`close-ack`)
+// only once it shows a prompt that waits on the user.
 // =============================================================================
 
 import { app, ipcMain, type BrowserWindow } from 'electron'
 
-const ACK_TIMEOUT_MS = 3000
+const ACK_TIMEOUT_MS = 5000
 
 let confirmed = false
 let quitting = false
@@ -45,7 +53,11 @@ export function mayClose(win: BrowserWindow | null, viaQuit: boolean): boolean {
   if (!pending) {
     pending = true
     win.webContents.send('app:request-close')
-    ackTimer = setTimeout(() => proceed(win), ACK_TIMEOUT_MS)
+    ackTimer = setTimeout(() => {
+      // Logged so a stalled pre-close check shows up in diagnostics.jsonl.
+      console.warn(`[closeGuard] no answer from the renderer in ${ACK_TIMEOUT_MS} ms; closing`)
+      proceed(win)
+    }, ACK_TIMEOUT_MS)
   }
   return false
 }
@@ -64,6 +76,13 @@ export function guardedQuit(win: BrowserWindow | null): void {
 }
 
 export function registerCloseGuard(getWindow: () => BrowserWindow | null): void {
+  app.on('before-quit', () => {
+    if (confirmed) return
+    confirmed = true
+    pending = false
+    clearAckTimer()
+  })
+
   // The renderer is handling it (and may be waiting on the user): stop the
   // no-answer timeout.
   ipcMain.on('app:close-ack', () => clearAckTimer())

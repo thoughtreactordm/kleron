@@ -149,7 +149,7 @@ Kleron follows loose semantic versioning, `MAJOR.MINOR.PATCH`, and is pre-1.0.
 
 - **0.23.x**: patches. General model updates and additions, delegate and routing work, WS21 Cascade follow-ups.
 - **0.24.x**: multiplatform work (WS22) and user-experience modes (WS24).
-- **Toward 1.0**: an Ouro loop-builder pass tied into the router and delegates (or removing Ouro), then menu and keyboard-shortcut polish.
+- **Toward 1.0**: menu and keyboard-shortcut polish. (Ouro, the loop builder, was removed in 0.26.x.)
 - **Later**: theming and UI-scale refactor (accessibility, contrast).
 
 ## Workflow

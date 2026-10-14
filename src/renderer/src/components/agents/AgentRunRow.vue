@@ -1,0 +1,215 @@
+<template>
+  <div
+    class="group rounded-md px-2 py-1.5 flex flex-col gap-1 transition-colors hover:bg-elevated/60 focus-within:bg-elevated/60"
+  >
+    <!-- D7: the title area is the row's one click target and focuses the chat.
+         The action menu is its sibling, never a descendant, so the row holds no
+         nested interactive elements. -->
+    <div class="flex items-start gap-1">
+      <button
+        type="button"
+        class="flex-1 min-w-0 flex flex-col gap-0.5 rounded-sm text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        @click="focusConversation"
+      >
+        <!-- Line 1: icon · title · attention pill · status dot · trailing meta -->
+        <span class="w-full flex items-center gap-2 min-w-0">
+          <UIcon
+            :name="group.agentIcon || 'i-lucide-bot'"
+            class="size-4 shrink-0 text-muted"
+          />
+          <span class="flex-1 min-w-0 type-item-title text-highlighted truncate">
+            {{ group.title }}
+          </span>
+          <!-- WS20-3: this conversation is cold-loading from the DB -->
+          <UTooltip
+            v-if="isHydrating || isDiscarding"
+            :text="isDiscarding ? 'Discarding worktree' : 'Loading conversation'"
+          >
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-3.5 shrink-0 animate-spin text-muted"
+            />
+          </UTooltip>
+          <!-- D5: only states that need attention earn a text pill. -->
+          <UBadge
+            v-if="attention"
+            :label="attention.label"
+            :icon="attention.icon"
+            :color="attention.color"
+            variant="subtle"
+            size="sm"
+            class="shrink-0"
+          />
+          <!-- D5: role=img folds the label into the button's accessible name, so
+               the status is announced at every width without a separate tab stop. -->
+          <UTooltip :text="statusLabel">
+            <span
+              role="img"
+              :aria-label="`Status: ${statusLabel}`"
+              class="size-1.5 rounded-full shrink-0"
+              :class="statusDotClass"
+            />
+          </UTooltip>
+          <UTooltip
+            v-if="!isLive && lastActivity"
+            :text="lastActivityExact"
+          >
+            <span class="shrink-0 text-xs text-dimmed tabular-nums">{{ lastActivity }}</span>
+          </UTooltip>
+        </span>
+
+        <!-- Line 2 (Needs input and Running only): model · duration · cost · branch.
+             The model truncates first, then the branch. -->
+        <span
+          v-if="isLive"
+          class="w-full flex items-center gap-2 pl-6 text-xs text-muted min-w-0"
+        >
+          <UTooltip
+            v-if="primaryModel"
+            :text="group.models.join(', ')"
+            :disabled="extraModels === 0"
+          >
+            <span class="min-w-0 shrink-999 truncate font-mono text-dimmed">
+              {{ primaryModel }}<template v-if="extraModels"> +{{ extraModels }}</template>
+            </span>
+          </UTooltip>
+          <span class="shrink-0 tabular-nums">{{ duration }}</span>
+          <UTooltip
+            v-if="group.costUsd > 0"
+            :text="`Session cost ${exactCost}`"
+          >
+            <span class="shrink-0 tabular-nums">{{ compactCost }}</span>
+          </UTooltip>
+          <span
+            v-if="group.branch"
+            class="min-w-0 flex items-center gap-1"
+          >
+            <UIcon
+              name="i-lucide-git-branch"
+              class="size-3.5 shrink-0"
+            />
+            <span class="truncate font-mono">{{ group.branch }}</span>
+          </span>
+        </span>
+      </button>
+
+      <AgentRunMenu :group="group" />
+    </div>
+
+    <!-- Line 3 (D10): subagents and background tasks fold into one summary chip.
+         Live rows show it while they have work; any row can open it from the
+         menu. -->
+    <UCollapsible
+      v-if="showSummary"
+      v-model:open="expanded"
+      class="pl-5"
+    >
+      <UButton
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        :icon="expanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+        class="px-0.5 py-0.5 text-muted"
+      >
+        <AgentRunWorkSummary :parts="summary" />
+      </UButton>
+
+      <template #content>
+        <AgentRunWork
+          :group="group"
+          class="pt-0.5 pl-5"
+          @open-subagent="emit('open-subagent', $event)"
+        />
+      </template>
+    </UCollapsible>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { ConversationRunGroup } from '@shared/agents/run'
+import { isActiveRunStatus } from '@shared/agents/run'
+import { formatCost, formatCostCompact, formatDuration, runGroupEnd } from './runFormat'
+import { RUN_STATUS_LABELS, runAttention, statusDotClass as dotClassFor } from './runStatusStyle'
+import { timeAgo } from '@renderer/utils/timeAgo'
+import { useWorktreesStore } from '@renderer/stores/worktrees'
+import { useLayoutStore } from '@renderer/stores/layout'
+import { useChatStore } from '@renderer/stores/chat'
+import { useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
+import { useRunGroupWork } from '@renderer/composables/useRunGroupWork'
+import AgentRunMenu from './AgentRunMenu.vue'
+import AgentRunWork from './AgentRunWork.vue'
+import AgentRunWorkSummary from './AgentRunWorkSummary.vue'
+
+const props = defineProps<{
+  group: ConversationRunGroup
+  /** A slow panel-wide clock (epoch ms) that keeps the relative time fresh. */
+  relativeNow: number
+}>()
+
+const emit = defineEmits<{
+  'open-subagent': [payload: { conversationId: string; taskId: string }]
+}>()
+
+// The title button focuses its conversation in chat — focus only; never starts
+// or stops a stream (D-PANEL).
+const layoutStore = useLayoutStore()
+function focusConversation(): void {
+  layoutStore.openConversationPanel(props.group.conversationId)
+}
+
+// Background-attention: this conversation has a pending permission or question.
+// Surfaced here (an existing global surface) so a background request can be
+// found and focused without a second notification center (WS17-5).
+const chatStore = useChatStore()
+const needsInput = computed(() =>
+  chatStore.conversationsNeedingInput.includes(props.group.conversationId)
+)
+
+// WS20-3: this conversation's cold DB hydrate is in flight (per-row projection).
+const isHydrating = computed(() => chatStore.isHydratingFor(props.group.conversationId))
+
+// Needs input and Running rows get the second line; Idle and History stay one line.
+const isLive = computed(() => needsInput.value || props.group.status === 'running')
+
+const worktreesStore = useWorktreesStore()
+const isDiscarding = computed(
+  () => worktreesStore.byConversationId(props.group.conversationId)[0]?.status === 'discarding'
+)
+
+const { showBackgroundTasks, hasWork, hasLiveWork, summary, expanded } = useRunGroupWork(
+  () => props.group.conversationId
+)
+
+// D14: `agents.showBackgroundTasks` gates the whole summary. Line 3 appears on
+// live rows that have work, and on any row the user expanded.
+const showSummary = computed(
+  () =>
+    showBackgroundTasks.value &&
+    (expanded.value || (hasWork.value && (isLive.value || hasLiveWork.value)))
+)
+
+// Shared live clock for the duration; finished rows don't subscribe.
+const now = useSharedNowWhile(() => isActiveRunStatus(props.group.status))
+
+const primaryModel = computed(() => props.group.models[0])
+const extraModels = computed(() => Math.max(0, props.group.models.length - 1))
+
+const compactCost = computed(() => formatCostCompact(props.group.costUsd))
+const exactCost = computed(() => formatCost(props.group.costUsd))
+
+const duration = computed(() =>
+  formatDuration(props.group.startedAt, runGroupEnd(props.group, now.value))
+)
+const lastActivity = computed(() =>
+  props.group.updatedAt ? timeAgo(props.group.updatedAt, props.relativeNow) : ''
+)
+const lastActivityExact = computed(() =>
+  props.group.updatedAt ? new Date(props.group.updatedAt).toLocaleString() : ''
+)
+
+const attention = computed(() => runAttention(props.group.status, needsInput.value))
+
+const statusLabel = computed(() => RUN_STATUS_LABELS[props.group.status])
+const statusDotClass = computed(() => dotClassFor(props.group.status))
+</script>

@@ -9,7 +9,6 @@
 - **Chat-driven orchestration** — Multi-chat sidebar, SQLite-persisted conversations, diff and plan cards, permission prompts, usage HUD, background sub-agents, and in-flight turn replay across reloads
 - **Agents panel** — Every running agent's reasoning, tool use, cost, and completion in one place
 - **Wiki and Kanban** — Obsidian-compatible wiki and a kanban board stored in git-tracked `.kleron/`, with card kickoff straight into an agent
-- **Ouro** — Loop builder for multi-step agent runs with checkpoints and guards
 - **Editor** — Tabbed CodeMirror 6 editor with diff mode, Shiki previews, and LSP-backed IntelliSense from bundled language servers
 - **Preview and Insights** — Embedded app preview with console and network inspection, element picking, and screenshot capture
 - **Terminal** — Integrated PTY-backed terminals (xterm + `node-pty`)
@@ -31,7 +30,7 @@
 - `better-sqlite3` (chat persistence), `electron-store` (settings)
 - `simple-git`
 - `@modelcontextprotocol/sdk` (Kleron MCP server)
-- Vue Flow (Ouro loop builder), Mermaid
+- Mermaid
 - Piper and Whisper (speech, bundled at build)
 - Vitest, Playwright, ESLint, Prettier
 
@@ -83,7 +82,6 @@ resources/    icons and macOS entitlements; Piper/Whisper binaries land here at 
 | Wellbeing | Right                   | Hydration, posture, and break reminders      |
 | Settings  | Right                   | Searchable settings                          |
 | Kanban    | Right                   | Project board backed by `.kleron/`           |
-| Ouro      | Right                   | Loop builder and run monitor                 |
 
 Panel metadata lives in `src/shared/panels.ts`.
 

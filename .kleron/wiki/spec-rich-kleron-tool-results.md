@@ -9,7 +9,7 @@ updated: '2026-10-12T00:59:33.922Z'
 
 ## Problem
 
-Kleron MCP tool calls (`kleron_kanban_*`, `kleron_wiki_*`, `kleron_workstream_*`, `kleron_ouro_*`, `kleron_preview_*`, `kleron_chat_search`, `kleron_workspace_info`) render as generic tool cards. After the polish pass their results show as a JSON tree, which is better than raw text but still doesn't show the actual Kleron objects (cards, docs, workstreams, runs).
+Kleron MCP tool calls (`kleron_kanban_*`, `kleron_wiki_*`, `kleron_workstream_*`, `kleron_preview_*`, `kleron_chat_search`, `kleron_workspace_info`) render as generic tool cards. After the polish pass their results show as a JSON tree, which is better than raw text but still doesn't show the actual Kleron objects (cards, docs, workstreams, runs).
 
 ## What already exists (from the polish pass)
 
@@ -43,7 +43,7 @@ Kleron MCP tool calls (`kleron_kanban_*`, `kleron_wiki_*`, `kleron_workstream_*`
 1. **Widget seam + single card**: pure resolver `utils/kleronToolWidget.ts` → `WidgetSpec | null`; `components/chat/kleron/KleronToolWidget.vue` dispatcher wired into `ChatToolCard`; compact live `KanbanCard`.
 2. **Kanban lists + move chip**: From → To chip; `list_cards`/`get_board` grouped by column, clipped-tolerant.
 3. **Wiki**: doc preview for read/create/update; `wiki_search` hits.
-4. **Workstreams + Ouro**: coloured rows with live done/total; run status card via `useOuroRun`.
+4. **Workstreams**: coloured rows with live done/total. (The Ouro run status card left with Ouro.)
 5. **Preview + misc**: console/network tables, `chat_search` hits, `workspace_info` / `report_progress` / `change_settings` summaries.
 
 Phases 2–5 depend only on phase 1 and can land in any order.

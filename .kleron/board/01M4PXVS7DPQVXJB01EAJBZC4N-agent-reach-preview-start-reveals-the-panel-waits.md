@@ -3,7 +3,7 @@ taskId: 01M4PXVS7DPQVXJB01EAJBZC4N
 title: >-
   Agent reach: preview_start reveals the panel, waits for ready, wakes; honest
   errors
-status: todo
+status: done
 priority: high
 labels:
   - main
@@ -18,9 +18,9 @@ dependsOn:
   - 01M4PXVBFAMR131YX250NSS01X
   - 01M4PXWHTJRGAKMHVNZXPJDQZG
 effort: high
-order: 47
+order: 3
 created: '2026-10-12T02:07:59.208Z'
-updated: '2026-10-12T02:09:11.053Z'
+updated: '2026-10-12T18:13:36.527Z'
 ---
 **Agent:** _tbd_ (effort: high) · let agents use the preview without the user opening the panel first.
 

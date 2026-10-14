@@ -110,8 +110,6 @@ import {
   addFolderToWorkspace
 } from '@renderer/composables/useWorkspaceCommands'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
-import { useOuroCommands } from '@renderer/composables/useOuroCommands'
-import { getActiveOuroCheckpoint } from '@renderer/composables/useOuroCheckpoint'
 import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
 import { useProseCommands } from '@renderer/composables/useProseCommands'
@@ -282,14 +280,15 @@ let unsubscribeRequestClose: (() => void) | null = null
 
 // Quit / window close (WS24-13): chats with unapplied worktree changes get the
 // leave-chat prompt first. Any failure lets the close go ahead, so a bug here
-// can never trap the window.
+// can never trap the window. The ack goes out only when a prompt will wait on
+// the user: until then main's no-answer timeout stands, so a check that stalls
+// lets the close go ahead instead of swallowing it.
 async function handleRequestClose(): Promise<void> {
-  window.api.ackClose()
-  // Prose autosave reports its own failures, and a failed doc stays dirty in its tab.
-  await flushProseAutosave()
   let proceed = true
   try {
-    proceed = await confirmLeaveAllChats()
+    // Prose autosave reports its own failures, and a failed doc stays dirty in its tab.
+    await flushProseAutosave()
+    proceed = await confirmLeaveAllChats({ onPrompt: () => window.api.ackClose() })
   } catch (err) {
     console.error('[App] leave-chat check before close failed:', err)
   }
@@ -450,7 +449,6 @@ onMounted(async () => {
     useGitCommands()
     useWorkspaceCommands()
     useKanbanCommands()
-    useOuroCommands()
     useOnboardingCommands()
     useWikiCommands()
     useProseCommands()
@@ -816,45 +814,6 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     if (chatStore.requestQueuePush()) {
       e.preventDefault()
       e.stopPropagation()
-      return
-    }
-  }
-
-  // Ouro checkpoint decisions (LM-15) — only swallow when a gate is pending.
-  const ouroApproveKey = resolve('ouro.checkpoint.approve')
-  if (ouroApproveKey && matchesNuxtShortcut(e, ouroApproveKey)) {
-    const handle = getActiveOuroCheckpoint()
-    if (handle?.canDecide.value) {
-      e.preventDefault()
-      e.stopPropagation()
-      void handle.approve().then((run) => {
-        if (run)
-          toast.add({ title: 'Checkpoint approved', icon: 'i-lucide-check', color: 'success' })
-      })
-      return
-    }
-  }
-
-  const ouroRejectKey = resolve('ouro.checkpoint.reject')
-  if (ouroRejectKey && matchesNuxtShortcut(e, ouroRejectKey)) {
-    const handle = getActiveOuroCheckpoint()
-    if (handle?.canDecide.value) {
-      e.preventDefault()
-      e.stopPropagation()
-      void handle.reject().then((run) => {
-        if (run) toast.add({ title: 'Checkpoint rejected', icon: 'i-lucide-x', color: 'warning' })
-      })
-      return
-    }
-  }
-
-  const ouroAlarmKey = resolve('ouro.alarm.dismiss')
-  if (ouroAlarmKey && matchesNuxtShortcut(e, ouroAlarmKey)) {
-    const handle = getActiveOuroCheckpoint()
-    if (handle?.alarmOpen.value) {
-      e.preventDefault()
-      e.stopPropagation()
-      handle.dismissAlarm()
       return
     }
   }

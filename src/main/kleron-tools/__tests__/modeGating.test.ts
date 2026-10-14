@@ -7,7 +7,6 @@ import { resolveDefault, type ExperienceMode, type SettingsSchema } from '../../
 import {
   exposesKleronTool,
   gateAlways,
-  gateOuro,
   gatePreviewPanel,
   gatePreviewControl,
   gatePreviewEvaluate,
@@ -20,7 +19,7 @@ import { experienceModeSteer, worktreeIsolationSteer } from '../modeSteer'
 
 // ---------------------------------------------------------------------------
 // WS24-4: before a mode is picked agents only see the pre-mode whitelist; after
-// it, the preview/ouro tools follow their panel flags, and the steer names the
+// it, the preview tools follow their panel flag, and the steer names the
 // mode and what it switched off.
 // ---------------------------------------------------------------------------
 
@@ -40,7 +39,6 @@ function gateInput(overrides: Partial<KleronToolGateInput> = {}): KleronToolGate
     routePreviewToolEnabled: false,
     artifactsEnabled: true,
     previewEnabled: true,
-    ouroEnabled: true,
     previewControlEnabled: true,
     previewAllowEvaluate: true,
     previewAllowInput: true,
@@ -69,18 +67,13 @@ describe('exposesKleronTool', () => {
   })
 
   it("defers to the tool's own gate once a mode is picked", () => {
-    const g = gateInput({ ouroEnabled: false })
+    const g = gateInput({ previewEnabled: false })
     expect(exposesKleronTool(tool('kleron_open_project'), g)).toBe(true)
-    expect(exposesKleronTool(tool('kleron_ouro_list_loops', gateOuro), g)).toBe(false)
+    expect(exposesKleronTool(tool('kleron_preview_navigate', gatePreviewControl), g)).toBe(false)
   })
 })
 
-describe('preview and ouro gates', () => {
-  it('gates ouro on its panel flag', () => {
-    expect(gateOuro(gateInput())).toBe(true)
-    expect(gateOuro(gateInput({ ouroEnabled: false }))).toBe(false)
-  })
-
+describe('preview gates', () => {
   it('closes every preview tool when the Preview panel is off', () => {
     const g = gateInput({ previewEnabled: false })
     for (const gate of [

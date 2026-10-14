@@ -61,9 +61,8 @@ interface OverlayNodeHighlightRequestedParams {
 
 // Electron's Overlay.nodeHighlightRequested carries a frontend nodeId, not a
 // backendNodeId — to emit a hover event the consumer can use we need the
-// backend ID. We batch a `DOM.describeNode` round-trip per hover; the budget
-// is fine because Overlay throttles hover events to ~30Hz and describeNode
-// is <1ms per call on realistic trees.
+// backend ID. Overlay fires hover events at ~30Hz, but we only pay a
+// `DOM.describeNode` round-trip when the hovered node changes.
 interface DomDescribeNodeResult {
   node: { backendNodeId: number }
 }
@@ -97,6 +96,8 @@ export class PickerError extends Error {
 
 interface PickerState {
   unsubscribe: () => void
+  /** Frontend nodeId of the last hover we resolved, so re-hovers skip describeNode. */
+  lastHoverNodeId: number | null
 }
 
 /**
@@ -125,12 +126,12 @@ export class PickerController {
   async enterPicker(sessionId: string): Promise<void> {
     if (this.states.has(sessionId)) return
 
-    // Enable the CDP domains we need. DOM must be enabled before any
-    // DOM.describeNode call; Overlay before setInspectMode. Both are
-    // idempotent on the protocol side so repeated calls are safe.
+    // Claim the CDP domains we need. DOM must be enabled before any
+    // DOM.describeNode call; Overlay before setInspectMode. Claims are held
+    // (never released) and re-armed on every debugger re-attach.
     try {
-      await this.manager.sendCommand(sessionId, 'DOM.enable')
-      await this.manager.sendCommand(sessionId, 'Overlay.enable')
+      await this.manager.enableDomain(sessionId, 'DOM', 'picker')
+      await this.manager.enableDomain(sessionId, 'Overlay', 'picker')
     } catch (err) {
       throw wrapCdpError(err, 'internal', 'failed to enable DOM/Overlay domains')
     }
@@ -148,12 +149,16 @@ export class PickerController {
             sessionId,
             params as OverlayNodeHighlightRequestedParams
           )
+        } else if (method === 'DOM.documentUpdated') {
+          // Frontend nodeIds are per-document; a new document may reuse one.
+          const state = this.states.get(sessionId)
+          if (state) state.lastHoverNodeId = null
         }
       })
     } catch (err) {
       throw wrapCdpError(err, 'detached', 'failed to subscribe to CDP events')
     }
-    this.states.set(sessionId, { unsubscribe })
+    this.states.set(sessionId, { unsubscribe, lastHoverNodeId: null })
 
     try {
       await this.manager.sendCommand(sessionId, 'Overlay.setInspectMode', {
@@ -258,12 +263,17 @@ export class PickerController {
    * Overlay.nodeHighlightRequested fires continuously as the cursor moves
    * inside the inspect mode. It carries a frontend nodeId; we convert it to
    * a backendNodeId via `DOM.describeNode` so the sink can emit a stable
-   * identifier the renderer store can reason about.
+   * identifier the renderer store can reason about. Overlay re-fires for
+   * every mouse move over the same element, so only a changed node pays the
+   * round-trip.
    */
   private async handleNodeHighlightRequested(
     sessionId: string,
     params: OverlayNodeHighlightRequestedParams
   ): Promise<void> {
+    const state = this.states.get(sessionId)
+    if (!state || state.lastHoverNodeId === params.nodeId) return
+    state.lastHoverNodeId = params.nodeId
     try {
       const described = await this.manager.sendCommand<DomDescribeNodeResult>(
         sessionId,
@@ -274,7 +284,9 @@ export class PickerController {
     } catch {
       // Hover events are best-effort — a describeNode failure (e.g. the
       // cursor left the preview before the call resolved) just means we
-      // skip this frame's hover event. Not an error worth surfacing.
+      // skip this frame's hover event. Not an error worth surfacing. Forget
+      // the node so the next highlight of it tries again.
+      if (state.lastHoverNodeId === params.nodeId) state.lastHoverNodeId = null
     }
   }
 }

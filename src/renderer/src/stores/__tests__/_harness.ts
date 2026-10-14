@@ -87,6 +87,7 @@ export function createApiMock(): ApiMock {
     chatDeleteAgentRun: vi.fn(async () => {}),
     chatUpsertSubagentRun: vi.fn(async () => {}),
     chatListSubagentRuns: vi.fn(async () => [] as unknown[]),
+    chatCountSubagentRuns: vi.fn(async () => ({})),
 
     // ── electron-store ──
     storeGet: vi.fn(async () => null as unknown),
@@ -109,6 +110,7 @@ export function createApiMock(): ApiMock {
 
     // ── worktrees ──
     worktreeList: vi.fn(async () => [] as unknown[]),
+    worktreeChurn: vi.fn(async () => ({ files: 0, additions: 0, deletions: 0 })),
     worktreeCreate: vi.fn(async () => ({
       id: 'wt-x',
       branch: 'wt/x',

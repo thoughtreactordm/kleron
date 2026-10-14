@@ -62,7 +62,6 @@ export type MenuOwnedActionId =
   | 'view:preview'
   | 'view:insights'
   | 'view:wellbeing'
-  | 'view:ouro'
   | 'view:settings'
   | 'view:zoomIn'
   | 'view:zoomOut'
@@ -213,8 +212,7 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'Editor Panel', action: 'view:editor', kbds: ['ctrl', 'shift', 'd'] },
         { label: 'Preview Panel', action: 'view:preview', kbds: ['ctrl', 'shift', 'v'] },
         { label: 'Insights Panel', action: 'view:insights', kbds: ['ctrl', 'shift', 'i'] },
-        { label: 'Wellbeing Panel', action: 'view:wellbeing' },
-        { label: 'Ouro Panel', action: 'view:ouro' }
+        { label: 'Wellbeing Panel', action: 'view:wellbeing' }
       ],
       [
         // UI scale (appearance.uiScale). The key events are intercepted in

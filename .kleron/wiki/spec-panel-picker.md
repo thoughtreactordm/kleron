@@ -109,7 +109,7 @@ Category is **derived** from existing metadata (`multiInstance`), not stored in 
 │ [9] ⎇ Git                  Open·here ⌃⇧G  │
 │     📝 Markdown                   ⌃⇧M     │
 │     …  Preview · Insights · Wellbeing ·   │
-│        Settings · Kanban · Ouro · timers  │
+│        Settings · Kanban · timers         │
 │ WIDGETS                                   │
 │     🧩 Todo                               │
 ├───────────────────────────────────────────┤

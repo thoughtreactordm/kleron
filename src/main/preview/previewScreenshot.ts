@@ -40,6 +40,8 @@ export interface PreviewScreenshotResult extends EncodedScreenshot {
   selector?: string
   /** True when the live capture failed and a recent retained frame was used instead. */
   fallback: boolean
+  /** Plain-language caveat when the image is not what was asked for (E6). */
+  note?: string
   /** Data URI (base64) of the encoded image — for surfacing the shot inline in chat. */
   dataUri: string
 }
@@ -60,7 +62,7 @@ export async function capturePreviewScreenshot(
   sessionId: string,
   opts: { selector?: string; fullPage?: boolean }
 ): Promise<PreviewScreenshotResult> {
-  const { base64: rawBase64, scope, fallback } = await rawCapture(sessionId, opts)
+  const { base64: rawBase64, scope, fallback, note } = await rawCapture(sessionId, opts)
 
   const encoded = encodeScreenshotWithinBudget(rawBase64)
   const path = await writeScreenshotTempCopy(
@@ -74,6 +76,7 @@ export async function capturePreviewScreenshot(
     path,
     scope,
     fallback,
+    ...(note ? { note } : {}),
     dataUri: `data:${encoded.mimeType};base64,${encoded.base64}`,
     ...(opts.selector ? { selector: opts.selector } : {})
   }
@@ -83,7 +86,12 @@ export async function capturePreviewScreenshot(
 async function rawCapture(
   sessionId: string,
   opts: { selector?: string; fullPage?: boolean }
-): Promise<{ base64: string; scope: PreviewScreenshotScope; fallback: boolean }> {
+): Promise<{
+  base64: string
+  scope: PreviewScreenshotScope
+  fallback: boolean
+  note?: string
+}> {
   const manager = getPreviewSessionManager()
   const send = <T = unknown>(method: string, params?: object): Promise<T> =>
     withTimeout(manager.sendCommand<T>(sessionId, method, params), CDP_TIMEOUT_MS, method)
@@ -105,7 +113,17 @@ async function rawCapture(
       return { base64: png, scope: 'fullPage', fallback: false }
     } catch {
       const frame = retainedFrame(manager, sessionId)
-      if (frame) return { base64: frame, scope: 'viewport', fallback: true }
+      if (frame) {
+        return {
+          base64: frame,
+          scope: 'viewport',
+          fallback: true,
+          note:
+            'The full-page capture failed or timed out, so this is NOT the full page: it is the ' +
+            'last retained frame of the visible viewport only. Retry with the Preview panel in ' +
+            'the foreground for a full-page shot.'
+        }
+      }
       throw new Error(
         'Could not capture the full page (the preview may be hidden or still painting). ' +
           'Bring the Preview panel to the foreground and retry.'
@@ -123,8 +141,9 @@ async function rawCapture(
   const dataUri = fresh ?? retainedDataUri(manager, sessionId)
   if (!dataUri) {
     throw new Error(
-      'No preview frame is available yet — the preview may still be starting or the panel is closed. ' +
-        'Open the Preview panel and retry.'
+      'The preview did not produce a frame in time and there is no recent frame to fall back on. ' +
+        'The page may still be loading or busy: wait a moment and retry, or read it with ' +
+        'kleron_preview_snapshot instead.'
     )
   }
   return { base64: stripDataUri(dataUri), scope: 'viewport', fallback: fresh == null }
@@ -185,7 +204,7 @@ function retainedDataUri(
   manager: ReturnType<typeof getPreviewSessionManager>,
   sessionId: string
 ): string | null {
-  return manager.get(sessionId)?.lastScreenshotDataUri ?? null
+  return manager.getRetainedScreenshot(sessionId)
 }
 
 function retainedFrame(

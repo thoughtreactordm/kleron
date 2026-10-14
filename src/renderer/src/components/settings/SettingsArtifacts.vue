@@ -61,6 +61,18 @@
           />
         </div>
       </UFormField>
+
+      <UFormField
+        v-show="vis('artifacts.codexCloudEnvId')"
+        :label="label('artifacts.codexCloudEnvId')"
+        description="The --env Refine passes to Codex cloud. Required when a refinement runs there; find it with an interactive `codex cloud`."
+      >
+        <UInput
+          v-model="artifactCodexCloudEnvId"
+          placeholder="env_…"
+          class="w-72"
+        />
+      </UFormField>
     </div>
   </SettingsSection>
 </template>
@@ -69,7 +81,7 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
-import { LOOP_EXECUTOR_IDS, LOOP_EXECUTOR_OPTIONS, loopExecutorOption } from '@shared/loop'
+import { EXECUTOR_IDS, EXECUTOR_OPTIONS, executorOption } from '@shared/executors'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
@@ -92,9 +104,9 @@ const artifactNetworkAllowlist = computed({
   set: (v: string[]) => settingsStore.set('artifacts.networkAllowlist', v)
 })
 
-// The same executor catalog Ouro's node inspector picks from — a refinement is
-// a one-shot run on the very same registry.
-const refineExecutorItems = LOOP_EXECUTOR_OPTIONS.map((o) => ({
+// The shared executor catalog — a refinement is a one-shot run on the
+// executor registry.
+const refineExecutorItems = EXECUTOR_OPTIONS.map((o) => ({
   label: o.label,
   value: o.id,
   description: o.description
@@ -102,13 +114,18 @@ const refineExecutorItems = LOOP_EXECUTOR_OPTIONS.map((o) => ({
 
 const artifactRefineExecutor = computed({
   get: () =>
-    loopExecutorOption(settingsStore.get('artifacts.refineExecutor') as string)?.id ??
-    LOOP_EXECUTOR_IDS.LOCAL_AGENT,
+    executorOption(settingsStore.get('artifacts.refineExecutor') as string)?.id ??
+    EXECUTOR_IDS.LOCAL_AGENT,
   set: (v: string) => settingsStore.set('artifacts.refineExecutor', v)
 })
 
 const artifactRefineAgent = computed({
   get: () => (settingsStore.get('artifacts.refineAgent') as string) ?? '',
   set: (v: string) => settingsStore.set('artifacts.refineAgent', v)
+})
+
+const artifactCodexCloudEnvId = computed({
+  get: () => (settingsStore.get('artifacts.codexCloudEnvId') as string) ?? '',
+  set: (v: string) => settingsStore.set('artifacts.codexCloudEnvId', v)
 })
 </script>

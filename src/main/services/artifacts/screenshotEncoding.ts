@@ -32,35 +32,52 @@ export interface EncodedScreenshot {
 }
 
 /**
+ * JPEG fallbacks tried in order once PNG is over budget, each resized from the
+ * width-capped original (never from a previous, already-softened step).
+ */
+const JPEG_LADDER: ReadonlyArray<{ width: number; quality: number }> = [
+  { width: MAX_IMAGE_WIDTH, quality: 80 },
+  { width: Math.round(MAX_IMAGE_WIDTH / 2), quality: 70 },
+  { width: Math.round(MAX_IMAGE_WIDTH / 2), quality: 50 },
+  { width: Math.round(MAX_IMAGE_WIDTH / 4), quality: 50 }
+]
+
+/**
  * Bring `pngBase64` under `MAX_IMAGE_BYTES` in escalating steps: downscale to
- * the width cap, then trade PNG for JPEG, then downscale harder. A screenshot
- * that blows a model's turn budget is worse than a slightly soft one.
+ * the width cap, then trade PNG for JPEG, then downscale and compress harder.
+ * A screenshot that blows a model's turn budget is worse than a slightly soft
+ * one. Throws if even the last step is over budget (a very tall page) rather
+ * than hand back an image the turn can't carry.
  */
 export function encodeScreenshotWithinBudget(pngBase64: string): EncodedScreenshot {
-  let image = nativeImage.createFromBuffer(Buffer.from(pngBase64, 'base64'))
-  let downscaled = false
+  const decoded = nativeImage.createFromBuffer(Buffer.from(pngBase64, 'base64'))
 
-  if (image.isEmpty()) {
+  if (decoded.isEmpty()) {
     throw new Error('Chromium returned an image Electron could not decode.')
   }
 
-  if (image.getSize().width > MAX_IMAGE_WIDTH) {
-    image = image.resize({ width: MAX_IMAGE_WIDTH, quality: 'good' })
-    downscaled = true
-  }
-
-  let buffer = image.toPNG()
+  const capped = decoded.getSize().width > MAX_IMAGE_WIDTH
+  const base = capped ? decoded.resize({ width: MAX_IMAGE_WIDTH, quality: 'good' }) : decoded
+  let image = base
+  let buffer = base.toPNG()
   let mimeType: 'image/png' | 'image/jpeg' = 'image/png'
+  let downscaled = capped
 
-  if (buffer.length > MAX_IMAGE_BYTES) {
-    buffer = image.toJPEG(80)
+  for (const step of JPEG_LADDER) {
+    if (buffer.length <= MAX_IMAGE_BYTES) break
+    image =
+      step.width < base.getSize().width ? base.resize({ width: step.width, quality: 'good' }) : base
+    buffer = image.toJPEG(step.quality)
     mimeType = 'image/jpeg'
     downscaled = true
   }
+
   if (buffer.length > MAX_IMAGE_BYTES) {
-    image = image.resize({ width: Math.round(MAX_IMAGE_WIDTH / 2), quality: 'good' })
-    buffer = image.toJPEG(70)
-    mimeType = 'image/jpeg'
+    throw new Error(
+      `The screenshot is still ${(buffer.length / 1_000_000).toFixed(1)} MB after downscaling to ` +
+        `${image.getSize().width}px wide, over the 1 MB limit. Capture a smaller area: ` +
+        'pass a selector, or take the viewport instead of the full page.'
+    )
   }
 
   const { width, height } = image.getSize()

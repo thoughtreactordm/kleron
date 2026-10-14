@@ -1,5 +1,5 @@
 import type { ChatMessagePart, ChatMessageRole, ChatGagGif } from '../renderer/src/types/chat'
-import type { BackgroundTask, SubagentStep } from './streamEvents'
+import type { BackgroundTask, SubagentStep, UsageSource } from './streamEvents'
 
 /** Composer agent + effort for a conversation. FAFO is never persisted. */
 export interface PersistedComposerSelection {
@@ -160,6 +160,25 @@ export interface UpsertAgentRunInput {
   costUsd: number
   turnCount: number
   filesChanged: number
+  /** Session-wide token counts; null when the brand didn't report them. */
+  inputTokens?: number | null
+  outputTokens?: number | null
+  cacheReadTokens?: number | null
+  cacheCreateTokens?: number | null
+  /** Who reported the usage; decides how the tokens are priced. */
+  usageSource?: UsageSource | null
+  /** Metered credits (Kiro), in `creditUnit`; null when not billed in credits. */
+  creditsUsed?: number | null
+  creditUnit?: string | null
+  /** Tool and time activity; null when not tracked (see `RunActivity`). */
+  toolCalls?: number | null
+  toolErrors?: number | null
+  busyMs?: number | null
+  waitingMs?: number | null
+  /** Worktree churn; null for main-checkout runs (see `RunChurn`). */
+  diffFiles?: number | null
+  linesAdded?: number | null
+  linesRemoved?: number | null
   startedAt?: string | null
   updatedAt?: string | null
 }
@@ -175,6 +194,24 @@ export interface PersistedAgentRun {
   costUsd: number
   turnCount: number
   filesChanged: number
+  /** Null when the brand didn't report tokens, or the run predates migration 015. */
+  inputTokens: number | null
+  outputTokens: number | null
+  cacheReadTokens: number | null
+  cacheCreateTokens: number | null
+  /** Null when no usage was reported, or the run predates migration 016. */
+  usageSource: UsageSource | null
+  creditsUsed: number | null
+  creditUnit: string | null
+  /** Null when not tracked, or the run predates migration 017. */
+  toolCalls: number | null
+  toolErrors: number | null
+  busyMs: number | null
+  waitingMs: number | null
+  /** Null for main-checkout runs, or runs that predate migration 018. */
+  diffFiles: number | null
+  linesAdded: number | null
+  linesRemoved: number | null
   startedAt: string | null
   updatedAt: string | null
 }
@@ -197,6 +234,17 @@ export interface UpsertSubagentRunInput {
   /** Step history at the time of this write — empty on the initial write,
    *  capped at the last 200 on the terminal write. */
   steps: SubagentStep[]
+}
+
+/**
+ * A conversation's persisted subagents by outcome, so the Agents panel can
+ * summarise them without hydrating every `{ task, steps }` snapshot. A run
+ * persisted mid-flight counts as interrupted, the way hydration reads it.
+ */
+export interface SubagentRunCounts {
+  total: number
+  failed: number
+  interrupted: number
 }
 
 export interface PersistedSubagentRun {

@@ -126,9 +126,11 @@
                        AgentRun store as the Agents panel; absent when no run. -->
                   <UTooltip
                     v-if="runStatus(conv.id)"
-                    :text="`Agent run: ${runStatus(conv.id)}`"
+                    :text="`Agent run: ${RUN_STATUS_LABELS[runStatus(conv.id)!]}`"
                   >
                     <span
+                      role="img"
+                      :aria-label="`Agent run status: ${RUN_STATUS_LABELS[runStatus(conv.id)!]}`"
                       class="size-2 shrink-0 rounded-full"
                       :class="statusDotClass(runStatus(conv.id)!)"
                     />
@@ -237,7 +239,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
-import { statusDotClass } from '@renderer/components/agents/runStatusStyle'
+import { RUN_STATUS_LABELS, statusDotClass } from '@renderer/components/agents/runStatusStyle'
 import type { AgentRunStatus } from '@shared/agents/run'
 import type { ConversationSummary } from '@shared/chatDb'
 

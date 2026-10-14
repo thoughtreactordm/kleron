@@ -122,7 +122,7 @@
         <UFormField
           v-show="vis('agents.preview.allowInput')"
           :label="label('agents.preview.allowInput')"
-          description="Let agents click and type in the preview (kleron_preview_click / _type) — enough to open a modal, fill a form, or reach a state only interaction produces. Triple-gated: this and preview control must both be on, and each session asks its own separate approval before the first input. Input mutates your running app and can hit real APIs — leave off unless you need it."
+          description="Let agents click, type, press keys, hover and scroll in the preview (kleron_preview_click / _type / _press / _hover / _scroll) — enough to open a modal, fill a form, tab through fields, or reach a state only interaction produces. Triple-gated: this and preview control must both be on, and each session asks its own separate approval before the first input. Input mutates your running app and can hit real APIs — leave off unless you need it."
         >
           <USwitch
             v-model="agentsPreviewAllowInput"

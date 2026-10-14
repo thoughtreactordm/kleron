@@ -1,0 +1,87 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest'
+import type { CascadeStep } from '../AntigravityCascadeClient'
+import {
+  accumulateCascadeUsage,
+  beginCascadeUsageTurn,
+  newCascadeUsageTotals,
+  readCascadeStepUsage,
+  type CascadeStepUsage
+} from '../cascadeUsage'
+
+const step = (modelUsage: Record<string, unknown> | undefined): CascadeStep =>
+  ({ type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', metadata: { modelUsage } }) as CascadeStep
+
+describe('readCascadeStepUsage', () => {
+  it('parses the int64 strings and does not add the thinking/response split again', () => {
+    expect(
+      readCascadeStepUsage(
+        step({
+          model: 'MODEL_PLACEHOLDER_M318',
+          inputTokens: '4718',
+          outputTokens: '553',
+          thinkingOutputTokens: '407',
+          responseOutputTokens: '146',
+          cacheReadTokens: '12195',
+          messageId: 'bot-1'
+        })
+      )
+    ).toEqual({
+      messageId: 'bot-1',
+      model: 'MODEL_PLACEHOLDER_M318',
+      inputTokens: 4718,
+      outputTokens: 553,
+      cacheReadTokens: 12195
+    })
+  })
+
+  it('treats a dropped proto3 zero as 0, and a step with no counts as no usage', () => {
+    expect(readCascadeStepUsage(step({ inputTokens: '10' }))).toMatchObject({
+      inputTokens: 10,
+      outputTokens: 0,
+      cacheReadTokens: 0
+    })
+    expect(readCascadeStepUsage(step({ model: 'X' }))).toBeNull()
+    expect(readCascadeStepUsage(step(undefined))).toBeNull()
+    expect(readCascadeStepUsage(step({ inputTokens: 'garbage' }))).toBeNull()
+  })
+})
+
+describe('accumulateCascadeUsage', () => {
+  const u = (
+    messageId: string | undefined,
+    inputTokens: number,
+    outputTokens: number
+  ): CascadeStepUsage => ({
+    ...(messageId ? { messageId } : {}),
+    inputTokens,
+    outputTokens,
+    cacheReadTokens: 0
+  })
+
+  it('keeps session totals across turns and resets only the turn share', () => {
+    const totals = newCascadeUsageTotals()
+    accumulateCascadeUsage(totals, u('a', 100, 10), undefined)
+    beginCascadeUsageTurn(totals)
+    expect(accumulateCascadeUsage(totals, u('b', 200, 20), undefined)).toEqual({
+      inputTokens: 300,
+      outputTokens: 30,
+      cacheReadTokens: 0,
+      turnInputTokens: 200,
+      turnOutputTokens: 20,
+      turnCacheReadTokens: 0,
+      contextUsedTokens: 220
+    })
+  })
+
+  it('counts a model call once, however often its step is read', () => {
+    const totals = newCascadeUsageTotals()
+    expect(accumulateCascadeUsage(totals, u('a', 100, 10), 1000)).not.toBeNull()
+    expect(accumulateCascadeUsage(totals, u('a', 100, 10), 1000)).toBeNull()
+    expect(totals.inputTokens).toBe(100)
+    // No messageId means nothing to dedupe on: counted every time.
+    accumulateCascadeUsage(totals, u(undefined, 5, 1), 1000)
+    accumulateCascadeUsage(totals, u(undefined, 5, 1), 1000)
+    expect(totals.inputTokens).toBe(110)
+  })
+})

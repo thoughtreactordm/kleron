@@ -9,12 +9,6 @@
 @import '@nuxt/ui';
 @import 'dockview-vue/dist/styles/dockview.css';
 
-/* Vue Flow — required globally (must not be scoped) */
-@import '@vue-flow/core/dist/style.css';
-@import '@vue-flow/core/dist/theme-default.css';
-@import '@vue-flow/controls/dist/style.css';
-@import '@vue-flow/minimap/dist/style.css';
-
 /* Theme token layer → Tailwind / Nuxt UI variables. After every library sheet. */
 @import '../theme/bridge.css';
 
@@ -180,91 +174,4 @@ html:not(.dark) {
 
 .scrollbar-thin::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--ui-border-accented) 70%, transparent);
-}
-
-/* ── Ouro / Vue Flow theme bridge ─────────────────────────────────────── */
-/* Maps Vue Flow tokens + chrome to Nuxt UI semantics so every theme and   */
-/* variant reaches the canvas without scoped CSS in OuroPanel.             */
-
-.ouro-flow {
-  --vf-node-bg: var(--ui-bg-elevated);
-  --vf-node-text: var(--ui-text-highlighted);
-  --vf-node-color: var(--ui-border);
-  --vf-connection-path: var(--ui-border-accented);
-  --vf-handle: var(--ui-primary);
-  background: var(--ui-bg);
-}
-
-.ouro-flow .vue-flow__controls {
-  box-shadow: none;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius);
-  overflow: hidden;
-}
-
-.ouro-flow .vue-flow__controls-button {
-  background: var(--ui-bg-elevated);
-  border-bottom: 1px solid var(--ui-border);
-  fill: var(--ui-text-toned);
-}
-
-.ouro-flow .vue-flow__controls-button:hover {
-  background: var(--ui-bg-accented);
-}
-
-.ouro-flow .vue-flow__minimap {
-  background: var(--ui-bg-elevated);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius);
-}
-
-/* Live-run node pulse (LM-14) — no scoped CSS in panel components. */
-.ouro-node--running {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-info) 55%, transparent);
-  animation: ouro-node-pulse 1.4s ease-in-out infinite;
-}
-
-.ouro-node--awaiting {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-secondary) 55%, transparent);
-  animation: ouro-node-pulse 2s ease-in-out infinite;
-}
-
-.ouro-node--paused {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-warning) 55%, transparent);
-}
-
-.ouro-flow .vue-flow__edge.ouro-edge-active .vue-flow__edge-path {
-  stroke: var(--ui-primary);
-  stroke-width: 2.5;
-}
-
-.ouro-flow .vue-flow__edge.ouro-edge-active .vue-flow__edge-text {
-  fill: var(--ui-primary);
-}
-
-/* Hide unused side handles; show active ones (and all on hover for wiring). */
-.ouro-flow .ouro-node__handle {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.ouro-flow .ouro-node__handle--active {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.ouro-flow .ouro-node--hovered .ouro-node__handle,
-.ouro-flow .vue-flow__node.selected .ouro-node__handle {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-@keyframes ouro-node-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-info) 40%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-info) 25%, transparent);
-  }
 }

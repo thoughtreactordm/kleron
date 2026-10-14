@@ -157,7 +157,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'panels.enabled.insights': true,
   'panels.enabled.media': true,
   'panels.enabled.wellbeing': true,
-  'panels.enabled.ouro': true,
   'panels.enabled.widget': true,
 
   // Workspaces
@@ -192,6 +191,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'artifacts.networkAllowlist': [...DEFAULT_ARTIFACT_NETWORK_ALLOWLIST],
   'artifacts.refineExecutor': 'local-agent',
   'artifacts.refineAgent': '',
+  'artifacts.codexCloudEnvId': '',
 
   // Chat — Speech (TTS/STT)
   'chat.speech.enabled': false,
@@ -214,6 +214,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.mcp.alwaysAllow': [],
   'agents.planFlow.enabled': true,
   'agents.showBackgroundTasks': true,
+  'agents.tableColumns': {},
   'agents.httpAgentic.temperature': 0.3,
   'agents.delegator.enabled': false,
   'agents.delegator.defaultDelegate': '',
@@ -312,17 +313,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'decision.transports': ['vercel-gateway', 'typesafe', 'openrouter'],
   'decision.model': 'jev-latest',
   'decision.timeoutMs': 1500,
-
-  // Ouro
-  'ouro.maxIterations': 10,
-  'ouro.tokenBudget': 0,
-  'ouro.costBudgetUsd': 0,
-  'ouro.judgeModel': '',
-  'ouro.notify.enabled': true,
-  'ouro.notify.channel': 'toast',
-  'ouro.alarm.enabled': true,
-  'ouro.alarm.playSound': true,
-  'ouro.codexCloudEnvId': '',
 
   // Wellbeing
   'wellbeing.enabled': false,

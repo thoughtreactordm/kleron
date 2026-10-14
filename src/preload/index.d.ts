@@ -4,7 +4,7 @@ import type { PreviewApi } from './preview'
 import type { TerminalShellInfo } from '../shared/terminalShell'
 import type { AgentImageBlock } from '../shared/agentImages'
 import type { GitStatusResult } from '../shared/gitHealth'
-import type { WorktreeApplyResult, WorktreeFileChange } from '../shared/worktree'
+import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '../shared/worktree'
 import type { EditCommand, EditContextMenuParams } from '../shared/contextMenu'
 import type {
   Workspace,
@@ -187,6 +187,8 @@ declare global {
         worktreeId: string,
         folderPath?: string
       ) => Promise<{ files: WorktreeFileChange[] }>
+      /** Files and lines a worktree changed since it branched, uncommitted edits included (WS9-28). */
+      worktreeChurn: (worktreeId: string, folderPath?: string) => Promise<WorktreeChurn>
       /** Remove a chat worktree and its branch, dropping its changes. */
       worktreeDiscardChanges: (worktreeId: string, folderPath?: string) => Promise<void>
       worktreeGetDiff: (
@@ -362,6 +364,9 @@ declare global {
         brand: import('../shared/adapters/types').AgentBrand,
         force?: boolean
       ) => Promise<import('../shared/httpAgentic').CatalogListResult>
+      httpAgenticRunPricing: (
+        reqs: import('../shared/agents/runCost').RunPricingRequest[]
+      ) => Promise<Record<string, import('../shared/agents/runCost').RunPricing | null>>
       antigravityListModels: () => Promise<{
         models: { key: string; displayName: string }[]
         health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
@@ -487,11 +492,12 @@ declare global {
       onPreviewAgentControl: (
         callback: (payload: { conversationId: string; active: boolean; tiers: string[] }) => void
       ) => () => void
+      onKleronOpenPreview: (callback: (payload: { sessionId: string }) => void) => () => void
       previewRevokeAgentControl: (conversationId: string) => Promise<void>
       // Preview build config IPC (per-folder — pass the active repo path)
       previewConfigGet: (
         projectPath?: string
-      ) => Promise<import('../shared/previewConfig').ProjectPreviewConfig>
+      ) => Promise<import('../shared/previewConfig').ResolvedPreviewConfig>
       previewConfigSetConfigs: (
         configs: import('../shared/previewConfig').PreviewBuildConfig[],
         projectPath?: string
@@ -547,6 +553,9 @@ declare global {
       chatListSubagentRuns: (
         conversationId: string
       ) => Promise<import('../shared/chatDb').PersistedSubagentRun[]>
+      chatCountSubagentRuns: () => Promise<
+        Record<string, import('../shared/chatDb').SubagentRunCounts>
+      >
       // Claude stream session IPC (M3 — B3)
       claudeStreamStart: (opts: {
         conversationId: string
@@ -645,40 +654,6 @@ declare global {
       kanbanOpenBoardFolder: () => Promise<void>
       kanbanGetCardPath: (taskId: string) => Promise<string | null>
       onKanbanChanged: (callback: () => void) => () => void
-      // Ouro loop store (WS13 — graph CRUD + run lifecycle + live events)
-      loopListGraphs: () => Promise<import('../shared/loop').LoopGraph[]>
-      loopGetGraph: (id: string) => Promise<import('../shared/loop').LoopGraph | null>
-      loopCreateGraph: (
-        input: import('../shared/loop').LoopGraphCreate
-      ) => Promise<import('../shared/loop').LoopGraph>
-      loopUpdateGraph: (
-        id: string,
-        patch: import('../shared/loop').LoopGraphUpdate
-      ) => Promise<import('../shared/loop').LoopGraph>
-      loopDeleteGraph: (id: string) => Promise<boolean>
-      loopListRuns: (graphId?: string) => Promise<import('../shared/loop').LoopRun[]>
-      loopGetRun: (runId: string) => Promise<import('../shared/loop').LoopRun | null>
-      loopListIterations: (runId: string) => Promise<import('../shared/loop').IterationRecord[]>
-      loopCreateRun: (
-        input: import('../shared/loop').LoopRunCreate
-      ) => Promise<import('../shared/loop').LoopRun>
-      loopStart: (
-        runId: string,
-        activeNodeId?: string | null
-      ) => Promise<import('../shared/loop').LoopRun>
-      loopPause: (runId: string, reason?: string) => Promise<import('../shared/loop').LoopRun>
-      loopResume: (runId: string) => Promise<import('../shared/loop').LoopRun>
-      loopDecide: (
-        runId: string,
-        input: import('../shared/loop').CheckpointDecisionInput
-      ) => Promise<import('../shared/loop').LoopRun>
-      loopStop: (runId: string) => Promise<import('../shared/loop').LoopRun>
-      loopKill: (runId: string) => Promise<import('../shared/loop').LoopRun>
-      loopDeleteRun: (runId: string) => Promise<boolean>
-      onLoopChanged: (callback: () => void) => () => void
-      onLoopRunEvent: (
-        callback: (event: import('../shared/loop').LoopRunEvent) => void
-      ) => () => void
       // Workstreams (Phase W — .kleron/workstreams.json registry)
       workstreamGetSnapshot: () => Promise<import('../shared/kanban').WorkstreamSnapshot>
       workstreamList: () => Promise<import('../shared/kanban').Workstream[]>

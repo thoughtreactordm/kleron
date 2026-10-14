@@ -397,10 +397,11 @@ export async function inspect(
       // Intentionally swallowed — see comment above.
     }
 
-    // 3. Computed styles. CSS domain must be enabled on the target before
-    //    the first call; the manager enables DOM+CSS+Runtime on attach.
-    //    We still guard against a cold session by catching and returning an
-    //    empty map rather than bubbling — the user can re-pick.
+    // 3. Computed styles. The CSS domain must be enabled (after DOM) before
+    //    this call returns anything; the inspector IPC claims DOM + CSS via
+    //    PreviewSessionManager.enableDomain before calling inspect. We still
+    //    guard against a cold session by catching and returning an empty map
+    //    rather than bubbling — the user can re-pick.
     //    We need the DOM nodeId (not backend) for CSS.getComputedStyleForNode.
     let computedStyles: Record<string, string> = {}
     try {
@@ -677,8 +678,8 @@ export async function dispatchKeyEvent(
 /**
  * Insert a whole string at the caret in one round-trip (`Input.insertText`).
  * Faster than per-key dispatch and still fires `input`, but emits no
- * keydown/keyup — so anything listening on those won't see it. The input tools
- * default to per-key `dispatchKeyEvent` for fidelity; this is the fast fallback.
+ * keydown/keyup — so anything listening on those won't see it. `kleron_preview_type`
+ * uses this by default (WS18-13) and per-key `dispatchKeyEvent` only with `perKey`.
  */
 export async function insertText(session: CdpSession, text: string): Promise<void> {
   assertLive(session)

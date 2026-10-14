@@ -1621,6 +1621,36 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  /**
+   * Show a panel's tab in its group (adding the panel if needed) without
+   * activating the group or moving keyboard focus — for agent-driven reveals
+   * (WS18-7 D6) that must not pull the user out of chat. A popped-out panel is
+   * left where it is.
+   */
+  function revealPanel(panelId: string): void {
+    const api = dockviewApi.value
+    if (!api || poppedOutPanels.value.has(panelId)) return
+    const focused = document.activeElement as HTMLElement | null
+    let panel = api.getPanel(panelId)
+    if (!panel) {
+      if (!guardPanel(panelId)) return
+      const meta = PANEL_METADATA[panelId]
+      if (!meta) return
+      panel = api.addPanel({
+        id: panelId,
+        component: panelId + 'Panel',
+        title: meta.title,
+        tabComponent: 'panelTab',
+        position: resolvePosition(api, meta.defaultSlot),
+        inactive: true
+      })
+      applyPanelConstraints(api, panelId)
+    }
+    panel.group.model.openPanel(panel, { skipSetGroupActive: true })
+    // Belt and braces: if anything above moved DOM focus, hand it back.
+    if (focused && document.activeElement !== focused) focused.focus({ preventScroll: true })
+  }
+
   /** Ids of every open panel, docked or popped out. */
   function openPanelIds(): string[] {
     return [...(dockviewApi.value?.panels.map((p) => p.id) ?? []), ...poppedOutPanels.value]
@@ -2047,6 +2077,7 @@ export const useLayoutStore = defineStore('layout', () => {
     cycleTab,
     cycleGroup,
     ensurePanel,
+    revealPanel,
     isPanelAvailable,
     isCommandOffered,
     editorModeAllowed,

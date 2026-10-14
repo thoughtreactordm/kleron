@@ -1,5 +1,5 @@
 // Status, title and duration for one spawned subagent — shared by
-// ChatSubagentCard, SubagentModal and AgentRunCard so the label/colour maps and
+// ChatSubagentCard, SubagentModal and AgentRunRow so the label/colour maps and
 // the running clock live in one place.
 
 import {

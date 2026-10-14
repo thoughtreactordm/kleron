@@ -31,7 +31,7 @@
       "description": "Panel system, layout presets, and panel chrome. Dockview edge-group preset persistence bug, reworked default layout presets (5 new replacing the old 4), Preview-webview-off-screen-on-Mac bug, new Media panel (audio/image/video), AgentsPanel responsive pass, in-panel tab normalization (→ UTabs, Wiki-styled, close icon visible), and relocating the add-tab '+' to cap the tab row.",
       "color": "green",
       "order": 8,
-      "cardCounter": 14
+      "cardCounter": 28
     },
     {
       "tag": "WS10",
@@ -59,8 +59,8 @@
     },
     {
       "tag": "WS13",
-      "name": "Ouro",
-      "description": "Ouro (ouroboros) — a visual, checkpoint-gated agent-loop editor panel. Compose loops as a Vue Flow node graph (prompt → agent → guard → branch → repeat) that runs locally and visibly with a live trace, budget meter, and kill switch. Hybrid guards blend LLM judgment (cheap local via DelegateJobService) with deterministic predicates (iteration/budget caps, tests, exit codes, regex, files-changed) to decide continue / pause / notify / alarm / escalate. Per-node executor choice — local CLI (AgentSessionService), local model, or Claude/Codex cloud (subscription-backed, async dispatch→poll→apply via `claude --bg` / `codex cloud`); orchestration and gates always stay local. Git-tracked loop defs in .kleron + SQLite run state (resumable). Deliberately anti-'Ralph': supervised, legible loops, not fire-and-forget. Scheduling (cron-style starts) is backlogged (LM-22). Phases 0–5 ship a local Ouro; 6–7 add cloud + board integration.",
+      "name": "Ouro (retired)",
+      "description": "RETIRED 2026-10-12 — Ouro was removed in 0.26.x (branch 0-26-0/remove-ouro). Its executors (local CLI, delegate, Claude/Codex cloud) survive in src/main/services/executors for artifact Refine; research lives in wiki executors-remote-cli. Original scope: Ouro (ouroboros) — a visual, checkpoint-gated agent-loop editor panel. Compose loops as a Vue Flow node graph (prompt → agent → guard → branch → repeat) that runs locally and visibly with a live trace, budget meter, and kill switch. Hybrid guards blend LLM judgment (cheap local via DelegateJobService) with deterministic predicates (iteration/budget caps, tests, exit codes, regex, files-changed) to decide continue / pause / notify / alarm / escalate. Per-node executor choice — local CLI (AgentSessionService), local model, or Claude/Codex cloud (subscription-backed, async dispatch→poll→apply via `claude --bg` / `codex cloud`); orchestration and gates always stay local. Git-tracked loop defs in .kleron + SQLite run state (resumable). Deliberately anti-'Ralph': supervised, legible loops, not fire-and-forget. Scheduling (cron-style starts) is backlogged (LM-22). Phases 0–5 ship a local Ouro; 6–7 add cloud + board integration.",
       "color": "purple",
       "order": 12,
       "cardCounter": 23

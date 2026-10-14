@@ -60,11 +60,10 @@ export const EXPERIENCE_MODE_COPY: Record<
     label: 'Advanced',
     icon: 'i-lucide-rocket',
     description:
-      'Everything Kleron has, including multi-folder workspaces, Ouro loops, widgets and agent preview control.',
+      'Everything Kleron has, including multi-folder workspaces, widgets and agent preview control.',
     includes: [
       'Everything in Nimble',
       'Multi-folder workspaces',
-      'Ouro loops',
       'Panel widgets',
       'Agent preview control'
     ]

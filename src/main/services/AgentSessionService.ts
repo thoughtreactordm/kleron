@@ -77,7 +77,7 @@ export class AgentSessionService {
   ensureTapped(): void {
     if (this.tapped) return
     this.tapped = true
-    // Same tap shape as ouroRuntimeHost.ts:63 — every brand's parser:event
+    // Same tap shape as executors/registryHost.ts — every brand's parser:event
     // passes through broadcast(), including StreamParserService batches.
     onBroadcast((channel, args) => {
       if (channel !== 'parser:event') return

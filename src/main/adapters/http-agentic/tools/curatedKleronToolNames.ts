@@ -1,7 +1,7 @@
 /**
  * Kleron tools advertised to the in-process http-agentic loop.
  * MCP still exposes the full KLERON_TOOLS registry; this curated menu keeps
- * small local models focused. Ouro (LM-23) is included in full for parity.
+ * small local models focused.
  */
 export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_ask_user',
@@ -32,30 +32,18 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_create_artifact',
   'kleron_screenshot_artifact',
   // Preview observe loop (WS18) — text-legible; screenshot is vision-curated
-  // below, network and evaluate stay out (volume).
+  // below, network and evaluate stay out (volume). start/status are in since
+  // WS18-7: the curated tools tell the model to call start, and start only
+  // spawns in a web folder or one with a user-saved config (WS18-6).
+  'kleron_preview_start',
+  'kleron_preview_status',
   'kleron_preview_navigate',
   'kleron_preview_current',
   'kleron_preview_snapshot',
   'kleron_preview_console',
   'kleron_delegate',
   'kleron_delegate_await',
-  'kleron_delegate_status',
-  // Ouro (LM-23) — full family for http-agentic parity with MCP (no omissions).
-  'kleron_ouro_list_loops',
-  'kleron_ouro_get_loop',
-  'kleron_ouro_list_runs',
-  'kleron_ouro_get_run',
-  'kleron_ouro_list_iterations',
-  'kleron_ouro_create_loop',
-  'kleron_ouro_update_loop',
-  'kleron_ouro_delete_loop',
-  'kleron_ouro_run_loop',
-  'kleron_ouro_pause_run',
-  'kleron_ouro_resume_run',
-  'kleron_ouro_decide_run',
-  'kleron_ouro_stop_run',
-  'kleron_ouro_kill_run',
-  'kleron_ouro_delete_run'
+  'kleron_delegate_status'
 ])
 
 /**
@@ -82,11 +70,16 @@ export const DELIBERATELY_UNCURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_preview_evaluate',
   'kleron_preview_click',
   'kleron_preview_type',
-  // Preview session lifecycle: driving the dev server is an operator action,
-  // not something a small local model should start or stop on its own.
-  'kleron_preview_start',
+  'kleron_preview_press',
+  'kleron_preview_hover',
+  'kleron_preview_scroll',
+  // Observe-tier extras (WS18-13): wait_for and viewport serve the screenshot
+  // loop, which small text-only models don't run; navigate already settles.
+  'kleron_preview_wait_for',
+  'kleron_preview_viewport',
+  // Stopping or reloading the dev server is an operator action, not something
+  // a small local model should do on its own.
   'kleron_preview_stop',
-  'kleron_preview_status',
   'kleron_preview_reload',
   // Workspace-mutating or window-driving verbs, held back for the same reason.
   'kleron_open_project',

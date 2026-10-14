@@ -16,7 +16,7 @@ import {
   type ArtifactMeta,
   type ArtifactRefineRun
 } from '../../../shared/artifacts'
-import type { ExecHandle, ExecStatus, Executor, NodeExecution } from '../../../shared/loop'
+import type { ExecHandle, ExecStatus, Executor, ExecutionRequest } from '../../../shared/executors'
 
 const META: ArtifactMeta = {
   id: '01hq-dashboard',
@@ -57,14 +57,14 @@ function fakeStore(overrides: Partial<ArtifactRefineStore> = {}): ArtifactRefine
  * staged file, answering in prose, failing, or hanging until cancelled.
  */
 function fakeExecutor(
-  onDispatch: (execution: NodeExecution) => ExecStatus | Promise<ExecStatus>
-): Executor & { execution?: NodeExecution; cancelled: number } {
+  onDispatch: (execution: ExecutionRequest) => ExecStatus | Promise<ExecStatus>
+): Executor & { execution?: ExecutionRequest; cancelled: number } {
   const state = { status: 'running' } as unknown as ExecStatus
   const executor = {
     id: 'local-agent',
-    execution: undefined as NodeExecution | undefined,
+    execution: undefined as ExecutionRequest | undefined,
     cancelled: 0,
-    async dispatch(execution: NodeExecution): Promise<ExecHandle> {
+    async dispatch(execution: ExecutionRequest): Promise<ExecHandle> {
       executor.execution = execution
       Object.assign(state, await onDispatch(execution), { handleId: 'h1' })
       return { id: 'h1', executorId: 'local-agent' }
@@ -358,7 +358,7 @@ describe('extractArtifactBody', () => {
 })
 
 /** The staged path the service handed the "model", read back out of the prompt. */
-function stagedRelative(execution: NodeExecution): string {
+function stagedRelative(execution: ExecutionRequest): string {
   const match = /(\.kleron\/tmp\/[^\s]+)/.exec(execution.prompt)
   if (!match) throw new Error('prompt did not name a staging path')
   return match[1]

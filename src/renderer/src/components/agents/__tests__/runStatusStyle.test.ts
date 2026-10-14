@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import type { AgentRunStatus } from '@shared/agents/run'
-import { statusDotClass, statusChipClass } from '../runStatusStyle'
+import { runAttention, statusDotClass } from '../runStatusStyle'
 
 // Every AgentRunStatus must map to a stable, distinct class so the sidebar badge
-// (C6) and AgentRunCard read identically. These lock the exact semantics shared
+// (C6) and AgentRunRow read identically. These lock the exact semantics shared
 // across both surfaces.
 
 describe('statusDotClass', () => {
@@ -20,16 +20,17 @@ describe('statusDotClass', () => {
   })
 })
 
-describe('statusChipClass', () => {
-  const cases: Array<[AgentRunStatus, string]> = [
-    ['running', '@2xs:bg-primary/10 text-primary'],
-    ['idle', '@2xs:bg-info/10 text-info'],
-    ['done', '@2xs:bg-success/10 text-success'],
-    ['error', '@2xs:bg-error/10 text-error'],
-    ['timed-out', '@2xs:bg-warning/10 text-warning']
-  ]
+describe('runAttention', () => {
+  it('pills only Needs input, Error and Timed out', () => {
+    expect(runAttention('error', false)?.label).toBe('Error')
+    expect(runAttention('timed-out', false)?.label).toBe('Timed out')
+    for (const status of ['running', 'idle', 'done'] as const) {
+      expect(runAttention(status, false)).toBeUndefined()
+    }
+  })
 
-  it.each(cases)('maps %s → %s', (status, expected) => {
-    expect(statusChipClass(status)).toBe(expected)
+  it('lets Needs input win over any status', () => {
+    expect(runAttention('running', true)?.label).toBe('Needs input')
+    expect(runAttention('error', true)?.label).toBe('Needs input')
   })
 })

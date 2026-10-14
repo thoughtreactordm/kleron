@@ -38,13 +38,11 @@ export interface KleronToolGateInput {
   artifactsEnabled: boolean
   /** The Preview panel is available (panels.enabled.preview). */
   previewEnabled: boolean
-  /** The Ouro panel and its loops are available (panels.enabled.ouro). */
-  ouroEnabled: boolean
   /** Let agents observe/drive the live preview (navigate/screenshot/console). */
   previewControlEnabled: boolean
   /** Let agents run arbitrary JS in the preview (kleron_preview_evaluate). */
   previewAllowEvaluate: boolean
-  /** Let agents click/type/scroll in the preview (kleron_preview_click/type/scroll). */
+  /** Let agents drive input in the preview (kleron_preview_click/type/press/hover/scroll). */
   previewAllowInput: boolean
 }
 
@@ -83,7 +81,6 @@ export function kleronToolGateInput(opts: {
     routePreviewToolEnabled: safeBool('agents.delegator.router.exposePreviewTool', false),
     artifactsEnabled: safeBool('artifacts.enabled', true),
     previewEnabled: safeBool('panels.enabled.preview', true),
-    ouroEnabled: safeBool('panels.enabled.ouro', true),
     previewControlEnabled: safeBool('agents.preview.control', true),
     previewAllowEvaluate: safeBool('agents.preview.allowEvaluate', false),
     previewAllowInput: safeBool('agents.preview.allowInput', false)
@@ -158,4 +155,3 @@ export const gatePreviewEvaluate = (g: KleronToolGateInput): boolean =>
 export const gatePreviewInput = (g: KleronToolGateInput): boolean =>
   gatePreviewControl(g) && g.previewAllowInput
 export const gateArtifacts = (g: KleronToolGateInput): boolean => g.artifactsEnabled
-export const gateOuro = (g: KleronToolGateInput): boolean => g.ouroEnabled

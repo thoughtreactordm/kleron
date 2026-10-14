@@ -43,8 +43,7 @@ import {
 import {
   INSIGHTS_CHANNELS,
   type InsightsChannel,
-  type InsightEvent,
-  type InsightEventUpdate
+  type InsightBatchItem
 } from '../shared/preview/insights'
 
 /**
@@ -138,8 +137,8 @@ export interface PreviewApi {
   onSessionHmr(callback: (event: SessionHmrEvent) => void): () => void
   onSessionCrashed(callback: (event: SessionCrashedEvent) => void): () => void
   onSessionSwapped(callback: (event: SessionSwappedEvent) => void): () => void
-  onInsightEvent(callback: (event: InsightEvent) => void): () => void
-  onInsightEventUpdate(callback: (update: InsightEventUpdate) => void): () => void
+  /** Events and in-place updates, in emission order, coalesced by main. */
+  onInsightBatch(callback: (items: InsightBatchItem[]) => void): () => void
 }
 
 export const previewApi: PreviewApi = {
@@ -179,6 +178,5 @@ export const previewApi: PreviewApi = {
   onSessionHmr: (cb) => subscribe(PREVIEW_CHANNELS.SESSION_HMR, cb),
   onSessionCrashed: (cb) => subscribe(PREVIEW_CHANNELS.SESSION_CRASHED, cb),
   onSessionSwapped: (cb) => subscribe(PREVIEW_CHANNELS.SESSION_SWAPPED, cb),
-  onInsightEvent: (cb) => subscribe(INSIGHTS_CHANNELS.EVENT, cb),
-  onInsightEventUpdate: (cb) => subscribe(INSIGHTS_CHANNELS.EVENT_UPDATE, cb)
+  onInsightBatch: (cb) => subscribe(INSIGHTS_CHANNELS.BATCH, cb)
 }

@@ -31,7 +31,6 @@ export type CommandCategory =
   | 'Kanban'
   | 'Wiki'
   | 'Prose'
-  | 'Ouro'
   | 'Artifacts'
 
 /** Display order for command palette category groups. */
@@ -49,7 +48,6 @@ export const CATEGORY_ORDER: CommandCategory[] = [
   'Kanban',
   'Wiki',
   'Prose',
-  'Ouro',
   'Artifacts'
 ]
 
@@ -99,7 +97,6 @@ const MENU_ACTION_CATEGORY: Record<MenuOwnedActionId, CommandCategory> = {
   'view:preview': 'Panels',
   'view:insights': 'Panels',
   'view:wellbeing': 'Panels',
-  'view:ouro': 'Panels',
   'view:settings': 'Panels',
   'view:zoomIn': 'Layout',
   'view:zoomOut': 'Layout',
@@ -139,7 +136,6 @@ const MENU_ACTION_ICON: Partial<Record<MenuOwnedActionId, string>> = {
   'view:preview': 'i-lucide-monitor',
   'view:insights': 'i-lucide-zap',
   'view:wellbeing': 'i-lucide-heart-pulse',
-  'view:ouro': 'i-lucide-orbit',
   'view:settings': 'i-heroicons-cog-6-tooth',
   'view:zoomIn': 'i-lucide-zoom-in',
   'view:zoomOut': 'i-lucide-zoom-out',
@@ -466,6 +462,12 @@ const AGENT_SEEDS: CommandSeed[] = [
     label: 'Refresh Kiro Models',
     category: 'Agent',
     icon: 'i-lucide-refresh-cw'
+  },
+  {
+    id: 'agents:clear-run-history',
+    label: 'Agents: Clear Run History',
+    category: 'Agent',
+    icon: 'i-lucide-history'
   }
 ]
 
@@ -776,43 +778,6 @@ const KANBAN_SEEDS: CommandSeed[] = [
     label: 'Go to Kanban Card…',
     category: 'Kanban',
     icon: 'i-lucide-square-kanban'
-  }
-]
-
-// ---------------------------------------------------------------------------
-// Ouro checkpoint command seeds (LM-15)
-// ---------------------------------------------------------------------------
-
-const OURO_SEEDS: CommandSeed[] = [
-  {
-    id: 'ouro:new-from-template',
-    label: 'New Ouro from Template',
-    category: 'Ouro',
-    icon: 'i-lucide-layout-template'
-  },
-  {
-    id: 'ouro:open-docs',
-    label: 'Ouro: Open Docs',
-    category: 'Ouro',
-    icon: 'i-lucide-book-open'
-  },
-  {
-    id: 'ouro:checkpoint-approve',
-    label: 'Ouro: Approve Checkpoint',
-    category: 'Ouro',
-    icon: 'i-lucide-check'
-  },
-  {
-    id: 'ouro:checkpoint-reject',
-    label: 'Ouro: Reject Checkpoint',
-    category: 'Ouro',
-    icon: 'i-lucide-x'
-  },
-  {
-    id: 'ouro:alarm-dismiss',
-    label: 'Ouro: Dismiss Alarm',
-    category: 'Ouro',
-    icon: 'i-lucide-bell-off'
   }
 ]
 
@@ -1178,7 +1143,6 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...GIT_SEEDS,
   ...TERMINAL_SEEDS,
   ...KANBAN_SEEDS,
-  ...OURO_SEEDS,
   ...WIKI_SEEDS,
   ...PROSE_SEEDS,
   ...ARTIFACT_SEEDS,
@@ -1286,9 +1250,5 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'git:rebase': 'git.rebase',
   'git:stash': 'git.stash',
   'git:stash-pop': 'git.stashPop',
-  'git:discard-all': 'git.discardAll',
-  // Ouro checkpoints (LM-15)
-  'ouro:checkpoint-approve': 'ouro.checkpoint.approve',
-  'ouro:checkpoint-reject': 'ouro.checkpoint.reject',
-  'ouro:alarm-dismiss': 'ouro.alarm.dismiss'
+  'git:discard-all': 'git.discardAll'
 }

@@ -7,16 +7,21 @@
     class="justify-between gap-1.5 px-0.5 py-1 text-left"
     @click.stop="emit('open')"
   >
-    <span class="flex min-w-0 items-center gap-1.5">
-      <UIcon
-        :name="SUBAGENT_STATUS_ICONS[task.status]"
-        class="size-3.5 shrink-0"
-        :class="task.status === 'running' ? 'animate-spin text-primary' : 'text-dimmed'"
-      />
-      <span class="truncate">{{ subagentTitle(task) }}</span>
+    <span class="flex min-w-0 flex-1 items-center gap-1.5">
+      <UTooltip :text="SUBAGENT_STATUS_LABELS[task.status]">
+        <UIcon
+          :name="SUBAGENT_STATUS_ICONS[task.status]"
+          role="img"
+          :aria-label="`Status: ${SUBAGENT_STATUS_LABELS[task.status]}`"
+          class="size-3.5 shrink-0"
+          :class="task.status === 'running' ? 'animate-spin text-primary' : 'text-dimmed'"
+        />
+      </UTooltip>
+      <!-- The model's outsized shrink factor makes it truncate before the title. -->
+      <span class="min-w-0 truncate">{{ subagentTitle(task) }}</span>
       <span
         v-if="model"
-        class="shrink-0 truncate font-mono text-dimmed"
+        class="min-w-0 shrink-999 truncate font-mono text-dimmed"
         >{{ model }}</span
       >
     </span>
@@ -25,16 +30,6 @@
       <DelegateRouteBadge
         v-if="task.route"
         :route="task.route"
-      />
-      <UBadge
-        :label="SUBAGENT_STATUS_LABELS[task.status]"
-        :color="SUBAGENT_STATUS_COLORS[task.status]"
-        size="sm"
-        variant="subtle"
-      />
-      <UIcon
-        name="i-lucide-maximize-2"
-        class="size-3 shrink-0 text-dimmed"
       />
     </span>
   </UButton>
@@ -45,7 +40,6 @@ import type { BackgroundTask } from '@shared/streamEvents'
 import {
   subagentTitle,
   SUBAGENT_STATUS_LABELS,
-  SUBAGENT_STATUS_COLORS,
   SUBAGENT_STATUS_ICONS,
   subagentDuration
 } from '@renderer/composables/useSubagentStatus'

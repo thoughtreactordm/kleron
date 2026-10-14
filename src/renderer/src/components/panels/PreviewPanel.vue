@@ -1,8 +1,8 @@
 <template>
   <DockviewProviders>
-    <div class="panel-body">
+    <div class="size-full overflow-hidden flex flex-col">
       <!-- Toolbar -->
-      <div class="preview-toolbar">
+      <div class="flex items-center gap-1 px-2 py-1 border-b border-default bg-muted shrink-0">
         <!-- Navigation buttons -->
         <UButton
           icon="i-lucide-arrow-left"
@@ -124,24 +124,151 @@
         />
       </div>
 
-      <!-- Preview area -->
+      <!-- Views attach to the main window, so a pop-out can't host one. -->
+      <PanelEmpty
+        v-if="inPopout"
+        icon="i-lucide-picture-in-picture-2"
+        title="The preview only renders in the main window"
+        description="Dock this panel back into the main window to see the live preview."
+      />
+
+      <!-- Preview area. The web content is an OS-level WebContentsView overlay
+           managed by main; this div is its positioning reference. -->
       <div
+        v-else
         ref="previewAreaRef"
-        class="preview-area"
+        class="flex-1 relative min-h-0 bg-default"
       >
-        <!-- Status overlays -->
         <div
           v-if="!activeSession"
-          class="preview-overlay"
+          class="absolute inset-0 z-1 flex flex-col"
         >
           <PanelEmpty
+            v-if="startError"
+            icon="i-lucide-circle-alert"
+            title="The preview didn't start"
+            :description="startError"
+          >
+            <template #action>
+              <div class="flex flex-col items-center gap-4">
+                <UButton
+                  label="Try again"
+                  icon="i-lucide-refresh-cw"
+                  size="sm"
+                  @click="startSession"
+                />
+                <PreviewAttachUrl @attach="attachToUrl" />
+              </div>
+            </template>
+          </PanelEmpty>
+          <!-- Native (Electron/Tauri) or command-less folder with no saved
+               config: there is no web page to run (WS18-12 G2). -->
+          <PanelEmpty
+            v-else-if="nothingToPreview"
+            icon="i-lucide-monitor-off"
+            title="Nothing to preview here"
+            :description="projectSupport?.reason"
+          >
+            <template #action>
+              <div class="flex flex-col items-center gap-4">
+                <UButton
+                  label="Configure a command anyway"
+                  icon="i-lucide-settings"
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  @click="openSettingsAt({ section: 'preview' })"
+                />
+                <PreviewAttachUrl @attach="attachToUrl" />
+              </div>
+            </template>
+          </PanelEmpty>
+          <PanelEmpty
+            v-else
             icon="i-lucide-monitor"
             title="No preview session"
+            :description="hasProject ? undefined : 'Open a project to start a preview.'"
           >
             <template
               v-if="hasProject"
               #action
             >
+              <div class="flex flex-col items-center gap-4">
+                <UButton
+                  label="Start Preview"
+                  icon="i-lucide-play"
+                  size="sm"
+                  @click="startSession"
+                />
+                <PreviewAttachUrl @attach="attachToUrl" />
+              </div>
+            </template>
+          </PanelEmpty>
+        </div>
+
+        <div
+          v-else-if="activeSession.status === 'starting'"
+          class="absolute inset-0 z-1 flex flex-col items-center justify-center gap-3"
+        >
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-10 text-muted animate-spin"
+          />
+          <p class="type-supporting text-muted">Starting preview…</p>
+        </div>
+
+        <div
+          v-else-if="activeSession.status === 'crashed'"
+          class="absolute inset-0 z-1 flex flex-col"
+        >
+          <PanelEmpty
+            icon="i-lucide-triangle-alert"
+            title="Preview crashed"
+            :description="previewSessionsStore.lastFailure ?? undefined"
+          >
+            <template #action>
+              <div class="flex flex-col items-center gap-4">
+                <UButton
+                  label="Restart"
+                  icon="i-lucide-refresh-cw"
+                  size="sm"
+                  @click="restartSession"
+                />
+                <PreviewAttachUrl @attach="attachToUrl" />
+              </div>
+            </template>
+          </PanelEmpty>
+        </div>
+
+        <div
+          v-else-if="activeSession.status === 'sleeping'"
+          class="absolute inset-0 z-1 flex flex-col"
+        >
+          <PanelEmpty
+            icon="i-lucide-moon"
+            title="Preview is asleep"
+            description="It was paused to make room for another preview. The dev server is still running."
+          >
+            <template #action>
+              <UButton
+                label="Wake"
+                icon="i-lucide-sun"
+                size="sm"
+                @click="wakeSession"
+              />
+            </template>
+          </PanelEmpty>
+        </div>
+
+        <div
+          v-else-if="activeSession.status === 'stopped'"
+          class="absolute inset-0 z-1 flex flex-col"
+        >
+          <PanelEmpty
+            icon="i-lucide-square"
+            title="Preview stopped"
+          >
+            <template #action>
               <UButton
                 label="Start Preview"
                 icon="i-lucide-play"
@@ -152,67 +279,12 @@
           </PanelEmpty>
         </div>
 
-        <div
-          v-else-if="activeSession.status === 'starting'"
-          class="preview-overlay"
-        >
-          <UIcon
-            name="i-lucide-loader-circle"
-            class="mx-auto mb-3 size-10 text-muted animate-spin"
-          />
-          <p class="text-sm text-muted">Starting preview...</p>
-        </div>
-
-        <div
-          v-else-if="activeSession.status === 'crashed'"
-          class="preview-overlay"
-        >
-          <UIcon
-            name="i-lucide-alert-triangle"
-            class="mx-auto mb-3 size-10 text-error"
-          />
-          <p class="text-sm text-error mb-1">Preview crashed</p>
-          <p
-            v-if="previewSessionsStore.lastFailure"
-            class="text-xs text-muted mb-3 max-w-sm text-center"
-          >
-            {{ previewSessionsStore.lastFailure }}
-          </p>
-          <UButton
-            label="Restart"
-            icon="i-lucide-refresh-cw"
-            size="sm"
-            @click="restartSession"
-          />
-        </div>
-
-        <div
-          v-else-if="activeSession.status === 'stopped'"
-          class="preview-overlay"
-        >
-          <UIcon
-            name="i-lucide-square"
-            class="mx-auto mb-3 size-10 text-muted"
-          />
-          <p class="text-sm text-muted mb-3">Preview stopped</p>
-          <UButton
-            label="Start Preview"
-            icon="i-lucide-play"
-            size="sm"
-            @click="startSession"
-          />
-        </div>
-
         <!-- Screenshot swap: static frame shown while overlays/drags are active -->
         <img
           v-if="screenshotUri"
           :src="screenshotUri"
-          class="screenshot-swap"
+          class="absolute inset-0 z-2 size-full object-contain pointer-events-none"
         />
-
-        <!-- The actual web content is an OS-level WebContentsView overlay -->
-        <!-- managed by the main process. This div serves as the positioning -->
-        <!-- reference — its bounds are reported via IPC so the overlay aligns. -->
       </div>
     </div>
   </DockviewProviders>
@@ -220,8 +292,10 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import type { DockviewPanelApi } from 'dockview-core'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
+import PreviewAttachUrl from './preview/PreviewAttachUrl.vue'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -229,8 +303,10 @@ import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { usePreview } from '@renderer/composables/usePreview'
 import { usePreviewRoot } from '@renderer/composables/usePreviewRoot'
-import { useWebviewScreenSwap } from '@renderer/composables/useWebviewScreenSwap'
+import { useNativeViewOverlay } from '@renderer/composables/useNativeViewOverlay'
+import { notifyError } from '@renderer/utils/notifyError'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { openSettingsAt } from '@renderer/composables/usePanelCommands'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import {
   PREVIEW_ZOOM_MAX,
@@ -242,6 +318,12 @@ import type { PreviewSession } from '@shared/preview/preview'
 import type { ShortcutAction } from '@shared/shortcuts'
 import type { ContextCard } from '@shared/contextCards'
 import type { PreviewSelection, SelectedElement } from '@shared/preview/types'
+
+const props = defineProps<{
+  params?: {
+    api?: DockviewPanelApi
+  }
+}>()
 
 // ── Stores ────────────────────────────────────────────────────────────────
 
@@ -260,6 +342,17 @@ const { previewRoot } = usePreviewRoot()
 const previewAreaRef = ref<HTMLElement | null>(null)
 const urlBarRef = ref<{ $el: HTMLElement } | null>(null)
 const urlInput = ref('')
+/** A start that threw before any session existed (shown in place of the empty state). */
+const startError = ref<string | null>(null)
+
+/**
+ * False while this panel is an inactive tab in its group, so the native view
+ * doesn't paint over the sibling that is showing. `isVisible`, not `isActive`:
+ * active also needs group focus, which would hide the preview on every click
+ * into chat (see ArtifactPanel).
+ */
+const panelVisible = ref(props.params?.api?.isVisible ?? true)
+let disposeVisibilityWatch: { dispose: () => void } | null = null
 
 // ── Computed ──────────────────────────────────────────────────────────────
 
@@ -279,6 +372,21 @@ const hasActiveSession = computed(
 const isLoading = computed(() => activeSession.value?.status === 'starting')
 
 const configNames = computed(() => previewConfigStore.configNames)
+
+const projectSupport = computed(() => previewSessionsStore.currentProjectSupport)
+
+/**
+ * The folder has no web page to run and the user hasn't chosen a command
+ * (WS18-12 G2). A saved config means they did, so the normal state returns.
+ */
+const nothingToPreview = computed(() => {
+  const previewable = projectSupport.value?.previewable
+  return (
+    hasProject.value &&
+    !previewConfigStore.saved &&
+    (previewable === 'native' || previewable === 'none')
+  )
+})
 
 const selectedConfigName = computed({
   get: () => previewConfigStore.activeConfig,
@@ -343,9 +451,16 @@ const zoomItems = computed<DropdownMenuItem[][]>(() => [
   }))
 ])
 
-// ── Screen swap (hide native view behind overlays / drag) ────────────────
+// ── Native view overlay (bounds, visibility, screen swap, pop-out) ───────
+// Shared with the Artifact panel (WS18-9): the single visibility writer, with
+// bounds dedupe + rAF settle + heartbeat, and the old view hidden whenever the
+// bound session changes (stop, removal, repo switch).
 
-const { screenshotUri } = useWebviewScreenSwap(computed(() => activeSession.value?.id ?? null))
+const { screenshotUri, inPopout } = useNativeViewOverlay({
+  session: activeSession,
+  areaRef: previewAreaRef,
+  panelVisible
+})
 
 // ── Preview composable (picker event subscription + CDP bridge wiring) ───
 
@@ -501,26 +616,76 @@ watch(
 // ── Session lifecycle ─────────────────────────────────────────────────────
 
 async function startSession(): Promise<void> {
-  if (!projectRoot.value) return
+  if (!projectRoot.value) {
+    notifyError({
+      title: "Couldn't start the preview",
+      description: 'No folder is open. Open a project first.'
+    })
+    return
+  }
+  startError.value = null
   // Use a simple worktreeId derived from the project path
   const worktreeId = projectRoot.value
-  await previewSessionsStore.createFromActiveConfig(projectRoot.value, worktreeId)
+  try {
+    await previewSessionsStore.createFromActiveConfig(projectRoot.value, worktreeId)
+  } catch (err) {
+    startError.value = err instanceof Error ? err.message : String(err)
+    notifyError({ title: "Couldn't start the preview", error: err })
+  }
+}
+
+/** Attach to a server the user already runs (manual URL, WS18-12 G1). */
+async function attachToUrl(url: string): Promise<void> {
+  if (!projectRoot.value) return
+  startError.value = null
+  try {
+    await previewSessionsStore.attachToUrl(projectRoot.value, projectRoot.value, url)
+  } catch (err) {
+    startError.value = err instanceof Error ? err.message : String(err)
+    notifyError({ title: `Couldn't open ${url} in the preview`, error: err })
+  }
 }
 
 async function stopSession(): Promise<void> {
   if (!activeSession.value) return
-  await previewSessionsStore.stop(activeSession.value.id)
+  try {
+    await previewSessionsStore.stop(activeSession.value.id)
+  } catch (err) {
+    notifyError({ title: "Couldn't stop the preview", error: err })
+  }
 }
 
 async function restartSession(): Promise<void> {
   if (!activeSession.value) return
-  await previewSessionsStore.restart(activeSession.value.id)
+  try {
+    await previewSessionsStore.restart(activeSession.value.id)
+  } catch (err) {
+    notifyError({ title: "Couldn't restart the preview", error: err })
+  }
+}
+
+async function wakeSession(): Promise<void> {
+  if (!activeSession.value) return
+  try {
+    await previewSessionsStore.wake(activeSession.value.id)
+  } catch (err) {
+    notifyError({
+      title: "Couldn't wake the preview",
+      error: err,
+      actions: [{ label: 'Restart', icon: 'i-lucide-refresh-cw', onClick: restartSession }]
+    })
+  }
 }
 
 async function switchConfig(): Promise<void> {
   if (!activeSession.value || !projectRoot.value) return
-  // Stop the current session, then start a new one with the new config
-  await previewSessionsStore.stop(activeSession.value.id)
+  try {
+    // Stop the current session, then start a new one with the new config
+    await previewSessionsStore.stop(activeSession.value.id)
+  } catch (err) {
+    notifyError({ title: "Couldn't switch the build config", error: err })
+    return
+  }
   // Wait a tick for the stopped session to be removed from the store
   await nextTick()
   await startSession()
@@ -528,33 +693,37 @@ async function switchConfig(): Promise<void> {
 
 // ── Navigation ────────────────────────────────────────────────────────────
 
-async function goBack(): Promise<void> {
-  if (!activeSession.value) return
-  await window.api.previewSendCommand(activeSession.value.id, 'Runtime.evaluate', {
-    expression: 'history.back()'
-  })
+/** Send a CDP command to the bound session, reporting a failure as `what`. */
+async function sendPageCommand(what: string, method: string, params?: object): Promise<void> {
+  const session = activeSession.value
+  if (!session) return
+  try {
+    await window.api.previewSendCommand(session.id, method, params)
+  } catch (err) {
+    notifyError({ title: `Couldn't ${what}`, error: err })
+  }
 }
 
-async function goForward(): Promise<void> {
-  if (!activeSession.value) return
-  await window.api.previewSendCommand(activeSession.value.id, 'Runtime.evaluate', {
-    expression: 'history.forward()'
-  })
+function goBack(): Promise<void> {
+  return sendPageCommand('go back', 'Runtime.evaluate', { expression: 'history.back()' })
 }
 
-async function reload(): Promise<void> {
-  if (!activeSession.value) return
-  await window.api.previewSendCommand(activeSession.value.id, 'Page.reload')
+function goForward(): Promise<void> {
+  return sendPageCommand('go forward', 'Runtime.evaluate', { expression: 'history.forward()' })
+}
+
+function reload(): Promise<void> {
+  return sendPageCommand('reload the preview', 'Page.reload')
 }
 
 async function navigateToUrl(): Promise<void> {
-  if (!activeSession.value || !urlInput.value.trim()) return
+  if (!urlInput.value.trim()) return
   let url = urlInput.value.trim()
   // Auto-prepend http:// if no protocol
   if (!/^https?:\/\//i.test(url)) {
     url = `http://${url}`
   }
-  await window.api.previewSendCommand(activeSession.value.id, 'Page.navigate', { url })
+  await sendPageCommand(`open ${url}`, 'Page.navigate', { url })
 }
 
 // ── URL bar focus (invoked via 'preview:focus-url-bar' window event) ──────
@@ -603,40 +772,6 @@ async function togglePicker(): Promise<void> {
   }
 }
 
-// ── Bounds reporting ──────────────────────────────────────────────────────
-
-let resizeObserver: ResizeObserver | null = null
-
-/**
- * Push the preview area's rectangle to main.
- *
- * Bounds are **CSS pixels, not physical pixels**: Electron's
- * `WebContentsView.setBounds` takes device-independent pixels relative to the
- * window's content area, and Chromium applies the display scale factor itself.
- * Multiplying by `devicePixelRatio` doubled the offset and size on Retina
- * displays, which pushed the view off-screen on macOS (WS9-2). Mirrors
- * `useArtifactView.reportBounds`.
- */
-function reportBounds(): void {
-  const session = activeSession.value
-  const el = previewAreaRef.value
-  if (!session || !el) return
-
-  const rect = el.getBoundingClientRect()
-  window.api.previewSetBounds(session.id, {
-    x: Math.round(rect.left),
-    y: Math.round(rect.top),
-    width: Math.round(rect.width),
-    height: Math.round(rect.height)
-  })
-}
-
-function reportVisibility(visible: boolean): void {
-  const session = activeSession.value
-  if (!session) return
-  window.api.previewSetVisible(session.id, visible)
-}
-
 // ── URL sync ──────────────────────────────────────────────────────────────
 
 watch(
@@ -648,31 +783,14 @@ watch(
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────
 
-// Watch for session changes to update bounds/visibility
-watch(
-  () => activeSession.value?.id,
-  (newId, oldId) => {
-    if (oldId && !newId) {
-      // Session was removed — nothing to update
-    }
-    if (newId) {
-      nextTick(() => {
-        reportBounds()
-        reportVisibility(true)
-      })
-    }
-  }
-)
+// Classify the folder (web / native / none) for the empty state.
+watch(projectRoot, (root) => void previewSessionsStore.detectSupport(root), { immediate: true })
 
+// A session showing up (or the folder changing) supersedes a failed start.
 watch(
-  () => activeSession.value?.status,
-  (status) => {
-    if (status === 'ready') {
-      nextTick(() => {
-        reportBounds()
-        reportVisibility(true)
-      })
-    }
+  () => [activeSession.value?.id, projectRoot.value],
+  () => {
+    startError.value = null
   }
 )
 
@@ -683,76 +801,17 @@ onMounted(() => {
   window.addEventListener('preview:focus-url-bar', focusUrlBar)
   window.addEventListener('preview:capture-screenshot', handleCaptureScreenshot)
 
-  // Set up ResizeObserver for bounds reporting
-  if (previewAreaRef.value) {
-    resizeObserver = new ResizeObserver(() => {
-      reportBounds()
-    })
-    resizeObserver.observe(previewAreaRef.value)
-  }
-
-  // Initial bounds report
-  nextTick(() => reportBounds())
+  disposeVisibilityWatch =
+    props.params?.api?.onDidVisibilityChange?.((e) => {
+      panelVisible.value = e.isVisible
+    }) ?? null
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('preview:focus-url-bar', focusUrlBar)
   window.removeEventListener('preview:capture-screenshot', handleCaptureScreenshot)
-
-  // Tear down ResizeObserver
-  if (resizeObserver) {
-    resizeObserver.disconnect()
-    resizeObserver = null
-  }
-
-  // Hide the WebContentsView but don't stop the session — it persists
-  reportVisibility(false)
+  disposeVisibilityWatch?.dispose()
+  disposeVisibilityWatch = null
+  // The overlay composable hides the view; the session itself persists.
 })
 </script>
-
-<style scoped>
-.panel-body {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
-.preview-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-  flex-shrink: 0;
-}
-
-.preview-area {
-  flex: 1;
-  position: relative;
-  min-height: 0;
-  background: var(--ui-bg);
-}
-
-.preview-overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  z-index: 1;
-}
-
-.screenshot-swap {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  pointer-events: none;
-  z-index: 2;
-}
-</style>

@@ -273,17 +273,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     singleton: true,
     minWidth: 480
   },
-  ouro: {
-    id: 'ouro',
-    featureKey: 'panels.enabled.ouro',
-    minTier: 'advanced',
-    title: 'Ouro',
-    icon: 'i-lucide-orbit',
-    keywords: ['loop', 'automation'],
-    defaultSlot: 'right',
-    singleton: true,
-    minWidth: 420
-  },
   // Generic host kind for widgets docked as panels (`widget:<widgetId>`). It
   // exists ONLY so `panelKind('widget:todo') === 'widget'` resolves here and
   // `referencesUnknownPanel` (layout.ts) does not discard saved layouts that

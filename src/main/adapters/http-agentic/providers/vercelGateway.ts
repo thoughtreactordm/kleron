@@ -217,7 +217,12 @@ function parseVercelGatewayModelRow(row: unknown): ModelInfo | null {
     rec.pricing && typeof rec.pricing === 'object'
       ? (rec.pricing as Record<string, unknown>)
       : undefined
-  const pricing = price && parsePricingPerM(price.input, price.output)
+  const pricing =
+    price &&
+    parsePricingPerM(price.input, price.output, {
+      read: price.input_cache_read,
+      write: price.input_cache_write
+    })
 
   return { id, label, tools, vision, contextLength, pricing }
 }

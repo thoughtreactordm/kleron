@@ -38,7 +38,6 @@ import { registerClaudeStreamHandlers } from './ipc/claudeStreamIpc'
 import { registerKleronMcpHandlers } from './ipc/kleronMcpHandlers'
 import { kleronMcpService } from './services/KleronMcpService'
 import { registerKanbanHandlers, maybeAutoInitKanban } from './ipc/kanbanHandlers'
-import { registerLoopHandlers } from './ipc/loopHandlers'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { pruneStaleBindings } from './services/TaskWorktreeService'
 import { registerWikiHandlers, maybeAutoInitWiki } from './ipc/wikiHandlers'
@@ -54,7 +53,6 @@ import { workstreamWatcher } from './services/WorkstreamWatcher'
 import { workstreamService } from './services/WorkstreamService'
 import { wikiWatcher } from './services/WikiWatcher'
 import { proseConfigService } from './services/ProseConfigService'
-import { loopWatcher } from './services/loop/LoopWatcher'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
@@ -219,7 +217,6 @@ app.whenReady().then(() => {
   registerClaudeStreamHandlers()
   registerKleronMcpHandlers()
   registerKanbanHandlers()
-  registerLoopHandlers()
   registerTaskBindingHandlers(() => getCurrentProjectPath())
   registerWikiHandlers()
   registerProseHandlers()
@@ -292,7 +289,6 @@ app.whenReady().then(() => {
         workstreamWatcher.start(activeProject)
         wikiWatcher.start(activeProject)
         proseConfigService.start(activeProject)
-        loopWatcher.start(activeProject)
         maybeAutoInitKanban()
         maybeAutoInitWiki()
         // Drop bindings whose worktree was deleted while the app was closed.
@@ -345,8 +341,7 @@ app.on('before-quit', () => {
   closeAllPopoutWindows()
 
   // Stop all preview sessions. Idempotent — safe to call even if
-  // mainWindow.on('close') already ran stopAll(). The force-detach timeout
-  // inside stopAll() ensures this never hangs past 500ms per session.
+  // mainWindow.on('close') already ran stopAll().
   getPreviewSessionManager()
     .stopAll()
     .catch(() => {})
@@ -358,7 +353,6 @@ app.on('before-quit', () => {
   workstreamWatcher.stop()
   wikiWatcher.stop()
   proseConfigService.stop()
-  loopWatcher.stop()
   stopNoctaliaThemeSync()
   settingsService.stopWatching()
   languageServerManager.shutdownAll()
