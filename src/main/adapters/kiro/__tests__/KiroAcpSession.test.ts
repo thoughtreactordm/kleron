@@ -505,6 +505,8 @@ function answerPermissions(deny: (toolName: string) => boolean = () => false): K
 const exchange = (h: Harness, method: string, n = 0): Exchange | undefined =>
   h.spawned[0].fake.exchanges.filter((e) => e.method === method)[n]
 
+/** kill() only queues the signal, so callers poll this: a loaded runner can
+ * still see the group's backgrounded children for a moment after the kill. */
 function groupAlive(pid: number): boolean {
   try {
     process.kill(-pid, 0)
@@ -588,7 +590,7 @@ describe('KiroAcpSession client tools', () => {
       await until(() => exchange(h, 'terminal/wait_for_exit')?.reply !== undefined)
       expect(exchange(h, 'terminal/wait_for_exit')?.reply).toMatchObject({ signal: 'SIGTERM' })
       await h.session.whenIdle()
-      expect(groupAlive(pid)).toBe(false)
+      await until(() => !groupAlive(pid))
     }
   )
 
@@ -605,7 +607,7 @@ describe('KiroAcpSession client tools', () => {
       h.spawned[0].fake.crash()
       await until(() => h.types('k').includes('agent:error'))
       await h.session.whenIdle()
-      expect(groupAlive(pid)).toBe(false)
+      await until(() => !groupAlive(pid))
     }
   )
 })
