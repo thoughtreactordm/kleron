@@ -1,9 +1,11 @@
 ---
-title: 'Spec: Kanban Sync (Remote View + State Branch)'
+title: 'Spec: Kanban Sync (Remote View + State Branch) — SUPERSEDED'
 created: '2026-09-27T17:20:34.013Z'
-updated: '2026-09-27T17:20:34.013Z'
+updated: '2026-10-14T18:30:00.000Z'
 ---
 # Spec: Kanban Sync (Remote View + State Branch)
+
+> **Superseded 2026-10-14 by [[spec-kanban-upgrades]] (WS30). Not implemented and no cards were cut.** Kleron no longer syncs board state between teammates. The board is developer-local and gitignored, and team coordination happens in external PM tools that a workstream can link to read-only. This doc stays as a record of the alternative that was considered. The WS25 tag it proposed was later used for the Optimization workstream.
 
 Workstream: **WS25 Kanban Sync** (proposed). Status: draft 2026-09-27, cards not cut. This spec covers Tier 0 (a read-only remote view) and Tier 1 (a git state branch). Tier 2 (a relay or Supabase) is out of scope, but the event format is designed so a Tier 2 transport can plug in later.
 

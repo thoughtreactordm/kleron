@@ -208,6 +208,14 @@
       "dependsOn": [
         "WS27"
       ]
+    },
+    {
+      "tag": "WS30",
+      "name": "Kanban Upgrades",
+      "description": "Two-part Kanban overhaul. Part A (0.26.x patches) polishes the panel: remove Fire To Do (the whole swarm dispatch feature) and Open board folder; triage collapsed by default with a height cap; right-click card context menu; red/neutral exit animations; a card read view with quick-edit chips (Edit swaps in the current form); Manage Workstreams restructured to list → detail, with type config moved to Settings. Part B (0.27.0) makes the board developer-local (gitignored, opt-in migration banner) and lets a workstream bind to an external ticket (GitHub Issues, Linear, Jira Cloud, link-only). Kleron only reads from the ticket, through a Kleron-owned normalized model (status categories) and native adapters, never writing back; agents that need write round-trips use the vendor's MCP server. Pulled ticket context is auto-injected into agent context, refreshed on focus with a TTL, sub-tasks are imported as triage items, and closed tickets prompt an archive. Supersedes spec-kanban-sync. Spec: [[spec-kanban-upgrades]].",
+      "color": "violet",
+      "order": 29,
+      "cardCounter": 17
     }
   ],
   "config": {
