@@ -5,7 +5,7 @@ import { PANEL_METADATA, type PanelMeta } from '@shared/panels'
 import { chatPanelId } from '@shared/panelId'
 import { useSettingsStore } from '../settings'
 import { useWidgetStore } from '../widgets'
-import { dockviewApi, useLayoutStore, workspaceMode } from '../layout'
+import { cleanupEmptyEdgeGroups, dockviewApi, useLayoutStore, workspaceMode } from '../layout'
 
 // ---------------------------------------------------------------------------
 // 2026-10-09 edge-rail placement rule: an edge rail holds only what a preset
@@ -77,6 +77,11 @@ function makeFakeApi(opts?: { omit?: string; noGrid?: boolean }): {
   const adds: RecordedAdd[] = []
   const allPanels = (): FakePanel[] => groups.flatMap((g) => g.panels)
 
+  const edgeGroups = new Map<string, { id: string; isCollapsed: () => boolean; collapse: () => void }>()
+  if (rail.panels.length > 0) {
+    edgeGroups.set('left', { id: rail.api.id, isCollapsed: () => false, collapse: vi.fn() })
+  }
+
   const api = {
     get groups() {
       return groups
@@ -113,11 +118,20 @@ function makeFakeApi(opts?: { omit?: string; noGrid?: boolean }): {
       groups.push(opened)
       return opened
     },
+    addEdgeGroup: (pos: string, options: { id: string }) => {
+      const edgeGroup = makeGroup(options.id, { type: 'edge', position: pos })
+      groups.push(edgeGroup)
+      const edgeApi = { id: options.id, isCollapsed: () => false, collapse: vi.fn() }
+      edgeGroups.set(pos, edgeApi)
+      return edgeApi
+    },
     removePanel: (panel: FakePanel) => {
       panel.group.panels = panel.group.panels.filter((p) => p !== panel)
     },
-    getEdgeGroup: () => undefined,
-    removeEdgeGroup: vi.fn(),
+    getEdgeGroup: (pos: string) => edgeGroups.get(pos),
+    removeEdgeGroup: vi.fn((pos: string) => {
+      edgeGroups.delete(pos)
+    }),
     toJSON: () => ({})
   } as unknown as DockviewApi
 
@@ -154,8 +168,15 @@ function expectLandsInGrid(
   }
 }
 
-const KINDS = Object.values(PANEL_METADATA).filter((m) => !m.internal && m.id !== 'chat')
-const MULTI_INSTANCE_KINDS = KINDS.filter((m) => m.multiInstance)
+// In Orchestration (the default preset), explorer and agents are seeded into the
+// left rail; reopen tests below verify they return to the rail. The remaining
+// catalog kinds exercise programmatic opens falling back to the main grid.
+const KINDS = Object.values(PANEL_METADATA).filter(
+  (m) => !m.internal && m.id !== 'chat' && m.id !== 'explorer' && m.id !== 'agents'
+)
+const MULTI_INSTANCE_KINDS = Object.values(PANEL_METADATA).filter(
+  (m) => !m.internal && m.id !== 'chat' && m.multiInstance
+)
 
 describe('edge-rail placement — programmatic opens stay in the main grid', () => {
   let layout: ReturnType<typeof useLayoutStore>
@@ -341,5 +362,113 @@ describe('openConversationPanel referenceId fallback', () => {
       referencePanel: chatPanelId('c0'),
       direction: 'right'
     })
+  })
+})
+
+describe('reopening a preset-seeded rail panel', () => {
+  let layout: ReturnType<typeof useLayoutStore>
+  let settings: ReturnType<typeof useSettingsStore>
+
+  beforeEach(() => {
+    setupHarness()
+    vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
+    layout = useLayoutStore()
+    settings = useSettingsStore()
+    dockviewApi.value = null
+  })
+
+  afterEach(() => {
+    workspaceMode.value = 'chat'
+  })
+
+  function allow(meta: PanelMeta): void {
+    if (meta.featureKey)
+      (settings._data as unknown as Record<string, boolean>)[meta.featureKey] = true
+  }
+
+  // The node test environment has no localStorage, so the stored-preset
+  // helpers return null and `hydrate` takes the preset from settings.
+  const edgePosition = (group: { api: { location: unknown } } | undefined): string | undefined =>
+    (group?.api.location as { position?: string } | undefined)?.position
+
+  it('Agentic preset: togglePanel("explorer") closes it, togglePanel("explorer") again returns to the left edge group', async () => {
+    settings._data['layout.activePreset'] = 'Agentic'
+    await layout.hydrate()
+    allow(PANEL_METADATA.explorer)
+    const { api, rail } = makeFakeApi()
+    dockviewApi.value = api
+
+    expect(api.getPanel('explorer')?.group).toBe(rail)
+
+    layout.togglePanel('explorer')
+    expect(api.getPanel('explorer')).toBeUndefined()
+
+    layout.togglePanel('explorer')
+    const reopened = api.getPanel('explorer')
+    expect(reopened).toBeDefined()
+    expect(reopened?.group).toBe(rail)
+    expect(reopened?.group.api.location.type).toBe('edge')
+    expect(edgePosition(reopened?.group)).toBe('left')
+  })
+
+  it('Minimal preset: closing explorer drops the rail, ensurePanel("explorer") recreates the left rail with explorer in it', async () => {
+    settings._data['layout.activePreset'] = 'Minimal'
+    await layout.hydrate()
+    allow(PANEL_METADATA.explorer)
+    const { api, rail } = makeFakeApi()
+    dockviewApi.value = api
+
+    // Rail holds explorer alone in Minimal
+    rail.panels = [makePanel('explorer', rail)]
+    expect(api.getEdgeGroup('left')).toBeDefined()
+
+    // Closing explorer leaves the rail empty
+    layout.togglePanel('explorer')
+    expect(api.getPanel('explorer')).toBeUndefined()
+    expect(rail.panels).toHaveLength(0)
+
+    cleanupEmptyEdgeGroups(api)
+    expect(api.getEdgeGroup('left')).toBeFalsy()
+
+    layout.ensurePanel('explorer')
+    const reopened = api.getPanel('explorer')
+    expect(reopened).toBeDefined()
+    expect(reopened?.group.api.location.type).toBe('edge')
+    expect(edgePosition(reopened?.group)).toBe('left')
+    expect(api.getEdgeGroup('left')).toBeDefined()
+  })
+
+  it('Agentic preset: non-seeded panel kanban reopens in a main-grid group, not an edge group', async () => {
+    settings._data['layout.activePreset'] = 'Agentic'
+    await layout.hydrate()
+    allow(PANEL_METADATA.kanban)
+    const { api, grid } = makeFakeApi()
+    dockviewApi.value = api
+
+    layout.ensurePanel('kanban')
+    expect(api.getPanel('kanban')?.group).toBe(grid)
+
+    layout.togglePanel('kanban')
+    expect(api.getPanel('kanban')).toBeUndefined()
+
+    layout.togglePanel('kanban')
+    const reopened = api.getPanel('kanban')
+    expect(reopened).toBeDefined()
+    expect(reopened?.group).toBe(grid)
+    expect(reopened?.group.api.location.type).toBe('grid')
+  })
+
+  it('custom preset: reopening explorer falls through to the main grid', async () => {
+    settings._data['layout.activePreset'] = 'CustomPreset'
+    await layout.hydrate()
+    allow(PANEL_METADATA.explorer)
+    const { api, grid, adds } = makeFakeApi({ omit: 'explorer' })
+    dockviewApi.value = api
+
+    layout.ensurePanel('explorer')
+
+    expect(adds).toHaveLength(1)
+    expectLandsInGrid(api, grid, adds[0].position)
+    expect(api.getPanel('explorer')?.group).toBe(grid)
   })
 })

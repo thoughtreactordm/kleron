@@ -233,15 +233,19 @@ function directionForSlot(slot: PanelSlot): Direction {
 /**
  * Translate a panel's defaultSlot into a concrete Dockview position.
  *
- * Product rule (2026-10-09): an edge rail holds only what a preset seeds there
- * (Explorer, Agents, Git) plus what the user places there deliberately — via
+ * Product rule (2026-10-09): an edge rail holds only what the active preset
+ * seeds there (Agentic and Designer seed Explorer, Agents and Git; Minimal and
+ * Writing seed Explorer alone) plus what the user places there deliberately — via
  * that rail's own `+` picker (`usePanelCatalog.ts`'s explicit `referenceGroup`)
  * or by dragging a tab in. Every programmatic open (a file click, a Settings
  * button, a palette command, an agent opening a doc) goes through this function
  * instead, and every step below considers only main-grid groups, so it can
  * never land in a rail — nor in a floating window or a popout. The other
  * sanctioned paths into a rail are preset edge seeding (`addEdgePlacement`) and
- * `pinToEdge`.
+ * `pinToEdge`. The one exception is `railHomeFor`: a panel the active preset
+ * seeds into a rail goes back to that rail when reopened by command, so
+ * `togglePanel`, `ensurePanel` and `revealPanel` consult it before falling back
+ * here.
  *
  * The fallback ladder (spec §4) — the intended default, not a frozen algorithm;
  * what matters is that it terminates in a valid placement that never stacks into
@@ -575,7 +579,11 @@ function addGroupPlacement(api: DockviewApi, group: GroupPlacement): void {
   })
 }
 
-function addEdgePlacement(api: DockviewApi, edge: EdgePlacement): void {
+function addEdgePlacement(
+  api: DockviewApi,
+  edge: EdgePlacement,
+  opts?: { inactive?: boolean }
+): void {
   const edgeApi = api.addEdgeGroup(edge.position, {
     id: `edge-${edge.position}`,
     initialSize: edge.position === 'bottom' ? 240 : 280,
@@ -592,10 +600,39 @@ function addEdgePlacement(api: DockviewApi, edge: EdgePlacement): void {
       title: PANEL_METADATA[kind]?.title ?? id,
       tabComponent: 'panelTab',
       position: { referenceGroup: edgeGroup, direction: 'within' },
-      inactive: i > 0
+      inactive: opts?.inactive || i > 0
     })
   })
   if (edge.collapsed) edgeApi.collapse()
+}
+
+/**
+ * Where a preset-seeded rail panel goes when reopened by command. Returns the
+ * rail's group when the active preset seeds `panelId` into an edge and that
+ * rail is on screen; recreates the rail (with `panelId` already in it) and
+ * returns `'placed'` when the preset seeds it but the rail was dropped because
+ * it emptied; returns `null` for every other panel, including panels of a
+ * custom preset, which then take the `resolvePosition` ladder.
+ */
+function railHomeFor(
+  api: DockviewApi,
+  panelId: string,
+  presetName: string,
+  inactive: boolean
+): AddPanelPositionOptions | 'placed' | null {
+  const topology = PRESET_TOPOLOGIES[presetName as LayoutPresetName]
+  if (!topology) return null
+  const edge = topology.edges.find((e) => e.ids.includes(panelId))
+  if (!edge) return null
+  const edgeApi = api.getEdgeGroup(edge.position)
+  const group = edgeApi && api.groups.find((g) => g.api.id === edgeApi.id)
+  if (group) return { referenceGroup: group, direction: 'within' }
+  addEdgePlacement(
+    api,
+    { position: edge.position, ids: [panelId], collapsed: false },
+    { inactive }
+  )
+  return 'placed'
 }
 
 /**
@@ -1259,12 +1296,17 @@ export const useLayoutStore = defineStore('layout', () => {
     } else if (guardPanel(panelId)) {
       const meta = PANEL_METADATA[panelId]
       if (meta) {
+        const home = railHomeFor(api, panelId, activePreset.value, false)
+        if (home === 'placed') {
+          applyPanelConstraints(api, panelId)
+          return
+        }
         api.addPanel({
           id: panelId,
           component: panelId + 'Panel',
           title: meta.title,
           tabComponent: 'panelTab',
-          position: resolvePosition(api, meta.defaultSlot)
+          position: home ?? resolvePosition(api, meta.defaultSlot)
         })
         applyPanelConstraints(api, panelId)
       }
@@ -1666,12 +1708,17 @@ export const useLayoutStore = defineStore('layout', () => {
     } else if (guardPanel(panelId)) {
       const meta = PANEL_METADATA[panelId]
       if (meta) {
+        const home = railHomeFor(api, panelId, activePreset.value, false)
+        if (home === 'placed') {
+          applyPanelConstraints(api, panelId)
+          return
+        }
         api.addPanel({
           id: panelId,
           component: panelId + 'Panel',
           title: meta.title,
           tabComponent: 'panelTab',
-          position: resolvePosition(api, meta.defaultSlot)
+          position: home ?? resolvePosition(api, meta.defaultSlot)
         })
         applyPanelConstraints(api, panelId)
       }
@@ -1693,15 +1740,22 @@ export const useLayoutStore = defineStore('layout', () => {
       if (!guardPanel(panelId)) return
       const meta = PANEL_METADATA[panelId]
       if (!meta) return
-      panel = api.addPanel({
-        id: panelId,
-        component: panelId + 'Panel',
-        title: meta.title,
-        tabComponent: 'panelTab',
-        position: resolvePosition(api, meta.defaultSlot),
-        inactive: true
-      })
-      applyPanelConstraints(api, panelId)
+      const home = railHomeFor(api, panelId, activePreset.value, true)
+      if (home === 'placed') {
+        applyPanelConstraints(api, panelId)
+        panel = api.getPanel(panelId)
+        if (!panel) return
+      } else {
+        panel = api.addPanel({
+          id: panelId,
+          component: panelId + 'Panel',
+          title: meta.title,
+          tabComponent: 'panelTab',
+          position: home ?? resolvePosition(api, meta.defaultSlot),
+          inactive: true
+        })
+        applyPanelConstraints(api, panelId)
+      }
     }
     panel.group.model.openPanel(panel, { skipSetGroupActive: true })
     // Belt and braces: if anything above moved DOM focus, hand it back.
