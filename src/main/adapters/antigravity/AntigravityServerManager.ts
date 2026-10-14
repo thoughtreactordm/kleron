@@ -979,6 +979,16 @@ export class AntigravityServerManager {
     return this.catalogEntryByEnum(enumValue)?.key
   }
 
+  /**
+   * The context window of a model named by its enum (as `modelUsage.model`
+   * reports it) or its catalog key, from the last fetched catalog. Undefined
+   * before the first fetch or for a model the catalog does not list.
+   */
+  contextWindowSync(enumOrKey: string): number | undefined {
+    return (this.catalogCache?.get(enumOrKey) ?? this.catalogEntryByEnum(enumOrKey))
+      ?.contextWindowTokens
+  }
+
   private catalogEntryByEnum(enumValue: string): AntigravityModelInfo | undefined {
     if (!this.catalogCache) return undefined
     for (const info of this.catalogCache.values()) {

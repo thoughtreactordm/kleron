@@ -6,7 +6,7 @@ import type { TerminalShellInfo } from '@shared/terminalShell'
 import type { WidgetDiscoveryResult } from '@shared/widgets'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { PermissionDecision } from '@shared/permissions'
-import type { WorktreeApplyResult, WorktreeFileChange } from '@shared/worktree'
+import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '@shared/worktree'
 import type { GitStatusResult } from '@shared/gitHealth'
 import type { EditCommand, EditContextMenuParams } from '@shared/contextMenu'
 import type {
@@ -296,6 +296,8 @@ const api = {
     ipcRenderer.invoke('worktree:changes', { worktreeId, folderPath }) as Promise<{
       files: WorktreeFileChange[]
     }>,
+  worktreeChurn: (worktreeId: string, folderPath?: string) =>
+    ipcRenderer.invoke('worktree:churn', { worktreeId, folderPath }) as Promise<WorktreeChurn>,
   worktreeDiscardChanges: (worktreeId: string, folderPath?: string) =>
     ipcRenderer.invoke('worktree:discardChanges', { worktreeId, folderPath }) as Promise<void>,
   worktreeGetDiff: (branchName: string, worktreePath?: string) =>
@@ -676,6 +678,11 @@ const api = {
       brand,
       force ? { force: true } : undefined
     ) as Promise<import('../shared/httpAgentic').CatalogListResult>,
+  // Catalog prices for agent runs' estimated cost, keyed by `runPricingKey`.
+  httpAgenticRunPricing: (reqs: import('@shared/agents/runCost').RunPricingRequest[]) =>
+    ipcRenderer.invoke('httpAgentic:runPricing', reqs) as Promise<
+      Record<string, import('@shared/agents/runCost').RunPricing | null>
+    >,
 
   // Antigravity Cascade model catalog — discovered live off the local
   // language server; falls back to a seed list (see ProviderCatalogHealth).

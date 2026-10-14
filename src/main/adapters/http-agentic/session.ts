@@ -36,6 +36,7 @@ import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
 import { currentExperienceModeSteer } from '../../kleron-tools/modeSteer'
 import { runLoop, type TurnEmitter } from './loop'
+import { accumulateUsage, type UsageTotals } from './usage'
 import { dispatchToolCall, getTool } from './tools/dispatcher'
 import { coreMarkerGrammarLines, MARKER_VERB_TO_TOOL } from './tools/markerVerbTools'
 import { attachWriteFileBeforeSnapshot, type ToolResult } from './tools/coreTools'
@@ -72,9 +73,8 @@ interface HttpSessionEntry {
   dead: boolean
   idleTimer: ReturnType<typeof setTimeout> | null
   startedAt: number
-  /** Running token totals across the session's turns. */
-  totalInputTokens: number
-  totalOutputTokens: number
+  /** Running token and cost totals across the session's turns. */
+  usageTotals: UsageTotals
   /** Monotonic counter for synthesizing marker-directive callIds. */
   markerCallSeq: number
   /** Active permission mode — 'plan' injects read-only discipline into the system prompt. */
@@ -160,8 +160,7 @@ export class HttpAgenticSession {
       dead: false,
       idleTimer: null,
       startedAt: Date.now(),
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
+      usageTotals: { inputTokens: 0, outputTokens: 0 },
       markerCallSeq: 0,
       permissionMode: 'default',
       contextLength
@@ -355,8 +354,7 @@ export class HttpAgenticSession {
         this.emit(entry, { type: 'agent:reasoning', message: '', content: delta })
       },
       usage: (u) => {
-        entry.totalInputTokens += u.inputTokens ?? 0
-        entry.totalOutputTokens += u.outputTokens ?? 0
+        const usageFields = accumulateUsage(entry.usageTotals, u)
         // The chat HUD's context-window bar is driven by contextUsedTokens /
         // contextLimit. History is replayed each turn, so this turn's prompt
         // (inputTokens) already reflects the whole conversation; + the response
@@ -369,10 +367,7 @@ export class HttpAgenticSession {
           message: '',
           usageSource: entry.brand,
           model: entry.model,
-          turnInputTokens: u.inputTokens,
-          turnOutputTokens: u.outputTokens,
-          inputTokens: entry.totalInputTokens,
-          outputTokens: entry.totalOutputTokens,
+          ...usageFields,
           ...(contextUsedTokens > 0 && { contextUsedTokens }),
           ...(contextLimit && { contextLimit })
         })

@@ -291,6 +291,13 @@ describe('KiroAcpSession', () => {
       .join('')
     expect(live).not.toBe('')
     expect(h.text('r')).toBe(live)
+
+    // The replayed `turn_completion` summaries never reach the credit totals
+    // (WS9-24): only the live turn is billed.
+    const billed = h.events.filter((e) => e.type === 'agent:usage' && e.creditsUsed != null)
+    expect(billed).toHaveLength(1)
+    expect(billed[0].turnCount).toBe(1)
+    expect(billed[0].creditsUsed).toBeCloseTo(0.012962586069651741)
   })
 
   it('falls back to session/new with a warning when the resume id is refused', async () => {

@@ -235,3 +235,57 @@ describe('AntigravitySession -- trajectory cursor and id reuse', () => {
     })
   })
 })
+
+describe('AntigravitySession -- token usage (WS9-23)', () => {
+  beforeEach(() => {
+    vi.mocked(settingsService.get).mockImplementation(
+      ((key: string) => SETTINGS[key]) as typeof settingsService.get
+    )
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    protocolInstances.length = 0
+    clientInstances.length = 0
+    nextRunEvents.length = 0
+  })
+
+  const usage = (messageId: string, inputTokens: number, outputTokens: number) =>
+    ({
+      type: 'usage',
+      usage: { messageId, inputTokens, outputTokens, cacheReadTokens: 0 }
+    }) as const
+
+  it('emits agent:usage per call, resets the turn share per turn, and skips a replayed call', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+    nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+      yield usage('bot-a', 100, 10)
+      yield usage('bot-b', 120, 5)
+      yield { type: 'complete', cursor: 3 }
+    })
+    session.sendUser('c1', 'one')
+    await waitForEventCount('turn:end', 1)
+
+    nextRunEvents.push(async function* (): AsyncGenerator<CascadeProtocolEvent> {
+      yield usage('bot-b', 120, 5)
+      yield usage('bot-c', 200, 20)
+      yield { type: 'complete', cursor: 5 }
+    })
+    session.sendUser('c1', 'two')
+    await waitForEventCount('turn:end', 2)
+
+    const emitted = parserEvents().filter((e) => e.type === 'agent:usage')
+    expect(emitted).toHaveLength(3)
+    expect(emitted.every((e) => e.usageSource === 'antigravity')).toBe(true)
+    expect(emitted[1]).toMatchObject({ turnInputTokens: 220, inputTokens: 220 })
+    expect(emitted[2]).toMatchObject({
+      turnInputTokens: 200,
+      turnOutputTokens: 20,
+      inputTokens: 420,
+      outputTokens: 35,
+      contextUsedTokens: 220
+    })
+  })
+})

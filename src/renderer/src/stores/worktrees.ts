@@ -122,7 +122,7 @@ export const useWorktreesStore = defineStore('worktrees', {
      */
     async refreshChanges(wt: WorktreeInfo): Promise<WorktreeFileChange[]> {
       try {
-        const { files } = await window.api.worktreeChanges(wt.id, ownerOf(wt))
+        const { files } = await window.api.worktreeChanges(wt.id, worktreeOwnerFolder(wt))
         this.changes[wt.id] = files
         return files
       } catch (err) {
@@ -154,7 +154,7 @@ export const useWorktreesStore = defineStore('worktrees', {
     async applyForConversation(convId: string): Promise<WorktreeApplyResult> {
       const wt = this.forConversation(convId)
       if (!wt) return { ok: true, files: [] }
-      const result = await window.api.worktreeApplyToIndex(wt.id, ownerOf(wt))
+      const result = await window.api.worktreeApplyToIndex(wt.id, worktreeOwnerFolder(wt))
       if (result.ok) this.forgetConversationWorktree(convId, wt.id)
       return result
     },
@@ -163,7 +163,7 @@ export const useWorktreesStore = defineStore('worktrees', {
     async discardForConversation(convId: string): Promise<void> {
       const wt = this.forConversation(convId)
       if (!wt) return
-      await window.api.worktreeDiscardChanges(wt.id, ownerOf(wt))
+      await window.api.worktreeDiscardChanges(wt.id, worktreeOwnerFolder(wt))
       this.forgetConversationWorktree(convId, wt.id)
     },
 
@@ -283,7 +283,7 @@ function folderPathList(): string[] {
 }
 
 /** The workspace folder a worktree was cut from, for the main-side lookups. */
-function ownerOf(wt: WorktreeInfo): string | undefined {
+export function worktreeOwnerFolder(wt: WorktreeInfo): string | undefined {
   return ownerFolder(wt.path, folderPathList())
 }
 

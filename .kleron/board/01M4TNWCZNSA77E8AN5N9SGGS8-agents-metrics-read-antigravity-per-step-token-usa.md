@@ -1,7 +1,7 @@
 ---
 taskId: 01M4TNWCZNSA77E8AN5N9SGGS8
 title: 'Agents metrics: read Antigravity per-step token usage'
-status: todo
+status: in-review
 priority: medium
 labels:
   - agents-panel
@@ -9,9 +9,9 @@ labels:
   - antigravity
 workstream: WS9
 workstreamId: WS9-23
-order: 6
+order: 0
 created: '2026-10-13T13:05:28.563Z'
-updated: '2026-10-13T13:10:15.296Z'
+updated: '2026-10-13T18:58:38.919Z'
 ---
 **Antigravity runs report no token usage, though the Cascade stream carries it on every step.**
 

@@ -89,6 +89,40 @@ agent model reports a 1,048,576-token context window; 25 of 26 report a
 (`contextWindowTokens` / `maxOutputTokens`) deliberately, so a consumer never
 mistakes one for the other.
 
+## Token usage — `[FIXTURES]` (WS9-23)
+
+Every DONE `PLANNER_RESPONSE` step in the recorded fixtures carries
+`metadata.modelUsage`, one per model call:
+
+```json
+{"model":"MODEL_PLACEHOLDER_M318","inputTokens":"4718","outputTokens":"553",
+ "thinkingOutputTokens":"407","responseOutputTokens":"146","cacheReadTokens":"12195",
+ "apiProvider":"API_PROVIDER_GOOGLE_GEMINI","messageId":"bot-<uuid>",
+ "responseHeader":{"sessionID":"..."}}
+```
+
+- **Counts are int64, so they arrive as decimal strings.** Proto3 drops a zero,
+  so any of them can be absent (`cacheReadTokens` is missing on most calls).
+- **`outputTokens` already includes thinking.** It equals
+  `thinkingOutputTokens + responseOutputTokens` on every sample (35 = 34 + 1,
+  663 = 570 + 93, 553 = 407 + 146). Do not add the split on top.
+- **`inputTokens` excludes cache reads.** The one cached call in
+  `tool-calls.ndjson` reports 4,718 fresh + 12,195 cached, where the call
+  before it sent 16,532 uncached. Context in use after a call is therefore
+  `inputTokens + cacheReadTokens + outputTokens`; the limit is the catalog's
+  `contextWindowTokens` (above), looked up by the `model` enum on the usage.
+- **`messageId` is unique per call**, and the same step is re-read across
+  polls (and from offset 0 after a subagent spawns), so it is the dedupe key.
+- **Subagent calls are not in the parent's steps.** A child runs in its own
+  trajectory, which Kleron does not poll, so its tokens are not counted.
+
+The protocol reads usage once per step its cursor passes and yields a
+`usage` event, so a resumed leg (`cursorHint`) never reports the earlier
+turn's calls again. The session also drops a `messageId` it has already
+counted, folds the rest into session and turn totals (`cascadeUsage.ts`), and
+emits `agent:usage` with `usageSource: 'antigravity'`. Calls in the MCP
+warm-up turn sit before the first turn's cursor and are not counted.
+
 ## Interaction modes — `'ask'` is `[LIVE]` for `run_command`, 2026-09-16
 
 Probed against a real, already-running standalone hub (attached, not

@@ -1,7 +1,7 @@
 ---
 taskId: 01M4TNXF9M57ZZ0DXZAH7FYTGY
 title: 'Agents metrics: tool calls, tool errors, busy time and time waiting on input'
-status: todo
+status: in-review
 priority: medium
 labels:
   - agents-panel
@@ -11,9 +11,9 @@ workstream: WS9
 workstreamId: WS9-27
 dependsOn:
   - 01M4TNWWHTN24AK03CWSA687S4
-order: 10
+order: 8
 created: '2026-10-13T13:06:03.699Z'
-updated: '2026-10-13T13:10:15.383Z'
+updated: '2026-10-13T22:40:10.065Z'
 ---
 **Four activity metrics work for every brand, because they come from events every adapter already emits.**
 
@@ -34,3 +34,11 @@ updated: '2026-10-13T13:10:15.383Z'
 - Lint and typecheck pass. Ask the user to verify in their dev instance.
 
 Origin: the Agents wide-mode metrics survey (after WS9-21).
+
+## Implementation notes
+- **What counts as a call:** `agent:tool-use`, `agent:file-edit` and `agent:shell-cmd` all count, once per `callId`. Edits and shell commands are tool calls too. Errors arrive on a later `agent:tool-result` with the same `callId` and count once per id. A result with no announcement counts as a call, which covers HTTP's rejected arguments and Kiro's turn-end settle. The rule lives in `src/shared/agents/runActivity.ts` so the fixture tests count the same way the store does.
+- **Codex** sets no `callId` and repeats `agent:tool-use` across an item's phases, so only its results count. Codex `web_search` has no result event and is not counted. The fix would be adding `callId` to Codex events, but that changes how chat pairs tool results, so it stays out of scope here.
+- **Waiting** follows `chatStore.conversationsNeedingInput`, because a permission's resolution has no stream event. A wait pauses the busy clock, so busy + waiting ≤ wall. Codex runs that never waited show `—` (keyed on `usageSource === 'codex'`).
+- **Busy** opens on `turn:start`, or `agent:started` for one-shot runs, and closes on the existing turn-ending set. A parked turn (`turn:waiting`) counts as not busy. A renderer reload mid-turn loses the open stretch, because only closed time is persisted.
+- **Narrow rows: no change.** Tool errors are routine: agents retry after a failed command. A pill would add noise under D5, which reserves attention for needs-input and error states.
+- **Fixtures:** `claude-tool-calls.ndjson` and `codex-tool-calls.jsonl` were recorded from real CLI runs (init lines scrubbed). Kiro uses the existing `permission-reject.ndjson`.

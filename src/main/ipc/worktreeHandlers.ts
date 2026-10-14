@@ -98,6 +98,12 @@ export function registerWorktreeHandlers(): void {
   )
 
   ipcMain.handle(
+    'worktree:churn',
+    async (_e, { worktreeId, folderPath }: { worktreeId: string; folderPath?: string }) =>
+      WorktreeService.getWorktreeChurn(worktreeId, folderPath)
+  )
+
+  ipcMain.handle(
     'worktree:getDiff',
     async (_e, { branchName, worktreePath }: { branchName: string; worktreePath?: string }) =>
       WorktreeService.getWorktreeDiff(branchName, worktreePath)

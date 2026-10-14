@@ -4,7 +4,10 @@
        - expander: the leading chevron. Rows with nothing to show keep its
          width so icons and titles stay aligned.
        - inline: the plain-words summary on the row's second line.
-       - column: the summary in the Subagents column, when it has one. -->
+       - column: the summary in the Subagents column, when it has one.
+       Clicks stop here: toggling swaps the chevron before the row's handler
+       runs, so the row would see a detached target, miss that it came from a
+       button, and open the chat. -->
   <UButton
     v-if="variant === 'expander' && available"
     color="neutral"
@@ -15,7 +18,7 @@
     :aria-expanded="expanded"
     :aria-label="ariaLabel"
     class="shrink-0"
-    @click="expanded = !expanded"
+    @click.stop="expanded = !expanded"
   />
   <span
     v-else-if="variant === 'expander'"
@@ -31,7 +34,7 @@
     :aria-expanded="expanded"
     :aria-label="ariaLabel"
     :class="variant === 'inline' ? '-my-0.5 -ml-1 px-1 py-0 text-xs text-muted' : '-mx-2'"
-    @click="expanded = !expanded"
+    @click.stop="expanded = !expanded"
   >
     <AgentRunWorkSummary
       :parts="summary"

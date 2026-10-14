@@ -4,7 +4,7 @@ import type { PreviewApi } from './preview'
 import type { TerminalShellInfo } from '../shared/terminalShell'
 import type { AgentImageBlock } from '../shared/agentImages'
 import type { GitStatusResult } from '../shared/gitHealth'
-import type { WorktreeApplyResult, WorktreeFileChange } from '../shared/worktree'
+import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '../shared/worktree'
 import type { EditCommand, EditContextMenuParams } from '../shared/contextMenu'
 import type {
   Workspace,
@@ -187,6 +187,8 @@ declare global {
         worktreeId: string,
         folderPath?: string
       ) => Promise<{ files: WorktreeFileChange[] }>
+      /** Files and lines a worktree changed since it branched, uncommitted edits included (WS9-28). */
+      worktreeChurn: (worktreeId: string, folderPath?: string) => Promise<WorktreeChurn>
       /** Remove a chat worktree and its branch, dropping its changes. */
       worktreeDiscardChanges: (worktreeId: string, folderPath?: string) => Promise<void>
       worktreeGetDiff: (
@@ -362,6 +364,9 @@ declare global {
         brand: import('../shared/adapters/types').AgentBrand,
         force?: boolean
       ) => Promise<import('../shared/httpAgentic').CatalogListResult>
+      httpAgenticRunPricing: (
+        reqs: import('../shared/agents/runCost').RunPricingRequest[]
+      ) => Promise<Record<string, import('../shared/agents/runCost').RunPricing | null>>
       antigravityListModels: () => Promise<{
         models: { key: string; displayName: string }[]
         health: import('../main/adapters/antigravity/models').ProviderCatalogHealth

@@ -110,6 +110,7 @@ export function createApiMock(): ApiMock {
 
     // ── worktrees ──
     worktreeList: vi.fn(async () => [] as unknown[]),
+    worktreeChurn: vi.fn(async () => ({ files: 0, additions: 0, deletions: 0 })),
     worktreeCreate: vi.fn(async () => ({
       id: 'wt-x',
       branch: 'wt/x',

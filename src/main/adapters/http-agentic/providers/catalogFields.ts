@@ -34,15 +34,26 @@ function perTokenToPerM(value: unknown): number | undefined {
   return Math.round(n * 1e12) / 1e6
 }
 
-/** Both sides must parse; a half-known price is treated as unknown. */
+/**
+ * Both sides must parse; a half-known price is treated as unknown. Cache rates
+ * are optional extras, kept only when the catalog lists them.
+ */
 export function parsePricingPerM(
   prompt: unknown,
-  completion: unknown
+  completion: unknown,
+  cache?: { read?: unknown; write?: unknown }
 ): CatalogModelPricing | undefined {
   const promptPerM = perTokenToPerM(prompt)
   const completionPerM = perTokenToPerM(completion)
   if (promptPerM === undefined || completionPerM === undefined) return undefined
-  return { promptPerM, completionPerM }
+  const cacheReadPerM = perTokenToPerM(cache?.read)
+  const cacheWritePerM = perTokenToPerM(cache?.write)
+  return {
+    promptPerM,
+    completionPerM,
+    ...(cacheReadPerM !== undefined && { cacheReadPerM }),
+    ...(cacheWritePerM !== undefined && { cacheWritePerM })
+  }
 }
 
 /**

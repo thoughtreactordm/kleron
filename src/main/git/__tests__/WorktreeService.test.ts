@@ -10,6 +10,7 @@ import {
   createWorktree,
   discardWorktreeChanges,
   getWorktreeChanges,
+  getWorktreeChurn,
   initProjectRepo,
   isGitWorkTree,
   listWorktrees,
@@ -203,6 +204,45 @@ describe('getWorktreeChanges', () => {
   it('is empty for an untouched worktree', async () => {
     const wt = await newWorktree()
     expect(await getWorktreeChanges(wt.id, repo)).toEqual({ files: [] })
+  })
+})
+
+describe('getWorktreeChurn', () => {
+  it('matches git diff --numstat against the branch point, uncommitted edits included', async () => {
+    const wt = await newWorktree()
+    const base = git(repo, 'merge-base', 'HEAD', wt.branch).trim()
+    write(wt.path, 'a.txt', 'one\nTWO\nthree\nfour\n')
+    git(wt.path, 'commit', '-qam', 'agent commit')
+    // The checkout moving on must not count against the worktree.
+    write(repo, 'b.txt', 'bee\nmore\n')
+    git(repo, 'commit', '-qam', 'diverge')
+    // Uncommitted: a modified tracked file plus a staged new one.
+    write(wt.path, 'b.txt', '')
+    write(wt.path, 'c.txt', 'x\ny\n')
+    git(wt.path, 'add', 'c.txt')
+
+    const byHand = git(wt.path, 'diff', '--numstat', base)
+      .trim()
+      .split('\n')
+      .map((l) => l.split('\t').map(Number))
+    expect(await getWorktreeChurn(wt.id, repo)).toEqual({
+      files: byHand.length,
+      additions: byHand.reduce((n, [add]) => n + add, 0),
+      deletions: byHand.reduce((n, [, del]) => n + del, 0)
+    })
+    expect(byHand.length).toBe(3)
+  })
+
+  it('counts untracked files too, like Apply does', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'new.txt', 'a\nb\n')
+    expect(await getWorktreeChurn(wt.id, repo)).toEqual({ files: 1, additions: 2, deletions: 0 })
+    expect(git(wt.path, 'status', '--porcelain')).toBe('?? new.txt\n')
+  })
+
+  it('is zero for an untouched worktree', async () => {
+    const wt = await newWorktree()
+    expect(await getWorktreeChurn(wt.id, repo)).toEqual({ files: 0, additions: 0, deletions: 0 })
   })
 })
 

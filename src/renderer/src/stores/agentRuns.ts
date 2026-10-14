@@ -1,15 +1,34 @@
 import { defineStore } from 'pinia'
 import { reactive, computed, watch, nextTick, type ComputedRef } from 'vue'
-import type { AgentCostData, HandoffData, StreamEvent, StreamEventType } from '@shared/streamEvents'
-import type { AgentRun, AgentRunStatus, ConversationRunGroup } from '@shared/agents/run'
-import { MAIN_BRANCH_LABEL, isActiveRunStatus } from '@shared/agents/run'
-import { errorMessage } from '@shared/errorStrategy'
+import type {
+  AgentCostData,
+  HandoffData,
+  StreamEvent,
+  StreamEventType,
+  UsageSource
+} from '@shared/streamEvents'
+import type {
+  AgentRun,
+  AgentRunStatus,
+  ConversationRunGroup,
+  RunActivity,
+  RunChurn,
+  RunTokens
+} from '@shared/agents/run'
+import {
+  MAIN_BRANCH_LABEL,
+  RUN_ACTIVITY_FIELDS,
+  RUN_TOKEN_FIELDS,
+  isActiveRunStatus
+} from '@shared/agents/run'
+import { createToolTally, tallyToolEvent, type ToolTally } from '@shared/agents/runActivity'
+import { errorMessage, swallowTransient } from '@shared/errorStrategy'
 import { isExecutorSessionId, isExecutorStreamTerminalId } from '@shared/executors'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { displayableModel } from '../composables/useSubagentStatus'
 import { notifyError } from '../utils/notifyError'
 import { useChatStore } from './chat'
-import { useWorktreesStore } from './worktrees'
+import { useWorktreesStore, worktreeOwnerFolder } from './worktrees'
 
 const STREAM_PREFIX = 'stream:'
 
@@ -23,6 +42,17 @@ const TURN_ENDING_EVENTS: ReadonlySet<StreamEventType> = new Set([
   'agent:complete',
   'agent:error'
 ])
+
+/** Debounce window for re-reading a worktree's churn after a turn or status change. */
+const CHURN_DEBOUNCE_MS = 1000
+
+/** Events that open a turn: `turn:start` on sessions, `agent:started` on one-shot runs. */
+const TURN_OPENING_EVENTS: ReadonlySet<StreamEventType> = new Set(['turn:start', 'agent:started'])
+
+/** ISO form of an epoch-ms instant, or undefined. */
+function isoOf(ms: number | undefined): string | undefined {
+  return ms == null ? undefined : new Date(ms).toISOString()
+}
 
 /** An ISO timestamp truncated to the whole second (`YYYY-MM-DDTHH:mm:ss`). */
 function secondOf(iso: string): string {
@@ -59,13 +89,26 @@ function groupOf(convRuns: AgentRun[]): ConversationRunGroup {
   const current = convRuns.find((r) => isActiveRunStatus(r.status)) ?? convRuns[0]
   const models: string[] = []
   let costUsd = 0
+  const tokens: RunTokens = {}
+  const activity: RunActivity = {}
   let startedAt: string | undefined
   for (const run of convRuns) {
     const model = displayableModel(run.model)
     if (model && !models.includes(model)) models.push(model)
     costUsd += run.costUsd
+    // A field stays undefined until some run reports it, so "no data" isn't zero.
+    for (const field of RUN_TOKEN_FIELDS) {
+      const count = run[field]
+      if (count != null) tokens[field] = (tokens[field] ?? 0) + count
+    }
+    for (const field of RUN_ACTIVITY_FIELDS) {
+      const value = run[field]
+      if (value != null) activity[field] = (activity[field] ?? 0) + value
+    }
     if (run.startedAt && (!startedAt || run.startedAt < startedAt)) startedAt = run.startedAt
   }
+  // Churn is a snapshot of the shared worktree, so the newest one wins.
+  const churned = convRuns.find((r) => r.linesAdded != null)
   return {
     conversationId: current.conversationId,
     title: current.title,
@@ -75,6 +118,14 @@ function groupOf(convRuns: AgentRun[]): ConversationRunGroup {
     models,
     status: current.status,
     costUsd,
+    ...tokens,
+    ...activity,
+    // Only the current run can have a turn or a wait open.
+    busySince: current.busySince,
+    waitingSince: current.waitingSince,
+    diffFiles: churned?.diffFiles,
+    linesAdded: churned?.linesAdded,
+    linesRemoved: churned?.linesRemoved,
     startedAt,
     // Runs arrive newest first, so the first run carries the latest activity.
     updatedAt: convRuns[0].updatedAt,
@@ -86,15 +137,23 @@ function groupOf(convRuns: AgentRun[]): ConversationRunGroup {
 /**
  * Mutable metrics accumulated from the stream parser feed for a single run,
  * keyed by conversation id. This is the ONE piece of run state agentRuns owns:
- * cost / turns / files-changed have no home in the chat or worktree stores, so
- * the panel needs its own ledger. Everything else about a run (status, worktree,
- * title) is derived live from those stores — never duplicated here.
+ * cost / turns / files-changed / tokens have no home in the chat or worktree
+ * stores, so the panel needs its own ledger. Everything else about a run
+ * (status, worktree, title) is derived live from those stores — never
+ * duplicated here.
  */
-interface RunMetrics {
+interface RunMetrics extends RunTokens, RunChurn, Omit<RunActivity, 'busySince' | 'waitingSince'> {
   /** Exact model id this run used; part of the run key. */
   model: string
   agentLabel: string
+  /** Icon of the agent that ran it; the conversation's icon can belong to another. */
+  agentIcon?: string
   costUsd: number
+  /** Who reported the usage, from `agent:usage`; decides how tokens are priced. */
+  usageSource?: UsageSource
+  /** Session-wide credits for brands billed in credits (Kiro), in `creditUnit`. */
+  creditsUsed?: number
+  creditUnit?: string
   turnCount: number
   filesChanged: number
   startedAt: string
@@ -107,6 +166,19 @@ interface RunMetrics {
    */
   worktreeId?: string
   branch?: string
+  /** A turn is open (it may be paused on a wait). */
+  turnOpen?: boolean
+  /** Epoch ms the open busy stretch began; unset while no turn runs or it waits. */
+  busySinceMs?: number
+  /** Epoch ms the open wait began. */
+  waitingSinceMs?: number
+}
+
+/** Close the open busy stretch at `ms` into `busyMs`. */
+function closeBusy(m: RunMetrics, ms: number): void {
+  if (m.busySinceMs == null) return
+  m.busyMs = (m.busyMs ?? 0) + Math.max(0, ms - m.busySinceMs)
+  m.busySinceMs = undefined
 }
 
 /**
@@ -173,12 +245,19 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
         costUsd: 0,
         turnCount: 0,
         filesChanged: 0,
+        toolCalls: 0,
+        toolErrors: 0,
+        busyMs: 0,
+        waitingMs: 0,
         startedAt: iso,
         updatedAt: iso
       }
       metrics.set(key, m)
     }
     if (agentLabel) m.agentLabel = agentLabel
+    // The conversation's live agent is this run's agent (activity keys the current model).
+    const activity = chatStore.agentActivity.get(convId)
+    if (activity?.model === model && activity.agentIcon) m.agentIcon = activity.agentIcon
     if (exact ? iso > m.updatedAt : secondOf(iso) > secondOf(m.updatedAt)) m.updatedAt = iso
     return m
   }
@@ -209,6 +288,137 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     if (event.turnCount != null) m.turnCount = event.turnCount
     else if (event.type === 'turn:end') m.turnCount += 1
     if (event.costUsd != null) m.costUsd = event.costUsd
+    // Session-wide counts from `agent:usage`, taken like cost. Brands that never
+    // report a field leave it undefined.
+    for (const field of RUN_TOKEN_FIELDS) {
+      const count = event[field]
+      if (count != null) m[field] = count
+    }
+    if (event.usageSource) m.usageSource = event.usageSource
+    if (event.creditsUsed != null) m.creditsUsed = event.creditsUsed
+    if (event.creditUnit) m.creditUnit = event.creditUnit
+    trackActivity(runKey(convId, m.model), m, event)
+    if (TURN_ENDING_EVENTS.has(event.type)) scheduleChurn(convId)
+  }
+
+  /**
+   * Per-run tool tallies. Their call-id sets are bookkeeping, not display state,
+   * so they live outside the reactive ledger; only the counts are copied in.
+   */
+  const toolTallies = new Map<string, ToolTally>()
+
+  /** Tool counts and the busy clock, from one parser event (WS9-27). */
+  function trackActivity(key: string, m: RunMetrics, event: StreamEvent): void {
+    let tally = toolTallies.get(key)
+    if (!tally) {
+      // A restored run resumes counting from its persisted totals.
+      tally = createToolTally()
+      tally.calls = m.toolCalls ?? 0
+      tally.errors = m.toolErrors ?? 0
+      toolTallies.set(key, tally)
+    }
+    if (tallyToolEvent(tally, event)) {
+      m.toolCalls = tally.calls
+      m.toolErrors = tally.errors
+    }
+    if (TURN_OPENING_EVENTS.has(event.type) && !m.turnOpen) {
+      m.turnOpen = true
+      // A turn that opens on a pending question starts busy once it's answered.
+      if (m.waitingSinceMs == null) m.busySinceMs = event.timestamp
+    } else if (TURN_ENDING_EVENTS.has(event.type)) {
+      closeBusy(m, event.timestamp)
+      m.turnOpen = false
+    }
+  }
+
+  /** Conversations waiting on the user → the run key the wait is charged to. */
+  const openWaits = new Map<string, string>()
+
+  /**
+   * Time waiting on input follows the chat store's pending permissions, the one
+   * place every approval path (native prompts and Kleron's ask_user) lands, and
+   * whose resolution has no stream event of its own. A wait pauses the busy
+   * clock, so busy plus waiting never exceeds wall time.
+   */
+  function trackWaits(ids: ReadonlySet<string>): void {
+    const now = Date.now()
+    for (const [convId, key] of openWaits) {
+      if (ids.has(convId)) continue
+      openWaits.delete(convId)
+      const m = metrics.get(key)
+      if (!m || m.waitingSinceMs == null) continue
+      m.waitingMs = (m.waitingMs ?? 0) + Math.max(0, now - m.waitingSinceMs)
+      m.waitingSinceMs = undefined
+      if (m.turnOpen) m.busySinceMs = now
+      // The wait ended now, so the run's activity did too.
+      const iso = new Date(now).toISOString()
+      if (iso > m.updatedAt) m.updatedAt = iso
+    }
+    for (const convId of ids) {
+      if (openWaits.has(convId) || isExecutorSessionId(convId)) continue
+      const model = currentModelOf(convId) ?? ''
+      const m = ensureMetrics(convId, model, '', now, true)
+      openWaits.set(convId, runKey(convId, model))
+      closeBusy(m, now)
+      m.waitingSinceMs = now
+    }
+  }
+
+  // ── Worktree churn (WS9-28) ───────────────────────────────────────────────
+  //
+  // Lines and files a worktree run changed, read from git on turn end and on
+  // worktree status change, never polled. The ledger is the cache: a merged or
+  // discarded worktree's run keeps its last numbers, and they persist with it.
+
+  const churnTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+  /** Re-read a conversation's worktree churn once things settle; a no-op without a worktree. */
+  function scheduleChurn(convId: string, delayMs = CHURN_DEBOUNCE_MS): void {
+    if (!worktreesStore.byConversationId(convId).length) return
+    clearTimeout(churnTimers.get(convId))
+    churnTimers.set(
+      convId,
+      setTimeout(() => {
+        churnTimers.delete(convId)
+        void refreshChurn(convId)
+      }, delayMs)
+    )
+  }
+
+  async function refreshChurn(convId: string): Promise<void> {
+    const wt = worktreesStore.byConversationId(convId)[0]
+    if (!wt) return
+    // The worktree may be mid-removal or git briefly locked; the next turn retries.
+    const churn = await window.api
+      .worktreeChurn(wt.id, worktreeOwnerFolder(wt))
+      .catch(swallowTransient(null, `worktree churn for ${wt.id}`))
+    if (!churn) return
+    // Charge it to the current model's run, else the conversation's newest one.
+    let m = metrics.get(runKey(convId, currentModelOf(convId) ?? ''))
+    if (!m) {
+      for (const [key, candidate] of metrics) {
+        if (parseKey(key).convId !== convId) continue
+        if (!m || candidate.updatedAt > m.updatedAt) m = candidate
+      }
+    }
+    if (!m) return
+    m.diffFiles = churn.files
+    m.linesAdded = churn.additions
+    m.linesRemoved = churn.deletions
+    // Remember the worktree, so the run still names it once it's merged or discarded.
+    m.worktreeId = wt.id
+    m.branch = wt.branch
+  }
+
+  /** Worktree lifecycle changes, keyed by id; also fires as worktrees hydrate on open. */
+  function trackWorktreeStatus(next: Map<string, string>, prev?: Map<string, string>): void {
+    for (const [id, state] of next) {
+      if (prev?.get(id) === state) continue
+      const wt = worktreesStore.byId(id)
+      if (!wt?.conversationId) continue
+      // A discard is about to remove the worktree: read it now, not after it's gone.
+      scheduleChurn(wt.conversationId, wt.status === 'discarding' ? 0 : CHURN_DEBOUNCE_MS)
+    }
   }
 
   function ingestCost(cost: AgentCostData): void {
@@ -300,7 +510,12 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
         terminalId: `${STREAM_PREFIX}${convId}`,
         model,
         agentLabel: m?.agentLabel || activity?.agentLabel || wt?.agentLabel || '',
-        agentIcon: summary?.agentIcon ?? activity?.agentIcon,
+        // The agent that ran this run first; the conversation icon is only a fallback.
+        agentIcon:
+          m?.agentIcon ||
+          (isCurrentModel ? activity?.agentIcon : undefined) ||
+          summary?.agentIcon ||
+          undefined,
         title: summary?.title ?? 'Untitled',
         status: isCurrentModel ? statusForConv(convId) : 'done',
         // A live worktree binding wins; otherwise fall back to the worktree the
@@ -308,8 +523,28 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
         worktreeId: wt?.id ?? m?.worktreeId,
         branch: wt?.branch ?? m?.branch ?? MAIN_BRANCH_LABEL,
         costUsd: m?.costUsd ?? 0,
+        usageSource: m?.usageSource,
+        creditsUsed: m?.creditsUsed,
+        creditUnit: m?.creditUnit,
         turnCount: m?.turnCount ?? 0,
         filesChanged: m?.filesChanged ?? 0,
+        inputTokens: m?.inputTokens,
+        outputTokens: m?.outputTokens,
+        cacheReadTokens: m?.cacheReadTokens,
+        cacheCreateTokens: m?.cacheCreateTokens,
+        toolCalls: m?.toolCalls,
+        toolErrors: m?.toolErrors,
+        busyMs: m?.busyMs,
+        // Codex has no approval path: a run that never waited shows "—", not 0.
+        waitingMs:
+          m?.usageSource === 'codex' && !m.waitingMs && m.waitingSinceMs == null
+            ? undefined
+            : m?.waitingMs,
+        busySince: isoOf(m?.busySinceMs),
+        waitingSince: isoOf(m?.waitingSinceMs),
+        diffFiles: m?.diffFiles,
+        linesAdded: m?.linesAdded,
+        linesRemoved: m?.linesRemoved,
         startedAt: m?.startedAt,
         updatedAt: m?.updatedAt
       }
@@ -396,6 +631,7 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
    */
   function deleteRun(convId: string, model: string): void {
     metrics.delete(runKey(convId, model))
+    toolTallies.delete(runKey(convId, model))
     if (chatStore.agentActivity.get(convId)?.model === model) {
       chatStore.agentActivity.delete(convId)
     }
@@ -430,6 +666,10 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     for (const key of [...metrics.keys()]) {
       if (parseKey(key).convId === convId) metrics.delete(key)
     }
+    for (const key of [...toolTallies.keys()]) {
+      if (parseKey(key).convId === convId) toolTallies.delete(key)
+    }
+    openWaits.delete(convId)
   }
 
   // ── SQLite persistence (C2) ───────────────────────────────────────────────
@@ -460,6 +700,20 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
         costUsd: run.costUsd,
         turnCount: run.turnCount,
         filesChanged: run.filesChanged,
+        inputTokens: run.inputTokens ?? null,
+        outputTokens: run.outputTokens ?? null,
+        cacheReadTokens: run.cacheReadTokens ?? null,
+        cacheCreateTokens: run.cacheCreateTokens ?? null,
+        usageSource: run.usageSource ?? null,
+        creditsUsed: run.creditsUsed ?? null,
+        creditUnit: run.creditUnit ?? null,
+        toolCalls: run.toolCalls ?? null,
+        toolErrors: run.toolErrors ?? null,
+        busyMs: run.busyMs ?? null,
+        waitingMs: run.waitingMs ?? null,
+        diffFiles: run.diffFiles ?? null,
+        linesAdded: run.linesAdded ?? null,
+        linesRemoved: run.linesRemoved ?? null,
         startedAt: run.startedAt ?? null,
         updatedAt: run.updatedAt ?? null
       })
@@ -496,9 +750,27 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
         metrics.set(runKey(row.conversationId, row.model), {
           model: row.model,
           agentLabel: row.agentLabel,
+          agentIcon: row.agentIcon || undefined,
           costUsd: row.costUsd,
           turnCount: row.turnCount,
           filesChanged: row.filesChanged,
+          // Null: the brand didn't report, or the run predates token columns.
+          inputTokens: row.inputTokens ?? undefined,
+          outputTokens: row.outputTokens ?? undefined,
+          cacheReadTokens: row.cacheReadTokens ?? undefined,
+          cacheCreateTokens: row.cacheCreateTokens ?? undefined,
+          usageSource: row.usageSource ?? undefined,
+          creditsUsed: row.creditsUsed ?? undefined,
+          creditUnit: row.creditUnit ?? undefined,
+          // Null: the run predates migration 017, or (waiting) the brand never asks.
+          toolCalls: row.toolCalls ?? undefined,
+          toolErrors: row.toolErrors ?? undefined,
+          busyMs: row.busyMs ?? undefined,
+          waitingMs: row.waitingMs ?? undefined,
+          // Null: a main-checkout run, or one that predates migration 018.
+          diffFiles: row.diffFiles ?? undefined,
+          linesAdded: row.linesAdded ?? undefined,
+          linesRemoved: row.linesRemoved ?? undefined,
           startedAt: row.startedAt ?? now,
           updatedAt: row.updatedAt ?? now,
           worktreeId: row.worktreeId ?? undefined,
@@ -519,6 +791,8 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
   let unsubs: Array<() => void> = []
+  let stopWaitWatch: (() => void) | null = null
+  let stopWorktreeWatch: (() => void) | null = null
 
   /** Subscribe to the parser feed. Idempotent; call once from App.vue. */
   function init(): void {
@@ -530,6 +804,16 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     if (!stopWatch) {
       stopWatch = watch(runs, () => schedulePersist(), { deep: true })
     }
+    if (!stopWaitWatch) {
+      stopWaitWatch = watch(needsInputIds, trackWaits, { immediate: true })
+    }
+    if (!stopWorktreeWatch) {
+      stopWorktreeWatch = watch(
+        () =>
+          new Map(worktreesStore.worktrees.map((w) => [w.id, `${w.status}:${w.conversationId}`])),
+        trackWorktreeStatus
+      )
+    }
   }
 
   /** Tear down parser subscriptions. */
@@ -540,10 +824,24 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       stopWatch()
       stopWatch = null
     }
+    if (stopWaitWatch) {
+      stopWaitWatch()
+      stopWaitWatch = null
+    }
+    if (stopWorktreeWatch) {
+      stopWorktreeWatch()
+      stopWorktreeWatch = null
+    }
+    clearChurnTimers()
     if (persistTimer) {
       clearTimeout(persistTimer)
       persistTimer = null
     }
+  }
+
+  function clearChurnTimers(): void {
+    churnTimers.forEach(clearTimeout)
+    churnTimers.clear()
   }
 
   /** Drop all in-memory run metrics (e.g. on project close). */
@@ -552,7 +850,10 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       clearTimeout(persistTimer)
       persistTimer = null
     }
+    clearChurnTimers()
     metrics.clear()
+    toolTallies.clear()
+    openWaits.clear()
   }
 
   return {

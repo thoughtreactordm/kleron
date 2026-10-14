@@ -11,6 +11,12 @@ import {
   type CascadeProtocolEvent
 } from '../AntigravityCascadeProtocol'
 import type { UnknownValueEntry } from '../cascadeUnknownValues'
+import {
+  accumulateCascadeUsage,
+  beginCascadeUsageTurn,
+  newCascadeUsageTotals,
+  type CascadeStepUsage
+} from '../cascadeUsage'
 import { FakeCascadeServer, type FakeCascadeServerOptions } from './fakeCascadeServer'
 import type { FixtureEntry } from './cascadeFixtures'
 
@@ -157,6 +163,80 @@ describe.each([{ transport: 'poll' as const }, { transport: 'auto' as const }])(
         types(second.events).filter((t) => t === 'text').length
       )
       expect(text(second.events).toLowerCase()).not.toContain('noted')
+    })
+  }
+)
+
+// WS9-23: one `usage` event per model call, folded the way the session does.
+describe.each([{ transport: 'poll' as const }, { transport: 'auto' as const }])(
+  'token usage on transport=$transport',
+  ({ transport }) => {
+    const usages = (events: CascadeProtocolEvent[]): CascadeStepUsage[] =>
+      events
+        .filter((e): e is Extract<CascadeProtocolEvent, { type: 'usage' }> => e.type === 'usage')
+        .map((e) => e.usage)
+    const fold = (
+      us: CascadeStepUsage[],
+      totals = newCascadeUsageTotals()
+    ): ReturnType<typeof accumulateCascadeUsage> | undefined =>
+      us.map((u) => accumulateCascadeUsage(totals, u, 1_048_576)).at(-1)
+
+    it('basic-turn: one call, output already includes thinking', async () => {
+      const { events } = await runTurn(rig('basic-turn', { transport }), 'ok')
+      const us = usages(events)
+      expect(us).toHaveLength(1)
+      expect(us[0]).toMatchObject({ inputTokens: 15696, outputTokens: 35, cacheReadTokens: 0 })
+      expect(fold(us)).toMatchObject({
+        turnInputTokens: 15696,
+        turnOutputTokens: 35,
+        contextUsedTokens: 15731,
+        contextLimit: 1_048_576
+      })
+    })
+
+    it('tool-calls: every call counts once, cache reads kept apart from input', async () => {
+      const { events } = await runTurn(rig('tool-calls', { transport }), 'list then read')
+      const us = usages(events)
+      expect(us.map((u) => u.outputTokens)).toEqual([621, 176, 553])
+      expect(new Set(us.map((u) => u.messageId)).size).toBe(3)
+      expect(fold(us)).toMatchObject({
+        inputTokens: 15726 + 16532 + 4718,
+        outputTokens: 621 + 176 + 553,
+        cacheReadTokens: 12195,
+        // The last call's whole prompt plus its reply.
+        contextUsedTokens: 4718 + 12195 + 553
+      })
+    })
+
+    it("subagent: the parent's calls count once despite re-reads from offset 0", async () => {
+      const { events } = await runTurn(rig('subagent', { transport }), 'spawn one')
+      const us = usages(events)
+      expect(us.map((u) => u.outputTokens)).toEqual([745, 184])
+      expect(fold(us)).toMatchObject({ inputTokens: 15728 + 16744, outputTokens: 745 + 184 })
+    })
+
+    it('resumed-session: the second turn reports only its own call', async () => {
+      const r = rig('resumed-session', { transport })
+      const first = await runTurn(r, 'Remember the word pineapple.')
+      const complete = first.events.find((e) => e.type === 'complete') as { cursor: number }
+      await r.client.ensureCascade({
+        workspacePath: '<workspace>',
+        modelKeyOrEnum: MODEL,
+        persistedCascadeId: first.cascadeId
+      })
+      const second = await runTurn(r, 'What word?', { cursorHint: complete.cursor })
+      const totals = newCascadeUsageTotals()
+      fold(usages(first.events), totals)
+      beginCascadeUsageTurn(totals)
+      expect(usages(second.events)).toHaveLength(1)
+      expect(fold(usages(second.events), totals)).toMatchObject({
+        turnInputTokens: 15832,
+        turnOutputTokens: 76,
+        inputTokens: 15696 + 15832,
+        outputTokens: 55 + 76
+      })
+      // Re-reading the first turn's step (a cursor-less resume) adds nothing.
+      expect(fold(usages(first.events), totals)).toBeNull()
     })
   }
 )

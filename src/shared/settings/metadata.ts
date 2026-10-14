@@ -1305,7 +1305,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'record',
     default: {},
     description:
-      "Which row values (models, branch, subagents) get their own column in the Agents panel's wide table when there's room, keyed by value id — managed from the table's Columns menu, not edited here",
+      "Which row values (models, branch, subagents, tools, waiting, changes) get their own column in the Agents panel's wide table when there's room, keyed by value id — managed from the table's Columns menu, not edited here",
     group: 'agents',
     hidden: true
   },

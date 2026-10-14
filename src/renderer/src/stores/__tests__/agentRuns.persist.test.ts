@@ -27,6 +27,20 @@ function persistedRun(overrides: Partial<PersistedAgentRun> = {}): PersistedAgen
     costUsd: 2.5,
     turnCount: 4,
     filesChanged: 7,
+    inputTokens: null,
+    outputTokens: null,
+    cacheReadTokens: null,
+    cacheCreateTokens: null,
+    usageSource: null,
+    creditsUsed: null,
+    creditUnit: null,
+    toolCalls: null,
+    toolErrors: null,
+    busyMs: null,
+    waitingMs: null,
+    diffFiles: null,
+    linesAdded: null,
+    linesRemoved: null,
     startedAt: '2026-06-01T00:00:00.000Z',
     updatedAt: '2026-06-01T01:00:00.000Z',
     ...overrides
@@ -64,6 +78,104 @@ describe('agentRuns store — persistence (C2)', () => {
     expect(runs.historyGroups.map((g) => g.conversationId)).toContain('conv-hist')
   })
 
+  it('restores persisted tokens, and null tokens (pre-migration rows) as undefined', async () => {
+    ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+      persistedRun({
+        conversationId: 'conv-tok',
+        inputTokens: 182_000,
+        outputTokens: 9_400,
+        cacheReadTokens: 50_000,
+        cacheCreateTokens: 0
+      }),
+      persistedRun({ conversationId: 'conv-legacy' })
+    ])
+
+    const runs = useAgentRunsStore()
+    runs.init()
+    await runs.loadPersisted()
+
+    const tok = runs.byConversationId('conv-tok')!
+    expect(tok.inputTokens).toBe(182_000)
+    expect(tok.outputTokens).toBe(9_400)
+    expect(tok.cacheReadTokens).toBe(50_000)
+    expect(tok.cacheCreateTokens).toBe(0)
+    const legacy = runs.byConversationId('conv-legacy')!
+    expect(legacy.inputTokens).toBeUndefined()
+    expect(legacy.outputTokens).toBeUndefined()
+  })
+
+  it('restores a run usage source and its credits in their own unit', async () => {
+    ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+      persistedRun({
+        conversationId: 'conv-kiro',
+        costUsd: 0,
+        usageSource: 'kiro',
+        creditsUsed: 3.5,
+        creditUnit: 'credits'
+      })
+    ])
+
+    const runs = useAgentRunsStore()
+    runs.init()
+    await runs.loadPersisted()
+
+    const run = runs.byConversationId('conv-kiro')!
+    expect(run.usageSource).toBe('kiro')
+    expect(run.creditsUsed).toBe(3.5)
+    expect(run.creditUnit).toBe('credits')
+  })
+
+  it('restores tool and time activity, and null (pre-migration) activity as undefined', async () => {
+    ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+      persistedRun({
+        conversationId: 'conv-act',
+        toolCalls: 12,
+        toolErrors: 2,
+        busyMs: 90_000,
+        waitingMs: 15_000
+      }),
+      persistedRun({ conversationId: 'conv-old' })
+    ])
+
+    const runs = useAgentRunsStore()
+    runs.init()
+    await runs.loadPersisted()
+
+    const act = runs.byConversationId('conv-act')!
+    expect(act.toolCalls).toBe(12)
+    expect(act.toolErrors).toBe(2)
+    expect(act.busyMs).toBe(90_000)
+    expect(act.waitingMs).toBe(15_000)
+    const old = runs.byConversationId('conv-old')!
+    expect(old.toolCalls).toBeUndefined()
+    expect(old.busyMs).toBeUndefined()
+    expect(old.waitingMs).toBeUndefined()
+  })
+
+  it("keeps a discarded worktree run's churn, and leaves main-checkout runs without it", async () => {
+    ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+      persistedRun({
+        conversationId: 'conv-gone',
+        worktreeId: 'wt-gone',
+        branch: 'wt/gone',
+        diffFiles: 9,
+        linesAdded: 412,
+        linesRemoved: 38
+      }),
+      persistedRun({ conversationId: 'conv-main' })
+    ])
+
+    const runs = useAgentRunsStore()
+    runs.init()
+    await runs.loadPersisted()
+
+    const gone = runs.conversationGroups.find((g) => g.conversationId === 'conv-gone')!
+    expect([gone.diffFiles, gone.linesAdded, gone.linesRemoved]).toEqual([9, 412, 38])
+    const main = runs.byConversationId('conv-main')!
+    expect(main.linesAdded).toBeUndefined()
+    expect(main.diffFiles).toBeUndefined()
+  })
+
   it('carries a persisted run worktree id/branch when no live binding exists', async () => {
     ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
       persistedRun({ conversationId: 'conv-wt', worktreeId: 'wt-9', branch: 'wt/feature' })
@@ -99,6 +211,14 @@ describe('agentRuns store — persistence (C2)', () => {
         cacheReadTokens: 0
       })
 
+      mock.emitParserEvent(
+        streamEvent('agent:usage', streamTerminal('conv-a'), {
+          usageSource: 'claude',
+          inputTokens: 1_200,
+          outputTokens: 80
+        })
+      )
+
       // Persist is debounced — fire the timer.
       await vi.runAllTimersAsync()
 
@@ -108,6 +228,15 @@ describe('agentRuns store — persistence (C2)', () => {
       expect(payload).toHaveProperty('model')
       expect(payload.agentLabel).toBe('Claude')
       expect(payload.costUsd).toBe(1.75)
+      expect(payload.inputTokens).toBe(1_200)
+      expect(payload.outputTokens).toBe(80)
+      // Unreported fields persist as null, not zero.
+      expect(payload.cacheReadTokens).toBeNull()
+      expect(payload.creditsUsed).toBeNull()
+      expect(payload.usageSource).toBe('claude')
+      // Activity starts at zero for a live run, so it persists as a number.
+      expect(payload.toolCalls).toBe(0)
+      expect(payload.busyMs).toBe(0)
     } finally {
       vi.useRealTimers()
     }

@@ -1,7 +1,7 @@
 ---
 taskId: 01M4TNXQ7V4JEKGB015Z0SZX25
 title: 'Agents metrics: code churn (lines added and removed) per worktree run'
-status: todo
+status: in-review
 priority: low
 labels:
   - agents-panel
@@ -11,9 +11,9 @@ workstream: WS9
 workstreamId: WS9-28
 dependsOn:
   - 01M4TNWWHTN24AK03CWSA687S4
-order: 11
+order: 9
 created: '2026-10-13T13:06:11.833Z'
-updated: '2026-10-13T13:10:15.411Z'
+updated: '2026-10-13T23:13:00.722Z'
 ---
 **What an agent actually changed is the one output metric that's independent of the brand, and git already knows it.**
 
@@ -32,3 +32,8 @@ Today `filesChanged` is fed only by the completion handoff (`agentRuns.ts`, `ing
 - Lint and typecheck pass. Ask the user to verify in their dev instance.
 
 Origin: the Agents wide-mode metrics survey (after WS9-21).
+
+## Decisions
+- **Main-checkout runs show `—`.** The per-message `baselineSha` isn't a reliable alternative. The main checkout is shared with the user's own edits and with other chats, so a diff against it can't be attributed to one agent.
+- **Untracked files count.** Churn uses the same throwaway-index diff as the chat Changes card and Apply, so files the agent created and never staged are included. Plain `git diff --numstat <base>` misses those. The test compares against that command with tracked edits only, and checks untracked files separately.
+- **Conversation rows show the newest snapshot, not a sum.** Every model run in one worktree sees the same diff.

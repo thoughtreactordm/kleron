@@ -143,6 +143,11 @@ describe('AgentParser - session totals and frame deduplication', () => {
     expect(finalCost.cacheCreateTokens).toBe(27545)
     expect(finalCost.cacheReadTokens).toBe(52678)
     expect(finalCost.costUsd).toBeCloseTo(0.0839188, 6)
+
+    // A persistent session sends `init` before every turn (WS9-24), so the
+    // init count is the turn count. `result.num_turns` is per prompt, not this.
+    const usage = events.filter((e) => e.type === 'agent:usage')
+    expect(usage[usage.length - 1].turnCount).toBe(2)
   })
 
   it('resets session totals and emits explicit zero counters on new CLI process start (F5)', () => {

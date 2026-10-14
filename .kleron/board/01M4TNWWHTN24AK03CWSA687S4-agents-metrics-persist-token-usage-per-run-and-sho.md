@@ -1,7 +1,7 @@
 ---
 taskId: 01M4TNWWHTN24AK03CWSA687S4
 title: 'Agents metrics: persist token usage per run and show a Tokens column'
-status: todo
+status: in-review
 priority: medium
 labels:
   - agents-panel
@@ -10,9 +10,9 @@ labels:
   - data-shape
 workstream: WS9
 workstreamId: WS9-25
-order: 8
+order: 6
 created: '2026-10-13T13:05:44.504Z'
-updated: '2026-10-13T13:10:15.342Z'
+updated: '2026-10-13T20:00:38.001Z'
 ---
 **Tokens are the one usage measure most brands share, but the Agents ledger drops them.**
 

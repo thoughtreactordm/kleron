@@ -1,7 +1,7 @@
 ---
 taskId: 01M4TNW6E3V01RK2B1WNGV6MVJ
 title: 'Agents metrics: forward HTTP provider cost into agent:usage'
-status: todo
+status: in-review
 priority: medium
 labels:
   - agents-panel
@@ -10,9 +10,9 @@ labels:
   - bug
 workstream: WS9
 workstreamId: WS9-22
-order: 5
+order: 0
 created: '2026-10-13T13:05:21.857Z'
-updated: '2026-10-13T13:10:15.264Z'
+updated: '2026-10-13T18:16:53.472Z'
 ---
 **OpenRouter and Vercel Gateway runs show $0 in the Agents panel even though the provider reports the real charge.**
 

@@ -59,7 +59,7 @@ describe('parseVercelGatewayModels', () => {
       tools: true,
       vision: true,
       contextLength: 1000000,
-      pricing: { promptPerM: 2, completionPerM: 10 }
+      pricing: { promptPerM: 2, completionPerM: 10, cacheReadPerM: 0.2, cacheWritePerM: 2.5 }
     })
     expect(models.find((m) => m.id === 'alibaba/qwen-3-14b')).toMatchObject({
       tools: true,

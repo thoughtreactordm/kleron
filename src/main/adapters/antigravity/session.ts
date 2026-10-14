@@ -50,6 +50,13 @@ import {
   type CascadeProtocolEvent
 } from './AntigravityCascadeProtocol'
 import { CASCADE_FILE_EDIT_TOOLS, cascadePathArgs } from './cascadeEditSnapshots'
+import {
+  accumulateCascadeUsage,
+  beginCascadeUsageTurn,
+  newCascadeUsageTotals,
+  type CascadeStepUsage,
+  type CascadeUsageTotals
+} from './cascadeUsage'
 import { buildAntigravitySystemPrompt, loadProjectRules } from './cascadeSystemPrompt'
 import { applyAntigravityServerConfig } from './serverConfig'
 import { DEFAULT_GEMINI_MODEL_KEY } from './models'
@@ -172,6 +179,8 @@ interface AntigravitySessionEntry {
    * different trajectory.
    */
   trajectoryCursor: { cascadeId: string; cursor: number; trajectoryId?: string } | null
+  /** Token counts for `agent:usage` (WS9-23); the turn share resets per turn:start. */
+  usage: CascadeUsageTotals
 }
 
 /** A backgrounded command Stop may end, keyed back to its task. */
@@ -470,7 +479,8 @@ export class AntigravitySession {
       pendingClose: false,
       knownChildren: new Map(),
       taskCommands: new Map(),
-      trajectoryCursor: null
+      trajectoryCursor: null,
+      usage: newCascadeUsageTotals()
     }
     if (this.sessions.has(conversationId)) this.stop(conversationId)
     this.sessions.set(conversationId, entry)
@@ -711,6 +721,7 @@ export class AntigravitySession {
     // streaming bubble for good. Whatever it meant, it cannot apply to a turn
     // that is only starting now.
     entry.pendingClose = false
+    beginCascadeUsageTurn(entry.usage)
     // `entry.cascadeId` is undefined on a session's first turn (the cascade is
     // only established inside driveTurn() below) and populated from the second
     // turn onward — chat.ts's ingestStreamEvent() captures it here exactly
@@ -1173,6 +1184,7 @@ export class AntigravitySession {
         // `ensureResumeMessage` (renderer) opens a fresh bubble on an
         // unprompted turn:start -- this is exactly that: nobody sent a
         // message, the server woke the model up on its own.
+        beginCascadeUsageTurn(entry.usage)
         this.emit(entry, {
           type: 'turn:start',
           message: '',
@@ -1281,6 +1293,8 @@ export class AntigravitySession {
     } else if (ev.type === 'thinking') {
       // Streamed reasoning (WS21-30), rendered the way Kiro's thought chunks are.
       this.emit(entry, { type: 'agent:thinking', message: '', content: ev.content })
+    } else if (ev.type === 'usage') {
+      this.onUsage(entry, ev.usage)
     } else if (ev.type === 'stall_nudge') {
       slog('stall-nudge', entry.conversationId, { idleMs: ev.idleMs, attempt: ev.attempt })
     } else if (ev.type === 'error') {
@@ -1303,6 +1317,26 @@ export class AntigravitySession {
     } else if (ev.type === 'system_message') {
       this.onSystemMessage(entry, ev)
     }
+  }
+
+  /**
+   * One model call's tokens. The context limit prefers the model that actually
+   * served the call (its enum rides on the usage) over the session's chosen
+   * key, which can fall back to the default when it ages out of the catalog.
+   */
+  private onUsage(entry: AntigravitySessionEntry, usage: CascadeStepUsage): void {
+    const contextLimit =
+      (usage.model ? this.server.contextWindowSync(usage.model) : undefined) ??
+      this.server.contextWindowSync(entry.model)
+    const fields = accumulateCascadeUsage(entry.usage, usage, contextLimit)
+    if (!fields) return
+    this.emit(entry, {
+      type: 'agent:usage',
+      message: '',
+      usageSource: 'antigravity',
+      model: entry.model,
+      ...fields
+    })
   }
 
   /**

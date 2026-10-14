@@ -149,11 +149,35 @@ export interface CascadeSourceTrajectoryStepInfo {
   cascadeId?: string
 }
 
+/**
+ * `CortexStepMetadata.modelUsage`. [LIVE] On every DONE PLANNER_RESPONSE step
+ * in the recorded fixtures (WS9-23), one per model call. The counts are proto
+ * int64, so they arrive as decimal strings, and proto3 drops a zero, so any of
+ * them can be absent. `outputTokens` is already `thinkingOutputTokens +
+ * responseOutputTokens` (35 = 34 + 1, 663 = 570 + 93, 553 = 407 + 146), and
+ * `inputTokens` excludes `cacheReadTokens` (a cached call reported 4,718 fresh
+ * + 12,195 cached against 16,532 uncached the call before). See PROTOCOL.md,
+ * "Token usage".
+ */
+export interface CascadeModelUsage {
+  /** The served model's enum, e.g. `MODEL_PLACEHOLDER_M318`. */
+  model?: string
+  inputTokens?: string
+  outputTokens?: string
+  thinkingOutputTokens?: string
+  responseOutputTokens?: string
+  cacheReadTokens?: string
+  apiProvider?: string
+  /** `bot-<uuid>`, unique per model call. */
+  messageId?: string
+  responseHeader?: { sessionID?: string }
+}
+
 export interface CascadeStepMetadata {
   toolCall?: CascadeToolCallRef
   toolSummary?: string
   toolAction?: string
-  modelUsage?: Record<string, unknown>
+  modelUsage?: CascadeModelUsage
   sourceTrajectoryStepInfo?: CascadeSourceTrajectoryStepInfo
 }
 

@@ -3,7 +3,7 @@ taskId: 01M4TNX5XPG8SVH0YDZAT145F8
 title: >-
   Agents metrics: estimated cost from catalog pricing, with Kiro credits
   alongside
-status: todo
+status: in-review
 priority: low
 labels:
   - agents-panel
@@ -13,9 +13,9 @@ workstream: WS9
 workstreamId: WS9-26
 dependsOn:
   - 01M4TNWWHTN24AK03CWSA687S4
-order: 9
+order: 7
 created: '2026-10-13T13:05:54.100Z'
-updated: '2026-10-13T13:10:15.356Z'
+updated: '2026-10-13T22:05:20.251Z'
 ---
 **Only Claude (and HTTP once cost is forwarded) reports real USD. Tokens times catalog prices would give every token-reporting brand a comparable figure.**
 

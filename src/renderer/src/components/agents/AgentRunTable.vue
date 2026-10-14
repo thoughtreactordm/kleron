@@ -2,7 +2,7 @@
   <!-- Wide layout (D1): an analytical view of every conversation's runs. -->
   <div class="flex flex-col gap-3">
     <!-- Summary strip. Today and this week count by local day of last activity. -->
-    <dl class="grid grid-cols-5 gap-2">
+    <dl class="grid grid-cols-6 gap-2">
       <div
         v-for="stat in stats"
         :key="stat.label"
@@ -14,6 +14,13 @@
           :class="stat.attention ? 'text-warning' : 'text-highlighted'"
         >
           {{ stat.value }}
+        </dd>
+        <!-- Estimates sit apart from reported spend, never summed into it. -->
+        <dd
+          v-if="stat.note"
+          class="text-xs text-muted tabular-nums truncate"
+        >
+          {{ stat.note }}
         </dd>
       </div>
     </dl>
@@ -45,13 +52,108 @@
       </span>
     </DefineBranch>
 
+    <!-- Inline, each value carries an icon in place of its column header. -->
+    <DefineTools v-slot="{ group, inline }">
+      <UTooltip
+        v-if="toolSummary(group)"
+        :text="toolSummary(group)!.detail"
+      >
+        <span
+          class="inline-flex items-center gap-1.5 tabular-nums"
+          :class="inline ? 'text-xs text-muted' : 'text-default'"
+        >
+          <UIcon
+            v-if="inline"
+            name="i-lucide-wrench"
+            class="size-3.5 shrink-0"
+          />
+          {{ toolSummary(group)!.calls }}
+          <UBadge
+            v-if="toolSummary(group)!.errors > 0"
+            :label="String(toolSummary(group)!.errors)"
+            color="error"
+            variant="subtle"
+            size="sm"
+          />
+        </span>
+      </UTooltip>
+      <span
+        v-else-if="!inline"
+        class="text-dimmed"
+        >—</span
+      >
+    </DefineTools>
+    <DefineWaiting v-slot="{ group, inline }">
+      <UTooltip
+        v-if="timeOf(group).waiting !== undefined"
+        text="Time waiting on your input"
+        :disabled="!inline"
+      >
+        <span
+          class="inline-flex items-center gap-1 tabular-nums"
+          :class="[
+            group.waitingSince ? 'text-warning' : inline ? 'text-muted' : 'text-default',
+            inline && 'text-xs'
+          ]"
+        >
+          <UIcon
+            v-if="inline"
+            name="i-lucide-hourglass"
+            class="size-3.5 shrink-0"
+          />
+          {{ formatMs(timeOf(group).waiting!) }}
+        </span>
+      </UTooltip>
+      <span
+        v-else-if="!inline"
+        class="text-dimmed"
+        >—</span
+      >
+    </DefineWaiting>
+    <DefineChanges v-slot="{ group, inline }">
+      <UTooltip
+        v-if="churnSummary(group)"
+        :text="churnSummary(group)!.detail"
+      >
+        <span
+          class="inline-flex items-center gap-1.5 tabular-nums"
+          :class="inline ? 'text-xs text-muted' : 'text-default'"
+        >
+          <UIcon
+            v-if="inline"
+            name="i-lucide-file-diff"
+            class="size-3.5 shrink-0"
+          />
+          <template v-if="churnSummary(group)!.added !== undefined">
+            <span class="text-success"
+              >+{{ churnSummary(group)!.added!.toLocaleString('en-US') }}</span
+            >
+            <span class="text-error"
+              >−{{ churnSummary(group)!.removed!.toLocaleString('en-US') }}</span
+            >
+            <span :class="inline ? undefined : 'text-muted'">·</span>
+          </template>
+          <span :class="inline ? undefined : 'text-muted'">{{
+            churnSummary(group)!.files === 1 ? '1 file' : `${churnSummary(group)!.files} files`
+          }}</span>
+        </span>
+      </UTooltip>
+      <span
+        v-else-if="!inline"
+        class="text-dimmed"
+        >—</span
+      >
+    </DefineChanges>
+
     <div class="flex items-center gap-2">
       <UTabs
         v-model="filter"
         :items="filterItems"
         :content="false"
-        variant="pill"
+        color="neutral"
+        variant="link"
         size="xs"
+        :ui="{ list: 'border-b-0', trigger: 'gap-4' }"
       />
       <div class="ml-auto flex items-center gap-1">
         <UDropdownMenu
@@ -165,6 +267,37 @@
                 class="shrink-0"
                 :class="inlineClass('subagents')"
               />
+              <!-- Inline, only a run that used tools or waited says so. -->
+              <span
+                v-if="row.original.toolCalls"
+                class="shrink-0"
+                :class="inlineClass('tools')"
+              >
+                <ReuseTools
+                  :group="row.original"
+                  inline
+                />
+              </span>
+              <span
+                v-if="timeOf(row.original).waiting"
+                class="shrink-0"
+                :class="inlineClass('waiting')"
+              >
+                <ReuseWaiting
+                  :group="row.original"
+                  inline
+                />
+              </span>
+              <span
+                v-if="churnSummary(row.original)?.files"
+                class="shrink-0"
+                :class="inlineClass('changes')"
+              >
+                <ReuseChanges
+                  :group="row.original"
+                  inline
+                />
+              </span>
             </span>
           </div>
         </div>
@@ -197,23 +330,73 @@
           >
             <span class="text-default">{{ timeAgo(row.original.updatedAt, relativeNow) }}</span>
           </UTooltip>
-          <span class="text-xs text-muted">
-            {{ formatDuration(row.original.startedAt, runGroupEnd(row.original, now)) }}
-          </span>
+          <!-- Busy time; wall time (idle gaps included) is in the tooltip. -->
+          <UTooltip
+            :text="durationDetail(timeOf(row.original))"
+            :disabled="!durationDetail(timeOf(row.original))"
+          >
+            <span class="text-xs text-muted">{{ durationLabel(timeOf(row.original)) }}</span>
+          </UTooltip>
         </div>
       </template>
 
-      <template #cost-cell="{ row }">
-        <span
-          v-if="row.original.costUsd > 0"
-          class="tabular-nums text-default"
-          >{{ formatCost(row.original.costUsd) }}</span
+      <template #tools-cell="{ row }">
+        <ReuseTools :group="row.original" />
+      </template>
+
+      <template #waiting-cell="{ row }">
+        <ReuseWaiting :group="row.original" />
+      </template>
+
+      <template #changes-cell="{ row }">
+        <ReuseChanges :group="row.original" />
+      </template>
+
+      <template #tokens-cell="{ row }">
+        <UTooltip
+          v-if="tokenSummary(row.original)"
+          :text="tokenSummary(row.original)!.detail"
         >
+          <span class="tabular-nums text-default">{{ tokenSummary(row.original)!.label }}</span>
+        </UTooltip>
         <span
           v-else
           class="text-dimmed"
           >—</span
         >
+      </template>
+
+      <!-- Reported USD, a marked estimate and credits each keep their own line. -->
+      <template #cost-cell="{ row }">
+        <UTooltip
+          :text="runCostDetail(costOf(row.original))"
+          :disabled="!runCostDetail(costOf(row.original))"
+          :ui="{ content: 'h-auto max-w-96', text: 'whitespace-pre-line' }"
+        >
+          <div class="flex flex-col items-end gap-0.5 tabular-nums">
+            <span
+              v-if="costOf(row.original).reported > 0"
+              class="text-default"
+              >{{ formatCost(costOf(row.original).reported) }}</span
+            >
+            <span
+              v-if="costOf(row.original).estimated !== undefined"
+              class="text-xs text-muted"
+              >{{ formatEstimate(costOf(row.original).estimated!) }}</span
+            >
+            <span
+              v-for="credits in costOf(row.original).credits"
+              :key="credits.unit"
+              class="text-xs text-muted"
+              >{{ formatCredits(credits) }}</span
+            >
+            <span
+              v-if="isCostless(costOf(row.original))"
+              class="text-dimmed"
+              >—</span
+            >
+          </div>
+        </UTooltip>
       </template>
 
       <template #actions-cell="{ row }">
@@ -262,22 +445,33 @@
 import { ref } from 'vue'
 
 type RunFilter = 'all' | 'active' | 'history'
-type SortId = 'lastActivity' | 'duration' | 'cost'
+type SortId = 'lastActivity' | 'duration' | 'tools' | 'waiting' | 'changes' | 'tokens' | 'cost'
 
 const TABLE_PAGE_SIZE = 25
 
 const SORT_OPTIONS: { id: SortId; label: string }[] = [
   { id: 'lastActivity', label: 'Last activity' },
   { id: 'duration', label: 'Duration' },
+  { id: 'tools', label: 'Tool calls' },
+  { id: 'waiting', label: 'Waiting' },
+  { id: 'changes', label: 'Lines changed' },
+  { id: 'tokens', label: 'Tokens' },
   { id: 'cost', label: 'Cost' }
 ]
 
 /** Values a row may or may not have, in the order their columns appear. */
-const FACETS = [
+const LABEL_FACETS = [
   { id: 'subagents', label: 'Subagents' },
   { id: 'models', label: 'Models' },
   { id: 'branch', label: 'Branch' }
 ] as const
+/** Right-aligned numeric values; their columns sit after Activity. */
+const METRIC_FACETS = [
+  { id: 'tools', label: 'Tools' },
+  { id: 'waiting', label: 'Waiting' },
+  { id: 'changes', label: 'Changes' }
+] as const
+const FACETS = [...LABEL_FACETS, ...METRIC_FACETS]
 type FacetId = (typeof FACETS)[number]['id']
 
 // A chosen value gets its own column only from 64rem of panel width (the
@@ -303,9 +497,26 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
+import { useRunPricing } from '@renderer/composables/useRunPricing'
 import { isRunWorkExpanded, latchRunWorkOpen } from '@renderer/composables/useRunGroupWork'
 import { timeAgo } from '@renderer/utils/timeAgo'
-import { durationMs, formatCost, formatDuration, runGroupEnd, runTotals } from './runFormat'
+import {
+  formatCost,
+  formatCredits,
+  formatEstimate,
+  formatMs,
+  formatTokens,
+  churnSummary,
+  runCost,
+  runCostDetail,
+  runTime,
+  runTotals,
+  type RunCost,
+  type RunTime,
+  tokenSummary,
+  toolSummary,
+  totalTokens
+} from './runFormat'
 import { RUN_STATUS_LABELS, runAttention, statusDotClass } from './runStatusStyle'
 import AgentRunMenu from './AgentRunMenu.vue'
 import AgentRunWork from './AgentRunWork.vue'
@@ -323,6 +534,19 @@ const emit = defineEmits<{
 // One template per value, shared by its inline and column forms.
 const [DefineModels, ReuseModels] = createReusableTemplate<{ group: ConversationRunGroup }>()
 const [DefineBranch, ReuseBranch] = createReusableTemplate<{ group: ConversationRunGroup }>()
+const [DefineTools, ReuseTools] = createReusableTemplate<{
+  group: ConversationRunGroup
+  inline?: boolean
+}>()
+const [DefineWaiting, ReuseWaiting] = createReusableTemplate<{
+  group: ConversationRunGroup
+  inline?: boolean
+}>()
+
+const [DefineChanges, ReuseChanges] = createReusableTemplate<{
+  group: ConversationRunGroup
+  inline?: boolean
+}>()
 
 const agentRunsStore = useAgentRunsStore()
 const { conversationGroups, needsInputGroups, runningGroups, idleGroups, historyGroups } =
@@ -337,8 +561,29 @@ const showBackgroundTasks = computed(
 )
 
 // ── Summary strip ───────────────────────────────────────────────────────────
-const stats = computed(() => {
-  const totals = runTotals(conversationGroups.value, props.relativeNow)
+const priceOf = useRunPricing(() => agentRunsStore.runs)
+
+// One cost split per group per render, shared by the cell, strip and sort.
+const costs = computed(
+  () => new Map(conversationGroups.value.map((g) => [g.conversationId, runCost(g, priceOf)]))
+)
+
+function costOf(group: ConversationRunGroup): RunCost {
+  return costs.value.get(group.conversationId) ?? runCost(group, priceOf)
+}
+
+function isCostless(cost: RunCost): boolean {
+  return cost.reported <= 0 && cost.estimated === undefined && !cost.credits.length
+}
+
+function estimateNote(usd: number | undefined): string | undefined {
+  return usd === undefined ? undefined : `+ ${formatEstimate(usd)}`
+}
+
+const stats = computed<
+  { label: string; value: string | number; note?: string; attention?: boolean }[]
+>(() => {
+  const totals = runTotals(conversationGroups.value, props.relativeNow, costOf)
   return [
     { label: 'Running', value: runningGroups.value.length },
     {
@@ -347,8 +592,20 @@ const stats = computed(() => {
       attention: needsInputGroups.value.length > 0
     },
     { label: 'Conversations today', value: totals.conversationsToday },
-    { label: 'Cost today', value: formatCost(totals.costToday) },
-    { label: 'Cost this week', value: formatCost(totals.costThisWeek) }
+    {
+      label: 'Cost today',
+      value: formatCost(totals.costToday),
+      note: estimateNote(totals.estimatedToday)
+    },
+    {
+      label: 'Tokens today',
+      value: totals.tokensToday === undefined ? '—' : formatTokens(totals.tokensToday)
+    },
+    {
+      label: 'Cost this week',
+      value: formatCost(totals.costThisWeek),
+      note: estimateNote(totals.estimatedThisWeek)
+    }
   ]
 })
 
@@ -365,10 +622,15 @@ const filteredGroups = computed(() => {
   return conversationGroups.value
 })
 
+// Counts are quiet subtle badges, so the active tab's underline carries the selection.
+function countBadge(count: number): TabsItem['badge'] {
+  return { label: String(count), color: 'neutral', variant: 'subtle' }
+}
+
 const filterItems = computed<TabsItem[]>(() => [
-  { label: 'All', value: 'all', badge: conversationGroups.value.length },
-  { label: 'Active', value: 'active', badge: activeGroups.value.length },
-  { label: 'History', value: 'history', badge: historyGroups.value.length }
+  { label: 'All', value: 'all', badge: countBadge(conversationGroups.value.length) },
+  { label: 'Active', value: 'active', badge: countBadge(activeGroups.value.length) },
+  { label: 'History', value: 'history', badge: countBadge(historyGroups.value.length) }
 ])
 
 const FILTER_EMPTY: Record<RunFilter, string> = {
@@ -384,8 +646,35 @@ const now = useSharedNowWhile(() => activeGroups.value.length > 0)
 
 const SORT_VALUE: Record<SortId, (group: ConversationRunGroup) => number> = {
   lastActivity: (g) => (g.updatedAt ? Date.parse(g.updatedAt) || 0 : 0),
-  cost: (g) => g.costUsd,
-  duration: (g) => durationMs(g.startedAt, runGroupEnd(g, now.value)) ?? -1
+  cost: (g) => {
+    const cost = costOf(g)
+    return cost.reported + (cost.estimated ?? 0)
+  },
+  // Runs that report no tokens sort below any that do.
+  tokens: (g) => totalTokens(g) ?? -1,
+  duration: (g) => durationValue(timeOf(g)) ?? -1,
+  tools: (g) => g.toolCalls ?? -1,
+  waiting: (g) => timeOf(g).waiting ?? -1,
+  changes: (g) => churnSummary(g)?.total ?? -1
+}
+
+function timeOf(group: ConversationRunGroup): RunTime {
+  return runTime(group, now.value)
+}
+
+// Runs from before busy time was tracked fall back to wall time.
+function durationValue(time: RunTime): number | undefined {
+  return time.busy ?? time.wall
+}
+
+function durationLabel(time: RunTime): string {
+  const ms = durationValue(time)
+  return ms === undefined ? '—' : formatMs(ms)
+}
+
+function durationDetail(time: RunTime): string | undefined {
+  if (time.busy === undefined || time.wall === undefined) return undefined
+  return `Busy ${formatMs(time.busy)}, waits excluded · wall time ${formatMs(time.wall)}`
 }
 
 const sortedGroups = computed(() => {
@@ -464,11 +753,12 @@ const columnMenuItems = computed<DropdownMenuItem[]>(() => [
 ])
 
 const RIGHT = 'text-right whitespace-nowrap min-w-24'
+const RIGHT_NARROW = `text-right whitespace-nowrap min-w-16 ${PROMOTED_CELL}`
 
 const columns: TableColumn<ConversationRunGroup>[] = [
   // Takes all the slack, and never the table's width: long titles truncate.
   { id: 'conversation', header: 'Conversation', meta: { class: { td: 'w-full max-w-0' } } },
-  ...FACETS.map(
+  ...LABEL_FACETS.map(
     (f): TableColumn<ConversationRunGroup> => ({
       id: f.id,
       header: f.label,
@@ -476,6 +766,14 @@ const columns: TableColumn<ConversationRunGroup>[] = [
     })
   ),
   { id: 'activity', header: 'Activity', meta: { class: { th: RIGHT, td: RIGHT } } },
+  ...METRIC_FACETS.map(
+    (f): TableColumn<ConversationRunGroup> => ({
+      id: f.id,
+      header: f.label,
+      meta: { class: { th: RIGHT_NARROW, td: RIGHT_NARROW } }
+    })
+  ),
+  { id: 'tokens', header: 'Tokens', meta: { class: { th: RIGHT, td: RIGHT } } },
   { id: 'cost', header: 'Cost', meta: { class: { th: RIGHT, td: RIGHT } } },
   { id: 'actions', header: '', meta: { class: { th: 'w-12', td: 'w-12 align-middle' } } }
 ]

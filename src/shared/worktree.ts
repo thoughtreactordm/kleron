@@ -12,6 +12,13 @@ export interface WorktreeFileChange extends AppliedFile {
   patch: string
 }
 
+/** Totals of what a worktree changed since it branched (WS9-28). */
+export interface WorktreeChurn {
+  files: number
+  additions: number
+  deletions: number
+}
+
 /**
  * Outcome of applying a chat worktree to the checkout's index. On success the
  * changes are staged and uncommitted, and the worktree and its branch are gone.

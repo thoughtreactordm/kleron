@@ -2098,7 +2098,7 @@ export const useChatStore = defineStore('chat', () => {
           .then(() => persistMessage(realConvId, msg))
           .then(() => {
             maybeAutoTitle(realConvId)
-            checkMultiAgentIcon(realConvId)
+            return syncConversationIcon(realConvId)
           })
           .catch(reportPersistFailure('agent message'))
       } else {
@@ -2215,7 +2215,14 @@ export const useChatStore = defineStore('chat', () => {
     selectedAgent.value = agent
   }
 
-  async function checkMultiAgentIcon(conversationId: string): Promise<void> {
+  /**
+   * Point the conversation's icon at the agents that actually replied. It is
+   * seeded at creation from the composer's agent then, which a switch before
+   * the first send leaves wrong (a Kiro chat showing Claude). One agent → its
+   * icon; several → the multi-agent icon, which never reverts, since a
+   * windowed message list may not hold the older agents' replies.
+   */
+  async function syncConversationIcon(conversationId: string): Promise<void> {
     const state = convStates.get(conversationId)
     if (!state) return
     const agentIcons = new Set<string>()
@@ -2224,13 +2231,12 @@ export const useChatStore = defineStore('chat', () => {
         agentIcons.add(msg.agentIcon)
       }
     }
-    if (agentIcons.size <= 1) return
-
     const conv = conversations.value.find((c) => c.id === conversationId)
-    if (conv && conv.agentIcon !== MULTI_AGENT_ICON) {
-      conv.agentIcon = MULTI_AGENT_ICON
-      await window.api.chatUpdateConversation(conversationId, { agentIcon: MULTI_AGENT_ICON })
-    }
+    if (!conv || !agentIcons.size || conv.agentIcon === MULTI_AGENT_ICON) return
+    const icon = agentIcons.size > 1 ? MULTI_AGENT_ICON : [...agentIcons][0]
+    if (conv.agentIcon === icon) return
+    conv.agentIcon = icon
+    await window.api.chatUpdateConversation(conversationId, { agentIcon: icon })
   }
 
   /**

@@ -3,6 +3,28 @@ import { resolveProvider } from '../adapters/http-agentic/providers/resolve'
 import { providerErrorPayload } from '../adapters/http-agentic/providerErrors'
 import type { AgentBrand } from '../../shared/adapters/types'
 import type { CatalogListResult } from '../../shared/httpAgentic'
+import {
+  CATALOG_SOURCES,
+  matchRunPricing,
+  runPricingKey,
+  type PricingCatalogs,
+  type RunPricing,
+  type RunPricingRequest
+} from '../../shared/agents/runCost'
+
+/** Every pricing catalog that loads (they're cached); an unreachable one is skipped. */
+async function loadPricingCatalogs(): Promise<PricingCatalogs> {
+  const loaded = await Promise.all(
+    CATALOG_SOURCES.map(async (brand) => {
+      try {
+        return { brand, models: await resolveProvider(brand).listModels() }
+      } catch {
+        return null
+      }
+    })
+  )
+  return loaded.filter((c) => c !== null)
+}
 
 export function registerHttpAgenticHandlers(): void {
   ipcMain.handle(
@@ -15,6 +37,17 @@ export function registerHttpAgenticHandlers(): void {
       } catch (err) {
         return { ok: false, error: providerErrorPayload(brand, err) }
       }
+    }
+  )
+
+  // Catalog prices for agent runs, keyed by `runPricingKey`; null = no confident match.
+  ipcMain.handle(
+    'httpAgentic:runPricing',
+    async (_e, reqs: RunPricingRequest[]): Promise<Record<string, RunPricing | null>> => {
+      const catalogs = await loadPricingCatalogs()
+      return Object.fromEntries(
+        reqs.map((req) => [runPricingKey(req), matchRunPricing(req, catalogs)])
+      )
     }
   )
 }

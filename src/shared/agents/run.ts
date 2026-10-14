@@ -13,6 +13,8 @@
 // SQLite chat store; main and renderer must agree on the same shape rather than
 // drift two parallel definitions across the IPC boundary.
 
+import type { UsageSource } from '../streamEvents'
+
 /** Lifecycle of a run, derived from the owning conversation's session status. */
 export type AgentRunStatus =
   | 'running' // a turn is actively streaming
@@ -24,7 +26,65 @@ export type AgentRunStatus =
 /** Branch label shown for FAFO runs that ran in the project root, not a worktree. */
 export const MAIN_BRANCH_LABEL = '(main)'
 
-export interface AgentRun {
+/**
+ * Session-wide token counts from `agent:usage`. Each is undefined when the brand
+ * doesn't report it (Kiro reports credits), so "no data" never reads as zero.
+ */
+export interface RunTokens {
+  inputTokens?: number
+  outputTokens?: number
+  cacheReadTokens?: number
+  cacheCreateTokens?: number
+}
+
+export const RUN_TOKEN_FIELDS = [
+  'inputTokens',
+  'outputTokens',
+  'cacheReadTokens',
+  'cacheCreateTokens'
+] as const satisfies readonly (keyof RunTokens)[]
+
+/** The summable activity counters; the `*Since` fields are open intervals, not sums. */
+export const RUN_ACTIVITY_FIELDS = [
+  'toolCalls',
+  'toolErrors',
+  'busyMs',
+  'waitingMs'
+] as const satisfies readonly (keyof RunActivity)[]
+
+/**
+ * Tool and time activity (WS9-27). Each field is undefined for runs that
+ * predate it; `waitingMs` is also undefined for brands with no approval path
+ * (Codex), so "never asked" doesn't read as zero time spent waiting.
+ */
+export interface RunActivity {
+  /** Distinct tool calls, counted once per call id. */
+  toolCalls?: number
+  /** Tool calls whose result was an error. */
+  toolErrors?: number
+  /** Closed turn time, excluding time spent waiting on the user. */
+  busyMs?: number
+  /** Closed time spent on a pending permission or question. */
+  waitingMs?: number
+  /** Start of the open busy stretch, if a turn is running now. */
+  busySince?: string
+  /** Start of the open wait, if the user is being asked now. */
+  waitingSince?: string
+}
+
+/**
+ * What a worktree run changed since its branch point, uncommitted edits
+ * included (WS9-28). A snapshot of the whole worktree, not a per-run delta, so
+ * runs sharing a worktree are never summed. Undefined for main-checkout runs,
+ * which can't be attributed by branch.
+ */
+export interface RunChurn {
+  diffFiles?: number
+  linesAdded?: number
+  linesRemoved?: number
+}
+
+export interface AgentRun extends RunTokens, RunActivity, RunChurn {
   /** Owning conversation id — the run's stable identity. */
   conversationId: string
   /** Stream terminal id (`stream:{conversationId}`) — the parser-feed routing key. */
@@ -50,9 +110,14 @@ export interface AgentRun {
   branch: string
   /** Accumulated session cost in USD. */
   costUsd: number
+  /** Who reported the run's usage; decides how its tokens are priced. */
+  usageSource?: UsageSource
+  /** Metered usage in `creditUnit`, for brands billed in credits (Kiro). */
+  creditsUsed?: number
+  creditUnit?: string
   /** Turns completed in this run's stream session. */
   turnCount: number
-  /** Distinct files changed by the agent (from the completion handoff). */
+  /** Distinct files changed by the agent (from the completion handoff); see `diffFiles`. */
   filesChanged: number
   /** ISO timestamp of the first observed stream event for this run. */
   startedAt?: string
@@ -60,8 +125,12 @@ export interface AgentRun {
   updatedAt?: string
 }
 
-/** One conversation's runs folded into a single panel row (D2). */
-export interface ConversationRunGroup {
+/**
+ * One conversation's runs folded into a single panel row (D2). Token fields sum
+ * runs[] per field, staying undefined when no run reported that field. Churn is
+ * the newest run's snapshot, since every run in a worktree sees the same diff.
+ */
+export interface ConversationRunGroup extends RunTokens, RunActivity, RunChurn {
   conversationId: string
   title: string
   agentLabel: string
