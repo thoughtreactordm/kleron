@@ -197,6 +197,17 @@
       "color": "blue",
       "order": 27,
       "cardCounter": 11
+    },
+    {
+      "tag": "WS29",
+      "name": "Explorer Overhaul",
+      "description": "Bring the Explorer panel up to IDE parity. Rebuild it on a shared Nuxt UI UTree file tree generalized from the Prose navigator (WS27), and lift ProseConfigService's move/trash core into a shared file-ops service. Drop the broken AI Insights filter in favour of a Files | Search tab pair: a name filter, plus ripgrep-backed Find in Files (streaming, cancellable, all roots; Replace backlogged). Adds uniform root headers with a hover toolbar (New File/Folder, Refresh, Collapse All, X), keyboard navigation and multi-select, within-root drag-and-drop moves plus OS drop-in copy (cross-root moves blocked), staged delete with undo (flushed to the OS trash on expiry), and a file clipboard with Copy Path and Reveal. Spec: [[spec-explorer-overhaul]].",
+      "color": "emerald",
+      "order": 28,
+      "cardCounter": 13,
+      "dependsOn": [
+        "WS27"
+      ]
     }
   ],
   "config": {
