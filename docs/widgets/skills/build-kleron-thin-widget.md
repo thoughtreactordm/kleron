@@ -1,5 +1,5 @@
 ---
-name: build-aub-thin-widget
+name: build-kleron-thin-widget
 description: Interactive wizard that scaffolds a Kleron thin widget (bottom-bar trigger only) into ~/.kleron/widgets/<id>/ using window.kleron.
 argument-hint: [optional widget name to pre-fill]
 allowed-tools:
@@ -10,7 +10,7 @@ allowed-tools:
   - TodoWrite
 ---
 
-# /build-aub-thin-widget
+# /build-kleron-thin-widget
 
 <objective>
 Guide the user through building a Kleron **thin widget**. It is a bottom-bar trigger with an optional label, badge, tooltip, and pulse. It has no flyout. Clicking the trigger runs `action`, when one is set. The iframe stays hidden and calls `kleron.setData()` so the trigger stays current.
@@ -237,7 +237,7 @@ The widget folder may be a symlink to a project elsewhere. A symlink inside the 
 
 <notes>
 - One question at a time. Confirm the summary before writing files.
-- If they describe a flyout, send them to `/build-aub-rich-widget`. This manifest stays `"type": "thin"` and has no `flyout`.
+- If they describe a flyout, send them to `/build-kleron-rich-widget`. This manifest stays `"type": "thin"` and has no `flyout`.
 - The SDK global is `window.kleron`. The string `"bridge-command"` is only the thin-widget action type.
 - A root `index.html` is optional and easy to get wrong. Prefer the wrapped `index.js`. If they add `index.html` later, its `<head>` must load `<script src="/__kleron.js"></script>` before any widget code. No inline script and no CDN script.
 - Lucide names: lucide.dev. Store `i-lucide-<name>`.
@@ -245,6 +245,6 @@ The widget folder may be a symlink to a project elsewhere. A symlink inside the 
 ## Installation
 
 ```bash
-cp docs/widgets/skills/build-aub-thin-widget.md ~/.claude/commands/build-aub-thin-widget.md
+cp docs/widgets/skills/build-kleron-thin-widget.md ~/.claude/commands/build-kleron-thin-widget.md
 ```
 </notes>

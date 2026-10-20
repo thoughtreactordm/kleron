@@ -253,7 +253,7 @@ Host listener: drop messages whose `event.source` is not the iframe and whose `e
 
 ## Q6 — Rebrand surface area (clean break)
 
-The live widget stack is already mostly named Kleron (`author: 'Kleron'`, `~/.kleron/widgets/`, IPC `widgets:*`). AllUrBase survives in **archives**, the WS3 workstream blurb, and the *idea* of the API — not in the iframe global (that is just `bridge`).
+The live widget stack is already mostly named Kleron (`author: 'Kleron'`, `~/.kleron/widgets/`, IPC `widgets:*`). AllUrBase survives in **archives**, the WS3 workstream blurb, and the *idea* of the API — not in the iframe global (`window.kleron` since WS3-3; the builder skills were renamed `build-kleron-*` in 0.26.1).
 
 **Clean break, not a migrator.**
 

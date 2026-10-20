@@ -1,5 +1,5 @@
 ---
-name: build-aub-rich-widget
+name: build-kleron-rich-widget
 description: Interactive wizard that scaffolds a Kleron rich widget (bottom-bar trigger and flyout) into ~/.kleron/widgets/<id>/ using window.kleron and the host theme CSS variables.
 argument-hint: [optional widget name to pre-fill]
 allowed-tools:
@@ -10,7 +10,7 @@ allowed-tools:
   - TodoWrite
 ---
 
-# /build-aub-rich-widget
+# /build-kleron-rich-widget
 
 <objective>
 Guide the user through building a Kleron **rich widget**. It has a bottom-bar trigger and a popover flyout. Clicking the trigger opens the flyout. If its panel is open, the click brings that panel forward instead. The flyout and the panel show the same sandboxed document (`kleron-widget://<id>/`).
@@ -381,7 +381,7 @@ Kleron loads `dist/index.js`. Rebuild after source changes. `npm run dev` watche
 
 <notes>
 - One question at a time. Confirm the summary before writing files.
-- A trigger-only widget with no flyout belongs to `/build-aub-thin-widget`.
+- A trigger-only widget with no flyout belongs to `/build-kleron-thin-widget`.
 - Never tell the user to read parent CSS, and never describe Kleron as dark-only.
 - The manifest action type `bridge-command` is a thin-widget field. Do not put `action` on a rich manifest. The SDK global is `window.kleron`.
 - Lucide names: lucide.dev. Store `i-lucide-<name>`.
@@ -389,6 +389,6 @@ Kleron loads `dist/index.js`. Rebuild after source changes. `npm run dev` watche
 ## Installation
 
 ```bash
-cp docs/widgets/skills/build-aub-rich-widget.md ~/.claude/commands/build-aub-rich-widget.md
+cp docs/widgets/skills/build-kleron-rich-widget.md ~/.claude/commands/build-kleron-rich-widget.md
 ```
 </notes>
