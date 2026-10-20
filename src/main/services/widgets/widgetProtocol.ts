@@ -16,7 +16,7 @@
 // manifest-derived CSP (widgetRegistry.cspFor).
 // =============================================================================
 
-import { protocol, type Session } from 'electron'
+import { nativeTheme, protocol, type Session } from 'electron'
 import { devRendererUrl } from '../../window/rendererUrl'
 import * as fs from 'fs'
 import { WIDGET_SCHEME } from '../../../shared/widgets'
@@ -84,7 +84,10 @@ export function serveWidgetRequest(url: string): Response {
   const rel = decodeURIComponent(parsed.pathname).replace(/^\/+/, '')
 
   if (rel === '__kleron.js') {
-    return code(widgetSdkSource(id, rendererOrigin()), 'text/javascript; charset=utf-8', csp)
+    // `themeSource` tracks `appearance.colorMode` (window:setNativeColorMode),
+    // so this matches the mode the renderer resolved.
+    const mode = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+    return code(widgetSdkSource(id, rendererOrigin(), mode), 'text/javascript; charset=utf-8', csp)
   }
 
   if (rel === '' || rel === 'index.html') {
@@ -103,6 +106,9 @@ export function serveWidgetRequest(url: string): Response {
  * (the author includes `<script src="/__kleron.js">` themselves). Otherwise the
  * manifest's JS entry (default `index.js`) is wrapped in a minimal HTML shell
  * that loads the SDK first — the same convenience the old `srcdoc` path gave.
+ * The shell's body reads the theme vars the SDK applies, so an unstyled widget
+ * already looks like a panel; a custom `index.html` opts into the same vars
+ * itself.
  */
 function serveEntryDocument(id: string, csp: string): Response {
   const htmlPath = resolveWidgetAsset(id, 'index.html')
@@ -114,7 +120,8 @@ function serveEntryDocument(id: string, csp: string): Response {
   const entry = widgetRegistry.get(id)?.entry || 'index.js'
   const html = [
     '<!DOCTYPE html><html><head><meta charset="utf-8">',
-    '<style>*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}</style>',
+    '<style>*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}' +
+      'body{font-family:var(--font-sans,system-ui,sans-serif);font-size:var(--text-sm,14px);color:var(--ui-text)}</style>',
     '<script src="/__kleron.js"></script>',
     '</head><body>',
     `<script src="/${escapeAttr(entry)}"></script>`,

@@ -199,7 +199,7 @@ Deny by default. Every iframe → host message is `{ type, widgetId, requestId, 
 |---|---|---|
 | `setData` / `getData` | (always) | Badge/trigger bindings. Stays renderer-side; not a privilege |
 | `onRefresh` / `onCommand` | (always) | Host → widget. Existing |
-| `theme` | (always) | Host pushes `{ colorMode, primary, paletteHex }` from `useThemeSync`. Widgets must not scrape parent CSS |
+| `theme` | (always) | Host pushes `WidgetTheme` (`{ colorMode, vars }`) on `widget:ready` and every repaint: concrete values for every `--kleron-*` token and every `bridge.css` alias (`--ui-bg`, `--ui-primary`, `--radius-md`, …), resolved in `theme/widgetTheme.ts`. The SDK writes `vars` + `color-scheme` + a `dark`/`light` class onto the widget's `<html>`; `kleron.theme` / `onTheme(cb)` (replays) for JS consumers. Widgets must not scrape parent CSS |
 | `contextCards` | `permissions['contextCards']` (default **true**) | Existing `widget:createContextCard` → `useContextCardsStore`. The widget→chat contract |
 | `shell.openExternal` | `permissions['shell.openExternal']` | Existing. **http(s) only** in main (`widgetHandlers.ts:42-44` currently forwards any string) |
 | `fs.widget` | `permissions['fs.widget']` | Read/write/list confined to `~/.kleron/widgets/<id>/data/`. Implemented in main, like ArtifactStoreService |

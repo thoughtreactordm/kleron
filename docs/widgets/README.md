@@ -11,6 +11,7 @@ Kleron widgets are small, composable UI units that live in the **bottom bar** of
 3. [Manifest Reference](#manifest-reference)
 4. [Widget Types](#widget-types)
 5. [The Bridge API (External Widgets)](#the-bridge-api-external-widgets)
+   - [Theming](#theming)
 6. [Installing a Widget](#installing-a-widget)
 7. [Examples: Framework-Specific Guides](#examples-framework-specific-guides)
    - [Vanilla JS](./guides/vanilla.md)
@@ -59,7 +60,7 @@ External widgets are installed by users into `~/.kleron/widgets/`. Each widget l
 
 The app discovers external widgets at startup by scanning `~/.kleron/widgets/*/manifest.json`. Widgets whose manifests parse successfully and whose entry files exist are loaded automatically.
 
-> External widget code runs in a sandboxed `<iframe srcdoc>` with only `allow-scripts`. It cannot access the DOM of the host app, Node.js APIs, or the filesystem. Communication happens entirely via the **Bridge API**.
+> External widget code runs in a sandboxed iframe on its own `kleron-widget://<id>` origin (`allow-scripts allow-same-origin`, so it gets its own storage). It cannot access the DOM or CSS of the host app or Node.js APIs. Communication happens entirely via the **Bridge API** (`window.kleron`), and the host pushes its theme in rather than letting the widget read it (see [Theming](#theming)).
 
 ---
 
@@ -251,58 +252,103 @@ Use rich widgets for: dashboards, data tables, settings panels, interactive tool
 
 ## The Bridge API (External Widgets)
 
-When your `index.js` runs inside the sandboxed iframe, a global `bridge` object is injected automatically. Use it to communicate with the host application.
+When your `index.js` runs inside the sandboxed iframe, a global `kleron` object (`window.kleron`) is injected automatically. If you ship your own `index.html`, load it first with `<script src="/__kleron.js"></script>` in `<head>`. Use it to communicate with the host application.
 
-### `bridge.widgetId`
+### `kleron.widgetId`
 
 ```js
-bridge.widgetId // string — your widget's id from the manifest
+kleron.widgetId // string — your widget's id from the manifest
 ```
 
-### `bridge.setData(data)`
+### `kleron.setData(data)`
 
 Push a plain object of key/value pairs to the host. The host merges this with the current widget state and uses it to update the trigger UI (labels, badges, tooltips) and the flyout.
 
 ```js
-bridge.setData({ count: 42, status: 'ok', lastSeen: '2 min ago' })
+kleron.setData({ count: 42, status: 'ok', lastSeen: '2 min ago' })
 ```
 
 - Values must be JSON-serializable.
 - Keys should match the `bind` values in your manifest's `trigger`.
 
-### `bridge.requestAction(action, ...args)`
+### Privileged calls
 
-Ask the host to perform a named action on your behalf. Currently handled internally; reserved for future capabilities.
+These return promises and are checked against your manifest `permissions` in the main process. A denied call rejects.
 
 ```js
-bridge.requestAction('openFile', '/path/to/file')
+await kleron.fs.read('notes.txt')           // 'fs.widget' — confined to ~/.kleron/widgets/<id>/data/
+await kleron.fs.write('notes.txt', 'hello') // 'fs.widget'
+await kleron.fs.list('.')                   // 'fs.widget'
+await kleron.settings.get('theme.name')     // 'settings.read' — non-sensitive keys only
+await kleron.openExternal('https://…')      // 'shell.openExternal' — http(s) only
 ```
 
-### `bridge.onRefresh(callback)`
+### `kleron.createContextCard({ title, summary, content, metadata? })`
+
+Pin a context card into chat. Granted by default; set `permissions.contextCards: false` to opt out.
+
+### `kleron.onRefresh(callback)`
 
 Register a callback to be invoked whenever the host sends a refresh signal (on schedule or on focus).
 
 ```js
-bridge.onRefresh(() => {
-  fetchLatestData().then(data => bridge.setData(data))
+kleron.onRefresh(() => {
+  fetchLatestData().then(data => kleron.setData(data))
 })
 ```
 
-### `bridge.onCommand(command, callback)`
+### `kleron.onCommand(command, callback)`
 
 Register a callback for a specific command name. Commands are sent when:
 - The user clicks a thin widget whose `action.type` is `bridge-command`
 - A context menu item with a matching `command` is activated
 
 ```js
-bridge.onCommand('refresh', () => {
-  fetchData().then(data => bridge.setData(data))
+kleron.onCommand('refresh', () => {
+  fetchData().then(data => kleron.setData(data))
 })
 
-bridge.onCommand('reset', () => {
-  bridge.setData({ count: 0 })
+kleron.onCommand('reset', () => {
+  kleron.setData({ count: 0 })
 })
 ```
+
+### Theming
+
+You don't need to hand-roll a palette. Kleron pushes its painted theme into your iframe when the widget loads and again whenever the user changes theme, color mode, or a token override. The SDK writes it onto your `<html>` element for you:
+
+- **CSS custom properties.** These are the same variables Kleron's own UI renders with, as concrete values:
+  - **Surfaces:** `--ui-bg`, `--ui-bg-muted`, `--ui-bg-elevated`, `--ui-bg-accented`, `--ui-bg-inverted`
+  - **Text:** `--ui-text`, `--ui-text-muted`, `--ui-text-dimmed`, `--ui-text-toned`, `--ui-text-highlighted`, `--ui-text-inverted`
+  - **Borders:** `--ui-border`, `--ui-border-muted`, `--ui-border-accented`, `--ui-border-inverted`
+  - **Accents:** `--ui-primary`, `--ui-secondary`, `--ui-success`, `--ui-info`, `--ui-warning`, `--ui-error`, `--ui-neutral`
+  - **Ramps:** `--ui-color-<role>-50` … `--ui-color-<role>-950`
+  - **Shape and type:** `--ui-radius`, `--radius-sm` … `--radius-4xl`, `--text-xs` … `--text-9xl`, `--font-sans`, `--font-mono`, `--default-transition-duration`
+  - **Raw tokens:** every `--kleron-*` token behind the above
+- **`color-scheme`** set to `light` or `dark`, so native controls and scrollbars match.
+- **A `dark` or `light` class**, so Tailwind's `dark:` variant works if you bundle Tailwind.
+
+```css
+.card {
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+}
+.card a { color: var(--ui-primary); }
+```
+
+The `index.js` wrapper already sets the body's font, size and text color from these variables. Leave your page background unset: when your `color-scheme` matches the app's, the iframe is transparent and the panel or flyout surface shows through.
+
+For canvas, charts, or anything else that needs the colors in JS, use `kleron.theme` or `kleron.onTheme`. `onTheme` fires immediately if a theme has already arrived:
+
+```js
+kleron.onTheme(({ colorMode, vars }) => {
+  chart.update({ background: vars['--ui-bg'], accent: vars['--ui-primary'], dark: colorMode === 'dark' })
+})
+```
+
+Never try to read the parent's CSS. It is cross-origin and blocked.
 
 ### Initialization Pattern
 
@@ -310,19 +356,19 @@ Your entry file runs once on load. Set initial data immediately, then register h
 
 ```js
 // 1. Set initial state
-bridge.setData({ status: 'Loading…' })
+kleron.setData({ status: 'Loading…' })
 
 // 2. Fetch data
 fetch('https://api.example.com/status')
   .then(r => r.json())
-  .then(data => bridge.setData({ status: data.status, count: data.count }))
-  .catch(() => bridge.setData({ status: 'Error' }))
+  .then(data => kleron.setData({ status: data.status, count: data.count }))
+  .catch(() => kleron.setData({ status: 'Error' }))
 
 // 3. Handle refresh
-bridge.onRefresh(() => {
+kleron.onRefresh(() => {
   fetch('https://api.example.com/status')
     .then(r => r.json())
-    .then(data => bridge.setData({ status: data.status, count: data.count }))
+    .then(data => kleron.setData({ status: data.status, count: data.count }))
 })
 ```
 
@@ -460,13 +506,16 @@ register built-in widgets (Vue components + setup functions)
 loadExternalWidgets()
   ├─ IPC → main process scans ~/.kleron/widgets/
   ├─ manifest.json parsed + validated
-  ├─ index.js read as string
-  └─ registerExternal(manifest, code)
-       ├─ buildBridgeHtml() wraps code in iframe document
-       ├─ iframe created with srcdoc
+  └─ registerExternal(manifest)
+       ├─ iframe created with src = kleron-widget://<id>/
+       │    (main serves index.html, or wraps index.js; SDK at /__kleron.js)
        ├─ postMessage listeners attached
        ├─ refresh timer started (if manifest.refresh.interval)
-       └─ widget:ready received → status = 'active'
+       └─ widget:ready received → host replies with host:theme
+
+THEME CHANGE
+  ↓
+host re-sends host:theme to every widget → SDK updates <html> vars → onTheme fires
 
 RENDERING
   ↓
@@ -476,9 +525,9 @@ BottomBar → WidgetHost → WidgetSlot × N
 
 REFRESH (if interval set)
   ↓
-host sends host:refresh → bridge.onRefresh callback fires
+host sends host:refresh → kleron.onRefresh callback fires
   ↓
-widget calls bridge.setData(newData)
+widget calls kleron.setData(newData)
   ↓
 host updates widget.data → Vue reactivity updates trigger UI
 
@@ -504,8 +553,8 @@ app unmount → disposeAll()
 
 ### Badge or label not updating
 
-- Confirm the `bind` value in your manifest matches a key you pass to `bridge.setData()` exactly (case-sensitive).
-- Confirm `bridge.setData()` is being called (add a `console.log` in the iframe — it surfaces in DevTools under the iframe's context).
+- Confirm the `bind` value in your manifest matches a key you pass to `kleron.setData()` exactly (case-sensitive).
+- Confirm `kleron.setData()` is being called (add a `console.log` in the iframe — it surfaces in DevTools under the iframe's context).
 
 ### `fetch()` fails in my widget
 
@@ -520,5 +569,5 @@ app unmount → disposeAll()
 
 ### Widget shows but data never loads
 
-- Confirm your `index.js` calls `bridge.setData()` at least once on initialization.
-- If you're using `bridge.onRefresh()` only, initial data won't appear until the first refresh fires. Call `bridge.setData()` at startup with placeholder values.
+- Confirm your `index.js` calls `kleron.setData()` at least once on initialization.
+- If you're using `kleron.onRefresh()` only, initial data won't appear until the first refresh fires. Call `kleron.setData()` at startup with placeholder values.

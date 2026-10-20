@@ -1,8 +1,15 @@
 import { defineStore } from 'pinia'
-import { ref, computed, markRaw } from 'vue'
+import { ref, computed, markRaw, watch } from 'vue'
 import type { Component } from 'vue'
-import { widgetOrigin, type WidgetDiscoveryResult, type WidgetManifest } from '@shared/widgets'
+import {
+  widgetOrigin,
+  type WidgetDiscoveryResult,
+  type WidgetManifest,
+  type WidgetTheme
+} from '@shared/widgets'
 import type { ContextCard } from '@shared/contextCards'
+import { currentTheme, resolvedColorMode } from '@renderer/composables/useThemeSync'
+import { widgetThemeSnapshot } from '@renderer/theme/widgetTheme'
 import { useSettingsStore } from './settings'
 import { useContextCardsStore } from './contextCards'
 
@@ -60,6 +67,20 @@ async function dispatchWidgetCall(
   iframe.contentWindow?.postMessage({ type: 'widget:response', requestId, ...result }, origin)
 }
 
+// One snapshot per painted theme, shared by every widget; cleared on repaint.
+let _themeSnapshot: WidgetTheme | null = null
+
+// Push the painted theme into a widget. Sent on `widget:ready` (every load,
+// including the reload Chromium does when an iframe is reparented between the
+// panel, the flyout and the hidden body mount) and on every theme change.
+function postTheme(iframe: HTMLIFrameElement, widgetId: string): void {
+  _themeSnapshot ??= widgetThemeSnapshot(currentTheme.value, resolvedColorMode.value)
+  iframe.contentWindow?.postMessage(
+    { type: 'host:theme', widgetId, theme: _themeSnapshot },
+    widgetOrigin(widgetId)
+  )
+}
+
 // APP-SCOPED — no project-close reset. This store is the widget *registry*
 // (builtin panels + externally-discovered widgets): a global tool surface
 // re-registered at startup, not project data. Any project-scoped payload a widget
@@ -71,6 +92,18 @@ export const useWidgetStore = defineStore('widgets', () => {
   const skipped = ref<SkippedWidget[]>([])
 
   const allWidgets = computed<WidgetInstance[]>(() => Object.values(widgets.value))
+
+  // `flush: 'post'` so the snapshot reads computed styles after `applyTheme`
+  // has written them. An iframe that has not loaded yet gets the theme from its
+  // own `widget:ready` instead.
+  watch(
+    currentTheme,
+    () => {
+      _themeSnapshot = null
+      for (const [id, iframe] of _iframes) postTheme(iframe, id)
+    },
+    { flush: 'post' }
+  )
 
   const activeWidgets = computed<WidgetInstance[]>(() => {
     const settings = useSettingsStore()
@@ -134,6 +167,11 @@ export const useWidgetStore = defineStore('widgets', () => {
       if (event.origin !== origin) return
       const msg = event.data
       if (!msg || typeof msg !== 'object') return
+
+      if (msg.type === 'widget:ready' && msg.widgetId === manifest.id) {
+        postTheme(iframe, manifest.id)
+        return
+      }
 
       if (msg.type === 'widget:setData' && msg.widgetId === manifest.id) {
         const w = widgets.value[manifest.id]
