@@ -1,7 +1,7 @@
 ---
 taskId: 01M5D7QV7X3WES2P0WRBR56W5S
 title: 'Widget iframe lifecycle: one owner, no reloads, no blank panels'
-status: todo
+status: in-progress
 priority: high
 labels:
   - widgets
@@ -10,9 +10,9 @@ workstream: WS3
 workstreamId: WS3-9
 dependsOn:
   - 01M5D7QH3F9S0G7NTG43SKGHF5
-order: 52
+order: 125
 created: '2026-10-20T18:03:53.467Z'
-updated: '2026-10-20T18:03:53.467Z'
+updated: '2026-10-20T18:14:10.485Z'
 ---
 From the 2026-10-20 widgets API audit (batch 2 of 4). Needs a GUI check in the dev app before merging (preview tools can't render Kleron).
 
