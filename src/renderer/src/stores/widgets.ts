@@ -406,6 +406,14 @@ export const useWidgetStore = defineStore('widgets', () => {
     placeIframe(widgetId)
   }
 
+  /**
+   * Re-run placement. A claimant that was off the page when it claimed (Dockview
+   * attaches panel content after mounting it) is skipped until this runs.
+   */
+  function refreshIframe(widgetId: string): void {
+    placeIframe(widgetId)
+  }
+
   /** Return the iframe to the previous claimant, or to the hidden mount. */
   function releaseIframe(widgetId: string, host: HTMLElement): void {
     const claims = (_claims.get(widgetId) ?? []).filter((el) => el !== host)
@@ -498,6 +506,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     register,
     registerExternal,
     claimIframe,
+    refreshIframe,
     releaseIframe,
     loadExternalWidgets,
     reloadExternalWidgets,

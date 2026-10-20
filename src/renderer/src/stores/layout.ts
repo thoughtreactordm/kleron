@@ -1688,6 +1688,9 @@ export const useLayoutStore = defineStore('layout', () => {
       title: cfg?.title ?? instance.manifest.name,
       tabComponent: 'panelTab',
       params: { widgetId },
+      // Keep the content in the document while another tab is showing: the
+      // default renderer detaches it, which unloads the widget's iframe.
+      renderer: 'always',
       position: resolvePosition(api, cfg?.defaultSlot ?? 'right')
     })
     // Generic `widget` metadata carries a baseline minWidth; a manifest may

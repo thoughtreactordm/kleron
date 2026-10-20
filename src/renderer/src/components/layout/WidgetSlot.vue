@@ -2,8 +2,9 @@
   <!-- Rich widget: trigger + popover flyout -->
   <UPopover
     v-if="widget.manifest.type === 'rich'"
-    v-model:open="isOpen"
+    :open="isOpen"
     :content="{ side: 'top', align: 'end', sideOffset: 8 }"
+    @update:open="onOpenChange"
   >
     <UTooltip :text="tooltipText">
       <button
@@ -89,14 +90,29 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { evaluateRule } from '@shared/widgets'
+import { widgetPanelId } from '@shared/panelId'
 import type { WidgetInstance } from '@renderer/stores/widgets'
+import { useLayoutStore } from '@renderer/stores/layout'
 import WidgetIframeHost from './WidgetIframeHost.vue'
 
 const props = defineProps<{
   widget: WidgetInstance
 }>()
 
+const layout = useLayoutStore()
 const isOpen = ref(false)
+
+// A widget has one live surface at a time (one iframe, one JS heap). While its
+// panel is open, the gadget brings that panel forward instead of opening a
+// flyout that would take the widget out of it.
+function onOpenChange(open: boolean): void {
+  const id = props.widget.manifest.id
+  if (open && layout.isPanelOpen(widgetPanelId(id))) {
+    layout.openWidgetPanel(id)
+    return
+  }
+  isOpen.value = open
+}
 
 const triggerLabel = computed(() => {
   const cfg = props.widget.manifest.trigger.label

@@ -33,6 +33,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ButtonProps } from '@nuxt/ui'
+import type { DockviewPanelRenderer } from 'dockview-core'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { widgetHasPanelSurface } from '@shared/widgets'
 import DockviewProviders from './DockviewProviders.vue'
@@ -40,11 +41,23 @@ import WidgetIframeHost from '../layout/WidgetIframeHost.vue'
 
 const props = defineProps<{
   params: {
-    api?: { id: string; title: string }
+    api?: {
+      id: string
+      title: string
+      renderer?: DockviewPanelRenderer
+      setRenderer?: (renderer: DockviewPanelRenderer) => void
+    }
     params?: { widgetId?: string }
     containerApi?: unknown
   }
 }>()
+
+// openWidgetPanel adds widget panels with `renderer: 'always'` so a hidden tab
+// doesn't unload the iframe; Dockview persists it. Upgrade panels restored
+// from layouts saved before that, before the iframe is placed in this panel.
+if (props.params?.api && props.params.api.renderer !== 'always') {
+  props.params.api.setRenderer?.('always')
+}
 
 const store = useWidgetStore()
 
