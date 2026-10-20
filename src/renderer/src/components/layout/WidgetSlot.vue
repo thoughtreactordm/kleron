@@ -44,10 +44,9 @@
           :widget-data="widget.data"
           @close="isOpen = false"
         />
-        <div
+        <WidgetIframeHost
           v-else
-          ref="externalFlyoutContainer"
-          class="h-full w-full"
+          :widget-id="widget.manifest.id"
         />
       </div>
     </template>
@@ -88,32 +87,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed } from 'vue'
 import { evaluateRule } from '@shared/widgets'
 import type { WidgetInstance } from '@renderer/stores/widgets'
-import { useWidgetStore } from '@renderer/stores/widgets'
-
-const widgetStore = useWidgetStore()
+import WidgetIframeHost from './WidgetIframeHost.vue'
 
 const props = defineProps<{
   widget: WidgetInstance
 }>()
 
 const isOpen = ref(false)
-const externalFlyoutContainer = ref<HTMLElement>()
-
-watch(isOpen, async (open) => {
-  if (props.widget.source !== 'external' || props.widget.manifest.type !== 'rich') return
-  const iframe = widgetStore.getIframe(props.widget.manifest.id)
-  if (!iframe) return
-
-  if (open) {
-    await nextTick()
-    if (externalFlyoutContainer.value && !externalFlyoutContainer.value.contains(iframe)) {
-      externalFlyoutContainer.value.appendChild(iframe)
-    }
-  }
-})
 
 const triggerLabel = computed(() => {
   const cfg = props.widget.manifest.trigger.label

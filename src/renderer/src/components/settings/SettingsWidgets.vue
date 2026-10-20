@@ -103,6 +103,13 @@
                     ↗ Source
                   </a>
                 </p>
+                <p
+                  v-if="widget.status === 'error'"
+                  class="text-xs text-error line-clamp-2"
+                  :title="widget.error"
+                >
+                  Failed to load: {{ widget.error }}
+                </p>
               </div>
             </div>
             <USwitch

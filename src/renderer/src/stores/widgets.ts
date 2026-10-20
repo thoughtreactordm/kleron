@@ -10,6 +10,7 @@ import {
 import type { ContextCard } from '@shared/contextCards'
 import { currentTheme, resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { widgetThemeSnapshot } from '@renderer/theme/widgetTheme'
+import { notifyError } from '@renderer/utils/notifyError'
 import { useSettingsStore } from './settings'
 import { useContextCardsStore } from './contextCards'
 
@@ -17,8 +18,14 @@ export interface WidgetInstance {
   manifest: WidgetManifest
   data: Record<string, unknown>
   flyoutComponent?: Component
-  dispose?: () => void
+  /**
+   * `loading` until an external widget's SDK reports ready, `error` when it
+   * never does, `suspended` while the widget is turned off. Builtins go
+   * straight to `active`.
+   */
   status: 'active' | 'loading' | 'error' | 'suspended'
+  /** Why the widget is in `error`, shown in Settings → Widgets and its panel. */
+  error?: string
   source: 'builtin' | 'external'
 }
 
@@ -40,8 +47,64 @@ export interface BuiltinWidgetOptions {
   setup?: (api: WidgetApi) => (() => void) | void
 }
 
+// How long an external widget has to load and report `widget:ready`.
+const READY_TIMEOUT_MS = 15_000
+
+// Builtin setup functions, kept so a widget can be stopped and started again.
+const _builtinSetups = new Map<string, BuiltinWidgetOptions['setup']>()
+// Stop functions for every running widget, builtin or external.
+const _runtimes = new Map<string, () => void>()
 const _iframes = new Map<string, HTMLIFrameElement>()
-const _refreshTimers = new Map<string, number>()
+
+// =============================================================================
+// Iframe placement
+// =============================================================================
+// An external widget has one iframe, and therefore one JS heap, for as long as
+// it runs. It lives in a hidden mount on `document.body` from the moment it
+// starts, so it can update its badge before anyone opens it. A panel or flyout
+// borrows it by claiming it with a host element (WidgetIframeHost.vue) and
+// hands it back on unmount. The most recent claim wins and a release falls
+// back to the previous one, so closing the flyout returns the iframe to an
+// open panel instead of destroying it.
+//
+// Moves use `moveBefore`, which keeps the iframe's document alive. Plain
+// `appendChild` reloads it; that is the fallback, and the widget then gets its
+// theme again from `widget:ready`.
+
+const HIDDEN_STYLE = 'position:fixed;width:0;height:0;border:none;opacity:0;pointer-events:none'
+const SHOWN_STYLE = 'display:block;width:100%;height:100%;border:none'
+
+// Host elements claiming each widget's iframe, oldest first. Kept across a
+// widget stopping and starting, so a restarted iframe lands in the open panel.
+const _claims = new Map<string, HTMLElement[]>()
+
+type MovableParent = HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void }
+
+function moveInto(parent: HTMLElement, node: HTMLElement): void {
+  const movable = parent as MovableParent
+  if (node.isConnected && typeof movable.moveBefore === 'function') {
+    try {
+      movable.moveBefore(node, null)
+      return
+    } catch {
+      // Cross-document (a Dockview popout group): fall back to a reloading move.
+    }
+  }
+  parent.appendChild(node)
+}
+
+function placeIframe(widgetId: string): void {
+  const iframe = _iframes.get(widgetId)
+  if (!iframe) return
+  const host = (_claims.get(widgetId) ?? []).filter((el) => el.isConnected).at(-1)
+  const parent = host ?? document.body
+  iframe.style.cssText = host ? SHOWN_STYLE : HIDDEN_STYLE
+  if (iframe.parentElement !== parent) moveInto(parent, iframe)
+}
+
+// =============================================================================
+// Bridge helpers
+// =============================================================================
 
 // Forward an origin-checked `widget:call` to the main dispatcher and post the
 // result back into the iframe. The renderer never executes privileged work — it
@@ -95,8 +158,7 @@ function mergeWidgetData(target: Record<string, unknown>, data: unknown, widgetI
 let _themeSnapshot: WidgetTheme | null = null
 
 // Push the painted theme into a widget. Sent on `widget:ready` (every load,
-// including the reload Chromium does when an iframe is reparented between the
-// panel, the flyout and the hidden body mount) and on every theme change.
+// including a reload after a fallback move) and on every theme change.
 function postTheme(iframe: HTMLIFrameElement, widgetId: string): void {
   _themeSnapshot ??= widgetThemeSnapshot(currentTheme.value, resolvedColorMode.value)
   iframe.contentWindow?.postMessage(
@@ -105,13 +167,48 @@ function postTheme(iframe: HTMLIFrameElement, widgetId: string): void {
   )
 }
 
+// A context card from a widget, validated renderer-side (default granted).
+function addWidgetContextCard(manifest: WidgetManifest, payload: unknown): void {
+  if (manifest.permissions?.contextCards === false) return
+  if (!payload || typeof payload !== 'object') return
+  const p = payload as Record<string, unknown>
+  if (
+    typeof p.title !== 'string' ||
+    typeof p.summary !== 'string' ||
+    typeof p.content !== 'string'
+  ) {
+    return
+  }
+
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'widget-output',
+    title: p.title,
+    summary: p.summary,
+    content: p.content,
+    source: {
+      panelId: manifest.id,
+      metadata: {
+        widgetId: manifest.id,
+        widgetName: manifest.name,
+        ...(p.metadata && typeof p.metadata === 'object' ? p.metadata : {})
+      }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+
+  useContextCardsStore().add(card)
+}
+
 // APP-SCOPED — no project-close reset. This store is the widget *registry*
 // (builtin panels + externally-discovered widgets): a global tool surface
 // re-registered at startup, not project data. Any project-scoped payload a widget
 // surfaces flows out through `contextCards`/`todoWidget`, which reset themselves.
-// Tearing the registry down on switch would also destroy the persistent
-// thin-widget iframes appended to `document.body`, so it deliberately stays put.
+// Tearing the registry down on switch would also destroy the running widget
+// iframes parked on `document.body`, so it deliberately stays put.
 export const useWidgetStore = defineStore('widgets', () => {
+  const settings = useSettingsStore()
   const widgets = ref<Record<string, WidgetInstance>>({})
   const skipped = ref<SkippedWidget[]>([])
 
@@ -129,155 +226,192 @@ export const useWidgetStore = defineStore('widgets', () => {
     { flush: 'post' }
   )
 
-  const activeWidgets = computed<WidgetInstance[]>(() => {
-    const settings = useSettingsStore()
-    const enabledMap = settings.get('widgets.enabled') as Record<string, boolean>
-    return Object.values(widgets.value).filter((w) => {
-      if (w.status !== 'active') return false
-      return enabledMap[w.manifest.id] !== false
-    })
-  })
+  // Turning a widget off stops it (timers, listeners, iframe); turning it on
+  // starts it again.
+  watch(
+    () => settings.get('widgets.enabled'),
+    () => {
+      for (const id of Object.keys(widgets.value)) {
+        if (isWidgetEnabled(id)) start(id)
+        else stop(id)
+      }
+    },
+    { deep: true }
+  )
+
+  const activeWidgets = computed<WidgetInstance[]>(() =>
+    Object.values(widgets.value).filter(
+      (w) => isWidgetEnabled(w.manifest.id) && w.status !== 'error' && w.status !== 'suspended'
+    )
+  )
 
   function register(options: BuiltinWidgetOptions): void {
     const { manifest, flyoutComponent, setup } = options
-
     widgets.value[manifest.id] = {
       manifest,
       data: {},
       // markRaw: a Vue component must never be made reactive (perf warning +
       // needless proxying) when stored in this reactive registry.
       flyoutComponent: flyoutComponent ? markRaw(flyoutComponent) : undefined,
-      status: 'active',
+      status: 'suspended',
       source: 'builtin'
     }
-
-    if (setup) {
-      const api: WidgetApi = {
-        setData: (newData) => {
-          const w = widgets.value[manifest.id]
-          if (w) Object.assign(w.data, newData)
-        },
-        getData: () => widgets.value[manifest.id]?.data ?? {}
-      }
-      const dispose = setup(api)
-      if (dispose) {
-        widgets.value[manifest.id].dispose = dispose
-      }
-    }
+    _builtinSetups.set(manifest.id, setup)
+    start(manifest.id)
   }
 
   function registerExternal(manifest: WidgetManifest): void {
+    widgets.value[manifest.id] = {
+      manifest,
+      data: {},
+      status: 'suspended',
+      source: 'external'
+    }
+    start(manifest.id)
+  }
+
+  /** Run a registered, enabled widget. No-op if it is already running. */
+  function start(widgetId: string): void {
+    const w = widgets.value[widgetId]
+    if (!w || _runtimes.has(widgetId) || !isWidgetEnabled(widgetId)) return
+    if (w.source === 'builtin') startBuiltin(w)
+    else startExternal(w)
+  }
+
+  /** Stop a running widget and clear its data. Its registry entry stays. */
+  function stop(widgetId: string): void {
+    const stopRuntime = _runtimes.get(widgetId)
+    if (!stopRuntime) return
+    _runtimes.delete(widgetId)
+    stopRuntime()
+    const w = widgets.value[widgetId]
+    if (w) {
+      w.data = {}
+      w.status = 'suspended'
+      w.error = undefined
+    }
+  }
+
+  function startBuiltin(w: WidgetInstance): void {
+    const id = w.manifest.id
+    const api: WidgetApi = {
+      setData: (newData) => {
+        const current = widgets.value[id]
+        if (current) Object.assign(current.data, newData)
+      },
+      getData: () => widgets.value[id]?.data ?? {}
+    }
+    const dispose = _builtinSetups.get(id)?.(api)
+    _runtimes.set(id, dispose ?? (() => {}))
+    w.status = 'active'
+  }
+
+  function startExternal(w: WidgetInstance): void {
     // WS3-3: external widgets load from the privileged `kleron-widget://<id>`
     // origin (bytes + injected SDK served by main), never `srcdoc`. The origin
     // is a real, per-id security origin, so `allow-same-origin` grants the widget
     // its OWN storage while it stays cross-origin to the shell.
-    const origin = widgetOrigin(manifest.id)
+    const manifest = w.manifest
+    const id = manifest.id
+    const origin = widgetOrigin(id)
 
     const iframe = document.createElement('iframe')
     iframe.sandbox.add('allow-scripts')
     iframe.sandbox.add('allow-same-origin')
     iframe.src = `${origin}/`
 
-    if (manifest.type === 'thin') {
-      iframe.style.cssText =
-        'position:fixed;width:0;height:0;border:none;opacity:0;pointer-events:none'
-    } else {
-      iframe.style.cssText = 'width:100%;height:100%;border:none'
-    }
+    w.status = 'loading'
+    w.error = undefined
+
+    const readyTimer = window.setTimeout(() => {
+      const current = widgets.value[id]
+      if (!current || current.status !== 'loading') return
+      current.status = 'error'
+      current.error =
+        'It never connected to Kleron. A widget that ships its own index.html must load ' +
+        '<script src="/__kleron.js"></script> in <head>.'
+      notifyError({
+        title: `Widget "${manifest.name}" failed to load`,
+        description: current.error,
+        actions: [
+          {
+            label: 'Open Settings',
+            icon: 'i-lucide-settings',
+            // Lazy: usePanelCommands → layout store → this store is a cycle.
+            onClick: () =>
+              void import('@renderer/composables/usePanelCommands').then((m) =>
+                m.openSettingsAt({ section: 'widgets' })
+              )
+          }
+        ]
+      })
+    }, READY_TIMEOUT_MS)
 
     const messageHandler = (event: MessageEvent): void => {
       // Origin lock: only this iframe, only its own widget origin. No '*'.
       if (event.source !== iframe.contentWindow) return
       if (event.origin !== origin) return
       const msg = event.data
-      if (!msg || typeof msg !== 'object') return
+      if (!msg || typeof msg !== 'object' || msg.widgetId !== id) return
 
-      if (msg.type === 'widget:ready' && msg.widgetId === manifest.id) {
-        postTheme(iframe, manifest.id)
-        return
-      }
-
-      if (msg.type === 'widget:setData' && msg.widgetId === manifest.id) {
-        const w = widgets.value[manifest.id]
-        if (w) mergeWidgetData(w.data, msg.data, manifest.id)
-        return
-      }
-
-      if (msg.type === 'widget:call' && msg.widgetId === manifest.id) {
-        void dispatchWidgetCall(iframe, origin, manifest.id, msg)
-        return
-      }
-
-      if (msg.type === 'widget:createContextCard' && msg.widgetId === manifest.id) {
-        // Renderer-side capability, gated by the manifest (default granted).
-        if (manifest.permissions?.contextCards === false) return
-        const payload = msg.payload
-        if (
-          !payload ||
-          typeof payload !== 'object' ||
-          typeof payload.title !== 'string' ||
-          typeof payload.summary !== 'string' ||
-          typeof payload.content !== 'string'
-        ) {
+      switch (msg.type) {
+        case 'widget:ready': {
+          window.clearTimeout(readyTimer)
+          const current = widgets.value[id]
+          if (current) {
+            current.status = 'active'
+            current.error = undefined
+          }
+          postTheme(iframe, id)
           return
         }
-
-        const card: ContextCard = {
-          id: crypto.randomUUID(),
-          type: 'widget-output',
-          title: payload.title,
-          summary: payload.summary,
-          content: payload.content,
-          source: {
-            panelId: manifest.id,
-            metadata: {
-              widgetId: manifest.id,
-              widgetName: manifest.name,
-              ...(payload.metadata && typeof payload.metadata === 'object' ? payload.metadata : {})
-            }
-          },
-          pinned: true,
-          createdAt: Date.now()
+        case 'widget:setData': {
+          const current = widgets.value[id]
+          if (current) mergeWidgetData(current.data, msg.data, id)
+          return
         }
-
-        useContextCardsStore().add(card)
+        case 'widget:call':
+          void dispatchWidgetCall(iframe, origin, id, msg)
+          return
+        case 'widget:createContextCard':
+          addWidgetContextCard(manifest, msg.payload)
+          return
       }
     }
     window.addEventListener('message', messageHandler)
 
-    if (manifest.type === 'thin') {
-      document.body.appendChild(iframe)
-    }
+    const refreshTimer = manifest.refresh?.interval
+      ? window.setInterval(() => {
+          iframe.contentWindow?.postMessage({ type: 'host:refresh', widgetId: id }, origin)
+        }, manifest.refresh.interval)
+      : undefined
 
-    _iframes.set(manifest.id, iframe)
+    _iframes.set(id, iframe)
+    placeIframe(id)
 
-    if (manifest.refresh?.interval) {
-      const timerId = window.setInterval(() => {
-        iframe.contentWindow?.postMessage({ type: 'host:refresh', widgetId: manifest.id }, origin)
-      }, manifest.refresh.interval)
-      _refreshTimers.set(manifest.id, timerId)
-    }
-
-    widgets.value[manifest.id] = {
-      manifest,
-      data: {},
-      status: 'active',
-      source: 'external',
-      dispose: () => {
-        window.removeEventListener('message', messageHandler)
-        const timer = _refreshTimers.get(manifest.id)
-        if (timer) {
-          clearInterval(timer)
-          _refreshTimers.delete(manifest.id)
-        }
-        iframe.remove()
-        _iframes.delete(manifest.id)
-      }
-    }
+    _runtimes.set(id, () => {
+      window.removeEventListener('message', messageHandler)
+      window.clearTimeout(readyTimer)
+      if (refreshTimer !== undefined) window.clearInterval(refreshTimer)
+      iframe.remove()
+      _iframes.delete(id)
+    })
   }
 
-  function getIframe(widgetId: string): HTMLIFrameElement | undefined {
-    return _iframes.get(widgetId)
+  /** Borrow a running widget's iframe into `host` until `releaseIframe`. */
+  function claimIframe(widgetId: string, host: HTMLElement): void {
+    const claims = (_claims.get(widgetId) ?? []).filter((el) => el !== host)
+    claims.push(host)
+    _claims.set(widgetId, claims)
+    placeIframe(widgetId)
+  }
+
+  /** Return the iframe to the previous claimant, or to the hidden mount. */
+  function releaseIframe(widgetId: string, host: HTMLElement): void {
+    const claims = (_claims.get(widgetId) ?? []).filter((el) => el !== host)
+    if (claims.length > 0) _claims.set(widgetId, claims)
+    else _claims.delete(widgetId)
+    placeIframe(widgetId)
   }
 
   // Main validates fail-closed (WS3-6) and hands back per-folder results: `ok`
@@ -301,33 +435,39 @@ export const useWidgetStore = defineStore('widgets', () => {
   async function loadExternalWidgets(): Promise<void> {
     try {
       applyDiscovery(await window.api.widgetsDiscover())
-    } catch (err) {
-      console.warn('[widgets] Failed to discover external widgets:', err)
+    } catch (error) {
+      notifyError({
+        title: 'Could not load custom widgets',
+        error,
+        actions: [{ label: 'Retry', onClick: () => void reloadExternalWidgets() }]
+      })
     }
   }
 
   /** Re-scan `~/.kleron/widgets/` without an app restart (Settings → Reload). */
   async function reloadExternalWidgets(): Promise<void> {
-    // Tear down existing externals first (iframes, listeners, refresh timers).
-    for (const w of Object.values(widgets.value)) {
-      if (w.source === 'external') {
-        w.dispose?.()
-        delete widgets.value[w.manifest.id]
-      }
-    }
+    // Scan first: if it fails, the widgets already running keep running.
+    let results: WidgetDiscoveryResult[]
     try {
-      applyDiscovery(await window.api.widgetsReload())
-    } catch (err) {
-      console.warn('[widgets] Failed to reload external widgets:', err)
+      results = await window.api.widgetsReload()
+    } catch (error) {
+      notifyError({
+        title: 'Could not reload custom widgets',
+        error,
+        actions: [{ label: 'Retry', onClick: () => void reloadExternalWidgets() }]
+      })
+      return
     }
+    for (const w of Object.values(widgets.value)) {
+      if (w.source === 'external') unregister(w.manifest.id)
+    }
+    applyDiscovery(results)
   }
 
   function unregister(widgetId: string): void {
-    const widget = widgets.value[widgetId]
-    if (widget) {
-      widget.dispose?.()
-      delete widgets.value[widgetId]
-    }
+    stop(widgetId)
+    _builtinSetups.delete(widgetId)
+    delete widgets.value[widgetId]
   }
 
   function setData(widgetId: string, data: Record<string, unknown>): void {
@@ -336,7 +476,6 @@ export const useWidgetStore = defineStore('widgets', () => {
   }
 
   function toggleWidget(widgetId: string, enabled: boolean): void {
-    const settings = useSettingsStore()
     const current = { ...(settings.get('widgets.enabled') as Record<string, boolean>) }
     if (enabled) {
       delete current[widgetId]
@@ -347,16 +486,8 @@ export const useWidgetStore = defineStore('widgets', () => {
   }
 
   function isWidgetEnabled(widgetId: string): boolean {
-    const settings = useSettingsStore()
     const enabledMap = settings.get('widgets.enabled') as Record<string, boolean>
     return enabledMap[widgetId] !== false
-  }
-
-  function disposeAll(): void {
-    for (const widget of Object.values(widgets.value)) {
-      widget.dispose?.()
-    }
-    widgets.value = {}
   }
 
   return {
@@ -366,13 +497,13 @@ export const useWidgetStore = defineStore('widgets', () => {
     activeWidgets,
     register,
     registerExternal,
-    getIframe,
+    claimIframe,
+    releaseIframe,
     loadExternalWidgets,
     reloadExternalWidgets,
     unregister,
     setData,
     toggleWidget,
-    isWidgetEnabled,
-    disposeAll
+    isWidgetEnabled
   }
 })
