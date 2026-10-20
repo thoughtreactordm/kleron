@@ -68,7 +68,7 @@ There are **zero** widget unit tests.
 
 ## Q1 — Full-panel dockable widgets vs sidebar/flyout gadgets
 
-**What "dock natively" means:** a panel-capable widget is indistinguishable from a built-in panel in the surfaces users already use — add-tab menu, command palette, layout persistence, tab drag, pop-out, close, Agent Mode / Editor Mode capability policy. It is **not** a flyout that happens to be large, and it is **not** a BrowserView floating over Dockview.
+**What "dock natively" means:** a panel-capable widget is indistinguishable from a built-in panel in the surfaces users already use — add-tab menu, command palette, layout persistence, tab drag, close, Agent Mode / Editor Mode capability policy. The one exception is pop-out: a widget panel stays docked, because a second window would need a second widget instance (0.26.1 hardening). It is **not** a flyout that happens to be large, and it is **not** a BrowserView floating over Dockview.
 
 **Both surfaces survive.** The bottom-bar gadget is the right UI for a clock and a todo badge. Forcing every widget into a Dockview tile would spam the layout. A widget declares which surfaces it offers:
 
@@ -197,13 +197,13 @@ Deny by default. Every iframe → host message is `{ type, widgetId, requestId, 
 
 | Capability | Manifest key | Behavior |
 |---|---|---|
-| `setData` / `getData` | (always) | Badge/trigger bindings. Stays renderer-side; not a privilege |
+| `setData` | (always) | Badge/trigger bindings. Stays renderer-side; not a privilege. (`getData` exists only on the builtin in-process API; the iframe SDK never shipped it.) |
 | `onRefresh` / `onCommand` | (always) | Host → widget. Existing |
 | `theme` | (always) | Host pushes `WidgetTheme` (`{ colorMode, vars }`) on `widget:ready` and every repaint: concrete values for every `--kleron-*` token and every `bridge.css` alias (`--ui-bg`, `--ui-primary`, `--radius-md`, …), resolved in `theme/widgetTheme.ts`. The SDK writes `vars` + `color-scheme` + a `dark`/`light` class onto the widget's `<html>`; `kleron.theme` / `onTheme(cb)` (replays) for JS consumers. Widgets must not scrape parent CSS |
 | `contextCards` | `permissions['contextCards']` (default **true**) | Existing `widget:createContextCard` → `useContextCardsStore`. The widget→chat contract |
 | `shell.openExternal` | `permissions['shell.openExternal']` | Existing. **http(s) only** in main (`widgetHandlers.ts:42-44` currently forwards any string) |
 | `fs.widget` | `permissions['fs.widget']` | Read/write/list confined to `~/.kleron/widgets/<id>/data/`. Implemented in main, like ArtifactStoreService |
-| `settings.read` | `permissions['settings.read']` | Read-only. Allowlist = the keys `kleron_change_settings` already treats as safe: `appearance.colorMode`, `appearance.primaryColor`, `appearance.secondaryColor`, `editor.fontSize`, `editor.fontFamily`, `editor.tabSize`, `editor.formatOnSave`. **No secrets, no MCP, no paths** |
+| `settings.read` | `permissions['settings.read']` | Read-only. Allowlist (`WIDGET_SAFE_SETTINGS_KEYS`): `appearance.colorMode`, `theme.name`, `theme.darkSurface`, `editor.fontSize`, `editor.fontFamily`, `editor.tabSize`, `editor.formatOnSave`. The `appearance.primaryColor` / `secondaryColor` keys this row once listed were replaced by the theme-token layer. **No secrets, no MCP, no paths** |
 | `network` | `permissions.network` | CSP `connect-src` / `img-src` on the protocol response. Empty = no remote. Not a bridge method |
 
 ### Explicitly out of v1 (confused-deputy)
@@ -216,7 +216,7 @@ Deny by default. Every iframe → host message is `{ type, widgetId, requestId, 
 | **layout / `addPanel`** | The host docks the widget; the widget does not spawn panels |
 | **terminal / pty** | No |
 
-Grants are the manifest permissions, shown in Settings → Widgets. No extra first-run modal in v1 (the enable toggle is the consent). Runtime: unknown `name` → error reply, never throw into the iframe.
+Grants are the manifest permissions. Settings → Widgets does not list them yet; there is no first-run modal in v1 (the enable toggle is the consent). Runtime: unknown `name` → error reply, never throw into the iframe.
 
 ### Bridge SDK (iframe global `kleron`)
 
@@ -504,6 +504,19 @@ Dependency order (`→` = blocks). Spike is **WS3-1**.
 - Settings schema — 3 (grants display is settings UI, no new keys required beyond optional `widgets.grants` later)
 
 Standing M2.5 policy: cards 5 and 6 ship palette entries + Settings controls with the feature, not in a polish pass.
+
+---
+
+## 0.26.1 hardening (WS3-8..11)
+
+An audit on 2026-10-20 found most of the manifest contract accepted at discovery but ignored at runtime. What changed, and where the code now differs from the sketches above:
+
+- **Theme.** The host pushes a `WidgetTheme` (`{ colorMode, vars }`) on `widget:ready` and every repaint. `vars` holds concrete values for every `--kleron-*` token and every `bridge.css` alias (`theme/widgetTheme.ts`). The SDK writes them, plus `color-scheme` and a `dark`/`light` class, onto the widget's `<html>`.
+- **Sandbox.** Both jails (served assets and `data/`) are symlink-aware (`confineRealPath`). The Settings source link is http(s)-only. Every response sends `nosniff`. Discovery validates `trigger`, `refresh` (interval ≥ 1000 ms), `flyout`, `action`, `menu` and permission value types.
+- **Iframe lifecycle.** One owner (`stores/widgets.ts`, "Iframe placement"). Every external iframe lives in a hidden body mount from start. Panel and flyout borrow it through `WidgetIframeHost` (the latest claim wins; a release falls back to the previous claim) and move it with `Element.moveBefore`, so it isn't reloaded. Widget panels use Dockview's `renderer: 'always'`. Disable/enable stops and starts the widget. Status runs `loading` → `active` on `widget:ready`, or `error` after 15 s.
+- **Manifest features.** A thin-widget `action` runs on click (`host:command` or an http(s) open). `menu` is a right-click `UContextMenu` with an optional confirm step. `surfaces: ['panel']` hides the gadget. `refresh.onFocus` works. While the widget's panel is open, a gadget click focuses it (Q1).
+- **SDK.** `onRefresh` / `onCommand` / `onTheme` take any number of listeners and return an unsubscribe. `request()` rejects with `timeout` after 30 s.
+- **Palette.** "Open … Widget" entries follow the registry and hide with `panels.enabled.widget`. There is a new `widgets:reload` command and `widgets.reload` shortcut.
 
 ---
 

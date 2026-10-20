@@ -1,6 +1,6 @@
 ---
 name: build-aub-thin-widget
-description: Interactive wizard that guides the user through building a Kleron thin widget — asks multiple-choice and open-ended questions then generates a valid manifest.json and index.js, writing them to ~/.kleron/widgets/<id>/
+description: Interactive wizard that scaffolds a Kleron thin widget (bottom-bar trigger only) into ~/.kleron/widgets/<id>/ using window.kleron.
 argument-hint: [optional widget name to pre-fill]
 allowed-tools:
   - AskUserQuestion
@@ -13,204 +13,236 @@ allowed-tools:
 # /build-aub-thin-widget
 
 <objective>
-Guide the user through building a Kleron **thin widget** step by step, using targeted questions to gather all required configuration. A thin widget lives entirely in the taskbar trigger area — it shows a button with an optional label, badge, and tooltip. It has no flyout panel. At the end, write the fully valid `manifest.json` and `index.js` to `~/.kleron/widgets/<id>/` (creating the directory if needed) and confirm success.
+Guide the user through building a Kleron **thin widget**. It is a bottom-bar trigger with an optional label, badge, tooltip, and pulse. It has no flyout. Clicking the trigger runs `action`, when one is set. The iframe stays hidden and calls `kleron.setData()` so the trigger stays current.
 
-A thin widget's iframe is invisible — it runs in the background and uses `bridge.setData()` to push updates to the trigger UI.
+Write `manifest.json` and `index.js` to `~/.kleron/widgets/<id>/`. The folder name equals `id`.
 </objective>
 
 <process>
 
+Ask one question at a time with `AskUserQuestion`. Wait for the answer before the next question.
+
 ## Phase 1 — Identity
 
-Use `AskUserQuestion` for each question. Pause between questions to incorporate the user's answer before asking the next.
-
 **Q1 — Name**
-Ask: "What's the name of your widget? This appears in the Settings panel."
-→ Store as `name`. If the user passed an argument to the slash command, pre-fill it and confirm instead of asking from scratch.
+Ask: "What's the name of your widget? This is the Settings label and the default tooltip."
+→ Store as `name`. Non-empty. If the user passed an argument, pre-fill and confirm.
 
 **Q2 — ID**
-Ask: "What's the widget ID? Use reverse-domain format for uniqueness (e.g. `com.yourname.my-widget`). Suggestion based on your name: `com.local.<slugified-name>`"
-→ Store as `id`. Validate that it contains only lowercase letters, numbers, dots, and hyphens.
+Ask: "What's the widget ID? Lowercase letters, digits, and hyphens, starting with a letter (for example `build-status`). The folder name must equal this id. `clock`, `todo`, and `pokemon` are reserved."
+→ Store as `id`. Accept only `^[a-z][a-z0-9-]*$`. Reject dots and reverse-domain ids. Suggest a slug of `name`.
 
 **Q3 — Author**
 Ask: "Who's the author? (Your name or organization)"
-→ Store as `author`.
+→ Store as `author`. Non-empty.
 
 **Q4 — URL** (multiple choice)
-Ask: "Do you want to include a homepage or documentation URL?"
+Ask: "Do you want a homepage or documentation URL? Settings → Widgets shows it as Source. It must be http or https."
 Options:
 - Yes — I'll provide a URL
 - No — skip this
 
-→ If yes, ask for the URL as a follow-up open-ended question. Store as `url`.
+→ If yes, ask for the URL. Store as `url` only when it is `http:` or `https:`. Otherwise ask again.
 
----
-
-## Phase 2 — Purpose (used to scaffold JS)
+## Phase 2 — Purpose
 
 **Q5 — What does it do?**
-Ask: "Describe what this widget should do in plain English. What data will it fetch or track? What does the user see?"
-→ Store as `description` (free text, used to guide the generated JavaScript comments and logic scaffolding).
+Ask: "Describe what this widget should do. What data will it fetch or track? What does the user see on the trigger?"
+→ Store as `description`. Use it to scaffold `index.js`.
 
----
-
-## Phase 3 — Trigger Appearance
+## Phase 3 — Trigger
 
 **Q6 — Icon**
-Ask: "Which Lucide icon should the trigger button use? Enter the icon name without the `i-lucide-` prefix (e.g. `clock`, `bell`, `wifi`, `cpu`, `git-branch`, `activity`)."
-→ Store as `icon`. Prefix it: `"i-lucide-<answer>"`.
+Ask: "Which Lucide icon should the trigger use? Enter the name without `i-lucide-` (for example `clock`, `bell`, `wifi`). Browse lucide.dev if you want."
+→ Store as `icon`: `"i-lucide-<answer>"`. Non-empty.
 
 **Q7 — Label** (multiple choice)
-Ask: "Should the trigger button show a text label?"
+Ask: "Should the trigger show a text label?"
 Options:
 - No label
 - Static label (always the same text)
 - Dynamic label (bound to a data value your widget sets)
 
-→ If static: ask "What text?" → `trigger.label = "<text>"`
-→ If dynamic: ask "What data key holds the label text?" → `trigger.label = { bind: "<key>" }`
+→ Static: ask for the text → `trigger.label = "<text>"`.
+→ Dynamic: ask for the data key → `trigger.label = { "bind": "<key>" }`.
+→ No label: omit `label`.
 
 **Q8 — Badge** (multiple choice)
-Ask: "Should the trigger show a numeric badge (a small counter overlay)?"
+Ask: "Should the trigger show a numeric badge?"
 Options:
 - No badge
 - Yes — show a number
 
-→ If yes:
-  - Ask "What data key holds the count?" → store as `badgeKey`
-  - Ask "Hide the badge when the count is zero?" (Yes / No) → `hideWhenZero`
-  - Ask "Do you want badge color rules? (e.g. turn red when count > 5)" (Yes / No)
-    - If yes: ask "Describe your color rules, one per line. Format: `<count> <operator> <number> → <color>` (e.g. `count > 0 → red`, `count > 10 → orange`). Valid colors: green, yellow, orange, red, blue, purple, pink, gray."
-    - Parse the user's free-text rules into the structured `rules` array.
-  - Build `trigger.badge` object.
+→ If yes, ask for the data key (`badge.bind`), whether to hide it at zero (`hideWhenZero`), and whether to color it.
+→ Colors are only `red`, `blue`, `green`, `yellow`, `orange`, `neutral`, `primary`. Any other name renders as `neutral`. Ask again when they name something else.
+→ If they want color: ask for `color.default`, then rules one per line: `<dataKey> <op> <number> → <color>`. Ops: `>` `<` `>=` `<=` `==` `!=`. Any data key may appear. The first matching rule wins, so the narrowest rule goes first. Both sides are coerced with `Number()`; a non-numeric value fails the rule.
+→ Shape:
+
+```json
+"badge": {
+  "bind": "count",
+  "hideWhenZero": true,
+  "color": {
+    "default": "neutral",
+    "rules": [{ "when": "count > 0", "color": "red" }]
+  }
+}
+```
+
+Omit `color` when they don't want rules. Omit `badge` when they don't want one.
 
 **Q9 — Tooltip** (multiple choice)
-Ask: "Should the trigger show a tooltip when hovered?"
+Ask: "Tooltip on hover? Omitting it uses the widget name."
 Options:
-- No tooltip
-- Static tooltip (always the same text)
+- No tooltip — use the widget name
+- Static tooltip
 - Dynamic tooltip (bound to a data value)
 
-→ Static: ask "What text?" → `trigger.tooltip = { static: "<text>" }`
-→ Dynamic: ask "What data key?" → `trigger.tooltip = { bind: "<key>" }`
+→ Static: `trigger.tooltip = { "static": "<text>" }`.
+→ Dynamic: `trigger.tooltip = { "bind": "<key>" }`.
+→ No: omit `tooltip`.
 
 **Q10 — Pulse** (multiple choice)
-Ask: "Should the trigger pulse/animate to draw attention based on a condition?"
-Options:
-- No
-- Yes — pulse when a data value is truthy
-
-→ If yes: ask "What data key controls the pulse?" → `trigger.pulse = { bind: "<key>" }`
-
----
-
-## Phase 4 — Click Action
-
-**Q11 — Action** (multiple choice)
-Ask: "What should happen when the user clicks the trigger button?"
-Options:
-- Nothing (the widget is display-only)
-- Send a command to my widget's JavaScript (bridge-command)
-- Open a URL in the system browser (shell-open)
-
-→ Nothing: no `action` field.
-→ bridge-command: ask "What command name should be sent?" → `action = { type: "bridge-command", command: "<name>" }`
-→ shell-open: ask "What URL should open?" → `action = { type: "shell-open", url: "<url>" }`. Also add `permissions["shell.openExternal"] = true`.
-
----
-
-## Phase 5 — Data & Refresh
-
-**Q12 — Network** (multiple choice)
-Ask: "Does your widget need to fetch data from the internet?"
-Options:
-- No — it's local/self-contained
-- Yes — I'll list the hostnames it talks to
-
-→ If yes: ask "List the hostnames your widget will fetch from, one per line (e.g. `api.github.com`, `wttr.in`). Do not include `https://` — just the hostname."
-→ Parse into `permissions.network` array.
-
-**Q13 — Auto-refresh** (multiple choice)
-Ask: "Should the widget automatically refresh its data on a timer?"
-Options:
-- No — only manual or event-driven refresh
-- Yes — on an interval
-- Yes — when the app window regains focus
-- Yes — both interval and on focus
-
-→ If interval: ask "How often should it refresh? Enter seconds (e.g. `30` for every 30 seconds)." Multiply by 1000 for `refresh.interval`.
-→ On focus: `refresh.onFocus = true`.
-
----
-
-## Phase 6 — Context Menu
-
-**Q14 — Context Menu** (multiple choice)
-Ask: "Do you want a right-click context menu on the trigger button?"
+Ask: "Should the trigger show a pulsing dot when a data value is truthy?"
 Options:
 - No
 - Yes
 
-→ If yes:
-  Ask: "How many menu items do you want? (Enter a number, max 8)"
-  Then for each item, ask:
-    - "Is item #N a separator, or a clickable action?" (separator / action)
-    - If action: "Label for item #N?" and "Command name sent to your widget when clicked?"
-  Build the `menu` array. Add a final separator + "Refresh" item automatically if they didn't include one.
+→ If yes: `trigger.pulse = { "bind": "<key>" }`.
 
----
+## Phase 4 — Click action
 
-## Output Generation
+**Q11 — Action** (multiple choice)
+Ask: "What should a click on the trigger do?"
+Options:
+- Nothing (display only)
+- Send a command to the widget (`bridge-command`)
+- Open a URL in the browser (`shell-open`)
 
-Once all questions are answered:
+→ Nothing: omit `action`.
+→ `bridge-command`: ask for the command name. `action = { "type": "bridge-command", "command": "<name>" }`. The host delivers it to `kleron.onCommand("<name>", cb)`.
+→ `shell-open`: ask for an `http:` or `https:` URL. `action = { "type": "shell-open", "url": "<url>" }` and `permissions["shell.openExternal"] = true`. Reject any other scheme and ask again.
 
-### 1. Build the manifest object
+## Phase 5 — Data and refresh
 
-Assemble all collected values into a valid `WidgetManifest` object. Omit optional fields that the user skipped. The `type` is always `"thin"`. Do not include `flyout`.
+**Q12 — Network** (multiple choice)
+Ask: "Does the widget fetch from the internet?"
+Options:
+- No — local or self-contained
+- Yes — I'll list the hostnames
 
-### 2. Scaffold the JavaScript
+→ If yes, ask for hostnames, one per line, with no scheme (`api.github.com`). Store as `permissions.network`, an array of those strings.
 
-Generate an `index.js` that:
-1. Sets initial state with `bridge.setData()` using all the data keys referenced in the manifest (label bind keys, badge bind key, tooltip bind key, pulse bind key) — use sensible placeholder values.
-2. If the widget fetches data: includes a `fetchData()` async function with a `fetch()` call to the first allowed hostname (placeholder URL) and a `.catch()` that sets an error state.
-3. Calls `fetchData()` immediately if network was requested.
-4. Registers `bridge.onRefresh(() => { fetchData() })` if refresh was configured.
-5. If a bridge-command action was set: registers `bridge.onCommand("<command>", () => { ... })` with a TODO comment.
-6. If context menu items were added: registers a `bridge.onCommand()` for each menu item's command.
-7. Includes short inline comments only where the WHY is non-obvious (e.g. why a specific data key name was chosen).
+**Q13 — Auto-refresh** (multiple choice)
+Ask: "Should Kleron refresh the widget?"
+Options:
+- No — only manual or event-driven refresh
+- Yes — on an interval
+- Yes — when the Kleron window regains focus
+- Yes — both
 
-The JS must be self-contained (no imports/requires), plain IIFE-compatible JavaScript. Do not use ES module syntax.
+→ Interval: ask for seconds, at least 1. Store `refresh.interval` as milliseconds (`seconds * 1000`), minimum `1000`. The host sends `host:refresh` on that schedule.
+→ On focus: `refresh.onFocus = true`. The host also sends `host:refresh` when the Kleron window regains focus.
+→ Handle both with `kleron.onRefresh`. Do not add a second timer for the same schedule.
 
-### 3. Write the files
+## Phase 6 — Context menu
 
-Run the following sequence:
-1. `Bash`: Create the widget directory: `mkdir -p ~/.kleron/widgets/<id>`
-2. `Write`: Write `~/.kleron/widgets/<id>/manifest.json` — pretty-printed JSON, 2-space indent.
-3. `Write`: Write `~/.kleron/widgets/<id>/index.js` — the generated JavaScript.
+**Q14 — Context menu** (multiple choice)
+Ask: "Right-click menu on the trigger?"
+Options:
+- No
+- Yes
 
-### 4. Confirm
+→ If yes, ask how many items. For each item ask: separator, or an action. An action needs a label, a command name, and whether to confirm first.
+→ `{ "label": "<text>", "command": "<name>", "confirm": true }` or `{ "separator": true }`. Choosing an item calls `kleron.onCommand`. `confirm: true` asks first. Do not add a Refresh item unless they asked for one.
 
-Tell the user:
-- Where the files were written
-- What data keys they need to populate with `bridge.setData()` (list them)
-- What `bridge.onRefresh` / `bridge.onCommand` handlers are already wired
-- What they should customize next (the `fetchData` URL, initial values, etc.)
-- That they can reload widgets in Kleron from **Settings → Widgets → Reload**
+## Output
+
+Show a short summary and wait for confirmation before writing files.
+
+### Manifest
+
+`type` is `"thin"`. Always include `"apiVersion": 1` and a `trigger` object (`{}` when every trigger field was skipped). Omit `flyout`. Omit every other key the user skipped. Pretty-print with 2-space indent.
+
+Checklist:
+- `id` matches `^[a-z][a-z0-9-]*$`, is not `clock`, `todo`, or `pokemon`, and equals the folder name
+- `name`, `author`, and `icon` are non-empty
+- `url` and `shell-open` URLs are `http:` or `https:`
+- `shell-open` includes `permissions["shell.openExternal"]: true`
+- Badge colors are only the seven names above; `when` is `<dataKey> <op> <number>`
+- Menu items are `{ "label", "command", "confirm"? }` or `{ "separator": true }`
+- `refresh.interval`, when set, is a number of milliseconds ≥ 1000
+- `permissions.network`, when set, is an array of hostnames
+- Omit `entry` so the host loads `index.js`
+
+### index.js
+
+Do not write `index.html`. Kleron wraps `index.js` as a classic script after `/__kleron.js`. The file is one IIFE: no `import`, no `export`, no inline HTML script. `window.kleron` is already there. Do not declare it or create a `bridge` global.
+
+`kleron.setData` merges a plain JSON object (under about 64K characters). Call it at startup with a placeholder for every trigger bind key. `kleron.onRefresh` and `kleron.onCommand` return unsubscribe functions.
+
+```js
+(function () {
+  var data = {
+    // one placeholder per trigger bind key
+  }
+
+  function publish() {
+    kleron.setData(data)
+  }
+
+  function fetchData() {
+    fetch('https://<first-allowed-host>/')
+      .then(function (res) { return res.json() })
+      .then(function (body) {
+        // Map body onto data, then publish.
+        publish()
+      })
+      .catch(function () {
+        // Update a bound label, tooltip, or badge key so the trigger shows the failure.
+        publish()
+      })
+  }
+
+  publish()
+  // When network is set: fetchData()
+  // When refresh is set: kleron.onRefresh(fetchData)
+  // For the bridge-command action and each menu command:
+  // kleron.onCommand('<command>', function () { /* TODO */ })
+})()
+```
+
+Include `fetchData` only when `permissions.network` is set, and call only `https://` URLs on those hosts. Register `onCommand` for a `bridge-command` action and for each menu command. A `shell-open` action needs no listener. Comment only where the reason is not obvious.
+
+### Write the files
+
+1. `mkdir -p ~/.kleron/widgets/<id>` (`~` is the home directory; `%USERPROFILE%` on Windows).
+2. Write `manifest.json`.
+3. Write `index.js`.
+
+The widget folder may be a symlink to a project elsewhere. A symlink inside the folder that points outside it is refused.
+
+### Tell the user
+
+- Where the files were written.
+- Which data keys `kleron.setData` must keep updated.
+- Which `kleron.onRefresh` and `kleron.onCommand` handlers are wired, and that each returns an unsubscribe function.
+- What to edit next (the fetch URL, placeholders, command handlers).
+- Reload with **Settings → Widgets → Reload**, or the palette command **Widgets: Reload Custom Widgets**. No restart. The widget runs in the background while it is enabled, including before the trigger is used. Turning it off stops the iframe.
+- A rejected manifest is listed under **Skipped** with the validation error.
+- "Failed to load" means `/__kleron.js` never ran (usually a hand-written `index.html` that omitted `<script src="/__kleron.js"></script>` in `<head>`). In DevTools, inspect the `kleron-widget://<id>` frame.
+- Full API: `docs/widgets/README.md`.
 
 </process>
 
 <notes>
-- Always ask questions one at a time. Do not dump all questions at once.
-- If the user's answer is ambiguous, ask a clarifying follow-up before moving on.
-- After collecting all answers, show a brief summary ("Here's what I'll generate: …") and ask for confirmation before writing files.
-- The manifest `type` is always `"thin"` for this wizard. If the user describes something with a flyout panel, redirect them to `/build-aub-rich-widget`.
-- `bridge` is injected automatically — the widget code never needs to import or declare it.
-- Lucide icon names: remind the user they can browse at lucide.dev if unsure.
-- The `~/.kleron/widgets/` path resolves to `%USERPROFILE%\.kleron\widgets\` on Windows. Use `~` in paths — Bash will expand it.
+- One question at a time. Confirm the summary before writing files.
+- If they describe a flyout, send them to `/build-aub-rich-widget`. This manifest stays `"type": "thin"` and has no `flyout`.
+- The SDK global is `window.kleron`. The string `"bridge-command"` is only the thin-widget action type.
+- A root `index.html` is optional and easy to get wrong. Prefer the wrapped `index.js`. If they add `index.html` later, its `<head>` must load `<script src="/__kleron.js"></script>` before any widget code. No inline script and no CDN script.
+- Lucide names: lucide.dev. Store `i-lucide-<name>`.
 
 ## Installation
-
-To install this skill globally so `/build-aub-thin-widget` is available in any Claude Code session:
 
 ```bash
 cp docs/widgets/skills/build-aub-thin-widget.md ~/.claude/commands/build-aub-thin-widget.md

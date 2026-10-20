@@ -1,8 +1,13 @@
 # Building a Widget with Vue 3
 
-Vue 3 widgets are compiled to a self-contained IIFE bundle using Vite. The compiled `index.js` is dropped into `~/.kleron/widgets/<your-widget>/` alongside a `manifest.json`.
+Vue 3 widgets run in a sandboxed iframe at `kleron-widget://<id>/`. The SDK is `window.kleron`. The folder name must equal `manifest.id`. `id` matches `^[a-z][a-z0-9-]*$` (no dots). `apiVersion` must be `1`.
 
-Because the widget runs in a sandboxed iframe with no module loader, the bundle must include Vue itself (or use the CDN build injected into the iframe's HTML). The approach below uses Vite's IIFE output with Vue bundled in — no external imports required at runtime.
+Two shapes work:
+
+- **IIFE.** Omit `index.html`. Kleron wraps `index.js` (or `entry`) as a classic script after loading `/__kleron.js`. Ship one self-contained bundle that includes Vue and contains no `import`.
+- **`index.html`.** Load `<script src="/__kleron.js"></script>` in `<head>` before any widget code, then a module script and the rest of the files in the folder. See [index.html shape](#indexhtml-shape).
+
+The project below builds the IIFE shape.
 
 ---
 
@@ -12,6 +17,7 @@ Because the widget runs in a sandboxed iframe with no module loader, the bundle 
 npm create vite@latest my-vue-widget -- --template vanilla
 cd my-vue-widget
 npm install vue
+npm install -D @vitejs/plugin-vue vite-plugin-css-injected-by-js
 ```
 
 ### `vite.config.js`
@@ -19,9 +25,15 @@ npm install vue
 ```js
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import cssInjectedByJs from 'vite-plugin-css-injected-by-js'
 
 export default defineConfig({
-  plugins: [vue()],
+  // Library mode writes component CSS to a separate file, and the host wrapper
+  // loads only the script. This plugin moves the CSS into the bundle, which
+  // adds it as a <style> at runtime (the widget CSP allows inline styles).
+  plugins: [vue(), cssInjectedByJs()],
+  // Library mode leaves `process.env.NODE_ENV` in place; the iframe has no `process`.
+  define: { 'process.env.NODE_ENV': JSON.stringify('production') },
   build: {
     lib: {
       entry: 'src/main.js',
@@ -29,27 +41,27 @@ export default defineConfig({
       formats: ['iife'],
       fileName: () => 'index.js',
     },
-    rollupOptions: {
-      // Bundle Vue — do NOT externalize it
-    },
-    outDir: '../dist',  // adjust to your deploy target
+    // Vue is bundled into the IIFE (no `external`).
   },
 })
 ```
 
-Run `npm run build` to produce `dist/index.js`.
+Run `npm run build`. Output: one file, `dist/index.js`, with Vue and the component styles inside.
 
 ---
 
 ## Example: CPU / Memory Monitor (rich widget with flyout)
 
-A rich widget that shows current memory usage in the trigger and renders a detailed flyout.
+A rich widget. The trigger label shows memory use; the flyout shows detail. `action` is rejected on rich widgets. Clicking the trigger opens the flyout. With no `flyout.height`, the flyout sizes to its content, up to 400px.
+
+`refresh.interval` is milliseconds, at least 1000. `permissions.network` is the fetch allowlist. Call `kleron.setData` at startup so the trigger has a value before the first response.
 
 ### `manifest.json`
 
 ```json
 {
-  "id": "com.example.sys-monitor",
+  "apiVersion": 1,
+  "id": "sys-monitor",
   "name": "System Monitor",
   "author": "Your Name",
   "type": "rich",
@@ -66,6 +78,8 @@ A rich widget that shows current memory usage in the trigger and renders a detai
 }
 ```
 
+Install this as `~/.kleron/widgets/sys-monitor/`.
+
 ### `src/App.vue`
 
 ```vue
@@ -76,7 +90,7 @@ A rich widget that shows current memory usage in the trigger and renders a detai
       <span class="label">Memory</span>
       <span class="value">{{ stats.memLabel }}</span>
       <div class="bar">
-        <div class="fill" :style="{ width: stats.memPct + '%', background: barColor }"></div>
+        <div class="fill" :class="barLevel" :style="{ width: stats.memPct + '%' }"></div>
       </div>
     </div>
     <div class="stat">
@@ -87,10 +101,9 @@ A rich widget that shows current memory usage in the trigger and renders a detai
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 
-// Access bridge from the parent frame's scope
-const bridge = window.parent.bridge ?? window.bridge
+const kleron = window.kleron
 
 const stats = ref({
   memLabel: '—',
@@ -98,10 +111,11 @@ const stats = ref({
   updatedAt: '—',
 })
 
-const barColor = computed(() =>
-  stats.value.memPct > 80 ? '#ef4444' :
-  stats.value.memPct > 60 ? '#f59e0b' : '#22c55e'
-)
+const barLevel = computed(() => {
+  if (stats.value.memPct > 80) return 'high'
+  if (stats.value.memPct > 60) return 'warn'
+  return 'ok'
+})
 
 async function refresh() {
   try {
@@ -112,48 +126,115 @@ async function refresh() {
       memPct: data.memPct,
       updatedAt: new Date().toLocaleTimeString(),
     }
-    // Push trigger data to the host
-    bridge.setData({
+    kleron.setData({
       memLabel: `${data.memPct}%`,
     })
   } catch {
     stats.value.memLabel = 'Error'
-    bridge.setData({ memLabel: 'ERR' })
+    kleron.setData({ memLabel: 'ERR' })
   }
 }
 
-onMounted(() => {
-  refresh()
-  bridge.onRefresh(refresh)
-})
+kleron.setData({ memLabel: '—' })
+kleron.onRefresh(refresh)
+refresh()
 </script>
 
 <style scoped>
-.flyout { padding: 12px; font-family: sans-serif; font-size: 13px; color: #e2e8f0; }
-h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+.flyout { padding: 12px; font-family: var(--font-sans); color: var(--ui-text); }
+h3 { margin: 0 0 10px; font-size: var(--text-sm); font-weight: 600; }
 .stat { margin-bottom: 10px; }
-.label { color: #94a3b8; display: block; margin-bottom: 2px; }
+.label { color: var(--ui-text-muted); display: block; margin-bottom: 2px; font-size: var(--text-xs); }
 .value { font-variant-numeric: tabular-nums; }
-.bar { height: 6px; background: #334155; border-radius: 3px; margin-top: 4px; }
-.fill { height: 100%; border-radius: 3px; transition: width 0.3s ease; }
+.bar { height: 6px; background: var(--ui-bg-accented); border-radius: var(--radius-md); margin-top: 4px; }
+.fill { height: 100%; border-radius: var(--radius-md); transition: width var(--default-transition-duration) ease; }
+.fill.ok { background: var(--ui-success); }
+.fill.warn { background: var(--ui-warning); }
+.fill.high { background: var(--ui-error); }
 </style>
 ```
 
 ### `src/main.js`
 
+The host wrapper's `<body>` has no `#app` node. The bundle creates its own mount point. The wrapper already sets the body's font, size, and text color.
+
 ```js
 import { createApp } from 'vue'
 import App from './App.vue'
 
-createApp(App).mount('#app')
+const root = document.createElement('div')
+document.body.appendChild(root)
+createApp(App).mount(root)
 ```
 
-### `index.html` (Vite dev only — not shipped)
+---
+
+## Important Notes for Vue Widgets
+
+### Accessing `kleron` in components
+
+`window.kleron` is the SDK in the iframe. The parent frame is a different origin.
+
+```js
+const kleron = window.kleron
+```
+
+Or provide it once:
+
+```js
+const app = createApp(App)
+app.provide('kleron', window.kleron)
+const root = document.createElement('div')
+document.body.appendChild(root)
+app.mount(root)
+```
+
+```vue
+<script setup>
+import { inject } from 'vue'
+const kleron = inject('kleron')
+</script>
+```
+
+`kleron.onCommand(command, cb)` runs when a thin widget's `action` is `{ "type": "bridge-command", "command": "..." }` or when a `menu` item is chosen. Rich widgets cannot declare `action`.
+
+### Build output requirements
+
+- Format: `iife`. One file named `index.js`, or whatever `entry` the manifest sets.
+- Vue and every other dependency are inside that file. The wrapped entry is a classic script, so the shipped file has no `import`.
+- Scripts load from the widget folder (`script-src 'self'`). Widget code lives in files in that folder. An inline `<script>` block is refused. Inline `<style>` is allowed.
+- Library mode emits CSS as a separate file, and the no-`index.html` wrapper never loads it. The config above injects it into the IIFE with `vite-plugin-css-injected-by-js`; without that plugin, `<style>` blocks are silently dropped. The index.html shape links the stylesheet instead.
+
+### Theming
+
+The host writes its theme onto the widget `<html>` as concrete CSS variables, and sets `color-scheme` plus a `light` or `dark` class. Kleron supports light and dark mode. Tailwind's `dark:` variant works when the widget bundles Tailwind.
+
+Leave the page background unset. The iframe is transparent, so the flyout or panel surface shows through. Style elements with:
+
+- `var(--ui-bg)`, `var(--ui-text)`, `var(--ui-border)`, `var(--ui-primary)`
+- `var(--radius-md)`, `var(--font-sans)`
+
+Variables update on theme and color-mode changes. For a canvas or chart:
+
+```js
+kleron.onTheme(({ colorMode, vars }) => {
+  const primary = vars['--ui-primary']
+})
+```
+
+`kleron.theme` holds the latest theme, or `null` before the first one arrives. Read colors from `kleron.theme.vars`. The parent document is a separate origin.
+
+### index.html shape
+
+Ship `index.html` when you want module scripts or ordinary Vite CSS output. Kleron serves that file as-is. The SDK script comes first in `<head>`. This is the document a normal Vite app build expects (`build.lib` omitted):
 
 ```html
 <!DOCTYPE html>
 <html>
-  <head><title>Widget Dev</title></head>
+  <head>
+    <meta charset="utf-8">
+    <script src="/__kleron.js"></script>
+  </head>
   <body>
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
@@ -161,45 +242,15 @@ createApp(App).mount('#app')
 </html>
 ```
 
----
+Vite rewrites the module script to the emitted asset and adds a stylesheet link for CSS imported by your components. Copy the built `index.html` and those assets into the widget folder. They are served from the widget origin, and same-origin imports work. `main.js` can mount `#app` because this document includes it.
 
-## Important Notes for Vue Widgets
+A hand-written page can load any file you placed in the folder, for example `<script type="module" src="/app.js"></script>` and `<link rel="stylesheet" href="/style.css">`.
 
-### Accessing the bridge in components
+If `/__kleron.js` never runs, the widget is marked failed after 15 seconds.
 
-The `bridge` object is injected into the iframe's global scope. In a Vue component inside the iframe, access it via `window.bridge`:
+### Debugging
 
-```js
-// In setup() or <script setup>
-const bridge = window.bridge
-```
-
-Or provide it at the app level:
-
-```js
-// main.js
-const app = createApp(App)
-app.provide('bridge', window.bridge)
-app.mount('#app')
-```
-
-```vue
-<!-- In any component -->
-<script setup>
-import { inject } from 'vue'
-const bridge = inject('bridge')
-</script>
-```
-
-### Build output requirements
-
-- Format: `iife` (immediately-invoked function expression) — not `es` or `cjs`
-- All dependencies must be bundled — no external CDN links or `import` statements in output
-- Single output file named `index.js` (or matching your manifest's `entry`)
-
-### Styling
-
-For rich widgets, the flyout is rendered inside the iframe's document. You have full CSS control. Avoid relying on the host app's CSS variables or Tailwind classes — they are not available inside the iframe.
+Open DevTools and pick the `kleron-widget://<id>` frame in the console's context menu.
 
 ---
 
@@ -207,8 +258,10 @@ For rich widgets, the flyout is rendered inside the iframe's document. You have 
 
 ```bash
 npm run build
-cp dist/index.js ~/.kleron/widgets/sys-monitor/
-cp manifest.json ~/.kleron/widgets/sys-monitor/
+mkdir -p ~/.kleron/widgets/sys-monitor
+cp dist/index.js manifest.json ~/.kleron/widgets/sys-monitor/
 ```
 
-Restart Kleron to load the widget.
+The folder name `sys-monitor` equals `id`. For the index.html shape, also copy `index.html`, the built script, and the stylesheet into that folder.
+
+Open **Settings → Widgets → Reload**, or run **Widgets: Reload Custom Widgets** from the palette. Discovery also runs at startup. A rejected folder is listed under **Skipped** with the validation error.

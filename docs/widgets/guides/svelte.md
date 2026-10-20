@@ -1,6 +1,8 @@
 # Building a Widget with Svelte
 
-Svelte widgets compile to tiny, self-contained JavaScript bundles with no runtime overhead — making them ideal for Kleron widgets where bundle size and startup speed matter. Use Vite with the Svelte plugin to produce an IIFE bundle.
+Svelte widgets ship as a folder `~/.kleron/widgets/<id>/` containing `manifest.json` and a JavaScript bundle. Vite and the Svelte plugin compile the component and its CSS into that bundle. The widget runs in a sandboxed iframe at `kleron-widget://<id>/`. The SDK is `window.kleron`.
+
+The weather component below uses Svelte 5 runes. `npm create vite@latest -- --template svelte` provides that compiler.
 
 ---
 
@@ -14,12 +16,16 @@ npm install
 
 ### `vite.config.js`
 
+This config builds the single-file shape: one IIFE, loaded as a classic script. `emitCss: false` injects component `<style>` into the bundle. The host wrapper only loads `index.js`, so a separate CSS file would never be applied.
+
 ```js
 import { defineConfig } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [
+    svelte({ emitCss: false }),
+  ],
   build: {
     lib: {
       entry: 'src/main.js',
@@ -27,24 +33,26 @@ export default defineConfig({
       formats: ['iife'],
       fileName: () => 'index.js',
     },
-    // All deps bundled — no externals
   },
 })
 ```
 
-Run `npm run build`. Output: `dist/index.js`.
+`npm run build` writes `dist/index.js`. The IIFE must not contain `import` or `require`.
 
 ---
 
 ## Example: Weather Widget (rich)
 
-A rich widget that fetches current weather from the Open-Meteo API (no API key required) and renders conditions in a flyout.
+A rich widget fetches current weather from Open-Meteo and renders it in a flyout. Clicking the trigger opens the flyout. If that widget's panel is already open, the click brings the panel forward instead. The folder name must equal `id` (`~/.kleron/widgets/weather/`).
+
+`id` matches `^[a-z][a-z0-9-]*$`: a lowercase letter, then lowercase letters, digits, or hyphens. `clock`, `todo`, and `pokemon` are reserved. `apiVersion` must be `1`.
 
 ### `manifest.json`
 
 ```json
 {
-  "id": "com.example.weather",
+  "apiVersion": 1,
+  "id": "weather",
   "name": "Weather",
   "author": "Your Name",
   "type": "rich",
@@ -56,28 +64,29 @@ A rich widget that fetches current weather from the Open-Meteo API (no API key r
   "flyout": { "width": 280 },
   "refresh": { "interval": 600000, "onFocus": true },
   "permissions": {
-    "network": ["api.open-meteo.com", "geocoding-api.open-meteo.com"]
+    "network": ["api.open-meteo.com"]
   }
 }
 ```
+
+`refresh.interval` is milliseconds, at least 1000. The host posts `host:refresh` on that schedule. `"onFocus": true` also posts it when the Kleron window regains focus. Both reach `kleron.onRefresh`. With no `height`, the flyout sizes to its content, up to 400px. Width defaults to 280 when omitted. `network` lists host names the widget may fetch.
 
 ### `src/App.svelte`
 
 ```svelte
 <script>
-  import { onMount } from 'svelte'
+  import { onMount, onDestroy } from 'svelte'
 
-  // Access bridge from the iframe's global scope
-  const bridge = window.bridge
+  const kleron = window.kleron
 
-  let temp = '—'
-  let condition = 'Loading…'
-  let humidity = '—'
-  let windspeed = '—'
-  let icon = '🌤'
-  let error = null
+  let temp = $state('—')
+  let condition = $state('Loading…')
+  let humidity = $state('—')
+  let windspeed = $state('—')
+  let icon = $state('🌤')
+  let error = $state(null)
+  let offRefresh = () => {}
 
-  // WMO weather code to description/icon mapping (subset)
   const CONDITIONS = {
     0: ['Clear sky', '☀️'],
     1: ['Mainly clear', '🌤'],
@@ -93,7 +102,6 @@ A rich widget that fetches current weather from the Open-Meteo API (no API key r
   }
 
   async function fetchWeather() {
-    // Richmond, VA coordinates as a default — ideally this would come from config
     const lat = 37.54
     const lon = -77.43
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&temperature_unit=fahrenheit&wind_speed_unit=mph`
@@ -111,18 +119,24 @@ A rich widget that fetches current weather from the Open-Meteo API (no API key r
     icon = emoji
     error = null
 
-    bridge.setData({ temp, condition })
+    kleron.setData({ temp, condition })
   }
 
   onMount(() => {
-    bridge.setData({ temp: '…', condition: 'Loading weather' })
-    fetchWeather().catch(err => {
+    kleron.setData({ temp: '…', condition: 'Loading weather' })
+    fetchWeather().catch((err) => {
       error = err.message
-      bridge.setData({ temp: 'ERR', condition: 'Weather unavailable' })
+      kleron.setData({ temp: 'ERR', condition: 'Weather unavailable' })
     })
-    bridge.onRefresh(() => {
-      fetchWeather().catch(err => { error = err.message })
+    offRefresh = kleron.onRefresh(() => {
+      fetchWeather().catch((err) => {
+        error = err.message
+      })
     })
+  })
+
+  onDestroy(() => {
+    offRefresh()
   })
 </script>
 
@@ -153,9 +167,9 @@ A rich widget that fetches current weather from the Open-Meteo API (no API key r
 <style>
   .flyout {
     padding: 14px;
-    font-family: sans-serif;
-    font-size: 13px;
-    color: #e2e8f0;
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    color: var(--ui-text);
   }
   .main {
     display: flex;
@@ -164,43 +178,53 @@ A rich widget that fetches current weather from the Open-Meteo API (no API key r
     margin-bottom: 12px;
   }
   .icon { font-size: 36px; }
-  .temp { font-size: 28px; font-weight: 700; }
-  .cond { color: #94a3b8; font-size: 12px; }
-  .details { display: flex; flex-direction: column; gap: 6px; }
+  .temp { font-size: 28px; font-weight: 700; color: var(--ui-primary); }
+  .cond { color: var(--ui-text-muted); font-size: var(--text-xs); }
+  .details {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: var(--ui-bg);
+    border-radius: var(--radius-md);
+  }
   .detail {
     display: flex;
     justify-content: space-between;
     padding: 4px 0;
-    border-top: 1px solid #1e293b;
+    border-top: 1px solid var(--ui-border);
   }
-  .label { color: #64748b; }
-  .error { color: #f87171; }
+  .label { color: var(--ui-text-dimmed); }
+  .error { color: var(--ui-error); }
 </style>
 ```
 
+`onRefresh` returns an unsubscribe function. `onDestroy` calls it. Coordinates are fixed in the widget.
+
 ### `src/main.js`
 
+The host wrapper's `<body>` has no mount element, so the bundle creates its own.
+
 ```js
+import { mount } from 'svelte'
 import App from './App.svelte'
 
-// Create mount target — works in any iframe regardless of srcdoc
 const target = document.createElement('div')
 document.body.appendChild(target)
-
-new App({ target })
+mount(App, { target })
 ```
 
 ---
 
 ## Example: Stock Ticker (thin widget)
 
-A thin Svelte widget that polls a price feed and shows the latest price with a color indicator. Uses Svelte's reactive stores for clean state management even without a rendered component.
+A thin widget polls a price and shows it on the trigger. It does not mount a component. Install it in `~/.kleron/widgets/ticker/`.
 
 ### `manifest.json`
 
 ```json
 {
-  "id": "com.example.ticker",
+  "apiVersion": 1,
+  "id": "ticker",
   "name": "BTC Ticker",
   "author": "Your Name",
   "type": "thin",
@@ -225,13 +249,16 @@ A thin Svelte widget that polls a price feed and shows the latest price with a c
 }
 ```
 
+A badge `when` expression is `<dataKey> <op> <number>`, with `op` one of `>` `<` `>=` `<=` `==` `!=`. Both sides pass through `Number()`. The first matching rule wins; otherwise `default` is used. Colors are `red`, `blue`, `green`, `yellow`, `orange`, `neutral`, and `primary`.
+
 ### `src/main.js` (thin — no Svelte component needed)
 
-```js
-// For thin widgets, Svelte's store primitives work without mounting a component.
-import { writable, derived } from 'svelte/store'
+Use this file as the Vite entry instead of the weather `main.js`.
 
-const bridge = window.bridge
+```js
+import { writable, derived, get } from 'svelte/store'
+
+const kleron = window.kleron
 
 const price = writable(null)
 const prevPrice = writable(null)
@@ -242,6 +269,7 @@ const change = derived([price, prevPrice], ([$p, $pp]) =>
 
 async function fetchPrice() {
   const res = await fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot')
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const data = await res.json()
   return parseFloat(data.data.amount)
 }
@@ -249,81 +277,95 @@ async function fetchPrice() {
 async function refresh() {
   try {
     const current = await fetchPrice()
-    let prev
-    price.subscribe(v => { prev = v })()
-    prevPrice.set(prev)
+    prevPrice.set(get(price))
     price.set(current)
+    const delta = get(change)
 
-    let delta
-    change.subscribe(v => { delta = v })()
-
-    bridge.setData({
+    kleron.setData({
       price: `$${current.toLocaleString('en-US', { maximumFractionDigits: 0 })}`,
       change: delta,
-      summary: `BTC/USD  ${delta >= 0 ? '▲' : '▼'} $${Math.abs(delta).toFixed(2)} from last check`
+      summary: `BTC/USD  ${delta >= 0 ? '▲' : '▼'} $${Math.abs(delta).toFixed(2)} from last check`,
     })
   } catch {
-    bridge.setData({ price: 'ERR', change: 0, summary: 'Failed to fetch price' })
+    kleron.setData({ price: 'ERR', change: 0, summary: 'Failed to fetch price' })
   }
 }
 
-bridge.setData({ price: '…', change: 0, summary: 'Loading BTC price' })
+kleron.setData({ price: '…', change: 0, summary: 'Loading BTC price' })
 refresh()
-bridge.onRefresh(refresh)
+kleron.onRefresh(refresh)
 ```
 
-> Svelte stores work without a component tree — they're just reactive containers. This is handy for thin widgets that only need to push data to the bridge.
+Svelte stores work without a component tree. This ticker only pushes trigger data. `onRefresh` returns an unsubscribe function; the weather example calls it from `onDestroy`. Here the listener stays until the widget is turned off.
 
 ---
 
 ## Important Notes for Svelte Widgets
 
-### Accessing the bridge
+### `window.kleron`
 
-Access `window.bridge` at module level to avoid repeated lookups:
+Read `window.kleron` once at module scope, in a `.js` entry or at the top of a component `<script>`. It is injected by `/__kleron.js` before the entry script runs.
 
-```js
-// In .js entry or top of <script> in .svelte
-const bridge = window.bridge
-```
+`kleron.setData(obj)` merges a plain JSON object into the widget's data. Trigger `bind` keys read from that object. `kleron.onRefresh(cb)`, `kleron.onCommand(command, cb)`, and `kleron.onTheme(cb)` each return an unsubscribe function. Call that function from `onDestroy`. Any number of listeners may be registered; a listener that throws does not stop the others. `onTheme` runs immediately if a theme has already arrived.
 
-In Svelte components, `window` is always available inside `<script>` and lifecycle hooks:
+`kleron.onCommand` runs when a thin widget's `action` is `{ "type": "bridge-command", "command" }`, and when a `menu` item with that `command` is chosen. `action` is rejected on rich widgets. A menu item may set `"confirm": true`.
 
 ```svelte
 <script>
-  import { onMount } from 'svelte'
-  const bridge = window.bridge
+  import { onMount, onDestroy } from 'svelte'
+
+  const kleron = window.kleron
+  let offRefresh = () => {}
 
   onMount(() => {
-    bridge.onRefresh(refresh)
+    offRefresh = kleron.onRefresh(refresh)
+  })
+
+  onDestroy(() => {
+    offRefresh()
   })
 </script>
 ```
 
-### Build output requirements
+Promise-returning calls are checked against `permissions`:
 
-- Format: `iife` — Svelte's output must be wrapped in an IIFE
-- All dependencies bundled — no external imports at runtime
-- Single `index.js` output file
-- No `import` or `require` statements in the compiled bundle
+- `kleron.fs.read(path)`, `kleron.fs.write(path, text)`, `kleron.fs.list(path)` when `fs.widget` is `true`. Paths stay inside `~/.kleron/widgets/<id>/data/`, and each file is at most 5 MB.
+- `kleron.settings.get(key)` when `settings.read` is `true`. Keys: `appearance.colorMode`, `theme.name`, `theme.darkSurface`, `editor.fontSize`, `editor.fontFamily`, `editor.tabSize`, `editor.formatOnSave`.
+- `kleron.openExternal(url)` when `shell.openExternal` is `true`. http(s) only.
+- `kleron.request(name, args)` is the generic form of those calls.
 
-### Creating a mount target
+Rejections are an `Error` whose message is `denied`, `not found`, `too large`, `write failed`, `error`, or `timeout` (no answer within 30 seconds).
 
-The sandboxed iframe's `srcdoc` generates a minimal HTML document. Always create your own mount target rather than assuming a specific element exists:
+An enabled widget starts at launch or reload and keeps running, so badges stay live before the flyout opens. Turning it off in Settings → Widgets destroys the iframe.
 
-```js
-// src/main.js — always create the target
-import App from './App.svelte'
+### Shipping the document
 
-const target = document.createElement('div')
-document.body.style.margin = '0'
-document.body.appendChild(target)
-new App({ target })
+Two layouts work. Use one of them.
+
+**`index.js` only (the examples above).** Omit `index.html`. Kleron wraps the `entry` (default `index.js`) in a small page: `/__kleron.js` first, then the bundle as a classic `<script>`. The wrapper `<body>` has no mount element and already uses Kleron's font, text size, and text color. The bundle creates its mount node. `entry`, if you set it, is a relative path inside the folder: no `..`, no absolute path.
+
+**Your own `index.html`.** If the folder contains `index.html`, that file is the document and is served as-is. Load the SDK in `<head>` before any widget code. You may then mount into an element and load a module, plus any other file in the folder:
+
+```html
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <script src="/__kleron.js"></script>
+    <link rel="stylesheet" href="/style.css">
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
 ```
 
-### Svelte 5 (Runes)
+Same-origin imports from `/app.js` are allowed. This shape is a normal Vite app build, not `build.lib`, and it can link the extracted stylesheet instead of using `emitCss: false`. Copy the whole build output into the widget folder. A Vite project `index.html` belongs here only after you add `/__kleron.js`; do not copy it next to an IIFE `index.js`.
 
-If you're using Svelte 5 with runes mode, the mount API has changed:
+Every response sends a Content Security Policy of `script-src 'self'`. Scripts must be files in the widget folder. CDN scripts and inline `<script>` blocks are refused. Inline styles and `<style>` are allowed (`style-src 'self' 'unsafe-inline'`), which is how injected component CSS is applied. If `/__kleron.js` never runs, the widget is marked failed after 15 seconds. Settings → Widgets, the widget's panel, and a toast report why.
+
+### Creating a mount target
 
 ```js
 import { mount } from 'svelte'
@@ -333,6 +375,36 @@ const target = document.createElement('div')
 document.body.appendChild(target)
 mount(App, { target })
 ```
+
+### Svelte 5 (Runes)
+
+The weather component uses `$state`. Mount it with `mount` from `svelte`, as in `src/main.js`. A Svelte 4 component keeps reactive `let` bindings and is constructed with `new App({ target })`.
+
+### Theming
+
+Leave the page background unset. The iframe is transparent, so the flyout surface shows through. The weather `<style>` uses the variables the host writes onto `<html>`:
+
+- `var(--ui-text)`, `var(--ui-text-muted)`, `var(--ui-text-dimmed)`
+- `var(--ui-bg)` on a nested region
+- `var(--ui-border)`, `var(--ui-primary)`, `var(--ui-error)`
+- `var(--radius-md)`, `var(--font-sans)`
+
+Kleron supports light and dark. The SDK sets `color-scheme` and a `light` or `dark` class on `<html>`, and updates the variables when the theme changes.
+
+For canvas or charts:
+
+```js
+const offTheme = kleron.onTheme(({ colorMode, vars }) => {
+  const primary = vars['--ui-primary']
+  // colorMode is 'light' or 'dark'
+})
+```
+
+Call `offTheme()` from `onDestroy`. Read `kleron.theme.vars` after the first theme arrives (`kleron.theme` is `null` until then). The widget origin is separate from Kleron's, so reading the parent document's CSS throws.
+
+### Debugging
+
+Open DevTools and choose the `kleron-widget://<id>` frame from the console's context menu.
 
 ---
 
@@ -345,4 +417,6 @@ cp dist/index.js ~/.kleron/widgets/weather/
 cp manifest.json ~/.kleron/widgets/weather/
 ```
 
-Restart Kleron. The widget appears in the bottom bar immediately.
+The directory name is the manifest `id`. Put `manifest.json` at the project root before copying. The ticker widget uses `~/.kleron/widgets/ticker/` the same way.
+
+Reload from **Settings → Widgets → Reload**, or run **Widgets: Reload Custom Widgets** from the command palette (it can be bound as a shortcut). Discovery also runs at startup. A folder that fails validation is listed under **Skipped** with the error; any invalid field rejects the whole widget.
