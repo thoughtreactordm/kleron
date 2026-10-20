@@ -1,7 +1,7 @@
 ---
 taskId: 01M5D7RBC7DN2QTMCRRW3AW565
 title: 'Widget docs, guides and builder skills match the shipped API'
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - widgets
@@ -10,9 +10,9 @@ workstream: WS3
 workstreamId: WS3-11
 dependsOn:
   - 01M5D7R3A2RGNWQ810E6Q74N32
-order: 127
+order: 3
 created: '2026-10-20T18:04:09.989Z'
-updated: '2026-10-20T19:27:22.422Z'
+updated: '2026-10-20T19:52:24.272Z'
 ---
 From the 2026-10-20 widgets API audit (batch 4 of 4). Do this last, so the docs describe what shipped.
 

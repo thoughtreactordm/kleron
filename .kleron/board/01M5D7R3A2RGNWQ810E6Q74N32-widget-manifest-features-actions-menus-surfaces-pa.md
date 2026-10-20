@@ -1,7 +1,7 @@
 ---
 taskId: 01M5D7R3A2RGNWQ810E6Q74N32
 title: 'Widget manifest features: actions, menus, surfaces, palette, popout'
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - widgets
@@ -9,9 +9,9 @@ workstream: WS3
 workstreamId: WS3-10
 dependsOn:
   - 01M5D7QV7X3WES2P0WRBR56W5S
-order: 126
+order: 2
 created: '2026-10-20T18:04:01.728Z'
-updated: '2026-10-20T19:27:21.598Z'
+updated: '2026-10-20T19:52:23.383Z'
 ---
 From the 2026-10-20 widgets API audit (batch 3 of 4). Manifest fields that discovery accepts but the runtime ignores.
 
