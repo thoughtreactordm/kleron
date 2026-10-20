@@ -67,6 +67,30 @@ async function dispatchWidgetCall(
   iframe.contentWindow?.postMessage({ type: 'widget:response', requestId, ...result }, origin)
 }
 
+// `setData` feeds trigger bindings (labels, badges, tooltips): a few small
+// values. Anything near this size is a widget bug, not a badge.
+const MAX_SET_DATA_CHARS = 64 * 1024
+
+// Merge a widget's `setData` payload. Only a plain object, never `__proto__`
+// (structured clone keeps it as an own key, and assigning it would swap the
+// prototype of the store's data object).
+function mergeWidgetData(target: Record<string, unknown>, data: unknown, widgetId: string): void {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return
+  let size: number
+  try {
+    size = JSON.stringify(data).length
+  } catch {
+    return
+  }
+  if (size > MAX_SET_DATA_CHARS) {
+    console.warn(`[widgets] "${widgetId}" setData payload dropped: ${size} chars`)
+    return
+  }
+  for (const [key, value] of Object.entries(data)) {
+    if (key !== '__proto__') target[key] = value
+  }
+}
+
 // One snapshot per painted theme, shared by every widget; cleared on repaint.
 let _themeSnapshot: WidgetTheme | null = null
 
@@ -175,7 +199,7 @@ export const useWidgetStore = defineStore('widgets', () => {
 
       if (msg.type === 'widget:setData' && msg.widgetId === manifest.id) {
         const w = widgets.value[manifest.id]
-        if (w) Object.assign(w.data, msg.data)
+        if (w) mergeWidgetData(w.data, msg.data, manifest.id)
         return
       }
 

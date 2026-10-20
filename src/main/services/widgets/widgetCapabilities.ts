@@ -31,6 +31,11 @@ import { isValidWidgetId, resolveWidgetDataPath, widgetDataDir } from './widgetP
 
 const deny: WidgetCallResult = { ok: false, error: 'denied' }
 
+// Per-file cap for fs.widget. The data jail is for a widget's own state, and
+// every byte crosses two IPC hops; a widget that needs more is misusing it.
+const MAX_FILE_BYTES = 5 * 1024 * 1024
+const tooLarge: WidgetCallResult = { ok: false, error: 'too large' }
+
 /** Authorize and execute one capability call. Exported for tests. */
 export function handleWidgetCall(req: WidgetCallRequest): WidgetCallResult {
   const { widgetId, name } = req
@@ -61,6 +66,7 @@ function fsRead(id: string, rel: unknown): WidgetCallResult {
   const abs = resolveWidgetDataPath(id, rel)
   if (!abs) return deny
   try {
+    if (fs.statSync(abs).size > MAX_FILE_BYTES) return tooLarge
     return { ok: true, data: fs.readFileSync(abs, 'utf-8') }
   } catch {
     return { ok: false, error: 'not found' }
@@ -69,6 +75,7 @@ function fsRead(id: string, rel: unknown): WidgetCallResult {
 
 function fsWrite(id: string, rel: unknown, textValue: unknown): WidgetCallResult {
   if (typeof rel !== 'string' || typeof textValue !== 'string') return deny
+  if (Buffer.byteLength(textValue, 'utf-8') > MAX_FILE_BYTES) return tooLarge
   const abs = resolveWidgetDataPath(id, rel)
   if (!abs) return deny
   try {
@@ -103,7 +110,7 @@ function settingsGet(key: unknown): WidgetCallResult {
 
 function openExternal(url: unknown): WidgetCallResult {
   if (!isAllowedExternalUrl(url)) return deny
-  void shell.openExternal(url)
+  shell.openExternal(url).catch((err) => console.warn('[widgets] openExternal failed:', err))
   return { ok: true }
 }
 

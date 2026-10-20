@@ -2,7 +2,7 @@ import { ipcMain, app, shell } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import { type WidgetDiscoveryResult, type WidgetManifest } from '../../shared/widgets'
-import { validateWidgetManifest } from '../../shared/widgetPolicy'
+import { isAllowedExternalUrl, validateWidgetManifest } from '../../shared/widgetPolicy'
 import { widgetRegistry } from '../services/widgets/WidgetRegistryService'
 
 /**
@@ -84,7 +84,10 @@ export function registerWidgetHandlers(): void {
   // action explicit. No chokidar in v1.
   ipcMain.handle('widgets:reload', async (): Promise<WidgetDiscoveryResult[]> => scanWidgets())
 
-  ipcMain.handle('widgets:openExternal', async (_e, url: string) => {
+  // The Settings "Source" link. `url` comes from a third-party manifest, so it
+  // gets the same http(s)-only rule as the widget capability.
+  ipcMain.handle('widgets:openExternal', async (_e, url: unknown) => {
+    if (!isAllowedExternalUrl(url)) throw new Error('Only http(s) links can be opened')
     await shell.openExternal(url)
   })
 }

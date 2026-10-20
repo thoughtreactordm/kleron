@@ -88,6 +88,95 @@ describe('validateWidgetManifest', () => {
     expect(validateWidgetManifest(null, 'demo').ok).toBe(false)
     expect(validateWidgetManifest(5, 'demo').ok).toBe(false)
   })
+
+  it('requires a trigger for a gadget, but not for a panel-only widget', () => {
+    expect(validateWidgetManifest(demo({ trigger: undefined }), 'demo').ok).toBe(false)
+    const panelOnly = validateWidgetManifest(
+      demo({ trigger: undefined, surfaces: ['panel'], panel: {} }),
+      'demo'
+    )
+    expect(panelOnly.ok).toBe(true)
+    if (panelOnly.ok) expect(panelOnly.manifest.trigger).toEqual({})
+  })
+
+  it('rejects trigger fields WidgetSlot cannot read', () => {
+    const bad = [
+      { label: 5 },
+      { badge: { color: { default: 'red' } } },
+      { badge: { bind: 'n', color: 'red' } },
+      { badge: { bind: 'n', color: { default: 'red', rules: [{ when: 'n > 1' }] } } },
+      { tooltip: 'hello' },
+      { pulse: true }
+    ]
+    for (const trigger of bad) {
+      expect(validateWidgetManifest(demo({ trigger }), 'demo').ok, JSON.stringify(trigger)).toBe(
+        false
+      )
+    }
+    const good = {
+      label: { bind: 'label' },
+      badge: { bind: 'n', hideWhenZero: true, color: { default: 'orange', rules: [] } },
+      tooltip: { static: 'Hi' },
+      pulse: { bind: 'busy' }
+    }
+    expect(validateWidgetManifest(demo({ trigger: good }), 'demo').ok).toBe(true)
+  })
+
+  it('floors refresh.interval and type-checks refresh / flyout', () => {
+    expect(validateWidgetManifest(demo({ refresh: { interval: 1 } }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ refresh: { interval: -5 } }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ refresh: { interval: '60000' } }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ refresh: { onFocus: 'yes' } }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ refresh: { interval: 60000 } }), 'demo').ok).toBe(true)
+    expect(validateWidgetManifest(demo({ flyout: { width: 0 } }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ flyout: { width: 360, height: 460 } }), 'demo').ok).toBe(
+      true
+    )
+  })
+
+  it('type-checks permission values', () => {
+    expect(validateWidgetManifest(demo({ permissions: { network: 'a.com' } }), 'demo').ok).toBe(
+      false
+    )
+    expect(validateWidgetManifest(demo({ permissions: { network: [1] } }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ permissions: { 'fs.widget': 'yes' } }), 'demo').ok).toBe(
+      false
+    )
+    expect(
+      validateWidgetManifest(
+        demo({ permissions: { network: ['a.com'], 'fs.widget': true, contextCards: false } }),
+        'demo'
+      ).ok
+    ).toBe(true)
+  })
+
+  it('accepts a real-world rich panel widget (hackernews)', () => {
+    const hackernews = {
+      apiVersion: 1,
+      id: 'hackernews',
+      name: 'Hacker News',
+      author: 'Kleron',
+      url: 'https://news.ycombinator.com',
+      type: 'rich',
+      icon: 'i-lucide-newspaper',
+      entry: 'index.html',
+      surfaces: ['gadget', 'panel'],
+      panel: { defaultSlot: 'right', minWidth: 320 },
+      flyout: { width: 360, height: 460 },
+      permissions: {
+        network: ['hacker-news.firebaseio.com'],
+        'fs.widget': true,
+        'shell.openExternal': true
+      },
+      refresh: { interval: 300000 },
+      trigger: {
+        label: { bind: 'label' },
+        badge: { bind: 'topScore', hideWhenZero: true, color: { default: 'orange' } },
+        tooltip: { bind: 'tooltip' }
+      }
+    }
+    expect(validateWidgetManifest(hackernews, 'hackernews').ok).toBe(true)
+  })
 })
 
 describe('isSafeRelativePath', () => {

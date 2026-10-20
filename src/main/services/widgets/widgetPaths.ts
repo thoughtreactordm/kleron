@@ -11,7 +11,7 @@
 import { app } from 'electron'
 import * as path from 'path'
 import { WIDGET_ID_PATTERN } from '../../../shared/widgets'
-import { confineToDir } from './pathConfine'
+import { confineRealPath } from './pathConfine'
 
 /** `~/.kleron/widgets` — the single v1 discovery root (user home only). */
 export function widgetsRoot(): string {
@@ -50,12 +50,13 @@ export function resolveWidgetAsset(id: string, rel: string): string | null {
   } catch {
     return null
   }
-  return confineToDir(dir, rel)
+  return confineRealPath(dir, '', rel)
 }
 
 /**
  * Resolve a path inside the widget's own `data/` jail for `fs.widget`. Nested
- * paths allowed; anything escaping `<dir>/data/` returns null.
+ * paths allowed; anything escaping `<dir>/data/` returns null, including via a
+ * symlink (a `data` link, or a link inside it).
  */
 export function resolveWidgetDataPath(id: string, rel: string): string | null {
   let dir: string
@@ -64,7 +65,7 @@ export function resolveWidgetDataPath(id: string, rel: string): string | null {
   } catch {
     return null
   }
-  return confineToDir(path.join(dir, 'data'), rel)
+  return confineRealPath(dir, 'data', rel)
 }
 
 /** The widget's data jail root (created on demand by writers). */

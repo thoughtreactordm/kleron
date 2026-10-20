@@ -76,6 +76,11 @@ describe('capability allowlists', () => {
     expect(isAllowedExternalUrl('file:///etc/passwd')).toBe(false)
     expect(isAllowedExternalUrl('javascript:alert(1)')).toBe(false)
     expect(isAllowedExternalUrl(123)).toBe(false)
+    // Parsed, not prefix-matched.
+    expect(isAllowedExternalUrl('HTTPS://example.com')).toBe(true)
+    expect(isAllowedExternalUrl('http://')).toBe(false)
+    expect(isAllowedExternalUrl('vscode://extension/x')).toBe(false)
+    expect(isAllowedExternalUrl('smb://host/share')).toBe(false)
   })
 })
 

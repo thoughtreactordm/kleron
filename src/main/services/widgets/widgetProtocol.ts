@@ -81,7 +81,13 @@ export function serveWidgetRequest(url: string): Response {
   if (!widgetRegistry.has(id)) return text(404, 'Unknown widget')
 
   const csp = widgetRegistry.cspFor(id)
-  const rel = decodeURIComponent(parsed.pathname).replace(/^\/+/, '')
+  let rel: string
+  try {
+    rel = decodeURIComponent(parsed.pathname).replace(/^\/+/, '')
+  } catch {
+    // A malformed escape (`%E0%A4%A`) would otherwise throw out of the handler.
+    return text(400, 'Malformed widget URL')
+  }
 
   if (rel === '__kleron.js') {
     // `themeSource` tracks `appearance.colorMode` (window:setNativeColorMode),
@@ -155,14 +161,19 @@ function baseHeaders(mime: string, csp: string): Record<string, string> {
   return {
     'content-type': mime,
     'content-security-policy': csp,
-    'cache-control': 'no-store'
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff'
   }
 }
 
 function text(status: number, message: string): Response {
   return new Response(message, {
     status,
-    headers: { 'content-type': 'text/plain; charset=utf-8' }
+    headers: {
+      'content-type': 'text/plain; charset=utf-8',
+      'content-security-policy': "default-src 'none'",
+      'x-content-type-options': 'nosniff'
+    }
   })
 }
 
@@ -174,6 +185,9 @@ const MIME_BY_EXT: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
+  '.cjs': 'text/javascript; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',

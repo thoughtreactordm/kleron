@@ -158,6 +158,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useWidgetStore } from '@renderer/stores/widgets'
+import { notifyError } from '@renderer/utils/notifyError'
+import { isAllowedExternalUrl } from '@shared/widgetPolicy'
 import SettingsSection from './SettingsSection.vue'
 
 // The whole section renders on a search match, so the filter is accepted but unused.
@@ -184,6 +186,14 @@ async function reloadWidgets(): Promise<void> {
 }
 
 function openExternalUrl(url: string): void {
-  window.api.widgetsOpenExternal(url)
+  const title = 'Could not open the widget source link'
+  if (!isAllowedExternalUrl(url)) {
+    notifyError({
+      title,
+      description: `"${url}" is not an http(s) link. Fix "url" in the widget's manifest.json.`
+    })
+    return
+  }
+  window.api.widgetsOpenExternal(url).catch((error) => notifyError({ title, error }))
 }
 </script>
