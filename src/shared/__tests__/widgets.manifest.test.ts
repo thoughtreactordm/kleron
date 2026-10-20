@@ -3,6 +3,7 @@ import {
   widgetSurfaces,
   widgetHasPanelSurface,
   widgetHasGadgetSurface,
+  evaluateRule,
   type WidgetManifest
 } from '../widgets'
 import { validateWidgetManifest, isSafeRelativePath } from '../widgetPolicy'
@@ -244,5 +245,26 @@ describe('widget surface defaulting', () => {
   it('explicit surfaces win', () => {
     expect(widgetSurfaces(mk({ surfaces: ['panel'], panel: {} }))).toEqual(['panel'])
     expect(widgetHasGadgetSurface(mk({ surfaces: ['panel'] }))).toBe(false)
+  })
+})
+
+describe('evaluateRule (badge color rules)', () => {
+  const data = { n: 5, label: 'x' }
+
+  it('handles every operator, including the two-character ones', () => {
+    expect(evaluateRule(data, 'n > 4')).toBe(true)
+    expect(evaluateRule(data, 'n < 6')).toBe(true)
+    expect(evaluateRule(data, 'n >= 5')).toBe(true)
+    expect(evaluateRule(data, 'n >= 6')).toBe(false)
+    expect(evaluateRule(data, 'n <= 5')).toBe(true)
+    expect(evaluateRule(data, 'n<=4')).toBe(false)
+    expect(evaluateRule(data, 'n == 5')).toBe(true)
+    expect(evaluateRule(data, 'n != 5')).toBe(false)
+  })
+
+  it('fails a rule whose sides are not numbers', () => {
+    expect(evaluateRule(data, 'label == 1')).toBe(false)
+    expect(evaluateRule(data, 'missing > 0')).toBe(false)
+    expect(evaluateRule(data, 'nonsense')).toBe(false)
   })
 })

@@ -236,9 +236,11 @@ export type WidgetHostMessage =
   | { type: 'host:theme'; widgetId: string; theme: WidgetTheme }
   | ({ type: 'widget:response'; requestId: string } & WidgetCallResult)
 
-// Expression evaluator for manifest rules (no eval)
+// Expression evaluator for manifest rules (no eval). Two-character operators
+// come first in the alternation: with `>` first, `n >= 5` matched `>` against
+// "= 5" and the rule silently never fired.
 export function evaluateRule(data: Record<string, unknown>, when: string): boolean {
-  const match = when.match(/^(\w+)\s*(>|<|>=|<=|==|!=)\s*(.+)$/)
+  const match = when.match(/^(\w+)\s*(>=|<=|==|!=|>|<)\s*(.+)$/)
   if (!match) return false
   const [, key, op, rawValue] = match
   const left = Number(data[key])
