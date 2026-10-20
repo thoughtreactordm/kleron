@@ -7,31 +7,36 @@
     @update:open="onOpenChange"
   >
     <UTooltip :text="tooltipText">
-      <button
-        class="flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default cursor-pointer"
+      <UContextMenu
+        :items="menuItems"
+        :disabled="menuItems.length === 0"
       >
-        <UIcon
-          :name="widget.manifest.icon"
-          class="size-3.5 shrink-0"
-        />
-        <span
-          v-if="triggerLabel"
-          class="max-w-[120px] truncate"
+        <button
+          class="relative flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default cursor-pointer"
         >
-          {{ triggerLabel }}
-        </span>
-        <span
-          v-if="showBadge"
-          class="ml-0.5 inline-flex min-w-[14px] items-center justify-center rounded-full px-1 type-micro leading-[14px]"
-          :class="badgeColorClass"
-        >
-          {{ badgeValue }}
-        </span>
-        <span
-          v-if="shouldPulse"
-          class="absolute size-2 rounded-full bg-primary animate-ping"
-        />
-      </button>
+          <UIcon
+            :name="widget.manifest.icon"
+            class="size-3.5 shrink-0"
+          />
+          <span
+            v-if="triggerLabel"
+            class="max-w-[120px] truncate"
+          >
+            {{ triggerLabel }}
+          </span>
+          <span
+            v-if="showBadge"
+            class="ml-0.5 inline-flex min-w-[14px] items-center justify-center rounded-full px-1 type-micro leading-[14px]"
+            :class="badgeColorClass"
+          >
+            {{ badgeValue }}
+          </span>
+          <span
+            v-if="shouldPulse"
+            class="absolute right-0 top-0 size-1.5 rounded-full bg-primary animate-ping"
+          />
+        </button>
+      </UContextMenu>
     </UTooltip>
 
     <template #content>
@@ -53,46 +58,77 @@
     </template>
   </UPopover>
 
-  <!-- Thin widget: trigger only -->
+  <!-- Thin widget: trigger only; a click runs the manifest `action` -->
   <UTooltip
     v-else
     :text="tooltipText"
   >
-    <button
-      class="relative flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default cursor-pointer"
-      @click="handleAction"
+    <UContextMenu
+      :items="menuItems"
+      :disabled="menuItems.length === 0"
     >
-      <UIcon
-        :name="widget.manifest.icon"
-        class="size-3.5 shrink-0"
-      />
-      <span
-        v-if="triggerLabel"
-        class="max-w-[120px] truncate"
+      <button
+        class="relative flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default"
+        :class="{ 'cursor-pointer': widget.manifest.action }"
+        @click="handleAction"
       >
-        {{ triggerLabel }}
-      </span>
-      <span
-        v-if="showBadge"
-        class="ml-0.5 inline-flex min-w-[14px] items-center justify-center rounded-full px-1 type-micro leading-[14px]"
-        :class="badgeColorClass"
-      >
-        {{ badgeValue }}
-      </span>
-      <span
-        v-if="shouldPulse"
-        class="absolute right-0 top-0 size-1.5 rounded-full bg-primary animate-ping"
-      />
-    </button>
+        <UIcon
+          :name="widget.manifest.icon"
+          class="size-3.5 shrink-0"
+        />
+        <span
+          v-if="triggerLabel"
+          class="max-w-[120px] truncate"
+        >
+          {{ triggerLabel }}
+        </span>
+        <span
+          v-if="showBadge"
+          class="ml-0.5 inline-flex min-w-[14px] items-center justify-center rounded-full px-1 type-micro leading-[14px]"
+          :class="badgeColorClass"
+        >
+          {{ badgeValue }}
+        </span>
+        <span
+          v-if="shouldPulse"
+          class="absolute right-0 top-0 size-1.5 rounded-full bg-primary animate-ping"
+        />
+      </button>
+    </UContextMenu>
   </UTooltip>
+
+  <!-- A `menu` item with `confirm: true` asks before its command is sent -->
+  <UModal
+    :open="!!pendingItem"
+    :title="`${pendingItem?.label ?? ''}?`"
+    :description="`Run “${pendingItem?.label ?? ''}” in ${widget.manifest.name}.`"
+    @update:open="(open) => !open && (pendingItem = null)"
+  >
+    <template #footer>
+      <div class="flex w-full items-center justify-end gap-2">
+        <UButton
+          variant="ghost"
+          color="neutral"
+          label="Cancel"
+          @click="pendingItem = null"
+        />
+        <UButton
+          :label="pendingItem?.label"
+          @click="confirmPending"
+        />
+      </div>
+    </template>
+  </UModal>
 </template>
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { evaluateRule } from '@shared/widgets'
+import type { ContextMenuItem } from '@nuxt/ui'
+import { evaluateRule, type WidgetMenuItem } from '@shared/widgets'
 import { widgetPanelId } from '@shared/panelId'
-import type { WidgetInstance } from '@renderer/stores/widgets'
+import { useWidgetStore, type WidgetInstance } from '@renderer/stores/widgets'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { notifyError } from '@renderer/utils/notifyError'
 import WidgetIframeHost from './WidgetIframeHost.vue'
 
 const props = defineProps<{
@@ -100,6 +136,7 @@ const props = defineProps<{
 }>()
 
 const layout = useLayoutStore()
+const widgetStore = useWidgetStore()
 const isOpen = ref(false)
 
 // A widget has one live surface at a time (one iframe, one JS heap). While its
@@ -112,6 +149,43 @@ function onOpenChange(open: boolean): void {
     return
   }
   isOpen.value = open
+}
+
+// Manifest commands go to the widget's `kleron.onCommand` handlers, so only an
+// external widget (one with an iframe) has a menu.
+const menuItems = computed<ContextMenuItem[]>(() => {
+  if (props.widget.source !== 'external') return []
+  return (props.widget.manifest.menu ?? []).map((item) =>
+    item.separator
+      ? { type: 'separator' as const }
+      : { label: item.label, onSelect: () => runMenuItem(item) }
+  )
+})
+
+const pendingItem = ref<WidgetMenuItem | null>(null)
+
+function runMenuItem(item: WidgetMenuItem): void {
+  if (item.confirm) pendingItem.value = item
+  else if (item.command) widgetStore.sendCommand(props.widget.manifest.id, item.command)
+}
+
+function confirmPending(): void {
+  const item = pendingItem.value
+  pendingItem.value = null
+  if (item?.command) widgetStore.sendCommand(props.widget.manifest.id, item.command)
+}
+
+function handleAction(): void {
+  const action = props.widget.manifest.action
+  if (!action || props.widget.source !== 'external') return
+  if (action.type === 'bridge-command' && action.command) {
+    widgetStore.sendCommand(props.widget.manifest.id, action.command)
+  } else if (action.type === 'shell-open' && action.url) {
+    const url = action.url
+    window.api
+      .widgetsOpenExternal(url)
+      .catch((error) => notifyError({ title: `Could not open ${url}`, error }))
+  }
 }
 
 const triggerLabel = computed(() => {
@@ -134,6 +208,7 @@ const showBadge = computed(() => {
   return true
 })
 
+// The first rule whose `when` matches picks the color; otherwise `default`.
 const badgeColorClass = computed(() => {
   const badge = props.widget.manifest.trigger.badge
   if (!badge?.color) return 'bg-neutral-700 text-neutral-200'
@@ -174,17 +249,13 @@ const shouldPulse = computed(() => {
   return !!props.widget.data[pulse.bind]
 })
 
+// An explicit `flyout.height` is honored; an automatic one stops at 400px.
 const flyoutStyle = computed(() => {
   const flyout = props.widget.manifest.flyout
   return {
     width: `${flyout?.width ?? 280}px`,
     height: flyout?.height ? `${flyout.height}px` : 'auto',
-    maxHeight: '400px'
+    maxHeight: flyout?.height ? undefined : '400px'
   }
 })
-
-function handleAction(): void {
-  // Thin widgets can define an action on click
-  // For now this is a no-op — the bridge command system would handle this for plugins
-}
 </script>

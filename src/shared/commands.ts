@@ -190,12 +190,16 @@ const FOCUS_PANEL_SEEDS: CommandSeed[] = Object.values(PANEL_METADATA)
     icon: meta.icon
   }))
 
+/** Id prefix of the per-widget "Open … Widget" commands (useWidgetCommands). */
+export const WIDGET_PANEL_COMMAND_PREFIX = 'panel:open-widget-'
+
 /**
- * The panel a view/focus command opens (`view:git`, `panel:focus-git` → `git`),
- * or null for any other command. Lets the palette and menus hide commands for
+ * The panel a view/focus command opens (`view:git`, `panel:focus-git` → `git`,
+ * `panel:open-widget-<id>` → `widget`), or null for any other command. Lets the palette and menus hide commands for
  * panels that are turned off (WS24-2).
  */
 export function commandPanelId(commandId: string): string | null {
+  if (commandId.startsWith(WIDGET_PANEL_COMMAND_PREFIX)) return 'widget'
   const match = /^(?:view:|panel:focus-)(.+)$/.exec(commandId)
   return match && PANEL_METADATA[match[1]] ? match[1] : null
 }
@@ -1019,6 +1023,15 @@ const DARK_SURFACE_LABELS: Record<DarkSurface, string> = {
   oled: 'OLED Black'
 }
 
+const WIDGET_SEEDS: CommandSeed[] = [
+  {
+    id: 'widgets:reload',
+    label: 'Widgets: Reload Custom Widgets',
+    category: 'General',
+    icon: 'i-lucide-refresh-cw'
+  }
+]
+
 const APPEARANCE_SEEDS: CommandSeed[] = [
   {
     id: 'settings:open-noctalia',
@@ -1147,6 +1160,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...PROSE_SEEDS,
   ...ARTIFACT_SEEDS,
   ...SETTINGS_SEEDS,
+  ...WIDGET_SEEDS,
   ...APPEARANCE_SEEDS,
   ...ONBOARDING_SEEDS,
   ...EXPERIENCE_MODE_SEEDS
@@ -1184,6 +1198,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'settings:open-mcp': 'settings.openMcp',
   'appearance:toggle': 'appearance.toggleColorMode',
   'settings:open-noctalia': 'appearance.noctaliaSettings',
+  'widgets:reload': 'widgets.reload',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
   'kanban:fire-todo': 'kanban.fireTodo',

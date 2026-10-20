@@ -51,5 +51,7 @@ describe('commandPanelId', () => {
     expect(commandPanelId('view:zoomIn')).toBeNull()
     expect(commandPanelId('view:commandPalette')).toBeNull()
     expect(commandPanelId('panel:add-to-group')).toBeNull()
+    // Per-widget open commands hide with widget panels.
+    expect(commandPanelId('panel:open-widget-hackernews')).toBe('widget')
   })
 })

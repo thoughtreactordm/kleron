@@ -380,11 +380,14 @@ export const useWidgetStore = defineStore('widgets', () => {
     }
     window.addEventListener('message', messageHandler)
 
+    const refresh = (): void => {
+      iframe.contentWindow?.postMessage({ type: 'host:refresh', widgetId: id }, origin)
+    }
     const refreshTimer = manifest.refresh?.interval
-      ? window.setInterval(() => {
-          iframe.contentWindow?.postMessage({ type: 'host:refresh', widgetId: id }, origin)
-        }, manifest.refresh.interval)
+      ? window.setInterval(refresh, manifest.refresh.interval)
       : undefined
+    const refreshOnFocus = manifest.refresh?.onFocus === true
+    if (refreshOnFocus) window.addEventListener('focus', refresh)
 
     _iframes.set(id, iframe)
     placeIframe(id)
@@ -393,6 +396,7 @@ export const useWidgetStore = defineStore('widgets', () => {
       window.removeEventListener('message', messageHandler)
       window.clearTimeout(readyTimer)
       if (refreshTimer !== undefined) window.clearInterval(refreshTimer)
+      if (refreshOnFocus) window.removeEventListener('focus', refresh)
       iframe.remove()
       _iframes.delete(id)
     })
@@ -404,6 +408,19 @@ export const useWidgetStore = defineStore('widgets', () => {
     claims.push(host)
     _claims.set(widgetId, claims)
     placeIframe(widgetId)
+  }
+
+  /**
+   * Deliver a manifest command (trigger `action`, `menu` item) to a running
+   * external widget's `kleron.onCommand` handler.
+   */
+  function sendCommand(widgetId: string, command: string): void {
+    const iframe = _iframes.get(widgetId)
+    if (!iframe) return
+    iframe.contentWindow?.postMessage(
+      { type: 'host:command', widgetId, command },
+      widgetOrigin(widgetId)
+    )
   }
 
   /**
@@ -507,6 +524,7 @@ export const useWidgetStore = defineStore('widgets', () => {
     registerExternal,
     claimIframe,
     refreshIframe,
+    sendCommand,
     releaseIframe,
     loadExternalWidgets,
     reloadExternalWidgets,

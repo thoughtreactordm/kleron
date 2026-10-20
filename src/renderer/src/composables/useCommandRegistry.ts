@@ -67,6 +67,7 @@ export function useCommandRegistry(): {
   commands: Ref<Command[]>
   registerAction: (id: string, action: () => void) => void
   registerCommand: (seed: RegisterableCommand, action: () => void) => void
+  unregisterCommand: (id: string) => void
   refreshShortcuts: () => void
 } {
   const commands = ensureInit()
@@ -107,10 +108,18 @@ export function useCommandRegistry(): {
     })
   }
 
+  /** Remove a command added with `registerCommand` (e.g. for a removed widget). */
+  function unregisterCommand(id: string): void {
+    const index = commands.value.findIndex((c) => c.id === id)
+    if (index !== -1) commands.value.splice(index, 1)
+    _staticShortcuts.delete(id)
+  }
+
   return {
     commands,
     registerAction,
     registerCommand,
+    unregisterCommand,
     refreshShortcuts
   }
 }

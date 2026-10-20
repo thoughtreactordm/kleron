@@ -36,6 +36,7 @@ import type { ButtonProps } from '@nuxt/ui'
 import type { DockviewPanelRenderer } from 'dockview-core'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { widgetHasPanelSurface } from '@shared/widgets'
+import { parsePanelId } from '@shared/panelId'
 import DockviewProviders from './DockviewProviders.vue'
 import WidgetIframeHost from '../layout/WidgetIframeHost.vue'
 
@@ -61,7 +62,14 @@ if (props.params?.api && props.params.api.renderer !== 'always') {
 
 const store = useWidgetStore()
 
-const widgetId = computed(() => props.params?.params?.widgetId ?? '')
+// The panel id (`widget:<id>`) names the widget too, so a panel whose params
+// were dropped (a dock-back that rebuilt them) still finds it.
+const widgetId = computed(
+  () =>
+    props.params?.params?.widgetId ??
+    (props.params?.api ? parsePanelId(props.params.api.id).widgetId : undefined) ??
+    ''
+)
 const widget = computed(() => (widgetId.value ? store.widgets[widgetId.value] : undefined))
 
 interface Unavailable {

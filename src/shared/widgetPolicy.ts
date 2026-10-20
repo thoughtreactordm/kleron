@@ -128,7 +128,54 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
     }
   }
 
+  const actionError = validateAction(m.action, m.type, m.permissions)
+  if (actionError) return fail(actionError)
+  const menuError = validateMenu(m.menu)
+  if (menuError) return fail(menuError)
+
   return { ok: true, manifest: raw as WidgetManifest, entry }
+}
+
+/**
+ * `action` runs when a thin widget's trigger is clicked (a rich trigger opens
+ * its flyout instead). `shell-open` goes through the same http(s)-only gate
+ * and permission as `kleron.openExternal`. Null when valid.
+ */
+function validateAction(action: unknown, type: unknown, permissions: unknown): string | null {
+  if (action === undefined) return null
+  if (type !== 'thin') return 'action is only for thin widgets; a rich trigger opens its flyout'
+  if (!isObject(action)) return 'action must be an object'
+  if (action.type === 'bridge-command') {
+    return typeof action.command === 'string' && action.command.length > 0
+      ? null
+      : 'action.command is required for "bridge-command"'
+  }
+  if (action.type === 'shell-open') {
+    if (!isAllowedExternalUrl(action.url)) return 'action.url must be an http(s) URL'
+    const granted = isObject(permissions) && permissions['shell.openExternal'] === true
+    return granted ? null : '"shell-open" needs permissions["shell.openExternal"]: true'
+  }
+  return 'action.type must be "bridge-command" or "shell-open"'
+}
+
+/** The right-click menu on a widget's trigger. Null when valid. */
+function validateMenu(menu: unknown): string | null {
+  if (menu === undefined) return null
+  if (!Array.isArray(menu)) return 'menu must be an array'
+  for (const item of menu) {
+    if (!isObject(item)) return 'menu items must be objects'
+    if (item.separator === true) continue
+    if (typeof item.label !== 'string' || item.label.length === 0) {
+      return 'each menu item needs a "label" (or "separator": true)'
+    }
+    if (typeof item.command !== 'string' || item.command.length === 0) {
+      return `menu item "${item.label}" needs a "command"`
+    }
+    if (item.confirm !== undefined && typeof item.confirm !== 'boolean') {
+      return `menu item "${item.label}": confirm must be true or false`
+    }
+  }
+  return null
 }
 
 /** Shortest `refresh.interval` a widget may ask for, so it can't flood the host. */

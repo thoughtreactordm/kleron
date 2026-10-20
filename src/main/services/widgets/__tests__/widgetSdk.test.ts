@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { widgetSdkSource } from '../widgetSdk'
 
 describe('widgetSdkSource (origin lock — no srcdoc/* regression)', () => {
@@ -120,5 +120,67 @@ describe('widgetSdkSource theming', () => {
     deliver({ type: 'host:theme', widgetId: 'todo', theme: THEME }, 'https://evil.example')
     deliver({ type: 'host:theme', widgetId: 'other', theme: THEME })
     expect(props.size).toBe(0)
+  })
+})
+
+describe('widgetSdkSource listeners and requests', () => {
+  type Fn = (...args: unknown[]) => unknown
+
+  it('runs every listener, and the returned function removes one', () => {
+    const { kleron, deliver } = bootSdk()
+    const calls: string[] = []
+    const onRefresh = kleron.onRefresh as (cb: Fn) => Fn
+    const offA = onRefresh(() => calls.push('a'))
+    onRefresh(() => calls.push('b'))
+    deliver({ type: 'host:refresh', widgetId: 'todo' })
+    offA()
+    deliver({ type: 'host:refresh', widgetId: 'todo' })
+    expect(calls).toEqual(['a', 'b', 'b'])
+  })
+
+  it('keeps going when one listener throws', () => {
+    const { kleron, deliver } = bootSdk()
+    const calls: string[] = []
+    const onRefresh = kleron.onRefresh as (cb: Fn) => Fn
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onRefresh(() => {
+      throw new Error('boom')
+    })
+    onRefresh(() => calls.push('after'))
+    deliver({ type: 'host:refresh', widgetId: 'todo' })
+    expect(calls).toEqual(['after'])
+    error.mockRestore()
+  })
+
+  it('routes host:command to the matching onCommand listeners only', () => {
+    const { kleron, deliver } = bootSdk()
+    const calls: string[] = []
+    const onCommand = kleron.onCommand as (cmd: string, cb: Fn) => Fn
+    onCommand('reset', () => calls.push('reset'))
+    onCommand('refresh', () => calls.push('refresh'))
+    deliver({ type: 'host:command', widgetId: 'todo', command: 'reset' })
+    deliver({ type: 'host:command', widgetId: 'todo', command: '__proto__' })
+    expect(calls).toEqual(['reset'])
+  })
+
+  it('rejects a request the host never answers', async () => {
+    vi.useFakeTimers()
+    try {
+      const { kleron } = bootSdk()
+      const request = kleron.request as (name: string) => Promise<unknown>
+      const result = request('fs.read').catch((err: Error) => err.message)
+      vi.advanceTimersByTime(30_000)
+      expect(await result).toBe('timeout')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('resolves a request from its widget:response', async () => {
+    const { kleron, deliver } = bootSdk()
+    const request = kleron.request as (name: string) => Promise<unknown>
+    const result = request('fs.read')
+    deliver({ type: 'widget:response', requestId: 'todo:1', ok: true, data: 'hello' })
+    expect(await result).toBe('hello')
   })
 })

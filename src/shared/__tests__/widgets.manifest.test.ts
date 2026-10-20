@@ -150,6 +150,39 @@ describe('validateWidgetManifest', () => {
     ).toBe(true)
   })
 
+  it('validates action: thin only, command or permitted http(s) url', () => {
+    const ok = (overrides: Record<string, unknown>): boolean =>
+      validateWidgetManifest(demo(overrides), 'demo').ok
+    expect(ok({ action: { type: 'bridge-command', command: 'toggle' } })).toBe(true)
+    expect(ok({ action: { type: 'bridge-command' } })).toBe(false)
+    expect(ok({ type: 'rich', action: { type: 'bridge-command', command: 'x' } })).toBe(false)
+    expect(ok({ action: { type: 'run', command: 'x' } })).toBe(false)
+    const open = { type: 'shell-open', url: 'https://example.com' }
+    expect(ok({ action: open })).toBe(false) // no permission
+    expect(ok({ action: open, permissions: { 'shell.openExternal': true } })).toBe(true)
+    expect(
+      ok({
+        action: { type: 'shell-open', url: 'file:///etc/passwd' },
+        permissions: { 'shell.openExternal': true }
+      })
+    ).toBe(false)
+  })
+
+  it('validates menu items', () => {
+    const ok = (menu: unknown): boolean => validateWidgetManifest(demo({ menu }), 'demo').ok
+    expect(
+      ok([
+        { label: 'Refresh', command: 'refresh' },
+        { separator: true },
+        { label: 'Reset', command: 'reset', confirm: true }
+      ])
+    ).toBe(true)
+    expect(ok('refresh')).toBe(false)
+    expect(ok([{ label: 'Refresh' }])).toBe(false)
+    expect(ok([{ command: 'refresh' }])).toBe(false)
+    expect(ok([{ label: 'Reset', command: 'reset', confirm: 'yes' }])).toBe(false)
+  })
+
   it('accepts a real-world rich panel widget (hackernews)', () => {
     const hackernews = {
       apiVersion: 1,

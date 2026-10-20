@@ -32,9 +32,24 @@ export function widgetSdkSource(
   var PARENT = ${PARENT};
   var seq = 0;
   var pending = {};
+  var REQUEST_TIMEOUT_MS = 30000;
+  var listeners = { refresh: [], theme: [], command: Object.create(null) };
   var root = document.documentElement;
   var themeVars = [];
   function post(msg){ parent.postMessage(msg, PARENT); }
+
+  // Every on*() adds a listener and returns a function that removes it.
+  function on(list, cb){
+    list.push(cb);
+    return function(){ var i = list.indexOf(cb); if (i >= 0) list.splice(i, 1); };
+  }
+  // One throwing listener must not stop the rest.
+  function emit(list, arg){
+    var copy = list.slice();
+    for (var i = 0; i < copy.length; i++){
+      try { copy[i](arg); } catch (err) { console.error('[kleron]', err); }
+    }
+  }
 
   function setColorMode(mode){
     root.style.colorScheme = mode;
@@ -52,7 +67,7 @@ export function widgetSdkSource(
     for (var j = 0; j < themeVars.length; j++) root.style.setProperty(themeVars[j], String(vars[themeVars[j]]));
     setColorMode(theme.colorMode === 'light' ? 'light' : 'dark');
     kleron.theme = theme;
-    if (kleron._themeCb) kleron._themeCb(theme);
+    emit(listeners.theme, theme);
   }
 
   setColorMode(${MODE});
@@ -62,13 +77,23 @@ export function widgetSdkSource(
     theme: null,
     setData: function(data){ post({ type:'widget:setData', widgetId: ID, data: data }); },
     createContextCard: function(payload){ post({ type:'widget:createContextCard', widgetId: ID, payload: payload }); },
-    onRefresh: function(cb){ this._refreshCb = cb; },
-    onCommand: function(cmd, cb){ this._commandCbs = this._commandCbs || {}; this._commandCbs[cmd] = cb; },
-    onTheme: function(cb){ this._themeCb = cb; if (this.theme) cb(this.theme); },
+    onRefresh: function(cb){ return on(listeners.refresh, cb); },
+    onCommand: function(cmd, cb){
+      return on(listeners.command[cmd] || (listeners.command[cmd] = []), cb);
+    },
+    // Replays the current theme, so registering late never misses it.
+    onTheme: function(cb){ var off = on(listeners.theme, cb); if (kleron.theme) cb(kleron.theme); return off; },
     request: function(name, args){
       var requestId = ID + ':' + (++seq);
       return new Promise(function(resolve, reject){
-        pending[requestId] = { resolve: resolve, reject: reject };
+        var timer = setTimeout(function(){
+          delete pending[requestId];
+          reject(new Error('timeout'));
+        }, REQUEST_TIMEOUT_MS);
+        pending[requestId] = {
+          resolve: function(v){ clearTimeout(timer); resolve(v); },
+          reject: function(err){ clearTimeout(timer); reject(err); }
+        };
         post({ type:'widget:call', widgetId: ID, requestId: requestId, name: name, args: args || {} });
       });
     },
@@ -80,10 +105,7 @@ export function widgetSdkSource(
     settings: {
       get: function(key){ return kleron.request('settings.get', { key: key }); }
     },
-    openExternal: function(url){ return kleron.request('shell.openExternal', { url: url }); },
-    _refreshCb: null,
-    _commandCbs: {},
-    _themeCb: null
+    openExternal: function(url){ return kleron.request('shell.openExternal', { url: url }); }
   };
 
   window.addEventListener('message', function(e){
@@ -99,8 +121,8 @@ export function widgetSdkSource(
       return;
     }
     if (msg.widgetId !== ID) return;
-    if (msg.type === 'host:refresh' && kleron._refreshCb) kleron._refreshCb();
-    if (msg.type === 'host:command' && kleron._commandCbs[msg.command]) kleron._commandCbs[msg.command]();
+    if (msg.type === 'host:refresh') emit(listeners.refresh);
+    if (msg.type === 'host:command' && typeof msg.command === 'string') emit(listeners.command[msg.command] || [], msg.command);
     if (msg.type === 'host:theme') applyTheme(msg.theme);
   });
 

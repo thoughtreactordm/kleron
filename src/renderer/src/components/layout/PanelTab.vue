@@ -60,6 +60,7 @@ import { panelKind, parsePanelId } from '@shared/panelId'
 import type { EdgeGroupPosition } from 'dockview-core'
 import { useLayoutStore, autoHideEdges } from '@renderer/stores/layout'
 import { useChatStore } from '@renderer/stores/chat'
+import { useWidgetStore } from '@renderer/stores/widgets'
 import { confirmLeaveChat } from '@renderer/composables/useLeaveChatGate'
 import DockviewProviders from '../panels/DockviewProviders.vue'
 import type { ContextMenuItem } from '@nuxt/ui'
@@ -98,7 +99,12 @@ const meta = computed(() => PANEL_METADATA[metaId.value])
 // Close/move/pin/pop-out availability is capability policy for this panel's
 // current layout role + mode — not a static `panelId === 'chat'` check.
 const caps = computed(() => layout.capabilitiesFor(panelId.value))
-const icon = computed(() => meta.value?.icon)
+// Widget panels share one generic `widget` kind; the icon is the widget's own.
+const widgetStore = useWidgetStore()
+const icon = computed(() => {
+  const widgetId = parsePanelId(panelId.value).widgetId
+  return (widgetId && widgetStore.widgets[widgetId]?.manifest.icon) || meta.value?.icon
+})
 const isSuffixed = computed(() => panelId.value !== metaId.value)
 
 // dockview-core's setTitle() mutates cached params but does NOT re-render a
