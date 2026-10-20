@@ -70,11 +70,18 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
   }
 
   if (m.permissions !== undefined) {
-    if (typeof m.permissions !== 'object' || m.permissions === null) {
-      return fail('permissions must be an object')
-    }
-    const unknown = Object.keys(m.permissions).filter((k) => !PERMISSION_KEYS.has(k))
+    if (!isObject(m.permissions)) return fail('permissions must be an object')
+    const perms = m.permissions
+    const unknown = Object.keys(perms).filter((k) => !PERMISSION_KEYS.has(k))
     if (unknown.length > 0) return fail(`unknown permission key(s): ${unknown.join(', ')}`)
+    if (
+      perms.network !== undefined &&
+      (!Array.isArray(perms.network) || perms.network.some((h) => typeof h !== 'string'))
+    ) {
+      return fail('permissions.network must be an array of host names')
+    }
+    const flag = Object.keys(perms).find((k) => k !== 'network' && typeof perms[k] !== 'boolean')
+    if (flag) return fail(`permissions["${flag}"] must be true or false`)
   }
 
   if (m.surfaces !== undefined) {
@@ -83,14 +90,141 @@ export function validateWidgetManifest(raw: unknown, folder: string): ManifestVa
     }
   }
   if (m.panel !== undefined) {
-    if (typeof m.panel !== 'object' || m.panel === null) return fail('panel must be an object')
-    const slot = (m.panel as Record<string, unknown>).defaultSlot
+    if (!isObject(m.panel)) return fail('panel must be an object')
+    const slot = m.panel.defaultSlot
     if (slot !== undefined && !SLOTS.has(slot as string)) {
       return fail('panel.defaultSlot must be "left" | "right" | "bottom"')
     }
   }
 
+  // The bottom-bar slot renders straight from `trigger`, so a gadget must have
+  // a well-formed one. A panel-only widget may omit it.
+  const gadget = m.surfaces === undefined || (m.surfaces as unknown[]).includes('gadget')
+  if (m.trigger === undefined && !gadget) m.trigger = {}
+  const triggerError = validateTrigger(m.trigger)
+  if (triggerError) return fail(triggerError)
+
+  if (m.refresh !== undefined) {
+    if (!isObject(m.refresh)) return fail('refresh must be an object')
+    const { interval, onFocus } = m.refresh
+    if (
+      interval !== undefined &&
+      (typeof interval !== 'number' || !Number.isFinite(interval) || interval < MIN_REFRESH_MS)
+    ) {
+      return fail(`refresh.interval must be a number of milliseconds, at least ${MIN_REFRESH_MS}`)
+    }
+    if (onFocus !== undefined && typeof onFocus !== 'boolean') {
+      return fail('refresh.onFocus must be true or false')
+    }
+  }
+
+  if (m.flyout !== undefined) {
+    if (!isObject(m.flyout)) return fail('flyout must be an object')
+    for (const key of ['width', 'height'] as const) {
+      const value = m.flyout[key]
+      if (value !== undefined && (typeof value !== 'number' || !(value > 0))) {
+        return fail(`flyout.${key} must be a positive number of pixels`)
+      }
+    }
+  }
+
+  const actionError = validateAction(m.action, m.type, m.permissions)
+  if (actionError) return fail(actionError)
+  const menuError = validateMenu(m.menu)
+  if (menuError) return fail(menuError)
+
   return { ok: true, manifest: raw as WidgetManifest, entry }
+}
+
+/**
+ * `action` runs when a thin widget's trigger is clicked (a rich trigger opens
+ * its flyout instead). `shell-open` goes through the same http(s)-only gate
+ * and permission as `kleron.openExternal`. Null when valid.
+ */
+function validateAction(action: unknown, type: unknown, permissions: unknown): string | null {
+  if (action === undefined) return null
+  if (type !== 'thin') return 'action is only for thin widgets; a rich trigger opens its flyout'
+  if (!isObject(action)) return 'action must be an object'
+  if (action.type === 'bridge-command') {
+    return typeof action.command === 'string' && action.command.length > 0
+      ? null
+      : 'action.command is required for "bridge-command"'
+  }
+  if (action.type === 'shell-open') {
+    if (!isAllowedExternalUrl(action.url)) return 'action.url must be an http(s) URL'
+    const granted = isObject(permissions) && permissions['shell.openExternal'] === true
+    return granted ? null : '"shell-open" needs permissions["shell.openExternal"]: true'
+  }
+  return 'action.type must be "bridge-command" or "shell-open"'
+}
+
+/** The right-click menu on a widget's trigger. Null when valid. */
+function validateMenu(menu: unknown): string | null {
+  if (menu === undefined) return null
+  if (!Array.isArray(menu)) return 'menu must be an array'
+  for (const item of menu) {
+    if (!isObject(item)) return 'menu items must be objects'
+    if (item.separator === true) continue
+    if (typeof item.label !== 'string' || item.label.length === 0) {
+      return 'each menu item needs a "label" (or "separator": true)'
+    }
+    if (typeof item.command !== 'string' || item.command.length === 0) {
+      return `menu item "${item.label}" needs a "command"`
+    }
+    if (item.confirm !== undefined && typeof item.confirm !== 'boolean') {
+      return `menu item "${item.label}": confirm must be true or false`
+    }
+  }
+  return null
+}
+
+/** Shortest `refresh.interval` a widget may ask for, so it can't flood the host. */
+export const MIN_REFRESH_MS = 1000
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** `{ bind: string }` — the form every data-bound trigger field takes. */
+function isBinding(value: unknown): boolean {
+  return isObject(value) && typeof value.bind === 'string'
+}
+
+/** Shape of `trigger`, matching what WidgetSlot reads. Null when valid. */
+function validateTrigger(trigger: unknown): string | null {
+  if (!isObject(trigger)) return 'trigger is required and must be an object'
+  const { label, badge, tooltip, pulse } = trigger
+  if (label !== undefined && typeof label !== 'string' && !isBinding(label)) {
+    return 'trigger.label must be a string or { "bind": "<key>" }'
+  }
+  if (badge !== undefined) {
+    if (!isBinding(badge)) return 'trigger.badge must have a "bind" key'
+    const color = (badge as Record<string, unknown>).color
+    if (color !== undefined) {
+      if (!isObject(color) || typeof color.default !== 'string') {
+        return 'trigger.badge.color must have a "default" color name'
+      }
+      const rules = color.rules
+      if (
+        rules !== undefined &&
+        (!Array.isArray(rules) ||
+          rules.some(
+            (r) => !isObject(r) || typeof r.when !== 'string' || typeof r.color !== 'string'
+          ))
+      ) {
+        return 'trigger.badge.color.rules must be [{ "when": "...", "color": "..." }]'
+      }
+    }
+  }
+  if (
+    tooltip !== undefined &&
+    !isBinding(tooltip) &&
+    !(isObject(tooltip) && typeof tooltip.static === 'string')
+  ) {
+    return 'trigger.tooltip must be { "bind": "<key>" } or { "static": "<text>" }'
+  }
+  if (pulse !== undefined && !isBinding(pulse)) return 'trigger.pulse must be { "bind": "<key>" }'
+  return null
 }
 
 /** True when `rel` is a relative path with no traversal (`..`) and no drive. */
@@ -160,7 +294,16 @@ export function isSafeWidgetSetting(key: unknown): key is string {
   return typeof key === 'string' && SAFE_SETTINGS.has(key)
 }
 
-/** shell.openExternal is http(s) only. */
+/**
+ * shell.openExternal is http(s) only. Parsed rather than prefix-matched, so the
+ * scheme checked is the one the OS will actually see.
+ */
 export function isAllowedExternalUrl(url: unknown): url is string {
-  return typeof url === 'string' && /^https?:\/\//i.test(url)
+  if (typeof url !== 'string') return false
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'http:' || protocol === 'https:'
+  } catch {
+    return false
+  }
 }

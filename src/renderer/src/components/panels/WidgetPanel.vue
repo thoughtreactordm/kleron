@@ -1,17 +1,16 @@
 <template>
   <div class="widget-panel h-full w-full min-h-0">
-    <!-- Unknown / disabled widget: an empty state, never a layout-invalidating
-         error (mirrors DynamicTimerPanel's "Timer not found"). -->
-    <div
-      v-if="!available"
-      class="h-full flex flex-col items-center justify-center gap-2 p-4 text-center"
-    >
-      <UIcon
-        name="i-lucide-blocks"
-        class="text-3xl text-muted"
-      />
-      <span class="text-sm text-muted">Widget not available</span>
-    </div>
+    <!-- Not installed, turned off, or failed to load: an empty state, never a
+         layout-invalidating error (mirrors DynamicTimerPanel's "Timer not found"). -->
+    <UEmpty
+      v-if="unavailable"
+      class="h-full"
+      variant="naked"
+      :icon="unavailable.icon"
+      :title="unavailable.title"
+      :description="unavailable.description"
+      :actions="unavailable.actions"
+    />
 
     <!-- Builtin: render its flyout component full-bleed (no popover chrome).
          Wrapped in DockviewProviders so Nuxt UI / reka-ui components (tooltips,
@@ -23,71 +22,97 @@
       </div>
     </DockviewProviders>
 
-    <!-- External: host the registry's sandboxed iframe, reparented in on mount. -->
-    <div
+    <!-- External: borrow the widget's running iframe while mounted. -->
+    <WidgetIframeHost
       v-else
-      ref="hostEl"
-      class="h-full w-full min-h-0"
+      :widget-id="widgetId"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed } from 'vue'
+import type { ButtonProps } from '@nuxt/ui'
+import type { DockviewPanelRenderer } from 'dockview-core'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { widgetHasPanelSurface } from '@shared/widgets'
+import { parsePanelId } from '@shared/panelId'
 import DockviewProviders from './DockviewProviders.vue'
+import WidgetIframeHost from '../layout/WidgetIframeHost.vue'
 
 const props = defineProps<{
   params: {
-    api?: { id: string; title: string }
+    api?: {
+      id: string
+      title: string
+      renderer?: DockviewPanelRenderer
+      setRenderer?: (renderer: DockviewPanelRenderer) => void
+    }
     params?: { widgetId?: string }
     containerApi?: unknown
   }
 }>()
 
-const store = useWidgetStore()
-const hostEl = ref<HTMLElement>()
+// openWidgetPanel adds widget panels with `renderer: 'always'` so a hidden tab
+// doesn't unload the iframe; Dockview persists it. Upgrade panels restored
+// from layouts saved before that, before the iframe is placed in this panel.
+if (props.params?.api && props.params.api.renderer !== 'always') {
+  props.params.api.setRenderer?.('always')
+}
 
-const widgetId = computed(() => props.params?.params?.widgetId ?? '')
+const store = useWidgetStore()
+
+// The panel id (`widget:<id>`) names the widget too, so a panel whose params
+// were dropped (a dock-back that rebuilt them) still finds it.
+const widgetId = computed(
+  () =>
+    props.params?.params?.widgetId ??
+    (props.params?.api ? parsePanelId(props.params.api.id).widgetId : undefined) ??
+    ''
+)
 const widget = computed(() => (widgetId.value ? store.widgets[widgetId.value] : undefined))
 
-const available = computed(
-  () =>
-    !!widget.value &&
-    store.isWidgetEnabled(widgetId.value) &&
-    widgetHasPanelSurface(widget.value.manifest)
-)
+interface Unavailable {
+  icon: string
+  title: string
+  description?: string
+  actions?: ButtonProps[]
+}
 
-// Style the iframe for its two homes: full-bleed in this panel, or a hidden 0×0
-// mount on document.body when the panel is closed so the widget's JS keeps
-// running (and its gadget badge keeps updating). One iframe, one DOM parent —
-// never cloned (that would split its JS heap / setData).
-const PANEL_STYLE = 'width:100%;height:100%;border:none'
-const HIDDEN_STYLE = 'position:fixed;width:0;height:0;border:none;opacity:0;pointer-events:none'
-
-function attachIframe(): void {
+const unavailable = computed<Unavailable | null>(() => {
   const w = widget.value
-  if (!w || w.source !== 'external') return
-  const iframe = store.getIframe(widgetId.value)
-  if (!iframe || !hostEl.value) return
-  if (!hostEl.value.contains(iframe)) {
-    iframe.style.cssText = PANEL_STYLE
-    hostEl.value.appendChild(iframe)
+  if (!w || !widgetHasPanelSurface(w.manifest)) {
+    return { icon: 'i-lucide-blocks', title: 'Widget not available' }
   }
-}
-
-function detachIframe(): void {
-  const w = widget.value
-  if (!w || w.source !== 'external') return
-  const iframe = store.getIframe(widgetId.value)
-  if (!iframe) return
-  // Return it to a hidden body mount so the browsing context survives panel
-  // close (a detached iframe is torn down and would drop the badge).
-  iframe.style.cssText = HIDDEN_STYLE
-  document.body.appendChild(iframe)
-}
-
-onMounted(attachIframe)
-onBeforeUnmount(detachIframe)
+  if (!store.isWidgetEnabled(widgetId.value)) {
+    return {
+      icon: w.manifest.icon,
+      title: `${w.manifest.name} is turned off`,
+      actions: [
+        {
+          label: 'Turn on',
+          icon: 'i-lucide-power',
+          onClick: () => store.toggleWidget(widgetId.value, true)
+        }
+      ]
+    }
+  }
+  if (w.status === 'error') {
+    return {
+      icon: 'i-lucide-circle-alert',
+      title: `${w.manifest.name} failed to load`,
+      description: w.error,
+      actions: [
+        {
+          label: 'Reload widgets',
+          icon: 'i-lucide-refresh-cw',
+          color: 'neutral',
+          variant: 'subtle',
+          onClick: () => void store.reloadExternalWidgets()
+        }
+      ]
+    }
+  }
+  return null
+})
 </script>

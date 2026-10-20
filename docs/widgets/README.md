@@ -1,6 +1,6 @@
 # Widget Developer Guide
 
-Kleron widgets are small, composable UI units that live in the **bottom bar** of the application. They surface live data, trigger actions, or open flyout panels — all driven by a `manifest.json` and an optional JavaScript entry file.
+Kleron widgets are small UI units. Each one is a bottom-bar gadget, a Dockview panel, or both. A `manifest.json` declares the widget, and its code runs in a sandboxed iframe.
 
 ---
 
@@ -11,6 +11,8 @@ Kleron widgets are small, composable UI units that live in the **bottom bar** of
 3. [Manifest Reference](#manifest-reference)
 4. [Widget Types](#widget-types)
 5. [The Bridge API (External Widgets)](#the-bridge-api-external-widgets)
+   - [Entry document](#entry-document)
+   - [Theming](#theming)
 6. [Installing a Widget](#installing-a-widget)
 7. [Examples: Framework-Specific Guides](#examples-framework-specific-guides)
    - [Vanilla JS](./guides/vanilla.md)
@@ -18,6 +20,7 @@ Kleron widgets are small, composable UI units that live in the **bottom bar** of
    - [React](./guides/react.md)
    - [Svelte](./guides/svelte.md)
 8. [Permissions](#permissions)
+   - [Content Security Policy](#content-security-policy)
 9. [Badge & Rule Expressions](#badge--rule-expressions)
 10. [Settings Integration](#settings-integration)
 11. [Lifecycle Reference](#lifecycle-reference)
@@ -27,48 +30,56 @@ Kleron widgets are small, composable UI units that live in the **bottom bar** of
 
 ## Architecture Overview
 
+A widget chooses its surfaces with `surfaces`: `"gadget"` (a bottom-bar trigger, plus a flyout when `type` is `"rich"`), `"panel"` (one Dockview panel), or both. The default is `["gadget"]`. A `panel` block with no `surfaces` field means both.
+
+An enabled external widget starts in a hidden iframe and keeps running, so its badge can update before anyone opens it. The flyout and the panel borrow that same iframe and hand it back when they close. Moving between them does not reload the document.
+
 ```
-Kleron App
-└── BottomBar
-    └── WidgetHost (renders all active widgets)
-        └── WidgetSlot × N
-            ├── Trigger button (always visible)
-            └── Flyout popover (rich widgets only)
-                ├── Built-in: Vue component
-                └── External: sandboxed iframe
+Kleron
+├── Bottom bar (gadget)
+│   └── Trigger
+│       └── Flyout (rich gadgets only)
+└── Dockview (panel)
+    └── One panel per widget
+
+Enabled external widget
+└── One hidden iframe at kleron-widget://<id>/
+    borrowed by the open flyout or panel
 ```
 
-Every widget — whether built into the app or installed by you — goes through the same rendering pipeline. The `WidgetHost` iterates `activeWidgets` from the store; each `WidgetSlot` resolves the manifest to decide what to render.
+A panel-only widget (`"surfaces": ["panel"]`) has no bottom-bar trigger. Widget panels open from the command palette (`Open <title> Widget`) or the add-panel picker. The tab shows the widget icon and `panel.title`, or `name` when `title` is omitted. Widget panels cannot be popped out to a separate window.
 
 ---
 
 ## The Two-Tier System
 
-### Tier 1 — Built-in Widgets
+### Tier 1: Built-in Widgets
 
-Built-in widgets are Vue components registered at app startup. They have direct access to the Pinia store and all renderer APIs. The built-in `Clock` and `Pokemon` widgets are examples of this tier.
+Built-in widgets are Vue components registered at app startup. They have direct access to the Pinia store and renderer APIs. `clock`, `todo`, and `pokemon` are the built-in ids.
 
-Built-in widgets are part of the Kleron codebase. **End users cannot install built-in widgets** — they are authored by Kleron contributors.
+Built-in widgets ship with Kleron. Those three ids are reserved: an external folder that uses one is rejected.
 
-### Tier 2 — External (Plugin) Widgets
+### Tier 2: External Widgets
 
-External widgets are installed by users into `~/.kleron/widgets/`. Each widget lives in its own directory and consists of:
+External widgets are folders under `~/.kleron/widgets/<id>/`. The folder name is the widget id. A folder contains:
 
-- **`manifest.json`** — declares metadata, UI configuration, permissions, and behavior
-- **`index.js`** (or custom entry) — JavaScript that runs inside a sandboxed iframe
+- **`manifest.json`**: metadata, surfaces, permissions, and trigger behavior
+- **An entry document**: `index.html`, or a script (`index.js` by default) that Kleron wraps
+- **Any other files** the document loads (scripts, CSS, images, fonts, `.wasm`)
 
-The app discovers external widgets at startup by scanning `~/.kleron/widgets/*/manifest.json`. Widgets whose manifests parse successfully and whose entry files exist are loaded automatically.
+Discovery runs at startup, from **Settings → Widgets → Reload**, and from the palette command **Widgets: Reload Custom Widgets** (you can bind that command to a shortcut). A folder that fails validation is listed under **Skipped** with the exact error. Discovery fails closed: any invalid field rejects the whole widget.
 
-> External widget code runs in a sandboxed `<iframe srcdoc>` with only `allow-scripts`. It cannot access the DOM of the host app, Node.js APIs, or the filesystem. Communication happens entirely via the **Bridge API**.
+> External code runs in a sandboxed iframe (`allow-scripts` and `allow-same-origin`) on its own `kleron-widget://<id>` origin. It has its own `localStorage` and IndexedDB. It cannot touch Kleron's DOM, CSS, Node, or Electron. Talk to the host through `window.kleron`. The host pushes the theme in (see [Theming](#theming)).
 
 ---
 
 ## Manifest Reference
 
-Every widget — external or built-in — is described by a manifest conforming to the `WidgetManifest` interface.
+An external widget's `manifest.json` must match this shape. Built-in widgets are not installed from this file and do not declare `apiVersion`.
 
 ```ts
 interface WidgetManifest {
+  apiVersion: 1
   id: string
   name: string
   author: string
@@ -76,12 +87,63 @@ interface WidgetManifest {
   type: 'thin' | 'rich'
   icon: string
   entry?: string
-  trigger: WidgetTriggerConfig
+  surfaces?: Array<'gadget' | 'panel'>
+  panel?: WidgetPanelConfig
+  trigger?: WidgetTriggerConfig
   action?: WidgetActionConfig
   menu?: WidgetMenuItem[]
   permissions?: WidgetPermissions
   refresh?: WidgetRefreshConfig
   flyout?: WidgetFlyoutConfig
+}
+
+interface WidgetTriggerConfig {
+  label?: string | { bind: string }
+  badge?: WidgetBadgeConfig
+  tooltip?: { bind: string } | { static: string }
+  pulse?: { bind: string }
+}
+
+interface WidgetBadgeConfig {
+  bind: string
+  hideWhenZero?: boolean
+  color?: {
+    default: string
+    rules?: { when: string; color: string }[]
+  }
+}
+
+type WidgetActionConfig =
+  | { type: 'bridge-command'; command: string }
+  | { type: 'shell-open'; url: string }
+
+type WidgetMenuItem =
+  | { label: string; command: string; confirm?: boolean }
+  | { separator: true }
+
+interface WidgetPanelConfig {
+  title?: string
+  defaultSlot?: 'left' | 'right' | 'bottom'
+  minWidth?: number
+  minHeight?: number
+}
+
+interface WidgetPermissions {
+  network?: string[]
+  'fs.widget'?: boolean
+  'settings.read'?: boolean
+  'shell.openExternal'?: boolean
+  contextCards?: boolean
+}
+
+interface WidgetRefreshConfig {
+  interval?: number // milliseconds, at least 1000
+  onFocus?: boolean
+}
+
+interface WidgetFlyoutConfig {
+  width?: number  // default 280
+  height?: number // omit to size to content, up to 400px
 }
 ```
 
@@ -89,119 +151,131 @@ interface WidgetManifest {
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `id` | `string` | Yes | Unique identifier. Use reverse-domain notation: `com.yourname.widgetname` |
-| `name` | `string` | Yes | Human-readable display name shown in Settings |
-| `author` | `string` | Yes | Your name or organization. Required for external widgets |
-| `url` | `string` | No | Homepage or documentation URL for the widget |
-| `type` | `'thin' \| 'rich'` | Yes | See [Widget Types](#widget-types) |
-| `icon` | `string` | Yes | Lucide icon class, e.g. `i-lucide-clock`, `i-lucide-zap` |
-| `entry` | `string` | No | Entry filename relative to widget directory. Defaults to `index.js` |
+| `apiVersion` | `1` | Yes | The number `1`. A missing or other value is rejected. |
+| `id` | `string` | Yes | `^[a-z][a-z0-9-]*$`: a lowercase letter, then lowercase letters, digits, and hyphens. No dots. Must equal the folder name. `clock`, `todo`, and `pokemon` are reserved. |
+| `name` | `string` | Yes | Non-empty display name. |
+| `author` | `string` | Yes | Non-empty. |
+| `url` | `string` | No | An `http:` or `https:` link, shown as **Source** in Settings → Widgets. Any other value is refused when clicked. |
+| `type` | `'thin' \| 'rich'` | Yes | `thin`: trigger only. `rich`: trigger plus a flyout. |
+| `icon` | `string` | Yes | An Iconify name, normally Lucide (`"i-lucide-newspaper"`). |
+| `entry` | `string` | No | Path relative to the widget folder. No `..` and no absolute path. See [Entry document](#entry-document). |
+| `surfaces` | `('gadget' \| 'panel')[]` | No | Default `["gadget"]`, or `["gadget", "panel"]` when `panel` is set and `surfaces` is omitted. |
+| `panel` | `object` | No | Its presence opts into the panel surface. |
+| `trigger` | `object` | Unless panel-only | Required for a gadget. A panel-only widget (`"surfaces": ["panel"]`) may omit it. |
+| `action` | `object` | No | Thin widgets only. Rejected when `type` is `"rich"`. |
+| `menu` | `array` | No | Right-click menu on the trigger. |
+| `permissions` | `object` | No | Granted when the widget is enabled. See [Permissions](#permissions). |
+| `refresh` | `object` | No | `interval` is milliseconds, at least `1000`. `onFocus` refreshes when the Kleron window regains focus. |
+| `flyout` | `object` | No | Rich widgets. Width defaults to 280. With no `height`, the flyout sizes to its content, up to 400px. |
 
 ### `trigger`
 
-Controls the appearance of the trigger button in the bottom bar.
-
-```ts
-interface WidgetTriggerConfig {
-  label?: string | { bind: string }
-  badge?: WidgetBadgeConfig
-  tooltip?: { bind: string } | { static: string }
-  pulse?: { bind: string }
-}
-```
+Every field is optional. The object itself is required unless the widget is panel-only.
 
 | Field | Description |
 |---|---|
-| `label` | Static string or `{ bind: "dataKey" }` to display a data value |
-| `badge` | Configures a numeric badge overlaid on the icon (see [Badge & Rule Expressions](#badge--rule-expressions)) |
-| `tooltip` | Tooltip shown on hover — static string or bound to a data property |
-| `pulse` | Animated pulse ring when `data[bind]` is truthy |
+| `label` | A string, or `{ "bind": "<dataKey>" }` to show a value from `kleron.setData`. |
+| `badge` | A value overlaid on the icon. See [Badge & Rule Expressions](#badge--rule-expressions). |
+| `tooltip` | `{ "bind": "<dataKey>" }` or `{ "static": "<text>" }`. Defaults to the widget name. |
+| `pulse` | `{ "bind": "<dataKey>" }`. A truthy value shows a pulsing dot. |
 
 ### `action`
 
-Defines what happens when a **thin** widget's trigger is clicked.
+Runs when a **thin** trigger is clicked. A rich trigger opens its flyout instead, and a manifest that sets `action` on a rich widget is rejected.
 
-```ts
-interface WidgetActionConfig {
-  type: 'bridge-command' | 'shell-open'
-  command?: string   // Used with bridge-command
-  url?: string       // Used with shell-open
+- `{ "type": "bridge-command", "command": "<name>" }` delivers `<name>` to `kleron.onCommand` listeners.
+- `{ "type": "shell-open", "url": "https://…" }` opens the URL in the browser. The URL must be `http:` or `https:`, and the manifest must set `permissions["shell.openExternal"]` to `true`.
+
+Put this folder at `~/.kleron/widgets/docs-link/` (the folder name matches `id`):
+
+```json
+{
+  "apiVersion": 1,
+  "id": "docs-link",
+  "name": "Docs",
+  "author": "Example",
+  "type": "thin",
+  "icon": "i-lucide-external-link",
+  "trigger": {
+    "tooltip": { "static": "Open the docs" }
+  },
+  "permissions": { "shell.openExternal": true },
+  "action": {
+    "type": "shell-open",
+    "url": "https://example.com/docs"
+  }
 }
 ```
-
-- `bridge-command`: Sends a `host:command` message to the widget's iframe with the specified command name.
-- `shell-open`: Opens a URL in the system's default browser. Requires `permissions['shell.openExternal']: true`.
 
 ### `menu`
 
-Optional context menu shown on right-click of the trigger.
+Shown on right-click of the trigger. Each item has a `label` and a `command`. Set `confirm` to `true` to ask before the command is sent. A separator is `{ "separator": true }`. Choosing an item delivers `command` to `kleron.onCommand`. The `menu` array:
 
-```ts
-interface WidgetMenuItem {
-  label?: string
-  command?: string
-  separator?: boolean
-  confirm?: boolean
-}
+```json
+[
+  { "label": "Refresh", "command": "refresh" },
+  { "separator": true },
+  { "label": "Clear", "command": "clear", "confirm": true }
+]
 ```
 
-### `permissions`
+### `panel`
 
-Declares what the widget is allowed to do.
+A `panel` block opts the widget into a Dockview panel. Omit `surfaces` and the widget is both a gadget and a panel. Set `"surfaces": ["panel"]` for a panel with no bottom-bar trigger.
 
-```ts
-interface WidgetPermissions {
-  network?: string[]
-  'shell.openExternal'?: boolean
+`title` is the tab title (the palette command is `Open <title> Widget`). Without it, the tab and the command use `name`. `defaultSlot` is `"left"`, `"right"`, or `"bottom"`. `minWidth` and `minHeight` are pixels. There is one panel per widget, and it cannot be popped out.
+
+This folder is `~/.kleron/widgets/notes/`. `panel` is set and `surfaces` is omitted, so the widget is a gadget and a panel:
+
+```json
+{
+  "apiVersion": 1,
+  "id": "notes",
+  "name": "Notes",
+  "author": "Example",
+  "type": "rich",
+  "icon": "i-lucide-notebook-pen",
+  "panel": {
+    "title": "Notes",
+    "defaultSlot": "right",
+    "minWidth": 320,
+    "minHeight": 240
+  },
+  "trigger": {
+    "tooltip": { "static": "Notes" }
+  },
+  "flyout": { "width": 320 }
 }
 ```
-
-| Permission | Description |
-|---|---|
-| `network` | Array of allowed hostnames (e.g. `["api.github.com"]`). Requests to other origins are blocked. |
-| `shell.openExternal` | Allow the widget to open URLs in the system browser |
 
 ### `refresh`
 
-Controls automatic data refresh.
-
-```ts
-interface WidgetRefreshConfig {
-  interval?: number   // Milliseconds between auto-refresh
-  onFocus?: boolean   // Refresh when app window regains focus
-}
-```
-
-When `interval` is set, the host sends `host:refresh` to the widget iframe on that cadence.
+`interval` is how often the host sends `host:refresh`, in milliseconds, at least `1000`. `onFocus: true` also sends it whenever the Kleron window regains focus. Handle it with `kleron.onRefresh`.
 
 ### `flyout`
 
-Controls the flyout panel for **rich** widgets.
-
-```ts
-interface WidgetFlyoutConfig {
-  width?: number    // Default: 280
-  height?: number
-}
-```
+Used by rich widgets. A thin trigger has no flyout. `width` defaults to 280. Leave `height` unset and the flyout sizes to its content, up to 400px. A set `height` is a fixed pixel height.
 
 ---
 
 ## Widget Types
 
-### `thin` — Trigger Only
+`type` describes the gadget. It is separate from [surfaces](#architecture-overview): a thin or rich widget can also dock a panel.
 
-A thin widget renders only a trigger button. It displays data (label, badge, tooltip) but has no flyout. Clicking it fires the `action` defined in the manifest.
+### `thin`: Trigger Only
 
-Use thin widgets for: clocks, status indicators, notification counts, quick-launch buttons.
+A thin widget renders a trigger and no flyout. The trigger shows the label, badge, tooltip, and pulse from `trigger`. Clicking it runs `action`, when one is set.
 
-**Manifest example:**
+Use a thin widget for a clock, a status, a count, or a button that opens a URL or runs a command.
+
+Put this folder at `~/.kleron/widgets/status-check/`:
 
 ```json
 {
-  "id": "com.example.status",
+  "apiVersion": 1,
+  "id": "status-check",
   "name": "Build Status",
-  "author": "Example Corp",
+  "author": "Example",
   "type": "thin",
   "icon": "i-lucide-activity",
   "trigger": {
@@ -222,19 +296,18 @@ Use thin widgets for: clocks, status indicators, notification counts, quick-laun
 }
 ```
 
-### `rich` — Trigger + Flyout
+### `rich`: Trigger + Flyout
 
-A rich widget renders a trigger button that, when clicked, opens a flyout popover. The flyout hosts either a Vue component (built-in only) or the widget's iframe (external).
+Clicking a rich trigger opens the flyout. If that widget's panel is already open, the click brings the panel forward instead. The widget is shown in one place at a time, and the flyout and the panel share one iframe.
 
-Use rich widgets for: dashboards, data tables, settings panels, interactive tools.
-
-**Manifest example:**
+Put this folder at `~/.kleron/widgets/weather/`:
 
 ```json
 {
-  "id": "com.example.weather",
+  "apiVersion": 1,
+  "id": "weather",
   "name": "Weather",
-  "author": "Example Corp",
+  "author": "Example",
   "type": "rich",
   "icon": "i-lucide-cloud-sun",
   "trigger": {
@@ -251,243 +324,355 @@ Use rich widgets for: dashboards, data tables, settings panels, interactive tool
 
 ## The Bridge API (External Widgets)
 
-When your `index.js` runs inside the sandboxed iframe, a global `bridge` object is injected automatically. Use it to communicate with the host application.
+The SDK is `window.kleron`, injected as `/__kleron.js`. These are its members:
 
-### `bridge.widgetId`
+| Member | Role |
+|---|---|
+| `kleron.widgetId` | This widget's manifest `id`. |
+| `kleron.theme` | The latest `WidgetTheme`, or `null` before the first one arrives. |
+| `kleron.setData(obj)` | Merge data the trigger binds read. |
+| `kleron.createContextCard(payload)` | Pin a context card into chat. |
+| `kleron.onRefresh(cb)` | Listen for `host:refresh`. Returns an unsubscribe function. |
+| `kleron.onCommand(command, cb)` | Listen for one command name. Returns an unsubscribe function. |
+| `kleron.onTheme(cb)` | Listen for theme updates. Returns an unsubscribe function. |
+| `kleron.fs.read` / `write` / `list` | Files under the widget's `data/` directory. |
+| `kleron.settings.get(key)` | Read an allowlisted setting. |
+| `kleron.openExternal(url)` | Open an `http:` or `https:` URL. |
+| `kleron.request(name, args)` | The generic form of the calls above. |
 
-```js
-bridge.widgetId // string — your widget's id from the manifest
+Each `on*` registration returns a function that removes that listener. You can register any number of listeners for an event. A listener that throws does not stop the others.
+
+The `fs`, `settings`, `openExternal`, and `request` calls return promises. Kleron's main process checks them against `permissions`. A rejection is an `Error` whose message is `denied`, `not found`, `too large`, `write failed`, `error`, or `timeout` (no answer within 30 seconds).
+
+### Entry document
+
+The widget is served from `kleron-widget://<id>/`, a separate origin from Kleron.
+
+If the folder contains `index.html`, that file is the document and is served as-is. Load the SDK in `<head>` before any widget code:
+
+```html
+<script src="/__kleron.js"></script>
 ```
 
-### `bridge.setData(data)`
+Otherwise Kleron wraps `entry` (default `index.js`) in a small HTML page. That page loads `/__kleron.js` first, then the entry as a classic `<script>`. Ship one self-contained IIFE bundle, with no `import`. The wrapper's `<body>` already uses Kleron's font, text size, and text color. In your own `index.html`, set those from the CSS variables below.
 
-Push a plain object of key/value pairs to the host. The host merges this with the current widget state and uses it to update the trigger UI (labels, badges, tooltips) and the flyout.
+Any file in the folder is served from the widget origin: `/assets/app.js`, `/style.css`, images, fonts, `.wasm`. An `index.html` can use `<script type="module" src="/app.js">` and import other files in the same folder.
+
+A symlink inside the folder that points outside it is refused. The widget folder itself may be a symlink, so you can keep the project somewhere else and link it into `~/.kleron/widgets/<id>`.
+
+If the SDK never connects (a common case is an `index.html` that never loads `/__kleron.js`), the widget is marked failed after 15 seconds. Settings → Widgets, the widget's panel, and a toast all say why.
+
+### `kleron.widgetId`
 
 ```js
-bridge.setData({ count: 42, status: 'ok', lastSeen: '2 min ago' })
+kleron.widgetId // string, the manifest id
 ```
 
-- Values must be JSON-serializable.
-- Keys should match the `bind` values in your manifest's `trigger`.
+### `kleron.theme`
 
-### `bridge.requestAction(action, ...args)`
+The current theme, or `null` until the host sends the first one. Shape: `{ colorMode: 'light' | 'dark', vars: Record<string, string> }`. `vars` holds the concrete CSS values listed under [Theming](#theming).
 
-Ask the host to perform a named action on your behalf. Currently handled internally; reserved for future capabilities.
+### `kleron.setData(obj)`
+
+Merges a plain JSON-serializable object into the widget's data. Trigger `bind` keys read from that data. Keep the payload under about 64K characters; a larger one is dropped. Call it at startup with placeholder values so the trigger has something to show:
 
 ```js
-bridge.requestAction('openFile', '/path/to/file')
+kleron.setData({ count: 0, status: 'Loading…' })
 ```
 
-### `bridge.onRefresh(callback)`
-
-Register a callback to be invoked whenever the host sends a refresh signal (on schedule or on focus).
+### `kleron.createContextCard(payload)`
 
 ```js
-bridge.onRefresh(() => {
-  fetchLatestData().then(data => bridge.setData(data))
+kleron.createContextCard({
+  title: 'Build Status',
+  summary: 'main is green',
+  content: 'Last build passed.',
+  metadata: { branch: 'main' }
 })
 ```
 
-### `bridge.onCommand(command, callback)`
+`title`, `summary`, and `content` are required. `metadata` is an optional JSON object. This is granted by default. Set `permissions.contextCards` to `false` to opt out.
 
-Register a callback for a specific command name. Commands are sent when:
-- The user clicks a thin widget whose `action.type` is `bridge-command`
-- A context menu item with a matching `command` is activated
+### `kleron.onRefresh(cb)`
+
+Called when the host sends `host:refresh`: on `refresh.interval`, and on window focus when `refresh.onFocus` is true.
 
 ```js
-bridge.onCommand('refresh', () => {
-  fetchData().then(data => bridge.setData(data))
-})
-
-bridge.onCommand('reset', () => {
-  bridge.setData({ count: 0 })
+const stop = kleron.onRefresh(() => {
+  load().then((data) => kleron.setData(data))
 })
 ```
+
+### `kleron.onCommand(command, cb)`
+
+Called when a thin `action` of type `bridge-command` uses that command name, or when a `menu` item with that `command` is chosen.
+
+```js
+kleron.onCommand('refresh', () => {
+  load().then((data) => kleron.setData(data))
+})
+
+kleron.onCommand('clear', () => {
+  kleron.setData({ count: 0 })
+})
+```
+
+### `kleron.onTheme(cb)`
+
+Fires immediately if a theme has already arrived, then on every theme or color-mode change.
+
+```js
+kleron.onTheme(({ colorMode, vars }) => {
+  chart.update({
+    background: vars['--ui-bg'],
+    accent: vars['--ui-primary'],
+    dark: colorMode === 'dark'
+  })
+})
+```
+
+### Privileged calls
+
+```js
+await kleron.fs.read('notes.txt')
+await kleron.fs.write('notes.txt', 'hello')
+await kleron.fs.list('.') // [{ name, dir }, ...]
+await kleron.settings.get('theme.name')
+await kleron.openExternal('https://example.com')
+await kleron.request('fs.read', { path: 'notes.txt' })
+```
+
+`kleron.fs.*` needs `permissions["fs.widget"]: true`. Paths stay inside `~/.kleron/widgets/<id>/data/`. Each file is at most 5 MB (`too large` past that). `list` defaults to `'.'` and returns `{ name, dir }` entries.
+
+`kleron.settings.get` needs `permissions["settings.read"]: true`. The key must be one of:
+
+- `appearance.colorMode`
+- `theme.name`
+- `theme.darkSurface`
+- `editor.fontSize`
+- `editor.fontFamily`
+- `editor.tabSize`
+- `editor.formatOnSave`
+
+`kleron.openExternal` needs `permissions["shell.openExternal"]: true`. The URL must be `http:` or `https:`.
+
+`kleron.request(name, args)` is the same calls: `fs.read`, `fs.write`, `fs.list`, `settings.get`, and `shell.openExternal`.
+
+### Theming
+
+You don't need a hand-rolled palette. The host pushes the theme when the widget loads and again whenever the theme or color mode changes. The SDK writes it onto the widget's `<html>`:
+
+- **CSS custom properties**, the same ones Kleron's UI uses, as concrete values:
+  - **Surfaces:** `--ui-bg`, `--ui-bg-muted`, `--ui-bg-elevated`, `--ui-bg-accented`, `--ui-bg-inverted`
+  - **Text:** `--ui-text`, `--ui-text-muted`, `--ui-text-dimmed`, `--ui-text-toned`, `--ui-text-highlighted`, `--ui-text-inverted`
+  - **Borders:** `--ui-border`, `--ui-border-muted`, `--ui-border-accented`, `--ui-border-inverted`
+  - **Accents:** `--ui-primary`, `--ui-secondary`, `--ui-success`, `--ui-info`, `--ui-warning`, `--ui-error`, `--ui-neutral`
+  - **Ramps:** `--ui-color-<role>-50` through `--ui-color-<role>-950`
+  - **Shape and type:** `--ui-radius`, `--radius-xs` through `--radius-4xl`, `--text-xs` through `--text-9xl`, `--font-sans`, `--font-mono`, `--default-transition-duration`
+  - **Raw tokens:** every `--kleron-*` token behind the above
+- **`color-scheme`** set to `light` or `dark`, so native controls and scrollbars match.
+- **A `light` or `dark` class** on `<html>`. Tailwind's `dark:` variant works if the widget bundles Tailwind.
+
+Kleron supports light and dark mode. Write styles that work in both.
+
+```css
+.card {
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+}
+.card a { color: var(--ui-primary); }
+```
+
+Leave the page background unset. The iframe is transparent, so the panel or flyout surface shows through.
+
+For canvas or charts, read `kleron.theme.vars['--ui-primary']` or use `kleron.onTheme`. The iframe is cross-origin, so `window.parent.document` and `getComputedStyle` on the parent throw. Read colors from `kleron.theme` or from the variables on your own document.
 
 ### Initialization Pattern
 
-Your entry file runs once on load. Set initial data immediately, then register handlers:
+The entry runs once when the iframe starts. Set placeholder data, then register listeners. The host in a `fetch` URL has to be listed in `permissions.network`.
 
 ```js
-// 1. Set initial state
-bridge.setData({ status: 'Loading…' })
+kleron.setData({ status: 'Loading…', count: 0 })
 
-// 2. Fetch data
-fetch('https://api.example.com/status')
-  .then(r => r.json())
-  .then(data => bridge.setData({ status: data.status, count: data.count }))
-  .catch(() => bridge.setData({ status: 'Error' }))
+function load() {
+  return fetch('https://api.example.com/status')
+    .then((r) => r.json())
+    .then((data) => kleron.setData({ status: data.status, count: data.count }))
+    .catch(() => kleron.setData({ status: 'Error' }))
+}
 
-// 3. Handle refresh
-bridge.onRefresh(() => {
-  fetch('https://api.example.com/status')
-    .then(r => r.json())
-    .then(data => bridge.setData({ status: data.status, count: data.count }))
-})
+load()
+kleron.onRefresh(load)
 ```
 
 ---
 
 ## Installing a Widget
 
-1. Create a directory inside `~/.kleron/widgets/` named after your widget (e.g. `my-status-widget`).
-2. Place your `manifest.json` and `index.js` (or custom entry) inside it.
-3. Restart Kleron. The widget will be discovered and loaded automatically.
-
-**Directory layout:**
+1. Create `~/.kleron/widgets/<id>/`. The folder name must equal `manifest.id`.
+2. Add `manifest.json` and the entry (`index.html`, or `index.js` / the `entry` path).
+3. Open **Settings → Widgets** and click **Reload**, or run **Widgets: Reload Custom Widgets** from the command palette. Discovery also runs at startup.
 
 ```
 ~/.kleron/widgets/
-└── my-status-widget/
+└── status-check/
     ├── manifest.json
     └── index.js
 ```
 
-To **disable** a widget without removing it, go to **Settings → Widgets** and toggle it off. Disabled widgets remain installed but are not rendered.
+A rejected folder shows under **Skipped** with the validation error. An enabled widget that never connects shows **Failed to load** on its row, in its panel, and in a toast.
+
+Turn a widget off from the same settings page. It stays installed and stops running. Turn it on and it starts fresh.
+
+The widget folder may be a symlink. A symlink inside the folder that points outside it is refused.
 
 ---
 
 ## Examples: Framework-Specific Guides
 
-External widget entry files are plain JavaScript — any framework that can compile to a single self-contained `.js` file with no external module imports works.
+Two ways to ship code:
 
-See the individual guides:
+- **Wrapped entry (default).** Kleron loads `index.js` (or `entry`) as a classic script. Build one self-contained IIFE bundle. It cannot use `import`.
+- **Your own `index.html`.** Load `/__kleron.js` first. You can then use `<script type="module">` and import other files in the widget folder.
 
-- **[Vanilla JS](./guides/vanilla.md)** — No build step required
-- **[Vue 3](./guides/vue.md)** — Compiled with Vite; custom elements or inline render
-- **[React](./guides/react.md)** — Compiled with Vite; ReactDOM into iframe body
-- **[Svelte](./guides/svelte.md)** — Compiled with SvelteKit/Vite; component into iframe body
+Bundle every dependency into the folder. `permissions.network` does not allow a remote script. Inline `<script>` blocks are blocked. See [Content Security Policy](#content-security-policy).
+
+- **[Vanilla JS](./guides/vanilla.md)**: no build step
+- **[Vue 3](./guides/vue.md)**: Vite, IIFE bundle
+- **[React](./guides/react.md)**: Vite, IIFE bundle
+- **[Svelte](./guides/svelte.md)**: Vite, IIFE bundle
 
 ---
 
 ## Permissions
 
-Permissions are declared in `manifest.json` and enforced by the host. **Requesting a permission in the manifest does not guarantee it will be granted** — future versions of Kleron will prompt the user to approve permissions at install time.
+Permissions are optional. Declared permissions are granted when the widget is enabled. Unknown keys are rejected. `network` must be an array of strings. Every other key must be a boolean.
 
 ### `network`
 
-List the exact hostnames your widget needs to reach. Requests to other origins will fail with a network error.
+Host names the widget may reach. It may `fetch` and load images over `https://`, and open WebSockets over `wss://`, for those hosts only.
 
 ```json
-"permissions": {
-  "network": ["api.github.com", "api.open-meteo.com"]
-}
+{ "network": ["api.github.com", "api.open-meteo.com"] }
 ```
 
-> The sandbox uses `allow-scripts` only. There is no additional CSP enforcement today, but `network` declarations establish the trust boundary and will be used for future policy enforcement.
+### `fs.widget`
+
+`true` grants `kleron.fs.read`, `kleron.fs.write`, and `kleron.fs.list`, confined to `~/.kleron/widgets/<id>/data/`, at most 5 MB per file.
+
+### `settings.read`
+
+`true` grants `kleron.settings.get` for the keys listed under [Privileged calls](#privileged-calls).
 
 ### `shell.openExternal`
 
-Set to `true` to allow the widget to open URLs in the system browser via `action.type: 'shell-open'`.
+`true` grants `kleron.openExternal(url)` and `action.type: "shell-open"`. `http:` and `https:` only.
 
-```json
-"permissions": {
-  "shell.openExternal": true
-}
-```
+### `contextCards`
+
+Granted by default. Set `false` to opt out of `kleron.createContextCard`.
+
+### Content Security Policy
+
+Every response from the widget origin sends a Content Security Policy:
+
+- `default-src 'self'`
+- `script-src 'self'`: no CDN scripts, and no inline `<script>` blocks. Put code in files in the widget folder.
+- `style-src 'self' 'unsafe-inline'`: inline styles and `<style>` blocks are fine.
+- `img-src 'self' data:` plus `https://<host>` for each host in `permissions.network`
+- `connect-src 'self'` plus `https://<host>` and `wss://<host>` for each network host
+- `font-src 'self' data:`
+
+A host in `permissions.network` does not allow a script from that host. Bundle dependencies into the widget folder.
 
 ---
 
 ## Badge & Rule Expressions
 
-Badges overlay a small colored dot or count on the widget icon. The `color.rules` array lets you change the badge color based on data values.
+A badge overlays the bound value on the icon. `hideWhenZero: true` hides it when the value is `0`.
 
 ```ts
 interface WidgetBadgeConfig {
-  bind: string              // data key whose value is displayed
-  hideWhenZero?: boolean    // hide badge when value is 0
+  bind: string
+  hideWhenZero?: boolean
   color?: {
-    default: string         // color when no rules match
-    rules?: WidgetBadgeRule[]
+    default: string
+    rules?: { when: string; color: string }[]
   }
-}
-
-interface WidgetBadgeRule {
-  when: string   // expression: "propertyName operator value"
-  color: string
 }
 ```
 
-### Expression Syntax
+`when` is `<dataKey> <op> <number>`. `dataKey` is letters, digits, and underscores, and it can be any key in the widget's data, not only `bind`. The operator is one of `>`, `<`, `>=`, `<=`, `==`, `!=`. Both sides are converted with `Number()`. A non-numeric value fails that rule.
 
-Rules are evaluated as `property operator value` where:
+Colors are `red`, `blue`, `green`, `yellow`, `orange`, `neutral`, and `primary`. Any other name renders as `neutral`.
 
-- `property` is a key in your widget's current `data`
-- `operator` is one of: `>`, `<`, `>=`, `<=`, `==`, `!=`
-- `value` is a number literal
+The **first** matching rule wins, so put the narrowest rule first. Otherwise `default` applies. Rules are matched without `eval()`.
+
+The `badge` object, with the narrowest rule first:
 
 ```json
-"badge": {
+{
   "bind": "errorCount",
   "hideWhenZero": true,
   "color": {
     "default": "green",
     "rules": [
-      { "when": "errorCount > 0",  "color": "red"    },
-      { "when": "errorCount > 10", "color": "orange" }
+      { "when": "errorCount > 10", "color": "red" },
+      { "when": "errorCount > 0", "color": "orange" }
     ]
   }
 }
 ```
 
-Rules are evaluated in order. The **last matching rule** wins.
-
-Expressions are evaluated safely without `eval()` — only the `bind` property name in the current data object is accessible.
+Here a count above 10 is red, a count above 0 is orange, and everything else is green.
 
 ---
 
 ## Settings Integration
 
-Users manage widgets in **Settings → Widgets**. The settings UI shows:
+**Settings → Widgets** lists built-in and custom widgets:
 
-- All discovered built-in and external widgets
-- A toggle to enable/disable each widget
-- A link to the widget's `url` (if set in the manifest)
-
-Widgets default to **enabled**. Disabling a widget removes it from the bottom bar and suspends any refresh timers, but does not uninstall it.
-
-Widget enabled state is stored under the `widgets.enabled` settings key as a record of `{ [widgetId]: false }`. An absent entry means enabled.
+- A toggle enables or disables each widget. A widget is enabled until you turn it off. Turning it off stops its iframe, timers, and listeners. Turning it on starts it fresh. The folder stays on disk.
+- **Source** opens `url` when that value is `http:` or `https:`.
+- A widget that fails to connect shows the reason on its row (**Failed to load**).
+- **Skipped** lists rejected folders with the exact validation error.
+- **Reload** scans `~/.kleron/widgets/` again. The same action is the palette command **Widgets: Reload Custom Widgets**.
 
 ---
 
 ## Lifecycle Reference
 
 ```
-STARTUP
+DISCOVERY
+  app launch, Settings → Widgets → Reload,
+  or "Widgets: Reload Custom Widgets"
   ↓
-register built-in widgets (Vue components + setup functions)
-  ↓
-loadExternalWidgets()
-  ├─ IPC → main process scans ~/.kleron/widgets/
-  ├─ manifest.json parsed + validated
-  ├─ index.js read as string
-  └─ registerExternal(manifest, code)
-       ├─ buildBridgeHtml() wraps code in iframe document
-       ├─ iframe created with srcdoc
-       ├─ postMessage listeners attached
-       ├─ refresh timer started (if manifest.refresh.interval)
-       └─ widget:ready received → status = 'active'
+each folder in ~/.kleron/widgets/<id>/
+  ├─ invalid manifest → Skipped, with the exact error
+  └─ valid and enabled → start immediately
 
-RENDERING
-  ↓
-BottomBar → WidgetHost → WidgetSlot × N
-  ├─ thin: trigger button only
-  └─ rich: UPopover (trigger + flyout content)
+START
+  hidden iframe at kleron-widget://<id>/
+  ├─ index.html served as-is, or entry wrapped (SDK, then the script)
+  ├─ SDK connects → host sends the current theme → kleron.onTheme
+  ├─ refresh.interval / refresh.onFocus → host:refresh → kleron.onRefresh
+  └─ no SDK connection within 15 seconds → failed
+     Settings → Widgets, the panel, and a toast say why
 
-REFRESH (if interval set)
-  ↓
-host sends host:refresh → bridge.onRefresh callback fires
-  ↓
-widget calls bridge.setData(newData)
-  ↓
-host updates widget.data → Vue reactivity updates trigger UI
+WHILE ENABLED
+  keeps running in the background, so badges stay live
+  the panel and the flyout show that same iframe
+  rich trigger → open the flyout
+  rich trigger, panel already open → bring the panel forward
+  thin trigger → run action
+  theme or color-mode change → host sends the theme again
 
-CLEANUP
-  ↓
-app unmount → disposeAll()
-  ├─ clearInterval on refresh timers
-  ├─ remove postMessage listeners
-  └─ call dispose() on each built-in widget
+TURNED OFF
+  iframe, timers, and listeners stop
+TURNED ON
+  starts fresh
 ```
 
 ---
@@ -496,29 +681,42 @@ app unmount → disposeAll()
 
 ### Widget doesn't appear after install
 
-- Confirm `~/.kleron/widgets/<name>/manifest.json` exists and is valid JSON.
-- Confirm `author` is set — it is required for external widgets.
-- Confirm the `entry` file exists (defaults to `index.js`).
-- Restart Kleron — discovery runs only at startup.
-- Check the DevTools console for `[widgets]` prefixed warnings.
+- The folder name must equal `id`, and `id` must match `^[a-z][a-z0-9-]*$` (no dots). `clock`, `todo`, and `pokemon` are reserved.
+- `apiVersion` must be the number `1`. `name`, `author`, `type`, and `icon` are required. A gadget needs a `trigger` object.
+- Open **Settings → Widgets → Skipped**. The row is the validation error. The same text is logged in the DevTools console with a `[widgets]` prefix.
+- Run **Reload** or **Widgets: Reload Custom Widgets**. Discovery also runs at the next launch.
+
+### Failed to load / never connected
+
+If the SDK does not connect within 15 seconds, the widget is marked failed. Settings → Widgets, the widget's panel, and a toast explain why. The usual message is that `index.html` never loaded `<script src="/__kleron.js"></script>` in `<head>`.
+
+Open DevTools and pick the `kleron-widget://<id>` frame in the console's context menu to see the widget's own errors.
 
 ### Badge or label not updating
 
-- Confirm the `bind` value in your manifest matches a key you pass to `bridge.setData()` exactly (case-sensitive).
-- Confirm `bridge.setData()` is being called (add a `console.log` in the iframe — it surfaces in DevTools under the iframe's context).
+- The `bind` string must match a key you pass to `kleron.setData`, including case.
+- Call `kleron.setData` at startup with placeholder values. A listener on `kleron.onRefresh` alone does not run until the first refresh.
+- A `setData` payload over about 64K characters is dropped.
 
-### `fetch()` fails in my widget
+### `fetch()` fails
 
-- Add the target hostname to `permissions.network` in your manifest.
-- Confirm the API supports CORS — the iframe runs in a browser context, not Node.js.
+- Add the API's host name to `permissions.network` (`"api.example.com"`, not a URL).
+- `connect-src` allows `https://` and `wss://` for that host only. Other hosts, and `http://`, are blocked.
+- The request is still a browser request from `kleron-widget://<id>`, so the server has to allow that origin.
 
-### My framework bundle doesn't run
+### Script blocked by CSP
 
-- Ensure your build output is a single self-contained `.js` file with no `import` or `require` calls (all dependencies must be bundled).
-- The iframe has no module loader. If your bundler outputs ES modules, configure it to output IIFE or UMD format.
-- Check the iframe DevTools for syntax or runtime errors.
+- Inline `<script>` blocks are blocked. Put the code in a file in the widget folder.
+- CDN and other remote scripts are blocked, including hosts listed in `permissions.network`. Bundle the dependency and load it from the widget origin.
+- `<style>` blocks and inline `style` attributes are allowed.
+
+### The bundle doesn't run
+
+- The wrapped entry (`index.js` or `entry`) is a classic script: one IIFE file, no `import` and no `require`.
+- An `index.html` may use `<script type="module" src="/app.js">` and import other files in the folder. Load `/__kleron.js` before that module.
+- A symlink inside the folder that points outside it is refused. Symlink the widget folder itself if the files live elsewhere.
+- Check the `kleron-widget://<id>` frame in DevTools for the syntax or runtime error.
 
 ### Widget shows but data never loads
 
-- Confirm your `index.js` calls `bridge.setData()` at least once on initialization.
-- If you're using `bridge.onRefresh()` only, initial data won't appear until the first refresh fires. Call `bridge.setData()` at startup with placeholder values.
+Call `kleron.setData` at startup with placeholder values, then again when the fetch finishes. `kleron.onRefresh` does not fire until the first interval or focus refresh.

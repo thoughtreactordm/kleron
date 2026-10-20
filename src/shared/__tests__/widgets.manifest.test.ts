@@ -3,6 +3,7 @@ import {
   widgetSurfaces,
   widgetHasPanelSurface,
   widgetHasGadgetSurface,
+  evaluateRule,
   type WidgetManifest
 } from '../widgets'
 import { validateWidgetManifest, isSafeRelativePath } from '../widgetPolicy'
@@ -88,6 +89,128 @@ describe('validateWidgetManifest', () => {
     expect(validateWidgetManifest(null, 'demo').ok).toBe(false)
     expect(validateWidgetManifest(5, 'demo').ok).toBe(false)
   })
+
+  it('requires a trigger for a gadget, but not for a panel-only widget', () => {
+    expect(validateWidgetManifest(demo({ trigger: undefined }), 'demo').ok).toBe(false)
+    const panelOnly = validateWidgetManifest(
+      demo({ trigger: undefined, surfaces: ['panel'], panel: {} }),
+      'demo'
+    )
+    expect(panelOnly.ok).toBe(true)
+    if (panelOnly.ok) expect(panelOnly.manifest.trigger).toEqual({})
+  })
+
+  it('rejects trigger fields WidgetSlot cannot read', () => {
+    const bad = [
+      { label: 5 },
+      { badge: { color: { default: 'red' } } },
+      { badge: { bind: 'n', color: 'red' } },
+      { badge: { bind: 'n', color: { default: 'red', rules: [{ when: 'n > 1' }] } } },
+      { tooltip: 'hello' },
+      { pulse: true }
+    ]
+    for (const trigger of bad) {
+      expect(validateWidgetManifest(demo({ trigger }), 'demo').ok, JSON.stringify(trigger)).toBe(
+        false
+      )
+    }
+    const good = {
+      label: { bind: 'label' },
+      badge: { bind: 'n', hideWhenZero: true, color: { default: 'orange', rules: [] } },
+      tooltip: { static: 'Hi' },
+      pulse: { bind: 'busy' }
+    }
+    expect(validateWidgetManifest(demo({ trigger: good }), 'demo').ok).toBe(true)
+  })
+
+  it('floors refresh.interval and type-checks refresh / flyout', () => {
+    expect(validateWidgetManifest(demo({ refresh: { interval: 1 } }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ refresh: { interval: -5 } }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ refresh: { interval: '60000' } }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ refresh: { onFocus: 'yes' } }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ refresh: { interval: 60000 } }), 'demo').ok).toBe(true)
+    expect(validateWidgetManifest(demo({ flyout: { width: 0 } }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ flyout: { width: 360, height: 460 } }), 'demo').ok).toBe(
+      true
+    )
+  })
+
+  it('type-checks permission values', () => {
+    expect(validateWidgetManifest(demo({ permissions: { network: 'a.com' } }), 'demo').ok).toBe(
+      false
+    )
+    expect(validateWidgetManifest(demo({ permissions: { network: [1] } }), 'demo').ok).toBe(false)
+    expect(validateWidgetManifest(demo({ permissions: { 'fs.widget': 'yes' } }), 'demo').ok).toBe(
+      false
+    )
+    expect(
+      validateWidgetManifest(
+        demo({ permissions: { network: ['a.com'], 'fs.widget': true, contextCards: false } }),
+        'demo'
+      ).ok
+    ).toBe(true)
+  })
+
+  it('validates action: thin only, command or permitted http(s) url', () => {
+    const ok = (overrides: Record<string, unknown>): boolean =>
+      validateWidgetManifest(demo(overrides), 'demo').ok
+    expect(ok({ action: { type: 'bridge-command', command: 'toggle' } })).toBe(true)
+    expect(ok({ action: { type: 'bridge-command' } })).toBe(false)
+    expect(ok({ type: 'rich', action: { type: 'bridge-command', command: 'x' } })).toBe(false)
+    expect(ok({ action: { type: 'run', command: 'x' } })).toBe(false)
+    const open = { type: 'shell-open', url: 'https://example.com' }
+    expect(ok({ action: open })).toBe(false) // no permission
+    expect(ok({ action: open, permissions: { 'shell.openExternal': true } })).toBe(true)
+    expect(
+      ok({
+        action: { type: 'shell-open', url: 'file:///etc/passwd' },
+        permissions: { 'shell.openExternal': true }
+      })
+    ).toBe(false)
+  })
+
+  it('validates menu items', () => {
+    const ok = (menu: unknown): boolean => validateWidgetManifest(demo({ menu }), 'demo').ok
+    expect(
+      ok([
+        { label: 'Refresh', command: 'refresh' },
+        { separator: true },
+        { label: 'Reset', command: 'reset', confirm: true }
+      ])
+    ).toBe(true)
+    expect(ok('refresh')).toBe(false)
+    expect(ok([{ label: 'Refresh' }])).toBe(false)
+    expect(ok([{ command: 'refresh' }])).toBe(false)
+    expect(ok([{ label: 'Reset', command: 'reset', confirm: 'yes' }])).toBe(false)
+  })
+
+  it('accepts a real-world rich panel widget (hackernews)', () => {
+    const hackernews = {
+      apiVersion: 1,
+      id: 'hackernews',
+      name: 'Hacker News',
+      author: 'Kleron',
+      url: 'https://news.ycombinator.com',
+      type: 'rich',
+      icon: 'i-lucide-newspaper',
+      entry: 'index.html',
+      surfaces: ['gadget', 'panel'],
+      panel: { defaultSlot: 'right', minWidth: 320 },
+      flyout: { width: 360, height: 460 },
+      permissions: {
+        network: ['hacker-news.firebaseio.com'],
+        'fs.widget': true,
+        'shell.openExternal': true
+      },
+      refresh: { interval: 300000 },
+      trigger: {
+        label: { bind: 'label' },
+        badge: { bind: 'topScore', hideWhenZero: true, color: { default: 'orange' } },
+        tooltip: { bind: 'tooltip' }
+      }
+    }
+    expect(validateWidgetManifest(hackernews, 'hackernews').ok).toBe(true)
+  })
 })
 
 describe('isSafeRelativePath', () => {
@@ -122,5 +245,26 @@ describe('widget surface defaulting', () => {
   it('explicit surfaces win', () => {
     expect(widgetSurfaces(mk({ surfaces: ['panel'], panel: {} }))).toEqual(['panel'])
     expect(widgetHasGadgetSurface(mk({ surfaces: ['panel'] }))).toBe(false)
+  })
+})
+
+describe('evaluateRule (badge color rules)', () => {
+  const data = { n: 5, label: 'x' }
+
+  it('handles every operator, including the two-character ones', () => {
+    expect(evaluateRule(data, 'n > 4')).toBe(true)
+    expect(evaluateRule(data, 'n < 6')).toBe(true)
+    expect(evaluateRule(data, 'n >= 5')).toBe(true)
+    expect(evaluateRule(data, 'n >= 6')).toBe(false)
+    expect(evaluateRule(data, 'n <= 5')).toBe(true)
+    expect(evaluateRule(data, 'n<=4')).toBe(false)
+    expect(evaluateRule(data, 'n == 5')).toBe(true)
+    expect(evaluateRule(data, 'n != 5')).toBe(false)
+  })
+
+  it('fails a rule whose sides are not numbers', () => {
+    expect(evaluateRule(data, 'label == 1')).toBe(false)
+    expect(evaluateRule(data, 'missing > 0')).toBe(false)
+    expect(evaluateRule(data, 'nonsense')).toBe(false)
   })
 })

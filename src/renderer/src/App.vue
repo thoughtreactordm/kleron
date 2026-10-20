@@ -1014,6 +1014,9 @@ defineShortcuts(
     if (toggleMode && layoutStore.editorModeAllowed)
       map[toggleMode] = () => void layoutStore.toggleWorkspaceMode()
 
+    const reloadWidgets = resolve('widgets.reload')
+    if (reloadWidgets) map[reloadWidgets] = () => void useWidgetStore().reloadExternalWidgets()
+
     const noctaliaSettings = resolve('appearance.noctaliaSettings')
     if (noctaliaSettings && window.api.platform === 'linux') {
       map[noctaliaSettings] = () => openSettingsAt({ section: 'appearance', query: 'color source' })

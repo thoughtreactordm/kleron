@@ -212,17 +212,35 @@ export type WidgetBridgeMessage =
       args?: Record<string, unknown>
     }
 
+/**
+ * The host's painted theme, pushed to a widget as `host:theme` when it loads and
+ * on every theme change. The SDK writes `vars` onto the widget's `<html>`, so a
+ * widget styles with the app's own vocabulary (`var(--ui-bg)`) without ever
+ * reading parent CSS, which is cross-origin and off limits.
+ */
+export interface WidgetTheme {
+  colorMode: 'light' | 'dark'
+  /**
+   * Concrete values for every `--kleron-*` token and every alias `bridge.css`
+   * declares (`--ui-bg`, `--ui-primary`, `--ui-color-primary-500`,
+   * `--radius-md`, `--text-sm`, `--font-sans`, ...).
+   */
+  vars: Record<string, string>
+}
+
 // Bridge protocol: messages from host → plugin iframe. Posted with targetOrigin
 // === widgetOrigin(id), never '*'.
 export type WidgetHostMessage =
   | { type: 'host:refresh'; widgetId: string }
   | { type: 'host:command'; widgetId: string; command: string }
-  | { type: 'host:theme'; widgetId: string; theme: Record<string, unknown> }
+  | { type: 'host:theme'; widgetId: string; theme: WidgetTheme }
   | ({ type: 'widget:response'; requestId: string } & WidgetCallResult)
 
-// Expression evaluator for manifest rules (no eval)
+// Expression evaluator for manifest rules (no eval). Two-character operators
+// come first in the alternation: with `>` first, `n >= 5` matched `>` against
+// "= 5" and the rule silently never fired.
 export function evaluateRule(data: Record<string, unknown>, when: string): boolean {
-  const match = when.match(/^(\w+)\s*(>|<|>=|<=|==|!=)\s*(.+)$/)
+  const match = when.match(/^(\w+)\s*(>=|<=|==|!=|>|<)\s*(.+)$/)
   if (!match) return false
   const [, key, op, rawValue] = match
   const left = Number(data[key])

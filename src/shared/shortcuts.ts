@@ -35,6 +35,7 @@ export type ShortcutAction =
   | 'settings.openMcp'
   | 'appearance.toggleColorMode'
   | 'appearance.noctaliaSettings'
+  | 'widgets.reload'
   | 'commandPalette.toggle'
   | 'commandPalette.fileSearch'
   | 'commandPalette.terminalRun'
@@ -133,6 +134,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'settings.openMcp': 'ctrl_k ctrl_m',
   'appearance.toggleColorMode': '',
   'appearance.noctaliaSettings': '',
+  // Unbound by default; rebindable in Settings → Shortcuts.
+  'widgets.reload': '',
   'commandPalette.toggle': 'ctrl_shift_p',
   'commandPalette.fileSearch': 'ctrl_p',
   'commandPalette.terminalRun': 'ctrl_alt_p',

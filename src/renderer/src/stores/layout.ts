@@ -178,7 +178,21 @@ export function roleForPanel(api: DockviewApi, panelId: string): LayoutRole {
 
 /** Capability policy for a panel, derived from its role and the current mode. */
 export function panelCapabilitiesFor(api: DockviewApi, panelId: string): PanelCapabilities {
-  return panelCapabilities(roleForPanel(api, panelId), workspaceMode.value)
+  return withHostingLimits(
+    panelCapabilities(roleForPanel(api, panelId), workspaceMode.value),
+    panelId
+  )
+}
+
+/**
+ * Limits that come from how a panel is hosted rather than from its role. A
+ * widget runs as one iframe in this window; a pop-out window would need a
+ * second instance whose badge and data drift from the first, so widget panels
+ * stay docked.
+ */
+function withHostingLimits(caps: PanelCapabilities, panelId: string): PanelCapabilities {
+  if (panelKind(panelId) === 'widget') caps.poppable = false
+  return caps
 }
 
 const PANEL_MRU_CAP = 50
@@ -1688,6 +1702,9 @@ export const useLayoutStore = defineStore('layout', () => {
       title: cfg?.title ?? instance.manifest.name,
       tabComponent: 'panelTab',
       params: { widgetId },
+      // Keep the content in the document while another tab is showing: the
+      // default renderer detaches it, which unloads the widget's iframe.
+      renderer: 'always',
       position: resolvePosition(api, cfg?.defaultSlot ?? 'right')
     })
     // Generic `widget` metadata carries a baseline minWidth; a manifest may
@@ -2024,7 +2041,7 @@ export const useLayoutStore = defineStore('layout', () => {
   /** Capability policy for a panel in the live dockview (open panels otherwise). */
   function capabilitiesFor(panelId: string): PanelCapabilities {
     const api = dockviewApi.value
-    if (!api) return panelCapabilities('standard', workspaceMode.value)
+    if (!api) return withHostingLimits(panelCapabilities('standard', workspaceMode.value), panelId)
     return panelCapabilitiesFor(api, panelId)
   }
 
