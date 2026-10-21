@@ -116,6 +116,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Explorer
   'explorer.hideIgnoredFiles': false,
   'explorer.search.maxResults': 2000,
+  'explorer.deleteUndoSeconds': 8,
 
   // Preview
   'preview.captureScreenshots': false,

@@ -679,6 +679,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 100,
     tier: 'ungated' // sub-setting of the Explorer panel
   },
+  {
+    key: 'explorer.deleteUndoSeconds',
+    label: 'Delete Undo Window',
+    valueType: 'number',
+    default: 8,
+    description: 'Seconds a deleted item can be restored before it goes to the trash',
+    group: 'files',
+    min: 3,
+    max: 60,
+    step: 1,
+    tier: 'ungated' // sub-setting of the Explorer panel
+  },
 
   // ── Preview ─────────────────────────────────────────────────────────────
   {

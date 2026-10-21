@@ -273,6 +273,8 @@ export interface SettingsSchema {
   'explorer.hideIgnoredFiles': boolean
   /** Most matches a workspace search returns before it stops */
   'explorer.search.maxResults': number
+  /** Seconds a deleted Explorer item can be restored with Undo before it goes to the OS trash */
+  'explorer.deleteUndoSeconds': number
 
   /** User shortcut overrides keyed by ShortcutAction ID (see src/shared/shortcuts.ts) */
   shortcuts: Record<string, string>

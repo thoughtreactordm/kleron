@@ -136,7 +136,7 @@
       <template #body>
         <p class="text-sm text-muted">
           Are you sure you want to delete <strong>{{ deleteSubject }}</strong
-          >? This action cannot be undone.
+          >? You can undo it for a few seconds, then it goes to the trash.
         </p>
         <div class="mt-4">
           <UCheckbox
@@ -191,6 +191,7 @@ import {
   noteExplorerKind
 } from '@renderer/composables/useExplorerState'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { stagedDelete } from '@renderer/composables/useExplorerFileOps'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { fileIcon, directoryIcon } from '@renderer/utils/fileIcon'
@@ -680,19 +681,15 @@ async function confirmDelete(): Promise<void> {
   await remove(paths)
 }
 
+// Staged delete (WS29-9): the items wait in a holding folder behind an Undo
+// toast, then go to the OS trash. Their editor tabs close (D12).
 async function remove(paths: string[]): Promise<void> {
-  for (const path of paths) {
-    try {
-      if (explorerKindOf(path) === 'dir') await window.api.fsDeleteDir(path)
-      else await window.api.fsDeleteFile(path)
-      dirs.refresh(dirOf(path))
-    } catch (err) {
-      notifyError({ title: `Couldn't delete ${basenameOf(path)}`, error: err })
-    }
-  }
-  explorerSelection.value = explorerSelection.value.filter(
-    (k) => !paths.some((p) => isUnderRoot(k, p))
-  )
+  const seconds = Number(settingsStore.get('explorer.deleteUndoSeconds')) || 8
+  if (!(await stagedDelete(paths, seconds))) return
+  for (const path of paths) dirs.refresh(dirOf(path))
+  const gone = (k: string): boolean => paths.some((p) => isUnderRoot(k, p))
+  explorerSelection.value = explorerSelection.value.filter((k) => !gone(k))
+  expanded.value = expanded.value.filter((k) => !gone(k))
 }
 
 // ── Context menus ───────────────────────────────────────────────────────────

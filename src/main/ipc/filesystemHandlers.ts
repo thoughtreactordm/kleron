@@ -1,6 +1,6 @@
 // =============================================================================
 // Filesystem IPC — fs:* handlers (directory listing, read/write, create,
-// rename, duplicate, delete, move/copy/staged delete, watch teardown) plus
+// rename, duplicate, move/copy/staged delete, watch teardown) plus
 // screenshot:saveTempFile.
 // =============================================================================
 // Extracted verbatim from src/main/index.ts. Project-root containment via
@@ -197,16 +197,6 @@ export function registerFilesystemHandlers(
   ipcMain.handle('fs:exists', (_event, filePath: string) => {
     const resolved = assertWithinWorkspace(filePath)
     return fs.existsSync(resolved)
-  })
-
-  ipcMain.handle('fs:deleteFile', (_event, filePath: string) => {
-    const resolved = assertWithinWorkspace(filePath)
-    fs.rmSync(resolved, { recursive: false })
-  })
-
-  ipcMain.handle('fs:deleteDir', (_event, dirPath: string) => {
-    const resolved = assertWithinWorkspace(dirPath)
-    fs.rmSync(resolved, { recursive: true })
   })
 
   ipcMain.handle(

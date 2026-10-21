@@ -5,6 +5,7 @@
         anyVis(
           'explorer.hideIgnoredFiles',
           'explorer.search.maxResults',
+          'explorer.deleteUndoSeconds',
           'general.skipDeleteConfirm'
         )
       "
@@ -28,6 +29,18 @@
             :min="100"
             :max="100000"
             :step="100"
+            class="w-36"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('explorer.deleteUndoSeconds')"
+          :label="label('explorer.deleteUndoSeconds')"
+          description="How long the Undo toast stays after a delete in the Explorer. Afterwards the items go to the OS trash."
+        >
+          <UInputNumber
+            v-model="deleteUndoSeconds"
+            :min="3"
+            :max="60"
             class="w-36"
           />
         </UFormField>
@@ -149,6 +162,14 @@ const searchMaxResults = computed({
   set: (v: number | null) => {
     if (v == null || !Number.isFinite(v)) return
     settingsStore.set('explorer.search.maxResults', v)
+  }
+})
+
+const deleteUndoSeconds = computed({
+  get: () => settingsStore.get('explorer.deleteUndoSeconds') as number,
+  set: (v: number | null) => {
+    if (v == null || !Number.isFinite(v)) return
+    settingsStore.set('explorer.deleteUndoSeconds', v)
   }
 })
 
