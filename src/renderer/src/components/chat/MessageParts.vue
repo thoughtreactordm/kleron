@@ -131,7 +131,7 @@
       v-else-if="seg.kind === 'diff-slice'"
       class="chat-entrance"
       variant="slice"
-      :files="[seg.file]"
+      :files="seg.files"
     />
 
     <!-- Inline artifact reference (WS14-7) -->
