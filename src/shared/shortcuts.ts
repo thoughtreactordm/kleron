@@ -9,6 +9,8 @@ export type ShortcutAction =
   | 'fileExplorer.toggle'
   | 'fileExplorer.toggleAlt'
   | 'explorer.toggleIgnoredFiles'
+  | 'explorer.rename'
+  | 'explorer.delete'
   | 'projectPicker.open'
   | 'workspace.addFolder'
   | 'agents.toggle'
@@ -100,6 +102,9 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'fileExplorer.toggle': 'ctrl_b',
   'fileExplorer.toggleAlt': 'ctrl_shift_e',
   'explorer.toggleIgnoredFiles': 'ctrl_k ctrl_i',
+  // Panel-scoped: only while focus is in the Explorer tree (WS29-7).
+  'explorer.rename': 'f2',
+  'explorer.delete': 'delete',
   'projectPicker.open': 'ctrl_k ctrl_w',
   'workspace.addFolder': 'ctrl_k ctrl_a',
   'agents.toggle': 'ctrl_shift_t',

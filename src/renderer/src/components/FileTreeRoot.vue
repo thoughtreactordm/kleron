@@ -61,10 +61,13 @@
     <div
       v-if="folder.available && !(showHeader && collapsed)"
       :class="showHeader ? 'py-1' : 'pt-2 flex-1 flex flex-col'"
+      @keydown="onTreeKeydown"
     >
       <FileNavTree
+        ref="tree"
         :items="items"
-        :active-key="activeKey"
+        multiple
+        :model-value="explorerSelection"
         :expanded="expanded"
         :context-items="contextItems"
         :empty-context-items="rootContextItems"
@@ -72,6 +75,7 @@
         :chat-drag="chatDrag"
         :decorate="decorate"
         :fill="!showHeader"
+        @update:model-value="setSelection"
         @update:expanded="(keys: string[]) => (expanded = keys)"
         @open="onOpen"
       >
@@ -95,12 +99,12 @@
 
     <UModal
       :open="pendingDelete !== null"
-      :title="pendingDelete?.kind === 'dir' ? 'Delete folder' : 'Delete file'"
+      :title="deleteTitle"
       @update:open="(open: boolean) => !open && (pendingDelete = null)"
     >
       <template #body>
         <p class="text-sm text-muted">
-          Are you sure you want to delete <strong>{{ pendingDelete?.label }}</strong
+          Are you sure you want to delete <strong>{{ deleteSubject }}</strong
           >? This action cannot be undone.
         </p>
         <div class="mt-4">
@@ -138,7 +142,8 @@ import type { ContextCard } from '@shared/contextCards'
 import { parseArtifactPath } from '@shared/artifacts'
 import FileNavTree, {
   type FileNavChatDrag,
-  type FileNavItem
+  type FileNavItem,
+  type FileNavOpenVia
 } from '@renderer/components/files/FileNavTree.vue'
 import { useDirListings, toPosixDir, type DirEntry } from '@renderer/composables/useDirListings'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
@@ -146,12 +151,21 @@ import { useProsePins } from '@renderer/composables/useProsePins'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { explorerRevealTarget, isLiveReveal } from '@renderer/composables/useExplorerReveal'
 import { workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
+import {
+  basenameOf,
+  explorerKindOf,
+  explorerRequest,
+  explorerSelection,
+  isUnderRoot,
+  noteExplorerKind
+} from '@renderer/composables/useExplorerState'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
+import { copyToClipboard } from '@renderer/utils/clipboard'
 import { fileIcon, directoryIcon } from '@renderer/utils/fileIcon'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useGitStore } from '@renderer/stores/git'
-import { useCodeStore } from '@renderer/stores/code'
-import { useProseStore } from '@renderer/stores/prose'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { GitFileStatusValue } from '@renderer/types'
@@ -163,8 +177,7 @@ const { openArtifact } = useArtifactPanel()
 const { pinPath } = useProsePins()
 const workspaceStore = useWorkspaceStore()
 const gitStore = useGitStore()
-const codeStore = useCodeStore()
-const proseStore = useProseStore()
+const { resolve } = useShortcuts()
 const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
 const toast = useToast()
@@ -262,6 +275,7 @@ function buildChildren(absDir: string): FileNavItem[] {
   if (!listing) return [placeholder(absDir, 'Loading…')]
   if (listing.state === 'missing') return [placeholder(absDir, 'Folder not found')]
   const rows = listing.entries.map((e): FileNavItem => {
+    noteExplorerKind(e.path, e.type === 'file' ? 'file' : 'dir')
     if (e.type === 'file') {
       return { key: e.path, label: e.name, kind: 'file', path: e.path, icon: fileIcon(e.name) }
     }
@@ -302,11 +316,72 @@ function rebaseExpanded(from: string, to: string): void {
   )
 }
 
-// Active file path is global — one file is active across the whole workspace.
-const activeKey = computed(() => {
-  const path = codeStore.activeTab?.filepath ?? proseStore.activeTab?.filepath ?? null
-  return path ? toPosixDir(path) : null
-})
+// ── Selection and keys (WS29-7) ────────────────────────────────────────────
+// One selection across every root; FileExplorer keeps it on the active file.
+
+const tree = ref<{ focusedKey: () => string | null } | null>(null)
+
+function setSelection(keys: string[]): void {
+  explorerSelection.value = keys
+}
+
+function findItem(list: FileNavItem[], key: string): FileNavItem | undefined {
+  for (const item of list) {
+    if (item.key === key) return item
+    const hit = item.children && findItem(item.children, key)
+    if (hit) return hit
+  }
+  return undefined
+}
+
+/** The selection when it holds `key` (or no key is given), else just `key`. */
+function targetsFor(key?: string | null): string[] {
+  const selected = explorerSelection.value
+  if (!key) return selected
+  return selected.includes(key) ? selected : [key]
+}
+
+// Panel-scoped: the bindings only act while focus is in this tree, so F2 and
+// Delete keep their meaning in the editor and chat.
+function onTreeKeydown(e: KeyboardEvent): void {
+  const target = e.target as HTMLElement
+  if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
+    return
+  }
+  const focused = tree.value?.focusedKey() ?? null
+  const renameKey = resolve('explorer.rename')
+  if (renameKey && matchesNuxtShortcut(e, renameKey)) {
+    const item = focused ? findItem(items.value, focused) : undefined
+    if (!item) return
+    e.preventDefault()
+    startRename(item)
+    return
+  }
+  const deleteKey = resolve('explorer.delete')
+  if (deleteKey && matchesNuxtShortcut(e, deleteKey)) {
+    const paths = targetsFor(focused)
+    if (paths.length === 0) return
+    e.preventDefault()
+    requestDelete(paths)
+  }
+}
+
+// Palette "Explorer: Rename / Delete Selected": the root holding the first
+// selected row answers, so exactly one tree acts.
+watch(
+  () => explorerRequest.value?.nonce,
+  () => {
+    const request = explorerRequest.value
+    const first = explorerSelection.value[0]
+    if (!request || !first || !isUnderRoot(first, rootPath.value)) return
+    if (request.action === 'delete') {
+      requestDelete(explorerSelection.value)
+      return
+    }
+    const item = findItem(items.value, first)
+    if (item) startRename(item)
+  }
+)
 
 const revealedKey = ref<string | null>(null)
 let revealTimer: ReturnType<typeof setTimeout> | null = null
@@ -364,9 +439,14 @@ watch(
 let clickTimer: ReturnType<typeof setTimeout> | null = null
 let clickKey: string | null = null
 
-function onOpen(item: FileNavItem): void {
+function onOpen(item: FileNavItem, via: FileNavOpenVia): void {
   if (item.kind !== 'file' || !item.path) return
   const path = item.path
+  // Enter opens pinned, Space previews (WS29-7).
+  if (via !== 'pointer') {
+    void openFile(path, { preview: via === 'space' })
+    return
+  }
   if (clickTimer !== null && clickKey === item.key) {
     clearTimeout(clickTimer)
     clickTimer = null
@@ -507,35 +587,51 @@ function pinToChat(item: FileNavItem): void {
 
 // ── Delete ──────────────────────────────────────────────────────────────────
 
-const pendingDelete = ref<FileNavItem | null>(null)
+const pendingDelete = ref<string[] | null>(null)
 const dontAskAgain = ref(false)
 
-function requestDelete(item: FileNavItem): void {
+const deleteTitle = computed(() => {
+  const paths = pendingDelete.value ?? []
+  if (paths.length > 1) return `Delete ${paths.length} items`
+  return explorerKindOf(paths[0] ?? '') === 'dir' ? 'Delete folder' : 'Delete file'
+})
+
+const deleteSubject = computed(() => {
+  const paths = pendingDelete.value ?? []
+  return paths.length > 1 ? `${paths.length} items` : basenameOf(paths[0] ?? '')
+})
+
+function requestDelete(paths: string[]): void {
+  if (paths.length === 0) return
   if (settingsStore.get('general.skipDeleteConfirm')) {
-    void remove(item)
+    void remove(paths)
     return
   }
   dontAskAgain.value = false
-  pendingDelete.value = item
+  pendingDelete.value = paths
 }
 
 async function confirmDelete(): Promise<void> {
-  const item = pendingDelete.value
+  const paths = pendingDelete.value
   pendingDelete.value = null
-  if (!item) return
+  if (!paths) return
   if (dontAskAgain.value) await settingsStore.set('general.skipDeleteConfirm', true)
-  await remove(item)
+  await remove(paths)
 }
 
-async function remove(item: FileNavItem): Promise<void> {
-  if (!item.path) return
-  try {
-    if (item.kind === 'dir') await window.api.fsDeleteDir(item.path)
-    else await window.api.fsDeleteFile(item.path)
-    dirs.refresh(dirOf(item.path))
-  } catch (err) {
-    notifyError({ title: `Couldn't delete ${item.label}`, error: err })
+async function remove(paths: string[]): Promise<void> {
+  for (const path of paths) {
+    try {
+      if (explorerKindOf(path) === 'dir') await window.api.fsDeleteDir(path)
+      else await window.api.fsDeleteFile(path)
+      dirs.refresh(dirOf(path))
+    } catch (err) {
+      notifyError({ title: `Couldn't delete ${basenameOf(path)}`, error: err })
+    }
   }
+  explorerSelection.value = explorerSelection.value.filter(
+    (k) => !paths.some((p) => isUnderRoot(k, p))
+  )
 }
 
 // ── Context menus ───────────────────────────────────────────────────────────
@@ -566,15 +662,58 @@ function artifactItems(item: FileNavItem): ContextMenuItem[] {
   return entries
 }
 
+/** Only what applies to every row of a multi-selection. */
+function selectionItems(paths: string[]): ContextMenuItem[][] {
+  const n = paths.length
+  return [
+    [
+      {
+        label: `Pin ${n} to Chat`,
+        icon: 'i-lucide-pin',
+        onSelect: () => {
+          for (const path of paths) {
+            const kind = explorerKindOf(path)
+            pinToChat({ key: path, label: basenameOf(path), kind, path })
+          }
+        }
+      }
+    ],
+    [
+      {
+        label: 'Copy Paths',
+        icon: 'i-lucide-clipboard-copy',
+        onSelect: async () => {
+          if (!(await copyToClipboard(paths.join('\n')))) {
+            notifyError({
+              title: "Couldn't copy the paths",
+              description: 'The clipboard is unavailable. Try again.'
+            })
+          }
+        }
+      }
+    ],
+    [
+      {
+        label: `Delete ${n} Items`,
+        icon: 'i-lucide-trash-2',
+        color: 'error',
+        onSelect: () => requestDelete(paths)
+      }
+    ]
+  ]
+}
+
 function contextItems(item: FileNavItem): ContextMenuItem[][] {
   if (item.kind !== 'file' && item.kind !== 'dir') return []
+  const selected = explorerSelection.value
+  if (selected.length > 1 && selected.includes(item.key)) return selectionItems(selected)
   const artifact = artifactItems(item)
   const head = artifact.length > 0 ? [artifact] : []
   const deleteItem: ContextMenuItem = {
     label: item.kind === 'dir' ? 'Delete Folder' : 'Delete File',
     icon: 'i-lucide-trash-2',
     color: 'error',
-    onSelect: () => requestDelete(item)
+    onSelect: () => requestDelete([item.path!])
   }
 
   if (item.kind === 'file') {

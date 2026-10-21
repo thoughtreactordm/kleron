@@ -387,6 +387,18 @@ const EXPLORER_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-eye-off'
   },
   {
+    id: 'explorer:rename',
+    label: 'Explorer: Rename Selected',
+    category: 'Panels',
+    icon: 'i-lucide-pencil'
+  },
+  {
+    id: 'explorer:delete',
+    label: 'Explorer: Delete Selected',
+    category: 'Panels',
+    icon: 'i-lucide-trash-2'
+  },
+  {
     id: 'picker:open',
     label: 'Open Project Picker',
     category: 'Panels',
@@ -1238,6 +1250,8 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'preview:zoom-reset': 'preview.zoomReset',
   // Explorer
   'explorer:toggle-ignored-files': 'explorer.toggleIgnoredFiles',
+  'explorer:rename': 'explorer.rename',
+  'explorer:delete': 'explorer.delete',
   'picker:open': 'projectPicker.open',
   // Chat permissions
   'chat:permission-allow': 'chat.permission.allow',

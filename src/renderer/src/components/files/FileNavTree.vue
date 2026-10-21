@@ -4,8 +4,10 @@
     :content="{ onCloseAutoFocus }"
   >
     <div
+      ref="rootEl"
       :class="{ 'flex-1': fill }"
       @contextmenu.capture="onContextMenu"
+      @keydown="onKeydown"
       @dragover="onDragOver"
       @dragleave="onDragLeave"
       @drop="onDrop"
@@ -29,6 +31,7 @@
         @update:model-value="onUpdateValue"
         @update:expanded="(keys: string[]) => emit('update:expanded', keys)"
         @select="onSelect"
+        @toggle="onToggle"
       >
         <template #item-label="{ item }">
           <slot
@@ -95,10 +98,16 @@ export interface FileNavChatDrag<T extends FileNavItem = FileNavItem> {
   ended?: (item: T, dropEffect: DataTransfer['dropEffect']) => void
 }
 
+/** How a row was opened: a click, or Enter / Space on the focused row. */
+export type FileNavOpenVia = 'pointer' | 'enter' | 'space'
+
 export const FILE_ENTRY_MIME = 'application/x-kleron-file-entry'
 
 /** The row being dragged. Module-wide, so a drag can cross from one tree to another. */
 let dragging: FileNavItem | null = null
+
+/** Where a Shift range starts. Module-wide, like `modelValue` can be across trees. */
+let anchorKey: string | null = null
 </script>
 
 <script setup lang="ts" generic="T extends FileNavItem">
@@ -121,7 +130,11 @@ const props = defineProps<{
   editingKey?: string | null
   /** Drop zones a row accepts from another row's drag. None: the tree takes no drops. */
   dropZones?: FileNavDropZone[]
-  /** Reka multi-select: rows select on click, and `modelValue` holds the selected keys. */
+  /**
+   * Multi-select: a click selects the row, Ctrl/Cmd+click toggles it, Shift+click
+   * and Shift+arrows extend from the last plain or toggled row, Ctrl/Cmd+A takes
+   * every visible row. `modelValue` may hold keys from other trees; they're kept.
+   */
   multiple?: boolean
   modelValue?: string[]
   chatDrag?: FileNavChatDrag<T>
@@ -130,7 +143,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  open: [item: T]
+  open: [item: T, via: FileNavOpenVia]
   'update:expanded': [keys: string[]]
   'update:modelValue': [keys: string[]]
   move: [move: FileNavMove<T>]
@@ -191,14 +204,97 @@ function onUpdateValue(value: T | T[] | undefined): void {
   )
 }
 
-function onSelect(e: Event, item: T): void {
-  if (!props.multiple) e.preventDefault()
-  // A modifier click extends the selection rather than opening the row.
-  const origin = (e as CustomEvent<{ originalEvent?: MouseEvent | KeyboardEvent }>).detail
-    ?.originalEvent
-  if (props.multiple && (origin?.ctrlKey || origin?.metaKey || origin?.shiftKey)) return
-  if (item.kind === 'file' || item.kind === 'tab') emit('open', original(item))
+type TreeEvent = CustomEvent<{ originalEvent?: MouseEvent | KeyboardEvent }>
+
+function selectable(item: FileNavItem): boolean {
+  return !item.disabled && item.kind !== 'placeholder' && item.kind !== 'draft'
 }
+
+/** Selectable keys in display order: top level, then the children of expanded rows. */
+function visibleKeys(): string[] {
+  const open = new Set(props.expanded ?? [])
+  const keys: string[] = []
+  const walk = (items: FileNavItem[]): void => {
+    for (const item of items) {
+      if (selectable(item)) keys.push(item.key)
+      if (item.children && open.has(item.key)) walk(item.children)
+    }
+  }
+  walk(props.items)
+  return keys
+}
+
+function nextSelection(key: string, mode: 'replace' | 'toggle' | 'range'): string[] {
+  const current = props.modelValue ?? []
+  if (mode === 'range' && anchorKey) {
+    const order = visibleKeys()
+    const from = order.indexOf(anchorKey)
+    const to = order.indexOf(key)
+    if (from !== -1 && to !== -1) return order.slice(Math.min(from, to), Math.max(from, to) + 1)
+  }
+  anchorKey = key
+  if (mode === 'toggle') {
+    return current.includes(key) ? current.filter((k) => k !== key) : [...current, key]
+  }
+  return [key]
+}
+
+// Selection is ours, not Reka's: its multiple mode either always toggles or
+// always replaces, and Ctrl/Shift clicks need both.
+function onSelect(e: Event, item: T): void {
+  e.preventDefault()
+  const origin = (e as TreeEvent).detail?.originalEvent
+  if (props.multiple && selectable(item)) {
+    const toggle = !!(origin?.ctrlKey || origin?.metaKey)
+    const range = !!origin?.shiftKey
+    emit(
+      'update:modelValue',
+      nextSelection(item.key, toggle ? 'toggle' : range ? 'range' : 'replace')
+    )
+    // A modifier click extends the selection rather than opening the row.
+    if (toggle || range) return
+  }
+  if (item.kind !== 'file' && item.kind !== 'tab') return
+  const via: FileNavOpenVia =
+    origin instanceof KeyboardEvent ? (origin.key === 'Enter' ? 'enter' : 'space') : 'pointer'
+  emit('open', original(item), via)
+}
+
+// A modifier click on a folder selects it without expanding or collapsing it.
+function onToggle(e: Event): void {
+  if (!props.multiple) return
+  const origin = (e as TreeEvent).detail?.originalEvent
+  if (origin instanceof MouseEvent && (origin.ctrlKey || origin.metaKey || origin.shiftKey)) {
+    e.preventDefault()
+  }
+}
+
+const rootEl = ref<HTMLElement | null>(null)
+
+/** The row holding keyboard focus, if it's in this tree. */
+function focusedKey(): string | null {
+  const active = document.activeElement as HTMLElement | null
+  if (!active || !rootEl.value?.contains(active)) return null
+  return active.querySelector<HTMLElement>('[data-file-key]')?.dataset.fileKey ?? null
+}
+
+function onKeydown(e: KeyboardEvent): void {
+  if (!props.multiple) return
+  const tag = (e.target as HTMLElement).tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement).isContentEditable) return
+  if (e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    // Reka moves focus first; extend the range to wherever it landed.
+    setTimeout(() => {
+      const key = focusedKey()
+      if (key) emit('update:modelValue', nextSelection(key, 'range'))
+    })
+  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'a') {
+    e.preventDefault()
+    emit('update:modelValue', visibleKeys())
+  }
+}
+
+defineExpose({ focusedKey })
 
 // One menu for the whole tree, filled from whichever row was right-clicked.
 const target = ref<T | null>(null)

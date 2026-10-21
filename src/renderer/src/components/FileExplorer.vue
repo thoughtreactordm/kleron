@@ -54,17 +54,23 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useCodeStore } from '@renderer/stores/code'
+import { useProseStore } from '@renderer/stores/prose'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { addFolderToWorkspace, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
+import { toPosixDir } from '@renderer/composables/useDirListings'
+import { explorerSelection } from '@renderer/composables/useExplorerState'
 import FileTreeRoot from './FileTreeRoot.vue'
 
 const store = useAppStore()
 const settingsStore = useSettingsStore()
 const workspaceStore = useWorkspaceStore()
+const codeStore = useCodeStore()
+const proseStore = useProseStore()
 
 const { displayRoots, name: workspaceName } = storeToRefs(workspaceStore)
 
@@ -72,6 +78,20 @@ const hideIgnoredFiles = computed({
   get: () => settingsStore.get('explorer.hideIgnoredFiles') as boolean,
   set: (v: boolean) => settingsStore.set('explorer.hideIgnoredFiles', v)
 })
+
+// The active file is the selection unless several rows are picked: switching
+// editor tabs moves a single selection along, but never drops a multi-select.
+const activePath = computed(() => {
+  const path = codeStore.activeTab?.filepath ?? proseStore.activeTab?.filepath ?? null
+  return path ? toPosixDir(path) : null
+})
+watch(
+  activePath,
+  (path) => {
+    if (explorerSelection.value.length <= 1) explorerSelection.value = path ? [path] : []
+  },
+  { immediate: true }
+)
 
 onMounted(() => {
   workspaceStore.init()

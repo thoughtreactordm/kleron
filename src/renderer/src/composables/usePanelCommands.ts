@@ -18,6 +18,7 @@ import { CUSTOMIZED_QUERY } from './useSettingsSearch'
 import { BUILT_IN_THEMES, DARK_SURFACES } from '@shared/theme'
 import { darkSurfaceCommandId, modeCommandId, themeCommandId } from '@shared/commands'
 import { MODE_ORDER } from '@shared/settings/schema'
+import { requestExplorerAction } from './useExplorerState'
 
 /**
  * Open Settings at a section and/or search query. Settings live in the Dockview
@@ -144,6 +145,9 @@ export function usePanelCommands(): void {
     const current = settingsStore.get('explorer.hideIgnoredFiles') as boolean
     void settingsStore.set('explorer.hideIgnoredFiles', !current)
   })
+  // Act on the Explorer selection; the tree holding it carries them out (WS29-7).
+  registerAction('explorer:rename', () => requestExplorerAction('rename'))
+  registerAction('explorer:delete', () => requestExplorerAction('delete'))
   registerAction('appearance:light', () => void settingsStore.set('appearance.colorMode', 'light'))
   registerAction('appearance:dark', () => void settingsStore.set('appearance.colorMode', 'dark'))
   registerAction(
