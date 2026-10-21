@@ -54,7 +54,8 @@ Fan-out = start N, await each. Note: Kleron cannot "wake" a CLI orchestrator (pa
 ---
 
 ## Defaults (implementation)
-- Job timeout: default 120s, cap 600s. Await timeout: default = remaining job timeout.
+- Job timeout (0.26.3): two budgets in `startDeadline`. A wall-clock ceiling from `agents.delegator.timeoutMinutes` (default 30, hard cap 4h); a per-call `timeoutSeconds` can only shorten it. An idle timeout from `agents.delegator.idleTimeoutSeconds` (default 300, 0 = off) that any activity resets: streamed chunks (`TurnEmitter.activity`), Cascade events, CLI output. The KRA runner pauses it while a tool runs. Claude and Cursor one-shots run `stream-json` with partial output so they show activity; only the result line is buffered. Failed runs name the files they wrote. Originally a flat 120s default / 600s cap, sized for read-only digests, which cut off writeable delegates mid-task.
+- Await timeout: default 120s; an await timeout does not cancel the job, so re-await.
 - Concurrency cap: 4 running jobs per conversation; excess queue FIFO.
 - Delegate loop: maxIterations 10; delegate has **no** delegate tools (no recursion).
 - Cost: Claude one-shots report real `$` (`total_cost_usd`); Ollama reports tokens only — no synthetic $ estimate in v1.

@@ -76,7 +76,12 @@ export const delegate = defineTool({
       .array(z.string())
       .optional()
       .describe('Vault-relative wiki doc names to preload into the delegate context'),
-    timeoutSeconds: z.number().optional().describe('Job wall-clock timeout (default 120, cap 600)')
+    timeoutSeconds: z
+      .number()
+      .optional()
+      .describe(
+        "Job wall-clock limit. Omit it: by default a job runs up to the user's time limit (30 min unless changed) and stops early only after 5 min with no activity. Pass a value only to cut a job shorter."
+      )
   },
   gate: gateDelegator,
   async handler(args, ctx) {

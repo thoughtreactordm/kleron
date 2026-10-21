@@ -461,6 +461,10 @@ export interface SettingsSchema {
   'agents.delegator.allowBash': boolean
   /** Commands a delegate shell may run (token-boundary prefixes). Hard denials (git, rm, curl, interpreters, package installs) and the no-metacharacter / in-project-path rules still apply on top */
   'agents.delegator.commandAllowlist': string[]
+  /** Wall-clock ceiling for one delegate job, in minutes. A shorter per-call `timeoutSeconds` still wins */
+  'agents.delegator.timeoutMinutes': number
+  /** Stop a delegate that shows no activity (tokens, tool calls, CLI events) for this many seconds; 0 = off. HTTP-agentic delegates pause it while a tool runs */
+  'agents.delegator.idleTimeoutSeconds': number
   /** Auto-route `kleron_delegate` calls that omit `model` through the tier ladder (WS23-8) */
   'agents.delegator.router.enabled': boolean
   /** Routing profiles keyed by id: each a tier ladder plus its tuning knobs */

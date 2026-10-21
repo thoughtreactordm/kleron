@@ -1368,6 +1368,30 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'delegation'
   },
   {
+    key: 'agents.delegator.timeoutMinutes',
+    label: 'Job Time Limit (minutes)',
+    valueType: 'number',
+    default: 30,
+    min: 1,
+    max: 240,
+    step: 5,
+    description:
+      'The longest one delegate job may run, however busy it is. A call that asks for a shorter timeoutSeconds still gets the shorter limit. The idle timeout below is what stops a stuck delegate, so this can stay generous.',
+    group: 'delegation'
+  },
+  {
+    key: 'agents.delegator.idleTimeoutSeconds',
+    label: 'Idle Timeout (seconds)',
+    valueType: 'number',
+    default: 300,
+    min: 0,
+    max: 3600,
+    step: 30,
+    description:
+      'Stop a delegate that has shown no activity (streamed output, tool calls, CLI events) for this long. Ollama, OpenRouter and Vercel Gateway delegates pause the check while a tool runs; the CLI delegates (Claude, Codex, Cursor, Antigravity) cannot, so raise this if they run long shell commands. 0 turns the idle check off, leaving only the job time limit.',
+    group: 'delegation'
+  },
+  {
     key: 'agents.delegator.router.enabled',
     label: 'Smart Routing',
     valueType: 'boolean',

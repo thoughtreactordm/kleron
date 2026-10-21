@@ -228,7 +228,9 @@ export function codexDelegateArgs(
  * `-p` still auto-applies file edits, and the CLI itself rejects writes outside
  * `--workspace`. `--sandbox enabled` also confines shell commands' writes when
  * the shell is allowed. The prompt comes in on stdin: a 200 KB preload would
- * exceed Linux's 128 KB single-argument limit as argv.
+ * exceed Linux's 128 KB single-argument limit as argv. Output streams
+ * (`stream-json` + `--stream-partial-output`) so the runner's idle timer sees
+ * a working run; the closing result event carries the `json` mode fields.
  *
  * Cursor has no flag to withhold the shell. That lives in `cli-config.json`
  * (see `cursorDelegateConfig`), which the runner writes to a Kleron-owned
@@ -238,7 +240,8 @@ export function cursorDelegateArgs(model: string, cwd?: string): string[] {
   const args = [
     '-p',
     '--output-format',
-    'json',
+    'stream-json',
+    '--stream-partial-output',
     '--trust',
     '--sandbox',
     'enabled',
