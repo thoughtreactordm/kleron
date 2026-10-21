@@ -41,19 +41,50 @@
       >
         Unavailable
       </UBadge>
-      <UTooltip
-        v-if="!isPmRoot && !isWorktreeRoot && workspacesEnabled()"
-        text="Remove folder from workspace"
+      <!-- Hover cluster (WS29-6). A root that can't be removed keeps the X's
+           slot, so every header lines up at the same width and height. -->
+      <div
+        v-if="folder.available"
+        class="flex items-center shrink-0 opacity-0 group-hover/root:opacity-100 focus-within:opacity-100"
       >
+        <UTooltip
+          v-for="tool in rootTools"
+          :key="tool.label"
+          :text="tool.label"
+        >
+          <UButton
+            :icon="tool.icon"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            :aria-label="tool.label"
+            @click="tool.run"
+          />
+        </UTooltip>
+        <UTooltip
+          v-if="removable"
+          text="Remove folder from workspace"
+        >
+          <UButton
+            icon="i-lucide-x"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            aria-label="Remove folder from workspace"
+            @click="removeFolder"
+          />
+        </UTooltip>
         <UButton
+          v-else
           icon="i-lucide-x"
           size="xs"
           variant="ghost"
           color="neutral"
-          class="shrink-0 opacity-0 group-hover/root:opacity-100"
-          @click="removeFolder"
+          class="invisible"
+          tabindex="-1"
+          aria-hidden="true"
         />
-      </UTooltip>
+      </div>
     </div>
 
     <!-- An unavailable root (claimed by another window) shows only its header.
@@ -215,6 +246,8 @@ const isPmRoot = computed(() => workspaceStore.pmRootId === props.folder.id)
 // so it offers no "remove from workspace"; deselect it from the Picker instead.
 const isWorktreeRoot = computed(() => props.folder.id.startsWith('worktree:'))
 
+const removable = computed(() => !isPmRoot.value && !isWorktreeRoot.value && workspacesEnabled())
+
 async function removeFolder(): Promise<void> {
   const result = await workspaceStore.removeFolder(props.folder.id)
   if (!result.ok) {
@@ -366,18 +399,46 @@ function onTreeKeydown(e: KeyboardEvent): void {
   }
 }
 
-// Palette "Explorer: Rename / Delete Selected": the root holding the first
-// selected row answers, so exactly one tree acts.
+// ── Root tools (WS29-6) ────────────────────────────────────────────────────
+
+/** Re-read the root and every expanded folder now, ahead of the watcher. */
+function refreshAll(): void {
+  dirs.refresh(rootPath.value)
+  for (const key of expanded.value) dirs.refresh(key)
+}
+
+const rootTools = [
+  { label: 'New File', icon: 'i-lucide-file-plus', run: () => startCreate('new-file') },
+  { label: 'New Folder', icon: 'i-lucide-folder-plus', run: () => startCreate('new-folder') },
+  { label: 'Refresh', icon: 'i-lucide-refresh-cw', run: refreshAll },
+  { label: 'Collapse All', icon: 'i-lucide-chevrons-down-up', run: () => (expanded.value = []) }
+]
+
+// Commands from outside the tree. Root commands name their root; rename and
+// delete go to the root holding the first selected row, so exactly one acts.
 watch(
   () => explorerRequest.value?.nonce,
   () => {
     const request = explorerRequest.value
+    if (!request) return
+    if (request.rootId !== null) {
+      if (request.rootId !== props.folder.id || !props.folder.available) return
+      if (request.action === 'refresh') refreshAll()
+      else if (request.action === 'collapse-all') expanded.value = []
+      else if (request.action === 'new-file' || request.action === 'new-folder') {
+        const dir =
+          request.dir && isUnderRoot(request.dir, rootPath.value) ? request.dir : undefined
+        startCreate(request.action, dir)
+      }
+      return
+    }
     const first = explorerSelection.value[0]
-    if (!request || !first || !isUnderRoot(first, rootPath.value)) return
+    if (!first || !isUnderRoot(first, rootPath.value)) return
     if (request.action === 'delete') {
       requestDelete(explorerSelection.value)
       return
     }
+    if (request.action !== 'rename') return
     const item = findItem(items.value, first)
     if (item) startRename(item)
   }

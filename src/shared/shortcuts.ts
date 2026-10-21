@@ -11,6 +11,10 @@ export type ShortcutAction =
   | 'explorer.toggleIgnoredFiles'
   | 'explorer.rename'
   | 'explorer.delete'
+  | 'explorer.newFile'
+  | 'explorer.newFolder'
+  | 'explorer.collapseAll'
+  | 'explorer.refresh'
   | 'projectPicker.open'
   | 'workspace.addFolder'
   | 'agents.toggle'
@@ -105,6 +109,11 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   // Panel-scoped: only while focus is in the Explorer tree (WS29-7).
   'explorer.rename': 'f2',
   'explorer.delete': 'delete',
+  // Root commands (WS29-6) — bindable, unbound by default.
+  'explorer.newFile': '',
+  'explorer.newFolder': '',
+  'explorer.collapseAll': '',
+  'explorer.refresh': '',
   'projectPicker.open': 'ctrl_k ctrl_w',
   'workspace.addFolder': 'ctrl_k ctrl_a',
   'agents.toggle': 'ctrl_shift_t',

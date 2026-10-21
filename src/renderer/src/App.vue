@@ -109,6 +109,7 @@ import {
   useWorkspaceCommands,
   addFolderToWorkspace
 } from '@renderer/composables/useWorkspaceCommands'
+import { runExplorerCommand } from '@renderer/composables/useExplorerState'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
 import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
@@ -581,6 +582,10 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
     const current = settingsStore.get('explorer.hideIgnoredFiles') as boolean
     settingsStore.set('explorer.hideIgnoredFiles', !current)
   },
+  'explorer.newFile': () => runExplorerCommand('new-file'),
+  'explorer.newFolder': () => runExplorerCommand('new-folder'),
+  'explorer.collapseAll': () => runExplorerCommand('collapse-all'),
+  'explorer.refresh': () => runExplorerCommand('refresh'),
   'projectPicker.open': () => {
     useProjectPicker().toggleProjectPicker()
   },

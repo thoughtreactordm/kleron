@@ -14,6 +14,23 @@
           </div>
 
           <div class="flex items-center gap-0.5">
+            <!-- Single folder: no root headers, so the root tools sit here (WS29-6). -->
+            <template v-if="soleRoot">
+              <UTooltip
+                v-for="tool in ROOT_TOOLS"
+                :key="tool.action"
+                :text="tool.label"
+              >
+                <UButton
+                  :icon="tool.icon"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  :aria-label="tool.label"
+                  @click="requestExplorerAction(tool.action, { rootId: soleRoot.id })"
+                />
+              </UTooltip>
+            </template>
             <UTooltip
               v-if="workspacesEnabled()"
               text="Add folder to workspace"
@@ -63,7 +80,7 @@ import { useProseStore } from '@renderer/stores/prose'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { addFolderToWorkspace, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 import { toPosixDir } from '@renderer/composables/useDirListings'
-import { explorerSelection } from '@renderer/composables/useExplorerState'
+import { explorerSelection, requestExplorerAction } from '@renderer/composables/useExplorerState'
 import FileTreeRoot from './FileTreeRoot.vue'
 
 const store = useAppStore()
@@ -73,6 +90,17 @@ const codeStore = useCodeStore()
 const proseStore = useProseStore()
 
 const { displayRoots, name: workspaceName } = storeToRefs(workspaceStore)
+
+const soleRoot = computed(() =>
+  displayRoots.value.length === 1 && displayRoots.value[0].available ? displayRoots.value[0] : null
+)
+
+const ROOT_TOOLS = [
+  { action: 'new-file', label: 'New File', icon: 'i-lucide-file-plus' },
+  { action: 'new-folder', label: 'New Folder', icon: 'i-lucide-folder-plus' },
+  { action: 'refresh', label: 'Refresh', icon: 'i-lucide-refresh-cw' },
+  { action: 'collapse-all', label: 'Collapse All', icon: 'i-lucide-chevrons-down-up' }
+] as const
 
 const hideIgnoredFiles = computed({
   get: () => settingsStore.get('explorer.hideIgnoredFiles') as boolean,

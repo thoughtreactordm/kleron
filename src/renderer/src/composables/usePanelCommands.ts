@@ -18,7 +18,7 @@ import { CUSTOMIZED_QUERY } from './useSettingsSearch'
 import { BUILT_IN_THEMES, DARK_SURFACES } from '@shared/theme'
 import { darkSurfaceCommandId, modeCommandId, themeCommandId } from '@shared/commands'
 import { MODE_ORDER } from '@shared/settings/schema'
-import { requestExplorerAction } from './useExplorerState'
+import { requestExplorerAction, runExplorerCommand } from './useExplorerState'
 
 /**
  * Open Settings at a section and/or search query. Settings live in the Dockview
@@ -148,6 +148,10 @@ export function usePanelCommands(): void {
   // Act on the Explorer selection; the tree holding it carries them out (WS29-7).
   registerAction('explorer:rename', () => requestExplorerAction('rename'))
   registerAction('explorer:delete', () => requestExplorerAction('delete'))
+  // Root commands land on the selected row's folder or the active repo (WS29-6).
+  for (const action of ['new-file', 'new-folder', 'collapse-all', 'refresh'] as const) {
+    registerAction(`explorer:${action}`, () => runExplorerCommand(action))
+  }
   registerAction('appearance:light', () => void settingsStore.set('appearance.colorMode', 'light'))
   registerAction('appearance:dark', () => void settingsStore.set('appearance.colorMode', 'dark'))
   registerAction(

@@ -387,6 +387,30 @@ const EXPLORER_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-eye-off'
   },
   {
+    id: 'explorer:new-file',
+    label: 'Explorer: New File',
+    category: 'Panels',
+    icon: 'i-lucide-file-plus'
+  },
+  {
+    id: 'explorer:new-folder',
+    label: 'Explorer: New Folder',
+    category: 'Panels',
+    icon: 'i-lucide-folder-plus'
+  },
+  {
+    id: 'explorer:collapse-all',
+    label: 'Explorer: Collapse All',
+    category: 'Panels',
+    icon: 'i-lucide-chevrons-down-up'
+  },
+  {
+    id: 'explorer:refresh',
+    label: 'Explorer: Refresh',
+    category: 'Panels',
+    icon: 'i-lucide-refresh-cw'
+  },
+  {
     id: 'explorer:rename',
     label: 'Explorer: Rename Selected',
     category: 'Panels',
@@ -1251,6 +1275,10 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Explorer
   'explorer:toggle-ignored-files': 'explorer.toggleIgnoredFiles',
   'explorer:rename': 'explorer.rename',
+  'explorer:new-file': 'explorer.newFile',
+  'explorer:new-folder': 'explorer.newFolder',
+  'explorer:collapse-all': 'explorer.collapseAll',
+  'explorer:refresh': 'explorer.refresh',
   'explorer:delete': 'explorer.delete',
   'picker:open': 'projectPicker.open',
   // Chat permissions
