@@ -662,6 +662,10 @@ html:not(.dark) .dockview-theme-kleron {
 /* Content + void containers */
 .dockview-theme-kleron .dv-content-container {
   background-color: var(--ui-bg);
+  /* Side-tabbed edge groups lay the group out as a row, and dockview only
+     sets min-height — so a panel's min-content (an untruncated label) would
+     widen the content past the group and clip its right edge. */
+  min-width: 0;
 }
 
 .dockview-theme-kleron .dv-tabs-and-actions-container {

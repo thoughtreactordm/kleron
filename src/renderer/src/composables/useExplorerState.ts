@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { panelKind } from '@shared/panelId'
 import type { WorkspaceFolder } from '@shared/workspace'
 import { toPosixDir } from '@renderer/composables/useDirListings'
@@ -18,8 +18,20 @@ export const explorerSelection = ref<string[]>([])
 /** The Files | Search tab strip at the top of the Explorer (WS29-12). */
 export const explorerTab = ref<'files' | 'search'>('files')
 
-/** The Files tab's name filter; empty shows the ordinary tree. */
+/** The Files tab's name filter as typed; empty shows the ordinary tree. */
 export const explorerFilter = ref('')
+
+/**
+ * `explorerFilter` once typing settles, which is what the trees filter on:
+ * every change rebuilds and re-renders each root's hits. Clearing lands at once.
+ */
+export const explorerFilterQuery = ref('')
+let filterTimer: ReturnType<typeof setTimeout> | undefined
+watch(explorerFilter, (value) => {
+  clearTimeout(filterTimer)
+  if (value.trim()) filterTimer = setTimeout(() => (explorerFilterQuery.value = value), 250)
+  else explorerFilterQuery.value = ''
+})
 
 const kinds = new Map<string, 'file' | 'dir'>()
 

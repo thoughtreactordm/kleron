@@ -81,6 +81,36 @@ const layoutTheme = EditorView.theme({
   '.cm-scroller': { overflowY: 'auto' }
 })
 
+/**
+ * Centre a `y: 'center'` scroll inside the editor's own scroller, and nowhere else.
+ *
+ * When the scroller can't travel the whole way (a line near the end of the
+ * file), CodeMirror goes on centring the line in every overflowing ancestor —
+ * `overflow: hidden` panel wrappers included. Those scroll anyway, sliding the
+ * tab strip out of view, and nothing can scroll them back. Horizontally this
+ * does what CodeMirror's `nearest` would, clear of the gutter.
+ */
+const centerWithinScroller = EditorView.scrollHandler.of((view, range, { y, xMargin }) => {
+  if (y !== 'center') return false
+  const rect = view.coordsAtPos(range.head, range.assoc || (range.head > range.anchor ? -1 : 1))
+  if (!rect) return false
+  const scroller = view.scrollDOM
+  const box = scroller.getBoundingClientRect()
+  let marginLeft = 0
+  let marginRight = 0
+  for (const margins of view.state.facet(EditorView.scrollMargins)) {
+    const m = margins(view)
+    marginLeft = Math.max(marginLeft, m?.left ?? 0)
+    marginRight = Math.max(marginRight, m?.right ?? 0)
+  }
+  const left = box.left + marginLeft + xMargin
+  const right = box.left + scroller.clientWidth - marginRight - xMargin
+  scroller.scrollTop += (rect.top + rect.bottom) / 2 - (box.top + scroller.clientHeight / 2)
+  if (rect.left < left) scroller.scrollLeft -= left - rect.left
+  else if (rect.right > right) scroller.scrollLeft += rect.right - right
+  return true
+})
+
 export interface EditorFoundationOptions {
   /** Grammar to load into the language compartment. */
   languageId: LanguageId
@@ -140,7 +170,7 @@ export function editorFoundation(options: EditorFoundationOptions): EditorFounda
 
   const extensions: Extension = [
     // ── Fixed base ─────────────────────────────────────────────────────────
-    options.fill === false ? [] : layoutTheme,
+    options.fill === false ? [] : [layoutTheme, centerWithinScroller],
     history(),
     highlightSpecialChars(),
     dropCursor(),

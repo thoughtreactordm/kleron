@@ -7,7 +7,7 @@
          folder the tree renders flat, pixel-identical to the pre-workspace UI. -->
     <div
       v-if="showHeader"
-      class="group/root w-full flex items-center gap-1 px-2 py-1 bg-elevated/40 hover:bg-elevated/70 data-[drop=into]:bg-primary/15"
+      class="@container group/root w-full flex items-center gap-1 px-2 py-1 bg-elevated/40 hover:bg-elevated/70 data-[drop=into]:bg-primary/15"
       :data-drop="headerDrop ? 'into' : undefined"
       @dragover="onHeaderDragOver"
       @dragleave="onHeaderDragLeave"
@@ -25,15 +25,16 @@
         <span class="text-xs font-semibold uppercase tracking-wide truncate">
           {{ folder.name }}
         </span>
+        <!-- The branch truncates, then gives way entirely below 16rem. -->
         <span
           v-if="branch"
-          class="text-[11px] font-mono text-muted truncate flex items-center gap-0.5"
+          class="text-[11px] font-mono text-muted min-w-0 hidden @3xs:flex items-center gap-0.5"
         >
           <UIcon
             name="i-lucide-git-branch"
             class="size-3 shrink-0"
           />
-          {{ branch }}
+          <span class="truncate">{{ branch }}</span>
         </span>
       </button>
       <UBadge
@@ -45,8 +46,7 @@
       >
         Unavailable
       </UBadge>
-      <!-- Hover cluster (WS29-6). A root that can't be removed keeps the X's
-           slot, so every header lines up at the same width and height. -->
+      <!-- Hover cluster (WS29-6). -->
       <div
         v-if="folder.available"
         class="flex items-center shrink-0 opacity-0 group-hover/root:opacity-100 focus-within:opacity-100"
@@ -78,16 +78,6 @@
             @click="removeFolder"
           />
         </UTooltip>
-        <UButton
-          v-else
-          icon="i-lucide-x"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          class="invisible"
-          tabindex="-1"
-          aria-hidden="true"
-        />
       </div>
     </div>
 
@@ -201,7 +191,7 @@ import { workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 import {
   basenameOf,
   explorerKindOf,
-  explorerFilter,
+  explorerFilterQuery,
   explorerRequest,
   explorerSelection,
   isUnderRoot,
@@ -368,9 +358,9 @@ function setExpanded(keys: string[]): void {
 // hits under their folders, all expanded. The ordinary expansion is untouched,
 // so clearing the filter puts the tree back as it was.
 
-const FILTER_LIMIT = 500
+const FILTER_LIMIT = 200
 
-const filterQuery = computed(() => explorerFilter.value.trim().toLowerCase())
+const filterQuery = computed(() => explorerFilterQuery.value.trim().toLowerCase())
 const allFiles = ref<string[] | null>(null)
 let filesFor: string | null = null
 

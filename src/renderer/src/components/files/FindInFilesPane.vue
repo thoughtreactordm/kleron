@@ -67,13 +67,11 @@
         <template v-else>{{ summary }}</template>
       </div>
     </div>
-    <UEmpty
+    <PanelEmpty
       v-if="findStatus === 'idle' && findQuery === ''"
       icon="i-lucide-text-search"
       title="Find in files"
       description="Search every workspace folder. Respects .gitignore."
-      size="sm"
-      class="m-auto"
     />
     <div
       v-else
@@ -164,6 +162,7 @@ import {
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { fileIcon } from '@renderer/utils/fileIcon'
 import type { SearchMatch } from '@shared/search'
+import PanelEmpty from '@renderer/components/panels/_shared/PanelEmpty.vue'
 
 const { openFile } = useFileOpen()
 const inputRef = ref<{ inputRef?: { focus: () => void } | null } | null>(null)

@@ -1,6 +1,7 @@
 <template>
   <div class="flex flex-col h-full overflow-hidden">
-    <!-- Files | Search (WS29-12), then the workspace tools. -->
+    <!-- Files | Search (WS29-12), then the workspace tools. The tab labels
+         truncate to make room; the tools never shrink. -->
     <div
       v-if="store.currentProject"
       class="px-2 border-b border-default shrink-0 flex items-center gap-1"
@@ -14,7 +15,7 @@
         class="min-w-0"
       />
 
-      <div class="ml-auto flex items-center gap-0.5">
+      <div class="ml-auto shrink-0 flex items-center gap-0.5">
         <!-- Single folder: no root headers, so the root tools sit here (WS29-6). -->
         <template v-if="soleRoot && explorerTab === 'files'">
           <UTooltip
@@ -73,7 +74,21 @@
           :placeholder="`Filter ${workspaceName || 'files'}…`"
           class="w-full"
           @keydown.escape="explorerFilter = ''"
-        />
+        >
+          <template
+            v-if="explorerFilter"
+            #trailing
+          >
+            <UButton
+              icon="i-lucide-x"
+              size="xs"
+              color="neutral"
+              variant="link"
+              aria-label="Clear filter"
+              @click="explorerFilter = ''"
+            />
+          </template>
+        </UInput>
       </div>
 
       <div class="flex-1 min-h-0 overflow-y-auto pb-4">
