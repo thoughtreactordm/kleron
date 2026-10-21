@@ -2,7 +2,11 @@ import { ref } from 'vue'
 import { panelKind } from '@shared/panelId'
 import type { WorkspaceFolder } from '@shared/workspace'
 import { toPosixDir } from '@renderer/composables/useDirListings'
+import { prefillFind, requestFindFocus } from '@renderer/composables/useFindInFiles'
+import { revealInExplorer } from '@renderer/composables/useExplorerReveal'
+import { useCodeStore } from '@renderer/stores/code'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useProseStore } from '@renderer/stores/prose'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 
 /**
@@ -10,6 +14,12 @@ import { useWorkspaceStore } from '@renderer/stores/workspace'
  * workspace root, so a Ctrl+click in one root keeps the rows picked in another.
  */
 export const explorerSelection = ref<string[]>([])
+
+/** The Files | Search tab strip at the top of the Explorer (WS29-12). */
+export const explorerTab = ref<'files' | 'search'>('files')
+
+/** The Files tab's name filter; empty shows the ordinary tree. */
+export const explorerFilter = ref('')
 
 const kinds = new Map<string, 'file' | 'dir'>()
 
@@ -110,4 +120,31 @@ export function runExplorerCommand(
 /** True when `path` is `root` or inside it (both `/` paths). */
 export function isUnderRoot(path: string, root: string): boolean {
   return path === root || path.startsWith(`${root}/`)
+}
+
+/**
+ * Find in Files (WS29-12): show the Search tab, seeded from the editor's
+ * selection (or any selected text) when there is one.
+ */
+export function openFindInFiles(): void {
+  const card = useCodeStore().getActiveSelectionCard()
+  const selected =
+    (typeof card?.content === 'string' ? card.content : null) ??
+    window.getSelection()?.toString() ??
+    ''
+  useLayoutStore().ensurePanel('explorer')
+  explorerTab.value = 'search'
+  const text = selected.split('\n')[0].trim()
+  if (text) prefillFind(text)
+  else requestFindFocus()
+}
+
+/** Reveal the active editor or Prose file in the Explorer tree. */
+export function revealActiveInExplorer(): boolean {
+  const path = useCodeStore().activeTab?.filepath ?? useProseStore().activeTab?.filepath
+  if (!path) return false
+  explorerTab.value = 'files'
+  explorerFilter.value = ''
+  revealInExplorer(path)
+  return true
 }

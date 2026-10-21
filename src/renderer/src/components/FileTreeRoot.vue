@@ -103,7 +103,8 @@
         :items="items"
         multiple
         :model-value="explorerSelection"
-        :expanded="expanded"
+        :expanded="filtered ? filterExpanded : expanded"
+        :highlight="filtered?.highlight"
         :context-items="contextItems"
         :empty-context-items="rootContextItems"
         :editing-key="editing?.key"
@@ -116,7 +117,7 @@
         accept-files
         hover-expand
         @update:model-value="setSelection"
-        @update:expanded="(keys: string[]) => (expanded = keys)"
+        @update:expanded="setExpanded"
         @open="onOpen"
         @move="onMove"
         @drop-blocked="onDropBlocked"
@@ -200,6 +201,7 @@ import { workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 import {
   basenameOf,
   explorerKindOf,
+  explorerFilter,
   explorerRequest,
   explorerSelection,
   isUnderRoot,
@@ -351,7 +353,128 @@ function buildChildren(absDir: string): FileNavItem[] {
   return [...draftItem(absDir), ...rows]
 }
 
-const items = computed(() => (props.folder.available ? buildChildren(rootPath.value) : []))
+const items = computed(() => {
+  if (!props.folder.available) return []
+  return filtered.value?.items ?? buildChildren(rootPath.value)
+})
+
+function setExpanded(keys: string[]): void {
+  if (filtered.value) filterExpanded.value = keys
+  else expanded.value = keys
+}
+
+// ── Name filter (WS29-12) ───────────────────────────────────────────────────
+// Matches the root's whole file list, not just loaded folders, and shows the
+// hits under their folders, all expanded. The ordinary expansion is untouched,
+// so clearing the filter puts the tree back as it was.
+
+const FILTER_LIMIT = 500
+
+const filterQuery = computed(() => explorerFilter.value.trim().toLowerCase())
+const allFiles = ref<string[] | null>(null)
+let filesFor: string | null = null
+
+async function loadAllFiles(root: string): Promise<void> {
+  try {
+    const list = await window.api.fsListAllFiles(props.folder.path)
+    if (filesFor === root) allFiles.value = list.map((p) => p.replace(/\\/g, '/'))
+  } catch (err) {
+    if (filesFor !== root) return
+    allFiles.value = []
+    notifyError({ title: `Couldn't list the files in ${props.folder.name} to filter`, error: err })
+  }
+}
+
+watch(
+  [filterQuery, rootPath, () => props.folder.available] as const,
+  ([query, root, available]) => {
+    if (!query || !available) {
+      allFiles.value = null
+      filesFor = null
+      return
+    }
+    if (filesFor === root) return
+    filesFor = root
+    void loadAllFiles(root)
+  },
+  { immediate: true }
+)
+
+// Files created or removed while filtering show up without retyping.
+let filterReload: ReturnType<typeof setTimeout> | null = null
+const stopFilterWatch = window.api.onFsChanged(({ dir }) => {
+  if (!filesFor || !isUnderRoot(toPosixDir(dir), rootPath.value)) return
+  if (filterReload) clearTimeout(filterReload)
+  const root = filesFor
+  filterReload = setTimeout(() => void loadAllFiles(root), 300)
+})
+onBeforeUnmount(() => {
+  stopFilterWatch()
+  if (filterReload) clearTimeout(filterReload)
+})
+
+interface FilterNode {
+  dirs: Map<string, FilterNode>
+  files: string[]
+}
+
+const filtered = computed(() => {
+  const query = filterQuery.value
+  const files = allFiles.value
+  if (!query || !files) return null
+  const tokens = query.split(/\s+/)
+  const top: FilterNode = { dirs: new Map(), files: [] }
+  let hits = 0
+  for (const rel of files) {
+    const lower = rel.toLowerCase()
+    if (!tokens.every((t) => lower.includes(t))) continue
+    const parts = rel.split('/')
+    let node = top
+    for (const part of parts.slice(0, -1)) {
+      let next = node.dirs.get(part)
+      if (!next) node.dirs.set(part, (next = { dirs: new Map(), files: [] }))
+      node = next
+    }
+    node.files.push(parts[parts.length - 1])
+    if (++hits >= FILTER_LIMIT) break
+  }
+
+  const dirKeys: string[] = []
+  const build = (node: FilterNode, absDir: string): FileNavItem[] => {
+    const folders = [...node.dirs.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, child]): FileNavItem => {
+        const path = `${absDir}/${name}`
+        dirKeys.push(path)
+        noteExplorerKind(path, 'dir')
+        const children = build(child, path)
+        return { key: path, label: name, kind: 'dir', path, icon: directoryIcon(name), children }
+      })
+    const leaves = [...node.files]
+      .sort((a, b) => a.localeCompare(b))
+      .map((name): FileNavItem => {
+        const path = `${absDir}/${name}`
+        noteExplorerKind(path, 'file')
+        return { key: path, label: name, kind: 'file', path, icon: fileIcon(name) }
+      })
+    return [...folders, ...leaves]
+  }
+  const built = build(top, rootPath.value)
+  const items = built.length > 0 ? built : [placeholder(rootPath.value, 'No matching files')]
+  if (hits >= FILTER_LIMIT) {
+    items.push(placeholder(rootPath.value, `Showing the first ${FILTER_LIMIT} matches`))
+  }
+  // Mark the longest term: it's the one most likely to sit in a name.
+  const highlight = [...tokens].sort((a, b) => b.length - a.length)[0]
+  return { items, dirKeys, highlight }
+})
+
+// Every folder on the way to a hit opens; collapsing one sticks until the hits change.
+const filterExpanded = ref<string[]>([])
+watch(
+  () => filtered.value?.dirKeys,
+  (keys) => (filterExpanded.value = keys ?? [])
+)
 
 // Fetch the root listing and every expanded folder's.
 watchEffect(() => {

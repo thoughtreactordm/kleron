@@ -109,7 +109,11 @@ import {
   useWorkspaceCommands,
   addFolderToWorkspace
 } from '@renderer/composables/useWorkspaceCommands'
-import { runExplorerCommand } from '@renderer/composables/useExplorerState'
+import {
+  openFindInFiles,
+  revealActiveInExplorer,
+  runExplorerCommand
+} from '@renderer/composables/useExplorerState'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
 import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
@@ -371,6 +375,7 @@ onMounted(async () => {
   // behind the splash forever — reveal whatever rendered after a hard timeout.
   const splashFallback = window.setTimeout(dismissSplash, 12000)
   document.addEventListener('keydown', handleCaptureKeydown, { capture: true })
+  document.addEventListener('keydown', handleBubbleKeydown)
   window.addEventListener('beforeunload', handleBeforeUnload)
 
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
@@ -484,6 +489,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   document.removeEventListener('keydown', handleCaptureKeydown, { capture: true })
+  document.removeEventListener('keydown', handleBubbleKeydown)
   window.removeEventListener('beforeunload', handleBeforeUnload)
   destroyStdoutParser()
   useAgentRunsStore().destroy()
@@ -586,6 +592,7 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
   'explorer.newFolder': () => runExplorerCommand('new-folder'),
   'explorer.collapseAll': () => runExplorerCommand('collapse-all'),
   'explorer.refresh': () => runExplorerCommand('refresh'),
+  'explorer.revealActive': () => void revealActiveInExplorer(),
   'projectPicker.open': () => {
     useProjectPicker().toggleProjectPicker()
   },
@@ -600,6 +607,17 @@ const PERMISSION_MODE_TOAST: Record<'default' | 'auto' | 'plan', { label: string
     auto: { label: 'Permission mode: Auto — tools run without prompting', icon: 'i-lucide-zap' },
     plan: { label: 'Permission mode: Plan — present a plan first', icon: 'i-lucide-clipboard-list' }
   }
+
+// Bubble phase, after panels: Ctrl+Shift+F means the Prose navigator's search
+// inside Prose (which claims it with preventDefault), Find in Files elsewhere.
+function handleBubbleKeydown(e: KeyboardEvent): void {
+  if (e.defaultPrevented) return
+  const findKey = resolve('explorer.findInFiles')
+  if (findKey && matchesNuxtShortcut(e, findKey)) {
+    e.preventDefault()
+    openFindInFiles()
+  }
+}
 
 function handleCaptureKeydown(e: KeyboardEvent): void {
   const binding = eventToBinding(e)

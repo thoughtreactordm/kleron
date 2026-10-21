@@ -18,7 +18,13 @@ import { CUSTOMIZED_QUERY } from './useSettingsSearch'
 import { BUILT_IN_THEMES, DARK_SURFACES } from '@shared/theme'
 import { darkSurfaceCommandId, modeCommandId, themeCommandId } from '@shared/commands'
 import { MODE_ORDER } from '@shared/settings/schema'
-import { requestExplorerAction, runExplorerCommand } from './useExplorerState'
+import { notifyError } from '@renderer/utils/notifyError'
+import {
+  openFindInFiles,
+  requestExplorerAction,
+  revealActiveInExplorer,
+  runExplorerCommand
+} from './useExplorerState'
 
 /**
  * Open Settings at a section and/or search query. Settings live in the Dockview
@@ -152,6 +158,15 @@ export function usePanelCommands(): void {
   for (const action of ['new-file', 'new-folder', 'collapse-all', 'refresh'] as const) {
     registerAction(`explorer:${action}`, () => runExplorerCommand(action))
   }
+  registerAction('explorer:find-in-files', openFindInFiles)
+  registerAction('explorer:reveal-active', () => {
+    if (!revealActiveInExplorer()) {
+      notifyError({
+        title: 'No file to reveal',
+        description: 'Open a file in the editor or Prose first, then try again.'
+      })
+    }
+  })
   registerAction('appearance:light', () => void settingsStore.set('appearance.colorMode', 'light'))
   registerAction('appearance:dark', () => void settingsStore.set('appearance.colorMode', 'dark'))
   registerAction(

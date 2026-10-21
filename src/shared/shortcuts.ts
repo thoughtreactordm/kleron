@@ -15,6 +15,8 @@ export type ShortcutAction =
   | 'explorer.newFolder'
   | 'explorer.collapseAll'
   | 'explorer.refresh'
+  | 'explorer.findInFiles'
+  | 'explorer.revealActive'
   | 'projectPicker.open'
   | 'workspace.addFolder'
   | 'agents.toggle'
@@ -114,6 +116,10 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'explorer.newFolder': '',
   'explorer.collapseAll': '',
   'explorer.refresh': '',
+  // Find in Files (WS29-12). Shares Ctrl+Shift+F with prose.search: a Prose doc
+  // with focus keeps it for the navigator search, everywhere else opens this.
+  'explorer.findInFiles': 'ctrl_shift_f',
+  'explorer.revealActive': '',
   'projectPicker.open': 'ctrl_k ctrl_w',
   'workspace.addFolder': 'ctrl_k ctrl_a',
   'agents.toggle': 'ctrl_shift_t',

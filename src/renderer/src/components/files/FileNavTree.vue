@@ -50,7 +50,20 @@
               @dragstart="onDragStart($event, original(item))"
               @dragend="onDragEnd($event, original(item))"
             >
-              {{ item.label }}
+              <template v-if="highlight">
+                <template
+                  v-for="(part, i) in labelParts(item.label)"
+                  :key="i"
+                >
+                  <mark
+                    v-if="part.hit"
+                    class="bg-warning/25 text-highlighted rounded-sm"
+                    >{{ part.text }}</mark
+                  >
+                  <template v-else>{{ part.text }}</template>
+                </template>
+              </template>
+              <template v-else>{{ item.label }}</template>
             </span>
             <slot
               name="trailing"
@@ -162,6 +175,8 @@ const props = defineProps<{
   acceptFiles?: boolean
   /** Expand a collapsed folder held under a drag for a moment. */
   hoverExpand?: boolean
+  /** Text to mark in each label, case-insensitively (a name filter's query). */
+  highlight?: string
 }>()
 
 const emit = defineEmits<{
@@ -184,6 +199,22 @@ const DROP_INDICATOR = [
   'data-[drop=after]:shadow-[inset_0_-2px_0_0_var(--ui-primary)]',
   'data-[drop=into]:before:bg-primary/15'
 ].join(' ')
+
+/** A label split around every case-insensitive occurrence of `highlight`. */
+function labelParts(label: string): { text: string; hit: boolean }[] {
+  const needle = props.highlight?.toLowerCase()
+  if (!needle) return [{ text: label, hit: false }]
+  const parts: { text: string; hit: boolean }[] = []
+  const hay = label.toLowerCase()
+  let from = 0
+  for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, from)) {
+    if (at > from) parts.push({ text: label.slice(from, at), hit: false })
+    parts.push({ text: label.slice(at, at + needle.length), hit: true })
+    from = at + needle.length
+  }
+  if (from < label.length) parts.push({ text: label.slice(from), hit: false })
+  return parts
+}
 
 function find(items: T[], key: string): T | undefined {
   for (const item of items) {

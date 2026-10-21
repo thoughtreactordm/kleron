@@ -411,6 +411,18 @@ const EXPLORER_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-refresh-cw'
   },
   {
+    id: 'explorer:find-in-files',
+    label: 'Explorer: Find in Files',
+    category: 'Panels',
+    icon: 'i-lucide-text-search'
+  },
+  {
+    id: 'explorer:reveal-active',
+    label: 'Explorer: Reveal Active File',
+    category: 'Panels',
+    icon: 'i-lucide-locate'
+  },
+  {
     id: 'explorer:rename',
     label: 'Explorer: Rename Selected',
     category: 'Panels',
@@ -1279,6 +1291,8 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'explorer:new-folder': 'explorer.newFolder',
   'explorer:collapse-all': 'explorer.collapseAll',
   'explorer:refresh': 'explorer.refresh',
+  'explorer:find-in-files': 'explorer.findInFiles',
+  'explorer:reveal-active': 'explorer.revealActive',
   'explorer:delete': 'explorer.delete',
   'picker:open': 'projectPicker.open',
   // Chat permissions

@@ -1,72 +1,100 @@
 <template>
   <div class="flex flex-col h-full overflow-hidden">
-    <!-- Tree body -->
-    <div class="flex-1 min-h-0 overflow-y-auto pb-4">
-      <div class="min-h-full flex flex-col">
-        <!-- Workspace header — shows the workspace name (the sole folder's name
-             when single-folder, so it reads identically to before). -->
-        <div
-          v-if="store.currentProject"
-          class="sticky top-0 z-10 px-2 py-1.5 bg-default border-b border-default shrink-0 flex items-center justify-between"
+    <!-- Files | Search (WS29-12), then the workspace tools. -->
+    <div
+      v-if="store.currentProject"
+      class="px-2 border-b border-default shrink-0 flex items-center gap-1"
+    >
+      <UTabs
+        v-model="explorerTab"
+        :items="TABS"
+        :content="false"
+        variant="link"
+        size="xs"
+        class="min-w-0"
+      />
+
+      <div class="ml-auto flex items-center gap-0.5">
+        <!-- Single folder: no root headers, so the root tools sit here (WS29-6). -->
+        <template v-if="soleRoot && explorerTab === 'files'">
+          <UTooltip
+            v-for="tool in ROOT_TOOLS"
+            :key="tool.action"
+            :text="tool.label"
+          >
+            <UButton
+              :icon="tool.icon"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :aria-label="tool.label"
+              @click="requestExplorerAction(tool.action, { rootId: soleRoot.id })"
+            />
+          </UTooltip>
+        </template>
+        <UTooltip
+          v-if="workspacesEnabled()"
+          text="Add folder to workspace"
         >
-          <div class="min-w-0">
-            <div class="text-xs font-medium truncate">{{ workspaceName }}</div>
-          </div>
+          <UButton
+            icon="i-lucide-folder-plus"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            @click="addFolderToWorkspace"
+          />
+        </UTooltip>
 
-          <div class="flex items-center gap-0.5">
-            <!-- Single folder: no root headers, so the root tools sit here (WS29-6). -->
-            <template v-if="soleRoot">
-              <UTooltip
-                v-for="tool in ROOT_TOOLS"
-                :key="tool.action"
-                :text="tool.label"
-              >
-                <UButton
-                  :icon="tool.icon"
-                  size="xs"
-                  variant="ghost"
-                  color="neutral"
-                  :aria-label="tool.label"
-                  @click="requestExplorerAction(tool.action, { rootId: soleRoot.id })"
-                />
-              </UTooltip>
-            </template>
-            <UTooltip
-              v-if="workspacesEnabled()"
-              text="Add folder to workspace"
-            >
-              <UButton
-                icon="i-lucide-folder-plus"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                @click="addFolderToWorkspace"
-              />
-            </UTooltip>
-
-            <UTooltip :text="hideIgnoredFiles ? 'Show ignored files' : 'Hide ignored files'">
-              <UButton
-                :icon="hideIgnoredFiles ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-                size="xs"
-                variant="ghost"
-                :color="hideIgnoredFiles ? 'primary' : 'neutral'"
-                @click="hideIgnoredFiles = !hideIgnoredFiles"
-              />
-            </UTooltip>
-          </div>
-        </div>
-
-        <!-- One section per workspace root — folders plus the active worktree
-             when one is selected (WS19-13). With a single root FileTreeRoot
-             renders no section header — the tree is flat, as it has always been. -->
-        <FileTreeRoot
-          v-for="folder in displayRoots"
-          :key="folder.id"
-          :folder="folder"
-          :show-header="displayRoots.length > 1"
-        />
+        <UTooltip :text="hideIgnoredFiles ? 'Show ignored files' : 'Hide ignored files'">
+          <UButton
+            :icon="hideIgnoredFiles ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+            size="xs"
+            variant="ghost"
+            :color="hideIgnoredFiles ? 'primary' : 'neutral'"
+            @click="hideIgnoredFiles = !hideIgnoredFiles"
+          />
+        </UTooltip>
       </div>
     </div>
+
+    <!-- v-show, not v-if: the trees keep their expansion across tab switches. -->
+    <div
+      v-show="explorerTab === 'files'"
+      class="flex-1 min-h-0 flex flex-col"
+    >
+      <div
+        v-if="store.currentProject"
+        class="px-2 py-1.5 shrink-0"
+      >
+        <UInput
+          v-model="explorerFilter"
+          size="xs"
+          icon="i-lucide-list-filter"
+          :placeholder="`Filter ${workspaceName || 'files'}…`"
+          class="w-full"
+          @keydown.escape="explorerFilter = ''"
+        />
+      </div>
+
+      <div class="flex-1 min-h-0 overflow-y-auto pb-4">
+        <div class="min-h-full flex flex-col">
+          <!-- One section per workspace root — folders plus the active worktree
+               when one is selected (WS19-13). With a single root FileTreeRoot
+               renders no section header — the tree is flat, as it has always been. -->
+          <FileTreeRoot
+            v-for="folder in displayRoots"
+            :key="folder.id"
+            :folder="folder"
+            :show-header="displayRoots.length > 1"
+          />
+        </div>
+      </div>
+    </div>
+
+    <FindInFilesPane
+      v-show="explorerTab === 'search'"
+      class="flex-1 min-h-0 p-2"
+    />
   </div>
 </template>
 
@@ -80,8 +108,14 @@ import { useProseStore } from '@renderer/stores/prose'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { addFolderToWorkspace, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 import { toPosixDir } from '@renderer/composables/useDirListings'
-import { explorerSelection, requestExplorerAction } from '@renderer/composables/useExplorerState'
+import {
+  explorerFilter,
+  explorerSelection,
+  explorerTab,
+  requestExplorerAction
+} from '@renderer/composables/useExplorerState'
 import FileTreeRoot from './FileTreeRoot.vue'
+import FindInFilesPane from './files/FindInFilesPane.vue'
 
 const store = useAppStore()
 const settingsStore = useSettingsStore()
@@ -94,6 +128,11 @@ const { displayRoots, name: workspaceName } = storeToRefs(workspaceStore)
 const soleRoot = computed(() =>
   displayRoots.value.length === 1 && displayRoots.value[0].available ? displayRoots.value[0] : null
 )
+
+const TABS = [
+  { label: 'Files', value: 'files', icon: 'i-lucide-files' },
+  { label: 'Search', value: 'search', icon: 'i-lucide-text-search' }
+]
 
 const ROOT_TOOLS = [
   { action: 'new-file', label: 'New File', icon: 'i-lucide-file-plus' },
