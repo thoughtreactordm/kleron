@@ -4,6 +4,7 @@
     :content="{ onCloseAutoFocus }"
   >
     <div
+      :class="{ 'flex-1': fill }"
       @contextmenu.capture="onContextMenu"
       @dragover="onDragOver"
       @dragleave="onDragLeave"
@@ -112,6 +113,10 @@ const props = defineProps<{
   activeKey?: string | null
   expanded?: string[]
   contextItems?: (item: T) => ContextMenuItem[][]
+  /** Menu for a right-click on the tree's empty space, below the rows. */
+  emptyContextItems?: ContextMenuItem[][]
+  /** Grow to fill a flex column, so the empty space under the rows takes `emptyContextItems`. */
+  fill?: boolean
   /** Key of the row showing the `edit` slot in place of its label. */
   editingKey?: string | null
   /** Drop zones a row accepts from another row's drag. None: the tree takes no drops. */
@@ -197,9 +202,10 @@ function onSelect(e: Event, item: T): void {
 
 // One menu for the whole tree, filled from whichever row was right-clicked.
 const target = ref<T | null>(null)
-const menuItems = computed(() =>
-  target.value && props.contextItems ? props.contextItems(target.value) : []
-)
+const menuItems = computed(() => {
+  if (!target.value) return props.emptyContextItems ?? []
+  return props.contextItems ? props.contextItems(target.value) : []
+})
 
 function rowOf(e: Event): { row: HTMLElement; item: T } | null {
   const row = (e.target as HTMLElement).closest<HTMLElement>('[data-slot="link"]')

@@ -1,5 +1,8 @@
 <template>
-  <div :class="showHeader ? 'border-b border-default/60' : ''">
+  <div
+    ref="rootEl"
+    :class="showHeader ? 'border-b border-default/60' : 'flex-1 flex flex-col'"
+  >
     <!-- Root section header — only rendered with ≥2 folders (WS19-11). With one
          folder the tree renders flat, pixel-identical to the pre-workspace UI. -->
     <div
@@ -55,64 +58,119 @@
 
     <!-- An unavailable root (claimed by another window) shows only its header.
          Collapse only hides the tree when there's a header to re-expand it. -->
-    <template v-if="folder.available && !(showHeader && collapsed)">
-      <UContextMenu
-        :items="rootContextItems"
-        :class="showHeader ? '' : 'min-h-full'"
+    <div
+      v-if="folder.available && !(showHeader && collapsed)"
+      :class="showHeader ? 'py-1' : 'pt-2 flex-1 flex flex-col'"
+    >
+      <FileNavTree
+        :items="items"
+        :active-key="activeKey"
+        :expanded="expanded"
+        :context-items="contextItems"
+        :empty-context-items="rootContextItems"
+        :editing-key="editing?.key"
+        :chat-drag="chatDrag"
+        :decorate="decorate"
+        :fill="!showHeader"
+        @update:expanded="(keys: string[]) => (expanded = keys)"
+        @open="onOpen"
       >
-        <div :class="showHeader ? 'py-1' : 'pt-2'">
-          <!-- Root-level inline create input -->
-          <div
-            v-if="inlineCreateType"
-            class="flex items-center gap-1.5 px-2 py-0.5 text-sm pl-4"
-            @contextmenu.stop
-          >
-            <UIcon
-              :name="inlineCreateType === 'file' ? 'i-lucide-file' : 'i-lucide-folder'"
-              class="size-4 shrink-0 text-muted"
-            />
-            <input
-              ref="createInputRef"
-              v-model="inlineCreateName"
-              class="flex-1 min-w-0 bg-transparent outline-none border-b border-primary/50 text-sm"
-              placeholder="Name…"
-              @keydown="handleCreateKeydown"
-              @blur="commitCreate"
-            />
-          </div>
-          <FileTreeNode
-            v-for="node in visibleRootNodes"
-            :key="node.path"
-            :node="node"
-            :depth="0"
+        <template #edit>
+          <UInput
+            v-model="editDraft"
+            size="xs"
+            class="w-full"
+            placeholder="Name…"
+            autofocus
+            @focus="selectStem"
+            @click.stop
+            @keydown.stop
+            @keydown.enter="commitEdit"
+            @keydown.escape="editing = null"
+            @blur="commitEdit"
+          />
+        </template>
+      </FileNavTree>
+    </div>
+
+    <UModal
+      :open="pendingDelete !== null"
+      :title="pendingDelete?.kind === 'dir' ? 'Delete folder' : 'Delete file'"
+      @update:open="(open: boolean) => !open && (pendingDelete = null)"
+    >
+      <template #body>
+        <p class="text-sm text-muted">
+          Are you sure you want to delete <strong>{{ pendingDelete?.label }}</strong
+          >? This action cannot be undone.
+        </p>
+        <div class="mt-4">
+          <UCheckbox
+            v-model="dontAskAgain"
+            label="Don't ask again"
           />
         </div>
-      </UContextMenu>
-    </template>
+      </template>
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <UButton
+            label="Cancel"
+            variant="ghost"
+            color="neutral"
+            @click="pendingDelete = null"
+          />
+          <UButton
+            label="Delete"
+            variant="solid"
+            color="error"
+            @click="confirmDelete"
+          />
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, provide, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, watchEffect, nextTick, onBeforeUnmount } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
-import type { FileNode } from '@renderer/types'
 import type { WorkspaceFolder } from '../../../shared/workspace'
-import { useFileSystem } from '@renderer/composables/useFileSystem'
-import { useVisibleNodes } from '@renderer/composables/useVisibleNodes'
+import type { ContextCard } from '@shared/contextCards'
+import { parseArtifactPath } from '@shared/artifacts'
+import FileNavTree, {
+  type FileNavChatDrag,
+  type FileNavItem
+} from '@renderer/components/files/FileNavTree.vue'
+import { useDirListings, toPosixDir, type DirEntry } from '@renderer/composables/useDirListings'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
+import { useProsePins } from '@renderer/composables/useProsePins'
+import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { explorerRevealTarget, isLiveReveal } from '@renderer/composables/useExplorerReveal'
-import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
+import { fileIcon, directoryIcon } from '@renderer/utils/fileIcon'
+import { notifyError } from '@renderer/utils/notifyError'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useGitStore } from '@renderer/stores/git'
-import FileTreeNode from './FileTreeNode.vue'
+import { useCodeStore } from '@renderer/stores/code'
+import { useProseStore } from '@renderer/stores/prose'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
+import type { GitFileStatusValue } from '@renderer/types'
 
 const props = defineProps<{ folder: WorkspaceFolder; showHeader: boolean }>()
 
-const { readDirectory } = useFileSystem()
 const { openFile } = useFileOpen()
+const { openArtifact } = useArtifactPanel()
+const { pinPath } = useProsePins()
 const workspaceStore = useWorkspaceStore()
 const gitStore = useGitStore()
+const codeStore = useCodeStore()
+const proseStore = useProseStore()
+const settingsStore = useSettingsStore()
+const contextCardsStore = useContextCardsStore()
 const toast = useToast()
+
+const rootEl = ref<HTMLElement | null>(null)
+const rootPath = computed(() => toPosixDir(props.folder.path))
 
 // Collapse only exists as a header affordance (multi-root). If a root loses its
 // header — the workspace drops back to a single folder — a stale `collapsed:true`
@@ -125,19 +183,6 @@ watch(
     if (!hasHeader) collapsed.value = false
   }
 )
-
-// Per-root tree state — the whole point of this component (WS19-11). expandedPaths
-// and refreshDir are provided fresh here so one root's expansion or invalidation
-// never touches another's. activeFilePath / onFileClick stay global
-// and are provided once by FileExplorer.
-const rootNodes = ref<FileNode[]>([])
-const visibleRootNodes = useVisibleNodes(rootNodes)
-
-const expandedPaths = ref(new Set<string>())
-provide('expandedPaths', expandedPaths)
-
-const refreshDir = ref<string | null>(null)
-provide('refreshDir', refreshDir)
 
 // The active repo's branch, shown in its root header. Git is pinned to one active
 // repo (the primary-root bet), so only that root shows a branch — the matching
@@ -172,128 +217,417 @@ async function removeFolder(): Promise<void> {
   }
 }
 
-async function loadRoot(): Promise<void> {
-  if (!props.folder.available) {
-    rootNodes.value = []
-    return
-  }
-  rootNodes.value = await readDirectory(props.folder.path)
+// ── Tree ────────────────────────────────────────────────────────────────────
+// Per-root listings and expansion (WS19-11): one root's state never touches another's.
+
+function gitStatusOf(path: string, isFile: boolean): GitFileStatusValue | null {
+  // The git store resolves each path's owning root itself (WS19-12), so a node in
+  // any workspace root — not just the active repo — gets coloured and dimmed.
+  return isFile ? gitStore.getFileStatus(path) : gitStore.getDirStatus(path)
 }
 
-function mergeNodes(existing: FileNode[], incoming: FileNode[]): FileNode[] {
-  const existingMap = new Map(existing.map((n) => [n.path, n]))
-  return incoming.map((node) => existingMap.get(node.path) ?? node)
+const dirs = useDirListings({
+  hide: (e: DirEntry) =>
+    !!settingsStore.get('explorer.hideIgnoredFiles') &&
+    gitStatusOf(e.path, e.type === 'file') === 'ignored'
+})
+
+const expanded = ref<string[]>([])
+
+type Edit =
+  | { kind: 'rename'; key: string; path: string; name: string; isFile: boolean }
+  | { kind: 'new-file' | 'new-folder'; key: string; dirPath: string }
+
+const editing = ref<Edit | null>(null)
+const editDraft = ref('')
+
+function dirOf(p: string): string {
+  const i = p.lastIndexOf('/')
+  return i > 0 ? p.slice(0, i) : p
 }
 
-async function refreshRootDir(): Promise<void> {
+function placeholder(absDir: string, label: string): FileNavItem {
+  return { key: `${absDir}#${label}`, label, kind: 'placeholder', disabled: true, path: absDir }
+}
+
+function draftItem(absDir: string): FileNavItem[] {
+  const edit = editing.value
+  if (!edit || edit.kind === 'rename' || edit.dirPath !== absDir) return []
+  const icon = edit.kind === 'new-file' ? 'i-lucide-file-plus' : 'i-lucide-folder-plus'
+  return [{ key: edit.key, label: '', kind: 'draft', icon }]
+}
+
+function buildChildren(absDir: string): FileNavItem[] {
+  const listing = dirs.listing(absDir)
+  if (!listing) return [placeholder(absDir, 'Loading…')]
+  if (listing.state === 'missing') return [placeholder(absDir, 'Folder not found')]
+  const rows = listing.entries.map((e): FileNavItem => {
+    if (e.type === 'file') {
+      return { key: e.path, label: e.name, kind: 'file', path: e.path, icon: fileIcon(e.name) }
+    }
+    const children = buildChildren(e.path)
+    return {
+      key: e.path,
+      label: e.name,
+      kind: 'dir',
+      path: e.path,
+      icon: directoryIcon(e.name),
+      ...(children.length > 0 ? { children } : {})
+    }
+  })
+  return [...draftItem(absDir), ...rows]
+}
+
+const items = computed(() => (props.folder.available ? buildChildren(rootPath.value) : []))
+
+// Fetch the root listing and every expanded folder's.
+watchEffect(() => {
   if (!props.folder.available) return
-  rootNodes.value = mergeNodes(rootNodes.value, await readDirectory(props.folder.path))
+  dirs.ensure(rootPath.value)
+  for (const key of expanded.value) dirs.ensure(key)
+})
+
+/** Expand the folders between the root and `dir` (inclusive). */
+function expandTo(dir: string): void {
+  const next = new Set(expanded.value)
+  const before = next.size
+  for (let d = dir; d.length > rootPath.value.length; d = dirOf(d)) next.add(d)
+  if (next.size !== before) expanded.value = [...next]
 }
 
+/** Keep expanded folders expanded through a rename. */
+function rebaseExpanded(from: string, to: string): void {
+  expanded.value = expanded.value.map((k) =>
+    k === from || k.startsWith(`${from}/`) ? to + k.slice(from.length) : k
+  )
+}
+
+// Active file path is global — one file is active across the whole workspace.
+const activeKey = computed(() => {
+  const path = codeStore.activeTab?.filepath ?? proseStore.activeTab?.filepath ?? null
+  return path ? toPosixDir(path) : null
+})
+
+const revealedKey = ref<string | null>(null)
+let revealTimer: ReturnType<typeof setTimeout> | null = null
+
+const GIT_COLORS: Partial<Record<GitFileStatusValue, string>> = {
+  new: 'text-info',
+  staged: 'text-info',
+  modified: 'text-warning',
+  staged_modified: 'text-success',
+  untracked: 'text-success'
+}
+
+function decorate(item: FileNavItem): string | undefined {
+  if (!item.path || (item.kind !== 'file' && item.kind !== 'dir')) return undefined
+  const status = gitStatusOf(item.path, item.kind === 'file')
+  const classes = [status ? GIT_COLORS[status] : undefined]
+  // Ignored entries read as inert rather than merely faint: the whole row
+  // dims, so the icon fades with the name.
+  if (status === 'ignored') classes.push('opacity-40 italic')
+  if (item.key === revealedKey.value) classes.push('ring-1 ring-inset ring-primary')
+  return classes.filter(Boolean).join(' ') || undefined
+}
+
+// Reveal in Explorer (WS27-6): open the root and each folder on the way to the
+// target, then scroll its row into view and outline it briefly.
 watch(
-  () => [props.folder.path, props.folder.available] as const,
-  () => {
-    loadRoot()
+  explorerRevealTarget,
+  async (target) => {
+    if (!isLiveReveal(target)) return
+    if (!target.path.startsWith(`${rootPath.value}/`)) return
+    collapsed.value = false
+    expandTo(dirOf(target.path))
+    // The row shows once its folder's listing lands.
+    for (let i = 0; i < 20; i++) {
+      await nextTick()
+      const row = rootEl.value?.querySelector<HTMLElement>(
+        `[data-file-key="${CSS.escape(target.path)}"]`
+      )
+      if (row) {
+        row.scrollIntoView({ block: 'nearest' })
+        revealedKey.value = target.path
+        if (revealTimer) clearTimeout(revealTimer)
+        revealTimer = setTimeout(() => (revealedKey.value = null), 1500)
+        return
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
   },
   { immediate: true }
 )
 
-// Reveal in Explorer (WS27-6): a collapsed root opens so its nodes can expand.
-watch(explorerRevealTarget, (target) => {
-  if (!isLiveReveal(target)) return
-  const root = props.folder.path.replace(/\\/g, '/')
-  if (target.path.startsWith(`${root}/`)) collapsed.value = false
-})
+// ── Open ────────────────────────────────────────────────────────────────────
+// Single click previews; a second click within 200 ms opens the file pinned.
 
-let cleanupFsWatcher: (() => void) | null = null
+let clickTimer: ReturnType<typeof setTimeout> | null = null
+let clickKey: string | null = null
 
-onMounted(() => {
-  cleanupFsWatcher = window.api.onFsChanged(({ dir, root }) => {
-    // The main watcher tags each change with its owning root (WS19-10). Fall back
-    // to a prefix test for any legacy untagged event.
-    const belongs = root ? root === props.folder.path : isWithinRoot(dir)
-    if (!belongs) return
-    refreshDir.value = dir
-    if (dir === props.folder.path) refreshRootDir()
-  })
-})
+function onOpen(item: FileNavItem): void {
+  if (item.kind !== 'file' || !item.path) return
+  const path = item.path
+  if (clickTimer !== null && clickKey === item.key) {
+    clearTimeout(clickTimer)
+    clickTimer = null
+    void openFile(path, { preview: false })
+    return
+  }
+  if (clickTimer !== null) clearTimeout(clickTimer)
+  clickKey = item.key
+  clickTimer = setTimeout(() => {
+    clickTimer = null
+    void openFile(path, { preview: true })
+  }, 200)
+}
 
 onBeforeUnmount(() => {
-  cleanupFsWatcher?.()
+  if (clickTimer !== null) clearTimeout(clickTimer)
+  if (revealTimer !== null) clearTimeout(revealTimer)
 })
 
-function isWithinRoot(p: string): boolean {
-  const root = props.folder.path
-  return p === root || p.startsWith(root + '/') || p.startsWith(root + '\\')
-}
+// ── Drag to chat ────────────────────────────────────────────────────────────
 
-// -------------------------------------------------------------------------
-// Root-level context menu + inline create (scoped to this folder)
-// -------------------------------------------------------------------------
-
-const inlineCreateType = ref<'file' | 'folder' | null>(null)
-const inlineCreateName = ref('')
-const createInputRef = ref<HTMLInputElement | null>(null)
-let createCancelled = false
-
-function startCreate(type: 'file' | 'folder'): void {
-  inlineCreateType.value = type
-  inlineCreateName.value = ''
-  createCancelled = false
-  setTimeout(() => createInputRef.value?.focus(), 50)
-}
-
-function handleCreateKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Enter') {
-    e.preventDefault()
-    createInputRef.value?.blur()
-  } else if (e.key === 'Escape') {
-    e.stopPropagation()
-    createCancelled = true
-    inlineCreateType.value = null
-    inlineCreateName.value = ''
+function contextCard(item: FileNavItem): ContextCard | null {
+  if (!item.path) return null
+  return {
+    id: crypto.randomUUID(),
+    type: 'file',
+    title: item.label,
+    summary: item.path,
+    content: item.path,
+    source: {
+      panelId: 'file-explorer',
+      metadata: { filePath: item.path, type: item.kind === 'dir' ? 'directory' : 'file' }
+    },
+    pinned: true,
+    createdAt: Date.now()
   }
 }
 
-async function commitCreate(): Promise<void> {
-  if (createCancelled) return
-  const name = inlineCreateName.value.trim()
-  const type = inlineCreateType.value
-  inlineCreateType.value = null
-  inlineCreateName.value = ''
-  if (!name || !type) return
+const chatDrag: FileNavChatDrag = { card: contextCard }
 
-  try {
-    if (type === 'file') {
-      const newPath = await window.api.fsCreateFile(props.folder.path, name)
-      await loadRoot()
-      await openFile(newPath)
-    } else {
-      await window.api.fsCreateDir(props.folder.path, name)
-      await loadRoot()
+// ── Create, rename ──────────────────────────────────────────────────────────
+
+function startCreate(kind: 'new-file' | 'new-folder', dirPath: string = rootPath.value): void {
+  if (dirPath !== rootPath.value) expandTo(dirPath)
+  collapsed.value = false
+  editDraft.value = ''
+  editing.value = { kind, key: `draft:${dirPath}`, dirPath }
+}
+
+function startRename(item: FileNavItem): void {
+  if (!item.path) return
+  editDraft.value = item.label
+  editing.value = {
+    kind: 'rename',
+    key: item.key,
+    path: item.path,
+    name: item.label,
+    isFile: item.kind === 'file'
+  }
+}
+
+/** Select a file's name without its extension, so typing replaces just the name. */
+function selectStem(e: FocusEvent): void {
+  const input = e.target as HTMLInputElement
+  if (editing.value?.kind !== 'rename') return
+  const dot = editing.value.isFile ? input.value.lastIndexOf('.') : -1
+  input.setSelectionRange(0, dot > 0 ? dot : input.value.length)
+}
+
+async function commitEdit(): Promise<void> {
+  const edit = editing.value
+  if (!edit) return
+  editing.value = null
+  const draft = editDraft.value.trim()
+  if (!draft) return
+  // A failure reopens the input with what was typed, so it can be fixed.
+  const retry = (): void => {
+    editDraft.value = draft
+    editing.value = edit
+  }
+
+  if (edit.kind === 'rename') {
+    if (draft === edit.name) return
+    const parent = dirOf(edit.path)
+    const to = `${parent}/${draft}`
+    try {
+      await window.api.fsRename(edit.path, to)
+    } catch (err) {
+      notifyError({ title: `Couldn't rename ${edit.name}`, error: err })
+      return retry()
     }
-  } catch (e) {
-    toast.add({
-      title: `Create ${type} failed`,
-      description: String(e),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
+    rebaseExpanded(edit.path, to)
+    dirs.refresh(parent)
+    return
+  }
+
+  const isFile = edit.kind === 'new-file'
+  try {
+    if (isFile) {
+      const created = await window.api.fsCreateFile(edit.dirPath, draft)
+      dirs.refresh(edit.dirPath)
+      await openFile(created)
+    } else {
+      await window.api.fsCreateDir(edit.dirPath, draft)
+      dirs.refresh(edit.dirPath)
+    }
+  } catch (err) {
+    notifyError({ title: `Couldn't create ${isFile ? 'file' : 'folder'} ${draft}`, error: err })
+    retry()
+  }
+}
+
+// ── Other row actions ───────────────────────────────────────────────────────
+
+async function duplicate(item: FileNavItem): Promise<void> {
+  if (!item.path) return
+  try {
+    await window.api.fsDuplicate(item.path)
+    dirs.refresh(dirOf(item.path))
+  } catch (err) {
+    notifyError({ title: `Couldn't duplicate ${item.label}`, error: err })
+  }
+}
+
+async function openExternal(item: FileNavItem): Promise<void> {
+  if (!item.path) return
+  try {
+    await window.api.editorOpenExternal(item.path)
+  } catch (err) {
+    notifyError({ title: `Couldn't open ${item.label} externally`, error: err })
+  }
+}
+
+function pinToChat(item: FileNavItem): void {
+  const card = contextCard(item)
+  if (card) contextCardsStore.add(card)
+}
+
+// ── Delete ──────────────────────────────────────────────────────────────────
+
+const pendingDelete = ref<FileNavItem | null>(null)
+const dontAskAgain = ref(false)
+
+function requestDelete(item: FileNavItem): void {
+  if (settingsStore.get('general.skipDeleteConfirm')) {
+    void remove(item)
+    return
+  }
+  dontAskAgain.value = false
+  pendingDelete.value = item
+}
+
+async function confirmDelete(): Promise<void> {
+  const item = pendingDelete.value
+  pendingDelete.value = null
+  if (!item) return
+  if (dontAskAgain.value) await settingsStore.set('general.skipDeleteConfirm', true)
+  await remove(item)
+}
+
+async function remove(item: FileNavItem): Promise<void> {
+  if (!item.path) return
+  try {
+    if (item.kind === 'dir') await window.api.fsDeleteDir(item.path)
+    else await window.api.fsDeleteFile(item.path)
+    dirs.refresh(dirOf(item.path))
+  } catch (err) {
+    notifyError({ title: `Couldn't delete ${item.label}`, error: err })
+  }
+}
+
+// ── Context menus ───────────────────────────────────────────────────────────
+
+/**
+ * Artifact affordances (WS14-10). An artifact is a directory of opaque `vN`
+ * files, so clicking one is ambiguous by default: the directory only expands,
+ * and the version files are agent-authored markup nobody wants raw. These two
+ * entries make both intents explicit — render it, or read the source.
+ */
+function artifactItems(item: FileNavItem): ContextMenuItem[] {
+  const target = item.path ? parseArtifactPath(item.path) : null
+  if (!target) return []
+  const entries: ContextMenuItem[] = [
+    {
+      label: target.version === null ? 'Open Artifact' : `Open Artifact (v${target.version})`,
+      icon: 'i-lucide-shapes',
+      onSelect: () => void openArtifact(target)
+    }
+  ]
+  if (item.kind === 'file') {
+    entries.push({
+      label: 'Open Source in Editor',
+      icon: 'i-lucide-file-code',
+      onSelect: () => void openFile(item.path!, { preview: false, raw: true })
     })
   }
+  return entries
 }
 
-const rootContextItems = computed<ContextMenuItem[][]>(() => [
+function contextItems(item: FileNavItem): ContextMenuItem[][] {
+  if (item.kind !== 'file' && item.kind !== 'dir') return []
+  const artifact = artifactItems(item)
+  const head = artifact.length > 0 ? [artifact] : []
+  const deleteItem: ContextMenuItem = {
+    label: item.kind === 'dir' ? 'Delete Folder' : 'Delete File',
+    icon: 'i-lucide-trash-2',
+    color: 'error',
+    onSelect: () => requestDelete(item)
+  }
+
+  if (item.kind === 'file') {
+    return [
+      ...head,
+      [{ label: 'Pin to Chat', icon: 'i-lucide-pin', onSelect: () => pinToChat(item) }],
+      [
+        {
+          label: 'Open in External Editor',
+          icon: 'i-lucide-external-link',
+          onSelect: () => void openExternal(item)
+        }
+      ],
+      [
+        { label: 'Rename', icon: 'i-lucide-pencil', onSelect: () => startRename(item) },
+        { label: 'Duplicate', icon: 'i-lucide-copy', onSelect: () => void duplicate(item) }
+      ],
+      [deleteItem]
+    ]
+  }
+
+  return [
+    ...head,
+    [
+      { label: 'Pin to Chat', icon: 'i-lucide-pin', onSelect: () => pinToChat(item) },
+      { label: 'Pin to Prose', icon: 'i-lucide-feather', onSelect: () => void pinPath(item.path!) }
+    ],
+    [
+      {
+        label: 'New File',
+        icon: 'i-lucide-file-plus',
+        onSelect: () => startCreate('new-file', item.path)
+      },
+      {
+        label: 'New Folder',
+        icon: 'i-lucide-folder-plus',
+        onSelect: () => startCreate('new-folder', item.path)
+      }
+    ],
+    [{ label: 'Rename', icon: 'i-lucide-pencil', onSelect: () => startRename(item) }],
+    [deleteItem]
+  ]
+}
+
+// Right-click on the empty space below the rows: create at the root.
+const rootContextItems: ContextMenuItem[][] = [
   [
-    {
-      label: 'New File',
-      icon: 'i-lucide-file-plus',
-      onSelect: () => startCreate('file')
-    },
+    { label: 'New File', icon: 'i-lucide-file-plus', onSelect: () => startCreate('new-file') },
     {
       label: 'New Folder',
       icon: 'i-lucide-folder-plus',
-      onSelect: () => startCreate('folder')
+      onSelect: () => startCreate('new-folder')
     }
   ]
-])
+]
 </script>

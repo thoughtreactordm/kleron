@@ -2,7 +2,7 @@
 // File / directory icons
 // ---------------------------------------------------------------------------
 // Monotone devicon-plain glyphs with lucide fallbacks. Lifted out of
-// FileTreeNode so surfaces that list files outside the tree — the editor's
+// the Explorer tree so surfaces that list files outside the tree — the editor's
 // empty state — label them the same way the explorer does.
 // ---------------------------------------------------------------------------
 
