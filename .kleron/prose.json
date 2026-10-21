@@ -1,6 +1,32 @@
 {
   "version": 1,
-  "pins": [],
+  "pins": [
+    {
+      "id": "01M5FVG55WGDBQKZV17PYXMH3F",
+      "rootId": ".",
+      "relPath": "docs"
+    }
+  ],
   "favorites": [],
-  "order": {}
+  "order": {
+    ".:docs": [
+      "_archive",
+      "0.9",
+      "adapter",
+      "antigravity-cascade-hardening.md",
+      "bg-tasks",
+      "DIAGNOSTICS.md",
+      "insights",
+      "logs",
+      "m3",
+      "media",
+      "pkm",
+      "plans",
+      "pulls",
+      "specs",
+      "widget-ideas",
+      "widgets",
+      "noctalia-theme-sync.md"
+    ]
+  }
 }

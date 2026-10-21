@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XM42HE2T9S4VR0NWZS8DC4
 title: Rebuild the Explorer on the shared tree (parity)
-status: backlog
+status: in-review
 priority: high
 labels:
   - explorer
@@ -11,9 +11,9 @@ workstreamId: WS29-5
 dependsOn:
   - 01M4XM3999AK8MDMZACRMW4FED
   - 01M4XM3NMKXDV86NZY5TKP3DJ9
-order: 153
+order: 5
 created: '2026-10-14T16:32:26.156Z'
-updated: '2026-10-14T16:33:26.567Z'
+updated: '2026-10-21T19:38:29.220Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D2).
 

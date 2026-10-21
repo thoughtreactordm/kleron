@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XM59K99WMV32Q72NEGZS05
 title: Replace in files (backlog)
-status: backlog
+status: todo
 priority: low
 labels:
   - explorer
@@ -11,9 +11,9 @@ workstream: WS29
 workstreamId: WS29-13
 dependsOn:
   - 01M4XM57ECBNWVMZKE4WYK6JWF
-order: 161
+order: 20
 created: '2026-10-14T16:33:06.151Z'
-updated: '2026-10-14T16:33:23.044Z'
+updated: '2026-10-21T17:22:08.758Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D7, backlogged).
 

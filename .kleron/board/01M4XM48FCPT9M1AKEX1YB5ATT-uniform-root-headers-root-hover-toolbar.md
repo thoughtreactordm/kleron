@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XM48FCPT9M1AKEX1YB5ATT
 title: Uniform root headers + root hover toolbar
-status: backlog
+status: in-review
 priority: medium
 labels:
   - explorer
@@ -10,9 +10,9 @@ workstream: WS29
 workstreamId: WS29-6
 dependsOn:
   - 01M4XM42HE2T9S4VR0NWZS8DC4
-order: 154
+order: 7
 created: '2026-10-14T16:32:32.234Z'
-updated: '2026-10-14T16:32:32.234Z'
+updated: '2026-10-21T19:54:07.952Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D4).
 

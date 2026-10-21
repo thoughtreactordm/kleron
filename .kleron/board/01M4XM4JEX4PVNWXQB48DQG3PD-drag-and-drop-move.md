@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XM4JEX4PVNWXQB48DQG3PD
 title: Drag and drop move
-status: backlog
+status: in-review
 priority: medium
 labels:
   - explorer
@@ -11,9 +11,9 @@ workstreamId: WS29-8
 dependsOn:
   - 01M4XM3FTM1QCM9QD880F90S2Z
   - 01M4XM4D4PZJM8TASQZQ943SD9
-order: 156
+order: 9
 created: '2026-10-14T16:32:42.459Z'
-updated: '2026-10-14T16:32:42.459Z'
+updated: '2026-10-21T20:00:28.692Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D8, D12).
 

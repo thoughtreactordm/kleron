@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XM4QAXHHJTJBY5QBHY1T76
 title: Staged delete + undo toasts
-status: backlog
+status: in-review
 priority: medium
 labels:
   - explorer
@@ -11,9 +11,9 @@ workstreamId: WS29-9
 dependsOn:
   - 01M4XM3FTM1QCM9QD880F90S2Z
   - 01M4XM4D4PZJM8TASQZQ943SD9
-order: 157
+order: 8
 created: '2026-10-14T16:32:47.451Z'
-updated: '2026-10-14T16:32:47.451Z'
+updated: '2026-10-21T19:56:56.844Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D9, D12).
 
