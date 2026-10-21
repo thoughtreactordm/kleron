@@ -35,6 +35,11 @@ export interface TurnEmitter {
   text(delta: string): void
   /** Usage totals from a provider call's terminal chunk. */
   usage(u: TurnUsage): void
+  /**
+   * Any chunk arrived, including ones `text` never sees (reasoning, streamed
+   * tool-call arguments). Delegates use it to tell a working run from a hung one.
+   */
+  activity?(): void
 }
 
 export interface RunLoopArgs {
@@ -140,6 +145,7 @@ async function streamOnce(
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
+    emit.activity?.()
     const delta = provider.parseStreamChunk(decoder.decode(value, { stream: true }), state)
     if (delta.thinkingDelta) thinkingChars += delta.thinkingDelta.length
     if (delta.textDelta) {

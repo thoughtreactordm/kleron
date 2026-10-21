@@ -18,11 +18,13 @@ vi.mock('../../../adapters/antigravity/serverConfig', () => ({
 
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../commandPolicy'
 import {
+  DELEGATE_DEFAULTS,
   capToolInput,
   delegateSystemPrompt,
   formatPreload,
   preloadBudgetBytes,
   requireAnswer,
+  resolveIdleTimeoutMs,
   resolveTimeoutMs,
   runKraDelegate
 } from '../runners'
@@ -329,15 +331,134 @@ describe('requireAnswer', () => {
 
 describe('resolveTimeoutMs', () => {
   it('defaults when unset or non-positive', () => {
-    expect(resolveTimeoutMs()).toBe(120_000)
-    expect(resolveTimeoutMs(0)).toBe(120_000)
-    expect(resolveTimeoutMs(-5)).toBe(120_000)
-    expect(resolveTimeoutMs(Number.NaN)).toBe(120_000)
+    expect(resolveTimeoutMs()).toBe(DELEGATE_DEFAULTS.timeoutMs)
+    expect(resolveTimeoutMs(0)).toBe(DELEGATE_DEFAULTS.timeoutMs)
+    expect(resolveTimeoutMs(-5)).toBe(DELEGATE_DEFAULTS.timeoutMs)
+    expect(resolveTimeoutMs(Number.NaN)).toBe(DELEGATE_DEFAULTS.timeoutMs)
   })
 
   it('passes through a valid value and clamps to the cap', () => {
     expect(resolveTimeoutMs(30_000)).toBe(30_000)
-    expect(resolveTimeoutMs(999_999_999)).toBe(600_000)
+    expect(resolveTimeoutMs(999_999_999)).toBe(DELEGATE_DEFAULTS.maxTimeoutMs)
+  })
+})
+
+describe('resolveIdleTimeoutMs', () => {
+  it('defaults when unset or invalid, and keeps 0 as off', () => {
+    expect(resolveIdleTimeoutMs()).toBe(DELEGATE_DEFAULTS.idleTimeoutMs)
+    expect(resolveIdleTimeoutMs(-1)).toBe(DELEGATE_DEFAULTS.idleTimeoutMs)
+    expect(resolveIdleTimeoutMs(Number.NaN)).toBe(DELEGATE_DEFAULTS.idleTimeoutMs)
+    expect(resolveIdleTimeoutMs(0)).toBe(0)
+    expect(resolveIdleTimeoutMs(999_999_999)).toBe(DELEGATE_DEFAULTS.maxTimeoutMs)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Idle timeout: a quiet run is stopped, a busy one is not.
+// ---------------------------------------------------------------------------
+
+/** A fetch whose stream sends `chunks` one per `gapMs`, then closes. */
+function stubSlowStream(chunks: string[], gapMs: number): void {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: string, init: { signal: AbortSignal }) => {
+      let i = 0
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          return new Promise<void>((resolve, reject) => {
+            init.signal.addEventListener('abort', () => {
+              clearTimeout(timer)
+              reject(new DOMException('aborted', 'AbortError'))
+            })
+            timer = setTimeout(() => {
+              if (i < chunks.length) controller.enqueue(new TextEncoder().encode(chunks[i++]))
+              else controller.close()
+              resolve()
+            }, gapMs)
+          })
+        }
+      })
+      return new Response(stream, { status: 200 })
+    })
+  )
+}
+
+describe('runKraDelegate idle timeout', () => {
+  it('stops a run that goes quiet, naming the idle budget', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: { signal: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            init.signal.addEventListener('abort', () =>
+              reject(new DOMException('aborted', 'AbortError'))
+            )
+          })
+      )
+    )
+    const result = await runKraDelegate({
+      provider,
+      model: 'm',
+      prompt: 'hang',
+      tools: [],
+      runTool: async () => ({ content: '', isError: false }),
+      idleTimeoutMs: 20
+    })
+    expect(result.success).toBe(false)
+    expect(result.error).toBe('Delegate timed out: no activity for 0s.')
+  })
+
+  it('keeps a run alive while chunks keep arriving, even past the idle budget', async () => {
+    // Every chunk lands well inside the 60 ms idle window; the whole run takes ~200 ms.
+    const delta = (s: string): string => `data: {"choices":[{"delta":{"content":"${s}"}}]}\n`
+    stubSlowStream([...['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(delta), 'data: [DONE]\n'], 20)
+    const result = await runKraDelegate({
+      provider,
+      model: 'm',
+      prompt: 'slow',
+      tools: [],
+      runTool: async () => ({ content: '', isError: false }),
+      idleTimeoutMs: 60
+    })
+    expect(result.success).toBe(true)
+    expect(result.text).toBe('abcdefgh')
+  })
+
+  it('pauses the idle timer while a tool runs', async () => {
+    stubFetchSequence([
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"grep","arguments":"{}"}}]}}]}\n' +
+        'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n',
+      'data: {"choices":[{"delta":{"content":"done"}}]}\ndata: [DONE]\n'
+    ])
+    const result = await runKraDelegate({
+      provider,
+      model: 'm',
+      prompt: 'p',
+      tools: [],
+      runTool: () =>
+        new Promise((resolve) => setTimeout(() => resolve({ content: 'ok', isError: false }), 80)),
+      idleTimeoutMs: 30
+    })
+    expect(result.success).toBe(true)
+    expect(result.text).toBe('done')
+  })
+
+  it('names the files a failed run already wrote', async () => {
+    const writeTurn =
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"w","type":"function","function":{"name":"write_file","arguments":"{\\"path\\":\\"src/a.ts\\",\\"content\\":\\"x\\"}"}}]}}]}\n' +
+      'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n'
+    stubFetchSequence([writeTurn, writeTurn])
+    const result = await runKraDelegate({
+      provider,
+      model: 'm',
+      prompt: 'write',
+      tools: [],
+      runTool: async () => ({ content: 'ok', isError: false }),
+      maxIterations: 2
+    })
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('Files were written before it stopped (src/a.ts)')
   })
 })
 
