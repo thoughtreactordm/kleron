@@ -4,6 +4,7 @@ import type { PreviewApi } from './preview'
 import type { TerminalShellInfo } from '../shared/terminalShell'
 import type { AgentImageBlock } from '../shared/agentImages'
 import type { GitStatusResult } from '../shared/gitHealth'
+import type { FileTransferOptions, FileTransferResult, StagedDelete } from '../shared/fileOps'
 import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '../shared/worktree'
 import type { EditCommand, EditContextMenuParams } from '../shared/contextMenu'
 import type {
@@ -70,6 +71,20 @@ declare global {
       fsCreateDir: (dirPath: string, name: string) => Promise<string>
       fsRename: (oldPath: string, newPath: string) => Promise<void>
       fsDuplicate: (filepath: string) => Promise<string>
+      // Move / copy / staged delete (WS29-2)
+      fsMove: (
+        sources: string[],
+        targetDir: string,
+        options?: FileTransferOptions
+      ) => Promise<FileTransferResult>
+      fsCopy: (
+        sources: string[],
+        targetDir: string,
+        options?: FileTransferOptions
+      ) => Promise<FileTransferResult>
+      fsStageDelete: (paths: string[]) => Promise<StagedDelete>
+      fsRestoreStaged: (stageId: string) => Promise<string[]>
+      fsFlushStaged: (stageId: string) => Promise<void>
       // Terminal IPC (WS-1)
       terminalSpawn: (opts: {
         id: string

@@ -8,6 +8,7 @@ import type { AgentImageBlock } from '@shared/agentImages'
 import type { PermissionDecision } from '@shared/permissions'
 import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '@shared/worktree'
 import type { GitStatusResult } from '@shared/gitHealth'
+import type { FileTransferOptions, FileTransferResult, StagedDelete } from '@shared/fileOps'
 import type { EditCommand, EditContextMenuParams } from '@shared/contextMenu'
 import type {
   TtsProviderId as SpeechTtsProvider,
@@ -117,6 +118,16 @@ const api = {
     ipcRenderer.invoke('fs:rename', { oldPath, newPath }) as Promise<void>,
   fsDuplicate: (filepath: string) =>
     ipcRenderer.invoke('fs:duplicate', { filepath }) as Promise<string>,
+  fsMove: (sources: string[], targetDir: string, options?: FileTransferOptions) =>
+    ipcRenderer.invoke('fs:move', { sources, targetDir, options }) as Promise<FileTransferResult>,
+  fsCopy: (sources: string[], targetDir: string, options?: FileTransferOptions) =>
+    ipcRenderer.invoke('fs:copy', { sources, targetDir, options }) as Promise<FileTransferResult>,
+  fsStageDelete: (paths: string[]) =>
+    ipcRenderer.invoke('fs:stageDelete', paths) as Promise<StagedDelete>,
+  fsRestoreStaged: (stageId: string) =>
+    ipcRenderer.invoke('fs:restoreStaged', stageId) as Promise<string[]>,
+  fsFlushStaged: (stageId: string) =>
+    ipcRenderer.invoke('fs:flushStaged', stageId) as Promise<void>,
 
   // Terminal IPC (WS-1)
   terminalSpawn: (opts: {

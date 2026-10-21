@@ -61,7 +61,7 @@ function sleepSync(ms: number): void {
 }
 
 /** Is `pid` a live process? EPERM means it exists but we can't signal it. */
-function isAlive(pid: number): boolean {
+export function isAlive(pid: number): boolean {
   if (pid === process.pid) return true
   try {
     process.kill(pid, 0)

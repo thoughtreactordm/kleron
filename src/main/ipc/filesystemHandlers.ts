@@ -1,6 +1,7 @@
 // =============================================================================
 // Filesystem IPC — fs:* handlers (directory listing, read/write, create,
-// rename, duplicate, delete, watch teardown) plus screenshot:saveTempFile.
+// rename, duplicate, delete, move/copy/staged delete, watch teardown) plus
+// screenshot:saveTempFile.
 // =============================================================================
 // Extracted verbatim from src/main/index.ts. Project-root containment via
 // assertWithinWorkspace is preserved; the handlers that intentionally bypass it
@@ -15,6 +16,8 @@ import os from 'os'
 import path from 'path'
 import { assertWithinWorkspace } from '../services/projectState'
 import type { FileWatcherService } from '../services/FileWatcherService'
+import { freeSiblingName, type FileOpsService } from '../services/fileOps'
+import type { FileTransferOptions } from '../../shared/fileOps'
 
 /**
  * Every file in `rootDir` the user would consider part of the project, as paths
@@ -84,7 +87,10 @@ async function listProjectFiles(rootDir: string): Promise<string[]> {
   return results
 }
 
-export function registerFilesystemHandlers(fileWatcherService: FileWatcherService): void {
+export function registerFilesystemHandlers(
+  fileWatcherService: FileWatcherService,
+  fileOps: FileOpsService
+): void {
   ipcMain.handle('fs:readDirectory', async (_event, dirPath: string) => {
     const entries = fs.readdirSync(dirPath, { withFileTypes: true })
     return entries
@@ -230,18 +236,43 @@ export function registerFilesystemHandlers(fileWatcherService: FileWatcherServic
 
   ipcMain.handle('fs:duplicate', (_event, { filepath }: { filepath: string }) => {
     const resolved = assertWithinWorkspace(filepath)
-    const ext = path.extname(resolved)
-    const base = path.basename(resolved, ext)
     const dir = path.dirname(resolved)
-    let suffix = 1
-    let newPath: string
-    do {
-      newPath = path.join(dir, `${base}_${String(suffix).padStart(3, '0')}${ext}`)
-      suffix++
-    } while (fs.existsSync(newPath))
+    const newPath = path.join(dir, freeSiblingName(dir, path.basename(resolved)))
     fs.copyFileSync(resolved, newPath)
     return newPath
   })
+
+  // -----------------------------------------------------------------------
+  // Move, copy and staged delete (WS29-2) — confinement lives in FileOpsService
+  // -----------------------------------------------------------------------
+
+  ipcMain.handle(
+    'fs:move',
+    (
+      _event,
+      {
+        sources,
+        targetDir,
+        options
+      }: { sources: string[]; targetDir: string; options?: FileTransferOptions }
+    ) => fileOps.move(sources, targetDir, options)
+  )
+
+  ipcMain.handle(
+    'fs:copy',
+    (
+      _event,
+      {
+        sources,
+        targetDir,
+        options
+      }: { sources: string[]; targetDir: string; options?: FileTransferOptions }
+    ) => fileOps.copy(sources, targetDir, options)
+  )
+
+  ipcMain.handle('fs:stageDelete', (_event, paths: string[]) => fileOps.stageDelete(paths))
+  ipcMain.handle('fs:restoreStaged', (_event, stageId: string) => fileOps.restoreStaged(stageId))
+  ipcMain.handle('fs:flushStaged', (_event, stageId: string) => fileOps.flushStaged(stageId))
 
   // -----------------------------------------------------------------------
   // File watcher IPC (fs:watch / fs:changed)

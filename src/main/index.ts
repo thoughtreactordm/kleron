@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, shell } from 'electron'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -53,6 +53,7 @@ import { workstreamWatcher } from './services/WorkstreamWatcher'
 import { workstreamService } from './services/WorkstreamService'
 import { wikiWatcher } from './services/WikiWatcher'
 import { proseConfigService } from './services/ProseConfigService'
+import { FileOpsService } from './services/fileOps'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
@@ -131,6 +132,11 @@ registerArtifactScheme()
 registerWidgetScheme()
 
 const fileWatcherService = new FileWatcherService()
+const fileOps = new FileOpsService({
+  roots: getWorkspaceRoots,
+  trashDir: path.join(app.getPath('userData'), 'explorer-trash'),
+  trashItem: (abs) => shell.trashItem(abs)
+})
 
 // PTY registry now lives in src/main/services/ptyRegistry.ts so other
 // main-process services (e.g. PreviewSessionManager) can register their own
@@ -235,7 +241,9 @@ app.whenReady().then(() => {
 
   registerProjectHandlers(fileWatcherService)
   registerTerminalHandlers()
-  registerFilesystemHandlers(fileWatcherService)
+  registerFilesystemHandlers(fileWatcherService, fileOps)
+  // Staged deletes left by a quit that didn't finish flushing, or a crash.
+  void fileOps.flushAll('orphaned')
   registerFormatterHandlers()
   registerLspHandlers(() => getMainWindow())
   registerPopoutHandlers()
@@ -353,6 +361,9 @@ app.on('before-quit', () => {
   workstreamWatcher.stop()
   wikiWatcher.stop()
   proseConfigService.stop()
+  // Best-effort: trashItem is async and quit won't wait. Whatever is left is
+  // swept into the OS trash at next launch.
+  void fileOps.flushAll('own')
   stopNoctaliaThemeSync()
   settingsService.stopWatching()
   languageServerManager.shutdownAll()
