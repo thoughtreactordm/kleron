@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SEARCH_PREVIEW_MAX_CHARS, type SearchStartOptions } from '../../../../shared/search'
-import {
-  buildRipgrepArgs,
-  RipgrepJsonParser,
-  type ParsedRipgrepMatch
-} from '../ripgrepArgs'
+import { buildRipgrepArgs, RipgrepJsonParser, type ParsedRipgrepMatch } from '../ripgrepArgs'
 
 function options(overrides: Partial<SearchStartOptions> = {}): SearchStartOptions {
   return {

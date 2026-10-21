@@ -120,9 +120,7 @@ describe('SearchService', () => {
   })
 
   function sent<T>(channel: string): T[] {
-    return send.mock.calls
-      .filter((call) => call[0] === channel)
-      .map((call) => call[1] as T)
+    return send.mock.calls.filter((call) => call[0] === channel).map((call) => call[1] as T)
   }
 
   function results(): SearchResultsEvent[] {
