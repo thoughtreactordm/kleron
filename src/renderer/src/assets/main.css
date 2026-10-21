@@ -105,7 +105,8 @@ html:not(.dark) {
     --tool-card-bg: color-mix(in oklab, var(--ui-bg-elevated) 35%, var(--ui-bg));
     --tool-card-border: color-mix(in oklab, var(--ui-border) 90%, var(--tool-hue));
     border: 1px solid var(--tool-card-border);
-    border-radius: var(--ui-radius);
+    /* `rounded-lg`, matching the plan, permission and artifact cards beside it. */
+    border-radius: var(--radius-lg);
     background: var(--tool-card-bg);
     overflow: hidden;
   }
