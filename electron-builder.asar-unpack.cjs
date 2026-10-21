@@ -41,6 +41,8 @@ module.exports = {
     'resources/**',
     '**/node_modules/node-pty/**',
     '**/node_modules/better-sqlite3/**',
+    // rg is spawned as a child process and cannot run from inside app.asar; each platform installs only its own optional binary package.
+    '**/node_modules/@vscode/ripgrep-*/**',
     // The language servers run as child processes, which cannot read an asar —
     // only Electron's own patched `fs` can, and a spawned process does not have
     // it. `serverPaths.ts` looks for the unpacked copy these produce.

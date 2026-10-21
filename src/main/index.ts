@@ -57,6 +57,7 @@ import { FileOpsService } from './services/fileOps'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
+import { registerSearchHandlers } from './ipc/searchHandlers'
 import { registerTerminalHandlers } from './ipc/terminalHandlers'
 import { registerFormatterHandlers } from './formatter/formatterHandlers'
 import { registerLspHandlers, syncUserServerProjectRoot } from './ipc/lspHandlers'
@@ -69,6 +70,7 @@ import { linuxPasswordStoreOverride } from './services/linuxPasswordStore'
 import { closeAllChatDatabases } from './services/ChatDatabase'
 import { closeRouteLogDatabase, pruneRouteLog } from './services/delegate/routeLogDb'
 import { FileWatcherService } from './services/FileWatcherService'
+import { searchService } from './services/search/SearchService'
 import { ptyRegistry } from './services/ptyRegistry'
 import {
   getCurrentProjectPath,
@@ -242,6 +244,7 @@ app.whenReady().then(() => {
   registerProjectHandlers(fileWatcherService)
   registerTerminalHandlers()
   registerFilesystemHandlers(fileWatcherService, fileOps)
+  registerSearchHandlers()
   // Staged deletes left by a quit that didn't finish flushing, or a crash.
   void fileOps.flushAll('orphaned')
   registerFormatterHandlers()
@@ -357,6 +360,7 @@ app.on('before-quit', () => {
   closeAllChatDatabases()
   closeRouteLogDatabase()
   fileWatcherService.stop()
+  searchService.disposeAll()
   kanbanWatcher.stop()
   workstreamWatcher.stop()
   wikiWatcher.stop()

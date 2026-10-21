@@ -5,6 +5,7 @@ import type { TerminalShellInfo } from '../shared/terminalShell'
 import type { AgentImageBlock } from '../shared/agentImages'
 import type { GitStatusResult } from '../shared/gitHealth'
 import type { FileTransferOptions, FileTransferResult, StagedDelete } from '../shared/fileOps'
+import type { SearchDoneEvent, SearchResultsEvent, SearchStartOptions } from '../shared/search'
 import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '../shared/worktree'
 import type { EditCommand, EditContextMenuParams } from '../shared/contextMenu'
 import type {
@@ -106,6 +107,11 @@ declare global {
       onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void) => () => void
       onRemoteControlUrl: (callback: (payload: { id: string; url: string }) => void) => () => void
       onFsChanged: (callback: (payload: { dir: string; root?: string }) => void) => () => void
+      // Workspace search (WS29-4)
+      searchStart: (opts: SearchStartOptions) => Promise<string>
+      searchCancel: (searchId: string) => Promise<void>
+      onSearchResults: (callback: (event: SearchResultsEvent) => void) => () => void
+      onSearchDone: (callback: (event: SearchDoneEvent) => void) => () => void
       onGitChanged: (
         callback: (payload: { refs: boolean; status: boolean; root?: string }) => void
       ) => () => void

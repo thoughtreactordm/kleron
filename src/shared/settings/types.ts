@@ -271,6 +271,8 @@ export interface SettingsSchema {
   // Explorer
   /** Hide git-ignored files and folders from the File Explorer tree outright, rather than dimming them */
   'explorer.hideIgnoredFiles': boolean
+  /** Most matches a workspace search returns before it stops */
+  'explorer.search.maxResults': number
 
   /** User shortcut overrides keyed by ShortcutAction ID (see src/shared/shortcuts.ts) */
   shortcuts: Record<string, string>

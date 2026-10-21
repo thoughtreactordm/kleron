@@ -48,6 +48,7 @@
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@shikijs/markdown-it": "^4.0.2",
     "@types/qrcode": "^1.5.6",
+    "@vscode/ripgrep": "^1.18.0",
     "@vue/compiler-sfc": "^3.5.30",
     "@vue/language-server": "^3.3.8",
     "@vue/typescript-plugin": "^3.3.8",

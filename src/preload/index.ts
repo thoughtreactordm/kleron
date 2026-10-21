@@ -17,6 +17,7 @@ import type {
   TranscribeOptions,
   WhisperInstallProgress
 } from '@shared/speech/types'
+import type { SearchDoneEvent, SearchResultsEvent, SearchStartOptions } from '@shared/search'
 import type {
   LspDiagnosticsPayload,
   LspNotification,
@@ -183,6 +184,26 @@ const api = {
     ipcRenderer.on('fs:changed', handler)
     return () => {
       ipcRenderer.removeListener('fs:changed', handler)
+    }
+  },
+
+  // Workspace search (WS29-4). Matches stream in batches; `done` ends the run.
+  searchStart: (opts: SearchStartOptions) =>
+    ipcRenderer.invoke('search:start', opts) as Promise<string>,
+  searchCancel: (searchId: string) =>
+    ipcRenderer.invoke('search:cancel', searchId) as Promise<void>,
+  onSearchResults: (callback: (event: SearchResultsEvent) => void): (() => void) => {
+    const handler = (_: unknown, event: SearchResultsEvent): void => callback(event)
+    ipcRenderer.on('search:results', handler)
+    return () => {
+      ipcRenderer.removeListener('search:results', handler)
+    }
+  },
+  onSearchDone: (callback: (event: SearchDoneEvent) => void): (() => void) => {
+    const handler = (_: unknown, event: SearchDoneEvent): void => callback(event)
+    ipcRenderer.on('search:done', handler)
+    return () => {
+      ipcRenderer.removeListener('search:done', handler)
     }
   },
 

@@ -667,6 +667,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Hide git-ignored files and folders from the File Explorer tree instead of dimming them',
     group: 'files'
   },
+  {
+    key: 'explorer.search.maxResults',
+    label: 'Search Result Limit',
+    valueType: 'number',
+    default: 2000,
+    description: 'Most matches a workspace search returns before it stops',
+    group: 'files',
+    min: 100,
+    max: 100000,
+    step: 100,
+    tier: 'ungated' // sub-setting of the Explorer panel
+  },
 
   // ── Preview ─────────────────────────────────────────────────────────────
   {
