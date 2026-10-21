@@ -5,13 +5,14 @@
 //   • KRA bounded runner — for every HTTP-agentic brand (Ollama, OpenRouter,
 //     Vercel AI Gateway). Drives the shared `runLoop` (the http-agentic tool
 //     loop) with a FRESH message array, a text-collecting emitter, a caller-built
-//     tool subset, its own AbortController + wall-clock timeout, and a low
-//     iteration cap. This is the awaitable run API that `HttpAgenticSession`
+//     tool subset, its own AbortController + run budget (`startDeadline`), and
+//     a low iteration cap. This is the awaitable run API that `HttpAgenticSession`
 //     (persistent/broadcast-only) never exposed.
-//   • Claude one-shot runner — a `claude -p --output-format json` subprocess
-//     yielding `.result`, `.usage`, and `.total_cost_usd`.
+//   • Claude one-shot runner — a `claude -p --output-format stream-json`
+//     subprocess whose result event yields `.result`, `.usage`, and
+//     `.total_cost_usd`.
 //   • Codex / Cursor one-shot runners (WS23-6) — `codex exec --json` and
-//     `agent -p --output-format json`, on the same one-shot spawn helper.
+//     `agent -p --output-format stream-json`, on the same one-shot spawn helper.
 //
 // This module is deliberately electron-import-free so it is unit-testable (vitest
 // has no electron stub — see [[vitest-no-electron-stub]]). The electron-bound
@@ -49,6 +50,7 @@ import {
 import { gateShellCommand } from './shellGate'
 import { cascadeWriteTarget, findOutsideRootWrite, revertEscapedWrite } from './writeGuard'
 import {
+  DELEGATE_WRITE_TOOLS,
   claudeDelegatePermissionArgs,
   codexDelegateArgs,
   cursorDelegateArgs,
@@ -95,9 +97,20 @@ export interface PreloadDoc {
 }
 
 export const DELEGATE_DEFAULTS = {
-  /** Default job wall-clock, and the hard cap the caller may request up to. */
-  timeoutMs: 120_000,
-  maxTimeoutMs: 600_000,
+  /**
+   * Job wall-clock when nothing sets one, and the most anything may set. The
+   * idle timeout is what catches a hung run, so the wall-clock only has to stop
+   * one that keeps working forever. `agents.delegator.timeoutMinutes` sets
+   * the per-job value.
+   */
+  timeoutMs: 1_800_000,
+  maxTimeoutMs: 14_400_000,
+  /**
+   * Abort a run that shows no activity (streamed chunks, tool calls, CLI
+   * events) for this long. The KRA runner pauses it while a tool runs; the
+   * CLI runners can't see inside the child, so only its output counts.
+   */
+  idleTimeoutMs: 300_000,
   /** Delegate tool loop guard (design: low, bounded). */
   maxIterations: 10,
   /**
@@ -202,6 +215,14 @@ export function resolveTimeoutMs(requested?: number): number {
   return Math.min(requested, DELEGATE_DEFAULTS.maxTimeoutMs)
 }
 
+/** The idle timeout in force: the default when unset, off at 0, never past the wall-clock cap. */
+export function resolveIdleTimeoutMs(requested?: number): number {
+  if (typeof requested !== 'number' || !Number.isFinite(requested) || requested < 0) {
+    return DELEGATE_DEFAULTS.idleTimeoutMs
+  }
+  return Math.min(requested, DELEGATE_DEFAULTS.maxTimeoutMs)
+}
+
 // ── KRA bounded runner (every HTTP-agentic brand with a wired provider) ──────
 
 export interface KraDelegateParams {
@@ -226,6 +247,8 @@ export interface KraDelegateParams {
   temperature?: number
   numCtx?: number
   timeoutMs?: number
+  /** No-activity budget (`resolveIdleTimeoutMs`); 0 turns it off. */
+  idleTimeoutMs?: number
   maxIterations?: number
   /** Optional external abort, composed with the wall-clock timeout. */
   signal?: AbortSignal
@@ -257,38 +280,86 @@ export function capToolInput(input: unknown, max = MAX_STEP_RESULT_CHARS): unkno
 
 const CANCELLED = 'Delegate was cancelled.'
 
-function timedOutMessage(timeoutMs: number): string {
-  return `Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`
+/** A run's budget: a wall-clock ceiling plus an idle timer that activity resets. */
+interface Deadline {
+  /** Aborts when either budget runs out or `external` aborts. */
+  signal: AbortSignal
+  /** Whether a budget ran out, as opposed to an external cancel. */
+  timedOut(): boolean
+  /** Why it ran out; meaningful only once `timedOut()`. */
+  timeoutMessage(): string
+  /** Record activity: restarts the idle timer. */
+  touch(): void
+  /** Pause the idle timer while `work` runs (a tool that is busy but silent). */
+  hold<T>(work: Promise<T>): Promise<T>
+  dispose(): void
 }
 
 /**
- * The wall-clock budget every runner shares: `signal` aborts on timeout or when
- * `external` does, and `timedOut()` tells the two apart afterwards.
+ * The budget every runner shares. The wall-clock bounds the whole run; the
+ * idle timer (off at 0) aborts only a run that has gone quiet, so a delegate
+ * that keeps streaming or calling tools is never cut off for being slow.
+ * Both messages start "Delegate timed out" so `routeLog` files them as timeouts.
  */
-function startDeadline(
-  timeoutMs: number,
-  external?: AbortSignal
-): { signal: AbortSignal; timedOut(): boolean; dispose(): void } {
+function startDeadline(timeoutMs: number, idleMs: number, external?: AbortSignal): Deadline {
   const controller = new AbortController()
-  let timedOut = false
-  const timer = setTimeout(() => {
-    timedOut = true
+  let expired: string | null = null
+  const expire = (message: string): void => {
+    if (controller.signal.aborted) return
+    expired = message
     controller.abort()
-  }, timeoutMs)
+  }
+  const wallTimer = setTimeout(
+    () => expire(`Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`),
+    timeoutMs
+  )
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+  let holds = 0
+  let disposed = false
+  const touch = (): void => {
+    if (idleMs <= 0 || holds > 0 || disposed || controller.signal.aborted) return
+    clearTimeout(idleTimer)
+    idleTimer = setTimeout(
+      () => expire(`Delegate timed out: no activity for ${Math.round(idleMs / 1000)}s.`),
+      idleMs
+    )
+  }
   const onExternalAbort = (): void => controller.abort()
   if (external?.aborted) {
     controller.abort()
   } else {
     external?.addEventListener('abort', onExternalAbort, { once: true })
   }
+  touch()
   return {
     signal: controller.signal,
-    timedOut: () => timedOut,
+    timedOut: () => expired !== null,
+    timeoutMessage: () => expired ?? '',
+    touch,
+    hold: async (work) => {
+      holds++
+      clearTimeout(idleTimer)
+      try {
+        return await work
+      } finally {
+        holds--
+        touch()
+      }
+    },
     dispose: () => {
-      clearTimeout(timer)
+      disposed = true
+      clearTimeout(wallTimer)
+      clearTimeout(idleTimer)
       external?.removeEventListener('abort', onExternalAbort)
     }
   }
+}
+
+/** Appended to a failure that left files behind, so the caller checks before retrying. */
+function writtenFilesNote(files: readonly string[]): string {
+  return files.length
+    ? ` Files were written before it stopped (${files.join(', ')}); check the diff before discarding this job.`
+    : ''
 }
 
 function failedResult(
@@ -318,7 +389,11 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   if (params.signal?.aborted) {
     return failedResult(params.model, Date.now(), CANCELLED)
   }
-  const deadline = startDeadline(timeoutMs, params.signal)
+  const deadline = startDeadline(
+    timeoutMs,
+    resolveIdleTimeoutMs(params.idleTimeoutMs),
+    params.signal
+  )
 
   const allowBash = params.allowBash === true
   const commandAllowlist = params.commandAllowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
@@ -363,43 +438,52 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       inputTokens += u.inputTokens ?? 0
       outputTokens += u.outputTokens ?? 0
       if (u.costUsd !== undefined) costUsd = (costUsd ?? 0) + u.costUsd
-    }
+    },
+    activity: deadline.touch
   }
 
-  // Wraps the caller's dispatcher so the announce/result pair is emitted around
-  // the real call, sharing the provider's own `call.id` so the renderer joins
-  // them into one tool card exactly like any other subagent's.
-  const runTool = onStep
-    ? async (call: ToolCall): Promise<ToolResult> => {
-        flushText()
-        let toolInput: unknown
-        try {
-          toolInput = capToolInput(
-            call.function.arguments ? JSON.parse(call.function.arguments) : {}
-          )
-        } catch {
-          // Unparseable arguments still deserve a visible card; the name alone
-          // is more use than dropping the step.
-          toolInput = undefined
-        }
-        onStep({
-          kind: 'tool-use',
-          timestamp: Date.now(),
-          toolName: call.function.name,
-          callId: call.id,
-          ...(toolInput !== undefined && { toolInput })
-        })
-        const result = await params.runTool(call)
-        onStep({
-          kind: 'tool-result',
-          timestamp: Date.now(),
-          callId: call.id,
-          text: result.content.slice(0, MAX_STEP_RESULT_CHARS),
-          isError: result.isError
-        })
-        return result
-      }
-    : params.runTool
+  // Wraps the caller's dispatcher: the idle timer pauses while the tool runs,
+  // written paths are kept for a failure note, and (with `onStep`) the
+  // announce/result pair is emitted around the real call, sharing the
+  // provider's own `call.id` so the renderer joins them into one tool card
+  // exactly like any other subagent's.
+  const writtenFiles: string[] = []
+  const runTool = async (call: ToolCall): Promise<ToolResult> => {
+    flushText()
+    let args: unknown
+    try {
+      args = call.function.arguments ? JSON.parse(call.function.arguments) : {}
+    } catch {
+      // Unparseable arguments still deserve a visible card; the name alone
+      // is more use than dropping the step.
+      args = undefined
+    }
+    const path = (args as { path?: unknown } | undefined)?.path
+    if (
+      DELEGATE_WRITE_TOOLS.has(call.function.name) &&
+      typeof path === 'string' &&
+      !writtenFiles.includes(path)
+    ) {
+      writtenFiles.push(path)
+    }
+    const toolInput = args === undefined ? undefined : capToolInput(args)
+    onStep?.({
+      kind: 'tool-use',
+      timestamp: Date.now(),
+      toolName: call.function.name,
+      callId: call.id,
+      ...(toolInput !== undefined && { toolInput })
+    })
+    const result = await deadline.hold(params.runTool(call))
+    onStep?.({
+      kind: 'tool-result',
+      timestamp: Date.now(),
+      callId: call.id,
+      text: result.content.slice(0, MAX_STEP_RESULT_CHARS),
+      isError: result.isError
+    })
+    return result
+  }
 
   // Tool-less path: a directive becomes a synthetic ToolCall through the same
   // `runTool` (guard, step cards, dispatch) as a native call.
@@ -462,15 +546,15 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       outputTokens,
       ...(costUsd !== undefined && { costUsd }),
       durationMs: Date.now() - startedAt,
-      ...(unanswered !== undefined && { error: unanswered })
+      ...(unanswered !== undefined && { error: unanswered + writtenFilesNote(writtenFiles) })
     }
   } catch (err) {
     const error = deadline.timedOut()
-      ? timedOutMessage(timeoutMs)
+      ? deadline.timeoutMessage()
       : params.signal?.aborted
         ? CANCELLED
         : providerErrorPayload(params.provider.id, err).message
-    return failedResult(params.model, startedAt, error, {
+    return failedResult(params.model, startedAt, error + writtenFilesNote(writtenFiles), {
       inputTokens,
       outputTokens,
       ...(costUsd !== undefined && { costUsd })
@@ -532,6 +616,18 @@ interface OneShotSpec {
   cwd?: string
   env?: Record<string, string>
   timeoutMs?: number
+  /**
+   * No-output budget (`resolveIdleTimeoutMs`); 0 turns it off. Only meaningful
+   * for a CLI that streams events while it works: one that prints a single
+   * blob at exit would look idle the whole run.
+   */
+  idleTimeoutMs?: number
+  /**
+   * Which stdout lines `parse` needs. Streaming CLIs print every token delta
+   * as its own line; dropping those keeps a long run's buffer small. Unset
+   * keeps everything.
+   */
+  retainLine?(line: string): boolean
   signal?: AbortSignal
   /** Interprets a completed run; only called when not timed out/cancelled. */
   parse(stdout: string, stderr: string, code: number | null): OneShotOutcome
@@ -540,8 +636,9 @@ interface OneShotSpec {
 /**
  * Spawn a one-shot CLI with the prompt on stdin, bounded by the delegate
  * timeout and the caller's signal (both SIGKILL the child), and hand its output
- * to `spec.parse`. Never throws: spawn, timeout, cancel and parse failures all
- * become `{ success:false }`.
+ * to `spec.parse`. Any output counts as activity for the idle timer. Never
+ * throws: spawn, timeout, cancel and parse failures all become
+ * `{ success:false }`.
  */
 function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
   const timeoutMs = resolveTimeoutMs(spec.timeoutMs)
@@ -559,7 +656,7 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
 
   if (spec.signal?.aborted) return Promise.resolve(fail(CANCELLED))
 
-  const deadline = startDeadline(timeoutMs, spec.signal)
+  const deadline = startDeadline(timeoutMs, resolveIdleTimeoutMs(spec.idleTimeoutMs), spec.signal)
 
   return new Promise<DelegateRunResult>((resolve) => {
     let proc: ReturnType<typeof spawn>
@@ -578,6 +675,12 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
 
     let stdout = ''
     let stderr = ''
+    // With `retainLine`, stdout is framed into lines and only the kept ones are
+    // stored; `pending` holds the unterminated tail until its newline arrives.
+    let pending = ''
+    const keep = (line: string): void => {
+      if (spec.retainLine!(line)) stdout += line + '\n'
+    }
     let settled = false
     const onAbort = (): void => {
       proc.kill('SIGKILL')
@@ -597,17 +700,26 @@ function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
     }
 
     proc.stdout?.on('data', (chunk) => {
-      stdout += chunk.toString()
+      deadline.touch()
+      if (!spec.retainLine) {
+        stdout += chunk.toString()
+        return
+      }
+      const lines = (pending + chunk.toString()).split('\n')
+      pending = lines.pop() ?? ''
+      lines.forEach(keep)
     })
     proc.stderr?.on('data', (chunk) => {
+      deadline.touch()
       stderr += chunk.toString()
     })
     proc.on('error', (err) => {
       done(fail(`${spec.command} failed: ${err.message}`))
     })
     proc.on('close', (code) => {
+      if (spec.retainLine && pending) keep(pending)
       if (deadline.timedOut()) {
-        done(fail(timedOutMessage(timeoutMs)))
+        done(fail(deadline.timeoutMessage()))
         return
       }
       if (spec.signal?.aborted) {
@@ -648,6 +760,8 @@ export interface OneShotDelegateParams {
   /** Project root the one-shot runs in; writes are confined to it. */
   cwd?: string
   timeoutMs?: number
+  /** No-output budget; 0 turns it off. */
+  idleTimeoutMs?: number
   signal?: AbortSignal
   /**
    * The brand's pre-shell hook for this spawn (`adapter.shellGate`), opened by
@@ -666,6 +780,33 @@ export interface ShellHookSpawn {
 function exitError(command: string, code: number | null, stderr: string, stdout: string): string {
   const detail = (stderr.trim() || stdout.trim()).slice(0, 300)
   return `${command} exited with code ${code}${detail ? `: ${detail}` : ''}`
+}
+
+/**
+ * The `{"type":"result"}` event a `stream-json` run ends on (Claude and Cursor
+ * print the same fields there as `json` mode's single object), as raw JSON.
+ * Falls back to all of stdout, which is what `json` mode prints.
+ */
+function resultEventJson(stdout: string): string {
+  const lines = stdout.split('\n')
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim()
+    if (!line.includes('"type":"result"')) continue
+    try {
+      if ((JSON.parse(line) as { type?: unknown }).type === 'result') return line
+    } catch {
+      // A partial or non-event line that merely mentions the string.
+    }
+  }
+  return stdout
+}
+
+/**
+ * `retainLine` for the stream-json CLIs: keep the result event and any plain
+ * text (a startup error prints no JSON), and drop the per-token events.
+ */
+function retainResultLine(line: string): boolean {
+  return !line.trimStart().startsWith('{') || line.includes('"type":"result"')
 }
 
 // Claude
@@ -695,7 +836,7 @@ export function parseClaudeOutput(
     return { ok: false, error: `claude exited with code ${code}: ${stderr.trim().slice(0, 300)}` }
   let parsed: ClaudeJsonResult
   try {
-    parsed = JSON.parse(stdout) as ClaudeJsonResult
+    parsed = JSON.parse(resultEventJson(stdout)) as ClaudeJsonResult
   } catch {
     return {
       ok: false,
@@ -721,8 +862,11 @@ export function parseClaudeOutput(
 }
 
 /**
- * Run a Claude CLI one-shot (`claude -p --output-format json --model <m>`) and
- * return its result + real token/cost usage. The permission flags
+ * Run a Claude CLI one-shot (`claude -p --output-format stream-json --model <m>`)
+ * and return its result + real token/cost usage. It streams so the idle timer
+ * sees every token (`--include-partial-messages`; a long tool input would
+ * otherwise arrive as one silent message), and `parse` reads only the closing
+ * result event. The permission flags
  * (`claudeDelegatePermissionArgs`) mirror the KRA catalog: reads + write/edit
  * pre-approved, `Bash` denied outright unless `allowBash` — the CLI's default
  * headless permissions decline every write, so without them a "writeable
@@ -735,7 +879,9 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
     args: [
       '-p',
       '--output-format',
-      'json',
+      'stream-json',
+      '--verbose',
+      '--include-partial-messages',
       '--model',
       params.model,
       ...claudeDelegatePermissionArgs(params.allowBash === true),
@@ -746,6 +892,8 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
     cwd: params.cwd,
     env: params.shellHook?.env,
     timeoutMs: params.timeoutMs,
+    idleTimeoutMs: params.idleTimeoutMs,
+    retainLine: retainResultLine,
     signal: params.signal,
     parse: parseClaudeOutput
   })
@@ -831,6 +979,7 @@ export function runCodexDelegate(params: OneShotDelegateParams): Promise<Delegat
     cwd: params.cwd,
     env: params.shellHook?.env,
     timeoutMs: params.timeoutMs,
+    idleTimeoutMs: params.idleTimeoutMs,
     signal: params.signal,
     parse: parseCodexOutput
   })
@@ -862,7 +1011,8 @@ interface CursorJsonResult {
 }
 
 /**
- * Parse `agent -p --output-format json`: one `{type:'result'}` object. Input
+ * Parse `agent -p --output-format stream-json`: its closing `{type:'result'}`
+ * event (or `json` mode's lone object). Input
  * tokens exclude the cache fields, so all three are summed, as for Claude.
  * Startup failures (e.g. an unknown model) print plain text and exit 1. No USD
  * cost is reported, so successes carry `costUnknown`.
@@ -874,7 +1024,7 @@ export function parseCursorOutput(
 ): OneShotOutcome {
   let parsed: CursorJsonResult | undefined
   try {
-    parsed = JSON.parse(stdout) as CursorJsonResult
+    parsed = JSON.parse(resultEventJson(stdout)) as CursorJsonResult
   } catch {
     parsed = undefined
   }
@@ -938,6 +1088,8 @@ export async function runCursorDelegate(params: CursorDelegateParams): Promise<D
     cwd: params.cwd,
     env: { ...params.shellHook?.env, CURSOR_CONFIG_DIR: configDir },
     timeoutMs: params.timeoutMs,
+    idleTimeoutMs: params.idleTimeoutMs,
+    retainLine: retainResultLine,
     signal: params.signal,
     parse: parseCursorOutput
   })
@@ -959,6 +1111,8 @@ export interface AntigravityDelegateParams {
   commandAllowlist?: readonly string[]
   cwd?: string
   timeoutMs?: number
+  /** No-event budget; 0 turns it off. */
+  idleTimeoutMs?: number
   signal?: AbortSignal
 }
 
@@ -1046,11 +1200,12 @@ function policyShellInteractionHandler(opts: {
 /**
  * Run one bounded Cascade turn and return its result. Never throws — an
  * abort, timeout, provider error, or `error` event all become
- * `{ success: false, error }`. Mirrors `runKraDelegate`'s wall-clock shape: a
- * timer + `AbortController` composed with the caller's `signal`, both fed to
- * every cascade call so a slow/wedged turn is actually bounded rather than
- * just the per-poll RPCs (`protocol.run`'s own `timeoutMs` is a per-step
- * pending budget, not a turn-total one — see its header). Any exit that did
+ * `{ success: false, error }`. Mirrors `runKraDelegate`'s budget: a
+ * `startDeadline` composed with the caller's `signal`, fed to every cascade
+ * call so a slow/wedged turn is actually bounded rather than just the per-poll
+ * RPCs, with every protocol event counting as activity. `protocol.run`'s own
+ * `timeoutMs` is a per-step pending budget, not a turn-total one (see its
+ * header), so it keeps the protocol default. Any exit that did
  * not consume the protocol's `complete` event — abort, timeout, thrown error,
  * a bare `error` event — cancels the cascade server-side in `finally`
  * (fire-and-forget) so it is never left running orphaned.
@@ -1071,7 +1226,8 @@ export async function runAntigravityDelegate(
   applyAntigravityServerConfig(server)
   const client = new AntigravityCascadeClient(server)
 
-  const deadline = startDeadline(timeoutMs, params.signal)
+  const idleTimeoutMs = resolveIdleTimeoutMs(params.idleTimeoutMs)
+  const deadline = startDeadline(timeoutMs, idleTimeoutMs, params.signal)
 
   const allowBash = params.allowBash === true
   const commandAllowlist = params.commandAllowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
@@ -1090,12 +1246,12 @@ export async function runAntigravityDelegate(
     try {
       started = await client.startCascade(cwd, params.model, 30000, deadline.signal)
     } catch (err) {
-      if (deadline.timedOut()) return fail(timedOutMessage(timeoutMs))
+      if (deadline.timedOut()) return fail(deadline.timeoutMessage())
       if (deadline.signal.aborted) return fail(CANCELLED)
       return fail(`Failed to start cascade: ${err}`)
     }
     cascadeId = started.cascadeId
-    dlog('start', { timeoutMs, allowBash })
+    dlog('start', { timeoutMs, idleTimeoutMs, allowBash })
 
     const protocol = new AntigravityCascadeProtocol({
       cascadeClient: client,
@@ -1127,10 +1283,7 @@ export async function runAntigravityDelegate(
           model: params.model,
           durationMs: Date.now() - startedAt
         }
-      const note = writtenFiles.length
-        ? ` Files were written before it stopped (${writtenFiles.join(', ')}); check the diff before discarding this job.`
-        : ''
-      return fail(`${error}${note}`)
+      return fail(`${error}${writtenFilesNote(writtenFiles)}`)
     }
 
     try {
@@ -1140,11 +1293,11 @@ export async function runAntigravityDelegate(
         userMessage,
         systemPrompt,
         maxGeneratorInvocations: DELEGATE_DEFAULTS.cascadeMaxInvocations,
-        timeoutMs,
         interactionMode: 'ask',
         abortSignal: deadline.signal
       })) {
         if (deadline.signal.aborted) break
+        deadline.touch()
         if (ev.type === 'text') {
           text += ev.content
         } else if (ev.type === 'tool_call') {
@@ -1194,7 +1347,7 @@ export async function runAntigravityDelegate(
     // Precedence matches the Claude/KRA runners: a timeout or an external
     // cancel explains the outcome even if a generic error also surfaced.
     if (deadline.timedOut()) {
-      return finish(false, timedOutMessage(timeoutMs))
+      return finish(false, deadline.timeoutMessage())
     }
     if (deadline.signal.aborted) {
       return finish(false, CANCELLED)

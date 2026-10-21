@@ -111,12 +111,13 @@ describe('codexDelegateArgs', () => {
 })
 
 describe('cursorDelegateArgs / cursorDelegateConfig', () => {
-  it('prints JSON with the sandbox on, never --force, and model + workspace set', () => {
+  it('streams JSON with the sandbox on, never --force, and model + workspace set', () => {
     const args = cursorDelegateArgs('composer-2.5', '/proj')
     expect(args).toEqual([
       '-p',
       '--output-format',
-      'json',
+      'stream-json',
+      '--stream-partial-output',
       '--trust',
       '--sandbox',
       'enabled',
@@ -205,6 +206,22 @@ describe('parseCursorOutput', () => {
     })
     expect(parseCursorOutput(body, '', 1)).toEqual({ ok: false, error: 'boom' })
   })
+
+  it('reads the closing result event of a stream-json run', () => {
+    const body = [
+      '{"type":"system","subtype":"init","model":"Auto"}',
+      '{"type":"thinking","subtype":"delta","text":"hm"}',
+      '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hi"}]}}',
+      '{"type":"result","subtype":"success","is_error":false,"result":"hi","usage":{"inputTokens":7,"outputTokens":2,"cacheReadTokens":3,"cacheWriteTokens":0}}'
+    ].join('\n')
+    expect(parseCursorOutput(body, '', 0)).toEqual({
+      ok: true,
+      text: 'hi',
+      inputTokens: 10,
+      outputTokens: 2,
+      costUnknown: true
+    })
+  })
 })
 
 describe('parseClaudeOutput', () => {
@@ -220,6 +237,22 @@ describe('parseClaudeOutput', () => {
       inputTokens: 105,
       outputTokens: 7,
       costUsd: 0.012
+    })
+  })
+
+  it('reads the result event of a stream-json run, whatever its key order', () => {
+    // Captured shape (claude 2026.10): `type` is not the first key on the result line.
+    const body = [
+      '{"type":"system","subtype":"init","cwd":"/tmp"}',
+      '{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}',
+      '{"duration_api_ms":1324,"total_cost_usd":0.002,"usage":{"input_tokens":2,"output_tokens":4,"cache_read_input_tokens":10},"is_error":false,"subtype":"success","result":"hi","type":"result"}'
+    ].join('\n')
+    expect(parseClaudeOutput(body, '', 0)).toEqual({
+      ok: true,
+      text: 'hi',
+      inputTokens: 12,
+      outputTokens: 4,
+      costUsd: 0.002
     })
   })
 })
@@ -318,6 +351,40 @@ describe('one-shot runners', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(proc.killed).toBe('SIGKILL')
     expect(await run).toMatchObject({ success: false, error: 'Delegate timed out after 1s.' })
+  })
+
+  it('kills a child that goes quiet, but not one that keeps printing', async () => {
+    vi.useFakeTimers()
+    const run = runCodexDelegate({ model: 'm', prompt: 'p', idleTimeoutMs: 1000 })
+    const proc = procs[0]
+    for (let i = 0; i < 5; i++) {
+      await vi.advanceTimersByTimeAsync(900)
+      proc.stdout.emit('data', Buffer.from('{"type":"item.started"}\n'))
+    }
+    expect(proc.killed).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(proc.killed).toBe('SIGKILL')
+    expect(await run).toMatchObject({
+      success: false,
+      error: 'Delegate timed out: no activity for 1s.'
+    })
+  })
+
+  it('streams claude, keeping only the result line through split chunks', async () => {
+    const run = runClaudeDelegate({ model: 'haiku', prompt: 'p' })
+    const proc = await nextProc()
+    expect(spawned[0].args.slice(0, 5)).toEqual([
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--include-partial-messages'
+    ])
+    const delta = '{"type":"stream_event","event":{"type":"content_block_delta"}}\n'
+    const result = '{"result":"done","is_error":false,"total_cost_usd":0.01,"type":"result"}\n'
+    proc.stdout.emit('data', Buffer.from(delta.repeat(3) + result.slice(0, 20)))
+    proc.finish(result.slice(20), 0)
+    expect(await run).toMatchObject({ success: true, text: 'done', costUsd: 0.01 })
   })
 
   it('does not spawn when already cancelled', async () => {

@@ -73,6 +73,7 @@ import {
 import type { SettingsSchema } from '../../../shared/settings/types'
 import type { CatalogModelPricing } from '../../../shared/httpAgentic'
 import {
+  DELEGATE_DEFAULTS,
   runClaudeDelegate,
   runCodexDelegate,
   runCursorDelegate,
@@ -343,6 +344,32 @@ async function buildPreload(
 // ── Dispatch ─────────────────────────────────────────────────────────────────
 
 /** The Ollama context window for a delegate run (roomy enough for preloaded files). */
+/**
+ * The job's budget: the `agents.delegator.timeoutMinutes` ceiling, or the
+ * caller's `timeoutSeconds` when that is shorter, plus the idle timeout.
+ * Unreadable settings fall back to the runner defaults.
+ */
+function delegateTimeouts(requestedSeconds?: number): {
+  timeoutMs: number
+  idleTimeoutMs?: number
+} {
+  let ceilingMs = DELEGATE_DEFAULTS.timeoutMs
+  let idleTimeoutMs: number | undefined
+  try {
+    const minutes = settingsService.get('agents.delegator.timeoutMinutes')
+    if (typeof minutes === 'number' && minutes > 0) ceilingMs = minutes * 60_000
+    const idle = settingsService.get('agents.delegator.idleTimeoutSeconds')
+    if (typeof idle === 'number' && idle >= 0) idleTimeoutMs = idle * 1000
+  } catch {
+    // Defaults stand.
+  }
+  const requestedMs = requestedSeconds && requestedSeconds > 0 ? requestedSeconds * 1000 : undefined
+  return {
+    timeoutMs: requestedMs ? Math.min(requestedMs, ceilingMs) : ceilingMs,
+    idleTimeoutMs
+  }
+}
+
 function delegateNumCtx(): number | undefined {
   try {
     const n = settingsService.get('ollama.numCtx')
@@ -376,7 +403,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   }
 
   const cwd = opts.cwd ?? getCurrentProjectPath() ?? process.cwd()
-  const timeoutMs = opts.timeoutSeconds ? opts.timeoutSeconds * 1000 : undefined
+  const { timeoutMs, idleTimeoutMs } = delegateTimeouts(opts.timeoutSeconds)
   const preload = await buildPreload(cwd, opts.files, opts.wikiDocs)
   const allowBash = delegateAllowBash()
   const commandAllowlist = delegateCommandAllowlist()
@@ -388,6 +415,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     allowBash,
     cwd,
     timeoutMs,
+    idleTimeoutMs,
     signal: opts.signal
   }
   // One-shot CLIs: an empty "success" is failed here so it escalates; the KRA
@@ -429,6 +457,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
         commandAllowlist,
         cwd,
         timeoutMs,
+        idleTimeoutMs,
         signal: opts.signal
       })
     )
@@ -460,6 +489,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       commandAllowlist,
       numCtx: target.brand === 'ollama' ? delegateNumCtx() : undefined,
       timeoutMs,
+      idleTimeoutMs,
       signal: opts.signal,
       onStep: opts.onStep
     })

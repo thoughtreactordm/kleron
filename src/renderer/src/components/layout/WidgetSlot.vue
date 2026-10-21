@@ -1,18 +1,76 @@
 <template>
-  <!-- Rich widget: trigger + popover flyout -->
-  <UPopover
-    v-if="widget.manifest.type === 'rich'"
-    :open="isOpen"
-    :content="{ side: 'top', align: 'end', sideOffset: 8 }"
-    @update:open="onOpenChange"
+  <!-- The right-click `menu` wraps the whole trigger from outside, on a real
+       element. Nested between UPopover/UTooltip and the button it broke them:
+       UContextMenu renders a fragment and doesn't forward $attrs, so the
+       popover's click handler and the tooltip's hover handlers were dropped. -->
+  <UContextMenu
+    :items="menuItems"
+    :disabled="menuItems.length === 0"
   >
-    <UTooltip :text="tooltipText">
-      <UContextMenu
-        :items="menuItems"
-        :disabled="menuItems.length === 0"
+    <span class="inline-flex">
+      <!-- Rich widget: trigger + popover flyout -->
+      <UPopover
+        v-if="widget.manifest.type === 'rich'"
+        :open="isOpen"
+        :content="{ side: 'top', align: 'end', sideOffset: 8 }"
+        @update:open="onOpenChange"
+      >
+        <UTooltip :text="tooltipText">
+          <button
+            class="relative flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default cursor-pointer"
+          >
+            <UIcon
+              :name="widget.manifest.icon"
+              class="size-3.5 shrink-0"
+            />
+            <span
+              v-if="triggerLabel"
+              class="max-w-[120px] truncate"
+            >
+              {{ triggerLabel }}
+            </span>
+            <span
+              v-if="showBadge"
+              class="ml-0.5 inline-flex min-w-[14px] items-center justify-center rounded-full px-1 type-micro leading-[14px]"
+              :class="badgeColorClass"
+            >
+              {{ badgeValue }}
+            </span>
+            <span
+              v-if="shouldPulse"
+              class="absolute right-0 top-0 size-1.5 rounded-full bg-primary animate-ping"
+            />
+          </button>
+        </UTooltip>
+
+        <template #content>
+          <div
+            class="overflow-hidden"
+            :style="flyoutStyle"
+          >
+            <component
+              :is="widget.flyoutComponent"
+              v-if="widget.flyoutComponent"
+              :widget-data="widget.data"
+              @close="isOpen = false"
+            />
+            <WidgetIframeHost
+              v-else
+              :widget-id="widget.manifest.id"
+            />
+          </div>
+        </template>
+      </UPopover>
+
+      <!-- Thin widget: trigger only; a click runs the manifest `action` -->
+      <UTooltip
+        v-else
+        :text="tooltipText"
       >
         <button
-          class="relative flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default cursor-pointer"
+          class="relative flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default"
+          :class="{ 'cursor-pointer': widget.manifest.action }"
+          @click="handleAction"
         >
           <UIcon
             :name="widget.manifest.icon"
@@ -36,66 +94,9 @@
             class="absolute right-0 top-0 size-1.5 rounded-full bg-primary animate-ping"
           />
         </button>
-      </UContextMenu>
-    </UTooltip>
-
-    <template #content>
-      <div
-        class="overflow-hidden"
-        :style="flyoutStyle"
-      >
-        <component
-          :is="widget.flyoutComponent"
-          v-if="widget.flyoutComponent"
-          :widget-data="widget.data"
-          @close="isOpen = false"
-        />
-        <WidgetIframeHost
-          v-else
-          :widget-id="widget.manifest.id"
-        />
-      </div>
-    </template>
-  </UPopover>
-
-  <!-- Thin widget: trigger only; a click runs the manifest `action` -->
-  <UTooltip
-    v-else
-    :text="tooltipText"
-  >
-    <UContextMenu
-      :items="menuItems"
-      :disabled="menuItems.length === 0"
-    >
-      <button
-        class="relative flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default"
-        :class="{ 'cursor-pointer': widget.manifest.action }"
-        @click="handleAction"
-      >
-        <UIcon
-          :name="widget.manifest.icon"
-          class="size-3.5 shrink-0"
-        />
-        <span
-          v-if="triggerLabel"
-          class="max-w-[120px] truncate"
-        >
-          {{ triggerLabel }}
-        </span>
-        <span
-          v-if="showBadge"
-          class="ml-0.5 inline-flex min-w-[14px] items-center justify-center rounded-full px-1 type-micro leading-[14px]"
-          :class="badgeColorClass"
-        >
-          {{ badgeValue }}
-        </span>
-        <span
-          v-if="shouldPulse"
-          class="absolute right-0 top-0 size-1.5 rounded-full bg-primary animate-ping"
-        />
-      </button>
-    </UContextMenu>
-  </UTooltip>
+      </UTooltip>
+    </span>
+  </UContextMenu>
 
   <!-- A `menu` item with `confirm: true` asks before its command is sent -->
   <UModal

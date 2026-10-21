@@ -7,7 +7,9 @@
           'agents.delegator.defaultDelegate',
           'agents.delegator.assertiveness',
           'agents.delegator.allowBash',
-          'agents.delegator.commandAllowlist'
+          'agents.delegator.commandAllowlist',
+          'agents.delegator.timeoutMinutes',
+          'agents.delegator.idleTimeoutSeconds'
         )
       "
       class="space-y-6"
@@ -84,6 +86,38 @@
             </UButton>
           </div>
         </div>
+      </UFormField>
+      <UFormField
+        v-show="vis('agents.delegator.timeoutMinutes')"
+        :label="label('agents.delegator.timeoutMinutes')"
+        description="The longest one delegate job may run, however busy it is. A call that asks for a shorter timeout still gets it. The idle timeout below is what stops a stuck delegate, so this can stay generous. Default: 30"
+      >
+        <UInput
+          :model-value="delegatorTimeoutMinutes"
+          type="number"
+          :min="1"
+          :max="240"
+          :step="5"
+          :disabled="!delegatorEnabled"
+          class="w-32"
+          @update:model-value="setDelegatorTimeoutMinutes($event)"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('agents.delegator.idleTimeoutSeconds')"
+        :label="label('agents.delegator.idleTimeoutSeconds')"
+        description="Stop a delegate that has shown no activity (streamed output, tool calls, CLI events) for this long. Ollama, OpenRouter and Vercel Gateway delegates pause the check while a tool runs. Claude, Codex, Cursor and Antigravity delegates cannot, so raise this if they run long shell commands. 0 turns the check off. Default: 300"
+      >
+        <UInput
+          :model-value="delegatorIdleTimeoutSeconds"
+          type="number"
+          :min="0"
+          :max="3600"
+          :step="30"
+          :disabled="!delegatorEnabled"
+          class="w-32"
+          @update:model-value="setDelegatorIdleTimeoutSeconds($event)"
+        />
       </UFormField>
     </div>
 
@@ -304,6 +338,24 @@ const commandAllowlistIsDefault = computed(
 )
 function resetCommandAllowlist(): void {
   delegatorCommandAllowlist.value = [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST]
+}
+
+const delegatorTimeoutMinutes = computed(
+  () => settingsStore.get('agents.delegator.timeoutMinutes') as number
+)
+function setDelegatorTimeoutMinutes(value: string | number): void {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return
+  settingsStore.set('agents.delegator.timeoutMinutes', Math.min(240, Math.max(1, n)))
+}
+
+const delegatorIdleTimeoutSeconds = computed(
+  () => settingsStore.get('agents.delegator.idleTimeoutSeconds') as number
+)
+function setDelegatorIdleTimeoutSeconds(value: string | number): void {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return
+  settingsStore.set('agents.delegator.idleTimeoutSeconds', Math.min(3600, Math.max(0, n)))
 }
 
 const assertivenessItems: { label: string; value: DelegatorAssertiveness }[] = [

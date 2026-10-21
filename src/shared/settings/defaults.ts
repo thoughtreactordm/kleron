@@ -223,6 +223,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.delegator.assertiveness': 'insist',
   'agents.delegator.allowBash': false,
   'agents.delegator.commandAllowlist': [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST],
+  'agents.delegator.timeoutMinutes': 30,
+  'agents.delegator.idleTimeoutSeconds': 300,
   'agents.delegator.router.enabled': false,
   'agents.delegator.router.profiles': defaultRoutingProfiles(),
   'agents.delegator.router.activeProfile': DEFAULT_ROUTING_PROFILE_ID,
