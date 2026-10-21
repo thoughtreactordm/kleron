@@ -13,3 +13,6 @@ export const store = new Store<AppStore>({
   name: 'kleron-config',
   accessPropertiesByDotNotation: false
 })
+
+// WS29-1: the Explorer's AI filter was removed; drop the views it saved.
+if (store.has('insights.savedViews' as never)) store.delete('insights.savedViews' as never)

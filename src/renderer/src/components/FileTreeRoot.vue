@@ -128,7 +128,7 @@ watch(
 
 // Per-root tree state — the whole point of this component (WS19-11). expandedPaths
 // and refreshDir are provided fresh here so one root's expansion or invalidation
-// never touches another's. activeFilePath / onFileClick / insightsView stay global
+// never touches another's. activeFilePath / onFileClick stay global
 // and are provided once by FileExplorer.
 const rootNodes = ref<FileNode[]>([])
 const visibleRootNodes = useVisibleNodes(rootNodes)

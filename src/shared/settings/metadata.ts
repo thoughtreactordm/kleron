@@ -1860,7 +1860,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Per-Feature Model Overrides',
     valueType: 'record',
     default: {},
-    description: 'Per-feature model overrides (insights, tabNaming, commitDraft)',
+    description: 'Per-feature model overrides (tabNaming, commitDraft)',
     group: 'ollama'
   },
   {

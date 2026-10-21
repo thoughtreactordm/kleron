@@ -442,4 +442,12 @@ describe('Markdown → Prose panel rename', () => {
     expect(raw['artifacts.codexCloudEnvId']).toBe('env_new')
     expect(raw).not.toHaveProperty('ouro.codexCloudEnvId')
   })
+
+  it('drops the removed Explorer Insights model override and keeps the rest', () => {
+    const raw: Record<string, unknown> = {
+      'ollama.models': { insights: 'llama3', tabNaming: 'qwen3' }
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['ollama.models']).toEqual({ tabNaming: 'qwen3' })
+  })
 })

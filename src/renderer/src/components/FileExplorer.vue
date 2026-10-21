@@ -36,17 +36,6 @@
                 @click="hideIgnoredFiles = !hideIgnoredFiles"
               />
             </UTooltip>
-
-            <InsightsPopover v-model="isInsightsOpen">
-              <UTooltip text="Search with language using Insights">
-                <UButton
-                  icon="i-lucide-search-code"
-                  size="xs"
-                  variant="ghost"
-                  :color="insightsStore.activeView ? 'primary' : 'neutral'"
-                />
-              </UTooltip>
-            </InsightsPopover>
           </div>
         </div>
 
@@ -65,29 +54,25 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, provide, onMounted } from 'vue'
+import { computed, provide, onMounted } from 'vue'
 import type { ComputedRef } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAppStore } from '@renderer/stores/app'
 import { useProseStore } from '@renderer/stores/prose'
 import { useCodeStore } from '@renderer/stores/code'
-import { useInsightsStore } from '@renderer/stores/insights'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { addFolderToWorkspace, workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
 import type { FileNode } from '@renderer/types'
 import FileTreeRoot from './FileTreeRoot.vue'
-import InsightsPopover from './InsightsPopover.vue'
 
 const store = useAppStore()
 const proseStore = useProseStore()
 const codeStore = useCodeStore()
-const insightsStore = useInsightsStore()
 const settingsStore = useSettingsStore()
 const workspaceStore = useWorkspaceStore()
 const { openFile } = useFileOpen()
-const isInsightsOpen = ref(false)
 
 const { displayRoots, name: workspaceName } = storeToRefs(workspaceStore)
 
@@ -97,8 +82,8 @@ const hideIgnoredFiles = computed({
 })
 
 // Active file path is GLOBAL — one file is active across the whole workspace, so
-// it's provided once here rather than per root (WS19-11). Ditto onFileClick and
-// the insights view. Only expandedPaths / refreshDir are per-root (FileTreeRoot).
+// it's provided once here rather than per root (WS19-11). Ditto onFileClick.
+// Only expandedPaths / refreshDir are per-root (FileTreeRoot).
 const activeFilePath: ComputedRef<string | null> = computed(
   () => codeStore.activeTab?.filepath ?? proseStore.activeTab?.filepath ?? null
 )
@@ -109,11 +94,7 @@ function onFileClick(node: FileNode, preview: boolean): void {
 }
 provide('onFileClick', onFileClick)
 
-const insightsActive = computed(() => insightsStore.activeView)
-provide('insightsView', insightsActive)
-
 onMounted(() => {
-  insightsStore.init()
   workspaceStore.init()
 })
 </script>

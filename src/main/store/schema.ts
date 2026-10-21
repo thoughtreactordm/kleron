@@ -42,7 +42,6 @@ export const ALLOWED_STORE_KEYS = new Set([
   'recentProjects',
   'recentWorkspaces',
   'activeProject',
-  'insights.savedViews',
   'chat.lastConversationId',
   'worktrees.records',
   // Project paths whose "initialize git?" prompt was declined (WS24-12).

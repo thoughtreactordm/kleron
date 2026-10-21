@@ -1,5 +1,5 @@
 <template>
-  <div v-if="isVisibleInInsights">
+  <div>
     <!-- File node -->
     <UContextMenu
       v-if="node.type === 'file'"
@@ -23,10 +23,6 @@
         <span
           class="size-3 shrink-0"
           aria-hidden="true"
-        />
-        <div
-          v-if="isHighlighted"
-          class="w-1 h-4 rounded-full bg-primary shrink-0"
         />
         <UIcon
           :name="nodeIcon"
@@ -185,8 +181,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, inject, nextTick, onUnmounted } from 'vue'
-import type { Ref, ComputedRef } from 'vue'
-import type { InsightView } from '../stores/insights'
+import type { Ref } from 'vue'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useVisibleNodes } from '@renderer/composables/useVisibleNodes'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
@@ -270,54 +265,9 @@ const ignoredClass = computed<string>(() =>
 const refreshDir = inject<Ref<string | null>>('refreshDir', ref(null))
 const activeFilePath = inject<Ref<string | null>>('activeFilePath', ref(null))
 const onFileClick = inject<(node: FileNode, preview: boolean) => void>('onFileClick', () => {})
-const insightsView = inject<ComputedRef<InsightView | null>>(
-  'insightsView',
-  computed(() => null)
-)
 
 const isActive = computed(
   () => props.node.type === 'file' && props.node.path === activeFilePath.value
-)
-
-const isVisibleInInsights = computed(() => {
-  const view = insightsView.value
-  if (!view) return true // No active view — show everything
-  const normalized = props.node.path.replace(/\\/g, '/')
-  if (props.node.type === 'file') {
-    return view.showOnly.some((p) => normalized.endsWith('/' + p) || normalized === p)
-  }
-  // Directory: visible if any showOnly entry has this dir as an ancestor path segment
-  return view.showOnly.some((p) => {
-    const parts = normalized.split('/')
-    const dirName = parts[parts.length - 1]
-    return (
-      p.split('/').includes(dirName) ||
-      p.startsWith(normalized.split('/').slice(-2).join('/') + '/')
-    )
-  })
-})
-
-const isHighlighted = computed(() => {
-  const view = insightsView.value
-  if (!view || props.node.type !== 'file') return false
-  const normalized = props.node.path.replace(/\\/g, '/')
-  return view.highlight.some((p) => normalized.endsWith('/' + p) || normalized === p)
-})
-
-watch(
-  insightsView,
-  async (view) => {
-    if (props.node.type !== 'directory') return
-    if (view && isVisibleInInsights.value) {
-      if (localChildren.value === undefined) {
-        localChildren.value = await readDirectory(props.node.path)
-      }
-      isOpen.value = true
-    } else if (!view) {
-      isOpen.value = false
-    }
-  },
-  { immediate: true }
 )
 
 // Reveal in Explorer (WS27-6): open each folder on the way to the target,
