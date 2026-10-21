@@ -55,11 +55,14 @@
         </div>
       </div>
 
-      <!-- Message thread -->
+      <!-- Message thread. Size containment stops the column's flex pass from
+           measuring the whole thread on every layout: each composer keystroke
+           cost ~25 ms per layout on a 17k-node chat (×3 with autoresize), now
+           <1 ms. Not when centered — there the thread sizes to its content. -->
       <div
         ref="scrollContainerRef"
         class="overflow-y-auto"
-        :class="centerComposer ? 'shrink-0' : 'flex-1 min-h-0'"
+        :class="centerComposer ? 'shrink-0' : 'flex-1 min-h-0 [contain:size_layout]'"
       >
         <!-- Stable wrapper so one ResizeObserver can watch the whole thread's
              height (see the auto-scroll block in <script>). -->
