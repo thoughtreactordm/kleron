@@ -169,7 +169,8 @@ function isChoice(value: unknown): value is CollisionChoice {
 export async function transfer(
   op: TransferOp,
   sources: string[],
-  targetDir: string
+  targetDir: string,
+  options: { reveal?: boolean } = {}
 ): Promise<MovedPair[] | null> {
   if (sources.length === 0) return []
 
@@ -251,7 +252,16 @@ export async function transfer(
               }
             }
           ]
-        : undefined
+        : options.reveal
+          ? [
+              {
+                label: 'Reveal',
+                color: 'neutral',
+                variant: 'outline',
+                onClick: () => void revealInFileManager(done[0].to)
+              }
+            ]
+          : undefined
     })
   }
   return done
@@ -410,6 +420,23 @@ export async function copyPaths(paths: string[], relative: boolean): Promise<voi
     color: 'success',
     duration: 1500
   })
+}
+
+/** What the OS calls its file manager, for "Reveal in …" labels. */
+export function fileManagerName(): string {
+  const ua = navigator.userAgent
+  if (ua.includes('Mac')) return 'Finder'
+  if (ua.includes('Windows')) return 'Explorer'
+  return 'File Manager'
+}
+
+/** Show `path` selected in the OS file manager (WS29-10). */
+export async function revealInFileManager(path: string): Promise<void> {
+  try {
+    await window.api.fsReveal(path)
+  } catch (err) {
+    notifyError({ title: `Couldn't reveal ${basename(path)} in ${fileManagerName()}`, error: err })
+  }
 }
 
 export function useExplorerFileOps(): {

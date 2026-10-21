@@ -1,6 +1,6 @@
 // =============================================================================
 // Filesystem IPC — fs:* handlers (directory listing, read/write, create,
-// rename, duplicate, move/copy/staged delete, watch teardown) plus
+// rename, duplicate, reveal, move/copy/staged delete, watch teardown) plus
 // screenshot:saveTempFile.
 // =============================================================================
 // Extracted verbatim from src/main/index.ts. Project-root containment via
@@ -9,7 +9,7 @@
 // shapes are unchanged.
 // =============================================================================
 
-import { ipcMain } from 'electron'
+import { ipcMain, shell } from 'electron'
 import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
@@ -223,6 +223,11 @@ export function registerFilesystemHandlers(
       fs.renameSync(resolvedOld, resolvedNew)
     }
   )
+
+  // Reveal in the OS file manager (WS29-10).
+  ipcMain.handle('fs:reveal', (_event, filepath: string) => {
+    shell.showItemInFolder(assertWithinWorkspace(filepath))
+  })
 
   ipcMain.handle('fs:duplicate', (_event, { filepath }: { filepath: string }) => {
     const resolved = assertWithinWorkspace(filepath)

@@ -5,7 +5,7 @@
   >
     <div
       ref="rootEl"
-      :class="{ 'flex-1': fill }"
+      :class="[{ 'flex-1': fill }, 'rounded-md data-[drop=into]:bg-primary/5']"
       @contextmenu.capture="onContextMenu"
       @keydown="onKeydown"
       @dragover="onDragOver"
@@ -108,6 +108,20 @@ let dragging: FileNavItem | null = null
 
 /** Where a Shift range starts. Module-wide, like `modelValue` can be across trees. */
 let anchorKey: string | null = null
+
+/** The last dragover hit a target `canDrop` refused; the drag ending there reports it. */
+let blockedOver = false
+
+/** The row being dragged out of any file tree, for drop targets outside one (a root header). */
+export function fileNavDragSource(): FileNavItem | null {
+  return dragging
+}
+
+/** An OS file drop onto a tree row (or the tree's root), for the caller to copy in. */
+export interface FileNavFileDrop<T extends FileNavItem = FileNavItem> {
+  files: File[]
+  target: T
+}
 </script>
 
 <script setup lang="ts" generic="T extends FileNavItem">
@@ -140,6 +154,14 @@ const props = defineProps<{
   chatDrag?: FileNavChatDrag<T>
   /** Extra classes for a row (git colour, ignored dimming). */
   decorate?: (item: T) => string | undefined
+  /** Refuse a row drop (no-drop cursor); the drag ending refused emits `drop-blocked`. */
+  canDrop?: (source: FileNavItem, target: T) => boolean
+  /** Where a drop on the empty space under the rows lands, as an `into`. */
+  rootItem?: T
+  /** Take files dragged in from the OS, as `drop-files`. */
+  acceptFiles?: boolean
+  /** Expand a collapsed folder held under a drag for a moment. */
+  hoverExpand?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -147,6 +169,8 @@ const emit = defineEmits<{
   'update:expanded': [keys: string[]]
   'update:modelValue': [keys: string[]]
   move: [move: FileNavMove<T>]
+  'drop-blocked': [source: T]
+  'drop-files': [drop: FileNavFileDrop<T>]
 }>()
 
 defineSlots<{
@@ -341,9 +365,13 @@ function onDragStart(e: DragEvent, item: T): void {
 }
 
 function onDragEnd(e: DragEvent, item: T): void {
+  const blocked = blockedOver && (e.dataTransfer?.dropEffect ?? 'none') === 'none'
+  blockedOver = false
   dragging = null
   mark(null)
+  disarmHoverExpand()
   if (draggableItem(item)) props.chatDrag?.ended?.(item, e.dataTransfer?.dropEffect ?? 'none')
+  if (blocked) emit('drop-blocked', item)
 }
 
 let marked: HTMLElement | null = null
@@ -364,47 +392,134 @@ function zoneAt(item: T, y: number): FileNavDropZone | null {
     if (can('after') && y > 0.75) return 'after'
     if (can('into')) return 'into'
   }
+  // Without reorder zones, a file stands in for its folder.
+  if (item.kind === 'file' && can('into') && !can('before') && !can('after')) return 'into'
   if (can('before') && (y < 0.5 || !can('after'))) return 'before'
   if (can('after')) return 'after'
   return null
 }
 
-function dropAt(e: DragEvent): { row: HTMLElement; target: T; zone: FileNavDropZone } | null {
-  const source = dragging
-  if (!props.dropZones?.length || !source?.path) return null
+interface DropHit {
+  row: HTMLElement
+  target: T
+  zone: FileNavDropZone
+}
+
+/** The drop target under the pointer for `source` (null: an OS file drag). */
+function hitAt(e: DragEvent, source: FileNavItem | null): DropHit | null {
   const hit = rowOf(e)
-  if (!hit || hit.item.key === source.key) return null
+  if (!hit) {
+    if (!props.rootItem || !rootEl.value) return null
+    if (source && source.key === props.rootItem.key) return null
+    return { row: rootEl.value, target: props.rootItem, zone: 'into' }
+  }
   const { row, item } = hit
+  if (source && hit.item.key === source.key) return null
   if (!item.path) return null
   if (item.kind !== 'file' && item.kind !== 'dir' && item.kind !== 'placeholder') return null
   // A folder can't go inside itself.
-  if (source.kind === 'dir' && item.path.startsWith(`${source.path}/`)) return null
+  if (source?.kind === 'dir' && item.path.startsWith(`${source.path}/`)) return null
 
   const box = row.getBoundingClientRect()
   const zone = zoneAt(item, (e.clientY - box.top) / box.height)
   return zone ? { row, target: item, zone } : null
 }
 
+/** Files dragged in from outside the app, rather than a row. */
+function isFileDrag(e: DragEvent): boolean {
+  return !dragging && !!e.dataTransfer?.types.includes('Files')
+}
+
+function fileDropAt(e: DragEvent): DropHit | null {
+  if (!props.acceptFiles) return null
+  const at = hitAt(e, null)
+  return at?.zone === 'into' ? at : null
+}
+
+let hoverTimer: ReturnType<typeof setTimeout> | null = null
+let hoverKey: string | null = null
+
+function disarmHoverExpand(): void {
+  if (hoverTimer) clearTimeout(hoverTimer)
+  hoverTimer = null
+  hoverKey = null
+}
+
+function armHoverExpand(target: T): void {
+  const expanded = props.expanded ?? []
+  const closedFolder = target.kind === 'dir' && !!target.children && !expanded.includes(target.key)
+  if (!props.hoverExpand || !closedFolder) {
+    disarmHoverExpand()
+    return
+  }
+  if (hoverKey === target.key) return
+  disarmHoverExpand()
+  hoverKey = target.key
+  hoverTimer = setTimeout(() => {
+    hoverTimer = null
+    const now = props.expanded ?? []
+    if (!now.includes(target.key)) emit('update:expanded', [...now, target.key])
+  }, 600)
+}
+
 function onDragOver(e: DragEvent): void {
-  const at = dropAt(e)
-  if (!at) {
+  if (isFileDrag(e)) {
+    const at = fileDropAt(e)
+    if (!at) {
+      mark(null)
+      disarmHoverExpand()
+      return
+    }
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+    mark(at.row, 'into')
+    armHoverExpand(at.target)
+    return
+  }
+  const source = dragging
+  const at = props.dropZones?.length && source?.path ? hitAt(e, source) : null
+  if (!at || !source) {
     mark(null)
+    disarmHoverExpand()
     return
   }
   e.preventDefault()
+  if (props.canDrop && !props.canDrop(source, at.target)) {
+    blockedOver = true
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'none'
+    mark(null)
+    disarmHoverExpand()
+    return
+  }
+  blockedOver = false
   if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
   mark(at.row, at.zone)
+  armHoverExpand(at.target)
 }
 
 function onDragLeave(e: DragEvent): void {
-  if (!(e.currentTarget as Node).contains(e.relatedTarget as Node | null)) mark(null)
+  if ((e.currentTarget as Node).contains(e.relatedTarget as Node | null)) return
+  mark(null)
+  disarmHoverExpand()
+  blockedOver = false
 }
 
 function onDrop(e: DragEvent): void {
-  const at = dropAt(e)
+  disarmHoverExpand()
+  if (isFileDrag(e)) {
+    const at = fileDropAt(e)
+    mark(null)
+    if (!at) return
+    e.preventDefault()
+    const files = [...(e.dataTransfer?.files ?? [])]
+    if (files.length > 0) emit('drop-files', { files, target: at.target })
+    return
+  }
   const source = dragging as T | null
+  const at = props.dropZones?.length && source?.path ? hitAt(e, source) : null
   mark(null)
   if (!at || !source) return
+  if (props.canDrop && !props.canDrop(source, at.target)) return
   e.preventDefault()
   dragging = null
   emit('move', { source, target: at.target, zone: at.zone })

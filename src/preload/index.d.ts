@@ -84,6 +84,8 @@ declare global {
       fsStageDelete: (paths: string[]) => Promise<StagedDelete>
       fsRestoreStaged: (stageId: string) => Promise<string[]>
       fsFlushStaged: (stageId: string) => Promise<void>
+      fsReveal: (filepath: string) => Promise<void>
+      pathForFile: (file: File) => string
       // Terminal IPC (WS-1)
       terminalSpawn: (opts: {
         id: string

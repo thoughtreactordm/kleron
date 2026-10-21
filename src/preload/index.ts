@@ -1,5 +1,5 @@
 import type { NoctaliaStatus, NoctaliaVersion, NoctaliaSetupResult } from '@shared/theme/noctalia'
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { previewApi } from './preview'
 import type { TerminalShellInfo } from '@shared/terminalShell'
@@ -126,6 +126,9 @@ const api = {
     ipcRenderer.invoke('fs:restoreStaged', stageId) as Promise<string[]>,
   fsFlushStaged: (stageId: string) =>
     ipcRenderer.invoke('fs:flushStaged', stageId) as Promise<void>,
+  fsReveal: (filepath: string) => ipcRenderer.invoke('fs:reveal', filepath) as Promise<void>,
+  // The disk path of a File from an OS drop; '' for one with no backing file (WS29-11).
+  pathForFile: (file: File): string => webUtils.getPathForFile(file),
 
   // Terminal IPC (WS-1)
   terminalSpawn: (opts: {

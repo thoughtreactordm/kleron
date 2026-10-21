@@ -7,7 +7,11 @@
          folder the tree renders flat, pixel-identical to the pre-workspace UI. -->
     <div
       v-if="showHeader"
-      class="group/root w-full flex items-center gap-1 px-2 py-1 bg-elevated/40 hover:bg-elevated/70"
+      class="group/root w-full flex items-center gap-1 px-2 py-1 bg-elevated/40 hover:bg-elevated/70 data-[drop=into]:bg-primary/15"
+      :data-drop="headerDrop ? 'into' : undefined"
+      @dragover="onHeaderDragOver"
+      @dragleave="onHeaderDragLeave"
+      @drop="onHeaderDrop"
     >
       <button
         type="button"
@@ -106,9 +110,17 @@
         :chat-drag="chatDrag"
         :decorate="decorate"
         :fill="!showHeader"
+        :drop-zones="['into']"
+        :can-drop="canDrop"
+        :root-item="rootItem"
+        accept-files
+        hover-expand
         @update:model-value="setSelection"
         @update:expanded="(keys: string[]) => (expanded = keys)"
         @open="onOpen"
+        @move="onMove"
+        @drop-blocked="onDropBlocked"
+        @drop-files="onDropFiles"
       >
         <template #edit>
           <UInput
@@ -172,7 +184,10 @@ import type { WorkspaceFolder } from '../../../shared/workspace'
 import type { ContextCard } from '@shared/contextCards'
 import { parseArtifactPath } from '@shared/artifacts'
 import FileNavTree, {
+  fileNavDragSource,
   type FileNavChatDrag,
+  type FileNavFileDrop,
+  type FileNavMove,
   type FileNavItem,
   type FileNavOpenVia
 } from '@renderer/components/files/FileNavTree.vue'
@@ -191,9 +206,19 @@ import {
   noteExplorerKind
 } from '@renderer/composables/useExplorerState'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
-import { stagedDelete } from '@renderer/composables/useExplorerFileOps'
+import {
+  copyFiles,
+  copyPaths,
+  cutFiles,
+  fileClipboard,
+  fileManagerName,
+  isCut,
+  pasteInto,
+  revealInFileManager,
+  stagedDelete,
+  transfer
+} from '@renderer/composables/useExplorerFileOps'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
-import { copyToClipboard } from '@renderer/utils/clipboard'
 import { fileIcon, directoryIcon } from '@renderer/utils/fileIcon'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
@@ -397,6 +422,146 @@ function onTreeKeydown(e: KeyboardEvent): void {
     if (paths.length === 0) return
     e.preventDefault()
     requestDelete(paths)
+    return
+  }
+  // The file clipboard (WS29-10): Ctrl/Cmd+X, C, V, as in every file manager.
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return
+  const key = e.key.toLowerCase()
+  if (key === 'x' || key === 'c') {
+    const paths = targetsFor(focused)
+    if (paths.length === 0) return
+    e.preventDefault()
+    if (key === 'x') cutFiles(paths)
+    else copyFiles(paths)
+  } else if (key === 'v' && fileClipboard.value) {
+    e.preventDefault()
+    const item = focused ? findItem(items.value, focused) : undefined
+    void paste(item ? folderOf(item) : rootPath.value)
+  }
+}
+
+// ── Move, paste, drop (WS29-8, WS29-10, WS29-11) ───────────────────────────
+
+/** The root as a drop target, for its header and the space under the rows. */
+const rootItem = computed<FileNavItem>(() => ({
+  key: rootPath.value,
+  label: props.folder.name,
+  kind: 'dir',
+  path: rootPath.value
+}))
+
+/** The folder a drop or paste onto `item` lands in: a folder itself, or a file's parent. */
+function folderOf(item: FileNavItem): string {
+  return item.kind === 'file' ? dirOf(item.path!) : item.path!
+}
+
+/** Show the results of a move, copy or paste: listings, expansion, selection. */
+function settle(done: { from: string; to: string }[], targetDir: string, moved: boolean): void {
+  for (const { from, to } of done) {
+    if (moved) rebaseExpanded(toPosixDir(from), toPosixDir(to))
+    dirs.refresh(dirOf(toPosixDir(from)))
+  }
+  dirs.refresh(targetDir)
+  if (targetDir !== rootPath.value) expandTo(targetDir)
+  explorerSelection.value = done.map((d) => toPosixDir(d.to))
+}
+
+async function moveInto(sources: string[], targetDir: string): Promise<void> {
+  const done = await transfer('move', sources, targetDir)
+  if (done?.length) settle(done, targetDir, true)
+}
+
+async function paste(targetDir: string): Promise<void> {
+  const moved = fileClipboard.value?.mode === 'cut'
+  const done = await pasteInto(targetDir)
+  if (done?.length) settle(done, targetDir, moved)
+}
+
+// Cross-root moves are refused while dragging (D8): no-drop cursor, then a toast.
+function canDrop(source: FileNavItem): boolean {
+  return !!source.path && isUnderRoot(source.path, rootPath.value)
+}
+
+function onDropBlocked(): void {
+  toast.add({
+    title: "Can't move between workspace folders",
+    description: "Moving between workspace folders isn't supported, so copy and paste instead.",
+    color: 'warning',
+    icon: 'i-lucide-ban'
+  })
+}
+
+function onMove({ source, target }: FileNavMove<FileNavItem>): void {
+  if (!source.path || !target.path) return
+  void moveInto(targetsFor(source.key), folderOf(target))
+}
+
+/** Copy files dropped from the OS into `targetDir`, with a progress toast for slow ones. */
+async function copyIn(files: File[], targetDir: string): Promise<void> {
+  const paths = files.map((f) => window.api.pathForFile(f)).filter(Boolean)
+  if (paths.length === 0) {
+    notifyError({
+      title: "Couldn't add the dropped items",
+      description: 'They have no file on disk. Save them to a folder first, then drop the files.'
+    })
+    return
+  }
+  const label = paths.length === 1 ? basenameOf(toPosixDir(paths[0])) : `${paths.length} items`
+  let progress: { id: string | number } | null = null
+  const slow = setTimeout(() => {
+    progress = toast.add({
+      title: `Copying ${label}…`,
+      icon: 'i-lucide-loader-circle',
+      duration: 0
+    })
+  }, 400)
+  try {
+    const done = await transfer('copy', paths, targetDir, { reveal: true })
+    if (done?.length) settle(done, targetDir, false)
+  } finally {
+    clearTimeout(slow)
+    if (progress) toast.remove((progress as { id: string | number }).id)
+  }
+}
+
+function onDropFiles({ files, target }: FileNavFileDrop<FileNavItem>): void {
+  if (target.path) void copyIn(files, folderOf(target))
+}
+
+// The root header takes drops too: rows move to the root, OS files copy in.
+const headerDrop = ref(false)
+let headerExpandTimer: ReturnType<typeof setTimeout> | null = null
+
+function onHeaderDragOver(e: DragEvent): void {
+  if (!props.folder.available) return
+  const source = fileNavDragSource()
+  const files = !source && !!e.dataTransfer?.types.includes('Files')
+  if (!source?.path && !files) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = files ? 'copy' : 'move'
+  headerDrop.value = true
+  if (collapsed.value && !headerExpandTimer) {
+    headerExpandTimer = setTimeout(() => (collapsed.value = false), 600)
+  }
+}
+
+function onHeaderDragLeave(e: DragEvent): void {
+  if ((e.currentTarget as Node).contains(e.relatedTarget as Node | null)) return
+  headerDrop.value = false
+  if (headerExpandTimer) clearTimeout(headerExpandTimer)
+  headerExpandTimer = null
+}
+
+function onHeaderDrop(e: DragEvent): void {
+  onHeaderDragLeave(e)
+  headerDrop.value = false
+  const source = fileNavDragSource()
+  if (source?.path) {
+    e.preventDefault()
+    void moveInto(targetsFor(source.key), rootPath.value)
+  } else if (e.dataTransfer?.types.includes('Files')) {
+    e.preventDefault()
+    void copyIn([...e.dataTransfer.files], rootPath.value)
   }
 }
 
@@ -464,6 +629,8 @@ function decorate(item: FileNavItem): string | undefined {
   // dims, so the icon fades with the name.
   if (status === 'ignored') classes.push('opacity-40 italic')
   if (item.key === revealedKey.value) classes.push('ring-1 ring-inset ring-primary')
+  // A cut row waits for its paste (WS29-10).
+  if (isCut(item.path)) classes.push('opacity-50')
   return classes.filter(Boolean).join(' ') || undefined
 }
 
@@ -737,17 +904,19 @@ function selectionItems(paths: string[]): ContextMenuItem[][] {
       }
     ],
     [
+      { label: `Cut ${n} Items`, icon: 'i-lucide-scissors', onSelect: () => cutFiles(paths) },
+      { label: `Copy ${n} Items`, icon: 'i-lucide-copy', onSelect: () => copyFiles(paths) }
+    ],
+    [
       {
         label: 'Copy Paths',
         icon: 'i-lucide-clipboard-copy',
-        onSelect: async () => {
-          if (!(await copyToClipboard(paths.join('\n')))) {
-            notifyError({
-              title: "Couldn't copy the paths",
-              description: 'The clipboard is unavailable. Try again.'
-            })
-          }
-        }
+        onSelect: () => void copyPaths(paths, false)
+      },
+      {
+        label: 'Copy Relative Paths',
+        icon: 'i-lucide-clipboard',
+        onSelect: () => void copyPaths(paths, true)
       }
     ],
     [
@@ -773,6 +942,29 @@ function contextItems(item: FileNavItem): ContextMenuItem[][] {
     color: 'error',
     onSelect: () => requestDelete([item.path!])
   }
+  const path = item.path!
+  const clipboard: ContextMenuItem[] = [
+    { label: 'Cut', icon: 'i-lucide-scissors', onSelect: () => cutFiles([path]) },
+    { label: 'Copy', icon: 'i-lucide-copy', onSelect: () => copyFiles([path]) },
+    pasteItem(folderOf(item))
+  ]
+  const paths: ContextMenuItem[] = [
+    {
+      label: 'Copy Path',
+      icon: 'i-lucide-clipboard-copy',
+      onSelect: () => void copyPaths([path], false)
+    },
+    {
+      label: 'Copy Relative Path',
+      icon: 'i-lucide-clipboard',
+      onSelect: () => void copyPaths([path], true)
+    },
+    {
+      label: `Reveal in ${fileManagerName()}`,
+      icon: 'i-lucide-folder-search',
+      onSelect: () => void revealInFileManager(path)
+    }
+  ]
 
   if (item.kind === 'file') {
     return [
@@ -785,9 +977,11 @@ function contextItems(item: FileNavItem): ContextMenuItem[][] {
           onSelect: () => void openExternal(item)
         }
       ],
+      clipboard,
+      paths,
       [
         { label: 'Rename', icon: 'i-lucide-pencil', onSelect: () => startRename(item) },
-        { label: 'Duplicate', icon: 'i-lucide-copy', onSelect: () => void duplicate(item) }
+        { label: 'Duplicate', icon: 'i-lucide-copy-plus', onSelect: () => void duplicate(item) }
       ],
       [deleteItem]
     ]
@@ -811,13 +1005,25 @@ function contextItems(item: FileNavItem): ContextMenuItem[][] {
         onSelect: () => startCreate('new-folder', item.path)
       }
     ],
+    clipboard,
+    paths,
     [{ label: 'Rename', icon: 'i-lucide-pencil', onSelect: () => startRename(item) }],
     [deleteItem]
   ]
 }
 
-// Right-click on the empty space below the rows: create at the root.
-const rootContextItems: ContextMenuItem[][] = [
+function pasteItem(targetDir: string): ContextMenuItem {
+  const clip = fileClipboard.value
+  return {
+    label: clip && clip.paths.length > 1 ? `Paste ${clip.paths.length} Items` : 'Paste',
+    icon: 'i-lucide-clipboard-paste',
+    disabled: !clip,
+    onSelect: () => void paste(targetDir)
+  }
+}
+
+// Right-click on the empty space below the rows: create or paste at the root.
+const rootContextItems = computed<ContextMenuItem[][]>(() => [
   [
     { label: 'New File', icon: 'i-lucide-file-plus', onSelect: () => startCreate('new-file') },
     {
@@ -825,6 +1031,7 @@ const rootContextItems: ContextMenuItem[][] = [
       icon: 'i-lucide-folder-plus',
       onSelect: () => startCreate('new-folder')
     }
-  ]
-]
+  ],
+  [pasteItem(rootPath.value)]
+])
 </script>
