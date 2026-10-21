@@ -1,4 +1,4 @@
-import { computed, type ComputedRef, type Ref } from 'vue'
+import { computed, toRaw, type ComputedRef, type Ref } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { currentTheme } from '@renderer/utils/shiki'
 import { buildEditSliceDiff, type EditSliceFile } from '@shared/editSliceDiff'
@@ -20,10 +20,14 @@ export type RoundInnerPart = Extract<
   { type: 'thinking' | 'tool-use' | 'tool-result' }
 > & { count?: number }
 
-/** Mid-stream per-edit diff derived from an `agent:file-edit` tool-use part. */
+/**
+ * Mid-stream per-edit diff derived from an `agent:file-edit` tool-use part.
+ * `files` is the one-file list ChatDiffCard takes, cached with the slice so
+ * the prop keeps its identity across recomputes.
+ */
 export type DiffSliceSegment = {
   kind: 'diff-slice'
-  file: EditSliceFile
+  files: [EditSliceFile]
   toolName: string
 }
 
@@ -49,6 +53,227 @@ export interface UseMessageSegmentsReturn {
   roundSummary: (parts: RoundInnerPart[]) => string
 }
 
+// Both caches key on the raw part, so an entry survives the streaming proxy →
+// frozen-object swap at turn end (WS20-10) and component remounts (chat switch,
+// panel move). Parts are never mutated in place apart from text/thinking
+// appends, which the html entry validates against.
+
+/** Rendered markdown per text part, validated against its text and theme. */
+const htmlCache = new WeakMap<TextPart, { text: string; theme: string; html: string }>()
+
+/**
+ * Edit-slice diffs per tool-use part. A Write slice runs an O(n·m) LCS over
+ * up to MAX_DIFF_LINES lines, so it must not rerun every time a part arrives.
+ */
+const sliceCache = new WeakMap<
+  ToolUsePart,
+  { toolName: string; toolInput: unknown; files: [EditSliceFile] | null }
+>()
+
+function cachedSliceFiles(part: ToolUsePart): [EditSliceFile] | null {
+  const key = toRaw(part)
+  const toolInput = toRaw(part.toolInput)
+  const hit = sliceCache.get(key)
+  if (hit && hit.toolName === part.toolName && hit.toolInput === toolInput) return hit.files
+  const slice = buildEditSliceDiff(part.toolName, part.toolInput)
+  const files: [EditSliceFile] | null = slice ? [slice] : null
+  sliceCache.set(key, { toolName: part.toolName, toolInput, files })
+  return files
+}
+
+/**
+ * Structural sharing between recomputes: element `i` of `next` is replaced by
+ * `share(prev[i], next[i])`, which returns `prev[i]` when the two are
+ * equivalent. Returns `prev` itself when every element was kept.
+ */
+function shareArray<T>(prev: readonly T[], next: T[], share: (a: T, b: T) => T): T[] {
+  let changed = prev.length !== next.length
+  const out = next.map((item, i) => {
+    if (i >= prev.length) return item
+    const kept = share(prev[i], item)
+    if (kept !== prev[i]) changed = true
+    return kept
+  })
+  return changed ? out : (prev as T[])
+}
+
+function shallowEqual(a: object, b: object): boolean {
+  const aKeys = Object.keys(a)
+  if (aKeys.length !== Object.keys(b).length) return false
+  return aKeys.every((k) => a[k as keyof typeof a] === b[k as keyof typeof b])
+}
+
+/** Tool-use parts are cloned per build (to carry `count`), so compare those by value. */
+function shareRoundPart(prev: RoundInnerPart, next: RoundInnerPart): RoundInnerPart {
+  if (prev === next) return prev
+  return prev.type === 'tool-use' && next.type === 'tool-use' && shallowEqual(prev, next)
+    ? prev
+    : next
+}
+
+function shareSegment(prev: Segment, next: Segment): Segment {
+  if (prev.kind !== next.kind) return next
+  if (next.kind === 'round') {
+    const prevRound = prev as Extract<Segment, { kind: 'round' }>
+    const parts = shareArray(prevRound.parts, next.parts, shareRoundPart)
+    return parts === prevRound.parts ? prev : { kind: 'round', parts }
+  }
+  if (next.kind === 'diff-slice') {
+    const prevSlice = prev as DiffSliceSegment
+    return prevSlice.files === next.files && prevSlice.toolName === next.toolName ? prev : next
+  }
+  return (prev as { part: unknown }).part === next.part ? prev : next
+}
+
+/**
+ * Keep unchanged segments identical across recomputes (WS20 Tier 1.3). Each
+ * new part rebuilds the list, but MessageParts' children only re-render when
+ * their props change identity, so a long turn's settled rounds, slices and
+ * text stay put while only the growing tail updates.
+ */
+export function shareSegments(prev: Segment[], next: Segment[]): Segment[] {
+  return shareArray(prev, next, shareSegment)
+}
+
+function shareRoundGroup(prev: RoundGroup, next: RoundGroup): RoundGroup {
+  if (prev.kind !== next.kind) return next
+  if (next.kind === 'tool-card') {
+    const p = prev as Extract<RoundGroup, { kind: 'tool-card' }>
+    const same =
+      p.toolUse === next.toolUse &&
+      p.result === next.result &&
+      shareArray(p.thinking, next.thinking, (a, b) => (a === b ? a : b)) === p.thinking
+    return same ? prev : next
+  }
+  return (prev as { part: unknown }).part === next.part ? prev : next
+}
+
+/** Round-group counterpart of `shareSegments`, for RoundCardList's grouping. */
+export function shareRoundGroups(prev: RoundGroup[], next: RoundGroup[]): RoundGroup[] {
+  return shareArray(prev, next, shareRoundGroup)
+}
+
+/**
+ * Group the message parts into segments suitable for rendering.
+ *
+ * - `text` / `multiple-choice` parts pass through as their own segments.
+ * - Consecutive `thinking` / `tool-use` / `tool-result` parts collapse into
+ *   a single `round` segment. Consecutive identical tool-use calls inside a
+ *   round are condensed with a `count` for a cleaner badge display.
+ *
+ * The round segment is what lets the template hide the full reasoning/tool
+ * activity behind a single disclosure once the message stops streaming.
+ */
+function buildSegments(parts: ChatMessagePart[] | undefined): Segment[] {
+  if (!parts || parts.length === 0) return []
+  const out: Segment[] = []
+  let currentRound: RoundInnerPart[] | null = null
+  // Call ids of tool-uses promoted to diff slices below. Their successful
+  // tool-result ("File created successfully at …") would otherwise land in
+  // the next round as an orphan "Result" row under every edit card — the
+  // slice already shows the outcome. Error results still flow through so a
+  // failed edit is visible.
+  const slicedCallIds = new Set<string>()
+
+  const flushRound = (): void => {
+    if (currentRound && currentRound.length > 0) {
+      out.push({ kind: 'round', parts: currentRound })
+    }
+    currentRound = null
+  }
+
+  for (const part of parts) {
+    if (part.type === 'text') {
+      flushRound()
+      out.push({ kind: 'text', part })
+      continue
+    }
+    if (part.type === 'error') {
+      flushRound()
+      out.push({ kind: 'error', part })
+      continue
+    }
+    if (part.type === 'multiple-choice') {
+      flushRound()
+      out.push({ kind: 'choice', part })
+      continue
+    }
+    if (part.type === 'binary-choice') {
+      flushRound()
+      out.push({ kind: 'binary-choice', part })
+      continue
+    }
+    if (part.type === 'plan') {
+      flushRound()
+      out.push({ kind: 'plan', part })
+      continue
+    }
+    if (part.type === 'diff-card') {
+      flushRound()
+      out.push({ kind: 'diff', part })
+      continue
+    }
+    if (part.type === 'artifact') {
+      flushRound()
+      out.push({ kind: 'artifact', part })
+      continue
+    }
+    // Agent preview screenshots (WS18-3) render inline as their own segment.
+    // User-pasted images take a different path (UserMessage.vue renders those
+    // directly, not via segments), so this only lights up for agent messages.
+    if (part.type === 'image') {
+      flushRound()
+      out.push({ kind: 'image', part })
+      continue
+    }
+    // Pin previews are a user-only transcript part rendered by UserMessage.vue.
+    if (part.type === 'kanban-card' || part.type === 'context-card') continue
+    // Promote file-edit tool-uses with enough input into inline diff slices
+    // (WS10-7) so each edit lands as a compact card mid-stream — not a chip.
+    if (part.type === 'tool-use') {
+      const files = cachedSliceFiles(part)
+      if (files) {
+        flushRound()
+        out.push({ kind: 'diff-slice', files, toolName: part.toolName })
+        if (part.callId) slicedCallIds.add(part.callId)
+        continue
+      }
+    }
+    if (
+      part.type === 'tool-result' &&
+      !part.isError &&
+      part.callId &&
+      slicedCallIds.has(part.callId)
+    ) {
+      continue
+    }
+    if (!currentRound) currentRound = []
+    if (part.type === 'tool-use') {
+      const prev = currentRound[currentRound.length - 1]
+      // Never collapse file-edit chips (path present) — each edit is distinct.
+      // Nor subagent spawns: three parallel `Agent` calls are three cards,
+      // each keyed to its own callId, not one "Agent ×3" chip that can only
+      // ever correlate the first child (observed live 2026-09-22).
+      const sameTool =
+        prev?.type === 'tool-use' &&
+        prev.toolName === part.toolName &&
+        !prev.filePath &&
+        !part.filePath &&
+        subagentSpecsFromToolUse(part.toolName, part.toolInput).length === 0
+      if (sameTool) {
+        prev.count = (prev.count ?? 1) + 1
+        prev.summary = part.summary
+        continue
+      }
+      currentRound.push({ ...part, count: 1 })
+      continue
+    }
+    currentRound.push(part)
+  }
+  flushRound()
+  return out
+}
+
 /**
  * Derive renderable segments and streaming-progress signals from a chat
  * message's raw `parts` list. Extracted verbatim from ChatMessageItem.vue —
@@ -56,156 +281,35 @@ export interface UseMessageSegmentsReturn {
  * classification are unchanged.
  */
 export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsReturn {
-  /**
-   * Group the message parts into segments suitable for rendering.
-   *
-   * - `text` / `multiple-choice` parts pass through as their own segments.
-   * - Consecutive `thinking` / `tool-use` / `tool-result` parts collapse into
-   *   a single `round` segment. Consecutive identical tool-use calls inside a
-   *   round are condensed with a `count` for a cleaner badge display.
-   *
-   * The round segment is what lets the template hide the full reasoning/tool
-   * activity behind a single disclosure once the message stops streaming.
-   */
-  const segments = computed<Segment[]>(() => {
-    const parts = msg.value.parts
-    if (!parts || parts.length === 0) return []
-    const out: Segment[] = []
-    let currentRound: RoundInnerPart[] | null = null
-    // Call ids of tool-uses promoted to diff slices below. Their successful
-    // tool-result ("File created successfully at …") would otherwise land in
-    // the next round as an orphan "Result" row under every edit card — the
-    // slice already shows the outcome. Error results still flow through so a
-    // failed edit is visible.
-    const slicedCallIds = new Set<string>()
-
-    const flushRound = (): void => {
-      if (currentRound && currentRound.length > 0) {
-        out.push({ kind: 'round', parts: currentRound })
-      }
-      currentRound = null
-    }
-
-    for (const part of parts) {
-      if (part.type === 'text') {
-        flushRound()
-        out.push({ kind: 'text', part })
-        continue
-      }
-      if (part.type === 'error') {
-        flushRound()
-        out.push({ kind: 'error', part })
-        continue
-      }
-      if (part.type === 'multiple-choice') {
-        flushRound()
-        out.push({ kind: 'choice', part })
-        continue
-      }
-      if (part.type === 'binary-choice') {
-        flushRound()
-        out.push({ kind: 'binary-choice', part })
-        continue
-      }
-      if (part.type === 'plan') {
-        flushRound()
-        out.push({ kind: 'plan', part })
-        continue
-      }
-      if (part.type === 'diff-card') {
-        flushRound()
-        out.push({ kind: 'diff', part })
-        continue
-      }
-      if (part.type === 'artifact') {
-        flushRound()
-        out.push({ kind: 'artifact', part })
-        continue
-      }
-      // Agent preview screenshots (WS18-3) render inline as their own segment.
-      // User-pasted images take a different path (UserMessage.vue renders those
-      // directly, not via segments), so this only lights up for agent messages.
-      if (part.type === 'image') {
-        flushRound()
-        out.push({ kind: 'image', part })
-        continue
-      }
-      // Pin previews are a user-only transcript part rendered by UserMessage.vue.
-      if (part.type === 'kanban-card' || part.type === 'context-card') continue
-      // Promote file-edit tool-uses with enough input into inline diff slices
-      // (WS10-7) so each edit lands as a compact card mid-stream — not a chip.
-      if (part.type === 'tool-use') {
-        const slice = buildEditSliceDiff(part.toolName, part.toolInput)
-        if (slice) {
-          flushRound()
-          out.push({ kind: 'diff-slice', file: slice, toolName: part.toolName })
-          if (part.callId) slicedCallIds.add(part.callId)
-          continue
-        }
-      }
-      if (
-        part.type === 'tool-result' &&
-        !part.isError &&
-        part.callId &&
-        slicedCallIds.has(part.callId)
-      ) {
-        continue
-      }
-      if (!currentRound) currentRound = []
-      if (part.type === 'tool-use') {
-        const prev = currentRound[currentRound.length - 1]
-        // Never collapse file-edit chips (path present) — each edit is distinct.
-        // Nor subagent spawns: three parallel `Agent` calls are three cards,
-        // each keyed to its own callId, not one "Agent ×3" chip that can only
-        // ever correlate the first child (observed live 2026-09-22).
-        const sameTool =
-          prev?.type === 'tool-use' &&
-          prev.toolName === part.toolName &&
-          !prev.filePath &&
-          !part.filePath &&
-          subagentSpecsFromToolUse(part.toolName, part.toolInput).length === 0
-        if (sameTool) {
-          prev.count = (prev.count ?? 1) + 1
-          prev.summary = part.summary
-          continue
-        }
-        currentRound.push({ ...part, count: 1 })
-        continue
-      }
-      currentRound.push(part)
-    }
-    flushRound()
-    return out
-  })
+  const segments = computed<Segment[]>((previous) =>
+    shareSegments(previous ?? [], buildSegments(msg.value.parts))
+  )
 
   /**
-   * Persistent cache of rendered markdown HTML, keyed by text-part object
-   * identity and scoped to this composable instance (one per message). The
-   * entry is validated against the part's current `text` and the active Shiki
-   * theme, so on each recompute only a part whose text actually changed — the
-   * streaming tail — re-runs markdown-it + Shiki; completed parts keep their
-   * HTML. Streaming is therefore O(1) per flush rather than O(text parts).
+   * Rendered markdown HTML per text part, served from `htmlCache` (below). On
+   * each recompute only a part whose text actually changed — the streaming
+   * tail — re-runs markdown-it + Shiki; completed parts keep their HTML.
+   * Streaming is therefore O(1) per flush rather than O(text parts).
    *
    * `currentTheme.value` is read as a reactive dependency: a theme switch
    * (which `syncMarkdownTheme` re-registers under, updating this ref) forces a
    * recompute, and the per-entry theme check invalidates stale HTML so cached
    * code blocks re-highlight under the new palette.
    */
-  const htmlCache = new WeakMap<TextPart, { text: string; theme: string; html: string }>()
-
   const renderedTextHtml = computed(() => {
     const theme = currentTheme.value
     const map = new Map<TextPart, string>()
     for (const seg of segments.value) {
       if (seg.kind !== 'text') continue
       const part = seg.part
-      const cached = htmlCache.get(part)
+      const key = toRaw(part)
+      const cached = htmlCache.get(key)
       let html: string
       if (cached && cached.text === part.text && cached.theme === theme) {
         html = cached.html
       } else {
         html = renderMarkdown(part.text)
-        htmlCache.set(part, { text: part.text, theme, html })
+        htmlCache.set(key, { text: part.text, theme, html })
       }
       map.set(part, html)
     }
