@@ -12,7 +12,7 @@ dependsOn:
   - 01M4XM42HE2T9S4VR0NWZS8DC4
 order: 6
 created: '2026-10-14T16:32:37.012Z'
-updated: '2026-10-21T19:45:12.468Z'
+updated: '2026-10-22T16:51:51.406Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D11).
 

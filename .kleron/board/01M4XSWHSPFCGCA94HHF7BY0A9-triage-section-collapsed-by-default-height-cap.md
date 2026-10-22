@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XSWHSPFCGCA94HHF7BY0A9
 title: 'Triage section: collapsed by default + height cap'
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - kanban
@@ -10,9 +10,9 @@ labels:
 workstream: WS30
 workstreamId: WS30-2
 effort: low
-order: 125
+order: 17
 created: '2026-10-14T18:13:11.092Z'
-updated: '2026-10-22T15:58:55.581Z'
+updated: '2026-10-22T16:53:10.928Z'
 ---
 **Goal:** Stop the triage section from pushing the board down. Spec: [[spec-kanban-upgrades]] §7 A3 (decision P6).
 

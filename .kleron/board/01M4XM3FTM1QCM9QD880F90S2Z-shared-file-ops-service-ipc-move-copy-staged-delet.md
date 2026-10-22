@@ -10,7 +10,7 @@ workstream: WS29
 workstreamId: WS29-2
 order: 1
 created: '2026-10-14T16:32:06.995Z'
-updated: '2026-10-21T18:19:24.114Z'
+updated: '2026-10-22T16:51:47.539Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D3, D9).
 

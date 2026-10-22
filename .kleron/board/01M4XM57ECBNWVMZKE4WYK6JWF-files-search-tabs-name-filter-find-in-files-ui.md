@@ -12,9 +12,9 @@ workstreamId: WS29-12
 dependsOn:
   - 01M4XM42HE2T9S4VR0NWZS8DC4
   - 01M4XM3V31J3AQ6WHTWF4H3QHH
-order: 12
+order: 11
 created: '2026-10-14T16:33:03.946Z'
-updated: '2026-10-21T20:09:07.793Z'
+updated: '2026-10-22T16:51:55.506Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D5, Layout, Name filter).
 

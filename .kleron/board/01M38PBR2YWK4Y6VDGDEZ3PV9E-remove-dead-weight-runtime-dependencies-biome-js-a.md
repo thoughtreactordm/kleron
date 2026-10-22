@@ -12,9 +12,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-18
 effort: low
-order: 13
+order: 0
 created: '2026-09-24T03:11:49.845Z'
-updated: '2026-09-24T03:11:49.845Z'
+updated: '2026-10-22T16:37:51.603Z'
 ---
 **Goal:** Drop packages that ship in the asar but are referenced nowhere in `src/`. Four `package.json` lines, no code changes. Every claim below was re-verified by grep on 2026-09-23.
 
