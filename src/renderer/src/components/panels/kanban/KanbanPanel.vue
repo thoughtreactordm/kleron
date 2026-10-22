@@ -168,6 +168,8 @@
         </div>
       </template>
 
+      <KanbanCardActionDialogs :actions="cardMenu" />
+
       <!-- Discard unsaved changes confirm -->
       <UModal
         :open="sidePanel.confirmDiscardOpen.value"
@@ -233,7 +235,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, provide } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { KanbanCard, KanbanColumn, KanbanCardDensity, KanbanViewMode } from '@shared/kanban'
 import { TRIAGE_STATUS } from '@shared/kanban'
@@ -251,12 +253,21 @@ import KanbanStreamsView from './KanbanStreamsView.vue'
 import KanbanSidePanel from './KanbanSidePanel.vue'
 import KanbanCardEditor from './KanbanCardEditor.vue'
 import KanbanWorkstreamPanel from './KanbanWorkstreamPanel.vue'
+import KanbanCardActionDialogs from './KanbanCardActionDialogs.vue'
+import { KANBAN_CARD_MENU, useKanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
 
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const kanban = useKanbanStore()
 const sidePanel = useKanbanSidePanel()
 const { pinToChat, requestDelete } = useKanbanCardActions()
+// One card-menu instance for every card and Streams row on this board (WS30-3).
+const cardMenu = useKanbanCardMenu({
+  onEdit: (card) => sidePanel.openCard(card.taskId),
+  onPinToChat: pinToChat,
+  onDelete: (card) => void requestDelete(card)
+})
+provide(KANBAN_CARD_MENU, cardMenu)
 const toast = useToast()
 
 // The board snapshot, columns, and card groupings all live in the kanban store

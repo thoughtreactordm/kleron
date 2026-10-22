@@ -126,7 +126,7 @@
             icon="i-lucide-pencil"
             label="Edit"
             class="justify-start"
-            @click="emit('edit', card)"
+            @click="onEdit"
           />
           <UButton
             block
@@ -146,7 +146,7 @@
             icon="i-lucide-pin"
             label="Pin to Chat"
             class="justify-start"
-            @click="emit('pin-to-chat', card)"
+            @click="onPin"
           />
           <UButton
             v-if="cw.state.value === 'unbound' && chatStore.currentConversationId"
@@ -173,6 +173,23 @@
               color="neutral"
               icon="i-lucide-columns-3"
               label="Set status"
+              trailing-icon="i-lucide-chevron-right"
+              class="justify-start"
+            />
+          </UDropdownMenu>
+
+          <UDropdownMenu
+            :items="setPriorityMenuItems"
+            :modal="false"
+            :content="{ side: 'right', align: 'start', sideOffset: 8 }"
+          >
+            <UButton
+              block
+              size="sm"
+              variant="ghost"
+              color="neutral"
+              icon="i-lucide-flag"
+              label="Set priority"
               trailing-icon="i-lucide-chevron-right"
               class="justify-start"
             />
@@ -221,7 +238,7 @@
             icon="i-lucide-trash-2"
             label="Delete"
             class="justify-start"
-            @click="emit('delete', card)"
+            @click="onDelete"
           />
         </div>
 
@@ -279,87 +296,24 @@
       </div>
     </template>
   </UPopover>
-
-  <!-- Orphan warning when re-kicking an already-bound card -->
-  <UModal
-    :open="orphanOpen"
-    title="Re-run this card?"
-    @update:open="(v) => (orphanOpen = v)"
-  >
-    <template #body>
-      <p class="text-sm text-default">
-        <strong>{{ card.title }}</strong> is already bound to a worktree. Re-running starts fresh
-        work in a new worktree and <strong>orphans</strong> the existing one (its branch is kept —
-        merge or delete it from the Agents panel). Continue?
-      </p>
-    </template>
-    <template #footer>
-      <div class="flex items-center justify-end gap-2">
-        <UButton
-          variant="ghost"
-          color="neutral"
-          label="Cancel"
-          @click="orphanOpen = false"
-        />
-        <UButton
-          color="warning"
-          label="Re-run anyway"
-          :loading="kicking"
-          @click="confirmOrphan"
-        />
-      </div>
-    </template>
-  </UModal>
-
-  <WorktreeDiscardDialog
-    :open="discardDialogOpen"
-    :branch-name="discardTarget?.branch ?? ''"
-    @confirm="confirmDiscard"
-    @cancel="cancelDiscard"
-    @update:open="discardDialogOpen = $event"
-  />
 </template>
 
 <script setup lang="ts">
 import { computed, ref, toRef, watch } from 'vue'
 import type { KanbanCard } from '@shared/kanban'
-import type { AgentConfig, EffortLevel } from '@renderer/types'
-import type { DropdownMenuItem } from '@nuxt/ui'
-import { DEFAULT_KANBAN_COLUMNS } from '@shared/kanban'
-import { kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
-import { BRAND_CAPABILITY } from '@shared/capabilities'
-import { agentBrandLabel } from '@shared/agentBrands'
-import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
-import { useKickoff } from '@renderer/composables/useKickoff'
-import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
+import type { EffortLevel } from '@renderer/types'
+import type { ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
+import { ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import { useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useChatStore } from '@renderer/stores/chat'
-import { useCapabilitiesStore } from '@renderer/stores/capabilities'
-import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
-import { resolvePreviewRoot } from '@renderer/composables/usePreviewRoot'
-import { useKanbanStore } from '@renderer/stores/kanban'
-import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
-import { useSettingsStore } from '@renderer/stores/settings'
-import { useWikiPanel } from '@renderer/composables/useWikiPanel'
-import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
+import type { KanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
 
-const props = defineProps<{ card: KanbanCard }>()
-const emit = defineEmits<{
-  edit: [card: KanbanCard]
-  'pin-to-chat': [card: KanbanCard]
-  delete: [card: KanbanCard]
+const props = defineProps<{
+  card: KanbanCard
+  actions: KanbanCardMenu
 }>()
 
 const chatStore = useChatStore()
-const capStore = useCapabilitiesStore()
-const previewSessions = usePreviewSessionsStore()
-const kanban = useKanbanStore()
-const bindings = useTaskBindingsStore()
-const settingsStore = useSettingsStore()
-const { agents } = useAgentConfig()
-const { kickoffCard } = useKickoff()
-const { openWiki } = useWikiPanel()
-const toast = useToast()
 
 const popoverOpen = ref(false)
 // Antigravity and Kiro discovery is lazy (each spawns a process) and only
@@ -371,294 +325,102 @@ watch(popoverOpen, (isOpen) => {
 })
 const cw = useCardWorktree(toRef(() => props.card.taskId))
 const badge = computed(() => cw.badge.value)
+const workstreamsEnabled = computed(() => props.actions.workstreamsEnabled.value)
+const kicking = computed(() => props.actions.kicking.value)
 
-const {
-  discardDialogOpen,
-  discardTarget,
-  mergeWorktree,
-  openDiscardDialog,
-  confirmDiscard,
-  cancelDiscard
-} = useWorktreeActions()
-
-// ── Agent + effort selection (mirrors the AgentSelectorBar controls) ─────────
-// A card's persisted `agent`/`effort` (set in the editor) wins over the current
-// chat-bar selection so an assignment on the card pre-fills the kickoff picker.
+// A card's persisted `agent`/`effort` wins over the chat-bar selection so an
+// assignment on the card pre-fills the kickoff picker. The picker stays local
+// to this popover; the context menu resolves the same defaults at open time.
 const selectedAgentId = ref<string | null>(props.card.agent ?? chatStore.selectedAgent?.id ?? null)
 const selectedEffort = ref<EffortLevel | null>(
   props.card.effort ?? chatStore.selectedEffort ?? null
 )
 
-const availableAgents = computed(() =>
-  agents.value.filter((a) => {
-    const cap = a.brand ? BRAND_CAPABILITY[a.brand as keyof typeof BRAND_CAPABILITY] : undefined
-    return !cap || capStore.isAvailable(cap)
-  })
+const selectedAgent = computed(() => props.actions.resolveKickoffAgent(selectedAgentId.value))
+const effortLabel = computed(() => props.actions.effortLabelFor(selectedEffort.value))
+
+function closePopover(): void {
+  popoverOpen.value = false
+}
+
+function asDropdown(items: ContextMenuItem[][]): DropdownMenuItem[][] {
+  return items as DropdownMenuItem[][]
+}
+
+const setStatusMenuItems = computed(() =>
+  asDropdown(props.actions.statusMenuItems(props.card, closePopover))
 )
-
-const selectedAgent = computed<AgentConfig | undefined>(
-  () =>
-    availableAgents.value.find((a) => a.id === selectedAgentId.value) ?? availableAgents.value[0]
+const setPriorityMenuItems = computed(() =>
+  asDropdown(props.actions.priorityMenuItems(props.card, closePopover))
 )
-
-const agentMenuItems = computed<DropdownMenuItem[][]>(() => {
-  const groups = new Map<string, AgentConfig[]>()
-  for (const agent of agents.value) {
-    const key = agent.brand ?? 'other'
-    const list = groups.get(key) ?? []
-    list.push(agent)
-    groups.set(key, list)
-  }
-  const items: DropdownMenuItem[] = Array.from(groups.entries()).map(([brand, brandAgents]) => {
-    const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
-    const label = agentBrandLabel(brand)
-    const icon = brandAgents[0]?.icon
-    if (cap && !capStore.isAvailable(cap)) {
-      return {
-        label: `${label} · not installed`,
-        icon,
-        description: capStore.hintFor(cap),
-        disabled: true
-      }
-    }
-    return {
-      label,
-      icon,
-      children: brandAgents.map((agent) => ({
-        label: agent.label,
-        onSelect: () => {
-          selectedAgentId.value = agent.id
-        }
-      }))
-    }
-  })
-  return [items]
-})
-
-const EFFORT_OPTIONS: { value: EffortLevel | null; label: string }[] = [
-  { value: null, label: 'Default' },
-  { value: 'ultracode', label: 'Ultracode' },
-  { value: 'max', label: 'Max' },
-  { value: 'xhigh', label: 'XHigh' },
-  { value: 'high', label: 'High' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'low', label: 'Low' }
-]
-
-const effortLabel = computed(
-  () => EFFORT_OPTIONS.find((o) => o.value === selectedEffort.value)?.label ?? 'Default'
+const setAgentMenuItems = computed(() =>
+  asDropdown(props.actions.agentMenuItems(props.card, closePopover))
 )
-
-const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
-  const options =
-    selectedAgent.value?.brand === 'claude'
-      ? EFFORT_OPTIONS
-      : EFFORT_OPTIONS.filter((o) => o.value !== 'max' && o.value !== 'ultracode')
-  return [
-    options.map((opt) => ({
-      label: opt.label,
-      icon: selectedEffort.value === opt.value ? 'i-lucide-check' : 'i-lucide-circle',
-      onSelect: () => {
-        selectedEffort.value = opt.value
-      }
-    }))
-  ]
-})
-
-// ── Quick-set submenus ────────────────────────────────────────────────────────
-
-const setStatusMenuItems = computed<DropdownMenuItem[][]>(() => [
-  DEFAULT_KANBAN_COLUMNS.map((col) => {
-    const meta = kanbanStatusMeta(col.id)
-    return {
-      label: col.title,
-      icon: meta.icon,
-      onSelect: () => {
-        void kanban.moveCard(props.card.taskId, col.id)
-        popoverOpen.value = false
-      }
-    }
-  })
-])
-
-const setAgentMenuItems = computed<DropdownMenuItem[][]>(() => {
-  const groups = new Map<string, AgentConfig[]>()
-  for (const agent of agents.value) {
-    const key = agent.brand ?? 'other'
-    const list = groups.get(key) ?? []
-    list.push(agent)
-    groups.set(key, list)
-  }
-  const items: DropdownMenuItem[] = Array.from(groups.entries()).map(([brand, brandAgents]) => {
-    const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
-    const label = agentBrandLabel(brand)
-    const icon = brandAgents[0]?.icon
-    if (cap && !capStore.isAvailable(cap)) {
-      return {
-        label: `${label} · not installed`,
-        icon,
-        description: capStore.hintFor(cap),
-        disabled: true
-      }
-    }
-    return {
-      label,
-      icon,
-      children: brandAgents.map((agent) => ({
-        label: agent.label,
-        onSelect: () => {
-          void kanban.updateCard(props.card.taskId, { agent: agent.id })
-          popoverOpen.value = false
-        }
-      }))
-    }
-  })
-  return [items]
-})
-
-const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
-
-const setWorkstreamMenuItems = computed<DropdownMenuItem[][]>(() => {
-  const streamItems: DropdownMenuItem[] = kanban.workstreams.map((w) => ({
-    label: w.name,
-    icon: 'i-lucide-layers',
-    onSelect: () => {
-      void kanban.updateCard(props.card.taskId, { workstream: w.tag })
-      popoverOpen.value = false
-    }
-  }))
-  const clearItem: DropdownMenuItem = {
-    label: 'Clear',
-    icon: 'i-lucide-x',
-    onSelect: () => {
-      void kanban.updateCard(props.card.taskId, { workstream: '' })
-      popoverOpen.value = false
-    }
-  }
-  return [streamItems, [clearItem]]
-})
-
-// ── Actions ───────────────────────────────────────────────────────────────────
-const kicking = ref(false)
-const orphanOpen = ref(false)
+const setWorkstreamMenuItems = computed(() =>
+  asDropdown(props.actions.workstreamMenuItems(props.card, closePopover))
+)
+const agentMenuItems = computed(() =>
+  asDropdown(
+    props.actions.agentPickerItems((agent) => {
+      selectedAgentId.value = agent.id
+    }, selectedAgentId.value)
+  )
+)
+const effortMenuItems = computed(() =>
+  asDropdown(
+    props.actions.effortPickerItems(selectedAgent.value, selectedEffort.value, (value) => {
+      selectedEffort.value = value
+    })
+  )
+)
 
 async function onKickoff(force: boolean): Promise<void> {
   const agent = selectedAgent.value
-  if (!agent || kicking.value) return
-  kicking.value = true
-  try {
-    const result = await kickoffCard({
-      card: props.card,
-      agent,
-      effort: selectedEffort.value,
-      force
-    })
-    if (result.status === 'orphan-confirm-needed') {
-      orphanOpen.value = true
-      return
-    }
-    if (result.status === 'started') {
-      orphanOpen.value = false
-      toast.add({
-        title: 'Kicked off',
-        description: props.card.title,
-        color: 'success',
-        icon: 'i-lucide-rocket'
-      })
-    }
-  } finally {
-    kicking.value = false
-  }
+  if (!agent) return
+  await props.actions.kickoff(props.card, {
+    agent,
+    effort: selectedEffort.value,
+    force
+  })
 }
 
-function confirmOrphan(): void {
-  void onKickoff(true)
-}
-
-async function onPreview(): Promise<void> {
-  const wt = cw.worktree.value
-  // Same target folder as the panel, palette and agent tools (WS18-6 D4).
-  const root = resolvePreviewRoot()
-  if (!wt || !root) return
-  try {
-    await previewSessions.createFromActiveConfig(root, wt.id)
-    toast.add({ title: 'Preview starting', color: 'success', icon: 'i-lucide-play' })
-  } catch (err) {
-    toast.add({
-      title: 'Could not start preview',
-      description: err instanceof Error ? err.message : String(err),
-      color: 'error',
-      icon: 'i-lucide-x-circle'
-    })
-  }
+function onPreview(): void {
+  void props.actions.preview(props.card)
 }
 
 function onMerge(): void {
-  if (cw.worktree.value) void mergeWorktree(cw.worktree.value)
+  props.actions.merge(props.card)
 }
 
 function onDeleteWorktree(): void {
-  if (cw.worktree.value) openDiscardDialog(cw.worktree.value)
+  props.actions.deleteWorktree(props.card)
 }
 
 function focusChat(): void {
-  const convId = cw.binding.value?.conversationId
-  if (convId) void chatStore.switchConversation(convId)
+  props.actions.focusChat(props.card)
 }
 
-/** Check out this card to the current chat (WS1-15) — a chat-only binding. */
 async function onAssignToChat(): Promise<void> {
-  const convId = chatStore.currentConversationId
-  if (!convId) return
-  try {
-    await bindings.assignToChat(props.card.taskId, convId)
-    popoverOpen.value = false
-    toast.add({
-      title: 'Assigned to chat',
-      description: props.card.title,
-      color: 'success',
-      icon: 'i-lucide-user-round-check'
-    })
-  } catch (err) {
-    toast.add({
-      title: 'Could not assign card',
-      description: err instanceof Error ? err.message : String(err),
-      color: 'error',
-      icon: 'i-lucide-x-circle'
-    })
-  }
+  if (await props.actions.assignToChat(props.card)) closePopover()
 }
 
-/** Release this card's chat-only checkout. */
 async function onUnassign(): Promise<void> {
-  try {
-    await bindings.unassign(props.card.taskId)
-    popoverOpen.value = false
-  } catch (err) {
-    toast.add({
-      title: 'Could not unassign card',
-      description: err instanceof Error ? err.message : String(err),
-      color: 'error',
-      icon: 'i-lucide-x-circle'
-    })
-  }
+  if (await props.actions.unassign(props.card)) closePopover()
 }
 
-/** Open this card's `.md` in the WikiPanel (browser-style tab + wikilinks). */
 async function onOpenInWiki(): Promise<void> {
-  try {
-    const path = await window.api.kanbanGetCardPath(props.card.taskId)
-    if (path) {
-      openWiki(path)
-      popoverOpen.value = false
-    }
-  } catch (err) {
-    toast.add({
-      title: 'Could not open in Wiki',
-      description: err instanceof Error ? err.message : String(err),
-      color: 'error',
-      icon: 'i-lucide-x-circle'
-    })
-  }
+  if (await props.actions.openInWiki(props.card)) closePopover()
+}
+
+function onEdit(): void {
+  props.actions.edit(props.card)
+}
+
+function onPin(): void {
+  props.actions.pinToChat(props.card)
+}
+
+function onDelete(): void {
+  props.actions.deleteCard(props.card)
 }
 </script>
