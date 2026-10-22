@@ -126,7 +126,7 @@
         <UFormField
           v-show="vis('workstreams.typeInitial')"
           :label="label('workstreams.typeInitial')"
-          description="Letter(s) prepended to each workstream's generated tag — e.g. 'W' yields WA, WB; 'E' yields E1, E2."
+          :description="`Letter(s) prepended to each workstream's generated tag — e.g. '${tagPrefix}' yields ${tagPrefix}A, ${tagPrefix}B or ${tagPrefix}1, ${tagPrefix}2.`"
         >
           <UInput
             v-model="workstreamsTypeInitial"
@@ -137,12 +137,13 @@
         <UFormField
           v-show="vis('workstreams.numberingModel')"
           :label="label('workstreams.numberingModel')"
-          description="How a workstream's tag suffix is generated — Alpha (WA, WB … WAA), Integer (W1, W2), or Decimal (auto major plus manual minor like W2.4)."
+          :description="`How a workstream's tag suffix is generated — Alpha (${tagPrefix}A, ${tagPrefix}B … ${tagPrefix}AA), Integer (${tagPrefix}1, ${tagPrefix}2), or Decimal (auto major plus manual minor like ${tagPrefix}2.4).`"
         >
-          <USelect
+          <USelectMenu
             v-model="workstreamsNumberingModel"
-            :items="NUMBERING_MODEL_ITEMS"
+            :items="numberingItems"
             value-key="value"
+            :search-input="false"
             :disabled="!workstreamsEnabled"
             class="w-48"
           />
@@ -167,6 +168,10 @@
             :disabled="!workstreamsEnabled"
           />
         </UFormField>
+        <SettingsWorkstreamProjectOverride
+          v-show="vis('workstreams.allowProjectOverride')"
+          :filter="filter"
+        />
       </div>
     </UCard>
   </SettingsSection>
@@ -179,17 +184,13 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
+import SettingsWorkstreamProjectOverride from './SettingsWorkstreamProjectOverride.vue'
+import { numberingModelItems } from '@renderer/utils/workstreamLabel'
 
 const CARD_DENSITY_ITEMS = [
   { label: 'Compact', value: 'compact' },
   { label: 'Comfortable', value: 'comfortable' },
   { label: 'Detailed', value: 'detailed' }
-]
-
-const NUMBERING_MODEL_ITEMS = [
-  { label: 'Alpha (WA, WB, WC)', value: 'alpha' },
-  { label: 'Integer (W1, W2, W3)', value: 'integer' },
-  { label: 'Decimal (W1, W2.4)', value: 'decimal' }
 ]
 
 const props = defineProps<{
@@ -273,4 +274,7 @@ const workstreamsAllowProjectOverride = computed({
   get: () => settingsStore.get('workstreams.allowProjectOverride') as boolean,
   set: (v: boolean) => settingsStore.set('workstreams.allowProjectOverride', v)
 })
+
+const tagPrefix = computed(() => workstreamsTypeInitial.value.trim() || 'W')
+const numberingItems = computed(() => numberingModelItems(tagPrefix.value))
 </script>
