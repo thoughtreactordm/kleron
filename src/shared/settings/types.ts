@@ -505,8 +505,6 @@ export interface SettingsSchema {
   'kanban.autoDoneOnMerge': boolean
   /** Move a card to `in-progress` automatically when it is kicked off */
   'kanban.moveToInProgressOnKickoff': boolean
-  /** Max concurrent swarm dispatches from the Fire To-Do queue */
-  'kanban.swarmConcurrency': number
   /** How much information each kanban card surfaces on the board */
   'kanban.cardDensity': KanbanCardDensity
   /** Column IDs hidden from the board view (toggled from the toolbar's Columns menu) */

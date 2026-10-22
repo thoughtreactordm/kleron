@@ -790,12 +790,6 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-plus'
   },
   {
-    id: 'kanban:fire-todo',
-    label: 'Fire All To-Do Cards',
-    category: 'Kanban',
-    icon: 'i-lucide-rocket'
-  },
-  {
     id: 'kanban:toggle-streams-view',
     label: 'Toggle Streams View',
     category: 'Kanban',
@@ -818,12 +812,6 @@ const KANBAN_SEEDS: CommandSeed[] = [
     label: 'New Workstream',
     category: 'Kanban',
     icon: 'i-lucide-plus'
-  },
-  {
-    id: 'kanban:open-board-folder',
-    label: 'Open Kanban Board Folder',
-    category: 'Kanban',
-    icon: 'i-lucide-folder-open'
   },
   {
     id: 'palette:kanban',
@@ -1249,7 +1237,6 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'widgets:reload': 'widgets.reload',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
-  'kanban:fire-todo': 'kanban.fireTodo',
   'kanban:toggle-streams-view': 'kanban.toggleStreamsView',
   'kanban:manage-workstreams': 'kanban.manageWorkstreams',
   // Wiki

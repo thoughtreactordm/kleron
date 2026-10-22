@@ -6,7 +6,6 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKickoff } from './useKickoff'
-import { useSwarmDispatch } from './useSwarmDispatch'
 import { useKanbanSidePanel } from './useKanbanSidePanel'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 
@@ -22,7 +21,6 @@ export function useKanbanCommands(): void {
   const chatStore = useChatStore()
   const contextCardsStore = useContextCardsStore()
   const { kickoffCard } = useKickoff()
-  const swarm = useSwarmDispatch()
   const sidePanel = useKanbanSidePanel()
   const palette = useCommandPaletteStore()
   const toast = useToast()
@@ -88,18 +86,6 @@ export function useKanbanCommands(): void {
         icon: 'i-lucide-alert-circle'
       })
     }
-  })
-
-  registerAction('kanban:fire-todo', () => {
-    if (noProject()) return
-    const api = dockviewApi.value
-    if (!api) return
-    if (!api.getPanel('kanban')) {
-      layoutStore.togglePanel('kanban')
-    } else {
-      api.getPanel('kanban')?.focus()
-    }
-    swarm.openDialog()
   })
 
   // Kick off the kanban card currently pinned to chat context, using the agent
@@ -197,18 +183,4 @@ export function useKanbanCommands(): void {
 
   registerAction('kanban:manage-workstreams', () => openWorkstreams(false))
   registerAction('kanban:new-workstream', () => openWorkstreams(true))
-
-  registerAction('kanban:open-board-folder', async () => {
-    if (noProject()) return
-    try {
-      await window.api.kanbanOpenBoardFolder()
-    } catch (e) {
-      toast.add({
-        title: 'Could not open board folder',
-        description: errorMessage(e),
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
-      })
-    }
-  })
 }

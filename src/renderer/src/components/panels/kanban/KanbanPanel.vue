@@ -76,18 +76,12 @@
           :view-mode="effectiveView"
           :workstreams-enabled="workstreamsEnabled"
           :refreshing="refreshing"
-          :swarm-total="swarmTotalCount"
-          :swarm-queued-count="swarmQueuedCount"
-          :swarm-active-count="swarmActiveCount"
-          :can-fire-todo="todoCards.length > 0 || swarmTotalCount > 0"
           @update:filter="filter = $event"
           @update:density="cardDensity = $event"
           @update:view-mode="viewMode = $event"
           @toggle-column="toggleColumnVisibility"
-          @fire-todo="swarm.openDialog()"
           @manage-workstreams="sidePanel.openWorkstreams()"
           @refresh="refresh"
-          @open-folder="openFolder"
           @delete-selected="requestDeleteSelected"
         />
         <KanbanTriageSection
@@ -174,12 +168,6 @@
         </div>
       </template>
 
-      <KanbanSwarmDialog
-        :open="swarmDialogOpen"
-        :cards="todoCards"
-        @update:open="onSwarmDialogOpenChange"
-      />
-
       <!-- Discard unsaved changes confirm -->
       <UModal
         :open="sidePanel.confirmDiscardOpen.value"
@@ -253,7 +241,6 @@ import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useKanbanStore } from '@renderer/stores/kanban'
-import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 import DockviewProviders from '../DockviewProviders.vue'
@@ -261,7 +248,6 @@ import KanbanToolbar from './KanbanToolbar.vue'
 import KanbanTriageSection from './KanbanTriageSection.vue'
 import KanbanBoard from './KanbanBoard.vue'
 import KanbanStreamsView from './KanbanStreamsView.vue'
-import KanbanSwarmDialog from './KanbanSwarmDialog.vue'
 import KanbanSidePanel from './KanbanSidePanel.vue'
 import KanbanCardEditor from './KanbanCardEditor.vue'
 import KanbanWorkstreamPanel from './KanbanWorkstreamPanel.vue'
@@ -269,7 +255,6 @@ import KanbanWorkstreamPanel from './KanbanWorkstreamPanel.vue'
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const kanban = useKanbanStore()
-const swarm = useSwarmDispatch()
 const sidePanel = useKanbanSidePanel()
 const { pinToChat, requestDelete } = useKanbanCardActions()
 const toast = useToast()
@@ -362,11 +347,6 @@ function toggleColumnVisibility(columnId: string): void {
 }
 
 const boardCards = computed(() => kanban.allCards.filter((c) => c.status !== TRIAGE_STATUS))
-const todoCards = computed(() => boardCards.value.filter((card) => card.status === 'todo'))
-const swarmDialogOpen = swarm.dialogOpen
-const swarmTotalCount = swarm.totalCount
-const swarmQueuedCount = swarm.queuedCount
-const swarmActiveCount = swarm.activeCount
 
 const filteredBoardCards = computed(() => {
   const q = filter.value.trim().toLowerCase()
@@ -396,19 +376,6 @@ async function initBoard(): Promise<void> {
   } finally {
     initializing.value = false
   }
-}
-
-async function openFolder(): Promise<void> {
-  try {
-    await window.api.kanbanOpenBoardFolder()
-  } catch {
-    // ignore
-  }
-}
-
-function onSwarmDialogOpenChange(next: boolean): void {
-  if (next) swarm.openDialog()
-  else swarm.closeDialog()
 }
 
 async function saveCardInline(

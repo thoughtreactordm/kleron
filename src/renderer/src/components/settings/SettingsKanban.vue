@@ -74,21 +74,6 @@
           />
         </UFormField>
         <UFormField
-          v-show="vis('kanban.swarmConcurrency')"
-          :label="label('kanban.swarmConcurrency')"
-          description="Maximum number of Fire To-Do swarm worktree runs launched at once. Extra cards wait in a FIFO queue that lives only in the current window."
-        >
-          <UInput
-            v-model.number="kanbanSwarmConcurrency"
-            type="number"
-            :min="1"
-            :max="10"
-            :step="1"
-            :disabled="!kanbanEnabled"
-            class="w-24"
-          />
-        </UFormField>
-        <UFormField
           v-show="vis('kanban.cardDensity')"
           :label="label('kanban.cardDensity')"
           description="How much information each board card shows. Also switchable live from the board toolbar."
@@ -237,11 +222,6 @@ const kanbanMoveToInProgressOnKickoff = computed({
 const kanbanAutoDoneOnMerge = computed({
   get: () => settingsStore.get('kanban.autoDoneOnMerge') as boolean,
   set: (v: boolean) => settingsStore.set('kanban.autoDoneOnMerge', v)
-})
-
-const kanbanSwarmConcurrency = computed({
-  get: () => settingsStore.get('kanban.swarmConcurrency') as number,
-  set: (v: number) => settingsStore.set('kanban.swarmConcurrency', v)
 })
 
 const kanbanCardDensity = computed({

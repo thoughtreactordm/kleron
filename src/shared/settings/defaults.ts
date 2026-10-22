@@ -245,7 +245,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.confirmCardDelete': true,
   'kanban.autoDoneOnMerge': true,
   'kanban.moveToInProgressOnKickoff': true,
-  'kanban.swarmConcurrency': 3,
   'kanban.cardDensity': 'comfortable',
   'kanban.hiddenColumns': [],
   'kanban.viewMode': 'board',
