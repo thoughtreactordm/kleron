@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XSWZ50A5462RFWXS48JNRK
 title: 'Card exit animations: red for delete, fade for moves'
-status: todo
+status: in-progress
 priority: medium
 labels:
   - kanban
@@ -11,9 +11,9 @@ labels:
 workstream: WS30
 workstreamId: WS30-4
 effort: medium
-order: 49
+order: 127
 created: '2026-10-14T18:13:24.766Z'
-updated: '2026-10-14T18:13:24.766Z'
+updated: '2026-10-22T15:58:57.582Z'
 ---
 **Goal:** Animate cards out smoothly instead of shedding many DOM nodes in a single frame. Spec: [[spec-kanban-upgrades]] §7 A5 (decision P2).
 
