@@ -9,7 +9,8 @@
       size="xs"
       variant="ghost"
       color="neutral"
-      class="shrink-0 opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
+      class="shrink-0 transition focus-visible:opacity-100"
+      :class="alwaysShowTrigger ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
       aria-label="Card actions"
       @click.stop
     />
@@ -308,10 +309,18 @@ import { useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useChatStore } from '@renderer/stores/chat'
 import type { KanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
 
-const props = defineProps<{
-  card: KanbanCard
-  actions: KanbanCardMenu
-}>()
+const props = withDefaults(
+  defineProps<{
+    card: KanbanCard
+    actions: KanbanCardMenu
+    /**
+     * Show the ⋯ trigger immediately. Board cards leave this off and reveal
+     * the trigger on `group-hover` instead.
+     */
+    alwaysShowTrigger?: boolean
+  }>(),
+  { alwaysShowTrigger: false }
+)
 
 const chatStore = useChatStore()
 
