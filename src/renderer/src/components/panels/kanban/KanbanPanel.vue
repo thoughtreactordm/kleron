@@ -220,7 +220,18 @@
         "
       >
         <template #body>
-          <p class="text-sm text-default">
+          <p
+            v-if="archiveKanban"
+            class="text-sm text-default"
+          >
+            Delete <strong>{{ kanban.selectedCount }}</strong>
+            {{ kanban.selectedCount === 1 ? 'card' : 'cards' }}? The card files move to
+            <code>.kleron/board/.arch/</code>, so you can restore them from there.
+          </p>
+          <p
+            v-else
+            class="text-sm text-default"
+          >
             Permanently delete <strong>{{ kanban.selectedCount }}</strong>
             {{ kanban.selectedCount === 1 ? 'card' : 'cards' }}? This cannot be undone.
           </p>
@@ -486,6 +497,8 @@ async function createCard(status: string, title: string, workstream?: string): P
     })
   }
 }
+
+const archiveKanban = computed(() => settingsStore.get('archive.kanban'))
 
 function requestDeleteSelected(): void {
   if (!kanban.hasCardSelection) return

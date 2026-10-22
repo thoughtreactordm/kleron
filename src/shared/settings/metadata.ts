@@ -1565,7 +1565,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Confirm Card Delete',
     valueType: 'boolean',
     default: true,
-    description: 'Show a confirmation dialog before permanently deleting a kanban card',
+    description: 'Show a confirmation dialog before deleting a kanban card',
     group: 'kanban'
   },
   {

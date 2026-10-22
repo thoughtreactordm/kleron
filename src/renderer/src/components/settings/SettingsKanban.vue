@@ -46,7 +46,7 @@
         <UFormField
           v-show="vis('kanban.confirmCardDelete')"
           :label="label('kanban.confirmCardDelete')"
-          description="Show a confirmation dialog before permanently deleting a card."
+          description="Show a confirmation dialog before deleting a card."
         >
           <USwitch
             v-model="kanbanConfirmCardDelete"
