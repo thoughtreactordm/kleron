@@ -499,6 +499,8 @@ export interface SettingsSchema {
   'kanban.autoInitBoard': boolean
   /** Show the triage section in the Kanban panel (cards with status=triage) */
   'kanban.showTriageSection': boolean
+  /** Expand the triage section when the board opens (off → starts collapsed; a manual toggle sticks for the session) */
+  'kanban.triageAutoOpen': boolean
   /** Confirm before deleting a kanban card */
   'kanban.confirmCardDelete': boolean
   /** Move a card's bound worktree merge → its card to `done` automatically */

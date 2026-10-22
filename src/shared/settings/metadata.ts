@@ -1551,6 +1551,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'kanban'
   },
   {
+    key: 'kanban.triageAutoOpen',
+    label: 'Auto-open Triage',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Expand the triage section when the board opens. When off it starts collapsed; your manual toggle sticks for the session.',
+    group: 'kanban',
+    tier: 'ungated' // sub-setting of kanban.showTriageSection
+  },
+  {
     key: 'kanban.confirmCardDelete',
     label: 'Confirm Card Delete',
     valueType: 'boolean',

@@ -242,6 +242,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.enabled': true,
   'kanban.autoInitBoard': false,
   'kanban.showTriageSection': true,
+  'kanban.triageAutoOpen': false,
   'kanban.confirmCardDelete': true,
   'kanban.autoDoneOnMerge': true,
   'kanban.moveToInProgressOnKickoff': true,

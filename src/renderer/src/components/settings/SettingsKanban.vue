@@ -34,6 +34,16 @@
           />
         </UFormField>
         <UFormField
+          v-show="vis('kanban.triageAutoOpen')"
+          :label="label('kanban.triageAutoOpen')"
+          description="Expand the triage section when the board opens. When off it starts collapsed; your manual toggle sticks for the session."
+        >
+          <USwitch
+            v-model="kanbanTriageAutoOpen"
+            :disabled="!kanbanEnabled || !kanbanShowTriageSection"
+          />
+        </UFormField>
+        <UFormField
           v-show="vis('kanban.confirmCardDelete')"
           :label="label('kanban.confirmCardDelete')"
           description="Show a confirmation dialog before permanently deleting a card."
@@ -203,6 +213,11 @@ const kanbanAutoInitBoard = computed({
 const kanbanShowTriageSection = computed({
   get: () => settingsStore.get('kanban.showTriageSection') as boolean,
   set: (v: boolean) => settingsStore.set('kanban.showTriageSection', v)
+})
+
+const kanbanTriageAutoOpen = computed({
+  get: () => settingsStore.get('kanban.triageAutoOpen') as boolean,
+  set: (v: boolean) => settingsStore.set('kanban.triageAutoOpen', v)
 })
 
 const archiveKanban = computed({
