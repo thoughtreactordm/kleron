@@ -1,6 +1,9 @@
 <template>
   <div class="border-b border-default bg-muted/60">
-    <UCollapsible v-model:open="open">
+    <UCollapsible
+      v-model:open="open"
+      :ui="{ content: 'max-h-48 overflow-y-auto' }"
+    >
       <template #default="{ open: isOpen }">
         <div class="flex items-center gap-1.5 px-3.5 py-2 w-full cursor-pointer select-none">
           <UIcon
@@ -61,9 +64,18 @@
   </div>
 </template>
 
+<script lang="ts">
+import { ref } from 'vue'
+
+// null follows kanban.triageAutoOpen until the user toggles. Module scope so the
+// choice survives the section's v-if remounting for the rest of the session.
+const sessionOpen = ref<boolean | null>(null)
+</script>
+
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 import type { KanbanCard, KanbanColumn, KanbanTriageKind } from '@shared/kanban'
+import { useSettingsStore } from '@renderer/stores/settings'
 
 const props = defineProps<{
   cards: KanbanCard[]
@@ -75,7 +87,14 @@ const emit = defineEmits<{
   dismiss: [card: KanbanCard]
 }>()
 
-const open = ref(true)
+const settingsStore = useSettingsStore()
+
+const open = computed({
+  get: () => sessionOpen.value ?? settingsStore.get('kanban.triageAutoOpen'),
+  set: (value: boolean) => {
+    sessionOpen.value = value
+  }
+})
 
 const groupedCards = computed(() =>
   [...props.cards].sort((a, b) => {

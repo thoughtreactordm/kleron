@@ -76,18 +76,12 @@
           :view-mode="effectiveView"
           :workstreams-enabled="workstreamsEnabled"
           :refreshing="refreshing"
-          :swarm-total="swarmTotalCount"
-          :swarm-queued-count="swarmQueuedCount"
-          :swarm-active-count="swarmActiveCount"
-          :can-fire-todo="todoCards.length > 0 || swarmTotalCount > 0"
           @update:filter="filter = $event"
           @update:density="cardDensity = $event"
           @update:view-mode="viewMode = $event"
           @toggle-column="toggleColumnVisibility"
-          @fire-todo="swarm.openDialog()"
           @manage-workstreams="sidePanel.openWorkstreams()"
           @refresh="refresh"
-          @open-folder="openFolder"
           @delete-selected="requestDeleteSelected"
         />
         <KanbanTriageSection
@@ -107,7 +101,7 @@
               :cards="filteredBoardCards"
               :density="cardDensity"
               :has-hidden-columns="hiddenColumnIds.length > 0"
-              @edit="(card) => sidePanel.openCard(card.taskId)"
+              @edit="(card) => openCardReadView(card.taskId)"
               @pin-to-chat="pinToChat"
               @delete="requestDelete"
               @create="createCard"
@@ -121,7 +115,7 @@
               :cards="filteredBoardCards"
               :columns="columns"
               :filter-empty="filter.trim().length > 0"
-              @edit="(card) => sidePanel.openCard(card.taskId)"
+              @edit="(card) => openCardReadView(card.taskId)"
               @pin-to-chat="pinToChat"
               @delete="requestDelete"
             />
@@ -141,14 +135,24 @@
               @close="sidePanel.close()"
               @update:width="sidePanel.setWidth($event)"
             >
-              <!-- Card editor (CP4) -->
+              <!-- Card read view; Edit swaps in the form. -->
               <template
                 v-if="sidePanel.activePanel.value === 'card' && sidePanel.editingCard.value"
               >
+                <KanbanCardView
+                  v-if="cardMode === 'view'"
+                  :card="sidePanel.editingCard.value"
+                  :columns="columns"
+                  @edit="cardMode = 'edit'"
+                  @open-file="openFile(sidePanel.editingCard.value!)"
+                  @pin-to-chat="pinToChat(sidePanel.editingCard.value!)"
+                />
                 <KanbanCardEditor
+                  v-else
                   :card="sidePanel.editingCard.value"
                   :columns="columns"
                   @save="saveCardInline"
+                  @cancel="cancelCardEdit"
                   @open-file="openFile(sidePanel.editingCard.value!)"
                   @pin-to-chat="pinToChat(sidePanel.editingCard.value!)"
                 />
@@ -174,11 +178,7 @@
         </div>
       </template>
 
-      <KanbanSwarmDialog
-        :open="swarmDialogOpen"
-        :cards="todoCards"
-        @update:open="onSwarmDialogOpenChange"
-      />
+      <KanbanCardActionDialogs :actions="cardMenu" />
 
       <!-- Discard unsaved changes confirm -->
       <UModal
@@ -220,7 +220,18 @@
         "
       >
         <template #body>
-          <p class="text-sm text-default">
+          <p
+            v-if="archiveKanban"
+            class="text-sm text-default"
+          >
+            Delete <strong>{{ kanban.selectedCount }}</strong>
+            {{ kanban.selectedCount === 1 ? 'card' : 'cards' }}? The card files move to
+            <code>.kleron/board/.arch/</code>, so you can restore them from there.
+          </p>
+          <p
+            v-else
+            class="text-sm text-default"
+          >
             Permanently delete <strong>{{ kanban.selectedCount }}</strong>
             {{ kanban.selectedCount === 1 ? 'card' : 'cards' }}? This cannot be undone.
           </p>
@@ -245,7 +256,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, provide } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { KanbanCard, KanbanColumn, KanbanCardDensity, KanbanViewMode } from '@shared/kanban'
 import { TRIAGE_STATUS } from '@shared/kanban'
@@ -253,7 +264,6 @@ import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useKanbanStore } from '@renderer/stores/kanban'
-import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 import DockviewProviders from '../DockviewProviders.vue'
@@ -261,17 +271,68 @@ import KanbanToolbar from './KanbanToolbar.vue'
 import KanbanTriageSection from './KanbanTriageSection.vue'
 import KanbanBoard from './KanbanBoard.vue'
 import KanbanStreamsView from './KanbanStreamsView.vue'
-import KanbanSwarmDialog from './KanbanSwarmDialog.vue'
 import KanbanSidePanel from './KanbanSidePanel.vue'
+import KanbanCardView from './KanbanCardView.vue'
 import KanbanCardEditor from './KanbanCardEditor.vue'
 import KanbanWorkstreamPanel from './KanbanWorkstreamPanel.vue'
+import KanbanCardActionDialogs from './KanbanCardActionDialogs.vue'
+import { KANBAN_CARD_MENU, useKanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
 
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const kanban = useKanbanStore()
-const swarm = useSwarmDispatch()
 const sidePanel = useKanbanSidePanel()
+
+// The slideout opens on the read view. Inline quick-add creates cards on the
+// board, so this panel never mounts the editor for a new (null) card.
+const cardMode = ref<'view' | 'edit'>('view')
+
+function openCardReadView(taskId: string): void {
+  const same =
+    sidePanel.activePanel.value === 'card' && sidePanel.editingCard.value?.taskId === taskId
+  if (same) {
+    sidePanel.guardDirty(() => {
+      cardMode.value = 'view'
+    })
+    return
+  }
+  sidePanel.openCard(taskId)
+}
+
+function cancelCardEdit(): void {
+  sidePanel.guardDirty(() => {
+    cardMode.value = 'view'
+  })
+}
+
+/** Card the ⋯ menu's Edit asked for; it opens straight into the form. */
+let pendingEditTaskId: string | null = null
+
+function openCardEditor(taskId: string): void {
+  if (sidePanel.activePanel.value === 'card' && sidePanel.editingCard.value?.taskId === taskId) {
+    cardMode.value = 'edit'
+    return
+  }
+  pendingEditTaskId = taskId
+  sidePanel.openCard(taskId)
+}
+
+watch(
+  () => sidePanel.editingCard.value?.taskId,
+  (taskId) => {
+    cardMode.value = taskId && taskId === pendingEditTaskId ? 'edit' : 'view'
+    pendingEditTaskId = null
+  }
+)
+
 const { pinToChat, requestDelete } = useKanbanCardActions()
+// One card-menu instance for every card and Streams row on this board (WS30-3).
+const cardMenu = useKanbanCardMenu({
+  onEdit: (card) => openCardEditor(card.taskId),
+  onPinToChat: pinToChat,
+  onDelete: (card) => void requestDelete(card)
+})
+provide(KANBAN_CARD_MENU, cardMenu)
 const toast = useToast()
 
 // The board snapshot, columns, and card groupings all live in the kanban store
@@ -362,11 +423,6 @@ function toggleColumnVisibility(columnId: string): void {
 }
 
 const boardCards = computed(() => kanban.allCards.filter((c) => c.status !== TRIAGE_STATUS))
-const todoCards = computed(() => boardCards.value.filter((card) => card.status === 'todo'))
-const swarmDialogOpen = swarm.dialogOpen
-const swarmTotalCount = swarm.totalCount
-const swarmQueuedCount = swarm.queuedCount
-const swarmActiveCount = swarm.activeCount
 
 const filteredBoardCards = computed(() => {
   const q = filter.value.trim().toLowerCase()
@@ -398,19 +454,6 @@ async function initBoard(): Promise<void> {
   }
 }
 
-async function openFolder(): Promise<void> {
-  try {
-    await window.api.kanbanOpenBoardFolder()
-  } catch {
-    // ignore
-  }
-}
-
-function onSwarmDialogOpenChange(next: boolean): void {
-  if (next) swarm.openDialog()
-  else swarm.closeDialog()
-}
-
 async function saveCardInline(
   taskId: string | null,
   data: KanbanCardCreate | KanbanCardUpdate
@@ -421,6 +464,7 @@ async function saveCardInline(
     } else {
       await kanban.updateCard(taskId, data as KanbanCardUpdate)
     }
+    if (taskId !== null) cardMode.value = 'view'
     toast.add({
       title: 'Card saved',
       icon: 'i-lucide-check',
@@ -453,6 +497,8 @@ async function createCard(status: string, title: string, workstream?: string): P
     })
   }
 }
+
+const archiveKanban = computed(() => settingsStore.get('archive.kanban'))
 
 function requestDeleteSelected(): void {
   if (!kanban.hasCardSelection) return

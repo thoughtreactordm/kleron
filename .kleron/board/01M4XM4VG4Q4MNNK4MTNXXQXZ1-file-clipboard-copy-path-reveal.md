@@ -10,9 +10,9 @@ workstreamId: WS29-10
 dependsOn:
   - 01M4XM3FTM1QCM9QD880F90S2Z
   - 01M4XM4D4PZJM8TASQZQ943SD9
-order: 10
+order: 9
 created: '2026-10-14T16:32:51.714Z'
-updated: '2026-10-21T20:00:29.642Z'
+updated: '2026-10-22T16:51:53.906Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D10).
 

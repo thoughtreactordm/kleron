@@ -213,36 +213,18 @@
       </div>
     </div>
 
-    <!-- Body header + mode toggle -->
+    <!-- Body. The slideout read view owns preview; this form is always the editor. -->
     <div class="flex items-center px-3 py-1.5 border-t border-default shrink-0">
       <span class="text-xs font-medium text-muted">Body</span>
-      <UButton
-        class="ml-auto"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        :icon="bodyMode === 'edit' ? 'i-lucide-eye' : 'i-lucide-pencil'"
-        :label="bodyMode === 'edit' ? 'Preview' : 'Edit'"
-        @click="bodyMode = bodyMode === 'edit' ? 'view' : 'edit'"
-      />
     </div>
 
-    <!-- Body: editor (kept alive) or viewer -->
-    <div class="flex-1 min-h-0 relative">
-      <div
-        v-show="bodyMode === 'edit'"
-        class="absolute inset-0"
-      >
+    <div class="relative min-h-0 flex-1">
+      <div class="absolute inset-0">
         <MarkdownEditor
           v-model="form.body"
           @save="save"
         />
       </div>
-      <MarkdownViewer
-        v-if="bodyMode === 'view'"
-        :content="form.body || '*No description.*'"
-        class="h-full"
-      />
     </div>
 
     <!-- Footer -->
@@ -267,7 +249,15 @@
       />
       <div class="flex-1" />
       <UButton
-        v-if="dirty"
+        v-if="!isNew"
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        :label="dirty ? 'Discard' : 'Cancel'"
+        @click="emit('cancel')"
+      />
+      <UButton
+        v-else-if="dirty"
         size="xs"
         variant="ghost"
         color="neutral"
@@ -289,16 +279,17 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import type { KanbanCard, KanbanColumn, KanbanPriority } from '@shared/kanban'
 import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
 import type { ReasoningEffort } from '@shared/modelCapabilities'
-import type { AgentConfig } from '@renderer/types'
 import { useKanbanStore } from '@renderer/stores/kanban'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
-import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
-import { agentBrandLabel } from '@shared/agentBrands'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
-import { kanbanPriorityColor, kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
-import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
+import {
+  NO_AGENT,
+  NO_EFFORT,
+  NO_WORKSTREAM,
+  formatKanbanTimestamp,
+  useKanbanCardFields
+} from '@renderer/composables/useKanbanCardFields'
 
 const props = defineProps<{
   card: KanbanCard | null
@@ -307,21 +298,15 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   save: [taskId: string | null, data: KanbanCardCreate | KanbanCardUpdate]
+  cancel: []
   'open-file': []
   'pin-to-chat': []
 }>()
 
 const kanban = useKanbanStore()
-const settingsStore = useSettingsStore()
 const sidePanel = useKanbanSidePanel()
-const { agents, isAgentAvailable, getAgentById } = useAgentConfig()
-// Antigravity and Kiro discovery is lazy (each spawns a process) — this
-// editor is v-if-mounted only while open, so onMounted is the open trigger,
-// mirroring AgentSelector.vue's own popover-open trigger.
-onMounted(() => ensureLazyCatalogsLoaded())
 
 const isNew = computed(() => props.card === null)
-const bodyMode = ref<'edit' | 'view'>('edit')
 
 /** Characters that finalize a typed label in the taglist. */
 const LABEL_DELIMITER = /[,\n]/
@@ -381,153 +366,58 @@ function resetForm(): void {
   initForm(props.card)
 }
 
+const {
+  statusItems,
+  statusMeta,
+  priorityItems,
+  priorityMeta,
+  workstreamsEnabled,
+  workstreamConfig,
+  forceAssignment,
+  pluralTypeName,
+  workstreamItems,
+  dependsOnItems,
+  cardDependsOnItems,
+  agentItems,
+  selectedAgent,
+  agentLeadingIcon,
+  effortItems,
+  effortEnabled
+} = useKanbanCardFields({
+  columns: () => props.columns,
+  taskId: () => props.card?.taskId,
+  workstream: () => form.workstream,
+  agentId: () => form.agent
+})
+
 const dirty = computed(() => formKey() !== baselineKey.value)
-const canSave = computed(() => form.title.trim() !== '' && !workstreamError.value)
-
-// ── Read-only property readout ──────────────────────────────────────────────
-function formatTimestamp(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
-}
-
-const readonlyProps = computed<{ label: string; value: string; mono?: boolean }[]>(() => {
-  const c = props.card
-  if (!c) return []
-  const rows: { label: string; value: string; mono?: boolean }[] = [
-    { label: 'ID', value: c.taskId, mono: true }
-  ]
-  if (c.workstreamId)
-    rows.push({ label: `${workstreamConfig.value.typeName} ID`, value: c.workstreamId })
-  rows.push({ label: 'Created', value: formatTimestamp(c.created) })
-  rows.push({ label: 'Updated', value: formatTimestamp(c.updated) })
-  return rows
-})
-
-// ── Workstreams ─────────────────────────────────────────────────────────────
-const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
-const workstreamConfig = computed(() => kanban.workstreamConfig)
-const forceAssignment = computed(() => workstreamConfig.value.forceAssignment)
-const pluralTypeName = computed(() => `${workstreamConfig.value.typeName.toLowerCase()}s`)
-
-// reka-ui's SelectItem forbids an empty-string value (it's reserved for the
-// "cleared" state), so the "No workstream" option uses a sentinel that the
-// model proxy maps back to '' — keeping form.workstream as '' or a real tag.
-const NO_WORKSTREAM = '__none__'
-
-const workstreamItems = computed(() => {
-  const streams = kanban.workstreams.map((w) => ({
-    label: `${w.tag} · ${w.name}`,
-    value: w.tag,
-    color: w.color
-  }))
-  return forceAssignment.value
-    ? streams
-    : [{ label: 'No workstream', value: NO_WORKSTREAM, color: undefined }, ...streams]
-})
 
 const workstreamModel = computed<string>({
   get: () => form.workstream || NO_WORKSTREAM,
-  set: (v) => {
-    form.workstream = v === NO_WORKSTREAM ? '' : v
+  set: (value) => {
+    form.workstream = value === NO_WORKSTREAM ? '' : value
   }
 })
 
 const selectedWorkstream = computed(() => kanban.workstreamByTag(form.workstream))
 
-const dependsOnItems = computed(() =>
-  kanban.workstreams
-    .filter((w) => w.tag !== form.workstream)
-    .map((w) => ({ label: `${w.tag} · ${w.name}`, value: w.tag, color: w.color }))
-)
-
 const workstreamError = computed(
   () => workstreamsEnabled.value && forceAssignment.value && !form.workstream.trim()
 )
 
-// ── Card dependencies (other cards) ─────────────────────────────────────────
-const cardDependsOnItems = computed(() =>
-  kanban.allCards
-    .filter((c) => c.taskId !== props.card?.taskId)
-    .map((c) => ({
-      label: c.title,
-      value: c.taskId,
-      wsId: c.workstreamId,
-      wsColor: kanban.workstreamByTag(c.workstream)?.color
-    }))
-)
-
-// ── Agent + effort (kickoff defaults) ───────────────────────────────────────
-// Mirrors the kickoff picker (KanbanCardPopover): a brand-grouped agent list
-// plus a brand-filtered effort list. Stored on the card so kickoff pre-selects.
-// reka-ui forbids an empty-string select value — sentinels stand in for "unset".
-const NO_AGENT = '__default__'
-const NO_EFFORT = '__default__'
-
-const selectedAgent = computed<AgentConfig | undefined>(() =>
-  form.agent ? getAgentById(form.agent) : undefined
-)
-
-const agentItems = computed(() => {
-  const groups = new Map<string, AgentConfig[]>()
-  for (const a of agents.value) {
-    const key = a.brand ?? 'other'
-    const list = groups.get(key)
-    if (list) list.push(a)
-    else groups.set(key, [a])
-  }
-  const items: Record<string, unknown>[] = [
-    { label: 'Default — chosen at kickoff', value: NO_AGENT, icon: 'i-lucide-sparkles' }
-  ]
-  for (const [brand, list] of groups) {
-    items.push({ type: 'label', label: agentBrandLabel(brand) })
-    for (const a of list) {
-      items.push({ label: a.label, value: a.id, icon: a.icon, disabled: !isAgentAvailable(a) })
-    }
-  }
-  return items
-})
+const canSave = computed(() => form.title.trim() !== '' && !workstreamError.value)
 
 const agentModel = computed<string>({
   get: () => form.agent || NO_AGENT,
-  set: (v) => {
-    form.agent = v === NO_AGENT ? '' : v
+  set: (value) => {
+    form.agent = value === NO_AGENT ? '' : value
   }
 })
 
-const agentLeadingIcon = computed(() => selectedAgent.value?.icon ?? 'i-lucide-sparkles')
-
-const EFFORT_OPTIONS: { value: ReasoningEffort; label: string }[] = [
-  { value: 'ultracode', label: 'Ultracode' },
-  { value: 'max', label: 'Max' },
-  { value: 'xhigh', label: 'XHigh' },
-  { value: 'high', label: 'High' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'low', label: 'Low' }
-]
-
-// `max`/`ultracode` are Claude-only; other brands see the reduced set.
-const effortItems = computed(() => {
-  const opts =
-    selectedAgent.value?.brand === 'claude'
-      ? EFFORT_OPTIONS
-      : EFFORT_OPTIONS.filter((o) => o.value !== 'max' && o.value !== 'ultracode')
-  return [{ label: 'Default', value: NO_EFFORT }, ...opts]
-})
-
-// Hide effort when the chosen agent's CLI can't take it (e.g. Cursor, Pi).
-const effortEnabled = computed(() => selectedAgent.value?.supportsEffort !== false)
-
-const effortModel = computed<string>({
+const effortModel = computed<ReasoningEffort | typeof NO_EFFORT>({
   get: () => form.effort || NO_EFFORT,
-  set: (v) => {
-    form.effort = v === NO_EFFORT ? '' : (v as ReasoningEffort)
+  set: (value) => {
+    form.effort = value === NO_EFFORT ? '' : value
   }
 })
 
@@ -535,30 +425,25 @@ const effortModel = computed<string>({
 watch(
   () => [selectedAgent.value?.brand, selectedAgent.value?.supportsEffort],
   () => {
-    if (form.effort && !effortItems.value.some((o) => o.value === form.effort)) form.effort = ''
+    if (form.effort && !effortItems.value.some((option) => option.value === form.effort)) {
+      form.effort = ''
+    }
   }
 )
 
-// ── Status & Priority items + presentation ──────────────────────────────────
-const statusItems = computed(() => props.columns.map((c) => ({ label: c.title, value: c.id })))
-
-const statusMeta = kanbanStatusMeta
-
-const PRIORITY_META: Record<KanbanPriority, { label: string; icon: string; color: string }> = {
-  none: { label: 'None', icon: 'i-lucide-minus', color: kanbanPriorityColor('none') },
-  low: { label: 'Low', icon: 'i-lucide-chevrons-down', color: kanbanPriorityColor('low') },
-  medium: { label: 'Medium', icon: 'i-lucide-equal', color: kanbanPriorityColor('medium') },
-  high: { label: 'High', icon: 'i-lucide-chevrons-up', color: kanbanPriorityColor('high') },
-  urgent: { label: 'Urgent', icon: 'i-lucide-flame', color: kanbanPriorityColor('urgent') }
-}
-function priorityMeta(p: KanbanPriority): { label: string; icon: string; color: string } {
-  return PRIORITY_META[p] ?? PRIORITY_META.none
-}
-
-const priorityItems = (Object.keys(PRIORITY_META) as KanbanPriority[]).map((value) => ({
-  label: PRIORITY_META[value].label,
-  value
-}))
+const readonlyProps = computed<{ label: string; value: string; mono?: boolean }[]>(() => {
+  const card = props.card
+  if (!card) return []
+  const rows: { label: string; value: string; mono?: boolean }[] = [
+    { label: 'ID', value: card.taskId, mono: true }
+  ]
+  if (card.workstreamId) {
+    rows.push({ label: `${workstreamConfig.value.typeName} ID`, value: card.workstreamId })
+  }
+  rows.push({ label: 'Created', value: formatKanbanTimestamp(card.created) })
+  rows.push({ label: 'Updated', value: formatKanbanTimestamp(card.updated) })
+  return rows
+})
 
 // ── Save ────────────────────────────────────────────────────────────────────
 function save(): void {

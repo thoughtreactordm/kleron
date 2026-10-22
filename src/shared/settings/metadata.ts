@@ -1551,11 +1551,21 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'kanban'
   },
   {
+    key: 'kanban.triageAutoOpen',
+    label: 'Auto-open Triage',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Expand the triage section when the board opens. When off it starts collapsed; your manual toggle sticks for the session.',
+    group: 'kanban',
+    tier: 'ungated' // sub-setting of kanban.showTriageSection
+  },
+  {
     key: 'kanban.confirmCardDelete',
     label: 'Confirm Card Delete',
     valueType: 'boolean',
     default: true,
-    description: 'Show a confirmation dialog before permanently deleting a kanban card',
+    description: 'Show a confirmation dialog before deleting a kanban card',
     group: 'kanban'
   },
   {
@@ -1575,16 +1585,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Move a card to the "in-progress" column automatically when its agent is kicked off',
     group: 'kanban'
-  },
-  {
-    key: 'kanban.swarmConcurrency',
-    label: 'Swarm Concurrency',
-    valueType: 'number',
-    default: 3,
-    description: 'Maximum number of To Do cards the Fire To-Do swarm dispatch queue runs at once',
-    group: 'kanban',
-    min: 1,
-    max: 10
   },
   {
     key: 'kanban.cardDensity',

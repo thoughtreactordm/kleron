@@ -672,7 +672,6 @@ declare global {
         order?: number
       ) => Promise<import('../shared/kanban').KanbanCard>
       kanbanDeleteCard: (taskId: string) => Promise<boolean>
-      kanbanOpenBoardFolder: () => Promise<void>
       kanbanGetCardPath: (taskId: string) => Promise<string | null>
       onKanbanChanged: (callback: () => void) => () => void
       // Workstreams (Phase W — .kleron/workstreams.json registry)

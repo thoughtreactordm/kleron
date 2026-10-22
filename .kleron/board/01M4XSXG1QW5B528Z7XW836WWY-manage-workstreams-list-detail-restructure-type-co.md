@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XSXG1QW5B528Z7XW836WWY
 title: 'Manage Workstreams: list → detail restructure, type config → Settings'
-status: todo
+status: in-review
 priority: high
 labels:
   - kanban
@@ -10,9 +10,9 @@ labels:
 workstream: WS30
 workstreamId: WS30-6
 effort: high
-order: 51
+order: 21
 created: '2026-10-14T18:13:42.069Z'
-updated: '2026-10-14T18:13:42.069Z'
+updated: '2026-10-22T16:53:14.522Z'
 ---
 **Goal:** Make the Manage Workstreams slideout usable and consistent, and ready to host ticket binding in 0.27.0. Spec: [[spec-kanban-upgrades]] §7 A7 (decision P3).
 

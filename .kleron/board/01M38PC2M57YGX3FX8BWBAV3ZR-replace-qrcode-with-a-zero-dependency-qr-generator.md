@@ -12,9 +12,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-19
 effort: medium
-order: 14
+order: 1
 created: '2026-09-24T03:12:00.636Z'
-updated: '2026-09-24T03:12:00.636Z'
+updated: '2026-10-22T16:37:51.640Z'
 ---
 **Goal:** `qrcode` is imported exactly once, `src/renderer/src/components/RemoteControlModal.vue:56`, and used once, `QRCode.toCanvas(qrCanvas.value, urlValue, {...})` at line 81. For that one call it pulls ~28 transitive packages, most of them the 2019-era `yargs` v13 CLI stack (`yargs`, `yargs-parser`, `cliui`, `y18n`, `which-module`, `set-blocking`, `decamelize`, `find-up`, `p-locate`, `wrap-ansi`, `string-width`, `strip-ansi`, `ansi-regex`, ...). That is the package's command-line interface, which the app never invokes, riding into the asar. Abandoned micro-packages of exactly this class are what supply-chain attacks target.
 

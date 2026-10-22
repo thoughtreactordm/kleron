@@ -210,16 +210,24 @@
       @dragleave="onColumnDragLeave"
       @drop="onColumnDrop($event, column.id)"
     >
-      <div
-        ref="scrollEl"
+      <TransitionGroup
+        ref="listRef"
+        tag="div"
         class="flex flex-col gap-1.5 p-2 min-h-0 flex-1 overflow-y-auto"
         :class="canScrollDown ? SCROLL_FADE_MASK : ''"
+        :css="false"
+        @before-leave="exit.onBeforeLeave"
+        @leave="exit.onLeave"
+        @after-leave="onAfterLeave"
+        @leave-cancelled="onLeaveCancelled"
         @scroll="updateScrollFade"
         @click.self="onSelectColumn"
       >
-        <template
+        <div
           v-for="(card, idx) in columnCards"
           :key="card.taskId"
+          :data-task-id="card.taskId"
+          class="shrink-0"
         >
           <div
             v-if="dropIndex === idx"
@@ -232,14 +240,16 @@
             @pin-to-chat="emit('pin-to-chat', $event)"
             @delete="emit('delete', $event)"
           />
-        </template>
+        </div>
         <div
-          v-if="dropIndex === columnCards.length"
+          v-show="dropIndex === columnCards.length"
+          key="drop-tail"
           class="h-0.5 -my-0.5 rounded-full bg-secondary"
         />
 
         <UButton
           v-if="!adding"
+          key="add-card"
           icon="i-lucide-plus"
           label="Add card"
           size="xs"
@@ -251,6 +261,7 @@
         />
         <div
           v-else
+          key="add-form"
           class="py-0.5"
         >
           <UInput
@@ -279,13 +290,13 @@
             />
           </div>
         </div>
-      </div>
+      </TransitionGroup>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, watch } from 'vue'
+import { ref, computed, nextTick, watch, type ComponentPublicInstance } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type {
   KanbanCard as KanbanCardType,
@@ -300,6 +311,7 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { SCROLL_FADE_MASK, useScrollFade } from '@renderer/composables/useScrollFade'
+import { useCardExitTransition } from '@renderer/composables/useCardExitTransition'
 import KanbanCard from './KanbanCard.vue'
 
 const props = defineProps<{
@@ -437,8 +449,31 @@ const allSelected = computed(
     columnCards.value.every((c) => kanban.selectedCardIds.has(c.taskId))
 )
 
+// TransitionGroup's template ref is the component instance. Class and the
+// scroll listener fall through to the rendered tag; the ref does not, so the
+// scroll-fade watcher reads `$el`.
+const listRef = ref<ComponentPublicInstance | null>(null)
 const scrollEl = ref<HTMLElement | null>(null)
+watch(
+  listRef,
+  (inst) => {
+    const el = inst?.$el
+    scrollEl.value = el instanceof HTMLElement ? el : null
+  },
+  { flush: 'post' }
+)
 const { canScrollDown, update: updateScrollFade } = useScrollFade(scrollEl)
+const exit = useCardExitTransition()
+
+function onAfterLeave(el: Element): void {
+  exit.onAfterLeave(el)
+  nextTick(updateScrollFade)
+}
+
+function onLeaveCancelled(el: Element): void {
+  exit.onLeaveCancelled(el)
+  nextTick(updateScrollFade)
+}
 
 // Re-evaluate whenever the card list changes (height shifts without a scroll or
 // element-size change). useScrollFade's ResizeObserver covers column resize.

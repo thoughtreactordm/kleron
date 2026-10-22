@@ -10,9 +10,9 @@ workstream: WS3
 workstreamId: WS3-9
 dependsOn:
   - 01M5D7QH3F9S0G7NTG43SKGHF5
-order: 1
+order: 13
 created: '2026-10-20T18:03:53.467Z'
-updated: '2026-10-20T19:52:22.575Z'
+updated: '2026-10-22T16:51:56.950Z'
 ---
 From the 2026-10-20 widgets API audit (batch 2 of 4). Needs a GUI check in the dev app before merging (preview tools can't render Kleron).
 

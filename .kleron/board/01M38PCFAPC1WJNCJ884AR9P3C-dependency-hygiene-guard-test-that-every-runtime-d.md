@@ -13,9 +13,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-20
 effort: medium
-order: 15
+order: 2
 created: '2026-09-24T03:12:13.643Z'
-updated: '2026-09-24T03:12:13.643Z'
+updated: '2026-10-22T16:37:51.669Z'
 ---
 **Goal:** Fix the class, not the instance. Four dead packages sat in `dependencies` because nothing checks that a runtime dependency is actually used. Add a drift guard in the same spirit as the curated-tool-menu guard (`src/main/adapters/http-agentic/tools/__tests__/`, PR #94): a vitest that reads `package.json` and fails on any entry that cannot justify itself.
 

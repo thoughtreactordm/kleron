@@ -39,55 +39,59 @@ export interface CardWorktree {
   badge: ComputedRef<CardBadge | null>
 }
 
-export function useCardWorktree(taskId: Ref<string> | string): CardWorktree {
+export type CardWorktreeSnapshot = {
+  [K in keyof CardWorktree]: CardWorktree[K] extends ComputedRef<infer T> ? T : never
+}
+
+/**
+ * Non-reactive read of a card's worktree state, straight from the stores. For
+ * callers that need it once (a menu built on open) rather than a live computed.
+ */
+export function cardWorktreeSnapshot(taskId: string): CardWorktreeSnapshot {
   const bindings = useTaskBindingsStore()
   const worktrees = useWorktreesStore()
   const agentRuns = useAgentRunsStore()
 
-  const binding = computed(() => bindings.bindingForTask(unref(taskId)))
+  const binding = bindings.bindingForTask(taskId)
+  const worktree = binding?.worktreeId ? worktrees.byId(binding.worktreeId) : undefined
+  const run = binding?.conversationId
+    ? agentRuns.byConversationId(binding.conversationId)
+    : undefined
+  const isRunning = !!run && isActiveRunStatus(run.status)
+  const isMergeReady = !!binding && !isRunning && (run?.filesChanged ?? 0) > 0
+  const isChatOnly = !!binding && binding.worktreeId == null
 
-  const worktree = computed(() =>
-    binding.value?.worktreeId ? worktrees.byId(binding.value.worktreeId) : undefined
-  )
+  let state: CardWorktreeState = 'bound'
+  if (!binding) state = 'unbound'
+  else if (isRunning) state = 'running'
+  else if (!isChatOnly && isMergeReady) state = 'merge-ready'
 
-  const run = computed(() =>
-    binding.value?.conversationId
-      ? agentRuns.byConversationId(binding.value.conversationId)
-      : undefined
-  )
-
-  // Driven by the agent run, not the worktree record: a worktree stays `running`
-  // in the store for its whole life, while the run reflects live activity.
-  const isRunning = computed(() => !!run.value && isActiveRunStatus(run.value.status))
-
-  // Bound, idle, and the agent touched files — ready for a human to merge.
-  const isMergeReady = computed(
-    () => !!binding.value && !isRunning.value && (run.value?.filesChanged ?? 0) > 0
-  )
-
-  // A chat-only checkout has a binding but no worktree id: the agent works the
-  // card in the main checkout rather than an isolated worktree (WS1-15).
-  const isChatOnly = computed(() => !!binding.value && binding.value.worktreeId == null)
-
-  const state = computed<CardWorktreeState>(() => {
-    if (!binding.value) return 'unbound'
-    if (isRunning.value) return 'running'
-    // A chat-only checkout has nothing to merge — never surface merge-ready.
-    if (!isChatOnly.value && isMergeReady.value) return 'merge-ready'
-    return 'bound'
-  })
-
-  const badge = computed<CardBadge | null>(() => {
-    if (state.value === 'unbound') return null
-    if (isChatOnly.value) {
-      return isRunning.value
+  let badge: CardBadge | null = null
+  if (state !== 'unbound') {
+    if (isChatOnly) {
+      badge = isRunning
         ? { label: 'Working in this chat', icon: 'i-lucide-loader-circle', color: 'primary' }
         : { label: 'Assigned to a chat', icon: 'i-lucide-user-round-check', color: 'neutral' }
+    } else {
+      badge = CARD_WORKTREE_BADGE[state]
     }
-    return CARD_WORKTREE_BADGE[state.value as Exclude<CardWorktreeState, 'unbound'>]
-  })
+  }
 
   return { binding, worktree, run, isRunning, isMergeReady, state, isChatOnly, badge }
+}
+
+export function useCardWorktree(taskId: Ref<string> | string): CardWorktree {
+  const snapshot = computed(() => cardWorktreeSnapshot(unref(taskId)))
+  return {
+    binding: computed(() => snapshot.value.binding),
+    worktree: computed(() => snapshot.value.worktree),
+    run: computed(() => snapshot.value.run),
+    isRunning: computed(() => snapshot.value.isRunning),
+    isMergeReady: computed(() => snapshot.value.isMergeReady),
+    state: computed(() => snapshot.value.state),
+    isChatOnly: computed(() => snapshot.value.isChatOnly),
+    badge: computed(() => snapshot.value.badge)
+  }
 }
 
 /** Presentation metadata for each worktree state — shared by the badge and popover. */

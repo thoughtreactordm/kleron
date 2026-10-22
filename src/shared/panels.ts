@@ -144,7 +144,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     minTier: 'nimble',
     title: 'Agents',
     icon: 'i-lucide-bot',
-    keywords: ['subagents', 'swarm', 'orchestration'],
+    keywords: ['subagents', 'orchestration'],
     defaultSlot: 'right',
     minWidth: 360
   },

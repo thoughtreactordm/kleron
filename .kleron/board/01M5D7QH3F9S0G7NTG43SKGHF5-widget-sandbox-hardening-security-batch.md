@@ -8,9 +8,9 @@ labels:
   - widgets
 workstream: WS3
 workstreamId: WS3-8
-order: 0
+order: 12
 created: '2026-10-20T18:03:43.085Z'
-updated: '2026-10-20T19:52:21.603Z'
+updated: '2026-10-22T16:51:56.207Z'
 ---
 From the 2026-10-20 widgets API audit (batch 1 of 4). Branch: `0-26-x/panel-widget-css-token-reads`, alongside the theming fix (6fec823b).
 

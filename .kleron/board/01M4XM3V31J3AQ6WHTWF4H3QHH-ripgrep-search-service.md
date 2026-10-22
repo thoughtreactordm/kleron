@@ -10,9 +10,9 @@ labels:
   - packaging
 workstream: WS29
 workstreamId: WS29-4
-order: 13
+order: 3
 created: '2026-10-14T16:32:18.527Z'
-updated: '2026-10-21T20:09:08.729Z'
+updated: '2026-10-22T16:51:49.159Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D6).
 

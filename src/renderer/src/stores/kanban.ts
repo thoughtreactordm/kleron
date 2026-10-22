@@ -43,6 +43,24 @@ const TRIAGE_KINDS: KanbanTriageKind[] = ['bug', 'suggestion', 'human-verify']
 /** Bucket key in {@link cardsByWorkstream} for cards with no workstream. */
 export const UNASSIGNED_WORKSTREAM = '__unassigned__'
 
+/** Why a card is leaving the column that currently shows it. */
+export type KanbanCardExitIntent = 'delete' | 'move'
+
+interface KanbanCardExitMark {
+  kind: KanbanCardExitIntent
+  /** `Date.now()` when the intent was recorded. */
+  at: number
+}
+
+/** Drop an intent that the leave hook never cleared. */
+const EXIT_INTENT_TTL_MS = 2000
+/**
+ * A refresh can land while the card is still in the snapshot (a move keeps it,
+ * in another column). Keep a fresh intent so the leave hook can read it; after
+ * this, a card that never left is cleared on the next refresh.
+ */
+const EXIT_INTENT_REFRESH_GRACE_MS = 1500
+
 export const useKanbanStore = defineStore('kanban', () => {
   // ── state ──────────────────────────────────────────────────────────────────
   const snapshot = ref<KanbanBoardSnapshot | null>(null)
@@ -73,6 +91,13 @@ export const useKanbanStore = defineStore('kanban', () => {
    * written back to a card, and not persisted across sessions.
    */
   const columnSort = ref<Record<string, KanbanColumnSort>>({})
+
+  /**
+   * Removal intent per taskId, set before the card drops out of a column.
+   * `delete` tints the leave red; `move` (and a missing entry) fades. Cleared
+   * when the leave finishes. Never written back to the card.
+   */
+  const exitIntent = ref<Record<string, KanbanCardExitMark>>({})
 
   /**
    * taskIds with an in-flight optimistic move. A watcher refetch must not clobber
@@ -261,6 +286,56 @@ export const useKanbanStore = defineStore('kanban', () => {
     snapshot.value = { board: next.board, cards: merged }
   }
 
+  function setExitIntent(taskId: string, kind: KanbanCardExitIntent): void {
+    const at = Date.now()
+    exitIntent.value = { ...exitIntent.value, [taskId]: { kind, at } }
+    setTimeout(() => {
+      const entry = exitIntent.value[taskId]
+      if (entry && entry.at === at) clearExitIntent(taskId)
+    }, EXIT_INTENT_TTL_MS)
+  }
+
+  /** The active removal intent, or undefined when none is set or it has expired. */
+  function exitIntentFor(taskId: string): KanbanCardExitIntent | undefined {
+    const entry = exitIntent.value[taskId]
+    if (!entry) return undefined
+    if (Date.now() - entry.at > EXIT_INTENT_TTL_MS) {
+      clearExitIntent(taskId)
+      return undefined
+    }
+    return entry.kind
+  }
+
+  /** Drop one card's removal intent. Safe to call when none is recorded. */
+  function clearExitIntent(taskId: string): void {
+    if (!exitIntent.value[taskId]) return
+    const next = { ...exitIntent.value }
+    delete next[taskId]
+    exitIntent.value = next
+  }
+
+  /**
+   * Forget intents older than the TTL, and intents whose card is still on the
+   * board after the grace window (the leave never happened). A card that just
+   * moved stays in the snapshot, so a fresh intent is kept for the leave hook.
+   */
+  function pruneExitIntents(): void {
+    const now = Date.now()
+    const present = new Set((snapshot.value?.cards ?? []).map((c) => c.taskId))
+    const next = { ...exitIntent.value }
+    let changed = false
+    for (const [id, entry] of Object.entries(next)) {
+      const age = now - entry.at
+      const expired = age > EXIT_INTENT_TTL_MS
+      const stayed = present.has(id) && age >= EXIT_INTENT_REFRESH_GRACE_MS
+      if (expired || stayed) {
+        delete next[id]
+        changed = true
+      }
+    }
+    if (changed) exitIntent.value = next
+  }
+
   // ── actions ──────────────────────────────────────────────────────────────────
   /** Initial board fetch (replaces state wholesale; surfaces errors). */
   async function load(): Promise<void> {
@@ -272,6 +347,7 @@ export const useKanbanStore = defineStore('kanban', () => {
       error.value = e instanceof Error ? e.message : String(e)
     } finally {
       loading.value = false
+      pruneExitIntents()
     }
   }
 
@@ -284,6 +360,7 @@ export const useKanbanStore = defineStore('kanban', () => {
       // Silent — keep the current snapshot; the next watcher event will retry.
     } finally {
       refreshing.value = false
+      pruneExitIntents()
     }
   }
 
@@ -329,6 +406,11 @@ export const useKanbanStore = defineStore('kanban', () => {
     const targetOrder = order ?? nextOrderInColumn(status)
     if (prev.status === status && prev.order === targetOrder) return
 
+    // Same-column reorders stay mounted. A status change leaves the source
+    // column; record it before `replaceCard` mutates the list.
+    const leavesColumn = prev.status !== status
+    if (leavesColumn) setExitIntent(taskId, 'move')
+
     // Bump `updated` so reconcile treats the optimistic copy as newer than disk.
     const optimistic: KanbanCard = {
       ...prev,
@@ -344,6 +426,7 @@ export const useKanbanStore = defineStore('kanban', () => {
       replaceCard(taskId, serverCard)
     } catch (e) {
       replaceCard(taskId, prev)
+      if (leavesColumn) clearExitIntent(taskId)
       throw e
     } finally {
       pendingMoves.delete(taskId)
@@ -352,7 +435,8 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   /**
    * Move several cards into `status` starting at insertion index `startIndex`,
-   * preserving their relative order. Used by multi-select drag.
+   * preserving their relative order. Used by multi-select drag. A status change
+   * records a `move` exit intent inside {@link moveCard}.
    */
   async function moveCards(taskIds: string[], status: string, startIndex: number): Promise<void> {
     const ordered = [...taskIds].sort((a, b) => {
@@ -549,7 +633,11 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   /** Patch a card, then reconcile. Rethrows on failure. */
   async function updateCard(taskId: string, patch: KanbanCardUpdate): Promise<KanbanCard> {
+    const prev = cardByTaskId.value(taskId)
+    const leavesColumn = !!prev && patch.status !== undefined && patch.status !== prev.status
     const card = await window.api.kanbanUpdateCard(taskId, patch)
+    // Status edits leave the old column on refresh, not via an optimistic write.
+    if (leavesColumn) setExitIntent(taskId, 'move')
     await refresh()
     return card
   }
@@ -557,7 +645,14 @@ export const useKanbanStore = defineStore('kanban', () => {
   /** Delete a card, then reconcile. Rethrows on failure. */
   async function deleteCard(taskId: string): Promise<boolean> {
     const ok = await window.api.kanbanDeleteCard(taskId)
+    // Set before refresh so the leave hook sees `delete` when the card drops out.
+    // There is no bulk or archive entry point; each delete (including a loop of
+    // them) records its own intent here.
+    if (ok) setExitIntent(taskId, 'delete')
     await refresh()
+    if (ok && snapshot.value?.cards.some((c) => c.taskId === taskId)) {
+      clearExitIntent(taskId)
+    }
     return ok
   }
 
@@ -596,11 +691,12 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   // ── project lifecycle ─────────────────────────────────────────────────────
-  // PROJECT-SCOPED: the board `snapshot`, workstream registry, selection and
-  // per-column view state are all fetched for (or scoped to) the active project
-  // over IPC. Nothing here re-fetches on its own when the project changes — the
-  // `kanban:changed` watcher only fires on on-disk edits, not on switch — so
-  // reset everything on close and re-fetch on open when the store is live.
+  // PROJECT-SCOPED: the board `snapshot`, workstream registry, selection,
+  // per-column view state and exit intents are all fetched for (or scoped to)
+  // the active project over IPC. Nothing here re-fetches on its own when the
+  // project changes — the `kanban:changed` watcher only fires on on-disk edits,
+  // not on switch — so reset everything on close and re-fetch on open when the
+  // store is live.
   /** Reset all board + view state to the cold-start baseline. */
   function resetForProjectSwitch(): void {
     snapshot.value = null
@@ -611,6 +707,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     addingInColumnId.value = null
     columnFilters.value = {}
     columnSort.value = {}
+    exitIntent.value = {}
     pendingMoves.clear()
     workstreamSnapshot.value = null
     lastUsedWorkstream.value = null
@@ -653,6 +750,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     // per-column view state
     columnFilters,
     columnSort,
+    exitIntent,
     // workstream state
     workstreamSnapshot,
     lastUsedWorkstream,
@@ -698,6 +796,8 @@ export const useKanbanStore = defineStore('kanban', () => {
     isColumnSorted,
     setColumnSort,
     sortColumnCards,
+    exitIntentFor,
+    clearExitIntent,
     loadWorkstreams,
     setLastUsedWorkstream,
     init,

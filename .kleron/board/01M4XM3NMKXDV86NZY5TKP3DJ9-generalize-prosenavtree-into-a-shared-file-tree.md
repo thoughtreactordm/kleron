@@ -9,9 +9,9 @@ labels:
   - refactor
 workstream: WS29
 workstreamId: WS29-3
-order: 0
+order: 2
 created: '2026-10-14T16:32:12.946Z'
-updated: '2026-10-21T19:31:51.330Z'
+updated: '2026-10-22T16:51:48.216Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D2).
 

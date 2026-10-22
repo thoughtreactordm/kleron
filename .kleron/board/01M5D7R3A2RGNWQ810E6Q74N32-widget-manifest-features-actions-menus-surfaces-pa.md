@@ -9,9 +9,9 @@ workstream: WS3
 workstreamId: WS3-10
 dependsOn:
   - 01M5D7QV7X3WES2P0WRBR56W5S
-order: 2
+order: 14
 created: '2026-10-20T18:04:01.728Z'
-updated: '2026-10-20T19:52:23.383Z'
+updated: '2026-10-22T16:51:57.707Z'
 ---
 From the 2026-10-20 widgets API audit (batch 3 of 4). Manifest fields that discovery accepts but the runtime ignores.
 

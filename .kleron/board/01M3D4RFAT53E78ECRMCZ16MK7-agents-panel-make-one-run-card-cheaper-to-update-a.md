@@ -13,9 +13,9 @@ workstream: WS25
 workstreamId: WS25-20
 dependsOn:
   - 01M3D2VW79F1B7R4PRX691B5ZC
-order: 45
+order: 5
 created: '2026-09-25T20:40:24.651Z'
-updated: '2026-09-25T20:40:24.651Z'
+updated: '2026-10-22T16:37:51.773Z'
 ---
 **One `<AgentRunCard>` takes 13–14 ms to update and about 44 ms to mount. After WS25-17 that is the whole remaining cost of the Agents panel while an agent streams. Make the card cheaper without changing anything the user sees or can read.**
 

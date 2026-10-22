@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XSWCA07AZ5JVDHFQGB3JK4
 title: Remove Fire To Do (swarm dispatch) and Open board folder
-status: todo
+status: in-review
 priority: medium
 labels:
   - kanban
@@ -10,9 +10,9 @@ labels:
 workstream: WS30
 workstreamId: WS30-1
 effort: medium
-order: 46
+order: 16
 created: '2026-10-14T18:13:05.470Z'
-updated: '2026-10-14T18:13:05.470Z'
+updated: '2026-10-22T16:53:10.043Z'
 ---
 **Goal:** Remove two toolbar features that are never used. Spec: [[spec-kanban-upgrades]] §7 A1/A2 (decisions P4, P5).
 

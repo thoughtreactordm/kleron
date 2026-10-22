@@ -34,9 +34,19 @@
           />
         </UFormField>
         <UFormField
+          v-show="vis('kanban.triageAutoOpen')"
+          :label="label('kanban.triageAutoOpen')"
+          description="Expand the triage section when the board opens. When off it starts collapsed; your manual toggle sticks for the session."
+        >
+          <USwitch
+            v-model="kanbanTriageAutoOpen"
+            :disabled="!kanbanEnabled || !kanbanShowTriageSection"
+          />
+        </UFormField>
+        <UFormField
           v-show="vis('kanban.confirmCardDelete')"
           :label="label('kanban.confirmCardDelete')"
-          description="Show a confirmation dialog before permanently deleting a card."
+          description="Show a confirmation dialog before deleting a card."
         >
           <USwitch
             v-model="kanbanConfirmCardDelete"
@@ -71,21 +81,6 @@
           <USwitch
             v-model="kanbanAutoDoneOnMerge"
             :disabled="!kanbanEnabled"
-          />
-        </UFormField>
-        <UFormField
-          v-show="vis('kanban.swarmConcurrency')"
-          :label="label('kanban.swarmConcurrency')"
-          description="Maximum number of Fire To-Do swarm worktree runs launched at once. Extra cards wait in a FIFO queue that lives only in the current window."
-        >
-          <UInput
-            v-model.number="kanbanSwarmConcurrency"
-            type="number"
-            :min="1"
-            :max="10"
-            :step="1"
-            :disabled="!kanbanEnabled"
-            class="w-24"
           />
         </UFormField>
         <UFormField
@@ -131,7 +126,7 @@
         <UFormField
           v-show="vis('workstreams.typeInitial')"
           :label="label('workstreams.typeInitial')"
-          description="Letter(s) prepended to each workstream's generated tag — e.g. 'W' yields WA, WB; 'E' yields E1, E2."
+          :description="`Letter(s) prepended to each workstream's generated tag — e.g. '${tagPrefix}' yields ${tagPrefix}A, ${tagPrefix}B or ${tagPrefix}1, ${tagPrefix}2.`"
         >
           <UInput
             v-model="workstreamsTypeInitial"
@@ -142,12 +137,13 @@
         <UFormField
           v-show="vis('workstreams.numberingModel')"
           :label="label('workstreams.numberingModel')"
-          description="How a workstream's tag suffix is generated — Alpha (WA, WB … WAA), Integer (W1, W2), or Decimal (auto major plus manual minor like W2.4)."
+          :description="`How a workstream's tag suffix is generated — Alpha (${tagPrefix}A, ${tagPrefix}B … ${tagPrefix}AA), Integer (${tagPrefix}1, ${tagPrefix}2), or Decimal (auto major plus manual minor like ${tagPrefix}2.4).`"
         >
-          <USelect
+          <USelectMenu
             v-model="workstreamsNumberingModel"
-            :items="NUMBERING_MODEL_ITEMS"
+            :items="numberingItems"
             value-key="value"
+            :search-input="false"
             :disabled="!workstreamsEnabled"
             class="w-48"
           />
@@ -172,6 +168,10 @@
             :disabled="!workstreamsEnabled"
           />
         </UFormField>
+        <SettingsWorkstreamProjectOverride
+          v-show="vis('workstreams.allowProjectOverride')"
+          :filter="filter"
+        />
       </div>
     </UCard>
   </SettingsSection>
@@ -184,17 +184,13 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
+import SettingsWorkstreamProjectOverride from './SettingsWorkstreamProjectOverride.vue'
+import { numberingModelItems } from '@renderer/utils/workstreamLabel'
 
 const CARD_DENSITY_ITEMS = [
   { label: 'Compact', value: 'compact' },
   { label: 'Comfortable', value: 'comfortable' },
   { label: 'Detailed', value: 'detailed' }
-]
-
-const NUMBERING_MODEL_ITEMS = [
-  { label: 'Alpha (WA, WB, WC)', value: 'alpha' },
-  { label: 'Integer (W1, W2, W3)', value: 'integer' },
-  { label: 'Decimal (W1, W2.4)', value: 'decimal' }
 ]
 
 const props = defineProps<{
@@ -220,6 +216,11 @@ const kanbanShowTriageSection = computed({
   set: (v: boolean) => settingsStore.set('kanban.showTriageSection', v)
 })
 
+const kanbanTriageAutoOpen = computed({
+  get: () => settingsStore.get('kanban.triageAutoOpen') as boolean,
+  set: (v: boolean) => settingsStore.set('kanban.triageAutoOpen', v)
+})
+
 const archiveKanban = computed({
   get: () => settingsStore.get('archive.kanban') as boolean,
   set: (v: boolean) => settingsStore.set('archive.kanban', v)
@@ -237,11 +238,6 @@ const kanbanMoveToInProgressOnKickoff = computed({
 const kanbanAutoDoneOnMerge = computed({
   get: () => settingsStore.get('kanban.autoDoneOnMerge') as boolean,
   set: (v: boolean) => settingsStore.set('kanban.autoDoneOnMerge', v)
-})
-
-const kanbanSwarmConcurrency = computed({
-  get: () => settingsStore.get('kanban.swarmConcurrency') as number,
-  set: (v: number) => settingsStore.set('kanban.swarmConcurrency', v)
 })
 
 const kanbanCardDensity = computed({
@@ -278,4 +274,7 @@ const workstreamsAllowProjectOverride = computed({
   get: () => settingsStore.get('workstreams.allowProjectOverride') as boolean,
   set: (v: boolean) => settingsStore.set('workstreams.allowProjectOverride', v)
 })
+
+const tagPrefix = computed(() => workstreamsTypeInitial.value.trim() || 'W')
+const numberingItems = computed(() => numberingModelItems(tagPrefix.value))
 </script>

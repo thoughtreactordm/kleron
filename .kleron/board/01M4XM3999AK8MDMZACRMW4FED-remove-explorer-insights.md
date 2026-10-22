@@ -8,9 +8,9 @@ labels:
   - cleanup
 workstream: WS29
 workstreamId: WS29-1
-order: 4
+order: 0
 created: '2026-10-14T16:32:00.295Z'
-updated: '2026-10-21T17:29:11.306Z'
+updated: '2026-10-22T16:51:47.072Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D1).
 
