@@ -351,8 +351,10 @@ export function registerGitHandlers(): void {
   ipcMain.handle('git:branches', async () => {
     // for-each-ref, not `git branch -a`: branch's list carries `*` (current) and
     // `+` (checked out in another worktree) markers that leak into the names.
+    // Most recent commit first, so pickers that trim the list keep live branches.
     const output = await getGit().raw([
       'for-each-ref',
+      '--sort=-committerdate',
       '--format=%(refname)',
       'refs/heads',
       'refs/remotes/origin'

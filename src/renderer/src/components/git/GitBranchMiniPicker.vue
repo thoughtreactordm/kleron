@@ -1,7 +1,8 @@
 <template>
   <UPopover
     :open="open"
-    :content="{ align: 'start' }"
+    :content="{ align: 'start', sideOffset: 4 }"
+    :ui="{ content: 'w-[min(22rem,calc(100vw-2rem))] p-0 overflow-hidden' }"
     @update:open="open = $event"
   >
     <!-- Compact branch trigger — switches branch/worktree without leaving the panel -->
@@ -22,20 +23,7 @@
     </button>
 
     <template #content>
-      <div class="w-72 flex flex-col max-h-[70vh]">
-        <div class="flex-1 min-h-0 overflow-y-auto py-1.5">
-          <PickerBranchesSection
-            :active="open"
-            @close="open = false"
-          />
-          <div class="mt-1 border-t border-default pt-1.5">
-            <PickerWorktreesSection
-              :active="open"
-              @close="open = false"
-            />
-          </div>
-        </div>
-      </div>
+      <RepoSwitcher @close="open = false" />
     </template>
   </UPopover>
 </template>
@@ -43,8 +31,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useGitStore } from '@renderer/stores/git'
-import PickerBranchesSection from '../picker/PickerBranchesSection.vue'
-import PickerWorktreesSection from '../picker/PickerWorktreesSection.vue'
+import RepoSwitcher from '../picker/RepoSwitcher.vue'
 
 const gitStore = useGitStore()
 const open = ref(false)
