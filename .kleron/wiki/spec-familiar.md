@@ -632,6 +632,8 @@ A lead of about 2 minutes covers S3 resume (about 8 s here) plus the network com
 
 #### Still to run
 
+Step-by-step commands are in [[ws31-uptime-probe-runbook]].
+
 On a Mac and on a Windows machine, from a checkout with `npm install` done:
 
 1. `npx electron scripts/spike-uptime-probe.mjs report`
