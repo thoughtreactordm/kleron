@@ -146,7 +146,8 @@ function delegateAwaitFacts(content: string): ToolFact[] | null {
       label: d < 1000 ? `${d}ms` : `${Math.round(d / 1000)}s`
     })
   }
-  if (typeof obj.costUsd === 'number') {
+  // A free or cached run reports 0; a badge reading $0.0000 is noise.
+  if (typeof obj.costUsd === 'number' && Number.isFinite(obj.costUsd) && obj.costUsd > 0) {
     const c = obj.costUsd
     facts.push({
       kind: 'badge',

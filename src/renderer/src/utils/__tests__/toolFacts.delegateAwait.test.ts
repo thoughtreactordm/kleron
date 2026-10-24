@@ -91,4 +91,43 @@ describe('delegate_await tool facts and result blocks', () => {
     )
     expect(blocks).toEqual([{ kind: 'text', text: 'Execution failed: timed out', error: true }])
   })
+
+  it('matches the namespaced tool name too', () => {
+    const blocks = parseToolResult(JSON.stringify({ success: true, result: 'ok' }), {
+      toolName: 'mcp__kleron__kleron_delegate_await'
+    })
+    expect(blocks).toEqual([{ kind: 'text', text: 'ok' }])
+  })
+
+  it('leaves no body for an empty or missing reply and no JSON tree', () => {
+    const ctx = { toolName: 'kleron_delegate_await' }
+    expect(parseToolResult(JSON.stringify({ success: true, result: '' }), ctx)).toEqual([])
+    expect(
+      parseToolResult(JSON.stringify({ success: true, model: 'm', durationMs: 5 }), ctx)
+    ).toEqual([])
+    expect(parseToolResult(JSON.stringify({ success: false }), ctx)).toEqual([])
+  })
+
+  it('omits the cost badge for a free run and formats the boundaries', () => {
+    const toolUse: Parameters<typeof toolFacts>[0] = {
+      type: 'tool-use',
+      callId: 'call_4',
+      toolName: 'kleron_delegate_await',
+      toolInput: {},
+      summary: 'Awaiting delegate'
+    }
+    const facts = (content: Record<string, unknown>): string[] =>
+      toolFacts(toolUse, {
+        type: 'tool-result',
+        callId: 'call_4',
+        content: JSON.stringify(content)
+      }).map((f) => f.label)
+    expect(facts({ success: true, costUsd: 0, durationMs: 999 })).toEqual(['done', '999ms'])
+    expect(facts({ success: true, costUsd: 0.01, durationMs: 1000 })).toEqual([
+      'done',
+      '1s',
+      '$0.01'
+    ])
+    expect(facts({ success: true, costUsd: 0.005 })).toEqual(['done', '$0.0050'])
+  })
 })

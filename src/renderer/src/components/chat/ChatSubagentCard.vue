@@ -60,6 +60,7 @@
           aria-label="Open in drawer"
           @click.stop="openInDrawer"
           @keydown.enter.stop.prevent="openInDrawer"
+          @keydown.space.stop.prevent="openInDrawer"
         />
         <UIcon
           name="i-lucide-chevron-right"

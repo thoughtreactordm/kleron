@@ -105,11 +105,17 @@ function bodyBlocks(body: string, ctx: ResultContext): ResultBlock[] {
       !Array.isArray(json)
     ) {
       const obj = json as Record<string, unknown>
-      if (obj.success === false && typeof obj.error === 'string') {
-        return [{ kind: 'text', text: obj.error, error: true }]
+      // The fact row already carries status, model, duration and cost, so an
+      // empty reply or a missing field leaves no body rather than a JSON tree.
+      if (obj.success === false) {
+        return typeof obj.error === 'string' && obj.error
+          ? [{ kind: 'text', text: obj.error, error: true }]
+          : []
       }
-      if (typeof obj.result === 'string') {
-        return [{ kind: 'text', text: obj.result }]
+      if (typeof obj.success === 'boolean') {
+        return typeof obj.result === 'string' && obj.result
+          ? [{ kind: 'text', text: obj.result }]
+          : []
       }
     }
     return [{ kind: 'json', value: json }]
