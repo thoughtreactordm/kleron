@@ -62,6 +62,14 @@ function sleepSync(ms: number): void {
 }
 
 /**
+ * Wall-clock time this OS session booted, taken once at startup. Recomputing
+ * it per call from `os.uptime()` would let the value drift forward on
+ * platforms whose uptime clock pauses during sleep or hibernation, and a
+ * live claim written before the machine slept would then read as pre-boot.
+ */
+const BOOT_TIME_MS = Date.now() - os.uptime() * 1000
+
+/**
  * Has this machine rebooted since the claim was recorded?
  * A claim created before the system's current boot time cannot belong to any
  * process running in the current OS session.
@@ -70,9 +78,8 @@ function isClaimPriorToCurrentBoot(claimedAt?: string): boolean {
   if (!claimedAt) return false
   const claimedTime = Date.parse(claimedAt)
   if (isNaN(claimedTime)) return false
-  const bootTime = Date.now() - os.uptime() * 1000
   // Allow a 5s margin for clock drift / time-resolution differences.
-  return claimedTime < bootTime - 5_000
+  return claimedTime < BOOT_TIME_MS - 5_000
 }
 
 /**

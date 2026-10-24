@@ -65,6 +65,26 @@ describe('ProjectClaimRegistry', () => {
     expect(claimProject('/proj/reboot')).toBe(true)
   })
 
+  it('keeps a live claim written just after boot, inside the drift margin, and prunes one just before', () => {
+    const bootMs = Date.now() - os.uptime() * 1000
+    writeRegistry({
+      '/proj/after': { pid: LIVE_OTHER_PID, claimedAt: new Date(bootMs + 100).toISOString() },
+      '/proj/margin': { pid: LIVE_OTHER_PID, claimedAt: new Date(bootMs - 3_000).toISOString() },
+      '/proj/before': { pid: LIVE_OTHER_PID, claimedAt: new Date(bootMs - 6_000).toISOString() }
+    })
+    expect(listClaimedByOthers().sort()).toEqual(['/proj/after', '/proj/margin'])
+    expect(isClaimedByOther('/proj/before')).toBe(false)
+  })
+
+  it('treats a malformed claimedAt as not pre-boot and falls back to the liveness check', () => {
+    writeRegistry({
+      '/proj/live': { pid: LIVE_OTHER_PID, claimedAt: 'not-a-date' },
+      '/proj/dead': { pid: DEAD_PID, claimedAt: 'not-a-date' }
+    })
+    expect(isClaimedByOther('/proj/live')).toBe(true)
+    expect(isClaimedByOther('/proj/dead')).toBe(false)
+  })
+
   it('release frees this process’s claim', () => {
     claimProject('/proj/a')
     releaseProject('/proj/a')

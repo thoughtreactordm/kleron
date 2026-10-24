@@ -341,8 +341,13 @@ app.whenReady().then(() => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 
-  // On OS shutdown / logoff, release project claims before Windows terminates the app
+  // Release project claims before the OS ends the process. powerMonitor's
+  // 'shutdown' only fires on Linux and macOS; on Windows the window's
+  // 'session-end' is the signal for shutdown, restart and log-off.
   powerMonitor.on('shutdown', () => {
+    releaseAllForThisProcess()
+  })
+  mainWindow?.on('session-end', () => {
     releaseAllForThisProcess()
   })
 })
