@@ -5,7 +5,7 @@
  */
 import { stripAnsi } from '@shared/stripAnsi'
 import { languageFromExt } from './languageFromExt'
-import { toolCategory } from './toolPartUi'
+import { toolCategory, kleronOp } from './toolPartUi'
 
 export type ResultBlock =
   | { kind: 'json'; value: unknown; label?: string }
@@ -97,7 +97,23 @@ function bodyBlocks(body: string, ctx: ResultContext): ResultBlock[] {
   if (oversized) return [{ kind: 'persisted', size: oversized[1], path: oversized[2], preview: [] }]
 
   const json = parseJson(body)
-  if (json !== undefined) return [{ kind: 'json', value: json }]
+  if (json !== undefined) {
+    if (
+      kleronOp(ctx.toolName) === 'delegate_await' &&
+      json &&
+      typeof json === 'object' &&
+      !Array.isArray(json)
+    ) {
+      const obj = json as Record<string, unknown>
+      if (obj.success === false && typeof obj.error === 'string') {
+        return [{ kind: 'text', text: obj.error, error: true }]
+      }
+      if (typeof obj.result === 'string') {
+        return [{ kind: 'text', text: obj.result }]
+      }
+    }
+    return [{ kind: 'json', value: json }]
+  }
   // JSON-shaped but unparseable means clipped — by the `truncated` flag, or by
   // the old 500-char cap on results persisted before the flag existed. Still
   // highlight it as JSON rather than dropping to plain text.

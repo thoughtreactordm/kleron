@@ -3,7 +3,7 @@
     <!-- Prompt -->
     <div>
       <div class="mb-1 flex items-center justify-between">
-        <span class="text-xs font-medium uppercase tracking-wide text-muted">Prompt</span>
+        <span class="text-xs font-medium uppercase tracking-wide text-muted">Parent asked</span>
         <UButton
           v-if="prompt"
           :icon="isCopied ? 'i-lucide-check' : 'i-lucide-copy'"
@@ -89,7 +89,7 @@
 
     <!-- Result -->
     <div v-if="result">
-      <span class="text-xs font-medium uppercase tracking-wide text-muted">Result</span>
+      <span class="text-xs font-medium uppercase tracking-wide text-muted">Subagent replied</span>
       <div
         class="chat-markdown mt-1 text-sm"
         v-html="resultHtml"

@@ -46,6 +46,21 @@
           :leading-icon="isRunning ? 'i-lucide-loader-circle' : undefined"
           :ui="isRunning ? { leadingIcon: 'animate-spin' } : undefined"
         />
+        <!-- Rendered as a span: the header itself is a button, and a button
+             inside a button is invalid HTML with undefined click behaviour. -->
+        <UButton
+          v-if="props.task?.id"
+          as="span"
+          role="button"
+          tabindex="0"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-panel-bottom-open"
+          aria-label="Open in drawer"
+          @click.stop="openInDrawer"
+          @keydown.enter.stop.prevent="openInDrawer"
+        />
         <UIcon
           name="i-lucide-chevron-right"
           class="size-3.5 text-muted transition-transform group-data-[state=open]:rotate-90"
@@ -54,18 +69,33 @@
     </UButton>
 
     <template #content>
-      <SubagentDetail
-        class="border-t border-default px-3 py-2.5"
-        :task="props.task"
-        :steps="props.steps"
-        :fallback-prompt="props.spec.prompt"
-      />
+      <div class="ml-3 rounded-md border-l-2 border-primary/40 bg-primary/5 pl-3 pr-3 py-2.5">
+        <div class="mb-2 flex items-center gap-1.5">
+          <UIcon
+            name="i-lucide-corner-down-right"
+            class="size-3.5 text-primary"
+          />
+          <span class="type-micro uppercase tracking-wide text-muted">Subagent conversation</span>
+          <UBadge
+            v-if="sourceLabel"
+            :label="sourceLabel"
+            size="xs"
+            variant="subtle"
+            color="neutral"
+          />
+        </div>
+        <SubagentDetail
+          :task="props.task"
+          :steps="props.steps"
+          :fallback-prompt="props.spec.prompt"
+        />
+      </div>
     </template>
   </UCollapsible>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import SubagentDetail from './SubagentDetail.vue'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useChatStore } from '@renderer/stores/chat'
@@ -102,6 +132,24 @@ const { status, isRunning, statusLabel, statusColor, title, role, model, duratio
     // both mean "whatever the parent is running".
     () => chatStore.agentActivity.get(conversationId.value ?? '')?.model
   )
+
+// Maps the spawn source to a human-readable badge label.
+const sourceLabel = computed(() => {
+  const raw = props.task?.subagent?.source ?? (props.spec as { source?: string }).source
+  if (!raw) return undefined
+  if (raw === 'claude-native') return 'Claude agent'
+  if (raw === 'antigravity-native') return 'Antigravity child'
+  if (raw === 'kleron-delegate') return 'Kleron delegate'
+  return raw
+})
+
+function openInDrawer(): void {
+  const convId = conversationId.value
+  const taskId = props.task?.id
+  if (convId && taskId) {
+    backgroundTasksStore.requestSubagentDrawer(convId, taskId)
+  }
+}
 
 // Settings → Chat → "Expand Subagents by Default" owns the starting state AND
 // whether a card pops open when its subagent starts running. With it off, a
