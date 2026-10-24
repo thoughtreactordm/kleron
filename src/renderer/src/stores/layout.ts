@@ -626,10 +626,18 @@ function railHomeFor(
   if (!edge) return null
   const edgeApi = api.getEdgeGroup(edge.position)
   const group = edgeApi && api.groups.find((g) => g.api.id === edgeApi.id)
-  if (group) return { referenceGroup: group, direction: 'within' }
+  if (group) {
+    // A command that asks for the panel must show it: a rail collapsed by
+    // auto-hide or by emptying would otherwise swallow the reopen unseen.
+    // An agent-driven reveal (`inactive`) leaves the rail as it was.
+    if (!inactive && edgeApi.isCollapsed()) edgeApi.expand()
+    return { referenceGroup: group, direction: 'within' }
+  }
+  // A dropped rail comes back expanded for a command, and in the preset's own
+  // collapsed state for a reveal that must not shift the layout.
   addEdgePlacement(
     api,
-    { position: edge.position, ids: [panelId], collapsed: false },
+    { position: edge.position, ids: [panelId], collapsed: inactive && edge.collapsed },
     { inactive }
   )
   return 'placed'
@@ -1292,7 +1300,12 @@ export const useLayoutStore = defineStore('layout', () => {
     if (!api) return
     const existing = api.getPanel(panelId)
     if (existing) {
+      // Closing the last panel in a rail must drop the rail at once, as
+      // unpinFromEdge and movePanelToGroup do; otherwise the emptied rail
+      // auto-collapses and the next reopen tabs into it unseen.
+      const wasInRail = existing.group.api.location.type === 'edge'
       api.removePanel(existing)
+      if (wasInRail) cleanupEmptyEdgeGroups(api)
     } else if (guardPanel(panelId)) {
       const meta = PANEL_METADATA[panelId]
       if (meta) {

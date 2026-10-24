@@ -5,7 +5,7 @@ import { PANEL_METADATA, type PanelMeta } from '@shared/panels'
 import { chatPanelId } from '@shared/panelId'
 import { useSettingsStore } from '../settings'
 import { useWidgetStore } from '../widgets'
-import { cleanupEmptyEdgeGroups, dockviewApi, useLayoutStore, workspaceMode } from '../layout'
+import { dockviewApi, useLayoutStore, workspaceMode } from '../layout'
 
 // ---------------------------------------------------------------------------
 // 2026-10-09 edge-rail placement rule: an edge rail holds only what a preset
@@ -77,9 +77,17 @@ function makeFakeApi(opts?: { omit?: string; noGrid?: boolean }): {
   const adds: RecordedAdd[] = []
   const allPanels = (): FakePanel[] => groups.flatMap((g) => g.panels)
 
-  const edgeGroups = new Map<string, { id: string; isCollapsed: () => boolean; collapse: () => void }>()
+  const edgeGroups = new Map<
+    string,
+    { id: string; isCollapsed: () => boolean; collapse: () => void; expand: () => void }
+  >()
   if (rail.panels.length > 0) {
-    edgeGroups.set('left', { id: rail.api.id, isCollapsed: () => false, collapse: vi.fn() })
+    edgeGroups.set('left', {
+      id: rail.api.id,
+      isCollapsed: () => false,
+      collapse: vi.fn(),
+      expand: vi.fn()
+    })
   }
 
   const api = {
@@ -121,7 +129,12 @@ function makeFakeApi(opts?: { omit?: string; noGrid?: boolean }): {
     addEdgeGroup: (pos: string, options: { id: string }) => {
       const edgeGroup = makeGroup(options.id, { type: 'edge', position: pos })
       groups.push(edgeGroup)
-      const edgeApi = { id: options.id, isCollapsed: () => false, collapse: vi.fn() }
+      const edgeApi = {
+        id: options.id,
+        isCollapsed: () => false,
+        collapse: vi.fn(),
+        expand: vi.fn()
+      }
       edgeGroups.set(pos, edgeApi)
       return edgeApi
     },
@@ -129,8 +142,14 @@ function makeFakeApi(opts?: { omit?: string; noGrid?: boolean }): {
       panel.group.panels = panel.group.panels.filter((p) => p !== panel)
     },
     getEdgeGroup: (pos: string) => edgeGroups.get(pos),
+    // The real api drops the group from `groups` too; a stale rail left behind
+    // would let railHomeFor find a group the edge api no longer knows.
     removeEdgeGroup: vi.fn((pos: string) => {
+      const edgeApi = edgeGroups.get(pos)
       edgeGroups.delete(pos)
+      if (!edgeApi) return
+      const idx = groups.findIndex((g) => g.api.id === edgeApi.id)
+      if (idx >= 0) groups.splice(idx, 1)
     }),
     toJSON: () => ({})
   } as unknown as DockviewApi
@@ -422,12 +441,10 @@ describe('reopening a preset-seeded rail panel', () => {
     rail.panels = [makePanel('explorer', rail)]
     expect(api.getEdgeGroup('left')).toBeDefined()
 
-    // Closing explorer leaves the rail empty
+    // Closing the only rail panel by command drops the rail itself.
     layout.togglePanel('explorer')
     expect(api.getPanel('explorer')).toBeUndefined()
     expect(rail.panels).toHaveLength(0)
-
-    cleanupEmptyEdgeGroups(api)
     expect(api.getEdgeGroup('left')).toBeFalsy()
 
     layout.ensurePanel('explorer')
