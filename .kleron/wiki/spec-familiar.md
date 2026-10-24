@@ -434,7 +434,7 @@ So it stays the backup. The hook is the gate.
 
 At most it is optional defense in depth for mandates that need no network.
 
-**Claude.ai connectors.** `mcp__claude_ai_Gmail__list_labels` reached the hook by name, tagged `source:"claudeai"`, and was denied. A read-only tool was used so a failed deny couldn't send mail. Connector sends are classified by name (§5.7). Whether connectors are available inside spawned CLIs at all is WS31-2.
+**Claude.ai connectors.** `mcp__claude_ai_Gmail__list_labels` reached the hook by name, tagged `source:"claudeai"`, and was denied. A read-only tool was used so a failed deny couldn't send mail. Connector sends are classified by name (§5.7). Whether connectors are available inside spawned CLIs at all is WS31-2 (§14.2).
 
 **What P1 has to build:**
 
@@ -462,3 +462,85 @@ At most it is optional defense in depth for mandates that need no network.
 - Antigravity was not re-run live. Its row comes from the existing live probes in `src/main/adapters/antigravity/PROTOCOL.md` (Cascade 2.15–2.19) and the delegate's in-process gate.
 - Codex was 0.144.0, older than the 0.153.2 that [[cli-per-run-shell-hooks]] verified. The newer model ids (`gpt-6*`) were refused, so `gpt-5.6-luna` was used.
 - Only Linux was tested. The hook command lines differ on Windows (`PowerShell` tool, `cmd.exe` quoting), which is WS22.
+
+### 14.2 Connectors (WS31-2)
+
+Probed live on 2026-10-24 (Linux) with Claude Code 2.1.306, Codex CLI 0.144.0, Cursor agent 2026.10.22 and kiro-cli 2.27.0. A throwaway harness in `/tmp/ws31-connectors` spawned `claude` from plain Node, with no Electron and no renderer. It used `ClaudeStreamSession`'s exact argv: `STREAM_INPUT_FLAGS`, `--model`, a Kleron-shaped `--mcp-config`, and `--strict-mcp-config` on some runs. It inherited the same env, answered `can_use_tool` main-side, and read MCP state two ways: from `system/init` and from the `mcp_status` control request. The claude.ai account has five connectors: Gmail, Google Calendar, Google Drive, Notion and Claude Docs.
+
+**Result: claude.ai connectors load in Kleron-spawned Claude sessions whenever `--strict-mcp-config` is off. Gmail and Calendar are attached on this account but fail every call with `Insufficient scope`. Nothing shows that until a tool is called.**
+
+**Which spawns keep the connectors:**
+
+| Spawn | claude.ai servers | Connector tools |
+|---|---|---|
+| `--mcp-config` only (Kleron's default: `agents.mcp.strictClaudeConfig` is `false`) | all 5, `connected`, `source:"claudeai"` | 123 |
+| `--mcp-config --strict-mcp-config` | none; also absent from `mcp_status` | 0 |
+| env `ENABLE_CLAUDEAI_MCP_SERVERS=false` | none | 0 |
+| env `ANTHROPIC_API_KEY` set | none, because API-key auth has no claude.ai account | 0 |
+| not logged in (empty `HOME`) | none | 0. The turn replies `Not logged in · Please run /login` and the CLI exits 1. |
+
+No flag keeps the claude.ai servers while staying strict. `buildAgentSpawnEnv()` passes the whole `process.env` through, so an `ANTHROPIC_API_KEY` in Kleron's environment silently removes the connectors.
+
+**Load timing.** Connectors attach asynchronously, after spawn.
+
+- **Immediate send:** `ClaudeStreamSession.start()` returns right after `spawn` unless it is resuming, and both chat and `LocalAgentExecutor` call `sendUser` straight away. In that case `system/init` listed no claude.ai servers and no connector tools (7 of 7 trials).
+- **Delayed send:** with the first message sent 1.5 s or more after spawn, init listed all five (3 of 3).
+- **The turn itself is unaffected.** In every immediate-send trial the model found the connector mid-turn through `ToolSearch` and called it, including when the prompt never named the tool (2 of 2).
+- **Takeaway:** never use init's tool list to decide whether a run has Gmail. `mcp_status` lists the claude.ai servers as `pending` within 0.5 s, then as `connected` with tool counts once they are ready.
+
+**`LocalAgentExecutor`.** The executor calls `agentSessionService`, which starts the session through `ClaudeStreamSession.start()` with the same argv and `buildAgentSpawnEnv()`. Connectors depend on the CLI's own claude.ai login in `~/.claude/` and on nothing in the renderer. The harness reproduced this path in a plain Node process; the executor itself was not run inside the app.
+
+**Calls:**
+
+- **Reads:**
+  - Drive `list_recent_files` and Notion `notion-get-self` succeeded.
+  - Calendar `list_events` and `list_calendars`, and Gmail `list_labels`, failed with `Insufficient scope`.
+  - The same calls fail the same way from a normal Kleron chat session, so the failures come from the account's Google grants, not the harness.
+- **Send:** `mcp__claude_ai_Gmail__send_message` reached the `--settings` PreToolUse hook by name, with `mcp_server: {name:"claude.ai Gmail", source:"claudeai"}`.
+  - The hook denied it with exit 2. The model read `PreToolUse:mcp__claude_ai_Gmail__send_message hook error: <reason>` and stopped as told.
+  - Two other layers would have blocked it: `can_use_tool` was also set to deny, and the missing Gmail scope means a failed deny could not have sent mail. Nothing was sent.
+
+**Other brands:**
+
+| Brand | Connector mechanism | On this machine |
+|---|---|---|
+| Claude | claude.ai connectors, named `mcp__claude_ai_<Server>__<tool>` | 5 servers, 123 tools |
+| Codex | ChatGPT apps: the `apps` feature is stable and on. A curated plugin marketplace includes `gmail`, `google-calendar`, `outlook-email`, `outlook-calendar`, `slack` and others, all `not installed`; the Gmail plugin binds a ChatGPT app connector id. | None linked. A `codex exec` run reported no connector tools. Tool names, the gate wire and auth failures are unprobed. |
+| Cursor | None. `agent mcp list` shows no servers, and the CLI has no account connectors. | none |
+| Kiro | None. `kiro-cli mcp list` shows only the empty built-in agents. | none |
+| HTTP brands | None: there is no MCP client (§14.1) | none |
+
+So §7's "Claude at launch" holds. Codex is the only candidate for a second personal-mandate brand, and only once a user links apps. That needs its own probe.
+
+**How auth failures look to an unattended run:**
+
+| Failure | When it shows | What the run sees |
+|---|---|---|
+| Google grant missing a scope (seen live for Gmail and Calendar) | only when a tool is called | The server is `connected` and its tools are listed. The call returns an `is_error` tool result, `Insufficient scope: required "<scopes>"`. The model says the connector needs re-authorizing, and the turn still ends `result/success`. |
+| claude.ai login gone | first turn | `Not logged in · Please run /login`, exit 1, no connector servers |
+| `ANTHROPIC_API_KEY` in the env | spawn | Connectors are silently absent, and billing moves to the API key. |
+| strict MCP on, or the kill-switch env set | spawn | Connectors are silently absent. |
+| A connector disconnected or expired on claude.ai | not reproduced | It would need the user to disconnect a connector, and editing credentials was ruled out because a refresh could rotate the real token. Expected: the server drops out of `mcp_status` or shows a non-`connected` status. |
+
+**What Familiar should do:**
+
+1. **Preflight every personal run.** Before the first user message, send `mcp_status` and wait, up to about 10 s, until no `claudeai` server is `pending`. If a connector the mandate needs is missing or not `connected`, don't start the run. Post one inbox notice that names the connector and the likely causes: reconnect it at claude.ai, strict MCP on, an API key in the env, or signed out. This is §7's "fail with a clear notice", and it also removes the init race.
+2. **Catch auth errors mid-run.** The RunEngine watches tool results for `mcp__claude_ai_*` with `is_error` and text matching `Insufficient scope`, `unauthorized`, `401`/`403` or `reconnect`. Such a run ends as `blocked`, not `done`, even though the CLI reports success. Post one notice per connector until a later run succeeds, as a persistent failure under `errorStrategy` (report once).
+3. **Force non-strict MCP for personal runs,** whatever `agents.mcp.strictClaudeConfig` says. The cost is that the user's own MCP servers (`~/.claude.json`, project `.mcp.json`) load too. The `*` hook matcher gates them like any other tool.
+
+**Tool names to classify in §6.** Classify by exact name. An unknown `mcp__claude_ai_*` name defaults to `ask`, because connectors add tools without notice; Notion alone exposes 65 today. Names below drop the `mcp__claude_ai_<Server>__` prefix.
+
+| Class | Tools |
+|---|---|
+| `read` | **Gmail:** `get_message`, `get_thread`, `get_draft`, `list_drafts`, `list_labels`, `search_threads`. **Calendar:** `get_event`, `list_calendars`, `list_events`, `search_events`, `suggest_time`. **Drive:** `download_file_content`, `get_file_metadata`, `get_file_permissions`, `list_recent_files`, `read_file_content`, `search_files`. **Notion:** `notion-fetch`, `notion-search`, `notion-memory-search`, every `notion-get-*`, `notion-list-*`, `notion-query-*` and `notion-calendar-list-*`, plus `notion-search-agents`, `notion-search-sessions`, `notion-read-session-event`, `notion-wait-session`, `notion-download-attachment`, `notion-download-skill`, `notion-check-mcp-next-steps`, `notion-show-advanced-analysis-next-steps`. **Claude Docs:** `read`, `query`, `export`, `guide`. |
+| `draft` | **Gmail:** `create_draft`, `update_draft`, `delete_draft`. Calendar has no draft tool, so a "proposed calendar event" (§6) goes into the inbox or brief, not into Calendar. |
+| `send` | **Gmail:** `send_message`, `reply`, `forward`. **Calendar:** `create_event`, `update_event`, `delete_event`, `respond_to_event`. **Drive:** `share_file`. **Notion comments and calendar:** `notion-create-comment`, `notion-update-comment`, `notion-delete-comment`, `notion-set-comment-reaction`, `notion-set-discussion-resolved`, `notion-calendar-create-events`, `notion-calendar-update-events`, `notion-calendar-cancel-events`. **Notion agent sessions:** `notion-spawn-session`, `notion-send-message-to-session`, `notion-stop-session`. |
+| `send` (§6: "write to Notion") | **Notion pages and databases:** `notion-create-pages`, `notion-update-page`, `notion-move-pages`, `notion-duplicate-page`, `notion-delete-pages`, `notion-restore-pages`, `notion-create-database`, `notion-update-data-source`, `notion-delete-databases`, `notion-create-view`, `notion-update-view`. **Notion files, folders and skills:** `notion-create-folder`, `notion-update-folder`, `notion-create-attachment`, `notion-create-file-upload`, `notion-upload-skill`, `notion-convert-page-to-skill`, `notion-update-enabled-skills`. Drive `create_file`, `update_file`, `copy_file` and `trash_file` and Claude Docs `create`, `update`, `batch` and `delete` are classified the same way until §6 decides otherwise. |
+| no §6 class yet (proposed `ask`) | Gmail mailbox upkeep: `label_message`, `label_thread`, `unlabel_message`, `unlabel_thread`, `update_message_labels`, `apply_sensitive_message_label`, `apply_sensitive_thread_label`, `create_label`, `update_label`, `delete_label`, `mark_message_spam`, `mark_thread_spam`, `unmark_message_spam`, `unmark_thread_spam`, `trash_message`, `trash_thread`, `untrash_message`, `untrash_thread`. Nothing leaves the mailbox, but the inbox changes. A future `mailbox-upkeep` class could be `auto + report`. |
+
+**Not covered by this probe:**
+
+- A revoked or expired connector (see the table above).
+- Codex apps with a linked connector.
+- macOS, where Claude's credentials live in the Keychain. That matters for a P5 launchd host.
+- A Familiar run inside the app. The executor path was reproduced from Node rather than run in the app.
