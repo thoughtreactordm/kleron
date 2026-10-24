@@ -467,7 +467,7 @@ At most it is optional defense in depth for mandates that need no network.
 
 Probed live on 2026-10-24 (Linux) with Claude Code 2.1.306, Codex CLI 0.144.0, Cursor agent 2026.10.22 and kiro-cli 2.27.0. A throwaway harness in `/tmp/ws31-connectors` spawned `claude` from plain Node, with no Electron and no renderer. It used `ClaudeStreamSession`'s exact argv: `STREAM_INPUT_FLAGS`, `--model`, a Kleron-shaped `--mcp-config`, and `--strict-mcp-config` on some runs. It inherited the same env, answered `can_use_tool` main-side, and read MCP state two ways: from `system/init` and from the `mcp_status` control request. The claude.ai account has five connectors: Gmail, Google Calendar, Google Drive, Notion and Claude Docs.
 
-**Result: claude.ai connectors load in Kleron-spawned Claude sessions whenever `--strict-mcp-config` is off. Gmail and Calendar are attached on this account but fail every call with `Insufficient scope`. Nothing shows that until a tool is called.**
+**Result: claude.ai connectors load in Kleron-spawned Claude sessions whenever `--strict-mcp-config` is off, and reads work on all four target connectors. A connector can be attached while its Google grant is missing scopes; that happened to Gmail and Calendar here. Nothing shows it until a tool is called.**
 
 **Which spawns keep the connectors:**
 
@@ -496,6 +496,9 @@ No flag keeps the claude.ai servers while staying strict. `buildAgentSpawnEnv()`
   - Drive `list_recent_files` and Notion `notion-get-self` succeeded.
   - Calendar `list_events` and `list_calendars`, and Gmail `list_labels`, failed with `Insufficient scope`.
   - The same calls fail the same way from a normal Kleron chat session, so the failures come from the account's Google grants, not the harness.
+  - Reconnecting Gmail and Calendar on claude.ai did not fix it. A fresh spawn after the reconnect, and the already-running chat session, both still got `Insufficient scope`, and so did Gmail `search_threads` and Calendar `list_events`.
+  - What fixed it: removing Claude's access at Google (myaccount.google.com/permissions), then reconnecting with every scope box ticked on Google's consent screen. After that, all four reads succeeded in a fresh spawn: Calendar `list_calendars` and `list_events`, Gmail `list_labels` and `search_threads`.
+  - The already-running chat session picked up the new grant with no restart. Grants live on claude.ai, not in the CLI process, so a long-lived Familiar session does not need respawning after the user fixes a connector.
 - **Send:** `mcp__claude_ai_Gmail__send_message` reached the `--settings` PreToolUse hook by name, with `mcp_server: {name:"claude.ai Gmail", source:"claudeai"}`.
   - The hook denied it with exit 2. The model read `PreToolUse:mcp__claude_ai_Gmail__send_message hook error: <reason>` and stopped as told.
   - Two other layers would have blocked it: `can_use_tool` was also set to deny, and the missing Gmail scope means a failed deny could not have sent mail. Nothing was sent.
@@ -516,7 +519,7 @@ So §7's "Claude at launch" holds. Codex is the only candidate for a second pers
 
 | Failure | When it shows | What the run sees |
 |---|---|---|
-| Google grant missing a scope (seen live for Gmail and Calendar) | only when a tool is called | The server is `connected` and its tools are listed. The call returns an `is_error` tool result, `Insufficient scope: required "<scopes>"`. The model says the connector needs re-authorizing, and the turn still ends `result/success`. |
+| Google grant missing a scope (seen live for Gmail and Calendar) | only when a tool is called | The server is `connected` and its tools are listed. The call returns an `is_error` tool result, `Insufficient scope: required "<scopes>"`. The model says the connector needs re-authorizing, and the turn still ends `result/success`. A plain reconnect didn't fix it; revoking at Google and re-granting every scope did. |
 | claude.ai login gone | first turn | `Not logged in · Please run /login`, exit 1, no connector servers |
 | `ANTHROPIC_API_KEY` in the env | spawn | Connectors are silently absent, and billing moves to the API key. |
 | strict MCP on, or the kill-switch env set | spawn | Connectors are silently absent. |
@@ -524,7 +527,9 @@ So §7's "Claude at launch" holds. Codex is the only candidate for a second pers
 
 **What Familiar should do:**
 
-1. **Preflight every personal run.** Before the first user message, send `mcp_status` and wait, up to about 10 s, until no `claudeai` server is `pending`. If a connector the mandate needs is missing or not `connected`, don't start the run. Post one inbox notice that names the connector and the likely causes: reconnect it at claude.ai, strict MCP on, an API key in the env, or signed out. This is §7's "fail with a clear notice", and it also removes the init race.
+1. **Preflight every personal run.** Before the first user message, send `mcp_status` and wait, up to about 10 s, until no `claudeai` server is `pending`. If a connector the mandate needs is missing or not `connected`, don't start the run. Post one inbox notice that names the connector and the likely causes: reconnect it at claude.ai, strict MCP on, an API key in the env, or signed out.
+   - For a scope error, the notice gives the fix that worked: remove Claude's access at myaccount.google.com/permissions, then reconnect and tick every permission box.
+   - Don't respawn after the fix. A running session picks up the new grant on its next call. This is §7's "fail with a clear notice", and it also removes the init race.
 2. **Catch auth errors mid-run.** The RunEngine watches tool results for `mcp__claude_ai_*` with `is_error` and text matching `Insufficient scope`, `unauthorized`, `401`/`403` or `reconnect`. Such a run ends as `blocked`, not `done`, even though the CLI reports success. Post one notice per connector until a later run succeeds, as a persistent failure under `errorStrategy` (report once).
 3. **Force non-strict MCP for personal runs,** whatever `agents.mcp.strictClaudeConfig` says. The cost is that the user's own MCP servers (`~/.claude.json`, project `.mcp.json`) load too. The `*` hook matcher gates them like any other tool.
 
