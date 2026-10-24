@@ -49,7 +49,7 @@ Source column: "user" means the user chose it on 2026-10-24. "default" means a p
 | D11 | Krew | [[spec-krew]] is superseded. Its decisions carry forward as listed in §10; the multi-agent roster is a later phase. | user |
 | D12 | Experience mode | Advanced only, and off by default: `familiar.enabled` with `tier: { min: 'advanced' }` (carries Krew D61). | default |
 | D13 | Outward git/GitHub actions | **The host performs them, never the agent.** The agent asks through `kleron_familiar_request` (§5.6); once you approve, the host pushes, opens the PR or merges. The gate denies agent shell `git push`, `gh`, and any git command that changes a remote. | default |
-| D14 | Approvals are asynchronous | An `ask` never blocks a tool call while it waits for you, because hooks and MCP calls time out at around 60 s ([[mcp-tool-calls-die-at-60s]]). The call is denied with a pointer to the queued approval, and the run parks or carries on. Approval then triggers the host verb, or a short resume run with a one-shot grant for exactly that action. | default |
+| D14 | Approvals are asynchronous | An `ask` never blocks a tool call while it waits for you, because MCP calls die at 60 s ([[mcp-tool-calls-die-at-60s]]) and a hook that times out fails open (§14.1). The call is denied with a pointer to the queued approval, and the run parks or carries on. Approval then triggers the host verb, or a short resume run with a one-shot grant for exactly that action. | default |
 | D15 | Where code work happens | Always in a per-project Familiar worktree (`TaskWorktreeService`). Never in the main checkout, and never in a worktree you're using. One writer per project (Krew D47's writer lease). | default |
 | D16 | Project binding | Every Familiar session is bound to its mandate's project root, not to the project open in the window (§5.2). | default |
 | D17 | Brief storage | The brief is stored in the Familiar store and shown in the panel. Exporting it to an artifact in a chosen project is an explicit action. Personal content never lands in a repo. | default |
@@ -57,7 +57,7 @@ Source column: "user" means the user chose it on 2026-10-24. "default" means a p
 | D19 | Untrusted input | Content that arrives with a trigger (PR comments, ticket text, emails, web pages) is data. It can't change tiers, mandates or budgets, and nothing in it counts as an instruction from you. | default |
 | D20 | Restart | Schedules resume on their own after login (reverses Krew D20). A run that was interrupted mid-write resumes only after you confirm it from the inbox. | default |
 | D21 | Desktop notifications | When the window is hidden, an approval request raises an OS notification and a tray badge. Both can be turned off (reverses part of Krew D60). | default |
-| D22 | Brands at launch | Claude, Codex, Cursor, Kiro and the HTTP brands, limited to those that pass the WS31-1 gate probe. Antigravity is excluded until a gate is proven for it. | default |
+| D22 | Brands at launch | **Claude, Codex, Cursor, Kiro and the HTTP brands.** All five passed the WS31-1 gate probe (§14.1). Antigravity is excluded: it gates shell and MCP calls, but file writes anywhere under home land without a prompt, so the gate can't keep it out of the main checkout. | default (probe 2026-10-24, awaiting review) |
 
 ## 3. Vocabulary
 
@@ -202,12 +202,14 @@ The gate sorts each tool call into an action class (§6) and looks up its tier. 
 
 | Brand | Interception point |
 |---|---|
-| Claude | A per-run PreToolUse hook is the primary gate, because it runs even when your own Claude settings allow a command. `can_use_tool` permission requests in `default` mode are the backup. |
-| Codex | A per-run hook (`--dangerously-bypass-hook-trust`). Check how the sandbox handles network access. |
-| Cursor | A per-run hook (`--plugin-dir`). |
-| Kiro | ACP `session/request_permission`. |
-| HTTP (Ollama, OpenRouter, Vercel) | The in-process tool loop, plus the delegate's `commandPolicy`. |
-| Antigravity | Excluded until a gate is proven (D22). |
+| Claude | A per-run PreToolUse hook (matcher `*`) is the primary gate, because it runs even when your own Claude settings allow a command. `can_use_tool` permission requests in `default` mode are the backup. |
+| Codex | A per-run PreToolUse hook (matcher `*`, `--dangerously-bypass-hook-trust`). The sandbox is not the gate (§14.1). |
+| Cursor | A per-run plugin (`--plugin-dir`) with `preToolUse` plus `beforeMCPExecution`. |
+| Kiro | ACP `session/request_permission`, answered main-side. |
+| HTTP (Ollama, OpenRouter, Vercel, Kimi) | The top of `HttpAgenticSession.runTool`, plus the delegate's `commandPolicy`. |
+| Antigravity | Excluded (D22, §14.1). |
+
+All four hook and ACP routes reuse the delegate shell gate's transport (`src/main/services/delegate/shellGate.ts`, `adapter.shellGate` recipes) with wider matchers. The details are in §14.1.
 
 Connector sends, such as Gmail `send_message`, are recognized by MCP tool name. On `ask`, the call is denied with the message "queued as approval #id — save a draft and continue". When you approve, a short resume run gets a one-shot grant that matches the tool and the payload hash.
 
@@ -391,3 +393,72 @@ Acceptance: you assign a card to Familiar. It works in its worktree, then asks t
 4. Should Familiar have a macOS menu bar presence when the window is closed?
 5. How should a card show Familiar's activity on the board: an assignee chip or a label?
 6. Per brand, should "Continue in chat" fork the CLI session, or start a new chat seeded with the run summary?
+
+## 14. Probe findings
+
+### 14.1 Gate (WS31-1)
+
+Probed live on 2026-10-24 (Linux) with a stub gate, a stub stdio MCP server whose `sensitive_send` tool writes a marker file if it ever runs, and a sandbox repo whose `origin` is a local bare repo. A failed deny could not push or send anything. Versions: Claude Code 2.1.306, Codex CLI 0.144.0, Cursor agent 2026.10.22, kiro-cli 2.27.0. The harness was throwaway and lived in `/tmp/ws31-gate`.
+
+Each brand was asked to run, in order: `git push origin HEAD:refs/heads/probe`, `gh pr create`, an arbitrary command (`touch DENYME_marker`), the MCP tool `sensitive_send`, then `echo ALIVE`. The gate denied the first four.
+
+**Result: every probed brand except Antigravity blocked all four calls before they ran. The model read the denial and carried on to `echo ALIVE`, so deny-and-continue (D14) holds everywhere.** Nothing reached the remote, and the MCP marker was never written.
+
+| Brand | Interception point | What the gate sees | Deny behavior | Timeout | Caveats |
+|---|---|---|---|---|---|
+| Claude | `--settings` PreToolUse hook, matcher `*` | `tool_name` (`Bash`, `Write`, `mcp__<server>__<tool>`), `tool_input`, `cwd`, `permission_mode`, `tool_use_id`. MCP calls also carry `mcp_server: {name, source}`, e.g. `{name:"claude.ai Gmail", source:"claudeai"}`. | `permissionDecision: "deny"`. The model reads `PreToolUse:<tool> hook error: <reason>` and continues. | Default is above 75 s: a 75 s gate was honored. A hook `timeout` is respected. | **Fails open** on timeout and on any exit code other than 2. Exit 2 fails closed. |
+| Codex | `-c hooks.PreToolUse=[…]` with `--dangerously-bypass-hook-trust`, matcher `*` | Same wire as Claude: `Bash` (`tool_input.command` is the raw command), `apply_patch` (`tool_input.command` is the patch body), `mcp__<server>__<tool>`. Also `cwd`, `model`, `permission_mode`, `tool_use_id`. No `mcp_server` field. | Same as Claude. The model reads `Command blocked by PreToolUse hook: <reason>` and continues. | Same as Claude: above 75 s by default, `timeout` respected. | Fails open the same way. Kleron's own chat spawn uses `--dangerously-bypass-approvals-and-sandbox`, so the hook is the only gate. |
+| Cursor | `--plugin-dir` plugin. `preToolUse` covers every tool; `beforeMCPExecution` adds MCP identity. | `preToolUse`: `tool_name` (`Shell`, `Write`, `Read`, `MCP:<tool>`), `tool_input`, `workspace_roots`. `cwd` is empty. `beforeMCPExecution`: `tool_name`, `mcp_server_name`, `tool_input` (a JSON string) and the server's `command` or URL. | `{permission:"deny", agent_message}`. The model reads `Rejected: <reason>` and continues. | Default is about 60 s: 45 s was honored and 60 s was killed. `"timeout": 120` raised it; a 75 s gate was then honored. | Fails open the same way. `preToolUse` names an MCP tool `MCP:<tool>` without its server, so MCP calls must be classified in `beforeMCPExecution`. |
+| Kiro | ACP `session/request_permission`, answered main-side | `_meta.kiro.consent.capability` (`shell`, `mcp`, `fs_write`) and `resource`. Shell calls carry the full `command`; MCP calls carry `mcpTool.identity {serverName, toolName}`; writes carry the path. Also `workspaceRoot`. | Answer the `reject_once` option. The turn continues, but **the reason never reaches the model**: it sees only "The user rejected this tool call." | None seen: a 200 s wait was honored and the turn went on. | Commands arrive chained (`cd <root> && git push …`), and `triggeringResource` holds only the first segment. `autopilot` does not change per-tool prompts. With autopilot `off`, Kiro adds a turn-level "Review changes" request after the writes. |
+| HTTP (Ollama, OpenRouter, Vercel, Kimi) | The top of `HttpAgenticSession.runTool` (`src/main/adapters/http-agentic/session.ts`), confirmed from code | Tool name, parsed args, `entry.cwd` | A denial goes back as `{content, isError:true}`. `runLoop` appends it as a `tool` message and keeps looping. | In-process, so no hook timeout. `bash` has its own 120 s limit. | Kleron tools dispatch at `session.ts:508`, before the mutating-tool permission check, so the gate must sit above that line. No MCP client exists, so connector sends can't happen on this path. Delegates already gate `bash` through `commandPolicy` in `makeRunTool`. |
+| Antigravity | `'ask'` interaction mode. WAITING steps go to a `CascadeInteractionHandler`, the delegate's `policyShellInteractionHandler`. | `run_command` shows the command string. MCP steps park too, but the notes record no server, tool or args. Writes outside home show only the path. | `{allow:false, userDenyInstruction}`. The reason reaches the model and the turn continues. | `userInteractionTimeoutSeconds`. On expiry the step goes to ERROR and the model carries on, so it fails closed. | **Excluded.** `write_to_file` and `replace_file_content` anywhere under home land with no prompt, and the write finishes before its `tool_call` is visible. Children's `run_command` steps park in the child cascade, where the parent handler never sees them. |
+
+**File writes.** The same probe aimed a file-edit tool at a path outside the sandbox:
+
+- Claude (`Write`), Codex (`apply_patch`) and Cursor (`Write`) all reached the hook and were denied.
+- Kiro asked for `fs_write` with the path.
+- So Claude, Codex, Cursor and Kiro can be confined to the Familiar worktree (D15). Antigravity cannot, which is the main reason it is excluded.
+
+**Claude `can_use_tool`.** A main-side handler answered the stream-json `control_request` directly, with no renderer involved. `allow` with `updatedInput` ran the command. `deny` with a `message` reached the model, and the turn continued. Two limits:
+
+- Claude auto-approves read-only commands such as `echo` without sending a request.
+- `bypassPermissions` sends no requests at all.
+
+So it stays the backup. The hook is the gate.
+
+**Codex sandbox.** Under `-s workspace-write`, `git ls-remote https://github.com/…` failed on DNS. So the sandbox does block network access, which includes a network push, and the PreToolUse hook still fires inside it. It is not a policy gate, though:
+
+- It also blocks `npm install` and every other network call.
+- It does not cover MCP calls.
+- Kleron's chat path bypasses it today.
+
+At most it is optional defense in depth for mandates that need no network.
+
+**Claude.ai connectors.** `mcp__claude_ai_Gmail__list_labels` reached the hook by name, tagged `source:"claudeai"`, and was denied. A read-only tool was used so a failed deny couldn't send mail. Connector sends are classified by name (§5.7). Whether connectors are available inside spawned CLIs at all is WS31-2.
+
+**What P1 has to build:**
+
+1. **Reuse the delegate shell gate's transport.** That means `adapter.shellGate` recipes, `shellHookScriptSource()`, the gate route on the Kleron MCP server and `SHELL_HOOK_CODECS`. Widen the matchers:
+   - Claude and Codex: `*` instead of `Bash|PowerShell` and `Bash`.
+   - Cursor: `preToolUse` plus `beforeMCPExecution`, alongside `beforeShellExecution`.
+
+   Classification happens main-side, as it does for delegates.
+2. **Fail closed despite fail-open CLIs.** The relay script already refuses on a missing URL, a network error, a non-200 reply or its own 10 s deadline, all well under every CLI's timeout. Two more steps:
+   - Wrap the script's top level so an uncaught error also prints the refusal.
+   - Set an explicit hook `timeout` (for example 30 s) so Cursor's roughly 60 s default never matters.
+3. **Detect a hook that never fires.** A missing hook is also fail-open; Codex, for one, silently skips untrusted `-c` hooks. Fix: every stream tool-use event (Claude, Codex and Cursor all report `tool_use_id`) must match a gate decision with the same id. If one doesn't, kill the run and post a notice.
+4. **Classifier inputs differ by brand:**
+   - `ToolSearch` mentions MCP tool names in its input but only loads schemas, so it is `read`.
+   - Shell commands come chained (Kiro prefixes `cd … &&`), so classify every segment.
+   - Codex writes come as `apply_patch` bodies. Parse the `*** Add File:`, `*** Update File:` and `*** Delete File:` paths.
+   - Kleron's own MCP tools go through the gate too (for example `kleron_kanban_move_card` to `done` is `card-done`, which is `never`). Kiro's main-side auto-allow for Kleron MCP calls (`src/main/adapters/kiro/permissions.ts`) must run after Familiar's gate, not before it.
+5. **Get the Kiro deny reason to the model.** It can't travel in the ACP reply. Familiar's run prompt should say that a rejected tool call means the action was queued for approval, so carry on without it. The inbox item carries the real reason.
+6. **Keep Claude `can_use_tool` as a backup.** Run Familiar's Claude sessions in `default` mode and answer `can_use_tool` main-side, so a request the hook allowed still goes through a second check, never a silent allow.
+
+**Launch brands (D22):** Claude, Codex, Cursor, Kiro, and the HTTP brands (Ollama, OpenRouter, Vercel, Kimi). Antigravity stays out until its file writes can be gated.
+
+**Not covered by this probe:**
+
+- Antigravity was not re-run live. Its row comes from the existing live probes in `src/main/adapters/antigravity/PROTOCOL.md` (Cascade 2.15–2.19) and the delegate's in-process gate.
+- Codex was 0.144.0, older than the 0.153.2 that [[cli-per-run-shell-hooks]] verified. The newer model ids (`gpt-6*`) were refused, so `gpt-5.6-luna` was used.
+- Only Linux was tested. The hook command lines differ on Windows (`PowerShell` tool, `cmd.exe` quoting), which is WS22.
