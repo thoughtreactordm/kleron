@@ -1,7 +1,7 @@
 ---
 taskId: 01M5Q8R5YXRA443ND35KVXM970
 title: 'Probe: claude.ai connectors inside Kleron-spawned Claude sessions'
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -10,9 +10,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-2
 effort: medium
-order: 1
+order: 0
 created: '2026-10-24T15:33:57.339Z'
-updated: '2026-10-24T16:53:38.112Z'
+updated: '2026-10-24T17:30:42.500Z'
 ---
 **Goal:** Confirm that Familiar's personal-ops runs can use the user's claude.ai connectors (Gmail, Calendar, Drive, Notion) inside a Claude session that Kleron starts. Spec: [[spec-familiar]] D8, §7, P4.
 
