@@ -3,7 +3,7 @@ taskId: 01M5T1BMR6VQ56WPW38HA81K4D
 title: >-
   LocalAgentExecutor: injectable permission handler and no bypassPermissions for
   Familiar
-status: in-progress
+status: in-review
 priority: high
 labels:
   - familiar
@@ -13,9 +13,9 @@ workstreamId: WS31-8
 dependsOn:
   - 01M5T1AJE9KYH7TFBN8ERD89GJ
 effort: medium
-order: 3
+order: 26
 created: '2026-10-25T17:22:29.763Z'
-updated: '2026-10-25T18:56:51.061Z'
+updated: '2026-10-25T19:05:01.984Z'
 ---
 **Goal:** Let a caller give `LocalAgentExecutor` its own permission handler, so Familiar runs answer every permission request through the PolicyGate instead of the executor's default `bypassPermissions`, which auto-allows everything. Spec: [[spec-familiar]] D18, §14.1 item 6.
 
