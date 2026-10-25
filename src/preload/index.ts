@@ -696,6 +696,28 @@ const api = {
       ipcRenderer.removeListener('usage:update', handler)
     }
   },
+  familiarStatus: () =>
+    ipcRenderer.invoke('familiar:status') as Promise<
+      import('@shared/familiar/types').FamiliarStatus
+    >,
+  familiarMandates: () =>
+    ipcRenderer.invoke('familiar:mandates') as Promise<import('@shared/familiar/types').Mandate[]>,
+  familiarRuns: (query?: import('@shared/familiar/types').FamiliarRunQuery) =>
+    ipcRenderer.invoke('familiar:runs', query) as Promise<import('@shared/familiar/types').Run[]>,
+  familiarInbox: () =>
+    ipcRenderer.invoke('familiar:inbox') as Promise<import('@shared/familiar/types').InboxItem[]>,
+  onFamiliarChanged: (
+    callback: (change: import('@shared/familiar/types').FamiliarChange) => void
+  ) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      change: import('@shared/familiar/types').FamiliarChange
+    ): void => callback(change)
+    ipcRenderer.on('familiar:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('familiar:changed', handler)
+    }
+  },
   ollamaInstallCommand: () =>
     ipcRenderer.invoke('ollama:installCommand') as Promise<
       import('@shared/ollamaRegistry').OllamaInstallCommand

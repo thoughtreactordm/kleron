@@ -105,6 +105,10 @@ export function usePanelCommands(): void {
     openSettingsSection('routing')
   })
 
+  registerAction('settings:open-familiar', () => {
+    openSettingsSection('familiar')
+  })
+
   registerAction('settings:open-project-management', () => {
     openSettingsSection('kanban')
   })

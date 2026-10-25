@@ -141,6 +141,15 @@ export const SETTINGS_SECTIONS = [
     keywords:
       'router routing delegate profiles ladder tiers confidence threshold prefer local peer cap escalate budget'
   },
+  {
+    id: 'familiar',
+    label: 'Familiar',
+    icon: 'i-lucide-cat',
+    category: 'Agents',
+    description:
+      'The always-on agent that works your mandates in the background: its name, role and default limits.',
+    keywords: 'familiar autonomous background agent mandate runs inbox'
+  },
 
   // ── Models & Providers ───────────────────────────────────────────────────
   {

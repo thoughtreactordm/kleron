@@ -4,34 +4,22 @@
 // `PolicyDecision` back. Electron-free, like the rest of this module.
 
 import type { AgentBrand } from '../../../shared/adapters/types'
+import type {
+  ActionClass,
+  GitGrantAction,
+  GrantSpec,
+  ApprovalRequest
+} from '../../../shared/familiar/types'
 
-/**
- * The §6 action classes, plus `unknown` for a tool the classifier cannot name
- * (an unknown MCP tool, a new connector tool). `unknown` is always `ask`.
- */
-export type ActionClass =
-  | 'read'
-  | 'worktree-write'
-  | 'run-checks'
-  | 'shell-other'
-  | 'pm-write'
-  | 'draft'
-  | 'push'
-  | 'open-pr'
-  | 'comment'
-  | 'merge'
-  | 'send'
-  | 'spend-over'
-  | 'card-done'
-  | 'config'
-  | 'money'
-  | 'unknown'
-
-/** §6 tiers. `auto-report` is the spec's `auto + report`. */
-export type PolicyTier = 'auto' | 'auto-report' | 'ask' | 'never'
-
-/** A mandate's per-class tier override. The hard-coded `never` set ignores it. */
-export type TierOverrides = Partial<Record<ActionClass, PolicyTier>>
+// The vocabulary the store and the renderer share lives in shared/familiar.
+export type {
+  ActionClass,
+  PolicyTier,
+  TierOverrides,
+  GitGrantAction,
+  GrantSpec,
+  ApprovalRequest
+} from '../../../shared/familiar/types'
 
 /** One tool call, normalized from whichever brand made it. */
 export interface PolicyCall {
@@ -52,9 +40,6 @@ export interface PolicyCall {
   worktreeBranch?: string
 }
 
-/** Outward git/GitHub actions that grants match on target and remote (D13). */
-export type GitGrantAction = 'push' | 'open-pr' | 'merge' | 'comment'
-
 /** What one git/gh command would do to a remote, as far as the grant cares. */
 export interface GitAction {
   action: GitGrantAction
@@ -74,24 +59,8 @@ export interface ClassifiedPart {
   git?: GitAction
 }
 
-/** What approving a queued call would mint (a grant without its id). */
-export type GrantSpec =
-  | { kind: 'git'; action: GitGrantAction; target: string; remote: string }
-  | { kind: 'payload'; action: ActionClass; tool: string; payloadHash: string }
-
 /** A one-shot grant: passes exactly one matching call (D13). */
 export type PolicyGrant = GrantSpec & { id: string }
-
-/** The approval a `deny-queue` decision asks the approvals layer to store. */
-export interface ApprovalRequest {
-  action: ActionClass
-  brand: AgentBrand
-  tool: string
-  /** What the agent tried, for the inbox (`git push origin familiar/x`). */
-  summary: string
-  /** The grant an approval mints. */
-  grant: GrantSpec
-}
 
 interface DecisionBase {
   /** The strictest class in the call. */

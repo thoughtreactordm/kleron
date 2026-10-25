@@ -111,6 +111,7 @@ import SettingsAgentRuntimes from './SettingsAgentRuntimes.vue'
 import SettingsAgentBridge from './SettingsAgentBridge.vue'
 import SettingsDelegation from './SettingsDelegation.vue'
 import SettingsRouting from './SettingsRouting.vue'
+import SettingsFamiliar from './SettingsFamiliar.vue'
 import SettingsOllama from './SettingsOllama.vue'
 import SettingsProviders from './SettingsProviders.vue'
 import SettingsAccounts from './SettingsAccounts.vue'
@@ -138,6 +139,7 @@ const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
   bridge: SettingsAgentBridge,
   delegation: SettingsDelegation,
   routing: SettingsRouting,
+  familiar: SettingsFamiliar,
   accounts: SettingsAccounts,
   ollama: SettingsOllama,
   providers: SettingsProviders,

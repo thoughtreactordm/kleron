@@ -1,0 +1,291 @@
+<template>
+  <SettingsSection section="familiar">
+    <div class="space-y-6">
+      <UFormField
+        v-show="vis('familiar.enabled')"
+        :label="label('familiar.enabled')"
+        description="Run Familiar, the always-on agent that works your mandates in the background, inside its own worktrees, and asks before any outward action. Turning it off parks running runs and keeps everything it has stored."
+      >
+        <template #hint>
+          <SettingTierBadge setting-key="familiar.enabled" />
+        </template>
+        <div class="flex items-center gap-3">
+          <USwitch v-model="familiarEnabled" />
+          <UBadge
+            v-if="status"
+            :label="status.running ? 'Running' : 'Off'"
+            :color="status.running ? 'success' : 'neutral'"
+            variant="subtle"
+          />
+        </div>
+      </UFormField>
+
+      <UAlert
+        v-if="status?.error"
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        title="Familiar couldn't start"
+        :description="`${status.error}. Turn it off and on again to retry.`"
+      />
+
+      <UFormField
+        v-show="vis('familiar.name')"
+        :label="label('familiar.name')"
+        description="The name you gave your Familiar. It shows on its runs, chips and notices."
+      >
+        <UInput
+          :model-value="familiarName"
+          placeholder="Name"
+          class="w-64"
+          @change="setText('familiar.name', $event)"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.role')"
+        :label="label('familiar.role')"
+        description="One line on what your Familiar is for. It opens every run prompt, ahead of the mandate brief."
+      >
+        <UInput
+          :model-value="familiarRole"
+          placeholder="Keeps my side projects moving while I'm at work"
+          class="w-full"
+          @change="setText('familiar.role', $event)"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.maxConcurrentRuns')"
+        :label="label('familiar.maxConcurrentRuns')"
+        description="The most runs Familiar works at once across all mandates. A project still gets one writer at a time. Default: 2"
+      >
+        <UInput
+          :model-value="maxConcurrentRuns"
+          type="number"
+          :min="1"
+          :max="8"
+          :step="1"
+          class="w-32"
+          @update:model-value="setNumber('familiar.maxConcurrentRuns', $event, 1, 8, true)"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.defaultDailyCapUsd')"
+        :label="label('familiar.defaultDailyCapUsd')"
+        description="Paid HTTP spend each mandate may draw per day unless its allowance says otherwise. Going over asks you first. Subscription brands follow their quota reserve instead. Default: $1.00"
+      >
+        <UInput
+          :model-value="defaultDailyCapUsd"
+          type="number"
+          :min="0"
+          :max="100"
+          :step="0.5"
+          class="w-32"
+          @update:model-value="setNumber('familiar.defaultDailyCapUsd', $event, 0, 100, false)"
+        >
+          <template #leading>
+            <span class="text-muted text-sm">$</span>
+          </template>
+        </UInput>
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.runTimeoutMinutes')"
+        :label="label('familiar.runTimeoutMinutes')"
+        description="Wall-clock limit for one run unless its mandate says otherwise. A run that hits it gets one safe retry. Default: 10"
+      >
+        <UInput
+          :model-value="runTimeoutMinutes"
+          type="number"
+          :min="1"
+          :max="120"
+          :step="1"
+          class="w-32"
+          @update:model-value="setNumber('familiar.runTimeoutMinutes', $event, 1, 120, true)"
+        />
+      </UFormField>
+    </div>
+
+    <UModal
+      v-model:open="setupOpen"
+      title="Meet your Familiar"
+      description="Give it a name and a one-line role. You can change both later."
+    >
+      <template #body>
+        <UForm
+          id="familiar-setup"
+          :state="setup"
+          :validate="validateSetup"
+          class="space-y-4"
+          @submit="finishSetup"
+        >
+          <UFormField
+            label="Name"
+            name="name"
+            required
+          >
+            <UInput
+              v-model="setup.name"
+              placeholder="Name"
+              autofocus
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="Role"
+            name="role"
+            required
+          >
+            <UInput
+              v-model="setup.role"
+              placeholder="Keeps my side projects moving while I'm at work"
+              class="w-full"
+            />
+          </UFormField>
+        </UForm>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="setupOpen = false"
+          />
+          <UButton
+            type="submit"
+            form="familiar-setup"
+            label="Turn on Familiar"
+          />
+        </div>
+      </template>
+    </UModal>
+  </SettingsSection>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import type { FormError } from '@nuxt/ui'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { notifyError } from '@renderer/utils/notifyError'
+import type { FamiliarStatus } from '@shared/familiar/types'
+import type { SettingsSchema } from '@shared/settings/schema'
+import SettingsSection from './SettingsSection.vue'
+import SettingTierBadge from './SettingTierBadge.vue'
+
+type FamiliarTextKey = 'familiar.name' | 'familiar.role'
+type FamiliarNumberKey =
+  | 'familiar.maxConcurrentRuns'
+  | 'familiar.defaultDailyCapUsd'
+  | 'familiar.runTimeoutMinutes'
+
+const props = defineProps<{
+  filter?: Set<string> | null
+}>()
+
+const { vis, label } = useSettingsFields(props)
+
+const settingsStore = useSettingsStore()
+
+const familiarName = computed(() => settingsStore.get('familiar.name') as string)
+const familiarRole = computed(() => settingsStore.get('familiar.role') as string)
+const maxConcurrentRuns = computed(() => settingsStore.get('familiar.maxConcurrentRuns') as number)
+const defaultDailyCapUsd = computed(
+  () => settingsStore.get('familiar.defaultDailyCapUsd') as number
+)
+const runTimeoutMinutes = computed(() => settingsStore.get('familiar.runTimeoutMinutes') as number)
+
+function save<K extends keyof SettingsSchema>(key: K, value: SettingsSchema[K]): Promise<void> {
+  return settingsStore.set(key, value).catch((error) => {
+    notifyError({ title: `Couldn't save ${label(key)}`, error })
+    throw error
+  })
+}
+
+function setText(key: FamiliarTextKey, event: Event): void {
+  const value = (event.target as HTMLInputElement).value.trim()
+  if (value === settingsStore.get(key)) return
+  save(key, value).catch(() => {})
+}
+
+function setNumber(
+  key: FamiliarNumberKey,
+  value: string | number,
+  min: number,
+  max: number,
+  integer: boolean
+): void {
+  const raw = Number(value)
+  if (!Number.isFinite(raw)) return
+  const n = integer ? Math.round(raw) : Math.round(raw * 100) / 100
+  save(key, Math.min(max, Math.max(min, n))).catch(() => {})
+}
+
+// ── Enable, with first-run setup (spec-familiar §8) ──────────────────────────
+
+const setupOpen = ref(false)
+const setup = reactive({ name: '', role: '' })
+
+const familiarEnabled = computed({
+  get: () => settingsStore.get('familiar.enabled') as boolean,
+  set: (on: boolean) => {
+    if (on && (!familiarName.value || !familiarRole.value)) {
+      setup.name = familiarName.value
+      setup.role = familiarRole.value
+      setupOpen.value = true
+      return
+    }
+    save('familiar.enabled', on).catch(() => {})
+  }
+})
+
+function validateSetup(state: Partial<typeof setup>): FormError[] {
+  const errors: FormError[] = []
+  if (!state.name?.trim()) errors.push({ name: 'name', message: 'Give your Familiar a name' })
+  if (!state.role?.trim()) errors.push({ name: 'role', message: 'Give it a one-line role' })
+  return errors
+}
+
+async function finishSetup(): Promise<void> {
+  try {
+    await save('familiar.name', setup.name.trim())
+    await save('familiar.role', setup.role.trim())
+    await save('familiar.enabled', true)
+    setupOpen.value = false
+  } catch {
+    // save() already reported it; keep the dialog open to retry.
+  }
+}
+
+// ── Host status ──────────────────────────────────────────────────────────────
+
+const status = ref<FamiliarStatus | null>(null)
+
+async function refreshStatus(): Promise<void> {
+  try {
+    status.value = await window.api.familiarStatus()
+  } catch (error) {
+    notifyError({
+      title: "Couldn't read Familiar's status",
+      error,
+      description: 'The main process did not answer. Reopen Settings to try again.'
+    })
+  }
+}
+
+let unsubscribe: (() => void) | null = null
+
+onMounted(() => {
+  void refreshStatus()
+  unsubscribe = window.api.onFamiliarChanged((change) => {
+    if (change.topic === 'status') void refreshStatus()
+  })
+})
+
+onBeforeUnmount(() => {
+  unsubscribe?.()
+})
+</script>

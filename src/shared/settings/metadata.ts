@@ -2282,5 +2282,75 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Per-widget enabled/disabled state. Widgets not listed here default to enabled.',
     group: 'widgets',
     tier: 'ungated' // per-widget toggles under panels.enabled.widget
+  },
+
+  // ── Familiar (WS31) ────────────────────────────────────────────────────────
+  {
+    key: 'familiar.enabled',
+    label: 'Enable Familiar',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Run Familiar, the always-on agent that works your mandates in the background, inside its own worktrees, and asks before any outward action. Turning it off parks running runs and keeps its store.',
+    group: 'familiar',
+    tier: { min: 'advanced' } // spec-familiar D12: Advanced only, off by default
+  },
+  {
+    key: 'familiar.name',
+    label: 'Familiar Name',
+    valueType: 'string',
+    default: '',
+    description: 'The name you gave your Familiar. It shows on its runs, chips and notices.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.role',
+    label: 'Familiar Role',
+    valueType: 'string',
+    default: '',
+    description:
+      'One line on what your Familiar is for. It opens every run prompt, ahead of the mandate brief.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.maxConcurrentRuns',
+    label: 'Concurrent Runs',
+    valueType: 'number',
+    default: 2,
+    min: 1,
+    max: 8,
+    step: 1,
+    description:
+      'The most runs Familiar works at once across all mandates. A project still gets one writer at a time.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.defaultDailyCapUsd',
+    label: 'Default Daily Cap (USD)',
+    valueType: 'number',
+    default: 1,
+    min: 0,
+    max: 100,
+    step: 0.5,
+    description:
+      'Paid HTTP spend each mandate may draw per day unless its allowance says otherwise. Going over asks you first.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.runTimeoutMinutes',
+    label: 'Run Time Limit (minutes)',
+    valueType: 'number',
+    default: 10,
+    min: 1,
+    max: 120,
+    step: 1,
+    description:
+      'Wall-clock limit for one run unless its mandate says otherwise. A run that hits it gets one safe retry.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
   }
 ] as const

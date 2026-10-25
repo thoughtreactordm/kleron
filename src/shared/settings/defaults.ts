@@ -339,5 +339,13 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'insights.defaultTab': 'console',
 
   // Widgets
-  'widgets.enabled': {}
+  'widgets.enabled': {},
+
+  // Familiar
+  'familiar.enabled': false,
+  'familiar.name': '',
+  'familiar.role': '',
+  'familiar.maxConcurrentRuns': 2,
+  'familiar.defaultDailyCapUsd': 1,
+  'familiar.runTimeoutMinutes': 10
 }

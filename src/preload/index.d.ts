@@ -379,6 +379,15 @@ declare global {
       onUsageUpdate: (
         callback: (snapshot: import('@shared/providerUsage').ProviderUsageSnapshot) => void
       ) => () => void
+      familiarStatus: () => Promise<import('@shared/familiar/types').FamiliarStatus>
+      familiarMandates: () => Promise<import('@shared/familiar/types').Mandate[]>
+      familiarRuns: (
+        query?: import('@shared/familiar/types').FamiliarRunQuery
+      ) => Promise<import('@shared/familiar/types').Run[]>
+      familiarInbox: () => Promise<import('@shared/familiar/types').InboxItem[]>
+      onFamiliarChanged: (
+        callback: (change: import('@shared/familiar/types').FamiliarChange) => void
+      ) => () => void
       ollamaInstallCommand: () => Promise<import('@shared/ollamaRegistry').OllamaInstallCommand>
       ollamaOpenExternal: (url: string) => Promise<void>
       httpAgenticListModels: (

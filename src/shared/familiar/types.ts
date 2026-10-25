@@ -1,0 +1,306 @@
+// shared/familiar/types.ts — the Familiar data shapes (spec-familiar §3, §5.3,
+// §5.6, §6, §7, D13, D14), shared by the main-process host, its store, the
+// PolicyGate and the renderer. Frozen here so the RunEngine, approvals and
+// panel cards can build against them in parallel.
+
+import type { AgentBrand } from '../adapters/types'
+
+// ── Policy vocabulary (§6) ───────────────────────────────────────────────────
+
+/**
+ * The §6 action classes, plus `unknown` for a tool the classifier cannot name
+ * (an unknown MCP tool, a new connector tool). `unknown` is always `ask`.
+ */
+export type ActionClass =
+  | 'read'
+  | 'worktree-write'
+  | 'run-checks'
+  | 'shell-other'
+  | 'pm-write'
+  | 'draft'
+  | 'push'
+  | 'open-pr'
+  | 'comment'
+  | 'merge'
+  | 'send'
+  | 'spend-over'
+  | 'card-done'
+  | 'config'
+  | 'money'
+  | 'unknown'
+
+/** §6 tiers. `auto-report` is the spec's `auto + report`. */
+export type PolicyTier = 'auto' | 'auto-report' | 'ask' | 'never'
+
+/** A mandate's per-class tier override. The hard-coded `never` set ignores it. */
+export type TierOverrides = Partial<Record<ActionClass, PolicyTier>>
+
+/** Outward git/GitHub actions that grants match on target and remote (D13). */
+export type GitGrantAction = 'push' | 'open-pr' | 'merge' | 'comment'
+
+/** What approving a queued call would mint (a grant without its id). */
+export type GrantSpec =
+  | { kind: 'git'; action: GitGrantAction; target: string; remote: string }
+  | { kind: 'payload'; action: ActionClass; tool: string; payloadHash: string }
+
+/** The approval a `deny-queue` decision asks the approvals layer to store. */
+export interface ApprovalRequest {
+  action: ActionClass
+  brand: AgentBrand
+  tool: string
+  /** What the agent tried, for the inbox (`git push origin familiar/x`). */
+  summary: string
+  /** The grant an approval mints. */
+  grant: GrantSpec
+}
+
+// ── Identity (§5.3 `familiar`) ───────────────────────────────────────────────
+
+/** The one Familiar: a name and a one-line role, no persona (D1). */
+export interface FamiliarIdentity {
+  name: string
+  role: string
+  createdAt: number
+}
+
+// ── Mandates (§7) ────────────────────────────────────────────────────────────
+
+export type MandateKind = 'project' | 'personal'
+export type MandateStatus = 'draft' | 'active' | 'paused'
+
+/** Where a mandate reports (D7, §5.8). Only `desktop` is on by default. */
+export type FamiliarChannel = 'desktop' | 'push' | 'email'
+
+/** A local wall-clock window, `HH:MM` 24h, in the schedule's zone. */
+export interface WallTimeWindow {
+  start: string
+  end: string
+}
+
+/** Per-mandate schedule (§5.4): local wall time plus an IANA zone. */
+export interface MandateSchedule {
+  /** IANA zone the wall times are in (`Europe/Berlin`). */
+  timezone: string
+  /** Allowed weekdays, 0 = Sunday … 6 = Saturday. */
+  weekdays: number[]
+  /** Wall times a scheduled run fires at (`09:00`). */
+  times: string[]
+  /** Scheduled runs only start inside these hours (Krew D51). */
+  workingHours: WallTimeWindow | null
+  quietPeriods: WallTimeWindow[]
+  /** Offer the catch-up run in the inbox instead of running it on its own. */
+  offerCatchUp: boolean
+}
+
+/** A mandate's daily allowance (§7). Defaults come from `familiar.*` settings. */
+export interface MandateAllowance {
+  runsPerDay: number
+  /** Wall-clock limit per run, with one safe retry. */
+  runTimeoutMinutes: number
+  /** Cap on paid HTTP spend per day. */
+  dailyCapUsd: number
+}
+
+/** An approved scope: one project, or the personal mandate. */
+export interface Mandate {
+  id: string
+  name: string
+  kind: MandateKind
+  /** The project's main checkout; null for the personal mandate (bound to `userData/familiar/personal/`). */
+  projectRoot: string | null
+  status: MandateStatus
+  /** The markdown brief: goals (card filter or cards), exclusions, acceptance criteria. */
+  body: string
+  /** Null until the mandate is scheduled; manual goals still run. */
+  schedule: MandateSchedule | null
+  allowance: MandateAllowance
+  /** Routing profile id for delegate steps; null uses the default profile. */
+  routingProfile: string | null
+  tierOverrides: TierOverrides
+  channels: FamiliarChannel[]
+  /** When you last approved it. Changes to schedule, allowance or tiers clear it (§7). */
+  approvedAt: number | null
+  createdAt: number
+  updatedAt: number
+}
+
+/** A personal goal. Project goals are kanban cards, referenced by ULID. */
+export interface FamiliarGoal {
+  id: string
+  mandateId: string
+  title: string
+  body: string
+  status: 'open' | 'done' | 'dropped'
+  createdAt: number
+  updatedAt: number
+}
+
+// ── Runs (§3, §5.6) ──────────────────────────────────────────────────────────
+
+/** What started a run (§3). Command palette "Run now…" is a `goal` trigger. */
+export type RunTrigger = 'goal' | 'schedule' | 'repo-event' | 'ticket-event' | 'resume'
+
+/**
+ * Where a run is (§5.3). `parked` covers every block other than an approval
+ * (connector auth, a claim conflict, a budget hit, Familiar disabled): the
+ * recovery record's `stopReason` says which.
+ */
+export type RunState =
+  | 'queued'
+  | 'running'
+  | 'waiting-approval'
+  | 'parked'
+  | 'done'
+  | 'failed'
+  | 'interrupted'
+
+/** What a run leaves behind to resume from (§3, as in Krew). */
+export interface RecoveryRecord {
+  stage?: string
+  executor?: string
+  sessionId?: string
+  notes?: string[]
+  worktree?: string
+  commits?: string[]
+  dirtyFiles?: string[]
+  stopReason?: string
+}
+
+/** One wake, from trigger to outcome. */
+export interface Run {
+  id: string
+  mandateId: string
+  trigger: RunTrigger
+  /** The goal it works: a card ULID or a personal goal id. */
+  goalRef: string | null
+  state: RunState
+  worktree: string | null
+  recovery: RecoveryRecord | null
+  costUsd: number
+  /** On `done`: a summary plus what it changed. */
+  summary: string | null
+  createdAt: number
+  startedAt: number | null
+  finishedAt: number | null
+}
+
+/** One compact StreamEvent a run emitted (capped per run). */
+export interface RunEvent {
+  runId: string
+  seq: number
+  at: number
+  event: unknown
+}
+
+// ── Approvals (§3, §5.7, D13, D14) ───────────────────────────────────────────
+
+/** `pending` until you decide; `expired` when the run it belonged to ended first. */
+export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired'
+
+/** One notification sent for an approval (§5.8). */
+export interface ChannelDelivery {
+  channel: FamiliarChannel
+  at: number
+  ok: boolean
+  error?: string
+}
+
+/** An `ask`, queued: the exact action and payload, waiting for you. */
+export interface Approval extends ApprovalRequest {
+  id: string
+  runId: string
+  /** The exact payload the agent asked to send; `grant` matches its hash. */
+  payload: unknown
+  payloadHash: string
+  status: ApprovalStatus
+  createdAt: number
+  decidedAt: number | null
+  deliveries: ChannelDelivery[]
+}
+
+// ── Memory, ledger, brief (§5.3) ─────────────────────────────────────────────
+
+/** A private memory note for one mandate (`kleron_familiar_remember`). */
+export interface FamiliarNote {
+  id: string
+  mandateId: string
+  body: string
+  createdAt: number
+}
+
+/** Spend and quota draw for one mandate on one local day. */
+export interface LedgerEntry {
+  mandateId: string
+  /** Local day, `YYYY-MM-DD`. */
+  day: string
+  runs: number
+  spendUsd: number
+  /** Subscription quota drawn, per brand, in the brand's own unit. */
+  quotaDraw: Partial<Record<AgentBrand, number>>
+}
+
+/** The rendered daily digest across all mandates (D17). */
+export interface FamiliarBrief {
+  /** Local day, `YYYY-MM-DD`. */
+  day: string
+  markdown: string
+  sources: unknown[]
+  createdAt: number
+}
+
+// ── Inbox (§5.8, §8) ─────────────────────────────────────────────────────────
+
+export type InboxAction = 'approve' | 'deny' | 'resume' | 'discard' | 'open'
+
+/**
+ * One thing waiting for you. Derived from the store, not stored: pending
+ * approvals, runs that stopped short (`interrupted`, `parked`), and today's
+ * brief.
+ */
+export type InboxItem =
+  | { kind: 'approval'; id: string; createdAt: number; approval: Approval; actions: InboxAction[] }
+  | { kind: 'run'; id: string; createdAt: number; run: Run; actions: InboxAction[] }
+  | { kind: 'brief'; id: string; createdAt: number; brief: FamiliarBrief; actions: InboxAction[] }
+
+// ── IPC (§5.1) ───────────────────────────────────────────────────────────────
+
+/** What the host reports about itself. */
+export interface FamiliarStatus {
+  /** `familiar.enabled`. */
+  enabled: boolean
+  /** The host is up (enabled, and its store opened). */
+  running: boolean
+  name: string
+  role: string
+  activeRuns: number
+  pendingApprovals: number
+  /** Why the host failed to start, when enabled but not running. */
+  error: string | null
+}
+
+export interface FamiliarRunQuery {
+  mandateId?: string
+  states?: RunState[]
+  limit?: number
+}
+
+/** Which read a `changed` broadcast invalidates. */
+export type FamiliarTopic = 'status' | 'mandates' | 'runs' | 'inbox'
+
+export interface FamiliarChange {
+  topic: FamiliarTopic
+}
+
+/** IPC channel names shared by main handlers, preload, and the renderer. */
+export const FAMILIAR_IPC = {
+  /** invoke() → FamiliarStatus. */
+  status: 'familiar:status',
+  /** invoke() → Mandate[]. */
+  mandates: 'familiar:mandates',
+  /** invoke(query?: FamiliarRunQuery) → Run[], newest first. */
+  runs: 'familiar:runs',
+  /** invoke() → InboxItem[], newest first. */
+  inbox: 'familiar:inbox',
+  /** main → renderer push of one FamiliarChange. */
+  changed: 'familiar:changed'
+} as const

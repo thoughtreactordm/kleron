@@ -705,6 +705,20 @@ export interface SettingsSchema {
   // Widgets
   /** Per-widget enabled state. Widgets default to enabled unless explicitly set to false. */
   'widgets.enabled': Record<string, boolean>
+
+  // Familiar (WS31) — the always-on autonomous agent
+  /** Run the Familiar host (scheduler, runs, inbox) */
+  'familiar.enabled': boolean
+  /** The name you gave your Familiar */
+  'familiar.name': string
+  /** Its one-line role */
+  'familiar.role': string
+  /** Most runs at once across all mandates */
+  'familiar.maxConcurrentRuns': number
+  /** Default per-mandate daily cap on paid HTTP spend, in USD */
+  'familiar.defaultDailyCapUsd': number
+  /** Default wall-clock limit per run, in minutes */
+  'familiar.runTimeoutMinutes': number
 }
 
 // ── Setting groups ─────────────────────────────────────────────────────────

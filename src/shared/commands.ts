@@ -1004,6 +1004,12 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-route'
   },
   {
+    id: 'settings:open-familiar',
+    label: 'Settings: Open Familiar',
+    category: 'Panels',
+    icon: 'i-lucide-cat'
+  },
+  {
     id: 'settings:open-project-management',
     label: 'Settings: Open Kanban & Workstreams',
     category: 'Panels',

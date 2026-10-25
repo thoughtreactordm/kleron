@@ -1,7 +1,7 @@
 ---
 taskId: 01M5T1BBW99CJYJ547XQG0TFP3
 title: 'FamiliarHost, store and familiar.* settings'
-status: todo
+status: in-review
 priority: high
 labels:
   - familiar
@@ -9,9 +9,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-7
 effort: medium
-order: 8
+order: 25
 created: '2026-10-25T17:22:20.679Z'
-updated: '2026-10-25T17:22:20.679Z'
+updated: '2026-10-25T18:36:57.835Z'
 ---
 **Goal:** Stand up `src/main/familiar/`: the host that owns Familiar's lifetime, its SQLite store, and the settings that switch it on. Freeze the TypeScript data shapes here so the RunEngine, approvals and panel cards can build against them in parallel. Spec: [[spec-familiar]] D2, D3, D12, §5.1, §5.3, §5.10 (settings and tier metadata), §8.
 
