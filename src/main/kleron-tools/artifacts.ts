@@ -1,7 +1,6 @@
 // artifacts.ts — kleron_create_artifact and kleron_screenshot_artifact.
 
 import { broadcast } from '../services/windowBroadcast'
-import { artifactStoreService } from '../services/artifacts/ArtifactStoreService'
 import {
   captureArtifactScreenshot,
   type ArtifactScreenshotResult
@@ -14,8 +13,19 @@ import {
   screenshotArtifactShape
 } from './artifactToolSchemas'
 import { ARTIFACT_OPEN_CHANNEL } from '../../shared/artifacts'
-import { slog, textResult, errMessage, declined, gateOr, defineTool } from './core'
-import { gateArtifacts } from './gate'
+import type { ArtifactStoreService } from '../services/artifacts/ArtifactStoreService'
+import {
+  slog,
+  textResult,
+  errMessage,
+  declined,
+  gateOr,
+  defineTool,
+  artifactsFor,
+  toolRoot
+} from './core'
+import { getCurrentProjectPath } from '../services/projectState'
+import { gateArtifacts, gateArtifactScreenshot } from './gate'
 
 export const KLERON_OPEN_ARTIFACT_CHANNEL = ARTIFACT_OPEN_CHANNEL
 
@@ -38,9 +48,9 @@ export const createArtifact = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('create the artifact', gate.message)
 
-    let result: ReturnType<typeof artifactStoreService.ingest>
+    let result: ReturnType<ArtifactStoreService['ingest']>
     try {
-      result = artifactStoreService.ingest({ id, type, title, path: sourcePath, network })
+      result = artifactsFor(ctx).ingest({ id, type, title, path: sourcePath, network })
     } catch (err) {
       return textResult(errMessage(err), true)
     }
@@ -51,7 +61,9 @@ export const createArtifact = defineTool({
       title: result.meta.title,
       version: result.version
     }
-    broadcast(KLERON_OPEN_ARTIFACT_CHANNEL, openPayload)
+    // A bound session's artifact lives in a project the window may not have
+    // open, so only an unbound one routes the panel to it.
+    if (!ctx.projectRoot) broadcast(KLERON_OPEN_ARTIFACT_CHANNEL, openPayload)
     // Inline transcript reference (WS14-7). Separate from the open broadcast:
     // that one routes a panel, this one lands a persisted card in the chat the
     // tool call came from, so the artifact stays reachable after a restart.
@@ -77,7 +89,7 @@ export const createArtifact = defineTool({
         // new version was written — tell the model rather than implying a bump.
         changed: result.changed,
         channel: KLERON_OPEN_ARTIFACT_CHANNEL,
-        openRequested: true
+        openRequested: !ctx.projectRoot
       })
     )
   }
@@ -96,9 +108,17 @@ export const screenshotArtifact = defineTool({
   name: 'kleron_screenshot_artifact',
   description: SCREENSHOT_ARTIFACT_DESCRIPTION,
   inputSchema: screenshotArtifactShape,
-  gate: gateArtifacts,
+  gate: gateArtifactScreenshot,
   async handler({ id, version }, ctx) {
-    const meta = artifactStoreService.get(id)
+    // The capture mounts through the window's artifact protocol, which serves
+    // the open project only.
+    if (toolRoot(ctx) !== getCurrentProjectPath()) {
+      return textResult(
+        'Artifact screenshots only work for the project open in the Kleron window.',
+        true
+      )
+    }
+    const meta = artifactsFor(ctx).get(id)
 
     let shot: ArtifactScreenshotResult
     try {

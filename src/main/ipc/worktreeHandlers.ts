@@ -6,6 +6,7 @@ import {
   handleWorktreeDiscarded,
   mergeCommitMessageFor
 } from '../services/TaskWorktreeService'
+import { getCurrentProjectPath } from '../services/projectState'
 
 export function registerWorktreeHandlers(): void {
   ipcMain.handle(
@@ -30,13 +31,13 @@ export function registerWorktreeHandlers(): void {
       const result = await WorktreeService.mergeWorktree(
         branchName,
         worktreePath,
-        mergeCommitMessageFor(branchName)
+        mergeCommitMessageFor(getCurrentProjectPath(), branchName)
       )
       // Merge→done automation: only on a real merge (post the auto-commit
       // fallback path). The bound card moves to `done` + the binding is removed;
       // the kanban watcher reconciles the UI, so we push nothing optimistic.
       if (result.success && result.merged) {
-        handleWorktreeMerged(branchName)
+        handleWorktreeMerged(getCurrentProjectPath(), branchName)
       }
       return result
     }
@@ -52,7 +53,7 @@ export function registerWorktreeHandlers(): void {
       // Discard: unbind only (leave card status untouched) + toast. A no-op when
       // nothing is bound — including the merge-then-clean-up path, where the
       // merge already unbound the card.
-      handleWorktreeDiscarded(branchName)
+      handleWorktreeDiscarded(getCurrentProjectPath(), branchName)
       return WorktreeService.removeWorktree(wtPath, branchName)
     }
   )
@@ -72,6 +73,7 @@ export function registerWorktreeHandlers(): void {
         beforeRemove: async (wt) => {
           await stopPreview(wt)
           handleWorktreeDiscarded(
+            getCurrentProjectPath(),
             wt.branch,
             'The worktree was applied as staged changes — its linked card was left unchanged.'
           )
@@ -86,7 +88,7 @@ export function registerWorktreeHandlers(): void {
         folderPath,
         beforeRemove: async (wt) => {
           await stopPreview(wt)
-          handleWorktreeDiscarded(wt.branch)
+          handleWorktreeDiscarded(getCurrentProjectPath(), wt.branch)
         }
       })
   )

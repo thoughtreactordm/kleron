@@ -17,7 +17,7 @@
 import { broadcast } from './windowBroadcast'
 import { getCurrentProjectPath } from './projectState'
 import { getChatDatabase } from './ChatDatabase'
-import { kanbanService } from './KanbanService'
+import { kanbanServiceFor } from './KanbanService'
 import { settingsService } from './SettingsService'
 import { listWorktrees } from '../git/WorktreeService'
 import {
@@ -42,8 +42,13 @@ function storeFor(projectPath: string): BindingStore {
   return new SqliteBindingStore(getChatDatabase(projectPath))
 }
 
-/** Broadcast the current binding list (+ optional toast) to all windows. */
+/**
+ * Broadcast the current binding list (+ optional toast) to all windows. Only for
+ * the open PM root: the payload carries no path, so a bound session writing
+ * another project's bindings would replace the window's list with that one's.
+ */
 function emitChanged(projectPath: string, notice?: TaskBindingsChangedPayload['notice']): void {
+  if (projectPath !== getCurrentProjectPath()) return
   const payload: TaskBindingsChangedPayload = {
     bindings: listBindings(storeFor(projectPath)),
     notice
@@ -184,11 +189,11 @@ export function releaseChatAssignmentOnReview(projectPath: string, taskId: strin
 /**
  * A worktree branch was merged into the base. If a card is bound to it, move
  * the card to `done` and remove the binding. Best-effort and self-contained —
- * never throws into the merge handler.
+ * never throws into the merge handler. `projectPath` may not be the open
+ * project (a Familiar run merging off-window).
  */
-export function handleWorktreeMerged(branch: string): void {
+export function handleWorktreeMerged(projectPath: string | null, branch: string): void {
   try {
-    const projectPath = getCurrentProjectPath()
     if (!projectPath) return
     const store = storeFor(projectPath)
     const binding = findByWorktreeId(store, worktreeIdFromBranch(branch))
@@ -199,7 +204,7 @@ export function handleWorktreeMerged(branch: string): void {
     // advance. Defaults true.
     if (settingsService.get('kanban.autoDoneOnMerge')) {
       try {
-        kanbanService.updateCard(binding.taskId, { status: 'done' })
+        kanbanServiceFor(projectPath).updateCard(binding.taskId, { status: 'done' })
       } catch {
         // Card was deleted, or the board has no `done` column — still unbind so a
         // dangling binding never lingers.
@@ -216,13 +221,13 @@ export function handleWorktreeMerged(branch: string): void {
  * The commit message for a task worktree's auto-commit on Merge: the bound card's
  * title when there is one, otherwise the branch. Never throws.
  */
-export function mergeCommitMessageFor(branch: string): string {
+export function mergeCommitMessageFor(projectPath: string | null, branch: string): string {
   try {
-    const projectPath = getCurrentProjectPath()
     const binding = projectPath
       ? findByWorktreeId(storeFor(projectPath), worktreeIdFromBranch(branch))
       : null
-    const card = binding ? kanbanService.getCard(binding.taskId) : null
+    const card =
+      binding && projectPath ? kanbanServiceFor(projectPath).getCard(binding.taskId) : null
     if (card) {
       const ref = card.workstreamId ? ` (${card.workstreamId})` : ''
       return `chore: ${card.title}${ref}`
@@ -240,11 +245,11 @@ export function mergeCommitMessageFor(branch: string): string {
  * `description` overrides the toast text (an Apply is not a discard).
  */
 export function handleWorktreeDiscarded(
+  projectPath: string | null,
   branch: string,
   description = 'The worktree was discarded — its linked card was left unchanged.'
 ): void {
   try {
-    const projectPath = getCurrentProjectPath()
     if (!projectPath) return
     const store = storeFor(projectPath)
     const binding = findByWorktreeId(store, worktreeIdFromBranch(branch))

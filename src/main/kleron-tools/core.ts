@@ -22,6 +22,14 @@ import type { AgentBrand } from '../../shared/adapters/types'
 import type { PermissionDecision } from '../services/ClaudeStreamSession'
 import type { ToolResult } from './toolResult'
 import type { KleronToolGateInput } from './gate'
+import { getCurrentProjectPath } from '../services/projectState'
+import { kanbanServiceFor, type KanbanService } from '../services/KanbanService'
+import { WikiService, wikiService } from '../services/WikiService'
+import { WorkstreamService, workstreamService } from '../services/WorkstreamService'
+import {
+  ArtifactStoreService,
+  artifactStoreService
+} from '../services/artifacts/ArtifactStoreService'
 
 export function slog(event: string, meta?: Record<string, unknown>): void {
   console.log(`[KleronTools] ${JSON.stringify({ event, ts: Date.now(), ...meta })}`)
@@ -38,6 +46,14 @@ export function slog(event: string, meta?: Record<string, unknown>): void {
 export interface KleronToolContext {
   conversationId: string
   brand: AgentBrand
+  /**
+   * The PM root (owner of `.kleron/` and `chat.db`) this session's tools act on.
+   * Unset → the window's open project, which is every interactive chat. Resolve
+   * it through `toolRoot` and the `*For(ctx)` service helpers below.
+   */
+  projectRoot?: string
+  /** The session's working directory (its worktree when bound). */
+  cwd?: string
   /** Emit a synthetic StreamEvent (buffered for one-shot MCP, broadcast for http). */
   emit(partial: Omit<StreamEvent, 'agentId' | 'timestamp'>): void
   /**
@@ -53,6 +69,37 @@ export interface KleronToolContext {
     toolInput: Record<string, unknown>
     message: string
   }): Promise<PermissionDecision>
+}
+
+// ── Project binding (WS31-5, spec-familiar §14.4) ────────────────────────────
+
+type BindingCtx = Pick<KleronToolContext, 'projectRoot'>
+
+/** The PM root a tool call resolves against: the bound root, else the open project. */
+export function toolRoot(ctx: BindingCtx): string | null {
+  return ctx.projectRoot ?? getCurrentProjectPath()
+}
+
+// Bound sessions get a fresh instance per call, never a re-pointed singleton:
+// WikiService's link-index cache isn't keyed by root, and only the open
+// project's watcher invalidates it.
+
+export function workstreamsFor(ctx: BindingCtx): WorkstreamService {
+  return ctx.projectRoot ? workstreamService.forRoot(ctx.projectRoot) : workstreamService
+}
+
+export function kanbanFor(ctx: BindingCtx): KanbanService {
+  return kanbanServiceFor(ctx.projectRoot)
+}
+
+export function wikiFor(ctx: BindingCtx): WikiService {
+  const root = ctx.projectRoot
+  return root ? new WikiService(() => root) : wikiService
+}
+
+export function artifactsFor(ctx: BindingCtx): ArtifactStoreService {
+  const root = ctx.projectRoot
+  return root ? new ArtifactStoreService(() => root) : artifactStoreService
 }
 
 // ── Result + error helpers (mirror the former module helpers) ────────────────

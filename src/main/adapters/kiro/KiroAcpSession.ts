@@ -180,6 +180,9 @@ export interface KiroSessionDeps {
     conversationId: string
     terminalId: string
     agentLabel: string
+    cwd: string
+    /** The PM root the session's Kleron tools are bound to; unset → the open project. */
+    projectRoot?: string
   }): Promise<KiroMcpAttachment | null>
   /** The experience-mode steer (`currentExperienceModeSteer` in the app). */
   modeSteer?(cwd: string): string | null
@@ -224,6 +227,8 @@ export interface KiroStartOpts {
   effort?: string
   resumeSessionId?: string
   agentLabel?: string
+  /** Binds the session's Kleron tools to this PM root (WS31-5); unset → the open project. */
+  projectRoot?: string
 }
 
 /** A live process plus its ACP connection. Replaced on re-spawn. */
@@ -264,6 +269,7 @@ interface KiroEntry {
   conversationId: string
   terminalId: string
   cwd: string
+  projectRoot: string | undefined
   model: string | undefined
   effort: string | undefined
   agentLabel: string
@@ -378,6 +384,7 @@ export class KiroAcpSession {
       conversationId,
       terminalId: `stream:${conversationId}`,
       cwd,
+      projectRoot: opts.projectRoot,
       model: opts.model?.trim() || undefined,
       effort: opts.effort?.trim() || undefined,
       agentLabel: opts.agentLabel ?? 'Kiro',
@@ -757,7 +764,9 @@ export class KiroAcpSession {
         (await this.deps.attachMcp?.({
           conversationId: entry.conversationId,
           terminalId: entry.terminalId,
-          agentLabel: entry.agentLabel
+          agentLabel: entry.agentLabel,
+          cwd: entry.cwd,
+          projectRoot: entry.projectRoot
         })) ?? null
       )
     } catch (err) {

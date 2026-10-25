@@ -52,14 +52,16 @@ export const kiroAcpSession = new KiroAcpSession({
   // Declared per process as an ACP HTTP server: Kiro's own MCP config is
   // never written. The name maps Kiro's `@kleron/<tool>` titles onto the
   // `mcp__kleron__<tool>` names the chat already renders.
-  attachMcp: async ({ conversationId, terminalId, agentLabel }) => {
+  attachMcp: async ({ conversationId, terminalId, agentLabel, cwd, projectRoot }) => {
     if (!settingsService.get('agents.mcp.enabled')) return null
     const endpoint = await kleronMcpService.issueSession({
       conversationId,
       brand: 'kiro',
       agentLabel,
       transport: 'stream-session',
-      terminalId
+      terminalId,
+      projectRoot,
+      cwd
     })
     return {
       server: { type: 'http', name: 'kleron', url: endpoint.url, headers: [] },

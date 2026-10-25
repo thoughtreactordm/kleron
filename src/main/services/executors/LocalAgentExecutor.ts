@@ -311,6 +311,7 @@ export class LocalAgentExecutor implements Executor {
       await this.sessions.start({
         conversationId,
         cwd,
+        projectRoot: execution.projectRoot,
         model: agent.model,
         effort: execution.effort,
         brand: agent.brand,

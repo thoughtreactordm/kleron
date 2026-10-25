@@ -2,11 +2,10 @@
 // report_progress) and chat-history search.
 
 import { z } from 'zod'
-import { getCurrentProjectPath } from '../services/projectState'
 import { searchMessages } from '../services/ChatDatabase'
 import { INTERACTION_DETACHED_MESSAGE } from '../../shared/streamEvents'
-import { textResult, errMessage, isDetached, defineTool } from './core'
-import { gateAlways, gateAskUser, gateTaskTools, gateProposePlan } from './gate'
+import { textResult, errMessage, isDetached, defineTool, toolRoot } from './core'
+import { gateAlways, gateAskUser, gateTaskTools, gateProposePlan, gateProject } from './gate'
 import { nextTaskId } from './conversation'
 
 // ── Parity verbs: propose_plan / ask_user / task_* / report_progress ─────────
@@ -213,9 +212,9 @@ export const chatSearch = defineTool({
           'messages are long, so narrow the search first and re-run with this on.'
       )
   },
-  gate: gateAlways,
-  async handler({ query, conversationId, role, limit, includeContent }) {
-    const projectPath = getCurrentProjectPath()
+  gate: gateProject,
+  async handler({ query, conversationId, role, limit, includeContent }, ctx) {
+    const projectPath = toolRoot(ctx)
     if (!projectPath)
       return textResult('No project is open — there is no chat history to search.', true)
 

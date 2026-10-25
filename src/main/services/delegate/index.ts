@@ -18,7 +18,7 @@ import { ulid } from 'ulid'
 import { settingsService } from '../SettingsService'
 import { getCurrentProjectPath } from '../projectState'
 import { hashProjectPath } from '../ChatDatabase'
-import { wikiService } from '../WikiService'
+import { WikiService, wikiService } from '../WikiService'
 import { resolveProvider } from '../../adapters/http-agentic/providers/resolve'
 import { providerErrorPayload } from '../../adapters/http-agentic/providerErrors'
 import { resolveCapabilities } from '../../adapters/http-agentic/capabilities'
@@ -103,6 +103,8 @@ export interface RunDelegateOptions {
   timeoutSeconds?: number
   /** Project root the delegate reads against (defaults to the active project). */
   cwd?: string
+  /** PM root for wiki reads, when it isn't the open project (a bound session, WS31-5). */
+  projectRoot?: string
   /** Optional external abort (e.g. the job being cancelled). */
   signal?: AbortSignal
   /**
@@ -116,6 +118,11 @@ export interface RunDelegateOptions {
 }
 
 // ── Tool wiring (the seam) ───────────────────────────────────────────────────
+
+/** The wiki a delegate reads: a bound session's project, else the open one. */
+function delegateWiki(projectRoot?: string): Pick<WikiService, 'read' | 'search'> {
+  return projectRoot ? new WikiService(() => projectRoot) : wikiService
+}
 
 /** Whether delegates may run shell commands (off by default — a shell escapes the root). */
 function delegateAllowBash(): boolean {
@@ -145,9 +152,10 @@ function delegateCommandAllowlist(): readonly string[] {
 }
 
 /**
- * Build the tool dispatcher for a delegate run: wiki tools hit `wikiService`
- * directly; everything else routes through the core dispatcher (which rejects
- * unknown tools) after the catalog guard refuses anything the delegate may not
+ * Build the tool dispatcher for a delegate run: wiki tools hit `wiki` (the
+ * open project's `wikiService` unless the session is bound) directly;
+ * everything else routes through the core dispatcher (which rejects unknown
+ * tools) after the catalog guard refuses anything the delegate may not
  * call — a small model can name `bash` from its priors even when it was never
  * advertised.
  *
@@ -160,7 +168,8 @@ export function makeRunTool(
   signal: AbortSignal,
   allowBash: boolean,
   brand: DelegateBrand,
-  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
+  wiki: Pick<WikiService, 'read' | 'search'> = wikiService
 ): (call: ToolCall) => Promise<ToolResult> {
   return async (call) => {
     const name = call.function.name
@@ -185,13 +194,13 @@ export function makeRunTool(
     try {
       if (name === WIKI_READ) {
         return {
-          content: JSON.stringify(wikiService.read(String(input.name ?? ''))),
+          content: JSON.stringify(wiki.read(String(input.name ?? ''))),
           isError: false
         }
       }
       if (name === WIKI_SEARCH) {
         return {
-          content: JSON.stringify(wikiService.search(String(input.query ?? ''))),
+          content: JSON.stringify(wiki.search(String(input.query ?? ''))),
           isError: false
         }
       }
@@ -308,8 +317,9 @@ function confine(cwd: string, rawPath: string): string | null {
 
 async function buildPreload(
   cwd: string,
-  files?: string[],
-  wikiDocs?: string[]
+  files: string[] | undefined,
+  wikiDocs: string[] | undefined,
+  wiki: Pick<WikiService, 'read'>
 ): Promise<PreloadDoc[]> {
   const docs: PreloadDoc[] = []
   for (const rawPath of files ?? []) {
@@ -329,7 +339,7 @@ async function buildPreload(
   }
   for (const name of wikiDocs ?? []) {
     try {
-      const doc = wikiService.read(name)
+      const doc = wiki.read(name)
       docs.push({ label: `wiki:${name}`, content: doc ? doc.body : '(wiki doc not found)' })
     } catch (err) {
       docs.push({
@@ -404,7 +414,8 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
 
   const cwd = opts.cwd ?? getCurrentProjectPath() ?? process.cwd()
   const { timeoutMs, idleTimeoutMs } = delegateTimeouts(opts.timeoutSeconds)
-  const preload = await buildPreload(cwd, opts.files, opts.wikiDocs)
+  const wiki = delegateWiki(opts.projectRoot)
+  const preload = await buildPreload(cwd, opts.files, opts.wikiDocs, wiki)
   const allowBash = delegateAllowBash()
   const commandAllowlist = delegateCommandAllowlist()
 
@@ -484,7 +495,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       preload,
       tools: buildDelegateTools(allowBash, commandAllowlist),
       useMarkers: capabilities.usesMarkerFallback,
-      runTool: makeRunTool(cwd, controller.signal, allowBash, target.brand, commandAllowlist),
+      runTool: makeRunTool(cwd, controller.signal, allowBash, target.brand, commandAllowlist, wiki),
       allowBash,
       commandAllowlist,
       numCtx: target.brand === 'ollama' ? delegateNumCtx() : undefined,
@@ -536,8 +547,9 @@ function routerSettings(profile?: string): (RouterConfig & { escalateOnFailure: 
 /** Names and sizes of the call's preload (never contents), confined like `buildPreload`. */
 async function preloadManifest(
   cwd: string,
-  files?: string[],
-  wikiDocs?: string[]
+  files: string[] | undefined,
+  wikiDocs: string[] | undefined,
+  wiki: Pick<WikiService, 'read'>
 ): Promise<PreloadManifest> {
   const manifest: PreloadManifest = { files: [], wikiDocs: [] }
   for (const path of files ?? []) {
@@ -553,7 +565,7 @@ async function preloadManifest(
   for (const name of wikiDocs ?? []) {
     let bytes = 0
     try {
-      const doc = wikiService.read(name)
+      const doc = wiki.read(name)
       bytes = doc ? Buffer.byteLength(doc.body, 'utf8') : 0
     } catch {
       bytes = 0
@@ -583,6 +595,8 @@ export interface ResolveDelegateModelOptions {
   /** The calling conversation — its model sets the peer cap. */
   conversationId?: string
   cwd?: string
+  /** PM root for sizing wiki preloads, when it isn't the open project. */
+  projectRoot?: string
   signal?: AbortSignal
 }
 
@@ -639,7 +653,8 @@ function resolveEnv(
       preload: await preloadManifest(
         opts.cwd ?? getCurrentProjectPath() ?? process.cwd(),
         opts.files,
-        opts.wikiDocs
+        opts.wikiDocs,
+        delegateWiki(opts.projectRoot)
       ),
       deps: await routeDeps(router!.ladder)
     }),
@@ -684,7 +699,8 @@ async function recordDelegateJob(record: DelegateJobRecord): Promise<void> {
       [...new Set(unpriced)].map(async (m) => [m, await catalogPricing(m)] as const)
     )
   )
-  const projectPath = record.params.cwd ?? getCurrentProjectPath()
+  // The PM root, not the worktree cwd, so a bound job's spend lands on its project.
+  const projectPath = record.params.projectRoot ?? record.params.cwd ?? getCurrentProjectPath()
   routeLogStore().insert(
     buildRouteRow(record, {
       id: ulid(),
