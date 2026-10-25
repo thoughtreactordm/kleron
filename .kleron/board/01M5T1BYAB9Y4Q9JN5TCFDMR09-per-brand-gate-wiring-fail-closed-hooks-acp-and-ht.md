@@ -1,7 +1,7 @@
 ---
 taskId: 01M5T1BYAB9Y4Q9JN5TCFDMR09
 title: 'Per-brand gate wiring: fail-closed hooks, ACP and HTTP for Familiar runs'
-status: todo
+status: in-progress
 priority: high
 labels:
   - familiar
@@ -12,9 +12,9 @@ dependsOn:
   - 01M5T1B0EWN5312YS46ZGTWF1J
   - 01M5T1AJE9KYH7TFBN8ERD89GJ
 effort: high
-order: 10
+order: 3
 created: '2026-10-25T17:22:39.561Z'
-updated: '2026-10-25T17:22:39.561Z'
+updated: '2026-10-25T19:06:39.248Z'
 ---
 **Goal:** Route every tool call of a Familiar run, on each launch brand, through the PolicyGate core, and fail closed even though every CLI hook fails open. Spec: [[spec-familiar]] §5.7, §14.1 "What P1 has to build" items 1–6, D22.
 
