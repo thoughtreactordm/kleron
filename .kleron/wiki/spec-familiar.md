@@ -130,7 +130,7 @@ Missing:
 ### 5.2 Project binding
 
 - Add `projectRoot?: string` to `IssueSessionOpts`. Tool handlers resolve `session.projectRoot ?? getCurrentProjectPath()`. `LocalAgentExecutor`'s cwd and `ExecutionRequest` get the same treatment.
-- WS31-4 audits every `getCurrentProjectPath()` call a Familiar session can reach and lists the ones that must take the bound root. That covers the kanban, wiki, artifact, chat, conversation and workspace tools, `TaskWorktreeService`, and the `KanbanService` resolver.
+- WS31-4 audits every `getCurrentProjectPath()` call a Familiar session can reach and lists the ones that must take the bound root. That covers the kanban, wiki, artifact, chat, conversation and workspace tools, `TaskWorktreeService`, and the `KanbanService` resolver. The results are in §14.4. A session carries two roots: `projectRoot`, the PM root that owns `.kleron/` and `chat.db`, and `cwd`, its Familiar worktree. Bound sessions get root-bound service instances and a `familiar` tool-gate profile.
 - The personal mandate is bound to a scratch directory, `userData/familiar/personal/`, and the project tools (kanban, wiki, artifacts) aren't available to it.
 
 ### 5.3 Store
@@ -648,3 +648,98 @@ Monotonic time is not the same on every OS: `performance.now()` pauses through s
 - **Battery:** the switch from plugged-in to the battery fallback, on a laptop.
 
 The wake-timer runs in [[ws31-uptime-probe-runbook]] are no longer needed.
+
+### 14.4 Project binding (WS31-4)
+
+Audited from code on 2026-10-25 against `ws31/familiar-gate-probe`. Nothing was changed in production code. Line numbers are as of that branch.
+
+**Result: no Familiar session can be bound to a project today. Every resolver ends in the window's workspace, and nothing between the executor and the tool handler carries a root.** `getCurrentProjectPath()` is a deprecated alias of `getPmRoot()` (`src/main/services/projectState.ts:80`), so the audit also covers `getPmRoot()`, `getActiveRepoPath()` and `getWorkspace()`.
+
+#### How a root would have to travel
+
+A tool call never sees the session that made it. Here is what each hop carries today:
+
+| Hop | Carries | Root today |
+|---|---|---|
+| `ExecutionRequest` (`src/shared/executors/executor.ts:113`) | `runId`, `prompt`, untyped `context` (`context.cwd`), `agentId`, `effort`, `signal` | `context.cwd` only, and that's the working directory, not the PM root |
+| `LocalAgentExecutor.dispatch` (`src/main/services/executors/LocalAgentExecutor.ts:307`) | `context.cwd`, falling back to `resolveCwd` (`registryHost.ts:54`, which is `getCurrentProjectPath()`) | cwd only |
+| `AgentSessionStartOpts` (`src/main/services/AgentSessionService.ts:39`), which extends `StreamSessionStartOpts` (`ClaudeStreamSession.ts:52`) | `cwd` | cwd only |
+| `issueSession(...)` from each brand: `ClaudeStreamSession.ts:212`, `adapters/perTurnCliSession.ts:142` (Codex, Cursor), `adapters/kiro/session.ts:57` and `ipc/kleronMcpHandlers.ts:22`, plus `adapters/antigravity/session.ts:437`, which is excluded under D22 | `conversationId`, `brand`, `transport`, `terminalId` | none |
+| `IssueSessionOpts` (`KleronMcpService.ts:80`) and `McpSessionBinding` (`:52`) | the same | none |
+| `KleronToolContext` (`src/main/kleron-tools/core.ts:38`), built at `KleronMcpService.ts:479`, and for HTTP brands at `adapters/http-agentic/session.ts:589` | `conversationId`, `brand`, `emit`, `requestDecision` | none |
+
+**Two roots, not one.** D15 runs code work in a Familiar worktree, so a session's cwd is that worktree. `.kleron/` is git-tracked, so the worktree has its own stale copy of the board and wiki. That's why `WikiService` resolves against the PM root and never the cwd (`WikiService.ts:10`). The binding therefore needs a separate **`projectRoot`** (the PM root that owns `.kleron/` and `chat.db`) next to `cwd`. Deriving one from the other would be wrong.
+
+#### Call sites a Familiar session can reach
+
+**Kleron tool handlers** (`src/main/kleron-tools/`):
+
+| Site | Resolves | Used for | Bound root? |
+|---|---|---|---|
+| `kanban.ts:82` `bindingsByTask` | `getCurrentProjectPath()` | Card↔worktree bindings for `list_cards` and `get_card` | Yes |
+| `kanban.ts:98` `maybeReleaseOnReview` | same | Releasing the chat checkout on In Review (`update_card`, `move_card`, `task_in_review`) | Yes |
+| `kanban.ts:637` `kleron_kanban_assign_to_me` | same | `assignTaskToConversation(projectPath, …)` | Yes |
+| `kanban.ts:695` `kleron_kanban_unassign` | same | `releaseChatAssignment(projectPath, …)` | Yes |
+| `kanban.ts` board tools: `get_board :180`, `list_cards :217`, `get_card :239`, `create_card :309`, `update_card :399`, `move_card :453`, `delete_card :481`, `open_card :500`, `task_in_review :573`, `task_blocked :606` | `kanbanService` singleton (`KanbanService.ts:97`, resolver defaults to `getCurrentProjectPath`) | Every board read and write | Yes |
+| `kanban.ts` workstream tools `:139`, `:720`, `:765`, `:798` | `workstreamService` singleton (`WorkstreamService.ts:58`) | Workstream reads, writes, and force-assignment validation | Yes |
+| `conversation.ts:52` `resolveBoundTaskId` | `getCurrentProjectPath()` | `getBindingForConversation` for `task_status`, `task_in_review`, `task_blocked`, `unassign`, and **every lifecycle nudge** (`nudgeBlocks`, reached from `KleronMcpService.ts:472` and `kleron-tools/index.ts:173`) | Yes. `nudgeBlocks(tool, conversationId)` must take the context, not a bare id. |
+| `conversation.ts:20` `boundTaskIdCache` | keyed by `conversationId` only | Caches the bound card | Fine as it is: one session, one root |
+| `chat.ts:218` `kleron_chat_search` | `getCurrentProjectPath()` | `searchMessages(projectPath, …)` over that project's `chat.db` | Yes |
+| `wiki.ts:21, 38, 55, 85, 113` (list, read, search, create, update) | `wikiService` singleton (`WikiService.ts:69`) | Vault reads and writes; search also indexes cards through its own `KanbanService` (`WikiService.ts:70`) | Yes, see the cache trap below |
+| `artifacts.ts:43, 101` (create, screenshot) | `artifactStoreService` singleton (`ArtifactStoreService.ts:48`) | Artifact ingest and lookup | Yes |
+| `delegate.ts:116` `kleron_delegate` | `delegateJobService.start` gets no `cwd`, so it falls to `getCurrentProjectPath()` at `services/delegate/index.ts:405` | **Delegate file-tool and shell confinement root** (`makeRunTool :487`, `gateShellCommand :182`), preload | Yes: pass `cwd` (the worktree) and the root |
+| `services/delegate/index.ts:640` | same fallback | Preload manifest sizing | Follows `:405` |
+| `services/delegate/index.ts:687` | same fallback | `projectId` on the route-log row | Yes, so per-mandate spend (D9) is attributed to the right project |
+| `preview.ts:99, 112, 189, 233` | `getPreviewTargetRoot()`, which reads `getPmRoot()` and `getActiveRepoPath()` (`preview/previewTarget.ts:20`) | Which dev server the agent sees and drives | **Gate off** for Familiar in v1. Preview needs the window, and P5 has none. |
+| `workspace.ts:268, 287, 291` `kleron_workspace_info` | `getWorkspace()`, `getPmRoot()`, `getActiveRepoPath()` | Reports the window's folders | Gate off, or answer with the mandate's root alone |
+| `workspace.ts:99, 169` `open_project` and `create_project`, `workspace.ts:175` `change_settings` | broadcast `kleron:open-project`, settings write | Change the window's project or the user's settings | **Gate off.** A background run must never switch the window or change settings. |
+| `kanban.ts:515` `open_card`, `wiki.ts:139` `open_doc`, `artifacts.ts:54` | broadcast `kleron:open-*` | Reveal in the window | Gate off. They would open the wrong project's card in the window. |
+
+**Below the tools:**
+
+| Site | Resolves | Who reaches it | Bound root? |
+|---|---|---|---|
+| `TaskWorktreeService.ts:191` `handleWorktreeMerged`, `:221` `mergeCommitMessageFor`, `:247` `handleWorktreeDiscarded` | `getCurrentProjectPath()` | Today, git IPC after you merge or discard. In Familiar, the D13 host verbs. | Yes: take `projectPath` as a parameter, like the file's other exports (`:65`, `:77`, `:82`, `:116`, `:154`). |
+| `TaskWorktreeService.ts:202, 225` | `kanbanService` singleton | The same three functions | Yes |
+| `LocalAgentExecutor.ts:73`, `DelegateExecutor.ts:134`, `registryHost.ts:25, 54, 60`, `ClaudeCloudExecutor.ts:155`, `CodexCloudExecutor.ts:240` | `getCurrentProjectPath()` as the cwd fallback | RunEngine dispatch | RunEngine always passes cwd, so the fallback never runs for Familiar |
+| `ClaudeStreamSession.ts:245` `getWorkspaceSteer()` | the window's workspace | Claude's system prompt | Skip it when a root is bound. Otherwise the agent is told about folders it isn't working in. |
+| `git/gitService.ts:29` `getActiveRepoPath()` | the window's active repo | Renderer git IPC only | Host verbs build their own `createGit(root)` (precedent: `workspace.ts:161`) |
+
+Not reachable from a session, so no change is needed: LSP (`ipc/lspHandlers.ts`), formatters (`formatter/formatterHandlers.ts`, `RustFormatService.ts`), `ipc/kanbanHandlers.ts:15`, `ipc/mcpLibraryHandlers.ts:9`, `TerminalManager.ts:54` and `projectHandlers.ts`.
+
+#### Proposed seam
+
+1. **`projectRoot?: string` travels the whole chain:** `ExecutionRequest` (typed, not in `context`), then `AgentSessionStartOpts`/`StreamSessionStartOpts`, then each brand's `issueSession` call, then `IssueSessionOpts`, then `McpSessionBinding`, then `KleronToolContext`. For HTTP brands, `HttpSessionEntry` carries it into `kleronCtx` (`session.ts:589`). Unset means "the window's project", which is today's behavior for every interactive chat.
+2. **One resolver:** `toolRoot(ctx) = ctx.projectRoot ?? getCurrentProjectPath()` in `kleron-tools/core.ts`. It replaces the four direct calls in `kanban.ts`, plus `chat.ts:218` and `conversation.ts:52`. `resolveBoundTaskId`, `boundCard` and `nudgeBlocks` take the context instead of a bare `conversationId`.
+3. **Root-bound service instances, not a swapped singleton:** `kanbanFor(ctx)`, `wikiFor(ctx)`, `workstreamsFor(ctx)` and `artifactsFor(ctx)` return the singleton when the session is unbound. When it's bound, they return `new XService(() => root)`, the precedent at `workspace.ts:164`. All four constructors already take a resolver, and the resolver is called on every operation, not cached.
+   - **The cache trap:** `WikiService`'s link index (`WikiService.ts:67`) isn't keyed by root, and only `WikiWatcher` invalidates it, and that only watches the open project. So a bound instance must be built per call, or must invalidate itself after its own writes. Never point the singleton at a different root.
+4. **Delegates:** `kleron_delegate` passes `cwd: ctx.cwd ?? toolRoot(ctx)` and the root to `delegateJobService.start`, so a delegate is confined to the bound worktree and logged against the mandate's project. That means `KleronToolContext` carries `cwd` too.
+5. **A tool profile for Familiar sessions:** add `familiar: boolean` to `KleronToolGateInput` (`gate.ts:15`). It turns off preview, `open_*`, `open_project`, `create_project`, `change_settings` and `workspace_info`. The personal mandate (§5.2) also loses kanban, wiki, workstreams, artifacts and `chat_search`.
+6. **Rejected: AsyncLocalStorage around the handler,** with `getCurrentProjectPath()` reading the store. It would bind every deep call with one wrap, but it's invisible at the call site. It would also silently re-point the uncached-by-root singletons (the wiki cache trap above) and anything else that has to stay window-scoped.
+
+#### Side effects
+
+- **`kanban:changed`, `wiki:changed` and `workstreams:changed` are fine as they are.** They come from file watchers on the open project only (`KanbanWatcher.ts:54`, `WikiWatcher.ts:44`, `WorkstreamWatcher.ts:57`) and carry no path.
+  - Bound root is the open project: the window refreshes as it does for any agent.
+  - Bound root is another project: nothing fires, which is correct, since the window isn't showing that board.
+  - The FamiliarPanel learns about off-window writes from the run's own events, not from these channels.
+- **`task-bindings:changed` is a real bug.** `TaskWorktreeService.emitChanged` (`:46`) broadcasts the full binding list for whichever `projectPath` it's given, and `TaskBindingsChangedPayload` (`src/shared/kanban.ts:411`) carries no path. A bound session calling `assign_to_me` on project B would replace the window's binding list for project A with B's.
+  - Fix: skip the broadcast when `projectPath !== getPmRoot()`, or add `projectPath` to the payload and drop mismatches in the renderer. The guard is the smaller change.
+- **`chat.db` handles:** bindings live in the bound project's `chat.db` (`userData/chat/<hash>/chat.db`, `ChatDatabase.ts:36`), and `getChatDatabase` opens it lazily. If you switch the window away from a project a run is bound to, `projectHandlers.ts:123` closes that handle mid-run. The next call reopens it because nothing caches the handle, so this holds as long as nobody starts caching one.
+- **`ProjectClaimRegistry` keeps a second Kleron instance from touching a project's watchers, `chat.db` and write boundary.**
+  - Nothing checks claims on writes. `assertWithinWorkspace` only covers renderer filesystem IPC, so a bound run would write past another live instance's claim. This is a real case: the dev and packaged builds can run at once and share config.
+  - **Proposal:** before each run, the RunEngine calls `isClaimedByOther(root)` (`ProjectClaimRegistry.ts:194`, which has no callers yet). If another instance holds the project, the run parks with an inbox item.
+  - Familiar does **not** call `claimProject`. A claim lasts until quit, so it would lock you out of opening that project in another window. D10's single-instance lock removes most of this case, but not dev alongside packaged.
+- **Host verbs (D13)** call `handleWorktreeMerged` and `handleWorktreeDiscarded` for a project that may not be open, which is why those take `projectPath` explicitly (above).
+
+#### Tests the P1 card needs
+
+All of these can run in vitest with `vi.mock('electron')`, the pattern in `kleron-tools/__tests__/modeGating.test.ts`.
+
+1. **Bound board write:** temp projects A and B, each with `.kleron/` initialized. `setSingleFolderWorkspace(A)`. Call `kanbanCreateCard`, `kanbanMoveCard` and `taskInReview` with `ctx.projectRoot = B`. The card exists under B and A's board is unchanged.
+2. **Bound wiki:** `wikiCreate` then `wikiSearch` with B bound. The doc lands in B, and the window's `wikiService` cache still resolves A's docs only.
+3. **Bound bindings:** `assign_to_me` with B bound writes the binding to B's `chat.db`, and `emitChanged` doesn't broadcast while A is open.
+4. **Nudge:** `nudgeBlocks` for a bound session reads the card from B.
+5. **Delegate confinement:** `kleron_delegate` from a bound session starts its job with `cwd` set to the session's worktree, not the open project.
+6. **Gate profile:** with `familiar: true`, the preview, `open_*`, `open_project`, `create_project`, `change_settings` and `workspace_info` tools aren't exposed, and the personal mandate also drops the project tools.
+7. **Unbound regression:** with `projectRoot` unset, every tool above still resolves the open project.

@@ -1,7 +1,7 @@
 ---
 taskId: 01M5Q8RBNRB5TNPBH0NBRMNCHQ
 title: 'Probe: OS wake-from-sleep timers and login start (Linux, macOS, Windows)'
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -12,9 +12,9 @@ workstreamId: WS31-3
 workstreamDependsOn:
   - WS22
 effort: medium
-order: 8
+order: 1
 created: '2026-10-24T15:34:03.190Z'
-updated: '2026-10-24T15:34:03.190Z'
+updated: '2026-10-25T04:42:17.429Z'
 ---
 **Goal:** Find out, per OS, whether Kleron can wake the machine shortly before a scheduled Familiar run and start itself hidden at login, and what one-time setup each needs. Spec: [[spec-familiar]] D10, §5.9.
 
