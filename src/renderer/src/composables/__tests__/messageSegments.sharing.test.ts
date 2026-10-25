@@ -120,6 +120,52 @@ describe('useMessageSegments — structural sharing across recomputes', () => {
     expect([...renderedTextHtml.value.values()]).toEqual(['<p>done</p>'])
     expect(renderMarkdown).not.toHaveBeenCalled()
   })
+
+  it('replaces a round segment when it gains an awaitResult and shares it when unchanged', async () => {
+    const msg = msgRef([
+      p({
+        type: 'tool-use',
+        toolName: 'kleron_delegate',
+        callId: 's1',
+        toolInput: { prompt: 'Reply with probe-A' }
+      }),
+      p({
+        type: 'tool-result',
+        callId: 's1',
+        content: JSON.stringify({ jobId: 'dlg-1', status: 'started' })
+      }),
+      p({ type: 'text', text: 'Waiting…' })
+    ])
+    const { segments } = useMessageSegments(msg)
+    const beforeRound = segments.value[0]
+
+    msg.value.parts!.push(
+      p({
+        type: 'tool-use',
+        toolName: 'kleron_delegate_await',
+        callId: 'a1',
+        toolInput: { jobId: 'dlg-1' }
+      }),
+      p({
+        type: 'tool-result',
+        callId: 'a1',
+        content: JSON.stringify({ success: true, result: 'probe-A', durationMs: 250 })
+      })
+    )
+    await nextTick()
+    const afterRound = segments.value[0]
+
+    expect(afterRound).not.toBe(beforeRound)
+    expect(afterRound.kind === 'round' && afterRound.awaitResults?.get('dlg-1')).toMatchObject({
+      success: true,
+      result: 'probe-A',
+      durationMs: 250
+    })
+
+    msg.value.parts!.push(p({ type: 'text', text: 'Done.' }))
+    await nextTick()
+    expect(segments.value[0]).toBe(afterRound)
+  })
 })
 
 describe('shareRoundGroups', () => {
@@ -137,5 +183,46 @@ describe('shareRoundGroups', () => {
     expect(shareRoundGroups(second, groupRoundParts([read, readResult, grep, grepResult]))).toBe(
       second
     )
+  })
+
+  it('replaces a delegate spawn group when a folded awaitResult arrives', () => {
+    const spawn = p({
+      type: 'tool-use',
+      toolName: 'kleron_delegate',
+      callId: 's1',
+      toolInput: { prompt: 'Reply with probe-A' }
+    }) as RoundInnerPart
+    const spawnResult = p({
+      type: 'tool-result',
+      callId: 's1',
+      content: JSON.stringify({ jobId: 'dlg-1', status: 'started' })
+    }) as RoundInnerPart
+    const awaitUse = p({
+      type: 'tool-use',
+      toolName: 'kleron_delegate_await',
+      callId: 'a1',
+      toolInput: { jobId: 'dlg-1' }
+    }) as RoundInnerPart
+    const awaitResult = p({
+      type: 'tool-result',
+      callId: 'a1',
+      content: JSON.stringify({ success: true, result: 'probe-A', durationMs: 250 })
+    }) as RoundInnerPart
+
+    const beforeAwait = shareRoundGroups([], groupRoundParts([spawn, spawnResult]))
+    const afterAwait = shareRoundGroups(
+      beforeAwait,
+      groupRoundParts([spawn, spawnResult, awaitUse, awaitResult])
+    )
+
+    expect(afterAwait).toHaveLength(1)
+    expect(afterAwait[0]).not.toBe(beforeAwait[0])
+    expect(afterAwait[0]).toMatchObject({
+      kind: 'tool-card',
+      awaitResult: { success: true, result: 'probe-A', durationMs: 250 }
+    })
+    expect(
+      shareRoundGroups(afterAwait, groupRoundParts([spawn, spawnResult, awaitUse, awaitResult]))
+    ).toBe(afterAwait)
   })
 })

@@ -21,6 +21,7 @@
       :spec="card.spec"
       :task="card.task"
       :steps="card.steps"
+      :await-result="group.awaitResult"
     />
   </template>
 

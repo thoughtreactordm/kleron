@@ -211,6 +211,7 @@
           <template v-if="useToolCards">
             <RoundCardList
               :parts="seg.parts"
+              :await-results="seg.awaitResults"
               :streaming="streaming"
               :keep-expanded="keepToolCardsExpanded"
             />
