@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../shared/streamEvents'
+import type { PermissionDecision, PermissionHandler } from '../../../shared/permissions'
 import { EXECUTOR_IDS } from '../../../shared/executors'
 import {
   LocalAgentExecutor,
@@ -17,6 +18,7 @@ interface FakeStartOpts {
   effort?: string
   brand?: string
   agentLabel?: string
+  permissionHandler?: PermissionHandler
 }
 
 function makeSession(opts?: {
@@ -27,17 +29,20 @@ function makeSession(opts?: {
   interrupted: string[]
   stopped: string[]
   permissions: Array<{ conversationId: string; requestId: string }>
+  modes: string[]
 } {
   const starts: FakeStartOpts[] = []
   const interrupted: string[] = []
   const stopped: string[] = []
   const permissions: Array<{ conversationId: string; requestId: string }> = []
+  const modes: string[] = []
 
   return {
     starts,
     interrupted,
     stopped,
     permissions,
+    modes,
     async start(startOpts) {
       starts.push(startOpts as FakeStartOpts)
       return `stream:${startOpts.conversationId}`
@@ -52,7 +57,8 @@ function makeSession(opts?: {
     stop(conversationId) {
       stopped.push(conversationId)
     },
-    setPermissionMode() {
+    setPermissionMode(_conversationId, mode) {
+      modes.push(mode)
       return true
     },
     respondToPermission(conversationId, decision) {
@@ -313,5 +319,112 @@ describe('LocalAgentExecutor', () => {
     const status = await executor.poll(handle)
     expect(status.status).toBe('failed')
     expect(status.error).toMatch(/rejected sendUser/)
+  })
+
+  it('keeps bypassPermissions and passes no handler when the request has none', async () => {
+    const bus = streamBus()
+    const session = makeSession({
+      onSend(conversationId) {
+        queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
+      }
+    })
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp',
+      mintId: () => 'plain'
+    })
+    await executor.dispatch({ runId: 'run-6', prompt: 'hi', agentId: 'claude' })
+    expect(session.modes).toEqual(['bypassPermissions'])
+    expect(session.starts[0].permissionHandler).toBeUndefined()
+  })
+
+  it('runs a gated turn in default mode and sends every request to the handler', async () => {
+    const bus = streamBus()
+    const answered: PermissionDecision[] = []
+    // Stands in for the brand session: it answers each request through the
+    // start-time handler, as ClaudeStreamSession and KiroAcpSession do.
+    const session = makeSession({
+      onSend(conversationId) {
+        const agentId = `stream:${conversationId}`
+        const handler = session.starts[0].permissionHandler!
+        void (async () => {
+          for (const [requestId, command] of [
+            ['req-1', 'ls'],
+            ['req-2', 'git push']
+          ]) {
+            answered.push(
+              await handler({
+                conversationId,
+                request: { requestId, toolName: 'Bash', toolInput: { command } },
+                signal: new AbortController().signal
+              })
+            )
+          }
+          // A stray card event must not be auto-allowed behind the handler's back.
+          bus.emit([
+            ev('agent:permission-request', agentId, {
+              permission: { requestId: 'req-3', toolName: 'Bash', toolInput: {} }
+            }),
+            ev('turn:end', agentId)
+          ])
+        })()
+      }
+    })
+    const seen: string[] = []
+    const permissionHandler: PermissionHandler = async ({ request }) => {
+      seen.push(request.requestId)
+      const command = (request.toolInput as { command: string }).command
+      return command.startsWith('git push')
+        ? { requestId: request.requestId, behavior: 'deny', message: 'push needs approval' }
+        : { requestId: request.requestId, behavior: 'allow' }
+    }
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp',
+      mintId: () => 'gated'
+    })
+
+    const handle = await executor.dispatch({
+      runId: 'run-7',
+      prompt: 'push it',
+      agentId: 'claude',
+      permissionHandler
+    })
+
+    expect(session.starts[0].permissionHandler).toBe(permissionHandler)
+    expect(session.modes).toEqual(['default'])
+    expect(seen).toEqual(['req-1', 'req-2'])
+    expect(answered.map((d) => d.behavior)).toEqual(['allow', 'deny'])
+    expect(answered[1].message).toBe('push needs approval')
+    expect(session.permissions).toEqual([])
+    // The deny stopped one tool, not the turn.
+    expect((await executor.poll(handle)).status).toBe('done')
+  })
+
+  it('throws instead of raising a gated run to a mode that skips the handler', async () => {
+    const session = makeSession()
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: streamBus().onStreamEvents,
+      resolveCwd: () => '/tmp'
+    })
+    const permissionHandler: PermissionHandler = async ({ request }) => ({
+      requestId: request.requestId,
+      behavior: 'allow'
+    })
+    for (const permissionMode of ['bypassPermissions', 'acceptEdits'] as const) {
+      await expect(
+        executor.dispatch({
+          runId: `run-${permissionMode}`,
+          prompt: 'hi',
+          agentId: 'claude',
+          permissionHandler,
+          permissionMode
+        })
+      ).rejects.toThrow(/permission handler/)
+    }
+    expect(session.starts).toEqual([])
   })
 })

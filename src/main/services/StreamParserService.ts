@@ -12,7 +12,8 @@ import type {
   TransportMode,
   BackgroundTask,
   SubagentStep,
-  UsageSource
+  UsageSource,
+  PermissionRequest
 } from '../../shared/streamEvents'
 import { clipToolResult } from '../../shared/streamEvents'
 
@@ -1784,9 +1785,18 @@ export class StreamParserService {
     agentLabel: string,
     agentBrand?: string,
     transportMode?: TransportMode,
-    configuredModel?: string
+    configuredModel?: string,
+    /**
+     * Takes the tab's permission requests main-side: they reach this instead
+     * of the `parser:event` broadcast, so no card and no renderer reply.
+     */
+    onPermissionRequest?: (permission: PermissionRequest) => void
   ): void {
     const emitFn = (event: StreamEvent): void => {
+      if (onPermissionRequest && event.type === 'agent:permission-request' && event.permission) {
+        onPermissionRequest(event.permission)
+        return
+      }
       this.pendingEvents.push(event)
       this.scheduleEventFlush()
     }

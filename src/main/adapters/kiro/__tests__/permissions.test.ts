@@ -7,7 +7,11 @@ import type {
   RequestPermissionResponse,
   ToolCallUpdate
 } from '@agentclientprotocol/sdk'
-import type { PermissionDecision, PermissionOption } from '../../../../shared/permissions'
+import type {
+  PermissionDecision,
+  PermissionHandlerRequest,
+  PermissionOption
+} from '../../../../shared/permissions'
 import { InteractionBusyError } from '../../../services/KleronMcpInteractionBroker'
 import {
   createKiroEventState,
@@ -18,6 +22,7 @@ import {
 import {
   KIRO_POLICY_REQUEST_PREFIX,
   KiroPermissions,
+  kiroHandlerDecide,
   kiroPermissionResponse,
   kiroPolicyDenial,
   type KiroDecide
@@ -290,5 +295,49 @@ describe('KiroPermissions', () => {
     })
     await expect(permissions.answer(req, 14)).resolves.toEqual(selected('reject'))
     expect(seen?.request).toMatchObject({ toolName: 'Bash', toolInput: { command: 'echo bound' } })
+  })
+})
+
+describe('kiroHandlerDecide', () => {
+  it('hands the request to the handler with a session-owned id and Kiro’s options', async () => {
+    const seen: PermissionHandlerRequest[] = []
+    const { permissions, state } = bridge(
+      kiroHandlerDecide(async (req) => {
+        seen.push(req)
+        return { requestId: 'ignored', behavior: 'allow' }
+      })
+    )
+    seedWrite(state, 'tc9', join(ws, 'a.txt'))
+    await expect(permissions.answer(request('tc9'), 15)).resolves.toEqual(selected('accept'))
+    expect(seen).toHaveLength(1)
+    expect(seen[0].conversationId).toBe('c')
+    expect(seen[0].request).toMatchObject({
+      requestId: 'kiro-gate:1',
+      toolName: 'Write',
+      toolUseId: 'tc9',
+      options: FOUR
+    })
+  })
+
+  it('answers a deny with reject_once, and a failing handler too rather than cancelling', async () => {
+    const deny = bridge(
+      kiroHandlerDecide(async (req) => ({
+        requestId: req.request.requestId,
+        behavior: 'deny',
+        message: 'push needs approval'
+      }))
+    )
+    seedWrite(deny.state, 'tc10', join(ws, 'a.txt'))
+    await expect(deny.permissions.answer(request('tc10'), 16)).resolves.toEqual(selected('reject'))
+
+    const failing = bridge(
+      kiroHandlerDecide(async () => {
+        throw new Error('gate offline')
+      })
+    )
+    seedWrite(failing.state, 'tc11', join(ws, 'a.txt'))
+    await expect(failing.permissions.answer(request('tc11'), 17)).resolves.toEqual(
+      selected('reject')
+    )
   })
 })

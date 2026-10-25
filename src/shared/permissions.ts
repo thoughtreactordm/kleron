@@ -8,6 +8,8 @@
  * optional, and a session that doesn't speak options ignores them.
  */
 
+import type { PermissionRequest } from './streamEvents'
+
 export type PermissionOptionKind = 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always'
 
 /** One agent-supplied choice on a permission request (ACP `PermissionOption`). */
@@ -54,3 +56,30 @@ export function defaultOptionId(
   const kind: PermissionOptionKind = behavior === 'allow' ? 'allow_once' : 'reject_once'
   return options?.find((o) => o.kind === kind)?.optionId
 }
+
+/** Permission modes the Claude CLI accepts via a `set_permission_mode` control request. */
+export type ClaudePermissionMode = 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
+
+/**
+ * Modes in which the agent runs tools without asking the host. A session with a
+ * {@link PermissionHandler} never enters one: the handler would stop seeing
+ * calls, which is a silent raise (spec-familiar D18).
+ */
+export function modeSkipsHost(mode: ClaudePermissionMode): boolean {
+  return mode === 'bypassPermissions' || mode === 'acceptEdits'
+}
+
+/** One permission request, as a main-side {@link PermissionHandler} receives it. */
+export interface PermissionHandlerRequest {
+  conversationId: string
+  request: PermissionRequest
+  /** Aborted when the session ends while the handler is still deciding. */
+  signal: AbortSignal
+}
+
+/**
+ * Answers a session's permission requests main-side instead of the renderer's
+ * card (Familiar's PolicyGate, WS31-8). The session owns `requestId`: whatever
+ * the handler echoes is overwritten. A throw or rejection is answered as a deny.
+ */
+export type PermissionHandler = (req: PermissionHandlerRequest) => Promise<PermissionDecision>

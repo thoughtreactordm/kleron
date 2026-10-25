@@ -66,6 +66,13 @@ interface AgentSessionImpl {
   stopAll(): void
 }
 
+/**
+ * Brands whose session answers permission requests through a start-time
+ * `permissionHandler` (WS31-8). Any other brand refuses one rather than run
+ * ungated.
+ */
+const PERMISSION_HANDLER_BRANDS: ReadonlySet<AgentBrand> = new Set(['claude', 'kiro'])
+
 export class AgentSessionService {
   /** conversationId → brand, set at start(), retained until the next start(). */
   private brandOf = new Map<string, AgentBrand>()
@@ -110,6 +117,9 @@ export class AgentSessionService {
   async start(opts: AgentSessionStartOpts): Promise<string> {
     this.ensureTapped()
     const brand = opts.brand ?? 'claude'
+    if (opts.permissionHandler && !PERMISSION_HANDLER_BRANDS.has(brand)) {
+      throw new Error(`${brand} sessions can't route permission requests to a handler`)
+    }
     // Resolve first so a brand with no session impl fails before it is recorded.
     const impl = this.implFor(brand)
     this.brandOf.set(opts.conversationId, brand)

@@ -47,6 +47,7 @@ import {
   defaultOptionId,
   optionBehavior,
   type PermissionDecision,
+  type PermissionHandler,
   type PermissionOption
 } from '../../../shared/permissions'
 import { InteractionBusyError } from '../../services/KleronMcpInteractionBroker'
@@ -75,6 +76,30 @@ export type KiroDecide = (opts: {
   request: KleronDecisionRequest
   signal: AbortSignal
 }) => Promise<PermissionDecision>
+
+/**
+ * A main-side {@link PermissionHandler} as the decide step (WS31-8): no card,
+ * no broker slot. A handler failure is a deny, so Kiro gets `reject_once`
+ * rather than a cancellation.
+ */
+export function kiroHandlerDecide(handler: PermissionHandler): KiroDecide {
+  let seq = 0
+  return async ({ conversationId, request, signal }) => {
+    const requestId = `kiro-gate:${++seq}`
+    const { toolName, toolInput, description, toolUseId, options } = request
+    try {
+      const decision = await handler({
+        conversationId,
+        request: { requestId, toolName, toolInput, description, toolUseId, options },
+        signal
+      })
+      return { ...decision, requestId }
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
+      return { requestId, behavior: 'deny', message: `Kleron's permission check failed: ${reason}` }
+    }
+  }
+}
 
 export interface KiroPermissionsOptions {
   conversationId: string

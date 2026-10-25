@@ -7,6 +7,7 @@
 // `remote.ts` / wiki `executors-remote-cli`. Do NOT cross-copy brand flags.
 // ---------------------------------------------------------------------------
 
+import type { ClaudePermissionMode, PermissionHandler } from '../permissions'
 import { STREAM_TERMINAL_PREFIX } from '../streamEvents'
 
 /**
@@ -125,6 +126,17 @@ export interface ExecutionRequest {
   agentId?: string
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
   signal?: AbortSignal
+  /**
+   * Answers the run's permission requests main-side instead of the local
+   * executor's auto-allow (Familiar's PolicyGate, WS31-8). Main-process only,
+   * and only `LocalAgentExecutor` honours it: never hand one to another executor.
+   */
+  permissionHandler?: PermissionHandler
+  /**
+   * The run's permission mode. With a handler it defaults to `default`, and a
+   * mode that skips the host (`bypassPermissions`, `acceptEdits`) throws.
+   */
+  permissionMode?: ClaudePermissionMode
 }
 
 /**
