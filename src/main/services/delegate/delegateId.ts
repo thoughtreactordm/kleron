@@ -33,10 +33,16 @@ export interface DelegateTarget {
   model: string
 }
 
-/** A structured, surfaced parse failure — the tool turns this into a helpful error. */
+/**
+ * A structured, surfaced id failure — the tool turns this into a helpful
+ * error. `unavailable` is the one non-structural kind: a well-formed id whose
+ * model the brand cannot run right now (not installed, not in the live
+ * catalog); its message lists what the brand can run so the caller retries
+ * with a real id.
+ */
 export class DelegateIdError extends Error {
   constructor(
-    public readonly kind: 'malformed' | 'unknown-brand' | 'empty-model',
+    public readonly kind: 'malformed' | 'unknown-brand' | 'empty-model' | 'unavailable',
     message: string
   ) {
     super(message)

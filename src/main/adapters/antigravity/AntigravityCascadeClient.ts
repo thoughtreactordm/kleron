@@ -625,13 +625,25 @@ export function buildHandleCascadeUserInteractionRequest(
   return { cascadeId, interaction }
 }
 
+export interface AntigravityCascadeClientOptions {
+  /**
+   * Resolve model keys strictly: a key missing from the live catalog fails
+   * the start instead of running on `DEFAULT_ANTIGRAVITY_MODEL_KEY`. Delegates
+   * set this — they are asked for a specific model and must run it or fail —
+   * while chat sessions keep the fallback for persisted keys that aged out.
+   */
+  strictModel?: boolean
+}
+
 export class AntigravityCascadeClient {
   private readonly server: AntigravityServerManager
+  private readonly strictModel: boolean
   /** Workspace paths already tracked on the CURRENT endpoint, keyed by endpoint epoch. */
   private readonly trackedByEpoch = new Map<string, Set<string>>()
 
-  constructor(server: AntigravityServerManager) {
+  constructor(server: AntigravityServerManager, opts: AntigravityCascadeClientOptions = {}) {
     this.server = server
+    this.strictModel = opts.strictModel === true
   }
 
   /**
@@ -774,7 +786,7 @@ export class AntigravityCascadeClient {
   private async toModelEnum(modelKeyOrEnum: string): Promise<string> {
     return modelKeyOrEnum.startsWith('MODEL_')
       ? modelKeyOrEnum
-      : this.server.resolveModelEnum(modelKeyOrEnum)
+      : this.server.resolveModelEnum(modelKeyOrEnum, undefined, { fallback: !this.strictModel })
   }
 
   /** Start a brand-new Cascade trajectory for the workspace. */

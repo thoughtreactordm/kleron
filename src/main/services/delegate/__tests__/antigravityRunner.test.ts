@@ -318,6 +318,39 @@ describe('runAntigravityDelegate', () => {
     expect(applyServerConfigMock).toHaveBeenCalledWith({ id: 'shared-server' })
   })
 
+  it('builds a strictModel client: a key the catalog lacks fails the start instead of running on the default (WS21-15)', async () => {
+    nextRunEvents.push(async function* () {
+      yield { type: 'complete', cursor: 0 }
+    })
+
+    await runAntigravityDelegate({ model: 'm', prompt: 'x' })
+
+    expect(clientCtor).toHaveBeenCalledWith({ id: 'shared-server' }, { strictModel: true })
+  })
+
+  it('surfaces a strict-resolution miss as a failed result naming the available keys', async () => {
+    clientCtor.mockImplementationOnce(() => {
+      const inst = {
+        startCascade: vi
+          .fn()
+          .mockRejectedValue(
+            new Error('Antigravity model argon-4 not found; available keys: gemini-4-argon-medium')
+          ),
+        cancelInvocation: vi.fn().mockResolvedValue(undefined),
+        stopCascade: vi.fn().mockResolvedValue({ stopped: [] })
+      }
+      clientInstances.push(inst)
+      return inst
+    })
+
+    const result = await runAntigravityDelegate({ model: 'argon-4', prompt: 'x' })
+
+    expect(result.success).toBe(false)
+    expect(result.model).toBe('argon-4')
+    expect(result.error).toMatch(/argon-4 not found; available keys: gemini-4-argon-medium/)
+    expect(protocolInstances).toHaveLength(0)
+  })
+
   it('passes the Cascade invocation budget, not the KRA loop guard, as maxGeneratorInvocations', async () => {
     nextRunEvents.push(async function* () {
       yield { type: 'complete', cursor: 0 }

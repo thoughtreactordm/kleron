@@ -13,6 +13,7 @@
 import type { RouteDecision, RouteHints, Tier } from '../../../../shared/delegate/route'
 import { belowFloor, ladderTierOf } from '../../../../shared/delegate/route'
 import { pickDelegateId } from '../delegateId'
+import { unavailableError, type DelegateIdAvailability } from '../modelIds'
 import { routeDelegate, RouteError } from './route'
 import type { PreloadManifest, RouteDeps, RouterConfig } from './types'
 
@@ -53,6 +54,15 @@ export interface ResolveDelegateEnv {
   prepare: () => Promise<{ preload: PreloadManifest; deps: RouteDeps }>
   /** Routing yielded nothing; `reasons` is the router's trail. */
   onRouteFailed?: (reasons: string[]) => void
+  /**
+   * Pre-flight for an explicit or default id against the brand's live list
+   * (installed Ollama models, a loaded catalog, Antigravity's model list).
+   * A miss turns into `DelegateIdError('unavailable')` naming what the brand
+   * can run, so the caller retries with a real id instead of starting a job
+   * that runs on something else or dies at start. Router picks skip this:
+   * the ladder is already roster-checked.
+   */
+  available?: (id: string) => Promise<DelegateIdAvailability>
 }
 
 function tierOf(id: string, config: RouterConfig): Tier | undefined {
@@ -74,9 +84,17 @@ export class DelegateFloorError extends Error {
   }
 }
 
+async function checked(id: string, env: ResolveDelegateEnv): Promise<string> {
+  if (!env.available) return id
+  const check = await env.available(id)
+  if (!check.ok) throw unavailableError(id, check)
+  return id
+}
+
 /**
  * Resolve the delegate for one call. Throws `DelegateIdError` for a malformed
- * explicit or default id, and rethrows when `signal` aborts mid-route; any
+ * explicit or default id, or one the brand cannot run right now (when the
+ * env supplies `available`), and rethrows when `signal` aborts mid-route; any
  * other routing failure falls back to the default delegate.
  */
 export async function resolveDelegate(
@@ -84,7 +102,7 @@ export async function resolveDelegate(
   env: ResolveDelegateEnv
 ): Promise<DelegateResolution | null> {
   const explicit = req.explicit?.trim()
-  if (explicit) return { id: pickDelegateId(explicit)!, source: 'explicit' }
+  if (explicit) return { id: await checked(pickDelegateId(explicit)!, env), source: 'explicit' }
 
   if (env.router) {
     try {
@@ -123,7 +141,7 @@ export async function resolveDelegate(
     const tier = tierOf(id, env.router)
     if (!tier || belowFloor(tier, floor)) throw new DelegateFloorError(env.router.profile, floor)
   }
-  return id ? { id, source: 'default' } : null
+  return id ? { id: await checked(id, env), source: 'default' } : null
 }
 
 /**

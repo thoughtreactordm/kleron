@@ -272,7 +272,9 @@ describe('AntigravityCascadeClient.sendUserCascadeMessage', () => {
       toolOutputMaxBytes: 48_000
     })
 
-    expect(server.resolveModelEnum).toHaveBeenCalledWith('gemini-3-flash-agent')
+    expect(server.resolveModelEnum).toHaveBeenCalledWith('gemini-3-flash-agent', undefined, {
+      fallback: true
+    })
     expect(server.callRpc).toHaveBeenCalledWith(
       'SendUserCascadeMessage',
       expect.objectContaining({
@@ -550,7 +552,9 @@ describe('AntigravityCascadeClient.startCascade', () => {
 
     const result = await c.startCascade('C:\\proj', 'gemini-3-flash-agent')
 
-    expect(server.resolveModelEnum).toHaveBeenCalledWith('gemini-3-flash-agent')
+    expect(server.resolveModelEnum).toHaveBeenCalledWith('gemini-3-flash-agent', undefined, {
+      fallback: true
+    })
     expect(server.callRpc).toHaveBeenCalledWith(
       'StartCascade',
       expect.objectContaining({ requestedModel: 'MODEL_RESOLVED' }),
@@ -558,6 +562,25 @@ describe('AntigravityCascadeClient.startCascade', () => {
       undefined
     )
     expect(result).toEqual({ cascadeId: 'c1' })
+  })
+
+  it('a strictModel client resolves without the default-model fallback, so a miss fails the start', async () => {
+    const server = fakeServer()
+    server.callRpc.mockResolvedValue({ cascadeId: 'c1' })
+    server.resolveModelEnum.mockRejectedValue(new Error('Antigravity model argon-4 not found'))
+    const c = new AntigravityCascadeClient(server as unknown as AntigravityServerManager, {
+      strictModel: true
+    })
+
+    await expect(c.startCascade('C:\\proj', 'argon-4')).rejects.toThrow(/argon-4 not found/)
+
+    expect(server.resolveModelEnum).toHaveBeenCalledWith('argon-4', undefined, { fallback: false })
+    expect(server.callRpc).not.toHaveBeenCalledWith(
+      'StartCascade',
+      expect.anything(),
+      expect.anything(),
+      undefined
+    )
   })
 
   it('skips resolution when already given a server enum', async () => {

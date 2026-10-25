@@ -152,6 +152,13 @@ export function isDetached(err: unknown): boolean {
 export interface KleronTool {
   name: string
   description: string
+  /**
+   * Description built at advertise time (each MCP server build, each
+   * HTTP-agentic turn) instead of the static `description`: for tools whose
+   * guidance depends on live state, e.g. the delegate ids Kleron can run now.
+   * Must be synchronous and cheap — read caches, never the network.
+   */
+  describe?(): string
   /** zod raw shape — the MCP `inputSchema` AND the source the catalog renders to JSON Schema. */
   inputSchema: z.ZodRawShape
   /** Append the bound-card lifecycle nudge to a successful result (reads/progress). */
@@ -161,10 +168,16 @@ export interface KleronTool {
   handler(args: Record<string, unknown>, ctx: KleronToolContext): Promise<ToolResult>
 }
 
+/** The description to advertise: the live one when the tool builds it. */
+export function toolDescription(tool: KleronTool): string {
+  return tool.describe?.() ?? tool.description
+}
+
 /** Typed authoring helper — preserves per-tool arg typing while erasing to KleronTool. */
 export function defineTool<S extends z.ZodRawShape>(spec: {
   name: string
   description: string
+  describe?(): string
   inputSchema: S
   appendNudge?: boolean
   gate(g: KleronToolGateInput): boolean

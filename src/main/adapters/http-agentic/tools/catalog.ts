@@ -18,7 +18,12 @@ import {
   CURATED_KLERON_TOOL_NAMES,
   VISION_CURATED_KLERON_TOOL_NAMES
 } from './curatedKleronToolNames'
-import { KLERON_TOOLS, exposesKleronTool, type KleronToolGateInput } from '../../../kleron-tools'
+import {
+  KLERON_TOOLS,
+  exposesKleronTool,
+  toolDescription,
+  type KleronToolGateInput
+} from '../../../kleron-tools'
 import type { ToolDefinition } from '../request'
 
 export { CURATED_KLERON_TOOL_NAMES }
@@ -65,7 +70,7 @@ export function buildToolCatalog(
         type: 'function',
         function: {
           name: tool.name,
-          description: tool.description,
+          description: toolDescription(tool),
           parameters: zodShapeToParameters(tool.inputSchema)
         }
       })
