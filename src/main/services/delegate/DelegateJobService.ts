@@ -34,6 +34,8 @@ export type DelegateRunner = (opts: {
   wikiDocs?: string[]
   timeoutSeconds?: number
   cwd?: string
+  /** PM root for wiki reads and the route log; unset → the open project. */
+  projectRoot?: string
   signal?: AbortSignal
   /** Forwards the delegate's own activity live; see `onStep` in `run()`. */
   onStep?: (step: SubagentStep) => void
@@ -52,6 +54,8 @@ export interface DelegateJobParams {
   wikiDocs?: string[]
   timeoutSeconds?: number
   cwd?: string
+  /** PM root for wiki reads and the route log; unset → the open project. */
+  projectRoot?: string
   /** Set when the router picked `model`; absent for explicit/default ids. */
   route?: RouteDecision
   /** Where a failed routed run goes next. Absent → no escalation. */
@@ -356,6 +360,7 @@ export class DelegateJobService {
         wikiDocs: job.params.wikiDocs,
         timeoutSeconds: job.params.timeoutSeconds,
         cwd: job.params.cwd,
+        projectRoot: job.params.projectRoot,
         signal: job.controller.signal,
         // The delegate's activity rides the same rail Claude-native and
         // Antigravity children use: `agent:task-updated` + `subagentStep`,

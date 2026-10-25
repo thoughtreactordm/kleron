@@ -116,6 +116,11 @@ export interface ExecutionRequest {
   prompt: string
   /** Executor-specific extras (`cwd`, delegate `files` / `wikiDocs`, …). */
   context?: Record<string, unknown>
+  /**
+   * The PM root (owner of `.kleron/` and `chat.db`) the run's Kleron tools act
+   * on, independent of `context.cwd`. Unset → the window's open project.
+   */
+  projectRoot?: string
   /** Optional agent / model override. */
   agentId?: string
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'

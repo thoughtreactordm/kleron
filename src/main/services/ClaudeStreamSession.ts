@@ -52,6 +52,11 @@ function _sendStreamTerminalData(id: string, data: string): void {
 export interface StreamSessionStartOpts {
   conversationId: string
   cwd: string
+  /**
+   * Binds the session's Kleron tools to this PM root instead of the window's
+   * open project (WS31-5). Unset for every interactive chat.
+   */
+  projectRoot?: string
   model?: string
   effort?: string
   resumeSessionId?: string
@@ -184,7 +189,7 @@ export class ClaudeStreamSessionService {
   private controlReqSeq = 0
 
   async start(opts: StreamSessionStartOpts): Promise<string> {
-    const { conversationId, model, effort, resumeSessionId } = opts
+    const { conversationId, model, effort, resumeSessionId, projectRoot } = opts
     // Empty cwd (project-less welcome chat) → run in the user's home directory.
     const cwd = resolveAgentCwd(opts.cwd)
 
@@ -214,7 +219,9 @@ export class ClaudeStreamSessionService {
           brand: 'claude',
           agentLabel: 'claude',
           transport: 'stream-session',
-          terminalId
+          terminalId,
+          projectRoot,
+          cwd
         })
         mcpToken = endpoint.sessionToken
         args.push(...adapter.mcpInjection.buildArgs(endpoint))
@@ -241,8 +248,9 @@ export class ClaudeStreamSessionService {
       // Workspace awareness (WS19-15): only when the workspace is multi-root, so
       // single-folder sessions are unchanged. Combines with the other steers in
       // the one --append-system-prompt below (a repeated flag drops all but its
-      // last value), so it never clobbers the delegator/preview steers.
-      const workspaceSteer = getWorkspaceSteer()
+      // last value), so it never clobbers the delegator/preview steers. A bound
+      // session skips it: the window's folders aren't the ones it works in.
+      const workspaceSteer = projectRoot ? null : getWorkspaceSteer()
       if (workspaceSteer) steers.push(workspaceSteer)
       // Delegator: strength user-tunable via agents.delegator.assertiveness —
       // `suggest` injects nothing, `force` also disables the native Task tool.

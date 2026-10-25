@@ -170,7 +170,7 @@ export async function dispatchKleronTool(
   }
 
   if (!result.isError) {
-    const blocks = nudgeBlocks(tool, ctx.conversationId)
+    const blocks = nudgeBlocks(tool, ctx)
     if (blocks.length) return { ...result, content: [result.content, ...blocks].join('\n\n') }
   }
   return result

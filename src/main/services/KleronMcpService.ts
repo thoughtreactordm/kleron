@@ -62,6 +62,10 @@ export interface McpSessionBinding {
   buffer: { event: StreamEvent; at: number }[]
   /** Temp --mcp-config file to delete on revoke (Claude shell-quoted spawns). */
   configFilePath?: string
+  /** The PM root this session's tools act on; unset → the window's open project (WS31-5). */
+  projectRoot?: string
+  /** The session's working directory (its worktree when bound). */
+  cwd?: string
   /**
    * Kanban card this chat is working, resolved from the D1 card↔worktree binding
    * (keyed by conversationId) and cached once found — the mapping is stable for
@@ -91,6 +95,10 @@ export interface IssueSessionOpts {
   terminalId?: string
   /** Pre-write a temp --mcp-config JSON file (Claude one-shot shell-quoted spawns). */
   wantsConfigFile?: boolean
+  /** Bind the session's tools to this PM root instead of the window's project (WS31-5). */
+  projectRoot?: string
+  /** The session's working directory. */
+  cwd?: string
 }
 
 function slog(event: string, meta?: Record<string, unknown>): void {
@@ -154,6 +162,8 @@ export class KleronMcpService {
       agentLabel: opts.agentLabel ?? opts.brand,
       transport: opts.transport ?? 'one-shot',
       terminalId: opts.terminalId,
+      projectRoot: opts.projectRoot,
+      cwd: opts.cwd,
       buffer: [],
       createdAt: Date.now()
     }
@@ -452,24 +462,19 @@ export class KleronMcpService {
     })
     const ctx = this.toolContext(binding)
     for (const tool of KLERON_TOOLS) {
-      if (exposesKleronTool(tool, gateInput)) this.registerKleronTool(mcp, binding, ctx, tool)
+      if (exposesKleronTool(tool, gateInput)) this.registerKleronTool(mcp, ctx, tool)
     }
     return mcp
   }
 
-  /** Adapt one registry tool onto the MCP server for a binding. */
-  private registerKleronTool(
-    mcp: McpServer,
-    binding: McpSessionBinding,
-    ctx: KleronToolContext,
-    tool: KleronTool
-  ): void {
+  /** Adapt one registry tool onto the MCP server for a binding's context. */
+  private registerKleronTool(mcp: McpServer, ctx: KleronToolContext, tool: KleronTool): void {
     mcp.registerTool(
       tool.name,
       { description: tool.description, inputSchema: tool.inputSchema },
       async (args: Record<string, unknown>) => {
         const result = await tool.handler(args ?? {}, ctx)
-        const nudges = result.isError ? [] : nudgeBlocks(tool, binding.conversationId)
+        const nudges = result.isError ? [] : nudgeBlocks(tool, ctx)
         return toCallToolResult(result, nudges)
       }
     )
@@ -480,6 +485,8 @@ export class KleronMcpService {
     return {
       conversationId: binding.conversationId,
       brand: binding.brand,
+      projectRoot: binding.projectRoot,
+      cwd: binding.cwd,
       emit: (partial) => this.emit(binding, partial),
       // Detachable: the agent's MCP client abandons a tool call at ~60s.
       requestDecision: (request) =>

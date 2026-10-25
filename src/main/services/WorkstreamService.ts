@@ -71,6 +71,14 @@ export class WorkstreamService {
     this.resolveGlobalConfig = resolver
   }
 
+  /** A sibling bound to `root` that shares this instance's live global config. */
+  forRoot(root: string): WorkstreamService {
+    return new WorkstreamService(
+      () => root,
+      () => this.resolveGlobalConfig()
+    )
+  }
+
   // ── Path helpers ─────────────────────────────────────────────────────────
 
   private root(): string {

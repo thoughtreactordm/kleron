@@ -59,6 +59,8 @@ interface HttpSessionEntry {
   conversationId: string
   terminalId: string
   cwd: string
+  /** The PM root the session's Kleron tools are bound to; unset → the open project. */
+  projectRoot: string | undefined
   brand: AgentBrand
   model: string
   agentLabel: string
@@ -149,6 +151,7 @@ export class HttpAgenticSession {
       conversationId,
       terminalId,
       cwd,
+      projectRoot: opts.projectRoot,
       brand,
       model,
       agentLabel: opts.agentLabel ?? brand,
@@ -590,6 +593,8 @@ export class HttpAgenticSession {
     return {
       conversationId: entry.conversationId,
       brand: entry.brand,
+      projectRoot: entry.projectRoot,
+      cwd: entry.cwd,
       emit: (partial) => this.emit(entry, partial),
       requestDecision: (req) => this.requestDecision(entry, req)
     }

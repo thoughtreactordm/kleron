@@ -9,10 +9,20 @@ import {
 } from '../services/delegate'
 import { TASK_CLASSES, TIERS } from '../../shared/delegate/route'
 import { DelegateIdError } from '../services/delegate/delegateId'
-import { textResult, errMessage, defineTool } from './core'
+import { textResult, errMessage, defineTool, type KleronToolContext } from './core'
 import { gateDelegator, gateRoutePreview } from './gate'
 
 // ── Delegator tools (gated by agents.delegator.enabled) ──────────────────────
+
+/**
+ * Where a bound session's delegate reads and writes: confined to the session's
+ * worktree, with wiki reads and the route log against its project. Empty for an
+ * unbound session, so the delegate keeps defaulting to the open project.
+ */
+function delegateRoots(ctx: KleronToolContext): { cwd?: string; projectRoot?: string } {
+  if (!ctx.projectRoot) return {}
+  return { cwd: ctx.cwd ?? ctx.projectRoot, projectRoot: ctx.projectRoot }
+}
 
 export const delegate = defineTool({
   name: 'kleron_delegate',
@@ -99,7 +109,8 @@ export const delegate = defineTool({
           ...(args.maxTier && { maxTier: args.maxTier }),
           ...(args.needs && { needs: args.needs })
         },
-        conversationId: ctx.conversationId
+        conversationId: ctx.conversationId,
+        ...delegateRoots(ctx)
       })
     } catch (err) {
       if (err instanceof DelegateIdError) return textResult(err.message, true)
@@ -122,6 +133,7 @@ export const delegate = defineTool({
       wikiDocs: args.wikiDocs,
       timeoutSeconds: args.timeoutSeconds,
       source: resolved.source,
+      ...delegateRoots(ctx),
       ...(resolved.route && { route: resolved.route }),
       ...(resolved.escalation && { escalation: resolved.escalation })
     })
@@ -226,7 +238,8 @@ export const delegateRoute = defineTool({
           ...(args.maxTier && { maxTier: args.maxTier }),
           ...(args.needs && { needs: args.needs })
         },
-        conversationId: ctx.conversationId
+        conversationId: ctx.conversationId,
+        ...delegateRoots(ctx)
       })
       return textResult(JSON.stringify(preview))
     } catch (err) {

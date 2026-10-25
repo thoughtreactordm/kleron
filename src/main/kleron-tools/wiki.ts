@@ -2,9 +2,8 @@
 
 import { z } from 'zod'
 import { broadcast } from '../services/windowBroadcast'
-import { wikiService } from '../services/WikiService'
-import { slog, textResult, errMessage, declined, gateOr, defineTool } from './core'
-import { gateWiki } from './gate'
+import { slog, textResult, errMessage, declined, gateOr, defineTool, wikiFor } from './core'
+import { gateOpenDoc, gateWiki } from './gate'
 
 const KLERON_OPEN_DOC_CHANNEL = 'kleron:open-doc'
 
@@ -16,9 +15,9 @@ export const wikiList = defineTool({
     'List all wiki documents in the `.kleron/wiki/` vault. Returns an empty array when no vault exists yet.',
   inputSchema: {},
   gate: gateWiki,
-  async handler() {
+  async handler(_args, ctx) {
     try {
-      return textResult(JSON.stringify(wikiService.list()))
+      return textResult(JSON.stringify(wikiFor(ctx).list()))
     } catch (err) {
       return textResult(errMessage(err), true)
     }
@@ -33,9 +32,9 @@ export const wikiRead = defineTool({
     name: z.string().describe('Vault-relative document name, e.g. "architecture" or "notes/setup"')
   },
   gate: gateWiki,
-  async handler({ name }) {
+  async handler({ name }, ctx) {
     try {
-      return textResult(JSON.stringify(wikiService.read(name)))
+      return textResult(JSON.stringify(wikiFor(ctx).read(name)))
     } catch (err) {
       return textResult(errMessage(err), true)
     }
@@ -50,9 +49,9 @@ export const wikiSearch = defineTool({
     query: z.string().describe('Search query')
   },
   gate: gateWiki,
-  async handler({ query }) {
+  async handler({ query }, ctx) {
     try {
-      return textResult(JSON.stringify(wikiService.search(query)))
+      return textResult(JSON.stringify(wikiFor(ctx).search(query)))
     } catch (err) {
       return textResult(errMessage(err), true)
     }
@@ -82,7 +81,7 @@ export const wikiCreate = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('create the wiki doc', gate.message)
     try {
-      const doc = wikiService.create({ title, name, body })
+      const doc = wikiFor(ctx).create({ title, name, body })
       return textResult(JSON.stringify(doc))
     } catch (err) {
       return textResult(errMessage(err), true)
@@ -110,7 +109,7 @@ export const wikiUpdate = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('update the wiki doc', gate.message)
     try {
-      const doc = wikiService.update(name, { title, body })
+      const doc = wikiFor(ctx).update(name, { title, body })
       return textResult(JSON.stringify(doc))
     } catch (err) {
       return textResult(errMessage(err), true)
@@ -125,7 +124,7 @@ export const openDoc = defineTool({
   inputSchema: {
     path: z.string().describe('Vault-relative document name to open in the UI')
   },
-  gate: gateWiki,
+  gate: gateOpenDoc,
   async handler({ path: docPath }, ctx) {
     const gate = await gateOr(
       ctx,

@@ -44,6 +44,13 @@ export interface KleronToolGateInput {
   previewAllowEvaluate: boolean
   /** Let agents drive input in the preview (kleron_preview_click/type/press/hover/scroll). */
   previewAllowInput: boolean
+  /**
+   * Familiar tool profile (WS31-5): a background session with no window. Drops
+   * the preview, everything that reveals in or re-points the window, and settings.
+   */
+  familiar?: boolean
+  /** The personal mandate: the familiar profile minus the project tools. Implies `familiar`. */
+  personal?: boolean
 }
 
 export function safeBool(
@@ -68,6 +75,8 @@ export function kleronToolGateInput(opts: {
   transport: 'one-shot' | 'stream-session'
   planFlow: AdapterCapabilities['planFlow']
   taskSource: AdapterCapabilities['taskSource']
+  familiar?: boolean
+  personal?: boolean
 }): KleronToolGateInput {
   return {
     ...opts,
@@ -131,14 +140,25 @@ export function exposesKleronTool(
   tool: Pick<KleronTool, 'name' | 'gate'>,
   g: KleronToolGateInput
 ): boolean {
-  return g.modeSelected ? tool.gate(g) : PRE_MODE_TOOL_NAMES.has(tool.name)
+  if (g.modeSelected) return tool.gate(g)
+  // The pre-mode whitelist is settings + workspace_info, both window tools.
+  return gateWindow(g) && PRE_MODE_TOOL_NAMES.has(tool.name)
 }
 
+/** The familiar profile is on (the personal mandate implies it). */
+const isFamiliar = (g: KleronToolGateInput): boolean => !!(g.familiar || g.personal)
+
 // Gate predicates (named for readability at the registration sites).
-export const gateKanban = (g: KleronToolGateInput): boolean => g.kanbanEnabled
+/** Tools that need, reveal in, or re-point the window, or change settings: off for Familiar. */
+export const gateWindow = (g: KleronToolGateInput): boolean => !isFamiliar(g)
+/** Project tools (board, wiki, workstreams, artifacts, chat history): off for the personal mandate. */
+export const gateProject = (g: KleronToolGateInput): boolean => !g.personal
+export const gateKanban = (g: KleronToolGateInput): boolean => gateProject(g) && g.kanbanEnabled
 export const gateWorkstreams = (g: KleronToolGateInput): boolean =>
-  g.kanbanEnabled && g.workstreamsEnabled
-export const gateWiki = (g: KleronToolGateInput): boolean => g.wikiEnabled
+  gateKanban(g) && g.workstreamsEnabled
+export const gateWiki = (g: KleronToolGateInput): boolean => gateProject(g) && g.wikiEnabled
+export const gateOpenCard = (g: KleronToolGateInput): boolean => gateWindow(g) && gateKanban(g)
+export const gateOpenDoc = (g: KleronToolGateInput): boolean => gateWindow(g) && gateWiki(g)
 export const gateAlways = (): boolean => true
 export const gateAskUser = (g: KleronToolGateInput): boolean =>
   !(g.nativeInteractionTools && g.transport === 'stream-session')
@@ -147,11 +167,16 @@ export const gateProposePlan = (g: KleronToolGateInput): boolean =>
   g.planFlow === 'emulated' && g.planFlowEnabled && g.transport === 'stream-session'
 export const gateDelegator = (g: KleronToolGateInput): boolean => g.delegatorEnabled
 export const gateRoutePreview = (g: KleronToolGateInput): boolean => exposesRoutePreviewTool(g)
-export const gatePreviewPanel = (g: KleronToolGateInput): boolean => g.previewEnabled
+export const gatePreviewPanel = (g: KleronToolGateInput): boolean =>
+  gateWindow(g) && g.previewEnabled
 export const gatePreviewControl = (g: KleronToolGateInput): boolean =>
   gatePreviewPanel(g) && g.previewControlEnabled
 export const gatePreviewEvaluate = (g: KleronToolGateInput): boolean =>
   gatePreviewControl(g) && g.previewAllowEvaluate
 export const gatePreviewInput = (g: KleronToolGateInput): boolean =>
   gatePreviewControl(g) && g.previewAllowInput
-export const gateArtifacts = (g: KleronToolGateInput): boolean => g.artifactsEnabled
+export const gateArtifacts = (g: KleronToolGateInput): boolean =>
+  gateProject(g) && g.artifactsEnabled
+/** The artifact screenshot mounts through the window, so Familiar loses it too. */
+export const gateArtifactScreenshot = (g: KleronToolGateInput): boolean =>
+  gateWindow(g) && gateArtifacts(g)
