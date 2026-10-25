@@ -5,6 +5,8 @@ updated: '2026-10-24T18:00:00.000Z'
 ---
 # WS31-3 uptime probe: macOS and Windows runbook
 
+> **2026-10-25:** keep-awake replaced wake timers (spec-familiar D10), so the `wake` runs below are no longer needed. `report` is still useful on new machines.
+
 Commands for running the WS31-3 uptime probe on a Mac and a Windows machine. Linux is done. The results fill the macOS and Windows tables in [[spec-familiar]] §14.3. The probe script is `scripts/spike-uptime-probe.mjs` on branch `ws31/familiar-gate-probe`.
 
 ## Setup

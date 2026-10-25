@@ -45,7 +45,7 @@ Source column: "user" means the user chose it on 2026-10-24. "default" means a p
 | D7 | Channels | Desktop inbox, push relay (ntfy-compatible), email. Each is configurable; only the desktop inbox is on by default. Kleron Remote is out of scope (§11). | user |
 | D8 | Connectors | Personal ops use **each CLI's own connectors** (claude.ai Gmail, Calendar, Drive, Notion). No Kleron MCP registry and no native OAuth. | user |
 | D9 | Models | **Smart router, subscription-aware.** Krew's quota rules D25–D29 carry over, plus a daily $ cap per mandate for paid HTTP. | user |
-| D10 | Uptime | Tray, close-to-tray, single instance, start at login (hidden), and keep-awake only while work is due. **Plus OS wake-from-sleep timers** where the platform allows them (WS31-3). | user |
+| D10 | Uptime | Tray, close-to-tray, single instance and start at login (hidden). **Keep-awake instead of wake timers** (decided 2026-10-25 after WS31-3): while Familiar is on and the machine is plugged in, block idle sleep. On battery, hold it only while a run is active or due within minutes. A sleep the user asks for (lid, Sleep menu) is respected, and missed runs catch up on `resume`. OS wake timers are deferred. | user |
 | D11 | Krew | [[spec-krew]] is superseded. Its decisions carry forward as listed in §10; the multi-agent roster is a later phase. | user |
 | D12 | Experience mode | Advanced only, and off by default: `familiar.enabled` with `tier: { min: 'advanced' }` (carries Krew D61). | default |
 | D13 | Outward git/GitHub actions | **The host performs them, never the agent.** The agent asks through `kleron_familiar_request` (§5.6); once you approve, the host pushes, opens the PR or merges. The gate denies agent shell `git push`, `gh`, and any git command that changes a remote. | default |
@@ -114,7 +114,7 @@ Missing:
 │  ├ PolicyGate ◄── hooks / permission requests / KRA tool loop     │
 │  ├ HostVerbs (push, PR, merge, comment)                           │
 │  ├ Budget (ProviderUsageService, route log)                       │
-│  ├ Uptime (tray, power, login item, wake timers)                  │
+│  ├ Uptime (tray, keep-awake, login item)                          │
 │  └ FamiliarStore  userData/familiar/familiar.db                   │
 └───────────────────────────▲───────────────────────────────────────┘
                             │ IPC (familiar:*) + broadcast
@@ -226,8 +226,13 @@ Connector sends, such as Gmail `send_message`, are recognized by MCP tool name. 
 - **Close to tray:** while `familiar.enabled` is on, closing the window hides it to the tray on Linux and Windows. macOS keeps its dock behavior and adds a menu bar item, which needs a macOS tray path because `createTray()` skips darwin today.
 - **Single instance:** `requestSingleInstanceLock` stops a login start and a manual start from running twice.
 - **Start at login, hidden:** `setLoginItemSettings` on macOS and Windows, an XDG autostart `.desktop` file on Linux.
-- **Keep-awake:** only while a run is active or a schedule is due within the next few minutes. On macOS and Windows use `powerSaveBlocker.start('prevent-app-suspension')`. On Linux that call holds nothing, so take a logind block inhibitor instead (§14.3).
-- **Wake timers (WS31-3):** schedule an OS wake shortly before the next due run. All three OSes woke on schedule in the probe. Linux needs no setup, and macOS needs root. Windows should need no admin, but the probe ran from an elevated prompt, so that is still to confirm (§14.3). If a platform needs admin rights, offer a one-time setup with the exact command. If it isn't available, fall back to catching up on wake.
+- **Keep-awake (D10):** blocks idle sleep only. The display may still turn off and the screen may still lock; runs carry on behind the lock screen.
+  - **Plugged in:** hold it whenever `familiar.enabled` is on.
+  - **On battery:** hold it only while a run is active or a schedule is due within the next few minutes.
+  - **Power source:** the scheduler's minute tick reads `powerMonitor.isOnBatteryPower()`, because the `on-ac` and `on-battery` events are macOS and Windows only.
+  - **Mechanism:** on macOS and Windows, `powerSaveBlocker.start('prevent-app-suspension')`. On Linux that call holds nothing, so take a logind `sleep:idle` block inhibitor instead (§14.3).
+  - **User-requested sleep:** closing the lid, choosing Sleep, or the power button is always respected. On Linux, never take `handle-lid-switch`. Missed runs catch up on `resume` (§5.4).
+- **Wake timers: deferred.** WS31-3 showed they work on all three OSes. macOS needs root for each one, and a woken machine needs keep-awake anyway, so keep-awake replaces them for now. §14.3 keeps the findings in case they come back.
 - **Quit:** quitting while runs are active offers Stay, Pause and quit, or Finish current runs then quit (Krew D21–D22).
 
 ### 5.10 Renderer surface
@@ -343,7 +348,7 @@ Rules:
 - [[spec-kleron-remote]] stays separate and unchanged. Once the headless host lands (P5), Remote's gateway can attach to it instead of the window, which removes Remote's "chat intents need the window" limit.
 - Ticket triggers depend on the adapters in WS30 [[spec-kanban-upgrades]] Part B.
 - WS23 [[jev-decision-model-integration]] and [[routing-profiles]] supply routing, budgets and Jev.
-- The tray, login item and wake timers should land in WS22 Cross-Platform's platform layer.
+- The tray, login item and keep-awake should land in WS22 Cross-Platform's platform layer.
 - WS14 [[spec-artifacts]] covers exporting the brief.
 - [[executors-remote-cli]]: the `claude-cloud` and `codex-cloud` executors remain available as later executor options, but aren't used at launch.
 
@@ -371,8 +376,8 @@ Acceptance: you assign a card to Familiar. It works in its worktree, then asks t
 
 **P2: always-on, brief, upkeep.**
 
-- Scheduler, close-to-tray, single instance, login item and keep-awake.
-- Wake timers based on WS31-3, and OS notifications.
+- Scheduler, close-to-tray, single instance, login item and keep-awake (D10, §14.3).
+- OS notifications.
 - The brief.
 - Upkeep templates: dependency/CVE scan, doc drift, stale branches, model catalog refresh.
 - Continue in chat.
@@ -567,6 +572,8 @@ The raw macOS and Windows logs are in `logs_shared/`. Battery behavior is unveri
 - **Keep-awake:** Electron's `prevent-app-suspension` holds nothing on Linux, so Linux needs a logind inhibitor. On macOS and Windows it takes a real OS assertion.
 - **JS timers can't be trusted across sleep.** They pause on Linux. §5.4's wall-clock design is right.
 
+**Decision (2026-10-25):** keep-awake replaces wake timers (D10, §5.9). The wake-timer findings below stay on record in case wake timers come back.
+
 **The live wake.**
 1. A transient user timer was armed for about 13:36:30 with `AccuracySec=1s`.
 2. `systemctl suspend` ran at 13:34:57.
@@ -588,13 +595,13 @@ Two things explain why it works without root:
 |---|---|---|---|---|---|
 | Wake timer | Systemd user timer with `WakeSystem=true`, armed as a transient unit: `systemd-run --user --unit=kleron-familiar-wake --on-calendar='<YYYY-MM-DD HH:MM:SS>' --timer-property=WakeSystem=true --timer-property=AccuracySec=1s /bin/true`. Re-arming means stopping the timer and running the command again. | None (systemd ≥ 254 and a local-seat session). | None. | Woke on time in the live run. The timer lives in the user manager, so it is gone after logout or reboot. Kleron re-arms it at every start and after every schedule change or run. | Catch up on `resume`. |
 | `rtcwake` / `/sys/class/rtc/rtc0/wakealarm` | Programs the RTC directly. | Root: `/dev/rtc0` is `root:clock 0660` and `wakealarm` is `0644 root`. | A sudoers rule. | Not needed. | Don't offer it. Without systemd ≥ 254, use catch-up only. |
-| Keep-awake | logind block inhibitor `sleep:idle`, plus `handle-lid-switch` on laptops. Take it through `org.freedesktop.login1.Manager.Inhibit` over D-Bus and hold the returned fd, or through a `systemd-inhibit --mode=block` child. | None: polkit allows it for an active local session. Verified. | None. | Verified that the inhibitor is created and shown by `systemd-inhibit --list`. Not tested whether it blocks a real idle suspend. | None. |
+| Keep-awake | logind block inhibitor `sleep:idle`. Never take `handle-lid-switch`, so closing the lid still sleeps the machine, as on the other OSes (D10). Take it through `org.freedesktop.login1.Manager.Inhibit` over D-Bus and hold the returned fd, or through a `systemd-inhibit --mode=block` child. | None: polkit allows it for an active local session. Verified. | None. | Verified that the inhibitor is created and shown by `systemd-inhibit --list`. Not tested whether it blocks a real idle suspend. | None. |
 | `powerSaveBlocker` | `prevent-app-suspension` made **no D-Bus call and created no logind inhibitor**, so on Linux it does nothing. `prevent-display-sleep` only calls `org.freedesktop.ScreenSaver.Inhibit`; an idle daemon may respect that, but logind doesn't. | None. | None. | Don't rely on it on Linux. | Use the logind inhibitor. |
 | Login start | XDG autostart: `~/.config/autostart/kleron.desktop` with `Exec=<launcher> --hidden`. For an AppImage the launcher is `$APPIMAGE`, not `process.execPath`, which points into the temporary mount. `setLoginItemSettings` is macOS and Windows only. | None. | None. | Works here because uwsm starts `xdg-desktop-autostart.target`, the systemd XDG autostart generator. GNOME and KDE run these files themselves. A bare compositor session, such as Hyprland or Sway without uwsm, ignores them. | The settings UI shows the line to add to the compositor config, e.g. `exec-once = <launcher> --hidden`. |
 | Sleep events | `powerMonitor` `suspend` and `resume` both fired. Listening for `suspend` makes Electron take a logind *delay* inhibitor ("Application cleanup before suspend"), so Kleron gets up to `InhibitDelayMaxSec` (5 s by default) to checkpoint before sleep. | None. | None. | Each event arrived **twice**, so handlers must dedupe. `lock-screen` and `unlock-screen` are macOS and Windows only, and neither fired here, even though the screen locked before sleep and was unlocked after. | Wall-clock tick. |
 
 Unverified on Linux:
-- **Lid closed:** logind waits `HoldoffTimeoutSec` (30 s) after resume and then applies `HandleLidSwitch`. A lid-closed wake is therefore expected to suspend again unless Kleron holds `handle-lid-switch`.
+- **Lid closed:** logind waits `HoldoffTimeoutSec` (30 s) after resume and then applies `HandleLidSwitch`, so a lid-closed wake is expected to suspend again. That's fine now that wake timers are deferred.
 - **Battery** and **s2idle** machines.
 
 #### macOS (verified on a laptop, plugged in)
@@ -621,30 +628,23 @@ Unverified on Linux:
 
 | Module | Exposes | Per OS |
 |---|---|---|
-| `src/main/platform/wake.ts` | `wakeCapability()` returns `ready`, `needs-setup` with the exact `setupCommand`, or `unavailable`. Also `armWake(at)` and `cancelWake()`. | Linux uses `systemd-run --user`; macOS uses `pmset` through whichever setup is chosen; Windows uses `Register-ScheduledTask`. |
-| `src/main/platform/keepAwake.ts` | `holdAwake(reason)` returns a release function. | Linux takes a logind inhibitor; macOS and Windows use `powerSaveBlocker`. |
+| `src/main/platform/keepAwake.ts` | `holdAwake(reason)` returns a release function. | Linux takes a logind `sleep:idle` inhibitor; macOS and Windows use `powerSaveBlocker('prevent-app-suspension')`. |
 | `src/main/platform/loginItem.ts` | `setStartAtLogin(on)` and `startedAtLogin()`. | Linux writes the XDG `.desktop` file and checks argv for `--hidden`. macOS uses `setLoginItemSettings` and `wasOpenedAtLogin`. Windows uses `setLoginItemSettings` and checks argv for `--hidden`. |
-| `src/shared/` | Only the `WakeCapability` type the renderer needs for the setup prompt. Put it beside Familiar's other shared types, and create `src/shared/platform.ts` only if WS22 wants a shared home for it. | — |
 
-The §5.4 scheduler stays OS-agnostic:
-1. It calls `armWake(nextDue − lead)` after every schedule change and every run.
-2. It calls `holdAwake` from wake until the run ends.
-3. It keeps the once-a-minute wall-clock tick and the `resume` re-check as the catch-up path on every OS.
+No `src/shared/` type is needed while wake timers are deferred. If they come back, they go in a `src/main/platform/wake.ts` with `armWake(at)`, `cancelWake()` and a `wakeCapability()` that returns `ready`, `needs-setup` (with the exact command) or `unavailable`. The per-OS commands are in the tables above.
 
-A lead of about 2 minutes covers S3 resume (about 8 s on Linux), Windows arming its wake 30 s early, and the network coming back.
+The §5.4 scheduler stays OS-agnostic. On every minute tick it works out whether it should be holding the machine awake:
+- **Hold:** Familiar is on and the machine is plugged in, or a run is active, or a run is due within a few minutes.
+- **Change:** it calls `holdAwake` when the answer turns yes, and the release function when it turns no.
+- **Catch-up:** the `resume` re-check covers a sleep the user asked for.
 
 Monotonic time is not the same on every OS: `performance.now()` pauses through sleep on Linux but keeps counting on Windows. The scheduler must compare wall-clock due times, never elapsed monotonic time.
 
-#### Still to run
+#### Still to verify
 
-The commands are in [[ws31-uptime-probe-runbook]].
+- **The hold actually stops idle sleep.** So far the probe only showed that the assertion, request or inhibitor is created. To prove it on each OS, set the idle-sleep timeout to 1–2 minutes, hold keep-awake past it, and check there's no `suspend`.
+- **Windows Modern Standby (S0) laptops,** where an execution request may not block sleep.
+- **Windows login start:** check that `--hidden` reaches the Run key (`reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run` while the login item is set).
+- **Battery:** the switch from plugged-in to the battery fallback, on a laptop.
 
-- **Windows:** run `wake 120` from a **normal** prompt to confirm the task can be created without admin. Let it finish so the summary and the `setTimeout` drift line are captured.
-- **macOS:** run `wake 120` with the lid open and keep the log, so the wake, the drift and the events are on record. Then run it with the lid closed and no external display, and once on battery.
-- **Windows:** check that `--hidden` reaches the Run key (`reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run` while the login item is set).
-- **Linux, macOS and Windows:** battery behavior. Linux also needs a lid-closed laptop run.
-
-#### Decisions for review
-
-1. **The macOS wake setup:** (a) a daily `pmset repeat`, (b) a sudoers rule, or (c) no wake on macOS, only catch-up. Root is confirmed for every `pmset schedule` call. Proposal: (c) by default, with (a) offered when a mandate runs daily.
-2. **The wake lead time:** about 2 minutes is proposed.
+The wake-timer runs in [[ws31-uptime-probe-runbook]] are no longer needed.
