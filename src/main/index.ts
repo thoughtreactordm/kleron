@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, powerMonitor, shell } from 'electron'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -339,6 +339,16 @@ app.whenReady().then(() => {
     // On macOS it's common to re-create a window in the app when the
     // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+
+  // Release project claims before the OS ends the process. powerMonitor's
+  // 'shutdown' only fires on Linux and macOS; on Windows the window's
+  // 'session-end' is the signal for shutdown, restart and log-off.
+  powerMonitor.on('shutdown', () => {
+    releaseAllForThisProcess()
+  })
+  mainWindow?.on('session-end', () => {
+    releaseAllForThisProcess()
   })
 })
 

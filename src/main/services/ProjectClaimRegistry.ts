@@ -16,6 +16,7 @@
 // =============================================================================
 
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 
 interface ClaimEntry {
@@ -60,13 +61,40 @@ function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
-/** Is `pid` a live process? EPERM means it exists but we can't signal it. */
+/**
+ * Wall-clock time this OS session booted, taken once at startup. Recomputing
+ * it per call from `os.uptime()` would let the value drift forward on
+ * platforms whose uptime clock pauses during sleep or hibernation, and a
+ * live claim written before the machine slept would then read as pre-boot.
+ */
+const BOOT_TIME_MS = Date.now() - os.uptime() * 1000
+
+/**
+ * Has this machine rebooted since the claim was recorded?
+ * A claim created before the system's current boot time cannot belong to any
+ * process running in the current OS session.
+ */
+function isClaimPriorToCurrentBoot(claimedAt?: string): boolean {
+  if (!claimedAt) return false
+  const claimedTime = Date.parse(claimedAt)
+  if (isNaN(claimedTime)) return false
+  // Allow a 5s margin for clock drift / time-resolution differences.
+  return claimedTime < BOOT_TIME_MS - 5_000
+}
+
+/**
+ * Is `pid` a live process?
+ * On Windows, a non-elevated user process can signal/query any process running in the
+ * same logon session. An EPERM error indicates an elevated or SYSTEM-owned process (e.g.
+ * svchost.exe), which is never an instance of Kleron running as the desktop user.
+ */
 export function isAlive(pid: number): boolean {
   if (pid === process.pid) return true
   try {
     process.kill(pid, 0)
     return true
   } catch (e) {
+    if (process.platform === 'win32') return false
     return (e as NodeJS.ErrnoException).code === 'EPERM'
   }
 }
@@ -80,13 +108,21 @@ function readMap(): ClaimMap {
   }
 }
 
-/** Return a copy with dead-PID entries dropped, plus whether anything changed. */
+/** Return a copy with dead-PID and pre-reboot entries dropped, plus whether anything changed. */
 function pruned(map: ClaimMap): { map: ClaimMap; changed: boolean } {
   let changed = false
   const out: ClaimMap = {}
   for (const [proj, entry] of Object.entries(map)) {
-    if (entry && typeof entry.pid === 'number' && isAlive(entry.pid)) out[proj] = entry
-    else changed = true
+    if (
+      entry &&
+      typeof entry.pid === 'number' &&
+      !isClaimPriorToCurrentBoot(entry.claimedAt) &&
+      isAlive(entry.pid)
+    ) {
+      out[proj] = entry
+    } else {
+      changed = true
+    }
   }
   return { map: out, changed }
 }
