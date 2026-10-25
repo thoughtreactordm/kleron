@@ -13,6 +13,8 @@ Commands for running the WS31-3 uptime probe on a Mac and a Windows machine. Lin
 git fetch && git checkout ws31/familiar-gate-probe && npm install
 ```
 
+Run every command below from the repo root. The script path is relative, so running from anywhere else fails with `Unable to find Electron app at …\scripts\spike-uptime-probe.mjs`. An elevated Windows prompt opens in `C:\Windows\System32`, so `cd` into the repo there too.
+
 ## 1. Report
 
 Dumps power state, what each `powerSaveBlocker` type holds at the OS level, and a login-item round trip (set, read, revert).
