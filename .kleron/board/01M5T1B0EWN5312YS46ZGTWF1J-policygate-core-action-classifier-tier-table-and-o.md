@@ -1,7 +1,7 @@
 ---
 taskId: 01M5T1B0EWN5312YS46ZGTWF1J
 title: 'PolicyGate core: action classifier, tier table and one-shot grant matching'
-status: todo
+status: in-progress
 priority: high
 labels:
   - familiar
@@ -9,9 +9,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-6
 effort: high
-order: 7
+order: 3
 created: '2026-10-25T17:22:08.986Z'
-updated: '2026-10-25T17:22:08.986Z'
+updated: '2026-10-25T18:00:21.242Z'
 ---
 **Goal:** Build the electron-free core that decides what happens to every tool call in a Familiar run: classify it into an action class, look up its tier, and check it against any one-shot grant. This is pure logic with no brand wiring (that's the next card), so it's fully unit-testable. Spec: [[spec-familiar]] §5.7, §6, D13, D14, §14.1 item 4, §14.2.
 
