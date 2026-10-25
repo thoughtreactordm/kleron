@@ -17,7 +17,13 @@ import { delegatorGuidance } from './delegate/delegatorGuidance'
 import { describePreviewTarget, getPreviewTargetRoot } from '../preview/previewTarget'
 import { routingProfileSummaries, type RoutingProfileSummary } from '../../shared/delegate/route'
 import type { AgentImageBlock } from '@shared/agentImages'
-import type { PermissionDecision } from '@shared/permissions'
+import {
+  modeSkipsHost,
+  type ClaudePermissionMode,
+  type PermissionDecision,
+  type PermissionHandler
+} from '@shared/permissions'
+import type { PermissionRequest } from '@shared/streamEvents'
 
 // ---------------------------------------------------------------------------
 // IPC batching — coalesce rapid stdout chunks into one message per event loop
@@ -60,6 +66,12 @@ export interface StreamSessionStartOpts {
   model?: string
   effort?: string
   resumeSessionId?: string
+  /**
+   * Answers every permission request main-side (WS31-8). The session then
+   * never broadcasts a card, refuses renderer replies and refuses any mode
+   * that skips the host. Only Claude and Kiro sessions accept one.
+   */
+  permissionHandler?: PermissionHandler
 }
 
 interface SessionEntry {
@@ -88,6 +100,8 @@ interface SessionEntry {
    * error result never shows up in the chat.
    */
   heldStdout: string[] | null
+  /** See `StreamSessionStartOpts.permissionHandler`; aborted when the process ends. */
+  permissionGate: { handler: PermissionHandler; abort: AbortController } | undefined
 }
 
 /**
@@ -176,12 +190,9 @@ function makeTerminalId(conversationId: string): string {
 // ClaudeStreamSessionService
 // ---------------------------------------------------------------------------
 
-/** Permission modes the Claude CLI accepts via a `set_permission_mode` control request. */
-export type ClaudePermissionMode = 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
-
 // Moved to src/shared/permissions.ts; re-exported so existing importers stay put.
 // Claude's control protocol has no option list, so `optionId` is ignored here.
-export type { PermissionDecision } from '@shared/permissions'
+export type { ClaudePermissionMode, PermissionDecision } from '@shared/permissions'
 
 export class ClaudeStreamSessionService {
   private sessions = new Map<string, SessionEntry>()
@@ -285,7 +296,17 @@ export class ClaudeStreamSessionService {
     }
     slog('spawn', conversationId, { terminalId, model, effort, resumeSessionId })
 
-    streamParserService.attach(terminalId, 'claude', 'claude', 'stream-session', model)
+    const permissionGate = opts.permissionHandler
+      ? { handler: opts.permissionHandler, abort: new AbortController() }
+      : undefined
+    streamParserService.attach(
+      terminalId,
+      'claude',
+      'claude',
+      'stream-session',
+      model,
+      permissionGate && ((request) => this.gatePermission(entry, request))
+    )
 
     const proc = spawn('claude', args, {
       cwd,
@@ -306,7 +327,8 @@ export class ClaudeStreamSessionService {
       lastSendAt: undefined,
       mcpToken,
       interruptFallback: null,
-      heldStdout: null
+      heldStdout: null,
+      permissionGate
     }
 
     this.sessions.set(conversationId, entry)
@@ -385,6 +407,7 @@ export class ClaudeStreamSessionService {
       entry.dead = true
       this.clearIdleTimer(entry)
       this.clearInterruptFallback(entry)
+      entry.permissionGate?.abort.abort()
       if (entry.mcpToken) kleronMcpService.revoke(entry.mcpToken)
       // Only clean up if this entry is still the active session
       if (this.sessions.get(conversationId) === entry) {
@@ -410,6 +433,7 @@ export class ClaudeStreamSessionService {
       entry.dead = true
       this.clearIdleTimer(entry)
       this.clearInterruptFallback(entry)
+      entry.permissionGate?.abort.abort()
     })
 
     // Guard: only clean up parser/sessions if this entry is still the active
@@ -535,6 +559,10 @@ export class ClaudeStreamSessionService {
       slog('setPermissionMode', conversationId, { status: 'rejected', mode })
       return false
     }
+    if (entry.permissionGate && modeSkipsHost(mode)) {
+      slog('setPermissionMode', conversationId, { status: 'rejected', mode, reason: 'gated' })
+      return false
+    }
 
     const requestId = `req_pm_${++this.controlReqSeq}`
     const ndjson = JSON.stringify({
@@ -555,14 +583,47 @@ export class ClaudeStreamSessionService {
    */
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean {
     const entry = this.sessions.get(conversationId)
-    if (!entry || entry.dead) {
+    if (!entry || entry.dead || entry.permissionGate) {
       slog('respondToPermission', conversationId, {
         status: 'rejected',
-        requestId: decision.requestId
+        requestId: decision.requestId,
+        ...(entry?.permissionGate && { reason: 'gated' })
       })
       return false
     }
+    this.writePermissionResponse(entry, decision)
+    return true
+  }
 
+  /**
+   * Answer a gated session's `can_use_tool` with its handler's decision. A
+   * handler that throws denies, with the failure as the reason, so the turn
+   * goes on without the tool instead of hanging on an unanswered request.
+   */
+  private gatePermission(entry: SessionEntry, request: PermissionRequest): void {
+    const gate = entry.permissionGate
+    if (!gate) return
+    const { conversationId } = entry
+    const { requestId } = request
+    slog('permission-gate', conversationId, { requestId, tool: request.toolName })
+    new Promise<PermissionDecision>((resolve) =>
+      resolve(gate.handler({ conversationId, request, signal: gate.abort.signal }))
+    )
+      .catch(
+        (err: unknown): PermissionDecision => ({
+          requestId,
+          behavior: 'deny',
+          message: `Kleron's permission check failed: ${err instanceof Error ? err.message : String(err)}`
+        })
+      )
+      .then((decision) => {
+        if (entry.dead) return
+        this.writePermissionResponse(entry, { ...decision, requestId })
+      })
+  }
+
+  private writePermissionResponse(entry: SessionEntry, decision: PermissionDecision): void {
+    const { conversationId } = entry
     const response =
       decision.behavior === 'allow'
         ? { behavior: 'allow', updatedInput: decision.updatedInput ?? {} }
@@ -586,7 +647,6 @@ export class ClaudeStreamSessionService {
     })
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
     this.resetIdleTimer(conversationId)
-    return true
   }
 
   /**

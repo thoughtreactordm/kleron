@@ -19,7 +19,11 @@ import { ADAPTERS } from '../../../shared/adapters'
 import type { AgentBrand } from '../../../shared/adapters/types'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AgentSessionStartOpts } from '../AgentSessionService'
-import type { ClaudePermissionMode, PermissionDecision } from '../ClaudeStreamSession'
+import {
+  modeSkipsHost,
+  type ClaudePermissionMode,
+  type PermissionDecision
+} from '../../../shared/permissions'
 
 /** Minimal session surface LocalAgentExecutor needs (AgentSessionService-compatible). */
 export interface LocalAgentSession {
@@ -40,7 +44,10 @@ export interface LocalAgentExecutorDeps {
   /** Subscribe to StreamEvent batches. Defaults to tapping `parser:event` broadcasts. */
   onStreamEvents?: (listener: StreamEventListener) => () => void
   mintId?: () => string
-  /** Permission mode applied after start so executor turns do not hang on prompts. */
+  /**
+   * Permission mode applied after start so executor turns do not hang on
+   * prompts. A request's own `permissionHandler` / `permissionMode` wins.
+   */
   permissionMode?: ClaudePermissionMode
 }
 
@@ -205,6 +212,14 @@ export class LocalAgentExecutor implements Executor {
   }
 
   async dispatch(execution: ExecutionRequest): Promise<ExecHandle> {
+    const { permissionHandler } = execution
+    const permissionMode =
+      execution.permissionMode ?? (permissionHandler ? 'default' : this.permissionMode)
+    // Never raise a gated run's mode silently (spec-familiar D18).
+    if (permissionHandler && modeSkipsHost(permissionMode)) {
+      throw new Error(`A run with a permission handler can't use ${permissionMode} mode`)
+    }
+
     const handleId = `${this.id}:${execution.runId}:${this.mintId()}`
     const conversationId = `${EXECUTOR_SESSION_PREFIX}${handleId}`
     const handle: ExecHandle = { id: handleId, executorId: this.id }
@@ -261,8 +276,13 @@ export class LocalAgentExecutor implements Executor {
         } else if (event.type === 'agent:file-edit') {
           const path = extractFilePath(event.toolInput)
           if (path) filesChanged.add(path)
-        } else if (event.type === 'agent:permission-request' && event.permission) {
+        } else if (
+          event.type === 'agent:permission-request' &&
+          event.permission &&
+          !permissionHandler
+        ) {
           // Executor turns must not hang on interactive prompts — auto-allow.
+          // A gated run's session answers them through its handler instead.
           this.sessions.respondToPermission?.(conversationId, {
             requestId: event.permission.requestId,
             behavior: 'allow',
@@ -315,10 +335,11 @@ export class LocalAgentExecutor implements Executor {
         model: agent.model,
         effort: execution.effort,
         brand: agent.brand,
-        agentLabel: agent.label
+        agentLabel: agent.label,
+        ...(permissionHandler && { permissionHandler })
       })
 
-      this.sessions.setPermissionMode?.(conversationId, this.permissionMode)
+      this.sessions.setPermissionMode?.(conversationId, permissionMode)
 
       const sent = this.sessions.sendUser(conversationId, execution.prompt)
       if (!sent) {
