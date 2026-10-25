@@ -49,9 +49,12 @@ const ARGON = entry('gemini-4-argon-medium', 'Gemini 4 Argon (Medium)', 1_048_57
 const FLASH = entry('gemini-3.8-flash-high', 'Gemini 3.8 Flash (High)', 1_048_576)
 const CATALOG = new Map([ARGON, FLASH].map((m) => [m.key, m]))
 
-/** A server whose catalog RPC yields `catalog`, or rejects when null. */
+const EP = { httpsPort: 1, csrf: 'x', owned: false }
+
+/** A running server whose catalog RPC yields `catalog`, or rejects when null. */
 function fakeServer(catalog: Map<string, AntigravityModelInfo> | null): AntigravityServerManager {
   const server = new AntigravityServerManager()
+  vi.spyOn(server, 'currentEndpoint').mockReturnValue(EP)
   vi.spyOn(server, 'getAvailableModels').mockImplementation(() =>
     catalog ? Promise.resolve(catalog) : Promise.reject(new Error('discovery failed'))
   )
@@ -119,6 +122,15 @@ describe('ladderRoster — antigravity', () => {
     vi.mocked(AntigravityServerManager.shared).mockReturnValue(fakeServer(null))
     const [row] = await ladderRoster(['antigravity:gemini-4-argon-medium'])
     expect(row).toEqual({ id: 'antigravity:gemini-4-argon-medium', runnable: true })
+  })
+
+  it('never spawns the server: with no endpoint yet the id passes and the strict runner decides', async () => {
+    const server = fakeServer(CATALOG)
+    vi.mocked(server.currentEndpoint).mockReturnValue(null)
+    vi.mocked(AntigravityServerManager.shared).mockReturnValue(server)
+    const [row] = await ladderRoster(['antigravity:argon-4'])
+    expect(row).toEqual({ id: 'antigravity:argon-4', runnable: true })
+    expect(server.getAvailableModels).not.toHaveBeenCalled()
   })
 
   it('does not load the catalog when no id is an Antigravity one', async () => {

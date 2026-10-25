@@ -75,10 +75,13 @@ async function httpCatalog(brand: HttpCatalogBrand): Promise<CatalogModelInfo[] 
 
 /**
  * Antigravity's live catalog, keyed by stable model key: `'not-installed'`
- * without the IDE, null when discovery failed (models then count as runnable,
- * the same convention as a keyed HTTP catalog that would not load). Discovery
- * may spawn the language server, exactly as the picker's `antigravity:listModels`
- * does — never call this from a hot path.
+ * without the IDE, null when the server is not running or discovery failed
+ * (models then count as runnable, the same convention as a keyed HTTP catalog
+ * that would not load). Never spawns the language server: the roster runs
+ * inside a synchronous tool call (the pre-flight) and inside the settings
+ * ladder editor, and a cold start plus the 30 s catalog RPC could outlive
+ * the MCP client's ~60 s patience. A delegate on a cold server is still
+ * caught: the strict runner fails a miss at start, naming the keys.
  */
 async function antigravityCatalog(): Promise<
   Map<string, AntigravityModelInfo> | null | 'not-installed'
@@ -86,7 +89,9 @@ async function antigravityCatalog(): Promise<
   if (!AntigravityServerManager.isInstalled()) return 'not-installed'
   const server = AntigravityServerManager.shared()
   applyAntigravityServerConfig(server)
-  return server.getAvailableModels().catch(() => null)
+  const endpoint = server.currentEndpoint()
+  if (!endpoint) return null
+  return server.getAvailableModels(endpoint).catch(() => null)
 }
 
 /** The catalog entry an Antigravity delegate id names: by key, else by display name. */
