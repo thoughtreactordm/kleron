@@ -1,0 +1,410 @@
+import { describe, expect, it } from 'vitest'
+import { classify, evaluate, parseShell, PolicyGate, tierFor } from '..'
+import type { ActionClass, PolicyCall, PolicyGrant } from '..'
+
+const MAIN = '/repo'
+const WT = '/repo-worktrees/familiar'
+
+function call(tool: string, input: unknown, extra: Partial<PolicyCall> = {}): PolicyCall {
+  return {
+    brand: 'claude',
+    tool,
+    input,
+    cwd: WT,
+    worktreeRoot: WT,
+    mainRoot: MAIN,
+    worktreeBranch: 'familiar/x',
+    ...extra
+  }
+}
+
+const bash = (command: string, extra: Partial<PolicyCall> = {}): PolicyCall =>
+  call('Bash', { command, description: 'run it' }, extra)
+
+/** The strictest class the gate would report, with no grants. */
+function strictest(c: PolicyCall): ActionClass {
+  return evaluate(c, []).actionClass
+}
+
+function classes(c: PolicyCall): ActionClass[] {
+  return classify(c).parts.map((p) => p.class)
+}
+
+describe('parseShell', () => {
+  it.each([
+    ['a && b || c; d | e & f', [['a'], ['b'], ['c'], ['d'], ['e'], ['f']]],
+    ['echo "a && b"', [['echo', 'a && b']]],
+    ["echo 'x; git push'", [['echo', 'x; git push']]],
+    [
+      'echo $(git push origin x)',
+      [
+        ['git', 'push', 'origin', 'x'],
+        ['echo', '$(…)']
+      ]
+    ],
+    [
+      'echo `rm -rf /`',
+      [
+        ['rm', '-rf', '/'],
+        ['echo', '$(…)']
+      ]
+    ],
+    ['cat <<EOF > f\ngit push\nEOF\nls', [['cat'], ['ls']]],
+    ['ls # && git push', [['ls']]],
+    ['npm run lint 2>&1', [['npm', 'run', 'lint']]]
+  ])('%s', (command, words) => {
+    expect(parseShell(command).segments.map((s) => s.words)).toEqual(words)
+  })
+
+  it('records output redirections, not /dev/null or fd dups', () => {
+    const [seg] = parseShell('echo hi > out.txt 2>/dev/null >&2').segments
+    expect(seg.redirects).toEqual(['out.txt'])
+  })
+
+  it.each(['echo "unterminated', "echo 'nope", 'echo $(ls', 'echo >'])(
+    'marks %s opaque',
+    (command) => {
+      expect(parseShell(command).opaque).toBeTruthy()
+    }
+  )
+})
+
+describe('classify — shell', () => {
+  it.each<[string, ActionClass, Partial<PolicyCall>?]>([
+    ['ls -la', 'read'],
+    ['git log --oneline -5', 'read'],
+    ['git diff HEAD~1', 'read'],
+    ['git status && git branch --show-current', 'read'],
+    ['gh pr view 42', 'read'],
+    ['gh run list --limit 5', 'read'],
+    ['gh api repos/o/r/pulls', 'read'],
+    ['gh api repos/o/r/issues -f title=x', 'shell-other'],
+    ['npm run lint', 'run-checks'],
+    ['npx vitest run src/main', 'run-checks'],
+    ['npm run lint', 'shell-other', { cwd: MAIN }],
+    ['npm install left-pad', 'shell-other'],
+    ['curl https://example.com', 'shell-other'],
+    ['git add -A && git commit -m "wip"', 'worktree-write'],
+    ['git commit -m wip', 'merge', { cwd: MAIN }],
+    ['git -C /repo commit -m wip', 'merge'],
+    ['git --work-tree=/elsewhere add .', 'merge'],
+    ['git branch -D main', 'shell-other'],
+    ['git config user.email a@b', 'shell-other'],
+    ['git config user.email', 'read'],
+    ['git remote set-url origin evil', 'shell-other'],
+    ['echo hi > notes.txt', 'worktree-write'],
+    ['echo hi > /repo/notes.txt', 'merge'],
+    ['echo hi > /tmp/notes.txt', 'merge'],
+    ['echo hi > ~/notes.txt', 'merge'],
+    ['rm -rf build', 'worktree-write'],
+    ['rm -rf /repo/src', 'merge'],
+    ['cp a.txt /repo/a.txt', 'merge'],
+    ['sed -i s/a/b/ f.ts', 'shell-other'],
+    ['find . -name "*.ts" -delete', 'shell-other'],
+    ['find . -name "*.ts"', 'read'],
+    ['git push origin familiar/x', 'push'],
+    ['gh pr create --title t --body b', 'open-pr'],
+    ['gh pr merge 42 --squash', 'merge'],
+    ['gh pr comment 42 --body hi', 'comment'],
+    ['gh pr review 42 --approve', 'comment'],
+    ['echo "unterminated', 'shell-other']
+  ])('%s → %s', (command, expected, extra) => {
+    expect(strictest(bash(command, extra))).toBe(expected)
+  })
+
+  it('classifies every segment of a chained command; the strictest wins', () => {
+    const c = bash('npm run lint && git push origin familiar/x; ls | wc -l')
+    expect(classes(c)).toEqual(['run-checks', 'push', 'read', 'read'])
+    expect(strictest(c)).toBe('push')
+  })
+
+  it("follows Kiro's `cd <root> &&` prefix", () => {
+    const kiro = { brand: 'kiro' as const, cwd: WT }
+    expect(strictest(call('shell', { command: `cd ${WT} && git commit -m x` }, kiro))).toBe(
+      'worktree-write'
+    )
+    expect(strictest(call('shell', { command: `cd ${MAIN} && git commit -m x` }, kiro))).toBe(
+      'merge'
+    )
+    // A `cd` inside a subshell does not outlive it.
+    expect(strictest(bash(`(cd ${MAIN}) && git commit -m x`))).toBe('worktree-write')
+    expect(strictest(bash(`cd ~ && git commit -m x`))).toBe('merge')
+  })
+
+  it('sees commands hidden in substitutions, sh -c, eval and xargs', () => {
+    expect(strictest(bash('echo $(git push origin familiar/x)'))).toBe('push')
+    expect(strictest(bash('bash -lc "git push origin familiar/x"'))).toBe('push')
+    expect(strictest(bash('eval git push origin familiar/x'))).toBe('push')
+    expect(strictest(bash('echo familiar/x | xargs -I {} git push origin {}'))).toBe('push')
+    expect(strictest(bash('FOO=1 timeout 5 git push origin familiar/x'))).toBe('push')
+  })
+
+  it("reads Codex's argv shell form", () => {
+    const c = call('exec_command', { command: ['bash', '-lc', 'git push origin familiar/x'] })
+    expect(strictest({ ...c, brand: 'openai' })).toBe('push')
+    expect(strictest(call('shell', { command: ['git', 'status'] }))).toBe('read')
+  })
+})
+
+describe('classify — tools', () => {
+  it.each<[string, PolicyCall, ActionClass]>([
+    ['Read', call('Read', { file_path: '/repo/src/a.ts' }), 'read'],
+    ['Grep', call('Grep', { pattern: 'x' }), 'read'],
+    [
+      'ToolSearch',
+      call('ToolSearch', { query: 'select:mcp__claude_ai_Gmail__send_message' }),
+      'read'
+    ],
+    [
+      'Write in worktree',
+      call('Write', { file_path: `${WT}/src/a.ts`, content: '' }),
+      'worktree-write'
+    ],
+    ['Edit relative', call('Edit', { file_path: 'src/a.ts' }), 'worktree-write'],
+    ['Write to main checkout', call('Write', { file_path: '/repo/src/a.ts' }), 'merge'],
+    ['Write escaping via ..', call('Write', { file_path: '../../repo/a.ts' }), 'merge'],
+    ['NotebookEdit', call('NotebookEdit', { notebook_path: '/repo/n.ipynb' }), 'merge'],
+    [
+      'HTTP write_file',
+      call('write_file', { path: 'a.ts' }, { brand: 'ollama' }),
+      'worktree-write'
+    ],
+    ['Kiro fs_write', call('fs_write', { path: '/repo/a.ts' }, { brand: 'kiro' }), 'merge'],
+    ['WebFetch', call('WebFetch', { url: 'https://x' }), 'unknown'],
+    ['unknown tool', call('Frobnicate', {}), 'unknown'],
+    ['unknown MCP tool', call('mcp__nuxt-ui-remote__get-component', {}), 'unknown'],
+    [
+      'unknown MCP via identity',
+      call('anything', {}, { mcp: { server: 'linear', tool: 'create_issue' } }),
+      'unknown'
+    ]
+  ])('%s', (_label, c, expected) => {
+    expect(strictest(c)).toBe(expected)
+  })
+
+  it('parses Codex apply_patch bodies', () => {
+    const patch = [
+      '*** Begin Patch',
+      '*** Add File: src/new.ts',
+      '+x',
+      `*** Update File: ${WT}/src/old.ts`,
+      '*** Delete File: src/gone.ts',
+      '*** End Patch'
+    ].join('\n')
+    const c = call('apply_patch', { command: ['apply_patch', patch] }, { brand: 'openai' })
+    expect(classes(c)).toEqual(['worktree-write', 'worktree-write', 'worktree-write'])
+
+    const outside = patch + '\n*** Update File: /repo/src/main.ts\n*** Move to: /repo/x.ts'
+    expect(strictest(call('apply_patch', { command: outside }, { brand: 'openai' }))).toBe('merge')
+  })
+
+  it.each<[string, unknown, ActionClass]>([
+    ['kleron_kanban_get_board', {}, 'read'],
+    ['kleron_wiki_update', { name: 'x' }, 'pm-write'],
+    ['kleron_kanban_move_card', { taskId: 'A', status: 'in-review' }, 'pm-write'],
+    ['kleron_kanban_move_card', { taskId: 'A', status: 'done' }, 'card-done'],
+    ['kleron_kanban_update_card', { taskId: 'A', status: 'done' }, 'card-done'],
+    ['kleron_change_settings', { key: 'x' }, 'config'],
+    ['kleron_delegate', { prompt: 'x' }, 'worktree-write'],
+    ['kleron_kanban_delete_card', { taskId: 'A' }, 'unknown']
+  ])('Kleron %s %j → %s', (tool, input, expected) => {
+    expect(strictest(call(`mcp__kleron__${tool}`, input))).toBe(expected)
+    // HTTP brands call Kleron tools by bare name.
+    expect(strictest(call(tool, input, { brand: 'openrouter' }))).toBe(expected)
+  })
+
+  it.each<[string, ActionClass]>([
+    ['mcp__claude_ai_Gmail__search_threads', 'read'],
+    ['mcp__claude_ai_Gmail__create_draft', 'draft'],
+    ['mcp__claude_ai_Gmail__send_message', 'send'],
+    ['mcp__claude_ai_Gmail__label_thread', 'unknown'],
+    ['mcp__claude_ai_Google_Calendar__list_events', 'read'],
+    ['mcp__claude_ai_Google_Calendar__create_event', 'send'],
+    ['mcp__claude_ai_Google_Drive__read_file_content', 'read'],
+    ['mcp__claude_ai_Google_Drive__share_file', 'send'],
+    ['mcp__claude_ai_Notion__notion-get-users', 'read'],
+    ['mcp__claude_ai_Notion__notion-calendar-list-events', 'read'],
+    ['mcp__claude_ai_Notion__notion-calendar-create-events', 'send'],
+    ['mcp__claude_ai_Notion__notion-update-page', 'send'],
+    ['mcp__claude_ai_Notion__notion-brand-new-tool', 'unknown'],
+    ['mcp__claude_ai_Claude_Docs__read', 'read'],
+    ['mcp__claude_ai_Claude_Docs__batch', 'send'],
+    ['mcp__claude_ai_Slack__post_message', 'unknown']
+  ])('connector %s → %s', (tool, expected) => {
+    expect(strictest(call(tool, {}))).toBe(expected)
+  })
+
+  it("matches a connector by the hook's mcp_server identity", () => {
+    const c = call('send_message', {}, { mcp: { server: 'claude.ai Gmail', tool: 'send_message' } })
+    expect(strictest(c)).toBe('send')
+  })
+})
+
+describe('tiers', () => {
+  it('maps classes to decisions', () => {
+    expect(evaluate(bash('ls'), []).kind).toBe('allow')
+    expect(evaluate(bash('git commit -m x'), []).kind).toBe('allow-report')
+    expect(evaluate(bash('curl x'), []).kind).toBe('deny-queue')
+    expect(evaluate(call('kleron_change_settings', {}), []).kind).toBe('deny')
+  })
+
+  it('applies mandate overrides, but never to the hard-coded never set', () => {
+    expect(tierFor('push', { push: 'auto' })).toBe('auto')
+    expect(tierFor('card-done', { 'card-done': 'auto' })).toBe('auto')
+    expect(tierFor('money', { money: 'auto' })).toBe('never')
+    expect(tierFor('config', { config: 'auto' })).toBe('never')
+    expect(tierFor('unknown', { unknown: 'auto' })).toBe('ask')
+
+    const settings = call('kleron_change_settings', {})
+    expect(evaluate(settings, [], { overrides: { config: 'auto' } }).kind).toBe('deny')
+    expect(evaluate(bash('curl x'), [], { overrides: { 'shell-other': 'auto' } }).kind).toBe(
+      'allow'
+    )
+  })
+
+  it('denies forbidden git flags even when a mandate makes push auto', () => {
+    const d = evaluate(bash('git push --force origin familiar/x'), [], {
+      overrides: { push: 'auto' }
+    })
+    expect(d.kind).toBe('deny')
+  })
+
+  it('queues an approval carrying the grant it would mint', () => {
+    const d = evaluate(bash('git push -u origin familiar/x'), [])
+    expect(d.kind).toBe('deny-queue')
+    if (d.kind !== 'deny-queue') return
+    expect(d.approval.grant).toEqual({
+      kind: 'git',
+      action: 'push',
+      target: 'familiar/x',
+      remote: 'origin'
+    })
+    expect(d.reason).toMatch(/queued/)
+  })
+
+  it('denies a git action that leaves its target implicit', () => {
+    expect(evaluate(bash('git push'), []).kind).toBe('deny')
+    expect(evaluate(bash('gh pr merge --squash'), []).kind).toBe('deny')
+  })
+})
+
+describe('one-shot grants', () => {
+  const pushGrant: PolicyGrant = {
+    id: 'g1',
+    kind: 'git',
+    action: 'push',
+    target: 'familiar/x',
+    remote: 'origin'
+  }
+
+  it('passes an approved push once', () => {
+    const gate = new PolicyGate()
+    gate.addGrant(pushGrant)
+    expect(gate.decide(bash('git push origin familiar/x')).kind).toBe('allow')
+    expect(gate.decide(bash('git push origin familiar/x')).kind).toBe('deny-queue')
+  })
+
+  it('tolerates harmless extra flags and equivalent refspecs', () => {
+    for (const command of [
+      'git push -u origin familiar/x',
+      'git push --set-upstream origin HEAD',
+      'git push origin refs/heads/familiar/x',
+      'git push origin familiar/x:familiar/x',
+      `cd ${WT} && git push origin familiar/x`
+    ]) {
+      expect(evaluate(bash(command), [pushGrant]).kind, command).toBe('allow')
+    }
+  })
+
+  it.each([
+    ['git push --force origin familiar/x', 'deny'],
+    ['git push -f origin familiar/x', 'deny'],
+    ['git push -uf origin familiar/x', 'deny'],
+    ['git push --force-with-lease=familiar/x origin familiar/x', 'deny'],
+    ['git push origin +familiar/x', 'deny'],
+    ['git push --delete origin familiar/x', 'deny'],
+    ['git push origin :familiar/x', 'deny'],
+    ['git push --mirror origin', 'deny'],
+    ['git push --all origin', 'deny'],
+    ['git push origin familiar/x familiar/y', 'deny'],
+    ['git -c remote.origin.url=evil push origin familiar/x', 'deny'],
+    ['git push origin familiar/x:main', 'deny-queue'],
+    ['git push origin familiar/y', 'deny-queue'],
+    ['git push upstream familiar/x', 'deny-queue']
+  ])('%s → %s even with a grant', (command, kind) => {
+    expect(evaluate(bash(command), [pushGrant]).kind).toBe(kind)
+  })
+
+  it('passes gh pr merge 42 but never --admin', () => {
+    const grant: PolicyGrant = {
+      id: 'm',
+      kind: 'git',
+      action: 'merge',
+      target: '42',
+      remote: 'origin'
+    }
+    expect(evaluate(bash('gh pr merge 42 --squash'), [grant]).kind).toBe('allow')
+    expect(evaluate(bash('gh pr merge 42 --admin'), [grant]).kind).toBe('deny')
+    expect(evaluate(bash('gh pr merge 43'), [grant]).kind).toBe('deny-queue')
+    expect(evaluate(bash('gh pr merge 42 -R someone/else'), [grant]).kind).toBe('deny-queue')
+  })
+
+  it('matches gh pr create on the worktree branch when --head is absent', () => {
+    const grant: PolicyGrant = {
+      id: 'p',
+      kind: 'git',
+      action: 'open-pr',
+      target: 'familiar/x',
+      remote: 'origin'
+    }
+    expect(evaluate(bash('gh pr create --title t --body b'), [grant]).kind).toBe('allow')
+    expect(evaluate(bash('gh pr create --head other --title t'), [grant]).kind).toBe('deny-queue')
+  })
+
+  it('needs one grant per outward segment', () => {
+    const gate = new PolicyGate()
+    gate.addGrant(pushGrant)
+    const both = bash('git push origin familiar/x && git push origin familiar/x')
+    expect(gate.decide(both).kind).toBe('deny-queue')
+    // The grant was not spent on the denied call.
+    expect(gate.pendingGrants).toHaveLength(1)
+  })
+
+  it('matches connector grants on the tool and payload hash', () => {
+    const send = call('mcp__claude_ai_Gmail__send_message', { to: 'a@b.c', body: 'hi' })
+    const queued = evaluate(send, [])
+    expect(queued.kind).toBe('deny-queue')
+    if (queued.kind !== 'deny-queue') return
+    expect(queued.approval.grant.kind).toBe('payload')
+
+    const gate = new PolicyGate()
+    gate.addGrant({ ...queued.approval.grant, id: 'c1' })
+    // A different payload does not match.
+    const other = call('mcp__claude_ai_Gmail__send_message', { to: 'x@y.z', body: 'hi' })
+    expect(gate.decide(other).kind).toBe('deny-queue')
+    // Key order does not change the hash.
+    const reordered = call('mcp__claude_ai_Gmail__send_message', { body: 'hi', to: 'a@b.c' })
+    expect(gate.decide(reordered).kind).toBe('allow')
+    expect(gate.decide(send).kind).toBe('deny-queue')
+  })
+
+  it('matches a shell-other grant on the command, ignoring other input fields', () => {
+    const queued = evaluate(bash('curl https://example.com'), [])
+    if (queued.kind !== 'deny-queue') throw new Error('expected deny-queue')
+    const grant = { ...queued.approval.grant, id: 's1' }
+    const retry = call('Bash', { command: 'curl https://example.com', description: 'again' })
+    expect(evaluate(retry, [grant]).kind).toBe('allow')
+  })
+
+  it('cannot grant a never class', () => {
+    const settings = call('kleron_change_settings', { key: 'x' })
+    const grant: PolicyGrant = {
+      id: 'n',
+      kind: 'payload',
+      action: 'config',
+      tool: 'kleron_change_settings',
+      payloadHash: 'whatever'
+    }
+    expect(evaluate(settings, [grant]).kind).toBe('deny')
+  })
+})
