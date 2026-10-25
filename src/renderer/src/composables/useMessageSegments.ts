@@ -3,7 +3,11 @@ import { renderMarkdown } from '@renderer/utils/markdown'
 import { currentTheme } from '@renderer/utils/shiki'
 import { buildEditSliceDiff, type EditSliceFile } from '@shared/editSliceDiff'
 import { kleronOp } from '@renderer/utils/toolPartUi'
-import { subagentSpecsFromToolUse } from './useSubagentSpecs'
+import {
+  delegateJobIdFromToolResult,
+  isDelegateToolName,
+  subagentSpecsFromToolUse
+} from './useSubagentSpecs'
 import type { ChatMessage, ChatMessagePart } from '../types'
 import type { ProgressState } from '@renderer/components/chat/GeneratingIndicator.vue'
 
@@ -41,7 +45,11 @@ export type Segment =
   | { kind: 'artifact'; part: ArtifactPart }
   | { kind: 'image'; part: ImagePart }
   | DiffSliceSegment
-  | { kind: 'round'; parts: RoundInnerPart[] }
+  | {
+      kind: 'round'
+      parts: RoundInnerPart[]
+      awaitResults?: ReadonlyMap<string, DelegateAwaitResult>
+    }
 
 export interface UseMessageSegmentsReturn {
   segments: ComputedRef<Segment[]>
@@ -111,12 +119,31 @@ function shareRoundPart(prev: RoundInnerPart, next: RoundInnerPart): RoundInnerP
     : next
 }
 
+function sameAwaitResultsMap(
+  a: ReadonlyMap<string, DelegateAwaitResult> | undefined,
+  b: ReadonlyMap<string, DelegateAwaitResult> | undefined
+): boolean {
+  const aSize = a?.size ?? 0
+  const bSize = b?.size ?? 0
+  if (aSize !== bSize) return false
+  if (aSize === 0 || !a || !b) return true
+  for (const [k, v] of a) {
+    if (!b.has(k) || !sameAwaitResult(v, b.get(k))) return false
+  }
+  return true
+}
+
 function shareSegment(prev: Segment, next: Segment): Segment {
   if (prev.kind !== next.kind) return next
   if (next.kind === 'round') {
     const prevRound = prev as Extract<Segment, { kind: 'round' }>
     const parts = shareArray(prevRound.parts, next.parts, shareRoundPart)
-    return parts === prevRound.parts ? prev : { kind: 'round', parts }
+    const sameMap = sameAwaitResultsMap(prevRound.awaitResults, next.awaitResults)
+    if (parts === prevRound.parts && sameMap) return prev
+    const awaitResults = sameMap ? prevRound.awaitResults : next.awaitResults
+    return awaitResults && awaitResults.size > 0
+      ? { kind: 'round', parts, awaitResults }
+      : { kind: 'round', parts }
   }
   if (next.kind === 'diff-slice') {
     const prevSlice = prev as DiffSliceSegment
@@ -135,6 +162,22 @@ export function shareSegments(prev: Segment[], next: Segment[]): Segment[] {
   return shareArray(prev, next, shareSegment)
 }
 
+function sameAwaitResult(
+  a: DelegateAwaitResult | undefined,
+  b: DelegateAwaitResult | undefined
+): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return (
+    a.success === b.success &&
+    a.result === b.result &&
+    a.error === b.error &&
+    a.model === b.model &&
+    a.durationMs === b.durationMs &&
+    a.costUsd === b.costUsd
+  )
+}
+
 function shareRoundGroup(prev: RoundGroup, next: RoundGroup): RoundGroup {
   if (prev.kind !== next.kind) return next
   if (next.kind === 'tool-card') {
@@ -142,6 +185,7 @@ function shareRoundGroup(prev: RoundGroup, next: RoundGroup): RoundGroup {
     const same =
       p.toolUse === next.toolUse &&
       p.result === next.result &&
+      sameAwaitResult(p.awaitResult, next.awaitResult) &&
       shareArray(p.thinking, next.thinking, (a, b) => (a === b ? a : b)) === p.thinking
     return same ? prev : next
   }
@@ -151,6 +195,73 @@ function shareRoundGroup(prev: RoundGroup, next: RoundGroup): RoundGroup {
 /** Round-group counterpart of `shareSegments`, for RoundCardList's grouping. */
 export function shareRoundGroups(prev: RoundGroup[], next: RoundGroup[]): RoundGroup[] {
   return shareArray(prev, next, shareRoundGroup)
+}
+
+function findPairedMessageResult(
+  parts: ChatMessagePart[],
+  useIdx: number,
+  callId: string | undefined,
+  usedResults: Set<number>
+): { result: ToolResultPart; resultIdx: number } | undefined {
+  if (callId) {
+    for (let j = useIdx + 1; j < parts.length; j++) {
+      const cand = parts[j]
+      if (cand.type === 'tool-result' && cand.callId === callId && !usedResults.has(j)) {
+        usedResults.add(j)
+        return { result: cand, resultIdx: j }
+      }
+    }
+    return undefined
+  }
+  for (let j = useIdx + 1; j < parts.length; j++) {
+    const cand = parts[j]
+    if (cand.type === 'tool-use') break
+    if (cand.type === 'tool-result' && !usedResults.has(j)) {
+      usedResults.add(j)
+      return { result: cand, resultIdx: j }
+    }
+  }
+  return undefined
+}
+
+function collectDelegateAwaits(parts: ChatMessagePart[]): {
+  awaitResults: Map<string, DelegateAwaitResult>
+  droppedIndices: Set<number>
+} {
+  const usedResults = new Set<number>()
+  const seenJobIds = new Set<string>()
+  const awaitResults = new Map<string, DelegateAwaitResult>()
+  const droppedIndices = new Set<number>()
+
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]
+    if (p.type !== 'tool-use') continue
+    if (
+      isDelegateToolName(p.toolName) &&
+      subagentSpecsFromToolUse(p.toolName, p.toolInput).length > 0
+    ) {
+      const paired = findPairedMessageResult(parts, i, p.callId, usedResults)
+      const jobId = delegateJobIdFromToolResult(paired?.result.content)
+      if (jobId) seenJobIds.add(jobId)
+      continue
+    }
+    if (kleronOp(p.toolName) === 'delegate_await') {
+      const jobIds = awaitJobIdsFromInput(p.toolInput)
+      const matched = jobIds.filter((id) => seenJobIds.has(id))
+      if (matched.length > 0) {
+        const paired = findPairedMessageResult(parts, i, p.callId, usedResults)
+        droppedIndices.add(i)
+        if (paired) {
+          droppedIndices.add(paired.resultIdx)
+          const parsed = parseDelegateAwaitResult(paired.result.content, paired.result.isError)
+          if (parsed) {
+            for (const id of matched) awaitResults.set(id, parsed)
+          }
+        }
+      }
+    }
+  }
+  return { awaitResults, droppedIndices }
 }
 
 /**
@@ -166,6 +277,9 @@ export function shareRoundGroups(prev: RoundGroup[], next: RoundGroup[]): RoundG
  */
 function buildSegments(parts: ChatMessagePart[] | undefined): Segment[] {
   if (!parts || parts.length === 0) return []
+  const { awaitResults, droppedIndices } = collectDelegateAwaits(parts)
+  const sharedAwaitResults: ReadonlyMap<string, DelegateAwaitResult> | undefined =
+    awaitResults.size > 0 ? awaitResults : undefined
   const out: Segment[] = []
   let currentRound: RoundInnerPart[] | null = null
   // Call ids of tool-uses promoted to diff slices below. Their successful
@@ -177,12 +291,18 @@ function buildSegments(parts: ChatMessagePart[] | undefined): Segment[] {
 
   const flushRound = (): void => {
     if (currentRound && currentRound.length > 0) {
-      out.push({ kind: 'round', parts: currentRound })
+      out.push(
+        sharedAwaitResults
+          ? { kind: 'round', parts: currentRound, awaitResults: sharedAwaitResults }
+          : { kind: 'round', parts: currentRound }
+      )
     }
     currentRound = null
   }
 
-  for (const part of parts) {
+  for (let i = 0; i < parts.length; i++) {
+    if (droppedIndices.has(i)) continue
+    const part = parts[i]
     if (part.type === 'text') {
       flushRound()
       out.push({ kind: 'text', part })
@@ -445,6 +565,16 @@ export type ThinkingPart = Extract<ChatMessagePart, { type: 'thinking' }>
 export type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }> & { count?: number }
 export type ToolResultPart = Extract<ChatMessagePart, { type: 'tool-result' }>
 
+/** Persisted result of a `kleron_delegate_await` call folded onto its spawn card. */
+export interface DelegateAwaitResult {
+  success: boolean
+  result?: string
+  error?: string
+  model?: string
+  durationMs?: number
+  costUsd?: number
+}
+
 /** A round part grouped for card-density rendering (default / spacious). */
 export type RoundGroup =
   | { kind: 'thinking'; part: ThinkingPart }
@@ -453,15 +583,108 @@ export type RoundGroup =
       toolUse: ToolUsePart
       result?: ToolResultPart
       thinking: ThinkingPart[]
+      awaitResult?: DelegateAwaitResult
     }
   | { kind: 'tool-result'; part: ToolResultPart }
+
+function awaitJobIdsFromInput(toolInput: Record<string, unknown> | undefined): string[] {
+  if (!toolInput) return []
+  const ids: string[] = []
+  if (typeof toolInput.jobId === 'string' && toolInput.jobId.length > 0) {
+    ids.push(toolInput.jobId)
+  }
+  if (Array.isArray(toolInput.jobIds)) {
+    for (const id of toolInput.jobIds) {
+      if (typeof id === 'string' && id.length > 0) ids.push(id)
+    }
+  }
+  return ids
+}
+
+function parseDelegateAwaitResult(
+  content: string | undefined,
+  isError?: boolean
+): DelegateAwaitResult | undefined {
+  if (!content) return undefined
+  try {
+    const parsed = JSON.parse(content) as Record<string, unknown>
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+    const out: DelegateAwaitResult = {
+      success:
+        typeof parsed.success === 'boolean'
+          ? parsed.success
+          : !isError && typeof parsed.error !== 'string'
+    }
+    const result =
+      typeof parsed.result === 'string'
+        ? parsed.result
+        : typeof parsed.output === 'string'
+          ? parsed.output
+          : undefined
+    if (result !== undefined) out.result = result
+    if (typeof parsed.error === 'string') out.error = parsed.error
+    if (typeof parsed.model === 'string') out.model = parsed.model
+    if (typeof parsed.durationMs === 'number') out.durationMs = parsed.durationMs
+    if (typeof parsed.costUsd === 'number') out.costUsd = parsed.costUsd
+    return out
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Attach each `kleron_delegate_await` tool-card's parsed result onto the
+ * earlier `kleron_delegate` spawn card with the matching `jobId`, and omit the
+ * standalone await card. Awaits without an earlier spawn in the same list stay.
+ */
+export function foldDelegateAwaits(groups: RoundGroup[]): RoundGroup[] {
+  const out: RoundGroup[] = []
+  const spawnIndexByJobId = new Map<string, number>()
+
+  for (const g of groups) {
+    if (g.kind === 'tool-card') {
+      if (
+        isDelegateToolName(g.toolUse.toolName) &&
+        subagentSpecsFromToolUse(g.toolUse.toolName, g.toolUse.toolInput).length > 0
+      ) {
+        const jobId = delegateJobIdFromToolResult(g.result?.content)
+        const idx = out.push(g) - 1
+        if (jobId) spawnIndexByJobId.set(jobId, idx)
+        continue
+      }
+      if (kleronOp(g.toolUse.toolName) === 'delegate_await') {
+        const jobIds = awaitJobIdsFromInput(g.toolUse.toolInput)
+        const matchedIndices = jobIds
+          .map((id) => spawnIndexByJobId.get(id))
+          .filter((idx): idx is number => idx !== undefined)
+        if (matchedIndices.length > 0) {
+          const awaitResult = parseDelegateAwaitResult(g.result?.content, g.result?.isError)
+          if (awaitResult) {
+            for (const idx of matchedIndices) {
+              const target = out[idx]
+              if (target.kind === 'tool-card') {
+                out[idx] = { ...target, awaitResult }
+              }
+            }
+          }
+          continue
+        }
+      }
+    }
+    out.push(g)
+  }
+  return out
+}
 
 /**
  * Pair each tool-use with its result (by callId, else next orphan result) and
  * attach any immediately preceding thinking blocks into the same card.
  * Orphan thinking / results pass through as standalone groups.
  */
-export function groupRoundParts(parts: RoundInnerPart[]): RoundGroup[] {
+export function groupRoundParts(
+  parts: RoundInnerPart[],
+  awaitResults?: ReadonlyMap<string, DelegateAwaitResult>
+): RoundGroup[] {
   const usedResults = new Set<number>()
   const groups: RoundGroup[] = []
   let pendingThinking: ThinkingPart[] = []
@@ -515,7 +738,20 @@ export function groupRoundParts(parts: RoundInnerPart[]): RoundGroup[] {
     }
   }
   flushThinking()
-  return groups
+  const folded = foldDelegateAwaits(groups)
+  if (!awaitResults || awaitResults.size === 0) return folded
+  return folded.map((g) => {
+    if (
+      g.kind === 'tool-card' &&
+      isDelegateToolName(g.toolUse.toolName) &&
+      subagentSpecsFromToolUse(g.toolUse.toolName, g.toolUse.toolInput).length > 0
+    ) {
+      const jobId = delegateJobIdFromToolResult(g.result?.content)
+      const awaitResult = jobId ? awaitResults.get(jobId) : undefined
+      if (awaitResult) return { ...g, awaitResult }
+    }
+    return g
+  })
 }
 
 /**

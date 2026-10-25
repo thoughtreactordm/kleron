@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { displayableModel, subagentTitle } from '../useSubagentStatus'
+import {
+  cleanSubagentTitle,
+  displayableModel,
+  shortModelLabel,
+  subagentTitle
+} from '../useSubagentStatus'
 
 // A subagent badge showed `MODEL_PLACEHOLDER_M318` verbatim whenever the main
 // process had not resolved the server enum to a label — on a run persisted
@@ -49,6 +54,69 @@ describe('displayableModel', () => {
   })
 })
 
+describe('shortModelLabel', () => {
+  it('returns plain model names unchanged', () => {
+    expect(shortModelLabel('gemini-4-argon-medium')).toBe('gemini-4-argon-medium')
+    expect(shortModelLabel('claude-sonnet-4')).toBe('claude-sonnet-4')
+  })
+
+  it('strips a leading brand prefix case-insensitively', () => {
+    expect(shortModelLabel('antigravity:gemini-4-argon-medium')).toBe('gemini-4-argon-medium')
+    expect(shortModelLabel('Claude:claude-opus-4')).toBe('claude-opus-4')
+    expect(shortModelLabel('ollama:qwen3:8b')).toBe('qwen3:8b')
+  })
+
+  it('preserves nested slash model identifiers after stripping brand prefix', () => {
+    expect(shortModelLabel('openrouter:anthropic/claude-haiku-5.5')).toBe(
+      'anthropic/claude-haiku-5.5'
+    )
+  })
+
+  it('returns undefined for empty or missing input', () => {
+    expect(shortModelLabel(undefined)).toBeUndefined()
+    expect(shortModelLabel(null)).toBeUndefined()
+    expect(shortModelLabel('')).toBeUndefined()
+    expect(shortModelLabel('antigravity:')).toBeUndefined()
+  })
+})
+
+describe('cleanSubagentTitle', () => {
+  it('strips Delegate and Delegate (model) prefixes', () => {
+    expect(
+      cleanSubagentTitle('Delegate (antigravity:gemini-4-argon-medium): Reply with probe-A')
+    ).toBe('Reply with probe-A')
+    expect(cleanSubagentTitle('Delegate: Summarize the changes')).toBe('Summarize the changes')
+  })
+
+  it('takes only the first non-empty line and collapses whitespace', () => {
+    expect(cleanSubagentTitle('\n  First   line   here \nSecond line ignored')).toBe(
+      'First line here'
+    )
+  })
+
+  it('strips leading markdown markers', () => {
+    expect(cleanSubagentTitle('### Heading prompt')).toBe('Heading prompt')
+    expect(cleanSubagentTitle('> Quoted prompt')).toBe('Quoted prompt')
+    expect(cleanSubagentTitle('- Bullet prompt')).toBe('Bullet prompt')
+    expect(cleanSubagentTitle('`code` prompt')).toBe('code` prompt')
+  })
+
+  it('cuts long text at the last word boundary before maxLength with an ellipsis', () => {
+    const long =
+      'Reply with a detailed analysis of all subagent card header badges and layout rules'
+    const cleaned = cleanSubagentTitle(long, 60)
+    expect(cleaned).toBe('Reply with a detailed analysis of all subagent card header…')
+    expect(cleaned!.length).toBeLessThanOrEqual(61)
+  })
+
+  it('returns undefined for empty or whitespace-only input', () => {
+    expect(cleanSubagentTitle(undefined)).toBeUndefined()
+    expect(cleanSubagentTitle(null)).toBeUndefined()
+    expect(cleanSubagentTitle('   \n  ')).toBeUndefined()
+    expect(cleanSubagentTitle('###   ')).toBeUndefined()
+  })
+})
+
 describe('subagentTitle', () => {
   it('prefers an explicit label, then the task role, then the spec role', () => {
     expect(subagentTitle(undefined, { label: 'Explore the repo', role: 'general-purpose' })).toBe(
@@ -59,5 +127,13 @@ describe('subagentTitle', () => {
     )
     expect(subagentTitle(undefined, { role: 'general-purpose' })).toBe('general-purpose')
     expect(subagentTitle(undefined, undefined)).toBe('Subagent')
+  })
+
+  it('cleans fallback task.label through cleanSubagentTitle', () => {
+    expect(
+      subagentTitle({
+        label: 'Delegate (antigravity:gemini-4-argon-medium): # Audit tool cards\nExtra details'
+      } as never)
+    ).toBe('Audit tool cards')
   })
 })

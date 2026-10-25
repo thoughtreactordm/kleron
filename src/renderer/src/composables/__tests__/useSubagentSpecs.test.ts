@@ -25,6 +25,7 @@ describe('subagentSpecsFromToolUse', () => {
     }
     expect(subagentSpecsFromToolUse('Agent', input)).toEqual([
       {
+        source: 'claude-native',
         prompt: 'Find all usages of X',
         role: 'general-purpose',
         model: undefined,
@@ -38,10 +39,35 @@ describe('subagentSpecsFromToolUse', () => {
   it('parses kleron_delegate input, namespaced or not', () => {
     const input = { prompt: 'Summarize file.ts', model: 'ollama:qwen3:8b', files: ['file.ts'] }
     expect(subagentSpecsFromToolUse('kleron_delegate', input)).toEqual([
-      { prompt: 'Summarize file.ts', model: 'ollama:qwen3:8b' }
+      {
+        source: 'kleron-delegate',
+        prompt: 'Summarize file.ts',
+        model: 'ollama:qwen3:8b',
+        label: 'Summarize file.ts'
+      }
     ])
     expect(subagentSpecsFromToolUse('mcp__kleron__kleron_delegate', input)).toEqual([
-      { prompt: 'Summarize file.ts', model: 'ollama:qwen3:8b' }
+      {
+        source: 'kleron-delegate',
+        prompt: 'Summarize file.ts',
+        model: 'ollama:qwen3:8b',
+        label: 'Summarize file.ts'
+      }
+    ])
+  })
+
+  it('derives a cleaned single-line label from a kleron_delegate prompt', () => {
+    const input = {
+      prompt: '## Inspect the subagent card header chrome and verify badge order\nSecond paragraph'
+    }
+    expect(subagentSpecsFromToolUse('kleron_delegate', input)).toEqual([
+      {
+        source: 'kleron-delegate',
+        prompt:
+          '## Inspect the subagent card header chrome and verify badge order\nSecond paragraph',
+        model: undefined,
+        label: 'Inspect the subagent card header chrome and verify badge…'
+      }
     ])
   })
 
@@ -53,7 +79,13 @@ describe('subagentSpecsFromToolUse', () => {
   it('parses Antigravity invoke_subagent with Subagents as a JSON string', () => {
     const input = { Subagents: '[{"Model":"inherit","Prompt":"Review the diff"}]' }
     expect(subagentSpecsFromToolUse('invoke_subagent', input)).toEqual([
-      { prompt: 'Review the diff', role: undefined, model: 'inherit', label: undefined }
+      {
+        source: 'antigravity-native',
+        prompt: 'Review the diff',
+        role: undefined,
+        model: 'inherit',
+        label: undefined
+      }
     ])
   })
 
@@ -65,15 +97,33 @@ describe('subagentSpecsFromToolUse', () => {
       ]
     }
     expect(subagentSpecsFromToolUse('invoke_subagent', input)).toEqual([
-      { prompt: 'Write tests', role: 'writer', model: 'inherit', label: undefined },
-      { prompt: 'Review tests', role: 'reviewer', model: undefined, label: undefined }
+      {
+        source: 'antigravity-native',
+        prompt: 'Write tests',
+        role: 'writer',
+        model: 'inherit',
+        label: undefined
+      },
+      {
+        source: 'antigravity-native',
+        prompt: 'Review tests',
+        role: 'reviewer',
+        model: undefined,
+        label: undefined
+      }
     ])
   })
 
   it('handles lowercase casing and TypeName/InitialPrompt fallbacks defensively', () => {
     const input = { subagents: [{ initialPrompt: 'Do X', typeName: 'planner' }] }
     expect(subagentSpecsFromToolUse('invoke_subagent', input)).toEqual([
-      { prompt: 'Do X', role: 'planner', model: undefined, label: undefined }
+      {
+        source: 'antigravity-native',
+        prompt: 'Do X',
+        role: 'planner',
+        model: undefined,
+        label: undefined
+      }
     ])
   })
 

@@ -13,6 +13,7 @@ import {
 } from 'vue'
 import { formatDuration } from '@renderer/components/agents/runFormat'
 import type { BackgroundTask } from '@shared/streamEvents'
+import type { DelegateAwaitResult } from './useMessageSegments'
 
 /** `untracked` = no live or persisted task, only the prompt parsed from the tool input. */
 export type SubagentStatus = BackgroundTask['status'] | 'untracked'
@@ -49,6 +50,7 @@ export interface SubagentFallback {
   role?: string
   model?: string
   label?: string
+  awaitResult?: DelegateAwaitResult
 }
 
 /**
@@ -67,6 +69,9 @@ const RAW_MODEL_ENUM_RE = /^MODEL_[A-Z0-9_]*$/
  */
 const INHERIT_MODEL = 'inherit'
 
+const BRAND_PREFIX_RE = /^(?:antigravity|claude|ollama|openrouter|codex|cursor|kiro|[a-z]+):/i
+const DELEGATE_LABEL_PREFIX_RE = /^Delegate(?:\s*\([^)]*\))?:\s*/i
+
 /** Undefined for anything that isn't a real model name, so callers fall through. */
 export function displayableModel(model: string | undefined): string | undefined {
   if (!model) return undefined
@@ -75,11 +80,49 @@ export function displayableModel(model: string | undefined): string | undefined 
   return model
 }
 
+/** Strips a leading `<brand>:` prefix from a model identifier for compact badge display. */
+export function shortModelLabel(model: string | undefined | null): string | undefined {
+  const trimmed = model?.trim()
+  if (!trimmed) return undefined
+  const stripped = trimmed.replace(BRAND_PREFIX_RE, '')
+  return stripped.length > 0 ? stripped : undefined
+}
+
+/** Normalizes a raw task label or prompt into a single-line title without `Delegate (model):` noise. */
+export function cleanSubagentTitle(
+  raw: string | undefined | null,
+  maxLength = 60
+): string | undefined {
+  if (!raw) return undefined
+  const withoutPrefix = raw.trimStart().replace(DELEGATE_LABEL_PREFIX_RE, '')
+  const firstLine = withoutPrefix
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0)
+  if (!firstLine) return undefined
+  const cleaned = firstLine
+    .replace(/^[#>*\-`\s]+/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!cleaned) return undefined
+  if (cleaned.length <= maxLength) return cleaned
+  const slice = cleaned.slice(0, maxLength)
+  const lastSpace = slice.lastIndexOf(' ')
+  const cut = lastSpace > 0 ? slice.slice(0, lastSpace) : slice
+  return `${cut.trimEnd()}…`
+}
+
 export function subagentTitle(
   task: BackgroundTask | undefined,
   fallback?: SubagentFallback
 ): string {
-  return fallback?.label || task?.subagent?.role || fallback?.role || task?.label || 'Subagent'
+  return (
+    fallback?.label ||
+    task?.subagent?.role ||
+    fallback?.role ||
+    cleanSubagentTitle(task?.label) ||
+    'Subagent'
+  )
 }
 
 /** Takes `nowMs` so a list of rows can share one clock instead of one interval each. */
@@ -87,6 +130,11 @@ export function subagentDuration(task: BackgroundTask | undefined, nowMs: number
   if (!task?.startedAt) return ''
   const endMs = task.status === 'running' ? nowMs : (task.finishedAt ?? task.startedAt)
   return formatDuration(new Date(task.startedAt).toISOString(), new Date(endMs).toISOString())
+}
+
+function formatAwaitDuration(durationMs: number | undefined): string {
+  if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs < 0) return ''
+  return durationMs < 1000 ? `${durationMs}ms` : `${Math.round(durationMs / 1000)}s`
 }
 
 /** Module-level ref-counted clock shared by subagent and run timers. */
@@ -172,7 +220,13 @@ export function useSubagentStatus(
   model: ComputedRef<string | undefined>
   durationLabel: ComputedRef<string>
 } {
-  const status = computed<SubagentStatus>(() => task()?.status ?? 'untracked')
+  const status = computed<SubagentStatus>(() => {
+    const t = task()
+    if (t) return t.status
+    const awaitRes = fallback?.()?.awaitResult
+    if (awaitRes) return awaitRes.success ? 'done' : 'failed'
+    return 'untracked'
+  })
   const isRunning = computed(() => status.value === 'running')
 
   const now = useSharedNowWhile(() => isRunning.value && visible())
@@ -186,12 +240,18 @@ export function useSubagentStatus(
     role: computed(() => task()?.subagent?.role ?? fallback?.()?.role),
     // `inherit` and unresolved enums are skipped rather than shown, so the
     // badge lands on the parent's real model instead of `MODEL_PLACEHOLDER_M318`.
-    model: computed(
-      () =>
+    model: computed(() =>
+      shortModelLabel(
         displayableModel(task()?.subagent?.model) ??
-        displayableModel(fallback?.()?.model) ??
-        displayableModel(parentModel())
+          displayableModel(fallback?.()?.awaitResult?.model) ??
+          displayableModel(fallback?.()?.model) ??
+          displayableModel(parentModel())
+      )
     ),
-    durationLabel: computed(() => subagentDuration(task(), now.value))
+    durationLabel: computed(
+      () =>
+        subagentDuration(task(), now.value) ||
+        formatAwaitDuration(fallback?.()?.awaitResult?.durationMs)
+    )
   }
 }
