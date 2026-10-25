@@ -363,14 +363,22 @@ Rules:
 
 Findings go into a "Probe findings" section in this spec, and the user reviews them before P1 cards are cut.
 
-**P1: core runtime, manual goals only.**
+**P1: core runtime, manual goals only (cards cut 2026-10-25, target 0.27.0).**
 
-- FamiliarHost, the store and its migrations.
-- Project binding (§5.2) and an injectable permission handler on `LocalAgentExecutor`.
-- PolicyGate, the default tier table, and per-brand hooks based on WS31-1.
-- RunEngine, plus `kleron_familiar_request` and `kleron_familiar_remember`.
-- Approvals with one-shot grants for agent push, PR and merge (D13), a preflight `gh auth status` check, and recovery records.
-- FamiliarPanel (Inbox, Runs, Mandates, Policy), settings, palette entries and tier metadata.
+| Card | Scope | Depends on |
+|---|---|---|
+| WS31-5 | Project binding: `projectRoot` and `cwd` from `ExecutionRequest` to the tool handlers, per-project services, the Familiar tool profile, and the `task-bindings:changed` fix (§14.4) | — |
+| WS31-6 | PolicyGate core: classifier, tier table, one-shot grant matching (§6, D13) | — |
+| WS31-7 | FamiliarHost, store and migrations, `familiar.*` settings and tier metadata, shared types | — |
+| WS31-8 | An injectable permission handler on `LocalAgentExecutor`, and no `bypassPermissions` for Familiar (D18) | WS31-5 |
+| WS31-9 | Per-brand gate wiring: fail-closed hooks, ACP and HTTP, and the missing-hook detector (§14.1) | WS31-5, WS31-6 |
+| WS31-10 | RunEngine: manual-goal runs, `kleron_familiar_request` and `kleron_familiar_remember`, the claim check, recovery | WS31-5..9 |
+| WS31-11 | Approvals: async deny-and-queue, one-shot grants, the `gh auth status` preflight, `audit.jsonl`, notifications | WS31-9, WS31-10 |
+| WS31-12 | Board: assign a card to Familiar, and the assignee chip (Q5) | WS31-7 |
+| WS31-13 | FamiliarPanel: Inbox, Runs, Mandates and Policy tabs, palette entries, shortcut | WS31-7 |
+| WS31-14 | P1 acceptance in the real app | all of the above |
+
+WS31-5, WS31-6 and WS31-7 share no files, so they can run in parallel. WS31-8 and WS31-9 both touch files that WS31-5 changes (`ExecutionRequest`, `LocalAgentExecutor`, `http-agentic/session.ts`), so they come after it. WS31-12 and WS31-13 can start once WS31-7 has fixed the shared types.
 
 Acceptance: you assign a card to Familiar. It works in its worktree, then asks to push and open a PR. You approve in the inbox, and the agent pushes and opens the PR under the one-shot grant. The card is left for you to mark Done.
 
