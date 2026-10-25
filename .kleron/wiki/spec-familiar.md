@@ -5,7 +5,7 @@ updated: '2026-10-24T15:33:41.304Z'
 ---
 # Spec: Familiar (an always-on agent on your own machine)
 
-Workstream: **WS31 Familiar**. Status: draft 2026-10-24. The user settled the scope in three rounds of questions on 2026-10-24. P0 cards are cut (WS31-1..4). P1+ cards get cut once the P0 findings are written back into this spec and reviewed. Supersedes [[spec-krew]]. Target version: not set.
+Workstream: **WS31 Familiar**. Status: P0 reviewed 2026-10-25. The user settled the scope in three rounds of questions on 2026-10-24. P0 (WS31-1..4) is done, and its findings and the defaults below were reviewed on 2026-10-25, so P1 cards can be cut. Supersedes [[spec-krew]]. Target version: **0.27.0**, on the integration branch `0-27-0/integration`.
 
 ## 1. Premise
 
@@ -32,7 +32,7 @@ Alternatives considered:
 
 ## 2. Locked decisions
 
-Source column: "user" means the user chose it on 2026-10-24. "default" means a proposed default, to be confirmed at the P0 review.
+Source column: "user" means the user chose it on 2026-10-24. "user (P0 review)" means it was proposed as a default and then confirmed or revised by the user at the P0 review on 2026-10-25.
 
 | # | Decision | Choice | Source |
 |---|---|---|---|
@@ -47,17 +47,17 @@ Source column: "user" means the user chose it on 2026-10-24. "default" means a p
 | D9 | Models | **Smart router, subscription-aware.** Krew's quota rules D25–D29 carry over, plus a daily $ cap per mandate for paid HTTP. | user |
 | D10 | Uptime | Tray, close-to-tray, single instance and start at login (hidden). **Keep-awake instead of wake timers** (decided 2026-10-25 after WS31-3): while Familiar is on and the machine is plugged in, block idle sleep. On battery, hold it only while a run is active or due within minutes. A sleep the user asks for (lid, Sleep menu) is respected, and missed runs catch up on `resume`. OS wake timers are deferred. | user |
 | D11 | Krew | [[spec-krew]] is superseded. Its decisions carry forward as listed in §10; the multi-agent roster is a later phase. | user |
-| D12 | Experience mode | Advanced only, and off by default: `familiar.enabled` with `tier: { min: 'advanced' }` (carries Krew D61). | default |
-| D13 | Outward git/GitHub actions | **The host performs them, never the agent.** The agent asks through `kleron_familiar_request` (§5.6); once you approve, the host pushes, opens the PR or merges. The gate denies agent shell `git push`, `gh`, and any git command that changes a remote. | default |
-| D14 | Approvals are asynchronous | An `ask` never blocks a tool call while it waits for you, because MCP calls die at 60 s ([[mcp-tool-calls-die-at-60s]]) and a hook that times out fails open (§14.1). The call is denied with a pointer to the queued approval, and the run parks or carries on. Approval then triggers the host verb, or a short resume run with a one-shot grant for exactly that action. | default |
-| D15 | Where code work happens | Always in a per-project Familiar worktree (`TaskWorktreeService`). Never in the main checkout, and never in a worktree you're using. One writer per project (Krew D47's writer lease). | default |
-| D16 | Project binding | Every Familiar session is bound to its mandate's project root, not to the project open in the window (§5.2). | default |
-| D17 | Brief storage | The brief is stored in the Familiar store and shown in the panel. Exporting it to an artifact in a chosen project is an explicit action. Personal content never lands in a repo. | default |
-| D18 | Unattended permission prompts | Never auto-allowed. Familiar doesn't use `LocalAgentExecutor`'s default of `bypassPermissions` with every prompt auto-allowed; it injects the PolicyGate as the permission handler. A permission mode is never raised silently (carries Krew D54). | default |
-| D19 | Untrusted input | Content that arrives with a trigger (PR comments, ticket text, emails, web pages) is data. It can't change tiers, mandates or budgets, and nothing in it counts as an instruction from you. | default |
-| D20 | Restart | Schedules resume on their own after login (reverses Krew D20). A run that was interrupted mid-write resumes only after you confirm it from the inbox. | default |
-| D21 | Desktop notifications | When the window is hidden, an approval request raises an OS notification and a tray badge. Both can be turned off (reverses part of Krew D60). | default |
-| D22 | Brands at launch | **Claude, Codex, Cursor, Kiro and the HTTP brands.** All five passed the WS31-1 gate probe (§14.1). Antigravity is excluded: it gates shell and MCP calls, but file writes anywhere under home land without a prompt, so the gate can't keep it out of the main checkout. | default (probe 2026-10-24, awaiting review) |
+| D12 | Experience mode | Advanced only, and off by default: `familiar.enabled` with `tier: { min: 'advanced' }` (carries Krew D61). | user (P0 review) |
+| D13 | Outward git/GitHub actions | **The agent performs them, but only under a one-shot grant you approved** (revised at the P0 review; the draft had the host do them). The agent asks through `kleron_familiar_request` (§5.6). Once you approve, it runs the command itself. The grant names the action, the branch or PR number, and the remote, and it passes **once**. Without a grant, the gate denies `git push`, `gh pr create`, `gh pr merge` and any other git command that changes a remote. Even with one, it denies force flags (`-f`, `--force`, `--force-with-lease`), `--delete`, `--mirror`, `--all`, pushes to other refs, and `gh pr merge --admin`. Merge uses the same grant model. Read-only `gh` falls under `read`. | user (P0 review) |
+| D14 | Approvals are asynchronous | An `ask` never blocks a tool call while it waits for you, because MCP calls die at 60 s ([[mcp-tool-calls-die-at-60s]]) and a hook that times out fails open (§14.1). The call is denied with a pointer to the queued approval, and the run parks or carries on. Approval resumes the run, or starts a short resume run, holding a one-shot grant for exactly that action (D13). | user (P0 review) |
+| D15 | Where code work happens | Always in a per-project Familiar worktree (`TaskWorktreeService`), reused across runs with a fresh branch per card. Never in the main checkout, and never in a worktree you're using. One writer per project (Krew D47's writer lease). | user (P0 review) |
+| D16 | Project binding | Every Familiar session is bound to its mandate's project, not to the project open in the window. It carries two roots: `projectRoot` (the PM root) and `cwd` (its worktree). Bound sessions use explicit per-project service instances; AsyncLocalStorage is rejected. A run never claims a project, and it parks if another live instance holds one (§5.2, §14.4). | user (P0 review) |
+| D17 | Brief storage | The brief is stored in the Familiar store and shown in the panel. Exporting it to an artifact in a chosen project is an explicit action. Personal content never lands in a repo. | user (P0 review) |
+| D18 | Unattended permission prompts | Never auto-allowed. Familiar doesn't use `LocalAgentExecutor`'s default of `bypassPermissions` with every prompt auto-allowed; it injects the PolicyGate as the permission handler. A permission mode is never raised silently (carries Krew D54). | user (P0 review) |
+| D19 | Untrusted input | Content that arrives with a trigger (PR comments, ticket text, emails, web pages) is data. It can't change tiers, mandates or budgets, and nothing in it counts as an instruction from you. It reaches the model fenced in a labelled untrusted block. Enforcement is the gate, which never reads it. There is no Jev screen: Jev is a model too, so it can be injected, and it can be unavailable. | user (P0 review) |
+| D20 | Restart | Schedules resume on their own after login (reverses Krew D20). A run that was interrupted mid-write resumes only after you confirm it from the inbox. | user (P0 review) |
+| D21 | Desktop notifications | When the window is hidden, an approval request or a run that ends `blocked` (connector auth, a claim conflict, a budget hit) raises an OS notification and a tray badge. `auto + report` notices only update the badge. Both can be turned off (reverses part of Krew D60). On macOS the tray is the menu bar item (Q4). | user (P0 review) |
+| D22 | Brands at launch | **Claude, Codex, Cursor, Kiro and the HTTP brands.** All five passed the WS31-1 gate probe (§14.1). Antigravity is excluded: it gates shell and MCP calls, but file writes anywhere under home land without a prompt, so the gate can't keep it out of the main checkout. | user (P0 review) |
 
 ## 3. Vocabulary
 
@@ -112,7 +112,7 @@ Missing:
 │  ├ Inbox ◄────┘      │   ▲        (local-agent, delegate)         │
 │  │  └ Channels       ▼   │                                        │
 │  ├ PolicyGate ◄── hooks / permission requests / KRA tool loop     │
-│  ├ HostVerbs (push, PR, merge, comment)                           │
+│  ├ Grants (one-shot, for agent push/PR/merge/comment, D13)        │
 │  ├ Budget (ProviderUsageService, route log)                       │
 │  ├ Uptime (tray, keep-awake, login item)                          │
 │  └ FamiliarStore  userData/familiar/familiar.db                   │
@@ -181,7 +181,7 @@ Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload h
    - `delegate`, for cheap read and digest steps.
 
    The run's session gets a Kleron MCP endpoint bound to the project, with two new tools:
-   - `kleron_familiar_request` asks for an outward action (`push`, `open_pr`, `merge`, `comment`, `send_email`, `calendar`, `notion_write`, `spend`) with an exact payload. It returns an approval id immediately (D14).
+   - `kleron_familiar_request` asks for an outward action (`push`, `open_pr`, `merge`, `comment`, `send_email`, `calendar`, `notion_write`, `spend`) with an exact payload. It returns an approval id immediately (D14). For git actions the payload names the branch or PR number and the remote. Approval turns it into the one-shot grant that D13 describes.
    - `kleron_familiar_remember` writes a memory note for this mandate.
 5. **Record events.** Compact events go into `run_events` through the existing `onBroadcast` tap, filtered to the run's conversation id.
 6. **End in one state:**
@@ -211,7 +211,7 @@ The gate sorts each tool call into an action class (§6) and looks up its tier. 
 
 All four hook and ACP routes reuse the delegate shell gate's transport (`src/main/services/delegate/shellGate.ts`, `adapter.shellGate` recipes) with wider matchers. The details are in §14.1.
 
-Connector sends, such as Gmail `send_message`, are recognized by MCP tool name. On `ask`, the call is denied with the message "queued as approval #id — save a draft and continue". When you approve, a short resume run gets a one-shot grant that matches the tool and the payload hash.
+Connector sends, such as Gmail `send_message`, are recognized by MCP tool name. On `ask`, the call is denied with the message "queued as approval #id — save a draft and continue". When you approve, a short resume run gets a one-shot grant that matches the tool and the payload hash. Git grants match on action, branch or PR number, and remote (D13), not on the exact command string. That way a retry with a harmless extra flag still passes, and a force flag never does.
 
 ### 5.8 Inbox and channels
 
@@ -260,8 +260,8 @@ Tiers:
 | `shell-other` | any shell command not on the allowlist | ask |
 | `pm-write` | create triage cards, assign cards to Familiar, update wiki docs, write artifacts | auto + report |
 | `draft` | email drafts, proposed calendar events | auto + report |
-| `push` | push a branch (host verb) | ask |
-| `open-pr` | open a PR (host verb) | ask |
+| `push` | push a branch (agent, under a one-shot grant) | ask |
+| `open-pr` | open a PR (agent, under a one-shot grant) | ask |
 | `comment` | comment on a PR or ticket | ask |
 | `merge` | merge, or touch the main checkout | ask |
 | `send` | send email, create or accept calendar events, write to Notion | ask |
@@ -311,12 +311,12 @@ Rules:
 
 - **Prompt injection** through PR comments, ticket text, email and web pages is the biggest risk. The defences:
   - untrusted content is labelled as data (D19)
-  - outward actions go only through the gate and host verbs
+  - outward actions pass the gate only under a one-shot grant you approved
   - approvals cover an exact payload
   - grants are one-shot
   - unknown tool calls are denied by default
 - **Testing the gate:** it is probed per brand (WS31-1) and unit-tested. A Familiar run can't be constructed without a gate, and `bypassPermissions` is rejected for Familiar runs.
-- **Credentials:** the agent session never receives the GitHub token that host verbs and watchers use. Connector auth stays inside the CLI.
+- **Credentials:** granted git actions use your ambient `git` and `gh` auth, the same as any agent in Kleron. The host's own GitHub token (Q3: `gh auth token`, falling back to `SecretsService`) is never put in the agent's environment. Connector auth stays inside the CLI.
 - **Personal data** stays in `userData/familiar/`. Nothing personal is written to a repo or the wiki.
 - **Push relay and email** carry titles and counts only.
 
@@ -369,10 +369,10 @@ Findings go into a "Probe findings" section in this spec, and the user reviews t
 - Project binding (§5.2) and an injectable permission handler on `LocalAgentExecutor`.
 - PolicyGate, the default tier table, and per-brand hooks based on WS31-1.
 - RunEngine, plus `kleron_familiar_request` and `kleron_familiar_remember`.
-- Host verbs (push, open PR), approvals with one-shot grants, and recovery records.
+- Approvals with one-shot grants for agent push, PR and merge (D13), a preflight `gh auth status` check, and recovery records.
 - FamiliarPanel (Inbox, Runs, Mandates, Policy), settings, palette entries and tier metadata.
 
-Acceptance: you assign a card to Familiar. It works in its worktree, then asks to push and open a PR. You approve in the inbox, and the host pushes and opens the PR. The card is left for you to mark Done.
+Acceptance: you assign a card to Familiar. It works in its worktree, then asks to push and open a PR. You approve in the inbox, and the agent pushes and opens the PR under the one-shot grant. The card is left for you to mark Done.
 
 **P2: always-on, brief, upkeep.**
 
@@ -392,12 +392,14 @@ Acceptance: you assign a card to Familiar. It works in its worktree, then asks t
 
 ## 13. Open questions
 
-1. Are the default allowance numbers right ($1/day, 2 concurrent runs, 10-minute steps)? Confirm at the P0 review.
-2. Should the catch-up run on its own (proposed here), or be offered as in Krew?
-3. Where should host verbs and watchers get the GitHub token: a token stored in `SecretsService`, or `gh auth token` when `gh` is installed?
-4. Should Familiar have a macOS menu bar presence when the window is closed?
-5. How should a card show Familiar's activity on the board: an assignee chip or a label?
-6. Per brand, should "Continue in chat" fork the CLI session, or start a new chat seeded with the run summary?
+None are open. The user answered all six at the P0 review on 2026-10-25:
+
+1. **Allowance defaults: kept.** Paid HTTP is capped at $1.00 per day per mandate. At most 2 runs go at once across Familiar, and each run gets 10 minutes with one safe retry. Each mandate can raise these. Subscription brands follow Krew's quota-reserve rules (D25–D29) instead.
+2. **Catch-up: runs on its own.** Each schedule gets one catch-up after `resume` or login, however many slots were missed. Keep-awake (D10) relies on this for sleeps you ask for.
+3. **GitHub credentials: `gh auth token`, falling back to a `SecretsService` token.** The host uses this for its preflight and for the P3 watchers. Before each run that may push, a preflight runs `gh auth status`. If it fails, the run is blocked with a notice. The agent's granted actions use your ambient `git` and `gh` auth (D13, §9).
+4. **macOS menu bar: yes, through the tray.** Electron's `Tray` already is the macOS menu bar item. It shows the badge count, the next scheduled run, Pause Familiar and Open inbox. There's no separate macOS-only surface, and the Dock icon stays.
+5. **Board activity: an assignee chip.** Familiar is an assignee in the same way a chat is. The chip uses the existing card↔conversation binding and shows "<name> · running" or "<name> · parked". There's no label and no new card field.
+6. **Continue in chat: fork where the brand can, otherwise seed.** Brands that can resume a session id with a fork get a fork that has the run's full context. Every other brand gets a new chat seeded with the run summary, the diff and the recovery record. Either way, the chat binds to the same card and Familiar worktree. It runs with normal chat tools and permissions, not Familiar's tool profile or PolicyGate handler.
 
 ## 14. Probe findings
 
@@ -536,7 +538,7 @@ So §7's "Claude at launch" holds. Codex is the only candidate for a second pers
    - For a scope error, the notice gives the fix that worked: remove Claude's access at myaccount.google.com/permissions, then reconnect and tick every permission box.
    - Don't respawn after the fix. A running session picks up the new grant on its next call. This is §7's "fail with a clear notice", and it also removes the init race.
 2. **Catch auth errors mid-run.** The RunEngine watches tool results for `mcp__claude_ai_*` with `is_error` and text matching `Insufficient scope`, `unauthorized`, `401`/`403` or `reconnect`. Such a run ends as `blocked`, not `done`, even though the CLI reports success. Post one notice per connector until a later run succeeds, as a persistent failure under `errorStrategy` (report once).
-3. **Force non-strict MCP for personal runs,** whatever `agents.mcp.strictClaudeConfig` says. The cost is that the user's own MCP servers (`~/.claude.json`, project `.mcp.json`) load too. The `*` hook matcher gates them like any other tool.
+3. **Force non-strict MCP for personal runs,** whatever `agents.mcp.strictClaudeConfig` says (confirmed at the P0 review). Project runs keep following the setting. The cost is that the user's own MCP servers (`~/.claude.json`, project `.mcp.json`) load too. The `*` hook matcher gates them like any other tool.
 
 **Tool names to classify in §6.** Classify by exact name. An unknown `mcp__claude_ai_*` name defaults to `ask`, because connectors add tools without notice; Notion alone exposes 65 today. Names below drop the `mcp__claude_ai_<Server>__` prefix.
 
@@ -653,6 +655,8 @@ The wake-timer runs in [[ws31-uptime-probe-runbook]] are no longer needed.
 
 Audited from code on 2026-10-25 against `ws31/familiar-gate-probe`. Nothing was changed in production code. Line numbers are as of that branch.
 
+Reviewed by the user on 2026-10-25. The seam, the tool profile and the claim rule are confirmed (D16).
+
 **Result: no Familiar session can be bound to a project today. Every resolver ends in the window's workspace, and nothing between the executor and the tool handler carries a root.** `getCurrentProjectPath()` is a deprecated alias of `getPmRoot()` (`src/main/services/projectState.ts:80`), so the audit also covers `getPmRoot()`, `getActiveRepoPath()` and `getWorkspace()`.
 
 #### How a root would have to travel
@@ -699,11 +703,11 @@ A tool call never sees the session that made it. Here is what each hop carries t
 
 | Site | Resolves | Who reaches it | Bound root? |
 |---|---|---|---|
-| `TaskWorktreeService.ts:191` `handleWorktreeMerged`, `:221` `mergeCommitMessageFor`, `:247` `handleWorktreeDiscarded` | `getCurrentProjectPath()` | Today, git IPC after you merge or discard. In Familiar, the D13 host verbs. | Yes: take `projectPath` as a parameter, like the file's other exports (`:65`, `:77`, `:82`, `:116`, `:154`). |
+| `TaskWorktreeService.ts:191` `handleWorktreeMerged`, `:221` `mergeCommitMessageFor`, `:247` `handleWorktreeDiscarded` | `getCurrentProjectPath()` | Today, git IPC after you merge or discard. In Familiar, the RunEngine after a granted merge, or when it discards a worktree. | Yes: take `projectPath` as a parameter, like the file's other exports (`:65`, `:77`, `:82`, `:116`, `:154`). |
 | `TaskWorktreeService.ts:202, 225` | `kanbanService` singleton | The same three functions | Yes |
 | `LocalAgentExecutor.ts:73`, `DelegateExecutor.ts:134`, `registryHost.ts:25, 54, 60`, `ClaudeCloudExecutor.ts:155`, `CodexCloudExecutor.ts:240` | `getCurrentProjectPath()` as the cwd fallback | RunEngine dispatch | RunEngine always passes cwd, so the fallback never runs for Familiar |
 | `ClaudeStreamSession.ts:245` `getWorkspaceSteer()` | the window's workspace | Claude's system prompt | Skip it when a root is bound. Otherwise the agent is told about folders it isn't working in. |
-| `git/gitService.ts:29` `getActiveRepoPath()` | the window's active repo | Renderer git IPC only | Host verbs build their own `createGit(root)` (precedent: `workspace.ts:161`) |
+| `git/gitService.ts:29` `getActiveRepoPath()` | the window's active repo | Renderer git IPC only | Host-side git (preflight, watchers) builds its own `createGit(root)` (precedent: `workspace.ts:161`) |
 
 Not reachable from a session, so no change is needed: LSP (`ipc/lspHandlers.ts`), formatters (`formatter/formatterHandlers.ts`, `RustFormatService.ts`), `ipc/kanbanHandlers.ts:15`, `ipc/mcpLibraryHandlers.ts:9`, `TerminalManager.ts:54` and `projectHandlers.ts`.
 
@@ -714,7 +718,7 @@ Not reachable from a session, so no change is needed: LSP (`ipc/lspHandlers.ts`)
 3. **Root-bound service instances, not a swapped singleton:** `kanbanFor(ctx)`, `wikiFor(ctx)`, `workstreamsFor(ctx)` and `artifactsFor(ctx)` return the singleton when the session is unbound. When it's bound, they return `new XService(() => root)`, the precedent at `workspace.ts:164`. All four constructors already take a resolver, and the resolver is called on every operation, not cached.
    - **The cache trap:** `WikiService`'s link index (`WikiService.ts:67`) isn't keyed by root, and only `WikiWatcher` invalidates it, and that only watches the open project. So a bound instance must be built per call, or must invalidate itself after its own writes. Never point the singleton at a different root.
 4. **Delegates:** `kleron_delegate` passes `cwd: ctx.cwd ?? toolRoot(ctx)` and the root to `delegateJobService.start`, so a delegate is confined to the bound worktree and logged against the mandate's project. That means `KleronToolContext` carries `cwd` too.
-5. **A tool profile for Familiar sessions:** add `familiar: boolean` to `KleronToolGateInput` (`gate.ts:15`). It turns off preview, `open_*`, `open_project`, `create_project`, `change_settings` and `workspace_info`. The personal mandate (§5.2) also loses kanban, wiki, workstreams, artifacts and `chat_search`.
+5. **A tool profile for Familiar sessions** (confirmed at the P0 review): add `familiar: boolean` to `KleronToolGateInput` (`gate.ts:15`). It turns off preview, `open_*`, `open_project`, `create_project`, `change_settings` and `workspace_info`. The personal mandate (§5.2) also loses kanban, wiki, workstreams, artifacts and `chat_search`.
 6. **Rejected: AsyncLocalStorage around the handler,** with `getCurrentProjectPath()` reading the store. It would bind every deep call with one wrap, but it's invisible at the call site. It would also silently re-point the uncached-by-root singletons (the wiki cache trap above) and anything else that has to stay window-scoped.
 
 #### Side effects
@@ -728,9 +732,9 @@ Not reachable from a session, so no change is needed: LSP (`ipc/lspHandlers.ts`)
 - **`chat.db` handles:** bindings live in the bound project's `chat.db` (`userData/chat/<hash>/chat.db`, `ChatDatabase.ts:36`), and `getChatDatabase` opens it lazily. If you switch the window away from a project a run is bound to, `projectHandlers.ts:123` closes that handle mid-run. The next call reopens it because nothing caches the handle, so this holds as long as nobody starts caching one.
 - **`ProjectClaimRegistry` keeps a second Kleron instance from touching a project's watchers, `chat.db` and write boundary.**
   - Nothing checks claims on writes. `assertWithinWorkspace` only covers renderer filesystem IPC, so a bound run would write past another live instance's claim. This is a real case: the dev and packaged builds can run at once and share config.
-  - **Proposal:** before each run, the RunEngine calls `isClaimedByOther(root)` (`ProjectClaimRegistry.ts:194`, which has no callers yet). If another instance holds the project, the run parks with an inbox item.
+  - **Decided (P0 review):** before each run, the RunEngine calls `isClaimedByOther(root)` (`ProjectClaimRegistry.ts:194`, which has no callers yet). If another instance holds the project, the run parks with an inbox item.
   - Familiar does **not** call `claimProject`. A claim lasts until quit, so it would lock you out of opening that project in another window. D10's single-instance lock removes most of this case, but not dev alongside packaged.
-- **Host verbs (D13)** call `handleWorktreeMerged` and `handleWorktreeDiscarded` for a project that may not be open, which is why those take `projectPath` explicitly (above).
+- **After a granted merge or a discard**, the RunEngine calls `handleWorktreeMerged` or `handleWorktreeDiscarded` for a project that may not be open, which is why those take `projectPath` explicitly (above).
 
 #### Tests the P1 card needs
 
