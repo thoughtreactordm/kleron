@@ -8,6 +8,7 @@
  * optional, and a session that doesn't speak options ignores them.
  */
 
+import type { AgentBrand } from './adapters/types'
 import type { PermissionRequest } from './streamEvents'
 
 export type PermissionOptionKind = 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always'
@@ -83,3 +84,65 @@ export interface PermissionHandlerRequest {
  * the handler echoes is overwritten. A throw or rejection is answered as a deny.
  */
 export type PermissionHandler = (req: PermissionHandlerRequest) => Promise<PermissionDecision>
+
+/**
+ * One tool call as a brand's interception point reports it, for a
+ * {@link ToolGate} (WS31-9). The hook codecs, Kiro's ACP permission request and
+ * the HTTP-agentic `runTool` each map their payload into this shape.
+ */
+export interface ToolGateCall {
+  /** Tool name as the brand reports it (`Bash`, `apply_patch`, `mcp__kleron__kleron_wiki_read`). */
+  tool: string
+  input: unknown
+  /** MCP server identity, when the brand reports one apart from the name. */
+  mcp?: { server: string; tool: string }
+  /** Directory the call runs in, when the brand reports one. */
+  cwd?: string
+  /** The brand's own id for this call. Hook payloads, Claude's `can_use_tool` and Kiro carry one. */
+  toolUseId?: string
+}
+
+/** A gate's answer. `reason` is shown to the model on a deny. */
+export interface ToolGateVerdict {
+  allow: boolean
+  reason: string
+}
+
+/**
+ * Decides every tool call of a gated run before it runs (Familiar's
+ * PolicyGate, spec-familiar §5.7). Unlike a {@link PermissionHandler}, which
+ * only sees what the CLI chooses to ask about, a session with a tool gate
+ * routes every call through it: a pre-tool hook on Claude, Codex and Cursor,
+ * the ACP permission request on Kiro, `runTool` on the HTTP brands.
+ * Main-process only.
+ */
+export interface ToolGate {
+  /**
+   * Decide one call. A second call with a `toolUseId` already decided returns
+   * the first verdict, so Cursor's paired hooks and Claude's `can_use_tool`
+   * backup never decide (or spend a grant) twice.
+   */
+  decide(call: ToolGateCall): ToolGateVerdict
+  /**
+   * Whether a gate decision covers a tool the run's stream reports as having
+   * run (its `agent:tool-result` call id). False means the hook never fired
+   * for it, which is fail-open: the run must be killed.
+   */
+  covers(callId: string | undefined): boolean
+}
+
+/**
+ * Brands whose sessions accept a {@link ToolGate}. Antigravity is out: file
+ * writes anywhere under home land without asking, so no gate can hold it
+ * (spec-familiar D22).
+ */
+export const TOOL_GATE_BRANDS: ReadonlySet<AgentBrand> = new Set<AgentBrand>([
+  'claude',
+  'openai',
+  'cursor',
+  'kiro',
+  'ollama',
+  'openrouter',
+  'vercel-gateway',
+  'kimi'
+])

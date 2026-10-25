@@ -14,12 +14,17 @@
 //   the Kleron MCP server, where `SHELL_HOOK_CODECS[wire]` parses it, this
 //   module decides, and the codec formats the answer in that CLI's dialect.
 //
+// A Familiar run reuses the same transport with wider matchers (spec-familiar
+// §14.1): its hooks cover every tool, `TOOL_HOOK_CODECS` map each payload
+// into a `ToolGateCall`, and the run's `ToolGate` decides.
+//
 // Deciding in main (not in the hook process) keeps one allowlist read, one
 // `[delegate-policy]` log line per decision, and one set of tests.
 //
 // Electron-free, like `./commandPolicy`, so it stays unit-testable.
 
-import type { AgentBrand, ShellGateWire } from '../../../shared/adapters/types'
+import type { AgentBrand, GateHookWire, ShellGateWire } from '../../../shared/adapters/types'
+import type { ToolGate, ToolGateCall, ToolGateVerdict } from '../../../shared/permissions'
 import { DELEGATE_BRAND_OF_AGENT } from '../../../shared/delegate/route'
 import {
   enforceDelegateCommand,
@@ -178,60 +183,232 @@ export function answerShellHook(
   return codec.format(gateShellCommand(input.request, ctx))
 }
 
+/**
+ * What a tool-scope hook payload turned out to be: a call to decide, one that
+ * another hook of the same CLI decides (Cursor's `preToolUse` leaves MCP calls
+ * to `beforeMCPExecution`, which names the server), or unreadable.
+ */
+export type ToolHookInput = { kind: 'tool'; call: ToolGateCall } | { kind: 'pass' } | null
+
+/** Translates one CLI's hook dialect to and from a {@link ToolGate}. */
+export interface ToolHookCodec {
+  parse(payload: unknown): ToolHookInput
+  format(verdict: ToolGateVerdict): string
+  pass: string
+}
+
+const verdictDecision = (v: ToolGateVerdict): DelegateCommandDecision =>
+  v.allow ? { allow: true } : { allow: false, reason: v.reason }
+
+/** The first workspace root: Cursor's `cwd` arrives empty in `-p` mode. */
+function cursorCwd(payload: unknown, input?: unknown): string | undefined {
+  const roots = field(payload, 'workspace_roots')
+  return (
+    nonEmptyString(field(input, 'cwd')) ??
+    nonEmptyString(field(payload, 'cwd')) ??
+    (Array.isArray(roots) ? nonEmptyString(roots[0]) : undefined)
+  )
+}
+
+const MCP_TOOL_NAME = /^mcp__.+?__(.+)$/
+
+const CURSOR_FORMAT = (v: ToolGateVerdict): string => BEFORE_SHELL_CODEC.format(verdictDecision(v))
+
+/**
+ * Tool-scope codecs. Claude and Codex share the PreToolUse wire: every tool
+ * arrives with `tool_name`, `tool_input` and `tool_use_id`, and Claude's MCP
+ * calls also name their server in `mcp_server.name`. Cursor splits the same
+ * information across three hooks that share one `tool_use_id`.
+ */
+export const TOOL_HOOK_CODECS: Readonly<Record<GateHookWire, ToolHookCodec>> = {
+  'pretooluse-hook': {
+    parse(payload) {
+      const tool = nonEmptyString(field(payload, 'tool_name'))
+      if (!tool) return null
+      const server = nonEmptyString(field(field(payload, 'mcp_server'), 'name'))
+      const mcpTool = MCP_TOOL_NAME.exec(tool)?.[1]
+      return {
+        kind: 'tool',
+        call: {
+          tool,
+          input: field(payload, 'tool_input') ?? {},
+          ...(server && mcpTool && { mcp: { server, tool: mcpTool } }),
+          cwd: nonEmptyString(field(payload, 'cwd')),
+          toolUseId: nonEmptyString(field(payload, 'tool_use_id'))
+        }
+      }
+    },
+    format: (v) => PRETOOLUSE_CODEC.format(verdictDecision(v)),
+    pass: ''
+  },
+  'cursor-pre-tool-hook': {
+    parse(payload) {
+      const tool = nonEmptyString(field(payload, 'tool_name'))
+      if (!tool) return null
+      if (tool.startsWith('MCP:')) return { kind: 'pass' }
+      const input = field(payload, 'tool_input') ?? {}
+      return {
+        kind: 'tool',
+        call: {
+          tool,
+          input,
+          cwd: cursorCwd(payload, input),
+          toolUseId: nonEmptyString(field(payload, 'tool_use_id'))
+        }
+      }
+    },
+    format: CURSOR_FORMAT,
+    pass: BEFORE_SHELL_CODEC.pass
+  },
+  'before-shell-hook': {
+    parse(payload) {
+      const command = nonEmptyString(field(payload, 'command'))
+      if (!command) return null
+      return {
+        kind: 'tool',
+        call: {
+          tool: 'Shell',
+          input: { command },
+          cwd: cursorCwd(payload),
+          toolUseId: nonEmptyString(field(payload, 'tool_use_id'))
+        }
+      }
+    },
+    format: CURSOR_FORMAT,
+    pass: BEFORE_SHELL_CODEC.pass
+  },
+  'before-mcp-hook': {
+    parse(payload) {
+      const tool = nonEmptyString(field(payload, 'tool_name'))
+      const server = nonEmptyString(field(payload, 'mcp_server_name'))
+      if (!tool || !server) return null
+      // `tool_input` arrives as a JSON string; an unparseable one is unreadable.
+      const raw = field(payload, 'tool_input')
+      let input: unknown = raw ?? {}
+      if (typeof raw === 'string') {
+        try {
+          input = raw ? JSON.parse(raw) : {}
+        } catch {
+          return null
+        }
+      }
+      return {
+        kind: 'tool',
+        call: {
+          tool,
+          input,
+          mcp: { server, tool },
+          cwd: cursorCwd(payload),
+          toolUseId: nonEmptyString(field(payload, 'tool_use_id'))
+        }
+      }
+    },
+    format: CURSOR_FORMAT,
+    pass: BEFORE_SHELL_CODEC.pass
+  }
+}
+
+/**
+ * Answer one tool-scope hook payload for a gated run. An unreadable payload
+ * and a gate that throws are both refusals, never an allow.
+ */
+export function answerToolHook(wire: GateHookWire, payload: unknown, gate: ToolGate): string {
+  const codec = TOOL_HOOK_CODECS[wire]
+  const input = codec.parse(payload)
+  if (input?.kind === 'pass') return codec.pass
+  if (!input) {
+    console.warn(`[tool-gate] refuse wire=${wire} (unreadable payload)`)
+    return codec.format({
+      allow: false,
+      reason: 'Refused: the tool call could not be read from the hook payload.'
+    })
+  }
+  try {
+    return codec.format(gate.decide(input.call))
+  } catch (err) {
+    const reason = `Refused: Kleron's policy gate failed (${err instanceof Error ? err.message : String(err)}).`
+    console.warn(`[tool-gate] refuse wire=${wire} tool=${input.call.tool} — ${reason}`)
+    return codec.format({ allow: false, reason })
+  }
+}
+
 /** Env var the hook script reads its gate URL from (set on the CLI's spawn). */
 export const SHELL_GATE_URL_ENV = 'KLERON_SHELL_GATE_URL'
 
 const GATE_UNREACHABLE =
-  "Refused: Kleron's command gate could not be reached, so no shell command can be approved."
+  "Refused: Kleron's policy gate could not be reached, so this call cannot be approved."
 
 /**
  * What the hook script prints when it cannot reach the gate. Also the expected
  * preflight output: run with no gate URL, a working hook prints exactly this.
  */
-export function shellHookRefusal(wire: ShellHookWire): string {
-  return SHELL_HOOK_CODECS[wire].format({ allow: false, reason: GATE_UNREACHABLE })
+export function shellHookRefusal(wire: GateHookWire): string {
+  return TOOL_HOOK_CODECS[wire].format({ allow: false, reason: GATE_UNREACHABLE })
 }
+
+/** Header the hook script names its wire in, so one gate route serves every hook of a spawn. */
+export const GATE_WIRE_HEADER = 'x-kleron-hook-wire'
+
+/** Wall-clock deadline of the relay, well under every CLI's hook timeout. */
+const RELAY_DEADLINE_MS = 10_000
 
 /**
  * Source of the hook script every hook brand runs (CommonJS, executed by
  * Electron's own binary under `ELECTRON_RUN_AS_NODE`, so it needs no Node on
  * PATH). It relays stdin to the gate and prints the reply. It never decides
- * itself: any failure — no URL, a network error, a non-200 — prints the
- * wire's refusal, so the gate fails closed. The wire comes in as argv[2].
+ * itself: any failure prints the wire's refusal, so the gate fails closed even
+ * though every CLI treats a crashed or silent hook as an allow. That covers no
+ * URL, a network error, a non-200, a reply past the 10 s deadline and any
+ * uncaught error in the script itself. The wire comes in as argv[2].
  */
 export function shellHookScriptSource(): string {
-  const refusals = Object.fromEntries(
-    (Object.keys(SHELL_HOOK_CODECS) as ShellHookWire[]).map((wire) => [
-      wire,
-      shellHookRefusal(wire)
-    ])
-  )
-  return `// Generated by Kleron (delegate/shellGate.ts). Relays a CLI pre-shell hook to Kleron's command gate.
+  const wires: GateHookWire[] = [
+    'pretooluse-hook',
+    'before-shell-hook',
+    'cursor-pre-tool-hook',
+    'before-mcp-hook'
+  ]
+  const refusals = Object.fromEntries(wires.map((wire) => [wire, shellHookRefusal(wire)]))
+  return `// Generated by Kleron (delegate/shellGate.ts). Relays a CLI pre-tool hook to Kleron's gate.
 'use strict'
-const http = require('http')
 const REFUSALS = ${JSON.stringify(refusals)}
-const refusal = REFUSALS[process.argv[2]] || REFUSALS['pretooluse-hook']
+const wire = REFUSALS[process.argv[2]] ? process.argv[2] : 'pretooluse-hook'
+const refusal = REFUSALS[wire]
 let done = false
 function finish(body) {
   if (done) return
   done = true
-  process.stdout.write(body, () => process.exit(0))
+  try {
+    process.stdout.write(body, () => process.exit(0))
+  } catch (e) {
+    process.exit(0)
+  }
 }
-const url = process.env.${SHELL_GATE_URL_ENV}
-const chunks = []
-process.stdin.on('data', (c) => chunks.push(c))
-process.stdin.on('end', () => {
-  if (!url) return finish(refusal)
-  const req = http.request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, timeout: 10000 }, (res) => {
-    const out = []
-    res.on('data', (c) => out.push(c))
-    res.on('end', () => finish(res.statusCode === 200 ? Buffer.concat(out).toString('utf8') : refusal))
-    res.on('error', () => finish(refusal))
+process.on('uncaughtException', () => finish(refusal))
+process.on('unhandledRejection', () => finish(refusal))
+setTimeout(() => finish(refusal), ${RELAY_DEADLINE_MS})
+try {
+  const http = require('http')
+  const url = process.env.${SHELL_GATE_URL_ENV}
+  const chunks = []
+  process.stdin.on('data', (c) => chunks.push(c))
+  process.stdin.on('error', () => finish(refusal))
+  process.stdin.on('end', () => {
+    if (!url) return finish(refusal)
+    const headers = { 'Content-Type': 'application/json', '${GATE_WIRE_HEADER}': wire }
+    const req = http.request(url, { method: 'POST', headers, timeout: ${RELAY_DEADLINE_MS} }, (res) => {
+      const out = []
+      res.on('data', (c) => out.push(c))
+      res.on('end', () => finish(res.statusCode === 200 ? Buffer.concat(out).toString('utf8') : refusal))
+      res.on('error', () => finish(refusal))
+    })
+    req.on('timeout', () => { req.destroy(); finish(refusal) })
+    req.on('error', () => finish(refusal))
+    req.end(Buffer.concat(chunks))
   })
-  req.on('timeout', () => { req.destroy(); finish(refusal) })
-  req.on('error', () => finish(refusal))
-  req.end(Buffer.concat(chunks))
-})
+} catch (e) {
+  finish(refusal)
+}
 `
 }
 
@@ -253,11 +430,7 @@ function quoteArg(arg: string): string {
  * even when the parent shell has unset it, and a heredoc on this command
  * (how Cursor delivers the hook payload) is still the script's stdin.
  */
-export function shellHookCommand(
-  execPath: string,
-  scriptPath: string,
-  wire: ShellHookWire
-): string {
+export function shellHookCommand(execPath: string, scriptPath: string, wire: GateHookWire): string {
   const invocation = `${quoteArg(execPath)} ${quoteArg(scriptPath)} ${wire}`
   if (process.platform === 'win32') return invocation
   return `/usr/bin/env ELECTRON_RUN_AS_NODE=1 ${invocation}`

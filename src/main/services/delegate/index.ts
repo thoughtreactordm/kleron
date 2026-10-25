@@ -10,9 +10,8 @@
 // clamp (WS23-9).
 
 import { app } from 'electron'
-import { spawn } from 'child_process'
 import { promises as fs } from 'fs'
-import { dirname, join, resolve } from 'path'
+import { join, resolve } from 'path'
 import { isReadableWithinRoot } from '../../util/pathConfinement'
 import { ulid } from 'ulid'
 import { settingsService } from '../SettingsService'
@@ -36,19 +35,11 @@ import {
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST, DELEGATE_SHELL_ENV } from './commandPolicy'
 import { normalizeCommandAllowlist } from '../../../shared/delegate/commandAllowlist'
 import { getAdapter } from '../../../shared/adapters'
-import {
-  adapterBrandOf,
-  answerShellHook,
-  gateShellCommand,
-  SHELL_GATE_URL_ENV,
-  shellHookCommand,
-  shellHookRefusal,
-  shellHookScriptSource,
-  type ShellHookWire
-} from './shellGate'
-// Cycle-safe: KleronMcpService → kleron-tools → this module, but both sides
-// only touch the other's exports inside functions, never at module load.
-import { kleronMcpService } from '../KleronMcpService'
+import { adapterBrandOf, answerShellHook, gateShellCommand } from './shellGate'
+// Cycle-safe: KleronMcpService → kleron-tools → this module → gateHook →
+// KleronMcpService, but each side only touches the other's exports inside
+// functions, never at module load.
+import { openGateHook, type OpenGateHook } from '../gateHook'
 import { parseDelegateId, type DelegateBrand } from './delegateId'
 import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService'
 import { buildRouteRow, getBudgetState } from './routeLog'
@@ -81,8 +72,7 @@ import {
   runAntigravityDelegate,
   requireAnswer,
   type DelegateRunResult,
-  type PreloadDoc,
-  type ShellHookSpawn
+  type PreloadDoc
 } from './runners'
 
 export type { DelegateRunResult } from './runners'
@@ -211,98 +201,28 @@ export function makeRunTool(
   }
 }
 
-/** A CLI delegate's shell-gate hook, attached for one spawn. */
-interface OpenShellHook extends ShellHookSpawn {
-  close(): Promise<void>
-}
-
-/**
- * Run the hook command once, through a shell, with no gate URL: a working hook
- * prints the wire's refusal. This matters because a hook that cannot start
- * (bad quoting, a runtime that refuses `ELECTRON_RUN_AS_NODE`) exits non-zero,
- * and the CLIs treat that as a non-blocking error — the command would run
- * ungated. Proving the chain first makes that failure a refused run instead.
- */
-function preflightShellHook(
-  command: string,
-  wire: ShellHookWire,
-  env: Record<string, string>
-): Promise<void> {
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, { shell: true, env: { ...process.env, ...env }, timeout: 15_000 })
-    let out = ''
-    child.stdout?.on('data', (c: Buffer) => (out += c.toString('utf8')))
-    child.on('error', reject)
-    child.on('close', (code) => {
-      if (out === shellHookRefusal(wire)) resolvePromise()
-      else
-        reject(
-          new Error(`hook preflight failed (exit ${code}): ${out.slice(0, 200) || '(no output)'}`)
-        )
-    })
-    child.stdin?.on('error', () => {})
-    child.stdin?.end('{}')
-  })
-}
-
 /**
  * Attach the brand's shell gate (`adapter.shellGate`) to one CLI delegate
- * spawn: open a gate route that answers with `answerShellHook`, write the hook
- * script plus the recipe's files into a per-run directory, prove the hook runs,
- * and return the argv/env that register it. Null for an `in-process` brand,
- * which gates itself. Throws when the gate cannot be set up, so the caller
- * refuses the run rather than spawning an ungated shell.
+ * spawn, answered by `answerShellHook` (see `openGateHook`). Null for an
+ * `in-process` brand, which gates itself. Throws when the gate cannot be set
+ * up, so the caller refuses the run rather than spawning an ungated shell.
  */
 async function openShellHook(
   brand: DelegateBrand,
   cwd: string,
   allowlist: readonly string[]
-): Promise<OpenShellHook | null> {
+): Promise<OpenGateHook | null> {
   const agent = adapterBrandOf(brand)
   if (!agent) throw new Error(`no adapter declares a shell gate for '${brand}'`)
-  const recipe = getAdapter(agent).shellGate
-  if (recipe.wire === 'in-process') return null
-  const wire = recipe.wire
-
-  const gate = await kleronMcpService.openGate((payload) =>
-    answerShellHook(wire, payload, { brand, root: cwd, allowlist })
-  )
-  const hookDir = join(app.getPath('userData'), 'delegate-gate', ulid())
-  const close = async (): Promise<void> => {
-    gate.close()
-    await fs.rm(hookDir, { recursive: true, force: true })
-  }
-  try {
-    // Per run, not shared: a concurrent run rewriting a shared script could
-    // let a hook read it half-written, and a crashed hook fails open.
-    const scriptPath = join(hookDir, 'shell-gate.cjs')
-    await fs.mkdir(hookDir, { recursive: true })
-    await fs.writeFile(scriptPath, shellHookScriptSource(), 'utf-8')
-    const hook = { command: shellHookCommand(process.execPath, scriptPath, wire), hookDir }
-    for (const [rel, content] of Object.entries(recipe.buildFiles?.(hook) ?? {})) {
-      const file = join(hookDir, rel)
-      await fs.mkdir(dirname(file), { recursive: true })
-      await fs.writeFile(file, content, 'utf-8')
-    }
-    // `shellHookCommand` sets ELECTRON_RUN_AS_NODE on the exec itself. Cursor
-    // strips that variable from the shell that runs hooks, so an inherited
-    // copy never arrives — and without it the macOS app binary opens a new
-    // Kleron per attempt. The spawn env still carries it for a CLI that
-    // inherits the environment instead of going through that shell. It also
-    // reaches the delegate's own shell, which is harmless while the allowlist
-    // admits no Electron launch (`npm run dev` and `npm run build` are
-    // hard-denied).
-    const runtimeEnv = { ELECTRON_RUN_AS_NODE: '1' }
-    await preflightShellHook(hook.command, wire, runtimeEnv)
-    return {
-      args: recipe.buildArgs?.(hook) ?? [],
-      env: { ...runtimeEnv, [SHELL_GATE_URL_ENV]: gate.url },
-      close
-    }
-  } catch (err) {
-    await close()
-    throw err
-  }
+  const wire = getAdapter(agent).shellGate.wire
+  if (wire === 'in-process') return null
+  return openGateHook({
+    brand: agent,
+    scope: 'shell',
+    // A delegate hook only ever runs its brand's shell wire.
+    answer: (_wire, payload) => answerShellHook(wire, payload, { brand, root: cwd, allowlist }),
+    dirName: 'delegate-gate'
+  })
 }
 
 // ── Context preload assembly ─────────────────────────────────────────────────
@@ -434,7 +354,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   if (target.brand === 'claude' || target.brand === 'codex' || target.brand === 'cursor') {
     // With the shell on, every command goes through the brand's hook; a gate
     // that cannot be attached refuses the run rather than spawn an open shell.
-    let hook: OpenShellHook | null = null
+    let hook: OpenGateHook | null = null
     if (allowBash) {
       try {
         hook = await openShellHook(target.brand, cwd, commandAllowlist)

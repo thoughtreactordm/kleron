@@ -1,4 +1,4 @@
-import type { KleronAgentAdapter, KleronMcpEndpoint } from './types'
+import { GATE_HOOK_TIMEOUT_S, type KleronAgentAdapter, type KleronMcpEndpoint } from './types'
 
 /**
  * Codex (OpenAI) — first non-Claude brand with full parity. No native
@@ -41,7 +41,8 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
       KLERON_MCP_TOKEN: endpoint.bearerToken
     })
   },
-  // Codex speaks Claude's PreToolUse wire (shell calls arrive as `Bash`), but a
+  // Codex speaks Claude's PreToolUse wire (shell calls arrive as `Bash`, writes
+  // as `apply_patch`, MCP calls as `mcp__<server>__<tool>`), but a
   // `-c`-injected hook is SILENTLY skipped until it has persisted trust — so the
   // bypass flag is required (verified on 0.153.2). It also runs the user's own
   // enabled-but-untrusted hooks for that invocation.
@@ -50,7 +51,9 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
     buildArgs: (hook): string[] => [
       '--dangerously-bypass-hook-trust',
       '-c',
-      `hooks.PreToolUse=[{matcher="Bash",hooks=[{type="command",command=${JSON.stringify(hook.command)}}]}]`
+      `hooks.PreToolUse=[{matcher=${JSON.stringify(hook.scope === 'tools' ? '*' : 'Bash')},` +
+        `hooks=[{type="command",command=${JSON.stringify(hook.command('pretooluse-hook'))},` +
+        `timeout=${GATE_HOOK_TIMEOUT_S}}]}]`
     ]
   }
 }

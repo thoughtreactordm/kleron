@@ -53,6 +53,7 @@ import {
 import type { HttpProvider } from './providers/types'
 import { flattenToolHistory, type ChatMessage, type ToolCall } from './request'
 import type { PermissionDecision } from '../../services/ClaudeStreamSession'
+import type { ToolGate } from '../../../shared/permissions'
 import type { MarkerDirective } from '../../../shared/adapters/markerGrammar'
 
 interface HttpSessionEntry {
@@ -68,6 +69,8 @@ interface HttpSessionEntry {
   capabilities: AdapterCapabilities
   /** Gate for the shared Kleron MCP tools, or null when `agents.mcp.enabled` is off. */
   kleronGate: KleronToolGateInput | null
+  /** Decides every tool call before it runs (a Familiar run, WS31-9). Replaces the permission card. */
+  toolGate: ToolGate | undefined
   /** Replayed in full on each turn (prompt-replay multi-turn strategy). */
   history: ChatMessage[]
   /** The in-flight turn's controller, or null between turns. */
@@ -158,6 +161,7 @@ export class HttpAgenticSession {
       provider,
       capabilities,
       kleronGate,
+      toolGate: opts.toolGate,
       history: [],
       abort: null,
       dead: false,
@@ -508,6 +512,21 @@ export class HttpAgenticSession {
       return { content, isError: true }
     }
 
+    // A gated run decides every call here first, Kleron's own tools included
+    // (moving a card to done is `never` for a Familiar).
+    if (entry.toolGate) {
+      const verdict = entry.toolGate.decide({
+        tool: toolName,
+        input,
+        cwd: entry.cwd,
+        toolUseId: call.id
+      })
+      if (!verdict.allow) {
+        this.emitToolResult(entry, call.id, verdict.reason, true)
+        return { content: verdict.reason, isError: true }
+      }
+    }
+
     if (isKleronTool(toolName)) {
       // Only what the catalog offered: a marker directive or a guessed name must
       // not reach a tool the mode or a feature toggle hides.
@@ -522,7 +541,8 @@ export class HttpAgenticSession {
 
     // Mutating tools gate FIRST so a denied tool never shows a misleading
     // edited/ran chip. The renderer auto-allows per Auto mode / always-allow.
-    if (tool?.mutating) {
+    // A gated run's tool gate already decided, and no card may override it.
+    if (tool?.mutating && !entry.toolGate) {
       const decision = await this.requestPermission(entry, toolName, input)
       if (!decision.allowed) {
         const content = decision.message || 'Denied by user'

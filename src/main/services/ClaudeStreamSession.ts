@@ -21,8 +21,12 @@ import {
   modeSkipsHost,
   type ClaudePermissionMode,
   type PermissionDecision,
-  type PermissionHandler
+  type PermissionHandler,
+  type ToolGate
 } from '@shared/permissions'
+import { openGateHook, type OpenGateHook } from './gateHook'
+import { answerToolHook } from './delegate/shellGate'
+import { toolGatePermissionHandler } from './toolGate'
 import type { PermissionRequest } from '@shared/streamEvents'
 
 // ---------------------------------------------------------------------------
@@ -72,6 +76,13 @@ export interface StreamSessionStartOpts {
    * that skips the host. Only Claude and Kiro sessions accept one.
    */
   permissionHandler?: PermissionHandler
+  /**
+   * Routes every tool call through this gate before it runs (a Familiar run,
+   * WS31-9): a PreToolUse hook with matcher `*` is the primary check, and the
+   * session's `can_use_tool` requests are answered from the same gate as the
+   * backup. A gate that cannot be attached fails `start`.
+   */
+  toolGate?: ToolGate
 }
 
 interface SessionEntry {
@@ -102,6 +113,8 @@ interface SessionEntry {
   heldStdout: string[] | null
   /** See `StreamSessionStartOpts.permissionHandler`; aborted when the process ends. */
   permissionGate: { handler: PermissionHandler; abort: AbortController } | undefined
+  /** The tool gate's hook (see `StreamSessionStartOpts.toolGate`); closed when the process ends. */
+  gateHook: OpenGateHook | undefined
 }
 
 /**
@@ -217,6 +230,19 @@ export class ClaudeStreamSessionService {
     if (effort) args.push('--effort', effort)
     if (resumeSessionId) args.push('--resume', resumeSessionId)
 
+    // Attached before anything else is issued, so a gate that can't be set up
+    // fails the start with nothing to clean up.
+    const { toolGate } = opts
+    const gateHook = toolGate
+      ? ((await openGateHook({
+          brand: 'claude',
+          scope: 'tools',
+          answer: (wire, payload) => answerToolHook(wire, payload, toolGate),
+          dirName: 'familiar-gate'
+        })) ?? undefined)
+      : undefined
+    if (gateHook) args.push(...gateHook.args)
+
     // Kleron MCP bridge — ephemeral per-spawn attachment (argv-only; nothing
     // persisted to the user's Claude config). Best-effort: a bridge failure
     // must never block the chat session itself.
@@ -296,8 +322,10 @@ export class ClaudeStreamSessionService {
     }
     slog('spawn', conversationId, { terminalId, model, effort, resumeSessionId })
 
-    const permissionGate = opts.permissionHandler
-      ? { handler: opts.permissionHandler, abort: new AbortController() }
+    const permissionHandler =
+      opts.permissionHandler ?? (toolGate && toolGatePermissionHandler(toolGate, cwd))
+    const permissionGate = permissionHandler
+      ? { handler: permissionHandler, abort: new AbortController() }
       : undefined
     streamParserService.attach(
       terminalId,
@@ -310,7 +338,7 @@ export class ClaudeStreamSessionService {
 
     const proc = spawn('claude', args, {
       cwd,
-      env: { ...buildAgentSpawnEnv(), ...mcpEnv },
+      env: { ...buildAgentSpawnEnv(), ...mcpEnv, ...gateHook?.env },
       stdio: ['pipe', 'pipe', 'pipe']
     })
 
@@ -328,7 +356,8 @@ export class ClaudeStreamSessionService {
       mcpToken,
       interruptFallback: null,
       heldStdout: null,
-      permissionGate
+      permissionGate,
+      gateHook
     }
 
     this.sessions.set(conversationId, entry)
@@ -409,6 +438,7 @@ export class ClaudeStreamSessionService {
       this.clearInterruptFallback(entry)
       entry.permissionGate?.abort.abort()
       if (entry.mcpToken) kleronMcpService.revoke(entry.mcpToken)
+      void entry.gateHook?.close()
       // Only clean up if this entry is still the active session
       if (this.sessions.get(conversationId) === entry) {
         streamParserService.detach(terminalId)
@@ -441,6 +471,7 @@ export class ClaudeStreamSessionService {
     // conversationId, in which case our entry was superseded.
     proc.on('close', () => {
       if (entry.mcpToken) kleronMcpService.revoke(entry.mcpToken)
+      void entry.gateHook?.close()
       if (this.sessions.get(conversationId) === entry) {
         streamParserService.detach(terminalId, exitCode)
         this.sessions.delete(conversationId)
