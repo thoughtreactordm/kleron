@@ -1,0 +1,564 @@
+// familiar/store.ts — typed repositories over the Familiar SQLite store
+// (spec-familiar §5.3). One small function group per table.
+//
+// Electron-free: the store is typed against the slice of the better-sqlite3 API
+// it uses, which `node:sqlite` also satisfies, so vitest runs the real SQL.
+// `familiarHostMain.ts` opens the DB at userData/familiar/familiar.db.
+
+import type { AgentBrand } from '../../shared/adapters/types'
+import type {
+  ActionClass,
+  Approval,
+  ApprovalStatus,
+  ChannelDelivery,
+  FamiliarBrief,
+  FamiliarGoal,
+  FamiliarIdentity,
+  FamiliarNote,
+  FamiliarRunQuery,
+  GrantSpec,
+  InboxItem,
+  LedgerEntry,
+  Mandate,
+  MandateKind,
+  MandateStatus,
+  RecoveryRecord,
+  Run,
+  RunEvent,
+  RunState,
+  RunTrigger
+} from '../../shared/familiar/types'
+
+/** The slice of better-sqlite3 the store uses (node:sqlite matches it). */
+export interface FamiliarDb {
+  prepare(sql: string): {
+    run(...params: unknown[]): { changes: number | bigint }
+    get(...params: unknown[]): unknown
+    all(...params: unknown[]): unknown[]
+  }
+}
+
+/** Events kept per run; older ones are dropped as new ones land. */
+export const RUN_EVENT_CAP = 500
+
+type Row = Record<string, unknown>
+
+const json = (value: unknown): string => JSON.stringify(value)
+
+function parse<T>(text: unknown, fallback: T): T {
+  if (typeof text !== 'string') return fallback
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    return fallback
+  }
+}
+
+const str = (v: unknown): string | null => (v == null ? null : String(v))
+const num = (v: unknown): number | null => (v == null ? null : Number(v))
+
+// ── Row mapping ──────────────────────────────────────────────────────────────
+
+function toMandate(r: Row): Mandate {
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    kind: r.kind as MandateKind,
+    projectRoot: str(r.project_root),
+    status: r.status as MandateStatus,
+    body: String(r.body),
+    schedule: parse(r.schedule, null),
+    allowance: parse(r.allowance, { runsPerDay: 0, runTimeoutMinutes: 0, dailyCapUsd: 0 }),
+    routingProfile: str(r.routing_profile),
+    tierOverrides: parse(r.policy_overrides, {}),
+    channels: parse(r.channels, ['desktop']),
+    approvedAt: num(r.approved_at),
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at)
+  }
+}
+
+function toRun(r: Row): Run {
+  return {
+    id: String(r.id),
+    mandateId: String(r.mandate_id),
+    trigger: r.run_trigger as RunTrigger,
+    goalRef: str(r.goal_ref),
+    state: r.state as RunState,
+    worktree: str(r.worktree),
+    recovery: parse<RecoveryRecord | null>(r.recovery, null),
+    costUsd: Number(r.cost_usd),
+    summary: str(r.summary),
+    createdAt: Number(r.created_at),
+    startedAt: num(r.started_at),
+    finishedAt: num(r.finished_at)
+  }
+}
+
+function toApproval(r: Row): Approval {
+  return {
+    id: String(r.id),
+    runId: String(r.run_id),
+    action: r.action_class as ActionClass,
+    brand: r.brand as AgentBrand,
+    tool: String(r.tool),
+    summary: String(r.summary),
+    payload: parse(r.payload, null),
+    payloadHash: String(r.payload_hash),
+    grant: parse<GrantSpec>(r.grant_spec, {
+      kind: 'payload',
+      action: 'unknown',
+      tool: '',
+      payloadHash: ''
+    }),
+    status: r.status as ApprovalStatus,
+    createdAt: Number(r.created_at),
+    decidedAt: num(r.decided_at),
+    deliveries: parse<ChannelDelivery[]>(r.deliveries, [])
+  }
+}
+
+function toGoal(r: Row): FamiliarGoal {
+  return {
+    id: String(r.id),
+    mandateId: String(r.mandate_id),
+    title: String(r.title),
+    body: String(r.body),
+    status: r.status as FamiliarGoal['status'],
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at)
+  }
+}
+
+function toBrief(r: Row): FamiliarBrief {
+  return {
+    day: String(r.day),
+    markdown: String(r.markdown),
+    sources: parse<unknown[]>(r.sources, []),
+    createdAt: Number(r.created_at)
+  }
+}
+
+/** Run columns a run's lifetime moves; identity columns never change. */
+export type RunPatch = Partial<
+  Pick<Run, 'state' | 'worktree' | 'recovery' | 'costUsd' | 'summary' | 'startedAt' | 'finishedAt'>
+>
+
+const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
+  state: 'state',
+  worktree: 'worktree',
+  recovery: 'recovery',
+  costUsd: 'cost_usd',
+  summary: 'summary',
+  startedAt: 'started_at',
+  finishedAt: 'finished_at'
+}
+
+export class FamiliarStore {
+  constructor(private readonly db: FamiliarDb) {}
+
+  // ── familiar ───────────────────────────────────────────────────────────────
+
+  getIdentity(): FamiliarIdentity | null {
+    const r = this.db.prepare('SELECT name, role, created_at FROM familiar WHERE id = 1').get() as
+      | Row
+      | undefined
+    return r
+      ? { name: String(r.name), role: String(r.role), createdAt: Number(r.created_at) }
+      : null
+  }
+
+  /** Write the name and role, keeping the first `created_at`. */
+  saveIdentity(name: string, role: string, now = Date.now()): void {
+    this.db
+      .prepare(
+        `INSERT INTO familiar (id, name, role, created_at) VALUES (1, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, role = excluded.role`
+      )
+      .run(name, role, now)
+  }
+
+  // ── mandates ───────────────────────────────────────────────────────────────
+
+  /** Insert or replace a mandate by id. */
+  saveMandate(m: Mandate): void {
+    this.db
+      .prepare(
+        `INSERT INTO mandates (
+          id, name, kind, project_root, status, body, schedule, allowance,
+          routing_profile, policy_overrides, channels, approved_at, created_at, updated_at
+        ) VALUES (
+          @id, @name, @kind, @project_root, @status, @body, @schedule, @allowance,
+          @routing_profile, @policy_overrides, @channels, @approved_at, @created_at, @updated_at
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          name = excluded.name, kind = excluded.kind, project_root = excluded.project_root,
+          status = excluded.status, body = excluded.body, schedule = excluded.schedule,
+          allowance = excluded.allowance, routing_profile = excluded.routing_profile,
+          policy_overrides = excluded.policy_overrides, channels = excluded.channels,
+          approved_at = excluded.approved_at, updated_at = excluded.updated_at`
+      )
+      .run({
+        id: m.id,
+        name: m.name,
+        kind: m.kind,
+        project_root: m.projectRoot,
+        status: m.status,
+        body: m.body,
+        schedule: m.schedule ? json(m.schedule) : null,
+        allowance: json(m.allowance),
+        routing_profile: m.routingProfile,
+        policy_overrides: json(m.tierOverrides),
+        channels: json(m.channels),
+        approved_at: m.approvedAt,
+        created_at: m.createdAt,
+        updated_at: m.updatedAt
+      })
+  }
+
+  getMandate(id: string): Mandate | null {
+    const r = this.db.prepare('SELECT * FROM mandates WHERE id = ?').get(id) as Row | undefined
+    return r ? toMandate(r) : null
+  }
+
+  listMandates(filter: { status?: MandateStatus; kind?: MandateKind } = {}): Mandate[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM mandates
+         WHERE (@status IS NULL OR status = @status) AND (@kind IS NULL OR kind = @kind)
+         ORDER BY created_at`
+      )
+      .all({ status: filter.status ?? null, kind: filter.kind ?? null }) as Row[]
+    return rows.map(toMandate)
+  }
+
+  /** Delete a mandate and, by cascade, its goals, runs, approvals, notes and ledger. */
+  deleteMandate(id: string): boolean {
+    return Number(this.db.prepare('DELETE FROM mandates WHERE id = ?').run(id).changes) > 0
+  }
+
+  // ── goals ──────────────────────────────────────────────────────────────────
+
+  saveGoal(g: FamiliarGoal): void {
+    this.db
+      .prepare(
+        `INSERT INTO goals (id, mandate_id, title, body, status, created_at, updated_at)
+         VALUES (@id, @mandate_id, @title, @body, @status, @created_at, @updated_at)
+         ON CONFLICT (id) DO UPDATE SET
+           title = excluded.title, body = excluded.body, status = excluded.status,
+           updated_at = excluded.updated_at`
+      )
+      .run({
+        id: g.id,
+        mandate_id: g.mandateId,
+        title: g.title,
+        body: g.body,
+        status: g.status,
+        created_at: g.createdAt,
+        updated_at: g.updatedAt
+      })
+  }
+
+  listGoals(mandateId: string): FamiliarGoal[] {
+    const rows = this.db
+      .prepare('SELECT * FROM goals WHERE mandate_id = ? ORDER BY created_at')
+      .all(mandateId) as Row[]
+    return rows.map(toGoal)
+  }
+
+  // ── runs ───────────────────────────────────────────────────────────────────
+
+  insertRun(run: Run): void {
+    this.db
+      .prepare(
+        `INSERT INTO runs (
+          id, mandate_id, run_trigger, goal_ref, state, worktree, recovery,
+          cost_usd, summary, created_at, started_at, finished_at
+        ) VALUES (
+          @id, @mandate_id, @run_trigger, @goal_ref, @state, @worktree, @recovery,
+          @cost_usd, @summary, @created_at, @started_at, @finished_at
+        )`
+      )
+      .run({
+        id: run.id,
+        mandate_id: run.mandateId,
+        run_trigger: run.trigger,
+        goal_ref: run.goalRef,
+        state: run.state,
+        worktree: run.worktree,
+        recovery: run.recovery ? json(run.recovery) : null,
+        cost_usd: run.costUsd,
+        summary: run.summary,
+        created_at: run.createdAt,
+        started_at: run.startedAt,
+        finished_at: run.finishedAt
+      })
+  }
+
+  updateRun(id: string, patch: RunPatch): boolean {
+    const entries = (Object.keys(patch) as (keyof RunPatch)[]).filter((k) => patch[k] !== undefined)
+    if (!entries.length) return false
+    const sets = entries.map((k) => `${RUN_PATCH_COLUMNS[k]} = @${k}`).join(', ')
+    const params: Row = { id }
+    for (const k of entries) {
+      params[k] = k === 'recovery' ? (patch.recovery ? json(patch.recovery) : null) : patch[k]
+    }
+    return Number(this.db.prepare(`UPDATE runs SET ${sets} WHERE id = @id`).run(params).changes) > 0
+  }
+
+  getRun(id: string): Run | null {
+    const r = this.db.prepare('SELECT * FROM runs WHERE id = ?').get(id) as Row | undefined
+    return r ? toRun(r) : null
+  }
+
+  /** Runs, newest first. */
+  listRuns(query: FamiliarRunQuery = {}): Run[] {
+    const states = query.states?.length ? json(query.states) : null
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM runs
+         WHERE (@mandate_id IS NULL OR mandate_id = @mandate_id)
+           AND (@states IS NULL OR state IN (SELECT value FROM json_each(@states)))
+         ORDER BY created_at DESC, rowid DESC
+         LIMIT @limit`
+      )
+      .all({ mandate_id: query.mandateId ?? null, states, limit: query.limit ?? -1 }) as Row[]
+    return rows.map(toRun)
+  }
+
+  countRuns(state: RunState): number {
+    const r = this.db.prepare('SELECT COUNT(*) AS n FROM runs WHERE state = ?').get(state) as Row
+    return Number(r.n)
+  }
+
+  /**
+   * Park every `running` run, recording why in its recovery record (§8: disable
+   * parks running runs). Returns how many were parked.
+   */
+  parkRunning(stopReason: string): number {
+    const result = this.db
+      .prepare(
+        `UPDATE runs
+         SET state = 'parked', recovery = json_set(COALESCE(recovery, '{}'), '$.stopReason', ?)
+         WHERE state = 'running'`
+      )
+      .run(stopReason)
+    return Number(result.changes)
+  }
+
+  // ── run_events ─────────────────────────────────────────────────────────────
+
+  /** Append one event, dropping the oldest past RUN_EVENT_CAP. */
+  appendRunEvent(runId: string, event: unknown, at = Date.now()): void {
+    this.db
+      .prepare(
+        `INSERT INTO run_events (run_id, seq, at, event)
+         VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM run_events WHERE run_id = ?), ?, ?)`
+      )
+      .run(runId, runId, at, json(event))
+    this.db
+      .prepare(
+        `DELETE FROM run_events WHERE run_id = ? AND seq <= (
+           SELECT MAX(seq) - ? FROM run_events WHERE run_id = ?
+         )`
+      )
+      .run(runId, RUN_EVENT_CAP, runId)
+  }
+
+  listRunEvents(runId: string): RunEvent[] {
+    const rows = this.db
+      .prepare('SELECT seq, at, event FROM run_events WHERE run_id = ? ORDER BY seq')
+      .all(runId) as Row[]
+    return rows.map((r) => ({
+      runId,
+      seq: Number(r.seq),
+      at: Number(r.at),
+      event: parse(r.event, null)
+    }))
+  }
+
+  // ── approvals ──────────────────────────────────────────────────────────────
+
+  insertApproval(a: Approval): void {
+    this.db
+      .prepare(
+        `INSERT INTO approvals (
+          id, run_id, action_class, brand, tool, summary, payload, payload_hash,
+          grant_spec, status, created_at, decided_at, deliveries
+        ) VALUES (
+          @id, @run_id, @action_class, @brand, @tool, @summary, @payload, @payload_hash,
+          @grant_spec, @status, @created_at, @decided_at, @deliveries
+        )`
+      )
+      .run({
+        id: a.id,
+        run_id: a.runId,
+        action_class: a.action,
+        brand: a.brand,
+        tool: a.tool,
+        summary: a.summary,
+        payload: json(a.payload ?? null),
+        payload_hash: a.payloadHash,
+        grant_spec: json(a.grant),
+        status: a.status,
+        created_at: a.createdAt,
+        decided_at: a.decidedAt,
+        deliveries: json(a.deliveries)
+      })
+  }
+
+  getApproval(id: string): Approval | null {
+    const r = this.db.prepare('SELECT * FROM approvals WHERE id = ?').get(id) as Row | undefined
+    return r ? toApproval(r) : null
+  }
+
+  /** Approvals, newest first. */
+  listApprovals(filter: { status?: ApprovalStatus; runId?: string } = {}): Approval[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM approvals
+         WHERE (@status IS NULL OR status = @status) AND (@run_id IS NULL OR run_id = @run_id)
+         ORDER BY created_at DESC, rowid DESC`
+      )
+      .all({ status: filter.status ?? null, run_id: filter.runId ?? null }) as Row[]
+    return rows.map(toApproval)
+  }
+
+  /** Settle a pending approval. False when it was already settled (or missing). */
+  decideApproval(
+    id: string,
+    status: Exclude<ApprovalStatus, 'pending'>,
+    decidedAt = Date.now()
+  ): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE approvals SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'`
+      )
+      .run(status, decidedAt, id)
+    return Number(result.changes) > 0
+  }
+
+  addDelivery(id: string, delivery: ChannelDelivery): void {
+    this.db
+      .prepare(
+        `UPDATE approvals SET deliveries = json_insert(deliveries, '$[#]', json(?)) WHERE id = ?`
+      )
+      .run(json(delivery), id)
+  }
+
+  // ── notes ──────────────────────────────────────────────────────────────────
+
+  addNote(note: FamiliarNote): void {
+    this.db
+      .prepare('INSERT INTO notes (id, mandate_id, body, created_at) VALUES (?, ?, ?, ?)')
+      .run(note.id, note.mandateId, note.body, note.createdAt)
+  }
+
+  listNotes(mandateId: string): FamiliarNote[] {
+    const rows = this.db
+      .prepare('SELECT * FROM notes WHERE mandate_id = ? ORDER BY created_at')
+      .all(mandateId) as Row[]
+    return rows.map((r) => ({
+      id: String(r.id),
+      mandateId: String(r.mandate_id),
+      body: String(r.body),
+      createdAt: Number(r.created_at)
+    }))
+  }
+
+  // ── ledger ─────────────────────────────────────────────────────────────────
+
+  getLedger(mandateId: string, day: string): LedgerEntry {
+    const r = this.db
+      .prepare('SELECT * FROM ledger WHERE mandate_id = ? AND day = ?')
+      .get(mandateId, day) as Row | undefined
+    return {
+      mandateId,
+      day,
+      runs: r ? Number(r.runs) : 0,
+      spendUsd: r ? Number(r.spend_usd) : 0,
+      quotaDraw: parse(r?.quota_draw, {})
+    }
+  }
+
+  /** Add to a mandate's day: run count, spend, and quota draw per brand. */
+  addToLedger(
+    mandateId: string,
+    day: string,
+    delta: { runs?: number; spendUsd?: number; quotaDraw?: Partial<Record<AgentBrand, number>> }
+  ): LedgerEntry {
+    const current = this.getLedger(mandateId, day)
+    const quotaDraw = { ...current.quotaDraw }
+    for (const [brand, n] of Object.entries(delta.quotaDraw ?? {}) as [AgentBrand, number][]) {
+      quotaDraw[brand] = (quotaDraw[brand] ?? 0) + n
+    }
+    const next: LedgerEntry = {
+      mandateId,
+      day,
+      runs: current.runs + (delta.runs ?? 0),
+      spendUsd: current.spendUsd + (delta.spendUsd ?? 0),
+      quotaDraw
+    }
+    this.db
+      .prepare(
+        `INSERT INTO ledger (mandate_id, day, runs, spend_usd, quota_draw) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (mandate_id, day) DO UPDATE SET
+           runs = excluded.runs, spend_usd = excluded.spend_usd, quota_draw = excluded.quota_draw`
+      )
+      .run(mandateId, day, next.runs, next.spendUsd, json(next.quotaDraw))
+    return next
+  }
+
+  // ── briefs ─────────────────────────────────────────────────────────────────
+
+  saveBrief(brief: FamiliarBrief): void {
+    this.db
+      .prepare(
+        `INSERT INTO briefs (day, markdown, sources, created_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (day) DO UPDATE SET
+           markdown = excluded.markdown, sources = excluded.sources, created_at = excluded.created_at`
+      )
+      .run(brief.day, brief.markdown, json(brief.sources), brief.createdAt)
+  }
+
+  getBrief(day: string): FamiliarBrief | null {
+    const r = this.db.prepare('SELECT * FROM briefs WHERE day = ?').get(day) as Row | undefined
+    return r ? toBrief(r) : null
+  }
+
+  // ── inbox ──────────────────────────────────────────────────────────────────
+
+  /**
+   * What waits for you, newest first (§5.8, §8): pending approvals, runs that
+   * stopped short, and the brief for `today`.
+   */
+  listInbox(today: string): InboxItem[] {
+    const items: InboxItem[] = this.listApprovals({ status: 'pending' }).map((approval) => ({
+      kind: 'approval',
+      id: `approval:${approval.id}`,
+      createdAt: approval.createdAt,
+      approval,
+      actions: ['approve', 'deny', 'open']
+    }))
+    for (const run of this.listRuns({ states: ['interrupted', 'parked'] })) {
+      items.push({
+        kind: 'run',
+        id: `run:${run.id}`,
+        createdAt: run.finishedAt ?? run.startedAt ?? run.createdAt,
+        run,
+        actions: ['resume', 'discard', 'open']
+      })
+    }
+    const brief = this.getBrief(today)
+    if (brief) {
+      items.push({
+        kind: 'brief',
+        id: `brief:${brief.day}`,
+        createdAt: brief.createdAt,
+        brief,
+        actions: ['open']
+      })
+    }
+    return items.sort((a, b) => b.createdAt - a.createdAt)
+  }
+}

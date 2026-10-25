@@ -12,6 +12,8 @@ import { registerGiphyHandlers } from './ipc/giphyHandlers'
 import { registerDelegatorHandlers } from './ipc/delegatorHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerUsageHandlers } from './ipc/usageHandlers'
+import { registerFamiliarHandlers } from './ipc/familiarHandlers'
+import { disposeFamiliarHost, installFamiliarHost } from './familiar/familiarHostMain'
 import { disposeProviderUsageService } from './services/usage/providerUsageHost'
 import { registerHttpAgenticHandlers } from './ipc/httpAgenticHandlers'
 import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
@@ -201,6 +203,9 @@ app.whenReady().then(() => {
   registerDelegatorHandlers()
   registerOllamaHandlers()
   registerUsageHandlers()
+  registerFamiliarHandlers()
+  // Familiar (WS31): starts its host now if `familiar.enabled`, then follows the flag.
+  installFamiliarHost()
   registerHttpAgenticHandlers()
   registerAntigravityHandlers()
   registerKiroHandlers()
@@ -357,6 +362,7 @@ app.on('before-quit', () => {
   // Release this instance's project claims first, so a crash later in teardown
   // can't strand a lock (a SIGKILL is covered by the PID-liveness prune instead).
   releaseAllForThisProcess()
+  disposeFamiliarHost()
   disposeProviderUsageService()
 
   closeAllPopoutWindows()
