@@ -1,7 +1,7 @@
 ---
 taskId: 01M5WZS6GBBBKFRX4EE6BZHK53
 title: 'Familiar run worktree actions: review diff, PR, terminal, check out branch'
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -11,9 +11,9 @@ workstreamId: WS31-15
 dependsOn:
   - 01M5T1D6VJ0CTZXPKF05BC634Z
 effort: high
-order: 32
+order: 2
 created: '2026-10-26T20:52:40.072Z'
-updated: '2026-10-26T20:56:06.199Z'
+updated: '2026-10-26T21:05:09.645Z'
 ---
 **Goal:** Work with a Familiar run's branch from the Runs tab, the way agent worktrees offer Review and Preview. Follow-up to WS31-13, from the first real card run (PR #165).
 
