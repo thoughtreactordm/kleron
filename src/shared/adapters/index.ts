@@ -40,6 +40,11 @@ export function getAdapter(brand: AgentBrand): KleronAgentAdapter {
   return ADAPTERS[brand]
 }
 
+/** Whether a brand can fork another session's history into a new one (see `sessionFork`). */
+export function canForkSession(brand: AgentBrand | undefined): boolean {
+  return !!brand && ADAPTERS[brand]?.capabilities.sessionFork === true
+}
+
 /**
  * Brands served by the in-process HTTP-agentic runtime (no CLI process) — they
  * share the `HttpAgenticSession` transport and route through `streamSessionKickoff`.

@@ -13,6 +13,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type {
   Approval,
+  ContinueInChatPlan,
   FamiliarStatus,
   FamiliarTopic,
   InboxItem,
@@ -126,6 +127,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const runDiff = (runId: string): Promise<RunFileDiff[]> => window.api.familiarRunDiff(runId)
   const checkoutRunBranch = (runId: string): Promise<void> =>
     window.api.familiarCheckoutRunBranch(runId)
+  /** Hand a stopped run to the chat `conversationId` (Q6); main binds the card to it. */
+  const continueInChat = (runId: string, conversationId: string): Promise<ContinueInChatPlan> =>
+    window.api.familiarContinueInChat(runId, conversationId)
   const saveMandate = (input: MandateInput): Promise<Mandate> =>
     window.api.familiarSaveMandate(input)
   const approveMandate = (mandateId: string): Promise<Mandate> =>
@@ -200,6 +204,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     runWorkspace,
     runDiff,
     checkoutRunBranch,
+    continueInChat,
     saveMandate,
     approveMandate,
     pauseMandates,

@@ -8,7 +8,7 @@ import { useKanbanStore } from '../stores/kanban'
 import { useTaskBindingsStore } from '../stores/taskBindings'
 import { useLayoutStore } from '../stores/layout'
 import type { AgentConfig, ChatMessage, EffortLevel } from '@renderer/types'
-import { adapterOf, resumeSessionFor } from './useAgentConfig'
+import { adapterOf, forkSessionFor, resumeSessionFor } from './useAgentConfig'
 import {
   agentContentForHistory,
   historyBeforeCurrentTurn
@@ -474,6 +474,7 @@ export function useKickoff() {
           model: agent.model,
           effort: effort ?? undefined,
           resumeSessionId,
+          forkSession: !!resumeSessionId && forkSessionFor(session, agent),
           brand: agent.brand,
           agentLabel: agent.label
         })
