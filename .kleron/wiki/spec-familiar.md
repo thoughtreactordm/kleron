@@ -260,6 +260,13 @@ Connector sends, such as Gmail `send_message`, are recognized by MCP tool name. 
 - **Command palette:** Familiar: Open inbox, Run now…, Pause all, Resume, New mandate. **Shortcut:** open the inbox.
 - **Chat:** "Draft a mandate" starts a chat that produces a mandate draft for you to approve (Krew D23). The Runs tab offers "Continue in chat" for brands that can resume a session (P2).
 - **Tier metadata:** `familiar.enabled` gets `{ min: 'advanced' }`; sub-settings are `'ungated'` with reason comments. Record these calls in the tier table in [[spec-experience-modes]].
+- *As built (WS31-13):*
+  - The panel's `featureKey` is `familiar.enabled` (`minTier: 'advanced'`), so it exists only while Familiar is on. It shows Inbox, Runs, Mandates and Policy. There's no Brief tab: today's brief is an inbox item.
+  - **Inbox:** each approval shows its summary, action class, brand, tool, the grant it would mint and the exact payload, with Approve, Deny and Open run. Stopped runs offer Resume, Discard (after a confirm) and Open. Decisions go over `familiar:approve`, `familiar:deny`, `familiar:resume` and `familiar:discard`, and none of them waits on the agent (D14).
+  - **Runs:** a table of the newest 200 runs. Selecting one shows its details, its recovery record and a timeline from `run_events` (`familiar:runEvents`).
+  - **Mandates:** P1 edits project mandates with a `UForm` modal (`familiar:saveMandate`), and new mandates save as drafts. The brief is `Mandate.body`, written as `## Goals`, `## Exclusions` and `## Acceptance criteria` sections (`shared/familiar/mandateBody.ts`). Changing the project, schedule, allowance or tiers clears `approvedAt` and returns the mandate to `draft`. Approve, Pause and Resume use `familiar:approveMandate`, `familiar:pauseMandates` and `familiar:resumeMandates`. A project has at most one active mandate, because the RunEngine runs one per project.
+  - **Policy:** the §6 table (now `shared/familiar/tiers.ts`, shared with the PolicyGate), with `money`, `config` and `unknown` marked fixed, plus one column of overrides per mandate.
+  - **Palette:** Open inbox, Run now… (pick a card no chat holds and queue a `goal` run), Pause all mandates, Resume all mandates and New mandate, all gated on `familiar.enabled`. Resume all skips a mandate whose project already has an active one. The `familiar.openInbox` shortcut defaults to `Ctrl+Alt+I`. Notice toasts carry an Open inbox action.
 
 ## 6. Policy tier list
 
