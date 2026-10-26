@@ -56,9 +56,9 @@ describe('prose store — fidelity guard', () => {
   it('re-runs the guard on the way back from source mode', () => {
     const prose = open('# T\n')
     prose.toggleMode('t')
-    prose.updateContent('t', '# T\n\n| a |\n|---|\n| 1 |\n')
+    prose.updateContent('t', '# T\n\n<div>x</div>\n')
     prose.toggleMode('t')
-    expect(prose.getTab('t')).toMatchObject({ mode: 'source', fidelity: { lost: ['table'] } })
+    expect(prose.getTab('t')).toMatchObject({ mode: 'source', fidelity: { lost: ['HTML block'] } })
     prose.updateContent('t', '# T\n\nPlain.\n')
     prose.toggleMode('t')
     expect(prose.getTab('t')).toMatchObject({ mode: 'wysiwyg', wysiwygBody: '# T\n\nPlain.' })
