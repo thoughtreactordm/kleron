@@ -22,6 +22,8 @@ import {
 } from '../services/TaskWorktreeService'
 import type { FamiliarStatus } from '../../shared/familiar/types'
 import { FamiliarHost, FamiliarHostController, type FamiliarSettings } from './FamiliarHost'
+import { ghAuthStatus } from './github'
+import { createFamiliarNotifier } from './notifier'
 import { FamiliarStore } from './store'
 import { createFamiliarGit } from './worktree'
 
@@ -57,7 +59,13 @@ const readSettings = (): FamiliarSettings => ({
   'familiar.role': settingsService.get('familiar.role'),
   'familiar.maxConcurrentRuns': settingsService.get('familiar.maxConcurrentRuns'),
   'familiar.defaultDailyCapUsd': settingsService.get('familiar.defaultDailyCapUsd'),
-  'familiar.runTimeoutMinutes': settingsService.get('familiar.runTimeoutMinutes')
+  'familiar.runTimeoutMinutes': settingsService.get('familiar.runTimeoutMinutes'),
+  'familiar.approvalExpiryHours': settingsService.get('familiar.approvalExpiryHours'),
+  'familiar.desktopNotifications': settingsService.get('familiar.desktopNotifications')
+})
+
+const notifier = createFamiliarNotifier({
+  enabled: () => readSettings()['familiar.desktopNotifications']
 })
 
 const controller = new FamiliarHostController(
@@ -78,6 +86,8 @@ const controller = new FamiliarHostController(
       broadcast,
       openStore: openFamiliarStore,
       auditFile: path.join(familiarDir(), 'audit.jsonl'),
+      ghAuthStatus,
+      alert: (notice) => notifier.alert(notice),
       settings: readSettings
     }),
   readSettings,
@@ -107,4 +117,5 @@ export function disposeFamiliarHost(): void {
   unsubscribe?.()
   unsubscribe = null
   controller.stop('quit')
+  notifier.dispose()
 }

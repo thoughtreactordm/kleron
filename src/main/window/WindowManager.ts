@@ -303,3 +303,12 @@ export function createTray(): void {
   )
   tray.on('double-click', () => mainWindow?.show())
 }
+
+/**
+ * Show `count` waiting items on the tray and the app badge (Familiar, D21).
+ * Linux trays have no badge, so the tooltip carries it there; 0 clears both.
+ */
+export function setTrayBadge(count: number): void {
+  tray?.setToolTip(count > 0 ? `Kleron: ${count} waiting for you` : 'Kleron')
+  app.setBadgeCount(Math.max(0, count))
+}

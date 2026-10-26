@@ -438,6 +438,14 @@ export class FamiliarStore {
     return Number(result.changes) > 0
   }
 
+  /** Hand a run's pending approvals to the run that resumes it. Returns how many moved. */
+  moveApprovals(fromRunId: string, toRunId: string): number {
+    const result = this.db
+      .prepare(`UPDATE approvals SET run_id = ? WHERE run_id = ? AND status = 'pending'`)
+      .run(toRunId, fromRunId)
+    return Number(result.changes)
+  }
+
   addDelivery(id: string, delivery: ChannelDelivery): void {
     this.db
       .prepare(
@@ -533,15 +541,19 @@ export class FamiliarStore {
    * stopped short, and the brief for `today`.
    */
   listInbox(today: string): InboxItem[] {
-    const items: InboxItem[] = this.listApprovals({ status: 'pending' }).map((approval) => ({
+    const pending = this.listApprovals({ status: 'pending' })
+    const items: InboxItem[] = pending.map((approval) => ({
       kind: 'approval',
       id: `approval:${approval.id}`,
       createdAt: approval.createdAt,
       approval,
       actions: ['approve', 'deny', 'open']
     }))
-    for (const run of this.listRuns({ states: ['interrupted', 'parked'] })) {
+    // A waiting-approval run shows once nothing it waits on is pending (denied or expired).
+    const waiting = new Set(pending.map((a) => a.runId))
+    for (const run of this.listRuns({ states: ['interrupted', 'parked', 'waiting-approval'] })) {
       if (run.recovery?.resolution) continue
+      if (run.state === 'waiting-approval' && waiting.has(run.id)) continue
       items.push({
         kind: 'run',
         id: `run:${run.id}`,

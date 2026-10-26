@@ -3,7 +3,9 @@
 // Familiar under an active project mandate (`submitGoal`), plus `resume`.
 //
 // A run goes queued → running → done | waiting-approval | parked | failed |
-// interrupted. Admission waits on the mandate, the allowance (runs and paid
+// interrupted. An `ask` never blocks (D14): the gate denies the call and queues
+// an approval, and approving it hands the run a one-shot grant (D13), live or
+// through a `resume` run. Admission waits on the mandate, the allowance (runs and paid
 // spend per day, Familiar-wide concurrency, the subscription quota reserve)
 // and the project's writer lease, and parks the run when another live Kleron
 // instance holds the project. It never claims a project itself.
@@ -26,6 +28,9 @@ import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '../../shared/streamEve
 import {
   familiarConversationId,
   type ActionClass,
+  type Approval,
+  type ApprovalStatus,
+  type FamiliarNotice,
   type FamiliarTopic,
   type Mandate,
   type RecoveryRecord,
@@ -36,10 +41,13 @@ import type { ExecutorRegistry } from '../services/executors/ExecutorRegistry'
 import { resolveLocalAgent } from '../services/executors/LocalAgentExecutor'
 import { TURN_JOURNAL_SKIP } from '../services/TurnJournal'
 import { approvalForRequest, queueApproval, type FamiliarRequestInput } from './approvals'
+import type { AuditEntry, AuditResult } from './audit'
 import type { FamiliarSettings } from './FamiliarHost'
+import type { GhAuthResult } from './github'
 import { PolicyGate, payloadHash } from './policy/gate'
 import { stableJson } from './policy/classify'
-import type { PolicyGrant } from './policy/types'
+import { tierFor } from './policy/tiers'
+import type { PolicyCall, PolicyDecision, PolicyGrant } from './policy/types'
 import { buildRunPrompt } from './prompt'
 import { familiarToolGate } from './runGate'
 import type { FamiliarStore } from './store'
@@ -96,6 +104,12 @@ export interface RunEngineDeps {
   settings(): FamiliarSettings
   identity(): { name: string; role: string }
   notify(topic: FamiliarTopic): void
+  /** Approvals, blocked runs and `auto + report` actions (D21); the host routes them. */
+  alert?(notice: FamiliarNotice): void
+  /** `audit.jsonl` (§5.3): one line per outward call. */
+  audit?: { append(entry: Omit<AuditEntry, 'at'> & { at?: number }): void }
+  /** `gh auth status` for the project (§13 Q3); absent → no preflight. */
+  ghAuthStatus?(projectRoot: string): Promise<GhAuthResult>
   /** The local agent a run dispatches to. Defaults to Claude. */
   agentId?: string
   now?(): number
@@ -119,6 +133,20 @@ const PAID_HTTP_BRANDS: ReadonlySet<AgentBrand> = new Set<AgentBrand>([
 /** Classes whose allowed calls leave nothing a retry could duplicate. */
 const RETRY_SAFE: ReadonlySet<ActionClass> = new Set<ActionClass>(['read', 'run-checks'])
 
+/** Classes that reach outside the machine; every call in one is audited (§5.3). */
+const OUTWARD: ReadonlySet<ActionClass> = new Set<ActionClass>([
+  'push',
+  'open-pr',
+  'comment',
+  'merge',
+  'send',
+  'spend-over',
+  'money'
+])
+
+/** Classes that need a GitHub sign-in, so a run that may do one gets the gh preflight. */
+const GITHUB_CLASSES = ['push', 'open-pr', 'merge'] as const
+
 /** Stopped runs the inbox can resume, and the ones it can discard. */
 const RESUMABLE: ReadonlySet<RunState> = new Set<RunState>([
   'interrupted',
@@ -132,6 +160,13 @@ const RESTART_REASON =
 const CLAIM_REASON =
   'Another Kleron instance has this project open, so Familiar left it alone. ' +
   'Resume the run once that instance closes the project.'
+
+function ghReason(error: string): string {
+  return (
+    `GitHub sign-in failed (${error}), so this run could not push or open a PR. ` +
+    'Run `gh auth login` in a terminal, then resume the run.'
+  )
+}
 
 /** A card's branch in the Familiar worktree. */
 export function familiarBranch(taskId: string): string {
@@ -183,12 +218,18 @@ interface ActiveRun {
   wrote: boolean
   /** A granted `merge` passed the gate. */
   merged: boolean
+  /** The current attempt's gate, so a grant approved mid-run reaches it. */
+  policy?: PolicyGate
+  /** Grants approved while the run was live; unused ones resume it. */
+  lateGrants: Set<string>
+  /** Allowed outward calls waiting for their tool result, by tool-use id. */
+  audits: Map<string, Omit<AuditEntry, 'at' | 'result'>>
 }
 
 type Admission =
   | { kind: 'start' }
   | { kind: 'wait'; reason: string }
-  | { kind: 'park'; reason: string }
+  | { kind: 'park'; reason: string; stage?: string }
 
 export class RunEngine implements FamiliarToolBridge {
   private readonly active = new Map<string, ActiveRun>()
@@ -244,7 +285,7 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * Queue a `resume` run for a stopped run (the inbox's Resume, or an
    * approval). `grants` are one-shot grants it starts with. The stopped run
-   * leaves the inbox.
+   * leaves the inbox, and its pending approvals move to the new run.
    */
   resume(runId: string, opts: { grants?: PolicyGrant[] } = {}): Run {
     const prior = this.store.getRun(runId)
@@ -262,6 +303,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.store.updateRun(prior.id, {
       recovery: { ...prior.recovery, resolution: 'resumed', resumedBy: run.id }
     })
+    this.store.moveApprovals(prior.id, run.id)
     if (opts.grants?.length) this.startGrants.set(run.id, opts.grants)
     this.notify('runs')
     this.notify('inbox')
@@ -301,6 +343,100 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('inbox')
     this.notify('status')
     void this.pump()
+  }
+
+  // ── Approvals (D13, D14) ─────────────────────────────────────────────────
+
+  /**
+   * Approve a pending approval and hand its one-shot grant to the run: a live
+   * run's gate takes it at once, a queued run starts with it, and a stopped
+   * run gets a `resume` run holding it. The grant's id is the approval's, so
+   * the audit line of the call it passes names the approval.
+   */
+  approve(approvalId: string): Approval {
+    const approval = this.pendingApproval(approvalId)
+    const run = this.store.getRun(approval.runId)
+    const live = this.active.get(approval.runId)
+    const resumable = !!run && RESUMABLE.has(run.state) && !run.recovery?.resolution
+    if (!live && run?.state !== 'queued' && !resumable) {
+      this.settle(approval, 'expired')
+      throw new Error(
+        `Run ${approval.runId} has already ended, so approval #${approvalId} expired. ` +
+          'Assign the card to Familiar again to retry.'
+      )
+    }
+    this.settle(approval, 'approved')
+    const grant: PolicyGrant = { ...approval.grant, id: approval.id }
+    if (live) {
+      live.grants.set(grant.id, grant)
+      live.policy?.addGrant(grant)
+      live.lateGrants.add(grant.id)
+    } else if (run!.state === 'queued') {
+      this.startGrants.set(run!.id, [...(this.startGrants.get(run!.id) ?? []), grant])
+    } else {
+      this.resume(run!.id, { grants: [grant] })
+    }
+    return this.store.getApproval(approvalId)!
+  }
+
+  /** Deny a pending approval. The run stays as it is: carrying on, or `waiting-approval`. */
+  deny(approvalId: string): Approval {
+    this.settle(this.pendingApproval(approvalId), 'denied')
+    return this.store.getApproval(approvalId)!
+  }
+
+  /** Expire approvals older than `familiar.approvalExpiryHours`. Returns how many. */
+  expireApprovals(): number {
+    if (this.stopped) return 0
+    const cutoff = this.now() - this.expiryMs()
+    let n = 0
+    for (const approval of this.store.listApprovals({ status: 'pending' })) {
+      if (approval.createdAt > cutoff) continue
+      this.settle(approval, 'expired')
+      n++
+    }
+    return n
+  }
+
+  private expiryMs(): number {
+    return Math.max(1, this.deps.settings()['familiar.approvalExpiryHours']) * 3_600_000
+  }
+
+  /** A pending approval, or why it can't be decided (expiring a stale one on the way). */
+  private pendingApproval(approvalId: string): Approval {
+    const approval = this.store.getApproval(approvalId)
+    if (!approval) throw new Error(`No Familiar approval #${approvalId}.`)
+    if (approval.status !== 'pending') {
+      throw new Error(`Approval #${approvalId} is already ${approval.status}.`)
+    }
+    if (approval.createdAt <= this.now() - this.expiryMs()) {
+      this.settle(approval, 'expired')
+      throw new Error(`Approval #${approvalId} expired before it was decided.`)
+    }
+    return approval
+  }
+
+  private settle(approval: Approval, status: Exclude<ApprovalStatus, 'pending'>): void {
+    if (!this.store.decideApproval(approval.id, status, this.now())) return
+    this.store.appendRunEvent(
+      approval.runId,
+      { type: 'familiar:approval', approvalId: approval.id, decision: status },
+      this.now()
+    )
+    this.notify('inbox')
+    this.notify('status')
+  }
+
+  /** A newly queued approval: tell the owner (D21). */
+  private announceApproval(approval: Approval): void {
+    this.notify('inbox')
+    this.notify('status')
+    this.alert({
+      kind: 'approval',
+      title: `${this.displayName()} needs your approval`,
+      body: approval.summary,
+      itemId: `approval:${approval.id}`
+    })
   }
 
   // ── Restart (§8, D20) ──────────────────────────────────────────────────────
@@ -369,7 +505,7 @@ export class RunEngine implements FamiliarToolBridge {
       const verdict = await this.admit(mandate)
       if (this.stopped) return
       if (verdict.kind === 'wait') this.noteWaiting(run, verdict.reason)
-      else if (verdict.kind === 'park') this.park(run, verdict.reason)
+      else if (verdict.kind === 'park') this.park(run, verdict.reason, verdict.stage)
       else this.launch(run, mandate)
     }
   }
@@ -396,6 +532,11 @@ export class RunEngine implements FamiliarToolBridge {
     }
     const quota = await this.quotaBlock(this.brand())
     if (quota) return { kind: 'wait', reason: quota }
+    // §13 Q3: a run that may push needs a working `gh` sign-in.
+    if (this.deps.ghAuthStatus && this.mayUseGitHub(mandate)) {
+      const gh = await this.deps.ghAuthStatus(root)
+      if (!gh.ok) return { kind: 'park', reason: ghReason(gh.error), stage: 'preflight' }
+    }
     // Checked last, right before the run would touch the project (§14.4).
     if (this.deps.isClaimedByOther(root)) return { kind: 'park', reason: CLAIM_REASON }
     return { kind: 'start' }
@@ -439,14 +580,29 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('runs')
   }
 
-  private park(run: Run, reason: string): void {
+  private mayUseGitHub(mandate: Mandate): boolean {
+    return GITHUB_CLASSES.some((c) => tierFor(c, mandate.tierOverrides) !== 'never')
+  }
+
+  private park(run: Run, reason: string, stage = 'admission'): void {
     this.store.updateRun(run.id, {
       state: 'parked',
       finishedAt: this.now(),
-      recovery: { ...run.recovery, stage: 'admission', stopReason: reason }
+      recovery: { ...run.recovery, stage, stopReason: reason }
     })
     this.notify('runs')
     this.notify('inbox')
+    this.announceBlocked(run.id, reason)
+  }
+
+  /** A run ended blocked on something other than an approval (D21). */
+  private announceBlocked(runId: string, reason: string): void {
+    this.alert({
+      kind: 'blocked',
+      title: `${this.displayName()} is blocked`,
+      body: reason,
+      itemId: `run:${runId}`
+    })
   }
 
   // ── Execution ──────────────────────────────────────────────────────────────
@@ -463,7 +619,9 @@ export class RunEngine implements FamiliarToolBridge {
       abort: new AbortController(),
       grants: new Map(grants.map((g) => [g.id, g])),
       wrote: false,
-      merged: false
+      merged: false,
+      lateGrants: new Set(),
+      audits: new Map()
     }
     this.active.set(run.id, a)
     this.leases.set(root, run.id)
@@ -547,7 +705,8 @@ export class RunEngine implements FamiliarToolBridge {
       worktree: a.worktree,
       branch: a.branch,
       notes: this.store.listNotes(mandate.id),
-      resumes: this.resumedRun(run)
+      resumes: this.resumedRun(run),
+      granted: [...a.grants.values()].map((g) => this.describeGrant(g))
     })
 
     const unsubscribe = this.tapEvents(a)
@@ -556,6 +715,9 @@ export class RunEngine implements FamiliarToolBridge {
       status = await this.dispatchWithRetry(a, prompt)
     } finally {
       unsubscribe()
+      // Calls whose result never came back still leave their line.
+      for (const entry of a.audits.values()) this.audit({ ...entry, result: 'allowed' })
+      a.audits.clear()
     }
     if (this.stopped) return
     if (status.status === 'failed') {
@@ -566,8 +728,18 @@ export class RunEngine implements FamiliarToolBridge {
         stopReason: status.error ?? 'The run was cancelled'
       })
     } else {
-      const waiting = this.store.listApprovals({ runId: run.id, status: 'pending' }).length > 0
+      // A grant approved mid-run that the agent never got to use resumes it (D14).
+      const unused = (): PolicyGrant[] => [...a.lateGrants].flatMap((id) => a.grants.get(id) ?? [])
+      const waiting =
+        unused().length > 0 ||
+        this.store.listApprovals({ runId: run.id, status: 'pending' }).length > 0
       await this.finish(a, waiting ? 'waiting-approval' : 'done', { status })
+      // Read again: an approval can land while `finish` inspects the worktree.
+      const grants = unused()
+      if (grants.length && !this.stopped) {
+        if (!waiting) this.store.updateRun(run.id, { state: 'waiting-approval' })
+        this.resume(run.id, { grants })
+      }
     }
     if (a.merged && a.branch) this.deps.bindings.merged(projectRoot, a.branch)
   }
@@ -637,17 +809,20 @@ export class RunEngine implements FamiliarToolBridge {
   private gateFor(a: ActiveRun): ExecutionRequest['toolGate'] {
     const policy = new PolicyGate({ overrides: a.mandate.tierOverrides })
     for (const grant of a.grants.values()) policy.addGrant(grant)
+    a.policy = policy
     return familiarToolGate({
       brand: a.brand,
       policy,
       worktreeRoot: a.worktree!,
       mainRoot: a.projectRoot,
       worktreeBranch: a.branch,
-      onDecision: (call, decision) => {
+      onDecision: (call, decision, toolUseId) => {
+        let reason: string | undefined
         if (decision.kind === 'deny-queue') {
           const grant = decision.approval.grant
-          queueApproval(this.store, {
-            id: this.mint(),
+          const id = this.mint()
+          const approval = queueApproval(this.store, {
+            id,
             runId: a.run.id,
             request: decision.approval,
             payload: { tool: call.tool, input: call.input },
@@ -655,14 +830,26 @@ export class RunEngine implements FamiliarToolBridge {
               grant.kind === 'payload' ? grant.payloadHash : payloadHash(stableJson(grant)),
             now: this.now()
           })
-          this.notify('inbox')
-          this.notify('status')
-        } else if (decision.kind === 'allow' || decision.kind === 'allow-report') {
+          if (approval.id === id) this.announceApproval(approval)
+          reason = `${decision.reason} This is approval #${approval.id}.`
+          this.auditDecision(a, call, decision, 'queued', approval.id)
+        } else if (decision.kind === 'deny') {
+          this.auditDecision(a, call, decision, 'denied', null)
+        } else {
           if (!RETRY_SAFE.has(decision.actionClass)) a.wrote = true
           for (const id of decision.grantIds) {
             const grant = a.grants.get(id)
             if (grant?.kind === 'git' && grant.action === 'merge') a.merged = true
             a.grants.delete(id)
+          }
+          this.auditAllowed(a, call, decision, toolUseId)
+          if (decision.kind === 'allow-report') {
+            this.alert({
+              kind: 'report',
+              title: `${this.displayName()}: ${decision.actionClass}`,
+              body: `${call.tool} ran under the "auto + report" tier.`,
+              itemId: `run:${a.run.id}`
+            })
           }
           if (decision.kind === 'allow' && !decision.grantIds.length) return
         }
@@ -673,12 +860,66 @@ export class RunEngine implements FamiliarToolBridge {
             decision: decision.kind,
             actionClass: decision.actionClass,
             tool: call.tool,
-            reason: clip(decision.reason)
+            reason: clip(reason ?? decision.reason)
           },
           this.now()
         )
+        return reason
       }
     })
+  }
+
+  // ── Audit (§5.3) ─────────────────────────────────────────────────────────
+
+  private isAudited(decision: PolicyDecision): boolean {
+    return (
+      OUTWARD.has(decision.actionClass) || ('grantIds' in decision && decision.grantIds.length > 0)
+    )
+  }
+
+  private auditDecision(
+    a: ActiveRun,
+    call: PolicyCall,
+    decision: PolicyDecision,
+    result: AuditResult,
+    approvalId: string | null
+  ): void {
+    if (!this.isAudited(decision)) return
+    this.audit({
+      action: decision.actionClass,
+      tool: call.tool,
+      payloadHash: decision.payloadHash,
+      approvalId,
+      runId: a.run.id,
+      result
+    })
+  }
+
+  /** An allowed outward call: logged once its tool result says how it went. */
+  private auditAllowed(
+    a: ActiveRun,
+    call: PolicyCall,
+    decision: Extract<PolicyDecision, { grantIds: string[] }>,
+    toolUseId: string | undefined
+  ): void {
+    if (!this.isAudited(decision)) return
+    const entry = {
+      action: decision.actionClass,
+      tool: call.tool,
+      payloadHash: decision.payloadHash,
+      approvalId: decision.grantIds[0] ?? null,
+      runId: a.run.id
+    }
+    if (toolUseId) a.audits.set(toolUseId, entry)
+    else this.audit({ ...entry, result: 'allowed' })
+  }
+
+  private audit(entry: Omit<AuditEntry, 'at'>): void {
+    try {
+      this.deps.audit?.append({ ...entry, at: this.now() })
+    } catch (err) {
+      console.error('[familiar] audit write failed:', err)
+    }
   }
 
   /** Record the run's stream events, compacted and capped (`RUN_EVENT_CAP`). */
@@ -689,7 +930,14 @@ export class RunEngine implements FamiliarToolBridge {
       const batch = args[0]
       if (!Array.isArray(batch)) return
       for (const event of batch as StreamEvent[]) {
-        if (!event?.agentId?.startsWith(prefix) || TURN_JOURNAL_SKIP.has(event.type)) continue
+        if (!event?.agentId?.startsWith(prefix)) continue
+        const pending = event.type === 'agent:tool-result' && event.callId
+        const audited = pending ? a.audits.get(event.callId!) : undefined
+        if (audited) {
+          a.audits.delete(event.callId!)
+          this.audit({ ...audited, result: event.isError ? 'failed' : 'ok' })
+        }
+        if (TURN_JOURNAL_SKIP.has(event.type)) continue
         try {
           this.store.appendRunEvent(a.run.id, compactEvent(event), event.timestamp || this.now())
         } catch (err) {
@@ -744,8 +992,15 @@ export class RunEngine implements FamiliarToolBridge {
       recovery,
       ...(summary && { summary })
     })
+    // A failed run can't be resumed, so nothing it asked for can be granted.
+    if (state === 'failed') {
+      for (const approval of this.store.listApprovals({ runId: a.run.id, status: 'pending' })) {
+        this.settle(approval, 'expired')
+      }
+    }
     this.notify('runs')
     this.notify('inbox')
+    if (state === 'parked') this.announceBlocked(a.run.id, opts.stopReason ?? 'The run is parked')
   }
 
   private summarize(
@@ -770,8 +1025,9 @@ export class RunEngine implements FamiliarToolBridge {
   request(conversationId: string, req: FamiliarRequestInput): { approvalId: string } {
     const a = this.activeFor(conversationId)
     const { request, payloadHash: hash } = approvalForRequest(req, a.brand)
+    const id = this.mint()
     const approval = queueApproval(this.store, {
-      id: this.mint(),
+      id,
       runId: a.run.id,
       request,
       payload: req,
@@ -788,8 +1044,7 @@ export class RunEngine implements FamiliarToolBridge {
       },
       this.now()
     )
-    this.notify('inbox')
-    this.notify('status')
+    if (approval.id === id) this.announceApproval(approval)
     return { approvalId: approval.id }
   }
 
@@ -871,6 +1126,38 @@ export class RunEngine implements FamiliarToolBridge {
       .listRuns({ mandateId: run.mandateId })
       .find((r) => r.recovery?.resumedBy === run.id)
     return prior ? { runId: prior.id, stopReason: prior.recovery?.stopReason } : undefined
+  }
+
+  /** One prompt line for a grant the run holds: what it covers, in the approval's words. */
+  private describeGrant(grant: PolicyGrant): string {
+    const summary = this.store.getApproval(grant.id)?.summary
+    let scope: string
+    if (grant.kind === 'payload') {
+      scope = `one \`${grant.tool}\` call with exactly the input you asked for`
+    } else {
+      // A git grant's remote is the push remote, or gh's `--repo`.
+      const repo = grant.remote ? ` --repo ${grant.remote}` : ''
+      scope = {
+        push: `\`git push ${grant.remote} ${grant.target}\``,
+        'open-pr': `\`gh pr create --head ${grant.target}${repo}\``,
+        merge: `\`gh pr merge ${grant.target}${repo}\``,
+        comment: `\`gh pr comment ${grant.target}${repo}\``
+      }[grant.action]
+    }
+    return summary ? `${scope}: ${summary}` : scope
+  }
+
+  private displayName(): string {
+    return this.deps.identity().name.trim() || 'Familiar'
+  }
+
+  private alert(notice: FamiliarNotice): void {
+    if (this.stopped) return
+    try {
+      this.deps.alert?.(notice)
+    } catch (err) {
+      console.warn('[familiar] notice failed:', err)
+    }
   }
 
   private brand(): AgentBrand {

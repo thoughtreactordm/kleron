@@ -67,6 +67,8 @@ interface DecisionBase {
   actionClass: ActionClass
   /** Shown to the model by the brand adapter. */
   reason: string
+  /** Hash of the call's classified payload, for the audit log (§5.3). */
+  payloadHash: string
 }
 
 export type PolicyDecision =

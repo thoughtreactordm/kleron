@@ -7,13 +7,22 @@ import fs from 'fs'
 import path from 'path'
 import type { ActionClass } from '../../shared/familiar/types'
 
+/**
+ * What became of an outward call: `queued` for an approval, `denied` outright,
+ * `ok` or `failed` once its tool result came back, and `allowed` when it passed
+ * the gate but the run ended before a result was seen.
+ */
+export type AuditResult = 'ok' | 'failed' | 'denied' | 'queued' | 'allowed'
+
 export interface AuditEntry {
   at: number
   action: ActionClass
+  /** The tool name the brand reported (`Bash`, `mcp__claude_ai_Gmail__send_message`). */
+  tool: string
   payloadHash: string
   approvalId: string | null
   runId: string | null
-  result: 'ok' | 'failed' | 'denied'
+  result: AuditResult
   /** A short error or remote reply, never content. */
   detail?: string
 }

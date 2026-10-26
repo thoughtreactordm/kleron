@@ -2352,5 +2352,39 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Wall-clock limit for one run unless its mandate says otherwise. A run that hits it gets one safe retry.',
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.approvalExpiryHours',
+    label: 'Approval Expiry (hours)',
+    valueType: 'number',
+    default: 48,
+    min: 1,
+    max: 336,
+    step: 1,
+    description:
+      'How long an approval waits for you. After that it expires, and the run it belongs to stays waiting until you resume or discard it.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.desktopNotifications',
+    label: 'Desktop Notifications',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'While the window is hidden, raise an OS notification and the tray badge when Familiar needs an approval or a run is blocked.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.githubToken',
+    label: 'GitHub Token',
+    valueType: 'string',
+    default: '',
+    description:
+      "Used by Familiar's own GitHub checks when `gh auth token` has none. Never given to the agent, which pushes with your own git and gh sign-in. Stored encrypted via the OS keyring when available.",
+    group: 'familiar',
+    secret: true,
+    tier: 'ungated' // sub-setting of familiar.enabled
   }
 ] as const

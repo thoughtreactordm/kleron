@@ -719,6 +719,12 @@ export interface SettingsSchema {
   'familiar.defaultDailyCapUsd': number
   /** Default wall-clock limit per run, in minutes */
   'familiar.runTimeoutMinutes': number
+  /** Hours a pending approval waits before it expires */
+  'familiar.approvalExpiryHours': number
+  /** OS notification and tray badge for approvals and blocked runs while the window is hidden */
+  'familiar.desktopNotifications': boolean
+  /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
+  'familiar.githubToken': string
 }
 
 // ── Setting groups ─────────────────────────────────────────────────────────

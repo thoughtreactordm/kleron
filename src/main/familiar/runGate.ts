@@ -21,8 +21,12 @@ export interface FamiliarRunGateOptions {
   /** Root of the project's main checkout. */
   mainRoot: string
   worktreeBranch?: string
-  /** Every decision, in order: the audit log and the approvals queue hang off this. */
-  onDecision?(call: PolicyCall, decision: PolicyDecision): void
+  /**
+   * Every decision, in order: the audit log and the approvals queue hang off
+   * this. A returned string replaces the reason the model sees (the queued
+   * approval's id).
+   */
+  onDecision?(call: PolicyCall, decision: PolicyDecision, toolUseId?: string): string | void
 }
 
 /** The `PolicyCall` for one brand-reported call. */
@@ -48,13 +52,14 @@ export function familiarToolGate(opts: FamiliarRunGateOptions): ToolGate {
   return createToolGate((call) => {
     const policyCall = toPolicyCall(call, opts)
     const decision = opts.policy.decide(policyCall)
+    let reason = decision.reason
     try {
-      opts.onDecision?.(policyCall, decision)
+      reason = opts.onDecision?.(policyCall, decision, call.toolUseId) || reason
     } catch (err) {
       // A listener failure must not turn a deny into a crash, or an allow into a deny.
       console.warn('[familiar-gate] onDecision failed', err)
     }
     const allow = decision.kind === 'allow' || decision.kind === 'allow-report'
-    return { allow, reason: decision.reason }
+    return { allow, reason }
   }, ledgerFor(opts.brand))
 }

@@ -347,5 +347,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.role': '',
   'familiar.maxConcurrentRuns': 2,
   'familiar.defaultDailyCapUsd': 1,
-  'familiar.runTimeoutMinutes': 10
+  'familiar.runTimeoutMinutes': 10,
+  'familiar.approvalExpiryHours': 48,
+  'familiar.desktopNotifications': true,
+  'familiar.githubToken': ''
 }

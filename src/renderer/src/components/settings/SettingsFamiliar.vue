@@ -106,6 +106,38 @@
           @update:model-value="setNumber('familiar.runTimeoutMinutes', $event, 1, 120, true)"
         />
       </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.approvalExpiryHours')"
+        :label="label('familiar.approvalExpiryHours')"
+        description="How long an approval waits for you. After that it expires, and its run stays waiting until you resume or discard it. Default: 48"
+      >
+        <UInput
+          :model-value="approvalExpiryHours"
+          type="number"
+          :min="1"
+          :max="336"
+          :step="1"
+          class="w-32"
+          @update:model-value="setNumber('familiar.approvalExpiryHours', $event, 1, 336, true)"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.desktopNotifications')"
+        :label="label('familiar.desktopNotifications')"
+        description="While the window is hidden, raise an OS notification and the tray badge when Familiar needs an approval or a run is blocked. While it's visible, these show as toasts either way."
+      >
+        <USwitch v-model="desktopNotifications" />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.githubToken')"
+        :label="label('familiar.githubToken')"
+        description="Used by Familiar's own GitHub checks when `gh auth token` has none. It's never given to the agent: approved pushes and PRs use your own git and gh sign-in, and a run that may push is blocked until `gh auth status` passes. Never shown back after save."
+      >
+        <SecretInput secret-key="familiar.githubToken" />
+      </UFormField>
     </div>
 
     <UModal
@@ -173,6 +205,7 @@ import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
 import type { FamiliarStatus } from '@shared/familiar/types'
 import type { SettingsSchema } from '@shared/settings/schema'
+import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
@@ -181,6 +214,7 @@ type FamiliarNumberKey =
   | 'familiar.maxConcurrentRuns'
   | 'familiar.defaultDailyCapUsd'
   | 'familiar.runTimeoutMinutes'
+  | 'familiar.approvalExpiryHours'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -197,6 +231,15 @@ const defaultDailyCapUsd = computed(
   () => settingsStore.get('familiar.defaultDailyCapUsd') as number
 )
 const runTimeoutMinutes = computed(() => settingsStore.get('familiar.runTimeoutMinutes') as number)
+const approvalExpiryHours = computed(
+  () => settingsStore.get('familiar.approvalExpiryHours') as number
+)
+const desktopNotifications = computed({
+  get: () => settingsStore.get('familiar.desktopNotifications') as boolean,
+  set: (on: boolean) => {
+    save('familiar.desktopNotifications', on).catch(() => {})
+  }
+})
 
 function save<K extends keyof SettingsSchema>(key: K, value: SettingsSchema[K]): Promise<void> {
   return settingsStore.set(key, value).catch((error) => {

@@ -280,6 +280,7 @@ let unsubscribePopoutDockBack: (() => void) | null = null
 let unsubscribePopoutDispatch: (() => void) | null = null
 let unsubscribeCloseTab: (() => void) | null = null
 let unsubscribeRequestClose: (() => void) | null = null
+let unsubscribeFamiliarNotice: (() => void) | null = null
 
 // Quit / window close (WS24-13): chats with unapplied worktree changes get the
 // leave-chat prompt first. Any failure lets the close go ahead, so a bug here
@@ -404,6 +405,16 @@ onMounted(async () => {
   // has to be resolved from this IPC rather than the keydown path.
   unsubscribeCloseTab = window.api.onCloseTab(handleCloseTabShortcut)
   unsubscribeRequestClose = window.api.onRequestClose(() => void handleRequestClose())
+  // Familiar approvals and blocked runs (D21). Main sends these only while the
+  // window is visible; hidden, it raises an OS notification instead.
+  unsubscribeFamiliarNotice = window.api.onFamiliarNotice((notice) => {
+    toast.add({
+      title: notice.title,
+      description: notice.body,
+      color: notice.kind === 'blocked' ? 'error' : 'warning',
+      icon: notice.kind === 'blocked' ? 'i-lucide-circle-pause' : 'i-lucide-shield-question'
+    })
+  })
   // Card↔worktree bindings (D1/D3). The store keeps a reactive mirror for the
   // kanban card badges/popovers, reloads per-project, and surfaces the optional
   // toast main attaches (e.g. a discard that left a card's status as-is). The
@@ -501,6 +512,7 @@ onUnmounted(() => {
   unsubscribePopoutDispatch?.()
   unsubscribeCloseTab?.()
   unsubscribeRequestClose?.()
+  unsubscribeFamiliarNotice?.()
   taskBindingsStore.teardown()
 })
 

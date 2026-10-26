@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ExecHandle, ExecStatus, ExecutionRequest, Executor } from '../../../shared/executors'
 import type { KanbanCard, TaskWorktreeBindInput } from '../../../shared/kanban'
-import type { Mandate, RunState } from '../../../shared/familiar/types'
+import type { FamiliarNotice, Mandate, RunState } from '../../../shared/familiar/types'
 import type { StreamEvent } from '../../../shared/streamEvents'
+import type { AuditEntry } from '../audit'
 import type { FamiliarSettings } from '../FamiliarHost'
 import {
   RunEngine,
@@ -136,7 +137,9 @@ const settings: FamiliarSettings = {
   'familiar.role': 'keeps CI green',
   'familiar.maxConcurrentRuns': 2,
   'familiar.defaultDailyCapUsd': 1,
-  'familiar.runTimeoutMinutes': 10
+  'familiar.runTimeoutMinutes': 10,
+  'familiar.approvalExpiryHours': 48,
+  'familiar.desktopNotifications': true
 }
 
 interface Harness {
@@ -150,6 +153,10 @@ interface Harness {
   discarded: string[]
   /** Run states, in the order the engine announced them. */
   seen: Map<string, RunState[]>
+  alerts: FamiliarNotice[]
+  audit: AuditEntry[]
+  /** The engine's clock; tests move it to expire approvals. */
+  clock: { now: number }
   close(): void
 }
 
@@ -164,6 +171,9 @@ function harness(over: Partial<RunEngineDeps> = {}): Harness {
   const merged: string[] = []
   const discarded: string[] = []
   const seen = new Map<string, RunState[]>()
+  const alerts: FamiliarNotice[] = []
+  const audit: AuditEntry[] = []
+  const clock = { now: 1000 }
   let id = 0
   const engine = new RunEngine({
     store,
@@ -191,7 +201,9 @@ function harness(over: Partial<RunEngineDeps> = {}): Harness {
         seen.set(run.id, states)
       }
     },
-    now: () => 1000,
+    alert: (n) => alerts.push(n),
+    audit: { append: ({ at = clock.now, ...entry }) => audit.push({ at, ...entry }) },
+    now: () => clock.now,
     today: () => '2026-10-25',
     mintId: () => `id${String(++id).padStart(3, '0')}`,
     ...over
@@ -206,6 +218,9 @@ function harness(over: Partial<RunEngineDeps> = {}): Harness {
     merged,
     discarded,
     seen,
+    alerts,
+    audit,
+    clock,
     close: () => {
       engine.stop()
       db.close()
@@ -695,5 +710,263 @@ describe('RunEngine: timeouts, restart, resume and discard', () => {
     h.engine.stop()
     await h.engine.idle()
     expect(h.store.getRun(run.id)!.state).toBe('running')
+  })
+})
+
+describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
+  const branch = familiarBranch('01CARD')
+  const push = `git push origin ${branch}`
+
+  it('denies and queues a push, then lets the approved push pass exactly once', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    let reason = ''
+    h.executor.script = ({ req }) => {
+      const verdict = req.toolGate!.decide({
+        tool: 'Bash',
+        input: { command: push },
+        toolUseId: 't1'
+      })
+      expect(verdict.allow).toBe(false)
+      reason = verdict.reason
+      return { status: 'done', summary: 'Committed; asked to push.' }
+    }
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+
+    expect(h.store.getRun(run.id)!.state).toBe('waiting-approval')
+    const [approval] = h.store.listApprovals({ runId: run.id })
+    expect(approval).toMatchObject({ status: 'pending', action: 'push' })
+    expect(reason).toContain(`approval #${approval.id}`)
+    expect(h.alerts).toEqual([
+      expect.objectContaining({ kind: 'approval', itemId: `approval:${approval.id}` })
+    ])
+
+    h.executor.script = ({ req, emit }) => {
+      expect(req.prompt).toContain('## Approved')
+      expect(req.prompt).toContain(`\`git push origin ${branch}\``)
+      expect(
+        req.toolGate!.decide({ tool: 'Bash', input: { command: push }, toolUseId: 'p1' })
+      ).toMatchObject({ allow: true })
+      emit([{ type: 'agent:tool-result', callId: 'p1', content: 'To github.com:me/repo.git' }])
+      // The grant is spent: the same push again is denied and queued anew.
+      expect(
+        req.toolGate!.decide({ tool: 'Bash', input: { command: push }, toolUseId: 'p2' }).allow
+      ).toBe(false)
+      return { status: 'done', summary: 'Pushed.' }
+    }
+    const decided = h.engine.approve(approval.id)
+    expect(decided.status).toBe('approved')
+    await h.engine.idle()
+
+    const resumed = h.store.listRuns().find((r) => r.trigger === 'resume')!
+    expect(h.store.getRun(run.id)!.recovery).toMatchObject({ resolution: 'resumed' })
+    expect(h.store.getRun(resumed.id)!.state).toBe('waiting-approval')
+    const again = h.store.listApprovals({ runId: resumed.id, status: 'pending' })
+    expect(again).toHaveLength(1)
+    expect(() => h.engine.approve(approval.id)).toThrow(/already approved/)
+
+    // One line per outward call: queued, pushed (naming its approval), queued again.
+    expect(h.audit.map((e) => [e.action, e.result, e.approvalId])).toEqual([
+      ['push', 'queued', approval.id],
+      ['push', 'ok', approval.id],
+      ['push', 'queued', again[0].id]
+    ])
+    const raw = JSON.stringify(h.audit)
+    expect(raw).not.toContain(branch)
+    expect(raw).not.toContain('github.com')
+  })
+
+  it('hands a grant approved mid-run to the live gate', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const hold = gate()
+    h.executor.script = async ({ req }) => {
+      const gateFn = req.toolGate!
+      expect(gateFn.decide({ tool: 'Bash', input: { command: push }, toolUseId: 't1' }).allow).toBe(
+        false
+      )
+      await hold.wait
+      expect(gateFn.decide({ tool: 'Bash', input: { command: push }, toolUseId: 't2' }).allow).toBe(
+        true
+      )
+      return { status: 'done', summary: 'Pushed.' }
+    }
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await vi.waitFor(() => expect(h.store.listApprovals({ runId: run.id })).toHaveLength(1))
+    h.engine.approve(h.store.listApprovals({ runId: run.id })[0].id)
+    hold.release()
+    await h.engine.idle()
+
+    expect(h.store.getRun(run.id)!.state).toBe('done')
+    expect(h.store.listRuns()).toHaveLength(1)
+    // No tool result came back for t2 before the run ended.
+    expect(h.audit.map((e) => e.result)).toEqual(['queued', 'allowed'])
+  })
+
+  it('resumes the run when a grant approved mid-run went unused', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const hold = gate()
+    h.executor.script = async ({ req }) => {
+      req.toolGate!.decide({ tool: 'Bash', input: { command: push }, toolUseId: 't1' })
+      await hold.wait
+      return { status: 'done', summary: 'Waiting on the push.' }
+    }
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await vi.waitFor(() => expect(h.store.listApprovals({ runId: run.id })).toHaveLength(1))
+    h.engine.approve(h.store.listApprovals({ runId: run.id })[0].id)
+    h.executor.script = ({ req }) => {
+      expect(req.toolGate!.decide({ tool: 'Bash', input: { command: push } }).allow).toBe(true)
+      return { status: 'done', summary: 'Pushed.' }
+    }
+    hold.release()
+    await h.engine.idle()
+
+    expect(h.store.getRun(run.id)!.state).toBe('waiting-approval')
+    const resumed = h.store.listRuns().find((r) => r.trigger === 'resume')!
+    expect(h.store.getRun(resumed.id)!.state).toBe('done')
+  })
+
+  it('gives a queued resume run every grant approved before it starts', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = ({ conversationId }) => {
+      h.engine.request(conversationId, {
+        action: 'push',
+        target: branch,
+        remote: 'origin',
+        summary: 'Push the fix'
+      })
+      h.engine.request(conversationId, {
+        action: 'open_pr',
+        target: branch,
+        summary: 'Open the PR'
+      })
+      return { status: 'done' }
+    }
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+    const [first, second] = h.store.listApprovals({ runId: run.id }).reverse()
+
+    h.engine.approve(first.id)
+    // The resume run took over the run's other pending approval.
+    expect(h.store.getApproval(second.id)!.runId).not.toBe(run.id)
+    h.engine.approve(second.id)
+    h.executor.script = ({ req }) => {
+      expect(req.prompt).toContain('Push the fix')
+      expect(req.prompt).toContain(`\`gh pr create --head ${branch}\`: Open the PR`)
+      expect(req.toolGate!.decide({ tool: 'Bash', input: { command: push } }).allow).toBe(true)
+      expect(
+        req.toolGate!.decide({ tool: 'Bash', input: { command: `gh pr create --head ${branch}` } })
+          .allow
+      ).toBe(true)
+      return { status: 'done' }
+    }
+    await h.engine.idle()
+    expect(h.store.listRuns({ states: ['done'] })).toHaveLength(1)
+    expect(h.executor.requests).toHaveLength(2)
+  })
+
+  it('denies and expires approvals: the run stays waiting-approval and its approvals leave the inbox', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = ({ conversationId }) => {
+      h.engine.request(conversationId, {
+        action: 'push',
+        target: branch,
+        remote: 'origin',
+        summary: 'Push'
+      })
+      h.engine.request(conversationId, { action: 'open_pr', target: branch, summary: 'PR' })
+      return { status: 'done' }
+    }
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+    const [pushA, prA] = h.store.listApprovals({ runId: run.id }).reverse()
+    expect(h.store.listInbox('2026-10-25').filter((i) => i.kind === 'approval')).toHaveLength(2)
+
+    expect(h.engine.deny(pushA.id).status).toBe('denied')
+    expect(() => h.engine.approve(pushA.id)).toThrow(/already denied/)
+
+    h.clock.now += 48 * 3_600_000
+    expect(h.engine.expireApprovals()).toBe(1)
+    expect(h.store.getApproval(prA.id)!.status).toBe('expired')
+    expect(() => h.engine.approve(prA.id)).toThrow(/already expired/)
+
+    // Nothing it waits on is pending, so the run itself is offered: Resume or Discard.
+    expect(h.store.getRun(run.id)!.state).toBe('waiting-approval')
+    expect(h.store.listInbox('2026-10-25').map((i) => [i.id, i.actions])).toEqual([
+      [`run:${run.id}`, ['resume', 'discard', 'open']]
+    ])
+    expect(h.store.listRunEvents(run.id).map((e) => e.event)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'familiar:approval', decision: 'denied' }),
+        expect.objectContaining({ type: 'familiar:approval', decision: 'expired' })
+      ])
+    )
+  })
+
+  it('expires a stale approval when you try to approve it, and one whose run failed', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = ({ conversationId }) => {
+      h.engine.request(conversationId, {
+        action: 'push',
+        target: branch,
+        remote: 'origin',
+        summary: 'Push'
+      })
+      return { status: 'done' }
+    }
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+    const [stale] = h.store.listApprovals({ runId: run.id })
+    h.clock.now += 49 * 3_600_000
+    expect(() => h.engine.approve(stale.id)).toThrow(/expired before it was decided/)
+    expect(h.store.getApproval(stale.id)!.status).toBe('expired')
+
+    h.executor.script = ({ conversationId }) => {
+      h.engine.request(conversationId, { action: 'merge', target: '12', summary: 'Merge' })
+      return { status: 'failed', error: 'boom' }
+    }
+    const failed = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01OTHER' })
+    await h.engine.idle()
+    expect(h.store.getRun(failed.id)!.state).toBe('failed')
+    expect(h.store.listApprovals({ runId: failed.id }).map((a) => a.status)).toEqual(['expired'])
+  })
+
+  it('blocks a run that may push when gh auth status fails, with a notice', async () => {
+    const ghAuthStatus = vi.fn(async () => ({ ok: false as const, error: 'not logged in' }))
+    const h = harness({ ghAuthStatus })
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+
+    const parked = h.store.getRun(run.id)!
+    expect(parked.state).toBe('parked')
+    expect(parked.recovery).toMatchObject({ stage: 'preflight' })
+    expect(parked.recovery?.stopReason).toMatch(/not logged in.*gh auth login/)
+    expect(ghAuthStatus).toHaveBeenCalledWith('/projA')
+    expect(h.executor.requests).toHaveLength(0)
+    expect(h.store.getLedger('mA', '2026-10-25').runs).toBe(0)
+    expect(h.alerts).toEqual([
+      expect.objectContaining({ kind: 'blocked', itemId: `run:${run.id}` })
+    ])
+    expect(h.store.listInbox('2026-10-25').map((i) => i.id)).toEqual([`run:${run.id}`])
+  })
+
+  it('skips the gh preflight when the mandate never pushes, opens PRs or merges', async () => {
+    const ghAuthStatus = vi.fn(async () => ({ ok: false as const, error: 'not logged in' }))
+    const h = harness({ ghAuthStatus })
+    h.store.saveMandate(
+      mandate('mA', '/projA', {
+        tierOverrides: { push: 'never', 'open-pr': 'never', merge: 'never' }
+      })
+    )
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)!.state).toBe('done')
+    expect(ghAuthStatus).not.toHaveBeenCalled()
   })
 })

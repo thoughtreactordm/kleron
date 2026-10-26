@@ -10,6 +10,7 @@ import type { SecretsService } from '../services/SecretsService'
 import type { SettingsSchema } from '../../shared/settings/types'
 import {
   FAMILIAR_IPC,
+  type FamiliarNotice,
   type FamiliarStatus,
   type FamiliarTopic,
   type InboxItem
@@ -37,6 +38,8 @@ export type FamiliarSettings = Pick<
   | 'familiar.maxConcurrentRuns'
   | 'familiar.defaultDailyCapUsd'
   | 'familiar.runTimeoutMinutes'
+  | 'familiar.approvalExpiryHours'
+  | 'familiar.desktopNotifications'
 >
 
 export interface FamiliarHostDeps {
@@ -56,6 +59,10 @@ export interface FamiliarHostDeps {
   /** Open (and migrate) the store. Called once, by the constructor. */
   openStore: () => FamiliarStoreHandle
   auditFile: string
+  /** `gh auth status` for the preflight (`github.ts`). */
+  ghAuthStatus?: RunEngineDeps['ghAuthStatus']
+  /** Toast, OS notification or tray badge, by window state (D21). */
+  alert?: (notice: FamiliarNotice) => void
   settings: () => FamiliarSettings
   /** Local day for the inbox's brief, `YYYY-MM-DD`. */
   today?: () => string
@@ -96,6 +103,9 @@ export class FamiliarHost {
         return { name: s['familiar.name'], role: s['familiar.role'] }
       },
       notify: (topic) => this.notify(topic),
+      audit: this.audit,
+      ...(deps.alert && { alert: deps.alert }),
+      ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
       ...(deps.today && { today: deps.today })
     })
   }
@@ -110,11 +120,21 @@ export class FamiliarHost {
     // Recovery first, so a run cut off by the last quit is never picked up as queued work.
     this.engine
       .recover()
-      .then(() => this.engine.pump())
+      .then(() => this.tick())
       .catch((err) => console.error('[familiar] startup recovery failed:', err))
-    this.pumpTimer = setInterval(() => void this.engine.pump(), PUMP_INTERVAL_MS)
+    this.pumpTimer = setInterval(() => void this.tick(), PUMP_INTERVAL_MS)
     this.pumpTimer.unref?.()
     this.notify('status')
+  }
+
+  /** The minute tick: expire stale approvals, then re-check queued runs. */
+  private tick(): Promise<void> {
+    try {
+      this.engine.expireApprovals()
+    } catch (err) {
+      console.error('[familiar] approval expiry failed:', err)
+    }
+    return this.engine.pump()
   }
 
   /** Mirror the settings' name and role into the store. */
