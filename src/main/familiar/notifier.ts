@@ -8,7 +8,7 @@
 import { BrowserWindow, Notification } from 'electron'
 import { FAMILIAR_IPC, type FamiliarNotice } from '../../shared/familiar/types'
 import { broadcast } from '../services/windowBroadcast'
-import { getMainWindow, setTrayBadge } from '../window/WindowManager'
+import { getMainWindow, setTrayBadge, showMainWindow } from '../window/WindowManager'
 
 export interface FamiliarNotifier {
   alert(notice: FamiliarNotice): void
@@ -53,11 +53,7 @@ export function createFamiliarNotifier(opts: { enabled: () => boolean }): Famili
       n.on('close', () => shown.delete(n))
       n.on('click', () => {
         shown.delete(n)
-        const win = getMainWindow()
-        if (!win || win.isDestroyed()) return
-        if (win.isMinimized()) win.restore()
-        win.show()
-        win.focus()
+        showMainWindow()
       })
       n.show()
     },

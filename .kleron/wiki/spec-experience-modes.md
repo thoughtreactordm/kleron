@@ -1,7 +1,7 @@
 ---
 title: 'Spec: Experience Modes (Lite / Nimble / Advanced)'
 created: '2026-09-23T17:44:55.552Z'
-updated: '2026-09-23T18:25:08.983Z'
+updated: '2026-10-26T23:50:00.000Z'
 ---
 # Spec: Experience Modes (Lite / Nimble / Advanced)
 
@@ -184,6 +184,7 @@ The audit on 2026-09-29 walked all 232 keys in `metadata.ts` and all 18 panels. 
 | `antigravity.endCommandsOnClose` (WS21-37) | min nimble | Off by default, so no mode changes it. It ends processes behind the scenes when a Gemini chat closes, which a Lite user has no way to see or recover from; Nimble has the Agents panel and terminals to notice a stopped build. Not Advanced-only: it is a safety preference, not orchestration. |
 | `familiar.enabled` (WS31-7) | min advanced | spec-familiar D12: Familiar is Advanced-only and off by default, so no mode changes it. The tier records that only Advanced may turn it on. |
 | `familiar.name`, `familiar.role`, `familiar.maxConcurrentRuns`, `familiar.defaultDailyCapUsd`, `familiar.runTimeoutMinutes` (WS31-7) | ungated | Sub-settings of `familiar.enabled`. |
+| `familiar.closeToTray`, `familiar.startAtLogin` (WS31-17) | ungated | Sub-settings of `familiar.enabled`, and inert while it is off: with Familiar off, closing quits as before and the login item is removed. |
 | `startup.openAgents` | n/a | The card's candidate list names it, but the key does not exist. |
 | Delegator router, wellbeing timers, TTS/STT, `widgets.enabled` | ungated | Sub-settings of a flag that is already gated. |
 | Pending cards (WS24-9, -10, -13) | as § 3 | Their keys (`chat.allowFafo`, `chat.showEffortPicker`, `chat.effortCeiling`, `chat.allowAutoPermission`, `workspaces.enabled`) already carry tiers from WS24-1. They stay `hidden` until each card wires its control. WS24-9 unhid the four chat-bound keys (Settings → Chat → Guardrails). WS24-10 unhid `workspaces.enabled` (Settings → General). |

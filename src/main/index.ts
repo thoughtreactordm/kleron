@@ -1,4 +1,4 @@
-import { app, BrowserWindow, powerMonitor, shell } from 'electron'
+import { app, powerMonitor, shell } from 'electron'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -91,8 +91,15 @@ import {
   createWindow,
   getMainWindow,
   setupApplicationMenu,
-  createTray
+  refreshTray,
+  showMainWindow
 } from './window/WindowManager'
+import {
+  familiarKeepsAppRunning,
+  installFamiliarUptime,
+  shouldStartHidden
+} from './familiar/uptime'
+import { HIDDEN_FLAG } from './platform'
 import { registerCloseGuard } from './window/closeGuard'
 import { installNoctaliaThemeSync, stopNoctaliaThemeSync } from './theme/noctalia'
 import { installWindowThemeSync } from './window/windowTheme'
@@ -107,6 +114,21 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 if (is.dev) {
   app.setPath('userData', `${app.getPath('userData')}-dev`)
 }
+
+// One Kleron per userData (spec-familiar D10), so a login start and a manual
+// start never both run. A second launch hands over to the first and exits.
+// Dev and packaged builds have separate userData and still run side by side;
+// §14.4's claim check covers that case. Chromium strips switches such as
+// --hidden from the argv `second-instance` receives, so the flag rides in the
+// lock's additionalData instead.
+if (!app.requestSingleInstanceLock({ hidden: process.argv.includes(HIDDEN_FLAG) })) {
+  app.exit(0)
+}
+app.on('second-instance', (_event, _argv, _cwd, data) => {
+  // A second login start changes nothing; any other launch brings the window up.
+  if ((data as { hidden?: boolean } | null)?.hidden) return
+  if (app.isReady()) showMainWindow()
+})
 
 // Diagnostics log (userData/logs/diagnostics.jsonl): main console tee, process
 // crash hooks, and later every window's console + renderer reports. Installed
@@ -206,6 +228,8 @@ app.whenReady().then(() => {
   registerFamiliarHandlers()
   // Familiar (WS31): starts its host now if `familiar.enabled`, then follows the flag.
   installFamiliarHost()
+  // Close to tray, start hidden, tray items, login item and the quit prompt.
+  installFamiliarUptime()
   registerHttpAgenticHandlers()
   registerAntigravityHandlers()
   registerKiroHandlers()
@@ -325,25 +349,20 @@ app.whenReady().then(() => {
   }
 
   setupApplicationMenu()
-  createWindow()
-
-  // Inject the parent window into PreviewSessionManager — embedded
-  // WebContentsViews mount into this window's contentView tree.
+  // A login start boots with no window on screen; the host and tray start as usual.
+  createWindow({ hidden: shouldStartHidden() })
   const mainWindow = getMainWindow()
-  if (mainWindow) {
-    getPreviewSessionManager().attachWindow(mainWindow)
-  }
 
-  createTray()
+  refreshTray()
 
   // Startup project is now pulled by the renderer via project:getStartupProject
   // instead of pushed via did-finish-load, eliminating the race condition where
   // the renderer's IPC listener wasn't registered before the event fired.
 
-  app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  app.on('activate', (_event, hasVisibleWindows) => {
+    // On macOS, clicking the dock icon with no window on screen brings the main
+    // window back: re-created if it was closed, shown if it is in the tray.
+    if (!hasVisibleWindows) showMainWindow()
   })
 
   // Release project claims before the OS ends the process. powerMonitor's
@@ -400,9 +419,10 @@ app.on('before-quit', () => {
 
 // Quit when all windows are closed, except on macOS. There, it's common
 // for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
+// explicitly with Cmd + Q. While Familiar keeps the app running it stays up in
+// the tray (§5.9).
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  if (process.platform !== 'darwin' && !familiarKeepsAppRunning()) {
     app.quit()
   }
 })

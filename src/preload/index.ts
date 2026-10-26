@@ -718,6 +718,10 @@ const api = {
     ipcRenderer.invoke('familiar:assign', taskId) as Promise<import('@shared/familiar/types').Run>,
   familiarUnassign: (taskId: string) =>
     ipcRenderer.invoke('familiar:unassign', taskId) as Promise<void>,
+  familiarLoginItem: () =>
+    ipcRenderer.invoke('familiar:loginItem') as Promise<
+      import('@shared/familiar/types').FamiliarLoginItem
+    >,
   familiarRunEvents: (runId: string) =>
     ipcRenderer.invoke('familiar:runEvents', runId) as Promise<
       import('@shared/familiar/types').RunEvent[]

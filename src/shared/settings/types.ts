@@ -723,6 +723,10 @@ export interface SettingsSchema {
   'familiar.approvalExpiryHours': number
   /** OS notification and tray badge for approvals and blocked runs while the window is hidden */
   'familiar.desktopNotifications': boolean
+  /** Closing the window hides it to the tray while Familiar is on (Linux, Windows) */
+  'familiar.closeToTray': boolean
+  /** Start Kleron hidden at login while Familiar is on */
+  'familiar.startAtLogin': boolean
   /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
   'familiar.githubToken': string
 }

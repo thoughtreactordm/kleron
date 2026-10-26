@@ -448,6 +448,15 @@ export interface FamiliarStatus {
   error: string | null
 }
 
+/** Whether Kleron starts at login, as the OS has it (D10). */
+export interface FamiliarLoginItem {
+  enabled: boolean
+  /** Linux: the compositor line for sessions that ignore XDG autostart. */
+  hint: string | null
+  /** Why the last change to the login item failed. */
+  error: string | null
+}
+
 export interface FamiliarRunQuery {
   mandateId?: string
   states?: RunState[]
@@ -519,6 +528,8 @@ export const FAMILIAR_IPC = {
   assign: 'familiar:assign',
   /** invoke(taskId) → void: withdraw its queued runs and drop the binding. */
   unassign: 'familiar:unassign',
+  /** invoke() → FamiliarLoginItem. */
+  loginItem: 'familiar:loginItem',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */

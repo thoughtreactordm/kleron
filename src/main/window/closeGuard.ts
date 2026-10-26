@@ -52,6 +52,8 @@ export function mayClose(win: BrowserWindow | null, viaQuit: boolean): boolean {
   if (viaQuit) quitting = true
   if (!pending) {
     pending = true
+    // A window hidden to the tray (Familiar, §5.9) can't show its prompt.
+    if (!win.isVisible()) win.show()
     win.webContents.send('app:request-close')
     ackTimer = setTimeout(() => {
       // Logged so a stalled pre-close check shows up in diagnostics.jsonl.
@@ -70,9 +72,31 @@ export function resetCloseGuard(): void {
   clearAckTimer()
 }
 
+/** Resolves false to cancel the quit. Asked before the renderer is. */
+export type QuitPrompt = () => Promise<boolean>
+
+let quitPrompt: QuitPrompt | null = null
+
+/** Install the one quit prompt (Familiar's, while runs are active). */
+export function setQuitPrompt(prompt: QuitPrompt | null): void {
+  quitPrompt = prompt
+}
+
 /** Quit through the guard. Used by Kleron's own Quit menu and tray entries. */
 export function guardedQuit(win: BrowserWindow | null): void {
-  if (mayClose(win, true)) app.quit()
+  const quit = (): void => {
+    if (mayClose(win, true)) app.quit()
+  }
+  if (!quitPrompt) return quit()
+  quitPrompt().then(
+    (go) => {
+      if (go) quit()
+    },
+    (err) => {
+      console.error('[closeGuard] quit prompt failed; quitting:', err)
+      quit()
+    }
+  )
 }
 
 export function registerCloseGuard(getWindow: () => BrowserWindow | null): void {

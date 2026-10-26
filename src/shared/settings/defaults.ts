@@ -350,5 +350,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.runTimeoutMinutes': 10,
   'familiar.approvalExpiryHours': 48,
   'familiar.desktopNotifications': true,
+  'familiar.closeToTray': true,
+  'familiar.startAtLogin': false,
   'familiar.githubToken': ''
 }

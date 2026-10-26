@@ -467,6 +467,41 @@ describe('RunEngine: allowance, lease and claims', () => {
     expect([a, b, c].map((r) => h.store.getRun(r.id)!.state)).toEqual(['done', 'done', 'done'])
   })
 
+  it('drains for "Finish current runs, then quit": no new run starts, idle waits for the last', async () => {
+    const h = harness()
+    for (const p of ['A', 'B']) h.store.saveMandate(mandate(`m${p}`, `/proj${p}`))
+    const held = gate()
+    h.executor.script = async ({ req }) => {
+      if (req.projectRoot === '/projA') await held.wait
+      return { status: 'done' }
+    }
+
+    const a = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
+    await vi.waitFor(() => expect(h.executor.requests).toHaveLength(1))
+    h.engine.setDraining(true)
+    const b = h.engine.submitGoal({ projectRoot: '/projB', taskId: '01B' })
+    await h.engine.pump()
+    expect(h.store.getRun(b.id)!.state).toBe('queued')
+
+    let idle = false
+    const drained = h.engine.idle().then(() => {
+      idle = true
+    })
+    await Promise.resolve()
+    expect(idle).toBe(false)
+    held.release()
+    await drained
+    expect(h.store.getRun(a.id)!.state).toBe('done')
+    expect(h.store.getRun(b.id)!.state).toBe('queued')
+    expect(h.executor.requests).toHaveLength(1)
+
+    // Staying after all (the prompt's Stay) starts the queue again.
+    h.engine.setDraining(false)
+    await vi.waitFor(() => expect(h.executor.requests).toHaveLength(2))
+    await h.engine.idle()
+    expect(h.store.getRun(b.id)!.state).toBe('done')
+  })
+
   it('makes a second run on the same project wait for the writer lease', async () => {
     const h = harness()
     h.store.saveMandate(mandate('mA', '/projA'))

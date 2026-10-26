@@ -2377,6 +2377,26 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.closeToTray',
+    label: 'Close to Tray',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Closing the window hides it to the tray (the menu bar on macOS) so Familiar keeps working. Quit from the tray menu.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.startAtLogin',
+    label: 'Start at Login',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Start Kleron hidden when you log in, so Familiar runs without you opening it. Turning Familiar off removes the login item.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
     key: 'familiar.githubToken',
     label: 'GitHub Token',
     valueType: 'string',
