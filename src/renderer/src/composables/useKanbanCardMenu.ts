@@ -16,7 +16,9 @@ import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { resolvePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
+import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { notifyError } from '@renderer/utils/notifyError'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { kanbanPriorityIcon, kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 
@@ -67,6 +69,9 @@ export interface KanbanCardMenu {
   openInWiki: (card: KanbanCard) => Promise<boolean>
   assignToChat: (card: KanbanCard) => Promise<boolean>
   unassign: (card: KanbanCard) => Promise<boolean>
+  familiarAssign: ComputedRef<FamiliarAssignAvailability>
+  assignToFamiliar: (card: KanbanCard) => Promise<boolean>
+  unassignFromFamiliar: (card: KanbanCard) => Promise<boolean>
   preview: (card: KanbanCard) => Promise<void>
   merge: (card: KanbanCard) => void
   deleteWorktree: (card: KanbanCard) => void
@@ -82,6 +87,12 @@ export interface KanbanCardMenu {
   confirmDiscard: () => void
   cancelDiscard: () => void
   setDiscardOpen: (open: boolean) => void
+}
+
+/** Whether "Assign to Familiar" shows, and why it's disabled when it is. */
+export interface FamiliarAssignAvailability {
+  visible: boolean
+  reason: string | null
 }
 
 export const KANBAN_CARD_MENU: InjectionKey<KanbanCardMenu> = Symbol('kanbanCardMenu')
@@ -117,6 +128,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
   const previewSessions = usePreviewSessionsStore()
   const kanban = useKanbanStore()
   const bindings = useTaskBindingsStore()
+  const familiar = useFamiliarStore()
   const settingsStore = useSettingsStore()
   const { agents, availableAgents } = useAgentConfig()
   const { kickoffCard } = useKickoff()
@@ -364,6 +376,43 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     }
   }
 
+  /**
+   * Whether "Assign to Familiar" shows, and why it's disabled (§13 Q5). Hidden
+   * while `familiar.enabled` is off; disabled until the host is up and the open
+   * project has an active mandate.
+   */
+  const familiarAssign = computed<FamiliarAssignAvailability>(() =>
+    settingsStore.get('familiar.enabled')
+      ? { visible: true, reason: familiar.assignBlock }
+      : { visible: false, reason: null }
+  )
+
+  async function assignToFamiliar(card: KanbanCard): Promise<boolean> {
+    try {
+      await familiar.assign(card.taskId)
+      toast.add({
+        title: `Assigned to ${familiar.name}`,
+        description: card.title,
+        color: 'success',
+        icon: 'i-lucide-cat'
+      })
+      return true
+    } catch (err) {
+      notifyError({ title: `Couldn't assign the card to ${familiar.name}`, error: err })
+      return false
+    }
+  }
+
+  async function unassignFromFamiliar(card: KanbanCard): Promise<boolean> {
+    try {
+      await familiar.unassign(card.taskId)
+      return true
+    } catch (err) {
+      notifyError({ title: `Couldn't take the card back from ${familiar.name}`, error: err })
+      return false
+    }
+  }
+
   async function preview(card: KanbanCard): Promise<void> {
     const { worktree } = cardWorktreeSnapshot(card.taskId)
     const root = resolvePreviewRoot()
@@ -497,11 +546,20 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
   function workActions(card: KanbanCard): ContextMenuItem[] {
     const work = cardWorktreeSnapshot(card.taskId)
     const items: ContextMenuItem[] = []
-    if (work.binding?.conversationId) {
+    if (work.binding?.conversationId && !work.isFamiliar) {
       items.push({
         label: 'Open chat',
         icon: 'i-lucide-messages-square',
         onSelect: () => focusChat(card)
+      })
+    }
+    if (work.isFamiliar) {
+      items.push({
+        label: `Unassign from ${familiar.name}`,
+        icon: 'i-lucide-user-round-x',
+        onSelect: () => {
+          void unassignFromFamiliar(card)
+        }
       })
     }
     if (work.isChatOnly) {
@@ -513,7 +571,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         }
       })
     }
-    if (work.binding && !work.isChatOnly) {
+    if (work.binding && !work.isChatOnly && work.binding.worktreeId) {
       const blocked = !work.worktree || work.worktree.status === 'discarding'
       items.push(
         {
@@ -529,22 +587,27 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
           icon: 'i-lucide-git-merge',
           disabled: blocked,
           onSelect: () => merge(card)
-        },
-        {
-          label: 'Delete worktree',
-          icon: 'i-lucide-trash-2',
-          color: 'error',
-          disabled: blocked,
-          loading: work.worktree?.status === 'discarding',
-          onSelect: () => deleteWorktree(card)
-        },
-        {
-          label: 'Re-run in a new worktree',
-          icon: 'i-lucide-rotate-cw',
-          disabled: !resolveKickoffAgent(preferredAgentId(card)),
-          onSelect: () => kickoffResolved(card, false)
         }
       )
+      // Familiar's worktree is shared across its cards: discard and re-run live in its inbox.
+      if (!work.isFamiliar) {
+        items.push(
+          {
+            label: 'Delete worktree',
+            icon: 'i-lucide-trash-2',
+            color: 'error',
+            disabled: blocked,
+            loading: work.worktree?.status === 'discarding',
+            onSelect: () => deleteWorktree(card)
+          },
+          {
+            label: 'Re-run in a new worktree',
+            icon: 'i-lucide-rotate-cw',
+            disabled: !resolveKickoffAgent(preferredAgentId(card)),
+            onSelect: () => kickoffResolved(card, false)
+          }
+        )
+      }
     }
     return items
   }
@@ -561,12 +624,25 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       },
       { label: 'Pin to Chat', icon: 'i-lucide-pin', onSelect: () => pinToChat(card) }
     ]
-    if (cardWorktreeSnapshot(card.taskId).state === 'unbound' && chatStore.currentConversationId) {
+    const unbound = cardWorktreeSnapshot(card.taskId).state === 'unbound'
+    if (unbound && chatStore.currentConversationId) {
       items.push({
         label: 'Assign to this chat',
         icon: 'i-lucide-user-round-check',
         onSelect: () => {
           void assignToChat(card)
+        }
+      })
+    }
+    if (unbound && familiarAssign.value.visible) {
+      const reason = familiarAssign.value.reason
+      items.push({
+        label: `Assign to ${familiar.name}`,
+        icon: 'i-lucide-cat',
+        disabled: !!reason,
+        ...(reason && { description: reason }),
+        onSelect: () => {
+          void assignToFamiliar(card)
         }
       })
     }
@@ -662,6 +738,9 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     openInWiki,
     assignToChat,
     unassign,
+    familiarAssign,
+    assignToFamiliar,
+    unassignFromFamiliar,
     preview,
     merge,
     deleteWorktree,

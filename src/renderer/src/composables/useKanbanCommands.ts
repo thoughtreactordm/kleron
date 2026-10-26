@@ -8,6 +8,9 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKickoff } from './useKickoff'
 import { useKanbanSidePanel } from './useKanbanSidePanel'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
+import { useFamiliarStore } from '@renderer/stores/familiar'
+import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
+import { notifyError } from '@renderer/utils/notifyError'
 
 function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -23,6 +26,8 @@ export function useKanbanCommands(): void {
   const { kickoffCard } = useKickoff()
   const sidePanel = useKanbanSidePanel()
   const palette = useCommandPaletteStore()
+  const familiarStore = useFamiliarStore()
+  const taskBindings = useTaskBindingsStore()
   const toast = useToast()
   const { registerAction } = useCommandRegistry()
 
@@ -46,6 +51,33 @@ export function useKanbanCommands(): void {
 
   registerAction('palette:kanban', () => {
     palette.open('kanban')
+  })
+
+  // Hand a card to Familiar (WS31-12): pick one no chat or Familiar holds yet.
+  registerAction('familiar:assign-card', () => {
+    if (noProject()) return
+    const blocked = familiarStore.assignBlock
+    if (blocked) {
+      notifyError({ title: `Can't assign cards to ${familiarStore.name}`, description: blocked })
+      return
+    }
+    palette.pickCard({
+      placeholder: `Assign a card to ${familiarStore.name}…`,
+      filter: (card) => !taskBindings.bindingForTask(card.taskId),
+      onPick: async (card) => {
+        try {
+          await familiarStore.assign(card.taskId)
+          toast.add({
+            title: `Assigned to ${familiarStore.name}`,
+            description: card.title,
+            color: 'success',
+            icon: 'i-lucide-cat'
+          })
+        } catch (err) {
+          notifyError({ title: `Couldn't assign the card to ${familiarStore.name}`, error: err })
+        }
+      }
+    })
   })
 
   registerAction('kanban:init-board', async () => {

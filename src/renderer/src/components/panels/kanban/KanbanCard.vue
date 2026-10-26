@@ -71,7 +71,7 @@
               {{ card.title }}
             </span>
             <LazyTooltip
-              v-if="worktreeBadge"
+              v-if="worktreeBadge && !showFamiliarChip"
               :active="armed"
               :text="worktreeBadge.label"
             >
@@ -84,6 +84,25 @@
                 ]"
               />
             </LazyTooltip>
+          </div>
+
+          <!-- Familiar assignee chip (WS31-12): "<name> · <run state>" -->
+          <div
+            v-if="showFamiliarChip && worktreeBadge"
+            class="flex mt-1.5"
+          >
+            <UBadge
+              :icon="worktreeBadge.icon"
+              :label="worktreeBadge.label"
+              :color="worktreeBadge.color"
+              variant="soft"
+              size="sm"
+              class="max-w-full"
+              :ui="{
+                label: 'truncate',
+                leadingIcon: cw.isRunning.value ? 'animate-spin' : ''
+              }"
+            />
           </div>
 
           <p
@@ -362,12 +381,16 @@ const cw = useCardWorktree(toRef(() => props.card.taskId))
 const BADGE_COLOR_CLASS = {
   neutral: 'text-dimmed',
   primary: 'text-primary',
-  success: 'text-success'
+  success: 'text-success',
+  warning: 'text-warning',
+  error: 'text-error'
 } as const
 const worktreeBadge = computed(() => {
   const meta = cw.badge.value
   return meta ? { ...meta, colorClass: BADGE_COLOR_CLASS[meta.color] } : null
 })
+// Compact cards keep the one-line layout: Familiar shows as the title-row icon.
+const showFamiliarChip = computed(() => cw.isFamiliar.value && props.density !== 'compact')
 
 // The card is a Nuxt UI `UCard` in its `soft` variant — a translucent
 // `bg-elevated/50` fill, no ring — so it reads as a quiet surface rather than a

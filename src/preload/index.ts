@@ -714,6 +714,10 @@ const api = {
     ipcRenderer.invoke('familiar:deny', approvalId) as Promise<
       import('@shared/familiar/types').Approval
     >,
+  familiarAssign: (taskId: string) =>
+    ipcRenderer.invoke('familiar:assign', taskId) as Promise<import('@shared/familiar/types').Run>,
+  familiarUnassign: (taskId: string) =>
+    ipcRenderer.invoke('familiar:unassign', taskId) as Promise<void>,
   onFamiliarNotice: (
     callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
   ) => {

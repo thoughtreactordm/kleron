@@ -18,7 +18,9 @@ import { isClaimedByOther } from '../services/ProjectClaimRegistry'
 import {
   bindTaskWorktree,
   handleWorktreeDiscarded,
-  handleWorktreeMerged
+  handleWorktreeMerged,
+  listTaskBindings,
+  unbindTaskWorktree
 } from '../services/TaskWorktreeService'
 import type { FamiliarStatus } from '../../shared/familiar/types'
 import { FamiliarHost, FamiliarHostController, type FamiliarSettings } from './FamiliarHost'
@@ -76,7 +78,10 @@ const controller = new FamiliarHostController(
       secrets: getSecretsService(),
       git: createFamiliarGit(),
       bindings: {
+        get: (projectRoot, taskId) =>
+          listTaskBindings(projectRoot).find((b) => b.taskId === taskId) ?? null,
         bind: (projectRoot, input) => void bindTaskWorktree(projectRoot, input),
+        unbind: unbindTaskWorktree,
         merged: handleWorktreeMerged,
         discarded: (projectRoot, branch) => handleWorktreeDiscarded(projectRoot, branch)
       },

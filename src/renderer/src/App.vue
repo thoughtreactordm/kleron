@@ -77,6 +77,7 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
+import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
@@ -177,6 +178,7 @@ const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 const previewSessionsStore = usePreviewSessionsStore()
 const taskBindingsStore = useTaskBindingsStore()
+const familiarStore = useFamiliarStore()
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
 const { openWiki } = useWikiPanel()
@@ -420,6 +422,8 @@ onMounted(async () => {
   // toast main attaches (e.g. a discard that left a card's status as-is). The
   // board itself reconciles separately via the kanban watcher.
   taskBindingsStore.init()
+  // Familiar status, mandates and runs, for the board's assign action and chip.
+  familiarStore.init()
 
   // Forced isolation (WS24-12): offer `git init` when a non-git project opens
   // while FAFO is disallowed.
@@ -514,6 +518,7 @@ onUnmounted(() => {
   unsubscribeRequestClose?.()
   unsubscribeFamiliarNotice?.()
   taskBindingsStore.teardown()
+  familiarStore.teardown()
 })
 
 const { resolve } = useShortcuts()

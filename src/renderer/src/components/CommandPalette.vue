@@ -245,6 +245,7 @@ import { useTerminalStore } from '../stores/terminal'
 import { useLayoutStore } from '../stores/layout'
 import { useGitStore } from '../stores/git'
 import { useKanbanStore } from '../stores/kanban'
+import { useCommandPaletteStore } from '../stores/commandPalette'
 import { useWikiPanel } from '../composables/useWikiPanel'
 import { useWikiIndex } from '../composables/useWikiIndex'
 import { useArtifactPanel } from '../composables/useArtifactPanel'
@@ -358,6 +359,7 @@ const offeredCommands = computed(() =>
 )
 const gitStore = useGitStore()
 const kanbanStore = useKanbanStore()
+const paletteStore = useCommandPaletteStore()
 const { openWiki } = useWikiPanel()
 const wikiIndex = useWikiIndex()
 const { openArtifact } = useArtifactPanel()
@@ -520,7 +522,9 @@ const placeholder = computed(() => {
     return chatPhase.value === 'agent' ? 'Select model…' : 'Enter prompt…'
   }
   if (currentMode.value === 'wiki') return 'Search wiki docs…'
-  if (currentMode.value === 'kanban') return 'Search kanban cards…'
+  if (currentMode.value === 'kanban') {
+    return paletteStore.cardPick?.placeholder ?? 'Search kanban cards…'
+  }
   if (currentMode.value === 'artifact') return 'Search artifacts…'
   if (currentMode.value === 'terminal') return 'Run in terminal…'
   return currentMode.value === 'command' ? 'Search commands…' : 'Search files…'
@@ -1293,7 +1297,14 @@ function openWikiResult(name: string): void {
 function openKanbanResult(taskId: string): void {
   const projectPath = store.currentProject?.path
   pushRecent(projectPath, 'kanban', taskId)
+  // A "pick a card…" command takes the card instead (closing clears the pick).
+  const pick = paletteStore.cardPick
+  const card = pick ? kanbanStore.cardByTaskId(taskId) : undefined
   emit('update:modelValue', false)
+  if (pick) {
+    if (card) pick.onPick(card)
+    return
+  }
   if (isPopout) {
     void window.api.popoutDispatch({ kind: 'kanban', taskId })
     return
@@ -1415,7 +1426,8 @@ async function runAsyncSearch(mode: PaletteMode, query: string): Promise<any[]> 
         // board unreadable — fall through with whatever is loaded
       }
     }
-    const cards = kanbanStore.allCards
+    const pickFilter = paletteStore.cardPick?.filter
+    const cards = pickFilter ? kanbanStore.allCards.filter(pickFilter) : kanbanStore.allCards
     if (!query) {
       const recents = getRecents(projectPath, 'kanban')
       const cardMap = new Map(cards.map((c) => [c.taskId, c]))

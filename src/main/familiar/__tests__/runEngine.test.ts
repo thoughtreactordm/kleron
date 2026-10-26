@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ExecHandle, ExecStatus, ExecutionRequest, Executor } from '../../../shared/executors'
-import type { KanbanCard, TaskWorktreeBindInput } from '../../../shared/kanban'
+import type {
+  KanbanCard,
+  TaskWorktreeBindInput,
+  TaskWorktreeBinding
+} from '../../../shared/kanban'
 import type { FamiliarNotice, Mandate, RunState } from '../../../shared/familiar/types'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AuditEntry } from '../audit'
@@ -149,6 +153,8 @@ interface Harness {
   git: ReturnType<typeof fakeGit>
   events: ReturnType<typeof bus>
   bound: { root: string; input: TaskWorktreeBindInput }[]
+  /** Current bindings, keyed `<root> <taskId>`. */
+  held: Map<string, TaskWorktreeBinding>
   merged: string[]
   discarded: string[]
   /** Run states, in the order the engine announced them. */
@@ -168,6 +174,7 @@ function harness(over: Partial<RunEngineDeps> = {}): Harness {
   const executor = new FakeExecutor(events)
   const git = fakeGit()
   const bound: Harness['bound'] = []
+  const held: Harness['held'] = new Map()
   const merged: string[] = []
   const discarded: string[] = []
   const seen = new Map<string, RunState[]>()
@@ -180,7 +187,17 @@ function harness(over: Partial<RunEngineDeps> = {}): Harness {
     executors: { resolve: () => executor },
     git: git.git,
     bindings: {
-      bind: (root, input) => bound.push({ root, input }),
+      get: (root, taskId) => held.get(`${root} ${taskId}`) ?? null,
+      bind: (root, input) => {
+        bound.push({ root, input })
+        held.set(`${root} ${input.taskId}`, {
+          taskId: input.taskId,
+          worktreeId: input.worktreeId ?? null,
+          conversationId: input.conversationId ?? null,
+          createdAt: ''
+        })
+      },
+      unbind: (root, taskId) => held.delete(`${root} ${taskId}`),
       merged: (root, branch) => merged.push(`${root} ${branch}`),
       discarded: (root, branch) => discarded.push(`${root} ${branch}`)
     },
@@ -215,6 +232,7 @@ function harness(over: Partial<RunEngineDeps> = {}): Harness {
     git,
     events,
     bound,
+    held,
     merged,
     discarded,
     seen,
@@ -968,5 +986,106 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     await h.engine.idle()
     expect(h.store.getRun(run.id)!.state).toBe('done')
     expect(ghAuthStatus).not.toHaveBeenCalled()
+  })
+})
+
+describe('RunEngine: board assignment (WS31-12)', () => {
+  it('binds the card to Familiar, queues its run, and the run moves it onto the worktree', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const run = h.engine.assign({ projectRoot: '/projA', taskId: '01CARD' })
+    expect(run).toMatchObject({ state: 'queued', trigger: 'goal', goalRef: '01CARD' })
+    expect(h.bound[0]).toEqual({
+      root: '/projA',
+      input: { taskId: '01CARD', worktreeId: null, conversationId: `familiar:${run.id}` }
+    })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)!.state).toBe('done')
+    expect(h.held.get('/projA 01CARD')).toMatchObject({
+      worktreeId: 'wt-familiar-01card',
+      conversationId: `familiar:${run.id}`
+    })
+  })
+
+  it('refuses without an active mandate, and refuses a card a chat holds', () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA', { status: 'draft' }))
+    expect(() => h.engine.assign({ projectRoot: '/projA', taskId: '01CARD' })).toThrow(
+      /No active Familiar mandate/
+    )
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.held.set('/projA 01CARD', {
+      taskId: '01CARD',
+      worktreeId: null,
+      conversationId: 'conv-1',
+      createdAt: ''
+    })
+    expect(() => h.engine.assign({ projectRoot: '/projA', taskId: '01CARD' })).toThrow(
+      /A chat holds this card/
+    )
+    expect(() => h.engine.unassign({ projectRoot: '/projA', taskId: '01CARD' })).toThrow(
+      /not Familiar/
+    )
+    expect(h.store.listRuns()).toHaveLength(0)
+    expect(h.held.get('/projA 01CARD')?.conversationId).toBe('conv-1')
+  })
+
+  it('unassigning withdraws a queued run and drops the binding, out of the inbox', async () => {
+    const h = harness()
+    h.store.saveMandate(
+      mandate('mA', '/projA', { allowance: { runsPerDay: 1, runTimeoutMinutes: 10, dailyCapUsd: 1 } })
+    )
+    h.store.addToLedger('mA', '2026-10-25', { runs: 1 })
+    const run = h.engine.assign({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)!.state).toBe('queued')
+
+    h.engine.unassign({ projectRoot: '/projA', taskId: '01CARD' })
+    expect(h.store.getRun(run.id)).toMatchObject({
+      state: 'interrupted',
+      recovery: { stage: 'unassigned', resolution: 'discarded' }
+    })
+    expect(h.held.has('/projA 01CARD')).toBe(false)
+    expect(h.store.listInbox('2026-10-25')).toHaveLength(0)
+    await h.engine.pump()
+    expect(h.executor.requests).toHaveLength(0)
+  })
+
+  it('refuses to unassign while a run works the card', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const turn = gate()
+    const started = gate()
+    h.executor.script = async () => {
+      started.release()
+      await turn.wait
+      return { status: 'done', summary: 'ok' }
+    }
+    h.engine.assign({ projectRoot: '/projA', taskId: '01CARD' })
+    await started.wait
+    expect(() => h.engine.unassign({ projectRoot: '/projA', taskId: '01CARD' })).toThrow(
+      /Pip is working on this card/
+    )
+    turn.release()
+    await h.engine.idle()
+  })
+
+  it('never launches a run unassigned while its admission was in flight', async () => {
+    const preflight = gate()
+    const h = harness({
+      ghAuthStatus: async () => {
+        await preflight.wait
+        return { ok: true as const }
+      }
+    })
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const run = h.engine.assign({ projectRoot: '/projA', taskId: '01CARD' })
+    const pumping = h.engine.pump()
+    h.engine.unassign({ projectRoot: '/projA', taskId: '01CARD' })
+    preflight.release()
+    await pumping
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)!.state).toBe('interrupted')
+    expect(h.executor.requests).toHaveLength(0)
   })
 })

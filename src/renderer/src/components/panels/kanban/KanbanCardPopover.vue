@@ -35,7 +35,7 @@
               :ui="{ leadingIcon: cw.isRunning.value ? 'animate-spin' : '' }"
             />
             <UButton
-              v-if="cw.binding.value?.conversationId"
+              v-if="cw.binding.value?.conversationId && !cw.isFamiliar.value"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -68,12 +68,28 @@
           @click="onUnassign"
         />
 
+        <!-- Familiar holds the card (WS31-12) -->
+        <UButton
+          v-if="cw.isFamiliar.value"
+          block
+          size="xs"
+          variant="soft"
+          color="neutral"
+          icon="i-lucide-user-round-x"
+          :label="`Unassign from ${familiar.name}`"
+          @click="onUnassignFamiliar"
+        />
+
         <!-- Bound-card worktree actions (worktree binds only) -->
         <div
-          v-if="cw.binding.value && !cw.isChatOnly.value"
+          v-if="cw.binding.value?.worktreeId && !cw.isChatOnly.value"
           class="flex flex-col gap-1.5"
         >
-          <div class="grid grid-cols-3 gap-1.5">
+          <!-- Familiar's worktree is shared across its cards; discard lives in its inbox. -->
+          <div
+            class="grid gap-1.5"
+            :class="cw.isFamiliar.value ? 'grid-cols-2' : 'grid-cols-3'"
+          >
             <UButton
               size="xs"
               variant="soft"
@@ -93,6 +109,7 @@
               @click="onMerge"
             />
             <UButton
+              v-if="!cw.isFamiliar.value"
               size="xs"
               variant="soft"
               color="error"
@@ -104,6 +121,7 @@
             />
           </div>
           <UButton
+            v-if="!cw.isFamiliar.value"
             block
             size="xs"
             variant="ghost"
@@ -160,6 +178,27 @@
             class="justify-start"
             @click="onAssignToChat"
           />
+          <!-- A disabled button swallows pointer events, so the tooltip wraps a div. -->
+          <UTooltip
+            v-if="cw.state.value === 'unbound' && familiarAssign.visible"
+            :text="familiarAssign.reason ?? undefined"
+            :disabled="!familiarAssign.reason"
+            :content="{ side: 'left' }"
+          >
+            <div>
+              <UButton
+                block
+                size="sm"
+                variant="ghost"
+                color="neutral"
+                icon="i-lucide-cat"
+                :label="`Assign to ${familiar.name}`"
+                class="justify-start"
+                :disabled="!!familiarAssign.reason"
+                @click="onAssignToFamiliar"
+              />
+            </div>
+          </UTooltip>
 
           <!-- Quick-set submenus -->
           <UDropdownMenu
@@ -307,6 +346,7 @@ import type { ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
 import { ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import { useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useChatStore } from '@renderer/stores/chat'
+import { useFamiliarStore } from '@renderer/stores/familiar'
 import type { KanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
 
 const props = withDefaults(
@@ -335,6 +375,8 @@ watch(popoverOpen, (isOpen) => {
 const cw = useCardWorktree(toRef(() => props.card.taskId))
 const badge = computed(() => cw.badge.value)
 const workstreamsEnabled = computed(() => props.actions.workstreamsEnabled.value)
+const familiar = useFamiliarStore()
+const familiarAssign = computed(() => props.actions.familiarAssign.value)
 const kicking = computed(() => props.actions.kicking.value)
 
 // A card's persisted `agent`/`effort` wins over the chat-bar selection so an
@@ -415,6 +457,14 @@ async function onAssignToChat(): Promise<void> {
 
 async function onUnassign(): Promise<void> {
   if (await props.actions.unassign(props.card)) closePopover()
+}
+
+async function onAssignToFamiliar(): Promise<void> {
+  if (await props.actions.assignToFamiliar(props.card)) closePopover()
+}
+
+async function onUnassignFamiliar(): Promise<void> {
+  if (await props.actions.unassignFromFamiliar(props.card)) closePopover()
 }
 
 async function onOpenInWiki(): Promise<void> {

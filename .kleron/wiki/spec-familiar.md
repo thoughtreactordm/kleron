@@ -427,6 +427,13 @@ None are open. The user answered all six at the P0 review on 2026-10-25:
    - *As built (WS31-11):* admission runs `gh auth status` in the project for any mandate where `push`, `open-pr` or `merge` isn't `never`. On failure the run parks with `stage: 'preflight'` and a notice before it counts against the day. `resolveGitHubToken` (`familiar/github.ts`) tries `gh auth token`, then the `familiar.githubToken` secret. Nothing passes it to an agent.
 4. **macOS menu bar: yes, through the tray.** Electron's `Tray` already is the macOS menu bar item. It shows the badge count, the next scheduled run, Pause Familiar and Open inbox. There's no separate macOS-only surface, and the Dock icon stays.
 5. **Board activity: an assignee chip.** Familiar is an assignee in the same way a chat is. The chip uses the existing card↔conversation binding and shows "<name> · running" or "<name> · parked". There's no label and no new card field.
+   - *As built (WS31-12):*
+     - **Assign.** `familiar:assign` calls `RunEngine.assign`. It needs an active mandate for the open project and refuses a card a chat holds. It queues the goal run and binds the card chat-only as `familiar:<runId>`. The run later rebinds the card to its worktree branch.
+     - **Unassign.** `familiar:unassign` withdraws queued runs, which become `interrupted` and `discarded`, and drops the binding. It refuses while a run is working the card. Stopped runs stay in the inbox. Admission re-reads a run after its awaits, so a run unassigned mid-admission never launches.
+     - **Chip.** The chip label comes from the card's newest run (`goalRef`), read from the renderer's `familiar` store and refreshed on `familiar:changed`.
+     - **Board actions.** On a Familiar card, the board hides Open chat, Delete worktree and Re-run, because Familiar's worktree is shared across cards. Preview and Merge stay.
+     - **Action availability.** "Assign to Familiar" is hidden while `familiar.enabled` is off. It is disabled with the reason while the host is down or there is no active mandate.
+     - **Palette.** "Familiar: Assign card…" opens the `#` card search filtered to unbound cards.
 6. **Continue in chat: fork where the brand can, otherwise seed.** Brands that can resume a session id with a fork get a fork that has the run's full context. Every other brand gets a new chat seeded with the run summary, the diff and the recovery record. Either way, the chat binds to the same card and Familiar worktree. It runs with normal chat tools and permissions, not Familiar's tool profile or PolicyGate handler.
 
 ## 14. Probe findings

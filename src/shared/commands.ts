@@ -217,8 +217,10 @@ export const COMMAND_SETTING_GATES: Readonly<
     | 'chat.allowAutoPermission'
     | 'workspaces.enabled'
     | 'prose.ai.enabled'
+    | 'familiar.enabled'
   >
 > = {
+  'familiar:assign-card': 'familiar.enabled',
   'chat:toggle-fafo': 'chat.allowFafo',
   'chat:effort-increase': 'chat.showEffortPicker',
   'chat:effort-decrease': 'chat.showEffortPicker',
@@ -818,6 +820,12 @@ const KANBAN_SEEDS: CommandSeed[] = [
     label: 'Go to Kanban Card…',
     category: 'Kanban',
     icon: 'i-lucide-square-kanban'
+  },
+  {
+    id: 'familiar:assign-card',
+    label: 'Familiar: Assign card…',
+    category: 'Kanban',
+    icon: 'i-lucide-cat'
   }
 ]
 
