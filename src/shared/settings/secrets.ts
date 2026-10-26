@@ -9,7 +9,8 @@ export const SECRET_SETTING_KEYS = [
   'vercelGateway.apiKey',
   'typesafe.apiKey',
   'kimi.apiKey',
-  'chat.giphyApiKey'
+  'chat.giphyApiKey',
+  'familiar.githubToken'
 ] as const
 
 export type SecretSettingKey = (typeof SECRET_SETTING_KEYS)[number]

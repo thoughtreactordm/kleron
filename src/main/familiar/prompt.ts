@@ -79,6 +79,8 @@ export interface RunPromptInput {
   notes: FamiliarNote[]
   /** The run this one picks up after an interruption, approval or restart. */
   resumes?: { runId: string; stopReason?: string }
+  /** What the owner approved for this run, one line each (one-shot grants, D13). */
+  granted?: string[]
 }
 
 export function buildRunPrompt(input: RunPromptInput): string {
@@ -133,6 +135,16 @@ export function buildRunPrompt(input: RunPromptInput): string {
               ? `, which stopped because: ${input.resumes.stopReason}`
               : '') +
             '. Check the worktree and git log for what is already done before you change anything.'
+        ]
+      : []),
+    ...(input.granted?.length
+      ? [
+          [
+            '## Approved',
+            'The owner approved these. Each passes exactly once, so run it exactly as asked; ' +
+              'a second attempt is denied and queues a new approval.',
+            ...input.granted.map((line) => `- ${line}`)
+          ].join('\n')
         ]
       : []),
     [

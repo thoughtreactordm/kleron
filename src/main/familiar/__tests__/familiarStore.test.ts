@@ -250,6 +250,7 @@ describe('FamiliarAuditLog', () => {
     log.append({
       at: 1,
       action: 'push',
+      tool: 'Bash',
       payloadHash: 'h',
       approvalId: 'a1',
       runId: 'r1',
@@ -258,6 +259,7 @@ describe('FamiliarAuditLog', () => {
     log.append({
       at: 2,
       action: 'open-pr',
+      tool: 'Bash',
       payloadHash: 'h2',
       approvalId: null,
       runId: null,
@@ -269,10 +271,19 @@ describe('FamiliarAuditLog', () => {
       .split('\n')
       .map((l) => JSON.parse(l))
     expect(lines).toEqual([
-      { at: 1, action: 'push', payloadHash: 'h', approvalId: 'a1', runId: 'r1', result: 'ok' },
+      {
+        at: 1,
+        action: 'push',
+        tool: 'Bash',
+        payloadHash: 'h',
+        approvalId: 'a1',
+        runId: 'r1',
+        result: 'ok'
+      },
       {
         at: 2,
         action: 'open-pr',
+        tool: 'Bash',
         payloadHash: 'h2',
         approvalId: null,
         runId: null,
@@ -298,7 +309,9 @@ describe('FamiliarHostController', () => {
       'familiar.role': 'Keeps CI green',
       'familiar.maxConcurrentRuns': 2,
       'familiar.defaultDailyCapUsd': 1,
-      'familiar.runTimeoutMinutes': 10
+      'familiar.runTimeoutMinutes': 10,
+      'familiar.approvalExpiryHours': 48,
+      'familiar.desktopNotifications': true
     }
     opened = 0
     closed = 0

@@ -237,7 +237,10 @@ export interface RunEvent {
 
 // ── Approvals (§3, §5.7, D13, D14) ───────────────────────────────────────────
 
-/** `pending` until you decide; `expired` when the run it belonged to ended first. */
+/**
+ * `pending` until you decide; `expired` when the run it belonged to ended
+ * first, or `familiar.approvalExpiryHours` passed.
+ */
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired'
 
 /** One notification sent for an approval (§5.8). */
@@ -334,6 +337,20 @@ export interface FamiliarChange {
   topic: FamiliarTopic
 }
 
+/**
+ * Something worth telling you about (D21, §5.8). `approval` and `blocked` raise
+ * a toast while the window is visible, and an OS notification plus the tray
+ * badge while it's hidden. `report` (an `auto + report` action) only updates
+ * the badge.
+ */
+export interface FamiliarNotice {
+  kind: 'approval' | 'blocked' | 'report'
+  title: string
+  body: string
+  /** The inbox item it points at (`approval:<id>`, `run:<id>`). */
+  itemId?: string
+}
+
 /** IPC channel names shared by main handlers, preload, and the renderer. */
 export const FAMILIAR_IPC = {
   /** invoke() → FamiliarStatus. */
@@ -344,6 +361,12 @@ export const FAMILIAR_IPC = {
   runs: 'familiar:runs',
   /** invoke() → InboxItem[], newest first. */
   inbox: 'familiar:inbox',
+  /** invoke(approvalId) → Approval: approve it and hand its one-shot grant to the run. */
+  approve: 'familiar:approve',
+  /** invoke(approvalId) → Approval. */
+  deny: 'familiar:deny',
   /** main → renderer push of one FamiliarChange. */
-  changed: 'familiar:changed'
+  changed: 'familiar:changed',
+  /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */
+  notice: 'familiar:notice'
 } as const

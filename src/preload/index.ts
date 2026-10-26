@@ -706,6 +706,26 @@ const api = {
     ipcRenderer.invoke('familiar:runs', query) as Promise<import('@shared/familiar/types').Run[]>,
   familiarInbox: () =>
     ipcRenderer.invoke('familiar:inbox') as Promise<import('@shared/familiar/types').InboxItem[]>,
+  familiarApprove: (approvalId: string) =>
+    ipcRenderer.invoke('familiar:approve', approvalId) as Promise<
+      import('@shared/familiar/types').Approval
+    >,
+  familiarDeny: (approvalId: string) =>
+    ipcRenderer.invoke('familiar:deny', approvalId) as Promise<
+      import('@shared/familiar/types').Approval
+    >,
+  onFamiliarNotice: (
+    callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
+  ) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      notice: import('@shared/familiar/types').FamiliarNotice
+    ): void => callback(notice)
+    ipcRenderer.on('familiar:notice', handler)
+    return () => {
+      ipcRenderer.removeListener('familiar:notice', handler)
+    }
+  },
   onFamiliarChanged: (
     callback: (change: import('@shared/familiar/types').FamiliarChange) => void
   ) => {

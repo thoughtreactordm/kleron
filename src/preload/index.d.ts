@@ -385,6 +385,11 @@ declare global {
         query?: import('@shared/familiar/types').FamiliarRunQuery
       ) => Promise<import('@shared/familiar/types').Run[]>
       familiarInbox: () => Promise<import('@shared/familiar/types').InboxItem[]>
+      familiarApprove: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
+      familiarDeny: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
+      onFamiliarNotice: (
+        callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
+      ) => () => void
       onFamiliarChanged: (
         callback: (change: import('@shared/familiar/types').FamiliarChange) => void
       ) => () => void

@@ -151,6 +151,8 @@ The store is `userData/familiar/familiar.db`, with its own migrations under `src
 
 Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload hash, approval id and result, with no message bodies. This mirrors Remote's audit log.
 
+*As built (WS31-11):* one line per gate decision on an outward class (`push`, `open-pr`, `comment`, `merge`, `send`, `spend-over`, `money`) or on any call a grant passed. Each line holds the tool name, the call's payload hash, the approval id and a result: `queued`, `denied`, `ok` or `failed` (read from the matching tool result), or `allowed` when the run ended before a result came back.
+
 ### 5.4 Scheduler
 
 - **Schedules per mandate:** allowed weekdays, working hours, quiet periods and timezone (Krew D49). Working hours apply to scheduled runs only (Krew D51).
@@ -217,6 +219,13 @@ All four hook and ACP routes reuse the delegate shell gate's transport (`src/mai
 
 Connector sends, such as Gmail `send_message`, are recognized by MCP tool name. On `ask`, the call is denied with the message "queued as approval #id — save a draft and continue". When you approve, a short resume run gets a one-shot grant that matches the tool and the payload hash. Git grants match on action, branch or PR number, and remote (D13), not on the exact command string. That way a retry with a harmless extra flag still passes, and a force flag never does.
 
+*As built (WS31-11):*
+- A denied call's reason names the approval (`This is approval #<id>`).
+- `familiar:approve` and `familiar:deny` decide approvals over IPC. Approving mints a grant whose id is the approval's. A live run's gate takes it at once, a queued run starts with it, and a stopped run (`waiting-approval`, `interrupted`, `parked`) gets a `resume` run holding it. That run's prompt lists what was approved.
+- A resume run takes over the run's other pending approvals. A grant approved mid-run that went unused resumes the run.
+- Denying leaves the run as it is. Once nothing a `waiting-approval` run waits on is pending, the run itself shows in the inbox with Resume and Discard.
+- Approvals expire after `familiar.approvalExpiryHours` (default 48), checked every minute and on approve. A failed run expires its pending approvals.
+
 ### 5.8 Inbox and channels
 
 - **Inbox items:** approvals, notices (`auto + report` actions, run results, failures) and the brief.
@@ -224,6 +233,11 @@ Connector sends, such as Gmail `send_message`, are recognized by MCP tool name. 
 - **Push relay** (off by default): an HTTP POST to any ntfy-compatible service, with the server URL, topic and optional token kept in `SecretsService`. It sends titles and counts only, never content, and a deep link opens Kleron. Approving still happens in Kleron.
 - **Email** (off by default): the brief and approval digests, sent only to you by a short Claude run using the Gmail connector. Sending to yourself is `auto + report`.
 - **Filters:** each channel has event filters (approval needed, run failed, brief ready) and quiet periods.
+- *As built (WS31-11):*
+  - A new approval or a parked run sends a `FamiliarNotice`. While the window is visible, the renderer toasts it (`familiar:notice`).
+  - While the window is hidden, it raises an OS notification and counts toward the badge: the tray tooltip on Linux and Windows, `app.setBadgeCount` where the OS has one. `auto + report` notices only count.
+  - Showing or focusing the window clears the count. `familiar.desktopNotifications` turns off the hidden-window half.
+  - There's no `blocked` run state. A blocked run is `parked`, and `recovery.stage` and `stopReason` say why.
 
 ### 5.9 Uptime
 
@@ -410,6 +424,7 @@ None are open. The user answered all six at the P0 review on 2026-10-25:
 1. **Allowance defaults: kept.** Paid HTTP is capped at $1.00 per day per mandate. At most 2 runs go at once across Familiar, and each run gets 10 minutes with one safe retry. Each mandate can raise these. Subscription brands follow Krew's quota-reserve rules (D25–D29) instead.
 2. **Catch-up: runs on its own.** Each schedule gets one catch-up after `resume` or login, however many slots were missed. Keep-awake (D10) relies on this for sleeps you ask for.
 3. **GitHub credentials: `gh auth token`, falling back to a `SecretsService` token.** The host uses this for its preflight and for the P3 watchers. Before each run that may push, a preflight runs `gh auth status`. If it fails, the run is blocked with a notice. The agent's granted actions use your ambient `git` and `gh` auth (D13, §9).
+   - *As built (WS31-11):* admission runs `gh auth status` in the project for any mandate where `push`, `open-pr` or `merge` isn't `never`. On failure the run parks with `stage: 'preflight'` and a notice before it counts against the day. `resolveGitHubToken` (`familiar/github.ts`) tries `gh auth token`, then the `familiar.githubToken` secret. Nothing passes it to an agent.
 4. **macOS menu bar: yes, through the tray.** Electron's `Tray` already is the macOS menu bar item. It shows the badge count, the next scheduled run, Pause Familiar and Open inbox. There's no separate macOS-only surface, and the Dock icon stays.
 5. **Board activity: an assignee chip.** Familiar is an assignee in the same way a chat is. The chip uses the existing card↔conversation binding and shows "<name> · running" or "<name> · parked". There's no label and no new card field.
 6. **Continue in chat: fork where the brand can, otherwise seed.** Brands that can resume a session id with a fork get a fork that has the run's full context. Every other brand gets a new chat seeded with the run summary, the diff and the recovery record. Either way, the chat binds to the same card and Familiar worktree. It runs with normal chat tools and permissions, not Familiar's tool profile or PolicyGate handler.

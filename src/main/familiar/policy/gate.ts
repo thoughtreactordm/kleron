@@ -86,7 +86,14 @@ export function evaluate(
     }
   }
 
-  if (denied) return { kind: 'deny', actionClass: denied.part.class, reason: denied.reason }
+  if (denied) {
+    return {
+      kind: 'deny',
+      actionClass: denied.part.class,
+      reason: denied.reason,
+      payloadHash: hash
+    }
+  }
   if (queued) {
     return {
       kind: 'deny-queue',
@@ -95,7 +102,8 @@ export function evaluate(
         `Not run: ${queued.part.detail} is "${queued.part.class}", which needs the owner's ` +
         'approval. It has been queued as an approval. Save a draft of what you meant to do ' +
         'and carry on with other work; once it is approved you can retry it exactly once.',
-      approval: queued.approval
+      approval: queued.approval,
+      payloadHash: hash
     }
   }
   const actionClass: ActionClass = strictest?.part.class ?? 'read'
@@ -104,14 +112,16 @@ export function evaluate(
       kind: 'allow-report',
       actionClass,
       reason: `Allowed (${reported.class}); the owner will see it in their inbox.`,
-      grantIds: used
+      grantIds: used,
+      payloadHash: hash
     }
   }
   return {
     kind: 'allow',
     actionClass,
     reason: used.length ? 'Allowed under an approved one-shot grant.' : `Allowed (${actionClass}).`,
-    grantIds: used
+    grantIds: used,
+    payloadHash: hash
   }
 }
 
