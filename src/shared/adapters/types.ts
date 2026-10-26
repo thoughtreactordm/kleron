@@ -74,6 +74,12 @@ export interface AdapterCapabilities {
   /** Text-marker fallback grammar for tool-less models. Spec'd in v1; implementation deferred. */
   usesMarkerFallback: boolean
   /**
+   * The brand can start a new session from another session's history without
+   * continuing it: Claude `--resume <id> --fork-session`, Kiro ACP `session/fork`.
+   * Codex's `fork` is TUI-only and Cursor has none, so they leave this unset.
+   */
+  sessionFork?: boolean
+  /**
    * The selected model accepts image input, so tool-result images (screenshots)
    * can be fed back to it. Set per model by the http-agentic probe; absent on
    * the static brand descriptors.

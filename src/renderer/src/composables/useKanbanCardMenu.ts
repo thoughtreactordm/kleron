@@ -562,7 +562,8 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         }
       })
     }
-    if (work.isChatOnly) {
+    // A chat a Familiar run continued in holds the shared worktree until you let it go.
+    if (work.isChatOnly || (work.inFamiliarWorktree && !work.isFamiliar)) {
       items.push({
         label: 'Unassign from chat',
         icon: 'i-lucide-user-round-x',
@@ -590,7 +591,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         }
       )
       // Familiar's worktree is shared across its cards: discard and re-run live in its inbox.
-      if (!work.isFamiliar) {
+      if (!work.inFamiliarWorktree) {
         items.push(
           {
             label: 'Delete worktree',

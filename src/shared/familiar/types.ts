@@ -173,7 +173,12 @@ export type RunState =
 export interface RecoveryRecord {
   stage?: string
   executor?: string
+  /** The executor's handle for the last attempt (`local-agent:<runId>:…`), not the CLI's id. */
   sessionId?: string
+  /** The agent the run dispatched to (`claude`, `kiro:<model>`, …). */
+  agentId?: string
+  /** The agent CLI's own session id, when the brand reports one; Continue in chat forks it. */
+  cliSessionId?: string
   notes?: string[]
   worktree?: string
   /** The run's branch in the Familiar worktree (`wt/familiar-<card>`). */
@@ -184,9 +189,11 @@ export interface RecoveryRecord {
   dirtyFiles?: string[]
   stopReason?: string
   /** Set once you act on a stopped run, which takes it out of the inbox. */
-  resolution?: 'resumed' | 'discarded'
+  resolution?: 'resumed' | 'discarded' | 'continued'
   /** The `resume` run that picked this one up. */
   resumedBy?: string
+  /** The chat you continued this run in (§13 Q6). */
+  continuedIn?: string
 }
 
 /** One wake, from trigger to outcome. */
@@ -225,6 +232,19 @@ export const FAMILIAR_BRANCH_PREFIX = 'wt/familiar-'
 
 export function isFamiliarConversationId(id: string | null | undefined): boolean {
   return typeof id === 'string' && id.startsWith(FAMILIAR_CONVERSATION_PREFIX)
+}
+
+/** The worktree id of a Familiar branch: `listWorktrees` turns `wt/familiar-x` into `wt-familiar-x`. */
+export function familiarWorktreeId(branch: string): string {
+  return branch.replace('/', '-')
+}
+
+/**
+ * Whether a binding's worktree is the shared Familiar worktree, whoever holds
+ * the card: Familiar itself, or a chat you continued a run in (§13 Q6).
+ */
+export function isFamiliarWorktreeId(id: string | null | undefined): boolean {
+  return typeof id === 'string' && id.startsWith(familiarWorktreeId(FAMILIAR_BRANCH_PREFIX))
 }
 
 /**
@@ -296,6 +316,41 @@ export interface RunFileDiff {
   modified: string
 }
 
+/**
+ * What `continueInChat` hands the renderer (§13 Q6). Main has already checked
+ * the run's branch out in the Familiar worktree and bound the card to the chat.
+ */
+export interface ContinueInChatPlan {
+  projectRoot: string
+  taskId: string
+  /** The Familiar worktree, now on `branch`: the chat's cwd. */
+  cwd: string
+  branch: string
+  worktreeId: string
+  /** The agent the run used; the chat starts on the same brand. */
+  agentId: string
+  brand: AgentBrand
+  /** Set when the brand can fork and the run recorded its CLI session: the chat forks it. */
+  fork: { sessionId: string } | null
+  /** Everything else starts from this, attached to the chat as context. */
+  seed: {
+    summary: string | null
+    state: RunState
+    stopReason: string | null
+    notes: string[]
+    commits: string[]
+    dirtyFiles: string[]
+    /** `git diff base` of the branch, clipped to `CONTINUE_DIFF_MAX_CHARS`. */
+    diff: string
+    diffClipped: boolean
+    /** Pending approvals that continuing expired, as their summaries. */
+    expiredApprovals: string[]
+  }
+}
+
+/** A seeded chat gets at most this much of the run's diff; the rest is in Review changes. */
+export const CONTINUE_DIFF_MAX_CHARS = 60_000
+
 /** One compact StreamEvent a run emitted (capped per run). */
 export interface RunEvent {
   runId: string
@@ -365,7 +420,7 @@ export interface FamiliarBrief {
 
 // ── Inbox (§5.8, §8) ─────────────────────────────────────────────────────────
 
-export type InboxAction = 'approve' | 'deny' | 'resume' | 'discard' | 'open'
+export type InboxAction = 'approve' | 'deny' | 'resume' | 'discard' | 'continue' | 'open'
 
 /**
  * One thing waiting for you. Derived from the store, not stored: pending
@@ -454,6 +509,12 @@ export const FAMILIAR_IPC = {
   runDiff: 'familiar:runDiff',
   /** invoke(runId) → void: switch the project's main checkout to the run's branch. */
   checkoutRunBranch: 'familiar:checkoutRunBranch',
+  /**
+   * invoke(runId, conversationId) → ContinueInChatPlan: hand a stopped run to a
+   * new chat (Q6). Checks its branch out in the Familiar worktree, binds the card
+   * to the chat, and expires the run's pending approvals.
+   */
+  continueInChat: 'familiar:continueInChat',
   /** invoke(taskId) → Run: bind an open-project card to Familiar and queue its goal run (Q5). */
   assign: 'familiar:assign',
   /** invoke(taskId) → void: withdraw its queued runs and drop the binding. */

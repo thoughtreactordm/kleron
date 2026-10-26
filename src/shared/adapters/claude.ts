@@ -21,7 +21,8 @@ export const CLAUDE_ADAPTER: KleronAgentAdapter = {
     multiTurn: 'stream-session',
     permissionModes: ['default', 'auto', 'plan'],
     taskSource: 'native-task-tools',
-    usesMarkerFallback: false
+    usesMarkerFallback: false,
+    sessionFork: true
   },
   mcpInjection: {
     kind: 'claude-mcp-config',

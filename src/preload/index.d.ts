@@ -409,6 +409,10 @@ declare global {
       ) => Promise<import('@shared/familiar/types').RunWorkspace>
       familiarRunDiff: (runId: string) => Promise<import('@shared/familiar/types').RunFileDiff[]>
       familiarCheckoutRunBranch: (runId: string) => Promise<void>
+      familiarContinueInChat: (
+        runId: string,
+        conversationId: string
+      ) => Promise<import('@shared/familiar/types').ContinueInChatPlan>
       onFamiliarNotice: (
         callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
       ) => () => void
@@ -620,6 +624,8 @@ declare global {
         model?: string
         effort?: string
         resumeSessionId?: string
+        /** With `resumeSessionId`: fork that session rather than continue it (Claude, Kiro). */
+        forkSession?: boolean
         brand?: string
         agentLabel?: string
       }) => Promise<string>

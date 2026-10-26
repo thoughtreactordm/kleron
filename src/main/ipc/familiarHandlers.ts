@@ -58,6 +58,12 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.checkoutRunBranch, (_e, runId: string) =>
     checkoutRunBranch(runBranch(runId))
   )
+  ipcMain.handle(FAMILIAR_IPC.continueInChat, (_e, runId: string, conversationId: string) =>
+    runningHost('continue runs in chat').engine.continueInChat(runId, {
+      conversationId,
+      openProject: getCurrentProjectPath()
+    })
+  )
   ipcMain.handle(FAMILIAR_IPC.assign, (_e, taskId: string) =>
     runningHost('assign cards').engine.assign({ projectRoot: openProject(), taskId })
   )

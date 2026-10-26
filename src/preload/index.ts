@@ -752,6 +752,10 @@ const api = {
     >,
   familiarCheckoutRunBranch: (runId: string) =>
     ipcRenderer.invoke('familiar:checkoutRunBranch', runId) as Promise<void>,
+  familiarContinueInChat: (runId: string, conversationId: string) =>
+    ipcRenderer.invoke('familiar:continueInChat', runId, conversationId) as Promise<
+      import('@shared/familiar/types').ContinueInChatPlan
+    >,
   onFamiliarNotice: (
     callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
   ) => {
@@ -1123,6 +1127,8 @@ const api = {
     model?: string
     effort?: string
     resumeSessionId?: string
+    /** With `resumeSessionId`: fork that session rather than continue it (Claude, Kiro). */
+    forkSession?: boolean
     brand?: string
     agentLabel?: string
   }) => ipcRenderer.invoke('claudeStream:start', opts) as Promise<string>,

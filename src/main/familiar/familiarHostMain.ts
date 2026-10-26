@@ -80,6 +80,7 @@ const controller = new FamiliarHostController(
       bindings: {
         get: (projectRoot, taskId) =>
           listTaskBindings(projectRoot).find((b) => b.taskId === taskId) ?? null,
+        list: listTaskBindings,
         bind: (projectRoot, input) => void bindTaskWorktree(projectRoot, input),
         unbind: unbindTaskWorktree,
         merged: handleWorktreeMerged,

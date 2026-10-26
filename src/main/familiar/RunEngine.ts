@@ -15,6 +15,7 @@
 
 import path from 'path'
 import { ulid } from 'ulid'
+import { canForkSession } from '../../shared/adapters'
 import type { AgentBrand } from '../../shared/adapters/types'
 import {
   EXECUTOR_IDS,
@@ -26,12 +27,16 @@ import type { KanbanCard, TaskWorktreeBindInput, TaskWorktreeBinding } from '../
 import type { ProviderUsageSnapshot } from '../../shared/providerUsage'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '../../shared/streamEvents'
 import {
+  CONTINUE_DIFF_MAX_CHARS,
   FAMILIAR_BRANCH_PREFIX,
   familiarConversationId,
+  familiarWorktreeId,
   isFamiliarConversationId,
+  isFamiliarWorktreeId,
   type ActionClass,
   type Approval,
   type ApprovalStatus,
+  type ContinueInChatPlan,
   type FamiliarNotice,
   type FamiliarTopic,
   type Mandate,
@@ -87,12 +92,16 @@ export interface FamiliarGit {
    * elsewhere. A dirty worktree keeps it, for the inbox's Resume.
    */
   release(worktree: string, branch: string): Promise<void>
+  branchExists(projectRoot: string, branch: string): Promise<boolean>
+  /** `git diff <base>` in the worktree: the branch's commits plus its uncommitted edits. */
+  patch(worktree: string, base: string): Promise<string>
 }
 
 /** The card↔worktree binding (TaskWorktreeService), always with the bound project. */
 export interface FamiliarBindings {
   /** The card's current binding, or null. */
   get(projectRoot: string, taskId: string): TaskWorktreeBinding | null
+  list(projectRoot: string): TaskWorktreeBinding[]
   bind(projectRoot: string, input: TaskWorktreeBindInput): void
   unbind(projectRoot: string, taskId: string): void
   merged(projectRoot: string, branch: string): void
@@ -164,6 +173,11 @@ const RESUMABLE: ReadonlySet<RunState> = new Set<RunState>([
   'waiting-approval'
 ])
 const DISCARDABLE: ReadonlySet<RunState> = new Set<RunState>([...RESUMABLE, 'failed'])
+/** Runs you can take over in a chat (§13 Q6): any that isn't going or about to. */
+const CONTINUABLE: ReadonlySet<RunState> = new Set<RunState>([...DISCARDABLE, 'done'])
+
+const CHAT_HOLDS_REASON =
+  'A chat holds the Familiar worktree. Unassign that card from its chat to free it.'
 
 const RESTART_REASON =
   'Kleron stopped while this run was going. Resume, discard or open it from the inbox.'
@@ -184,9 +198,7 @@ export function familiarBranch(taskId: string): string {
 }
 
 /** The worktree id a binding uses for a branch, as `listWorktrees` derives it. */
-export function worktreeIdForBranch(branch: string): string {
-  return branch.replace('/', '-')
-}
+export const worktreeIdForBranch = familiarWorktreeId
 
 const EVENT_TEXT_MAX = 400
 
@@ -417,6 +429,126 @@ export class RunEngine implements FamiliarToolBridge {
     void this.pump()
   }
 
+  /**
+   * Hand a stopped run to a new chat (§13 Q6). The chat takes the card and the
+   * Familiar worktree on the run's branch, and holds the writer lease until you
+   * unassign it. The renderer creates the conversation; `conversationId` is it.
+   * Pending approvals expire, so none can resume Familiar behind your chat.
+   */
+  async continueInChat(
+    runId: string,
+    input: { conversationId: string; openProject: string | null }
+  ): Promise<ContinueInChatPlan> {
+    const run = this.store.getRun(runId)
+    if (!run) throw new Error(`No Familiar run ${runId}.`)
+    if (!CONTINUABLE.has(run.state)) {
+      throw new Error(`Run ${runId} is ${run.state}. Continue it in chat once it stops.`)
+    }
+    if (run.recovery?.resolution === 'discarded') throw new Error('This run was discarded.')
+    if (run.recovery?.resolution === 'resumed') {
+      throw new Error('A resume run took this one over. Continue that run instead.')
+    }
+    const root = this.store.getMandate(run.mandateId)?.projectRoot ?? null
+    if (!root) throw new Error("This run's mandate has no project.")
+    // A chat lives in its project's chat.db, next to the card binding.
+    if (input.openProject !== root) {
+      throw new Error(`Open ${root} first: a run continues in a chat of its own project.`)
+    }
+    const taskId = run.goalRef
+    const branch = run.recovery?.branch
+    if (!taskId || !branch)
+      throw new Error('This run never cut a branch, so there is nothing to continue.')
+    const held = this.deps.bindings.get(root, taskId)
+    if (held?.conversationId && !isFamiliarConversationId(held.conversationId)) {
+      throw new Error('A chat already holds this card. Open that chat instead.')
+    }
+    if (this.leases.has(root)) {
+      throw new Error('A Familiar run is using the worktree right now. Try again when it finishes.')
+    }
+    if (!(await this.deps.git.branchExists(root, branch))) {
+      throw new Error(
+        `Branch ${branch} no longer exists: it was discarded, or deleted after its PR merged.`
+      )
+    }
+
+    this.leases.set(root, `continue:${runId}`)
+    let cwd: string
+    let diff: string
+    try {
+      cwd = await this.deps.git.ensureWorktree(root)
+      const base = run.recovery?.base ?? (await this.deps.git.head(root))
+      try {
+        await this.deps.git.checkout(cwd, branch, base)
+      } catch (err) {
+        if (err instanceof DirtyWorktreeError) {
+          throw new Error(`${err.message}, left by another run. Resume or discard that run first.`)
+        }
+        throw err
+      }
+      diff = await this.deps.git.patch(cwd, base).catch(() => '')
+      this.deps.bindings.bind(root, {
+        taskId,
+        worktreeId: worktreeIdForBranch(branch),
+        conversationId: input.conversationId
+      })
+    } finally {
+      this.leases.delete(root)
+    }
+
+    const expired: string[] = []
+    for (const approval of this.store.listApprovals({ runId, status: 'pending' })) {
+      this.settle(approval, 'expired')
+      expired.push(approval.summary)
+    }
+    const recovery = run.recovery ?? {}
+    this.store.updateRun(runId, {
+      recovery: { ...recovery, resolution: 'continued', continuedIn: input.conversationId }
+    })
+
+    const agentId = recovery.agentId ?? this.deps.agentId ?? 'claude'
+    const brand = resolveLocalAgent(agentId).brand
+    const clipped = diff.length > CONTINUE_DIFF_MAX_CHARS
+    this.notify('runs')
+    this.notify('inbox')
+    this.notify('status')
+    return {
+      projectRoot: root,
+      taskId,
+      cwd,
+      branch,
+      worktreeId: worktreeIdForBranch(branch),
+      agentId,
+      brand,
+      fork:
+        canForkSession(brand) && recovery.cliSessionId
+          ? { sessionId: recovery.cliSessionId }
+          : null,
+      seed: {
+        summary: run.summary,
+        state: run.state,
+        stopReason: recovery.stopReason ?? null,
+        notes: recovery.notes ?? [],
+        commits: recovery.commits ?? [],
+        dirtyFiles: recovery.dirtyFiles ?? [],
+        diff: clipped ? diff.slice(0, CONTINUE_DIFF_MAX_CHARS) : diff,
+        diffClipped: clipped,
+        expiredApprovals: expired
+      }
+    }
+  }
+
+  /** A chat you continued a run in holds the shared worktree until you unassign it. */
+  private chatHoldsWorktree(root: string): boolean {
+    return this.deps.bindings
+      .list(root)
+      .some(
+        (b) =>
+          isFamiliarWorktreeId(b.worktreeId) &&
+          !!b.conversationId &&
+          !isFamiliarConversationId(b.conversationId)
+      )
+  }
+
   // ── Approvals (D13, D14) ─────────────────────────────────────────────────
 
   /**
@@ -593,6 +725,7 @@ export class RunEngine implements FamiliarToolBridge {
     if (this.leases.has(root)) {
       return { kind: 'wait', reason: 'Waiting for the project writer lease' }
     }
+    if (this.chatHoldsWorktree(root)) return { kind: 'wait', reason: CHAT_HOLDS_REASON }
     const allowance = this.allowanceFor(mandate)
     const ledger = this.store.getLedger(mandate.id, this.today())
     if (allowance.runsPerDay > 0 && ledger.runs >= allowance.runsPerDay) {
@@ -863,7 +996,12 @@ export class RunEngine implements FamiliarToolBridge {
         if (this.stopped) return status
         this.addCost(a, status)
         this.store.updateRun(a.run.id, {
-          recovery: { ...this.store.getRun(a.run.id)?.recovery, sessionId: handle.id }
+          recovery: {
+            ...this.store.getRun(a.run.id)?.recovery,
+            sessionId: handle.id,
+            agentId: request.agentId,
+            ...(status.sessionId && { cliSessionId: status.sessionId })
+          }
         })
       } finally {
         clearTimeout(timer)

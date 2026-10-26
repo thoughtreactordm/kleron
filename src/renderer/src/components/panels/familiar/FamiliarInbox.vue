@@ -172,6 +172,16 @@
               @click="actions.discardRun(item.run)"
             />
             <UButton
+              v-if="item.actions.includes('continue')"
+              label="Continue in chat"
+              icon="i-lucide-messages-square"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              :disabled="actions.isBusy(`run:${item.run.id}`)"
+              @click="actions.continueInChat(item.run)"
+            />
+            <UButton
               v-if="item.actions.includes('resume')"
               label="Resume"
               icon="i-lucide-play"

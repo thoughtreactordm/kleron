@@ -270,6 +270,11 @@ export class LocalAgentExecutor implements Executor {
       for (const event of events) {
         if (event.agentId !== terminalId) continue
 
+        // The CLI's own id, so a later chat can fork this session (spec-familiar Q6).
+        if ((event.type === 'agent:started' || event.type === 'turn:start') && event.sessionId) {
+          status.sessionId = event.sessionId
+        }
+
         if (event.type === 'agent:reasoning' || event.type === 'agent:thinking') {
           const chunk = event.content ?? event.message
           if (chunk) outputChunks.push(chunk)

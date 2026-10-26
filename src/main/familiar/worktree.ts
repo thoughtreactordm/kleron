@@ -93,6 +93,12 @@ export function createFamiliarGit(): FamiliarGit {
       await git.raw(['switch', '--detach'])
     },
 
+    branchExists,
+
+    async patch(worktree, base) {
+      return createGit(worktree).raw(['diff', base])
+    },
+
     async discard(projectRoot, worktree, branch) {
       if (fs.existsSync(worktree)) {
         const git = createGit(worktree)

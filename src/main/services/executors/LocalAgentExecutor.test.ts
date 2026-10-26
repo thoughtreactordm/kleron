@@ -148,6 +148,7 @@ describe('LocalAgentExecutor', () => {
         const agentId = `stream:${conversationId}`
         queueMicrotask(() => {
           bus.emit([
+            ev('agent:started', agentId, { sessionId: 'cli-session-1' }),
             ev('agent:reasoning', agentId, { content: 'fixed the test' }),
             ev('agent:usage', agentId, {
               turnInputTokens: 10,
@@ -195,6 +196,8 @@ describe('LocalAgentExecutor', () => {
     expect(status.tokensUsed).toBe(30)
     expect(status.costUsd).toBe(0.01)
     expect(status.filesChanged).toEqual(['src/foo.ts'])
+    // The CLI's own session id, so a chat can fork the run later (spec-familiar Q6).
+    expect(status.sessionId).toBe('cli-session-1')
   })
 
   it('cancel interrupts an in-flight turn', async () => {

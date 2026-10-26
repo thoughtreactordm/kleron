@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ExecHandle, ExecStatus, ExecutionRequest, Executor } from '../../../shared/executors'
-import type {
-  KanbanCard,
-  TaskWorktreeBindInput,
-  TaskWorktreeBinding
-} from '../../../shared/kanban'
-import type { FamiliarNotice, Mandate, RunState } from '../../../shared/familiar/types'
+import type { KanbanCard, TaskWorktreeBindInput, TaskWorktreeBinding } from '../../../shared/kanban'
+import type { FamiliarNotice, Mandate, Run, RunState } from '../../../shared/familiar/types'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AuditEntry } from '../audit'
 import type { FamiliarSettings } from '../FamiliarHost'
@@ -75,9 +71,16 @@ class FakeExecutor implements Executor {
   }
 }
 
-function fakeGit(): { git: FamiliarGit; state: WorktreeState; calls: string[] } {
+function fakeGit(): {
+  git: FamiliarGit
+  state: WorktreeState
+  calls: string[]
+  /** Branches `branchExists` reports gone. */
+  missing: Set<string>
+} {
   const state: WorktreeState = { branch: null, commits: [], dirtyFiles: [] }
   const calls: string[] = []
+  const missing = new Set<string>()
   const git: FamiliarGit = {
     async ensureWorktree(root) {
       calls.push(`ensure ${root}`)
@@ -100,9 +103,16 @@ function fakeGit(): { git: FamiliarGit; state: WorktreeState; calls: string[] } 
       if (state.branch !== branch || state.dirtyFiles.length) return
       calls.push(`release ${worktree} ${branch}`)
       state.branch = null
+    },
+    async branchExists(_root, branch) {
+      return !missing.has(branch)
+    },
+    async patch(worktree, base) {
+      calls.push(`patch ${worktree} ${base}`)
+      return 'diff --git a/src/a.ts b/src/a.ts\n+fixed\n'
     }
   }
-  return { git, state, calls }
+  return { git, state, calls, missing }
 }
 
 function card(taskId: string): KanbanCard {
@@ -193,6 +203,7 @@ function harness(over: Partial<RunEngineDeps> = {}): Harness {
     git: git.git,
     bindings: {
       get: (root, taskId) => held.get(`${root} ${taskId}`) ?? null,
+      list: (root) => [...held].filter(([k]) => k.startsWith(`${root} `)).map(([, b]) => b),
       bind: (root, input) => {
         bound.push({ root, input })
         held.set(`${root} ${input.taskId}`, {
@@ -625,7 +636,10 @@ describe('RunEngine: timeouts, restart, resume and discard', () => {
     // Never resumed on its own.
     expect(h.executor.requests).toHaveLength(0)
     const [item] = h.store.listInbox('2026-10-25')
-    expect(item).toMatchObject({ id: 'run:r-old', actions: ['resume', 'discard', 'open'] })
+    expect(item).toMatchObject({
+      id: 'run:r-old',
+      actions: ['resume', 'discard', 'continue', 'open']
+    })
   })
 
   it('resumes a stopped run on its branch, and leaves the inbox', async () => {
@@ -938,10 +952,10 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     expect(h.store.getApproval(prA.id)!.status).toBe('expired')
     expect(() => h.engine.approve(prA.id)).toThrow(/already expired/)
 
-    // Nothing it waits on is pending, so the run itself is offered: Resume or Discard.
+    // Nothing it waits on is pending, so the run itself is offered: Resume, Discard or Continue in chat.
     expect(h.store.getRun(run.id)!.state).toBe('waiting-approval')
     expect(h.store.listInbox('2026-10-25').map((i) => [i.id, i.actions])).toEqual([
-      [`run:${run.id}`, ['resume', 'discard', 'open']]
+      [`run:${run.id}`, ['resume', 'discard', 'continue', 'open']]
     ])
     expect(h.store.listRunEvents(run.id).map((e) => e.event)).toEqual(
       expect.arrayContaining([
@@ -1059,7 +1073,9 @@ describe('RunEngine: board assignment (WS31-12)', () => {
   it('unassigning withdraws a queued run and drops the binding, out of the inbox', async () => {
     const h = harness()
     h.store.saveMandate(
-      mandate('mA', '/projA', { allowance: { runsPerDay: 1, runTimeoutMinutes: 10, dailyCapUsd: 1 } })
+      mandate('mA', '/projA', {
+        allowance: { runsPerDay: 1, runTimeoutMinutes: 10, dailyCapUsd: 1 }
+      })
     )
     h.store.addToLedger('mA', '2026-10-25', { runs: 1 })
     const run = h.engine.assign({ projectRoot: '/projA', taskId: '01CARD' })
@@ -1113,5 +1129,172 @@ describe('RunEngine: board assignment (WS31-12)', () => {
     await h.engine.idle()
     expect(h.store.getRun(run.id)!.state).toBe('interrupted')
     expect(h.executor.requests).toHaveLength(0)
+  })
+})
+
+describe('RunEngine: continue in chat (WS31-23)', () => {
+  const branch = familiarBranch('01CARD')
+  const wt = '/projA/.claude/worktrees/familiar'
+
+  function stopped(h: Harness, over: Partial<Run> = {}): void {
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.store.insertRun({
+      id: 'r-old',
+      mandateId: 'mA',
+      trigger: 'goal',
+      goalRef: '01CARD',
+      state: 'waiting-approval',
+      worktree: wt,
+      recovery: {
+        branch,
+        base: 'base0',
+        agentId: 'claude',
+        cliSessionId: 'cli-sess-1',
+        commits: ['c1'],
+        stopReason: 'Waiting on a push'
+      },
+      costUsd: 0,
+      summary: 'Fixed the flaky test.',
+      createdAt: 5,
+      startedAt: 6,
+      finishedAt: 7,
+      ...over
+    })
+    h.held.set('/projA 01CARD', {
+      taskId: '01CARD',
+      worktreeId: 'wt-familiar-01card',
+      conversationId: 'familiar:r-old',
+      createdAt: ''
+    })
+  }
+
+  it('records the agent and its CLI session id on every run', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = () => ({ status: 'done', summary: 'ok', sessionId: 'cli-xyz' })
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)!.recovery).toMatchObject({
+      agentId: 'claude',
+      cliSessionId: 'cli-xyz'
+    })
+  })
+
+  it('checks the branch out, rebinds the card to the chat and expires approvals', async () => {
+    const h = harness()
+    stopped(h)
+    h.store.insertApproval({
+      id: 'a1',
+      runId: 'r-old',
+      action: 'push',
+      brand: 'claude',
+      tool: 'git',
+      summary: 'git push origin wt/familiar-01card',
+      grant: { kind: 'git', action: 'push', target: branch, remote: 'origin' },
+      payload: null,
+      payloadHash: 'h',
+      status: 'pending',
+      createdAt: 5,
+      decidedAt: null,
+      deliveries: []
+    })
+
+    const plan = await h.engine.continueInChat('r-old', {
+      conversationId: 'conv-new',
+      openProject: '/projA'
+    })
+
+    expect(h.git.calls).toContain(`checkout ${wt} ${branch} base0`)
+    expect(plan).toMatchObject({
+      cwd: wt,
+      branch,
+      worktreeId: 'wt-familiar-01card',
+      taskId: '01CARD',
+      brand: 'claude',
+      fork: { sessionId: 'cli-sess-1' },
+      seed: {
+        summary: 'Fixed the flaky test.',
+        commits: ['c1'],
+        expiredApprovals: ['git push origin wt/familiar-01card'],
+        diffClipped: false
+      }
+    })
+    expect(plan.seed.diff).toContain('+fixed')
+    expect(h.held.get('/projA 01CARD')).toMatchObject({
+      worktreeId: 'wt-familiar-01card',
+      conversationId: 'conv-new'
+    })
+    expect(h.store.getApproval('a1')!.status).toBe('expired')
+    expect(h.store.getRun('r-old')!.recovery).toMatchObject({
+      resolution: 'continued',
+      continuedIn: 'conv-new'
+    })
+    expect(h.store.listInbox('2026-10-25')).toEqual([])
+  })
+
+  it('seeds instead of forking for a brand that cannot fork, or without a CLI session', async () => {
+    const h = harness()
+    stopped(h, {
+      state: 'done',
+      recovery: { branch, base: 'base0', agentId: 'openai:gpt-5.6', cliSessionId: 'thread-1' }
+    })
+    const plan = await h.engine.continueInChat('r-old', {
+      conversationId: 'conv-new',
+      openProject: '/projA'
+    })
+    expect(plan).toMatchObject({ brand: 'openai', fork: null })
+
+    const h2 = harness()
+    stopped(h2, { recovery: { branch, base: 'base0', agentId: 'claude' } })
+    const plan2 = await h2.engine.continueInChat('r-old', {
+      conversationId: 'conv-new',
+      openProject: '/projA'
+    })
+    expect(plan2.fork).toBeNull()
+  })
+
+  it('refuses a running run, another open project, a gone branch and a chat-held card', async () => {
+    const h = harness()
+    stopped(h, { state: 'running' })
+    const input = { conversationId: 'conv-new', openProject: '/projA' }
+    await expect(h.engine.continueInChat('r-old', input)).rejects.toThrow(/once it stops/)
+
+    const h2 = harness()
+    stopped(h2)
+    await expect(
+      h2.engine.continueInChat('r-old', { ...input, openProject: '/projB' })
+    ).rejects.toThrow(/Open \/projA first/)
+    h2.git.missing.add(branch)
+    await expect(h2.engine.continueInChat('r-old', input)).rejects.toThrow(/no longer exists/)
+    h2.git.missing.clear()
+    h2.held.set('/projA 01CARD', {
+      taskId: '01CARD',
+      worktreeId: 'wt-familiar-01card',
+      conversationId: 'conv-other',
+      createdAt: ''
+    })
+    await expect(h2.engine.continueInChat('r-old', input)).rejects.toThrow(
+      /A chat already holds this card/
+    )
+    expect(h2.store.getRun('r-old')!.recovery?.resolution).toBeUndefined()
+  })
+
+  it('holds new runs on the project while a chat holds the Familiar worktree', async () => {
+    const h = harness()
+    stopped(h, { state: 'done' })
+    await h.engine.continueInChat('r-old', { conversationId: 'conv-new', openProject: '/projA' })
+
+    const next = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01NEXT' })
+    await h.engine.idle()
+    expect(h.store.getRun(next.id)).toMatchObject({
+      state: 'queued',
+      recovery: { stopReason: expect.stringMatching(/A chat holds the Familiar worktree/) }
+    })
+    expect(h.executor.requests).toHaveLength(0)
+
+    h.held.delete('/projA 01CARD')
+    await h.engine.pump()
+    await h.engine.idle()
+    expect(h.store.getRun(next.id)!.state).toBe('done')
   })
 })

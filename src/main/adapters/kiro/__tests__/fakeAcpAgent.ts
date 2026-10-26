@@ -19,6 +19,8 @@
  *
  * Scripted faults: `crash` severs the transport mid-step as a child exit would;
  * `stall` stops playback and never responds, for watchdog tests.
+ * Opt-in `fork` answers `session/fork` with a new session id; without it the
+ * fixture is replayed unchanged and that method is not handled.
  */
 import { agent, ndJsonStream, RequestError } from '@agentclientprotocol/sdk'
 import type { AgentConnection, AgentContext, Stream } from '@agentclientprotocol/sdk'
@@ -53,6 +55,12 @@ export interface FakeAcpAgentOptions {
   fixture: FixtureName | FixtureEntry[]
   crash?: FaultPoint
   stall?: FaultPoint
+  /**
+   * Opt-in `session/fork`: `initialize` advertises `sessionCapabilities.fork`
+   * and the method returns this session id. Unset, the fixture is replayed as
+   * recorded and `session/fork` is not handled.
+   */
+  fork?: { sessionId: string }
 }
 
 /** One agent-to-client request the fake re-issued, with the live client's reply. */
@@ -149,11 +157,39 @@ function createStreamPair(): { agentStream: Stream; clientStream: Stream; sever:
 
 const never = <T>(): Promise<T> => new Promise<T>(() => {})
 
+/** Copy an initialize result so it advertises `sessionCapabilities.fork`. */
+function advertiseFork(result: unknown): unknown {
+  if (!result || typeof result !== 'object') return result
+  const res = result as {
+    agentCapabilities?: { sessionCapabilities?: Record<string, unknown> | null }
+  }
+  const agentCapabilities = res.agentCapabilities
+  if (!agentCapabilities || agentCapabilities.sessionCapabilities?.fork) return result
+  return {
+    ...res,
+    agentCapabilities: {
+      ...agentCapabilities,
+      sessionCapabilities: { ...agentCapabilities.sessionCapabilities, fork: {} }
+    }
+  }
+}
+
 export function createFakeAcpAgent(opts: FakeAcpAgentOptions): FakeAcpAgent {
   const entries = Array.isArray(opts.fixture) ? opts.fixture : loadFixture(opts.fixture)
   const steps = buildSteps(entries)
   const queues = new Map<string, Step[]>()
   for (const step of steps) queues.set(step.method, [...(queues.get(step.method) ?? []), step])
+  if (opts.fork) {
+    queues.set('session/fork', [
+      {
+        method: 'session/fork',
+        params: undefined,
+        outbound: [],
+        after: [],
+        response: { result: { sessionId: opts.fork.sessionId } }
+      }
+    ])
+  }
   const seen = new Map<string, number>()
 
   const exchanges: Exchange[] = []
@@ -242,6 +278,7 @@ export function createFakeAcpAgent(opts: FakeAcpAgentOptions): FakeAcpAgent {
       const { code, message, data } = step.response.error
       throw new RequestError(code, message, data)
     }
+    if (opts.fork && method === 'initialize') return advertiseFork(step.response.result)
     return step.response.result
   }
 

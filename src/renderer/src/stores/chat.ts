@@ -4,7 +4,8 @@ import { ref, reactive, computed, watch, toRaw, markRaw } from 'vue'
 import {
   useAgentConfig,
   adapterOf,
-  ANTIGRAVITY_AGENT_PREFIX
+  ANTIGRAVITY_AGENT_PREFIX,
+  forkMarkerKey
 } from '@renderer/composables/useAgentConfig'
 import { useAppStore } from '@renderer/stores/app'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
@@ -586,6 +587,20 @@ export const useChatStore = defineStore('chat', () => {
       if (found && isAgentAvailable(found)) return found
     }
     return defaultAgent.value ?? null
+  }
+
+  /**
+   * An available agent of `brand`: `preferId` if it is one, else the sticky
+   * composer pick if it shares the brand, else the brand's first agent.
+   */
+  function agentForBrand(brand: AgentBrand, preferId?: string | null): AgentConfig | null {
+    const ofBrand = (a: AgentConfig | undefined | null): a is AgentConfig =>
+      !!a && a.brand === brand && isAgentAvailable(a)
+    const preferred = preferId ? getAgentById(preferId) : null
+    if (ofBrand(preferred)) return preferred
+    const sticky = getAgentById(stickyComposerSelection().agentId ?? '')
+    if (ofBrand(sticky)) return sticky
+    return availableAgents.value.find(ofBrand) ?? null
   }
 
   /** Conversation-scoped agent, even when that conversation is not focused. */
@@ -2290,11 +2305,11 @@ export const useChatStore = defineStore('chat', () => {
       // 'claude' only when the capture never happened (legacy rows / very
       // first event before the stream-start plumbing ran).
       const brand = state.chatSession.brand ?? 'claude'
-      const ids: Record<string, string> = {
-        ...(state.chatSession.sessionIds ?? {}),
-        [brand]: sessionId
-      }
+      const prev = state.chatSession.sessionIds ?? {}
+      const ids: Record<string, string> = { ...prev, [brand]: sessionId }
       if (agentId) ids[`${brand}AgentId`] = agentId
+      // A fork lands under a new id; from then on the chat resumes its own session.
+      if (prev[brand] !== sessionId) delete ids[forkMarkerKey(brand)]
       state.chatSession.sessionIds = ids
       window.api
         .chatUpdateConversation(convKey, { sessionIds: ids })
@@ -2642,25 +2657,39 @@ export const useChatStore = defineStore('chat', () => {
    * Panel", sidebar open-in-new, preset seed) use this so every panel is born
    * with a real id — there are no anonymous `chat-2` drafts.
    */
-  async function createConversation(title?: string): Promise<string> {
-    const id = crypto.randomUUID()
+  async function createConversation(
+    title?: string,
+    opts: {
+      /** Use this id instead of minting one (it was handed out before the row existed). */
+      id?: string
+      cwd?: string
+      agentId?: string
+      /** Seed the brand-keyed resume slots, e.g. a session to fork (see `resumeSessionFor`). */
+      sessionIds?: Record<string, string>
+    } = {}
+  ): Promise<string> {
+    const id = opts.id ?? crypto.randomUUID()
     const sticky = stickyComposerSelection()
+    const agentId = opts.agentId ?? sticky.agentId
     const resolvedTitle = (title?.trim() || 'New conversation').slice(0, 80)
-    const agentIcon = resolveAgent(sticky.agentId)?.icon ?? ''
-    const pinnedCwd = resolveDefaultCwd()
+    const agentIcon = resolveAgent(agentId)?.icon ?? ''
+    const pinnedCwd = opts.cwd ?? resolveDefaultCwd()
 
     await window.api.chatCreateConversation({
       id,
       title: resolvedTitle,
       agentIcon,
-      composerSelection: { agentId: sticky.agentId, effort: sticky.effort },
-      cwd: pinnedCwd
+      composerSelection: { agentId, effort: sticky.effort },
+      cwd: pinnedCwd,
+      ...(opts.sessionIds && { sessionIds: opts.sessionIds })
     })
     // Freshly minted and empty — memory is authoritative, so a later hydrate
     // should no-op rather than re-fetch.
     const state = ensureConvState(id)
     state.hydrated = true
     state.cwd = pinnedCwd
+    if (opts.agentId) state.agentId = opts.agentId
+    if (opts.sessionIds) state.chatSession.sessionIds = { ...opts.sessionIds }
     await loadConversations()
     return id
   }
@@ -3284,6 +3313,7 @@ export const useChatStore = defineStore('chat', () => {
     fafoAllowed,
     freshMode,
     agentConfigFor,
+    agentForBrand,
     effortFor,
     fafoFor,
     boundedEffort,

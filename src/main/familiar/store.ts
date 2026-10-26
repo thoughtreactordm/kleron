@@ -559,7 +559,10 @@ export class FamiliarStore {
         id: `run:${run.id}`,
         createdAt: run.finishedAt ?? run.startedAt ?? run.createdAt,
         run,
-        actions: ['resume', 'discard', 'open']
+        // Continue in chat needs the run's branch (§13 Q6).
+        actions: run.recovery?.branch
+          ? ['resume', 'discard', 'continue', 'open']
+          : ['resume', 'discard', 'open']
       })
     }
     const brief = this.getBrief(today)

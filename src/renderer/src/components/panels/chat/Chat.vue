@@ -561,6 +561,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import {
   useAgentConfig,
   adapterOf,
+  forkSessionFor,
   resumeSessionFor,
   usesStreamSession
 } from '@renderer/composables/useAgentConfig'
@@ -1988,6 +1989,7 @@ async function streamSessionKickoff(
       // fresh worktree binds the agent id into chatSession, and we don't want
       // that to retroactively change this turn's resume decision.
       const resumeSessionId = agent.supportsResume ? resumeSessionFor(session, agent) : undefined
+      const forkSession = !!resumeSessionId && forkSessionFor(session, agent)
 
       // Restore worktree-create + FAFO on the stream path (B3): FAFO off →
       // create-or-reuse an isolated worktree; FAFO on → run on the live branch.
@@ -2029,6 +2031,7 @@ async function streamSessionKickoff(
         model: agent.model,
         effort: startEffort ?? undefined,
         resumeSessionId,
+        forkSession,
         brand: agent.brand,
         agentLabel: agent.label
       }
@@ -2039,7 +2042,11 @@ async function streamSessionKickoff(
       let resumed = confirmsResume && !!resumeSessionId
       if (resumed && !(await window.api.claudeStreamIsAlive(convId))) {
         resumed = false
-        await window.api.claudeStreamStart({ ...startOpts, resumeSessionId: undefined })
+        await window.api.claudeStreamStart({
+          ...startOpts,
+          resumeSessionId: undefined,
+          forkSession: undefined
+        })
       }
 
       // Capture which brand/agent actually started this stream — unconditionally,

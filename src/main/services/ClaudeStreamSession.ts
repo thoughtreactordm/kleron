@@ -72,6 +72,12 @@ export interface StreamSessionStartOpts {
   effort?: string
   resumeSessionId?: string
   /**
+   * With `resumeSessionId`: fork that session instead of continuing it. The new
+   * session gets the history under a new id; the original is left as it was
+   * (Continue in chat, spec-familiar §13 Q6). Claude and Kiro only.
+   */
+  forkSession?: boolean
+  /**
    * Answers every permission request main-side (WS31-8). The session then
    * never broadcasts a card, refuses renderer replies and refuses any mode
    * that skips the host. Only Claude and Kiro sessions accept one.
@@ -231,7 +237,10 @@ export class ClaudeStreamSessionService {
     const args: string[] = [...STREAM_INPUT_FLAGS]
     if (model) args.push('--model', model)
     if (effort) args.push('--effort', effort)
-    if (resumeSessionId) args.push('--resume', resumeSessionId)
+    if (resumeSessionId) {
+      args.push('--resume', resumeSessionId)
+      if (opts.forkSession) args.push('--fork-session')
+    }
 
     // Attached before anything else is issued, so a gate that can't be set up
     // fails the start with nothing to clean up.
