@@ -32,13 +32,13 @@ async function dirtyFiles(cwd: string): Promise<string[]> {
     .map((line) => line.slice(3).trim())
 }
 
-async function branchExists(cwd: string, branch: string): Promise<boolean> {
-  try {
-    await createGit(cwd).raw(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
-    return true
-  } catch {
-    return false
-  }
+export async function branchExists(cwd: string, branch: string): Promise<boolean> {
+  // simple-git only rejects a failed command that wrote to stderr, and
+  // `--quiet` writes nothing: a missing branch resolves with empty output.
+  const out = await createGit(cwd)
+    .raw(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
+    .catch(() => '')
+  return out.trim() !== ''
 }
 
 export function createFamiliarGit(): FamiliarGit {
