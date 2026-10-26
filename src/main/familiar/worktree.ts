@@ -85,6 +85,14 @@ export function createFamiliarGit(): FamiliarGit {
       }
     },
 
+    async release(worktree, branch) {
+      if (!fs.existsSync(worktree)) return
+      const git = createGit(worktree)
+      if ((await git.raw(['branch', '--show-current'])).trim() !== branch) return
+      if ((await dirtyFiles(worktree)).length) return
+      await git.raw(['switch', '--detach'])
+    },
+
     async discard(projectRoot, worktree, branch) {
       if (fs.existsSync(worktree)) {
         const git = createGit(worktree)

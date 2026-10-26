@@ -14,9 +14,9 @@
         @click="familiar.selectedRunId = null"
       />
       <UBadge
-        :icon="FAMILIAR_RUN_BADGE[selected.state].icon"
-        :label="FAMILIAR_RUN_BADGE[selected.state].label"
-        :color="FAMILIAR_RUN_BADGE[selected.state].color"
+        :icon="familiarRunBadge(selected).icon"
+        :label="familiarRunBadge(selected).label"
+        :color="familiarRunBadge(selected).color"
         variant="subtle"
         size="sm"
       />
@@ -197,10 +197,10 @@
       @select="onSelect"
     >
       <template #state-cell="{ row }">
-        <UTooltip :text="FAMILIAR_RUN_BADGE[row.original.state].label">
+        <UTooltip :text="familiarRunBadge(row.original).label">
           <UIcon
-            :name="FAMILIAR_RUN_BADGE[row.original.state].icon"
-            :class="['size-4', BADGE_COLOR_CLASS[FAMILIAR_RUN_BADGE[row.original.state].color]]"
+            :name="familiarRunBadge(row.original).icon"
+            :class="['size-4', BADGE_COLOR_CLASS[familiarRunBadge(row.original).color]]"
           />
         </UTooltip>
       </template>
@@ -227,7 +227,7 @@ import type { Run, RunEvent } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
-import { BADGE_COLOR_CLASS, FAMILIAR_RUN_BADGE } from '@renderer/composables/useCardWorktree'
+import { BADGE_COLOR_CLASS, familiarRunBadge } from '@renderer/composables/useCardWorktree'
 import { formatCost, formatCostCompact } from '@renderer/components/agents/runFormat'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import { notifyError } from '@renderer/utils/notifyError'

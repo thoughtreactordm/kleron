@@ -26,6 +26,7 @@ import type { KanbanCard, TaskWorktreeBindInput, TaskWorktreeBinding } from '../
 import type { ProviderUsageSnapshot } from '../../shared/providerUsage'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '../../shared/streamEvents'
 import {
+  FAMILIAR_BRANCH_PREFIX,
   familiarConversationId,
   isFamiliarConversationId,
   type ActionClass,
@@ -81,6 +82,11 @@ export interface FamiliarGit {
   inspect(worktree: string, base: string | undefined): Promise<WorktreeState>
   /** Drop the branch's work: reset the worktree off it and delete it. */
   discard(projectRoot: string, worktree: string, branch: string): Promise<void>
+  /**
+   * Detach a clean worktree from `branch` so you can check the branch out
+   * elsewhere. A dirty worktree keeps it, for the inbox's Resume.
+   */
+  release(worktree: string, branch: string): Promise<void>
 }
 
 /** The card↔worktree binding (TaskWorktreeService), always with the bound project. */
@@ -174,7 +180,7 @@ function ghReason(error: string): string {
 
 /** A card's branch in the Familiar worktree. */
 export function familiarBranch(taskId: string): string {
-  return `wt/familiar-${taskId.toLowerCase()}`
+  return `${FAMILIAR_BRANCH_PREFIX}${taskId.toLowerCase()}`
 }
 
 /** The worktree id a binding uses for a branch, as `listWorktrees` derives it. */
@@ -810,6 +816,12 @@ export class RunEngine implements FamiliarToolBridge {
       }
     }
     if (a.merged && a.branch) this.deps.bindings.merged(projectRoot, a.branch)
+    // A worktree only holds a branch while a run works it; resume switches back.
+    if (a.worktree && a.branch && !this.stopped) {
+      await this.deps.git
+        .release(a.worktree, a.branch)
+        .catch((err) => console.warn('[familiar] could not release the run branch:', err))
+    }
   }
 
   /**

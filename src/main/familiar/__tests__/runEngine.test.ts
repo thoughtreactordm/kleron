@@ -95,6 +95,11 @@ function fakeGit(): { git: FamiliarGit; state: WorktreeState; calls: string[] } 
     },
     async discard(root, worktree, branch) {
       calls.push(`discard ${root} ${worktree} ${branch}`)
+    },
+    async release(worktree, branch) {
+      if (state.branch !== branch || state.dirtyFiles.length) return
+      calls.push(`release ${worktree} ${branch}`)
+      state.branch = null
     }
   }
   return { git, state, calls }
@@ -338,6 +343,27 @@ describe('RunEngine: a goal run end to end', () => {
       spendUsd: 0,
       quotaDraw: { claude: 900 }
     })
+  })
+
+  it('releases the card branch when a run ends clean, and keeps it when the worktree is dirty', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const wt = '/projA/.claude/worktrees/familiar'
+
+    h.executor.script = () => ({ status: 'done', summary: 'ok', costUsd: 0, tokensUsed: 0 })
+    h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CLEAN' })
+    await h.engine.idle()
+    expect(h.git.calls).toContain(`release ${wt} ${familiarBranch('01CLEAN')}`)
+    expect(h.git.state.branch).toBeNull()
+
+    h.executor.script = () => {
+      h.git.state.dirtyFiles.push('src/half-done.ts')
+      return { status: 'done', summary: 'ok', costUsd: 0, tokensUsed: 0 }
+    }
+    h.engine.submitGoal({ projectRoot: '/projA', taskId: '01DIRTY' })
+    await h.engine.idle()
+    expect(h.git.calls).not.toContain(`release ${wt} ${familiarBranch('01DIRTY')}`)
+    expect(h.git.state.branch).toBe(familiarBranch('01DIRTY'))
   })
 
   it('ends waiting-approval when the run queued an approval, by request or by the gate', async () => {

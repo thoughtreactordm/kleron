@@ -59,11 +59,8 @@
       <template v-else-if="item.kind === 'run'">
         <div class="flex items-start gap-2">
           <UIcon
-            :name="FAMILIAR_RUN_BADGE[item.run.state].icon"
-            :class="[
-              'size-4 shrink-0 mt-0.5',
-              BADGE_COLOR_CLASS[FAMILIAR_RUN_BADGE[item.run.state].color]
-            ]"
+            :name="familiarRunBadge(item.run).icon"
+            :class="['size-4 shrink-0 mt-0.5', BADGE_COLOR_CLASS[familiarRunBadge(item.run).color]]"
           />
           <div class="min-w-0 flex-1 space-y-1.5">
             <p class="type-item-title text-highlighted break-words">
@@ -71,8 +68,8 @@
             </p>
             <div class="flex flex-wrap items-center gap-1.5">
               <UBadge
-                :label="FAMILIAR_RUN_BADGE[item.run.state].label"
-                :color="FAMILIAR_RUN_BADGE[item.run.state].color"
+                :label="familiarRunBadge(item.run).label"
+                :color="familiarRunBadge(item.run).color"
                 variant="subtle"
                 size="sm"
               />
@@ -194,7 +191,7 @@ import { ref } from 'vue'
 import type { Approval, Run } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
-import { BADGE_COLOR_CLASS, FAMILIAR_RUN_BADGE } from '@renderer/composables/useCardWorktree'
+import { BADGE_COLOR_CLASS, familiarRunBadge } from '@renderer/composables/useCardWorktree'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
 import PanelEmpty from '../_shared/PanelEmpty.vue'

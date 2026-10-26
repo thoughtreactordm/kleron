@@ -148,6 +148,21 @@ export const FAMILIAR_RUN_BADGE: Record<RunState | 'none', CardBadge> = {
   interrupted: { label: 'interrupted', icon: 'i-lucide-circle-pause', color: 'warning' }
 }
 
+/**
+ * A run's badge. One you resumed or discarded keeps the state it stopped in,
+ * so say what became of it instead.
+ */
+export function familiarRunBadge(run: Run): CardBadge {
+  const resolution = run.recovery?.resolution
+  if (resolution === 'resumed') {
+    return { label: 'resumed', icon: 'i-lucide-redo-2', color: 'neutral' }
+  }
+  if (resolution === 'discarded') {
+    return { label: 'discarded', icon: 'i-lucide-trash-2', color: 'neutral' }
+  }
+  return FAMILIAR_RUN_BADGE[run.state]
+}
+
 /** Presentation metadata for each worktree state — shared by the badge and popover. */
 export const CARD_WORKTREE_BADGE: Record<
   Exclude<CardWorktreeState, 'unbound'>,

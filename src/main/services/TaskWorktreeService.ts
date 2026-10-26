@@ -20,6 +20,8 @@ import { getChatDatabase } from './ChatDatabase'
 import { kanbanServiceFor } from './KanbanService'
 import { settingsService } from './SettingsService'
 import { listWorktrees } from '../git/WorktreeService'
+import { createGit } from '../git/gitService'
+import { FAMILIAR_BRANCH_PREFIX } from '../../shared/familiar/types'
 import {
   SqliteBindingStore,
   bindWorktree,
@@ -63,6 +65,23 @@ function emitChanged(projectPath: string, notice?: TaskBindingsChangedPayload['n
  */
 function worktreeIdFromBranch(branch: string): string {
   return branch.replace('/', '-')
+}
+
+/**
+ * Familiar shares one worktree across cards and detaches it between runs, so
+ * a card's binding stays live while its `wt/familiar-<card>` branch exists.
+ */
+async function familiarBranchIds(projectPath: string): Promise<string[]> {
+  const out = await createGit(projectPath).raw([
+    'for-each-ref',
+    '--format=%(refname:short)',
+    `refs/heads/${FAMILIAR_BRANCH_PREFIX}*`
+  ])
+  return out
+    .split('\n')
+    .map((b) => b.trim())
+    .filter(Boolean)
+    .map(worktreeIdFromBranch)
 }
 
 // --- IPC-facing CRUD --------------------------------------------------------
@@ -274,10 +293,10 @@ export function handleWorktreeDiscarded(
 export async function pruneStaleBindings(projectPath: string): Promise<void> {
   try {
     const live = await listWorktrees()
-    const removed = pruneBindings(
-      storeFor(projectPath),
-      live.map((w) => w.id)
-    )
+    const removed = pruneBindings(storeFor(projectPath), [
+      ...live.map((w) => w.id),
+      ...(await familiarBranchIds(projectPath))
+    ])
     if (removed.length > 0) emitChanged(projectPath)
   } catch (err) {
     console.error('[TaskWorktreeService] prune on project open failed:', err)

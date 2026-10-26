@@ -43,6 +43,24 @@ describe('Familiar worktree git (real repo)', () => {
     expect(git(wt, 'branch', '--show-current')).toBe('wt/familiar-01card')
   })
 
+  it('releases a clean branch so the main checkout can switch to it, but not a dirty one', async () => {
+    const familiarGit = createFamiliarGit()
+    const wt = await familiarGit.ensureWorktree(repo)
+    const base = await familiarGit.head(repo)
+    const branch = 'wt/familiar-01card'
+    await familiarGit.checkout(wt, branch, base)
+
+    fs.writeFileSync(path.join(wt, 'wip.txt'), 'half done\n')
+    await familiarGit.release(wt, branch)
+    expect(git(wt, 'branch', '--show-current')).toBe(branch)
+
+    fs.rmSync(path.join(wt, 'wip.txt'))
+    await familiarGit.release(wt, branch)
+    expect(git(wt, 'branch', '--show-current')).toBe('')
+    git(repo, 'switch', '-q', branch)
+    expect(git(repo, 'branch', '--show-current')).toBe(branch)
+  })
+
   it('discards a branch that was never created without failing', async () => {
     const familiarGit = createFamiliarGit()
     const wt = await familiarGit.ensureWorktree(repo)

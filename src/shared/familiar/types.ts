@@ -217,6 +217,12 @@ export function familiarConversationId(runId: string): string {
   return `${FAMILIAR_CONVERSATION_PREFIX}${runId}`
 }
 
+/**
+ * A Familiar run's branch is `wt/familiar-<card>` (D15). The `wt/` prefix puts
+ * it in `listWorktrees` while the shared Familiar worktree has it checked out.
+ */
+export const FAMILIAR_BRANCH_PREFIX = 'wt/familiar-'
+
 export function isFamiliarConversationId(id: string | null | undefined): boolean {
   return typeof id === 'string' && id.startsWith(FAMILIAR_CONVERSATION_PREFIX)
 }
