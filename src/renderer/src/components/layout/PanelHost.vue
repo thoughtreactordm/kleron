@@ -34,6 +34,7 @@ import PreviewPanel from '../panels/PreviewPanel.vue'
 import MediaPanel from '../panels/MediaPanel.vue'
 import ArtifactPanel from '../panels/ArtifactPanel.vue'
 import InsightsPanel from '../panels/InsightsPanel.vue'
+import FamiliarPanel from '../panels/FamiliarPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import SettingsPanel from '../panels/SettingsPanel.vue'
 import DynamicTimerPanel from '../panels/DynamicTimerPanel.vue'
@@ -55,6 +56,7 @@ export default {
     mediaPanel: MediaPanel,
     artifactPanel: ArtifactPanel,
     insightsPanel: InsightsPanel,
+    familiarPanel: FamiliarPanel,
     wellbeingPanel: WellbeingPanel,
     settingsPanel: SettingsPanel,
     dynamicTimerPanel: DynamicTimerPanel,

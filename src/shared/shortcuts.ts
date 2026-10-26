@@ -95,6 +95,7 @@ export type ShortcutAction =
   | 'wiki.forward'
   | 'artifacts.openLatest'
   | 'artifacts.refine'
+  | 'familiar.openInbox'
 
 /**
  * Default key bindings in Nuxt UI defineShortcuts format (underscore-separated).
@@ -216,5 +217,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'wiki.forward': 'alt_arrowright',
   // Artifacts (WS14-3) — bindable; unbound by default
   'artifacts.openLatest': '',
-  'artifacts.refine': ''
+  'artifacts.refine': '',
+  // Familiar (WS31-13): "I" for inbox. Nothing else binds Ctrl+Alt+I, the
+  // CodeMirror keymap included.
+  'familiar.openInbox': 'ctrl_alt_i'
 }

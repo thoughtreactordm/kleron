@@ -28,6 +28,15 @@ export interface CardBadge {
   color: 'neutral' | 'primary' | 'success' | 'warning' | 'error'
 }
 
+/** Text colour for a badge's icon shown on its own. */
+export const BADGE_COLOR_CLASS: Record<CardBadge['color'], string> = {
+  neutral: 'text-dimmed',
+  primary: 'text-primary',
+  success: 'text-success',
+  warning: 'text-warning',
+  error: 'text-error'
+}
+
 export interface CardWorktree {
   binding: ComputedRef<TaskWorktreeBinding | undefined>
   worktree: ComputedRef<WorktreeInfo | undefined>
@@ -124,7 +133,7 @@ export function useCardWorktree(taskId: Ref<string> | string): CardWorktree {
 }
 
 /** The assignee chip per Familiar run state; `none` when the store has no run yet. */
-const FAMILIAR_RUN_BADGE: Record<RunState | 'none', CardBadge> = {
+export const FAMILIAR_RUN_BADGE: Record<RunState | 'none', CardBadge> = {
   none: { label: 'assigned', icon: 'i-lucide-cat', color: 'neutral' },
   queued: { label: 'queued', icon: 'i-lucide-clock', color: 'neutral' },
   running: { label: 'running', icon: 'i-lucide-loader-circle', color: 'primary' },

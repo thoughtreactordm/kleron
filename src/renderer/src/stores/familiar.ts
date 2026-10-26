@@ -1,27 +1,48 @@
 // ---------------------------------------------------------------------------
 // Familiar renderer store (spec-familiar §5.10)
 // ---------------------------------------------------------------------------
-// A reactive mirror of the Familiar host's status, mandates and runs. Main owns
-// all of it; every change arrives as a `familiar:changed` topic, and this store
-// re-reads just that topic. The board reads it to gate "Assign to Familiar" and
-// to label the assignee chip with the card's latest run state (§13 Q5).
+// A reactive mirror of the Familiar host's status, mandates, runs and inbox.
+// Main owns all of it; every change arrives as a `familiar:changed` topic, and
+// this store re-reads just that topic. The board reads it to gate "Assign to
+// Familiar" and to label the assignee chip with the card's latest run state
+// (§13 Q5). The FamiliarPanel reads it, sends decisions through it, and keeps
+// its open tab here so palette commands can steer it.
 // ---------------------------------------------------------------------------
 
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { FamiliarStatus, FamiliarTopic, Mandate, Run } from '@shared/familiar/types'
+import type {
+  Approval,
+  FamiliarStatus,
+  FamiliarTopic,
+  InboxItem,
+  Mandate,
+  MandateInput,
+  Run,
+  RunEvent
+} from '@shared/familiar/types'
 import { useWorkspaceStore } from './workspace'
 
-/** Newest runs kept for the board's chips. */
+/** Newest runs kept for the board's chips and the panel's Runs tab. */
 const RUN_LIMIT = 200
 
 const trimSlash = (p: string): string => p.replace(/[\\/]+$/, '')
+
+export type FamiliarTab = 'inbox' | 'runs' | 'mandates' | 'policy'
 
 export const useFamiliarStore = defineStore('familiar', () => {
   const status = ref<FamiliarStatus | null>(null)
   const mandates = ref<Mandate[]>([])
   const runs = ref<Run[]>([])
+  const inbox = ref<InboxItem[]>([])
   const workspace = useWorkspaceStore()
+
+  // ── panel view state ─────────────────────────────────────────────────────────
+  const tab = ref<FamiliarTab>('inbox')
+  /** The run the Runs tab shows in detail. */
+  const selectedRunId = ref<string | null>(null)
+  /** The mandate form: a mandate to edit, `'new'` for a draft, or closed. */
+  const mandateEditor = ref<Mandate | 'new' | null>(null)
 
   let unsubscribe: (() => void) | null = null
 
@@ -78,14 +99,47 @@ export const useFamiliarStore = defineStore('familiar', () => {
       if (topic === 'status') status.value = await window.api.familiarStatus()
       else if (topic === 'mandates') mandates.value = await window.api.familiarMandates()
       else if (topic === 'runs') runs.value = await window.api.familiarRuns({ limit: RUN_LIMIT })
+      else if (topic === 'inbox') inbox.value = await window.api.familiarInbox()
     } catch {
       if (topic === 'mandates') mandates.value = []
       else if (topic === 'runs') runs.value = []
+      else if (topic === 'inbox') inbox.value = []
     }
   }
 
   function loadAll(): Promise<void> {
-    return Promise.all([load('status'), load('mandates'), load('runs')]).then(() => undefined)
+    return Promise.all([load('status'), load('mandates'), load('runs'), load('inbox')]).then(
+      () => undefined
+    )
+  }
+
+  // Decisions and edits reject with main's reason; callers report it.
+  const approve = (approvalId: string): Promise<Approval> => window.api.familiarApprove(approvalId)
+  const deny = (approvalId: string): Promise<Approval> => window.api.familiarDeny(approvalId)
+  const resumeRun = (runId: string): Promise<Run> => window.api.familiarResume(runId)
+  const discardRun = (runId: string): Promise<void> => window.api.familiarDiscard(runId)
+  const runEvents = (runId: string): Promise<RunEvent[]> => window.api.familiarRunEvents(runId)
+  const saveMandate = (input: MandateInput): Promise<Mandate> =>
+    window.api.familiarSaveMandate(input)
+  const approveMandate = (mandateId: string): Promise<Mandate> =>
+    window.api.familiarApproveMandate(mandateId)
+  /** Pause these mandates, or every active one. */
+  const pauseMandates = (mandateIds?: string[]): Promise<Mandate[]> =>
+    window.api.familiarPauseMandates(mandateIds)
+  /** Resume these mandates, or every paused one. */
+  const resumeMandates = (mandateIds?: string[]): Promise<Mandate[]> =>
+    window.api.familiarResumeMandates(mandateIds)
+
+  /** Show one run in the Runs tab. */
+  function showRun(runId: string): void {
+    selectedRunId.value = runId
+    tab.value = 'runs'
+  }
+
+  /** Open the mandate form on the Mandates tab, for a new draft or an edit. */
+  function editMandate(mandate: Mandate | 'new'): void {
+    tab.value = 'mandates'
+    mandateEditor.value = mandate
   }
 
   /** Hand a card to Familiar. Main binds it and queues its run; rejects with why. */
@@ -119,6 +173,10 @@ export const useFamiliarStore = defineStore('familiar', () => {
     status,
     mandates,
     runs,
+    inbox,
+    tab,
+    selectedRunId,
+    mandateEditor,
     running,
     name,
     activeMandateFor,
@@ -127,6 +185,17 @@ export const useFamiliarStore = defineStore('familiar', () => {
     load,
     assign,
     unassign,
+    approve,
+    deny,
+    resumeRun,
+    discardRun,
+    runEvents,
+    saveMandate,
+    approveMandate,
+    pauseMandates,
+    resumeMandates,
+    showRun,
+    editMandate,
     init,
     teardown
   }

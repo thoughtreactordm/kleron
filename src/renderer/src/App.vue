@@ -116,6 +116,7 @@ import {
   runExplorerCommand
 } from '@renderer/composables/useExplorerState'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
+import { openFamiliarInbox, useFamiliarCommands } from '@renderer/composables/useFamiliarCommands'
 import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
 import { useProseCommands } from '@renderer/composables/useProseCommands'
@@ -414,7 +415,8 @@ onMounted(async () => {
       title: notice.title,
       description: notice.body,
       color: notice.kind === 'blocked' ? 'error' : 'warning',
-      icon: notice.kind === 'blocked' ? 'i-lucide-circle-pause' : 'i-lucide-shield-question'
+      icon: notice.kind === 'blocked' ? 'i-lucide-circle-pause' : 'i-lucide-shield-question',
+      actions: [{ label: 'Open inbox', onClick: openFamiliarInbox }]
     })
   })
   // Card↔worktree bindings (D1/D3). The store keeps a reactive mirror for the
@@ -422,7 +424,7 @@ onMounted(async () => {
   // toast main attaches (e.g. a discard that left a card's status as-is). The
   // board itself reconciles separately via the kanban watcher.
   taskBindingsStore.init()
-  // Familiar status, mandates and runs, for the board's assign action and chip.
+  // Familiar status, mandates, runs and inbox, for the board and the FamiliarPanel.
   familiarStore.init()
 
   // Forced isolation (WS24-12): offer `git init` when a non-git project opens
@@ -468,6 +470,7 @@ onMounted(async () => {
     useGitCommands()
     useWorkspaceCommands()
     useKanbanCommands()
+    useFamiliarCommands()
     useOnboardingCommands()
     useWikiCommands()
     useProseCommands()
@@ -979,6 +982,15 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
         layoutStore.togglePanel(panelId)
         return
       }
+    }
+
+    // Opens rather than toggles: the inbox is where approvals wait.
+    const familiarInboxKey = resolve('familiar.openInbox')
+    if (familiarInboxKey && matchesNuxtShortcut(e, familiarInboxKey)) {
+      e.preventDefault()
+      e.stopPropagation()
+      openFamiliarInbox()
+      return
     }
   }
 

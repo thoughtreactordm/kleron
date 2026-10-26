@@ -1,0 +1,113 @@
+// ---------------------------------------------------------------------------
+// Familiar palette commands (spec-familiar §5.10, WS31-13): open the inbox,
+// pause or resume every mandate, and draft a new one. "Run now…" and "Assign
+// card…" pick a board card, so they live with the board's commands
+// (useKanbanCommands).
+// ---------------------------------------------------------------------------
+
+import { errorMessage } from '@shared/errorStrategy'
+import { useAppStore } from '@renderer/stores/app'
+import { useFamiliarStore, type FamiliarTab } from '@renderer/stores/familiar'
+import { useLayoutStore } from '@renderer/stores/layout'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { notifyError } from '@renderer/utils/notifyError'
+import { useCommandRegistry } from './useCommandRegistry'
+import { openSettingsAt } from './usePanelCommands'
+
+/** Show the FamiliarPanel on `tab`. False (and says why) when it can't open. */
+export function openFamiliar(tab: FamiliarTab): boolean {
+  const familiar = useFamiliarStore()
+  if (!useSettingsStore().get('familiar.enabled')) {
+    notifyError({
+      title: `${familiar.name} is off`,
+      description: 'Turn Familiar on in Settings to see its inbox, runs and mandates.',
+      icon: 'i-lucide-cat',
+      actions: [
+        {
+          label: 'Open Settings',
+          icon: 'i-lucide-settings',
+          onClick: () => openSettingsAt({ section: 'familiar' })
+        }
+      ]
+    })
+    return false
+  }
+  if (!useAppStore().currentProject) {
+    notifyError({
+      title: `Can't show ${familiar.name}'s panel`,
+      description: 'Panels need an open project. Open one, then try again.',
+      icon: 'i-lucide-cat'
+    })
+    return false
+  }
+  familiar.tab = tab
+  useLayoutStore().ensurePanel('familiar')
+  return true
+}
+
+/** The "open the inbox" shortcut and palette entry. */
+export function openFamiliarInbox(): void {
+  openFamiliar('inbox')
+}
+
+export function useFamiliarCommands(): void {
+  const { registerAction } = useCommandRegistry()
+  const familiar = useFamiliarStore()
+  const toast = useToast()
+
+  registerAction('familiar:open-inbox', openFamiliarInbox)
+
+  registerAction('familiar:new-mandate', () => {
+    if (openFamiliar('mandates')) familiar.editMandate('new')
+  })
+
+  // §7: pausing stops new runs; a run already going finishes or parks.
+  registerAction('familiar:pause-all', async () => {
+    try {
+      const paused = await familiar.pauseMandates()
+      toast.add({
+        title: paused.length
+          ? `Paused ${paused.length} ${paused.length === 1 ? 'mandate' : 'mandates'}`
+          : 'No active mandates to pause',
+        description: paused.length
+          ? 'Nothing new starts. A run already going finishes or parks.'
+          : undefined,
+        color: 'neutral',
+        icon: 'i-lucide-pause'
+      })
+    } catch (error) {
+      notifyError({
+        title: `Couldn't pause ${familiar.name}'s mandates`,
+        error,
+        description: `${errorMessage(error)} Pause them one by one on the Mandates tab.`
+      })
+    }
+  })
+
+  registerAction('familiar:resume-all', async () => {
+    const wasPaused = familiar.mandates.filter((m) => m.status === 'paused').length
+    try {
+      const resumed = await familiar.resumeMandates()
+      const skipped = wasPaused - resumed.length
+      toast.add({
+        title: resumed.length
+          ? `Resumed ${resumed.length} ${resumed.length === 1 ? 'mandate' : 'mandates'}`
+          : 'No mandates resumed',
+        description:
+          skipped > 0
+            ? `${skipped} stayed paused: another mandate is already active for that project.`
+            : resumed.length
+              ? undefined
+              : 'No mandate is paused.',
+        color: resumed.length ? 'success' : 'neutral',
+        icon: 'i-lucide-circle-play'
+      })
+    } catch (error) {
+      notifyError({
+        title: `Couldn't resume ${familiar.name}'s mandates`,
+        error,
+        description: `${errorMessage(error)} Resume them one by one on the Mandates tab.`
+      })
+    }
+  })
+}

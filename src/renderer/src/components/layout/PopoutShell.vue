@@ -95,6 +95,7 @@ import ProsePanel from '../panels/ProsePanel.vue'
 import WikiPanel from '../panels/wiki/WikiPanel.vue'
 import PreviewPanel from '../panels/PreviewPanel.vue'
 import InsightsPanel from '../panels/InsightsPanel.vue'
+import FamiliarPanel from '../panels/FamiliarPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import SettingsPanel from '../panels/SettingsPanel.vue'
 import KanbanPanel from '../panels/kanban/KanbanPanel.vue'
@@ -111,6 +112,7 @@ const PANEL_COMPONENTS: Record<string, Component> = {
   editor: EditorPanel,
   preview: PreviewPanel,
   insights: InsightsPanel,
+  familiar: FamiliarPanel,
   wellbeing: WellbeingPanel,
   settings: SettingsPanel,
   kanban: KanbanPanel

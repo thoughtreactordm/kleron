@@ -254,7 +254,7 @@ import { ref, computed, inject, toRef } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import type { KanbanCard, KanbanCardDensity } from '@shared/kanban'
 import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
-import { useCardWorktree } from '@renderer/composables/useCardWorktree'
+import { BADGE_COLOR_CLASS, useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
@@ -378,13 +378,6 @@ function onCardClick(e: MouseEvent): void {
 
 // Worktree badge — surfaces whether this card is bound / running / merge-ready.
 const cw = useCardWorktree(toRef(() => props.card.taskId))
-const BADGE_COLOR_CLASS = {
-  neutral: 'text-dimmed',
-  primary: 'text-primary',
-  success: 'text-success',
-  warning: 'text-warning',
-  error: 'text-error'
-} as const
 const worktreeBadge = computed(() => {
   const meta = cw.badge.value
   return meta ? { ...meta, colorClass: BADGE_COLOR_CLASS[meta.color] } : null

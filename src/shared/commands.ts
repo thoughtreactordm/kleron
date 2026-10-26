@@ -221,6 +221,11 @@ export const COMMAND_SETTING_GATES: Readonly<
   >
 > = {
   'familiar:assign-card': 'familiar.enabled',
+  'familiar:open-inbox': 'familiar.enabled',
+  'familiar:run-now': 'familiar.enabled',
+  'familiar:pause-all': 'familiar.enabled',
+  'familiar:resume-all': 'familiar.enabled',
+  'familiar:new-mandate': 'familiar.enabled',
   'chat:toggle-fafo': 'chat.allowFafo',
   'chat:effort-increase': 'chat.showEffortPicker',
   'chat:effort-decrease': 'chat.showEffortPicker',
@@ -830,6 +835,44 @@ const KANBAN_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Familiar command seeds (WS31-13) — palette-only, offered while it's on
+// ---------------------------------------------------------------------------
+
+const FAMILIAR_SEEDS: CommandSeed[] = [
+  {
+    id: 'familiar:open-inbox',
+    label: 'Familiar: Open inbox',
+    category: 'Agent',
+    icon: 'i-lucide-inbox'
+  },
+  {
+    // A `goal` trigger (§3): queue a run on a card now, re-running one it holds.
+    id: 'familiar:run-now',
+    label: 'Familiar: Run now…',
+    category: 'Agent',
+    icon: 'i-lucide-play'
+  },
+  {
+    id: 'familiar:pause-all',
+    label: 'Familiar: Pause all mandates',
+    category: 'Agent',
+    icon: 'i-lucide-pause'
+  },
+  {
+    id: 'familiar:resume-all',
+    label: 'Familiar: Resume all mandates',
+    category: 'Agent',
+    icon: 'i-lucide-circle-play'
+  },
+  {
+    id: 'familiar:new-mandate',
+    label: 'Familiar: New mandate',
+    category: 'Agent',
+    icon: 'i-lucide-file-plus'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Wiki command seeds — palette-only
 // ---------------------------------------------------------------------------
 
@@ -1206,6 +1249,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...GIT_SEEDS,
   ...TERMINAL_SEEDS,
   ...KANBAN_SEEDS,
+  ...FAMILIAR_SEEDS,
   ...WIKI_SEEDS,
   ...PROSE_SEEDS,
   ...ARTIFACT_SEEDS,
@@ -1262,6 +1306,8 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Artifacts
   'artifact:open-latest': 'artifacts.openLatest',
   'artifact:refine': 'artifacts.refine',
+  // Familiar
+  'familiar:open-inbox': 'familiar.openInbox',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',

@@ -1,0 +1,21 @@
+import { computed } from 'vue'
+import type { Run } from '@shared/familiar/types'
+import { useFamiliarStore } from '@renderer/stores/familiar'
+import { useKanbanStore } from '@renderer/stores/kanban'
+
+/** Names for the ids a run carries: its goal card's title and its mandate's name. */
+export function useFamiliarLabels(): {
+  goalLabel: (run: Run) => string
+  mandateName: (mandateId: string) => string
+} {
+  const familiar = useFamiliarStore()
+  const kanban = useKanbanStore()
+  const cardTitles = computed(() => new Map(kanban.allCards.map((c) => [c.taskId, c.title])))
+  const mandateNames = computed(() => new Map(familiar.mandates.map((m) => [m.id, m.name])))
+
+  return {
+    goalLabel: (run) =>
+      run.goalRef ? (cardTitles.value.get(run.goalRef) ?? run.goalRef) : 'No goal',
+    mandateName: (id) => mandateNames.value.get(id) ?? 'Unknown mandate'
+  }
+}
