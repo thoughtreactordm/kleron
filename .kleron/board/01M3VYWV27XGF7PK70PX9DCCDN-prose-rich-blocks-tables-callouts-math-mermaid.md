@@ -1,7 +1,7 @@
 ---
 taskId: 01M3VYWV27XGF7PK70PX9DCCDN
 title: 'Prose: rich blocks — tables, callouts, math, mermaid'
-status: backlog
+status: done
 priority: low
 labels:
   - renderer
@@ -12,9 +12,9 @@ workstream: WS27
 workstreamId: WS27-17
 dependsOn:
   - 01M3VYTGXBBEF3QAXKNBVPSPND
-order: 128
+order: 0
 created: '2026-10-01T14:46:32.771Z'
-updated: '2026-10-01T14:46:32.771Z'
+updated: '2026-10-26T21:05:08.048Z'
 ---
 **Agent:** _tbd_ · Deferred from v1. Spec: [[spec-prose-panel]] (Out of scope).
 
