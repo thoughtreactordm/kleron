@@ -4,7 +4,6 @@
 // window. `familiarHostMain.ts` supplies the electron-bound pieces and flips it
 // with `familiar.enabled`.
 
-import type * as WorktreeService from '../git/WorktreeService'
 import type { ExecutorRegistry } from '../services/executors/ExecutorRegistry'
 import type { ProviderUsageService } from '../services/usage/ProviderUsageService'
 import type { SecretsService } from '../services/SecretsService'
@@ -16,13 +15,12 @@ import {
   type InboxItem
 } from '../../shared/familiar/types'
 import { FamiliarAuditLog } from './audit'
+import { RunEngine, type RunEngineDeps } from './RunEngine'
 import type { FamiliarStore } from './store'
+import { clearFamiliarToolBridge, setFamiliarToolBridge } from './toolBridge'
 
-/** The git worktree operations a run needs (a module of functions, not a class). */
-export type FamiliarWorktrees = Pick<
-  typeof WorktreeService,
-  'createWorktree' | 'listWorktrees' | 'removeWorktree' | 'getWorktreeChanges'
->
+/** How often queued runs are re-checked (a new day, a quota window reset). */
+const PUMP_INTERVAL_MS = 60_000
 
 /** An open store and how to close it. */
 export interface FamiliarStoreHandle {
@@ -45,7 +43,14 @@ export interface FamiliarHostDeps {
   executors: ExecutorRegistry
   usage: ProviderUsageService
   secrets: SecretsService
-  worktrees: FamiliarWorktrees
+  /** Git against the mandate's project (`worktree.ts`). */
+  git: RunEngineDeps['git']
+  /** The card↔worktree binding (TaskWorktreeService). */
+  bindings: RunEngineDeps['bindings']
+  readCard: RunEngineDeps['readCard']
+  isClaimedByOther: RunEngineDeps['isClaimedByOther']
+  /** The main-process broadcast tap a run's events are read from. */
+  onBroadcast: RunEngineDeps['onBroadcast']
   /** Fan-out to every window (and any main-process tap). */
   broadcast: (channel: string, ...args: unknown[]) => void
   /** Open (and migrate) the store. Called once, by the constructor. */
@@ -67,13 +72,32 @@ export function localDay(now = new Date()): string {
 export class FamiliarHost {
   readonly store: FamiliarStore
   readonly audit: FamiliarAuditLog
+  readonly engine: RunEngine
   private readonly handle: FamiliarStoreHandle
   private disposed = false
+  private pumpTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(readonly deps: FamiliarHostDeps) {
     this.handle = deps.openStore()
     this.store = this.handle.store
     this.audit = new FamiliarAuditLog(deps.auditFile)
+    this.engine = new RunEngine({
+      store: this.store,
+      executors: deps.executors,
+      git: deps.git,
+      bindings: deps.bindings,
+      readCard: deps.readCard,
+      isClaimedByOther: deps.isClaimedByOther,
+      usage: deps.usage,
+      onBroadcast: deps.onBroadcast,
+      settings: deps.settings,
+      identity: () => {
+        const s = deps.settings()
+        return { name: s['familiar.name'], role: s['familiar.role'] }
+      },
+      notify: (topic) => this.notify(topic),
+      ...(deps.today && { today: deps.today })
+    })
   }
 
   get isDisposed(): boolean {
@@ -82,6 +106,14 @@ export class FamiliarHost {
 
   start(): void {
     this.syncIdentity()
+    setFamiliarToolBridge(this.engine)
+    // Recovery first, so a run cut off by the last quit is never picked up as queued work.
+    this.engine
+      .recover()
+      .then(() => this.engine.pump())
+      .catch((err) => console.error('[familiar] startup recovery failed:', err))
+    this.pumpTimer = setInterval(() => void this.engine.pump(), PUMP_INTERVAL_MS)
+    this.pumpTimer.unref?.()
     this.notify('status')
   }
 
@@ -119,6 +151,9 @@ export class FamiliarHost {
   dispose(reason: FamiliarDisposeReason): void {
     if (this.disposed) return
     this.disposed = true
+    this.engine.stop()
+    if (this.pumpTimer) clearInterval(this.pumpTimer)
+    clearFamiliarToolBridge(this.engine)
     let parked = 0
     if (reason === 'disabled') parked = this.store.parkRunning('Familiar was turned off')
     this.handle.close()

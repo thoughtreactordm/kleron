@@ -21,6 +21,8 @@ interface FakeStartOpts {
   agentLabel?: string
   permissionHandler?: PermissionHandler
   toolGate?: ToolGate
+  projectRoot?: string
+  toolProfile?: string
 }
 
 function makeSession(opts?: {
@@ -511,6 +513,32 @@ describe('LocalAgentExecutor', () => {
       })
       expect(sent[0]).toMatch(/^When a tool call is rejected, Kleron policy refused it/)
       expect(sent[0].endsWith('\n\ndo it')).toBe(true)
+    })
+
+    it("hands a Familiar run's project root and tool profile to the session (WS31-10)", async () => {
+      const bus = streamBus()
+      const session = makeSession({
+        onSend: (conversationId) =>
+          queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
+      })
+      const executor = createLocalAgentExecutor({
+        sessions: session,
+        onStreamEvents: bus.onStreamEvents,
+        resolveCwd: () => '/tmp'
+      })
+      await executor.dispatch({
+        runId: 'f',
+        prompt: 'do it',
+        projectRoot: '/projA',
+        context: { cwd: '/projA/.claude/worktrees/familiar' },
+        toolGate: allowAll(),
+        toolProfile: 'familiar'
+      })
+      expect(session.starts[0]).toMatchObject({
+        cwd: '/projA/.claude/worktrees/familiar',
+        projectRoot: '/projA',
+        toolProfile: 'familiar'
+      })
     })
   })
 })

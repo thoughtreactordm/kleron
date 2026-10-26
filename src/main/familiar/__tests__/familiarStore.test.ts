@@ -1,11 +1,9 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { DatabaseSync } from 'node:sqlite'
-import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { applyMigrations } from '../../services/migrations/MigrationRunner'
-import { FamiliarStore, RUN_EVENT_CAP, type FamiliarDb } from '../store'
+import { RUN_EVENT_CAP, type FamiliarStore } from '../store'
+import { migrate, openStore } from './storeHarness'
 import { FamiliarAuditLog } from '../audit'
 import {
   FamiliarHost,
@@ -14,12 +12,6 @@ import {
   type FamiliarStoreHandle
 } from '../FamiliarHost'
 import { FAMILIAR_IPC, type Approval, type Mandate, type Run } from '../../../shared/familiar/types'
-
-const familiarSql = import.meta.glob('../sql/*.sql', {
-  query: '?raw',
-  import: 'default',
-  eager: true
-}) as Record<string, string>
 
 const TABLES = [
   'familiar',
@@ -32,39 +24,6 @@ const TABLES = [
   'ledger',
   'briefs'
 ]
-
-// better-sqlite3 is built for Electron's ABI, so the store runs on node:sqlite
-// here. applyMigrations also needs better-sqlite3's `transaction`; this shim
-// gives it one over BEGIN/COMMIT.
-function open(file = ':memory:'): DatabaseSync {
-  const db = new DatabaseSync(file)
-  db.exec('PRAGMA foreign_keys = ON')
-  return db
-}
-
-function migrate(db: DatabaseSync): void {
-  const shim = {
-    exec: (sql: string) => db.exec(sql),
-    prepare: (sql: string) => db.prepare(sql),
-    transaction: (fn: () => void) => () => {
-      db.exec('BEGIN')
-      try {
-        fn()
-        db.exec('COMMIT')
-      } catch (err) {
-        db.exec('ROLLBACK')
-        throw err
-      }
-    }
-  }
-  applyMigrations(shim as unknown as Database.Database, familiarSql)
-}
-
-function openStore(file?: string): { db: DatabaseSync; store: FamiliarStore } {
-  const db = open(file)
-  migrate(db)
-  return { db, store: new FamiliarStore(db as unknown as FamiliarDb) }
-}
 
 function mandate(over: Partial<Mandate> = {}): Mandate {
   return {
@@ -372,7 +331,11 @@ describe('FamiliarHostController', () => {
           executors: {} as never,
           usage: {} as never,
           secrets: {} as never,
-          worktrees: {} as never,
+          git: {} as never,
+          bindings: {} as never,
+          readCard: () => null,
+          isClaimedByOther: () => false,
+          onBroadcast: () => () => {},
           broadcast,
           openStore: openStoreImpl ?? openStoreDefault,
           auditFile: path.join(dir, 'audit.jsonl'),

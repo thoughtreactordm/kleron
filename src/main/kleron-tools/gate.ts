@@ -7,6 +7,7 @@ import { settingsService } from '../services/SettingsService'
 import { exposesKleronTaskTools } from './taskToolPolicy'
 import { exposesRoutePreviewTool } from './delegatorToolPolicy'
 import type { AdapterCapabilities } from '../../shared/adapters/types'
+import type { KleronToolProfile } from '../../shared/familiar/types'
 import type { KleronTool } from './core'
 
 // ── Gating ───────────────────────────────────────────────────────────────────
@@ -96,6 +97,14 @@ export function kleronToolGateInput(opts: {
   }
 }
 
+/** The gate flags a session's tool profile sets (WS31-10). */
+export function toolProfileGate(
+  profile: KleronToolProfile | undefined
+): Pick<KleronToolGateInput, 'familiar' | 'personal'> {
+  if (!profile) return {}
+  return { familiar: true, ...(profile === 'personal' && { personal: true }) }
+}
+
 /** True once the user has picked an experience mode. Unreadable settings count as picked. */
 export function modeSelected(): boolean {
   try {
@@ -149,6 +158,8 @@ export function exposesKleronTool(
 const isFamiliar = (g: KleronToolGateInput): boolean => !!(g.familiar || g.personal)
 
 // Gate predicates (named for readability at the registration sites).
+/** Familiar's own tools (`kleron_familiar_*`): only a Familiar session sees them. */
+export const gateFamiliar = (g: KleronToolGateInput): boolean => isFamiliar(g)
 /** Tools that need, reveal in, or re-point the window, or change settings: off for Familiar. */
 export const gateWindow = (g: KleronToolGateInput): boolean => !isFamiliar(g)
 /** Project tools (board, wiki, workstreams, artifacts, chat history): off for the personal mandate. */

@@ -62,6 +62,7 @@ import {
   type PermissionHandler,
   type ToolGate
 } from '../../../shared/permissions'
+import type { KleronToolProfile } from '../../../shared/familiar/types'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import {
   initialCascadeStallState,
@@ -188,6 +189,8 @@ export interface KiroSessionDeps {
     cwd: string
     /** The PM root the session's Kleron tools are bound to; unset → the open project. */
     projectRoot?: string
+    /** The Kleron tool set to expose (WS31-10); unset → the chat's. */
+    toolProfile?: KleronToolProfile
   }): Promise<KiroMcpAttachment | null>
   /** The experience-mode steer (`currentExperienceModeSteer` in the app). */
   modeSteer?(cwd: string): string | null
@@ -242,6 +245,8 @@ export interface KiroStartOpts {
    * no card, unless a `permissionHandler` also has a say.
    */
   toolGate?: ToolGate
+  /** The Kleron tool set the session's MCP endpoint exposes (WS31-10). */
+  toolProfile?: KleronToolProfile
 }
 
 /** A live process plus its ACP connection. Replaced on re-spawn. */
@@ -283,6 +288,7 @@ interface KiroEntry {
   terminalId: string
   cwd: string
   projectRoot: string | undefined
+  toolProfile: KleronToolProfile | undefined
   model: string | undefined
   effort: string | undefined
   agentLabel: string
@@ -406,6 +412,7 @@ export class KiroAcpSession {
       terminalId: `stream:${conversationId}`,
       cwd,
       projectRoot: opts.projectRoot,
+      toolProfile: opts.toolProfile,
       model: opts.model?.trim() || undefined,
       effort: opts.effort?.trim() || undefined,
       agentLabel: opts.agentLabel ?? 'Kiro',
@@ -792,7 +799,8 @@ export class KiroAcpSession {
           terminalId: entry.terminalId,
           agentLabel: entry.agentLabel,
           cwd: entry.cwd,
-          projectRoot: entry.projectRoot
+          projectRoot: entry.projectRoot,
+          toolProfile: entry.toolProfile
         })) ?? null
       )
     } catch (err) {

@@ -7,16 +7,23 @@ import { createRequire } from 'module'
 import fs from 'fs'
 import path from 'path'
 import type Database from 'better-sqlite3'
-import * as WorktreeService from '../git/WorktreeService'
 import { applyMigrations } from '../services/migrations/MigrationRunner'
 import { getExecutorRegistry } from '../services/executors/registryHost'
 import { getProviderUsageService } from '../services/usage/providerUsageHost'
 import { getSecretsService } from '../services/secretsHost'
 import { settingsService } from '../services/SettingsService'
-import { broadcast } from '../services/windowBroadcast'
+import { broadcast, onBroadcast } from '../services/windowBroadcast'
+import { kanbanServiceFor } from '../services/KanbanService'
+import { isClaimedByOther } from '../services/ProjectClaimRegistry'
+import {
+  bindTaskWorktree,
+  handleWorktreeDiscarded,
+  handleWorktreeMerged
+} from '../services/TaskWorktreeService'
 import type { FamiliarStatus } from '../../shared/familiar/types'
 import { FamiliarHost, FamiliarHostController, type FamiliarSettings } from './FamiliarHost'
 import { FamiliarStore } from './store'
+import { createFamiliarGit } from './worktree'
 
 const nodeRequire = createRequire(__filename)
 
@@ -59,7 +66,15 @@ const controller = new FamiliarHostController(
       executors: getExecutorRegistry(),
       usage: getProviderUsageService(),
       secrets: getSecretsService(),
-      worktrees: WorktreeService,
+      git: createFamiliarGit(),
+      bindings: {
+        bind: (projectRoot, input) => void bindTaskWorktree(projectRoot, input),
+        merged: handleWorktreeMerged,
+        discarded: (projectRoot, branch) => handleWorktreeDiscarded(projectRoot, branch)
+      },
+      readCard: (projectRoot, taskId) => kanbanServiceFor(projectRoot).getCard(taskId),
+      isClaimedByOther,
+      onBroadcast,
       broadcast,
       openStore: openFamiliarStore,
       auditFile: path.join(familiarDir(), 'audit.jsonl'),

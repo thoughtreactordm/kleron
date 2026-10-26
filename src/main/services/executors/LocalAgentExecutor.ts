@@ -359,7 +359,8 @@ export class LocalAgentExecutor implements Executor {
         brand: agent.brand,
         agentLabel: agent.label,
         ...(permissionHandler && { permissionHandler }),
-        ...(toolGate && { toolGate })
+        ...(toolGate && { toolGate }),
+        ...(execution.toolProfile && { toolProfile: execution.toolProfile })
       })
 
       this.sessions.setPermissionMode?.(conversationId, permissionMode)

@@ -117,7 +117,9 @@ const KLERON_READ = new Set([
   'kleron_ask_user',
   'kleron_propose_plan',
   // The approval request tool (§5.6): asking is never itself gated.
-  'kleron_familiar_request'
+  'kleron_familiar_request',
+  // Writes only Familiar's own memory, never the project.
+  'kleron_familiar_remember'
 ])
 
 const KLERON_PM_WRITE = new Set([

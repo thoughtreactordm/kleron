@@ -1,0 +1,28 @@
+// familiar/toolBridge.ts — how the `kleron_familiar_*` tools reach the running
+// host. The tool registry is a module the MCP server and the http loop share,
+// so it can't be handed the host; the host installs itself here while it runs
+// and removes itself when it goes down. Electron-free.
+
+import type { FamiliarRequestInput } from './approvals'
+
+export interface FamiliarToolBridge {
+  /** Queue an approval for the run that owns `conversationId`. Throws with what to fix. */
+  request(conversationId: string, req: FamiliarRequestInput): { approvalId: string }
+  /** Keep a note for that run's mandate. Throws when no run owns the session. */
+  remember(conversationId: string, body: string): { noteId: string }
+}
+
+let current: FamiliarToolBridge | null = null
+
+export function setFamiliarToolBridge(bridge: FamiliarToolBridge | null): void {
+  current = bridge
+}
+
+/** Clear the bridge only if `bridge` is still the one installed. */
+export function clearFamiliarToolBridge(bridge: FamiliarToolBridge): void {
+  if (current === bridge) current = null
+}
+
+export function familiarToolBridge(): FamiliarToolBridge | null {
+  return current
+}

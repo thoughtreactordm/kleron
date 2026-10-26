@@ -23,6 +23,7 @@ import {
   type KleronDecisionRequest
 } from '../../services/requestKleronDecision'
 import type { StreamSessionStartOpts } from '../../services/ClaudeStreamSession'
+import type { KleronToolProfile } from '../../../shared/familiar/types'
 import { clipToolResult, type StreamEvent } from '../../../shared/streamEvents'
 import type {
   AdapterCapabilities,
@@ -47,6 +48,7 @@ import {
   getKleronTool,
   isKleronTool,
   kleronToolGateInput,
+  toolProfileGate,
   type KleronToolContext,
   type KleronToolGateInput
 } from '../../kleron-tools'
@@ -71,6 +73,8 @@ interface HttpSessionEntry {
   kleronGate: KleronToolGateInput | null
   /** Decides every tool call before it runs (a Familiar run, WS31-9). Replaces the permission card. */
   toolGate: ToolGate | undefined
+  /** The Kleron tool set the session gets (WS31-10); unset → the chat's. */
+  toolProfile: KleronToolProfile | undefined
   /** Replayed in full on each turn (prompt-replay multi-turn strategy). */
   history: ChatMessage[]
   /** The in-flight turn's controller, or null between turns. */
@@ -148,7 +152,7 @@ export class HttpAgenticSession {
     const { capabilities, contextLength } = await resolveModelCapabilities(provider, brand, model)
     // Expose the shared Kleron MCP tools only when MCP is enabled. The http loop
     // is a persistent stream session, so it gates as 'stream-session'.
-    const kleronGate = this.kleronGateFor(capabilities)
+    const kleronGate = this.kleronGateFor(capabilities, opts.toolProfile)
 
     const entry: HttpSessionEntry = {
       conversationId,
@@ -162,6 +166,7 @@ export class HttpAgenticSession {
       capabilities,
       kleronGate,
       toolGate: opts.toolGate,
+      toolProfile: opts.toolProfile,
       history: [],
       abort: null,
       dead: false,
@@ -180,13 +185,17 @@ export class HttpAgenticSession {
     return terminalId
   }
 
-  private kleronGateFor(capabilities: AdapterCapabilities): KleronToolGateInput | null {
+  private kleronGateFor(
+    capabilities: AdapterCapabilities,
+    profile: KleronToolProfile | undefined
+  ): KleronToolGateInput | null {
     return this.mcpEnabled()
       ? kleronToolGateInput({
           nativeInteractionTools: capabilities.nativeInteractionTools,
           transport: 'stream-session',
           planFlow: capabilities.planFlow,
-          taskSource: capabilities.taskSource
+          taskSource: capabilities.taskSource,
+          ...toolProfileGate(profile)
         })
       : null
   }
@@ -463,7 +472,7 @@ export class HttpAgenticSession {
 
   /** Recompute the gate from current settings and swap in the matching system prompt. */
   private refreshKleronGate(entry: HttpSessionEntry): void {
-    entry.kleronGate = this.kleronGateFor(entry.capabilities)
+    entry.kleronGate = this.kleronGateFor(entry.capabilities, entry.toolProfile)
     const prompt = this.buildSystemPrompt(entry.kleronGate, entry.capabilities, entry.cwd)
     if (entry.history[0]?.role === 'system') {
       if (prompt) entry.history[0] = { role: 'system', content: prompt }

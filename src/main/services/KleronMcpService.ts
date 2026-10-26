@@ -32,10 +32,12 @@ import {
   kleronToolGateInput,
   exposesKleronTool,
   nudgeBlocks,
+  toolProfileGate,
   type KleronTool,
   type KleronToolContext
 } from '../kleron-tools'
 import type { ToolResult } from '../kleron-tools/toolResult'
+import type { KleronToolProfile } from '../../shared/familiar/types'
 
 const MCP_PATH_PREFIX = '/mcp/'
 /**
@@ -70,6 +72,8 @@ export interface McpSessionBinding {
   projectRoot?: string
   /** The session's working directory (its worktree when bound). */
   cwd?: string
+  /** The Kleron tool set this session gets; unset → the interactive chat's (WS31-10). */
+  toolProfile?: KleronToolProfile
   /**
    * Kanban card this chat is working, resolved from the D1 card↔worktree binding
    * (keyed by conversationId) and cached once found — the mapping is stable for
@@ -103,6 +107,8 @@ export interface IssueSessionOpts {
   projectRoot?: string
   /** The session's working directory. */
   cwd?: string
+  /** The Kleron tool set to expose (a Familiar run, WS31-10); unset → the chat's. */
+  toolProfile?: KleronToolProfile
 }
 
 function slog(event: string, meta?: Record<string, unknown>): void {
@@ -168,6 +174,7 @@ export class KleronMcpService {
       terminalId: opts.terminalId,
       projectRoot: opts.projectRoot,
       cwd: opts.cwd,
+      toolProfile: opts.toolProfile,
       buffer: [],
       createdAt: Date.now()
     }
@@ -466,7 +473,8 @@ export class KleronMcpService {
       nativeInteractionTools: adapter.capabilities.nativeInteractionTools,
       transport: binding.transport,
       planFlow: adapter.capabilities.planFlow,
-      taskSource: adapter.capabilities.taskSource
+      taskSource: adapter.capabilities.taskSource,
+      ...toolProfileGate(binding.toolProfile)
     })
     const ctx = this.toolContext(binding)
     for (const tool of KLERON_TOOLS) {

@@ -541,6 +541,7 @@ export class FamiliarStore {
       actions: ['approve', 'deny', 'open']
     }))
     for (const run of this.listRuns({ states: ['interrupted', 'parked'] })) {
+      if (run.recovery?.resolution) continue
       items.push({
         kind: 'run',
         id: `run:${run.id}`,

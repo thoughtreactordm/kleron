@@ -1,7 +1,7 @@
 ---
 taskId: 01M5T1CBQDHVB2P31ZD71T3R23
 title: 'RunEngine: manual-goal runs, kleron_familiar_request/remember, recovery'
-status: todo
+status: in-review
 priority: high
 labels:
   - familiar
@@ -15,9 +15,9 @@ dependsOn:
   - 01M5T1BMR6VQ56WPW38HA81K4D
   - 01M5T1BYAB9Y4Q9JN5TCFDMR09
 effort: high
-order: 11
+order: 28
 created: '2026-10-25T17:22:53.291Z'
-updated: '2026-10-25T17:22:53.291Z'
+updated: '2026-10-26T01:01:20.889Z'
 ---
 **Goal:** Run one Familiar goal end to end in P1, where the only trigger is a card assigned to Familiar under an active project mandate. Spec: [[spec-familiar]] §5.6, §8, D15, D16, D19, D20, §13 Q1, §14.4 (claims).
 

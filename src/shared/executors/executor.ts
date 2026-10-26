@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 
 import type { ClaudePermissionMode, PermissionHandler, ToolGate } from '../permissions'
+import type { KleronToolProfile } from '../familiar/types'
 import { STREAM_TERMINAL_PREFIX } from '../streamEvents'
 
 /**
@@ -146,6 +147,11 @@ export interface ExecutionRequest {
    * `acceptEdits`) throws.
    */
   permissionMode?: ClaudePermissionMode
+  /**
+   * The Kleron tool set the run's session gets (a Familiar run, WS31-10).
+   * Unset → the interactive chat's set. Only `LocalAgentExecutor` honours it.
+   */
+  toolProfile?: KleronToolProfile
 }
 
 /**

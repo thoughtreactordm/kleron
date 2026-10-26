@@ -161,9 +161,17 @@ export interface RecoveryRecord {
   sessionId?: string
   notes?: string[]
   worktree?: string
+  /** The run's branch in the Familiar worktree (`wt/familiar-<card>`). */
+  branch?: string
+  /** The commit the branch was cut from; `commits` are the ones made since. */
+  base?: string
   commits?: string[]
   dirtyFiles?: string[]
   stopReason?: string
+  /** Set once you act on a stopped run, which takes it out of the inbox. */
+  resolution?: 'resumed' | 'discarded'
+  /** The `resume` run that picked this one up. */
+  resumedBy?: string
 }
 
 /** One wake, from trigger to outcome. */
@@ -183,6 +191,41 @@ export interface Run {
   startedAt: number | null
   finishedAt: number | null
 }
+
+/**
+ * The card↔conversation binding id a Familiar run holds a card under (§3 Goal,
+ * Q5): Familiar is an assignee the way a chat is.
+ */
+export const FAMILIAR_CONVERSATION_PREFIX = 'familiar:'
+
+export function familiarConversationId(runId: string): string {
+  return `${FAMILIAR_CONVERSATION_PREFIX}${runId}`
+}
+
+export function isFamiliarConversationId(id: string | null | undefined): boolean {
+  return typeof id === 'string' && id.startsWith(FAMILIAR_CONVERSATION_PREFIX)
+}
+
+/**
+ * The Kleron tool set a Familiar session gets (§14.4): `familiar` drops the
+ * window and settings tools and adds `kleron_familiar_*`; `personal` also drops
+ * the project tools.
+ */
+export type KleronToolProfile = 'familiar' | 'personal'
+
+/** Outward actions `kleron_familiar_request` asks for (§5.6 step 4). */
+export const FAMILIAR_REQUEST_ACTIONS = [
+  'push',
+  'open_pr',
+  'merge',
+  'comment',
+  'send_email',
+  'calendar',
+  'notion_write',
+  'spend'
+] as const
+
+export type FamiliarRequestAction = (typeof FAMILIAR_REQUEST_ACTIONS)[number]
 
 /** One compact StreamEvent a run emitted (capped per run). */
 export interface RunEvent {

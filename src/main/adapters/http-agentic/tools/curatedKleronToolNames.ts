@@ -43,7 +43,11 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_preview_console',
   'kleron_delegate',
   'kleron_delegate_await',
-  'kleron_delegate_status'
+  'kleron_delegate_status',
+  // Familiar runs only (gated by the familiar tool profile): an HTTP-brand run
+  // has no other way to ask for an outward action.
+  'kleron_familiar_request',
+  'kleron_familiar_remember'
 ])
 
 /**
