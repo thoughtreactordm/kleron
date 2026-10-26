@@ -22,11 +22,12 @@ import {
   type ExecStatus,
   type ExecutionRequest
 } from '../../shared/executors'
-import type { KanbanCard, TaskWorktreeBindInput } from '../../shared/kanban'
+import type { KanbanCard, TaskWorktreeBindInput, TaskWorktreeBinding } from '../../shared/kanban'
 import type { ProviderUsageSnapshot } from '../../shared/providerUsage'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '../../shared/streamEvents'
 import {
   familiarConversationId,
+  isFamiliarConversationId,
   type ActionClass,
   type Approval,
   type ApprovalStatus,
@@ -84,7 +85,10 @@ export interface FamiliarGit {
 
 /** The card↔worktree binding (TaskWorktreeService), always with the bound project. */
 export interface FamiliarBindings {
+  /** The card's current binding, or null. */
+  get(projectRoot: string, taskId: string): TaskWorktreeBinding | null
   bind(projectRoot: string, input: TaskWorktreeBindInput): void
+  unbind(projectRoot: string, taskId: string): void
   merged(projectRoot: string, branch: string): void
   discarded(projectRoot: string, branch: string): void
 }
@@ -280,6 +284,68 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('runs')
     void this.pump()
     return run
+  }
+
+  /**
+   * The board's "Assign to Familiar" (§13 Q5): bind the card to Familiar the
+   * way a chat holds one, then queue its goal run. Needs an active mandate for
+   * the project, and refuses a card a chat holds.
+   */
+  assign(input: { projectRoot: string; taskId: string }): Run {
+    const { projectRoot, taskId } = input
+    if (this.mandateFor(projectRoot)?.status !== 'active') {
+      throw new Error(`No active Familiar mandate covers ${projectRoot}. Approve one first.`)
+    }
+    const held = this.deps.bindings.get(projectRoot, taskId)
+    if (held && !isFamiliarConversationId(held.conversationId)) {
+      throw new Error('A chat holds this card. Unassign it from that chat first.')
+    }
+    const run = this.submitGoal(input)
+    // A run that already started holds the card through its worktree binding.
+    if (run.state === 'queued') {
+      this.deps.bindings.bind(projectRoot, {
+        taskId,
+        worktreeId: held?.worktreeId ?? null,
+        conversationId: familiarConversationId(run.id)
+      })
+    }
+    return run
+  }
+
+  /**
+   * Take a card back from Familiar: withdraw its queued runs and drop the
+   * binding. Refuses while a run is working the card. Stopped runs stay in the
+   * inbox, where Resume and Discard still apply.
+   */
+  unassign(input: { projectRoot: string; taskId: string }): void {
+    const { projectRoot, taskId } = input
+    const held = this.deps.bindings.get(projectRoot, taskId)
+    if (held && !isFamiliarConversationId(held.conversationId)) {
+      throw new Error('A chat holds this card, not Familiar.')
+    }
+    const runs = this.cardRuns(projectRoot, taskId, ['queued', 'running'])
+    if (runs.some((r) => r.state === 'running' || this.active.has(r.id))) {
+      throw new Error(
+        `${this.displayName()} is working on this card. Unassign it once the run stops.`
+      )
+    }
+    for (const run of runs) {
+      this.store.updateRun(run.id, {
+        state: 'interrupted',
+        finishedAt: this.now(),
+        recovery: {
+          ...run.recovery,
+          stage: 'unassigned',
+          stopReason: 'Unassigned from the board before it started',
+          resolution: 'discarded'
+        }
+      })
+    }
+    if (held) this.deps.bindings.unbind(projectRoot, taskId)
+    if (runs.length) {
+      this.notify('runs')
+      this.notify('status')
+    }
   }
 
   /**
@@ -504,6 +570,8 @@ export class RunEngine implements FamiliarToolBridge {
       if (!mandate) continue
       const verdict = await this.admit(mandate)
       if (this.stopped) return
+      // Unassigned while admission awaited.
+      if (this.store.getRun(run.id)?.state !== 'queued') continue
       if (verdict.kind === 'wait') this.noteWaiting(run, verdict.reason)
       else if (verdict.kind === 'park') this.park(run, verdict.reason, verdict.stage)
       else this.launch(run, mandate)
@@ -1117,6 +1185,15 @@ export class RunEngine implements FamiliarToolBridge {
       .listMandates({ kind: 'project' })
       .filter((m) => m.projectRoot && samePath(m.projectRoot, projectRoot))
     return matches.find((m) => m.status === 'active') ?? matches[0] ?? null
+  }
+
+  /** Runs on `taskId` under any of `projectRoot`'s mandates. */
+  private cardRuns(projectRoot: string, taskId: string, states: RunState[]): Run[] {
+    return this.store.listRuns({ states }).filter((r) => {
+      if (r.goalRef !== taskId) return false
+      const root = this.store.getMandate(r.mandateId)?.projectRoot
+      return !!root && samePath(root, projectRoot)
+    })
   }
 
   /** The run `run` resumes, for the prompt. */

@@ -387,6 +387,8 @@ declare global {
       familiarInbox: () => Promise<import('@shared/familiar/types').InboxItem[]>
       familiarApprove: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarDeny: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
+      familiarAssign: (taskId: string) => Promise<import('@shared/familiar/types').Run>
+      familiarUnassign: (taskId: string) => Promise<void>
       onFamiliarNotice: (
         callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
       ) => () => void

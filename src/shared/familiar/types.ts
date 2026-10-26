@@ -365,6 +365,10 @@ export const FAMILIAR_IPC = {
   approve: 'familiar:approve',
   /** invoke(approvalId) → Approval. */
   deny: 'familiar:deny',
+  /** invoke(taskId) → Run: bind an open-project card to Familiar and queue its goal run (Q5). */
+  assign: 'familiar:assign',
+  /** invoke(taskId) → void: withdraw its queued runs and drop the binding. */
+  unassign: 'familiar:unassign',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */
