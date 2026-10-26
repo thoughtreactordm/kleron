@@ -176,6 +176,7 @@ Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload h
 
    The prompt ends on an explicit ask ([[opus-55-continues-unfinished-user-turn]]).
 3. **Prepare the Familiar worktree** for code work (D15).
+   - *As built (WS31-10):* the worktree lives at `.claude/worktrees/familiar` in the mandate's project, and each card gets a `wt/familiar-<card>` branch. The `wt/` prefix keeps it in `listWorktrees`, so the card binding (conversation id `familiar:<runId>`) survives the project-open prune, and `handleWorktreeMerged` and `handleWorktreeDiscarded` find it. The prune still drops an earlier card's binding once the worktree has moved to a later card's branch. Git always runs against the project, never the window's active repo.
 4. **Dispatch steps** through `ExecutorRegistry`:
    - `local-agent`, with the injected PolicyGate permission handler and the bound project root.
    - `delegate`, for cheap read and digest steps.
@@ -183,7 +184,9 @@ Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload h
    The run's session gets a Kleron MCP endpoint bound to the project, with two new tools:
    - `kleron_familiar_request` asks for an outward action (`push`, `open_pr`, `merge`, `comment`, `send_email`, `calendar`, `notion_write`, `spend`) with an exact payload. It returns an approval id immediately (D14). For git actions the payload names the branch or PR number and the remote. Approval turns it into the one-shot grant that D13 describes.
    - `kleron_familiar_remember` writes a memory note for this mandate.
+   - *As built (WS31-10):* both tools resolve their run from the session id (`exec-local-agent:<runId>:…`). A request needs a target for git actions and a remote for `push`. Other actions need the tool and its exact input, hashed the way the gate hashes that call. A duplicate request returns the pending approval. The gate's own `deny-queue` decisions write the same rows. The policy classes `kleron_familiar_remember` as `read`.
 5. **Record events.** Compact events go into `run_events` through the existing `onBroadcast` tap, filtered to the run's conversation id.
+   - *As built (WS31-10):* events are kept per run under `RUN_EVENT_CAP` (500), using `TurnJournal`'s skip list, with text clipped to 400 characters. Policy decisions other than plain `allow`, requests and safe retries are recorded too.
 6. **End in one state:**
    - `done`: a summary plus what it changed.
    - `waiting-approval`.
@@ -194,6 +197,7 @@ Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload h
 Limits and model choice:
 
 - **Concurrency:** at most 2 runs at a time by default, and one writer per project.
+- *As built (WS31-10):* a queued run's `recovery.stopReason` says what it waits for (run slot, writer lease, mandate, runs or $ for the day, quota). The quota reserve is Krew D27's 80% on any window of the agent's subscription brand. An unreadable meter lets the run go (D28). A run that times out after only `read` or `run-checks` calls, and that left the worktree as it was, is retried once. Otherwise it ends `interrupted`. Queued runs are re-checked every minute and whenever a run ends.
 - **Model choice:** each step goes through the router using the mandate's routing profile. Capacity-driven model switches are allowed only for reads and for steps marked small and low-risk (Krew D25). At the reserve threshold, Familiar does a bounded handoff, then reroutes or waits (Krew D26).
 
 ### 5.7 PolicyGate and enforcement
@@ -303,6 +307,7 @@ Rules:
 - **Restart and login:** schedules resume (D20). On startup:
   - Runs still marked `running` become `interrupted`. The host inspects the worktree and git state, writes a recovery record, and files an inbox item with Resume, Discard and Open.
   - Completed writes are never replayed.
+  - *As built (WS31-10):* Resume queues a new `resume` run on the same branch and base. Discard resets the worktree off the branch, deletes it, unbinds the card and expires the run's pending approvals. Either one sets `recovery.resolution`, which takes the stopped run out of the inbox.
   - Outward actions aren't guaranteed to happen exactly once, but the audit log and payload hash make duplicates detectable.
 - **Window state:** which project the window has open has no effect on any mandate. Closing all windows doesn't stop Familiar while it's enabled.
 - **Disable:** stops the scheduler and watchers, parks running runs, and keeps the store.

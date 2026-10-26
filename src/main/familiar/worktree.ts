@@ -1,0 +1,102 @@
+// familiar/worktree.ts — the git side of a Familiar run (spec-familiar D15): one
+// long-lived worktree per project at `.claude/worktrees/familiar`, a fresh
+// `wt/familiar-<card>` branch per card. The `wt/` prefix keeps the branch in
+// `listWorktrees`, so card bindings survive the project-open prune and the
+// merge/discard handlers find them. Every command runs against the mandate's
+// project, never the window's active repo.
+
+import fs from 'fs'
+import path from 'path'
+import { createGit } from '../git/gitService'
+import { ensureGitignore } from '../git/WorktreeService'
+import { DirtyWorktreeError, type FamiliarGit, type WorktreeState } from './RunEngine'
+
+export const FAMILIAR_WORKTREE_DIR = path.join('.claude', 'worktrees', 'familiar')
+
+function samePath(a: string, b: string): boolean {
+  const real = (p: string): string => {
+    try {
+      return fs.realpathSync(p)
+    } catch {
+      return path.resolve(p)
+    }
+  }
+  return real(a) === real(b)
+}
+
+async function dirtyFiles(cwd: string): Promise<string[]> {
+  const out = await createGit(cwd).raw(['status', '--porcelain'])
+  return out
+    .split('\n')
+    .filter((line) => line.trim())
+    .map((line) => line.slice(3).trim())
+}
+
+async function branchExists(cwd: string, branch: string): Promise<boolean> {
+  try {
+    await createGit(cwd).raw(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function createFamiliarGit(): FamiliarGit {
+  return {
+    async ensureWorktree(projectRoot) {
+      const wt = path.join(projectRoot, FAMILIAR_WORKTREE_DIR)
+      const git = createGit(projectRoot)
+      const listed = (await git.raw(['worktree', 'list', '--porcelain']))
+        .split('\n')
+        .filter((line) => line.startsWith('worktree '))
+        .some((line) => samePath(line.slice('worktree '.length).trim(), wt))
+      if (listed && fs.existsSync(wt)) return wt
+      await ensureGitignore(projectRoot)
+      await git.raw(['worktree', 'prune']).catch(() => {})
+      await git.raw(['worktree', 'add', '--detach', wt, 'HEAD'])
+      return wt
+    },
+
+    async head(projectRoot) {
+      return (await createGit(projectRoot).revparse(['HEAD'])).trim()
+    },
+
+    async checkout(worktree, branch, base) {
+      const git = createGit(worktree)
+      const current = (await git.raw(['branch', '--show-current'])).trim()
+      // Resuming on its own branch keeps whatever the last run left.
+      if (current === branch) return
+      const dirty = await dirtyFiles(worktree)
+      if (dirty.length) throw new DirtyWorktreeError(dirty)
+      await git.raw(
+        (await branchExists(worktree, branch)) ? ['switch', branch] : ['switch', '-c', branch, base]
+      )
+    },
+
+    async inspect(worktree, base): Promise<WorktreeState> {
+      if (!fs.existsSync(worktree)) return { branch: null, commits: [], dirtyFiles: [] }
+      const git = createGit(worktree)
+      const branch = (await git.raw(['branch', '--show-current'])).trim() || null
+      const log = base ? await git.raw(['log', '--format=%H', `${base}..HEAD`]).catch(() => '') : ''
+      return {
+        branch,
+        commits: log.split('\n').filter(Boolean),
+        dirtyFiles: await dirtyFiles(worktree)
+      }
+    },
+
+    async discard(projectRoot, worktree, branch) {
+      if (fs.existsSync(worktree)) {
+        const git = createGit(worktree)
+        if ((await git.raw(['branch', '--show-current'])).trim() === branch) {
+          await git.raw(['reset', '--hard'])
+          await git.raw(['clean', '-fd'])
+          await git.raw(['switch', '--detach'])
+        }
+      }
+      if (await branchExists(projectRoot, branch)) {
+        await createGit(projectRoot).raw(['branch', '-D', branch])
+      }
+    }
+  }
+}

@@ -1,0 +1,890 @@
+// familiar/RunEngine.ts — one Familiar goal, end to end (spec-familiar §5.6, §8,
+// D14–D16, D19, D20, §13 Q1, §14.4). P1 has one trigger: a card assigned to
+// Familiar under an active project mandate (`submitGoal`), plus `resume`.
+//
+// A run goes queued → running → done | waiting-approval | parked | failed |
+// interrupted. Admission waits on the mandate, the allowance (runs and paid
+// spend per day, Familiar-wide concurrency, the subscription quota reserve)
+// and the project's writer lease, and parks the run when another live Kleron
+// instance holds the project. It never claims a project itself.
+//
+// Electron-free: everything with a side effect outside the store is a dep, so
+// vitest drives the whole lifecycle with a fake executor and fake git.
+
+import path from 'path'
+import { ulid } from 'ulid'
+import type { AgentBrand } from '../../shared/adapters/types'
+import {
+  EXECUTOR_IDS,
+  EXECUTOR_SESSION_PREFIX,
+  type ExecStatus,
+  type ExecutionRequest
+} from '../../shared/executors'
+import type { KanbanCard, TaskWorktreeBindInput } from '../../shared/kanban'
+import type { ProviderUsageSnapshot } from '../../shared/providerUsage'
+import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '../../shared/streamEvents'
+import {
+  familiarConversationId,
+  type ActionClass,
+  type FamiliarTopic,
+  type Mandate,
+  type RecoveryRecord,
+  type Run,
+  type RunState
+} from '../../shared/familiar/types'
+import type { ExecutorRegistry } from '../services/executors/ExecutorRegistry'
+import { resolveLocalAgent } from '../services/executors/LocalAgentExecutor'
+import { TURN_JOURNAL_SKIP } from '../services/TurnJournal'
+import { approvalForRequest, queueApproval, type FamiliarRequestInput } from './approvals'
+import type { FamiliarSettings } from './FamiliarHost'
+import { PolicyGate, payloadHash } from './policy/gate'
+import { stableJson } from './policy/classify'
+import type { PolicyGrant } from './policy/types'
+import { buildRunPrompt } from './prompt'
+import { familiarToolGate } from './runGate'
+import type { FamiliarStore } from './store'
+import type { FamiliarToolBridge } from './toolBridge'
+
+// ── Deps ─────────────────────────────────────────────────────────────────────
+
+/** What a worktree holds right now, against the commit its branch was cut from. */
+export interface WorktreeState {
+  branch: string | null
+  commits: string[]
+  dirtyFiles: string[]
+}
+
+/** The worktree has uncommitted changes and isn't on the run's branch. */
+export class DirtyWorktreeError extends Error {
+  constructor(readonly files: string[]) {
+    super(`The Familiar worktree has uncommitted changes (${files.slice(0, 5).join(', ')})`)
+  }
+}
+
+/** Git, always against the mandate's project (see `worktree.ts`). */
+export interface FamiliarGit {
+  /** Create the project's Familiar worktree if it's missing; returns its path. */
+  ensureWorktree(projectRoot: string): Promise<string>
+  /** The main checkout's HEAD commit. */
+  head(projectRoot: string): Promise<string>
+  /** Check `branch` out in the worktree, cutting it from `base` when new. Throws `DirtyWorktreeError`. */
+  checkout(worktree: string, branch: string, base: string): Promise<void>
+  inspect(worktree: string, base: string | undefined): Promise<WorktreeState>
+  /** Drop the branch's work: reset the worktree off it and delete it. */
+  discard(projectRoot: string, worktree: string, branch: string): Promise<void>
+}
+
+/** The card↔worktree binding (TaskWorktreeService), always with the bound project. */
+export interface FamiliarBindings {
+  bind(projectRoot: string, input: TaskWorktreeBindInput): void
+  merged(projectRoot: string, branch: string): void
+  discarded(projectRoot: string, branch: string): void
+}
+
+export interface RunEngineDeps {
+  store: FamiliarStore
+  executors: Pick<ExecutorRegistry, 'resolve'>
+  git: FamiliarGit
+  bindings: FamiliarBindings
+  readCard(projectRoot: string, taskId: string): KanbanCard | null
+  /** `ProjectClaimRegistry.isClaimedByOther`. */
+  isClaimedByOther(projectRoot: string): boolean
+  /** Subscription quota readings; absent → no reserve check. */
+  usage?: { get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> }
+  /** The main-process broadcast tap (`windowBroadcast.onBroadcast`). */
+  onBroadcast(listener: (channel: string, args: unknown[]) => void): () => void
+  settings(): FamiliarSettings
+  identity(): { name: string; role: string }
+  notify(topic: FamiliarTopic): void
+  /** The local agent a run dispatches to. Defaults to Claude. */
+  agentId?: string
+  now?(): number
+  /** Local day for the ledger, `YYYY-MM-DD`. */
+  today?(): string
+  mintId?(): string
+}
+
+// ── Constants and helpers ────────────────────────────────────────────────────
+
+/** Krew D27: a subscription window at or past this share holds new runs. */
+export const QUOTA_RESERVE_PERCENT = 80
+
+/** Brands billed per call, which the mandate's daily $ cap covers (§13 Q1). */
+const PAID_HTTP_BRANDS: ReadonlySet<AgentBrand> = new Set<AgentBrand>([
+  'openrouter',
+  'vercel-gateway',
+  'kimi'
+])
+
+/** Classes whose allowed calls leave nothing a retry could duplicate. */
+const RETRY_SAFE: ReadonlySet<ActionClass> = new Set<ActionClass>(['read', 'run-checks'])
+
+/** Stopped runs the inbox can resume, and the ones it can discard. */
+const RESUMABLE: ReadonlySet<RunState> = new Set<RunState>([
+  'interrupted',
+  'parked',
+  'waiting-approval'
+])
+const DISCARDABLE: ReadonlySet<RunState> = new Set<RunState>([...RESUMABLE, 'failed'])
+
+const RESTART_REASON =
+  'Kleron stopped while this run was going. Resume, discard or open it from the inbox.'
+const CLAIM_REASON =
+  'Another Kleron instance has this project open, so Familiar left it alone. ' +
+  'Resume the run once that instance closes the project.'
+
+/** A card's branch in the Familiar worktree. */
+export function familiarBranch(taskId: string): string {
+  return `wt/familiar-${taskId.toLowerCase()}`
+}
+
+/** The worktree id a binding uses for a branch, as `listWorktrees` derives it. */
+export function worktreeIdForBranch(branch: string): string {
+  return branch.replace('/', '-')
+}
+
+const EVENT_TEXT_MAX = 400
+
+function clip(text: string): string {
+  return text.length > EVENT_TEXT_MAX ? `${text.slice(0, EVENT_TEXT_MAX)}…` : text
+}
+
+/** The few fields of a StreamEvent worth keeping, with text clipped. */
+export function compactEvent(event: StreamEvent): Record<string, unknown> {
+  const out: Record<string, unknown> = { type: event.type }
+  for (const key of ['toolName', 'callId', 'isError', 'exitCode', 'model'] as const) {
+    if (event[key] !== undefined) out[key] = event[key]
+  }
+  for (const key of ['message', 'content'] as const) {
+    const text = event[key]
+    if (typeof text === 'string' && text) out[key] = clip(text)
+  }
+  if (event.toolInput !== undefined) out.toolInput = clip(JSON.stringify(event.toolInput) ?? '')
+  return out
+}
+
+const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+
+const samePath = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b)
+
+// ── Engine ───────────────────────────────────────────────────────────────────
+
+interface ActiveRun {
+  run: Run
+  mandate: Mandate
+  projectRoot: string
+  brand: AgentBrand
+  abort: AbortController
+  grants: Map<string, PolicyGrant>
+  worktree?: string
+  branch?: string
+  base?: string
+  /** An allowed call did more than read or run checks in this attempt. */
+  wrote: boolean
+  /** A granted `merge` passed the gate. */
+  merged: boolean
+}
+
+type Admission =
+  | { kind: 'start' }
+  | { kind: 'wait'; reason: string }
+  | { kind: 'park'; reason: string }
+
+export class RunEngine implements FamiliarToolBridge {
+  private readonly active = new Map<string, ActiveRun>()
+  /** Writer lease per project root (D15): the run id, or a discard holding it. */
+  private readonly leases = new Map<string, string>()
+  private readonly running = new Set<Promise<void>>()
+  /** Grants a resume run starts with, until it starts (the approvals layer feeds them). */
+  private readonly startGrants = new Map<string, PolicyGrant[]>()
+  private pumping: Promise<void> | null = null
+  private pumpAgain = false
+  private stopped = false
+
+  constructor(private readonly deps: RunEngineDeps) {}
+
+  private get store(): FamiliarStore {
+    return this.deps.store
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
+
+  private mint(): string {
+    return this.deps.mintId?.() ?? ulid()
+  }
+
+  get activeRuns(): number {
+    return this.active.size
+  }
+
+  // ── Triggers ───────────────────────────────────────────────────────────────
+
+  /**
+   * A card was assigned to Familiar: queue a `goal` run under the project's
+   * mandate. A card that already has a queued or running run gets that one back.
+   */
+  submitGoal(input: { projectRoot: string; taskId: string }): Run {
+    const mandate = this.mandateFor(input.projectRoot)
+    if (!mandate) {
+      throw new Error(`No Familiar mandate covers ${input.projectRoot}. Add one first.`)
+    }
+    const open = this.store
+      .listRuns({ mandateId: mandate.id, states: ['queued', 'running'] })
+      .find((r) => r.goalRef === input.taskId)
+    if (open) return open
+    const run = this.newRun(mandate.id, 'goal', input.taskId, null)
+    this.store.insertRun(run)
+    this.notify('runs')
+    void this.pump()
+    return run
+  }
+
+  /**
+   * Queue a `resume` run for a stopped run (the inbox's Resume, or an
+   * approval). `grants` are one-shot grants it starts with. The stopped run
+   * leaves the inbox.
+   */
+  resume(runId: string, opts: { grants?: PolicyGrant[] } = {}): Run {
+    const prior = this.store.getRun(runId)
+    if (!prior) throw new Error(`No Familiar run ${runId}.`)
+    if (!RESUMABLE.has(prior.state) || prior.recovery?.resolution) {
+      throw new Error(`Run ${runId} is ${prior.state} and can't be resumed.`)
+    }
+    const carried: RecoveryRecord = {
+      ...(prior.recovery?.branch && { branch: prior.recovery.branch }),
+      ...(prior.recovery?.base && { base: prior.recovery.base }),
+      notes: [`Resumes run ${prior.id}`]
+    }
+    const run = this.newRun(prior.mandateId, 'resume', prior.goalRef, carried)
+    this.store.insertRun(run)
+    this.store.updateRun(prior.id, {
+      recovery: { ...prior.recovery, resolution: 'resumed', resumedBy: run.id }
+    })
+    if (opts.grants?.length) this.startGrants.set(run.id, opts.grants)
+    this.notify('runs')
+    this.notify('inbox')
+    void this.pump()
+    return run
+  }
+
+  /**
+   * Throw away a stopped run's branch: reset the worktree off it, delete it,
+   * unbind its card and expire its pending approvals.
+   */
+  async discard(runId: string): Promise<void> {
+    const run = this.store.getRun(runId)
+    if (!run) throw new Error(`No Familiar run ${runId}.`)
+    if (!DISCARDABLE.has(run.state) || run.recovery?.resolution) {
+      throw new Error(`Run ${runId} is ${run.state} and can't be discarded.`)
+    }
+    const root = this.store.getMandate(run.mandateId)?.projectRoot ?? null
+    if (root && this.leases.has(root)) {
+      throw new Error('A Familiar run is using the worktree right now. Try again when it finishes.')
+    }
+    if (root) this.leases.set(root, `discard:${runId}`)
+    try {
+      const branch = run.recovery?.branch
+      if (root && branch && run.worktree) {
+        await this.deps.git.discard(root, run.worktree, branch)
+        this.deps.bindings.discarded(root, branch)
+      }
+      for (const approval of this.store.listApprovals({ runId, status: 'pending' })) {
+        this.store.decideApproval(approval.id, 'expired', this.now())
+      }
+      this.store.updateRun(runId, { recovery: { ...run.recovery, resolution: 'discarded' } })
+    } finally {
+      if (root) this.leases.delete(root)
+    }
+    this.notify('runs')
+    this.notify('inbox')
+    this.notify('status')
+    void this.pump()
+  }
+
+  // ── Restart (§8, D20) ──────────────────────────────────────────────────────
+
+  /**
+   * Startup: every run still `running` was cut off by a quit or crash. Mark it
+   * `interrupted` with what its worktree holds now. The inbox offers Resume,
+   * Discard and Open; nothing resumes on its own.
+   */
+  async recover(): Promise<void> {
+    const cutOff = this.store.listRuns({ states: ['running'] })
+    for (const run of cutOff) {
+      const rec = run.recovery ?? {}
+      const state = run.worktree
+        ? await this.deps.git.inspect(run.worktree, rec.base).catch(() => null)
+        : null
+      if (this.stopped) return
+      this.store.updateRun(run.id, {
+        state: 'interrupted',
+        finishedAt: this.now(),
+        recovery: {
+          ...rec,
+          stage: 'interrupted',
+          ...(state && { commits: state.commits, dirtyFiles: state.dirtyFiles }),
+          stopReason: RESTART_REASON
+        }
+      })
+    }
+    if (cutOff.length) {
+      this.notify('runs')
+      this.notify('inbox')
+      this.notify('status')
+    }
+  }
+
+  // ── Admission ──────────────────────────────────────────────────────────────
+
+  /** Start every queued run that may start, oldest first. Safe to call any time. */
+  pump(): Promise<void> {
+    if (this.stopped) return Promise.resolve()
+    if (this.pumping) {
+      this.pumpAgain = true
+      return this.pumping
+    }
+    this.pumping = (async () => {
+      do {
+        this.pumpAgain = false
+        await this.pumpOnce()
+      } while (this.pumpAgain && !this.stopped)
+    })().finally(() => {
+      this.pumping = null
+    })
+    return this.pumping
+  }
+
+  private async pumpOnce(): Promise<void> {
+    const queued = this.store.listRuns({ states: ['queued'] }).reverse()
+    for (const run of queued) {
+      if (this.stopped) return
+      if (this.active.size >= Math.max(1, this.deps.settings()['familiar.maxConcurrentRuns'])) {
+        this.noteWaiting(run, 'Waiting for a free run slot')
+        continue
+      }
+      const mandate = this.store.getMandate(run.mandateId)
+      if (!mandate) continue
+      const verdict = await this.admit(mandate)
+      if (this.stopped) return
+      if (verdict.kind === 'wait') this.noteWaiting(run, verdict.reason)
+      else if (verdict.kind === 'park') this.park(run, verdict.reason)
+      else this.launch(run, mandate)
+    }
+  }
+
+  private async admit(mandate: Mandate): Promise<Admission> {
+    if (mandate.status !== 'active') return { kind: 'wait', reason: 'The mandate is not active' }
+    const root = mandate.projectRoot
+    if (mandate.kind !== 'project' || !root) {
+      return { kind: 'park', reason: 'Only project mandates run cards' }
+    }
+    if (this.leases.has(root)) {
+      return { kind: 'wait', reason: 'Waiting for the project writer lease' }
+    }
+    const allowance = this.allowanceFor(mandate)
+    const ledger = this.store.getLedger(mandate.id, this.today())
+    if (allowance.runsPerDay > 0 && ledger.runs >= allowance.runsPerDay) {
+      return { kind: 'wait', reason: `Today's ${allowance.runsPerDay} runs are used up` }
+    }
+    if (allowance.dailyCapUsd > 0 && ledger.spendUsd >= allowance.dailyCapUsd) {
+      return {
+        kind: 'wait',
+        reason: `Today's $${allowance.dailyCapUsd.toFixed(2)} paid budget is spent`
+      }
+    }
+    const quota = await this.quotaBlock(this.brand())
+    if (quota) return { kind: 'wait', reason: quota }
+    // Checked last, right before the run would touch the project (§14.4).
+    if (this.deps.isClaimedByOther(root)) return { kind: 'park', reason: CLAIM_REASON }
+    return { kind: 'start' }
+  }
+
+  /** Krew D26–D29: hold a run while a subscription window is past the reserve. */
+  private async quotaBlock(brand: AgentBrand): Promise<string | null> {
+    if (!this.deps.usage || PAID_HTTP_BRANDS.has(brand)) return null
+    let snapshot: ProviderUsageSnapshot | null
+    try {
+      snapshot = await this.deps.usage.get(brand)
+    } catch (err) {
+      // D28: an unreadable meter allows bounded work, with a warning.
+      console.warn('[familiar] quota reading failed; running without the reserve check', err)
+      return null
+    }
+    // D29: windows from the last good reading still count when a refresh failed.
+    const hot = snapshot?.windows.find((w) => w.percentUsed >= QUOTA_RESERVE_PERCENT)
+    return hot
+      ? `Waiting for ${brand} quota: ${hot.label} is at ${Math.round(hot.percentUsed)}% ` +
+          `(reserve starts at ${QUOTA_RESERVE_PERCENT}%)`
+      : null
+  }
+
+  /** The mandate's allowance, with `familiar.*` defaults for unset fields. */
+  private allowanceFor(mandate: Mandate): Mandate['allowance'] {
+    const s = this.deps.settings()
+    const a = mandate.allowance
+    return {
+      runsPerDay: a.runsPerDay,
+      runTimeoutMinutes:
+        a.runTimeoutMinutes > 0 ? a.runTimeoutMinutes : s['familiar.runTimeoutMinutes'],
+      dailyCapUsd: a.dailyCapUsd > 0 ? a.dailyCapUsd : s['familiar.defaultDailyCapUsd']
+    }
+  }
+
+  /** Say why a queued run waits, writing only when the reason changes. */
+  private noteWaiting(run: Run, reason: string): void {
+    if (run.recovery?.stopReason === reason) return
+    this.store.updateRun(run.id, { recovery: { ...run.recovery, stopReason: reason } })
+    this.notify('runs')
+  }
+
+  private park(run: Run, reason: string): void {
+    this.store.updateRun(run.id, {
+      state: 'parked',
+      finishedAt: this.now(),
+      recovery: { ...run.recovery, stage: 'admission', stopReason: reason }
+    })
+    this.notify('runs')
+    this.notify('inbox')
+  }
+
+  // ── Execution ──────────────────────────────────────────────────────────────
+
+  private launch(run: Run, mandate: Mandate): void {
+    const root = mandate.projectRoot!
+    const grants = this.startGrants.get(run.id) ?? []
+    this.startGrants.delete(run.id)
+    const a: ActiveRun = {
+      run,
+      mandate,
+      projectRoot: root,
+      brand: this.brand(),
+      abort: new AbortController(),
+      grants: new Map(grants.map((g) => [g.id, g])),
+      wrote: false,
+      merged: false
+    }
+    this.active.set(run.id, a)
+    this.leases.set(root, run.id)
+    const done = this.execute(a)
+      .catch((err) => this.finish(a, 'failed', { stopReason: errorText(err) }))
+      .catch((err) => console.error('[familiar] run bookkeeping failed:', err))
+      .finally(() => {
+        this.active.delete(run.id)
+        if (this.leases.get(root) === run.id) this.leases.delete(root)
+        this.running.delete(done)
+        if (this.stopped) return
+        this.notify('status')
+        void this.pump()
+      })
+    this.running.add(done)
+  }
+
+  private async execute(a: ActiveRun): Promise<void> {
+    const { run, mandate, projectRoot } = a
+    const startedAt = this.now()
+    const { stopReason: _waited, ...carried } = run.recovery ?? {}
+    void _waited
+    this.store.updateRun(run.id, {
+      state: 'running',
+      startedAt,
+      recovery: { ...carried, stage: 'starting' }
+    })
+    this.store.addToLedger(mandate.id, this.today(), { runs: 1 })
+    this.notify('runs')
+    this.notify('status')
+
+    const taskId = run.goalRef
+    const card = taskId ? this.deps.readCard(projectRoot, taskId) : null
+    if (!taskId || !card) {
+      await this.finish(a, 'failed', { stopReason: `Card ${taskId ?? '(none)'} was not found` })
+      return
+    }
+
+    // The worktree (D15): one per project, a branch per card.
+    a.worktree = await this.deps.git.ensureWorktree(projectRoot)
+    a.branch = carried.branch ?? familiarBranch(taskId)
+    a.base = carried.base ?? (await this.deps.git.head(projectRoot))
+    try {
+      await this.deps.git.checkout(a.worktree, a.branch, a.base)
+    } catch (err) {
+      if (err instanceof DirtyWorktreeError) {
+        await this.finish(a, 'parked', {
+          stage: 'worktree',
+          stopReason: `${err.message}, left by another run. Resume or discard that run first.`
+        })
+        return
+      }
+      throw err
+    }
+    this.store.updateRun(run.id, {
+      worktree: a.worktree,
+      recovery: {
+        ...carried,
+        stage: 'running',
+        executor: EXECUTOR_IDS.LOCAL_AGENT,
+        worktree: a.worktree,
+        branch: a.branch,
+        base: a.base
+      }
+    })
+    try {
+      this.deps.bindings.bind(projectRoot, {
+        taskId,
+        worktreeId: worktreeIdForBranch(a.branch),
+        conversationId: familiarConversationId(run.id)
+      })
+    } catch (err) {
+      // The chip and merge→done need it, the run doesn't.
+      console.error('[familiar] card binding failed:', err)
+    }
+
+    const prompt = buildRunPrompt({
+      identity: this.deps.identity(),
+      mandate,
+      card,
+      worktree: a.worktree,
+      branch: a.branch,
+      notes: this.store.listNotes(mandate.id),
+      resumes: this.resumedRun(run)
+    })
+
+    const unsubscribe = this.tapEvents(a)
+    let status: ExecStatus
+    try {
+      status = await this.dispatchWithRetry(a, prompt)
+    } finally {
+      unsubscribe()
+    }
+    if (this.stopped) return
+    if (status.status === 'failed') {
+      await this.finish(a, 'failed', { status, stopReason: status.error ?? 'The agent failed' })
+    } else if (status.status === 'cancelled') {
+      await this.finish(a, 'interrupted', {
+        status,
+        stopReason: status.error ?? 'The run was cancelled'
+      })
+    } else {
+      const waiting = this.store.listApprovals({ runId: run.id, status: 'pending' }).length > 0
+      await this.finish(a, waiting ? 'waiting-approval' : 'done', { status })
+    }
+    if (a.merged && a.branch) this.deps.bindings.merged(projectRoot, a.branch)
+  }
+
+  /**
+   * Dispatch the run's turn, with the allowance's wall-clock limit. A turn that
+   * times out having only read or run checks is retried once; one that wrote
+   * ends `interrupted`, since replaying a write could duplicate it.
+   */
+  private async dispatchWithRetry(a: ActiveRun, prompt: string): Promise<ExecStatus> {
+    const minutes = this.allowanceFor(a.mandate).runTimeoutMinutes
+    const executor = this.deps.executors.resolve(EXECUTOR_IDS.LOCAL_AGENT)
+    for (let attempt = 0; ; attempt++) {
+      a.wrote = false
+      const before = await this.deps.git.inspect(a.worktree!, a.base).catch(() => null)
+      const attemptAbort = new AbortController()
+      const onStop = (): void => attemptAbort.abort()
+      a.abort.signal.addEventListener('abort', onStop, { once: true })
+      let timedOut = false
+      const timer = setTimeout(
+        () => {
+          timedOut = true
+          attemptAbort.abort()
+        },
+        Math.max(1, minutes) * 60_000
+      )
+      let status: ExecStatus
+      try {
+        const request: ExecutionRequest = {
+          runId: a.run.id,
+          prompt,
+          projectRoot: a.projectRoot,
+          context: { cwd: a.worktree },
+          agentId: this.deps.agentId ?? 'claude',
+          signal: attemptAbort.signal,
+          toolGate: this.gateFor(a),
+          toolProfile: 'familiar'
+        }
+        const handle = await executor.dispatch(request)
+        status = await executor.poll(handle)
+        if (this.stopped) return status
+        this.addCost(a, status)
+        this.store.updateRun(a.run.id, {
+          recovery: { ...this.store.getRun(a.run.id)?.recovery, sessionId: handle.id }
+        })
+      } finally {
+        clearTimeout(timer)
+        a.abort.signal.removeEventListener('abort', onStop)
+      }
+      if (!timedOut) return status
+      const after = await this.deps.git.inspect(a.worktree!, a.base).catch(() => null)
+      const changed =
+        !before ||
+        !after ||
+        after.commits.length !== before.commits.length ||
+        after.dirtyFiles.join('\n') !== before.dirtyFiles.join('\n')
+      const reason = `Timed out after ${minutes} minutes`
+      if (attempt === 0 && !a.wrote && !changed) {
+        this.store.appendRunEvent(a.run.id, { type: 'familiar:retry', reason }, this.now())
+        continue
+      }
+      return { ...status, status: 'cancelled', error: reason }
+    }
+  }
+
+  /** The run's PolicyGate, as the tool gate its session routes every call through. */
+  private gateFor(a: ActiveRun): ExecutionRequest['toolGate'] {
+    const policy = new PolicyGate({ overrides: a.mandate.tierOverrides })
+    for (const grant of a.grants.values()) policy.addGrant(grant)
+    return familiarToolGate({
+      brand: a.brand,
+      policy,
+      worktreeRoot: a.worktree!,
+      mainRoot: a.projectRoot,
+      worktreeBranch: a.branch,
+      onDecision: (call, decision) => {
+        if (decision.kind === 'deny-queue') {
+          const grant = decision.approval.grant
+          queueApproval(this.store, {
+            id: this.mint(),
+            runId: a.run.id,
+            request: decision.approval,
+            payload: { tool: call.tool, input: call.input },
+            payloadHash:
+              grant.kind === 'payload' ? grant.payloadHash : payloadHash(stableJson(grant)),
+            now: this.now()
+          })
+          this.notify('inbox')
+          this.notify('status')
+        } else if (decision.kind === 'allow' || decision.kind === 'allow-report') {
+          if (!RETRY_SAFE.has(decision.actionClass)) a.wrote = true
+          for (const id of decision.grantIds) {
+            const grant = a.grants.get(id)
+            if (grant?.kind === 'git' && grant.action === 'merge') a.merged = true
+            a.grants.delete(id)
+          }
+          if (decision.kind === 'allow' && !decision.grantIds.length) return
+        }
+        this.store.appendRunEvent(
+          a.run.id,
+          {
+            type: 'familiar:policy',
+            decision: decision.kind,
+            actionClass: decision.actionClass,
+            tool: call.tool,
+            reason: clip(decision.reason)
+          },
+          this.now()
+        )
+      }
+    })
+  }
+
+  /** Record the run's stream events, compacted and capped (`RUN_EVENT_CAP`). */
+  private tapEvents(a: ActiveRun): () => void {
+    const prefix = `${STREAM_TERMINAL_PREFIX}${EXECUTOR_SESSION_PREFIX}${EXECUTOR_IDS.LOCAL_AGENT}:${a.run.id}:`
+    return this.deps.onBroadcast((channel, args) => {
+      if (channel !== 'parser:event' || this.stopped) return
+      const batch = args[0]
+      if (!Array.isArray(batch)) return
+      for (const event of batch as StreamEvent[]) {
+        if (!event?.agentId?.startsWith(prefix) || TURN_JOURNAL_SKIP.has(event.type)) continue
+        try {
+          this.store.appendRunEvent(a.run.id, compactEvent(event), event.timestamp || this.now())
+        } catch (err) {
+          console.warn('[familiar] run event dropped:', err)
+        }
+      }
+    })
+  }
+
+  private addCost(a: ActiveRun, status: ExecStatus): void {
+    const cost = status.costUsd ?? 0
+    const tokens = status.tokensUsed ?? 0
+    if (!cost && !tokens) return
+    const current = this.store.getRun(a.run.id)?.costUsd ?? 0
+    this.store.updateRun(a.run.id, { costUsd: current + cost })
+    this.store.addToLedger(
+      a.mandate.id,
+      this.today(),
+      PAID_HTTP_BRANDS.has(a.brand) ? { spendUsd: cost } : { quotaDraw: { [a.brand]: tokens } }
+    )
+  }
+
+  /** Write the run's end state and recovery record. */
+  private async finish(
+    a: ActiveRun,
+    state: Exclude<RunState, 'queued' | 'running'>,
+    opts: { status?: ExecStatus; stopReason?: string; stage?: string }
+  ): Promise<void> {
+    if (this.stopped) return
+    const inspected = a.worktree
+      ? await this.deps.git.inspect(a.worktree, a.base).catch(() => null)
+      : null
+    if (this.stopped) return
+    const { stopReason: _old, ...prior } = this.store.getRun(a.run.id)?.recovery ?? {}
+    void _old
+    const recovery: RecoveryRecord = {
+      ...prior,
+      stage: opts.stage ?? state,
+      ...(a.worktree && { worktree: a.worktree }),
+      ...(a.branch && { branch: a.branch }),
+      ...(a.base && { base: a.base }),
+      ...(inspected && { commits: inspected.commits, dirtyFiles: inspected.dirtyFiles }),
+      ...(opts.stopReason && { stopReason: opts.stopReason })
+    }
+    const summary =
+      state === 'done' || state === 'waiting-approval'
+        ? this.summarize(opts.status, a.branch, inspected)
+        : null
+    this.store.updateRun(a.run.id, {
+      state,
+      finishedAt: this.now(),
+      recovery,
+      ...(summary && { summary })
+    })
+    this.notify('runs')
+    this.notify('inbox')
+  }
+
+  private summarize(
+    status: ExecStatus | undefined,
+    branch: string | undefined,
+    state: WorktreeState | null
+  ): string {
+    const lines = [status?.summary?.trim() || status?.output?.trim() || 'Finished.']
+    if (branch && state) {
+      lines.push(
+        '',
+        `Branch \`${branch}\`: ${state.commits.length} commit${state.commits.length === 1 ? '' : 's'}` +
+          (state.dirtyFiles.length ? `, ${state.dirtyFiles.length} uncommitted file(s)` : '')
+      )
+    }
+    if (status?.filesChanged?.length) lines.push(`Files: ${status.filesChanged.join(', ')}`)
+    return lines.join('\n')
+  }
+
+  // ── Familiar tools (FamiliarToolBridge) ────────────────────────────────────
+
+  request(conversationId: string, req: FamiliarRequestInput): { approvalId: string } {
+    const a = this.activeFor(conversationId)
+    const { request, payloadHash: hash } = approvalForRequest(req, a.brand)
+    const approval = queueApproval(this.store, {
+      id: this.mint(),
+      runId: a.run.id,
+      request,
+      payload: req,
+      payloadHash: hash,
+      now: this.now()
+    })
+    this.store.appendRunEvent(
+      a.run.id,
+      {
+        type: 'familiar:request',
+        approvalId: approval.id,
+        action: req.action,
+        summary: clip(request.summary)
+      },
+      this.now()
+    )
+    this.notify('inbox')
+    this.notify('status')
+    return { approvalId: approval.id }
+  }
+
+  remember(conversationId: string, body: string): { noteId: string } {
+    const a = this.activeFor(conversationId)
+    const text = body.trim()
+    if (!text) throw new Error('The note is empty.')
+    const id = this.mint()
+    this.store.addNote({ id, mandateId: a.mandate.id, body: text, createdAt: this.now() })
+    return { noteId: id }
+  }
+
+  /** The live run a session belongs to: its id is `exec-local-agent:<runId>:<n>`. */
+  private activeFor(conversationId: string): ActiveRun {
+    const prefix = `${EXECUTOR_SESSION_PREFIX}${EXECUTOR_IDS.LOCAL_AGENT}:`
+    if (!conversationId.startsWith(prefix)) {
+      throw new Error('Only a Familiar run can use this tool.')
+    }
+    const a = this.active.get(conversationId.slice(prefix.length).split(':')[0])
+    if (!a) throw new Error('This Familiar run has already ended.')
+    return a
+  }
+
+  // ── Lifetime ───────────────────────────────────────────────────────────────
+
+  /** Resolves once no run is in flight and nothing is pumping (tests, quit). */
+  async idle(): Promise<void> {
+    while (this.running.size || this.pumping) {
+      await Promise.all([...this.running, this.pumping])
+    }
+  }
+
+  /**
+   * Stop for good: abort every run and stop writing. The host parks `running`
+   * rows on disable; on quit they stay `running` for `recover` to find.
+   */
+  stop(): void {
+    if (this.stopped) return
+    this.stopped = true
+    for (const a of this.active.values()) a.abort.abort()
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  private newRun(
+    mandateId: string,
+    trigger: Run['trigger'],
+    goalRef: string | null,
+    recovery: RecoveryRecord | null
+  ): Run {
+    return {
+      id: this.mint(),
+      mandateId,
+      trigger,
+      goalRef,
+      state: 'queued',
+      worktree: null,
+      recovery,
+      costUsd: 0,
+      summary: null,
+      createdAt: this.now(),
+      startedAt: null,
+      finishedAt: null
+    }
+  }
+
+  /** The project mandate for `projectRoot`, preferring an active one. */
+  private mandateFor(projectRoot: string): Mandate | null {
+    const matches = this.store
+      .listMandates({ kind: 'project' })
+      .filter((m) => m.projectRoot && samePath(m.projectRoot, projectRoot))
+    return matches.find((m) => m.status === 'active') ?? matches[0] ?? null
+  }
+
+  /** The run `run` resumes, for the prompt. */
+  private resumedRun(run: Run): { runId: string; stopReason?: string } | undefined {
+    if (run.trigger !== 'resume') return undefined
+    const prior = this.store
+      .listRuns({ mandateId: run.mandateId })
+      .find((r) => r.recovery?.resumedBy === run.id)
+    return prior ? { runId: prior.id, stopReason: prior.recovery?.stopReason } : undefined
+  }
+
+  private brand(): AgentBrand {
+    return resolveLocalAgent(this.deps.agentId ?? 'claude').brand
+  }
+
+  private today(): string {
+    if (this.deps.today) return this.deps.today()
+    const d = new Date(this.now())
+    const pad = (n: number): string => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  }
+
+  private notify(topic: FamiliarTopic): void {
+    if (!this.stopped) this.deps.notify(topic)
+  }
+}

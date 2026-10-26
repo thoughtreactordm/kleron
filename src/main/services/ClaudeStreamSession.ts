@@ -28,6 +28,7 @@ import { openGateHook, type OpenGateHook } from './gateHook'
 import { answerToolHook } from './delegate/shellGate'
 import { toolGatePermissionHandler } from './toolGate'
 import type { PermissionRequest } from '@shared/streamEvents'
+import type { KleronToolProfile } from '../../shared/familiar/types'
 
 // ---------------------------------------------------------------------------
 // IPC batching — coalesce rapid stdout chunks into one message per event loop
@@ -83,6 +84,8 @@ export interface StreamSessionStartOpts {
    * backup. A gate that cannot be attached fails `start`.
    */
   toolGate?: ToolGate
+  /** The Kleron tool set the session's MCP endpoint exposes (WS31-10); unset → the chat's. */
+  toolProfile?: KleronToolProfile
 }
 
 interface SessionEntry {
@@ -258,7 +261,8 @@ export class ClaudeStreamSessionService {
           transport: 'stream-session',
           terminalId,
           projectRoot,
-          cwd
+          cwd,
+          toolProfile: opts.toolProfile
         })
         mcpToken = endpoint.sessionToken
         args.push(...adapter.mcpInjection.buildArgs(endpoint))

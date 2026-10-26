@@ -83,7 +83,7 @@ import { getBindingForConversation } from '../../services/TaskWorktreeService'
 import { TASK_BINDINGS_CHANGED_CHANNEL } from '../../../shared/kanban'
 import type { KleronToolContext, KleronTool } from '../core'
 import { KLERON_TOOLS } from '../index'
-import { exposesKleronTool, type KleronToolGateInput } from '../gate'
+import { exposesKleronTool, toolProfileGate, type KleronToolGateInput } from '../gate'
 import { nudgeBlocks } from '../conversation'
 import {
   kanbanAssignToMe,
@@ -307,6 +307,17 @@ describe('tool profiles', () => {
     expect(dropped).toEqual(projectTools(familiar).sort())
     expect(personal.has('kleron_delegate')).toBe(true)
     expect(personal.has('kleron_report_progress')).toBe(true)
+  })
+
+  it('adds the kleron_familiar_* tools to Familiar sessions only (WS31-10)', () => {
+    const all = exposed(base)
+    const familiar = exposed({ ...base, ...toolProfileGate('familiar') })
+    const personal = exposed({ ...base, ...toolProfileGate('personal') })
+    const own = ['kleron_familiar_remember', 'kleron_familiar_request']
+
+    expect([...familiar].filter((n) => !all.has(n)).sort()).toEqual(own)
+    expect(own.every((n) => personal.has(n))).toBe(true)
+    expect(toolProfileGate(undefined)).toEqual({})
   })
 
   it('gives a familiar session nothing before a mode is picked', () => {
