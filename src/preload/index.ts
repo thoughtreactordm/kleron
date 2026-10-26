@@ -742,6 +742,16 @@ const api = {
     ipcRenderer.invoke('familiar:resumeMandates', mandateIds) as Promise<
       import('@shared/familiar/types').Mandate[]
     >,
+  familiarRunWorkspace: (runId: string) =>
+    ipcRenderer.invoke('familiar:runWorkspace', runId) as Promise<
+      import('@shared/familiar/types').RunWorkspace
+    >,
+  familiarRunDiff: (runId: string) =>
+    ipcRenderer.invoke('familiar:runDiff', runId) as Promise<
+      import('@shared/familiar/types').RunFileDiff[]
+    >,
+  familiarCheckoutRunBranch: (runId: string) =>
+    ipcRenderer.invoke('familiar:checkoutRunBranch', runId) as Promise<void>,
   onFamiliarNotice: (
     callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
   ) => {

@@ -404,6 +404,11 @@ declare global {
       familiarResumeMandates: (
         mandateIds?: string[]
       ) => Promise<import('@shared/familiar/types').Mandate[]>
+      familiarRunWorkspace: (
+        runId: string
+      ) => Promise<import('@shared/familiar/types').RunWorkspace>
+      familiarRunDiff: (runId: string) => Promise<import('@shared/familiar/types').RunFileDiff[]>
+      familiarCheckoutRunBranch: (runId: string) => Promise<void>
       onFamiliarNotice: (
         callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
       ) => () => void

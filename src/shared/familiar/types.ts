@@ -248,6 +248,54 @@ export const FAMILIAR_REQUEST_ACTIONS = [
 
 export type FamiliarRequestAction = (typeof FAMILIAR_REQUEST_ACTIONS)[number]
 
+// ── A run's branch, for the panel (WS31-15) ──────────────────────────────────
+
+export interface RunChangedFile {
+  path: string
+  status: 'added' | 'modified' | 'deleted' | 'renamed'
+  /** Not committed yet: only while the Familiar worktree still holds the branch. */
+  uncommitted: boolean
+}
+
+/** The PR a run's branch has on GitHub, from `gh pr list --head`. */
+export interface RunPullRequest {
+  number: number
+  url: string
+  /** `OPEN`, `CLOSED` or `MERGED`. */
+  state: string
+  title: string
+}
+
+/**
+ * Where a run's work lives. Familiar shares one worktree per project and
+ * detaches it between runs, so the branch is read from git, not the folder.
+ */
+export interface RunWorkspace {
+  runId: string
+  projectRoot: string
+  branch: string | null
+  base: string | null
+  /** False once the branch was discarded, or deleted after its PR merged. */
+  branchExists: boolean
+  worktree: string | null
+  worktreeExists: boolean
+  /** The branch the shared worktree has checked out now; null when detached. */
+  worktreeBranch: string | null
+  /** The branch the project's main checkout is on. */
+  checkoutBranch: string | null
+  files: RunChangedFile[]
+  pr: RunPullRequest | null
+  /** Why the PR lookup failed (gh missing or signed out); null when it worked. */
+  prError: string | null
+}
+
+/** One changed file's two sides, for the review diff. */
+export interface RunFileDiff {
+  path: string
+  original: string
+  modified: string
+}
+
 /** One compact StreamEvent a run emitted (capped per run). */
 export interface RunEvent {
   runId: string
@@ -400,6 +448,12 @@ export const FAMILIAR_IPC = {
   pauseMandates: 'familiar:pauseMandates',
   /** invoke(mandateIds?: string[]) → Mandate[]: resume these paused mandates, or all of them. */
   resumeMandates: 'familiar:resumeMandates',
+  /** invoke(runId) → RunWorkspace: the run's branch, changed files, worktree state and PR. */
+  runWorkspace: 'familiar:runWorkspace',
+  /** invoke(runId) → RunFileDiff[]: each changed file's base and branch content. */
+  runDiff: 'familiar:runDiff',
+  /** invoke(runId) → void: switch the project's main checkout to the run's branch. */
+  checkoutRunBranch: 'familiar:checkoutRunBranch',
   /** invoke(taskId) → Run: bind an open-project card to Familiar and queue its goal run (Q5). */
   assign: 'familiar:assign',
   /** invoke(taskId) → void: withdraw its queued runs and drop the binding. */

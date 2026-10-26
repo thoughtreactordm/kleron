@@ -61,6 +61,8 @@
       </p>
     </UCard>
 
+    <FamiliarRunBranch :run="selected" />
+
     <UCard
       v-if="selected.recovery"
       variant="outline"
@@ -234,6 +236,7 @@ import { notifyError } from '@renderer/utils/notifyError'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
 import { describeRunEvent, TRIGGER_LABEL } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
+import FamiliarRunBranch from './FamiliarRunBranch.vue'
 
 const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-3 sm:p-3' }
 

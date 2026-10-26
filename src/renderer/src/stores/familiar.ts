@@ -19,7 +19,9 @@ import type {
   Mandate,
   MandateInput,
   Run,
-  RunEvent
+  RunEvent,
+  RunFileDiff,
+  RunWorkspace
 } from '@shared/familiar/types'
 import { useWorkspaceStore } from './workspace'
 
@@ -119,6 +121,11 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const resumeRun = (runId: string): Promise<Run> => window.api.familiarResume(runId)
   const discardRun = (runId: string): Promise<void> => window.api.familiarDiscard(runId)
   const runEvents = (runId: string): Promise<RunEvent[]> => window.api.familiarRunEvents(runId)
+  const runWorkspace = (runId: string): Promise<RunWorkspace> =>
+    window.api.familiarRunWorkspace(runId)
+  const runDiff = (runId: string): Promise<RunFileDiff[]> => window.api.familiarRunDiff(runId)
+  const checkoutRunBranch = (runId: string): Promise<void> =>
+    window.api.familiarCheckoutRunBranch(runId)
   const saveMandate = (input: MandateInput): Promise<Mandate> =>
     window.api.familiarSaveMandate(input)
   const approveMandate = (mandateId: string): Promise<Mandate> =>
@@ -190,6 +197,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
     resumeRun,
     discardRun,
     runEvents,
+    runWorkspace,
+    runDiff,
+    checkoutRunBranch,
     saveMandate,
     approveMandate,
     pauseMandates,
