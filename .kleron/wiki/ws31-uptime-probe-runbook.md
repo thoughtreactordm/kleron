@@ -1,7 +1,7 @@
 ---
 title: 'WS31-3 uptime probe: macOS and Windows runbook'
 created: '2026-10-24T18:00:00.000Z'
-updated: '2026-10-24T18:00:00.000Z'
+updated: '2026-10-26T23:50:00.000Z'
 ---
 # WS31-3 uptime probe: macOS and Windows runbook
 
@@ -45,6 +45,27 @@ Run the wake test three times:
 1. Plugged in, lid open.
 2. Lid closed.
 3. On battery.
+
+## 3. Tray, login start and quit (WS31-17)
+
+These run in a **packaged** build: dev builds don't register a login item. Turn Familiar on in Settings first.
+
+**Tray:**
+- **macOS:** a menu bar item appears while Familiar is on, as a monochrome silhouette that follows a light or dark menu bar. The Dock icon stays. Turning Familiar off removes the item.
+- **Windows:** the tray icon is there with Familiar on or off.
+- The menu has Open inbox, Pause (or Resume) followed by your Familiar's name, Show Kleron and Quit. A hidden window's waiting count shows on the badge: as menu bar text on macOS, in the tooltip on Windows.
+- Close the window. It hides, and the app keeps running. Show Kleron and a second launch both bring it back.
+
+**Login start:**
+- Turn on **Start at Login**, log out and log back in. Kleron starts with no window, and the tray item is there.
+  - **macOS:** this is the first real check that `getLoginItemSettings().wasOpenedAtLogin` reads `true` (spec-familiar §14.3).
+  - **Windows:** run `reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. If the Kleron entry has no `--hidden`, check for a `Kleron (login)` task in Task Scheduler.
+- Turn Familiar off. The login item goes: System Settings → General → Login Items on macOS, or the Run key or task on Windows.
+
+**Quit prompt:** with a run active, Quit from the tray opens a native dialog with three answers:
+- **Stay:** nothing changes.
+- **Pause and quit:** Kleron quits, and the run is parked in the inbox at the next start.
+- **Finish current runs, then quit:** the tray shows "Quitting after …", and Kleron quits once the run ends.
 
 ## Logs
 

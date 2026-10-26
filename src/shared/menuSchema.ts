@@ -24,7 +24,9 @@ export const PALETTE_COMMAND_ACTIONS = [
   'agents:bridge-status',
   'onboarding:feature-tour',
   'onboarding:start',
-  'settings:open-shortcuts'
+  'settings:open-shortcuts',
+  // The tray's "Open inbox" (spec-familiar D21); no menu leaf runs it.
+  'familiar:open-inbox'
 ] as const
 
 export type PaletteCommandAction = (typeof PALETTE_COMMAND_ACTIONS)[number]

@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { FAMILIAR_IPC, type FamiliarRunQuery, type MandateInput } from '@shared/familiar/types'
 import type { FamiliarHost } from '../familiar/FamiliarHost'
 import { familiarStatus, getFamiliarHost } from '../familiar/familiarHostMain'
+import { familiarLoginItem } from '../familiar/uptime'
 import {
   checkoutRunBranch,
   readRunDiff,
@@ -67,6 +68,7 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.assign, (_e, taskId: string) =>
     runningHost('assign cards').engine.assign({ projectRoot: openProject(), taskId })
   )
+  ipcMain.handle(FAMILIAR_IPC.loginItem, () => familiarLoginItem())
   ipcMain.handle(FAMILIAR_IPC.unassign, (_e, taskId: string) => {
     runningHost('unassign cards').engine.unassign({ projectRoot: openProject(), taskId })
   })

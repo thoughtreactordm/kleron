@@ -132,6 +132,46 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.closeToTray')"
+        :label="label('familiar.closeToTray')"
+        description="Closing the window hides it to the tray (the menu bar on macOS), so Familiar keeps working. Quit from the tray menu. Off: closing the window quits, as it does with Familiar off."
+      >
+        <USwitch v-model="closeToTray" />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.startAtLogin')"
+        :label="label('familiar.startAtLogin')"
+        description="Start Kleron hidden when you log in, so Familiar runs without you opening it. Turning Familiar off removes the login item."
+      >
+        <div class="space-y-3">
+          <USwitch v-model="startAtLogin" />
+          <UAlert
+            v-if="startAtLogin && loginItem?.error"
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-triangle-alert"
+            title="Kleron isn't set to start at login"
+            :description="loginItem.error"
+          />
+          <UAlert
+            v-else-if="startAtLogin && loginItem?.hint"
+            color="neutral"
+            variant="subtle"
+            icon="i-lucide-info"
+            title="If your session ignores XDG autostart"
+            :actions="[{ label: 'Copy line', icon: 'i-lucide-copy', onClick: copyHint }]"
+          >
+            <template #description>
+              Hyprland or Sway started without uwsm skip autostart entries. Add this to your
+              compositor config:
+              <code class="mt-1 block font-mono break-all">{{ loginItem.hint }}</code>
+            </template>
+          </UAlert>
+        </div>
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.githubToken')"
         :label="label('familiar.githubToken')"
         description="Used by Familiar's own GitHub checks when `gh auth token` has none. It's never given to the agent: approved pushes and PRs use your own git and gh sign-in, and a run that may push is blocked until `gh auth status` passes. Never shown back after save."
@@ -176,6 +216,11 @@
               class="w-full"
             />
           </UFormField>
+          <UCheckbox
+            v-model="setup.startAtLogin"
+            label="Start Kleron hidden at login"
+            description="So Familiar runs without you opening Kleron. You can change this later."
+          />
         </UForm>
       </template>
       <template #footer>
@@ -202,8 +247,9 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import type { FormError } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
-import type { FamiliarStatus } from '@shared/familiar/types'
+import type { FamiliarLoginItem, FamiliarStatus } from '@shared/familiar/types'
 import type { SettingsSchema } from '@shared/settings/schema'
 import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
@@ -241,6 +287,48 @@ const desktopNotifications = computed({
   }
 })
 
+const closeToTray = computed({
+  get: () => settingsStore.get('familiar.closeToTray') as boolean,
+  set: (on: boolean) => {
+    save('familiar.closeToTray', on).catch(() => {})
+  }
+})
+
+// ── Start at login (D10) ─────────────────────────────────────────────────────
+
+const loginItem = ref<FamiliarLoginItem | null>(null)
+
+const startAtLogin = computed({
+  get: () => settingsStore.get('familiar.startAtLogin') as boolean,
+  set: (on: boolean) => {
+    save('familiar.startAtLogin', on)
+      .then(refreshLoginItem)
+      .catch(() => {})
+  }
+})
+
+async function refreshLoginItem(): Promise<void> {
+  try {
+    loginItem.value = await window.api.familiarLoginItem()
+  } catch (error) {
+    notifyError({
+      title: "Couldn't read Kleron's login item",
+      error,
+      description: 'The main process did not answer. Reopen Settings to try again.'
+    })
+  }
+}
+
+async function copyHint(): Promise<void> {
+  const line = loginItem.value?.hint
+  if (line && !(await copyToClipboard(line))) {
+    notifyError({
+      title: "Couldn't copy the line",
+      description: 'The clipboard refused the write. Select the line and copy it by hand.'
+    })
+  }
+}
+
 function save<K extends keyof SettingsSchema>(key: K, value: SettingsSchema[K]): Promise<void> {
   return settingsStore.set(key, value).catch((error) => {
     notifyError({ title: `Couldn't save ${label(key)}`, error })
@@ -270,7 +358,7 @@ function setNumber(
 // ── Enable, with first-run setup (spec-familiar §8) ──────────────────────────
 
 const setupOpen = ref(false)
-const setup = reactive({ name: '', role: '' })
+const setup = reactive({ name: '', role: '', startAtLogin: false })
 
 const familiarEnabled = computed({
   get: () => settingsStore.get('familiar.enabled') as boolean,
@@ -278,6 +366,7 @@ const familiarEnabled = computed({
     if (on && (!familiarName.value || !familiarRole.value)) {
       setup.name = familiarName.value
       setup.role = familiarRole.value
+      setup.startAtLogin = startAtLogin.value
       setupOpen.value = true
       return
     }
@@ -296,6 +385,7 @@ async function finishSetup(): Promise<void> {
   try {
     await save('familiar.name', setup.name.trim())
     await save('familiar.role', setup.role.trim())
+    await save('familiar.startAtLogin', setup.startAtLogin)
     await save('familiar.enabled', true)
     setupOpen.value = false
   } catch {
@@ -323,8 +413,12 @@ let unsubscribe: (() => void) | null = null
 
 onMounted(() => {
   void refreshStatus()
+  void refreshLoginItem()
+  // Turning Familiar on or off adds or removes the login item.
   unsubscribe = window.api.onFamiliarChanged((change) => {
-    if (change.topic === 'status') void refreshStatus()
+    if (change.topic !== 'status') return
+    void refreshStatus()
+    void refreshLoginItem()
   })
 })
 

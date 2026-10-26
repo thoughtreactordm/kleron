@@ -263,6 +263,8 @@ export class RunEngine implements FamiliarToolBridge {
   private pumping: Promise<void> | null = null
   private pumpAgain = false
   private stopped = false
+  /** Queued runs stay queued: "Finish current runs, then quit" (§5.9). */
+  private draining = false
 
   constructor(private readonly deps: RunEngineDeps) {}
 
@@ -697,9 +699,10 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   private async pumpOnce(): Promise<void> {
+    if (this.draining) return
     const queued = this.store.listRuns({ states: ['queued'] }).reverse()
     for (const run of queued) {
-      if (this.stopped) return
+      if (this.stopped || this.draining) return
       if (this.active.size >= Math.max(1, this.deps.settings()['familiar.maxConcurrentRuns'])) {
         this.noteWaiting(run, 'Waiting for a free run slot')
         continue
@@ -1293,6 +1296,20 @@ export class RunEngine implements FamiliarToolBridge {
     while (this.running.size || this.pumping) {
       await Promise.all([...this.running, this.pumping])
     }
+  }
+
+  get isDraining(): boolean {
+    return this.draining
+  }
+
+  /**
+   * Start no new runs while `on`; the ones in flight carry on. Once on, `idle()`
+   * resolves when the last of them ends. Turning it off re-checks the queue.
+   */
+  setDraining(on: boolean): void {
+    if (this.draining === on) return
+    this.draining = on
+    if (!on) void this.pump()
   }
 
   /**

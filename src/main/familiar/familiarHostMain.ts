@@ -118,10 +118,17 @@ export function familiarStatus(): FamiliarStatus {
   return controller.status()
 }
 
+let parkOnQuit = false
+
+/** The quit prompt's "Pause and quit": park running runs when the app quits (§5.9). */
+export function parkRunsOnQuit(on: boolean): void {
+  parkOnQuit = on
+}
+
 /** Stop following settings and dispose the host (call on app quit). */
 export function disposeFamiliarHost(): void {
   unsubscribe?.()
   unsubscribe = null
-  controller.stop('quit')
+  controller.stop(parkOnQuit ? 'pause-quit' : 'quit')
   notifier.dispose()
 }

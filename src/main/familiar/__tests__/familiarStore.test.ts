@@ -416,6 +416,22 @@ describe('FamiliarHostController', () => {
     db.close()
   })
 
+  it('parks running runs on "Pause and quit", like Disable', () => {
+    const c = controller()
+    settings['familiar.enabled'] = true
+    c.apply()
+    c.host!.store.saveMandate(mandate())
+    c.host!.store.insertRun(run({ state: 'running' }))
+    c.stop('pause-quit')
+
+    const { db, store } = openStore(path.join(dir, 'familiar.db'))
+    expect(store.getRun('r1')).toMatchObject({
+      state: 'parked',
+      recovery: { stopReason: 'Paused when Kleron quit' }
+    })
+    db.close()
+  })
+
   it('reports a failed start once, and retries after a toggle', () => {
     let fail = true
     const c = controller(() => {

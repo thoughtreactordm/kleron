@@ -72,8 +72,17 @@ export interface FamiliarHostDeps {
   today?: () => string
 }
 
-/** Why the host is going down. Only `disabled` parks runs; `quit` leaves them for startup recovery (§8). */
-export type FamiliarDisposeReason = 'disabled' | 'quit'
+/**
+ * Why the host is going down. `disabled` and `pause-quit` (the quit prompt's
+ * "Pause and quit", §5.9) park running runs; `quit` leaves them for startup
+ * recovery (§8).
+ */
+export type FamiliarDisposeReason = 'disabled' | 'pause-quit' | 'quit'
+
+const PARK_REASON: Partial<Record<FamiliarDisposeReason, string>> = {
+  disabled: 'Familiar was turned off',
+  'pause-quit': 'Paused when Kleron quit'
+}
 
 export function localDay(now = new Date()): string {
   const pad = (n: number): string => String(n).padStart(2, '0')
@@ -203,8 +212,8 @@ export class FamiliarHost {
     this.engine.stop()
     if (this.pumpTimer) clearInterval(this.pumpTimer)
     clearFamiliarToolBridge(this.engine)
-    let parked = 0
-    if (reason === 'disabled') parked = this.store.parkRunning('Familiar was turned off')
+    const parkReason = PARK_REASON[reason]
+    const parked = parkReason ? this.store.parkRunning(parkReason) : 0
     this.handle.close()
     this.notify('status')
     if (parked) {
