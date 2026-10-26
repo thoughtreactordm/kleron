@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import { FAMILIAR_IPC, type FamiliarRunQuery } from '@shared/familiar/types'
+import { FAMILIAR_IPC, type FamiliarRunQuery, type MandateInput } from '@shared/familiar/types'
 import type { FamiliarHost } from '../familiar/FamiliarHost'
 import { familiarStatus, getFamiliarHost } from '../familiar/familiarHostMain'
 import { getCurrentProjectPath } from '../services/projectState'
@@ -22,6 +22,28 @@ export function registerFamiliarHandlers(): void {
   )
   ipcMain.handle(FAMILIAR_IPC.deny, (_e, approvalId: string) =>
     runningHost('decide approvals').engine.deny(approvalId)
+  )
+  ipcMain.handle(
+    FAMILIAR_IPC.runEvents,
+    (_e, runId: string) => getFamiliarHost()?.store.listRunEvents(runId) ?? []
+  )
+  ipcMain.handle(FAMILIAR_IPC.resume, (_e, runId: string) =>
+    runningHost('resume runs').engine.resume(runId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.discard, (_e, runId: string) =>
+    runningHost('discard runs').engine.discard(runId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.saveMandate, (_e, input: MandateInput) =>
+    runningHost('edit mandates').saveMandate(input)
+  )
+  ipcMain.handle(FAMILIAR_IPC.approveMandate, (_e, mandateId: string) =>
+    runningHost('approve mandates').approveMandate(mandateId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.pauseMandates, (_e, mandateIds?: string[]) =>
+    runningHost('pause mandates').pauseMandates(mandateIds)
+  )
+  ipcMain.handle(FAMILIAR_IPC.resumeMandates, (_e, mandateIds?: string[]) =>
+    runningHost('resume mandates').resumeMandates(mandateIds)
   )
   ipcMain.handle(FAMILIAR_IPC.assign, (_e, taskId: string) =>
     runningHost('assign cards').engine.assign({ projectRoot: openProject(), taskId })

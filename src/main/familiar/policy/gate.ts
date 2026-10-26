@@ -9,7 +9,7 @@
 
 import { createHash } from 'node:crypto'
 import { classify, clip, type ClassifyOptions } from './classify'
-import { stricter, tierFor } from './tiers'
+import { stricter, tierFor } from '../../../shared/familiar/tiers'
 import type {
   ActionClass,
   ApprovalRequest,

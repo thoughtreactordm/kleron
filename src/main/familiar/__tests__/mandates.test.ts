@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest'
+import type { MandateInput } from '../../../shared/familiar/types'
+import { approveMandate, pauseMandates, resumeMandates, saveMandate } from '../mandates'
+import { openStore } from './storeHarness'
+
+function input(over: Partial<MandateInput> = {}): MandateInput {
+  return {
+    name: 'Kleron upkeep',
+    projectRoot: '/repo',
+    body: '## Goals\n\nlabel:familiar',
+    allowance: { runsPerDay: 3, runTimeoutMinutes: 0, dailyCapUsd: 0 },
+    routingProfile: null,
+    tierOverrides: {},
+    ...over
+  }
+}
+
+function setup(): {
+  store: ReturnType<typeof openStore>['store']
+  save: (over?: Partial<MandateInput>) => ReturnType<typeof saveMandate>
+} {
+  const { store } = openStore()
+  let n = 0
+  let now = 1_000
+  const save = (over: Partial<MandateInput> = {}): ReturnType<typeof saveMandate> =>
+    saveMandate(store, input(over), { now: now++, mintId: () => `m${++n}` })
+  return { store, save }
+}
+
+describe('mandate lifecycle (spec-familiar §7)', () => {
+  it('creates a project mandate as an unapproved draft', () => {
+    const { store, save } = setup()
+    const m = save({ name: '  Upkeep  ' })
+    expect(m).toMatchObject({
+      id: 'm1',
+      name: 'Upkeep',
+      kind: 'project',
+      status: 'draft',
+      approvedAt: null,
+      schedule: null,
+      channels: ['desktop']
+    })
+    expect(store.getMandate('m1')).toEqual(m)
+  })
+
+  it('rejects a blank name, a relative root and a negative allowance', () => {
+    const { save } = setup()
+    expect(() => save({ name: ' ' })).toThrow(/name/)
+    expect(() => save({ projectRoot: 'repo' })).toThrow(/absolute/)
+    expect(() =>
+      save({ allowance: { runsPerDay: -1, runTimeoutMinutes: 0, dailyCapUsd: 0 } })
+    ).toThrow(/negative/)
+  })
+
+  it('refuses overrides on the fixed classes and drops ones equal to the default', () => {
+    const { save } = setup()
+    expect(() => save({ tierOverrides: { money: 'auto' } })).toThrow(/fixed/)
+    expect(() => save({ tierOverrides: { config: 'never' } })).toThrow(/fixed/)
+    expect(() => save({ tierOverrides: { unknown: 'auto' } })).toThrow(/fixed/)
+    expect(save({ tierOverrides: { push: 'ask', merge: 'never' } }).tierOverrides).toEqual({
+      merge: 'never'
+    })
+  })
+
+  it('approves a draft into an active mandate', () => {
+    const { store, save } = setup()
+    save()
+    const m = approveMandate(store, 'm1', 5_000)
+    expect(m).toMatchObject({ status: 'active', approvedAt: 5_000 })
+  })
+
+  it('sends an approved mandate back to draft when its allowance, tiers or project change', () => {
+    const { store, save } = setup()
+    save()
+    approveMandate(store, 'm1', 5_000)
+
+    const renamed = save({ id: 'm1', name: 'Renamed', body: 'new brief', routingProfile: 'fast' })
+    expect(renamed).toMatchObject({ status: 'active', approvedAt: 5_000 })
+
+    for (const change of [
+      { allowance: { runsPerDay: 9, runTimeoutMinutes: 0, dailyCapUsd: 0 } },
+      { tierOverrides: { push: 'auto' as const } },
+      { projectRoot: '/elsewhere' }
+    ]) {
+      approveMandate(store, 'm1', 6_000)
+      expect(save({ id: 'm1', ...change })).toMatchObject({ status: 'draft', approvedAt: null })
+    }
+  })
+
+  it('keeps the schedule and channels through an edit', () => {
+    const { store, save } = setup()
+    const m = save()
+    const schedule = {
+      timezone: 'Europe/Berlin',
+      weekdays: [1],
+      times: ['09:00'],
+      workingHours: null,
+      quietPeriods: [],
+      offerCatchUp: false
+    }
+    store.saveMandate({ ...m, schedule, channels: ['desktop', 'push'] })
+    expect(save({ id: 'm1', name: 'Edited' })).toMatchObject({
+      schedule,
+      channels: ['desktop', 'push']
+    })
+  })
+
+  it('allows one active mandate per project', () => {
+    const { store, save } = setup()
+    save()
+    save({ name: 'Second' })
+    approveMandate(store, 'm1', 5_000)
+    expect(() => approveMandate(store, 'm2', 5_000)).toThrow(/already active/)
+  })
+
+  it('pauses and resumes, one or all', () => {
+    const { store, save } = setup()
+    save()
+    save({ name: 'Other', projectRoot: '/other' })
+    save({ name: 'Draft', projectRoot: '/third' })
+    approveMandate(store, 'm1', 5_000)
+    approveMandate(store, 'm2', 5_000)
+
+    expect(pauseMandates(store, ['m1'], 6_000).map((m) => m.id)).toEqual(['m1'])
+    expect(() => pauseMandates(store, ['m3'], 6_000)).toThrow(/draft, not active/)
+    expect(pauseMandates(store, undefined, 6_000).map((m) => m.id)).toEqual(['m2'])
+    expect(store.listMandates({ status: 'paused' })).toHaveLength(2)
+
+    expect(() => resumeMandates(store, ['m3'], 7_000)).toThrow(/not paused/)
+    expect(resumeMandates(store, undefined, 7_000).map((m) => m.id)).toEqual(['m1', 'm2'])
+    expect(store.getMandate('m3')?.status).toBe('draft')
+  })
+
+  it('skips a paused mandate on resume-all when its project already has an active one', () => {
+    const { store, save } = setup()
+    save()
+    save({ name: 'Second' })
+    approveMandate(store, 'm1', 5_000)
+    pauseMandates(store, ['m1'], 6_000)
+    approveMandate(store, 'm2', 6_000)
+    pauseMandates(store, ['m2'], 6_000)
+
+    expect(resumeMandates(store, undefined, 7_000).map((m) => m.id)).toEqual(['m1'])
+    expect(store.getMandate('m2')?.status).toBe('paused')
+    expect(() => resumeMandates(store, ['m2'], 7_000)).toThrow(/already active/)
+  })
+})

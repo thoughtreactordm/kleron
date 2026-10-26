@@ -124,6 +124,21 @@ export interface Mandate {
   updatedAt: number
 }
 
+/**
+ * What the panel's mandate form saves (§7, §5.10). Omit `id` to create a
+ * project mandate as a draft. An edit keeps the schedule and channels, and
+ * changing the project, allowance or tiers sends it back for re-approval.
+ */
+export interface MandateInput {
+  id?: string
+  name: string
+  projectRoot: string
+  body: string
+  allowance: MandateAllowance
+  routingProfile: string | null
+  tierOverrides: TierOverrides
+}
+
 /** A personal goal. Project goals are kanban cards, referenced by ULID. */
 export interface FamiliarGoal {
   id: string
@@ -365,6 +380,20 @@ export const FAMILIAR_IPC = {
   approve: 'familiar:approve',
   /** invoke(approvalId) → Approval. */
   deny: 'familiar:deny',
+  /** invoke(runId) → RunEvent[], oldest first: the run's compact event timeline. */
+  runEvents: 'familiar:runEvents',
+  /** invoke(runId) → Run: queue a `resume` run for a stopped run (the inbox's Resume). */
+  resume: 'familiar:resume',
+  /** invoke(runId) → void: throw away a stopped run's branch (the inbox's Discard). */
+  discard: 'familiar:discard',
+  /** invoke(input: MandateInput) → Mandate: create a draft, or edit a mandate. */
+  saveMandate: 'familiar:saveMandate',
+  /** invoke(mandateId) → Mandate: approve it, making it active. */
+  approveMandate: 'familiar:approveMandate',
+  /** invoke(mandateIds?: string[]) → Mandate[]: pause these active mandates, or all of them. */
+  pauseMandates: 'familiar:pauseMandates',
+  /** invoke(mandateIds?: string[]) → Mandate[]: resume these paused mandates, or all of them. */
+  resumeMandates: 'familiar:resumeMandates',
   /** invoke(taskId) → Run: bind an open-project card to Familiar and queue its goal run (Q5). */
   assign: 'familiar:assign',
   /** invoke(taskId) → void: withdraw its queued runs and drop the binding. */

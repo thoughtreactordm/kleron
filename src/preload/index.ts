@@ -718,6 +718,30 @@ const api = {
     ipcRenderer.invoke('familiar:assign', taskId) as Promise<import('@shared/familiar/types').Run>,
   familiarUnassign: (taskId: string) =>
     ipcRenderer.invoke('familiar:unassign', taskId) as Promise<void>,
+  familiarRunEvents: (runId: string) =>
+    ipcRenderer.invoke('familiar:runEvents', runId) as Promise<
+      import('@shared/familiar/types').RunEvent[]
+    >,
+  familiarResume: (runId: string) =>
+    ipcRenderer.invoke('familiar:resume', runId) as Promise<import('@shared/familiar/types').Run>,
+  familiarDiscard: (runId: string) =>
+    ipcRenderer.invoke('familiar:discard', runId) as Promise<void>,
+  familiarSaveMandate: (input: import('@shared/familiar/types').MandateInput) =>
+    ipcRenderer.invoke('familiar:saveMandate', input) as Promise<
+      import('@shared/familiar/types').Mandate
+    >,
+  familiarApproveMandate: (mandateId: string) =>
+    ipcRenderer.invoke('familiar:approveMandate', mandateId) as Promise<
+      import('@shared/familiar/types').Mandate
+    >,
+  familiarPauseMandates: (mandateIds?: string[]) =>
+    ipcRenderer.invoke('familiar:pauseMandates', mandateIds) as Promise<
+      import('@shared/familiar/types').Mandate[]
+    >,
+  familiarResumeMandates: (mandateIds?: string[]) =>
+    ipcRenderer.invoke('familiar:resumeMandates', mandateIds) as Promise<
+      import('@shared/familiar/types').Mandate[]
+    >,
   onFamiliarNotice: (
     callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
   ) => {

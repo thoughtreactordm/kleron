@@ -8,14 +8,18 @@ import type { ExecutorRegistry } from '../services/executors/ExecutorRegistry'
 import type { ProviderUsageService } from '../services/usage/ProviderUsageService'
 import type { SecretsService } from '../services/SecretsService'
 import type { SettingsSchema } from '../../shared/settings/types'
+import { ulid } from 'ulid'
 import {
   FAMILIAR_IPC,
   type FamiliarNotice,
   type FamiliarStatus,
   type FamiliarTopic,
-  type InboxItem
+  type InboxItem,
+  type Mandate,
+  type MandateInput
 } from '../../shared/familiar/types'
 import { FamiliarAuditLog } from './audit'
+import { approveMandate, pauseMandates, resumeMandates, saveMandate } from './mandates'
 import { RunEngine, type RunEngineDeps } from './RunEngine'
 import type { FamiliarStore } from './store'
 import { clearFamiliarToolBridge, setFamiliarToolBridge } from './toolBridge'
@@ -160,6 +164,31 @@ export class FamiliarHost {
 
   inbox(): InboxItem[] {
     return this.store.listInbox((this.deps.today ?? localDay)())
+  }
+
+  // ── Mandates (§7) ──────────────────────────────────────────────────────────
+
+  saveMandate(input: MandateInput): Mandate {
+    return this.mandatesChanged(saveMandate(this.store, input, { now: Date.now(), mintId: ulid }))
+  }
+
+  approveMandate(id: string): Mandate {
+    return this.mandatesChanged(approveMandate(this.store, id, Date.now()))
+  }
+
+  pauseMandates(ids?: string[]): Mandate[] {
+    return this.mandatesChanged(pauseMandates(this.store, ids, Date.now()))
+  }
+
+  resumeMandates(ids?: string[]): Mandate[] {
+    return this.mandatesChanged(resumeMandates(this.store, ids, Date.now()))
+  }
+
+  /** Tell the renderer, and re-check queued runs: an active mandate may admit them. */
+  private mandatesChanged<T extends Mandate | Mandate[]>(result: T): T {
+    this.notify('mandates')
+    void this.engine.pump()
+    return result
   }
 
   /** Tell the renderer a read is stale. */

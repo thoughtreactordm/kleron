@@ -389,6 +389,21 @@ declare global {
       familiarDeny: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarAssign: (taskId: string) => Promise<import('@shared/familiar/types').Run>
       familiarUnassign: (taskId: string) => Promise<void>
+      familiarRunEvents: (runId: string) => Promise<import('@shared/familiar/types').RunEvent[]>
+      familiarResume: (runId: string) => Promise<import('@shared/familiar/types').Run>
+      familiarDiscard: (runId: string) => Promise<void>
+      familiarSaveMandate: (
+        input: import('@shared/familiar/types').MandateInput
+      ) => Promise<import('@shared/familiar/types').Mandate>
+      familiarApproveMandate: (
+        mandateId: string
+      ) => Promise<import('@shared/familiar/types').Mandate>
+      familiarPauseMandates: (
+        mandateIds?: string[]
+      ) => Promise<import('@shared/familiar/types').Mandate[]>
+      familiarResumeMandates: (
+        mandateIds?: string[]
+      ) => Promise<import('@shared/familiar/types').Mandate[]>
       onFamiliarNotice: (
         callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
       ) => () => void
