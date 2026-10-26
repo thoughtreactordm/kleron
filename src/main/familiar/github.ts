@@ -7,6 +7,7 @@
 
 import { execFile } from 'child_process'
 import type { SecretsService } from '../services/SecretsService'
+import type { RunPullRequest } from '../../shared/familiar/types'
 
 const GH_TIMEOUT_MS = 15_000
 
@@ -35,7 +36,7 @@ function gh(args: string[], cwd: string): Promise<{ stdout: string; stderr: stri
 function ghError(err: unknown): string {
   const e = err as NodeJS.ErrnoException & { stderr?: string; killed?: boolean }
   if (e.code === 'ENOENT') return 'the GitHub CLI (gh) is not installed'
-  if (e.killed) return '`gh auth status` did not answer in time'
+  if (e.killed) return 'gh did not answer in time'
   const line = e.stderr
     ?.split('\n')
     .map((l) => l.trim())
@@ -50,6 +51,34 @@ export async function ghAuthStatus(projectRoot: string): Promise<GhAuthResult> {
     return { ok: true }
   } catch (err) {
     return { ok: false, error: ghError(err) }
+  }
+}
+
+/** The newest PR, in any state, whose head is `branch`; null when there's none. */
+export async function findPullRequest(
+  projectRoot: string,
+  branch: string
+): Promise<{ pr: RunPullRequest | null; error: string | null }> {
+  try {
+    const { stdout } = await gh(
+      [
+        'pr',
+        'list',
+        '--head',
+        branch,
+        '--state',
+        'all',
+        '--json',
+        'number,url,state,title',
+        '--limit',
+        '1'
+      ],
+      projectRoot
+    )
+    const [pr] = JSON.parse(stdout || '[]') as RunPullRequest[]
+    return { pr: pr ?? null, error: null }
+  } catch (err) {
+    return { pr: null, error: ghError(err) }
   }
 }
 

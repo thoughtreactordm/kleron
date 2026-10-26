@@ -1,9 +1,10 @@
-// familiar/policy/tiers.ts — the §6 tier table and its lookup order: the
+// shared/familiar/tiers.ts — the §6 tier table and its lookup order: the
 // hard-coded `never` set first, then the mandate's override, then the default.
+// Shared so the PolicyGate and the FamiliarPanel's Policy tab read one table.
 
 import type { ActionClass, PolicyTier, TierOverrides } from './types'
 
-/** The global default tier per class (spec-familiar §6). */
+/** The global default tier per class (spec-familiar §6), in the spec's order. */
 export const DEFAULT_TIERS: Readonly<Record<ActionClass, PolicyTier>> = {
   read: 'auto',
   'worktree-write': 'auto-report',
@@ -32,9 +33,14 @@ export const HARD_NEVER: ReadonlySet<ActionClass> = new Set<ActionClass>(['money
 /** `unknown` stays `ask`: a mandate overrides named classes, not the fallback. */
 const NOT_OVERRIDABLE: ReadonlySet<ActionClass> = new Set<ActionClass>([...HARD_NEVER, 'unknown'])
 
+/** Whether a mandate may override this class's tier. */
+export function isOverridable(actionClass: ActionClass): boolean {
+  return !NOT_OVERRIDABLE.has(actionClass)
+}
+
 export function tierFor(actionClass: ActionClass, overrides: TierOverrides = {}): PolicyTier {
   if (HARD_NEVER.has(actionClass)) return 'never'
-  if (!NOT_OVERRIDABLE.has(actionClass)) {
+  if (isOverridable(actionClass)) {
     const override = overrides[actionClass]
     if (override) return override
   }

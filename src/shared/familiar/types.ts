@@ -124,6 +124,21 @@ export interface Mandate {
   updatedAt: number
 }
 
+/**
+ * What the panel's mandate form saves (§7, §5.10). Omit `id` to create a
+ * project mandate as a draft. An edit keeps the schedule and channels, and
+ * changing the project, allowance or tiers sends it back for re-approval.
+ */
+export interface MandateInput {
+  id?: string
+  name: string
+  projectRoot: string
+  body: string
+  allowance: MandateAllowance
+  routingProfile: string | null
+  tierOverrides: TierOverrides
+}
+
 /** A personal goal. Project goals are kanban cards, referenced by ULID. */
 export interface FamiliarGoal {
   id: string
@@ -202,6 +217,12 @@ export function familiarConversationId(runId: string): string {
   return `${FAMILIAR_CONVERSATION_PREFIX}${runId}`
 }
 
+/**
+ * A Familiar run's branch is `wt/familiar-<card>` (D15). The `wt/` prefix puts
+ * it in `listWorktrees` while the shared Familiar worktree has it checked out.
+ */
+export const FAMILIAR_BRANCH_PREFIX = 'wt/familiar-'
+
 export function isFamiliarConversationId(id: string | null | undefined): boolean {
   return typeof id === 'string' && id.startsWith(FAMILIAR_CONVERSATION_PREFIX)
 }
@@ -226,6 +247,54 @@ export const FAMILIAR_REQUEST_ACTIONS = [
 ] as const
 
 export type FamiliarRequestAction = (typeof FAMILIAR_REQUEST_ACTIONS)[number]
+
+// ── A run's branch, for the panel (WS31-15) ──────────────────────────────────
+
+export interface RunChangedFile {
+  path: string
+  status: 'added' | 'modified' | 'deleted' | 'renamed'
+  /** Not committed yet: only while the Familiar worktree still holds the branch. */
+  uncommitted: boolean
+}
+
+/** The PR a run's branch has on GitHub, from `gh pr list --head`. */
+export interface RunPullRequest {
+  number: number
+  url: string
+  /** `OPEN`, `CLOSED` or `MERGED`. */
+  state: string
+  title: string
+}
+
+/**
+ * Where a run's work lives. Familiar shares one worktree per project and
+ * detaches it between runs, so the branch is read from git, not the folder.
+ */
+export interface RunWorkspace {
+  runId: string
+  projectRoot: string
+  branch: string | null
+  base: string | null
+  /** False once the branch was discarded, or deleted after its PR merged. */
+  branchExists: boolean
+  worktree: string | null
+  worktreeExists: boolean
+  /** The branch the shared worktree has checked out now; null when detached. */
+  worktreeBranch: string | null
+  /** The branch the project's main checkout is on. */
+  checkoutBranch: string | null
+  files: RunChangedFile[]
+  pr: RunPullRequest | null
+  /** Why the PR lookup failed (gh missing or signed out); null when it worked. */
+  prError: string | null
+}
+
+/** One changed file's two sides, for the review diff. */
+export interface RunFileDiff {
+  path: string
+  original: string
+  modified: string
+}
 
 /** One compact StreamEvent a run emitted (capped per run). */
 export interface RunEvent {
@@ -365,6 +434,26 @@ export const FAMILIAR_IPC = {
   approve: 'familiar:approve',
   /** invoke(approvalId) → Approval. */
   deny: 'familiar:deny',
+  /** invoke(runId) → RunEvent[], oldest first: the run's compact event timeline. */
+  runEvents: 'familiar:runEvents',
+  /** invoke(runId) → Run: queue a `resume` run for a stopped run (the inbox's Resume). */
+  resume: 'familiar:resume',
+  /** invoke(runId) → void: throw away a stopped run's branch (the inbox's Discard). */
+  discard: 'familiar:discard',
+  /** invoke(input: MandateInput) → Mandate: create a draft, or edit a mandate. */
+  saveMandate: 'familiar:saveMandate',
+  /** invoke(mandateId) → Mandate: approve it, making it active. */
+  approveMandate: 'familiar:approveMandate',
+  /** invoke(mandateIds?: string[]) → Mandate[]: pause these active mandates, or all of them. */
+  pauseMandates: 'familiar:pauseMandates',
+  /** invoke(mandateIds?: string[]) → Mandate[]: resume these paused mandates, or all of them. */
+  resumeMandates: 'familiar:resumeMandates',
+  /** invoke(runId) → RunWorkspace: the run's branch, changed files, worktree state and PR. */
+  runWorkspace: 'familiar:runWorkspace',
+  /** invoke(runId) → RunFileDiff[]: each changed file's base and branch content. */
+  runDiff: 'familiar:runDiff',
+  /** invoke(runId) → void: switch the project's main checkout to the run's branch. */
+  checkoutRunBranch: 'familiar:checkoutRunBranch',
   /** invoke(taskId) → Run: bind an open-project card to Familiar and queue its goal run (Q5). */
   assign: 'familiar:assign',
   /** invoke(taskId) → void: withdraw its queued runs and drop the binding. */

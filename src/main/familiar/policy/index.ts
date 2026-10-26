@@ -4,5 +4,5 @@
 export { classify, type Classification, type ClassifyOptions } from './classify'
 export { evaluate, payloadHash, PolicyGate, type PolicyGateOptions } from './gate'
 export { parseShell, type ShellParse, type ShellSegment } from './shell'
-export { DEFAULT_TIERS, HARD_NEVER, tierFor } from './tiers'
+export { DEFAULT_TIERS, HARD_NEVER, tierFor } from '../../../shared/familiar/tiers'
 export type * from './types'

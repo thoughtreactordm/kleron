@@ -61,6 +61,7 @@ const ENTRY_SHORTCUTS: Record<string, ShortcutAction> = {
   prose: 'prose.toggle',
   preview: 'preview.toggle',
   insights: 'insights.toggle',
+  familiar: 'familiar.openInbox',
   settings: 'settings.toggle'
 }
 

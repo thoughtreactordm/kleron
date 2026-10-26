@@ -1,7 +1,7 @@
 ---
 taskId: 01M5T1D6VJ0CTZXPKF05BC634Z
 title: 'FamiliarPanel: Inbox, Runs, Mandates and Policy tabs, palette and shortcut'
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -11,9 +11,9 @@ workstreamId: WS31-13
 dependsOn:
   - 01M5T1BBW99CJYJ547XQG0TFP3
 effort: high
-order: 14
+order: 31
 created: '2026-10-25T17:23:21.072Z'
-updated: '2026-10-25T17:23:21.072Z'
+updated: '2026-10-26T19:06:19.699Z'
 ---
 **Goal:** Build the panel where you approve things, watch runs and manage mandates. The renderer only shows state and sends decisions (§5.1). Spec: [[spec-familiar]] §5.10, §5.8, §6, §7, D12, D14.
 

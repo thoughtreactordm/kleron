@@ -1,0 +1,196 @@
+// familiar/mandates.ts — the mandate lifecycle (spec-familiar §7): drafts from
+// the panel's form, approval, pause and resume. Changing what a mandate may do
+// (its project, schedule, allowance or tiers) clears its approval and sends it
+// back to draft. A project has at most one active mandate. Electron-free.
+
+import path from 'path'
+import type {
+  Mandate,
+  MandateAllowance,
+  MandateInput,
+  PolicyTier,
+  TierOverrides
+} from '../../shared/familiar/types'
+import { DEFAULT_TIERS, isOverridable } from '../../shared/familiar/tiers'
+import type { FamiliarStore } from './store'
+
+export interface MandateClock {
+  now: number
+  mintId: () => string
+}
+
+const TIERS: ReadonlySet<PolicyTier> = new Set(['auto', 'auto-report', 'ask', 'never'])
+
+const samePath = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b)
+
+/** Create a draft project mandate, or edit one. */
+export function saveMandate(
+  store: FamiliarStore,
+  input: MandateInput,
+  clock: MandateClock
+): Mandate {
+  const name = input.name.trim()
+  if (!name) throw new Error('Give the mandate a name.')
+  if (!input.projectRoot.trim() || !path.isAbsolute(input.projectRoot)) {
+    throw new Error("The project root must be the absolute path of the project's main checkout.")
+  }
+  const fields = {
+    name,
+    projectRoot: path.resolve(input.projectRoot),
+    body: input.body.trim(),
+    allowance: checkAllowance(input.allowance),
+    routingProfile: input.routingProfile || null,
+    tierOverrides: checkOverrides(input.tierOverrides)
+  }
+
+  if (!input.id) {
+    const mandate: Mandate = {
+      id: clock.mintId(),
+      kind: 'project',
+      status: 'draft',
+      schedule: null,
+      channels: ['desktop'],
+      approvedAt: null,
+      createdAt: clock.now,
+      updatedAt: clock.now,
+      ...fields
+    }
+    store.saveMandate(mandate)
+    return mandate
+  }
+
+  const prior = getMandate(store, input.id)
+  if (prior.kind !== 'project') throw new Error(`"${prior.name}" isn't a project mandate.`)
+  const next: Mandate = { ...prior, ...fields, updatedAt: clock.now }
+  if (needsReapproval(prior, next)) {
+    next.status = 'draft'
+    next.approvedAt = null
+  }
+  store.saveMandate(next)
+  return next
+}
+
+/** Approve a draft (or re-approve an edited mandate), making it active. */
+export function approveMandate(store: FamiliarStore, id: string, now: number): Mandate {
+  const mandate = getMandate(store, id)
+  if (mandate.status === 'active') return mandate
+  assertNoOtherActive(store, mandate)
+  const next: Mandate = { ...mandate, status: 'active', approvedAt: now, updatedAt: now }
+  store.saveMandate(next)
+  return next
+}
+
+/**
+ * Pause active mandates: no new runs start, and the current one finishes or
+ * parks (§7). `ids` omitted pauses every active mandate. Returns the paused.
+ */
+export function pauseMandates(
+  store: FamiliarStore,
+  ids: string[] | undefined,
+  now: number
+): Mandate[] {
+  const targets = ids
+    ? ids.map((id) => getMandate(store, id))
+    : store.listMandates({ status: 'active' })
+  if (ids) {
+    const idle = targets.find((m) => m.status !== 'active')
+    if (idle) throw new Error(`"${idle.name}" is ${idle.status}, not active.`)
+  }
+  return targets.map((m) => {
+    const next: Mandate = { ...m, status: 'paused', updatedAt: now }
+    store.saveMandate(next)
+    return next
+  })
+}
+
+/**
+ * Resume paused mandates. `ids` omitted resumes every paused one, skipping any
+ * whose project already has an active mandate. Returns the resumed.
+ */
+export function resumeMandates(
+  store: FamiliarStore,
+  ids: string[] | undefined,
+  now: number
+): Mandate[] {
+  const targets = ids
+    ? ids.map((id) => getMandate(store, id))
+    : store.listMandates({ status: 'paused' })
+  const resumed: Mandate[] = []
+  for (const m of targets) {
+    if (m.status !== 'paused') {
+      if (ids) throw new Error(`"${m.name}" is ${m.status}, not paused.`)
+      continue
+    }
+    if (!ids && otherActive(store, m)) continue
+    assertNoOtherActive(store, m)
+    const next: Mandate = { ...m, status: 'active', updatedAt: now }
+    store.saveMandate(next)
+    resumed.push(next)
+  }
+  return resumed
+}
+
+function getMandate(store: FamiliarStore, id: string): Mandate {
+  const mandate = store.getMandate(id)
+  if (!mandate) throw new Error(`No Familiar mandate ${id}.`)
+  return mandate
+}
+
+function otherActive(store: FamiliarStore, mandate: Mandate): Mandate | undefined {
+  const root = mandate.projectRoot
+  if (!root) return undefined
+  return store
+    .listMandates({ status: 'active', kind: mandate.kind })
+    .find((m) => m.id !== mandate.id && m.projectRoot && samePath(m.projectRoot, root))
+}
+
+/** The RunEngine runs a project's one active mandate, so keep it to one. */
+function assertNoOtherActive(store: FamiliarStore, mandate: Mandate): void {
+  const other = otherActive(store, mandate)
+  if (other) {
+    throw new Error(`"${other.name}" is already active for this project. Pause it first.`)
+  }
+}
+
+/** §7: changes to the schedule, allowance or tiers need re-approval; so does a new project. */
+function needsReapproval(prior: Mandate, next: Mandate): boolean {
+  return (
+    !samePath(prior.projectRoot ?? '', next.projectRoot ?? '') ||
+    JSON.stringify(prior.schedule) !== JSON.stringify(next.schedule) ||
+    prior.allowance.runsPerDay !== next.allowance.runsPerDay ||
+    prior.allowance.runTimeoutMinutes !== next.allowance.runTimeoutMinutes ||
+    prior.allowance.dailyCapUsd !== next.allowance.dailyCapUsd ||
+    !sameOverrides(prior.tierOverrides, next.tierOverrides)
+  )
+}
+
+function sameOverrides(a: TierOverrides, b: TierOverrides): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof TierOverrides>
+  for (const key of keys) if (a[key] !== b[key]) return false
+  return true
+}
+
+function checkAllowance(a: MandateAllowance): MandateAllowance {
+  const count = (n: number, what: string): number => {
+    if (!Number.isFinite(n) || n < 0) throw new Error(`${what} can't be negative.`)
+    return n
+  }
+  return {
+    runsPerDay: Math.round(count(a.runsPerDay, 'Runs per day')),
+    runTimeoutMinutes: Math.round(count(a.runTimeoutMinutes, 'The run time limit')),
+    dailyCapUsd: Math.round(count(a.dailyCapUsd, 'The daily cap') * 100) / 100
+  }
+}
+
+/** Keep real overrides only: a class set to its default tier is no override. */
+function checkOverrides(overrides: TierOverrides): TierOverrides {
+  const out: TierOverrides = {}
+  for (const [key, tier] of Object.entries(overrides) as [keyof TierOverrides, PolicyTier][]) {
+    if (!tier) continue
+    if (!(key in DEFAULT_TIERS)) throw new Error(`Unknown action class "${key}".`)
+    if (!isOverridable(key)) throw new Error(`The "${key}" tier is fixed and can't be overridden.`)
+    if (!TIERS.has(tier)) throw new Error(`Unknown tier "${tier}" for "${key}".`)
+    if (tier !== DEFAULT_TIERS[key]) out[key] = tier
+  }
+  return out
+}

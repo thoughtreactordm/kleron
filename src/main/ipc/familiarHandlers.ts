@@ -1,7 +1,13 @@
 import { ipcMain } from 'electron'
-import { FAMILIAR_IPC, type FamiliarRunQuery } from '@shared/familiar/types'
+import { FAMILIAR_IPC, type FamiliarRunQuery, type MandateInput } from '@shared/familiar/types'
 import type { FamiliarHost } from '../familiar/FamiliarHost'
 import { familiarStatus, getFamiliarHost } from '../familiar/familiarHostMain'
+import {
+  checkoutRunBranch,
+  readRunDiff,
+  readRunWorkspace,
+  type RunBranchRef
+} from '../familiar/runWorkspace'
 import { getCurrentProjectPath } from '../services/projectState'
 
 /**
@@ -23,6 +29,35 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.deny, (_e, approvalId: string) =>
     runningHost('decide approvals').engine.deny(approvalId)
   )
+  ipcMain.handle(
+    FAMILIAR_IPC.runEvents,
+    (_e, runId: string) => getFamiliarHost()?.store.listRunEvents(runId) ?? []
+  )
+  ipcMain.handle(FAMILIAR_IPC.resume, (_e, runId: string) =>
+    runningHost('resume runs').engine.resume(runId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.discard, (_e, runId: string) =>
+    runningHost('discard runs').engine.discard(runId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.saveMandate, (_e, input: MandateInput) =>
+    runningHost('edit mandates').saveMandate(input)
+  )
+  ipcMain.handle(FAMILIAR_IPC.approveMandate, (_e, mandateId: string) =>
+    runningHost('approve mandates').approveMandate(mandateId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.pauseMandates, (_e, mandateIds?: string[]) =>
+    runningHost('pause mandates').pauseMandates(mandateIds)
+  )
+  ipcMain.handle(FAMILIAR_IPC.resumeMandates, (_e, mandateIds?: string[]) =>
+    runningHost('resume mandates').resumeMandates(mandateIds)
+  )
+  ipcMain.handle(FAMILIAR_IPC.runWorkspace, (_e, runId: string) =>
+    readRunWorkspace(runBranch(runId))
+  )
+  ipcMain.handle(FAMILIAR_IPC.runDiff, (_e, runId: string) => readRunDiff(runBranch(runId)))
+  ipcMain.handle(FAMILIAR_IPC.checkoutRunBranch, (_e, runId: string) =>
+    checkoutRunBranch(runBranch(runId))
+  )
   ipcMain.handle(FAMILIAR_IPC.assign, (_e, taskId: string) =>
     runningHost('assign cards').engine.assign({ projectRoot: openProject(), taskId })
   )
@@ -35,6 +70,16 @@ function runningHost(what: string): FamiliarHost {
   const host = getFamiliarHost()
   if (!host) throw new Error(`Familiar is off. Turn it on in Settings to ${what}.`)
   return host
+}
+
+/** A run and the project its branch lives in (its mandate's root, not the active repo). */
+function runBranch(runId: string): RunBranchRef {
+  const host = runningHost('work with its runs')
+  const run = host.store.getRun(runId)
+  if (!run) throw new Error(`No Familiar run ${runId}.`)
+  const projectRoot = host.store.getMandate(run.mandateId)?.projectRoot
+  if (!projectRoot) throw new Error("This run's mandate has no project.")
+  return { run, projectRoot }
 }
 
 /** Board cards belong to the open PM root. */

@@ -7,7 +7,7 @@
 
 import type { KanbanCard } from '../../shared/kanban'
 import type { ActionClass, FamiliarNote, Mandate, PolicyTier } from '../../shared/familiar/types'
-import { tierFor } from './policy/tiers'
+import { tierFor } from '../../shared/familiar/tiers'
 
 /** Each class in plain words. `unknown` is covered by its own line. */
 const CLASS_WORDS: Record<Exclude<ActionClass, 'unknown'>, string> = {
