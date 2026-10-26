@@ -30,6 +30,7 @@ import { isHttpAgenticBrand } from '../../shared/adapters'
 import type { AgentImageBlock } from '@shared/agentImages'
 import { onBroadcast } from './windowBroadcast'
 import { TurnJournal } from './TurnJournal'
+import { TOOL_GATE_BRANDS } from '@shared/permissions'
 import {
   STREAM_TERMINAL_PREFIX,
   type ActiveTurnSnapshot,
@@ -119,6 +120,9 @@ export class AgentSessionService {
     const brand = opts.brand ?? 'claude'
     if (opts.permissionHandler && !PERMISSION_HANDLER_BRANDS.has(brand)) {
       throw new Error(`${brand} sessions can't route permission requests to a handler`)
+    }
+    if (opts.toolGate && !TOOL_GATE_BRANDS.has(brand)) {
+      throw new Error(`${brand} sessions can't route tool calls through a gate`)
     }
     // Resolve first so a brand with no session impl fails before it is recorded.
     const impl = this.implFor(brand)

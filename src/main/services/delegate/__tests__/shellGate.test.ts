@@ -10,6 +10,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getAdapter } from '../../../../shared/adapters'
+import type { GateHookWire } from '../../../../shared/adapters/types'
 import { DELEGATE_BRANDS } from '../delegateId'
 import {
   adapterBrandOf,
@@ -165,25 +166,32 @@ describe('shellHookCommand', () => {
 })
 
 describe('adapter recipes', () => {
-  const hook = {
-    command: '"/opt/Kleron" "/tmp/g/shell-gate.cjs" pretooluse-hook',
-    hookDir: '/tmp/g'
-  }
+  const command = (wire: GateHookWire): string => `"/opt/Kleron" "/tmp/g/shell-gate.cjs" ${wire}`
+  const hook = { command, hookDir: '/tmp/g', scope: 'shell' as const }
+  const tools = { ...hook, scope: 'tools' as const }
 
   it('claude registers a Bash and PowerShell PreToolUse hook through --settings', () => {
     const args = getAdapter('claude').shellGate.buildArgs!(hook)
     expect(args[0]).toBe('--settings')
     expect(JSON.parse(args[1]).hooks.PreToolUse[0]).toEqual({
       matcher: 'Bash|PowerShell',
-      hooks: [{ type: 'command', command: hook.command }]
+      hooks: [{ type: 'command', command: command('pretooluse-hook'), timeout: 30 }]
     })
+  })
+
+  it('claude matches every tool for a Familiar run', () => {
+    const args = getAdapter('claude').shellGate.buildArgs!(tools)
+    expect(JSON.parse(args[1]).hooks.PreToolUse[0].matcher).toBe('*')
   })
 
   it('codex bypasses hook trust and passes the command as an escaped TOML string', () => {
     const args = getAdapter('openai').shellGate.buildArgs!(hook)
     expect(args).toContain('--dangerously-bypass-hook-trust')
     expect(args.at(-1)).toBe(
-      'hooks.PreToolUse=[{matcher="Bash",hooks=[{type="command",command="\\"/opt/Kleron\\" \\"/tmp/g/shell-gate.cjs\\" pretooluse-hook"}]}]'
+      'hooks.PreToolUse=[{matcher="Bash",hooks=[{type="command",command="\\"/opt/Kleron\\" \\"/tmp/g/shell-gate.cjs\\" pretooluse-hook",timeout=30}]}]'
+    )
+    expect(getAdapter('openai').shellGate.buildArgs!(tools).at(-1)).toMatch(
+      /^hooks\.PreToolUse=\[\{matcher="\*",/
     )
   })
 
@@ -194,7 +202,18 @@ describe('adapter recipes', () => {
     expect(JSON.parse(files['.cursor-plugin/plugin.json']).name).toBe('kleron-shell-gate')
     expect(JSON.parse(files['hooks/hooks.json'])).toEqual({
       version: 1,
-      hooks: { beforeShellExecution: [{ command: hook.command }] }
+      hooks: {
+        beforeShellExecution: [{ command: command('before-shell-hook'), timeout: 30 }]
+      }
+    })
+  })
+
+  it('cursor adds preToolUse and beforeMCPExecution for a Familiar run', () => {
+    const files = getAdapter('cursor').shellGate.buildFiles!(tools)
+    expect(JSON.parse(files['hooks/hooks.json']).hooks).toEqual({
+      preToolUse: [{ command: command('cursor-pre-tool-hook'), timeout: 30 }],
+      beforeMCPExecution: [{ command: command('before-mcp-hook'), timeout: 30 }],
+      beforeShellExecution: [{ command: command('before-shell-hook'), timeout: 30 }]
     })
   })
 })

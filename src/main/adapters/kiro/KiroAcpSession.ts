@@ -59,7 +59,8 @@ import {
   modeSkipsHost,
   type ClaudePermissionMode,
   type PermissionDecision,
-  type PermissionHandler
+  type PermissionHandler,
+  type ToolGate
 } from '../../../shared/permissions'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import {
@@ -76,7 +77,7 @@ import {
 } from './events'
 import { KiroClientTools, kiroShell } from './clientTools'
 import { KiroApprovals, kiroAllowedRoots } from './executionPolicy'
-import { KiroPermissions, kiroHandlerDecide, type KiroDecide } from './permissions'
+import { KiroPermissions, kiroGateAllowed, kiroHandlerDecide, type KiroDecide } from './permissions'
 import type { KiroExit, KiroProcess } from './kiroProcess'
 import {
   kiroMeta,
@@ -235,6 +236,12 @@ export interface KiroStartOpts {
   projectRoot?: string
   /** Answers every `session/request_permission` main-side instead of the card (WS31-8). */
   permissionHandler?: PermissionHandler
+  /**
+   * Decides every `session/request_permission` first (a Familiar run, WS31-9),
+   * ahead of the Kleron MCP auto-allow. What it allows is allowed once, with
+   * no card, unless a `permissionHandler` also has a say.
+   */
+  toolGate?: ToolGate
 }
 
 /** A live process plus its ACP connection. Replaced on re-spawn. */
@@ -296,7 +303,7 @@ interface KiroEntry {
   tools: KiroClientTools
   /** `session/request_permission` correlation, policy pre-check and pending cards. */
   permissions: KiroPermissions
-  /** A permission handler answers this session, so no mode may skip it. */
+  /** A permission handler or tool gate answers this session, so no mode may skip it. */
   gated: boolean
   permissionMode: KiroPermissionMode
   config: KiroConfig
@@ -366,7 +373,7 @@ export class KiroAcpSession {
   // ── Facade surface (AgentSessionImpl) ──────────────────────────────────────
 
   async start(opts: KiroStartOpts): Promise<string> {
-    const { conversationId, permissionHandler: handler } = opts
+    const { conversationId, permissionHandler: handler, toolGate } = opts
     if (this.sessions.has(conversationId)) this.stop(conversationId)
     const cwd = this.deps.resolveCwd(opts.cwd)
     const approvals = new KiroApprovals()
@@ -384,9 +391,14 @@ export class KiroAcpSession {
       cwd: () => entry.cwd,
       events: () => entry.events,
       emit: (partial) => this.emit(entry, partial),
-      decide: handler ? kiroHandlerDecide(handler) : this.deps.requestDecision,
+      decide: handler
+        ? kiroHandlerDecide(handler)
+        : toolGate
+          ? kiroGateAllowed
+          : this.deps.requestDecision,
       // Kleron's own MCP calls skip the card, but a handler sees every call.
       kleronMcpServer: () => (handler ? undefined : entry.link?.mcp?.server.name),
+      toolGate,
       log: (event, meta) => this.log(event, conversationId, meta)
     })
     const entry: KiroEntry = {
@@ -407,7 +419,7 @@ export class KiroAcpSession {
       approvals,
       tools,
       permissions,
-      gated: !!handler,
+      gated: !!handler || !!toolGate,
       // The renderer pushes the real mode right after start; until then, ask.
       permissionMode: 'default',
       config: { values: new Map(), choices: new Map(), baseMode: undefined },

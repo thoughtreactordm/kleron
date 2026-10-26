@@ -27,6 +27,8 @@ import { currentExperienceModeSteer } from '../kleron-tools/modeSteer'
 import { getAdapter } from '../../shared/adapters'
 import type { AgentBrand, KleronMcpEndpoint } from '../../shared/adapters/types'
 import { STREAM_TERMINAL_PREFIX } from '../../shared/streamEvents'
+import { openGateHook, type OpenGateHook } from '../services/gateHook'
+import { answerToolHook } from '../services/delegate/shellGate'
 import type { StreamSessionStartOpts } from '../services/ClaudeStreamSession'
 
 export interface PerTurnSessionEntry {
@@ -49,6 +51,13 @@ export interface PerTurnSessionEntry {
   mcpEnv: Record<string, string> | undefined
   /** The experience-mode steer this CLI conversation last received, if any. */
   modeSteerSent: string | undefined
+  /**
+   * The tool gate's hook (a Familiar run, WS31-9), opened once for the session
+   * and registered on every turn's spawn: subclasses put `gateArgs` among the
+   * options, the base merges its env. Closed on stop.
+   */
+  gateHook: OpenGateHook | undefined
+  gateArgs: string[]
 }
 
 export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnSessionEntry> {
@@ -130,8 +139,25 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       mcpToken: undefined,
       mcpArgs: [],
       mcpEnv: undefined,
-      modeSteerSent: undefined
+      modeSteerSent: undefined,
+      gateHook: undefined,
+      gateArgs: []
     } as PerTurnSessionEntry as E
+
+    // Attached first and NOT best-effort: a gate that can't be set up fails
+    // the start, so no turn of a gated session ever spawns without its hook.
+    const { toolGate } = opts
+    if (toolGate) {
+      entry.gateHook =
+        (await openGateHook({
+          brand: this.brand,
+          scope: 'tools',
+          answer: (wire, payload) => answerToolHook(wire, payload, toolGate),
+          dirName: 'familiar-gate'
+        })) ?? undefined
+      if (!entry.gateHook) throw new Error(`${this.brand} declares no gate hook`)
+      entry.gateArgs = entry.gateHook.args
+    }
 
     // Kleron MCP bridge — issued once for the session, reused on every turn's
     // spawn, revoked on stop. Best-effort: a bridge failure must never block
@@ -193,7 +219,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     const target = resolveSpawnTarget(this.command, args)
     const proc = spawn(target.command, target.args, {
       cwd: entry.cwd,
-      env: { ...buildAgentSpawnEnv(), ...entry.mcpEnv },
+      env: { ...buildAgentSpawnEnv(), ...entry.mcpEnv, ...entry.gateHook?.env },
       stdio: ['pipe', 'pipe', 'pipe']
     })
     entry.proc = proc
@@ -291,6 +317,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     entry.dead = true
     this.clearIdleTimer(entry)
     this.sessions.delete(conversationId)
+    void entry.gateHook?.close()
 
     if (entry.proc) {
       entry.proc.stdin?.end()

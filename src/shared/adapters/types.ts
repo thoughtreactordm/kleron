@@ -118,12 +118,33 @@ export interface McpInjectionRecipe {
  */
 export type ShellGateWire = 'in-process' | 'pretooluse-hook' | 'before-shell-hook'
 
+/**
+ * Every hook dialect the gate script relays. A Familiar run's Cursor plugin
+ * adds two to Cursor's shell hook (spec-familiar §14.1):
+ * - 'cursor-pre-tool-hook' — Cursor's `preToolUse`, which sees every tool.
+ * - 'before-mcp-hook'      — Cursor's `beforeMCPExecution`, which names the MCP server.
+ */
+export type GateHookWire =
+  | Exclude<ShellGateWire, 'in-process'>
+  | 'cursor-pre-tool-hook'
+  | 'before-mcp-hook'
+
+/**
+ * What a hook covers: `shell` for a delegate (its command policy), `tools`
+ * for a Familiar run, whose PolicyGate decides every tool call.
+ */
+export type GateHookScope = 'shell' | 'tools'
+
+/** Seconds a CLI waits on the gate hook. Above the relay's own 10 s deadline, below every CLI default. */
+export const GATE_HOOK_TIMEOUT_S = 30
+
 /** The hook a CLI runs for one spawn: Kleron's gate script, ready to execute. */
 export interface ShellHookInvocation {
-  /** Command line that runs the gate script (paths already quoted). */
-  command: string
+  /** Command line that runs the gate script for one wire (paths already quoted). */
+  command(wire: GateHookWire): string
   /** Kleron-owned directory the recipe's `buildFiles` are written into. */
   hookDir: string
+  scope: GateHookScope
 }
 
 export interface ShellGateRecipe {

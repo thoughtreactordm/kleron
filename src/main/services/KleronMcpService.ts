@@ -25,6 +25,7 @@ import type { StreamEvent } from '../../shared/streamEvents'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
 import { requestKleronDecision } from './requestKleronDecision'
+import { GATE_WIRE_HEADER } from './delegate/shellGate'
 import {
   KLERON_TOOLS,
   clearKleronToolConversation,
@@ -44,8 +45,11 @@ const MCP_PATH_PREFIX = '/mcp/'
  */
 const GATE_PATH_PREFIX = '/gate/'
 
-/** Answers one gate POST: the parsed JSON body in, the response body out. */
-export type GateHandler = (payload: unknown) => string
+/**
+ * Answers one gate POST: the parsed JSON body in, the response body out.
+ * `wire` is the hook dialect the script named (`GATE_WIRE_HEADER`), when it did.
+ */
+export type GateHandler = (payload: unknown, wire: string | undefined) => string
 /** Buffered synthetic events older than this are dropped at bind time. */
 const BIND_BUFFER_MAX_AGE_MS = 10_000
 
@@ -352,7 +356,11 @@ export class KleronMcpService {
           res.writeHead(405, { Allow: 'POST' }).end()
           return
         }
-        const reply = handler(await this.readJsonBody(req))
+        const wire = req.headers[GATE_WIRE_HEADER]
+        const reply = handler(
+          await this.readJsonBody(req),
+          typeof wire === 'string' ? wire : undefined
+        )
         res.writeHead(200, { 'Content-Type': 'application/json' }).end(reply)
         return
       }

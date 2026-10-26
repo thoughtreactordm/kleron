@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../shared/streamEvents'
-import type { PermissionDecision, PermissionHandler } from '../../../shared/permissions'
+import type { PermissionDecision, PermissionHandler, ToolGate } from '../../../shared/permissions'
+import { createToolGate } from '../toolGate'
 import { EXECUTOR_IDS } from '../../../shared/executors'
 import {
   LocalAgentExecutor,
@@ -19,6 +20,7 @@ interface FakeStartOpts {
   brand?: string
   agentLabel?: string
   permissionHandler?: PermissionHandler
+  toolGate?: ToolGate
 }
 
 function makeSession(opts?: {
@@ -423,8 +425,92 @@ describe('LocalAgentExecutor', () => {
           permissionHandler,
           permissionMode
         })
-      ).rejects.toThrow(/permission handler/)
+      ).rejects.toThrow(/gated run/)
     }
     expect(session.starts).toEqual([])
+  })
+
+  describe('with a tool gate (WS31-9)', () => {
+    const allowAll = (): ToolGate => createToolGate(() => ({ allow: true, reason: 'ok' }), 'ids')
+
+    it('kills the run when its stream reports a tool no gate decision covers', async () => {
+      const bus = streamBus()
+      const toolGate = allowAll()
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const session = makeSession({
+        onSend: (conversationId) =>
+          queueMicrotask(() => {
+            const agentId = `stream:${conversationId}`
+            // The hook decided toolu_1, so its result is fine…
+            toolGate.decide({ tool: 'Bash', input: { command: 'ls' }, toolUseId: 'toolu_1' })
+            bus.emit([ev('agent:tool-result', agentId, { callId: 'toolu_1' })])
+            // …a failed call may never have reached the hook…
+            bus.emit([ev('agent:tool-result', agentId, { callId: 'toolu_2', isError: true })])
+            // …but toolu_3 ran and the gate never saw it.
+            bus.emit([ev('agent:tool-result', agentId, { callId: 'toolu_3' })])
+            bus.emit([ev('turn:end', agentId)])
+          })
+      })
+      const executor = createLocalAgentExecutor({
+        sessions: session,
+        onStreamEvents: bus.onStreamEvents,
+        resolveCwd: () => '/tmp'
+      })
+      const handle = await executor.dispatch({
+        runId: 'gated',
+        prompt: 'hi',
+        agentId: 'claude',
+        toolGate
+      })
+      const status = await executor.poll(handle)
+      expect(status.status).toBe('failed')
+      expect(status.error).toMatch(/never decided.*toolu_3|toolu_3.*never decided/s)
+      expect(session.stopped.length).toBeGreaterThanOrEqual(2) // the kill, then cleanup
+      expect(session.starts[0].toolGate).toBe(toolGate)
+      expect(session.modes).toEqual(['default'])
+      expect(warn).toHaveBeenCalled()
+    })
+
+    it('refuses Antigravity at dispatch (D22)', async () => {
+      const session = makeSession()
+      const executor = createLocalAgentExecutor({
+        sessions: session,
+        onStreamEvents: streamBus().onStreamEvents,
+        resolveCwd: () => '/tmp'
+      })
+      await expect(
+        executor.dispatch({
+          runId: 'ag',
+          prompt: 'hi',
+          agentId: 'antigravity',
+          toolGate: allowAll()
+        })
+      ).rejects.toThrow(/can't run a gated run/)
+      expect(session.starts).toEqual([])
+    })
+
+    it("tells Kiro's model what a reasonless rejection means", async () => {
+      const bus = streamBus()
+      const sent: string[] = []
+      const session = makeSession({
+        onSend: (conversationId, text) => {
+          sent.push(text)
+          queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
+        }
+      })
+      const executor = createLocalAgentExecutor({
+        sessions: session,
+        onStreamEvents: bus.onStreamEvents,
+        resolveCwd: () => '/tmp'
+      })
+      await executor.dispatch({
+        runId: 'k',
+        prompt: 'do it',
+        agentId: 'kiro',
+        toolGate: allowAll()
+      })
+      expect(sent[0]).toMatch(/^When a tool call is rejected, Kleron policy refused it/)
+      expect(sent[0].endsWith('\n\ndo it')).toBe(true)
+    })
   })
 })

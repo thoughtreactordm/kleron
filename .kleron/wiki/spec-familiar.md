@@ -462,6 +462,7 @@ At most it is optional defense in depth for mandates that need no network.
    - Wrap the script's top level so an uncaught error also prints the refusal.
    - Set an explicit hook `timeout` (for example 30 s) so Cursor's roughly 60 s default never matters.
 3. **Detect a hook that never fires.** A missing hook is also fail-open; Codex, for one, silently skips untrusted `-c` hooks. Fix: every stream tool-use event (Claude, Codex and Cursor all report `tool_use_id`) must match a gate decision with the same id. If one doesn't, kill the run and post a notice.
+    - *As built (WS31-9):* only Claude's hook `tool_use_id` is the id its stream reports. Codex's hook says `exec-…` where the stream says `item_N`, and Cursor's hook UUID differs from the stream's `call-…` (checked live 2026-10-25). So Claude matches ids exactly, while for Codex and Cursor the finished tools may never outnumber the distinct calls the gate decided. Either way the check runs on a non-error `agent:tool-result`, after the tool ran, so the first ungated tool still runs; the hook preflight and Codex's trust flag are what prevent it. Live, Codex without `--dangerously-bypass-hook-trust` ran all four calls, and the check flagged each one.
 4. **Classifier inputs differ by brand:**
    - `ToolSearch` mentions MCP tool names in its input but only loads schemas, so it is `read`.
    - Shell commands come chained (Kiro prefixes `cd … &&`), so classify every segment.

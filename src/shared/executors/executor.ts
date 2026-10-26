@@ -7,7 +7,7 @@
 // `remote.ts` / wiki `executors-remote-cli`. Do NOT cross-copy brand flags.
 // ---------------------------------------------------------------------------
 
-import type { ClaudePermissionMode, PermissionHandler } from '../permissions'
+import type { ClaudePermissionMode, PermissionHandler, ToolGate } from '../permissions'
 import { STREAM_TERMINAL_PREFIX } from '../streamEvents'
 
 /**
@@ -133,8 +133,17 @@ export interface ExecutionRequest {
    */
   permissionHandler?: PermissionHandler
   /**
-   * The run's permission mode. With a handler it defaults to `default`, and a
-   * mode that skips the host (`bypassPermissions`, `acceptEdits`) throws.
+   * Routes every tool call of the run through this gate before it runs
+   * (Familiar's PolicyGate, WS31-9). The executor refuses a brand that can't
+   * be gated (Antigravity, spec-familiar D22) and kills the run when its
+   * stream reports a tool no gate decision covers. Main-process only, and only
+   * `LocalAgentExecutor` honours it.
+   */
+  toolGate?: ToolGate
+  /**
+   * The run's permission mode. With a handler or a tool gate it defaults to
+   * `default`, and a mode that skips the host (`bypassPermissions`,
+   * `acceptEdits`) throws.
    */
   permissionMode?: ClaudePermissionMode
 }

@@ -10,7 +10,9 @@ import type {
 import type {
   PermissionDecision,
   PermissionHandlerRequest,
-  PermissionOption
+  PermissionOption,
+  ToolGate,
+  ToolGateCall
 } from '../../../../shared/permissions'
 import { InteractionBusyError } from '../../../services/KleronMcpInteractionBroker'
 import {
@@ -22,6 +24,7 @@ import {
 import {
   KIRO_POLICY_REQUEST_PREFIX,
   KiroPermissions,
+  kiroGateAllowed,
   kiroHandlerDecide,
   kiroPermissionResponse,
   kiroPolicyDenial,
@@ -339,5 +342,73 @@ describe('kiroHandlerDecide', () => {
     await expect(failing.permissions.answer(request('tc11'), 17)).resolves.toEqual(
       selected('reject')
     )
+  })
+})
+
+describe('a tool gate (WS31-9)', () => {
+  /** A gated bridge: the gate sees every request, and Kleron's MCP server is `kleron`. */
+  function gated(allow: (call: ToolGateCall) => boolean): ReturnType<typeof bridge> & {
+    seen: ToolGateCall[]
+  } {
+    const seen: ToolGateCall[] = []
+    const toolGate: ToolGate = {
+      decide: (call) => {
+        seen.push(call)
+        return allow(call) ? { allow: true, reason: 'ok' } : { allow: false, reason: 'no' }
+      },
+      covers: () => true
+    }
+    const events: KiroEvent[] = []
+    const logs: string[] = []
+    const state = createKiroEventState()
+    const permissions = new KiroPermissions({
+      conversationId: 'c',
+      roots: () => [ws],
+      sessionId: () => SESSION,
+      cwd: () => ws,
+      events: () => state,
+      emit: (e) => void events.push(e),
+      decide: kiroGateAllowed,
+      kleronMcpServer: () => 'kleron',
+      toolGate,
+      log: (event) => void logs.push(event)
+    })
+    return { permissions, events, logs, state, seen }
+  }
+
+  const kleronMcp = (toolCallId: string): RequestPermissionRequest =>
+    request(toolCallId, {
+      toolCall: { toolCallId, status: 'pending', title: '@kleron/kleron_kanban_move_card' },
+      _meta: {
+        kiro: {
+          consent: { capability: 'mcp' },
+          mcpTool: { identity: { serverName: 'kleron', toolName: 'kleron_kanban_move_card' } }
+        }
+      }
+    })
+
+  it('runs before the Kleron MCP auto-allow, so a Familiar cannot mark a card done', async () => {
+    const { permissions, logs, seen } = gated(() => false)
+    await expect(permissions.answer(kleronMcp('tc20'), 20)).resolves.toEqual(selected('reject'))
+    expect(seen[0]).toMatchObject({
+      tool: 'kleron_kanban_move_card',
+      mcp: { server: 'kleron', tool: 'kleron_kanban_move_card' },
+      toolUseId: 'tc20'
+    })
+    expect(logs).toContain('permission-gate-denied')
+    expect(logs).not.toContain('permission-kleron-mcp')
+  })
+
+  it('allows once with no card what the gate and Kleron’s policy both allow', async () => {
+    const { permissions, events, state } = gated(() => true)
+    seedWrite(state, 'tc21', join(ws, 'ok.txt'))
+    await expect(permissions.answer(request('tc21'), 21)).resolves.toEqual(selected('accept'))
+    expect(events).toEqual([])
+  })
+
+  it('still lets Kleron’s workspace policy refuse what the gate allowed', async () => {
+    const { permissions, state } = gated(() => true)
+    seedWrite(state, 'tc22', join(base, 'outside.txt'))
+    await expect(permissions.answer(request('tc22'), 22)).resolves.toEqual(selected('reject'))
   })
 })

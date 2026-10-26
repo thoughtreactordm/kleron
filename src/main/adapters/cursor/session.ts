@@ -96,7 +96,7 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
     if (entry.resumeId) args.push('--resume', entry.resumeId)
     args.push('-p', '--force', '--trust', '--output-format', 'stream-json')
     if (entry.model) args.push('--model', entry.model)
-    args.push(...entry.mcpArgs)
+    args.push(...entry.mcpArgs, ...entry.gateArgs)
     args.push(prompt)
     return args
   }

@@ -21,9 +21,11 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AgentSessionStartOpts } from '../AgentSessionService'
 import {
   modeSkipsHost,
+  TOOL_GATE_BRANDS,
   type ClaudePermissionMode,
   type PermissionDecision
 } from '../../../shared/permissions'
+import { gatedRunPromptNote } from '../toolGate'
 
 /** Minimal session surface LocalAgentExecutor needs (AgentSessionService-compatible). */
 export interface LocalAgentSession {
@@ -212,18 +214,22 @@ export class LocalAgentExecutor implements Executor {
   }
 
   async dispatch(execution: ExecutionRequest): Promise<ExecHandle> {
-    const { permissionHandler } = execution
-    const permissionMode =
-      execution.permissionMode ?? (permissionHandler ? 'default' : this.permissionMode)
+    const { permissionHandler, toolGate } = execution
+    const gated = !!permissionHandler || !!toolGate
+    const permissionMode = execution.permissionMode ?? (gated ? 'default' : this.permissionMode)
     // Never raise a gated run's mode silently (spec-familiar D18).
-    if (permissionHandler && modeSkipsHost(permissionMode)) {
-      throw new Error(`A run with a permission handler can't use ${permissionMode} mode`)
+    if (gated && modeSkipsHost(permissionMode)) {
+      throw new Error(`A gated run can't use ${permissionMode} mode`)
+    }
+    const agent = resolveLocalAgent(execution.agentId, execution.context)
+    // Antigravity writes anywhere under home without asking, so no gate holds it (D22).
+    if (toolGate && !TOOL_GATE_BRANDS.has(agent.brand)) {
+      throw new Error(`${agent.label} can't run a gated run: no gate can hold its tool calls`)
     }
 
     const handleId = `${this.id}:${execution.runId}:${this.mintId()}`
     const conversationId = `${EXECUTOR_SESSION_PREFIX}${handleId}`
     const handle: ExecHandle = { id: handleId, executorId: this.id }
-    const agent = resolveLocalAgent(execution.agentId, execution.context)
     const terminalId = terminalIdFor(conversationId)
 
     const jobAbort = new AbortController()
@@ -276,18 +282,34 @@ export class LocalAgentExecutor implements Executor {
         } else if (event.type === 'agent:file-edit') {
           const path = extractFilePath(event.toolInput)
           if (path) filesChanged.add(path)
-        } else if (
-          event.type === 'agent:permission-request' &&
-          event.permission &&
-          !permissionHandler
-        ) {
+        } else if (event.type === 'agent:permission-request' && event.permission && !gated) {
           // Executor turns must not hang on interactive prompts — auto-allow.
-          // A gated run's session answers them through its handler instead.
+          // A gated run's session answers them through its handler or gate instead.
           this.sessions.respondToPermission?.(conversationId, {
             requestId: event.permission.requestId,
             behavior: 'allow',
             updatedInput: event.permission.toolInput
           })
+        } else if (
+          event.type === 'agent:tool-result' &&
+          toolGate &&
+          // A failed call may never have reached the hook (bad input is
+          // refused before it); a tool that ran ungated and succeeded always
+          // shows up here.
+          !event.isError &&
+          !toolGate.covers(event.callId)
+        ) {
+          // The hook never fired for this tool (fail-open): kill, don't continue.
+          const breach =
+            `Stopped: ${agent.label} ran a tool (${event.callId ?? 'no call id'}) that ` +
+            "Kleron's policy gate never decided, so its pre-tool hook is not firing. " +
+            'The run was killed rather than continue ungated.'
+          console.warn(
+            `[LocalAgentExecutor] gate-breach ${JSON.stringify({ handleId, brand: agent.brand, callId: event.callId })}`
+          )
+          this.sessions.stop(conversationId)
+          finish('failed', breach)
+          settle()
         } else if (event.type === 'turn:end') {
           if (event.message) summary = event.message
           if (event.message === 'interrupted') finish('cancelled')
@@ -336,12 +358,15 @@ export class LocalAgentExecutor implements Executor {
         effort: execution.effort,
         brand: agent.brand,
         agentLabel: agent.label,
-        ...(permissionHandler && { permissionHandler })
+        ...(permissionHandler && { permissionHandler }),
+        ...(toolGate && { toolGate })
       })
 
       this.sessions.setPermissionMode?.(conversationId, permissionMode)
 
-      const sent = this.sessions.sendUser(conversationId, execution.prompt)
+      const note = toolGate && gatedRunPromptNote(agent.brand)
+      const prompt = note ? `${note}\n\n${execution.prompt}` : execution.prompt
+      const sent = this.sessions.sendUser(conversationId, prompt)
       if (!sent) {
         finish('failed', 'Session rejected sendUser (dead or turn in flight)')
         return handle

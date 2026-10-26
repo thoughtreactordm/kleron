@@ -25,6 +25,11 @@
  * card. A decision that arrives after that is a logged no-op. Nothing waits
  * forever: the card times out on the shared interaction timeout.
  *
+ * A Familiar run's tool gate (WS31-9) sees every request first, before
+ * anything below: {@link kiroGateCalls} maps it into the gate's calls, and a
+ * refusal is Kiro's `reject_once`. Kiro's reply carries no reason, so the run
+ * prompt says what a rejection means (`gatedRunPromptNote`).
+ *
  * Kiro asks before every MCP call, Kleron's own included. A call to the Kleron
  * MCP server this process was given (WS28-8) is allowed once without a card,
  * like Cursor's `--approve-mcps`: those tools carry Kleron's own gates (mode,
@@ -48,7 +53,10 @@ import {
   optionBehavior,
   type PermissionDecision,
   type PermissionHandler,
-  type PermissionOption
+  type PermissionOption,
+  type ToolGate,
+  type ToolGateCall,
+  type ToolGateVerdict
 } from '../../../shared/permissions'
 import { InteractionBusyError } from '../../services/KleronMcpInteractionBroker'
 import type { KleronDecisionRequest } from '../../services/requestKleronDecision'
@@ -101,6 +109,16 @@ export function kiroHandlerDecide(handler: PermissionHandler): KiroDecide {
   }
 }
 
+/**
+ * The decide step of a session whose tool gate already allowed the request:
+ * allow once, with no card. Kleron's own policy (`kiroPolicyDenial`) still ran
+ * in between, so it can only narrow what the gate allowed.
+ */
+export const kiroGateAllowed: KiroDecide = async () => ({
+  requestId: 'kiro-gate',
+  behavior: 'allow'
+})
+
 export interface KiroPermissionsOptions {
   conversationId: string
   /** The allowed roots for this session, as `kiroAllowedRoots` builds them. */
@@ -116,6 +134,8 @@ export interface KiroPermissionsOptions {
   decide?: KiroDecide
   /** The name of the Kleron MCP server attached to the live process, if any. */
   kleronMcpServer?(): string | undefined
+  /** Decides every request before the Kleron MCP auto-allow, the policy and `decide` (WS31-9). */
+  toolGate?: ToolGate
   log(event: string, meta?: Record<string, unknown>): void
 }
 
@@ -193,6 +213,72 @@ export function isKleronMcpCall(
   )
 }
 
+/** The paths a file tool names: its locations, plus `path` / `targetFile` in its input. */
+function toolPaths(call: KiroToolCall): Set<string> {
+  const input = rawInput(call)
+  const paths = new Set(call.locations.map((l) => l.path))
+  for (const key of ['path', 'targetFile']) {
+    if (typeof input[key] === 'string') paths.add(input[key])
+  }
+  return paths
+}
+
+/**
+ * A permission request as the tool gate's calls (spec-familiar §14.1): a shell
+ * call by the exact command `terminal/create` will run, an MCP call by Kiro's
+ * resolved identity, a file tool one call per path it names, and a turn
+ * review one write per file it keeps. Anything else goes by its ACP `kind`.
+ */
+export function kiroGateCalls(
+  call: KiroToolCall,
+  meta: Partial<KiroPermissionMeta> | undefined,
+  cwd: string
+): ToolGateCall[] {
+  const input = rawInput(call)
+  const toolUseId = call.callId
+  if (meta?.type === 'turn_approval') {
+    return (meta.files ?? []).flatMap((f) =>
+      typeof f?.path === 'string' ? [{ tool: 'fs_write', input: { path: f.path }, cwd }] : []
+    )
+  }
+  if (isShell(call, meta)) {
+    const runIn = typeof input.cwd === 'string' ? input.cwd : cwd
+    return [{ tool: 'shell', input: { command: shellCommand(call, meta) }, cwd: runIn, toolUseId }]
+  }
+  const identity = meta?.mcpTool?.identity
+  if (meta?.consent?.capability === 'mcp' || identity) {
+    const server = identity?.serverName ?? call.serverName ?? ''
+    const tool = identity?.toolName ?? call.title ?? ''
+    return [{ tool, input, mcp: { server, tool }, cwd, toolUseId }]
+  }
+  if (call.kind && PATH_KINDS.has(call.kind)) {
+    const tool = call.kind === 'read' ? 'read' : 'fs_write'
+    const paths = [...toolPaths(call)]
+    // No path: the gate sees the call as it came, and decides it unknown.
+    if (!paths.length) return [{ tool, input, cwd, toolUseId }]
+    return paths.map((path) => ({ tool, input: { path }, cwd, toolUseId }))
+  }
+  return [{ tool: call.kind ?? call.title ?? 'unknown', input, cwd, toolUseId }]
+}
+
+/** The gate's verdict on a request: the first refusal among its calls, or an allow. */
+function gateKiroRequest(
+  gate: ToolGate,
+  call: KiroToolCall,
+  meta: Partial<KiroPermissionMeta> | undefined,
+  cwd: string
+): ToolGateVerdict {
+  const calls = kiroGateCalls(call, meta, cwd)
+  if (!calls.length) return { allow: false, reason: 'Refused: the request names nothing to check.' }
+  // A request with several paths shares one tool-call id; only the first may
+  // carry it, or the ledger would hand the first path's verdict to the rest.
+  for (const [i, c] of calls.entries()) {
+    const verdict = gate.decide(i === 0 ? c : { ...c, toolUseId: undefined })
+    if (!verdict.allow) return verdict
+  }
+  return { allow: true, reason: 'Allowed.' }
+}
+
 /**
  * Kleron's verdict on a permission request, before anyone sees it: the
  * refusal reason, or null when the user may decide. Shell is checked for its
@@ -214,10 +300,7 @@ export function kiroPolicyDenial(
     )
   }
   if (!call.kind || !PATH_KINDS.has(call.kind)) return null
-  const paths = new Set(call.locations.map((l) => l.path))
-  for (const key of ['path', 'targetFile']) {
-    if (typeof input[key] === 'string') paths.add(input[key])
-  }
+  const paths = toolPaths(call)
   if (!paths.size) {
     return (
       `Refused: Kleron couldn't tell which file this ${call.kind} touches, ` +
@@ -262,6 +345,19 @@ export class KiroPermissions {
     }
     const call = peekKiroToolCall(this.opts.events(), params.toolCall)
     const meta = kiroMeta<KiroPermissionMeta>(params)
+    // Before the Kleron MCP auto-allow: a Familiar may not, say, move a card to done.
+    const { toolGate } = this.opts
+    if (toolGate) {
+      const verdict = gateKiroRequest(toolGate, call, meta, this.opts.cwd())
+      if (!verdict.allow) {
+        this.opts.log('permission-gate-denied', {
+          ...corr,
+          kind: call.kind,
+          reason: verdict.reason
+        })
+        return onceResponse(options, 'deny')
+      }
+    }
     if (isKleronMcpCall(call, meta, this.opts.kleronMcpServer?.())) {
       this.opts.log('permission-kleron-mcp', { ...corr, tool: meta?.mcpTool?.identity?.toolName })
       return onceResponse(options, 'allow')
