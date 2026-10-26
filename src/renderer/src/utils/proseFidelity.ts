@@ -14,9 +14,12 @@
  * comparing the HTML, with a construct scan on the original so the banner can
  * name what would be lost (some losses, like reference links, render the same).
  *
+ * markdown-it knows no math, so math is checked separately: the TeX of every
+ * `$…$` / `$$…$$` must survive a second parse unchanged.
+ *
  * House style (what Prose writes): `-` bullets, `*` emphasis, `**` strong,
  * ATX headings, fenced code, `---` rules, two-space list indentation, GFM
- * `- [ ]` task items.
+ * `- [ ]` task items, `| a | b |` tables under a `| --- |` delimiter row.
  */
 import MarkdownIt from 'markdown-it'
 import type Token from 'markdown-it/lib/token.mjs'
@@ -27,6 +30,7 @@ import { Mention } from '@tiptap/extension-mention'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import type { FidelityReport } from '@renderer/types'
 import { splitFrontmatter } from './frontmatter'
+import { PROSE_RICH_BLOCKS, mathSources } from './proseRichBlocks'
 
 /** TipTap `Markdown` options for Prose. `UEditor` and the guard both use them. */
 export const PROSE_MARKDOWN_OPTIONS = {
@@ -35,7 +39,11 @@ export const PROSE_MARKDOWN_OPTIONS = {
 }
 
 /** Extensions Prose adds on top of `UEditor`'s own. `UEditor` and the guard both use them. */
-export const PROSE_EXTENSIONS = [TaskList, TaskItem.configure({ nested: true })]
+export const PROSE_EXTENSIONS = [
+  TaskList,
+  TaskItem.configure({ nested: true }),
+  ...PROSE_RICH_BLOCKS
+]
 
 let manager: MarkdownManager | null = null
 
@@ -93,7 +101,6 @@ function findLostConstructs(body: string): string[] {
     list.forEach((token) => {
       if (token.type === 'html_block') lost.add('HTML block')
       else if (token.type === 'html_inline') lost.add('inline HTML')
-      else if (token.type === 'table_open') lost.add('table')
       if (token.children) scan(token.children)
     })
   }
@@ -109,14 +116,20 @@ function findLostConstructs(body: string): string[] {
 /** Round-trip `raw` (frontmatter is set aside first) and classify the result. */
 export function checkFidelity(raw: string): FidelityReport {
   const { body } = splitFrontmatter(raw)
+  const m = getManager()
   let serializedBody: string
+  let sameMath: boolean
   try {
-    serializedBody = serializeProseBody(body)
+    const doc = m.parse(body)
+    serializedBody = m.serialize(doc)
+    sameMath = mathSources(doc).join('\0') === mathSources(m.parse(serializedBody)).join('\0')
   } catch {
     return { kind: 'loss', lost: ["content the editor can't parse"], serializedBody: '' }
   }
 
   const lost = findLostConstructs(body)
+  // e.g. an escaped `\$x$` the editor would write back as live math.
+  if (!sameMath) lost.push('math')
   if (lost.length === 0 && renderComparable(body) !== renderComparable(serializedBody)) {
     lost.push("formatting the editor can't represent")
   }
