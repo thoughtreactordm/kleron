@@ -198,6 +198,10 @@
                     :tab-id="tab.id"
                     :doc-name="docNameOf(tab.id)"
                   />
+                  <ProseTableMenu
+                    v-if="editor"
+                    :editor="editor"
+                  />
                   <UEditorEmojiMenu
                     :editor="editor"
                     :items="emojiItems"
@@ -295,7 +299,14 @@ import { moveBlock } from '@renderer/utils/proseBlocks'
 import { markdownHeadings } from '@renderer/utils/markdownHeadings'
 import { findDocMatch } from '@renderer/utils/proseMatch'
 import { firstTextMatch } from '@shared/textSearch'
-import { PROSE_AI_HANDLER, useEditorMenuItems } from '@renderer/composables/useEditorMenuItems'
+import {
+  PROSE_AI_HANDLER,
+  PROSE_RICH_BLOCK_HANDLER,
+  useEditorMenuItems,
+  type ProseRichBlock
+} from '@renderer/composables/useEditorMenuItems'
+import { withRichBlockViews } from './prose/proseRichBlockViews'
+import ProseTableMenu from './prose/ProseTableMenu.vue'
 import { proseAiExtension, startProseAi } from '@renderer/composables/useProseAi'
 import { PROSE_AI_ICONS, PROSE_AI_LABELS } from '@renderer/utils/proseAi'
 import { PROSE_AI_ACTIONS, type ProseAiAction } from '@shared/prose'
@@ -313,7 +324,7 @@ import type { MarkdownDoc } from '@renderer/types'
 const proseStore = useProseStore()
 const contextCardsStore = useContextCardsStore()
 const settingsStore = useSettingsStore()
-const { suggestionItems, emojiItems, aiItems } = useEditorMenuItems()
+const { suggestionItems, richBlockItems, emojiItems, aiItems } = useEditorMenuItems()
 const { saveDoc } = useProseFiles()
 const { resolve } = useShortcuts()
 const toast = useToast()
@@ -341,7 +352,11 @@ const extensionsByTab = new Map<string, Extensions>()
 function extensionsFor(tabId: string): Extensions {
   let extensions = extensionsByTab.get(tabId)
   if (!extensions) {
-    extensions = [...PROSE_EXTENSIONS, imageExtension(tabId), proseAiExtension(tabId)]
+    extensions = [
+      ...withRichBlockViews(PROSE_EXTENSIONS),
+      imageExtension(tabId),
+      proseAiExtension(tabId)
+    ]
     extensionsByTab.set(tabId, extensions)
   }
   return extensions
@@ -352,9 +367,22 @@ function extensionsFor(tabId: string): Extensions {
 // useProseAi; the suggestion renders in the editor until accepted or rejected.
 
 const aiEnabled = computed(() => settingsStore.get('prose.ai.enabled') as boolean)
-const slashItems = computed(() =>
-  aiEnabled.value ? [...suggestionItems, aiItems] : suggestionItems
-)
+const slashItems = computed(() => {
+  const items = [...suggestionItems, richBlockItems]
+  return aiEnabled.value ? [...items, aiItems] : items
+})
+
+/** What each rich block slash item inserts (WS27-17). */
+const RICH_BLOCK_INSERTS: Record<
+  ProseRichBlock,
+  (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>
+> = {
+  table: (c) => c.insertTable({ rows: 3, cols: 3 }),
+  callout: (c) => c.setCallout('note'),
+  mathBlock: (c) => c.insertMath('block'),
+  mathInline: (c) => c.insertMath('inline'),
+  mermaid: (c) => c.setCodeBlock({ language: 'mermaid' })
+}
 
 function docNameOf(tabId: string): string | undefined {
   const tab = proseStore.getTab(tabId)
@@ -379,6 +407,12 @@ function handlersFor(tabId: string): EditorCustomHandlers {
           runAi(tabId, editor, item.action)
           return editor.chain()
         }
+      },
+      [PROSE_RICH_BLOCK_HANDLER]: {
+        canExecute: () => true,
+        isActive: () => false,
+        execute: (editor: Editor, item: { block: ProseRichBlock }) =>
+          RICH_BLOCK_INSERTS[item.block](editor.chain().focus())
       }
     }
     handlersByTab.set(tabId, handlers)

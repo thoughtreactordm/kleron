@@ -68,8 +68,6 @@ describe('math', () => {
   })
 
   it('keeps math and plain text apart in one paragraph', () => {
-    expect(serializeProseBody('Pay $5, then $x^2$ and \\$y.\n')).toBe(
-      'Pay $5, then $x^2$ and $y.'
-    )
+    expect(serializeProseBody('Pay $5, then $x^2$ and \\$y.\n')).toBe('Pay $5, then $x^2$ and $y.')
   })
 })

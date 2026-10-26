@@ -26,6 +26,7 @@ import { ref } from 'vue'
 import type { Editor } from '@tiptap/vue-3'
 import type { EditorState } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
+import { CellSelection } from '@tiptap/pm/tables'
 import type { EditorToolbarItem } from '@nuxt/ui'
 import { PROSE_AI_ACTIONS, type ProseAiAction } from '@shared/prose'
 import { proseAiSuggestion, startProseAi } from '@renderer/composables/useProseAi'
@@ -76,6 +77,8 @@ function shouldShow({
 }): boolean {
   const { selection } = state
   if (selection.empty || !props.editor.isEditable) return false
+  // Selected cells get the table bubble instead.
+  if (selection instanceof CellSelection) return false
   if (selection.$from.parent.type.spec.code) return false
   if (proseAiSuggestion(props.tabId)) return false
   if (!state.doc.textBetween(selection.from, selection.to).trim()) return false
