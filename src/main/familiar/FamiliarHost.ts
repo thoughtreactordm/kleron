@@ -11,6 +11,7 @@ import type { SettingsSchema } from '../../shared/settings/types'
 import { ulid } from 'ulid'
 import {
   FAMILIAR_IPC,
+  type FamiliarBrief,
   type FamiliarNotice,
   type FamiliarStatus,
   type FamiliarTopic,
@@ -18,7 +19,9 @@ import {
   type Mandate,
   type MandateInput
 } from '../../shared/familiar/types'
+import { localDay } from '../../shared/familiar/wallClock'
 import { FamiliarAuditLog } from './audit'
+import { BriefContributors, briefScheduleSource, produceBrief, type BriefSummarizer } from './brief'
 import { approveMandate, pauseMandates, resumeMandates, saveMandate } from './mandates'
 import { RunEngine, type RunEngineDeps } from './RunEngine'
 import { Scheduler } from './scheduler'
@@ -46,6 +49,9 @@ export type FamiliarSettings = Pick<
   | 'familiar.approvalExpiryHours'
   | 'familiar.desktopNotifications'
   | 'familiar.keepAwake'
+  | 'familiar.brief.enabled'
+  | 'familiar.brief.time'
+  | 'familiar.brief.weekdays'
 >
 
 /** The OS power seam (D10, §14.3), electron-bound in `familiarHostMain.ts`. */
@@ -84,6 +90,8 @@ export interface FamiliarHostDeps {
   today?: () => string
   /** Keep-awake and wake events; without it the scheduler still runs, on the pump alone. */
   power?: FamiliarPower
+  /** The brief's summary line (§5.10); without it the brief ships deterministic. */
+  summarizeBrief?: BriefSummarizer
 }
 
 /**
@@ -98,21 +106,21 @@ const PARK_REASON: Partial<Record<FamiliarDisposeReason, string>> = {
   'pause-quit': 'Paused when Kleron quit'
 }
 
-export function localDay(now = new Date()): string {
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-}
-
 export class FamiliarHost {
   readonly store: FamiliarStore
   readonly audit: FamiliarAuditLog
   readonly engine: RunEngine
   /** The brief, upkeep and catalog refresh register their schedules here (§5.4). */
   readonly scheduler: Scheduler
+  /** Upkeep findings and catalog changes add their brief sections here. */
+  readonly briefContributors = new BriefContributors()
   private readonly handle: FamiliarStoreHandle
   private disposed = false
   private pumpTimer: ReturnType<typeof setInterval> | null = null
   private offWake: (() => void) | null = null
+  private offBrief: (() => void) | null = null
+  /** The brief being written, so a second request joins it. */
+  private briefing: Promise<FamiliarBrief> | null = null
 
   constructor(readonly deps: FamiliarHostDeps) {
     this.handle = deps.openStore()
@@ -165,6 +173,23 @@ export class FamiliarHost {
       .recover()
       .then(() => this.tick())
       .catch((err) => console.error('[familiar] startup recovery failed:', err))
+    this.offBrief = this.scheduler.register(
+      briefScheduleSource({
+        settings: () => {
+          const s = this.deps.settings()
+          return {
+            enabled: s['familiar.brief.enabled'],
+            time: s['familiar.brief.time'],
+            weekdays: s['familiar.brief.weekdays']
+          }
+        },
+        fire: () => {
+          this.generateBrief('schedule').catch((err) =>
+            console.error('[familiar] the scheduled brief failed:', err)
+          )
+        }
+      })
+    )
     this.pumpTimer = setInterval(() => void this.tick(), PUMP_INTERVAL_MS)
     this.pumpTimer.unref?.()
     // Timers stop while the machine sleeps, so waking re-checks the schedule at once.
@@ -192,10 +217,11 @@ export class FamiliarHost {
     return this.engine.pump()
   }
 
-  /** Follow a settings change: the name and role, and the keep-awake switch. */
+  /** Follow a settings change: the name and role, the keep-awake switch and the brief's slot. */
   syncSettings(): void {
     this.syncIdentity()
     this.scheduler.syncKeepAwake()
+    void this.scheduler.tick()
   }
 
   /** Mirror the settings' name and role into the store. */
@@ -223,6 +249,54 @@ export class FamiliarHost {
 
   inbox(): InboxItem[] {
     return this.store.listInbox((this.deps.today ?? localDay)())
+  }
+
+  // ── The brief (D4, D17, §5.10) ─────────────────────────────────────────────
+
+  /**
+   * Write today's brief and store it, replacing an earlier one for the day. A
+   * scheduled brief raises the "brief ready" `report` notice; Generate now
+   * doesn't, since you're already looking. A request while one is being
+   * written joins it.
+   */
+  generateBrief(trigger: 'schedule' | 'manual'): Promise<FamiliarBrief> {
+    this.briefing ??= this.writeBrief(trigger).finally(() => {
+      this.briefing = null
+    })
+    return this.briefing
+  }
+
+  private async writeBrief(trigger: 'schedule' | 'manual'): Promise<FamiliarBrief> {
+    const brief = await produceBrief(
+      {
+        store: this.store,
+        contributors: () => this.briefContributors.list(),
+        readCard: this.deps.readCard,
+        ...(this.deps.summarizeBrief && { summarize: this.deps.summarizeBrief }),
+        defaultCapUsd: () => this.deps.settings()['familiar.defaultDailyCapUsd'],
+        displayName: () => this.displayName(),
+        ...(this.deps.today && { today: this.deps.today })
+      },
+      trigger
+    )
+    if (this.disposed) throw new Error('Familiar stopped before the brief was written.')
+    this.store.saveBrief(brief)
+    this.notify('briefs')
+    this.notify('inbox')
+    if (trigger === 'schedule') {
+      this.deps.alert?.({
+        kind: 'report',
+        toast: true,
+        title: `${this.displayName()}: brief ready`,
+        body: `The brief for ${brief.day} is in the Brief tab.`,
+        itemId: `brief:${brief.day}`
+      })
+    }
+    return brief
+  }
+
+  private displayName(): string {
+    return this.deps.settings()['familiar.name'].trim() || 'Familiar'
   }
 
   /** The inbox's Run now on a catch-up offer. */
@@ -273,6 +347,7 @@ export class FamiliarHost {
     this.engine.stop()
     if (this.pumpTimer) clearInterval(this.pumpTimer)
     this.offWake?.()
+    this.offBrief?.()
     this.scheduler.dispose(reason === 'disabled' ? 'off' : 'quit')
     clearFamiliarToolBridge(this.engine)
     const parkReason = PARK_REASON[reason]

@@ -1,17 +1,24 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RUN_EVENT_CAP, type FamiliarStore } from '../store'
 import { migrate, openStore } from './storeHarness'
 import { FamiliarAuditLog } from '../audit'
 import {
   FamiliarHost,
   FamiliarHostController,
+  type FamiliarHostDeps,
   type FamiliarSettings,
   type FamiliarStoreHandle
 } from '../FamiliarHost'
-import { FAMILIAR_IPC, type Approval, type Mandate, type Run } from '../../../shared/familiar/types'
+import {
+  FAMILIAR_IPC,
+  type Approval,
+  type FamiliarNotice,
+  type Mandate,
+  type Run
+} from '../../../shared/familiar/types'
 
 const TABLES = [
   'familiar',
@@ -225,6 +232,27 @@ describe('FamiliarStore', () => {
     expect(store.getLedger('m1', '2026-10-26').spendUsd).toBe(0)
   })
 
+  it('keeps host spend in the ledger under a key no mandate backs', () => {
+    store.saveMandate(mandate())
+    store.addToLedger('m1', '2026-10-25', { runs: 1 })
+    store.addToLedger('host:brief', '2026-10-25', { runs: 1, spendUsd: 0.01 })
+    expect(store.getLedger('host:brief', '2026-10-25').spendUsd).toBe(0.01)
+    // Deleting the mandate still clears its rows, and only its rows.
+    store.deleteMandate('m1')
+    expect(store.getLedger('m1', '2026-10-25').runs).toBe(0)
+    expect(store.getLedger('host:brief', '2026-10-25').runs).toBe(1)
+  })
+
+  it('lists briefs newest day first, and finds the one before a day', () => {
+    store.saveBrief({ day: '2026-10-24', markdown: 'a', sources: [], createdAt: 1 })
+    store.saveBrief({ day: '2026-10-26', markdown: 'c', sources: [], createdAt: 3 })
+    store.saveBrief({ day: '2026-10-25', markdown: 'b', sources: [], createdAt: 2 })
+    expect(store.listBriefs().map((b) => b.day)).toEqual(['2026-10-26', '2026-10-25', '2026-10-24'])
+    expect(store.listBriefs(1).map((b) => b.day)).toEqual(['2026-10-26'])
+    expect(store.getBriefBefore('2026-10-26')?.day).toBe('2026-10-25')
+    expect(store.getBriefBefore('2026-10-24')).toBeNull()
+  })
+
   it('cascades a mandate delete to its runs and approvals', () => {
     store.saveMandate(mandate())
     store.insertRun(run())
@@ -320,7 +348,10 @@ describe('FamiliarHostController', () => {
       'familiar.runTimeoutMinutes': 10,
       'familiar.approvalExpiryHours': 48,
       'familiar.desktopNotifications': true,
-      'familiar.keepAwake': true
+      'familiar.keepAwake': true,
+      'familiar.brief.enabled': true,
+      'familiar.brief.time': '08:00',
+      'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri']
     }
     opened = 0
     closed = 0
@@ -463,5 +494,107 @@ describe('FamiliarHostController', () => {
     expect(c.host).not.toBeNull()
     expect(c.status().error).toBeNull()
     c.stop('quit')
+  })
+})
+
+describe('FamiliarHost: the brief', () => {
+  let dir: string
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'familiar-brief-'))
+  })
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  function host(over: Partial<FamiliarHostDeps> = {}): {
+    host: FamiliarHost
+    sent: unknown[]
+    notices: FamiliarNotice[]
+  } {
+    const sent: unknown[] = []
+    const notices: FamiliarNotice[] = []
+    const settings: FamiliarSettings = {
+      'familiar.enabled': true,
+      'familiar.name': 'Pip',
+      'familiar.role': 'Keeps CI green',
+      'familiar.maxConcurrentRuns': 2,
+      'familiar.defaultDailyCapUsd': 1,
+      'familiar.runTimeoutMinutes': 10,
+      'familiar.approvalExpiryHours': 48,
+      'familiar.desktopNotifications': true,
+      'familiar.keepAwake': true,
+      'familiar.brief.enabled': true,
+      'familiar.brief.time': '08:00',
+      'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri']
+    }
+    const h = new FamiliarHost({
+      executors: {} as never,
+      usage: {} as never,
+      secrets: {} as never,
+      git: {} as never,
+      bindings: {} as never,
+      readCard: () => null,
+      isClaimedByOther: () => false,
+      onBroadcast: () => () => {},
+      broadcast: (_channel, arg) => sent.push(arg),
+      openStore: () => {
+        const { db, store } = openStore(path.join(dir, 'familiar.db'))
+        return { store, close: () => db.close() }
+      },
+      auditFile: path.join(dir, 'audit.jsonl'),
+      alert: (notice) => notices.push(notice),
+      settings: () => settings,
+      today: () => '2026-10-26',
+      ...over
+    })
+    return { host: h, sent, notices }
+  }
+
+  it('writes the brief now, stores it and tells the panel, without a notice', async () => {
+    const { host: h, sent, notices } = host()
+    h.store.saveMandate(mandate({ status: 'active' }))
+    const brief = await h.generateBrief('manual')
+    expect(brief.day).toBe('2026-10-26')
+    expect(h.store.getBrief('2026-10-26')?.markdown).toBe(brief.markdown)
+    expect(h.inbox().map((i) => i.id)).toEqual(['brief:2026-10-26'])
+    expect(sent).toContainEqual({ topic: 'briefs' })
+    expect(sent).toContainEqual({ topic: 'inbox' })
+    expect(notices).toEqual([])
+    h.dispose('quit')
+  })
+
+  it('raises the toast-marked report notice for a scheduled brief', async () => {
+    const { host: h, notices } = host()
+    await h.generateBrief('schedule')
+    expect(notices).toEqual([
+      {
+        kind: 'report',
+        toast: true,
+        title: 'Pip: brief ready',
+        body: 'The brief for 2026-10-26 is in the Brief tab.',
+        itemId: 'brief:2026-10-26'
+      }
+    ])
+    h.dispose('quit')
+  })
+
+  it('joins a second request while a brief is being written', async () => {
+    let release!: () => void
+    const summarizeBrief = vi.fn(
+      () =>
+        new Promise<null>((resolve) => {
+          release = () => resolve(null)
+        })
+    )
+    const { host: h } = host({ summarizeBrief })
+    h.store.saveMandate(mandate({ status: 'active' }))
+    const first = h.generateBrief('manual')
+    const second = h.generateBrief('manual')
+    await vi.waitFor(() => expect(summarizeBrief).toHaveBeenCalledTimes(1))
+    release()
+    expect(await second).toBe(await first)
+    h.dispose('quit')
   })
 })

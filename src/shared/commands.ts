@@ -222,6 +222,7 @@ export const COMMAND_SETTING_GATES: Readonly<
 > = {
   'familiar:assign-card': 'familiar.enabled',
   'familiar:open-inbox': 'familiar.enabled',
+  'familiar:generate-brief': 'familiar.enabled',
   'familiar:run-now': 'familiar.enabled',
   'familiar:pause-all': 'familiar.enabled',
   'familiar:resume-all': 'familiar.enabled',
@@ -844,6 +845,13 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
     label: 'Familiar: Open inbox',
     category: 'Agent',
     icon: 'i-lucide-inbox'
+  },
+  {
+    // WS31-19: write today's brief now, replacing an earlier one for the day.
+    id: 'familiar:generate-brief',
+    label: 'Familiar: Generate brief now',
+    category: 'Agent',
+    icon: 'i-lucide-newspaper'
   },
   {
     // A `goal` trigger (§3): queue a run on a card now, re-running one it holds.

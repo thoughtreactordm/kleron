@@ -395,6 +395,12 @@ declare global {
       familiarDiscard: (runId: string) => Promise<void>
       familiarCatchUpRun: (sourceId: string) => Promise<void>
       familiarCatchUpSkip: (sourceId: string) => Promise<void>
+      familiarBriefs: (limit?: number) => Promise<import('@shared/familiar/types').FamiliarBrief[]>
+      familiarGenerateBrief: () => Promise<import('@shared/familiar/types').FamiliarBrief>
+      familiarExportBrief: (
+        day: string,
+        projectRoot: string
+      ) => Promise<import('@shared/familiar/types').BriefExportResult>
       familiarSaveMandate: (
         input: import('@shared/familiar/types').MandateInput
       ) => Promise<import('@shared/familiar/types').Mandate>

@@ -568,6 +568,22 @@ export class FamiliarStore {
     return r ? toBrief(r) : null
   }
 
+  /** Briefs, newest day first. */
+  listBriefs(limit = -1): FamiliarBrief[] {
+    const rows = this.db
+      .prepare('SELECT * FROM briefs ORDER BY day DESC LIMIT ?')
+      .all(limit) as Row[]
+    return rows.map(toBrief)
+  }
+
+  /** The latest brief for a day before `day`: where the next brief's window starts. */
+  getBriefBefore(day: string): FamiliarBrief | null {
+    const r = this.db
+      .prepare('SELECT * FROM briefs WHERE day < ? ORDER BY day DESC LIMIT 1')
+      .get(day) as Row | undefined
+    return r ? toBrief(r) : null
+  }
+
   // ── schedule_state ─────────────────────────────────────────────────────────
 
   getScheduleState(sourceId: string): ScheduleState | null {

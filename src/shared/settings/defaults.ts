@@ -353,5 +353,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.closeToTray': true,
   'familiar.startAtLogin': false,
   'familiar.keepAwake': true,
+  'familiar.brief.enabled': true,
+  'familiar.brief.time': '08:00',
+  'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
   'familiar.githubToken': ''
 }

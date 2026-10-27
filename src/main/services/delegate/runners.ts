@@ -173,6 +173,14 @@ export function delegateSystemPrompt(
 }
 
 /**
+ * The system prompt for a `toolless` job: a plain completion over the text it
+ * was handed (the Familiar brief's summary line).
+ */
+export const TOOLLESS_SYSTEM_PROMPT =
+  'You are a delegate handling one bounded writing task for another agent. You have no ' +
+  'tools: answer from the text in the request alone, as a single concise reply.'
+
+/**
  * Format preloaded docs into one leading context block, capped at
  * `maxPreloadBytes` total (later docs are dropped / truncated once the budget is
  * spent). Dropped docs are named so the delegate can read them with its tools
@@ -231,6 +239,8 @@ export interface KraDelegateParams {
   prompt: string
   /** Tool catalog advertised to the delegate (assembled by the caller). */
   tools: ToolDefinition[]
+  /** No tools and no marker grammar: a plain completion (`RunDelegateOptions.toolless`). */
+  toolless?: boolean
   /**
    * The model can't take native `tools[]` (probed by the caller): drive the loop
    * through the marker grammar instead, as chat does. A native run whose
@@ -397,9 +407,15 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
 
   const allowBash = params.allowBash === true
   const commandAllowlist = params.commandAllowlist ?? DEFAULT_DELEGATE_COMMAND_ALLOWLIST
-  let useMarkers = params.useMarkers === true
+  const toolless = params.toolless === true
+  let useMarkers = !toolless && params.useMarkers === true
   const messages: ChatMessage[] = [
-    { role: 'system', content: delegateSystemPrompt(allowBash, useMarkers, commandAllowlist) }
+    {
+      role: 'system',
+      content: toolless
+        ? TOOLLESS_SYSTEM_PROMPT
+        : delegateSystemPrompt(allowBash, useMarkers, commandAllowlist)
+    }
   ]
   const preloadBlock = formatPreload(params.preload, preloadBudgetBytes(params.numCtx))
   messages.push({ role: 'user', content: preloadBlock + params.prompt })
@@ -507,7 +523,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     provider: params.provider,
     model: params.model,
     messages,
-    tools: markers ? [] : params.tools,
+    tools: markers || toolless ? [] : params.tools,
     temperature: params.temperature,
     numCtx: params.numCtx,
     signal: deadline.signal,
@@ -768,6 +784,12 @@ export interface OneShotDelegateParams {
    * `./index` when `allowBash` is on. Without it the CLI's shell is ungated.
    */
   shellHook?: ShellHookSpawn
+  /**
+   * Take the CLI's tools away where it has a flag for it: Claude gets
+   * `--tools ""` and no MCP servers, Codex a read-only sandbox. Cursor has no such flag; the
+   * caller withholds the shell and points the run at a scratch directory.
+   */
+  toolless?: boolean
 }
 
 /** Argv + env that attach Kleron's shell-gate hook to one CLI spawn. */
@@ -884,8 +906,12 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
       '--include-partial-messages',
       '--model',
       params.model,
-      ...claudeDelegatePermissionArgs(params.allowBash === true),
-      ...(params.shellHook?.args ?? [])
+      ...(params.toolless
+        ? ['--strict-mcp-config', '--tools', '']
+        : [
+            ...claudeDelegatePermissionArgs(params.allowBash === true),
+            ...(params.shellHook?.args ?? [])
+          ])
     ],
     model: params.model,
     stdin: formatPreload(params.preload) + params.prompt,
@@ -972,7 +998,8 @@ export function runCodexDelegate(params: OneShotDelegateParams): Promise<Delegat
       params.model,
       params.allowBash === true,
       params.cwd,
-      params.shellHook?.args
+      params.shellHook?.args,
+      params.toolless === true
     ),
     model: params.model,
     stdin: formatPreload(params.preload) + params.prompt,

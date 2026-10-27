@@ -13,7 +13,9 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type {
   Approval,
+  BriefExportResult,
   ContinueInChatPlan,
+  FamiliarBrief,
   FamiliarStatus,
   FamiliarTopic,
   InboxItem,
@@ -29,15 +31,20 @@ import { useWorkspaceStore } from './workspace'
 /** Newest runs kept for the board's chips and the panel's Runs tab. */
 const RUN_LIMIT = 200
 
+/** Past briefs the Brief tab lists. */
+const BRIEF_LIMIT = 60
+
 const trimSlash = (p: string): string => p.replace(/[\\/]+$/, '')
 
-export type FamiliarTab = 'inbox' | 'runs' | 'mandates' | 'policy'
+export type FamiliarTab = 'inbox' | 'brief' | 'runs' | 'mandates' | 'policy'
 
 export const useFamiliarStore = defineStore('familiar', () => {
   const status = ref<FamiliarStatus | null>(null)
   const mandates = ref<Mandate[]>([])
   const runs = ref<Run[]>([])
   const inbox = ref<InboxItem[]>([])
+  /** Stored briefs, newest day first. */
+  const briefs = ref<FamiliarBrief[]>([])
   const workspace = useWorkspaceStore()
 
   // ── panel view state ─────────────────────────────────────────────────────────
@@ -46,6 +53,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const selectedRunId = ref<string | null>(null)
   /** The mandate form: a mandate to edit, `'new'` for a draft, or closed. */
   const mandateEditor = ref<Mandate | 'new' | null>(null)
+  /** The brief the Brief tab shows; null shows the newest. */
+  const selectedBriefDay = ref<string | null>(null)
 
   let unsubscribe: (() => void) | null = null
 
@@ -103,17 +112,23 @@ export const useFamiliarStore = defineStore('familiar', () => {
       else if (topic === 'mandates') mandates.value = await window.api.familiarMandates()
       else if (topic === 'runs') runs.value = await window.api.familiarRuns({ limit: RUN_LIMIT })
       else if (topic === 'inbox') inbox.value = await window.api.familiarInbox()
+      else if (topic === 'briefs') briefs.value = await window.api.familiarBriefs(BRIEF_LIMIT)
     } catch {
       if (topic === 'mandates') mandates.value = []
       else if (topic === 'runs') runs.value = []
       else if (topic === 'inbox') inbox.value = []
+      else if (topic === 'briefs') briefs.value = []
     }
   }
 
   function loadAll(): Promise<void> {
-    return Promise.all([load('status'), load('mandates'), load('runs'), load('inbox')]).then(
-      () => undefined
-    )
+    return Promise.all([
+      load('status'),
+      load('mandates'),
+      load('runs'),
+      load('inbox'),
+      load('briefs')
+    ]).then(() => undefined)
   }
 
   // Decisions and edits reject with main's reason; callers report it.
@@ -142,6 +157,17 @@ export const useFamiliarStore = defineStore('familiar', () => {
   /** Resume these mandates, or every paused one. */
   const resumeMandates = (mandateIds?: string[]): Promise<Mandate[]> =>
     window.api.familiarResumeMandates(mandateIds)
+  /** Write today's brief now; it replaces an earlier one for the day. */
+  const generateBrief = (): Promise<FamiliarBrief> => window.api.familiarGenerateBrief()
+  /** Write a brief into one project as a markdown artifact (D17). */
+  const exportBrief = (day: string, projectRoot: string): Promise<BriefExportResult> =>
+    window.api.familiarExportBrief(day, projectRoot)
+
+  /** Show one brief in the Brief tab; null shows the newest. */
+  function showBrief(day: string | null = null): void {
+    selectedBriefDay.value = day
+    tab.value = 'brief'
+  }
 
   /** Show one run in the Runs tab. */
   function showRun(runId: string): void {
@@ -187,9 +213,11 @@ export const useFamiliarStore = defineStore('familiar', () => {
     mandates,
     runs,
     inbox,
+    briefs,
     tab,
     selectedRunId,
     mandateEditor,
+    selectedBriefDay,
     running,
     name,
     activeMandateFor,
@@ -213,6 +241,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
     approveMandate,
     pauseMandates,
     resumeMandates,
+    generateBrief,
+    exportBrief,
+    showBrief,
     showRun,
     editMandate,
     init,

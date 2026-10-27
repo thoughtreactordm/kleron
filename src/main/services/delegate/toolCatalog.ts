@@ -187,12 +187,14 @@ export function claudeDelegatePermissionArgs(allowBash: boolean): string[] {
  * - Web search and image generation are off; the delegate catalog has neither.
  * - `--ephemeral` keeps one-shots out of the user's Codex session history.
  * - The prompt (preload included) comes in on stdin (`-`).
+ * - `toolless` swaps the sandbox for `read-only`, so `apply_patch` is refused too.
  */
 export function codexDelegateArgs(
   model: string,
   allowBash: boolean,
   cwd?: string,
-  hookArgs: readonly string[] = []
+  hookArgs: readonly string[] = [],
+  toolless = false
 ): string[] {
   const args = [
     'exec',
@@ -200,7 +202,7 @@ export function codexDelegateArgs(
     '--ephemeral',
     '--skip-git-repo-check',
     '--sandbox',
-    'workspace-write',
+    toolless ? 'read-only' : 'workspace-write',
     '-c',
     'approval_policy="never"',
     '-c',

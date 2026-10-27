@@ -1,7 +1,8 @@
 // familiar/notifier.ts — where a Familiar notice goes (spec-familiar D21, §5.8).
 // Electron-bound. While the window is visible, approvals and blocked runs toast
 // in the renderer. While it's hidden, they raise an OS notification and the
-// tray badge counts them; `auto + report` notices only count. Showing the
+// tray badge counts them; `report` notices only count. A `report` marked
+// `toast` ("brief ready") also toasts while the window is visible. Showing the
 // window clears the count. `familiar.desktopNotifications` turns off the
 // hidden-window half.
 
@@ -42,7 +43,7 @@ export function createFamiliarNotifier(opts: { enabled: () => boolean }): Famili
   return {
     alert(notice) {
       if (visibleWindow()) {
-        if (notice.kind !== 'report') broadcast(FAMILIAR_IPC.notice, notice)
+        if (notice.kind !== 'report' || notice.toast) broadcast(FAMILIAR_IPC.notice, notice)
         return
       }
       if (!opts.enabled()) return

@@ -159,7 +159,10 @@ const settings: FamiliarSettings = {
   'familiar.runTimeoutMinutes': 10,
   'familiar.approvalExpiryHours': 48,
   'familiar.desktopNotifications': true,
-  'familiar.keepAwake': true
+  'familiar.keepAwake': true,
+  'familiar.brief.enabled': true,
+  'familiar.brief.time': '08:00',
+  'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri']
 }
 
 interface Harness {

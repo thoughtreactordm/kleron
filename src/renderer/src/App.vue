@@ -116,7 +116,11 @@ import {
   runExplorerCommand
 } from '@renderer/composables/useExplorerState'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
-import { openFamiliarInbox, useFamiliarCommands } from '@renderer/composables/useFamiliarCommands'
+import {
+  openFamiliarBrief,
+  openFamiliarInbox,
+  useFamiliarCommands
+} from '@renderer/composables/useFamiliarCommands'
 import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
 import { useProseCommands } from '@renderer/composables/useProseCommands'
@@ -408,9 +412,20 @@ onMounted(async () => {
   // has to be resolved from this IPC rather than the keydown path.
   unsubscribeCloseTab = window.api.onCloseTab(handleCloseTabShortcut)
   unsubscribeRequestClose = window.api.onRequestClose(() => void handleRequestClose())
-  // Familiar approvals and blocked runs (D21). Main sends these only while the
-  // window is visible; hidden, it raises an OS notification instead.
+  // Familiar approvals, blocked runs and "brief ready" (D21). Main sends these
+  // only while the window is visible; hidden, it raises an OS notification or
+  // just counts them on the badge instead.
   unsubscribeFamiliarNotice = window.api.onFamiliarNotice((notice) => {
+    if (notice.kind === 'report') {
+      toast.add({
+        title: notice.title,
+        description: notice.body,
+        color: 'info',
+        icon: 'i-lucide-newspaper',
+        actions: [{ label: 'Read brief', onClick: openFamiliarBrief }]
+      })
+      return
+    }
     toast.add({
       title: notice.title,
       description: notice.body,

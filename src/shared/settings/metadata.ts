@@ -2407,6 +2407,35 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.brief.enabled',
+    label: 'Daily Brief',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Write one page each morning on what Familiar did, what waits on you, and what it found. It stays in Familiar and is never written to a repo unless you export it.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.brief.time',
+    label: 'Brief Time',
+    valueType: 'string',
+    default: '08:00',
+    description:
+      'When the brief is written, as HH:MM in 24-hour time in the system timezone. A missed brief is written once when the machine wakes or Kleron starts.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.brief.weekdays',
+    label: 'Brief Days',
+    valueType: 'string[]',
+    default: ['mon', 'tue', 'wed', 'thu', 'fri'],
+    description: 'Days the brief is written: mon, tue, wed, thu, fri, sat, sun.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
     key: 'familiar.githubToken',
     label: 'GitHub Token',
     valueType: 'string',
