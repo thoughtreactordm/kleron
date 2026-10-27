@@ -336,7 +336,7 @@ function buildChildren(absDir: string): FileNavItem[] {
       label: e.name,
       kind: 'dir',
       path: e.path,
-      icon: directoryIcon(e.name),
+      icon: directoryIcon(e.name, children.length > 0),
       ...(children.length > 0 ? { children } : {})
     }
   })
@@ -438,7 +438,14 @@ const filtered = computed(() => {
         dirKeys.push(path)
         noteExplorerKind(path, 'dir')
         const children = build(child, path)
-        return { key: path, label: name, kind: 'dir', path, icon: directoryIcon(name), children }
+        return {
+          key: path,
+          label: name,
+          kind: 'dir',
+          path,
+          icon: directoryIcon(name, children.length > 0),
+          children
+        }
       })
     const leaves = [...node.files]
       .sort((a, b) => a.localeCompare(b))
