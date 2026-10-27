@@ -1,7 +1,7 @@
 ---
 taskId: 01M5X24D0A77RFET1FM9SXN8V4
 title: 'Host upkeep: refresh Kleron''s model catalog and report changes in the brief'
-status: in-progress
+status: in-review
 priority: low
 labels:
   - familiar
@@ -13,7 +13,7 @@ dependsOn:
 effort: medium
 order: 5
 created: '2026-10-26T21:33:44.328Z'
-updated: '2026-10-27T02:26:48.631Z'
+updated: '2026-10-27T17:35:40.705Z'
 ---
 **Goal:** Keep Kleron's own model catalog fresh, and tell you when a model you depend on changes. Spec: [[spec-familiar]] §12 P2 ("model catalog refresh"), D9.
 
