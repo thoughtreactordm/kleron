@@ -150,7 +150,7 @@ describe('produceBrief: the deterministic brief', () => {
     expect(md).not.toContain('Ancient')
     expect(md).toContain('**Approvals:** 1 pending, the oldest 3 h old.')
     expect(md).toContain('**In review**\n\n- Fix the tray badge')
-    expect(md).toContain('- 2026-10-26: 2 runs · $0.25 of $1.00 · quota claude 12.3k')
+    expect(md).toContain('- 2026-10-26: 2 runs · subscription claude 12.3k · paid $0.25 of $1.00')
   })
 
   it('records what it was built from', async () => {

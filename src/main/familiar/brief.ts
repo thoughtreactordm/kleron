@@ -332,7 +332,10 @@ function inReviewBlock(deps: BriefDeps, mandate: Mandate, cards: CardReader): st
   return lines.length ? `**In review**\n\n${lines.join('\n')}` : null
 }
 
-/** Spend against the cap and quota draw, per local day in the window. */
+/**
+ * Per local day in the window: subscription quota drawn, apart from paid
+ * dollars (API-billed Claude runs and the paid HTTP brands) against the cap.
+ */
 function spendBlock(deps: BriefDeps, mandate: Mandate, window: BriefWindow): string | null {
   const cap =
     mandate.allowance.dailyCapUsd > 0 ? mandate.allowance.dailyCapUsd : deps.defaultCapUsd()
@@ -343,11 +346,9 @@ function spendBlock(deps: BriefDeps, mandate: Mandate, window: BriefWindow): str
       .filter(([, n]) => (n ?? 0) > 0)
       .map(([brand, n]) => `${brand} ${compact(n ?? 0)}`)
     if (!entry.runs && !entry.spendUsd && !quota.length) continue
-    const parts = [
-      `${entry.runs} ${entry.runs === 1 ? 'run' : 'runs'}`,
-      cap > 0 ? `${usd(entry.spendUsd)} of ${usd(cap)}` : usd(entry.spendUsd)
-    ]
-    if (quota.length) parts.push(`quota ${quota.join(', ')}`)
+    const parts = [`${entry.runs} ${entry.runs === 1 ? 'run' : 'runs'}`]
+    if (quota.length) parts.push(`subscription ${quota.join(', ')}`)
+    parts.push(`paid ${cap > 0 ? `${usd(entry.spendUsd)} of ${usd(cap)}` : usd(entry.spendUsd)}`)
     lines.push(`- ${day}: ${parts.join(' · ')}`)
   }
   return lines.length ? `**Spend**\n\n${lines.join('\n')}` : null

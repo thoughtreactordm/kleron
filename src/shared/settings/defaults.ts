@@ -296,6 +296,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Remote HTTP-agentic providers
   'openrouter.apiKey': '',
+  'anthropic.apiKey': '',
   'openrouter.baseUrl': 'https://openrouter.ai/api/v1',
   'openrouter.referer': '',
   'openrouter.title': 'Kleron',

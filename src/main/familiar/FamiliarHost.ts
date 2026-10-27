@@ -173,6 +173,8 @@ export class FamiliarHost {
       readCard: deps.readCard,
       isClaimedByOther: deps.isClaimedByOther,
       usage: deps.usage,
+      // Decoded, not just stored: a key that won't decrypt can't bill a run.
+      anthropicKeySet: () => deps.secrets.get('anthropic.apiKey').length > 0,
       onBroadcast: deps.onBroadcast,
       settings: deps.settings,
       identity: () => {

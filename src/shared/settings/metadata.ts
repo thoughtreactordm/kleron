@@ -1934,6 +1934,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     secret: true
   },
   {
+    key: 'anthropic.apiKey',
+    label: 'API Key',
+    valueType: 'string',
+    default: '',
+    description:
+      'Anthropic API key from a Claude Console org. Only Familiar runs on API credits use it; chats keep your Claude subscription. Stored encrypted via the OS keyring when available; never shown back in the UI.',
+    group: 'providers',
+    secret: true
+  },
+  {
     key: 'openrouter.baseUrl',
     label: 'Base URL',
     valueType: 'string',

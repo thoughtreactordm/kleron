@@ -96,6 +96,27 @@ describe('mandate lifecycle (spec-familiar §7)', () => {
     }
   })
 
+  it('bills a new mandate subscription-then-credits, and re-approves a billing change (WS31-25)', () => {
+    const { store, save } = setup()
+    expect(save().allowance.claudeBilling).toBe('overflow')
+    approveMandate(store, 'm1', 5_000)
+
+    // An edit that leaves billing out keeps it, and stays approved.
+    expect(save({ id: 'm1', name: 'Renamed' })).toMatchObject({
+      status: 'active',
+      allowance: { claudeBilling: 'overflow' }
+    })
+    const allowance = { runsPerDay: 3, runTimeoutMinutes: 0, dailyCapUsd: 0 }
+    expect(save({ id: 'm1', allowance: { ...allowance, claudeBilling: 'api' } })).toMatchObject({
+      status: 'draft',
+      approvedAt: null,
+      allowance: { claudeBilling: 'api' }
+    })
+    expect(() => save({ allowance: { ...allowance, claudeBilling: 'credits' as never } })).toThrow(
+      /Unknown Claude billing/
+    )
+  })
+
   it('keeps the schedule and channels through an edit', () => {
     const { store, save } = setup()
     const m = save()

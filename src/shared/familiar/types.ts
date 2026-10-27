@@ -163,13 +163,34 @@ export interface MandateSchedule {
   jobs: ScheduledJob[]
 }
 
+/**
+ * How a mandate's Claude runs are billed (D9, WS31-25). `subscription` waits
+ * past the quota reserve, `api` bills the Anthropic API key in Settings →
+ * Providers & Keys, and `overflow` uses the subscription until a window passes
+ * the reserve, then the key.
+ */
+export type ClaudeBilling = 'subscription' | 'api' | 'overflow'
+
+/** What one run was billed to; `overflow` resolves to one of these at admission. */
+export type RunBilling = 'subscription' | 'api'
+
+/** A new mandate's Claude billing. */
+export const DEFAULT_CLAUDE_BILLING: ClaudeBilling = 'overflow'
+
 /** A mandate's daily allowance (§7). Defaults come from `familiar.*` settings. */
 export interface MandateAllowance {
   runsPerDay: number
   /** Wall-clock limit per run, with one safe retry. */
   runTimeoutMinutes: number
-  /** Cap on paid HTTP spend per day. */
+  /** Cap on paid spend per day: the HTTP brands and API-billed Claude runs. */
   dailyCapUsd: number
+  /** Unset on mandates saved before WS31-25, which read as `subscription`. */
+  claudeBilling?: ClaudeBilling
+}
+
+/** The allowance's Claude billing, with old mandates on the subscription. */
+export function claudeBillingOf(allowance: MandateAllowance): ClaudeBilling {
+  return allowance.claudeBilling ?? 'subscription'
 }
 
 /** An approved scope: one project, or the personal mandate. */
@@ -253,6 +274,8 @@ export interface RecoveryRecord {
   agentId?: string
   /** The agent CLI's own session id, when the brand reports one; Continue in chat forks it. */
   cliSessionId?: string
+  /** What the run was billed to (WS31-25); unset on runs before it, which used the subscription. */
+  billing?: RunBilling
   notes?: string[]
   worktree?: string
   /** The run's branch in the Familiar worktree (`wt/familiar-<card>`). */

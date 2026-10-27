@@ -353,6 +353,18 @@
         </div>
 
         <UFormField
+          label="Claude billing"
+          name="claudeBilling"
+          :description="`API credits come from the Anthropic API key in Settings → Providers & Keys, up to the paid $ per day (the default cap is $${settingCap.toFixed(2)} a day).`"
+        >
+          <USelect
+            v-model="state.claudeBilling"
+            :items="BILLING_ITEMS"
+            class="w-full"
+          />
+        </UFormField>
+
+        <UFormField
           label="Routing profile"
           name="routingProfile"
           description="The tier ladder its delegate steps route through."
@@ -430,6 +442,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import type { FormError, FormErrorEvent } from '@nuxt/ui'
 import type {
   ActionClass,
+  ClaudeBilling,
   Mandate,
   MandateInput,
   MandateSchedule,
@@ -440,7 +453,7 @@ import type {
   Weekday
 } from '@shared/familiar/types'
 import { errorMessage } from '@shared/errorStrategy'
-import { BRIEF_WEEKDAYS } from '@shared/familiar/types'
+import { BRIEF_WEEKDAYS, DEFAULT_CLAUDE_BILLING, claudeBillingOf } from '@shared/familiar/types'
 import { DEFAULT_TIERS, isOverridable } from '@shared/familiar/tiers'
 import { composeMandateBody, parseMandateBody } from '@shared/familiar/mandateBody'
 import { defaultMandateSchedule, parseWallTime, systemTimeZone } from '@shared/familiar/wallClock'
@@ -452,7 +465,7 @@ import StepperModal, {
   type StepperModalStep,
   type StepperModalStepState
 } from '@renderer/components/shared/StepperModal.vue'
-import { ACTION_CLASS_META, TIER_META, TIERS } from './familiarFormat'
+import { ACTION_CLASS_META, CLAUDE_BILLING_META, TIER_META, TIERS } from './familiarFormat'
 import { DEFAULT_PROFILE, useRoutingProfiles } from './useRoutingProfiles'
 
 /** USelect stand-in for "use the global tier". */
@@ -460,6 +473,12 @@ const INHERIT = 'default'
 type OverrideChoice = PolicyTier | typeof INHERIT
 
 const OVERRIDABLE = (Object.keys(DEFAULT_TIERS) as ActionClass[]).filter(isOverridable)
+
+/** One line per Claude billing mode (WS31-25), the default first. */
+const BILLING_ITEMS = (['overflow', 'subscription', 'api'] as const).map((value) => ({
+  value,
+  ...CLAUDE_BILLING_META[value]
+}))
 
 interface MandateStep extends StepperModalStep {
   /** Form fields this step owns, so errors map back to it. */
@@ -505,7 +524,7 @@ const STEPS: MandateStep[] = [
     title: 'Allowance and routing',
     description: 'How much it may spend',
     icon: 'i-lucide-gauge',
-    fields: ['runsPerDay', 'runTimeoutMinutes', 'dailyCapUsd', 'routingProfile']
+    fields: ['runsPerDay', 'runTimeoutMinutes', 'dailyCapUsd', 'claudeBilling', 'routingProfile']
   },
   {
     key: 'tiers',
@@ -560,6 +579,7 @@ const state = reactive({
   runsPerDay: 0,
   runTimeoutMinutes: 0,
   dailyCapUsd: 0,
+  claudeBilling: DEFAULT_CLAUDE_BILLING as ClaudeBilling,
   routingProfile: DEFAULT_PROFILE,
   overrides: {} as Record<ActionClass, OverrideChoice>,
   timezone: systemTimeZone(),
@@ -684,6 +704,7 @@ watch(
       runsPerDay: m?.allowance.runsPerDay ?? 0,
       runTimeoutMinutes: m?.allowance.runTimeoutMinutes ?? 0,
       dailyCapUsd: m?.allowance.dailyCapUsd ?? 0,
+      claudeBilling: m ? claudeBillingOf(m.allowance) : DEFAULT_CLAUDE_BILLING,
       routingProfile: m?.routingProfile || DEFAULT_PROFILE,
       overrides: Object.fromEntries(
         OVERRIDABLE.map((cls) => [cls, m?.tierOverrides[cls] ?? INHERIT])
@@ -764,7 +785,8 @@ async function submit(): Promise<void> {
     allowance: {
       runsPerDay: state.runsPerDay,
       runTimeoutMinutes: state.runTimeoutMinutes,
-      dailyCapUsd: state.dailyCapUsd
+      dailyCapUsd: state.dailyCapUsd,
+      claudeBilling: state.claudeBilling
     },
     routingProfile: state.routingProfile === DEFAULT_PROFILE ? null : state.routingProfile,
     tierOverrides: Object.fromEntries(

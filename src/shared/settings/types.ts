@@ -598,6 +598,8 @@ export interface SettingsSchema {
   // via SecretsService — the renderer only ever sees a redacted empty string.
   /** OpenRouter API key (encrypted at rest) */
   'openrouter.apiKey': string
+  /** Anthropic API key Familiar runs bill Claude to, never chats (encrypted at rest) */
+  'anthropic.apiKey': string
   /** OpenRouter API base URL */
   'openrouter.baseUrl': string
   /** Optional HTTP-Referer for OpenRouter app attribution */

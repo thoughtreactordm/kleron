@@ -1,11 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ExecHandle, ExecStatus, ExecutionRequest, Executor } from '../../../shared/executors'
 import type { KanbanCard, TaskWorktreeBindInput, TaskWorktreeBinding } from '../../../shared/kanban'
-import type { FamiliarNotice, Mandate, Run, RunState } from '../../../shared/familiar/types'
+import type {
+  ClaudeBilling,
+  FamiliarNotice,
+  Mandate,
+  Run,
+  RunState
+} from '../../../shared/familiar/types'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AuditEntry } from '../audit'
 import type { FamiliarSettings } from '../FamiliarHost'
 import {
+  API_KEY_MISSING_REASON,
   DirtyWorktreeError,
   RunEngine,
   familiarBranch,
@@ -602,6 +609,152 @@ describe('RunEngine: allowance, lease and claims', () => {
     })
     expect(h.executor.requests).toHaveLength(0)
     expect(h.store.listInbox('2026-10-25').map((i) => i.id)).toEqual([`run:${run.id}`])
+  })
+})
+
+describe('RunEngine: Claude billing per mandate (WS31-25)', () => {
+  type Outcome = 'subscription' | 'api' | 'wait-quota' | 'wait-cap' | 'wait-both' | 'park'
+
+  /** What admission does, by mode × key set × quota past the reserve × cap spent. */
+  function expected(mode: ClaudeBilling, key: boolean, hot: boolean, spent: boolean): Outcome {
+    if (mode === 'api') return !key ? 'park' : spent ? 'wait-cap' : 'api'
+    if (mode === 'subscription') return spent ? 'wait-cap' : hot ? 'wait-quota' : 'subscription'
+    if (!hot) return 'subscription'
+    if (!key) return 'wait-quota'
+    return spent ? 'wait-both' : 'api'
+  }
+
+  const cases = (['subscription', 'api', 'overflow'] as const).flatMap((mode) =>
+    [true, false].flatMap((key) =>
+      [true, false].flatMap((hot) => [true, false].map((spent) => ({ mode, key, hot, spent })))
+    )
+  )
+
+  it.each(cases)(
+    '$mode, key $key, quota hot $hot, cap spent $spent',
+    async ({ mode, key, hot, spent }) => {
+      const usage = { get: vi.fn().mockResolvedValue({ windows: [] }) }
+      if (hot) usage.get.mockResolvedValue({ windows: [{ label: 'Session', percentUsed: 85 }] })
+      const h = harness({ usage, anthropicKeySet: () => key })
+      h.store.saveMandate(
+        mandate('mA', '/projA', {
+          allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: mode }
+        })
+      )
+      if (spent) h.store.addToLedger('mA', '2026-10-25', { spendUsd: 1 })
+      const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
+      await h.engine.idle()
+      const after = h.store.getRun(run.id)!
+      const reason = after.recovery?.stopReason ?? ''
+
+      switch (expected(mode, key, hot, spent)) {
+        case 'subscription':
+        case 'api': {
+          const billing = expected(mode, key, hot, spent)
+          expect(after.state).toBe('done')
+          expect(after.recovery?.billing).toBe(billing)
+          expect(h.executor.requests[0].billing).toBe(billing)
+          break
+        }
+        case 'park':
+          expect(after.state).toBe('parked')
+          expect(reason).toBe(API_KEY_MISSING_REASON)
+          expect(h.alerts).toContainEqual(
+            expect.objectContaining({ kind: 'blocked', body: API_KEY_MISSING_REASON })
+          )
+          break
+        case 'wait-quota':
+          expect(after.state).toBe('queued')
+          expect(reason).toMatch(/Session is at 85%/)
+          break
+        case 'wait-cap':
+          expect(after.state).toBe('queued')
+          expect(reason).toBe("Today's $1.00 paid budget is spent")
+          break
+        case 'wait-both':
+          expect(after.state).toBe('queued')
+          expect(reason).toMatch(/Session is at 85%.*\$1\.00 paid budget is spent/)
+          break
+      }
+      if (after.state !== 'done') expect(h.executor.requests).toHaveLength(0)
+    }
+  )
+
+  it('reads a mandate saved before billing existed as the subscription', async () => {
+    const h = harness({ anthropicKeySet: () => true })
+    h.store.saveMandate(mandate('mA', '/projA')) // no claudeBilling
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)!.recovery?.billing).toBe('subscription')
+    expect(h.executor.requests[0].billing).toBe('subscription')
+  })
+
+  it('leaves billing off runs of a brand other than Claude', async () => {
+    const h = harness({ agentId: 'openai', anthropicKeySet: () => true })
+    h.store.saveMandate(
+      mandate('mA', '/projA', {
+        allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: 'api' }
+      })
+    )
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)!.state).toBe('done')
+    expect(h.store.getRun(run.id)!.recovery).not.toHaveProperty('billing')
+    expect(h.executor.requests[0]).not.toHaveProperty('billing')
+  })
+
+  it('charges API cost to paid spend, which stops the next run at the cap', async () => {
+    const h = harness({ anthropicKeySet: () => true })
+    h.store.saveMandate(
+      mandate('mA', '/projA', {
+        allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: 'api' }
+      })
+    )
+    h.executor.script = () => ({ status: 'done', costUsd: 1.2, tokensUsed: 40_000 })
+    const first = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
+    await h.engine.idle()
+    expect(h.store.getRun(first.id)!.costUsd).toBeCloseTo(1.2)
+    expect(h.store.getLedger('mA', '2026-10-25')).toMatchObject({ spendUsd: 1.2, quotaDraw: {} })
+
+    const second = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01B' })
+    await h.engine.idle()
+    expect(h.store.getRun(second.id)).toMatchObject({
+      state: 'queued',
+      recovery: { stopReason: "Today's $1.00 paid budget is spent" }
+    })
+    expect(h.executor.requests).toHaveLength(1)
+  })
+
+  it('charges a subscription run to quota draw, not dollars', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = () => ({ status: 'done', costUsd: 0.5, tokensUsed: 40_000 })
+    h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
+    await h.engine.idle()
+    expect(h.store.getLedger('mA', '2026-10-25')).toMatchObject({
+      spendUsd: 0,
+      quotaDraw: { claude: 40_000 }
+    })
+  })
+
+  it('fails an API run whose session started on the subscription', async () => {
+    const h = harness({ anthropicKeySet: () => true })
+    h.store.saveMandate(
+      mandate('mA', '/projA', {
+        allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: 'api' }
+      })
+    )
+    // What LocalAgentExecutor reports when the init's apiKeySource isn't the env key.
+    h.executor.script = () => ({
+      status: 'failed',
+      error: 'Stopped: this run bills Claude to API credits, but…'
+    })
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)).toMatchObject({
+      state: 'failed',
+      recovery: { billing: 'api', stopReason: expect.stringMatching(/bills Claude to API credits/) }
+    })
   })
 })
 

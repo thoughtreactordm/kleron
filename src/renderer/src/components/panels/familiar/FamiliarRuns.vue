@@ -210,6 +210,9 @@
         <p class="truncate text-default">{{ goalLabel(row.original) }}</p>
         <p class="truncate type-supporting text-muted">
           {{ mandateName(row.original.mandateId) }} · {{ TRIGGER_LABEL[row.original.trigger] }}
+          <template v-if="row.original.recovery?.billing === 'api'">
+            · {{ RUN_BILLING_LABEL.api }}
+          </template>
         </p>
       </template>
       <template #cost-cell="{ row }">
@@ -234,7 +237,7 @@ import { formatCost, formatCostCompact } from '@renderer/components/agents/runFo
 import { timeAgo } from '@renderer/utils/timeAgo'
 import { notifyError } from '@renderer/utils/notifyError'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
-import { describeRunEvent, TRIGGER_LABEL } from './familiarFormat'
+import { describeRunEvent, RUN_BILLING_LABEL, TRIGGER_LABEL } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 import FamiliarRunBranch from './FamiliarRunBranch.vue'
 
@@ -278,6 +281,9 @@ const detailRows = computed(() => {
         ]
       : []),
     { label: 'Cost', value: formatCost(run.costUsd) },
+    ...(run.recovery?.billing
+      ? [{ label: 'Billed to', value: RUN_BILLING_LABEL[run.recovery.billing] }]
+      : []),
     { label: 'Queued', value: when(run.createdAt) },
     { label: 'Started', value: when(run.startedAt) },
     { label: 'Finished', value: when(run.finishedAt) },
