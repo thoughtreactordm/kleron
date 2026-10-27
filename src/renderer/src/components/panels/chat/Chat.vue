@@ -220,7 +220,7 @@
           variant="outline"
           aria-label="Jump to latest"
           class="absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 rounded-full bg-default shadow-sm"
-          @click="followThread"
+          @click="followThread({ smooth: true })"
         />
         <ContextCardStrip
           :conversation-id="effectiveConvId"
@@ -981,8 +981,13 @@ function onPromptKeydown(e: KeyboardEvent): void {
 // scroll anchoring, `content-visibility` placeholders (chat-markdown.css)
 // resolving to real heights, Shiki cards growing. Judging stickiness by
 // distance alone let those strand the view mid-thread. So leaving the bottom
-// counts only right after wheel, touch, key or pointer input on the thread.
-// Returning within the threshold re-sticks it however it got there.
+// counts only when the thread moves up right after wheel, touch, key or
+// pointer input on it. Returning within the threshold re-sticks it however it
+// got there.
+//
+// Following glides rather than snaps (`glideToBottom`): an eased approach
+// that each frame re-reads the bottom, so a stream that keeps growing is
+// chased smoothly. Opening a chat and panel resizes still jump instantly.
 const STICKY_THRESHOLD = 200
 /** Distance from the bottom at which the jump-to-latest button shows. */
 const JUMP_THRESHOLD = 100
@@ -994,6 +999,14 @@ let pinFrame: number | null = null
 let contentObserver: ResizeObserver | null = null
 let userInputAt = 0
 let pointerHeld = false
+let lastScrollTop = 0
+let glideFrame: number | null = null
+let glideAt = 0
+/** Glide time constant: about 95% of the way there after 3×. */
+const GLIDE_TAU_MS = 90
+/** A gap longer than this many viewports jumps most of the way first. */
+const GLIDE_MAX_VIEWPORTS = 1.5
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const showJumpToLatest = ref(false)
 
 function noteUserInput(): void {
@@ -1020,9 +1033,14 @@ function onScroll(): void {
   const el = scrollContainerRef.value
   if (!el) return
   const distance = distanceFromBottom(el)
+  // Only upward movement can be the user leaving: a glide only ever moves
+  // down, so one that starts right after a wheel to the bottom can't unstick.
+  const movedUp = el.scrollTop < lastScrollTop
+  lastScrollTop = el.scrollTop
   if (distance <= STICKY_THRESHOLD) stickToBottom = true
-  else if (pointerHeld || performance.now() - userInputAt < USER_SCROLL_WINDOW_MS) {
+  else if (movedUp && (pointerHeld || performance.now() - userInputAt < USER_SCROLL_WINDOW_MS)) {
     stickToBottom = false
+    stopGlide()
   }
   showJumpToLatest.value = !stickToBottom && distance > JUMP_THRESHOLD
 }
@@ -1030,15 +1048,59 @@ function onScroll(): void {
 function scrollToBottom(): void {
   const el = scrollContainerRef.value
   if (!el) return
+  stopGlide()
   el.scrollTop = el.scrollHeight
 }
 
+function stopGlide(): void {
+  if (glideFrame !== null) cancelAnimationFrame(glideFrame)
+  glideFrame = null
+}
+
+/**
+ * Ease toward the bottom, re-reading it every frame so growth mid-glide is
+ * chased rather than overshot. Stops when the user unsticks the thread.
+ */
+function glideToBottom(): void {
+  const el = scrollContainerRef.value
+  if (!el) return
+  if (reducedMotion.matches) {
+    scrollToBottom()
+    return
+  }
+  // A long way up: skip to a viewport-and-a-half short, then glide that.
+  const maxGap = el.clientHeight * GLIDE_MAX_VIEWPORTS
+  if (distanceFromBottom(el) > maxGap) el.scrollTop = el.scrollHeight - el.clientHeight - maxGap
+  if (glideFrame !== null) return
+  glideAt = performance.now()
+  const step = (now: number): void => {
+    const target = scrollContainerRef.value
+    if (!target || !stickToBottom) {
+      glideFrame = null
+      return
+    }
+    const gap = distanceFromBottom(target)
+    if (gap < 1) {
+      glideFrame = null
+      return
+    }
+    const ease = 1 - Math.exp(-(now - glideAt) / GLIDE_TAU_MS)
+    glideAt = now
+    target.scrollTop += Math.max(1, gap * ease)
+    glideFrame = requestAnimationFrame(step)
+  }
+  glideFrame = requestAnimationFrame(step)
+}
+
 /** Stick to the bottom and go there: opening a chat, sending, the jump button. */
-function followThread(): void {
+function followThread({ smooth = false } = {}): void {
   stickToBottom = true
   showJumpToLatest.value = false
-  scrollToBottom()
-  pinToBottom()
+  if (smooth) glideToBottom()
+  else {
+    scrollToBottom()
+    pinToBottom()
+  }
 }
 
 /**
@@ -1072,20 +1134,25 @@ function pinToBottom(): void {
   pinFrame = requestAnimationFrame(() => {
     pinFrame = null
     if (!stickToBottom) return
-    scrollToBottom()
+    glideToBottom()
   })
 }
 
 /**
- * ResizeObserver callback: it runs after layout and before paint, so pinning
- * here (not in a rAF) never shows the frame where an expanded tool card's
- * body (up to ~300px at once) has pushed the latest line off-screen.
+ * ResizeObserver callback. The thread growing (streaming, an expanded tool
+ * card's body landing at once) glides down to follow it. The scroller itself
+ * resizing (a dockview tab re-shown, a panel or the composer resized) jumps,
+ * since there is no motion there worth showing.
  */
-function onThreadResize(): void {
+function onThreadResize(entries: ResizeObserverEntry[]): void {
   const el = scrollContainerRef.value
   if (!el) return
-  if (stickToBottom) scrollToBottom()
-  else showJumpToLatest.value = distanceFromBottom(el) > JUMP_THRESHOLD
+  if (!stickToBottom) {
+    showJumpToLatest.value = distanceFromBottom(el) > JUMP_THRESHOLD
+    return
+  }
+  if (entries.some((e) => e.target === el)) scrollToBottom()
+  else glideToBottom()
 }
 
 onMounted(() => {
@@ -1126,6 +1193,7 @@ onUnmounted(() => {
   contentObserver?.disconnect()
   contentObserver = null
   if (pinFrame !== null) cancelAnimationFrame(pinFrame)
+  stopGlide()
   unregisterDictation?.()
 })
 
@@ -1140,11 +1208,11 @@ watch(() => chatStore.scrollGeneration, pinToBottom)
 // on a switch, but the welcome embed follows the store's focused chat in
 // place, and a cold hydrate fills an empty thread after mount; either way the
 // previous scroll state must not decide where the new thread lands.
-watch(effectiveConvId, () => nextTick(followThread))
+watch(effectiveConvId, () => nextTick(() => followThread()))
 watch(
   () => convMessages.value.length > 0,
   (hasMessages) => {
-    if (hasMessages) nextTick(followThread)
+    if (hasMessages) nextTick(() => followThread())
   }
 )
 
@@ -1841,7 +1909,7 @@ async function onSubmit(): Promise<void> {
 
   // Empty typed text is allowed when pins (or a gag GIF query) carry the prompt.
   const queued = await composeQueued(text)
-  followThread()
+  followThread({ smooth: true })
 
   // The composer never disables (WS10-4). A submit that lands mid-turn joins the
   // queue instead of being rejected, and drains when the turn ends. So does one
