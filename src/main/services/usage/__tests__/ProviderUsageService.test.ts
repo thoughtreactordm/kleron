@@ -67,6 +67,26 @@ describe('ProviderUsageService', () => {
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
+  it('refetch replaces a cached sign-out and never reuses an in-flight fetch', async () => {
+    const signedOut = makeUsageSnapshot('claude', { updatedAt: Date.now(), signedOut: true })
+    let resolveStale!: (s: ProviderUsageSnapshot) => void
+    const { service, fetch } = build(() => Promise.resolve(signedOut))
+    await service.get('claude')
+    fetch.mockImplementationOnce(
+      () =>
+        new Promise<ProviderUsageSnapshot>((r) => {
+          resolveStale = r
+        })
+    )
+    void service.refresh('claude')
+    fetch.mockImplementationOnce(() => Promise.resolve(snapshotFor('claude', Date.now(), 5)))
+    const fresh = service.refetch('claude')
+    resolveStale(signedOut)
+    expect(await fresh).toMatchObject({ windows: [{ percentUsed: 5 }] })
+    expect((await service.get('claude'))?.signedOut).toBeFalsy()
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
   it('answers unmetered for brands without a fetcher and never publishes', async () => {
     const { service, published } = build(async (ctx) => snapshotFor('claude', ctx.now, 0))
     const snap = await service.get('ollama')

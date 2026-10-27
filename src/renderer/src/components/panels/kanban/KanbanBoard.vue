@@ -10,7 +10,7 @@
       v-for="col in columns"
       :key="col.id"
       :column="col"
-      :cards="cardsByStatus[col.id] ?? []"
+      :cards="cardsByStatus[col.id] ?? NO_CARDS"
       :density="density"
       @edit="emit('edit', $event)"
       @pin-to-chat="emit('pin-to-chat', $event)"
@@ -56,6 +56,9 @@ const emit = defineEmits<{
 
 const kanban = useKanbanStore()
 const boardEl = ref<HTMLElement | null>(null)
+
+/** One shared empty list, so an empty column's `cards` prop is stable across filter changes. */
+const NO_CARDS: KanbanCard[] = []
 
 const cardsByStatus = computed(() => {
   const map: Record<string, KanbanCard[]> = {}

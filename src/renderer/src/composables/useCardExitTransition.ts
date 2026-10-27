@@ -243,9 +243,11 @@ export function useCardExitTransition(): {
       return
     }
     const taskId = el.dataset.taskId
-    // No recorded intent (filter, search, external refresh) uses the move fade.
-    const intent: KanbanCardExitIntent = kanban.exitIntentFor(taskId) ?? 'move'
-    if (prefersReducedMotion()) {
+    const recorded = kanban.exitIntentFor(taskId)
+    // Filtering is instant: a fade per hidden card left ghosts trailing every
+    // keystroke. Other unrecorded exits (external refresh) use the move fade.
+    const intent: KanbanCardExitIntent = recorded ?? 'move'
+    if (prefersReducedMotion() || (!recorded && kanban.isHiddenByFilter(taskId))) {
       kanban.clearExitIntent(taskId)
       done()
       return

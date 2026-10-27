@@ -799,6 +799,12 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-plus'
   },
   {
+    id: 'kanban:filter',
+    label: 'Filter Kanban Cards',
+    category: 'Kanban',
+    icon: 'i-lucide-list-filter'
+  },
+  {
     id: 'kanban:toggle-streams-view',
     label: 'Toggle Streams View',
     category: 'Kanban',
@@ -1311,6 +1317,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'widgets:reload': 'widgets.reload',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
+  'kanban:filter': 'kanban.filter',
   'kanban:toggle-streams-view': 'kanban.toggleStreamsView',
   'kanban:manage-workstreams': 'kanban.manageWorkstreams',
   // Wiki

@@ -10,7 +10,7 @@
 import { computed, unref, type ComputedRef, type Ref } from 'vue'
 import { isActiveRunStatus } from '@shared/agents/run'
 import type { AgentRun } from '@shared/agents/run'
-import type { TaskWorktreeBinding } from '@shared/kanban'
+import type { KanbanCardWorkState, TaskWorktreeBinding } from '@shared/kanban'
 import {
   isFamiliarConversationId,
   isFamiliarWorktreeId,
@@ -23,8 +23,8 @@ import { useTaskBindingsStore } from '../stores/taskBindings'
 import { useWorktreesStore } from '../stores/worktrees'
 import { useAgentRunsStore } from '../stores/agentRuns'
 
-/** Lifecycle state of a card's worktree work. */
-export type CardWorktreeState = 'unbound' | 'bound' | 'running' | 'merge-ready'
+/** Lifecycle state of a card's worktree work (the board filter's "Work" facet). */
+export type CardWorktreeState = KanbanCardWorkState
 
 /** Presentation metadata for a card's binding badge. */
 export interface CardBadge {

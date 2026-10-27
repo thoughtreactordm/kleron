@@ -221,6 +221,16 @@ export function useKanbanCommands(): void {
     settingsStore.set('kanban.viewMode', next)
   })
 
+  // Focus the board filter, opening the panel first when it's closed.
+  registerAction('kanban:filter', () => {
+    if (noProject()) return
+    const api = dockviewApi.value
+    if (!api) return
+    if (!api.getPanel('kanban')) layoutStore.togglePanel('kanban')
+    else api.getPanel('kanban')?.focus()
+    kanbanStore.requestFilterFocus()
+  })
+
   function openWorkstreams(create: boolean): void {
     if (noProject()) return
     if (!settingsStore.get('workstreams.enabled')) {

@@ -28,6 +28,7 @@
  */
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
+import type { Editor } from '@tiptap/core'
 import type { EditContextMenuParams } from '@shared/contextMenu'
 import { captureEditTarget, restoreEditTarget, type EditTarget } from '@renderer/utils/editTarget'
 
@@ -103,13 +104,51 @@ function selectAll(snap: Snapshot): void {
   selection?.addRange(range)
 }
 
+/**
+ * ProseMirror (TipTap) owns its document: Chromium's replaceMisspelling edits
+ * the DOM behind its back and the correction never reaches the editor state.
+ * Replace the word with a transaction instead. False when the target isn't a
+ * ProseMirror editor or the word can't be located, so Chromium handles it.
+ */
+function replaceInProseMirror(snap: Snapshot, word: string, suggestion: string): boolean {
+  const root = snap.focused?.closest<HTMLElement & { editor?: Editor }>('.ProseMirror')
+  const view = root?.editor?.isDestroyed === false ? root.editor.view : null
+  if (!view || !snap.range) return false
+  let pos: number
+  try {
+    pos = view.posAtDOM(snap.range.startContainer, snap.range.startOffset)
+  } catch {
+    return false
+  }
+  const $pos = view.state.doc.resolve(pos)
+  const start = $pos.start()
+  // One placeholder char per inline leaf keeps string offsets == doc offsets.
+  const text = $pos.parent.textBetween(0, $pos.parent.content.size, undefined, '￼')
+  // The occurrence of the word nearest the right-click position.
+  const caret = pos - start
+  const gap = (i: number): number => Math.max(0, i - caret, caret - (i + word.length))
+  let best = -1
+  for (let i = text.indexOf(word); i !== -1; i = text.indexOf(word, i + 1)) {
+    if (best === -1 || gap(i) < gap(best)) best = i
+  }
+  if (best === -1) return false
+  view.dispatch(view.state.tr.insertText(suggestion, start + best, start + best + word.length))
+  view.focus()
+  return true
+}
+
 function spellingItems(snap: Snapshot): DropdownMenuItem[] {
   const word = snap.params.misspelledWord
   const suggestions: DropdownMenuItem[] = snap.params.dictionarySuggestions
     .slice(0, MAX_SUGGESTIONS)
     .map((suggestion) => ({
       label: suggestion,
-      onSelect: () => run(snap, () => window.api.contextMenuReplaceMisspelling(suggestion))
+      onSelect: () =>
+        run(snap, async () => {
+          if (!replaceInProseMirror(snap, word, suggestion)) {
+            await window.api.contextMenuReplaceMisspelling(suggestion)
+          }
+        })
     }))
   return [
     ...(suggestions.length ? suggestions : [{ label: 'No suggestions', disabled: true }]),
