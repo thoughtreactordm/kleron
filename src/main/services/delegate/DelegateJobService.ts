@@ -39,6 +39,8 @@ export type DelegateRunner = (opts: {
   signal?: AbortSignal
   /** Forwards the delegate's own activity live; see `onStep` in `run()`. */
   onStep?: (step: SubagentStep) => void
+  /** A plain completion with no tools (`RunDelegateOptions.toolless`). */
+  toolless?: boolean
 }) => Promise<DelegateRunResult>
 
 export type DelegateJobStatus = 'queued' | 'running' | 'done' | 'failed'
@@ -62,6 +64,8 @@ export interface DelegateJobParams {
   escalation?: DelegateEscalation
   /** How `model` was chosen; absent → explicit. */
   source?: 'explicit' | 'default' | 'router'
+  /** A plain completion with no tools (`RunDelegateOptions.toolless`). */
+  toolless?: boolean
 }
 
 /** One runner call: the first attempt, then any escalation. */
@@ -361,6 +365,7 @@ export class DelegateJobService {
         timeoutSeconds: job.params.timeoutSeconds,
         cwd: job.params.cwd,
         projectRoot: job.params.projectRoot,
+        ...(job.params.toolless && { toolless: true }),
         signal: job.controller.signal,
         // The delegate's activity rides the same rail Claude-native and
         // Antigravity children use: `agent:task-updated` + `subagentStep`,

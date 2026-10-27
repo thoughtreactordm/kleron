@@ -108,6 +108,13 @@ describe('codexDelegateArgs', () => {
     expect(on).not.toContain('shell_tool')
     expect(on).not.toContain('unified_exec')
   })
+
+  it('swaps the sandbox for read-only when toolless, so apply_patch is refused too', () => {
+    const args = codexDelegateArgs('m', false, '/scratch', [], true).join(' ')
+    expect(args).toContain('--sandbox read-only')
+    expect(args).not.toContain('workspace-write')
+    expect(args).toContain('--disable shell_tool')
+  })
 })
 
 describe('cursorDelegateArgs / cursorDelegateConfig', () => {
@@ -385,6 +392,16 @@ describe('one-shot runners', () => {
     proc.stdout.emit('data', Buffer.from(delta.repeat(3) + result.slice(0, 20)))
     proc.finish(result.slice(20), 0)
     expect(await run).toMatchObject({ success: true, text: 'done', costUsd: 0.01 })
+  })
+
+  it('runs claude toolless with no tools, no MCP servers and no permission flags', async () => {
+    const run = runClaudeDelegate({ model: 'haiku', prompt: 'p', toolless: true })
+    const proc = await nextProc()
+    const args = spawned[0].args
+    expect(args.slice(-3)).toEqual(['--strict-mcp-config', '--tools', ''])
+    expect(args).not.toContain('--allowedTools')
+    proc.finish('{"result":"ok","is_error":false,"type":"result"}\n', 0)
+    expect(await run).toMatchObject({ success: true, text: 'ok' })
   })
 
   it('does not spawn when already cancelled', async () => {
