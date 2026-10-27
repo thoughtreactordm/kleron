@@ -146,11 +146,13 @@ The store is `userData/familiar/familiar.db`, with its own migrations under `src
 | `run_events` | compact StreamEvents per run, capped per run, using the same skip list as `TurnJournal` |
 | `approvals` | id, run, action class, exact payload and its hash, status, decided_at, channel deliveries |
 | `notes` | memory notes per mandate (Familiar's private memory) |
-| `ledger` | spend and quota draw per mandate per day |
+| `ledger` | spend and quota draw per mandate per day; host-level spend sits under a `host:<job>` key (WS31-19) |
 | `briefs` | rendered brief markdown and its sources, per day |
 | `schedule_state` | per schedule source: the last slot dealt with, when it last fired and how, and a pending catch-up offer (WS31-18) |
 
 Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload hash, approval id and result, with no message bodies. This mirrors Remote's audit log.
+
+*As built (WS31-19):* `003_host_ledger.sql` rebuilt `ledger` without its foreign key to `mandates`, so the brief's summary call can be charged to `host:brief`. An `AFTER DELETE` trigger on `mandates` keeps the cascade for mandate rows. `briefs` is read by `listBriefs` (newest day first) and `getBriefBefore(day)`, where the next brief's window starts.
 
 *As built (WS31-11):* one line per gate decision on an outward class (`push`, `open-pr`, `comment`, `merge`, `send`, `spend-over`, `money`) or on any call a grant passed. Each line holds the tool name, the call's payload hash, the approval id and a result: `queued`, `denied`, `ok` or `failed` (read from the matching tool result), or `allowed` when the run ended before a result came back.
 
@@ -169,6 +171,8 @@ Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload h
 - **An `offerCatchUp` source** stores the offer in its row instead, and the inbox derives a `catch-up` item from it (Run now / Skip). A later on-time slot drops the offer.
 - **Skipped instead of caught up:** turning Familiar off marks every row `off`, and a source whose `active()` is false (its mandate is paused) is marked `paused`. Slots missed in either state are skipped. A quit leaves rows alone, so startup catches up (D20, Q2).
 - **Keep-awake (D10):** each tick holds or releases one `holdAwake` with `familiar.keepAwake` (default on).
+
+*As built (WS31-19):* the brief is the host-level source `brief` (`briefScheduleSource` in `src/main/familiar/brief.ts`), registered by `FamiliarHost.start()`. It reads `familiar.brief.time` (`HH:MM`) and `familiar.brief.weekdays` (`mon` … `sun`, default Monday to Friday) in the system timezone on every check, so a settings change applies at once: the host ticks the scheduler on any settings change. `familiar.brief.enabled` is the source's `active()`, so a brief missed while it's off is skipped. A missed brief catches up on its own, once (Q2). `fire` starts the brief and returns without waiting, because the summary call can take a while and the pass shouldn't wait on it.
 - **Mandate schedules** hold a list of jobs (`MandateSchedule.jobs`), each with its own weekdays and times. WS31-20 edits and runs them. Migration `002` turned P1's single weekdays/times pair into an empty job list.
 
 ### 5.5 Watchers
@@ -248,6 +252,7 @@ Connector sends, such as Gmail `send_message`, are recognized by MCP tool name. 
   - While the window is hidden, it raises an OS notification and counts toward the badge: the tray tooltip on Linux and Windows, `app.setBadgeCount` where the OS has one. `auto + report` notices only count.
   - Showing or focusing the window clears the count. `familiar.desktopNotifications` turns off the hidden-window half.
   - There's no `blocked` run state. A blocked run is `parked`, and `recovery.stage` and `stopReason` say why.
+- *As built (WS31-19):* a scheduled brief sends "brief ready" as a `report` notice with `toast: true`. It toasts while the window is visible, with a Read brief action that opens the Brief tab. While the window is hidden it only adds to the badge, with no OS notification (D21). Generate now sends no notice.
 
 ### 5.9 Uptime
 
@@ -271,13 +276,25 @@ Connector sends, such as Gmail `send_message`, are recognized by MCP tool name. 
 - **Chat:** "Draft a mandate" starts a chat that produces a mandate draft for you to approve (Krew D23). The Runs tab offers "Continue in chat" for brands that can resume a session (P2).
 - **Tier metadata:** `familiar.enabled` gets `{ min: 'advanced' }`; sub-settings are `'ungated'` with reason comments. Record these calls in the tier table in [[spec-experience-modes]].
 - *As built (WS31-13):*
-  - The panel's `featureKey` is `familiar.enabled` (`minTier: 'advanced'`), so it exists only while Familiar is on. It shows Inbox, Runs, Mandates and Policy. There's no Brief tab: today's brief is an inbox item.
+  - The panel's `featureKey` is `familiar.enabled` (`minTier: 'advanced'`), so it exists only while Familiar is on. It shows Inbox, Runs, Mandates and Policy. There's no Brief tab: today's brief is an inbox item. (WS31-19 added the Brief tab.)
   - **Inbox:** each approval shows its summary, action class, brand, tool, the grant it would mint and the exact payload, with Approve, Deny and Open run. Stopped runs offer Resume, Discard (after a confirm) and Open. Decisions go over `familiar:approve`, `familiar:deny`, `familiar:resume` and `familiar:discard`, and none of them waits on the agent (D14).
   - **Runs:** a table of the newest 200 runs. Selecting one shows its details, its recovery record and a timeline from `run_events` (`familiar:runEvents`).
   - *As built (WS31-15):* a run's detail also has a Branch card. It shows the branch, base, changed files, what the shared worktree and the main checkout have checked out, and the branch's PR (`gh pr list --head`). Actions: Review changes (opens the review diff tabs), Open PR, Terminal (opens in the Familiar worktree) and Check out (switches the mandate project's main checkout to the branch). Main reads all of it from git in the mandate's project (`familiar:runWorkspace`, `familiar:runDiff`, `familiar:checkoutRunBranch`), not from the worktree folder, because the worktree detaches between runs and moves on to other cards. The agent-worktree Merge and Discard actions are left out: they remove the worktree, which every card shares.
   - **Mandates:** P1 edits project mandates with a `UForm` modal (`familiar:saveMandate`), and new mandates save as drafts. The brief is `Mandate.body`, written as `## Goals`, `## Exclusions` and `## Acceptance criteria` sections (`shared/familiar/mandateBody.ts`). Changing the project, schedule, allowance or tiers clears `approvedAt` and returns the mandate to `draft`. Approve, Pause and Resume use `familiar:approveMandate`, `familiar:pauseMandates` and `familiar:resumeMandates`. A project has at most one active mandate, because the RunEngine runs one per project.
   - **Policy:** the §6 table (now `shared/familiar/tiers.ts`, shared with the PolicyGate), with `money`, `config` and `unknown` marked fixed, plus one column of overrides per mandate.
   - **Palette:** Open inbox, Run now… (pick a card no chat holds and queue a `goal` run), Pause all mandates, Resume all mandates and New mandate, all gated on `familiar.enabled`. Resume all skips a mandate whose project already has an active one. The `familiar.openInbox` shortcut defaults to `Ctrl+Alt+I`. Notice toasts carry an Open inbox action.
+- *As built (WS31-19):* the brief.
+  - **Producer:** `produceBrief` (`src/main/familiar/brief.ts`) builds deterministic markdown from the store. Its window runs from the latest brief of an earlier day, or the last 24 hours when there's none, so regenerating today gives the same page. It writes one section per active project mandate:
+    - done and failed runs that finished in the window, with each done run's summary, branch and PR (a GitHub PR URL found in the summary or the run's events);
+    - parked runs and interrupted runs with no resolution yet, whatever their age;
+    - pending approvals, as a count and the oldest's age;
+    - cards Familiar worked that are in review now;
+    - spend against the cap and quota draw, per local day in the window, from `ledger`.
+  - **Contributors:** `FamiliarHost.briefContributors` is a `BriefContributors` registry. Each contributor returns sections for the window. One that throws is left out of that brief. Upkeep findings (WS31-20) and catalog changes (WS31-22) plug in here.
+  - **Summary line:** one tool-less delegate job (`RunDelegateOptions.toolless`), routed as `writing` with `maxTier: 'cheap'`, with the sections in a fence longer than any backtick run inside them. Claude runs with `--strict-mcp-config --tools ""`, and Codex with a read-only sandbox. Cursor and Antigravity only lose the shell, so the job runs in an empty `userData/familiar/scratch` folder. No model, a failed job, or `familiar.defaultDailyCapUsd` already spent under `host:brief` ships the deterministic brief. The spend is charged to `host:brief`.
+  - **Brief tab:** shows the selected brief (the newest by default) through the chat markdown pipeline (`renderMarkdownPlain`), with Generate now and Export, then a list of past briefs (`familiar:briefs`, newest 60). The inbox's brief item has a Read button that opens the tab.
+  - **Export (D17):** `familiar:exportBrief` writes the brief as a `markdown` artifact titled "Brief for <day>" in the project you pick: the open project or any mandate's project. The folder must have `.kleron/`. Exporting the same day again adds a version to the same artifact, or nothing when the brief hasn't changed. Nothing else writes a brief into a repo.
+  - **Palette:** Familiar: Generate brief now (`familiar:generateBrief`). A request while a brief is being written joins it.
 
 ## 6. Policy tier list
 
