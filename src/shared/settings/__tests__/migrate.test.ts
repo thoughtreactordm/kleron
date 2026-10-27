@@ -269,7 +269,8 @@ describe('legacy smart-routing keys → routing profiles', () => {
           confidenceThreshold: 0.4,
           preferLocal: true,
           peerCap: false,
-          escalateOnFailure: true
+          escalateOnFailure: true,
+          familiarLocal: false
         }
       }
     })

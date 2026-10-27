@@ -117,6 +117,71 @@ describe('mandate lifecycle (spec-familiar §7)', () => {
     )
   })
 
+  it('picks an agent per mandate and per job, and re-approves a change (WS31-26)', () => {
+    const { store, save } = setup()
+    expect(save().agent).toBeNull()
+    approveMandate(store, 'm1', 5_000)
+
+    const sonnet = { id: 'claude:claude-sonnet-5-5', effort: 'medium' as const }
+    expect(save({ id: 'm1', agent: sonnet })).toMatchObject({ status: 'draft', agent: sonnet })
+    approveMandate(store, 'm1', 6_000)
+    // Left out, it keeps the mandate's agent and its approval.
+    expect(save({ id: 'm1', name: 'Renamed' })).toMatchObject({ status: 'active', agent: sonnet })
+    expect(save({ id: 'm1', agent: null })).toMatchObject({ status: 'draft', agent: null })
+
+    const job = {
+      id: 'j1',
+      kind: 'upkeep' as const,
+      templateId: 'doc-drift',
+      weekdays: [5] as 5[],
+      times: ['16:00'],
+      enabled: true
+    }
+    const schedule = {
+      timezone: 'Europe/Berlin',
+      workingHours: null,
+      quietPeriods: [],
+      offerCatchUp: false,
+      jobs: [{ ...job, agent: sonnet }]
+    }
+    expect(save({ id: 'm1', schedule }).schedule?.jobs[0].agent).toEqual(sonnet)
+  })
+
+  it('refuses an agent on an unverified brand, an unknown id or a bad effort, at save', () => {
+    const { save } = setup()
+    expect(() => save({ agent: { id: 'openai:gpt-5.6' } })).toThrow(/hasn't passed a live/)
+    expect(() => save({ agent: { id: 'antigravity:gemini-3' } })).toThrow(/hasn't passed a live/)
+    expect(() => save({ agent: { id: 'mystery-model' } })).toThrow(/isn't an agent Kleron knows/)
+    expect(() => save({ agent: { id: 'claude', effort: 'turbo' as never } })).toThrow(/effort/)
+    const schedule = {
+      timezone: 'Europe/Berlin',
+      workingHours: null,
+      quietPeriods: [],
+      offerCatchUp: false,
+      jobs: [
+        {
+          id: 'j1',
+          kind: 'upkeep' as const,
+          templateId: 'doc-drift',
+          weekdays: [5] as 5[],
+          times: ['16:00'],
+          enabled: true,
+          agent: { id: 'cursor:composer-2' }
+        }
+      ]
+    }
+    expect(() => save({ schedule })).toThrow(/The job's agent/)
+  })
+
+  it('keeps "Route through the profile", checking only its effort (WS31-27)', () => {
+    const { save } = setup()
+    expect(save({ agent: { id: 'route', effort: 'high' } }).agent).toEqual({
+      id: 'route',
+      effort: 'high'
+    })
+    expect(() => save({ agent: { id: 'route', effort: 'turbo' as never } })).toThrow(/effort/)
+  })
+
   it('keeps the schedule and channels through an edit', () => {
     const { store, save } = setup()
     const m = save()

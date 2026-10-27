@@ -54,13 +54,16 @@ import {
   type ResolveDelegateRequest,
   type RoutePreview
 } from './router/resolveDelegate'
-import type { PreloadManifest, RouterConfig } from './router/types'
-import type { RouteHints } from '../../../shared/delegate/route'
+import type { PreloadManifest, RouteDeps, RouterConfig } from './router/types'
+import { routeDelegate, RouteError } from './router/route'
+import type { RouteHints, RoutingProfile, Tier } from '../../../shared/delegate/route'
 import {
   DEFAULT_ROUTING_PROFILE_ID,
   DELEGATE_BRAND_OF_AGENT,
+  TIERS,
   selectRoutingProfile
 } from '../../../shared/delegate/route'
+import type { FamiliarRouteRequest, FamiliarRouteResult } from '../../familiar/runRoute'
 import type { SettingsSchema } from '../../../shared/settings/types'
 import type { CatalogModelPricing } from '../../../shared/httpAgentic'
 import {
@@ -457,18 +460,34 @@ function setting<K extends keyof SettingsSchema>(
   }
 }
 
+/** Smart routing is on (`agents.delegator.router.enabled`). */
+export function routerEnabled(): boolean {
+  return setting('agents.delegator.router.enabled', false) === true
+}
+
+/**
+ * The stored routing profile a call names (id or name, any case), else the
+ * default one. Throws `RoutingProfileError` for a name that doesn't exist.
+ */
+export function resolveRoutingProfile(requested?: string | null): {
+  id: string
+  profile: RoutingProfile
+} {
+  return selectRoutingProfile(
+    setting('agents.delegator.router.profiles', {}),
+    setting('agents.delegator.router.activeProfile', DEFAULT_ROUTING_PROFILE_ID),
+    requested ?? undefined
+  )
+}
+
 /**
  * Router settings from the routing profile a call names (`profile`: id or
  * name), else the default profile; null when the router is off. Throws
  * `RoutingProfileError` for a named profile that doesn't exist.
  */
 function routerSettings(profile?: string): (RouterConfig & { escalateOnFailure: boolean }) | null {
-  if (setting('agents.delegator.router.enabled', false) !== true) return null
-  const { profile: p } = selectRoutingProfile(
-    setting('agents.delegator.router.profiles', {}),
-    setting('agents.delegator.router.activeProfile', DEFAULT_ROUTING_PROFILE_ID),
-    profile
-  )
+  if (!routerEnabled()) return null
+  const { profile: p } = resolveRoutingProfile(profile)
   return {
     profile: p.name,
     ladder: p.ladder,
@@ -597,6 +616,87 @@ function resolveEnv(
       console.warn(`[delegate] router found no model, using the default: ${reasons.join('; ')}`)
   }
 }
+
+// ── Familiar runs (WS31-27) ──────────────────────────────────────────────────
+
+/**
+ * The model a routed Familiar run runs on: the mandate's profile ladder,
+ * walked by the same router a delegate job uses. The ladder is cut to what
+ * `req.refuse` lets run, the local tier is dropped unless the profile opts in
+ * (`familiarLocal`), and no peer cap applies, since no agent calls it. Never
+ * falls back to the default delegate: that's the run's own fallback agent.
+ */
+export async function routeFamiliarRun(req: FamiliarRouteRequest): Promise<FamiliarRouteResult> {
+  let selected: ReturnType<typeof resolveRoutingProfile>
+  try {
+    selected = resolveRoutingProfile(req.profile)
+  } catch (err) {
+    return { ok: false, profile: req.profile, reasons: [errorText(err)] }
+  }
+  const p = selected.profile
+  if (!routerEnabled()) return { ok: false, profile: p.name, reasons: ['smart routing is off'] }
+  const reasons: string[] = []
+  const ladder = p.familiarLocal ? p.ladder : { ...p.ladder, local: [] }
+  if (!p.familiarLocal && p.ladder.local.length) {
+    reasons.push('local tier off for Familiar runs')
+  }
+  const refused: string[] = []
+  try {
+    const base = await routeDeps(ladder)
+    const deps: RouteDeps = {
+      ...base,
+      isRunnable: (id) => {
+        if (!base.isRunnable(id)) return false
+        const why = req.refuse(id, base.capabilities(id))
+        if (why) refused.push(why)
+        return !why
+      }
+    }
+    const decision = await routeDelegate(
+      {
+        prompt: req.prompt,
+        preload: { files: [], wikiDocs: [] },
+        hints: req.hints,
+        config: {
+          profile: p.name,
+          ladder,
+          confidenceThreshold: p.confidenceThreshold,
+          preferLocal: p.preferLocal,
+          peerCap: false
+        }
+      },
+      deps
+    )
+    const tierOf = (id: string): Tier => TIERS.find((t) => ladder[t].includes(id)) ?? decision.tier
+    return {
+      ok: true,
+      profile: p.name,
+      decision: {
+        ...decision,
+        reasons: [
+          ...reasons,
+          ...decision.reasons,
+          ...(refused.length ? [`refused for Familiar: ${refused.join('; ')}`] : [])
+        ]
+      },
+      escalation: p.escalateOnFailure
+        ? decision.escalationPath.map((model) => ({ model, tier: tierOf(model) }))
+        : []
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      profile: p.name,
+      reasons: [
+        ...reasons,
+        ...(err instanceof RouteError ? err.reasons : [errorText(err)]),
+        ...(refused.length ? [`refused for Familiar: ${refused.join('; ')}`] : [])
+      ]
+    }
+  }
+}
+
+const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 // ── Route log + budgets (WS23-9) ─────────────────────────────────────────────
 

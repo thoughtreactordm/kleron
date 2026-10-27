@@ -1,18 +1,18 @@
 ---
 taskId: 01M4KCGNYXJE7ZBFK4WF36K2GP
 title: Queued messages only send when their chat panel is open
-status: triage
+status: in-progress
 priority: high
 labels:
   - chat
   - queue
   - found-in-ws21-qa
   - alpha14
-workstream: WS21
 triageKind: bug
-order: 0
+workstream: WS21
+order: 124
 created: '2026-10-10T17:07:06.333Z'
-updated: '2026-10-10T17:07:06.333Z'
+updated: '2026-10-27T17:52:01.938Z'
 ---
 **Found in:** WS21 phase 3 QA, build 0.26.0-alpha14 (`91e0f267`).
 

@@ -170,6 +170,8 @@ export interface RoutingProfile {
   peerCap: boolean
   /** Rerun a failed or timed-out routed job once on the next model up the ladder. */
   escalateOnFailure: boolean
+  /** Let a Familiar run route to the local tier (WS31-27); off, its runs skip local models. */
+  familiarLocal: boolean
 }
 
 /** Stored profiles keyed by a stable id (renames keep the id). */
@@ -189,7 +191,8 @@ export function newRoutingProfile(name: string): RoutingProfile {
     confidenceThreshold: DEFAULT_ROUTER_CONFIDENCE_THRESHOLD,
     preferLocal: true,
     peerCap: true,
-    escalateOnFailure: true
+    escalateOnFailure: true,
+    familiarLocal: false
   }
 }
 
@@ -222,7 +225,8 @@ export function normalizeRoutingProfile(raw: unknown, fallbackName: string): Rou
         : base.confidenceThreshold,
     preferLocal: bool(p.preferLocal, base.preferLocal),
     peerCap: bool(p.peerCap, base.peerCap),
-    escalateOnFailure: bool(p.escalateOnFailure, base.escalateOnFailure)
+    escalateOnFailure: bool(p.escalateOnFailure, base.escalateOnFailure),
+    familiarLocal: bool(p.familiarLocal, base.familiarLocal)
   }
 }
 

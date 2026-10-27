@@ -44,6 +44,7 @@ function mandate(over: Partial<Mandate> = {}): Mandate {
       jobs: [job()]
     },
     allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1 },
+    agent: null,
     routingProfile: null,
     tierOverrides: {},
     channels: ['desktop'],

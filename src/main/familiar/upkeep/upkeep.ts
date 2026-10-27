@@ -6,6 +6,7 @@
 // its prompt and findings. Either way the result is findings, filed as deduped
 // triage cards (`findings.ts`). Electron-free.
 
+import type { RouteHints } from '../../../shared/delegate/route'
 import { errorMessage } from '../../../shared/errorStrategy'
 import { nextWallSlot } from '../../../shared/familiar/wallClock'
 import type {
@@ -63,7 +64,8 @@ export function templateInfo(t: UpkeepTemplate): UpkeepTemplateInfo {
     description: t.description,
     kind: t.collect ? 'collect' : 'agent',
     defaultCadence: t.defaultCadence,
-    options: t.options
+    options: t.options,
+    ...(t.suggestedAgent && { suggestedAgent: t.suggestedAgent })
   }
 }
 
@@ -339,6 +341,11 @@ export class Upkeep implements UpkeepHooks {
       title: template.title,
       task
     })
+  }
+
+  /** The template's router hints for a routed run (WS31-27). */
+  routeHints(templateId: string): RouteHints | undefined {
+    return this.templates.get(templateId)?.routeHints
   }
 
   report(run: Run, mandate: Mandate, findings: UpkeepFinding[]): { filed: number; known: number } {

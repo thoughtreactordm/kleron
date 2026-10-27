@@ -57,6 +57,7 @@ function mandate(over: Partial<Mandate> = {}): Mandate {
       ]
     },
     allowance: { runsPerDay: 4, runTimeoutMinutes: 10, dailyCapUsd: 1 },
+    agent: null,
     routingProfile: null,
     tierOverrides: { push: 'auto-report' },
     channels: ['desktop'],

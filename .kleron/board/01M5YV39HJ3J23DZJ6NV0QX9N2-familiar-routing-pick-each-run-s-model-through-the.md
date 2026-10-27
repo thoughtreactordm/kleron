@@ -3,7 +3,7 @@ taskId: 01M5YV39HJ3J23DZJ6NV0QX9N2
 title: >-
   Familiar routing: pick each run's model through the mandate's routing profile,
   and pin its delegate calls to that profile
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-27
 dependsOn:
   - 01M5YV2QX9HDJ6997N5QYXC8Y6
 effort: high
-order: 17
+order: 0
 created: '2026-10-27T14:09:16.847Z'
-updated: '2026-10-27T14:09:16.847Z'
+updated: '2026-10-27T19:20:21.065Z'
 ---
 **Goal:** Let the mandate's routing profile choose each run's model, as `kleron_delegate` jobs do now. Also make the profile actually govern a Familiar run's delegate calls. Spec: [[spec-familiar]] D9 (smart router, subscription-aware), [[routing-profiles]].
 

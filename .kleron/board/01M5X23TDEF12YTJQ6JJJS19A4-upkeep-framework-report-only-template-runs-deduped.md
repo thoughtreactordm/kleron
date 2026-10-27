@@ -3,7 +3,7 @@ taskId: 01M5X23TDEF12YTJQ6JJJS19A4
 title: >-
   Upkeep framework: report-only template runs, deduped findings to triage cards,
   stale-branches template
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -16,7 +16,7 @@ dependsOn:
 effort: high
 order: 3
 created: '2026-10-26T21:33:25.292Z'
-updated: '2026-10-27T02:26:48.541Z'
+updated: '2026-10-27T17:35:40.635Z'
 ---
 **Goal:** Recurring upkeep per project mandate that reports and never edits. Findings become deduped triage cards plus a brief section. You assign a triage card to Familiar when you want it fixed. Spec: [[spec-familiar]] D4, D5, D15, D19, §5.4, §6, §12 P2.
 

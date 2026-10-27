@@ -4,6 +4,9 @@
 // panel cards can build against them in parallel.
 
 import type { AgentBrand } from '../adapters/types'
+import { agentBrandLabel } from '../agentBrands'
+import type { ReasoningEffort } from '../modelCapabilities'
+import type { RouteDecision, Tier } from '../delegate/route'
 
 // ── Policy vocabulary (§6) ───────────────────────────────────────────────────
 
@@ -91,6 +94,8 @@ export interface ScheduledJob {
   enabled: boolean
   /** The template's numeric options (`staleDays`); a missing key uses the template default. */
   options?: Record<string, number>
+  /** Overrides the mandate's agent for this job's runs (WS31-26). Collect templates ignore it. */
+  agent?: MandateAgent
 }
 
 // ── Upkeep (D4, §12 P2) ──────────────────────────────────────────────────────
@@ -128,6 +133,8 @@ export interface UpkeepTemplateInfo {
   kind: 'collect' | 'agent'
   defaultCadence: { weekdays: Weekday[]; times: string[] }
   options: UpkeepOptionSpec[]
+  /** The agent the form suggests for the job (a hint, never applied on its own). */
+  suggestedAgent?: MandateAgent
 }
 
 /** What a manual model catalog refresh found (WS31-22), for its toast. */
@@ -193,6 +200,95 @@ export function claudeBillingOf(allowance: MandateAllowance): ClaudeBilling {
   return allowance.claudeBilling ?? 'subscription'
 }
 
+/** An effort a Familiar run can ask for; `none` isn't one any agent CLI takes. */
+export type FamiliarEffort = Exclude<ReasoningEffort, 'none'>
+
+/**
+ * The agent a mandate's (or a job's) runs dispatch to (D9, WS31-26). `id` is
+ * `<brand>:<model>` as `resolveLocalAgent` reads it, or a bare brand for the
+ * brand's CLI default. Unset effort is the CLI's default.
+ */
+export interface MandateAgent {
+  id: string
+  effort?: FamiliarEffort
+}
+
+/** A run with no agent anywhere runs Claude on its CLI default model. */
+export const FAMILIAR_DEFAULT_AGENT_ID = 'claude'
+
+/**
+ * The agent picker's "Route through the profile" choice (WS31-27): admission
+ * asks the mandate's routing profile for the run's model. Its effort, when
+ * set, goes on whatever model the router picks.
+ */
+export const FAMILIAR_ROUTED_AGENT_ID = 'route'
+
+/**
+ * How the mandate's routing profile picked a routed run's model (WS31-27).
+ * `model` and `tier` are what the run ran on last: after an escalation they
+ * are the next model up, and `escalatedFrom` is the one that failed.
+ */
+export interface RunRoute {
+  /** The routing profile's name. */
+  profile: string
+  /** Delegate id (`<brand>:<model>`); unset when the run fell back. */
+  model?: string
+  tier?: Tier
+  confidence?: number
+  source?: RouteDecision['source']
+  reasons: string[]
+  /** Models up the ladder an escalation may rerun on, best first. */
+  escalationPath?: { model: string; tier: Tier }[]
+  /** Why routing found no model the run could use; it ran on the fallback agent. */
+  fellBack?: string
+  /** The model a failed attempt ran on, when the run escalated. */
+  escalatedFrom?: string
+}
+
+/**
+ * Brands a mandate, job or resumed run may pick (WS31-26). A brand joins once
+ * a live Familiar run on it has passed gate denials, the `kleron_familiar_*`
+ * tools, findings, and cost and quota accounting; note the check on WS31-26.
+ * Codex, Cursor, Kiro and the HTTP brands passed the WS31-1 gate probe only.
+ * Antigravity never joins: no gate can hold its writes (D22).
+ */
+export const FAMILIAR_VERIFIED_BRANDS: readonly AgentBrand[] = ['claude']
+
+/** The brand part of a `<brand>:<model>` id; the whole id when it is a bare brand. */
+export function agentIdBrand(id: string): string {
+  const colon = id.indexOf(':')
+  return colon > 0 ? id.slice(0, colon) : id
+}
+
+/**
+ * A run's model for the Runs tab and the brief: `Sonnet 5.5 · medium`, a
+ * Claude CLI model read back to its name, or `Claude default` for a bare
+ * brand. Null on a run that never recorded one.
+ */
+export function runAgentLabel(r: Pick<RecoveryRecord, 'agentId' | 'effort'>): string | null {
+  if (!r.agentId) return null
+  const brand = agentIdBrand(r.agentId)
+  const model = r.agentId.slice(brand.length + 1)
+  const claude = /^claude-([a-z]+)-(\d+)(?:-(\d+))?$/.exec(model)
+  const name = claude
+    ? `${claude[1][0].toUpperCase()}${claude[1].slice(1)} ${claude[2]}${claude[3] ? `.${claude[3]}` : ''}`
+    : model || `${agentBrandLabel(brand)} default`
+  return r.effort ? `${name} · ${r.effort}` : name
+}
+
+/**
+ * A routed run's line for the Runs tab (WS31-27): `Routed: Sonnet 5.5
+ * (standard)`, or why it fell back. Null on a run that wasn't routed.
+ */
+export function runRouteLabel(r: Pick<RecoveryRecord, 'agentId' | 'route'>): string | null {
+  const route = r.route
+  if (!route) return null
+  if (route.fellBack || !route.model) return 'Routing fell back'
+  const name = runAgentLabel({ agentId: r.agentId ?? route.model }) ?? route.model
+  const tier = route.tier ? ` (${route.tier})` : ''
+  return `Routed: ${name}${tier}${route.escalatedFrom ? ', escalated' : ''}`
+}
+
 /** An approved scope: one project, or the personal mandate. */
 export interface Mandate {
   id: string
@@ -206,6 +302,8 @@ export interface Mandate {
   /** Null until the mandate is scheduled; manual goals still run. */
   schedule: MandateSchedule | null
   allowance: MandateAllowance
+  /** The agent its runs use unless a job or the card picks one; null is the Claude default. */
+  agent: MandateAgent | null
   /** Routing profile id for delegate steps; null uses the default profile. */
   routingProfile: string | null
   tierOverrides: TierOverrides
@@ -219,8 +317,8 @@ export interface Mandate {
 /**
  * What the panel's mandate form saves (§7, §5.10). Omit `id` to create a
  * project mandate as a draft. An edit keeps the channels, and the schedule
- * when `schedule` is omitted. Changing the project, schedule, allowance or
- * tiers sends it back for re-approval.
+ * when `schedule` is omitted. Changing the project, schedule, allowance,
+ * agent or tiers sends it back for re-approval.
  */
 export interface MandateInput {
   id?: string
@@ -228,6 +326,8 @@ export interface MandateInput {
   projectRoot: string
   body: string
   allowance: MandateAllowance
+  /** Omitted keeps the mandate's agent; null is the Claude default. */
+  agent?: MandateAgent | null
   routingProfile: string | null
   tierOverrides: TierOverrides
   /** Omitted keeps the mandate's schedule; null clears it. */
@@ -270,12 +370,16 @@ export interface RecoveryRecord {
   executor?: string
   /** The executor's handle for the last attempt (`local-agent:<runId>:…`), not the CLI's id. */
   sessionId?: string
-  /** The agent the run dispatched to (`claude`, `kiro:<model>`, …). */
+  /** The agent the run dispatched to (`claude`, `claude:<model>`, …); a resume keeps it. */
   agentId?: string
+  /** The effort it asked for (WS31-26); unset is the CLI's default. */
+  effort?: FamiliarEffort
   /** The agent CLI's own session id, when the brand reports one; Continue in chat forks it. */
   cliSessionId?: string
   /** What the run was billed to (WS31-25); unset on runs before it, which used the subscription. */
   billing?: RunBilling
+  /** Set on a run whose agent was "Route through the profile" (WS31-27). */
+  route?: RunRoute
   notes?: string[]
   worktree?: string
   /** The run's branch in the Familiar worktree (`wt/familiar-<card>`). */
