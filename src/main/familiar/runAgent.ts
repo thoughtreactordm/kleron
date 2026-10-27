@@ -2,11 +2,13 @@
 // D9, §5.6, WS31-26). Precedence: the upkeep job's override, then the card's
 // preferred agent (goal runs only), then the mandate's default, then Claude on
 // its CLI default model. A resume run keeps what the run it resumes used. Only
-// brands in FAMILIAR_VERIFIED_BRANDS run. Electron-free.
+// brands in FAMILIAR_VERIFIED_BRANDS run. "Route through the profile" hands the
+// pick to the router at admission (WS31-27, `runRoute.ts`). Electron-free.
 
 import type { AgentBrand } from '../../shared/adapters/types'
 import {
   FAMILIAR_DEFAULT_AGENT_ID,
+  FAMILIAR_ROUTED_AGENT_ID,
   FAMILIAR_VERIFIED_BRANDS,
   type FamiliarEffort,
   type Mandate,
@@ -26,7 +28,8 @@ export interface RunAgent {
   note?: string
 }
 
-const EFFORTS: ReadonlySet<string> = new Set<FamiliarEffort>([
+/** Every effort a Familiar run may ask for; which a brand takes is `effortFits`. */
+export const FAMILIAR_EFFORTS: ReadonlySet<string> = new Set<FamiliarEffort>([
   'low',
   'medium',
   'high',
@@ -39,7 +42,7 @@ const EFFORTS: ReadonlySet<string> = new Set<FamiliarEffort>([
 const CLAUDE_ONLY_EFFORTS: ReadonlySet<string> = new Set(['max', 'ultracode'])
 
 function effortFits(effort: string, brand: AgentBrand): boolean {
-  return EFFORTS.has(effort) && (brand === 'claude' || !CLAUDE_ONLY_EFFORTS.has(effort))
+  return FAMILIAR_EFFORTS.has(effort) && (brand === 'claude' || !CLAUDE_ONLY_EFFORTS.has(effort))
 }
 
 type Checked = { ok: true; agent: RunAgent } | { ok: false; reason: string }
@@ -85,13 +88,32 @@ export interface RunAgentInput {
 }
 
 /**
- * The run's agent, or why it can't start. A job, mandate or recorded agent
- * that fails the check refuses the run; a card's that fails falls back to the
- * mandate's, with a note.
+ * A run whose agent is "Route through the profile" (WS31-27): admission asks
+ * the router, and runs `fallback` when it finds nothing the run can use.
  */
-export function resolveRunAgent(
-  input: RunAgentInput
-): { ok: true; agent: RunAgent } | { ok: false; reason: string } {
+export interface RouteChoice {
+  effort?: FamiliarEffort
+  /** The mandate's fixed agent, or the Claude default. */
+  fallback: MandateAgent
+  /** Why the card's choice was passed over, for the run's notes. */
+  note?: string
+}
+
+export type PickedAgent =
+  | { ok: true; agent: RunAgent }
+  | { ok: true; route: RouteChoice }
+  | { ok: false; reason: string }
+
+const isRouted = (agent: MandateAgent | null | undefined): boolean =>
+  agent?.id === FAMILIAR_ROUTED_AGENT_ID
+
+/**
+ * The run's agent, a route to ask for, or why it can't start. A job, mandate
+ * or recorded agent that fails the check refuses the run; a card's that fails
+ * falls back to the mandate's, with a note. A card that names its own agent
+ * beats a routed mandate; one that only sets effort puts it on the routed model.
+ */
+export function resolveRunAgent(input: RunAgentInput): PickedAgent {
   const { run, mandate, card, verified } = input
   const refuse = (what: string, r: Checked): Checked =>
     r.ok ? r : { ok: false, reason: `${what}: ${r.reason}` }
@@ -104,21 +126,47 @@ export function resolveRunAgent(
     )
   }
 
-  const job = run.job && mandate.schedule?.jobs.find((j) => j.id === run.job!.jobId)
-  if (job?.agent) return refuse('This upkeep job’s agent', checkAgent(job.agent, verified))
+  const routed = isRouted(mandate.agent)
+  const fixed: MandateAgent =
+    routed || !mandate.agent ? { id: FAMILIAR_DEFAULT_AGENT_ID } : mandate.agent
 
-  const fallback: MandateAgent = mandate.agent ?? { id: FAMILIAR_DEFAULT_AGENT_ID }
-  const cardEffort = card?.effort && card.effort !== 'none' ? card.effort : undefined
+  const job = run.job && mandate.schedule?.jobs.find((j) => j.id === run.job!.jobId)
+  if (job?.agent) {
+    if (isRouted(job.agent)) {
+      return {
+        ok: true,
+        route: { ...(job.agent.effort && { effort: job.agent.effort }), fallback: fixed }
+      }
+    }
+    return refuse('This upkeep job’s agent', checkAgent(job.agent, verified))
+  }
+
+  const cardAgent = !run.job ? card?.agent || undefined : undefined
+  const cardEffort =
+    !run.job && card?.effort && card.effort !== 'none' ? (card.effort as FamiliarEffort) : undefined
+  const mandateEffort = mandate.agent?.effort
+  if (routed && !cardAgent) {
+    const effort = cardEffort ?? mandateEffort
+    return { ok: true, route: { ...(effort && { effort }), fallback: fixed } }
+  }
   // A card's effort rides with its agent; with no agent of its own, it goes on the mandate's.
   const fromCard =
-    !run.job && card && (card.agent || cardEffort)
-      ? checkAgent({ id: card.agent || fallback.id, effort: cardEffort }, verified)
+    cardAgent || cardEffort
+      ? checkAgent({ id: cardAgent || fixed.id, effort: cardEffort }, verified)
       : null
   if (fromCard?.ok) return fromCard
-  const base = refuse('The mandate’s agent', checkAgent(fallback, verified))
-  if (!fromCard || !base.ok) return base
-  return {
-    ok: true,
-    agent: { ...base.agent, note: `Passed over the card's choice (${fromCard.reason})` }
+  const note = fromCard ? `Passed over the card's choice (${fromCard.reason})` : undefined
+  if (routed) {
+    return {
+      ok: true,
+      route: {
+        ...(mandateEffort && { effort: mandateEffort }),
+        fallback: fixed,
+        ...(note && { note })
+      }
+    }
   }
+  const base = refuse('The mandate’s agent', checkAgent(fixed, verified))
+  if (!note || !base.ok) return base
+  return { ok: true, agent: { ...base.agent, note } }
 }

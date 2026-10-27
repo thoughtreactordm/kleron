@@ -13,6 +13,12 @@ export interface FamiliarToolBridge {
   remember(conversationId: string, body: string): { noteId: string }
   /** File an upkeep run's findings as deduped triage cards. Throws for any other run. */
   findings(conversationId: string, findings: UpkeepFinding[]): { filed: number; known: number }
+  /**
+   * The routing profile a live run's delegate calls are pinned to (WS31-27):
+   * its mandate's profile id, or null for the default profile. Undefined when
+   * no live run owns `conversationId`, so the call routes as usual.
+   */
+  delegateProfile(conversationId: string): string | null | undefined
 }
 
 let current: FamiliarToolBridge | null = null

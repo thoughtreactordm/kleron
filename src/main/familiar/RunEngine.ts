@@ -52,6 +52,7 @@ import {
   type Run,
   type RunBilling,
   type RunJob,
+  type RunRoute,
   type RunState,
   type TierOverrides,
   type UpkeepFinding
@@ -68,7 +69,17 @@ import { stableJson } from './policy/classify'
 import { UPKEEP_RUN_TIERS, tierFor } from '../../shared/familiar/tiers'
 import type { PolicyCall, PolicyDecision, PolicyGrant } from './policy/types'
 import { buildRunPrompt } from './prompt'
-import { resolveRunAgent, type RunAgent } from './runAgent'
+import { resolveRunAgent, type RouteChoice, type RunAgent } from './runAgent'
+import {
+  nextRouteModel,
+  refuseRouteCandidate,
+  routedRunAgent,
+  runRouteHints,
+  type FamiliarRouteRequest,
+  type FamiliarRouteResult,
+  type RoutedAgent
+} from './runRoute'
+import type { RouteHints } from '../../shared/delegate/route'
 import { familiarToolGate } from './runGate'
 import type { FamiliarStore } from './store'
 import type { FamiliarToolBridge } from './toolBridge'
@@ -152,6 +163,8 @@ export interface UpkeepHooks {
   report(run: Run, mandate: Mandate, findings: UpkeepFinding[]): { filed: number; known: number }
   /** The run finished: findings it never reported are resolved. */
   complete(run: Run, mandate: Mandate, reportedKeys: string[]): void
+  /** The template's router hints for a routed run (WS31-27); undefined uses the upkeep default. */
+  routeHints?(templateId: string): RouteHints | undefined
 }
 
 /** `RecoveryRecord.executor` of an upkeep `collect` run, which the host runs itself. */
@@ -184,6 +197,11 @@ export interface RunEngineDeps {
   upkeep?: UpkeepHooks
   /** Brands a run may use; defaults to FAMILIAR_VERIFIED_BRANDS. Tests widen it. */
   verifiedBrands?: readonly AgentBrand[]
+  /**
+   * The routing profile's pick for a routed run (WS31-27, `routeFamiliarRun`);
+   * absent, a routed run falls back to its fixed agent.
+   */
+  route?(req: FamiliarRouteRequest): Promise<FamiliarRouteResult>
   now?(): number
   /** Local day for the ledger, `YYYY-MM-DD`. */
   today?(): string
@@ -201,6 +219,9 @@ const PAID_HTTP_BRANDS: ReadonlySet<AgentBrand> = new Set<AgentBrand>([
   'vercel-gateway',
   'kimi'
 ])
+
+/** A Familiar run's session ids: `exec-local-agent:<runId>:<n>`. */
+const SESSION_PREFIX = `${EXECUTOR_SESSION_PREFIX}${EXECUTOR_IDS.LOCAL_AGENT}:`
 
 /** Classes whose allowed calls leave nothing a retry could duplicate. */
 const RETRY_SAFE: ReadonlySet<ActionClass> = new Set<ActionClass>(['read', 'run-checks'])
@@ -243,11 +264,27 @@ export const API_KEY_MISSING_REASON =
   'Add an Anthropic API key in Settings → Providers & Keys, then resume the run.'
 
 /** What admission decided for the run, as its recovery record keeps it. */
-function admittedOf(a: ActiveRun): Pick<RecoveryRecord, 'agentId' | 'effort' | 'billing'> {
+function admittedOf(
+  a: ActiveRun
+): Pick<RecoveryRecord, 'agentId' | 'effort' | 'billing' | 'route'> {
   return {
     agentId: a.agentId,
     ...(a.effort && { effort: a.effort }),
-    ...(a.billing && { billing: a.billing })
+    ...(a.billing && { billing: a.billing }),
+    ...(a.route && { route: a.route })
+  }
+}
+
+/** A routed run's route as its `familiar:route` event records it. */
+function routeEvent(route: RunRoute): Record<string, unknown> {
+  return {
+    type: 'familiar:route',
+    profile: route.profile,
+    ...(route.model && { model: route.model, tier: route.tier }),
+    ...(route.confidence !== undefined && { confidence: route.confidence }),
+    ...(route.escalatedFrom && { escalatedFrom: route.escalatedFrom }),
+    ...(route.fellBack && { fellBack: clip(route.fellBack) }),
+    reason: clip(route.reasons.join('; '))
   }
 }
 
@@ -315,6 +352,8 @@ interface ActiveRun {
   effort?: FamiliarEffort
   /** A Claude run's billing, decided at admission; unset for other brands. */
   billing?: RunBilling
+  /** How the routing profile picked the agent, on a routed run (WS31-27). */
+  route?: RunRoute
   abort: AbortController
   grants: Map<string, PolicyGrant>
   worktree?: string
@@ -322,6 +361,8 @@ interface ActiveRun {
   base?: string
   /** An allowed call did more than read or run checks in this attempt. */
   wrote: boolean
+  /** One did in any attempt: the run may no longer escalate. */
+  wroteAny: boolean
   /** A granted `merge` passed the gate. */
   merged: boolean
   /** The current attempt's gate, so a grant approved mid-run reaches it. */
@@ -338,7 +379,9 @@ type Hold = { kind: 'wait'; reason: string } | { kind: 'park'; reason: string; s
 
 type Billing = { kind: 'start'; billing?: RunBilling } | Hold
 
-type Admission = { kind: 'start'; agent: RunAgent; billing?: RunBilling } | Hold
+type Admission =
+  | { kind: 'start'; agent: RunAgent; billing?: RunBilling; route?: RunRoute; notes?: string[] }
+  | Hold
 
 export class RunEngine implements FamiliarToolBridge {
   private readonly active = new Map<string, ActiveRun>()
@@ -855,18 +898,21 @@ export class RunEngine implements FamiliarToolBridge {
       return { kind: 'wait', reason: `Today's ${allowance.runsPerDay} runs are used up` }
     }
     // The run's own brand drives the quota, billing and gate checks below.
-    const picked = resolveRunAgent({
-      run,
-      mandate,
-      card: run.goalRef && !run.job ? this.deps.readCard(root, run.goalRef) : null,
-      verified: this.deps.verifiedBrands ?? FAMILIAR_VERIFIED_BRANDS
-    })
+    const card = run.goalRef && !run.job ? this.deps.readCard(root, run.goalRef) : null
+    const picked = resolveRunAgent({ run, mandate, card, verified: this.verified })
     if (!picked.ok) return { kind: 'park', reason: agentReason(picked.reason) }
-    const capSpent =
-      allowance.dailyCapUsd > 0 && ledger.spendUsd >= allowance.dailyCapUsd
-        ? `Today's $${allowance.dailyCapUsd.toFixed(2)} paid budget is spent`
-        : null
-    const billing = await this.billingFor(mandate, picked.agent.brand, capSpent)
+    // A routed run asks the router first, so its model's brand drives the checks (WS31-27).
+    let agent: RunAgent
+    let routed: Extract<RoutedAgent, { ok: true }> | undefined
+    if ('route' in picked) {
+      const r = await this.routeRun(mandate, run, card, picked.route)
+      if (!r.ok) return { kind: 'park', reason: agentReason(r.reason) }
+      routed = r
+      agent = r.agent
+    } else {
+      agent = picked.agent
+    }
+    const billing = await this.billingFor(mandate, agent.brand, this.capSpent(mandate))
     if (billing.kind !== 'start') return billing
     // §13 Q3: a run that may push needs a working `gh` sign-in.
     if (this.deps.ghAuthStatus && this.mayUseGitHub(mandate, run)) {
@@ -875,7 +921,57 @@ export class RunEngine implements FamiliarToolBridge {
     }
     // Checked last, right before the run would touch the project (§14.4).
     if (this.deps.isClaimedByOther(root)) return { kind: 'park', reason: CLAIM_REASON }
-    return { ...billing, agent: picked.agent }
+    return { ...billing, agent, ...(routed && { route: routed.route, notes: routed.notes }) }
+  }
+
+  private get verified(): readonly AgentBrand[] {
+    return this.deps.verifiedBrands ?? FAMILIAR_VERIFIED_BRANDS
+  }
+
+  /** Why the mandate's paid budget holds new paid work today, or null. */
+  private capSpent(mandate: Mandate): string | null {
+    const allowance = this.allowanceFor(mandate)
+    const ledger = this.store.getLedger(mandate.id, this.today())
+    return allowance.dailyCapUsd > 0 && ledger.spendUsd >= allowance.dailyCapUsd
+      ? `Today's $${allowance.dailyCapUsd.toFixed(2)} paid budget is spent`
+      : null
+  }
+
+  /**
+   * Ask the mandate's routing profile for a routed run's model (WS31-27), with
+   * the run kind's hints. A router that's missing, off or out of candidates
+   * falls back to the fixed agent.
+   */
+  private async routeRun(
+    mandate: Mandate,
+    run: Run,
+    card: KanbanCard | null,
+    choice: RouteChoice
+  ): Promise<RoutedAgent> {
+    const hints = runRouteHints({
+      run,
+      card,
+      ...(run.job && { template: this.deps.upkeep?.routeHints?.(run.job.templateId) })
+    })
+    const prompt = run.job
+      ? `Upkeep: ${run.job.title}. Read the repository and report findings; change nothing.`
+      : card
+        ? `${card.title}\n\n${card.body}`
+        : `Goal ${run.goalRef ?? run.id}`
+    let result: FamiliarRouteResult | null = null
+    if (this.deps.route) {
+      try {
+        result = await this.deps.route({
+          profile: mandate.routingProfile,
+          prompt,
+          hints,
+          refuse: (id, caps) => refuseRouteCandidate(id, caps, this.verified)
+        })
+      } catch (err) {
+        result = { ok: false, profile: mandate.routingProfile, reasons: [errorText(err)] }
+      }
+    }
+    return routedRunAgent(result, choice, this.verified)
   }
 
   /**
@@ -976,16 +1072,19 @@ export class RunEngine implements FamiliarToolBridge {
   private launch(
     run: Run,
     mandate: Mandate,
-    { agent, billing }: Extract<Admission, { kind: 'start' }>
+    { agent, billing, route, notes: routeNotes }: Extract<Admission, { kind: 'start' }>
   ): void {
     const root = mandate.projectRoot!
     const grants = this.startGrants.get(run.id) ?? []
     this.startGrants.delete(run.id)
-    // A card agent passed over is noted where every later recovery write carries it.
-    if (agent.note) {
-      const notes = [...(run.recovery?.notes ?? []), agent.note]
+    // A card agent passed over, or a route that fell back, is noted where
+    // every later recovery write carries it.
+    const added = [...(agent.note ? [agent.note] : []), ...(routeNotes ?? [])]
+    if (added.length) {
+      const notes = [...(run.recovery?.notes ?? []), ...added]
       run = { ...run, recovery: { ...run.recovery, notes } }
     }
+    if (route) this.store.appendRunEvent(run.id, routeEvent(route), this.now())
     const a: ActiveRun = {
       run,
       mandate,
@@ -994,9 +1093,11 @@ export class RunEngine implements FamiliarToolBridge {
       brand: agent.brand,
       ...(agent.effort && { effort: agent.effort }),
       ...(billing && { billing }),
+      ...(route && { route }),
       abort: new AbortController(),
       grants: new Map(grants.map((g) => [g.id, g])),
       wrote: false,
+      wroteAny: false,
       merged: false,
       lateGrants: new Set(),
       audits: new Map(),
@@ -1038,7 +1139,11 @@ export class RunEngine implements FamiliarToolBridge {
     const unsubscribe = this.tapEvents(a)
     let status: ExecStatus
     try {
+      const before = await this.deps.git.inspect(a.worktree!, a.base).catch(() => null)
       status = await this.dispatchWithRetry(a, prompt)
+      if (status.status === 'failed' && !this.stopped && (await this.escalate(a, status, before))) {
+        status = await this.dispatchWithRetry(a, prompt)
+      }
     } finally {
       unsubscribe()
       // Calls whose result never came back still leave their line.
@@ -1280,6 +1385,65 @@ export class RunEngine implements FamiliarToolBridge {
     }
   }
 
+  /**
+   * Rerun a failed routed run once on the next model up (WS31-27), when its
+   * profile escalates and the run left nothing a rerun could duplicate: the
+   * RunEngine's retry-safe rule (only `read` / `run-checks` calls allowed, the
+   * worktree unchanged). Upkeep runs are report-only, so they always qualify.
+   * True when the run switched models.
+   */
+  private async escalate(
+    a: ActiveRun,
+    failed: ExecStatus,
+    before: WorktreeState | null
+  ): Promise<boolean> {
+    const next = nextRouteModel(a.route, a.effort, this.verified)
+    if (!next || !a.route) return false
+    if (!a.run.job) {
+      if (a.wroteAny) return false
+      const after = await this.deps.git.inspect(a.worktree!, a.base).catch(() => null)
+      const changed =
+        !before ||
+        !after ||
+        after.commits.length !== before.commits.length ||
+        after.dirtyFiles.join('\n') !== before.dirtyFiles.join('\n')
+      if (changed) return false
+    }
+    // A model on another brand bills differently: it must clear the checks itself.
+    let billing = a.billing
+    if (next.agent.brand !== a.brand) {
+      const verdict = await this.billingFor(a.mandate, next.agent.brand, this.capSpent(a.mandate))
+      if (verdict.kind !== 'start') return false
+      billing = verdict.billing
+    }
+    const from = a.route.model!
+    a.route = {
+      ...a.route,
+      model: next.model,
+      tier: next.tier,
+      escalationPath: next.rest,
+      escalatedFrom: from,
+      reasons: [
+        ...a.route.reasons,
+        `escalated ${from} → ${next.model}: ${failed.error ?? 'failed'}`
+      ]
+    }
+    a.agentId = next.agent.id
+    a.brand = next.agent.brand
+    if (next.agent.effort) a.effort = next.agent.effort
+    else delete a.effort
+    if (billing) a.billing = billing
+    else delete a.billing
+    const recovery = this.store.getRun(a.run.id)?.recovery
+    const note = `Escalated from ${from} to ${next.model} after it failed: ${clip(failed.error ?? 'no reason given')}`
+    this.store.updateRun(a.run.id, {
+      recovery: { ...recovery, ...admittedOf(a), notes: [...(recovery?.notes ?? []), note] }
+    })
+    this.store.appendRunEvent(a.run.id, routeEvent(a.route), this.now())
+    this.notify('runs')
+    return true
+  }
+
   /** The run's PolicyGate, as the tool gate its session routes every call through. */
   private gateFor(a: ActiveRun): ExecutionRequest['toolGate'] {
     const policy = new PolicyGate({
@@ -1314,7 +1478,7 @@ export class RunEngine implements FamiliarToolBridge {
         } else if (decision.kind === 'deny') {
           this.auditDecision(a, call, decision, 'denied', null)
         } else {
-          if (!RETRY_SAFE.has(decision.actionClass)) a.wrote = true
+          if (!RETRY_SAFE.has(decision.actionClass)) a.wrote = a.wroteAny = true
           for (const id of decision.grantIds) {
             const grant = a.grants.get(id)
             if (grant?.kind === 'git' && grant.action === 'merge') a.merged = true
@@ -1553,15 +1717,24 @@ export class RunEngine implements FamiliarToolBridge {
     return result
   }
 
+  delegateProfile(conversationId: string): string | null | undefined {
+    const a = this.liveRun(conversationId)
+    return a ? a.mandate.routingProfile : undefined
+  }
+
   /** The live run a session belongs to: its id is `exec-local-agent:<runId>:<n>`. */
   private activeFor(conversationId: string): ActiveRun {
-    const prefix = `${EXECUTOR_SESSION_PREFIX}${EXECUTOR_IDS.LOCAL_AGENT}:`
-    if (!conversationId.startsWith(prefix)) {
+    if (!conversationId.startsWith(SESSION_PREFIX)) {
       throw new Error('Only a Familiar run can use this tool.')
     }
-    const a = this.active.get(conversationId.slice(prefix.length).split(':')[0])
+    const a = this.liveRun(conversationId)
     if (!a) throw new Error('This Familiar run has already ended.')
     return a
+  }
+
+  private liveRun(conversationId: string): ActiveRun | undefined {
+    if (!conversationId.startsWith(SESSION_PREFIX)) return undefined
+    return this.active.get(conversationId.slice(SESSION_PREFIX.length).split(':')[0])
   }
 
   // ── Lifetime ───────────────────────────────────────────────────────────────

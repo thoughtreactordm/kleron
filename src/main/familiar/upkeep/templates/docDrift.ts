@@ -65,6 +65,8 @@ export function docDriftTemplate(): UpkeepTemplate {
     defaultCadence: { weekdays: [5], times: ['16:00'] },
     // Reading diffs against docs doesn't need Opus (WS31-26).
     suggestedAgent: { id: 'claude:claude-sonnet-5-5', effort: 'medium' },
+    // Routed: a review of diffs against docs, never past standard (WS31-27).
+    routeHints: { taskClass: 'review', maxTier: 'standard' },
     options: [
       {
         key: 'firstRunCommits',
@@ -100,12 +102,11 @@ export function docDriftTemplate(): UpkeepTemplate {
         ctx.note('No README, docs/ or spec docs to check.')
         return null
       }
-      const profile = ctx.mandate.routingProfile
+      // The host pins the run's delegate calls to the mandate's profile (WS31-27).
       const delegate =
         'Hand the reading to kleron_delegate when it is available, marked small and low-risk: ' +
-        "taskClass 'read-digest', maxTier 'cheap'" +
-        (profile ? `, profile '${profile}'` : '') +
-        '. Keep the judgment of what contradicts what for yourself.'
+        "taskClass 'read-digest', maxTier 'cheap'. Keep the judgment of what contradicts what " +
+        'for yourself.'
       const window =
         since === null
           ? `the last ${commits.length} commits`

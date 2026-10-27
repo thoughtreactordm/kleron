@@ -77,11 +77,11 @@ describe('resolveRunAgent (WS31-26)', () => {
   it("falls back to the mandate's agent, with a note, when the card's doesn't resolve or isn't verified", () => {
     const unknown = pick({ card: { agent: 'mystery-model' } })
     expect(unknown).toMatchObject({ ok: true, agent: { id: 'claude:claude-opus-5-5' } })
-    expect(unknown.ok && unknown.agent.note).toMatch(/isn't an agent Kleron knows/)
+    expect('agent' in unknown && unknown.agent.note).toMatch(/isn't an agent Kleron knows/)
 
     const codex = pick({ card: { agent: 'codex-gpt-5.6' } })
     expect(codex).toMatchObject({ ok: true, agent: { id: 'claude:claude-opus-5-5' } })
-    expect(codex.ok && codex.agent.note).toMatch(/openai hasn't passed a live Familiar run/)
+    expect('agent' in codex && codex.agent.note).toMatch(/openai hasn't passed a live Familiar run/)
   })
 
   it("puts the job's override first, and ignores the card on upkeep runs", () => {
@@ -131,5 +131,57 @@ describe('resolveRunAgent (WS31-26)', () => {
         verified: ['claude', 'openai']
       })
     ).toMatchObject({ ok: false, reason: expect.stringMatching(/doesn't take "max"/) })
+  })
+})
+
+describe('resolveRunAgent: route through the profile (WS31-27)', () => {
+  const ROUTE = { id: 'route', effort: 'high' as const }
+
+  it('asks for a route when the mandate routes, with its effort and the Claude default as fallback', () => {
+    expect(pick({ mandate: { agent: ROUTE, schedule } })).toEqual({
+      ok: true,
+      route: { effort: 'high', fallback: { id: 'claude' } }
+    })
+  })
+
+  it("lets a card's own agent beat a routed mandate, and puts a card's effort on the route", () => {
+    const mandate = { agent: ROUTE, schedule }
+    expect(pick({ mandate, card: { agent: 'claude-haiku' } })).toMatchObject({
+      ok: true,
+      agent: { id: 'claude:claude-haiku' }
+    })
+    expect(pick({ mandate, card: { effort: 'low' } })).toEqual({
+      ok: true,
+      route: { effort: 'low', fallback: { id: 'claude' } }
+    })
+    // A card agent that won't run still routes, with the note.
+    const passed = pick({ mandate, card: { agent: 'codex-gpt-5.6' } })
+    expect(passed).toMatchObject({ ok: true, route: { fallback: { id: 'claude' } } })
+    expect('route' in passed && passed.route.note).toMatch(/Passed over the card's choice/)
+  })
+
+  it("routes a job set to route, falling back to the mandate's fixed agent", () => {
+    const routedJobs: MandateSchedule = {
+      ...schedule,
+      jobs: [{ ...schedule.jobs[0], agent: { id: 'route' } }]
+    }
+    const run = { trigger: 'schedule' as const, goalRef: null, recovery: null, job: job('j1') }
+    expect(pick({ run, mandate: { agent: OPUS, schedule: routedJobs } })).toEqual({
+      ok: true,
+      route: { fallback: OPUS }
+    })
+  })
+
+  it('keeps the recorded model on a resume, never routing again', () => {
+    const run = {
+      trigger: 'resume' as const,
+      goalRef: '01X',
+      recovery: { agentId: 'claude:sonnet' },
+      job: undefined
+    }
+    expect(pick({ run, mandate: { agent: ROUTE, schedule } })).toMatchObject({
+      ok: true,
+      agent: { id: 'claude:sonnet' }
+    })
   })
 })

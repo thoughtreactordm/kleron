@@ -20,7 +20,9 @@ import {
   type RunEngineDeps,
   type WorktreeState
 } from '../RunEngine'
+import type { FamiliarRouteRequest, FamiliarRouteResult } from '../runRoute'
 import type { FamiliarStore } from '../store'
+import type { Tier } from '../../../shared/delegate/route'
 import { openStore } from './storeHarness'
 
 // ── Fakes ────────────────────────────────────────────────────────────────────
@@ -1792,5 +1794,187 @@ describe('RunEngine: the run picks its agent (WS31-26)', () => {
       agentId: SONNET.id,
       effort: 'medium'
     })
+  })
+})
+
+describe('RunEngine: route through the profile (WS31-27)', () => {
+  const ROUTED = { id: 'route' }
+  const WT = '/projA/.claude/worktrees/familiar'
+
+  function picked(
+    model: string,
+    tier: Tier = 'standard',
+    escalation: { model: string; tier: Tier }[] = []
+  ): FamiliarRouteResult {
+    return {
+      ok: true,
+      profile: 'Cheap first',
+      decision: {
+        model,
+        tier,
+        baseTier: tier,
+        source: 'heuristic',
+        profile: {
+          taskClass: 'codegen',
+          complexity: 3,
+          needsWrite: true,
+          needsVision: false,
+          needsLongCtx: false,
+          confidence: 0.8
+        },
+        reasons: [`selected ${model} (${tier})`],
+        escalationPath: escalation.map((e) => e.model)
+      },
+      escalation
+    }
+  }
+
+  function routedHarness(answer: (req: FamiliarRouteRequest) => FamiliarRouteResult): Harness & {
+    asked: FamiliarRouteRequest[]
+  } {
+    const asked: FamiliarRouteRequest[] = []
+    const h = harness({
+      route: async (req) => {
+        asked.push(req)
+        return answer(req)
+      },
+      upkeep: {
+        prompt: async () => 'Find drift. Report it now.',
+        report: () => ({ filed: 0, known: 0 }),
+        complete: () => {},
+        routeHints: (id) =>
+          id === 'doc-drift' ? { taskClass: 'review', maxTier: 'standard' } : undefined
+      }
+    })
+    return Object.assign(h, { asked })
+  }
+
+  const upkeepJob = {
+    jobId: 'j1',
+    templateId: 'doc-drift',
+    title: 'Doc drift',
+    catchUp: false,
+    previousRunAt: null
+  }
+
+  it('asks the router with the run kind’s hints, runs its pick and records the route', async () => {
+    const h = routedHarness((req) =>
+      req.hints.taskClass === 'review' ? picked('claude:haiku', 'cheap') : picked('claude:sonnet')
+    )
+    h.store.saveMandate(mandate('mA', '/projA', { agent: ROUTED, routingProfile: 'cheap' }))
+    const goal = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
+    await h.engine.idle()
+    const drift = h.engine.submitUpkeep({ mandateId: 'mA', job: upkeepJob })
+    await h.engine.idle()
+
+    expect(h.asked.map((r) => [r.profile, r.hints])).toEqual([
+      ['cheap', { taskClass: 'codegen', minTier: 'standard' }],
+      ['cheap', { taskClass: 'review', maxTier: 'standard' }]
+    ])
+    expect(h.asked[0].prompt).toContain('Card 01X')
+    expect(h.asked[0].refuse('codex:gpt-5.6', undefined)).toMatch(/openai hasn't passed/)
+    expect(h.executor.requests.map((r) => r.agentId)).toEqual(['claude:sonnet', 'claude:haiku'])
+    expect(h.store.getRun(goal.id)!.recovery).toMatchObject({
+      agentId: 'claude:sonnet',
+      route: { profile: 'Cheap first', model: 'claude:sonnet', tier: 'standard', confidence: 0.8 }
+    })
+    expect(h.store.getRun(drift.id)!.recovery?.route).toMatchObject({ tier: 'cheap' })
+    expect(h.store.listRunEvents(goal.id).map((e) => e.event)).toContainEqual(
+      expect.objectContaining({ type: 'familiar:route', model: 'claude:sonnet', tier: 'standard' })
+    )
+  })
+
+  it("falls back to the mandate's fixed agent when the pick is unverified or the router has nothing", async () => {
+    const h = routedHarness(() => picked('codex:gpt-5.6'))
+    const job = {
+      id: 'j1',
+      kind: 'upkeep' as const,
+      templateId: 'doc-drift',
+      weekdays: [5] as 5[],
+      times: ['16:00'],
+      enabled: true,
+      agent: ROUTED
+    }
+    h.store.saveMandate(
+      mandate('mA', '/projA', {
+        agent: { id: 'claude:claude-opus-5-5' },
+        schedule: {
+          timezone: 'Europe/Berlin',
+          workingHours: null,
+          quietPeriods: [],
+          offerCatchUp: false,
+          jobs: [job]
+        }
+      })
+    )
+    const run = h.engine.submitUpkeep({ mandateId: 'mA', job: upkeepJob })
+    await h.engine.idle()
+    expect(h.executor.requests[0].agentId).toBe('claude:claude-opus-5-5')
+    const recovery = h.store.getRun(run.id)!.recovery!
+    expect(recovery.route?.fellBack).toMatch(/codex:gpt-5.6, which openai hasn't passed/)
+    expect(recovery.notes).toEqual([
+      expect.stringMatching(/^Routing fell back to claude:claude-opus-5-5/)
+    ])
+
+    // No router at all: the Claude default.
+    const bare = harness()
+    bare.store.saveMandate(mandate('mB', '/projB', { agent: ROUTED }))
+    const goal = bare.engine.submitGoal({ projectRoot: '/projB', taskId: '01Y' })
+    await bare.engine.idle()
+    expect(bare.executor.requests[0].agentId).toBe('claude')
+    expect(bare.store.getRun(goal.id)!.recovery?.route?.fellBack).toBe('routing is unavailable')
+  })
+
+  it('escalates a failed run once when it only read, and never one that wrote', async () => {
+    const h = routedHarness(() =>
+      picked('claude:haiku', 'cheap', [
+        { model: 'claude:sonnet', tier: 'standard' },
+        { model: 'claude:opus', tier: 'strong' }
+      ])
+    )
+    h.store.saveMandate(mandate('mA', '/projA', { agent: ROUTED }))
+    h.executor.script = ({ req }) => {
+      req.toolGate!.decide({ tool: 'Read', input: { file_path: `${WT}/a.ts` }, cwd: WT })
+      return { status: 'failed', error: 'model gave up' }
+    }
+    const reader = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01R' })
+    await h.engine.idle()
+    // Once: haiku, then sonnet, and no third try on opus.
+    expect(h.executor.requests.map((r) => r.agentId)).toEqual(['claude:haiku', 'claude:sonnet'])
+    const r = h.store.getRun(reader.id)!
+    expect(r.state).toBe('failed')
+    expect(r.recovery).toMatchObject({
+      agentId: 'claude:sonnet',
+      route: { model: 'claude:sonnet', tier: 'standard', escalatedFrom: 'claude:haiku' }
+    })
+    expect(r.recovery?.notes).toEqual([
+      expect.stringMatching(
+        /Escalated from claude:haiku to claude:sonnet after it failed: model gave up/
+      )
+    ])
+
+    h.executor.requests.length = 0
+    h.executor.script = ({ req }) => {
+      req.toolGate!.decide({ tool: 'Edit', input: { file_path: 'src/a.ts' }, cwd: WT })
+      return { status: 'failed', error: 'broke' }
+    }
+    const writer = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01W' })
+    await h.engine.idle()
+    expect(h.executor.requests.map((r) => r.agentId)).toEqual(['claude:haiku'])
+    expect(h.store.getRun(writer.id)!.recovery?.route?.escalatedFrom).toBeUndefined()
+  })
+
+  it("pins a live run's delegate calls to its mandate's profile, and nothing else", async () => {
+    const h = routedHarness(() => picked('claude:sonnet'))
+    h.store.saveMandate(mandate('mA', '/projA', { routingProfile: 'cheap' }))
+    const seen: (string | null | undefined)[] = []
+    h.executor.script = ({ conversationId }) => {
+      seen.push(h.engine.delegateProfile(conversationId))
+      seen.push(h.engine.delegateProfile('some-chat'))
+      return { status: 'done' }
+    }
+    h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
+    await h.engine.idle()
+    expect(seen).toEqual(['cheap', undefined])
   })
 })

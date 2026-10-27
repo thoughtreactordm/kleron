@@ -270,10 +270,17 @@ function goalLabel(run: Run, mandate: Mandate, cards: CardReader): string {
   return card ? oneLine(card.title) : `\`${run.goalRef}\``
 }
 
-/** The model a run used, after its label (WS31-26). */
+/** The model a run used, after its label (WS31-26), and how routing got there (WS31-27). */
 function withModel(label: string, run: Run): string {
   const model = run.recovery ? runAgentLabel(run.recovery) : null
-  return model ? `${label} _(${model})_` : label
+  const route = run.recovery?.route
+  const how = route?.fellBack
+    ? `routing fell back: ${oneLine(route.fellBack)}`
+    : route?.escalatedFrom
+      ? `escalated from ${route.escalatedFrom}`
+      : null
+  const parts = [model, how].filter(Boolean)
+  return parts.length ? `${label} _(${parts.join('; ')})_` : label
 }
 
 function list<T>(title: string, items: T[], line: (item: T) => string): string | null {

@@ -11,6 +11,8 @@ import type {
   UpkeepTemplateInfo
 } from '../../../shared/familiar/types'
 
+import type { RouteHints } from '../../../shared/delegate/route'
+
 export type { UpkeepFinding, UpkeepSeverity } from '../../../shared/familiar/types'
 
 /** What a template's `collect` or `prompt` gets. */
@@ -40,6 +42,11 @@ export interface UpkeepContext {
 }
 
 export interface UpkeepTemplate extends Omit<UpkeepTemplateInfo, 'kind'> {
+  /**
+   * What kind of run an agent template is, for a mandate whose agent is
+   * "Route through the profile" (WS31-27). Unset reads as report-only review.
+   */
+  routeHints?: RouteHints
   /**
    * File one triage card for all its open findings, which it rewrites while
    * the card is open, instead of a card each. For templates whose findings

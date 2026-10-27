@@ -162,6 +162,15 @@
             @update:model-value="(v) => update({ escalateOnFailure: v })"
           />
         </UFormField>
+        <UFormField
+          label="Local Models for Familiar Runs"
+          description="Let a Familiar mandate that routes through this profile run on a local-tier model. Off, its runs skip the local tier, since a small local model rarely holds a whole agent run."
+        >
+          <USwitch
+            :model-value="current.profile.familiarLocal"
+            @update:model-value="(v) => update({ familiarLocal: v })"
+          />
+        </UFormField>
 
         <div class="space-y-3">
           <div class="flex items-start justify-between gap-4">

@@ -8,6 +8,7 @@ import type { AgentBrand } from '@shared/adapters/types'
 import { agentBrandLabel } from '@shared/agentBrands'
 import {
   FAMILIAR_DEFAULT_AGENT_ID,
+  FAMILIAR_ROUTED_AGENT_ID,
   FAMILIAR_VERIFIED_BRANDS,
   agentIdBrand,
   runAgentLabel,
@@ -23,6 +24,8 @@ import {
   type AgentFieldItem,
   type EffortFieldItem
 } from '@renderer/composables/useKanbanCardFields'
+
+const ROUTED_ICON = 'i-lucide-route'
 
 /** The picker's two fields, sentinels for "default". */
 export interface AgentFields {
@@ -65,10 +68,14 @@ export function useFamiliarAgents() {
     )
   )
 
-  /** Default first, then each verified brand's models; a saved id the catalog lost stays. */
+  /**
+   * Default first, then routing through the profile (WS31-27), then each
+   * verified brand's models; a saved id the catalog lost stays.
+   */
   function agentItems(defaultLabel: string, current: string): AgentFieldItem[] {
     const items: AgentFieldItem[] = [
-      { label: defaultLabel, value: NO_AGENT, icon: 'i-lucide-sparkles' }
+      { label: defaultLabel, value: NO_AGENT, icon: 'i-lucide-sparkles' },
+      { label: 'Route through the profile', value: FAMILIAR_ROUTED_AGENT_ID, icon: ROUTED_ICON }
     ]
     for (const brand of FAMILIAR_VERIFIED_BRANDS) {
       const list = verified.value.filter((a) => a.brand === brand)
@@ -89,14 +96,20 @@ export function useFamiliarAgents() {
     return items
   }
 
-  /** The efforts `agent` takes; "default" runs Claude, so it gets Claude's. */
+  /**
+   * The efforts `agent` takes; "default" runs Claude, so it gets Claude's, and
+   * so does a routed agent, whose effort a non-Claude pick drops when it can't take it.
+   */
   function effortItems(agent: string): EffortFieldItem[] {
-    const brand = agentIdBrand(agent === NO_AGENT ? FAMILIAR_DEFAULT_AGENT_ID : agent) as AgentBrand
+    const id =
+      agent === NO_AGENT || agent === FAMILIAR_ROUTED_AGENT_ID ? FAMILIAR_DEFAULT_AGENT_ID : agent
+    const brand = agentIdBrand(id) as AgentBrand
     return [{ label: 'Default', value: NO_EFFORT }, ...effortChoices({ brand })]
   }
 
   /** The icon of the picked agent, for the select's leading slot. */
   function agentIcon(agent: string): string {
+    if (agent === FAMILIAR_ROUTED_AGENT_ID) return ROUTED_ICON
     return verified.value.find((a) => familiarAgentId(a) === agent)?.icon ?? 'i-lucide-sparkles'
   }
 

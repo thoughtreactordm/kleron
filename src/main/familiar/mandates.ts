@@ -7,6 +7,7 @@ import path from 'path'
 import {
   DEFAULT_CLAUDE_BILLING,
   FAMILIAR_DEFAULT_AGENT_ID,
+  FAMILIAR_ROUTED_AGENT_ID,
   claudeBillingOf,
   type ClaudeBilling,
   type Mandate,
@@ -22,7 +23,7 @@ import {
 } from '../../shared/familiar/types'
 import { DEFAULT_TIERS, isOverridable } from '../../shared/familiar/tiers'
 import { isTimeZone, parseWallTime } from '../../shared/familiar/wallClock'
-import { checkAgent } from './runAgent'
+import { FAMILIAR_EFFORTS, checkAgent } from './runAgent'
 import type { FamiliarStore } from './store'
 
 export interface MandateClock {
@@ -261,6 +262,13 @@ function checkAllowance(a: MandateAllowance, billing: ClaudeBilling): MandateAll
  * default with no effort is no choice at all.
  */
 function checkMandateAgent(agent: MandateAgent, what: string): MandateAgent | null {
+  // Routed (WS31-27): the router picks the model, so only the effort is checked here.
+  if (agent.id.trim() === FAMILIAR_ROUTED_AGENT_ID) {
+    if (agent.effort && !FAMILIAR_EFFORTS.has(agent.effort)) {
+      throw new Error(`${what}'s effort "${agent.effort}" isn't one Familiar knows.`)
+    }
+    return { id: FAMILIAR_ROUTED_AGENT_ID, ...(agent.effort && { effort: agent.effort }) }
+  }
   const checked = checkAgent(agent)
   if (!checked.ok) throw new Error(`${what}'s agent won't run: ${checked.reason}.`)
   const id = agent.id.trim()

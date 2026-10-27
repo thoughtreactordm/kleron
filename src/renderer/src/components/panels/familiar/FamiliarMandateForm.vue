@@ -387,7 +387,7 @@
         <UFormField
           label="Agent"
           name="agent"
-          :description="`What its runs use, unless a card names its own agent or an upkeep job overrides it. Opus 5.5 suits goal runs; most upkeep needs less. Only ${verifiedBrandNames} for now: other agents join once a live ${familiar.name} run has proved them.`"
+          :description="`What its runs use, unless a card names its own agent or an upkeep job overrides it. Opus 5.5 suits goal runs; most upkeep needs less. Route through the profile lets the routing profile pick each run's model, falling back to Claude default. Only ${verifiedBrandNames} for now: other agents join once a live ${familiar.name} run has proved them.`"
         >
           <div class="grid grid-cols-[1fr_9rem] gap-2">
             <USelectMenu
@@ -429,7 +429,7 @@
         <UFormField
           label="Routing profile"
           name="routingProfile"
-          description="The tier ladder its delegate steps route through."
+          description="The tier ladder its delegate calls are held to, and that picks each run's model when the agent routes through the profile."
         >
           <USelect
             v-model="state.routingProfile"
