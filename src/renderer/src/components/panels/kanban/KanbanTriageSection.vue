@@ -27,15 +27,27 @@
             :key="card.taskId"
             class="flex items-center justify-between gap-2 px-2 py-1 bg-elevated/50 rounded-lg"
           >
-            <div class="flex items-center gap-2 min-w-0 flex-1">
-              <span class="text-sm text-default italic truncate">{{ card.title }}</span>
-              <UBadge
-                :label="kindLabel(card.triageKind)"
-                variant="soft"
-                :color="kindColor(card.triageKind)"
-                size="sm"
-              />
-            </div>
+            <!-- Opens in the side panel like a board card; its status picker
+                 there accepts it onto a column too. -->
+            <UButton
+              variant="ghost"
+              color="neutral"
+              size="xs"
+              :label="card.title"
+              class="min-w-0 flex-1 justify-start gap-2 px-1"
+              :class="{ 'bg-elevated': card.taskId === activeTaskId }"
+              :ui="{ label: 'text-sm text-default italic truncate' }"
+              @click="emit('open', card)"
+            >
+              <template #trailing>
+                <UBadge
+                  :label="kindLabel(card.triageKind)"
+                  variant="soft"
+                  :color="kindColor(card.triageKind)"
+                  size="sm"
+                />
+              </template>
+            </UButton>
             <div class="flex items-center gap-1 shrink-0">
               <USelect
                 :model-value="''"
@@ -80,11 +92,14 @@ import { useSettingsStore } from '@renderer/stores/settings'
 const props = defineProps<{
   cards: KanbanCard[]
   columns: KanbanColumn[]
+  /** The card open in the side panel, highlighted when it's one of these. */
+  activeTaskId?: string | null
 }>()
 
 const emit = defineEmits<{
   accept: [card: KanbanCard, toStatus: string]
   dismiss: [card: KanbanCard]
+  open: [card: KanbanCard]
 }>()
 
 const settingsStore = useSettingsStore()

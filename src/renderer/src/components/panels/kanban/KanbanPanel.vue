@@ -89,8 +89,10 @@
           v-if="settingsStore.get('kanban.showTriageSection') && triageCards.length > 0"
           :cards="triageCards"
           :columns="columns"
+          :active-task-id="sidePanel.editingCard.value?.taskId"
           @accept="onAcceptTriage"
           @dismiss="onDismissTriage"
+          @open="(card) => openCardReadView(card.taskId)"
         />
         <div class="flex flex-1 min-h-0 overflow-hidden">
           <div class="flex flex-col flex-1 min-w-0 overflow-hidden">
