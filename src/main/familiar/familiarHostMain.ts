@@ -161,6 +161,19 @@ const controller = new FamiliarHostController(
         discarded: (projectRoot, branch) => handleWorktreeDiscarded(projectRoot, branch)
       },
       readCard: (projectRoot, taskId) => kanbanServiceFor(projectRoot).getCard(taskId),
+      board: {
+        create: (projectRoot, card) => {
+          const kanban = kanbanServiceFor(projectRoot)
+          if (!kanban.isInitialized()) throw new Error(`${projectRoot} has no board yet`)
+          return kanban.createCard(card).taskId
+        },
+        isOpen: (projectRoot, taskId) => {
+          const card = kanbanServiceFor(projectRoot).getCard(taskId)
+          return !!card && card.status !== 'done'
+        },
+        update: (projectRoot, taskId, patch) =>
+          void kanbanServiceFor(projectRoot).updateCard(taskId, patch)
+      },
       isClaimedByOther,
       onBroadcast,
       broadcast,

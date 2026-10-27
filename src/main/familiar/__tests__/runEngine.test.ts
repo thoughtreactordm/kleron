@@ -6,6 +6,7 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AuditEntry } from '../audit'
 import type { FamiliarSettings } from '../FamiliarHost'
 import {
+  DirtyWorktreeError,
   RunEngine,
   familiarBranch,
   type FamiliarGit,
@@ -88,6 +89,14 @@ function fakeGit(): {
     },
     async head() {
       return 'base0'
+    },
+    async defaultHead() {
+      return 'main0'
+    },
+    async detach(worktree, commit) {
+      if (state.dirtyFiles.length) throw new DirtyWorktreeError(state.dirtyFiles)
+      calls.push(`detach ${worktree} ${commit}`)
+      state.branch = null
     },
     async checkout(worktree, branch, base) {
       calls.push(`checkout ${worktree} ${branch} ${base}`)
@@ -1335,5 +1344,145 @@ describe('RunEngine: continue in chat (WS31-23)', () => {
     await h.engine.pump()
     await h.engine.idle()
     expect(h.store.getRun(next.id)!.state).toBe('done')
+  })
+})
+
+describe('RunEngine: upkeep runs (WS31-20)', () => {
+  const job = {
+    jobId: 'j1',
+    templateId: 'doc-drift',
+    title: 'Doc drift',
+    catchUp: false,
+    previousRunAt: null
+  }
+
+  function upkeepHarness(): Harness & {
+    reported: string[]
+    completed: string[][]
+    prompts: string[]
+  } {
+    const reported: string[] = []
+    const completed: string[][] = []
+    const prompts: string[] = []
+    const h = harness({
+      upkeep: {
+        prompt: ({ run, base, worktree }) => {
+          prompts.push(`${run.job.title} ${worktree} ${base}`)
+          return 'Find drift. Report it now.'
+        },
+        report: (_run, _m, findings) => {
+          reported.push(...findings.map((f) => f.key))
+          return { filed: findings.length, known: 0 }
+        },
+        complete: (_run, _m, keys) => completed.push(keys)
+      }
+    })
+    return Object.assign(h, { reported, completed, prompts })
+  }
+
+  it('runs detached at the default branch, with no card and no branch', async () => {
+    const h = upkeepHarness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const run = h.engine.submitUpkeep({ mandateId: 'mA', job })
+    // A second fire while it's queued gets the same run back.
+    expect(h.engine.submitUpkeep({ mandateId: 'mA', job }).id).toBe(run.id)
+    await h.engine.idle()
+
+    const done = h.store.getRun(run.id)!
+    expect(done.state).toBe('done')
+    expect(done.trigger).toBe('schedule')
+    expect(done.job).toEqual(job)
+    expect(done.recovery?.branch).toBeUndefined()
+    expect(done.recovery?.base).toBe('main0')
+    expect(h.git.calls).toContain('detach /projA/.claude/worktrees/familiar main0')
+    expect(h.git.calls.some((c) => c.startsWith('checkout'))).toBe(false)
+    expect(h.bound).toEqual([])
+    expect(h.prompts).toEqual(['Doc drift /projA/.claude/worktrees/familiar main0'])
+    expect(h.completed).toEqual([[]])
+  })
+
+  it("forces the report-only tiers, whatever the mandate's overrides", async () => {
+    const h = upkeepHarness()
+    h.store.saveMandate(
+      mandate('mA', '/projA', {
+        tierOverrides: { 'worktree-write': 'auto', push: 'auto', 'pm-write': 'auto' }
+      })
+    )
+    const verdicts: Record<string, boolean> = {}
+    h.executor.script = ({ req }) => {
+      const decide = (tool: string, input: unknown): boolean =>
+        req.toolGate!.decide({ tool, input }).allow
+      verdicts.edit = decide('Edit', {
+        file_path: '/projA/.claude/worktrees/familiar/README.md',
+        old_string: 'a',
+        new_string: 'b'
+      })
+      verdicts.push = decide('Bash', { command: 'git push origin main' })
+      verdicts.read = decide('Read', { file_path: '/projA/.claude/worktrees/familiar/README.md' })
+      verdicts.card = decide('mcp__kleron__kleron_kanban_create_card', { title: 'x' })
+      return { status: 'done', summary: 'Checked.' }
+    }
+    h.engine.submitUpkeep({ mandateId: 'mA', job })
+    await h.engine.idle()
+    expect(verdicts).toEqual({ edit: false, push: false, read: true, card: true })
+  })
+
+  it('takes findings from its own run only, and resolves what a finished run left out', async () => {
+    const h = upkeepHarness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = ({ conversationId }) => {
+      const finding = {
+        key: 'doc:README#install',
+        severity: 'warn' as const,
+        title: 't',
+        body: 'b'
+      }
+      expect(h.engine.findings(conversationId, [finding])).toEqual({ filed: 1, known: 0 })
+      return { status: 'done', summary: 'Found one.' }
+    }
+    h.engine.submitUpkeep({ mandateId: 'mA', job })
+    await h.engine.idle()
+    expect(h.reported).toEqual(['doc:README#install'])
+    expect(h.completed).toEqual([['doc:README#install']])
+
+    // A goal run can't report findings.
+    h.executor.script = ({ conversationId }) => {
+      expect(() => h.engine.findings(conversationId, [])).toThrow(/Only an upkeep run/)
+      return { status: 'done' }
+    }
+    h.engine.submitGoal({ projectRoot: '/projA', taskId: 'C1' })
+    await h.engine.idle()
+  })
+
+  it("doesn't resolve findings when the run fails", async () => {
+    const h = upkeepHarness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = () => ({ status: 'failed', error: 'boom' })
+    h.engine.submitUpkeep({ mandateId: 'mA', job })
+    await h.engine.idle()
+    expect(h.completed).toEqual([])
+  })
+
+  it('fails a host check cut off by a quit instead of offering to resume it', async () => {
+    const h = upkeepHarness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.store.insertRun({
+      id: 'r1',
+      mandateId: 'mA',
+      trigger: 'schedule',
+      goalRef: null,
+      state: 'running',
+      worktree: null,
+      recovery: { stage: 'collecting', executor: 'host' },
+      costUsd: 0,
+      summary: null,
+      createdAt: 1,
+      startedAt: 1,
+      finishedAt: null,
+      job: { ...job, templateId: 'stale-branches', title: 'Stale branches' }
+    })
+    await h.engine.recover()
+    expect(h.store.getRun('r1')?.state).toBe('failed')
+    expect(h.store.listInbox('2026-10-25')).toEqual([])
   })
 })

@@ -17,7 +17,8 @@ import {
   type FamiliarTopic,
   type InboxItem,
   type Mandate,
-  type MandateInput
+  type MandateInput,
+  type UpkeepTemplateInfo
 } from '../../shared/familiar/types'
 import { localDay } from '../../shared/familiar/wallClock'
 import { FamiliarAuditLog } from './audit'
@@ -27,6 +28,10 @@ import { RunEngine, type RunEngineDeps } from './RunEngine'
 import { Scheduler } from './scheduler'
 import type { FamiliarStore } from './store'
 import { clearFamiliarToolBridge, setFamiliarToolBridge } from './toolBridge'
+import type { TriageBoard } from './upkeep/findings'
+import { builtinUpkeepTemplates } from './upkeep/registry'
+import type { UpkeepTemplate } from './upkeep/types'
+import { Upkeep } from './upkeep/upkeep'
 
 /** How often queued runs are re-checked (a new day, a quota window reset). */
 const PUMP_INTERVAL_MS = 60_000
@@ -92,6 +97,18 @@ export interface FamiliarHostDeps {
   power?: FamiliarPower
   /** The brief's summary line (§5.10); without it the brief ships deterministic. */
   summarizeBrief?: BriefSummarizer
+  /** Where upkeep files triage cards; without it a finding is recorded but files no card. */
+  board?: TriageBoard
+  /** Upkeep templates; defaults to the built-ins. */
+  upkeepTemplates?: UpkeepTemplate[]
+}
+
+const NO_BOARD: TriageBoard = {
+  create: () => {
+    throw new Error('No board is wired up')
+  },
+  isOpen: () => false,
+  update: () => {}
 }
 
 /**
@@ -114,11 +131,14 @@ export class FamiliarHost {
   readonly scheduler: Scheduler
   /** Upkeep findings and catalog changes add their brief sections here. */
   readonly briefContributors = new BriefContributors()
+  /** Upkeep jobs: one schedule source each, findings to triage cards (WS31-20). */
+  readonly upkeep: Upkeep
   private readonly handle: FamiliarStoreHandle
   private disposed = false
   private pumpTimer: ReturnType<typeof setInterval> | null = null
   private offWake: (() => void) | null = null
   private offBrief: (() => void) | null = null
+  private offUpkeepBrief: (() => void) | null = null
   /** The brief being written, so a second request joins it. */
   private briefing: Promise<FamiliarBrief> | null = null
 
@@ -144,7 +164,12 @@ export class FamiliarHost {
       audit: this.audit,
       ...(deps.alert && { alert: deps.alert }),
       ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
-      ...(deps.today && { today: deps.today })
+      ...(deps.today && { today: deps.today }),
+      upkeep: {
+        prompt: (input) => this.upkeep.prompt(input),
+        report: (run, mandate, findings) => this.upkeep.report(run, mandate, findings),
+        complete: (run, mandate, keys) => this.upkeep.complete(run, mandate, keys)
+      }
     })
     const power = deps.power
     this.scheduler = new Scheduler({
@@ -158,6 +183,15 @@ export class FamiliarHost {
           hold: (reason) => power.holdAwake(reason)
         }
       })
+    })
+    this.upkeep = new Upkeep({
+      store: this.store,
+      scheduler: this.scheduler,
+      templates: deps.upkeepTemplates ?? builtinUpkeepTemplates({ bindings: deps.bindings }),
+      engine: this.engine,
+      board: deps.board ?? NO_BOARD,
+      notify: (topic) => this.notify(topic),
+      mintId: ulid
     })
   }
 
@@ -190,6 +224,8 @@ export class FamiliarHost {
         }
       })
     )
+    this.upkeep.sync()
+    this.offUpkeepBrief = this.briefContributors.register(this.upkeep.briefContributor())
     this.pumpTimer = setInterval(() => void this.tick(), PUMP_INTERVAL_MS)
     this.pumpTimer.unref?.()
     // Timers stop while the machine sleeps, so waking re-checks the schedule at once.
@@ -328,8 +364,17 @@ export class FamiliarHost {
     return this.mandatesChanged(resumeMandates(this.store, ids, Date.now()))
   }
 
-  /** Tell the renderer, and re-check queued runs: an active mandate may admit them. */
+  /** The templates the mandate form's Upkeep step offers. */
+  upkeepTemplates(): UpkeepTemplateInfo[] {
+    return this.upkeep.infos()
+  }
+
+  /**
+   * Tell the renderer, re-sync upkeep sources (a job added or removed), and
+   * re-check queued runs: an active mandate may admit them.
+   */
   private mandatesChanged<T extends Mandate | Mandate[]>(result: T): T {
+    this.upkeep.sync()
     this.notify('mandates')
     void this.engine.pump()
     return result
@@ -348,6 +393,8 @@ export class FamiliarHost {
     if (this.pumpTimer) clearInterval(this.pumpTimer)
     this.offWake?.()
     this.offBrief?.()
+    this.offUpkeepBrief?.()
+    this.upkeep.dispose()
     this.scheduler.dispose(reason === 'disabled' ? 'off' : 'quit')
     clearFamiliarToolBridge(this.engine)
     const parkReason = PARK_REASON[reason]

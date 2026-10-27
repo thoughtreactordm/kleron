@@ -226,6 +226,86 @@
         </UFormField>
       </div>
 
+      <UFormField
+        v-else-if="current.key === 'upkeep'"
+        name="upkeep"
+        :description="`Upkeep checks report and never change anything. Each new finding becomes a triage card labelled familiar-upkeep; assign one to ${familiar.name} when you want it fixed. They keep to the Schedule step's zone, hours and quiet periods.`"
+      >
+        <p
+          v-if="!familiar.upkeepTemplates.length"
+          class="mt-1 text-sm text-muted"
+        >
+          {{ familiar.name }} is off, so there are no upkeep checks to set up.
+        </p>
+        <div class="mt-1 flex flex-col gap-3">
+          <UCard
+            v-for="template in familiar.upkeepTemplates"
+            :key="template.id"
+            variant="outline"
+            :ui="{ body: 'p-3 sm:p-3 flex flex-col gap-3' }"
+          >
+            <USwitch
+              v-model="state.upkeep[template.id].enabled"
+              :label="template.title"
+              :description="template.description"
+            />
+            <template v-if="state.upkeep[template.id].enabled">
+              <UCheckboxGroup
+                v-model="state.upkeep[template.id].weekdays"
+                :items="WEEKDAY_ITEMS"
+                orientation="horizontal"
+                :aria-label="`${template.title} days`"
+              />
+              <div class="flex flex-wrap items-center gap-2">
+                <div
+                  v-for="(_, index) in state.upkeep[template.id].times"
+                  :key="index"
+                  class="flex items-center gap-1"
+                >
+                  <UInput
+                    v-model="state.upkeep[template.id].times[index]"
+                    type="time"
+                    :aria-label="`${template.title} time`"
+                    class="w-32"
+                  />
+                  <UButton
+                    v-if="state.upkeep[template.id].times.length > 1"
+                    icon="i-lucide-x"
+                    color="neutral"
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Remove time"
+                    @click="state.upkeep[template.id].times.splice(index, 1)"
+                  />
+                </div>
+                <UButton
+                  label="Add time"
+                  icon="i-lucide-plus"
+                  color="neutral"
+                  variant="soft"
+                  size="sm"
+                  @click="state.upkeep[template.id].times.push('12:00')"
+                />
+              </div>
+              <UFormField
+                v-for="option in template.options"
+                :key="option.key"
+                :label="option.label"
+                :description="option.description"
+                size="sm"
+              >
+                <UInputNumber
+                  v-model="state.upkeep[template.id].options[option.key]"
+                  :min="option.min"
+                  :max="option.max"
+                  class="w-32"
+                />
+              </UFormField>
+            </template>
+          </UCard>
+        </div>
+      </UFormField>
+
       <div
         v-else-if="current.key === 'limits'"
         class="flex flex-col gap-5"
@@ -355,9 +435,12 @@ import type {
   MandateSchedule,
   PolicyTier,
   ScheduledJob,
-  WallTimeWindow
+  UpkeepTemplateInfo,
+  WallTimeWindow,
+  Weekday
 } from '@shared/familiar/types'
 import { errorMessage } from '@shared/errorStrategy'
+import { BRIEF_WEEKDAYS } from '@shared/familiar/types'
 import { DEFAULT_TIERS, isOverridable } from '@shared/familiar/tiers'
 import { composeMandateBody, parseMandateBody } from '@shared/familiar/mandateBody'
 import { defaultMandateSchedule, parseWallTime, systemTimeZone } from '@shared/familiar/wallClock'
@@ -409,6 +492,14 @@ const STEPS: MandateStep[] = [
     fields: ['timezone', 'workingHours', 'quietPeriods', 'offerCatchUp']
   },
   {
+    key: 'upkeep',
+    label: 'Upkeep',
+    title: 'Upkeep checks',
+    description: 'Recurring reports',
+    icon: 'i-lucide-list-checks',
+    fields: ['upkeep']
+  },
+  {
     key: 'limits',
     label: 'Limits',
     title: 'Allowance and routing',
@@ -425,6 +516,21 @@ const STEPS: MandateStep[] = [
     fields: ['tierOverrides']
   }
 ]
+
+/** Monday first, as a week reads. Checkbox values are strings, so each day is its number as text. */
+const WEEKDAY_ITEMS = [1, 2, 3, 4, 5, 6, 0].map((day) => {
+  const name = BRIEF_WEEKDAYS[day]
+  return { label: name.charAt(0).toUpperCase() + name.slice(1), value: String(day) }
+})
+
+/** One template's job as the Upkeep step edits it. */
+interface UpkeepJobState {
+  enabled: boolean
+  /** `Weekday` numbers as text, for the checkbox group. */
+  weekdays: string[]
+  times: string[]
+  options: Record<string, number>
+}
 
 const familiar = useFamiliarStore()
 const settings = useSettingsStore()
@@ -461,7 +567,9 @@ const state = reactive({
   workStart: '09:00',
   workEnd: '17:00',
   quietPeriods: [] as WallTimeWindow[],
-  offerCatchUp: false
+  offerCatchUp: false,
+  /** Keyed by template id: each template is at most one job, whose id is the template's. */
+  upkeep: {} as Record<string, UpkeepJobState>
 })
 
 /** Every IANA zone, plus the current one if the engine leaves it out (`UTC`). */
@@ -470,8 +578,50 @@ const timeZones = computed(() => {
   return zones.includes(state.timezone) ? zones : [state.timezone, ...zones]
 })
 
-/** Jobs are edited elsewhere (WS31-20); the form carries them through untouched. */
+/** The jobs as the form opened. Ones with no template here are carried through untouched. */
 let jobs: ScheduledJob[] = []
+
+function jobState(template: UpkeepTemplateInfo, job: ScheduledJob | undefined): UpkeepJobState {
+  return {
+    enabled: job?.enabled ?? false,
+    weekdays: (job?.weekdays ?? template.defaultCadence.weekdays).map(String),
+    times: [...(job?.times ?? template.defaultCadence.times)],
+    options: Object.fromEntries(
+      template.options.map((o) => [o.key, job?.options?.[o.key] ?? o.default])
+    )
+  }
+}
+
+/**
+ * The jobs to save: each existing one in its place, updated from the Upkeep
+ * step, then a job for each template switched on for the first time. A job
+ * switched off stays, disabled, so its schedule keeps its place.
+ */
+function formJobs(): ScheduledJob[] {
+  const known = new Map(familiar.upkeepTemplates.map((t) => [t.id, t]))
+  const fromState = (templateId: string, id: string): ScheduledJob => {
+    const s = state.upkeep[templateId]
+    const weekdays = [...new Set(s.weekdays.map(Number) as Weekday[])].sort()
+    return {
+      id,
+      kind: 'upkeep',
+      templateId,
+      weekdays,
+      times: [...new Set(s.times)].sort(),
+      enabled: s.enabled,
+      ...(Object.keys(s.options).length > 0 && { options: { ...s.options } })
+    }
+  }
+  const out = jobs.map((job) =>
+    known.has(job.templateId) ? fromState(job.templateId, job.id) : job
+  )
+  for (const template of familiar.upkeepTemplates) {
+    if (state.upkeep[template.id].enabled && !jobs.some((j) => j.templateId === template.id)) {
+      out.push(fromState(template.id, template.id))
+    }
+  }
+  return out
+}
 /** The schedule as the form opened, so an untouched one isn't sent (and doesn't need re-approval). */
 let openedSchedule = ''
 
@@ -481,7 +631,7 @@ function formSchedule(): MandateSchedule {
     workingHours: state.useWorkingHours ? { start: state.workStart, end: state.workEnd } : null,
     quietPeriods: state.quietPeriods.map((q) => ({ start: q.start, end: q.end })),
     offerCatchUp: state.offerCatchUp,
-    jobs
+    jobs: formJobs()
   }
 }
 
@@ -547,7 +697,16 @@ watch(
       workStart: schedule.workingHours?.start ?? '09:00',
       workEnd: schedule.workingHours?.end ?? '17:00',
       quietPeriods: schedule.quietPeriods.map((q) => ({ ...q })),
-      offerCatchUp: schedule.offerCatchUp
+      offerCatchUp: schedule.offerCatchUp,
+      upkeep: Object.fromEntries(
+        familiar.upkeepTemplates.map((t) => [
+          t.id,
+          jobState(
+            t,
+            jobs.find((j) => j.templateId === t.id)
+          )
+        ])
+      )
     })
     openedSchedule = JSON.stringify(formSchedule())
   },
@@ -577,6 +736,15 @@ function validate(s: Partial<typeof state>): FormError[] {
   }
   const badQuiet = (s.quietPeriods ?? []).map(badWindow).find(Boolean)
   if (badQuiet) errors.push({ name: 'quietPeriods', message: badQuiet })
+  for (const template of familiar.upkeepTemplates) {
+    const job = s.upkeep?.[template.id]
+    if (!job?.enabled) continue
+    if (!job.weekdays.length) {
+      errors.push({ name: 'upkeep', message: `Pick at least one day for ${template.title}` })
+    } else if (!job.times.length || job.times.some((t) => parseWallTime(t) === null)) {
+      errors.push({ name: 'upkeep', message: `Enter the times ${template.title} runs at` })
+    }
+  }
   for (const key of ['runsPerDay', 'runTimeoutMinutes', 'dailyCapUsd'] as const) {
     const n = s[key]
     if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) {

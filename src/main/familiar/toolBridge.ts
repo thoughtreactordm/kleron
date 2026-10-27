@@ -3,6 +3,7 @@
 // so it can't be handed the host; the host installs itself here while it runs
 // and removes itself when it goes down. Electron-free.
 
+import type { UpkeepFinding } from '../../shared/familiar/types'
 import type { FamiliarRequestInput } from './approvals'
 
 export interface FamiliarToolBridge {
@@ -10,6 +11,8 @@ export interface FamiliarToolBridge {
   request(conversationId: string, req: FamiliarRequestInput): { approvalId: string }
   /** Keep a note for that run's mandate. Throws when no run owns the session. */
   remember(conversationId: string, body: string): { noteId: string }
+  /** File an upkeep run's findings as deduped triage cards. Throws for any other run. */
+  findings(conversationId: string, findings: UpkeepFinding[]): { filed: number; known: number }
 }
 
 let current: FamiliarToolBridge | null = null

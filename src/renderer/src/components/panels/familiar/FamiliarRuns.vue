@@ -269,6 +269,14 @@ const detailRows = computed(() => {
   return [
     { label: 'Mandate', value: mandateName(run.mandateId) },
     { label: 'Trigger', value: TRIGGER_LABEL[run.trigger] },
+    ...(run.job
+      ? [
+          {
+            label: 'Upkeep',
+            value: run.job.catchUp ? `${run.job.title} (catch-up)` : run.job.title
+          }
+        ]
+      : []),
     { label: 'Cost', value: formatCost(run.costUsd) },
     { label: 'Queued', value: when(run.createdAt) },
     { label: 'Started', value: when(run.startedAt) },

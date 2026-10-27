@@ -24,6 +24,8 @@ import type {
 export interface PolicyGateOptions extends ClassifyOptions {
   /** The mandate's tier overrides. The hard-coded `never` set ignores them. */
   overrides?: TierOverrides
+  /** The run's own tier layer (`UPKEEP_RUN_TIERS`), ahead of `overrides`. */
+  runTiers?: TierOverrides
 }
 
 /** The hash a payload grant matches (connector sends, `shell-other`, writes outside the worktree). */
@@ -49,7 +51,7 @@ export function evaluate(
   let reported: ClassifiedPart | undefined
 
   for (const part of parts) {
-    const tier = tierFor(part.class, opts.overrides)
+    const tier = tierFor(part.class, opts.overrides, opts.runTiers)
     if (!strictest || stricter(tier, strictest.tier)) strictest = { part, tier }
     const git = part.git
     if (git?.forbidden) {

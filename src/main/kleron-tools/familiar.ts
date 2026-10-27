@@ -1,11 +1,12 @@
-// familiar.ts — kleron_familiar_request and kleron_familiar_remember, the two
-// tools only a Familiar run's session sees (spec-familiar §5.6 step 4, D14).
+// familiar.ts — the kleron_familiar_* tools only a Familiar run's session sees:
+// request and remember (spec-familiar §5.6 step 4, D14), and findings, an
+// upkeep run's report (WS31-20, §12 P2).
 
 import { z } from 'zod'
 import { FAMILIAR_REQUEST_ACTIONS } from '../../shared/familiar/types'
 import { familiarToolBridge } from '../familiar/toolBridge'
 import { slog, textResult, errMessage, defineTool } from './core'
-import { gateFamiliar } from './gate'
+import { gateFamiliar, gateProject } from './gate'
 
 const NO_HOST = 'Familiar is not running, so nothing can be queued. Finish with a summary instead.'
 
@@ -69,6 +70,50 @@ export const familiarRemember = defineTool({
     try {
       const { noteId } = bridge.remember(ctx.conversationId, note)
       return textResult(`Noted (${noteId}).`)
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+/** Findings per call; a template with more reports them over several calls. */
+const FINDINGS_MAX = 50
+
+export const familiarFindings = defineTool({
+  name: 'kleron_familiar_findings',
+  description:
+    'Report what this upkeep run found. Only upkeep runs can call it. The host files each new ' +
+    'finding as a triage card and skips ones already filed, so never create cards yourself. ' +
+    'Report every finding you see on each run, including ones reported before: a finding a ' +
+    'finished run leaves out is marked resolved. Give each a stable key that names the same ' +
+    'problem the same way every run (e.g. "doc:README.md#install"), never a date or a count.',
+  inputSchema: {
+    findings: z
+      .array(
+        z.object({
+          key: z.string().min(1).max(300).describe('Stable id for this problem across runs'),
+          severity: z
+            .enum(['info', 'warn', 'high'])
+            .describe('high files a bug, else a suggestion'),
+          title: z.string().min(1).max(200).describe('One line: what is wrong'),
+          body: z.string().max(4000).describe('Markdown: where, the evidence, and a suggested fix')
+        })
+      )
+      .min(1)
+      .max(FINDINGS_MAX)
+      .describe(`Up to ${FINDINGS_MAX} findings; call again for more`)
+  },
+  gate: (g) => gateFamiliar(g) && gateProject(g),
+  async handler({ findings }, ctx) {
+    const bridge = familiarToolBridge()
+    if (!bridge) return textResult(NO_HOST, true)
+    try {
+      const { filed, known } = bridge.findings(ctx.conversationId, findings)
+      slog('familiar-findings', { count: findings.length, filed, known })
+      return textResult(
+        `Recorded ${findings.length} finding(s): ${filed} new triage card(s), ${known} already ` +
+          'filed. Report the rest the same way, then finish with a short summary.'
+      )
     } catch (err) {
       return textResult(errMessage(err), true)
     }

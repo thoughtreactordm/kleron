@@ -24,7 +24,8 @@ import type {
   Run,
   RunEvent,
   RunFileDiff,
-  RunWorkspace
+  RunWorkspace,
+  UpkeepTemplateInfo
 } from '@shared/familiar/types'
 import { useWorkspaceStore } from './workspace'
 
@@ -45,6 +46,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const inbox = ref<InboxItem[]>([])
   /** Stored briefs, newest day first. */
   const briefs = ref<FamiliarBrief[]>([])
+  /** The upkeep templates the mandate form offers; fixed while the host runs. */
+  const upkeepTemplates = ref<UpkeepTemplateInfo[]>([])
   const workspace = useWorkspaceStore()
 
   // ── panel view state ─────────────────────────────────────────────────────────
@@ -121,13 +124,22 @@ export const useFamiliarStore = defineStore('familiar', () => {
     }
   }
 
+  async function loadTemplates(): Promise<void> {
+    try {
+      upkeepTemplates.value = await window.api.familiarUpkeepTemplates()
+    } catch {
+      upkeepTemplates.value = []
+    }
+  }
+
   function loadAll(): Promise<void> {
     return Promise.all([
       load('status'),
       load('mandates'),
       load('runs'),
       load('inbox'),
-      load('briefs')
+      load('briefs'),
+      loadTemplates()
     ]).then(() => undefined)
   }
 
@@ -214,6 +226,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     runs,
     inbox,
     briefs,
+    upkeepTemplates,
     tab,
     selectedRunId,
     mandateEditor,

@@ -194,7 +194,18 @@ function checkJob(job: ScheduledJob): ScheduledJob {
   if (times.some((t) => parseWallTime(t) === null)) {
     throw new Error('Job times must be HH:MM, 24-hour.')
   }
-  return { ...job, weekdays: weekdays as Weekday[], times, enabled: job.enabled !== false }
+  const options = Object.entries(job.options ?? {}).filter(
+    ([key, n]) => key && typeof n === 'number' && Number.isFinite(n)
+  )
+  return {
+    id: job.id,
+    kind: job.kind,
+    templateId: job.templateId,
+    weekdays: weekdays as Weekday[],
+    times,
+    enabled: job.enabled !== false,
+    ...(options.length > 0 && { options: Object.fromEntries(options) })
+  }
 }
 
 function checkSchedule(s: MandateSchedule | null): MandateSchedule | null {

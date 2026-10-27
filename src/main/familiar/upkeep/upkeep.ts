@@ -1,0 +1,405 @@
+// familiar/upkeep/upkeep.ts — runs a mandate's upkeep jobs (WS31-20, spec-familiar
+// D4, §5.4, §12 P2). Each job on a project mandate's schedule is one scheduler
+// source, `mandate:<id>:job:<jobId>`. A `collect` template runs here in the
+// host and is recorded as a `schedule` run; an agent template queues a
+// `schedule` run on the RunEngine, which calls back through `UpkeepHooks` for
+// its prompt and findings. Either way the result is findings, filed as deduped
+// triage cards (`findings.ts`). Electron-free.
+
+import { errorMessage } from '../../../shared/errorStrategy'
+import { nextWallSlot } from '../../../shared/familiar/wallClock'
+import type {
+  FamiliarTopic,
+  Mandate,
+  Run,
+  RunJob,
+  ScheduledJob,
+  UpkeepFinding,
+  UpkeepTemplateInfo
+} from '../../../shared/familiar/types'
+import type { BriefContributor } from '../brief'
+import { buildUpkeepPrompt } from '../prompt'
+import {
+  HOST_EXECUTOR,
+  type RunEngine,
+  type UpkeepHooks,
+  type UpkeepPromptInput
+} from '../RunEngine'
+import type { ScheduleSource, Scheduler } from '../scheduler'
+import type { FamiliarStore } from '../store'
+import {
+  recordFindings,
+  resolveMissing,
+  uniqueFindings,
+  upkeepBriefContributor,
+  type FindingsTemplate,
+  type TriageBoard
+} from './findings'
+import type { UpkeepContext, UpkeepTemplate } from './types'
+
+/** A job's scheduler source id. `Scheduler.nextByMandate` reads the mandate id back out. */
+export function upkeepSourceId(mandateId: string, jobId: string): string {
+  return `mandate:${mandateId}:job:${jobId}`
+}
+
+/** The template's options with the job's values, clamped to each option's range. */
+export function jobOptions(
+  template: Pick<UpkeepTemplate, 'options'>,
+  job: ScheduledJob
+): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const o of template.options) {
+    const raw = job.options?.[o.key]
+    const n = typeof raw === 'number' && Number.isFinite(raw) ? raw : o.default
+    out[o.key] = Math.min(o.max ?? Infinity, Math.max(o.min, n))
+  }
+  return out
+}
+
+export function templateInfo(t: UpkeepTemplate): UpkeepTemplateInfo {
+  return {
+    id: t.id,
+    title: t.title,
+    description: t.description,
+    kind: t.collect ? 'collect' : 'agent',
+    defaultCadence: t.defaultCadence,
+    options: t.options
+  }
+}
+
+export interface UpkeepDeps {
+  store: FamiliarStore
+  scheduler: Pick<Scheduler, 'register'>
+  templates: UpkeepTemplate[]
+  engine: Pick<RunEngine, 'submitUpkeep'>
+  board: TriageBoard
+  notify(topic: FamiliarTopic): void
+  now?(): number
+  mintId(): string
+}
+
+interface Registered {
+  /** What the source was registered with; a change re-registers it. */
+  signature: string
+  off(): void
+}
+
+export class Upkeep implements UpkeepHooks {
+  private readonly templates: Map<string, UpkeepTemplate>
+  private readonly sources = new Map<string, Registered>()
+  /** Collect runs in flight, by source id, so a slow one isn't started twice. */
+  private readonly collecting = new Map<string, Promise<void>>()
+  private readonly abort = new AbortController()
+  private disposed = false
+
+  constructor(private readonly deps: UpkeepDeps) {
+    this.templates = new Map(deps.templates.map((t) => [t.id, t]))
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
+
+  infos(): UpkeepTemplateInfo[] {
+    return [...this.templates.values()].map(templateInfo)
+  }
+
+  /** Findings new or resolved since the last brief. */
+  briefContributor(): BriefContributor {
+    return upkeepBriefContributor({
+      store: this.deps.store,
+      templateTitle: (id) => this.templates.get(id)?.title ?? id
+    })
+  }
+
+  // ── Schedule ───────────────────────────────────────────────────────────────
+
+  /**
+   * Register one source per job on a project mandate, and drop the sources of
+   * jobs that are gone. A disabled job, or a mandate that isn't active, stays
+   * registered but inactive, so the slots it misses are skipped rather than
+   * caught up when it comes back. Call on start and whenever mandates change.
+   */
+  sync(): void {
+    if (this.disposed) return
+    const wanted = new Map<string, { signature: string; source: ScheduleSource }>()
+    for (const mandate of this.deps.store.listMandates({ kind: 'project' })) {
+      if (!mandate.projectRoot || !mandate.schedule) continue
+      for (const job of mandate.schedule.jobs) {
+        const template = this.templates.get(job.templateId)
+        if (!template) continue
+        const id = upkeepSourceId(mandate.id, job.id)
+        const label = `${template.title} · ${mandate.name}`
+        const offerCatchUp = mandate.schedule.offerCatchUp
+        wanted.set(id, {
+          signature: JSON.stringify({ label, offerCatchUp }),
+          source: this.source(id, mandate.id, job.id, label, offerCatchUp)
+        })
+      }
+    }
+    for (const [id, reg] of this.sources) {
+      if (wanted.get(id)?.signature === reg.signature) continue
+      reg.off()
+      this.sources.delete(id)
+    }
+    for (const [id, { signature, source }] of wanted) {
+      if (this.sources.has(id)) continue
+      this.sources.set(id, { signature, off: this.deps.scheduler.register(source) })
+    }
+  }
+
+  /** A job as the store has it now, with its template; null once either is gone. */
+  private live(
+    mandateId: string,
+    jobId: string
+  ): { mandate: Mandate; job: ScheduledJob; template: UpkeepTemplate } | null {
+    const mandate = this.deps.store.getMandate(mandateId)
+    const job = mandate?.schedule?.jobs.find((j) => j.id === jobId)
+    const template = job && this.templates.get(job.templateId)
+    return mandate && job && template ? { mandate, job, template } : null
+  }
+
+  private source(
+    id: string,
+    mandateId: string,
+    jobId: string,
+    label: string,
+    offerCatchUp: boolean
+  ): ScheduleSource {
+    return {
+      id,
+      label,
+      offerCatchUp,
+      nextDue: (after) => {
+        const live = this.live(mandateId, jobId)
+        const schedule = live?.mandate.schedule
+        if (!live || !schedule) return null
+        const at = nextWallSlot(
+          {
+            timezone: schedule.timezone,
+            weekdays: live.job.weekdays,
+            times: live.job.times,
+            workingHours: schedule.workingHours,
+            quietPeriods: schedule.quietPeriods
+          },
+          after.getTime()
+        )
+        return at === null ? null : new Date(at)
+      },
+      active: () => {
+        const live = this.live(mandateId, jobId)
+        return !!live && live.job.enabled && live.mandate.status === 'active'
+      },
+      fire: async (_slot, { catchUp }) => this.fire(id, mandateId, jobId, catchUp)
+    }
+  }
+
+  /** Start a job. A collect check runs in the background; an agent template queues its run. */
+  private fire(sourceId: string, mandateId: string, jobId: string, catchUp: boolean): void {
+    const live = this.live(mandateId, jobId)
+    if (!live) throw new Error('This upkeep job is no longer on the mandate.')
+    const { mandate, job, template } = live
+    const runJob: RunJob = {
+      jobId: job.id,
+      templateId: template.id,
+      title: template.title,
+      catchUp,
+      // `schedule_state` moves `last_fired_at` only once this fire returns.
+      previousRunAt: this.deps.store.getScheduleState(sourceId)?.lastFiredAt ?? null
+    }
+    if (!template.collect) {
+      this.deps.engine.submitUpkeep({ mandateId: mandate.id, job: runJob })
+      return
+    }
+    if (this.collecting.has(sourceId)) return
+    const done = this.collect(mandate, job, template, runJob).finally(() => {
+      this.collecting.delete(sourceId)
+    })
+    this.collecting.set(sourceId, done)
+  }
+
+  // ── Collect runs ───────────────────────────────────────────────────────────
+
+  /** Run a collect template in the host, recorded as a `schedule` run. */
+  private async collect(
+    mandate: Mandate,
+    job: ScheduledJob,
+    template: UpkeepTemplate,
+    runJob: RunJob
+  ): Promise<void> {
+    const { store } = this.deps
+    const startedAt = this.now()
+    const run: Run = {
+      id: this.deps.mintId(),
+      mandateId: mandate.id,
+      trigger: 'schedule',
+      goalRef: null,
+      state: 'running',
+      worktree: null,
+      recovery: { stage: 'collecting', executor: HOST_EXECUTOR },
+      costUsd: 0,
+      summary: null,
+      createdAt: startedAt,
+      startedAt,
+      finishedAt: null,
+      job: runJob
+    }
+    store.insertRun(run)
+    this.deps.notify('runs')
+    const notes: string[] = []
+    try {
+      const found = uniqueFindings(
+        await template.collect!(this.context(mandate, job, template, runJob, notes))
+      )
+      if (this.disposed) return
+      const now = this.now()
+      const filed = recordFindings(this.findingsDeps(), { mandate, template, findings: found, now })
+      const resolved = resolveMissing(this.findingsDeps(), {
+        mandate,
+        template,
+        reported: found.map((f) => f.key),
+        now
+      })
+      if (filed.errors.length) {
+        notes.push(`Couldn't file triage cards (${filed.errors[0]}). They're retried next run.`)
+      }
+      store.updateRun(run.id, {
+        state: 'done',
+        finishedAt: now,
+        summary: collectSummary(found, filed.filed, resolved.length, notes),
+        recovery: { stage: 'done', executor: HOST_EXECUTOR, ...(notes.length > 0 && { notes }) }
+      })
+    } catch (err) {
+      if (this.disposed) return
+      store.updateRun(run.id, {
+        state: 'failed',
+        finishedAt: this.now(),
+        recovery: {
+          stage: 'failed',
+          executor: HOST_EXECUTOR,
+          stopReason: errorMessage(err),
+          ...(notes.length > 0 && { notes })
+        }
+      })
+    }
+    this.deps.notify('runs')
+  }
+
+  private context(
+    mandate: Mandate,
+    job: ScheduledJob,
+    template: UpkeepTemplate,
+    runJob: RunJob,
+    notes: string[]
+  ): UpkeepContext {
+    return {
+      mandate,
+      projectRoot: mandate.projectRoot!,
+      job,
+      options: jobOptions(template, job),
+      lastRunAt: runJob.previousRunAt,
+      now: this.now(),
+      note: (text) => {
+        const line = text.replace(/\s+/g, ' ').trim()
+        if (line && !notes.includes(line)) notes.push(line)
+      },
+      signal: this.abort.signal
+    }
+  }
+
+  private findingsDeps(): Parameters<typeof recordFindings>[0] {
+    return { store: this.deps.store, board: this.deps.board }
+  }
+
+  // ── Agent runs (UpkeepHooks) ───────────────────────────────────────────────
+
+  prompt(input: UpkeepPromptInput): string {
+    const { run, mandate } = input
+    const job = mandate.schedule?.jobs.find((j) => j.id === run.job.jobId)
+    const template = this.templates.get(run.job.templateId)
+    if (!template?.prompt) {
+      throw new Error(`The upkeep template "${run.job.templateId}" is no longer available.`)
+    }
+    if (!job) throw new Error(`The upkeep job "${run.job.title}" is no longer on the mandate.`)
+    const notes: string[] = []
+    const task = template.prompt(this.context(mandate, job, template, run.job, notes))
+    for (const text of notes) {
+      this.deps.store.appendRunEvent(run.id, { type: 'familiar:upkeep-note', text }, this.now())
+    }
+    return buildUpkeepPrompt({
+      identity: input.identity,
+      mandate,
+      notes: input.notes,
+      worktree: input.worktree,
+      base: input.base,
+      title: template.title,
+      task
+    })
+  }
+
+  report(run: Run, mandate: Mandate, findings: UpkeepFinding[]): { filed: number; known: number } {
+    if (!run.job) throw new Error('Only an upkeep run reports findings.')
+    const result = recordFindings(this.findingsDeps(), {
+      mandate,
+      template: this.findingsTemplate(run.job),
+      findings,
+      now: this.now()
+    })
+    if (result.errors.length) {
+      this.deps.store.appendRunEvent(
+        run.id,
+        { type: 'familiar:upkeep-note', text: `Couldn't file triage cards: ${result.errors[0]}` },
+        this.now()
+      )
+    }
+    return { filed: result.filed, known: result.known }
+  }
+
+  complete(run: Run, mandate: Mandate, reportedKeys: string[]): void {
+    if (!run.job) return
+    resolveMissing(this.findingsDeps(), {
+      mandate,
+      template: this.findingsTemplate(run.job),
+      reported: reportedKeys,
+      now: this.now()
+    })
+  }
+
+  /** A run's template as filing needs it, from the run's record when the template is gone. */
+  private findingsTemplate(job: RunJob): FindingsTemplate {
+    const t = this.templates.get(job.templateId)
+    return t
+      ? { id: t.id, title: t.title, grouped: t.grouped }
+      : { id: job.templateId, title: job.title }
+  }
+
+  // ── Lifetime ───────────────────────────────────────────────────────────────
+
+  /** Resolves once no collect run is in flight (tests). */
+  async idle(): Promise<void> {
+    while (this.collecting.size) await Promise.all([...this.collecting.values()])
+  }
+
+  /** Drop every source and stop collect runs from recording. */
+  dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+    this.abort.abort()
+    for (const reg of this.sources.values()) reg.off()
+    this.sources.clear()
+  }
+}
+
+function collectSummary(
+  found: UpkeepFinding[],
+  filed: number,
+  resolved: number,
+  notes: string[]
+): string {
+  const parts = [
+    found.length === 1 ? '1 finding' : `${found.length} findings`,
+    `${filed} new card${filed === 1 ? '' : 's'}`,
+    `${resolved} resolved`
+  ]
+  return [`${parts.join(', ')}.`, ...notes].join(' ')
+}
