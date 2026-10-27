@@ -83,9 +83,13 @@
               @click="showEarlierMessages"
             />
           </div>
+          <!-- Scrolling is owned by the auto-scroll block in <script>: Nuxt's
+               auto-scroll only runs with a `status` we don't pass, and its arrow
+               anchors to 86% of the thread under this scroller's containment. -->
           <UChatMessages
-            :should-scroll-to-bottom="true"
-            :should-auto-scroll="true"
+            :should-scroll-to-bottom="false"
+            :should-auto-scroll="false"
+            :auto-scroll="false"
             :compact="densityCompact"
             :spacing-offset="densitySpacingOffset"
             :ui="{ root: densityMessagesRootClass }"
@@ -209,6 +213,15 @@
         data-tour-id="chat-bar"
         @paste="onPaste"
       >
+        <UButton
+          v-if="showJumpToLatest"
+          icon="i-lucide-arrow-down"
+          color="neutral"
+          variant="outline"
+          aria-label="Jump to latest"
+          class="absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 rounded-full bg-default shadow-sm"
+          @click="followThread"
+        />
         <ContextCardStrip
           :conversation-id="effectiveConvId"
           @action="onContextCardAction"
@@ -963,22 +976,69 @@ function onPromptKeydown(e: KeyboardEvent): void {
 //      header only and then jumps by up to ~280px. Scrolling on signal 1 alone
 //      pins to the pre-growth height, which is why a long run of edits walks
 //      the viewport further and further off the bottom.
+//
+// Only the user unsticks the thread. Layout shifts fire scroll events too:
+// scroll anchoring, `content-visibility` placeholders (chat-markdown.css)
+// resolving to real heights, Shiki cards growing. Judging stickiness by
+// distance alone let those strand the view mid-thread. So leaving the bottom
+// counts only right after wheel, touch, key or pointer input on the thread.
+// Returning within the threshold re-sticks it however it got there.
 const STICKY_THRESHOLD = 200
+/** Distance from the bottom at which the jump-to-latest button shows. */
+const JUMP_THRESHOLD = 100
+/** How long after an input event a scroll still counts as the user's. */
+const USER_SCROLL_WINDOW_MS = 300
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
 let stickToBottom = true
 let pinFrame: number | null = null
 let contentObserver: ResizeObserver | null = null
+let userInputAt = 0
+let pointerHeld = false
+const showJumpToLatest = ref(false)
+
+function noteUserInput(): void {
+  userInputAt = performance.now()
+}
+
+function onScrollKeydown(e: KeyboardEvent): void {
+  if (SCROLL_KEYS.has(e.key)) noteUserInput()
+}
+
+function onPointerDown(): void {
+  pointerHeld = true
+}
+
+function onPointerUp(): void {
+  pointerHeld = false
+}
+
+function distanceFromBottom(el: HTMLElement): number {
+  return el.scrollHeight - el.scrollTop - el.clientHeight
+}
 
 function onScroll(): void {
   const el = scrollContainerRef.value
   if (!el) return
-  const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-  stickToBottom = distanceFromBottom <= STICKY_THRESHOLD
+  const distance = distanceFromBottom(el)
+  if (distance <= STICKY_THRESHOLD) stickToBottom = true
+  else if (pointerHeld || performance.now() - userInputAt < USER_SCROLL_WINDOW_MS) {
+    stickToBottom = false
+  }
+  showJumpToLatest.value = !stickToBottom && distance > JUMP_THRESHOLD
 }
 
 function scrollToBottom(): void {
   const el = scrollContainerRef.value
   if (!el) return
   el.scrollTop = el.scrollHeight
+}
+
+/** Stick to the bottom and go there: opening a chat, sending, the jump button. */
+function followThread(): void {
+  stickToBottom = true
+  showJumpToLatest.value = false
+  scrollToBottom()
+  pinToBottom()
 }
 
 /**
@@ -1016,13 +1076,35 @@ function pinToBottom(): void {
   })
 }
 
+/**
+ * ResizeObserver callback: it runs after layout and before paint, so pinning
+ * here (not in a rAF) never shows the frame where an expanded tool card's
+ * body (up to ~300px at once) has pushed the latest line off-screen.
+ */
+function onThreadResize(): void {
+  const el = scrollContainerRef.value
+  if (!el) return
+  if (stickToBottom) scrollToBottom()
+  else showJumpToLatest.value = distanceFromBottom(el) > JUMP_THRESHOLD
+}
+
 onMounted(() => {
-  scrollContainerRef.value?.addEventListener('scroll', onScroll, { passive: true })
-  nextTick(scrollToBottom)
-  if (scrollContentRef.value) {
-    contentObserver = new ResizeObserver(pinToBottom)
-    contentObserver.observe(scrollContentRef.value)
+  const scroller = scrollContainerRef.value
+  if (scroller) {
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    scroller.addEventListener('wheel', noteUserInput, { passive: true })
+    scroller.addEventListener('touchmove', noteUserInput, { passive: true })
+    scroller.addEventListener('keydown', onScrollKeydown)
+    scroller.addEventListener('pointerdown', onPointerDown)
   }
+  window.addEventListener('pointerup', onPointerUp)
+  window.addEventListener('pointercancel', onPointerUp)
+  nextTick(scrollToBottom)
+  contentObserver = new ResizeObserver(onThreadResize)
+  // The thread growing (streaming, late-sizing cards) and the scroller itself
+  // resizing: a dockview tab re-shown or a panel resized keeps its bottom.
+  if (scrollContentRef.value) contentObserver.observe(scrollContentRef.value)
+  if (scroller) contentObserver.observe(scroller)
   loadProjectFiles()
   unregisterDictation = dictation.registerSink(insertTranscript)
   if (props.conversationId) {
@@ -1031,7 +1113,16 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  scrollContainerRef.value?.removeEventListener('scroll', onScroll)
+  const scroller = scrollContainerRef.value
+  if (scroller) {
+    scroller.removeEventListener('scroll', onScroll)
+    scroller.removeEventListener('wheel', noteUserInput)
+    scroller.removeEventListener('touchmove', noteUserInput)
+    scroller.removeEventListener('keydown', onScrollKeydown)
+    scroller.removeEventListener('pointerdown', onPointerDown)
+  }
+  window.removeEventListener('pointerup', onPointerUp)
+  window.removeEventListener('pointercancel', onPointerUp)
   contentObserver?.disconnect()
   contentObserver = null
   if (pinFrame !== null) cancelAnimationFrame(pinFrame)
@@ -1044,6 +1135,18 @@ watch(
 )
 
 watch(() => chatStore.scrollGeneration, pinToBottom)
+
+// A chat opens at its latest message. Panels bound to one conversation remount
+// on a switch, but the welcome embed follows the store's focused chat in
+// place, and a cold hydrate fills an empty thread after mount; either way the
+// previous scroll state must not decide where the new thread lands.
+watch(effectiveConvId, () => nextTick(followThread))
+watch(
+  () => convMessages.value.length > 0,
+  (hasMessages) => {
+    if (hasMessages) nextTick(followThread)
+  }
+)
 
 // WS20-9: the command palette can't run this panel's anchored scroll itself, so
 // it bumps a store signal; the panel bound to that conversation responds here.
@@ -1738,6 +1841,7 @@ async function onSubmit(): Promise<void> {
 
   // Empty typed text is allowed when pins (or a gag GIF query) carry the prompt.
   const queued = await composeQueued(text)
+  followThread()
 
   // The composer never disables (WS10-4). A submit that lands mid-turn joins the
   // queue instead of being rejected, and drains when the turn ends. So does one
