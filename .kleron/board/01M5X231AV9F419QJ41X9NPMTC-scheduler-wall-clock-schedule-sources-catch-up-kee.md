@@ -3,7 +3,7 @@ taskId: 01M5X231AV9F419QJ41X9NPMTC
 title: >-
   Scheduler: wall-clock schedule sources, catch-up, keep-awake hold and the
   mandate Schedule section
-status: todo
+status: in-review
 priority: high
 labels:
   - familiar
@@ -14,9 +14,9 @@ dependsOn:
   - 01M5X225KP30M1JD4H6FBZGBVN
   - 01M5X22H7TNDZVNCMRVX6A1HJ7
 effort: high
-order: 8
+order: 34
 created: '2026-10-26T21:32:59.609Z'
-updated: '2026-10-26T21:32:59.609Z'
+updated: '2026-10-27T01:27:58.457Z'
 ---
 **Goal:** Let Familiar start work by schedule and survive sleep. Build the engine once, so that the brief (WS31-19), upkeep (WS31-20) and catalog refresh (WS31-22) each just register a source. Spec: [[spec-familiar]] D5, D10, D20, §5.4, §14.3, §13 Q2, Krew D49 and D51.
 

@@ -3,7 +3,7 @@ taskId: 01M5X23BX7YXXK8MEPTV8RDTBF
 title: >-
   The brief: daily digest across mandates, Brief tab, history and export to
   artifact
-status: todo
+status: in-review
 priority: high
 labels:
   - familiar
@@ -13,9 +13,9 @@ workstreamId: WS31-19
 dependsOn:
   - 01M5X231AV9F419QJ41X9NPMTC
 effort: medium
-order: 9
+order: 35
 created: '2026-10-26T21:33:10.437Z'
-updated: '2026-10-26T21:33:10.437Z'
+updated: '2026-10-27T02:19:33.910Z'
 ---
 **Goal:** Each morning, one legible page of what Familiar did, what waits on you, and what it found. Spec: [[spec-familiar]] D4, D17, D21, §5.3 (`briefs`), §5.4, §5.8, §5.10.
 
