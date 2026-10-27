@@ -501,7 +501,9 @@ function onKeydown(e: KeyboardEvent): void {
 const showNavigator = computed(() => settingsStore.get('prose.rails.navigator') as boolean)
 const showToc = computed(() => settingsStore.get('prose.rails.toc') as boolean)
 
-const RAIL = 'flex-col min-w-0 overflow-hidden bg-muted/30'
+// Solid `surface.muted`: a translucent tint blends into a colour no theme
+// (or Noctalia palette) defines.
+const RAIL = 'flex-col min-w-0 overflow-hidden bg-muted'
 const splitterItems = computed<SplitterItem[]>(() => [
   ...(showNavigator.value
     ? [
