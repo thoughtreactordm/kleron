@@ -5,13 +5,16 @@
 // lives in one place and the tabs stay templates.
 // ---------------------------------------------------------------------------
 
-import type {
-  ActionClass,
-  MandateAllowance,
-  MandateSchedule,
-  MandateStatus,
-  PolicyTier,
-  RunTrigger
+import {
+  claudeBillingOf,
+  type ActionClass,
+  type ClaudeBilling,
+  type MandateAllowance,
+  type RunBilling,
+  type MandateSchedule,
+  type MandateStatus,
+  type PolicyTier,
+  type RunTrigger
 } from '@shared/familiar/types'
 
 type BadgeColor = 'neutral' | 'primary' | 'success' | 'info' | 'warning' | 'error'
@@ -75,6 +78,31 @@ export const TRIGGER_LABEL: Readonly<Record<RunTrigger, string>> = {
   resume: 'Resume'
 }
 
+/** The mandate form's Claude billing choices (WS31-25), one line each. */
+export const CLAUDE_BILLING_META: Readonly<
+  Record<ClaudeBilling, { label: string; description: string }>
+> = {
+  overflow: {
+    label: 'Subscription, then credits',
+    description:
+      'Runs on your Claude subscription; once a quota window passes 80%, runs on API credits instead of waiting.'
+  },
+  subscription: {
+    label: 'Subscription only',
+    description: 'Runs on your Claude subscription and waits while a quota window is past 80%.'
+  },
+  api: {
+    label: 'API credits',
+    description: 'Every run bills the Anthropic API key in Settings → Providers & Keys.'
+  }
+}
+
+/** What a run was billed to, for the Runs tab. */
+export const RUN_BILLING_LABEL: Readonly<Record<RunBilling, string>> = {
+  subscription: 'Subscription',
+  api: 'API credits'
+}
+
 export const MANDATE_STATUS_BADGE: Readonly<
   Record<MandateStatus, { label: string; color: BadgeColor; icon: string }>
 > = {
@@ -83,12 +111,13 @@ export const MANDATE_STATUS_BADGE: Readonly<
   paused: { label: 'Paused', color: 'neutral', icon: 'i-lucide-circle-pause' }
 }
 
-/** "3 runs/day · 10 min · $1.00/day", with 0 read as the default or no limit. */
+/** "3 runs/day · 10 min · $1.00/day · API credits", with 0 read as the default or no limit. */
 export function describeAllowance(a: MandateAllowance): string {
   return [
     a.runsPerDay > 0 ? `${a.runsPerDay} runs/day` : 'Unlimited runs',
     a.runTimeoutMinutes > 0 ? `${a.runTimeoutMinutes} min/run` : 'Default run limit',
-    a.dailyCapUsd > 0 ? `$${a.dailyCapUsd.toFixed(2)}/day` : 'Default daily cap'
+    a.dailyCapUsd > 0 ? `$${a.dailyCapUsd.toFixed(2)}/day` : 'Default daily cap',
+    CLAUDE_BILLING_META[claudeBillingOf(a)].label
   ].join(' · ')
 }
 

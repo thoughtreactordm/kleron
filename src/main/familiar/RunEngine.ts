@@ -8,7 +8,9 @@
 // through a `resume` run. Admission waits on the mandate, the allowance (runs and paid
 // spend per day, Familiar-wide concurrency, the subscription quota reserve)
 // and the project's writer lease, and parks the run when another live Kleron
-// instance holds the project. It never claims a project itself.
+// instance holds the project. It never claims a project itself. It also picks
+// what a Claude run bills (WS31-25): the subscription, or the Anthropic API key
+// under the mandate's daily $ cap.
 //
 // Electron-free: everything with a side effect outside the store is a dep, so
 // vitest drives the whole lifecycle with a fake executor and fake git.
@@ -29,6 +31,7 @@ import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '../../shared/streamEve
 import {
   CONTINUE_DIFF_MAX_CHARS,
   FAMILIAR_BRANCH_PREFIX,
+  claudeBillingOf,
   familiarConversationId,
   familiarWorktreeId,
   isFamiliarConversationId,
@@ -43,6 +46,7 @@ import {
   type Mandate,
   type RecoveryRecord,
   type Run,
+  type RunBilling,
   type RunJob,
   type RunState,
   type TierOverrides,
@@ -158,6 +162,8 @@ export interface RunEngineDeps {
   isClaimedByOther(projectRoot: string): boolean
   /** Subscription quota readings; absent → no reserve check. */
   usage?: { get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> }
+  /** Whether Settings → Providers & Keys holds an Anthropic API key; absent → none. */
+  anthropicKeySet?(): boolean
   /** The main-process broadcast tap (`windowBroadcast.onBroadcast`). */
   onBroadcast(listener: (channel: string, args: unknown[]) => void): () => void
   settings(): FamiliarSettings
@@ -226,6 +232,15 @@ const RESTART_REASON =
 const CLAIM_REASON =
   'Another Kleron instance has this project open, so Familiar left it alone. ' +
   'Resume the run once that instance closes the project.'
+/** WS31-25: an `api` mandate with no key to bill. */
+export const API_KEY_MISSING_REASON =
+  'This mandate bills Claude to API credits, and no key is set. ' +
+  'Add an Anthropic API key in Settings → Providers & Keys, then resume the run.'
+
+/** The recovery record's `billing`, when the run has one. */
+function billingOf(a: { billing?: RunBilling }): Pick<RecoveryRecord, 'billing'> {
+  return a.billing ? { billing: a.billing } : {}
+}
 
 function ghReason(error: string): string {
   return (
@@ -278,6 +293,8 @@ interface ActiveRun {
   mandate: Mandate
   projectRoot: string
   brand: AgentBrand
+  /** A Claude run's billing, decided at admission; unset for other brands. */
+  billing?: RunBilling
   abort: AbortController
   grants: Map<string, PolicyGrant>
   worktree?: string
@@ -298,7 +315,7 @@ interface ActiveRun {
 }
 
 type Admission =
-  | { kind: 'start' }
+  | { kind: 'start'; billing?: RunBilling }
   | { kind: 'wait'; reason: string }
   | { kind: 'park'; reason: string; stage?: string }
 
@@ -794,7 +811,7 @@ export class RunEngine implements FamiliarToolBridge {
       if (this.store.getRun(run.id)?.state !== 'queued') continue
       if (verdict.kind === 'wait') this.noteWaiting(run, verdict.reason)
       else if (verdict.kind === 'park') this.park(run, verdict.reason, verdict.stage)
-      else this.launch(run, mandate)
+      else this.launch(run, mandate, verdict.billing)
     }
   }
 
@@ -813,14 +830,12 @@ export class RunEngine implements FamiliarToolBridge {
     if (allowance.runsPerDay > 0 && ledger.runs >= allowance.runsPerDay) {
       return { kind: 'wait', reason: `Today's ${allowance.runsPerDay} runs are used up` }
     }
-    if (allowance.dailyCapUsd > 0 && ledger.spendUsd >= allowance.dailyCapUsd) {
-      return {
-        kind: 'wait',
-        reason: `Today's $${allowance.dailyCapUsd.toFixed(2)} paid budget is spent`
-      }
-    }
-    const quota = await this.quotaBlock(this.brand())
-    if (quota) return { kind: 'wait', reason: quota }
+    const capSpent =
+      allowance.dailyCapUsd > 0 && ledger.spendUsd >= allowance.dailyCapUsd
+        ? `Today's $${allowance.dailyCapUsd.toFixed(2)} paid budget is spent`
+        : null
+    const billing = await this.billingFor(mandate, capSpent)
+    if (billing.kind !== 'start') return billing
     // §13 Q3: a run that may push needs a working `gh` sign-in.
     if (this.deps.ghAuthStatus && this.mayUseGitHub(mandate, run)) {
       const gh = await this.deps.ghAuthStatus(root)
@@ -828,7 +843,33 @@ export class RunEngine implements FamiliarToolBridge {
     }
     // Checked last, right before the run would touch the project (§14.4).
     if (this.deps.isClaimedByOther(root)) return { kind: 'park', reason: CLAIM_REASON }
-    return { kind: 'start' }
+    return billing
+  }
+
+  /**
+   * The paid-spend and quota checks, and what a Claude run bills (WS31-25). An
+   * API-billed run skips the quota reserve and answers to the daily $ cap, like
+   * the paid HTTP brands; `overflow` bills the key only once a subscription
+   * window is past the reserve, and waits as `subscription` does without one.
+   */
+  private async billingFor(mandate: Mandate, capSpent: string | null): Promise<Admission> {
+    const brand = this.brand()
+    const mode = brand === 'claude' ? claudeBillingOf(mandate.allowance) : null
+    const keySet = this.deps.anthropicKeySet?.() ?? false
+    if (mode === 'api') {
+      if (!keySet) return { kind: 'park', reason: API_KEY_MISSING_REASON }
+      if (capSpent) return { kind: 'wait', reason: capSpent }
+      return { kind: 'start', billing: 'api' }
+    }
+    if (capSpent && mode !== 'overflow') return { kind: 'wait', reason: capSpent }
+    const quota = await this.quotaBlock(brand)
+    if (!mode) return quota ? { kind: 'wait', reason: quota } : { kind: 'start' }
+    if (!quota) return { kind: 'start', billing: 'subscription' }
+    if (mode === 'overflow' && keySet) {
+      if (capSpent) return { kind: 'wait', reason: `${quota}. ${capSpent}` }
+      return { kind: 'start', billing: 'api' }
+    }
+    return { kind: 'wait', reason: quota }
   }
 
   /** Krew D26–D29: hold a run while a subscription window is past the reserve. */
@@ -897,7 +938,7 @@ export class RunEngine implements FamiliarToolBridge {
 
   // ── Execution ──────────────────────────────────────────────────────────────
 
-  private launch(run: Run, mandate: Mandate): void {
+  private launch(run: Run, mandate: Mandate, billing: RunBilling | undefined): void {
     const root = mandate.projectRoot!
     const grants = this.startGrants.get(run.id) ?? []
     this.startGrants.delete(run.id)
@@ -906,6 +947,7 @@ export class RunEngine implements FamiliarToolBridge {
       mandate,
       projectRoot: root,
       brand: this.brand(),
+      ...(billing && { billing }),
       abort: new AbortController(),
       grants: new Map(grants.map((g) => [g.id, g])),
       wrote: false,
@@ -938,7 +980,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.store.updateRun(run.id, {
       state: 'running',
       startedAt,
-      recovery: { ...carried, stage: 'starting' }
+      recovery: { ...carried, stage: 'starting', ...billingOf(a) }
     })
     this.store.addToLedger(mandate.id, this.today(), { runs: 1 })
     this.notify('runs')
@@ -1018,6 +1060,7 @@ export class RunEngine implements FamiliarToolBridge {
       worktree: a.worktree,
       recovery: {
         ...carried,
+        ...billingOf(a),
         stage: 'running',
         executor: EXECUTOR_IDS.LOCAL_AGENT,
         worktree: a.worktree,
@@ -1071,6 +1114,7 @@ export class RunEngine implements FamiliarToolBridge {
       worktree: a.worktree,
       recovery: {
         ...carried,
+        ...billingOf(a),
         stage: 'running',
         executor: EXECUTOR_IDS.LOCAL_AGENT,
         worktree: a.worktree,
@@ -1154,7 +1198,8 @@ export class RunEngine implements FamiliarToolBridge {
           agentId: this.deps.agentId ?? 'claude',
           signal: attemptAbort.signal,
           toolGate: this.gateFor(a),
-          toolProfile: 'familiar'
+          toolProfile: 'familiar',
+          ...(a.billing && { billing: a.billing })
         }
         const handle = await executor.dispatch(request)
         status = await executor.poll(handle)
@@ -1339,10 +1384,12 @@ export class RunEngine implements FamiliarToolBridge {
     if (!cost && !tokens) return
     const current = this.store.getRun(a.run.id)?.costUsd ?? 0
     this.store.updateRun(a.run.id, { costUsd: current + cost })
+    // Dollars from an API key count against the cap; a subscription's tokens are quota.
+    const paid = PAID_HTTP_BRANDS.has(a.brand) || a.billing === 'api'
     this.store.addToLedger(
       a.mandate.id,
       this.today(),
-      PAID_HTTP_BRANDS.has(a.brand) ? { spendUsd: cost } : { quotaDraw: { [a.brand]: tokens } }
+      paid ? { spendUsd: cost } : { quotaDraw: { [a.brand]: tokens } }
     )
   }
 

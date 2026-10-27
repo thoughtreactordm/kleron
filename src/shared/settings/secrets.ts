@@ -6,6 +6,7 @@
 
 export const SECRET_SETTING_KEYS = [
   'openrouter.apiKey',
+  'anthropic.apiKey',
   'vercelGateway.apiKey',
   'typesafe.apiKey',
   'kimi.apiKey',
