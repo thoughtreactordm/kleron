@@ -36,6 +36,8 @@ const icon = app.isPackaged
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let trayBadge = 0
+/** What the tray last showed, so refreshTray skips identical rebuilds. */
+let traySignature = ''
 let appQuitting = false
 
 /** What Familiar adds to the window lifecycle (spec-familiar D10, §5.9). */
@@ -392,18 +394,28 @@ export function refreshTray(): void {
   }
   if (!tray || tray.isDestroyed()) {
     tray = new Tray(isMac ? menuBarIcon() : icon)
+    traySignature = ''
     if (!isMac) tray.on('double-click', () => showMainWindow())
   }
-  tray.setToolTip(trayBadge > 0 ? `Kleron: ${trayBadge} waiting for you` : 'Kleron')
+  const tooltip = trayBadge > 0 ? `Kleron: ${trayBadge} waiting for you` : 'Kleron'
+  const template: MenuItemConstructorOptions[] = [
+    ...(familiarItems ? [...familiarItems, { type: 'separator' as const }] : []),
+    { label: 'Show Kleron', click: () => showMainWindow() },
+    { type: 'separator' },
+    { label: 'Quit', click: () => guardedQuit(mainWindow) }
+  ]
+  // Every settings change lands here, and on Linux each set re-exports the whole
+  // menu over D-Bus. Skip it when nothing visible changed; the click handlers
+  // read live state, so the old menu still acts correctly.
+  const signature = JSON.stringify([
+    tooltip,
+    template.map(({ label, type, enabled }) => [label, type, enabled])
+  ])
+  if (signature === traySignature) return
+  traySignature = signature
+  tray.setToolTip(tooltip)
   if (isMac) tray.setTitle(trayBadge > 0 ? String(trayBadge) : '')
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      ...(familiarItems ? [...familiarItems, { type: 'separator' as const }] : []),
-      { label: 'Show Kleron', click: () => showMainWindow() },
-      { type: 'separator' },
-      { label: 'Quit', click: () => guardedQuit(mainWindow) }
-    ])
-  )
+  tray.setContextMenu(Menu.buildFromTemplate(template))
 }
 
 /**

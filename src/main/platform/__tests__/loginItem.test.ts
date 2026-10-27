@@ -27,6 +27,11 @@ function harness(partial: Partial<LoginItemDeps> & Pick<LoginItemDeps, 'platform
     existsSync(target: string): boolean {
       return files.has(target)
     },
+    readFileSync(target: string): string {
+      const data = files.get(target)
+      if (data === undefined) throw new Error(`ENOENT: ${target}`)
+      return data
+    },
     mkdirSync(target: string): void {
       madeDirs.push(target)
     },
@@ -174,6 +179,53 @@ describe('platform/loginItem', () => {
     expect(state.enabled).toBe(false)
     expect(state.method).toBe('xdg-autostart')
     expect(state.hint).toBe('exec-once = /opt/Kleron.AppImage --hidden')
+  })
+
+  it('on linux, a desktop that runs autostart itself gets no compositor hint', () => {
+    const { item, run } = harness({
+      platform: 'linux',
+      env: { APPIMAGE: '/opt/Kleron.AppImage', XDG_CURRENT_DESKTOP: 'ubuntu:GNOME' },
+      isPackaged: true
+    })
+    expect(item.setStartAtLogin(true).hint).toBeUndefined()
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('on linux, a session running xdg-desktop-autostart.target (uwsm) gets no hint, probed once', () => {
+    const { item, run } = harness({
+      platform: 'linux',
+      env: { APPIMAGE: '/opt/Kleron.AppImage', XDG_CURRENT_DESKTOP: 'Hyprland' },
+      isPackaged: true
+    })
+    run.mockImplementation(() => '')
+    expect(item.setStartAtLogin(true).hint).toBeUndefined()
+    expect(item.getStartAtLogin().hint).toBeUndefined()
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(run).toHaveBeenCalledWith('systemctl', [
+      '--user',
+      'is-active',
+      '--quiet',
+      'xdg-desktop-autostart.target'
+    ])
+  })
+
+  it('on linux, an entry pointing at a replaced AppImage reads stale until rewritten', () => {
+    const configHome = '/cfg'
+    const file = desktopPath(configHome)
+    const env: NodeJS.ProcessEnv = {
+      APPIMAGE: '/home/tester/Kleron-0.1.0.AppImage',
+      XDG_CONFIG_HOME: configHome
+    }
+    const { item, files } = harness({ platform: 'linux', env, isPackaged: true })
+    item.setStartAtLogin(true)
+    expect(item.getStartAtLogin().stale).toBeUndefined()
+
+    env.APPIMAGE = '/home/tester/Kleron-0.2.0.AppImage'
+    expect(item.getStartAtLogin()).toMatchObject({ enabled: true, stale: true })
+
+    const state = item.setStartAtLogin(true)
+    expect(state.stale).toBeUndefined()
+    expect(files.get(file)).toContain('Exec=/home/tester/Kleron-0.2.0.AppImage --hidden')
   })
 
   it('on linux without XDG_CONFIG_HOME, the autostart file is under ~/.config', () => {

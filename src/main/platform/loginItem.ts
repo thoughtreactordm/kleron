@@ -15,8 +15,13 @@ export type LoginItemMethod = 'xdg-autostart' | 'login-item' | 'task-scheduler'
 export interface StartAtLoginState {
   enabled: boolean
   method: LoginItemMethod | null
-  /** Linux only: a compositor config line for sessions that ignore XDG autostart, e.g. `exec-once = "/path/Kleron.AppImage" --hidden`. */
+  /**
+   * Linux only, and only when the session doesn't look like it runs XDG autostart:
+   * a compositor config line, e.g. `exec-once = "/path/Kleron.AppImage" --hidden`.
+   */
   hint?: string
+  /** Linux only: the autostart entry launches something else, e.g. an AppImage a newer version replaced. */
+  stale?: boolean
 }
 
 export interface LoginItemDeps {
@@ -35,7 +40,10 @@ export interface LoginItemDeps {
       wasOpenedAtLogin?: boolean
     }
   }
-  fs: Pick<typeof import('fs'), 'existsSync' | 'mkdirSync' | 'writeFileSync' | 'rmSync'>
+  fs: Pick<
+    typeof import('fs'),
+    'existsSync' | 'readFileSync' | 'mkdirSync' | 'writeFileSync' | 'rmSync'
+  >
   /** Runs a command synchronously and returns stdout; throws on non-zero exit. */
   run(command: string, args: string[]): string
   warn(message: string): void
@@ -96,6 +104,39 @@ function desktopEntry(exec: string): string {
   ].join('\n')
 }
 
+/** Desktops whose session manager runs XDG autostart entries itself. */
+const AUTOSTART_DESKTOPS = [
+  'gnome',
+  'kde',
+  'xfce',
+  'cinnamon',
+  'mate',
+  'lxqt',
+  'lxde',
+  'budgie',
+  'pantheon',
+  'unity',
+  'cosmic',
+  'deepin'
+]
+
+/**
+ * Bare compositors (Hyprland, Sway, ...) skip autostart entries unless a
+ * systemd-managed session such as uwsm starts systemd's xdg-autostart generator target.
+ */
+function sessionRunsAutostart(deps: LoginItemDeps): boolean {
+  const desktops = (deps.env.XDG_CURRENT_DESKTOP ?? '').toLowerCase().split(':')
+  if (desktops.some((desktop) => AUTOSTART_DESKTOPS.some((name) => desktop.includes(name)))) {
+    return true
+  }
+  try {
+    deps.run('systemctl', ['--user', 'is-active', '--quiet', 'xdg-desktop-autostart.target'])
+    return true
+  } catch {
+    return false
+  }
+}
+
 function psSingleQuoted(value: string): string {
   return `'${value.replace(/'/g, "''")}'`
 }
@@ -122,13 +163,19 @@ function registerTaskScript(exe: string, args: string[]): string {
 }
 
 export function createLoginItem(deps: LoginItemDeps): LoginItem {
+  // The session doesn't change while Kleron runs; probe it once.
+  let runsAutostart: boolean | null = null
+
   const readLinux = (): StartAtLoginState => {
+    const file = autostartFile(deps)
     const line = execLine(deps)
-    return {
-      enabled: deps.fs.existsSync(autostartFile(deps)),
-      method: 'xdg-autostart',
-      hint: `exec-once = ${line}`
+    const state: StartAtLoginState = { enabled: deps.fs.existsSync(file), method: 'xdg-autostart' }
+    if (state.enabled && deps.fs.readFileSync(file, 'utf8') !== desktopEntry(line)) {
+      state.stale = true
     }
+    runsAutostart ??= sessionRunsAutostart(deps)
+    if (!runsAutostart) state.hint = `exec-once = ${line}`
+    return state
   }
 
   const setLinux = (on: boolean): StartAtLoginState => {

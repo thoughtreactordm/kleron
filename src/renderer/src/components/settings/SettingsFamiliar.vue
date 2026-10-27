@@ -159,12 +159,13 @@
             color="neutral"
             variant="subtle"
             icon="i-lucide-info"
-            title="If your session ignores XDG autostart"
+            title="Your session may skip XDG autostart"
             :actions="[{ label: 'Copy line', icon: 'i-lucide-copy', onClick: copyHint }]"
           >
             <template #description>
-              Hyprland or Sway started without uwsm skip autostart entries. Add this to your
-              compositor config:
+              Kleron added an autostart entry, but this session doesn't look like it runs them.
+              Hyprland or Sway started without uwsm don't. Start them through uwsm, or add this line
+              to your compositor config:
               <code class="mt-1 block font-mono break-all">{{ loginItem.hint }}</code>
             </template>
           </UAlert>

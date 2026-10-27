@@ -60,7 +60,8 @@ function syncLoginItem(): void {
   }
   try {
     const current = getStartAtLogin()
-    const state = current.enabled === want ? current : setStartAtLogin(want)
+    // A stale entry still launches a replaced AppImage, so rewrite it to this one.
+    const state = current.enabled === want && !current.stale ? current : setStartAtLogin(want)
     loginError =
       state.enabled === want
         ? null
@@ -228,7 +229,8 @@ export function installFamiliarUptime(): void {
   })
   // At startup only an item that should exist is checked: reading it on Windows
   // runs schtasks, which every boot with Familiar off would pay for. Turning
-  // Familiar off while Kleron runs still removes it.
+  // Familiar off while Kleron runs still removes it. On Linux this check also
+  // points a stale autostart entry at the AppImage that's running now.
   if (wantLoginItem()) syncLoginItem()
   else appliedLogin = false
 }
