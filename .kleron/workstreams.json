@@ -91,7 +91,7 @@
       "description": "General dumping ground for clean up tasks - eg. removing stale, brittle features, small UI or UX tweaks, etc in prep for 1.0",
       "color": "amber",
       "order": 15,
-      "cardCounter": 24
+      "cardCounter": 26
     },
     {
       "tag": "WS17",
@@ -172,7 +172,7 @@
       "description": "Performance and DRY fixes from the 2026-09-25 review of the Antigravity, delegate, platform and subagent-UI code (report: docs/plans/review-stephen-contributions-2026-09-25.md; benchmarks: docs/plans/bench/). Priorities: stop blocking the Electron main process on terminal spawn, halve Cascade RPC traffic, bound renderer memory for subagent history, and collapse constants and helpers that exist in several copies and have already drifted. Also diagnoses the intermittent typing lag. Every performance claim in these cards was measured unless marked estimated. Cards labelled `upstream` touch Michael's code and need his sign-off.",
       "color": "lime",
       "order": 24,
-      "cardCounter": 21
+      "cardCounter": 22
     },
     {
       "tag": "WS26",
