@@ -44,7 +44,7 @@ Source column: "user" means the user chose it on 2026-10-24. "user (P0 review)" 
 | D6 | Autonomy | **Act locally, gate outward**, through an editable **policy tier list** (§6). Carries Krew D12. | user |
 | D7 | Channels | Desktop inbox, push relay (ntfy-compatible), email. Each is configurable; only the desktop inbox is on by default. Kleron Remote is out of scope (§11). | user |
 | D8 | Connectors | Personal ops use **each CLI's own connectors** (claude.ai Gmail, Calendar, Drive, Notion). No Kleron MCP registry and no native OAuth. | user |
-| D9 | Models | **Smart router, subscription-aware.** Krew's quota rules D25–D29 carry over, plus a daily $ cap per mandate for paid HTTP. | user |
+| D9 | Models | **Smart router, subscription-aware.** Krew's quota rules D25–D29 carry over, plus a daily $ cap per mandate for paid HTTP. **Claude billing per mandate** (decided 2026-10-27, WS31-25): Familiar stays on the Claude Code CLI, and each mandate picks what its Claude runs bill: the subscription, API credits (an Anthropic API key from a Claude Console org), or the subscription then credits once a quota window passes the reserve. New mandates default to subscription-then-credits; older ones read as subscription. Only Familiar runs get the key, never chats. API-billed runs answer to the daily $ cap. | user |
 | D10 | Uptime | Tray, close-to-tray, single instance and start at login (hidden). **Keep-awake instead of wake timers** (decided 2026-10-25 after WS31-3): while Familiar is on and the machine is plugged in, block idle sleep. On battery, hold it only while a run is active or due within minutes. A sleep the user asks for (lid, Sleep menu) is respected, and missed runs catch up on `resume`. OS wake timers are deferred. | user |
 | D11 | Krew | [[spec-krew]] is superseded. Its decisions carry forward as listed in §10; the multi-agent roster is a later phase. | user |
 | D12 | Experience mode | Advanced only, and off by default: `familiar.enabled` with `tier: { min: 'advanced' }` (carries Krew D61). | user (P0 review) |
@@ -246,6 +246,12 @@ Limits and model choice:
 
 - **Concurrency:** at most 2 runs at a time by default, and one writer per project.
 - *As built (WS31-10):* a queued run's `recovery.stopReason` says what it waits for (run slot, writer lease, mandate, runs or $ for the day, quota). The quota reserve is Krew D27's 80% on any window of the agent's subscription brand. An unreadable meter lets the run go (D28). A run that times out after only `read` or `run-checks` calls, and that left the worktree as it was, is retried once. Otherwise it ends `interrupted`. Queued runs are re-checked every minute and whenever a run ends.
+- *As built (WS31-25):* admission (`RunEngine.billingFor`) decides each Claude run's billing once, by the mandate's `allowance.claudeBilling`:
+  - `subscription`: as before. Past the reserve, the run waits.
+  - `api`: needs the `anthropic.apiKey` secret, or the run parks with a `blocked` notice. It skips the quota reserve and waits only on the daily $ cap.
+  - `overflow`: the subscription until a window passes the reserve, then the key instead of waiting. With no key it waits; with the cap spent it waits on both.
+
+  The run's `ExecutionRequest.billing` reaches `ClaudeStreamSession`, whose `claudeSessionEnv` adds `ANTHROPIC_API_KEY` and drops `ANTHROPIC_AUTH_TOKEN` for `api` only, so chats never see the key. The parser carries the init's `apiKeySource` on `agent:started` and `turn:start`. `LocalAgentExecutor` kills an `api` run unless it reads `ANTHROPIC_API_KEY` (`none` means the subscription login). An API run's `costUsd` goes to the ledger's `spendUsd`, not `quotaDraw`. `RecoveryRecord.billing` records what each Claude run used, and the Runs tab shows "API credits" on those runs. Other brands have no billing. The `kleron_delegate` jobs a run starts keep their own routing profile.
 - **Model choice:** each step goes through the router using the mandate's routing profile. Capacity-driven model switches are allowed only for reads and for steps marked small and low-risk (Krew D25). At the reserve threshold, Familiar does a bounded handoff, then reroutes or waits (Krew D26).
 
 ### 5.7 PolicyGate and enforcement
@@ -373,12 +379,13 @@ A mandate has these fields:
 - allowance:
   - runs per day
   - wall-clock time per run: 10 minutes by default, with one safe retry (Krew D25 defaults)
-  - $ per day for paid HTTP: $1.00 by default
+  - $ per day for paid HTTP and API-billed Claude runs: $1.00 by default
+  - Claude billing: subscription, API credits, or subscription then credits (D9). New mandates default to subscription then credits.
 - routing profile, tier overrides and channels
 
 Rules:
 
-- **Drafting and approval:** mandates are drafted in chat and approved in the panel. Changes to the schedule, allowance or tiers need re-approval.
+- **Drafting and approval:** mandates are drafted in chat and approved in the panel. Changes to the schedule, allowance (Claude billing included) or tiers need re-approval.
 - **Pausing:** pausing a mandate stops new runs; the current run finishes or parks.
 - **The personal mandate** has the same shape with kind `personal`. Its runs go only to brands that have the needed connectors (Claude at launch), and fail with a clear notice if no brand qualifies.
 
@@ -510,6 +517,7 @@ Decided while cutting P2 (2026-10-26):
 None are open. The user answered all six at the P0 review on 2026-10-25:
 
 1. **Allowance defaults: kept.** Paid HTTP is capped at $1.00 per day per mandate. At most 2 runs go at once across Familiar, and each run gets 10 minutes with one safe retry. Each mandate can raise these. Subscription brands follow Krew's quota-reserve rules (D25–D29) instead.
+   - *As built (WS31-25):* `claudeBilling` lives in the mandate's allowance JSON, so no migration was needed. The cap also covers Claude runs billed to API credits. The brief's Spend line reads `N runs · subscription claude 12.3k · paid $0.25 of $1.00`, keeping subscription quota apart from dollars.
 2. **Catch-up: runs on its own.** Each schedule gets one catch-up after `resume` or login, however many slots were missed. Keep-awake (D10) relies on this for sleeps you ask for.
 3. **GitHub credentials: `gh auth token`, falling back to a `SecretsService` token.** The host uses this for its preflight and for the P3 watchers. Before each run that may push, a preflight runs `gh auth status`. If it fails, the run is blocked with a notice. The agent's granted actions use your ambient `git` and `gh` auth (D13, §9).
    - *As built (WS31-11):* admission runs `gh auth status` in the project for any mandate where `push`, `open-pr` or `merge` isn't `never`. On failure the run parks with `stage: 'preflight'` and a notice before it counts against the day. `resolveGitHubToken` (`familiar/github.ts`) tries `gh auth token`, then the `familiar.githubToken` secret. Nothing passes it to an agent.
