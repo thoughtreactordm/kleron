@@ -727,6 +727,8 @@ export interface SettingsSchema {
   'familiar.closeToTray': boolean
   /** Start Kleron hidden at login while Familiar is on */
   'familiar.startAtLogin': boolean
+  /** Hold off idle sleep while plugged in, a run is active, or a schedule is due soon */
+  'familiar.keepAwake': boolean
   /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
   'familiar.githubToken': string
 }

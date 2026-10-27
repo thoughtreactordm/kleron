@@ -21,6 +21,7 @@ import {
 import { FamiliarAuditLog } from './audit'
 import { approveMandate, pauseMandates, resumeMandates, saveMandate } from './mandates'
 import { RunEngine, type RunEngineDeps } from './RunEngine'
+import { Scheduler } from './scheduler'
 import type { FamiliarStore } from './store'
 import { clearFamiliarToolBridge, setFamiliarToolBridge } from './toolBridge'
 
@@ -44,7 +45,18 @@ export type FamiliarSettings = Pick<
   | 'familiar.runTimeoutMinutes'
   | 'familiar.approvalExpiryHours'
   | 'familiar.desktopNotifications'
+  | 'familiar.keepAwake'
 >
+
+/** The OS power seam (D10, §14.3), electron-bound in `familiarHostMain.ts`. */
+export interface FamiliarPower {
+  /** `powerMonitor.isOnBatteryPower()`. */
+  onBattery(): boolean
+  /** `platform/keepAwake.holdAwake`. */
+  holdAwake(reason: string): () => void
+  /** `powerMonitor` `resume` and `unlock-screen`; returns the unsubscribe. */
+  onWake(listener: () => void): () => void
+}
 
 export interface FamiliarHostDeps {
   executors: ExecutorRegistry
@@ -70,6 +82,8 @@ export interface FamiliarHostDeps {
   settings: () => FamiliarSettings
   /** Local day for the inbox's brief, `YYYY-MM-DD`. */
   today?: () => string
+  /** Keep-awake and wake events; without it the scheduler still runs, on the pump alone. */
+  power?: FamiliarPower
 }
 
 /**
@@ -93,9 +107,12 @@ export class FamiliarHost {
   readonly store: FamiliarStore
   readonly audit: FamiliarAuditLog
   readonly engine: RunEngine
+  /** The brief, upkeep and catalog refresh register their schedules here (§5.4). */
+  readonly scheduler: Scheduler
   private readonly handle: FamiliarStoreHandle
   private disposed = false
   private pumpTimer: ReturnType<typeof setInterval> | null = null
+  private offWake: (() => void) | null = null
 
   constructor(readonly deps: FamiliarHostDeps) {
     this.handle = deps.openStore()
@@ -121,6 +138,19 @@ export class FamiliarHost {
       ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
       ...(deps.today && { today: deps.today })
     })
+    const power = deps.power
+    this.scheduler = new Scheduler({
+      store: this.store,
+      onChange: (topic) => this.notify(topic),
+      ...(power && {
+        keepAwake: {
+          enabled: () => deps.settings()['familiar.keepAwake'],
+          onBattery: () => power.onBattery(),
+          activeRuns: () => this.engine.activeRuns,
+          hold: (reason) => power.holdAwake(reason)
+        }
+      })
+    })
   }
 
   get isDisposed(): boolean {
@@ -137,17 +167,35 @@ export class FamiliarHost {
       .catch((err) => console.error('[familiar] startup recovery failed:', err))
     this.pumpTimer = setInterval(() => void this.tick(), PUMP_INTERVAL_MS)
     this.pumpTimer.unref?.()
+    // Timers stop while the machine sleeps, so waking re-checks the schedule at once.
+    this.offWake =
+      this.deps.power?.onWake(() => {
+        this.scheduler
+          .wake()
+          .then(() => this.engine.pump())
+          .catch((err) => console.error('[familiar] wake re-check failed:', err))
+      }) ?? null
     this.notify('status')
   }
 
-  /** The minute tick: expire stale approvals, then re-check queued runs. */
-  private tick(): Promise<void> {
+  /**
+   * The minute tick: expire stale approvals, fire due schedules (which may
+   * queue runs), then re-check queued runs.
+   */
+  private async tick(): Promise<void> {
     try {
       this.engine.expireApprovals()
     } catch (err) {
       console.error('[familiar] approval expiry failed:', err)
     }
+    await this.scheduler.tick()
     return this.engine.pump()
+  }
+
+  /** Follow a settings change: the name and role, and the keep-awake switch. */
+  syncSettings(): void {
+    this.syncIdentity()
+    this.scheduler.syncKeepAwake()
   }
 
   /** Mirror the settings' name and role into the store. */
@@ -167,12 +215,25 @@ export class FamiliarHost {
       role: s['familiar.role'],
       activeRuns: this.store.countRuns('running'),
       pendingApprovals: this.store.listApprovals({ status: 'pending' }).length,
+      nextScheduled: this.scheduler.nextScheduled(),
+      nextByMandate: this.scheduler.nextByMandate(),
       error: null
     }
   }
 
   inbox(): InboxItem[] {
     return this.store.listInbox((this.deps.today ?? localDay)())
+  }
+
+  /** The inbox's Run now on a catch-up offer. */
+  async runCatchUp(sourceId: string): Promise<void> {
+    await this.scheduler.runCatchUp(sourceId)
+    void this.engine.pump()
+  }
+
+  /** The inbox's Skip on a catch-up offer. */
+  skipCatchUp(sourceId: string): void {
+    this.scheduler.skipCatchUp(sourceId)
   }
 
   // ── Mandates (§7) ──────────────────────────────────────────────────────────
@@ -211,6 +272,8 @@ export class FamiliarHost {
     this.disposed = true
     this.engine.stop()
     if (this.pumpTimer) clearInterval(this.pumpTimer)
+    this.offWake?.()
+    this.scheduler.dispose(reason === 'disabled' ? 'off' : 'quit')
     clearFamiliarToolBridge(this.engine)
     const parkReason = PARK_REASON[reason]
     const parked = parkReason ? this.store.parkRunning(parkReason) : 0
@@ -250,7 +313,7 @@ export class FamiliarHostController {
       return
     }
     if (this.current) {
-      this.current.syncIdentity()
+      this.current.syncSettings()
       return
     }
     // A failed start is reported once; turning the flag off and on retries it.
@@ -284,6 +347,8 @@ export class FamiliarHostController {
       role: s['familiar.role'],
       activeRuns: 0,
       pendingApprovals: 0,
+      nextScheduled: null,
+      nextByMandate: {},
       error: this.lastError
     }
   }

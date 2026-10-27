@@ -393,6 +393,8 @@ declare global {
       familiarRunEvents: (runId: string) => Promise<import('@shared/familiar/types').RunEvent[]>
       familiarResume: (runId: string) => Promise<import('@shared/familiar/types').Run>
       familiarDiscard: (runId: string) => Promise<void>
+      familiarCatchUpRun: (sourceId: string) => Promise<void>
+      familiarCatchUpSkip: (sourceId: string) => Promise<void>
       familiarSaveMandate: (
         input: import('@shared/familiar/types').MandateInput
       ) => Promise<import('@shared/familiar/types').Mandate>

@@ -2397,6 +2397,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.keepAwake',
+    label: 'Keep Awake',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Stop the machine idling to sleep while it is plugged in, and on battery while a run is active or a schedule is due within 5 minutes. The display can still sleep, and closing the lid or choosing Sleep always works; missed schedules catch up when it wakes.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
     key: 'familiar.githubToken',
     label: 'GitHub Token',
     valueType: 'string',

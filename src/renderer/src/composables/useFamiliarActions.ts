@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // FamiliarPanel decisions (spec-familiar §5.10, D14): approve and deny an
-// approval, resume, discard or continue a stopped run in chat (Q6), approve,
-// pause and resume a mandate. Each one runs once at a time, reports a failure with what to do
+// approval, resume, discard or continue a stopped run in chat (Q6), run or
+// skip a catch-up (Q2), approve, pause and resume a mandate. Each one runs once at a time, reports a failure with what to do
 // next, and confirms the outcome. Main does the work; approvals never wait on
 // the agent's tool call, so these return as soon as main has recorded them.
 // ---------------------------------------------------------------------------
@@ -9,7 +9,13 @@
 import { ref } from 'vue'
 import { errorMessage } from '@shared/errorStrategy'
 import type { ContextCard } from '@shared/contextCards'
-import type { Approval, ContinueInChatPlan, Mandate, Run } from '@shared/familiar/types'
+import type {
+  Approval,
+  CatchUpOffer,
+  ContinueInChatPlan,
+  Mandate,
+  Run
+} from '@shared/familiar/types'
 import FamiliarContinueModal from '@renderer/components/panels/familiar/FamiliarContinueModal.vue'
 import FamiliarDiscardModal from '@renderer/components/panels/familiar/FamiliarDiscardModal.vue'
 import { forkMarkerKey } from '@renderer/composables/useAgentConfig'
@@ -32,6 +38,8 @@ export function useFamiliarActions(): {
   resumeRun: (run: Run) => Promise<void>
   discardRun: (run: Run) => Promise<void>
   continueInChat: (run: Run) => Promise<void>
+  runCatchUp: (offer: CatchUpOffer) => Promise<void>
+  skipCatchUp: (offer: CatchUpOffer) => Promise<void>
   approveMandate: (mandate: Mandate) => Promise<void>
   pauseMandate: (mandate: Mandate) => Promise<void>
   resumeMandate: (mandate: Mandate) => Promise<void>
@@ -90,6 +98,25 @@ export function useFamiliarActions(): {
       () => familiar.resumeRun(run.id)
     )
     if (ok) toast.add({ title: 'Resume queued', color: 'success', icon: 'i-lucide-play' })
+  }
+
+  async function runCatchUp(offer: CatchUpOffer): Promise<void> {
+    const ok = await act(
+      `catch-up:${offer.sourceId}`,
+      `Couldn't run the ${offer.label} catch-up`,
+      'Skip it; the next scheduled slot runs as usual.',
+      () => familiar.runCatchUp(offer.sourceId)
+    )
+    if (ok) toast.add({ title: 'Catch-up started', description: offer.label, color: 'success' })
+  }
+
+  async function skipCatchUp(offer: CatchUpOffer): Promise<void> {
+    await act(
+      `catch-up:${offer.sourceId}`,
+      `Couldn't skip the ${offer.label} catch-up`,
+      'Refresh the inbox and try again.',
+      () => familiar.skipCatchUp(offer.sourceId)
+    )
   }
 
   async function discardRun(run: Run): Promise<void> {
@@ -275,6 +302,8 @@ export function useFamiliarActions(): {
     resumeRun,
     discardRun,
     continueInChat,
+    runCatchUp,
+    skipCatchUp,
     approveMandate,
     pauseMandate,
     resumeMandate

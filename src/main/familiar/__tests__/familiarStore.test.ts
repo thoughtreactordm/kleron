@@ -35,11 +35,19 @@ function mandate(over: Partial<Mandate> = {}): Mandate {
     body: '# Goals\n- keep CI green',
     schedule: {
       timezone: 'Europe/Berlin',
-      weekdays: [1, 2, 3, 4, 5],
-      times: ['09:00'],
       workingHours: { start: '09:00', end: '18:00' },
       quietPeriods: [{ start: '12:00', end: '13:00' }],
-      offerCatchUp: false
+      offerCatchUp: false,
+      jobs: [
+        {
+          id: 'j1',
+          kind: 'upkeep',
+          templateId: 'stale-branches',
+          weekdays: [1, 2, 3, 4, 5],
+          times: ['09:00'],
+          enabled: true
+        }
+      ]
     },
     allowance: { runsPerDay: 4, runTimeoutMinutes: 10, dailyCapUsd: 1 },
     routingProfile: null,
@@ -311,7 +319,8 @@ describe('FamiliarHostController', () => {
       'familiar.defaultDailyCapUsd': 1,
       'familiar.runTimeoutMinutes': 10,
       'familiar.approvalExpiryHours': 48,
-      'familiar.desktopNotifications': true
+      'familiar.desktopNotifications': true,
+      'familiar.keepAwake': true
     }
     opened = 0
     closed = 0

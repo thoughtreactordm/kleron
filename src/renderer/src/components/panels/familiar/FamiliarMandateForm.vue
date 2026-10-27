@@ -41,7 +41,7 @@
         <p class="type-supporting text-muted">
           {{
             editing && editing.status !== 'draft'
-              ? 'Changing the project, allowance or tiers sends this mandate back for approval. Its runs wait until you approve it again.'
+              ? 'Changing the project, schedule, allowance or tiers sends this mandate back for approval. Its runs wait until you approve it again.'
               : `Saved as a draft. ${familiar.name} runs it only after you approve it.`
           }}
         </p>
@@ -121,6 +121,107 @@
             :rows="2"
             autoresize
             class="w-full"
+          />
+        </UFormField>
+      </div>
+
+      <div
+        v-else-if="current.key === 'schedule'"
+        class="flex flex-col gap-5"
+      >
+        <UFormField
+          label="Time zone"
+          name="timezone"
+          description="Scheduled jobs run at wall-clock times in this zone, through daylight-saving changes."
+        >
+          <USelectMenu
+            v-model="state.timezone"
+            :items="timeZones"
+            virtualize
+            class="w-full"
+          />
+        </UFormField>
+
+        <UFormField
+          label="Working hours"
+          name="workingHours"
+          description="Scheduled jobs only start inside these hours. Cards you assign run at any hour."
+        >
+          <div class="flex flex-wrap items-center gap-3">
+            <USwitch v-model="state.useWorkingHours" />
+            <template v-if="state.useWorkingHours">
+              <UInput
+                v-model="state.workStart"
+                type="time"
+                aria-label="Working hours start"
+                class="w-32"
+              />
+              <span class="text-sm text-muted">to</span>
+              <UInput
+                v-model="state.workEnd"
+                type="time"
+                aria-label="Working hours end"
+                class="w-32"
+              />
+            </template>
+            <span
+              v-else
+              class="text-sm text-muted"
+              >Any hour</span
+            >
+          </div>
+        </UFormField>
+
+        <UFormField
+          label="Quiet periods"
+          name="quietPeriods"
+          description="No scheduled job starts inside these. A period that ends before it starts runs past midnight."
+        >
+          <div class="flex flex-col gap-2">
+            <div
+              v-for="(period, index) in state.quietPeriods"
+              :key="index"
+              class="flex items-center gap-3"
+            >
+              <UInput
+                v-model="period.start"
+                type="time"
+                aria-label="Quiet period start"
+                class="w-32"
+              />
+              <span class="text-sm text-muted">to</span>
+              <UInput
+                v-model="period.end"
+                type="time"
+                aria-label="Quiet period end"
+                class="w-32"
+              />
+              <UButton
+                icon="i-lucide-x"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                aria-label="Remove quiet period"
+                @click="state.quietPeriods.splice(index, 1)"
+              />
+            </div>
+            <UButton
+              label="Add quiet period"
+              icon="i-lucide-plus"
+              color="neutral"
+              variant="soft"
+              size="sm"
+              class="self-start"
+              @click="state.quietPeriods.push({ start: '12:00', end: '13:00' })"
+            />
+          </div>
+        </UFormField>
+
+        <UFormField name="offerCatchUp">
+          <USwitch
+            v-model="state.offerCatchUp"
+            label="Ask before catching up"
+            description="When jobs were missed while the machine slept or Kleron was closed, put one catch-up in the inbox to run or skip. Off: it runs once on its own."
           />
         </UFormField>
       </div>
@@ -247,10 +348,19 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import type { FormError, FormErrorEvent } from '@nuxt/ui'
-import type { ActionClass, Mandate, MandateInput, PolicyTier } from '@shared/familiar/types'
+import type {
+  ActionClass,
+  Mandate,
+  MandateInput,
+  MandateSchedule,
+  PolicyTier,
+  ScheduledJob,
+  WallTimeWindow
+} from '@shared/familiar/types'
 import { errorMessage } from '@shared/errorStrategy'
 import { DEFAULT_TIERS, isOverridable } from '@shared/familiar/tiers'
 import { composeMandateBody, parseMandateBody } from '@shared/familiar/mandateBody'
+import { defaultMandateSchedule, parseWallTime, systemTimeZone } from '@shared/familiar/wallClock'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
@@ -289,6 +399,14 @@ const STEPS: MandateStep[] = [
     description: 'What it works on',
     icon: 'i-lucide-target',
     fields: ['goals', 'exclusions', 'acceptance']
+  },
+  {
+    key: 'schedule',
+    label: 'Schedule',
+    title: 'When it may run',
+    description: 'Hours and catch-ups',
+    icon: 'i-lucide-calendar-clock',
+    fields: ['timezone', 'workingHours', 'quietPeriods', 'offerCatchUp']
   },
   {
     key: 'limits',
@@ -337,8 +455,35 @@ const state = reactive({
   runTimeoutMinutes: 0,
   dailyCapUsd: 0,
   routingProfile: DEFAULT_PROFILE,
-  overrides: {} as Record<ActionClass, OverrideChoice>
+  overrides: {} as Record<ActionClass, OverrideChoice>,
+  timezone: systemTimeZone(),
+  useWorkingHours: false,
+  workStart: '09:00',
+  workEnd: '17:00',
+  quietPeriods: [] as WallTimeWindow[],
+  offerCatchUp: false
 })
+
+/** Every IANA zone, plus the current one if the engine leaves it out (`UTC`). */
+const timeZones = computed(() => {
+  const zones = Intl.supportedValuesOf('timeZone')
+  return zones.includes(state.timezone) ? zones : [state.timezone, ...zones]
+})
+
+/** Jobs are edited elsewhere (WS31-20); the form carries them through untouched. */
+let jobs: ScheduledJob[] = []
+/** The schedule as the form opened, so an untouched one isn't sent (and doesn't need re-approval). */
+let openedSchedule = ''
+
+function formSchedule(): MandateSchedule {
+  return {
+    timezone: state.timezone,
+    workingHours: state.useWorkingHours ? { start: state.workStart, end: state.workEnd } : null,
+    quietPeriods: state.quietPeriods.map((q) => ({ start: q.start, end: q.end })),
+    offerCatchUp: state.offerCatchUp,
+    jobs
+  }
+}
 
 const saving = ref(false)
 
@@ -394,6 +539,17 @@ watch(
         OVERRIDABLE.map((cls) => [cls, m?.tierOverrides[cls] ?? INHERIT])
       ) as Record<ActionClass, OverrideChoice>
     })
+    const schedule = m?.schedule ?? defaultMandateSchedule()
+    jobs = schedule.jobs
+    Object.assign(state, {
+      timezone: schedule.timezone,
+      useWorkingHours: schedule.workingHours !== null,
+      workStart: schedule.workingHours?.start ?? '09:00',
+      workEnd: schedule.workingHours?.end ?? '17:00',
+      quietPeriods: schedule.quietPeriods.map((q) => ({ ...q })),
+      offerCatchUp: schedule.offerCatchUp
+    })
+    openedSchedule = JSON.stringify(formSchedule())
   },
   { immediate: true }
 )
@@ -408,6 +564,19 @@ function validate(s: Partial<typeof state>): FormError[] {
   } else if (!ABSOLUTE.test(s.projectRoot.trim())) {
     errors.push({ name: 'projectRoot', message: 'Use an absolute path' })
   }
+  const badWindow = (w: WallTimeWindow): string | null => {
+    const start = parseWallTime(w.start)
+    const end = parseWallTime(w.end)
+    if (start === null || end === null) return 'Enter a start and end time'
+    return start === end ? "Start and end can't be the same" : null
+  }
+  if (!s.timezone) errors.push({ name: 'timezone', message: 'Pick a time zone' })
+  if (s.useWorkingHours) {
+    const message = badWindow({ start: s.workStart ?? '', end: s.workEnd ?? '' })
+    if (message) errors.push({ name: 'workingHours', message })
+  }
+  const badQuiet = (s.quietPeriods ?? []).map(badWindow).find(Boolean)
+  if (badQuiet) errors.push({ name: 'quietPeriods', message: badQuiet })
   for (const key of ['runsPerDay', 'runTimeoutMinutes', 'dailyCapUsd'] as const) {
     const n = s[key]
     if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) {
@@ -434,6 +603,8 @@ async function submit(): Promise<void> {
       Object.entries(state.overrides).filter(([, tier]) => tier !== INHERIT)
     )
   }
+  const schedule = formSchedule()
+  if (JSON.stringify(schedule) !== openedSchedule) input.schedule = schedule
   saving.value = true
   try {
     const saved = await familiar.saveMandate(input)

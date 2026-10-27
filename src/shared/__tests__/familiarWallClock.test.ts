@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest'
+import { inWallWindow, nextWallSlot, parseWallTime, type WallSlotRule } from '../familiar/wallClock'
+
+const at = (iso: string): number => Date.parse(iso)
+const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString())
+
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6] as const
+
+/** The rule's slots after `from`, in order. */
+function slots(rule: WallSlotRule, from: string, count: number): (string | null)[] {
+  const out: (string | null)[] = []
+  let after = at(from)
+  for (let i = 0; i < count; i++) {
+    const next = nextWallSlot(rule, after)
+    out.push(iso(next))
+    if (next === null) break
+    after = next
+  }
+  return out
+}
+
+describe('wall-clock slots (spec-familiar §5.4)', () => {
+  it('fires on the allowed weekdays at each wall time, in the zone', () => {
+    // 2026-10-26 is a Monday; Berlin is on CET (+01:00) by then.
+    const rule: WallSlotRule = {
+      timezone: 'Europe/Berlin',
+      weekdays: [1, 3],
+      times: ['17:30', '09:00']
+    }
+    expect(slots(rule, '2026-10-26T07:00:00Z', 5)).toEqual([
+      '2026-10-26T08:00:00.000Z',
+      '2026-10-26T16:30:00.000Z',
+      '2026-10-28T08:00:00.000Z',
+      '2026-10-28T16:30:00.000Z',
+      '2026-11-02T08:00:00.000Z'
+    ])
+  })
+
+  it('is strictly after: a slot at `after` is not returned again', () => {
+    const rule: WallSlotRule = { timezone: 'UTC', weekdays: [...EVERY_DAY], times: ['09:00'] }
+    expect(iso(nextWallSlot(rule, at('2026-10-26T09:00:00Z')))).toBe('2026-10-27T09:00:00.000Z')
+  })
+
+  it('drops slots outside working hours and inside quiet periods (Krew D51)', () => {
+    const rule: WallSlotRule = {
+      timezone: 'UTC',
+      weekdays: [...EVERY_DAY],
+      times: ['08:00', '09:00', '12:30', '18:00', '23:00'],
+      workingHours: { start: '09:00', end: '18:00' },
+      quietPeriods: [{ start: '12:00', end: '13:00' }]
+    }
+    expect(slots(rule, '2026-10-26T00:00:00Z', 2)).toEqual([
+      '2026-10-26T09:00:00.000Z',
+      '2026-10-27T09:00:00.000Z'
+    ])
+  })
+
+  it('reads a window that ends before it starts as running past midnight', () => {
+    const quiet = { start: '22:00', end: '07:00' }
+    expect(inWallWindow(parseWallTime('23:30')!, quiet)).toBe(true)
+    expect(inWallWindow(parseWallTime('06:59')!, quiet)).toBe(true)
+    expect(inWallWindow(parseWallTime('07:00')!, quiet)).toBe(false)
+    const rule: WallSlotRule = {
+      timezone: 'UTC',
+      weekdays: [...EVERY_DAY],
+      times: ['06:00', '08:00', '23:00'],
+      quietPeriods: [quiet]
+    }
+    expect(slots(rule, '2026-10-26T00:00:00Z', 2)).toEqual([
+      '2026-10-26T08:00:00.000Z',
+      '2026-10-27T08:00:00.000Z'
+    ])
+  })
+
+  it('has no slots without times, weekdays or a known zone', () => {
+    const rule: WallSlotRule = { timezone: 'UTC', weekdays: [1], times: ['09:00'] }
+    expect(nextWallSlot({ ...rule, times: [] }, 0)).toBeNull()
+    expect(nextWallSlot({ ...rule, weekdays: [] }, 0)).toBeNull()
+    expect(nextWallSlot({ ...rule, timezone: 'Mars/Olympus' }, 0)).toBeNull()
+    expect(nextWallSlot({ ...rule, workingHours: { start: '10:00', end: '11:00' } }, 0)).toBeNull()
+  })
+
+  describe('DST', () => {
+    it('fires a wall time a spring-forward gap skips at the next valid minute', () => {
+      // Berlin 2026-03-29: 02:00 CET jumps to 03:00 CEST at 01:00Z, so 02:30 never happens.
+      const rule: WallSlotRule = {
+        timezone: 'Europe/Berlin',
+        weekdays: [...EVERY_DAY],
+        times: ['02:30']
+      }
+      expect(slots(rule, '2026-03-28T12:00:00Z', 2)).toEqual([
+        '2026-03-29T01:00:00.000Z',
+        '2026-03-30T00:30:00.000Z'
+      ])
+    })
+
+    it('fires gap times once, however many land on the same minute', () => {
+      const rule: WallSlotRule = {
+        timezone: 'America/New_York',
+        weekdays: [...EVERY_DAY],
+        times: ['02:00', '02:15', '02:45', '03:00']
+      }
+      // New York 2026-03-08: 02:00 EST jumps to 03:00 EDT at 07:00Z.
+      expect(slots(rule, '2026-03-08T05:00:00Z', 3)).toEqual([
+        '2026-03-08T07:00:00.000Z',
+        '2026-03-09T06:00:00.000Z',
+        '2026-03-09T06:15:00.000Z'
+      ])
+    })
+
+    it('fires a wall time a fall-back repeats once, at its first occurrence', () => {
+      // Berlin 2026-10-25: 03:00 CEST falls back to 02:00 CET at 01:00Z, so 02:30 happens twice.
+      const rule: WallSlotRule = {
+        timezone: 'Europe/Berlin',
+        weekdays: [...EVERY_DAY],
+        times: ['02:30']
+      }
+      expect(slots(rule, '2026-10-24T12:00:00Z', 2)).toEqual([
+        '2026-10-25T00:30:00.000Z',
+        '2026-10-26T01:30:00.000Z'
+      ])
+    })
+
+    it('keeps the wall time across the change', () => {
+      const rule: WallSlotRule = {
+        timezone: 'Europe/Berlin',
+        weekdays: [...EVERY_DAY],
+        times: ['09:00']
+      }
+      expect(slots(rule, '2026-10-24T12:00:00Z', 2)).toEqual([
+        '2026-10-25T08:00:00.000Z',
+        '2026-10-26T08:00:00.000Z'
+      ])
+      expect(slots(rule, '2026-03-28T12:00:00Z', 2)).toEqual([
+        '2026-03-29T07:00:00.000Z',
+        '2026-03-30T07:00:00.000Z'
+      ])
+    })
+  })
+})

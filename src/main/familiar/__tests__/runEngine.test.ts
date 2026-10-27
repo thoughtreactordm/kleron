@@ -158,7 +158,8 @@ const settings: FamiliarSettings = {
   'familiar.defaultDailyCapUsd': 1,
   'familiar.runTimeoutMinutes': 10,
   'familiar.approvalExpiryHours': 48,
-  'familiar.desktopNotifications': true
+  'familiar.desktopNotifications': true,
+  'familiar.keepAwake': true
 }
 
 interface Harness {

@@ -12,6 +12,7 @@ import {
 } from 'electron'
 import { errorMessage } from '../../shared/errorStrategy'
 import { FAMILIAR_IPC, type FamiliarLoginItem } from '../../shared/familiar/types'
+import { describeSlot } from '../../shared/familiar/wallClock'
 import { getStartAtLogin, setStartAtLogin, startedAtLogin } from '../platform'
 import { settingsService } from '../services/SettingsService'
 import { onBroadcast } from '../services/windowBroadcast'
@@ -112,6 +113,7 @@ function trayItems(badge: number): MenuItemConstructorOptions[] | null {
       label: badge > 0 ? `Open inbox (${badge})` : 'Open inbox',
       click: () => showAndRun('familiar:open-inbox')
     },
+    ...nextRunItem(host),
     active > 0 || paused === 0
       ? {
           label: `Pause ${name}`,
@@ -134,6 +136,14 @@ function trayItems(badge: number): MenuItemConstructorOptions[] | null {
     })
   }
   return items
+}
+
+/** The tray's "Next run" line (§13 Q4); absent with nothing scheduled. */
+function nextRunItem(host: FamiliarHost): MenuItemConstructorOptions[] {
+  const next = host.scheduler.nextScheduled()
+  return next
+    ? [{ label: `Next run: ${next.label}, ${describeSlot(next.at)}`, enabled: false }]
+    : []
 }
 
 // ── Quit prompt (Krew D21–D22) ───────────────────────────────────────────────

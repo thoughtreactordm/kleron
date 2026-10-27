@@ -10,6 +10,7 @@ import type {
   ActionClass,
   Approval,
   ApprovalStatus,
+  CatchUpOffer,
   ChannelDelivery,
   FamiliarBrief,
   FamiliarGoal,
@@ -136,6 +137,39 @@ function toBrief(r: Row): FamiliarBrief {
     markdown: String(r.markdown),
     sources: parse<unknown[]>(r.sources, []),
     createdAt: Number(r.created_at)
+  }
+}
+
+/** One schedule source's row (`schedule_state`); see 002_schedule_state.sql. */
+export interface ScheduleState {
+  sourceId: string
+  label: string
+  lastSlotAt: number | null
+  lastFiredAt: number | null
+  lastResult: string | null
+  offerSlotAt: number | null
+  offeredAt: number | null
+}
+
+const emptyScheduleState = (sourceId: string): ScheduleState => ({
+  sourceId,
+  label: '',
+  lastSlotAt: null,
+  lastFiredAt: null,
+  lastResult: null,
+  offerSlotAt: null,
+  offeredAt: null
+})
+
+function toScheduleState(r: Row): ScheduleState {
+  return {
+    sourceId: String(r.source_id),
+    label: String(r.label),
+    lastSlotAt: num(r.last_slot_at),
+    lastFiredAt: num(r.last_fired_at),
+    lastResult: str(r.last_result),
+    offerSlotAt: num(r.offer_slot_at),
+    offeredAt: num(r.offered_at)
   }
 }
 
@@ -534,11 +568,69 @@ export class FamiliarStore {
     return r ? toBrief(r) : null
   }
 
+  // ── schedule_state ─────────────────────────────────────────────────────────
+
+  getScheduleState(sourceId: string): ScheduleState | null {
+    const r = this.db.prepare('SELECT * FROM schedule_state WHERE source_id = ?').get(sourceId) as
+      | Row
+      | undefined
+    return r ? toScheduleState(r) : null
+  }
+
+  /** Insert or update a source's row; fields left out keep their value. */
+  saveScheduleState(sourceId: string, patch: Partial<Omit<ScheduleState, 'sourceId'>>): void {
+    const next = { ...emptyScheduleState(sourceId), ...this.getScheduleState(sourceId), ...patch }
+    this.db
+      .prepare(
+        `INSERT INTO schedule_state (
+          source_id, label, last_slot_at, last_fired_at, last_result, offer_slot_at, offered_at
+        ) VALUES (
+          @source_id, @label, @last_slot_at, @last_fired_at, @last_result, @offer_slot_at, @offered_at
+        )
+        ON CONFLICT (source_id) DO UPDATE SET
+          label = excluded.label, last_slot_at = excluded.last_slot_at,
+          last_fired_at = excluded.last_fired_at, last_result = excluded.last_result,
+          offer_slot_at = excluded.offer_slot_at, offered_at = excluded.offered_at`
+      )
+      .run({
+        source_id: sourceId,
+        label: next.label,
+        last_slot_at: next.lastSlotAt,
+        last_fired_at: next.lastFiredAt,
+        last_result: next.lastResult,
+        offer_slot_at: next.offerSlotAt,
+        offered_at: next.offeredAt
+      })
+  }
+
+  /**
+   * Mark every source so the slots it misses from now are skipped, not caught
+   * up (Familiar turned off). A pending catch-up offer stays.
+   */
+  markSchedulesOff(): void {
+    this.db.prepare(`UPDATE schedule_state SET last_result = 'off'`).run()
+  }
+
+  /** Catch-up offers waiting in the inbox, newest first. */
+  listCatchUpOffers(): CatchUpOffer[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM schedule_state WHERE offer_slot_at IS NOT NULL ORDER BY offered_at DESC`
+      )
+      .all() as Row[]
+    return rows.map((r) => ({
+      sourceId: String(r.source_id),
+      label: String(r.label),
+      slotAt: Number(r.offer_slot_at),
+      offeredAt: Number(r.offered_at ?? r.offer_slot_at)
+    }))
+  }
+
   // ── inbox ──────────────────────────────────────────────────────────────────
 
   /**
    * What waits for you, newest first (§5.8, §8): pending approvals, runs that
-   * stopped short, and the brief for `today`.
+   * stopped short, catch-up offers, and the brief for `today`.
    */
   listInbox(today: string): InboxItem[] {
     const pending = this.listApprovals({ status: 'pending' })
@@ -563,6 +655,15 @@ export class FamiliarStore {
         actions: run.recovery?.branch
           ? ['resume', 'discard', 'continue', 'open']
           : ['resume', 'discard', 'open']
+      })
+    }
+    for (const offer of this.listCatchUpOffers()) {
+      items.push({
+        kind: 'catch-up',
+        id: `catch-up:${offer.sourceId}`,
+        createdAt: offer.offeredAt,
+        offer,
+        actions: ['run-now', 'skip']
       })
     }
     const brief = this.getBrief(today)

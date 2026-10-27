@@ -173,6 +173,14 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.keepAwake')"
+        :label="label('familiar.keepAwake')"
+        description="Stop the machine idling to sleep while it's plugged in, and on battery while a run is active or a schedule is due within 5 minutes. The display can still sleep, and closing the lid or choosing Sleep always works: missed schedules catch up when it wakes."
+      >
+        <USwitch v-model="keepAwake" />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.githubToken')"
         :label="label('familiar.githubToken')"
         description="Used by Familiar's own GitHub checks when `gh auth token` has none. It's never given to the agent: approved pushes and PRs use your own git and gh sign-in, and a run that may push is blocked until `gh auth status` passes. Never shown back after save."
@@ -292,6 +300,13 @@ const closeToTray = computed({
   get: () => settingsStore.get('familiar.closeToTray') as boolean,
   set: (on: boolean) => {
     save('familiar.closeToTray', on).catch(() => {})
+  }
+})
+
+const keepAwake = computed({
+  get: () => settingsStore.get('familiar.keepAwake') as boolean,
+  set: (on: boolean) => {
+    save('familiar.keepAwake', on).catch(() => {})
   }
 })
 

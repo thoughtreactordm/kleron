@@ -69,6 +69,12 @@ export function registerFamiliarHandlers(): void {
     runningHost('assign cards').engine.assign({ projectRoot: openProject(), taskId })
   )
   ipcMain.handle(FAMILIAR_IPC.loginItem, () => familiarLoginItem())
+  ipcMain.handle(FAMILIAR_IPC.catchUpRun, (_e, sourceId: string) =>
+    runningHost('run catch-ups').runCatchUp(sourceId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.catchUpSkip, (_e, sourceId: string) => {
+    runningHost('skip catch-ups').skipCatchUp(sourceId)
+  })
   ipcMain.handle(FAMILIAR_IPC.unassign, (_e, taskId: string) => {
     runningHost('unassign cards').engine.unassign({ projectRoot: openProject(), taskId })
   })
