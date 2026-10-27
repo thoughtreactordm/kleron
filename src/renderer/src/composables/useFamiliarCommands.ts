@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------------------
 // Familiar palette commands (spec-familiar §5.10, WS31-13): open the inbox,
-// pause or resume every mandate, and draft a new one. "Run now…" and "Assign
+// write the brief now (WS31-19), pause or resume every mandate, and draft a
+// new one. "Run now…" and "Assign
 // card…" pick a board card, so they live with the board's commands
 // (useKanbanCommands).
 // ---------------------------------------------------------------------------
@@ -50,12 +51,31 @@ export function openFamiliarInbox(): void {
   openFamiliar('inbox')
 }
 
+/** The Brief tab on the newest brief ("brief ready" toasts). */
+export function openFamiliarBrief(): void {
+  if (openFamiliar('brief')) useFamiliarStore().showBrief()
+}
+
 export function useFamiliarCommands(): void {
   const { registerAction } = useCommandRegistry()
   const familiar = useFamiliarStore()
   const toast = useToast()
 
   registerAction('familiar:open-inbox', openFamiliarInbox)
+
+  registerAction('familiar:generate-brief', async () => {
+    if (!openFamiliar('brief')) return
+    try {
+      const brief = await familiar.generateBrief()
+      familiar.showBrief(brief.day)
+    } catch (error) {
+      notifyError({
+        title: `Couldn't write ${familiar.name}'s brief`,
+        error,
+        description: `${errorMessage(error)} Try again from the Brief tab.`
+      })
+    }
+  })
 
   registerAction('familiar:new-mandate', () => {
     if (openFamiliar('mandates')) familiar.editMandate('new')

@@ -734,6 +734,18 @@ const api = {
     ipcRenderer.invoke('familiar:catchUpRun', sourceId) as Promise<void>,
   familiarCatchUpSkip: (sourceId: string) =>
     ipcRenderer.invoke('familiar:catchUpSkip', sourceId) as Promise<void>,
+  familiarBriefs: (limit?: number) =>
+    ipcRenderer.invoke('familiar:briefs', limit) as Promise<
+      import('@shared/familiar/types').FamiliarBrief[]
+    >,
+  familiarGenerateBrief: () =>
+    ipcRenderer.invoke('familiar:generateBrief') as Promise<
+      import('@shared/familiar/types').FamiliarBrief
+    >,
+  familiarExportBrief: (day: string, projectRoot: string) =>
+    ipcRenderer.invoke('familiar:exportBrief', day, projectRoot) as Promise<
+      import('@shared/familiar/types').BriefExportResult
+    >,
   familiarSaveMandate: (input: import('@shared/familiar/types').MandateInput) =>
     ipcRenderer.invoke('familiar:saveMandate', input) as Promise<
       import('@shared/familiar/types').Mandate

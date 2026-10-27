@@ -181,6 +181,41 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.brief.enabled')"
+        :label="label('familiar.brief.enabled')"
+        description="Write one page each morning on what Familiar did, what waits on you, and what it found. It lives in the Brief tab and never lands in a repo unless you export it. Off: missed briefs are skipped, not caught up."
+      >
+        <USwitch v-model="briefEnabled" />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.brief.time')"
+        :label="label('familiar.brief.time')"
+        description="When the brief is written, in this machine's timezone. A brief missed while the machine slept or Kleron was closed is written once when it's back. Default: 08:00"
+      >
+        <UInput
+          :model-value="briefTime"
+          type="time"
+          class="w-32"
+          :disabled="!briefEnabled"
+          @change="setBriefTime"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.brief.weekdays')"
+        :label="label('familiar.brief.weekdays')"
+        description="The days a brief is written. Default: Monday to Friday"
+      >
+        <UCheckboxGroup
+          v-model="briefWeekdays"
+          :items="WEEKDAY_ITEMS"
+          orientation="horizontal"
+          :disabled="!briefEnabled"
+        />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.githubToken')"
         :label="label('familiar.githubToken')"
         description="Used by Familiar's own GitHub checks when `gh auth token` has none. It's never given to the agent: approved pushes and PRs use your own git and gh sign-in, and a run that may push is blocked until `gh auth status` passes. Never shown back after save."
@@ -258,7 +293,13 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
-import type { FamiliarLoginItem, FamiliarStatus } from '@shared/familiar/types'
+import {
+  BRIEF_WEEKDAYS,
+  type BriefWeekday,
+  type FamiliarLoginItem,
+  type FamiliarStatus
+} from '@shared/familiar/types'
+import { parseWallTime } from '@shared/familiar/wallClock'
 import type { SettingsSchema } from '@shared/settings/schema'
 import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
@@ -307,6 +348,38 @@ const keepAwake = computed({
   get: () => settingsStore.get('familiar.keepAwake') as boolean,
   set: (on: boolean) => {
     save('familiar.keepAwake', on).catch(() => {})
+  }
+})
+
+// ── The brief (WS31-19) ──────────────────────────────────────────────────────
+
+/** Monday first, as a week reads; stored by name in `familiar.brief.weekdays`. */
+const WEEKDAY_ITEMS = [1, 2, 3, 4, 5, 6, 0].map((i) => {
+  const value = BRIEF_WEEKDAYS[i]
+  return { label: value.charAt(0).toUpperCase() + value.slice(1), value }
+})
+
+const briefEnabled = computed({
+  get: () => settingsStore.get('familiar.brief.enabled') as boolean,
+  set: (on: boolean) => {
+    save('familiar.brief.enabled', on).catch(() => {})
+  }
+})
+
+const briefTime = computed(() => settingsStore.get('familiar.brief.time') as string)
+
+function setBriefTime(event: Event): void {
+  const value = (event.target as HTMLInputElement).value.slice(0, 5)
+  if (value === briefTime.value || parseWallTime(value) === null) return
+  save('familiar.brief.time', value).catch(() => {})
+}
+
+const briefWeekdays = computed<BriefWeekday[]>({
+  get: () => settingsStore.get('familiar.brief.weekdays') as BriefWeekday[],
+  set: (days: BriefWeekday[]) => {
+    // Kept in week order, so settings.json reads mon, tue, … whatever was ticked first.
+    const ordered = BRIEF_WEEKDAYS.filter((d) => days.includes(d))
+    save('familiar.brief.weekdays', [...ordered]).catch(() => {})
   }
 })
 

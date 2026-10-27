@@ -729,6 +729,12 @@ export interface SettingsSchema {
   'familiar.startAtLogin': boolean
   /** Hold off idle sleep while plugged in, a run is active, or a schedule is due soon */
   'familiar.keepAwake': boolean
+  /** Write the daily brief on its schedule */
+  'familiar.brief.enabled': boolean
+  /** Local wall time the brief is written, `HH:MM` 24h, in the system timezone */
+  'familiar.brief.time': string
+  /** Days the brief is written: `mon` … `sun` */
+  'familiar.brief.weekdays': string[]
   /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
   'familiar.githubToken': string
 }

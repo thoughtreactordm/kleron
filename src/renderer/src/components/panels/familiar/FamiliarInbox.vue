@@ -122,27 +122,24 @@
         </div>
       </template>
 
-      <!-- Today's brief -->
+      <!-- Today's brief: it reads in the Brief tab -->
       <template v-else>
-        <div class="flex items-center gap-2 mb-2">
+        <div class="flex items-center gap-2">
           <UIcon
             name="i-lucide-newspaper"
             class="size-4 shrink-0 text-primary"
           />
           <p class="type-item-title text-highlighted flex-1">Brief for {{ item.brief.day }}</p>
+          <span class="type-supporting text-dimmed">{{ timeAgo(item.createdAt) }}</span>
           <UButton
-            :icon="briefOpen.has(item.id) ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-            :label="briefOpen.has(item.id) ? 'Hide' : 'Open'"
+            label="Read"
+            icon="i-lucide-square-arrow-out-up-right"
             color="neutral"
             variant="ghost"
             size="xs"
-            @click="toggleBrief(item.id)"
+            @click="familiar.showBrief(item.brief.day)"
           />
         </div>
-        <MarkdownViewer
-          v-if="briefOpen.has(item.id)"
-          :content="item.brief.markdown"
-        />
       </template>
 
       <template
@@ -245,13 +242,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
 import type { Approval, Run } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { BADGE_COLOR_CLASS, familiarRunBadge } from '@renderer/composables/useCardWorktree'
 import { timeAgo } from '@renderer/utils/timeAgo'
-import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
 import { describeSlot } from '@shared/familiar/wallClock'
 import { ACTION_CLASS_META } from './familiarFormat'
@@ -262,11 +257,6 @@ const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-3 sm:p-3', footer: 'px-3
 const familiar = useFamiliarStore()
 const actions = useFamiliarActions()
 const { goalLabel, mandateName } = useFamiliarLabels()
-
-const briefOpen = ref(new Set<string>())
-function toggleBrief(id: string): void {
-  if (!briefOpen.value.delete(id)) briefOpen.value.add(id)
-}
 
 /** What approving mints: a one-shot grant for exactly this call (D13). */
 function grantLabel(approval: Approval): string {

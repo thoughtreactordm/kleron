@@ -432,6 +432,33 @@ export interface FamiliarBrief {
   createdAt: number
 }
 
+/**
+ * What a brief was built from (`FamiliarBrief.sources`): the window it covers,
+ * the mandates and runs it reports, the contributors that added a section, and
+ * the summary call, when one ran.
+ */
+export type BriefSource =
+  | { kind: 'window'; since: number; until: number; trigger: 'schedule' | 'manual' }
+  | { kind: 'mandate'; id: string }
+  | { kind: 'run'; id: string; state: RunState }
+  | { kind: 'contributor'; id: string }
+  | { kind: 'summary'; model: string; costUsd: number | null }
+
+/** The weekday names `familiar.brief.weekdays` holds, indexed by `Weekday`. */
+export const BRIEF_WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
+
+export type BriefWeekday = (typeof BRIEF_WEEKDAYS)[number]
+
+/** Where an exported brief landed (D17): an artifact in the project you picked. */
+export interface BriefExportResult {
+  projectRoot: string
+  id: string
+  version: number
+  title: string
+  /** False when the same brief was already the artifact's latest version. */
+  changed: boolean
+}
+
 // ── Inbox (§5.8, §8) ─────────────────────────────────────────────────────────
 
 export type InboxAction =
@@ -510,7 +537,7 @@ export interface FamiliarRunQuery {
 }
 
 /** Which read a `changed` broadcast invalidates. */
-export type FamiliarTopic = 'status' | 'mandates' | 'runs' | 'inbox'
+export type FamiliarTopic = 'status' | 'mandates' | 'runs' | 'inbox' | 'briefs'
 
 export interface FamiliarChange {
   topic: FamiliarTopic
@@ -526,8 +553,10 @@ export interface FamiliarNotice {
   kind: 'approval' | 'blocked' | 'report'
   title: string
   body: string
-  /** The inbox item it points at (`approval:<id>`, `run:<id>`). */
+  /** The inbox item it points at (`approval:<id>`, `run:<id>`, `brief:<day>`). */
   itemId?: string
+  /** A `report` that still toasts while the window is visible ("brief ready"). */
+  toast?: boolean
 }
 
 /** IPC channel names shared by main handlers, preload, and the renderer. */
@@ -580,6 +609,12 @@ export const FAMILIAR_IPC = {
   catchUpRun: 'familiar:catchUpRun',
   /** invoke(sourceId) → void: drop a catch-up offer (the inbox's Skip). */
   catchUpSkip: 'familiar:catchUpSkip',
+  /** invoke(limit?: number) → FamiliarBrief[], newest day first: the Brief tab's history. */
+  briefs: 'familiar:briefs',
+  /** invoke() → FamiliarBrief: write today's brief now (the palette's Generate brief now). */
+  generateBrief: 'familiar:generateBrief',
+  /** invoke(day, projectRoot) → BriefExportResult: write a brief as a markdown artifact (D17). */
+  exportBrief: 'familiar:exportBrief',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */
