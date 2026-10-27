@@ -31,17 +31,34 @@
       :content="{ align: 'start' }"
       :ui="{ content: 'w-52' }"
     >
-      <UTooltip text="Filter by priority, agent, workstream or label">
+      <UTooltip text="Filter by priority, agent or workstream">
         <UButton
           size="xs"
-          :variant="kanban.boardFacetCount ? 'soft' : 'ghost'"
-          :color="kanban.boardFacetCount ? 'primary' : 'neutral'"
+          :variant="menuFacetCount ? 'soft' : 'ghost'"
+          :color="menuFacetCount ? 'primary' : 'neutral'"
           icon="i-lucide-list-filter"
-          :label="kanban.boardFacetCount ? `Filter · ${kanban.boardFacetCount}` : 'Filter'"
+          :label="menuFacetCount ? `Filter · ${menuFacetCount}` : 'Filter'"
           trailing-icon="i-lucide-chevron-down"
         />
       </UTooltip>
     </UDropdownMenu>
+    <!-- Labels are an open-ended list, so they get a typeahead like the card
+         editor's label picker rather than a submenu. -->
+    <USelectMenu
+      v-if="labelOptions.length"
+      :model-value="kanban.boardFilter.labels"
+      :items="labelOptions"
+      multiple
+      size="xs"
+      :variant="selectedLabels.length ? 'soft' : 'ghost'"
+      :color="selectedLabels.length ? 'primary' : 'neutral'"
+      icon="i-lucide-tag"
+      :search-input="{ placeholder: 'Filter labels…' }"
+      :ui="{ base: 'w-auto', content: 'min-w-52' }"
+      @update:model-value="(labels: string[]) => kanban.setBoardFilter({ labels })"
+    >
+      {{ selectedLabels.length ? `Labels · ${selectedLabels.length}` : 'Labels' }}
+    </USelectMenu>
     <UFieldGroup
       v-if="workstreamsEnabled"
       size="xs"
@@ -268,18 +285,27 @@ function facetMenu(
 
 const PRIORITY_ORDER: KanbanPriority[] = ['urgent', 'high', 'medium', 'low', 'none']
 
+const selectedLabels = computed(() => kanban.boardFilter.labels)
+/** Facets picked in the Filter menu; labels count on their own control. */
+const menuFacetCount = computed(() => kanban.boardFacetCount - selectedLabels.value.length)
+
+/** Every label on the unfiltered board, plus any still selected after its last card lost it. */
+const labelOptions = computed(() => {
+  const labels = new Set<string>(selectedLabels.value)
+  for (const c of props.cards) for (const l of c.labels) labels.add(l)
+  return [...labels].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+})
+
 // Options come from the unfiltered cards, so narrowing one facet never empties
 // the choices offered for another.
 const facetItems = computed<DropdownMenuItem[][]>(() => {
   const priorities = new Set<KanbanPriority>()
   const agents = new Set<string>()
   const workstreams = new Set<string>()
-  const labels = new Set<string>()
   for (const c of props.cards) {
     priorities.add(c.priority)
     if (c.agent) agents.add(c.agent)
     if (c.workstream) workstreams.add(c.workstream)
-    for (const l of c.labels) labels.add(l)
   }
   const menus = [
     facetMenu(
@@ -311,13 +337,7 @@ const facetItems = computed<DropdownMenuItem[][]>(() => {
             label: kanban.workstreamByTag(tag)?.name ?? tag
           }))
         )
-      : null,
-    facetMenu(
-      'labels',
-      'Label',
-      'i-lucide-tag',
-      [...labels].sort((a, b) => a.localeCompare(b)).map((l) => ({ value: l, label: l }))
-    )
+      : null
   ].filter((m): m is DropdownMenuItem => m !== null)
   return [
     menus.length ? menus : [{ label: 'No cards to filter', disabled: true }],
