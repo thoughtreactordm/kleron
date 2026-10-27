@@ -77,6 +77,33 @@ export function useFamiliarCommands(): void {
     }
   })
 
+  registerAction('familiar:refresh-catalog', async () => {
+    try {
+      const { changes, inUse, failed } = await familiar.refreshCatalog()
+      toast.add({
+        title: changes
+          ? `Model catalog: ${changes} ${changes === 1 ? 'change' : 'changes'}`
+          : 'Model catalog: no changes',
+        description:
+          [
+            inUse ? `${inUse} affect models you use; see the notice.` : '',
+            changes ? 'They are in the next brief.' : '',
+            failed.length ? `Couldn't read ${failed.join(', ')}; kept their last list.` : ''
+          ]
+            .filter(Boolean)
+            .join(' ') || undefined,
+        color: failed.length ? 'warning' : 'neutral',
+        icon: 'i-lucide-refresh-cw'
+      })
+    } catch (error) {
+      notifyError({
+        title: "Couldn't refresh the model catalog",
+        error,
+        description: `${errorMessage(error)} It runs again on Monday morning, or try again from the palette.`
+      })
+    }
+  })
+
   registerAction('familiar:new-mandate', () => {
     if (openFamiliar('mandates')) familiar.editMandate('new')
   })

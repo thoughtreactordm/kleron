@@ -356,5 +356,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.brief.enabled': true,
   'familiar.brief.time': '08:00',
   'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
+  'familiar.catalogRefresh.enabled': true,
   'familiar.githubToken': ''
 }

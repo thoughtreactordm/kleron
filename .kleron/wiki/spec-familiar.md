@@ -150,6 +150,7 @@ The store is `userData/familiar/familiar.db`, with its own migrations under `src
 | `briefs` | rendered brief markdown and its sources, per day |
 | `schedule_state` | per schedule source: the last slot dealt with, when it last fired and how, and a pending catch-up offer (WS31-18) |
 | `upkeep_findings` | per mandate, template and finding key: severity, title, its triage card, first and last seen, resolved (WS31-20) |
+| `catalog_refreshes` | the newest 8 model catalog refreshes: merged snapshot, static gaps, and the report against the one before (WS31-22) |
 
 Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload hash, approval id and result, with no message bodies. This mirrors Remote's audit log.
 
@@ -185,6 +186,13 @@ Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload h
 - **Findings:** they arrive through `kleron_familiar_findings` (class `read`, Familiar profile, project mandates only) or from `collect`. `upkeep_findings` dedupes them per mandate, template and key. A new finding files a triage card: `bug` for `high`, `suggestion` otherwise, labelled `familiar-upkeep`, with its text fenced as repo data (D19). A finished run (`done`) resolves the open findings it didn't report. A failed one resolves nothing. A finding that comes back after its card was closed gets a new card.
 - **Grouped templates** (decided 2026-10-26, after stale branches found 362 branches on this repo) file one card for all their open findings instead of one each. Familiar rewrites that card's list while it's open. Once you close it, a new card is filed only when a new finding turns up. Stale branches is grouped.
 - **The brief:** the `upkeep` contributor lists each mandate's findings that were new or resolved in the window.
+
+*As built (WS31-22):* the model catalog refresh is the host-level source `catalog` (`src/main/familiar/catalogRefresh/`). It runs Mondays at 07:30 local time, before the default brief, while `familiar.catalogRefresh.enabled` is on (default on, `ungated`). A missed slot catches up once (Q2). The palette's "Familiar: Refresh model catalog now" runs it on demand.
+- **Reading:** `readCatalogs.ts` (electron-bound) reads through the app's own paths. OpenRouter, Vercel AI Gateway and Ollama go through `resolveProvider(brand).listModels()` after `invalidateCatalog()`. Ollama's list is its installed models. Kiro goes through `kiroCatalog.list(true)`, behind the same CLI check as `kiro:listModels`. A brand with no key or no CLI is left out. A read that fails keeps its last good list, so it never reads as every model retired.
+- **Diff** (`diff.ts`, pure): models added and retired, price changes where both rates are known on both sides, and context-window changes. The first refresh is the baseline.
+- **Static gaps:** OpenAI models a gateway lists (`openai/…`) that `modelCapabilities.ts` lacks. That table is OpenAI-only, so nothing else is checked. Only gaps new since the last refresh are reported.
+- **Notice:** one `report` notice when a model in use is retired or its price moves 20% or more. "In use" means a routing profile's ladder, a project mandate's profile (the active one when it names none), or a card's preferred agent on a mandate's board. All three are matched as `<brand>:<model>`.
+- **The brief:** the `catalog` contributor renders the window's refreshes. It says nothing when nothing changed, so a second refresh with no upstream change adds nothing. It never edits settings, profiles or mandates.
 
 ### 5.5 Watchers
 

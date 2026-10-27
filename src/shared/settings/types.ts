@@ -735,6 +735,7 @@ export interface SettingsSchema {
   'familiar.brief.time': string
   /** Days the brief is written: `mon` … `sun` */
   'familiar.brief.weekdays': string[]
+  'familiar.catalogRefresh.enabled': boolean
   /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
   'familiar.githubToken': string
 }

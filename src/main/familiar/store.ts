@@ -32,6 +32,8 @@ import type {
   UpkeepSeverity
 } from '../../shared/familiar/types'
 
+import type { CatalogRefreshRecord } from './catalogRefresh/refresh'
+
 /** The slice of better-sqlite3 the store uses (node:sqlite matches it). */
 export interface FamiliarDb {
   prepare(sql: string): {
@@ -43,6 +45,9 @@ export interface FamiliarDb {
 
 /** Events kept per run; older ones are dropped as new ones land. */
 export const RUN_EVENT_CAP = 500
+
+/** Catalog refreshes kept; each holds a full snapshot. */
+export const CATALOG_REFRESH_CAP = 8
 
 type Row = Record<string, unknown>
 
@@ -190,6 +195,15 @@ export interface UpkeepFindingRow {
   firstSeen: number
   lastSeen: number
   resolvedAt: number | null
+}
+
+function toCatalogRefresh(r: Row): CatalogRefreshRecord {
+  return {
+    takenAt: Number(r.taken_at),
+    snapshot: parse(r.snapshot, { takenAt: Number(r.taken_at), sources: [] }),
+    gaps: parse(r.gaps, []),
+    report: { changes: [], newGaps: [], errors: [], ...parse(r.report, {}) }
+  }
 }
 
 function toUpkeepFinding(r: Row): UpkeepFindingRow {
@@ -736,6 +750,42 @@ export class FamiliarStore {
       )
       .all({ since, until }) as Row[]
     return rows.map(toUpkeepFinding)
+  }
+
+  // ── catalog_refreshes ──────────────────────────────────────────────────────
+
+  /** Store a refresh, keeping the newest `CATALOG_REFRESH_CAP`. */
+  saveCatalogRefresh(r: CatalogRefreshRecord): void {
+    this.db
+      .prepare(
+        'INSERT INTO catalog_refreshes (taken_at, snapshot, gaps, report) VALUES (?, ?, ?, ?)'
+      )
+      .run(r.takenAt, json(r.snapshot), json(r.gaps), json(r.report))
+    this.db
+      .prepare(
+        `DELETE FROM catalog_refreshes WHERE id NOT IN (
+           SELECT id FROM catalog_refreshes ORDER BY taken_at DESC, id DESC LIMIT ?
+         )`
+      )
+      .run(CATALOG_REFRESH_CAP)
+  }
+
+  getLatestCatalogRefresh(): CatalogRefreshRecord | null {
+    const r = this.db
+      .prepare('SELECT * FROM catalog_refreshes ORDER BY taken_at DESC, id DESC LIMIT 1')
+      .get() as Row | undefined
+    return r ? toCatalogRefresh(r) : null
+  }
+
+  /** Refreshes taken in `(since, until]`, oldest first. */
+  listCatalogRefreshes(since: number, until: number): CatalogRefreshRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM catalog_refreshes WHERE taken_at > ? AND taken_at <= ?
+         ORDER BY taken_at, id`
+      )
+      .all(since, until) as Row[]
+    return rows.map(toCatalogRefresh)
   }
 
   // ── inbox ──────────────────────────────────────────────────────────────────

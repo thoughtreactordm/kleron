@@ -742,6 +742,10 @@ const api = {
     ipcRenderer.invoke('familiar:generateBrief') as Promise<
       import('@shared/familiar/types').FamiliarBrief
     >,
+  familiarRefreshCatalog: () =>
+    ipcRenderer.invoke('familiar:refreshCatalog') as Promise<
+      import('@shared/familiar/types').CatalogRefreshSummary
+    >,
   familiarUpkeepTemplates: () =>
     ipcRenderer.invoke('familiar:upkeepTemplates') as Promise<
       import('@shared/familiar/types').UpkeepTemplateInfo[]

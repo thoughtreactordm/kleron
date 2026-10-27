@@ -130,6 +130,16 @@ export interface UpkeepTemplateInfo {
   options: UpkeepOptionSpec[]
 }
 
+/** What a manual model catalog refresh found (WS31-22), for its toast. */
+export interface CatalogRefreshSummary {
+  /** Models added, retired, repriced or resized since the last refresh. */
+  changes: number
+  /** Models in use that were retired or repriced by 20% or more. */
+  inUse: number
+  /** Catalog sources it couldn't read this time. */
+  failed: string[]
+}
+
 /** The upkeep job a `schedule` run belongs to. */
 export interface RunJob {
   jobId: string
@@ -667,6 +677,8 @@ export const FAMILIAR_IPC = {
   generateBrief: 'familiar:generateBrief',
   /** invoke(day, projectRoot) → BriefExportResult: write a brief as a markdown artifact (D17). */
   exportBrief: 'familiar:exportBrief',
+  /** invoke() → CatalogRefreshSummary: re-read Kleron's model catalogs now (WS31-22). */
+  refreshCatalog: 'familiar:refreshCatalog',
   /** invoke() → UpkeepTemplateInfo[]: the templates the mandate form's Upkeep step offers. */
   upkeepTemplates: 'familiar:upkeepTemplates',
   /** main → renderer push of one FamiliarChange. */
