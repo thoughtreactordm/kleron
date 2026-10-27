@@ -1,3 +1,5 @@
+import { clampToGamut, oklch, parseColor, toHex } from './color'
+import { AA_LARGE, AA_NORMAL, contrastRatio } from './contrast'
 import type { ThemeOverrides } from './resolve'
 import type { ThemeMode } from './themes'
 
@@ -70,6 +72,41 @@ export function noctaliaTemplate(): string {
   )
 }
 
+/**
+ * How far `muted` and `dimmed` step from `on_surface_variant` toward the
+ * surface, in OKLCH. Matches the gaps in the built-in ladders (themes.ts),
+ * where muted sits about a quarter and dimmed about half the way from the
+ * toned step down to the window.
+ */
+const MUTED_STEP = 0.3
+const DIMMED_STEP = 0.55
+
+/**
+ * Step `text` toward `surface` by `amount`, backing off until it still clears
+ * `minContrast` against every background it is read on.
+ */
+function towardSurface(
+  text: string,
+  surface: string,
+  amount: number,
+  minContrast: number,
+  backgrounds: string[]
+): string {
+  const from = parseColor(text)
+  const to = parseColor(surface)
+  const grounds = backgrounds.map(parseColor)
+  if (!from || !to || grounds.some((g) => !g)) return text
+  // A near-grey text has no hue worth keeping; borrow the surface's tint.
+  const hue = from.c < 0.02 ? to.h : from.h
+  for (let t = amount; t > 0; t -= 0.05) {
+    const mixed = clampToGamut(
+      oklch(from.l + (to.l - from.l) * t, from.c + (to.c - from.c) * t, hue)
+    )
+    if (grounds.every((g) => contrastRatio(mixed, g!) >= minContrast)) return toHex(mixed)
+  }
+  return text
+}
+
 /** External colors win while syncing; saved typography/shape/motion still apply. */
 export function withNoctaliaColors(
   overrides: ThemeOverrides,
@@ -94,9 +131,18 @@ export function withNoctaliaColors(
     'surface.inverted': c.inverse_surface,
     'text.base': c.on_surface,
     'text.highlighted': c.on_surface,
+    // Material has two text roles for Kleron's five tiers. Mapping all three
+    // lower tiers to on_surface_variant left sub-labels as bright as their
+    // labels, so muted and dimmed step down toward the surface. Muted keeps
+    // AA for body text and dimmed AA-large (contrast.ts pairs).
     'text.toned': c.on_surface_variant,
-    'text.muted': c.on_surface_variant,
-    'text.dimmed': c.on_surface_variant,
+    'text.muted': towardSurface(c.on_surface_variant, c.surface, MUTED_STEP, AA_NORMAL, [
+      c.surface,
+      c.surface_container_low
+    ]),
+    'text.dimmed': towardSurface(c.on_surface_variant, c.surface, DIMMED_STEP, AA_LARGE, [
+      c.surface
+    ]),
     'text.inverted': c.inverse_on_surface,
     // Desktop outlines are too prominent across a dense panel layout. Use
     // surface steps for separators and the softer outline for control edges.

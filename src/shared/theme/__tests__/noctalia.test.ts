@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_THEME_ID, selectTheme } from '../index'
+import { parseColor } from '../color'
+import { AA_LARGE, AA_NORMAL, contrastRatio } from '../contrast'
 import {
   NOCTALIA_ROLES,
   noctaliaTemplate,
@@ -55,4 +57,36 @@ describe('Noctalia palette boundary', () => {
     expect(withNoctaliaColors(saved, null, 'dark')).toBe(saved)
     expect(saved['surface.base']).toBe('#000000')
   })
+
+  it.each([
+    // Material-ish dark and light schemes: on_surface_variant close to on_surface.
+    ['dark', '#141218', '#1d1b20', '#e6e0e9', '#cac4d0'],
+    ['light', '#fef7ff', '#f7f2fa', '#1d1b20', '#49454f']
+  ] as const)(
+    'steps muted and dimmed below toned in %s mode, keeping them legible',
+    (mode, surface, low, onSurface, variant) => {
+      const palette = parseNoctaliaPalette(exportedPalette())
+      Object.assign(palette[mode], {
+        surface,
+        surface_container_low: low,
+        on_surface: onSurface,
+        on_surface_variant: variant
+      })
+      const o = withNoctaliaColors({}, palette, mode)
+      const l = (key: string): number => parseColor(o[key] as string)!.l
+      const bg = parseColor(surface)!
+      expect(o['text.toned']).toBe(variant)
+      // Each tier sits strictly between the one above it and the surface.
+      const order = ['text.toned', 'text.muted', 'text.dimmed'].map(l)
+      const sign = mode === 'dark' ? -1 : 1
+      expect(sign * (order[1] - order[0])).toBeGreaterThan(0.03)
+      expect(sign * (order[2] - order[1])).toBeGreaterThan(0.03)
+      expect(contrastRatio(parseColor(o['text.muted'] as string)!, bg)).toBeGreaterThanOrEqual(
+        AA_NORMAL
+      )
+      expect(contrastRatio(parseColor(o['text.dimmed'] as string)!, bg)).toBeGreaterThanOrEqual(
+        AA_LARGE
+      )
+    }
+  )
 })
