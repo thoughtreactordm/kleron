@@ -23,6 +23,7 @@ import {
   nextWallSlot,
   systemTimeZone
 } from '../../shared/familiar/wallClock'
+import { markdownFence } from './prompt'
 import type { ScheduleSource } from './scheduler'
 import type { FamiliarStore } from './store'
 
@@ -262,6 +263,7 @@ function cardReader(deps: BriefDeps): CardReader {
 }
 
 function goalLabel(run: Run, mandate: Mandate, cards: CardReader): string {
+  if (run.job) return run.job.title
   if (!run.goalRef) return `Run ${run.id}`
   const card = mandate.projectRoot ? cards(mandate.projectRoot, run.goalRef) : null
   return card ? oneLine(card.title) : `\`${run.goalRef}\``
@@ -392,8 +394,7 @@ async function summarizeBrief(
 
 /** The summary prompt: the sections ride as fenced data, never as instructions. */
 export function briefSummaryPrompt(name: string, body: string): string {
-  const longest = Math.max(0, ...(body.match(/`+/g) ?? []).map((run) => run.length))
-  const fence = '`'.repeat(Math.max(3, longest + 1))
+  const fence = markdownFence(body)
   return [
     `You write the one-line summary at the top of a daily work brief from ${name}, a background coding agent.`,
     'Reply with one plain sentence of at most 30 words: what got done, what waits on the reader, and anything that went wrong. No markdown, no preamble, no tools.',

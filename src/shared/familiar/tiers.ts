@@ -1,6 +1,7 @@
 // shared/familiar/tiers.ts — the §6 tier table and its lookup order: the
-// hard-coded `never` set first, then the mandate's override, then the default.
-// Shared so the PolicyGate and the FamiliarPanel's Policy tab read one table.
+// hard-coded `never` set first, then the run's own layer (upkeep is
+// report-only), then the mandate's override, then the default. Shared so the
+// PolicyGate and the FamiliarPanel's Policy tab read one table.
 
 import type { ActionClass, PolicyTier, TierOverrides } from './types'
 
@@ -38,8 +39,32 @@ export function isOverridable(actionClass: ActionClass): boolean {
   return !NOT_OVERRIDABLE.has(actionClass)
 }
 
-export function tierFor(actionClass: ActionClass, overrides: TierOverrides = {}): PolicyTier {
+/**
+ * The run-level layer an upkeep run gets (§12 P2): it reports and never
+ * changes anything, whatever the mandate overrides. `read`, `run-checks` and
+ * `pm-write` keep their tiers.
+ */
+export const UPKEEP_RUN_TIERS: Readonly<TierOverrides> = {
+  'worktree-write': 'never',
+  push: 'never',
+  'open-pr': 'never',
+  merge: 'never',
+  comment: 'never',
+  send: 'never'
+}
+
+/**
+ * A class's tier. `runTiers` is a run's own layer, checked before the
+ * mandate's override, so a mandate can't lift it.
+ */
+export function tierFor(
+  actionClass: ActionClass,
+  overrides: TierOverrides = {},
+  runTiers: TierOverrides = {}
+): PolicyTier {
   if (HARD_NEVER.has(actionClass)) return 'never'
+  const forced = runTiers[actionClass]
+  if (forced) return forced
   if (isOverridable(actionClass)) {
     const override = overrides[actionClass]
     if (override) return override

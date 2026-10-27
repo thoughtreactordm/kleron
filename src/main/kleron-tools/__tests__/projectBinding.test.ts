@@ -284,7 +284,13 @@ describe('tool profiles', () => {
       (n) =>
         /^kleron_(kanban|wiki|workstream)_/.test(n) ||
         /^kleron_task_(status|in_review|blocked)$/.test(n) ||
-        ['kleron_create_artifact', 'kleron_screenshot_artifact', 'kleron_chat_search'].includes(n)
+        [
+          'kleron_create_artifact',
+          'kleron_screenshot_artifact',
+          'kleron_chat_search',
+          // Upkeep findings file project triage cards (WS31-20).
+          'kleron_familiar_findings'
+        ].includes(n)
     )
 
   it('familiar drops exactly the window tools', () => {
@@ -313,10 +319,11 @@ describe('tool profiles', () => {
     const all = exposed(base)
     const familiar = exposed({ ...base, ...toolProfileGate('familiar') })
     const personal = exposed({ ...base, ...toolProfileGate('personal') })
-    const own = ['kleron_familiar_remember', 'kleron_familiar_request']
+    const own = ['kleron_familiar_findings', 'kleron_familiar_remember', 'kleron_familiar_request']
 
     expect([...familiar].filter((n) => !all.has(n)).sort()).toEqual(own)
-    expect(own.every((n) => personal.has(n))).toBe(true)
+    // Upkeep findings are project work, so the personal mandate doesn't get them (WS31-20).
+    expect(own.filter((n) => personal.has(n))).toEqual(own.slice(1))
     expect(toolProfileGate(undefined)).toEqual({})
   })
 

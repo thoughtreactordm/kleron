@@ -26,8 +26,10 @@ import type {
   RecoveryRecord,
   Run,
   RunEvent,
+  RunJob,
   RunState,
-  RunTrigger
+  RunTrigger,
+  UpkeepSeverity
 } from '../../shared/familiar/types'
 
 /** The slice of better-sqlite3 the store uses (node:sqlite matches it). */
@@ -80,6 +82,7 @@ function toMandate(r: Row): Mandate {
 }
 
 function toRun(r: Row): Run {
+  const job = parse<RunJob | null>(r.job, null)
   return {
     id: String(r.id),
     mandateId: String(r.mandate_id),
@@ -92,7 +95,8 @@ function toRun(r: Row): Run {
     summary: str(r.summary),
     createdAt: Number(r.created_at),
     startedAt: num(r.started_at),
-    finishedAt: num(r.finished_at)
+    finishedAt: num(r.finished_at),
+    ...(job && { job })
   }
 }
 
@@ -170,6 +174,35 @@ function toScheduleState(r: Row): ScheduleState {
     lastResult: str(r.last_result),
     offerSlotAt: num(r.offer_slot_at),
     offeredAt: num(r.offered_at)
+  }
+}
+
+/** One finding an upkeep template reported for a mandate (`upkeep_findings`, 004_upkeep.sql). */
+export interface UpkeepFindingRow {
+  mandateId: string
+  templateId: string
+  key: string
+  severity: UpkeepSeverity
+  title: string
+  /** The triage card filed for it; null until one is. */
+  cardTaskId: string | null
+  /** When it was first reported, or reported again after it was resolved. */
+  firstSeen: number
+  lastSeen: number
+  resolvedAt: number | null
+}
+
+function toUpkeepFinding(r: Row): UpkeepFindingRow {
+  return {
+    mandateId: String(r.mandate_id),
+    templateId: String(r.template_id),
+    key: String(r.key),
+    severity: r.severity as UpkeepSeverity,
+    title: String(r.title),
+    cardTaskId: str(r.card_task_id),
+    firstSeen: Number(r.first_seen),
+    lastSeen: Number(r.last_seen),
+    resolvedAt: num(r.resolved_at)
   }
 }
 
@@ -307,10 +340,10 @@ export class FamiliarStore {
       .prepare(
         `INSERT INTO runs (
           id, mandate_id, run_trigger, goal_ref, state, worktree, recovery,
-          cost_usd, summary, created_at, started_at, finished_at
+          cost_usd, summary, created_at, started_at, finished_at, job
         ) VALUES (
           @id, @mandate_id, @run_trigger, @goal_ref, @state, @worktree, @recovery,
-          @cost_usd, @summary, @created_at, @started_at, @finished_at
+          @cost_usd, @summary, @created_at, @started_at, @finished_at, @job
         )`
       )
       .run({
@@ -325,7 +358,8 @@ export class FamiliarStore {
         summary: run.summary,
         created_at: run.createdAt,
         started_at: run.startedAt,
-        finished_at: run.finishedAt
+        finished_at: run.finishedAt,
+        job: run.job ? json(run.job) : null
       })
   }
 
@@ -640,6 +674,68 @@ export class FamiliarStore {
       slotAt: Number(r.offer_slot_at),
       offeredAt: Number(r.offered_at ?? r.offer_slot_at)
     }))
+  }
+
+  // ── upkeep_findings ────────────────────────────────────────────────────────
+
+  getUpkeepFinding(mandateId: string, templateId: string, key: string): UpkeepFindingRow | null {
+    const r = this.db
+      .prepare('SELECT * FROM upkeep_findings WHERE mandate_id = ? AND template_id = ? AND key = ?')
+      .get(mandateId, templateId, key) as Row | undefined
+    return r ? toUpkeepFinding(r) : null
+  }
+
+  /** Insert or replace one finding's row. */
+  saveUpkeepFinding(f: UpkeepFindingRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO upkeep_findings (
+          mandate_id, template_id, key, severity, title, card_task_id,
+          first_seen, last_seen, resolved_at
+        ) VALUES (
+          @mandate_id, @template_id, @key, @severity, @title, @card_task_id,
+          @first_seen, @last_seen, @resolved_at
+        )
+        ON CONFLICT (mandate_id, template_id, key) DO UPDATE SET
+          severity = excluded.severity, title = excluded.title,
+          card_task_id = excluded.card_task_id, first_seen = excluded.first_seen,
+          last_seen = excluded.last_seen, resolved_at = excluded.resolved_at`
+      )
+      .run({
+        mandate_id: f.mandateId,
+        template_id: f.templateId,
+        key: f.key,
+        severity: f.severity,
+        title: f.title,
+        card_task_id: f.cardTaskId,
+        first_seen: f.firstSeen,
+        last_seen: f.lastSeen,
+        resolved_at: f.resolvedAt
+      })
+  }
+
+  /** A template's open findings for a mandate. */
+  listOpenUpkeepFindings(mandateId: string, templateId: string): UpkeepFindingRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM upkeep_findings
+         WHERE mandate_id = ? AND template_id = ? AND resolved_at IS NULL ORDER BY key`
+      )
+      .all(mandateId, templateId) as Row[]
+    return rows.map(toUpkeepFinding)
+  }
+
+  /** Findings first seen, or resolved, in `(since, until]`, oldest first. */
+  listUpkeepFindingChanges(since: number, until: number): UpkeepFindingRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM upkeep_findings
+         WHERE (first_seen > @since AND first_seen <= @until)
+            OR (resolved_at > @since AND resolved_at <= @until)
+         ORDER BY mandate_id, template_id, first_seen, key`
+      )
+      .all({ since, until }) as Row[]
+    return rows.map(toUpkeepFinding)
   }
 
   // ── inbox ──────────────────────────────────────────────────────────────────

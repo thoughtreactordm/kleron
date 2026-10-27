@@ -149,6 +149,7 @@ The store is `userData/familiar/familiar.db`, with its own migrations under `src
 | `ledger` | spend and quota draw per mandate per day; host-level spend sits under a `host:<job>` key (WS31-19) |
 | `briefs` | rendered brief markdown and its sources, per day |
 | `schedule_state` | per schedule source: the last slot dealt with, when it last fired and how, and a pending catch-up offer (WS31-18) |
+| `upkeep_findings` | per mandate, template and finding key: severity, title, its triage card, first and last seen, resolved (WS31-20) |
 
 Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload hash, approval id and result, with no message bodies. This mirrors Remote's audit log.
 
@@ -174,6 +175,16 @@ Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload h
 
 *As built (WS31-19):* the brief is the host-level source `brief` (`briefScheduleSource` in `src/main/familiar/brief.ts`), registered by `FamiliarHost.start()`. It reads `familiar.brief.time` (`HH:MM`) and `familiar.brief.weekdays` (`mon` … `sun`, default Monday to Friday) in the system timezone on every check, so a settings change applies at once: the host ticks the scheduler on any settings change. `familiar.brief.enabled` is the source's `active()`, so a brief missed while it's off is skipped. A missed brief catches up on its own, once (Q2). `fire` starts the brief and returns without waiting, because the summary call can take a while and the pass shouldn't wait on it.
 - **Mandate schedules** hold a list of jobs (`MandateSchedule.jobs`), each with its own weekdays and times. WS31-20 edits and runs them. Migration `002` turned P1's single weekdays/times pair into an empty job list.
+
+*As built (WS31-20):* upkeep lives in `src/main/familiar/upkeep/`.
+- **Templates** (`UpkeepTemplate`, `upkeep/types.ts`) either `collect` findings in the host with no agent, or give a RunEngine run a `prompt` that ends on an explicit ask. `upkeep/registry.ts` lists the built-ins. A template declares numeric options (stale branches' `staleDays`), and each job stores its values in `ScheduledJob.options`.
+- **Jobs:** the mandate form's Upkeep step has one switch per template, plus its days, times and options. A template is at most one job per mandate, and the job id is the template id. A job you switch off stays on the schedule, disabled. Changing jobs changes the schedule, so the mandate needs re-approval.
+- **Sources:** `Upkeep.sync()` registers one source per job, `mandate:<id>:job:<jobId>`, on start and on every mandate change. A source is inactive while its job is off or its mandate isn't active, so the slots it misses are skipped rather than caught up. Slots keep to the mandate's zone, working hours and quiet periods.
+- **Collect runs:** a `collect` template runs in the host. It's recorded as a `schedule` run with `recovery.executor: 'host'`, and it never takes the writer lease. A quit mid-check marks it `failed`, not `interrupted`: the next slot runs it again.
+- **Agent runs:** an agent template queues a `schedule` run whose `Run.job` (the `runs.job` column, migration `004`) holds the job id, template id and title, the catch-up flag and `previousRunAt`. The run takes the writer lease and detaches the Familiar worktree at the default branch's tip (`origin/HEAD`, else `main` or `master`). It cuts no branch and binds no card. Its prompt is `buildUpkeepPrompt`, with the template's task last. A `resume` carries the job.
+- **Findings:** they arrive through `kleron_familiar_findings` (class `read`, Familiar profile, project mandates only) or from `collect`. `upkeep_findings` dedupes them per mandate, template and key. A new finding files a triage card: `bug` for `high`, `suggestion` otherwise, labelled `familiar-upkeep`, with its text fenced as repo data (D19). A finished run (`done`) resolves the open findings it didn't report. A failed one resolves nothing. A finding that comes back after its card was closed gets a new card.
+- **Grouped templates** (decided 2026-10-26, after stale branches found 362 branches on this repo) file one card for all their open findings instead of one each. Familiar rewrites that card's list while it's open. Once you close it, a new card is filed only when a new finding turns up. Stale branches is grouped.
+- **The brief:** the `upkeep` contributor lists each mandate's findings that were new or resolved in the window.
 
 ### 5.5 Watchers
 
@@ -327,6 +338,7 @@ Rules:
 
 - A mandate can override any tier except the hard-coded `never` set (`money`, `config`).
 - Content that arrives with a trigger never changes a tier (D19).
+- *As built (WS31-20):* a run can carry its own tier layer, checked after the hard-coded `never` set and before the mandate's overrides (`tierFor(cls, overrides, runTiers)`). Upkeep runs get `UPKEEP_RUN_TIERS`: `worktree-write`, `push`, `open-pr`, `merge`, `comment` and `send` are `never`, so upkeep only reports. The run's prompt states the same tiers.
 - Conditional rules come in P3, such as "auto-merge dependency bumps when CI is green" or "auto-push to `familiar/*` branches". They are `{ class, when, tier }` rows checked before the table.
 
 ## 7. Mandates

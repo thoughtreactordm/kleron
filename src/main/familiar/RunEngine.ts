@@ -37,12 +37,16 @@ import {
   type Approval,
   type ApprovalStatus,
   type ContinueInChatPlan,
+  type FamiliarNote,
   type FamiliarNotice,
   type FamiliarTopic,
   type Mandate,
   type RecoveryRecord,
   type Run,
-  type RunState
+  type RunJob,
+  type RunState,
+  type TierOverrides,
+  type UpkeepFinding
 } from '../../shared/familiar/types'
 import type { ExecutorRegistry } from '../services/executors/ExecutorRegistry'
 import { resolveLocalAgent } from '../services/executors/LocalAgentExecutor'
@@ -53,7 +57,7 @@ import type { FamiliarSettings } from './FamiliarHost'
 import type { GhAuthResult } from './github'
 import { PolicyGate, payloadHash } from './policy/gate'
 import { stableJson } from './policy/classify'
-import { tierFor } from '../../shared/familiar/tiers'
+import { UPKEEP_RUN_TIERS, tierFor } from '../../shared/familiar/tiers'
 import type { PolicyCall, PolicyDecision, PolicyGrant } from './policy/types'
 import { buildRunPrompt } from './prompt'
 import { familiarToolGate } from './runGate'
@@ -82,6 +86,10 @@ export interface FamiliarGit {
   ensureWorktree(projectRoot: string): Promise<string>
   /** The main checkout's HEAD commit. */
   head(projectRoot: string): Promise<string>
+  /** The project's default branch tip (`origin/HEAD`, else `main` / `master`), else HEAD. */
+  defaultHead(projectRoot: string): Promise<string>
+  /** Detach a clean worktree at `commit`, for an upkeep run. Throws `DirtyWorktreeError`. */
+  detach(worktree: string, commit: string): Promise<void>
   /** Check `branch` out in the worktree, cutting it from `base` when new. Throws `DirtyWorktreeError`. */
   checkout(worktree: string, branch: string, base: string): Promise<void>
   inspect(worktree: string, base: string | undefined): Promise<WorktreeState>
@@ -108,6 +116,35 @@ export interface FamiliarBindings {
   discarded(projectRoot: string, branch: string): void
 }
 
+/** What an upkeep run's prompt is built from. */
+export interface UpkeepPromptInput {
+  run: Run & { job: RunJob }
+  mandate: Mandate
+  identity: { name: string; role: string }
+  notes: FamiliarNote[]
+  /** The Familiar worktree, detached at `base`. */
+  worktree: string
+  /** The default branch commit it's detached at. */
+  base: string
+}
+
+/**
+ * The upkeep side of a `schedule` run (WS31-20), so the engine stays
+ * template-agnostic: the template's prompt, where findings go, and what to do
+ * once a run has reported everything it found.
+ */
+export interface UpkeepHooks {
+  /** The agent template's prompt; throws when the run's template is gone. */
+  prompt(input: UpkeepPromptInput): string
+  /** File the findings a run reported (`kleron_familiar_findings`). */
+  report(run: Run, mandate: Mandate, findings: UpkeepFinding[]): { filed: number; known: number }
+  /** The run finished: findings it never reported are resolved. */
+  complete(run: Run, mandate: Mandate, reportedKeys: string[]): void
+}
+
+/** `RecoveryRecord.executor` of an upkeep `collect` run, which the host runs itself. */
+export const HOST_EXECUTOR = 'host'
+
 export interface RunEngineDeps {
   store: FamiliarStore
   executors: Pick<ExecutorRegistry, 'resolve'>
@@ -129,6 +166,8 @@ export interface RunEngineDeps {
   audit?: { append(entry: Omit<AuditEntry, 'at'> & { at?: number }): void }
   /** `gh auth status` for the project (§13 Q3); absent → no preflight. */
   ghAuthStatus?(projectRoot: string): Promise<GhAuthResult>
+  /** Upkeep templates; without them a `schedule` run fails. */
+  upkeep?: UpkeepHooks
   /** The local agent a run dispatches to. Defaults to Claude. */
   agentId?: string
   now?(): number
@@ -224,6 +263,11 @@ const errorText = (err: unknown): string => (err instanceof Error ? err.message 
 
 const samePath = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b)
 
+/** A run's own tier layer: upkeep is report-only, whatever the mandate overrides. */
+export function runTiersFor(run: Pick<Run, 'job'>): TierOverrides {
+  return run.job ? UPKEEP_RUN_TIERS : {}
+}
+
 // ── Engine ───────────────────────────────────────────────────────────────────
 
 interface ActiveRun {
@@ -246,6 +290,8 @@ interface ActiveRun {
   lateGrants: Set<string>
   /** Allowed outward calls waiting for their tool result, by tool-use id. */
   audits: Map<string, Omit<AuditEntry, 'at' | 'result'>>
+  /** Finding keys an upkeep run reported. */
+  findingKeys: Set<string>
 }
 
 type Admission =
@@ -300,6 +346,24 @@ export class RunEngine implements FamiliarToolBridge {
       .find((r) => r.goalRef === input.taskId)
     if (open) return open
     const run = this.newRun(mandate.id, 'goal', input.taskId, null)
+    this.store.insertRun(run)
+    this.notify('runs')
+    void this.pump()
+    return run
+  }
+
+  /**
+   * An upkeep job's agent template came due: queue a `schedule` run under the
+   * mandate. A job that already has a queued or running run gets that one back.
+   */
+  submitUpkeep(input: { mandateId: string; job: RunJob }): Run {
+    const mandate = this.store.getMandate(input.mandateId)
+    if (!mandate) throw new Error(`No Familiar mandate ${input.mandateId}.`)
+    const open = this.store
+      .listRuns({ mandateId: mandate.id, states: ['queued', 'running'] })
+      .find((r) => r.job?.jobId === input.job.jobId)
+    if (open) return open
+    const run = this.newRun(mandate.id, 'schedule', null, null, input.job)
     this.store.insertRun(run)
     this.notify('runs')
     void this.pump()
@@ -379,12 +443,15 @@ export class RunEngine implements FamiliarToolBridge {
     if (!RESUMABLE.has(prior.state) || prior.recovery?.resolution) {
       throw new Error(`Run ${runId} is ${prior.state} and can't be resumed.`)
     }
+    if (prior.recovery?.executor === HOST_EXECUTOR) {
+      throw new Error('An upkeep check runs again at its next slot; it has nothing to resume.')
+    }
     const carried: RecoveryRecord = {
       ...(prior.recovery?.branch && { branch: prior.recovery.branch }),
       ...(prior.recovery?.base && { base: prior.recovery.base }),
       notes: [`Resumes run ${prior.id}`]
     }
-    const run = this.newRun(prior.mandateId, 'resume', prior.goalRef, carried)
+    const run = this.newRun(prior.mandateId, 'resume', prior.goalRef, carried, prior.job)
     this.store.insertRun(run)
     this.store.updateRun(prior.id, {
       recovery: { ...prior.recovery, resolution: 'resumed', resumedBy: run.id }
@@ -656,6 +723,15 @@ export class RunEngine implements FamiliarToolBridge {
     const cutOff = this.store.listRuns({ states: ['running'] })
     for (const run of cutOff) {
       const rec = run.recovery ?? {}
+      if (rec.executor === HOST_EXECUTOR) {
+        // An upkeep check the host ran: nothing to resume, the next slot runs it again.
+        this.store.updateRun(run.id, {
+          state: 'failed',
+          finishedAt: this.now(),
+          recovery: { ...rec, stage: 'interrupted', stopReason: 'Kleron stopped during the check' }
+        })
+        continue
+      }
       const state = run.worktree
         ? await this.deps.git.inspect(run.worktree, rec.base).catch(() => null)
         : null
@@ -709,7 +785,7 @@ export class RunEngine implements FamiliarToolBridge {
       }
       const mandate = this.store.getMandate(run.mandateId)
       if (!mandate) continue
-      const verdict = await this.admit(mandate)
+      const verdict = await this.admit(mandate, run)
       if (this.stopped) return
       // Unassigned while admission awaited.
       if (this.store.getRun(run.id)?.state !== 'queued') continue
@@ -719,7 +795,7 @@ export class RunEngine implements FamiliarToolBridge {
     }
   }
 
-  private async admit(mandate: Mandate): Promise<Admission> {
+  private async admit(mandate: Mandate, run: Run): Promise<Admission> {
     if (mandate.status !== 'active') return { kind: 'wait', reason: 'The mandate is not active' }
     const root = mandate.projectRoot
     if (mandate.kind !== 'project' || !root) {
@@ -743,7 +819,7 @@ export class RunEngine implements FamiliarToolBridge {
     const quota = await this.quotaBlock(this.brand())
     if (quota) return { kind: 'wait', reason: quota }
     // §13 Q3: a run that may push needs a working `gh` sign-in.
-    if (this.deps.ghAuthStatus && this.mayUseGitHub(mandate)) {
+    if (this.deps.ghAuthStatus && this.mayUseGitHub(mandate, run)) {
       const gh = await this.deps.ghAuthStatus(root)
       if (!gh.ok) return { kind: 'park', reason: ghReason(gh.error), stage: 'preflight' }
     }
@@ -790,8 +866,9 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('runs')
   }
 
-  private mayUseGitHub(mandate: Mandate): boolean {
-    return GITHUB_CLASSES.some((c) => tierFor(c, mandate.tierOverrides) !== 'never')
+  private mayUseGitHub(mandate: Mandate, run: Run): boolean {
+    const runTiers = runTiersFor(run)
+    return GITHUB_CLASSES.some((c) => tierFor(c, mandate.tierOverrides, runTiers) !== 'never')
   }
 
   private park(run: Run, reason: string, stage = 'admission'): void {
@@ -831,7 +908,8 @@ export class RunEngine implements FamiliarToolBridge {
       wrote: false,
       merged: false,
       lateGrants: new Set(),
-      audits: new Map()
+      audits: new Map(),
+      findingKeys: new Set()
     }
     this.active.set(run.id, a)
     this.leases.set(root, run.id)
@@ -863,61 +941,8 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('runs')
     this.notify('status')
 
-    const taskId = run.goalRef
-    const card = taskId ? this.deps.readCard(projectRoot, taskId) : null
-    if (!taskId || !card) {
-      await this.finish(a, 'failed', { stopReason: `Card ${taskId ?? '(none)'} was not found` })
-      return
-    }
-
-    // The worktree (D15): one per project, a branch per card.
-    a.worktree = await this.deps.git.ensureWorktree(projectRoot)
-    a.branch = carried.branch ?? familiarBranch(taskId)
-    a.base = carried.base ?? (await this.deps.git.head(projectRoot))
-    try {
-      await this.deps.git.checkout(a.worktree, a.branch, a.base)
-    } catch (err) {
-      if (err instanceof DirtyWorktreeError) {
-        await this.finish(a, 'parked', {
-          stage: 'worktree',
-          stopReason: `${err.message}, left by another run. Resume or discard that run first.`
-        })
-        return
-      }
-      throw err
-    }
-    this.store.updateRun(run.id, {
-      worktree: a.worktree,
-      recovery: {
-        ...carried,
-        stage: 'running',
-        executor: EXECUTOR_IDS.LOCAL_AGENT,
-        worktree: a.worktree,
-        branch: a.branch,
-        base: a.base
-      }
-    })
-    try {
-      this.deps.bindings.bind(projectRoot, {
-        taskId,
-        worktreeId: worktreeIdForBranch(a.branch),
-        conversationId: familiarConversationId(run.id)
-      })
-    } catch (err) {
-      // The chip and merge→done need it, the run doesn't.
-      console.error('[familiar] card binding failed:', err)
-    }
-
-    const prompt = buildRunPrompt({
-      identity: this.deps.identity(),
-      mandate,
-      card,
-      worktree: a.worktree,
-      branch: a.branch,
-      notes: this.store.listNotes(mandate.id),
-      resumes: this.resumedRun(run),
-      granted: [...a.grants.values()].map((g) => this.describeGrant(g))
-    })
+    const prompt = run.job ? await this.prepareUpkeep(a) : await this.prepareGoal(a)
+    if (prompt === null) return
 
     const unsubscribe = this.tapEvents(a)
     let status: ExecStatus
@@ -944,6 +969,8 @@ export class RunEngine implements FamiliarToolBridge {
         unused().length > 0 ||
         this.store.listApprovals({ runId: run.id, status: 'pending' }).length > 0
       await this.finish(a, waiting ? 'waiting-approval' : 'done', { status })
+      // A finished report: findings it no longer saw are resolved.
+      if (!waiting && run.job && !this.stopped) this.completeUpkeep(a)
       // Read again: an approval can land while `finish` inspects the worktree.
       const grants = unused()
       if (grants.length && !this.stopped) {
@@ -957,6 +984,131 @@ export class RunEngine implements FamiliarToolBridge {
       await this.deps.git
         .release(a.worktree, a.branch)
         .catch((err) => console.warn('[familiar] could not release the run branch:', err))
+    }
+  }
+
+  /**
+   * A goal run (D15): its card's branch in the Familiar worktree, the card
+   * bound to the run, and the goal prompt. Null when the run already ended.
+   */
+  private async prepareGoal(a: ActiveRun): Promise<string | null> {
+    const { run, mandate, projectRoot } = a
+    const { stopReason: _waited, ...carried } = run.recovery ?? {}
+    void _waited
+    const taskId = run.goalRef
+    const card = taskId ? this.deps.readCard(projectRoot, taskId) : null
+    if (!taskId || !card) {
+      await this.finish(a, 'failed', { stopReason: `Card ${taskId ?? '(none)'} was not found` })
+      return null
+    }
+
+    // The worktree (D15): one per project, a branch per card.
+    a.worktree = await this.deps.git.ensureWorktree(projectRoot)
+    a.branch = carried.branch ?? familiarBranch(taskId)
+    a.base = carried.base ?? (await this.deps.git.head(projectRoot))
+    if (
+      !(await this.enterWorktree(a, () => this.deps.git.checkout(a.worktree!, a.branch!, a.base!)))
+    ) {
+      return null
+    }
+    this.store.updateRun(run.id, {
+      worktree: a.worktree,
+      recovery: {
+        ...carried,
+        stage: 'running',
+        executor: EXECUTOR_IDS.LOCAL_AGENT,
+        worktree: a.worktree,
+        branch: a.branch,
+        base: a.base
+      }
+    })
+    try {
+      this.deps.bindings.bind(projectRoot, {
+        taskId,
+        worktreeId: worktreeIdForBranch(a.branch),
+        conversationId: familiarConversationId(run.id)
+      })
+    } catch (err) {
+      // The chip and merge→done need it, the run doesn't.
+      console.error('[familiar] card binding failed:', err)
+    }
+
+    return buildRunPrompt({
+      identity: this.deps.identity(),
+      mandate,
+      card,
+      worktree: a.worktree,
+      branch: a.branch,
+      notes: this.store.listNotes(mandate.id),
+      resumes: this.resumedRun(run),
+      granted: [...a.grants.values()].map((g) => this.describeGrant(g))
+    })
+  }
+
+  /**
+   * An upkeep run (§12 P2): the Familiar worktree detached at the default
+   * branch's tip, with no branch and no card, and the template's prompt. It
+   * still holds the writer lease (D15). Null when the run already ended.
+   */
+  private async prepareUpkeep(a: ActiveRun): Promise<string | null> {
+    const { run, mandate, projectRoot } = a
+    const { stopReason: _waited, ...carried } = run.recovery ?? {}
+    void _waited
+    const upkeep = this.deps.upkeep
+    if (!run.job || !upkeep) {
+      await this.finish(a, 'failed', { stopReason: 'Upkeep is not available in this build' })
+      return null
+    }
+    a.worktree = await this.deps.git.ensureWorktree(projectRoot)
+    a.base = carried.base ?? (await this.deps.git.defaultHead(projectRoot))
+    if (!(await this.enterWorktree(a, () => this.deps.git.detach(a.worktree!, a.base!)))) {
+      return null
+    }
+    this.store.updateRun(run.id, {
+      worktree: a.worktree,
+      recovery: {
+        ...carried,
+        stage: 'running',
+        executor: EXECUTOR_IDS.LOCAL_AGENT,
+        worktree: a.worktree,
+        base: a.base
+      }
+    })
+    try {
+      return upkeep.prompt({
+        run: { ...run, job: run.job },
+        mandate,
+        identity: this.deps.identity(),
+        notes: this.store.listNotes(mandate.id),
+        worktree: a.worktree,
+        base: a.base
+      })
+    } catch (err) {
+      await this.finish(a, 'failed', { stopReason: errorText(err) })
+      return null
+    }
+  }
+
+  /** Put the worktree where the run needs it. False (the run parked) when another run left it dirty. */
+  private async enterWorktree(a: ActiveRun, enter: () => Promise<void>): Promise<boolean> {
+    try {
+      await enter()
+      return true
+    } catch (err) {
+      if (!(err instanceof DirtyWorktreeError)) throw err
+      await this.finish(a, 'parked', {
+        stage: 'worktree',
+        stopReason: `${err.message}, left by another run. Resume or discard that run first.`
+      })
+      return false
+    }
+  }
+
+  private completeUpkeep(a: ActiveRun): void {
+    try {
+      this.deps.upkeep?.complete(a.run, a.mandate, [...a.findingKeys])
+    } catch (err) {
+      console.error('[familiar] could not settle the upkeep findings:', err)
     }
   }
 
@@ -1028,7 +1180,10 @@ export class RunEngine implements FamiliarToolBridge {
 
   /** The run's PolicyGate, as the tool gate its session routes every call through. */
   private gateFor(a: ActiveRun): ExecutionRequest['toolGate'] {
-    const policy = new PolicyGate({ overrides: a.mandate.tierOverrides })
+    const policy = new PolicyGate({
+      overrides: a.mandate.tierOverrides,
+      runTiers: runTiersFor(a.run)
+    })
     for (const grant of a.grants.values()) policy.addGrant(grant)
     a.policy = policy
     return familiarToolGate({
@@ -1278,6 +1433,22 @@ export class RunEngine implements FamiliarToolBridge {
     return { noteId: id }
   }
 
+  /** An upkeep run's findings (`kleron_familiar_findings`): the host files them. */
+  findings(conversationId: string, findings: UpkeepFinding[]): { filed: number; known: number } {
+    const a = this.activeFor(conversationId)
+    if (!a.run.job || !this.deps.upkeep) {
+      throw new Error('Only an upkeep run reports findings. Put what you found in your summary.')
+    }
+    const result = this.deps.upkeep.report(a.run, a.mandate, findings)
+    for (const f of findings) a.findingKeys.add(f.key)
+    this.store.appendRunEvent(
+      a.run.id,
+      { type: 'familiar:findings', count: findings.length, ...result },
+      this.now()
+    )
+    return result
+  }
+
   /** The live run a session belongs to: its id is `exec-local-agent:<runId>:<n>`. */
   private activeFor(conversationId: string): ActiveRun {
     const prefix = `${EXECUTOR_SESSION_PREFIX}${EXECUTOR_IDS.LOCAL_AGENT}:`
@@ -1328,7 +1499,8 @@ export class RunEngine implements FamiliarToolBridge {
     mandateId: string,
     trigger: Run['trigger'],
     goalRef: string | null,
-    recovery: RecoveryRecord | null
+    recovery: RecoveryRecord | null,
+    job?: RunJob
   ): Run {
     return {
       id: this.mint(),
@@ -1342,7 +1514,8 @@ export class RunEngine implements FamiliarToolBridge {
       summary: null,
       createdAt: this.now(),
       startedAt: null,
-      finishedAt: null
+      finishedAt: null,
+      ...(job && { job })
     }
   }
 

@@ -51,7 +51,7 @@ import { createArtifact, screenshotArtifact } from './artifacts'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
 import { delegate, delegateAwait, delegateStatus, delegateRoute } from './delegate'
-import { familiarRequest, familiarRemember } from './familiar'
+import { familiarFindings, familiarRequest, familiarRemember } from './familiar'
 
 export type { KleronTool, KleronToolContext } from './core'
 export {
@@ -131,7 +131,8 @@ export const KLERON_TOOLS: KleronTool[] = [
   delegateRoute,
   // Familiar runs only (the familiar tool profile).
   familiarRequest,
-  familiarRemember
+  familiarRemember,
+  familiarFindings
 ]
 
 export function gatedKleronToolNames(gateInput: KleronToolGateInput): string[] {

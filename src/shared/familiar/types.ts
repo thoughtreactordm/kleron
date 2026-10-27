@@ -89,6 +89,56 @@ export interface ScheduledJob {
   /** Wall times it fires at, `HH:MM` 24h in the schedule's zone. */
   times: string[]
   enabled: boolean
+  /** The template's numeric options (`staleDays`); a missing key uses the template default. */
+  options?: Record<string, number>
+}
+
+// ── Upkeep (D4, §12 P2) ──────────────────────────────────────────────────────
+
+export type UpkeepSeverity = 'info' | 'warn' | 'high'
+
+/**
+ * One thing an upkeep template found. `key` is stable across runs, so the same
+ * finding dedupes to one triage card. `title` and `body` may quote repo
+ * content (branch names, commit text) and are treated as untrusted (D19).
+ */
+export interface UpkeepFinding {
+  key: string
+  severity: UpkeepSeverity
+  title: string
+  body: string
+}
+
+/** A numeric template option the mandate form edits per job. */
+export interface UpkeepOptionSpec {
+  key: string
+  label: string
+  description: string
+  default: number
+  min: number
+  max?: number
+}
+
+/** What the renderer knows about a template (the mandate form's Upkeep step). */
+export interface UpkeepTemplateInfo {
+  id: string
+  title: string
+  description: string
+  /** `collect` runs in the host with no agent; `agent` is a RunEngine run. */
+  kind: 'collect' | 'agent'
+  defaultCadence: { weekdays: Weekday[]; times: string[] }
+  options: UpkeepOptionSpec[]
+}
+
+/** The upkeep job a `schedule` run belongs to. */
+export interface RunJob {
+  jobId: string
+  templateId: string
+  /** The template's title when the run was queued, for the Runs tab. */
+  title: string
+  catchUp: boolean
+  /** When the job last fired before this run (`schedule_state`); null on its first run. */
+  previousRunAt: number | null
 }
 
 /** Per-mandate schedule (§5.4): local wall time plus an IANA zone. */
@@ -226,6 +276,8 @@ export interface Run {
   createdAt: number
   startedAt: number | null
   finishedAt: number | null
+  /** Set on an upkeep run (`trigger: 'schedule'`): the job it ran. */
+  job?: RunJob
 }
 
 /**
@@ -615,6 +667,8 @@ export const FAMILIAR_IPC = {
   generateBrief: 'familiar:generateBrief',
   /** invoke(day, projectRoot) → BriefExportResult: write a brief as a markdown artifact (D17). */
   exportBrief: 'familiar:exportBrief',
+  /** invoke() → UpkeepTemplateInfo[]: the templates the mandate form's Upkeep step offers. */
+  upkeepTemplates: 'familiar:upkeepTemplates',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */

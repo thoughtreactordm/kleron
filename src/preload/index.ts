@@ -742,6 +742,10 @@ const api = {
     ipcRenderer.invoke('familiar:generateBrief') as Promise<
       import('@shared/familiar/types').FamiliarBrief
     >,
+  familiarUpkeepTemplates: () =>
+    ipcRenderer.invoke('familiar:upkeepTemplates') as Promise<
+      import('@shared/familiar/types').UpkeepTemplateInfo[]
+    >,
   familiarExportBrief: (day: string, projectRoot: string) =>
     ipcRenderer.invoke('familiar:exportBrief', day, projectRoot) as Promise<
       import('@shared/familiar/types').BriefExportResult
