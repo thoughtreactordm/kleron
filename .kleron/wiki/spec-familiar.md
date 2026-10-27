@@ -409,13 +409,30 @@ WS31-5, WS31-6 and WS31-7 share no files, so they can run in parallel. WS31-8 an
 
 Acceptance: you assign a card to Familiar. It works in its worktree, then asks to push and open a PR. You approve in the inbox, and the agent pushes and opens the PR under the one-shot grant. The card is left for you to mark Done.
 
-**P2: always-on, brief, upkeep.**
+**P2: always-on, brief, upkeep (cards cut 2026-10-26).**
 
-- Scheduler, close-to-tray, single instance, login item and keep-awake (D10, §14.3).
-- OS notifications.
-- The brief.
-- Upkeep templates: dependency/CVE scan, doc drift, stale branches, model catalog refresh.
-- Continue in chat.
+| Card | Scope | Depends on |
+|---|---|---|
+| WS31-16 | Platform: `keepAwake.ts` (logind `sleep:idle` inhibitor on Linux, `powerSaveBlocker` elsewhere) and `loginItem.ts` (XDG autostart, login items) in `src/main/platform/` (§14.3) | — |
+| WS31-17 | Uptime: single instance, close-to-tray, hidden login start, macOS menu bar tray, quit prompt, `familiar.closeToTray` / `familiar.startAtLogin` | WS31-16 |
+| WS31-18 | Scheduler: `ScheduleSource` engine on the host's minute pump, `resume` / `unlock-screen` re-checks, `schedule_state`, timezones and DST, one catch-up per source, keep-awake hold, `MandateSchedule.jobs`, the mandate Schedule section | WS31-16, WS31-17 |
+| WS31-19 | The brief: host-level source, deterministic producer plus `BriefContributor` registry, optional tool-less summary line, Brief tab with history, export to artifact | WS31-18 |
+| WS31-20 | Upkeep framework: template registry, report-only tier layer, `kleron_familiar_findings`, deduped triage cards, stale-branches template | WS31-18, WS31-19 |
+| WS31-21 | Upkeep templates: dependency/CVE scan (deterministic) and doc drift (agent) | WS31-20 |
+| WS31-22 | Host upkeep: Kleron model catalog refresh, diffed into the brief | WS31-19 |
+| WS31-23 | Continue in chat: fork per brand where supported, seed otherwise (Q6) | — |
+| WS31-24 | P2 acceptance in the real app | all of the above |
+
+P2 cards merge locally into `ws31/p2-integration` (cut from `0-27-0/integration` on 2026-10-26), which merges into `0-27-0/integration` when P2 is ready. WS31-16 and WS31-23 are merged into it.
+
+WS31-16 and WS31-23 can start in parallel. WS31-16..20 are serial because they share `FamiliarHost.ts`, `shared/familiar/types.ts`, the migrations and `SettingsFamiliar.vue`. WS31-21 and WS31-22 can run in parallel once their dependencies land.
+
+Decided while cutting P2 (2026-10-26):
+- **OS notifications** need no card of their own. WS31-11 already built them (§5.8). P2 adds the macOS tray (WS31-17) and the brief-ready `report` notice (WS31-19).
+- **Upkeep is report-only.** Findings become deduped triage cards and brief items. Upkeep runs can't write the worktree, push, open PRs, merge, comment or send, whatever the mandate overrides. You assign a triage card to Familiar when you want a fix. P3's conditional rules may loosen this.
+- **Model catalog refresh** refreshes Kleron's own catalog. It's a host-level job, not a per-project template, and it never edits settings (`config` is `never`).
+- **The brief is host-level:** one brief across all mandates on its own schedule (`familiar.brief.*`), not a per-mandate job.
+- **Scheduled stewardship is not in P2.** Schedules start upkeep, the brief and catalog refresh. Project goal runs still start from a card you assign.
 
 **P3: events, channels, rules.** Repo/CI watcher, ticket triggers (after WS30-8..17), push relay, email channel, and conditional policy rules.
 
@@ -688,6 +705,7 @@ Monotonic time is not the same on every OS: `performance.now()` pauses through s
 
 #### Still to verify
 
+- *WS31-16 (2026-10-26, Linux):* `keepAwake.ts`'s exact inhibitor command shows in `systemd-inhibit --list` as `Kleron … sleep:idle … block` while held. It is gone after release, and also gone within a second when the holding process exits without releasing it (`tail --pid`), so a crash can't leave an orphaned inhibitor. A real idle suspend under the hold is still unverified.
 - **The hold actually stops idle sleep.** So far the probe only showed that the assertion, request or inhibitor is created. To prove it on each OS, set the idle-sleep timeout to 1–2 minutes, hold keep-awake past it, and check there's no `suspend`.
 - **Windows Modern Standby (S0) laptops,** where an execution request may not block sleep.
 - **Windows login start:** check that `--hidden` reaches the Run key (`reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run` while the login item is set).
