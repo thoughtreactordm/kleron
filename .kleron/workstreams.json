@@ -223,7 +223,7 @@
       "description": "Familiar: one always-on agent per user, running on the user's own machine with the models they already pay for. It holds a mandate per project plus a personal mandate. It does project stewardship, a daily brief, recurring upkeep, and personal ops through each CLI's own connectors. Runs start from goals, schedules, repo/CI events and linked tickets. Every session is bound to its mandate's project, not the window's. It acts locally in its own worktree and gates everything outward through an editable policy tier list. The agent itself pushes, opens PRs and merges, but only under a one-shot grant you approved through the async desktop inbox, with an opt-in push relay and email. The runtime lives only in src/main/familiar/ (no renderer imports), so a headless host can replace the window later. It stays available through the tray, close-to-tray, login start and keep-awake. Supersedes spec-krew. P0 (WS31-1..4, probes) was reviewed on 2026-10-25. P1, core runtime with manual goals, is WS31-5..15, targeting 0.27.0. P2, always-on with the brief and upkeep, is WS31-16..24: platform keep-awake and login item, uptime, scheduler, brief, report-only upkeep, catalog refresh, Continue in chat, acceptance. Spec: [[spec-familiar]].",
       "color": "purple",
       "order": 30,
-      "cardCounter": 24,
+      "cardCounter": 27,
       "dependsOn": [
         "WS23",
         "WS30"

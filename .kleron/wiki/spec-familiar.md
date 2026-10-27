@@ -481,6 +481,9 @@ Acceptance: you assign a card to Familiar. It works in its worktree, then asks t
 | WS31-21 | Upkeep templates: dependency/CVE scan (deterministic) and doc drift (agent) | WS31-20 |
 | WS31-22 | Host upkeep: Kleron model catalog refresh, diffed into the brief | WS31-19 |
 | WS31-23 | Continue in chat: fork per brand where supported, seed otherwise (Q6) | — |
+| WS31-25 | Claude billing per mandate: subscription, API credits (`anthropic.apiKey`), or subscription then credits; API runs count against the daily $ cap (cut 2026-10-27) | — |
+| WS31-26 | Familiar model selection: per-mandate agent and effort, per-job override; Claude first, other brands once a live run verifies them (cut 2026-10-27) | — |
+| WS31-27 | Familiar routing: the mandate's routing profile picks each run's model, and pins the run's delegate calls to that profile (cut 2026-10-27) | WS31-26 |
 | WS31-24 | P2 acceptance in the real app | all of the above |
 
 P2 cards merge locally into `ws31/p2-integration` (cut from `0-27-0/integration` on 2026-10-26), which merges into `0-27-0/integration` when P2 is ready. WS31-16 and WS31-23 are merged into it.
