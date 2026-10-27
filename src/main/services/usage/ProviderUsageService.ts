@@ -118,6 +118,17 @@ export class ProviderUsageService {
   }
 
   /**
+   * Fetch again because the brand's inputs changed (its API key was set or
+   * cleared). Unlike `refresh`, an in-flight fetch made with the old key is not
+   * reused: its answer would put the stale sign-in state straight back.
+   */
+  refetch(brand: AgentBrand): Promise<ProviderUsageSnapshot> {
+    const inflight = this.states.get(brand)?.inflight
+    if (!inflight) return this.refresh(brand)
+    return inflight.then(() => this.refresh(brand))
+  }
+
+  /**
    * Startup sign-in check: for each brand with nothing cached, run its cheap
    * local `checkSignedOut` and publish the result when the brand is definitely
    * signed out. Never starts a poller, never hits the network, and never
