@@ -1,7 +1,7 @@
 ---
 taskId: 01M5T1DGMV02W65MX2RYH0GHZ7
 title: 'P1 acceptance: a card goes from Familiar to an approved PR'
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -19,9 +19,9 @@ dependsOn:
   - 01M5T1CXFM7FTZZ8MCJGB0XX52
   - 01M5T1D6VJ0CTZXPKF05BC634Z
 effort: medium
-order: 15
+order: 4
 created: '2026-10-25T17:23:31.097Z'
-updated: '2026-10-25T17:23:31.097Z'
+updated: '2026-10-26T21:22:36.065Z'
 ---
 **Goal:** Prove P1 in the real app, then sign it off. Spec: [[spec-familiar]] §12 P1 acceptance.
 

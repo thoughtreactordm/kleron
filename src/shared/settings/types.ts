@@ -598,6 +598,8 @@ export interface SettingsSchema {
   // via SecretsService — the renderer only ever sees a redacted empty string.
   /** OpenRouter API key (encrypted at rest) */
   'openrouter.apiKey': string
+  /** Anthropic API key Familiar runs bill Claude to, never chats (encrypted at rest) */
+  'anthropic.apiKey': string
   /** OpenRouter API base URL */
   'openrouter.baseUrl': string
   /** Optional HTTP-Referer for OpenRouter app attribution */
@@ -723,6 +725,19 @@ export interface SettingsSchema {
   'familiar.approvalExpiryHours': number
   /** OS notification and tray badge for approvals and blocked runs while the window is hidden */
   'familiar.desktopNotifications': boolean
+  /** Closing the window hides it to the tray while Familiar is on (Linux, Windows) */
+  'familiar.closeToTray': boolean
+  /** Start Kleron hidden at login while Familiar is on */
+  'familiar.startAtLogin': boolean
+  /** Hold off idle sleep while plugged in, a run is active, or a schedule is due soon */
+  'familiar.keepAwake': boolean
+  /** Write the daily brief on its schedule */
+  'familiar.brief.enabled': boolean
+  /** Local wall time the brief is written, `HH:MM` 24h, in the system timezone */
+  'familiar.brief.time': string
+  /** Days the brief is written: `mon` … `sun` */
+  'familiar.brief.weekdays': string[]
+  'familiar.catalogRefresh.enabled': boolean
   /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
   'familiar.githubToken': string
 }

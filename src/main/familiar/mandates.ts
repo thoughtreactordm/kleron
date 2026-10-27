@@ -4,14 +4,22 @@
 // back to draft. A project has at most one active mandate. Electron-free.
 
 import path from 'path'
-import type {
-  Mandate,
-  MandateAllowance,
-  MandateInput,
-  PolicyTier,
-  TierOverrides
+import {
+  DEFAULT_CLAUDE_BILLING,
+  claudeBillingOf,
+  type ClaudeBilling,
+  type Mandate,
+  type MandateAllowance,
+  type MandateInput,
+  type MandateSchedule,
+  type PolicyTier,
+  type ScheduledJob,
+  type TierOverrides,
+  type WallTimeWindow,
+  type Weekday
 } from '../../shared/familiar/types'
 import { DEFAULT_TIERS, isOverridable } from '../../shared/familiar/tiers'
+import { isTimeZone, parseWallTime } from '../../shared/familiar/wallClock'
 import type { FamiliarStore } from './store'
 
 export interface MandateClock {
@@ -20,6 +28,8 @@ export interface MandateClock {
 }
 
 const TIERS: ReadonlySet<PolicyTier> = new Set(['auto', 'auto-report', 'ask', 'never'])
+
+const BILLINGS: ReadonlySet<ClaudeBilling> = new Set(['subscription', 'api', 'overflow'])
 
 const samePath = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b)
 
@@ -34,16 +44,20 @@ export function saveMandate(
   if (!input.projectRoot.trim() || !path.isAbsolute(input.projectRoot)) {
     throw new Error("The project root must be the absolute path of the project's main checkout.")
   }
+  // An edit that leaves billing out keeps the mandate's; a new mandate overflows.
+  const prior = input.id ? getMandate(store, input.id) : null
+  const billing = prior ? claudeBillingOf(prior.allowance) : DEFAULT_CLAUDE_BILLING
   const fields = {
     name,
     projectRoot: path.resolve(input.projectRoot),
     body: input.body.trim(),
-    allowance: checkAllowance(input.allowance),
+    allowance: checkAllowance(input.allowance, billing),
     routingProfile: input.routingProfile || null,
-    tierOverrides: checkOverrides(input.tierOverrides)
+    tierOverrides: checkOverrides(input.tierOverrides),
+    ...(input.schedule !== undefined && { schedule: checkSchedule(input.schedule) })
   }
 
-  if (!input.id) {
+  if (!prior) {
     const mandate: Mandate = {
       id: clock.mintId(),
       kind: 'project',
@@ -59,7 +73,6 @@ export function saveMandate(
     return mandate
   }
 
-  const prior = getMandate(store, input.id)
   if (prior.kind !== 'project') throw new Error(`"${prior.name}" isn't a project mandate.`)
   const next: Mandate = { ...prior, ...fields, updatedAt: clock.now }
   if (needsReapproval(prior, next)) {
@@ -152,7 +165,10 @@ function assertNoOtherActive(store: FamiliarStore, mandate: Mandate): void {
   }
 }
 
-/** §7: changes to the schedule, allowance or tiers need re-approval; so does a new project. */
+/**
+ * §7: changes to the schedule, allowance (Claude billing included) or tiers
+ * need re-approval; so does a new project.
+ */
 function needsReapproval(prior: Mandate, next: Mandate): boolean {
   return (
     !samePath(prior.projectRoot ?? '', next.projectRoot ?? '') ||
@@ -160,6 +176,7 @@ function needsReapproval(prior: Mandate, next: Mandate): boolean {
     prior.allowance.runsPerDay !== next.allowance.runsPerDay ||
     prior.allowance.runTimeoutMinutes !== next.allowance.runTimeoutMinutes ||
     prior.allowance.dailyCapUsd !== next.allowance.dailyCapUsd ||
+    claudeBillingOf(prior.allowance) !== claudeBillingOf(next.allowance) ||
     !sameOverrides(prior.tierOverrides, next.tierOverrides)
   )
 }
@@ -170,7 +187,51 @@ function sameOverrides(a: TierOverrides, b: TierOverrides): boolean {
   return true
 }
 
-function checkAllowance(a: MandateAllowance): MandateAllowance {
+function checkWindow(w: WallTimeWindow, what: string): WallTimeWindow {
+  if (parseWallTime(w.start) === null || parseWallTime(w.end) === null) {
+    throw new Error(`${what} need a start and end as HH:MM, 24-hour.`)
+  }
+  return { start: w.start, end: w.end }
+}
+
+function checkJob(job: ScheduledJob): ScheduledJob {
+  if (!job.id || !job.templateId) throw new Error('A scheduled job needs an id and a template.')
+  if (job.kind !== 'upkeep') throw new Error(`Unknown scheduled job kind "${job.kind}".`)
+  const weekdays = [...new Set(job.weekdays)].sort()
+  if (weekdays.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) {
+    throw new Error('Weekdays run from 0 (Sunday) to 6 (Saturday).')
+  }
+  const times = [...new Set(job.times)].sort()
+  if (times.some((t) => parseWallTime(t) === null)) {
+    throw new Error('Job times must be HH:MM, 24-hour.')
+  }
+  const options = Object.entries(job.options ?? {}).filter(
+    ([key, n]) => key && typeof n === 'number' && Number.isFinite(n)
+  )
+  return {
+    id: job.id,
+    kind: job.kind,
+    templateId: job.templateId,
+    weekdays: weekdays as Weekday[],
+    times,
+    enabled: job.enabled !== false,
+    ...(options.length > 0 && { options: Object.fromEntries(options) })
+  }
+}
+
+function checkSchedule(s: MandateSchedule | null): MandateSchedule | null {
+  if (!s) return null
+  if (!isTimeZone(s.timezone)) throw new Error(`"${s.timezone}" isn't a time zone Kleron knows.`)
+  return {
+    timezone: s.timezone,
+    workingHours: s.workingHours ? checkWindow(s.workingHours, 'Working hours') : null,
+    quietPeriods: (s.quietPeriods ?? []).map((q) => checkWindow(q, 'Quiet periods')),
+    offerCatchUp: Boolean(s.offerCatchUp),
+    jobs: (s.jobs ?? []).map(checkJob)
+  }
+}
+
+function checkAllowance(a: MandateAllowance, billing: ClaudeBilling): MandateAllowance {
   const count = (n: number, what: string): number => {
     if (!Number.isFinite(n) || n < 0) throw new Error(`${what} can't be negative.`)
     return n
@@ -178,8 +239,14 @@ function checkAllowance(a: MandateAllowance): MandateAllowance {
   return {
     runsPerDay: Math.round(count(a.runsPerDay, 'Runs per day')),
     runTimeoutMinutes: Math.round(count(a.runTimeoutMinutes, 'The run time limit')),
-    dailyCapUsd: Math.round(count(a.dailyCapUsd, 'The daily cap') * 100) / 100
+    dailyCapUsd: Math.round(count(a.dailyCapUsd, 'The daily cap') * 100) / 100,
+    claudeBilling: checkBilling(a.claudeBilling ?? billing)
   }
+}
+
+function checkBilling(billing: ClaudeBilling): ClaudeBilling {
+  if (!BILLINGS.has(billing)) throw new Error(`Unknown Claude billing "${billing}".`)
+  return billing
 }
 
 /** Keep real overrides only: a class set to its default tier is no override. */

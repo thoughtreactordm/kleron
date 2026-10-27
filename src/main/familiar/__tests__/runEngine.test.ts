@@ -1,15 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ExecHandle, ExecStatus, ExecutionRequest, Executor } from '../../../shared/executors'
+import type { KanbanCard, TaskWorktreeBindInput, TaskWorktreeBinding } from '../../../shared/kanban'
 import type {
-  KanbanCard,
-  TaskWorktreeBindInput,
-  TaskWorktreeBinding
-} from '../../../shared/kanban'
-import type { FamiliarNotice, Mandate, RunState } from '../../../shared/familiar/types'
+  ClaudeBilling,
+  FamiliarNotice,
+  Mandate,
+  Run,
+  RunState
+} from '../../../shared/familiar/types'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AuditEntry } from '../audit'
 import type { FamiliarSettings } from '../FamiliarHost'
 import {
+  API_KEY_MISSING_REASON,
+  DirtyWorktreeError,
   RunEngine,
   familiarBranch,
   type FamiliarGit,
@@ -75,9 +79,16 @@ class FakeExecutor implements Executor {
   }
 }
 
-function fakeGit(): { git: FamiliarGit; state: WorktreeState; calls: string[] } {
+function fakeGit(): {
+  git: FamiliarGit
+  state: WorktreeState
+  calls: string[]
+  /** Branches `branchExists` reports gone. */
+  missing: Set<string>
+} {
   const state: WorktreeState = { branch: null, commits: [], dirtyFiles: [] }
   const calls: string[] = []
+  const missing = new Set<string>()
   const git: FamiliarGit = {
     async ensureWorktree(root) {
       calls.push(`ensure ${root}`)
@@ -85,6 +96,14 @@ function fakeGit(): { git: FamiliarGit; state: WorktreeState; calls: string[] } 
     },
     async head() {
       return 'base0'
+    },
+    async defaultHead() {
+      return 'main0'
+    },
+    async detach(worktree, commit) {
+      if (state.dirtyFiles.length) throw new DirtyWorktreeError(state.dirtyFiles)
+      calls.push(`detach ${worktree} ${commit}`)
+      state.branch = null
     },
     async checkout(worktree, branch, base) {
       calls.push(`checkout ${worktree} ${branch} ${base}`)
@@ -100,9 +119,16 @@ function fakeGit(): { git: FamiliarGit; state: WorktreeState; calls: string[] } 
       if (state.branch !== branch || state.dirtyFiles.length) return
       calls.push(`release ${worktree} ${branch}`)
       state.branch = null
+    },
+    async branchExists(_root, branch) {
+      return !missing.has(branch)
+    },
+    async patch(worktree, base) {
+      calls.push(`patch ${worktree} ${base}`)
+      return 'diff --git a/src/a.ts b/src/a.ts\n+fixed\n'
     }
   }
-  return { git, state, calls }
+  return { git, state, calls, missing }
 }
 
 function card(taskId: string): KanbanCard {
@@ -148,7 +174,12 @@ const settings: FamiliarSettings = {
   'familiar.defaultDailyCapUsd': 1,
   'familiar.runTimeoutMinutes': 10,
   'familiar.approvalExpiryHours': 48,
-  'familiar.desktopNotifications': true
+  'familiar.desktopNotifications': true,
+  'familiar.keepAwake': true,
+  'familiar.brief.enabled': true,
+  'familiar.brief.time': '08:00',
+  'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
+  'familiar.catalogRefresh.enabled': true
 }
 
 interface Harness {
@@ -193,6 +224,7 @@ function harness(over: Partial<RunEngineDeps> = {}): Harness {
     git: git.git,
     bindings: {
       get: (root, taskId) => held.get(`${root} ${taskId}`) ?? null,
+      list: (root) => [...held].filter(([k]) => k.startsWith(`${root} `)).map(([, b]) => b),
       bind: (root, input) => {
         bound.push({ root, input })
         held.set(`${root} ${input.taskId}`, {
@@ -456,6 +488,41 @@ describe('RunEngine: allowance, lease and claims', () => {
     expect([a, b, c].map((r) => h.store.getRun(r.id)!.state)).toEqual(['done', 'done', 'done'])
   })
 
+  it('drains for "Finish current runs, then quit": no new run starts, idle waits for the last', async () => {
+    const h = harness()
+    for (const p of ['A', 'B']) h.store.saveMandate(mandate(`m${p}`, `/proj${p}`))
+    const held = gate()
+    h.executor.script = async ({ req }) => {
+      if (req.projectRoot === '/projA') await held.wait
+      return { status: 'done' }
+    }
+
+    const a = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
+    await vi.waitFor(() => expect(h.executor.requests).toHaveLength(1))
+    h.engine.setDraining(true)
+    const b = h.engine.submitGoal({ projectRoot: '/projB', taskId: '01B' })
+    await h.engine.pump()
+    expect(h.store.getRun(b.id)!.state).toBe('queued')
+
+    let idle = false
+    const drained = h.engine.idle().then(() => {
+      idle = true
+    })
+    await Promise.resolve()
+    expect(idle).toBe(false)
+    held.release()
+    await drained
+    expect(h.store.getRun(a.id)!.state).toBe('done')
+    expect(h.store.getRun(b.id)!.state).toBe('queued')
+    expect(h.executor.requests).toHaveLength(1)
+
+    // Staying after all (the prompt's Stay) starts the queue again.
+    h.engine.setDraining(false)
+    await vi.waitFor(() => expect(h.executor.requests).toHaveLength(2))
+    await h.engine.idle()
+    expect(h.store.getRun(b.id)!.state).toBe('done')
+  })
+
   it('makes a second run on the same project wait for the writer lease', async () => {
     const h = harness()
     h.store.saveMandate(mandate('mA', '/projA'))
@@ -545,6 +612,152 @@ describe('RunEngine: allowance, lease and claims', () => {
   })
 })
 
+describe('RunEngine: Claude billing per mandate (WS31-25)', () => {
+  type Outcome = 'subscription' | 'api' | 'wait-quota' | 'wait-cap' | 'wait-both' | 'park'
+
+  /** What admission does, by mode × key set × quota past the reserve × cap spent. */
+  function expected(mode: ClaudeBilling, key: boolean, hot: boolean, spent: boolean): Outcome {
+    if (mode === 'api') return !key ? 'park' : spent ? 'wait-cap' : 'api'
+    if (mode === 'subscription') return spent ? 'wait-cap' : hot ? 'wait-quota' : 'subscription'
+    if (!hot) return 'subscription'
+    if (!key) return 'wait-quota'
+    return spent ? 'wait-both' : 'api'
+  }
+
+  const cases = (['subscription', 'api', 'overflow'] as const).flatMap((mode) =>
+    [true, false].flatMap((key) =>
+      [true, false].flatMap((hot) => [true, false].map((spent) => ({ mode, key, hot, spent })))
+    )
+  )
+
+  it.each(cases)(
+    '$mode, key $key, quota hot $hot, cap spent $spent',
+    async ({ mode, key, hot, spent }) => {
+      const usage = { get: vi.fn().mockResolvedValue({ windows: [] }) }
+      if (hot) usage.get.mockResolvedValue({ windows: [{ label: 'Session', percentUsed: 85 }] })
+      const h = harness({ usage, anthropicKeySet: () => key })
+      h.store.saveMandate(
+        mandate('mA', '/projA', {
+          allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: mode }
+        })
+      )
+      if (spent) h.store.addToLedger('mA', '2026-10-25', { spendUsd: 1 })
+      const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
+      await h.engine.idle()
+      const after = h.store.getRun(run.id)!
+      const reason = after.recovery?.stopReason ?? ''
+
+      switch (expected(mode, key, hot, spent)) {
+        case 'subscription':
+        case 'api': {
+          const billing = expected(mode, key, hot, spent)
+          expect(after.state).toBe('done')
+          expect(after.recovery?.billing).toBe(billing)
+          expect(h.executor.requests[0].billing).toBe(billing)
+          break
+        }
+        case 'park':
+          expect(after.state).toBe('parked')
+          expect(reason).toBe(API_KEY_MISSING_REASON)
+          expect(h.alerts).toContainEqual(
+            expect.objectContaining({ kind: 'blocked', body: API_KEY_MISSING_REASON })
+          )
+          break
+        case 'wait-quota':
+          expect(after.state).toBe('queued')
+          expect(reason).toMatch(/Session is at 85%/)
+          break
+        case 'wait-cap':
+          expect(after.state).toBe('queued')
+          expect(reason).toBe("Today's $1.00 paid budget is spent")
+          break
+        case 'wait-both':
+          expect(after.state).toBe('queued')
+          expect(reason).toMatch(/Session is at 85%.*\$1\.00 paid budget is spent/)
+          break
+      }
+      if (after.state !== 'done') expect(h.executor.requests).toHaveLength(0)
+    }
+  )
+
+  it('reads a mandate saved before billing existed as the subscription', async () => {
+    const h = harness({ anthropicKeySet: () => true })
+    h.store.saveMandate(mandate('mA', '/projA')) // no claudeBilling
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)!.recovery?.billing).toBe('subscription')
+    expect(h.executor.requests[0].billing).toBe('subscription')
+  })
+
+  it('leaves billing off runs of a brand other than Claude', async () => {
+    const h = harness({ agentId: 'openai', anthropicKeySet: () => true })
+    h.store.saveMandate(
+      mandate('mA', '/projA', {
+        allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: 'api' }
+      })
+    )
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)!.state).toBe('done')
+    expect(h.store.getRun(run.id)!.recovery).not.toHaveProperty('billing')
+    expect(h.executor.requests[0]).not.toHaveProperty('billing')
+  })
+
+  it('charges API cost to paid spend, which stops the next run at the cap', async () => {
+    const h = harness({ anthropicKeySet: () => true })
+    h.store.saveMandate(
+      mandate('mA', '/projA', {
+        allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: 'api' }
+      })
+    )
+    h.executor.script = () => ({ status: 'done', costUsd: 1.2, tokensUsed: 40_000 })
+    const first = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
+    await h.engine.idle()
+    expect(h.store.getRun(first.id)!.costUsd).toBeCloseTo(1.2)
+    expect(h.store.getLedger('mA', '2026-10-25')).toMatchObject({ spendUsd: 1.2, quotaDraw: {} })
+
+    const second = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01B' })
+    await h.engine.idle()
+    expect(h.store.getRun(second.id)).toMatchObject({
+      state: 'queued',
+      recovery: { stopReason: "Today's $1.00 paid budget is spent" }
+    })
+    expect(h.executor.requests).toHaveLength(1)
+  })
+
+  it('charges a subscription run to quota draw, not dollars', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = () => ({ status: 'done', costUsd: 0.5, tokensUsed: 40_000 })
+    h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
+    await h.engine.idle()
+    expect(h.store.getLedger('mA', '2026-10-25')).toMatchObject({
+      spendUsd: 0,
+      quotaDraw: { claude: 40_000 }
+    })
+  })
+
+  it('fails an API run whose session started on the subscription', async () => {
+    const h = harness({ anthropicKeySet: () => true })
+    h.store.saveMandate(
+      mandate('mA', '/projA', {
+        allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: 'api' }
+      })
+    )
+    // What LocalAgentExecutor reports when the init's apiKeySource isn't the env key.
+    h.executor.script = () => ({
+      status: 'failed',
+      error: 'Stopped: this run bills Claude to API credits, but…'
+    })
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)).toMatchObject({
+      state: 'failed',
+      recovery: { billing: 'api', stopReason: expect.stringMatching(/bills Claude to API credits/) }
+    })
+  })
+})
+
 describe('RunEngine: timeouts, restart, resume and discard', () => {
   it('retries a timed-out run once when it only read, and interrupts one that wrote', async () => {
     vi.useFakeTimers()
@@ -625,7 +838,10 @@ describe('RunEngine: timeouts, restart, resume and discard', () => {
     // Never resumed on its own.
     expect(h.executor.requests).toHaveLength(0)
     const [item] = h.store.listInbox('2026-10-25')
-    expect(item).toMatchObject({ id: 'run:r-old', actions: ['resume', 'discard', 'open'] })
+    expect(item).toMatchObject({
+      id: 'run:r-old',
+      actions: ['resume', 'discard', 'continue', 'open']
+    })
   })
 
   it('resumes a stopped run on its branch, and leaves the inbox', async () => {
@@ -938,10 +1154,10 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     expect(h.store.getApproval(prA.id)!.status).toBe('expired')
     expect(() => h.engine.approve(prA.id)).toThrow(/already expired/)
 
-    // Nothing it waits on is pending, so the run itself is offered: Resume or Discard.
+    // Nothing it waits on is pending, so the run itself is offered: Resume, Discard or Continue in chat.
     expect(h.store.getRun(run.id)!.state).toBe('waiting-approval')
     expect(h.store.listInbox('2026-10-25').map((i) => [i.id, i.actions])).toEqual([
-      [`run:${run.id}`, ['resume', 'discard', 'open']]
+      [`run:${run.id}`, ['resume', 'discard', 'continue', 'open']]
     ])
     expect(h.store.listRunEvents(run.id).map((e) => e.event)).toEqual(
       expect.arrayContaining([
@@ -1059,7 +1275,9 @@ describe('RunEngine: board assignment (WS31-12)', () => {
   it('unassigning withdraws a queued run and drops the binding, out of the inbox', async () => {
     const h = harness()
     h.store.saveMandate(
-      mandate('mA', '/projA', { allowance: { runsPerDay: 1, runTimeoutMinutes: 10, dailyCapUsd: 1 } })
+      mandate('mA', '/projA', {
+        allowance: { runsPerDay: 1, runTimeoutMinutes: 10, dailyCapUsd: 1 }
+      })
     )
     h.store.addToLedger('mA', '2026-10-25', { runs: 1 })
     const run = h.engine.assign({ projectRoot: '/projA', taskId: '01CARD' })
@@ -1113,5 +1331,325 @@ describe('RunEngine: board assignment (WS31-12)', () => {
     await h.engine.idle()
     expect(h.store.getRun(run.id)!.state).toBe('interrupted')
     expect(h.executor.requests).toHaveLength(0)
+  })
+})
+
+describe('RunEngine: continue in chat (WS31-23)', () => {
+  const branch = familiarBranch('01CARD')
+  const wt = '/projA/.claude/worktrees/familiar'
+
+  function stopped(h: Harness, over: Partial<Run> = {}): void {
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.store.insertRun({
+      id: 'r-old',
+      mandateId: 'mA',
+      trigger: 'goal',
+      goalRef: '01CARD',
+      state: 'waiting-approval',
+      worktree: wt,
+      recovery: {
+        branch,
+        base: 'base0',
+        agentId: 'claude',
+        cliSessionId: 'cli-sess-1',
+        commits: ['c1'],
+        stopReason: 'Waiting on a push'
+      },
+      costUsd: 0,
+      summary: 'Fixed the flaky test.',
+      createdAt: 5,
+      startedAt: 6,
+      finishedAt: 7,
+      ...over
+    })
+    h.held.set('/projA 01CARD', {
+      taskId: '01CARD',
+      worktreeId: 'wt-familiar-01card',
+      conversationId: 'familiar:r-old',
+      createdAt: ''
+    })
+  }
+
+  it('records the agent and its CLI session id on every run', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = () => ({ status: 'done', summary: 'ok', sessionId: 'cli-xyz' })
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)!.recovery).toMatchObject({
+      agentId: 'claude',
+      cliSessionId: 'cli-xyz'
+    })
+  })
+
+  it('checks the branch out, rebinds the card to the chat and expires approvals', async () => {
+    const h = harness()
+    stopped(h)
+    h.store.insertApproval({
+      id: 'a1',
+      runId: 'r-old',
+      action: 'push',
+      brand: 'claude',
+      tool: 'git',
+      summary: 'git push origin wt/familiar-01card',
+      grant: { kind: 'git', action: 'push', target: branch, remote: 'origin' },
+      payload: null,
+      payloadHash: 'h',
+      status: 'pending',
+      createdAt: 5,
+      decidedAt: null,
+      deliveries: []
+    })
+
+    const plan = await h.engine.continueInChat('r-old', {
+      conversationId: 'conv-new',
+      openProject: '/projA'
+    })
+
+    expect(h.git.calls).toContain(`checkout ${wt} ${branch} base0`)
+    expect(plan).toMatchObject({
+      cwd: wt,
+      branch,
+      worktreeId: 'wt-familiar-01card',
+      taskId: '01CARD',
+      brand: 'claude',
+      fork: { sessionId: 'cli-sess-1' },
+      seed: {
+        summary: 'Fixed the flaky test.',
+        commits: ['c1'],
+        expiredApprovals: ['git push origin wt/familiar-01card'],
+        diffClipped: false
+      }
+    })
+    expect(plan.seed.diff).toContain('+fixed')
+    expect(h.held.get('/projA 01CARD')).toMatchObject({
+      worktreeId: 'wt-familiar-01card',
+      conversationId: 'conv-new'
+    })
+    expect(h.store.getApproval('a1')!.status).toBe('expired')
+    expect(h.store.getRun('r-old')!.recovery).toMatchObject({
+      resolution: 'continued',
+      continuedIn: 'conv-new'
+    })
+    expect(h.store.listInbox('2026-10-25')).toEqual([])
+  })
+
+  it('seeds instead of forking for a brand that cannot fork, or without a CLI session', async () => {
+    const h = harness()
+    stopped(h, {
+      state: 'done',
+      recovery: { branch, base: 'base0', agentId: 'openai:gpt-5.6', cliSessionId: 'thread-1' }
+    })
+    const plan = await h.engine.continueInChat('r-old', {
+      conversationId: 'conv-new',
+      openProject: '/projA'
+    })
+    expect(plan).toMatchObject({ brand: 'openai', fork: null })
+
+    const h2 = harness()
+    stopped(h2, { recovery: { branch, base: 'base0', agentId: 'claude' } })
+    const plan2 = await h2.engine.continueInChat('r-old', {
+      conversationId: 'conv-new',
+      openProject: '/projA'
+    })
+    expect(plan2.fork).toBeNull()
+  })
+
+  it('refuses a running run, another open project, a gone branch and a chat-held card', async () => {
+    const h = harness()
+    stopped(h, { state: 'running' })
+    const input = { conversationId: 'conv-new', openProject: '/projA' }
+    await expect(h.engine.continueInChat('r-old', input)).rejects.toThrow(/once it stops/)
+
+    const h2 = harness()
+    stopped(h2)
+    await expect(
+      h2.engine.continueInChat('r-old', { ...input, openProject: '/projB' })
+    ).rejects.toThrow(/Open \/projA first/)
+    h2.git.missing.add(branch)
+    await expect(h2.engine.continueInChat('r-old', input)).rejects.toThrow(/no longer exists/)
+    h2.git.missing.clear()
+    h2.held.set('/projA 01CARD', {
+      taskId: '01CARD',
+      worktreeId: 'wt-familiar-01card',
+      conversationId: 'conv-other',
+      createdAt: ''
+    })
+    await expect(h2.engine.continueInChat('r-old', input)).rejects.toThrow(
+      /A chat already holds this card/
+    )
+    expect(h2.store.getRun('r-old')!.recovery?.resolution).toBeUndefined()
+  })
+
+  it('holds new runs on the project while a chat holds the Familiar worktree', async () => {
+    const h = harness()
+    stopped(h, { state: 'done' })
+    await h.engine.continueInChat('r-old', { conversationId: 'conv-new', openProject: '/projA' })
+
+    const next = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01NEXT' })
+    await h.engine.idle()
+    expect(h.store.getRun(next.id)).toMatchObject({
+      state: 'queued',
+      recovery: { stopReason: expect.stringMatching(/A chat holds the Familiar worktree/) }
+    })
+    expect(h.executor.requests).toHaveLength(0)
+
+    h.held.delete('/projA 01CARD')
+    await h.engine.pump()
+    await h.engine.idle()
+    expect(h.store.getRun(next.id)!.state).toBe('done')
+  })
+})
+
+describe('RunEngine: upkeep runs (WS31-20)', () => {
+  const job = {
+    jobId: 'j1',
+    templateId: 'doc-drift',
+    title: 'Doc drift',
+    catchUp: false,
+    previousRunAt: null
+  }
+
+  function upkeepHarness(): Harness & {
+    reported: string[]
+    completed: string[][]
+    prompts: string[]
+  } {
+    const reported: string[] = []
+    const completed: string[][] = []
+    const prompts: string[] = []
+    const h = harness({
+      upkeep: {
+        prompt: async ({ run, base, worktree }) => {
+          prompts.push(`${run.job.title} ${worktree} ${base}`)
+          return run.job.catchUp ? null : 'Find drift. Report it now.'
+        },
+        report: (_run, _m, findings) => {
+          reported.push(...findings.map((f) => f.key))
+          return { filed: findings.length, known: 0 }
+        },
+        complete: (_run, _m, keys) => completed.push(keys)
+      }
+    })
+    return Object.assign(h, { reported, completed, prompts })
+  }
+
+  it('runs detached at the default branch, with no card and no branch', async () => {
+    const h = upkeepHarness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const run = h.engine.submitUpkeep({ mandateId: 'mA', job })
+    // A second fire while it's queued gets the same run back.
+    expect(h.engine.submitUpkeep({ mandateId: 'mA', job }).id).toBe(run.id)
+    await h.engine.idle()
+
+    const done = h.store.getRun(run.id)!
+    expect(done.state).toBe('done')
+    expect(done.trigger).toBe('schedule')
+    expect(done.job).toEqual(job)
+    expect(done.recovery?.branch).toBeUndefined()
+    expect(done.recovery?.base).toBe('main0')
+    expect(h.git.calls).toContain('detach /projA/.claude/worktrees/familiar main0')
+    expect(h.git.calls.some((c) => c.startsWith('checkout'))).toBe(false)
+    expect(h.bound).toEqual([])
+    expect(h.prompts).toEqual(['Doc drift /projA/.claude/worktrees/familiar main0'])
+    expect(h.completed).toEqual([[]])
+  })
+
+  it("forces the report-only tiers, whatever the mandate's overrides", async () => {
+    const h = upkeepHarness()
+    h.store.saveMandate(
+      mandate('mA', '/projA', {
+        tierOverrides: { 'worktree-write': 'auto', push: 'auto', 'pm-write': 'auto' }
+      })
+    )
+    const verdicts: Record<string, boolean> = {}
+    h.executor.script = ({ req }) => {
+      const decide = (tool: string, input: unknown): boolean =>
+        req.toolGate!.decide({ tool, input }).allow
+      verdicts.edit = decide('Edit', {
+        file_path: '/projA/.claude/worktrees/familiar/README.md',
+        old_string: 'a',
+        new_string: 'b'
+      })
+      verdicts.push = decide('Bash', { command: 'git push origin main' })
+      verdicts.read = decide('Read', { file_path: '/projA/.claude/worktrees/familiar/README.md' })
+      verdicts.card = decide('mcp__kleron__kleron_kanban_create_card', { title: 'x' })
+      return { status: 'done', summary: 'Checked.' }
+    }
+    h.engine.submitUpkeep({ mandateId: 'mA', job })
+    await h.engine.idle()
+    expect(verdicts).toEqual({ edit: false, push: false, read: true, card: true })
+  })
+
+  it('takes findings from its own run only, and resolves what a finished run left out', async () => {
+    const h = upkeepHarness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = ({ conversationId }) => {
+      const finding = {
+        key: 'doc:README#install',
+        severity: 'warn' as const,
+        title: 't',
+        body: 'b'
+      }
+      expect(h.engine.findings(conversationId, [finding])).toEqual({ filed: 1, known: 0 })
+      return { status: 'done', summary: 'Found one.' }
+    }
+    h.engine.submitUpkeep({ mandateId: 'mA', job })
+    await h.engine.idle()
+    expect(h.reported).toEqual(['doc:README#install'])
+    expect(h.completed).toEqual([['doc:README#install']])
+
+    // A goal run can't report findings.
+    h.executor.script = ({ conversationId }) => {
+      expect(() => h.engine.findings(conversationId, [])).toThrow(/Only an upkeep run/)
+      return { status: 'done' }
+    }
+    h.engine.submitGoal({ projectRoot: '/projA', taskId: 'C1' })
+    await h.engine.idle()
+  })
+
+  it('ends done without an agent when the template has nothing to check', async () => {
+    const h = upkeepHarness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const run = h.engine.submitUpkeep({ mandateId: 'mA', job: { ...job, catchUp: true } })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)).toMatchObject({
+      state: 'done',
+      summary: 'Nothing new to check since the last run.'
+    })
+    expect(h.executor.requests).toEqual([])
+    expect(h.completed).toEqual([])
+  })
+
+  it("doesn't resolve findings when the run fails", async () => {
+    const h = upkeepHarness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = () => ({ status: 'failed', error: 'boom' })
+    h.engine.submitUpkeep({ mandateId: 'mA', job })
+    await h.engine.idle()
+    expect(h.completed).toEqual([])
+  })
+
+  it('fails a host check cut off by a quit instead of offering to resume it', async () => {
+    const h = upkeepHarness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.store.insertRun({
+      id: 'r1',
+      mandateId: 'mA',
+      trigger: 'schedule',
+      goalRef: null,
+      state: 'running',
+      worktree: null,
+      recovery: { stage: 'collecting', executor: 'host' },
+      costUsd: 0,
+      summary: null,
+      createdAt: 1,
+      startedAt: 1,
+      finishedAt: null,
+      job: { ...job, templateId: 'stale-branches', title: 'Stale branches' }
+    })
+    await h.engine.recover()
+    expect(h.store.getRun('r1')?.state).toBe('failed')
+    expect(h.store.listInbox('2026-10-25')).toEqual([])
   })
 })

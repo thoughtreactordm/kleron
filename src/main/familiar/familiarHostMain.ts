@@ -2,13 +2,15 @@
 // userData/familiar/familiar.db (migrations under ./sql/, as routeLogDb.ts
 // does) and switches the FamiliarHost with `familiar.enabled`.
 
-import { app } from 'electron'
+import { app, powerMonitor } from 'electron'
 import { createRequire } from 'module'
 import fs from 'fs'
 import path from 'path'
 import type Database from 'better-sqlite3'
+import { holdAwake } from '../platform'
 import { applyMigrations } from '../services/migrations/MigrationRunner'
 import { getExecutorRegistry } from '../services/executors/registryHost'
+import { delegateJobService, resolveDelegateModel } from '../services/delegate'
 import { getProviderUsageService } from '../services/usage/providerUsageHost'
 import { getSecretsService } from '../services/secretsHost'
 import { settingsService } from '../services/SettingsService'
@@ -23,7 +25,15 @@ import {
   unbindTaskWorktree
 } from '../services/TaskWorktreeService'
 import type { FamiliarStatus } from '../../shared/familiar/types'
-import { FamiliarHost, FamiliarHostController, type FamiliarSettings } from './FamiliarHost'
+import { DETACHED_TASK_OWNER_PREFIX } from '../../shared/streamEvents'
+import type { BriefSummary } from './brief'
+import { modelUsage, readCatalogs } from './catalogRefresh/readCatalogs'
+import {
+  FamiliarHost,
+  FamiliarHostController,
+  type FamiliarPower,
+  type FamiliarSettings
+} from './FamiliarHost'
 import { ghAuthStatus } from './github'
 import { createFamiliarNotifier } from './notifier'
 import { FamiliarStore } from './store'
@@ -63,8 +73,74 @@ const readSettings = (): FamiliarSettings => ({
   'familiar.defaultDailyCapUsd': settingsService.get('familiar.defaultDailyCapUsd'),
   'familiar.runTimeoutMinutes': settingsService.get('familiar.runTimeoutMinutes'),
   'familiar.approvalExpiryHours': settingsService.get('familiar.approvalExpiryHours'),
-  'familiar.desktopNotifications': settingsService.get('familiar.desktopNotifications')
+  'familiar.desktopNotifications': settingsService.get('familiar.desktopNotifications'),
+  'familiar.keepAwake': settingsService.get('familiar.keepAwake'),
+  'familiar.brief.enabled': settingsService.get('familiar.brief.enabled'),
+  'familiar.brief.time': settingsService.get('familiar.brief.time'),
+  'familiar.brief.weekdays': settingsService.get('familiar.brief.weekdays'),
+  'familiar.catalogRefresh.enabled': settingsService.get('familiar.catalogRefresh.enabled')
 })
+
+/** The delegate jobs the brief's summary runs under: no chat owns them. */
+const BRIEF_SUMMARY_OWNER = `${DETACHED_TASK_OWNER_PREFIX}familiar-brief`
+
+const BRIEF_SUMMARY_TIMEOUT_SECONDS = 120
+
+/**
+ * The brief's summary line (§5.10): one tool-less delegate job, routed as
+ * writing work capped at the cheap tier. It runs in an empty scratch folder,
+ * so a CLI brand that keeps file tools has nothing to read or write. Null when
+ * no model is set up or the job fails.
+ */
+async function summarizeBrief(prompt: string): Promise<BriefSummary | null> {
+  const resolved = await resolveDelegateModel({
+    prompt,
+    hints: { taskClass: 'writing', maxTier: 'cheap' }
+  }).catch((err) => {
+    console.warn('[familiar] no model for the brief summary:', err)
+    return null
+  })
+  if (!resolved) return null
+  const scratch = path.join(familiarDir(), 'scratch')
+  fs.mkdirSync(scratch, { recursive: true })
+  const jobId = delegateJobService.start({
+    conversationId: BRIEF_SUMMARY_OWNER,
+    emit: () => {},
+    model: resolved.id,
+    prompt,
+    timeoutSeconds: BRIEF_SUMMARY_TIMEOUT_SECONDS,
+    cwd: scratch,
+    toolless: true,
+    source: resolved.source,
+    ...(resolved.route && { route: resolved.route }),
+    ...(resolved.escalation && { escalation: resolved.escalation })
+  })
+  // Past the job's own wall clock, so an escalation has time to finish.
+  const result = await delegateJobService.await(
+    BRIEF_SUMMARY_OWNER,
+    jobId,
+    BRIEF_SUMMARY_TIMEOUT_SECONDS * 2 + 30
+  )
+  if (!result?.success || !result.text.trim()) {
+    if (result?.error) console.warn('[familiar] the brief summary failed:', result.error)
+    return null
+  }
+  return { text: result.text, model: result.model, costUsd: result.costUsd ?? null }
+}
+
+const power: FamiliarPower = {
+  onBattery: () => powerMonitor.isOnBatteryPower(),
+  holdAwake,
+  // `unlock-screen` is macOS and Windows only; `resume` is the cross-platform signal (§14.3).
+  onWake: (listener) => {
+    powerMonitor.on('resume', listener)
+    powerMonitor.on('unlock-screen', listener)
+    return () => {
+      powerMonitor.off('resume', listener)
+      powerMonitor.off('unlock-screen', listener)
+    }
+  }
+}
 
 const notifier = createFamiliarNotifier({
   enabled: () => readSettings()['familiar.desktopNotifications']
@@ -80,12 +156,26 @@ const controller = new FamiliarHostController(
       bindings: {
         get: (projectRoot, taskId) =>
           listTaskBindings(projectRoot).find((b) => b.taskId === taskId) ?? null,
+        list: listTaskBindings,
         bind: (projectRoot, input) => void bindTaskWorktree(projectRoot, input),
         unbind: unbindTaskWorktree,
         merged: handleWorktreeMerged,
         discarded: (projectRoot, branch) => handleWorktreeDiscarded(projectRoot, branch)
       },
       readCard: (projectRoot, taskId) => kanbanServiceFor(projectRoot).getCard(taskId),
+      board: {
+        create: (projectRoot, card) => {
+          const kanban = kanbanServiceFor(projectRoot)
+          if (!kanban.isInitialized()) throw new Error(`${projectRoot} has no board yet`)
+          return kanban.createCard(card).taskId
+        },
+        isOpen: (projectRoot, taskId) => {
+          const card = kanbanServiceFor(projectRoot).getCard(taskId)
+          return !!card && card.status !== 'done'
+        },
+        update: (projectRoot, taskId, patch) =>
+          void kanbanServiceFor(projectRoot).updateCard(taskId, patch)
+      },
       isClaimedByOther,
       onBroadcast,
       broadcast,
@@ -93,7 +183,10 @@ const controller = new FamiliarHostController(
       auditFile: path.join(familiarDir(), 'audit.jsonl'),
       ghAuthStatus,
       alert: (notice) => notifier.alert(notice),
-      settings: readSettings
+      settings: readSettings,
+      power,
+      summarizeBrief,
+      catalog: { read: () => readCatalogs(), usage: modelUsage }
     }),
   readSettings,
   broadcast
@@ -117,10 +210,17 @@ export function familiarStatus(): FamiliarStatus {
   return controller.status()
 }
 
+let parkOnQuit = false
+
+/** The quit prompt's "Pause and quit": park running runs when the app quits (§5.9). */
+export function parkRunsOnQuit(on: boolean): void {
+  parkOnQuit = on
+}
+
 /** Stop following settings and dispose the host (call on app quit). */
 export function disposeFamiliarHost(): void {
   unsubscribe?.()
   unsubscribe = null
-  controller.stop('quit')
+  controller.stop(parkOnQuit ? 'pause-quit' : 'quit')
   notifier.dispose()
 }

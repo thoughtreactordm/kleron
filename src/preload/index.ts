@@ -718,6 +718,10 @@ const api = {
     ipcRenderer.invoke('familiar:assign', taskId) as Promise<import('@shared/familiar/types').Run>,
   familiarUnassign: (taskId: string) =>
     ipcRenderer.invoke('familiar:unassign', taskId) as Promise<void>,
+  familiarLoginItem: () =>
+    ipcRenderer.invoke('familiar:loginItem') as Promise<
+      import('@shared/familiar/types').FamiliarLoginItem
+    >,
   familiarRunEvents: (runId: string) =>
     ipcRenderer.invoke('familiar:runEvents', runId) as Promise<
       import('@shared/familiar/types').RunEvent[]
@@ -726,6 +730,30 @@ const api = {
     ipcRenderer.invoke('familiar:resume', runId) as Promise<import('@shared/familiar/types').Run>,
   familiarDiscard: (runId: string) =>
     ipcRenderer.invoke('familiar:discard', runId) as Promise<void>,
+  familiarCatchUpRun: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:catchUpRun', sourceId) as Promise<void>,
+  familiarCatchUpSkip: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:catchUpSkip', sourceId) as Promise<void>,
+  familiarBriefs: (limit?: number) =>
+    ipcRenderer.invoke('familiar:briefs', limit) as Promise<
+      import('@shared/familiar/types').FamiliarBrief[]
+    >,
+  familiarGenerateBrief: () =>
+    ipcRenderer.invoke('familiar:generateBrief') as Promise<
+      import('@shared/familiar/types').FamiliarBrief
+    >,
+  familiarRefreshCatalog: () =>
+    ipcRenderer.invoke('familiar:refreshCatalog') as Promise<
+      import('@shared/familiar/types').CatalogRefreshSummary
+    >,
+  familiarUpkeepTemplates: () =>
+    ipcRenderer.invoke('familiar:upkeepTemplates') as Promise<
+      import('@shared/familiar/types').UpkeepTemplateInfo[]
+    >,
+  familiarExportBrief: (day: string, projectRoot: string) =>
+    ipcRenderer.invoke('familiar:exportBrief', day, projectRoot) as Promise<
+      import('@shared/familiar/types').BriefExportResult
+    >,
   familiarSaveMandate: (input: import('@shared/familiar/types').MandateInput) =>
     ipcRenderer.invoke('familiar:saveMandate', input) as Promise<
       import('@shared/familiar/types').Mandate
@@ -752,6 +780,10 @@ const api = {
     >,
   familiarCheckoutRunBranch: (runId: string) =>
     ipcRenderer.invoke('familiar:checkoutRunBranch', runId) as Promise<void>,
+  familiarContinueInChat: (runId: string, conversationId: string) =>
+    ipcRenderer.invoke('familiar:continueInChat', runId, conversationId) as Promise<
+      import('@shared/familiar/types').ContinueInChatPlan
+    >,
   onFamiliarNotice: (
     callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
   ) => {
@@ -1123,6 +1155,8 @@ const api = {
     model?: string
     effort?: string
     resumeSessionId?: string
+    /** With `resumeSessionId`: fork that session rather than continue it (Claude, Kiro). */
+    forkSession?: boolean
     brand?: string
     agentLabel?: string
   }) => ipcRenderer.invoke('claudeStream:start', opts) as Promise<string>,

@@ -159,6 +159,21 @@
           size="xs"
           @click="openPr"
         />
+        <UTooltip
+          v-if="continuable"
+          :text="`Take this run over in a chat on ${ws.branch}`"
+        >
+          <UButton
+            label="Continue in chat"
+            icon="i-lucide-messages-square"
+            color="neutral"
+            variant="outline"
+            size="xs"
+            :disabled="!ws.branchExists"
+            :loading="actions.isBusy(`run:${run.id}`)"
+            @click="actions.continueInChat(run)"
+          />
+        </UTooltip>
         <UTooltip :text="`Switch ${ws.projectRoot} to ${ws.branch}`">
           <UButton
             label="Check out"
@@ -193,6 +208,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import type { Run, RunChangedFile, RunWorkspace } from '@shared/familiar/types'
+import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useGitStore } from '@renderer/stores/git'
 import { useLayoutStore } from '@renderer/stores/layout'
@@ -220,7 +236,15 @@ const FILE_STATUS: Record<RunChangedFile['status'], { letter: string; class: str
 }
 
 const familiar = useFamiliarStore()
+const actions = useFamiliarActions()
 const toast = useToast()
+
+/** Q6: a run that stopped, and that no resume or discard has taken over. */
+const continuable = computed(() => {
+  const { state, recovery } = props.run
+  if (state === 'running' || state === 'queued') return false
+  return recovery?.resolution !== 'resumed' && recovery?.resolution !== 'discarded'
+})
 
 const ws = ref<RunWorkspace | null>(null)
 const loading = ref(false)

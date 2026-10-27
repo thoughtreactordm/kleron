@@ -69,7 +69,7 @@ describe('mandate lifecycle (spec-familiar §7)', () => {
     expect(m).toMatchObject({ status: 'active', approvedAt: 5_000 })
   })
 
-  it('sends an approved mandate back to draft when its allowance, tiers or project change', () => {
+  it('sends an approved mandate back to draft when its schedule, allowance, tiers or project change', () => {
     const { store, save } = setup()
     save()
     approveMandate(store, 'm1', 5_000)
@@ -80,11 +80,41 @@ describe('mandate lifecycle (spec-familiar §7)', () => {
     for (const change of [
       { allowance: { runsPerDay: 9, runTimeoutMinutes: 0, dailyCapUsd: 0 } },
       { tierOverrides: { push: 'auto' as const } },
-      { projectRoot: '/elsewhere' }
+      { projectRoot: '/elsewhere' },
+      {
+        schedule: {
+          timezone: 'Europe/Berlin',
+          workingHours: { start: '09:00', end: '17:00' },
+          quietPeriods: [],
+          offerCatchUp: true,
+          jobs: []
+        }
+      }
     ]) {
       approveMandate(store, 'm1', 6_000)
       expect(save({ id: 'm1', ...change })).toMatchObject({ status: 'draft', approvedAt: null })
     }
+  })
+
+  it('bills a new mandate subscription-then-credits, and re-approves a billing change (WS31-25)', () => {
+    const { store, save } = setup()
+    expect(save().allowance.claudeBilling).toBe('overflow')
+    approveMandate(store, 'm1', 5_000)
+
+    // An edit that leaves billing out keeps it, and stays approved.
+    expect(save({ id: 'm1', name: 'Renamed' })).toMatchObject({
+      status: 'active',
+      allowance: { claudeBilling: 'overflow' }
+    })
+    const allowance = { runsPerDay: 3, runTimeoutMinutes: 0, dailyCapUsd: 0 }
+    expect(save({ id: 'm1', allowance: { ...allowance, claudeBilling: 'api' } })).toMatchObject({
+      status: 'draft',
+      approvedAt: null,
+      allowance: { claudeBilling: 'api' }
+    })
+    expect(() => save({ allowance: { ...allowance, claudeBilling: 'credits' as never } })).toThrow(
+      /Unknown Claude billing/
+    )
   })
 
   it('keeps the schedule and channels through an edit', () => {
@@ -92,17 +122,46 @@ describe('mandate lifecycle (spec-familiar §7)', () => {
     const m = save()
     const schedule = {
       timezone: 'Europe/Berlin',
-      weekdays: [1],
-      times: ['09:00'],
       workingHours: null,
       quietPeriods: [],
-      offerCatchUp: false
+      offerCatchUp: false,
+      jobs: []
     }
     store.saveMandate({ ...m, schedule, channels: ['desktop', 'push'] })
     expect(save({ id: 'm1', name: 'Edited' })).toMatchObject({
       schedule,
       channels: ['desktop', 'push']
     })
+  })
+
+  it('checks the schedule it is given, and keeps it when none is given', () => {
+    const { save } = setup()
+    const schedule = {
+      timezone: 'America/New_York',
+      workingHours: null,
+      quietPeriods: [{ start: '22:00', end: '07:00' }],
+      offerCatchUp: false,
+      jobs: [
+        {
+          id: 'j1',
+          kind: 'upkeep' as const,
+          templateId: 'stale-branches',
+          weekdays: [5, 1, 1] as (1 | 5)[],
+          times: ['17:30', '09:00'],
+          enabled: true
+        }
+      ]
+    }
+    expect(save({ schedule }).schedule?.jobs[0]).toMatchObject({
+      weekdays: [1, 5],
+      times: ['09:00', '17:30']
+    })
+    expect(save({ id: 'm1', name: 'Renamed' }).schedule?.timezone).toBe('America/New_York')
+    expect(save({ id: 'm1', schedule: null }).schedule).toBeNull()
+    expect(() => save({ schedule: { ...schedule, timezone: 'Mars/Olympus' } })).toThrow(/time zone/)
+    expect(() =>
+      save({ schedule: { ...schedule, workingHours: { start: '9am', end: '17:00' } } })
+    ).toThrow(/HH:MM/)
   })
 
   it('allows one active mandate per project', () => {

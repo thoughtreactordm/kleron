@@ -1,206 +1,131 @@
 <template>
-  <!-- Fixed footprint (clamped to the window) so steps never resize the modal;
-       taller steps scroll inside the content pane instead. -->
-  <UModal
+  <StepperModal
     :open="onboarding.isOpen"
-    :title="currentStep.title"
-    :description="currentStep.description"
-    :ui="{
-      content:
-        'w-[min(56rem,calc(100vw-2rem))] max-w-none h-[min(42rem,calc(100dvh-2rem))] divide-y-0'
-    }"
+    :steps="steps"
+    :step="stepIndex"
+    :step-state="stepState"
+    close-label="Close setup"
     @update:open="onOpenChange"
+    @select="goTo"
   >
-    <template #content>
-      <div class="relative flex h-full min-h-0">
-        <!-- Dual brand watermark, echoing the Welcome screen -->
-        <Logo
-          class="pointer-events-none absolute -top-[24%] -left-[10%] h-[80%] w-auto -rotate-[17.5deg] text-secondary opacity-[0.03] blur-[3px]"
-          aria-hidden="true"
-        />
-        <Logo
-          class="pointer-events-none absolute -right-[8%] -bottom-[26%] h-[105%] w-auto -rotate-[17.5deg] text-primary opacity-[0.03] blur-[3px]"
-          aria-hidden="true"
-        />
+    <template #backdrop>
+      <!-- Dual brand watermark, echoing the Welcome screen -->
+      <Logo
+        class="pointer-events-none absolute -top-[24%] -left-[10%] h-[80%] w-auto -rotate-[17.5deg] text-secondary opacity-[0.03] blur-[3px]"
+        aria-hidden="true"
+      />
+      <Logo
+        class="pointer-events-none absolute -right-[8%] -bottom-[26%] h-[105%] w-auto -rotate-[17.5deg] text-primary opacity-[0.03] blur-[3px]"
+        aria-hidden="true"
+      />
+    </template>
 
-        <!-- Sidebar: brand + step navigation -->
-        <aside
-          class="relative z-10 flex w-60 shrink-0 flex-col gap-8 border-r border-default bg-elevated/40 px-5 py-6"
-        >
-          <div class="flex items-center gap-2.5">
-            <Logo
-              width="30"
-              height="30"
-              class="text-primary"
-            />
-            <div class="flex flex-col gap-1">
-              <span
-                class="font-mono text-base leading-none font-semibold tracking-tight text-highlighted"
-              >
-                Kleron
-              </span>
-              <span class="type-micro leading-none tracking-widest text-muted uppercase">
-                Setup
-              </span>
-            </div>
-          </div>
-
-          <UStepper
-            :model-value="stepIndex"
-            :items="stepperItems"
-            orientation="vertical"
-            size="sm"
-            :linear="false"
-            class="flex-1 items-center"
-            :ui="{
-              header: 'gap-5',
-              separator: '-bottom-[14px]',
-              wrapper: 'mt-1',
-              title:
-                'text-sm font-medium text-muted group-data-[state=active]:text-highlighted group-data-[state=completed]:text-default',
-              description: 'type-supporting'
-            }"
-            @update:model-value="goTo(Number($event))"
+    <template #brand>
+      <div class="flex items-center gap-2.5">
+        <Logo
+          width="30"
+          height="30"
+          class="text-primary"
+        />
+        <div class="flex flex-col gap-1">
+          <span
+            class="font-mono text-base leading-none font-semibold tracking-tight text-highlighted"
           >
-            <template #indicator="{ item }">
-              <!-- A step revisited from further ahead keeps a soft "done" tint. -->
-              <span
-                class="flex size-full items-center justify-center rounded-full"
-                :class="{
-                  'bg-primary/15 text-primary': isChecked(item.index) && item.index > stepIndex
-                }"
-              >
-                <UIcon
-                  :name="isChecked(item.index) ? 'i-lucide-check' : item.icon"
-                  class="size-4"
-                />
-              </span>
-            </template>
-          </UStepper>
-
-          <p class="type-supporting text-muted">
-            Everything here can be changed later in Settings.
-          </p>
-        </aside>
-
-        <!-- Main pane -->
-        <section class="relative z-10 flex min-w-0 flex-1 flex-col">
-          <header class="flex items-start gap-4 px-8 pt-7 pb-5">
-            <div class="min-w-0 flex-1">
-              <p class="type-section-label text-primary">
-                Step {{ stepIndex + 1 }} of {{ steps.length }}
-              </p>
-              <h2 class="mt-2 type-display text-highlighted">{{ currentStep.title }}</h2>
-              <p class="mt-1 text-base text-toned">{{ currentStep.description }}</p>
-            </div>
-            <UButton
-              icon="i-lucide-x"
-              variant="ghost"
-              color="neutral"
-              aria-label="Close setup"
-              @click="onOpenChange(false)"
-            />
-          </header>
-
-          <!-- Step content — each step exposes a named slot (`#step-<key>`) so
-               callers can override it. Falls back to the step's component, then
-               its scaffold copy. -->
-          <div class="min-h-0 flex-1 overflow-y-auto px-8 pb-6">
-            <Transition
-              mode="out-in"
-              enter-active-class="transition duration-200 ease-out"
-              enter-from-class="translate-y-1 opacity-0"
-              leave-active-class="transition duration-100 ease-in"
-              leave-to-class="opacity-0"
-            >
-              <div :key="currentStep.key">
-                <slot
-                  :name="`step-${currentStep.key}`"
-                  :step="currentStep"
-                >
-                  <component
-                    :is="currentStepComponent"
-                    v-if="currentStepComponent"
-                  />
-                  <div
-                    v-else
-                    class="flex flex-col items-center gap-5 py-12 text-center"
-                  >
-                    <div
-                      class="flex size-16 items-center justify-center rounded-full bg-primary/10 ring-1 ring-primary/25"
-                    >
-                      <UIcon
-                        :name="currentStep.icon"
-                        class="size-8 text-primary"
-                      />
-                    </div>
-                    <p class="max-w-sm text-base whitespace-pre-line text-default">
-                      {{ currentStep.body }}
-                    </p>
-                    <p
-                      v-if="currentStep.key === 'done' && paletteKbds.length"
-                      class="flex items-center gap-2 text-sm text-muted"
-                    >
-                      Open the command palette anytime with
-                      <span class="flex items-center gap-0.5">
-                        <UKbd
-                          v-for="key in paletteKbds"
-                          :key="key"
-                          :value="key"
-                        />
-                      </span>
-                    </p>
-                  </div>
-                </slot>
-              </div>
-            </Transition>
-          </div>
-
-          <footer class="flex items-center justify-between gap-2 border-t border-default px-8 py-4">
-            <!-- Skip only on skippable steps (never the mode step or the model/CLI
-                 step, which always requires ≥1 agent). Spacer keeps the right group
-                 right-aligned. -->
-            <UButton
-              v-if="currentStep.skippable"
-              variant="ghost"
-              color="neutral"
-              label="Skip"
-              @click="skip"
-            />
-            <span v-else />
-            <div class="flex items-center gap-2">
-              <UButton
-                v-if="stepIndex > 0"
-                variant="soft"
-                color="neutral"
-                icon="i-lucide-arrow-left"
-                label="Back"
-                @click="back"
-              />
-              <UTooltip
-                v-if="!isLastStep"
-                :text="canProceed ? undefined : currentStep.blockedHint"
-              >
-                <UButton
-                  trailing-icon="i-lucide-arrow-right"
-                  label="Next"
-                  :disabled="!canProceed"
-                  @click="next"
-                />
-              </UTooltip>
-              <UButton
-                v-else
-                color="primary"
-                icon="i-lucide-check"
-                label="Finish"
-                @click="finish"
-              />
-            </div>
-          </footer>
-        </section>
+            Kleron
+          </span>
+          <span class="type-micro leading-none tracking-widest text-muted uppercase"> Setup </span>
+        </div>
       </div>
     </template>
-  </UModal>
+
+    <template #sidebar-footer>
+      <p class="type-supporting text-muted">Everything here can be changed later in Settings.</p>
+    </template>
+
+    <!-- Step content — each step exposes a named slot (`#step-<key>`) so
+         callers can override it. Falls back to the step's component, then
+         its scaffold copy. -->
+    <slot
+      :name="`step-${currentStep.key}`"
+      :step="currentStep"
+    >
+      <component
+        :is="currentStepComponent"
+        v-if="currentStepComponent"
+      />
+      <div
+        v-else
+        class="flex flex-col items-center gap-5 py-12 text-center"
+      >
+        <div
+          class="flex size-16 items-center justify-center rounded-full bg-primary/10 ring-1 ring-primary/25"
+        >
+          <UIcon
+            :name="currentStep.icon"
+            class="size-8 text-primary"
+          />
+        </div>
+        <p class="max-w-sm text-base whitespace-pre-line text-default">
+          {{ currentStep.body }}
+        </p>
+        <p
+          v-if="currentStep.key === 'done' && paletteKbds.length"
+          class="flex items-center gap-2 text-sm text-muted"
+        >
+          Open the command palette anytime with
+          <span class="flex items-center gap-0.5">
+            <UKbd
+              v-for="key in paletteKbds"
+              :key="key"
+              :value="key"
+            />
+          </span>
+        </p>
+      </div>
+    </slot>
+
+    <template #footer>
+      <!-- Skip only on skippable steps (never the mode step or the model/CLI
+           step, which always requires ≥1 agent). Spacer keeps the right group
+           right-aligned. -->
+      <UButton
+        v-if="currentStep.skippable"
+        variant="ghost"
+        color="neutral"
+        label="Skip"
+        @click="skip"
+      />
+      <span v-else />
+      <div class="flex items-center gap-2">
+        <UButton
+          v-if="stepIndex > 0"
+          variant="soft"
+          color="neutral"
+          icon="i-lucide-arrow-left"
+          label="Back"
+          @click="back"
+        />
+        <UTooltip
+          v-if="!isLastStep"
+          :text="canProceed ? undefined : currentStep.blockedHint"
+        >
+          <UButton
+            trailing-icon="i-lucide-arrow-right"
+            label="Next"
+            :disabled="!canProceed"
+            @click="next"
+          />
+        </UTooltip>
+        <UButton
+          v-else
+          color="primary"
+          icon="i-lucide-check"
+          label="Finish"
+          @click="finish"
+        />
+      </div>
+    </template>
+  </StepperModal>
 </template>
 
 <script setup lang="ts">
@@ -213,14 +138,12 @@ import ExperienceModeStep from './steps/ExperienceModeStep.vue'
 import ModelCliStep from './steps/ModelCliStep.vue'
 import AppearanceEditorStep from './steps/AppearanceEditorStep.vue'
 import Logo from '@renderer/components/layout/Logo.vue'
+import StepperModal, {
+  type StepperModalStep,
+  type StepperModalStepState
+} from '@renderer/components/shared/StepperModal.vue'
 
-interface OnboardingStep {
-  key: string
-  /** Short name for the sidebar stepper. */
-  label: string
-  title: string
-  description: string
-  icon: string
+interface OnboardingStep extends StepperModalStep {
   body: string
   /** Whether this step offers a Skip affordance (advance without configuring). */
   skippable?: boolean
@@ -309,15 +232,9 @@ function isChecked(index: number): boolean {
   return index < maxReached.value && index !== stepIndex.value
 }
 
-const stepperItems = computed(() =>
-  steps.map((step, index) => ({
-    index,
-    title: step.label,
-    description: step.description,
-    icon: step.icon,
-    disabled: !isReachable(index)
-  }))
-)
+function stepState(index: number): StepperModalStepState {
+  return { disabled: !isReachable(index), completed: isChecked(index) }
+}
 
 // Reset to the first step each time the wizard is (re)opened.
 watch(

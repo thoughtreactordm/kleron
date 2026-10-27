@@ -41,6 +41,42 @@ export async function branchExists(cwd: string, branch: string): Promise<boolean
   return out.trim() !== ''
 }
 
+/** A project's default branch: its name and the ref its tip is read from. */
+export interface DefaultBranch {
+  /** `main`. */
+  name: string
+  /** `refs/heads/main`, or `refs/remotes/origin/main` when there's no local branch. */
+  ref: string
+}
+
+async function refExists(cwd: string, ref: string): Promise<boolean> {
+  const out = await createGit(cwd)
+    .raw(['rev-parse', '--verify', '--quiet', ref])
+    .catch(() => '')
+  return out.trim() !== ''
+}
+
+/**
+ * The default branch: what `origin/HEAD` points at, else `init.defaultBranch`,
+ * `main` or `master`. Null when none exists (a repo with no commits on them).
+ */
+export async function defaultBranch(projectRoot: string): Promise<DefaultBranch | null> {
+  const git = createGit(projectRoot)
+  const remoteHead = (
+    await git.raw(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']).catch(() => '')
+  ).trim()
+  const configured = (await git.raw(['config', 'init.defaultBranch']).catch(() => '')).trim()
+  const names = [remoteHead.replace(/^refs\/remotes\/origin\//, ''), configured, 'main', 'master']
+  for (const name of names.filter(Boolean)) {
+    if (await refExists(projectRoot, `refs/heads/${name}`))
+      return { name, ref: `refs/heads/${name}` }
+    if (await refExists(projectRoot, `refs/remotes/origin/${name}`)) {
+      return { name, ref: `refs/remotes/origin/${name}` }
+    }
+  }
+  return null
+}
+
 export function createFamiliarGit(): FamiliarGit {
   return {
     async ensureWorktree(projectRoot) {
@@ -59,6 +95,17 @@ export function createFamiliarGit(): FamiliarGit {
 
     async head(projectRoot) {
       return (await createGit(projectRoot).revparse(['HEAD'])).trim()
+    },
+
+    async defaultHead(projectRoot) {
+      const branch = await defaultBranch(projectRoot)
+      return (await createGit(projectRoot).revparse([branch?.ref ?? 'HEAD'])).trim()
+    },
+
+    async detach(worktree, commit) {
+      const dirty = await dirtyFiles(worktree)
+      if (dirty.length) throw new DirtyWorktreeError(dirty)
+      await createGit(worktree).raw(['switch', '--detach', commit])
     },
 
     async checkout(worktree, branch, base) {
@@ -91,6 +138,12 @@ export function createFamiliarGit(): FamiliarGit {
       if ((await git.raw(['branch', '--show-current'])).trim() !== branch) return
       if ((await dirtyFiles(worktree)).length) return
       await git.raw(['switch', '--detach'])
+    },
+
+    branchExists,
+
+    async patch(worktree, base) {
+      return createGit(worktree).raw(['diff', base])
     },
 
     async discard(projectRoot, worktree, branch) {

@@ -8,7 +8,7 @@
 // ---------------------------------------------------------------------------
 
 import type { ClaudePermissionMode, PermissionHandler, ToolGate } from '../permissions'
-import type { KleronToolProfile } from '../familiar/types'
+import type { KleronToolProfile, RunBilling } from '../familiar/types'
 import { STREAM_TERMINAL_PREFIX } from '../streamEvents'
 
 /**
@@ -152,6 +152,13 @@ export interface ExecutionRequest {
    * Unset → the interactive chat's set. Only `LocalAgentExecutor` honours it.
    */
   toolProfile?: KleronToolProfile
+  /**
+   * What a Claude run bills (a Familiar run, WS31-25). `api` spawns the session
+   * on the Anthropic API key from Settings → Providers & Keys and fails the run
+   * if the CLI's init reports any other credential. Unset → the subscription,
+   * as every chat. Only `LocalAgentExecutor` honours it.
+   */
+  billing?: RunBilling
 }
 
 /**
@@ -176,6 +183,8 @@ export interface ExecStatus {
   exitCode?: number
   filesChanged?: string[]
   error?: string
+  /** The agent CLI's own session id, when its brand reports one (Claude, Kiro, Codex, Cursor). */
+  sessionId?: string
 }
 
 /**

@@ -52,6 +52,7 @@
         class="flex-1 min-h-0 overflow-y-auto"
       >
         <FamiliarInbox v-if="familiar.tab === 'inbox'" />
+        <FamiliarBrief v-else-if="familiar.tab === 'brief'" />
         <FamiliarRuns v-else-if="familiar.tab === 'runs'" />
         <FamiliarMandates v-else-if="familiar.tab === 'mandates'" />
         <FamiliarPolicy v-else />
@@ -64,8 +65,8 @@
 
 <script setup lang="ts">
 /**
- * FamiliarPanel (spec-familiar §5.10): approve requests, watch runs, manage
- * mandates and read the policy. It only shows main's state and sends
+ * FamiliarPanel (spec-familiar §5.10): approve requests, read the brief, watch
+ * runs, manage mandates and read the policy. It only shows main's state and sends
  * decisions (§5.1); the store follows `familiar:changed` for it.
  */
 import { computed } from 'vue'
@@ -75,6 +76,7 @@ import { openSettingsAt } from '@renderer/composables/usePanelCommands'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import FamiliarInbox from './familiar/FamiliarInbox.vue'
+import FamiliarBrief from './familiar/FamiliarBrief.vue'
 import FamiliarRuns from './familiar/FamiliarRuns.vue'
 import FamiliarMandates from './familiar/FamiliarMandates.vue'
 import FamiliarPolicy from './familiar/FamiliarPolicy.vue'
@@ -96,6 +98,7 @@ const tabs = computed<TabsItem[]>(() => [
     icon: 'i-lucide-inbox',
     ...(familiar.inbox.length && { badge: { label: String(familiar.inbox.length), size: 'sm' } })
   },
+  { label: 'Brief', value: 'brief', icon: 'i-lucide-newspaper' },
   { label: 'Runs', value: 'runs', icon: 'i-lucide-activity' },
   { label: 'Mandates', value: 'mandates', icon: 'i-lucide-scroll-text' },
   { label: 'Policy', value: 'policy', icon: 'i-lucide-shield' }

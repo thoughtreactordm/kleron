@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { PermissionDecision, PermissionHandler, ToolGate } from '../../../shared/permissions'
 import { createToolGate } from '../toolGate'
-import { EXECUTOR_IDS } from '../../../shared/executors'
+import { EXECUTOR_IDS, type ExecStatus } from '../../../shared/executors'
 import {
   LocalAgentExecutor,
   createLocalAgentExecutor,
@@ -23,6 +23,7 @@ interface FakeStartOpts {
   toolGate?: ToolGate
   projectRoot?: string
   toolProfile?: string
+  billing?: string
 }
 
 function makeSession(opts?: {
@@ -148,6 +149,7 @@ describe('LocalAgentExecutor', () => {
         const agentId = `stream:${conversationId}`
         queueMicrotask(() => {
           bus.emit([
+            ev('agent:started', agentId, { sessionId: 'cli-session-1' }),
             ev('agent:reasoning', agentId, { content: 'fixed the test' }),
             ev('agent:usage', agentId, {
               turnInputTokens: 10,
@@ -195,6 +197,8 @@ describe('LocalAgentExecutor', () => {
     expect(status.tokensUsed).toBe(30)
     expect(status.costUsd).toBe(0.01)
     expect(status.filesChanged).toEqual(['src/foo.ts'])
+    // The CLI's own session id, so a chat can fork the run later (spec-familiar Q6).
+    expect(status.sessionId).toBe('cli-session-1')
   })
 
   it('cancel interrupts an in-flight turn', async () => {
@@ -539,6 +543,79 @@ describe('LocalAgentExecutor', () => {
         projectRoot: '/projA',
         toolProfile: 'familiar'
       })
+    })
+  })
+
+  describe('billing (WS31-25)', () => {
+    /** A turn whose init reports `apiKeySource` (or none) on `agent:started` and `turn:start`. */
+    function run(
+      apiKeySource: string | undefined,
+      billing?: 'api' | 'subscription'
+    ): { session: ReturnType<typeof makeSession>; done: Promise<ExecStatus> } {
+      const bus = streamBus()
+      const session = makeSession({
+        onSend: (conversationId) =>
+          queueMicrotask(() => {
+            const agentId = `stream:${conversationId}`
+            const init = apiKeySource === undefined ? {} : { apiKeySource }
+            bus.emit([
+              ev('agent:started', agentId, init),
+              ev('turn:start', agentId, init),
+              ev('agent:usage', agentId, { turnCostUsd: 0.04 }),
+              ev('turn:end', agentId, { message: 'done' })
+            ])
+          })
+      })
+      const executor = createLocalAgentExecutor({
+        sessions: session,
+        onStreamEvents: bus.onStreamEvents,
+        resolveCwd: () => '/tmp'
+      })
+      const done = executor
+        .dispatch({ runId: 'b', prompt: 'hi', agentId: 'claude', ...(billing && { billing }) })
+        .then((handle) => executor.poll(handle))
+      return { session, done }
+    }
+
+    it('runs an API-billed turn whose init shows the env key', async () => {
+      const { session, done } = run('ANTHROPIC_API_KEY', 'api')
+      const status = await done
+      expect(status).toMatchObject({ status: 'done', costUsd: 0.04 })
+      expect(session.starts[0].billing).toBe('api')
+    })
+
+    it('kills an API-billed turn whose init shows the subscription login', async () => {
+      const { session, done } = run('none', 'api')
+      const status = await done
+      expect(status.status).toBe('failed')
+      expect(status.error).toMatch(/API credits.*subscription login/)
+      expect(session.stopped.length).toBeGreaterThanOrEqual(2) // the kill, then cleanup
+    })
+
+    it('fails an API-billed turn whose init never says where its credentials came from', async () => {
+      const { done } = run(undefined, 'api')
+      const status = await done
+      expect(status.status).toBe('failed')
+      expect(status.error).toMatch(/never reported/)
+    })
+
+    it('leaves a chat-style turn on the subscription, with no billing for the session', async () => {
+      const { session, done } = run('none')
+      expect((await done).status).toBe('done')
+      expect(session.starts[0]).not.toHaveProperty('billing')
+    })
+
+    it('refuses API billing on a brand other than Claude', async () => {
+      const session = makeSession()
+      const executor = createLocalAgentExecutor({
+        sessions: session,
+        onStreamEvents: streamBus().onStreamEvents,
+        resolveCwd: () => '/tmp'
+      })
+      await expect(
+        executor.dispatch({ runId: 'x', prompt: 'hi', agentId: 'openai', billing: 'api' })
+      ).rejects.toThrow(/only Claude runs can/)
+      expect(session.starts).toEqual([])
     })
   })
 })

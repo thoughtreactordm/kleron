@@ -11,18 +11,37 @@ import type { SettingsSchema } from '../../shared/settings/types'
 import { ulid } from 'ulid'
 import {
   FAMILIAR_IPC,
+  type FamiliarBrief,
   type FamiliarNotice,
   type FamiliarStatus,
   type FamiliarTopic,
   type InboxItem,
+  type CatalogRefreshSummary,
   type Mandate,
-  type MandateInput
+  type MandateInput,
+  type UpkeepTemplateInfo
 } from '../../shared/familiar/types'
+import { localDay } from '../../shared/familiar/wallClock'
 import { FamiliarAuditLog } from './audit'
+import { BriefContributors, briefScheduleSource, produceBrief, type BriefSummarizer } from './brief'
+import type { CatalogSnapshot } from './catalogRefresh/diff'
+import {
+  catalogBriefContributor,
+  catalogScheduleSource,
+  refreshCatalogs,
+  usedChanges,
+  type CatalogRefreshRecord,
+  type ModelUsage
+} from './catalogRefresh/refresh'
 import { approveMandate, pauseMandates, resumeMandates, saveMandate } from './mandates'
 import { RunEngine, type RunEngineDeps } from './RunEngine'
+import { Scheduler } from './scheduler'
 import type { FamiliarStore } from './store'
 import { clearFamiliarToolBridge, setFamiliarToolBridge } from './toolBridge'
+import type { TriageBoard } from './upkeep/findings'
+import { builtinUpkeepTemplates } from './upkeep/registry'
+import type { UpkeepTemplate } from './upkeep/types'
+import { Upkeep } from './upkeep/upkeep'
 
 /** How often queued runs are re-checked (a new day, a quota window reset). */
 const PUMP_INTERVAL_MS = 60_000
@@ -44,7 +63,22 @@ export type FamiliarSettings = Pick<
   | 'familiar.runTimeoutMinutes'
   | 'familiar.approvalExpiryHours'
   | 'familiar.desktopNotifications'
+  | 'familiar.keepAwake'
+  | 'familiar.brief.enabled'
+  | 'familiar.brief.time'
+  | 'familiar.brief.weekdays'
+  | 'familiar.catalogRefresh.enabled'
 >
+
+/** The OS power seam (D10, §14.3), electron-bound in `familiarHostMain.ts`. */
+export interface FamiliarPower {
+  /** `powerMonitor.isOnBatteryPower()`. */
+  onBattery(): boolean
+  /** `platform/keepAwake.holdAwake`. */
+  holdAwake(reason: string): () => void
+  /** `powerMonitor` `resume` and `unlock-screen`; returns the unsubscribe. */
+  onWake(listener: () => void): () => void
+}
 
 export interface FamiliarHostDeps {
   executors: ExecutorRegistry
@@ -70,23 +104,62 @@ export interface FamiliarHostDeps {
   settings: () => FamiliarSettings
   /** Local day for the inbox's brief, `YYYY-MM-DD`. */
   today?: () => string
+  /** Keep-awake and wake events; without it the scheduler still runs, on the pump alone. */
+  power?: FamiliarPower
+  /** The brief's summary line (§5.10); without it the brief ships deterministic. */
+  summarizeBrief?: BriefSummarizer
+  /** Where upkeep files triage cards; without it a finding is recorded but files no card. */
+  board?: TriageBoard
+  /** Upkeep templates; defaults to the built-ins. */
+  upkeepTemplates?: UpkeepTemplate[]
+  /** Kleron's model catalogs and where models are used (WS31-22); without it no refresh is scheduled. */
+  catalog?: {
+    read(): Promise<CatalogSnapshot>
+    usage(mandates: Mandate[]): ModelUsage[]
+  }
 }
 
-/** Why the host is going down. Only `disabled` parks runs; `quit` leaves them for startup recovery (§8). */
-export type FamiliarDisposeReason = 'disabled' | 'quit'
+const NO_BOARD: TriageBoard = {
+  create: () => {
+    throw new Error('No board is wired up')
+  },
+  isOpen: () => false,
+  update: () => {}
+}
 
-export function localDay(now = new Date()): string {
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+/**
+ * Why the host is going down. `disabled` and `pause-quit` (the quit prompt's
+ * "Pause and quit", §5.9) park running runs; `quit` leaves them for startup
+ * recovery (§8).
+ */
+export type FamiliarDisposeReason = 'disabled' | 'pause-quit' | 'quit'
+
+const PARK_REASON: Partial<Record<FamiliarDisposeReason, string>> = {
+  disabled: 'Familiar was turned off',
+  'pause-quit': 'Paused when Kleron quit'
 }
 
 export class FamiliarHost {
   readonly store: FamiliarStore
   readonly audit: FamiliarAuditLog
   readonly engine: RunEngine
+  /** The brief, upkeep and catalog refresh register their schedules here (§5.4). */
+  readonly scheduler: Scheduler
+  /** Upkeep findings and catalog changes add their brief sections here. */
+  readonly briefContributors = new BriefContributors()
+  /** Upkeep jobs: one schedule source each, findings to triage cards (WS31-20). */
+  readonly upkeep: Upkeep
   private readonly handle: FamiliarStoreHandle
   private disposed = false
   private pumpTimer: ReturnType<typeof setInterval> | null = null
+  private offWake: (() => void) | null = null
+  private offBrief: (() => void) | null = null
+  private offUpkeepBrief: (() => void) | null = null
+  private offCatalog: (() => void)[] = []
+  /** The refresh in flight, so a second request joins it. */
+  private refreshing: Promise<CatalogRefreshRecord> | null = null
+  /** The brief being written, so a second request joins it. */
+  private briefing: Promise<FamiliarBrief> | null = null
 
   constructor(readonly deps: FamiliarHostDeps) {
     this.handle = deps.openStore()
@@ -100,6 +173,8 @@ export class FamiliarHost {
       readCard: deps.readCard,
       isClaimedByOther: deps.isClaimedByOther,
       usage: deps.usage,
+      // Decoded, not just stored: a key that won't decrypt can't bill a run.
+      anthropicKeySet: () => deps.secrets.get('anthropic.apiKey').length > 0,
       onBroadcast: deps.onBroadcast,
       settings: deps.settings,
       identity: () => {
@@ -110,7 +185,34 @@ export class FamiliarHost {
       audit: this.audit,
       ...(deps.alert && { alert: deps.alert }),
       ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
-      ...(deps.today && { today: deps.today })
+      ...(deps.today && { today: deps.today }),
+      upkeep: {
+        prompt: (input) => this.upkeep.prompt(input),
+        report: (run, mandate, findings) => this.upkeep.report(run, mandate, findings),
+        complete: (run, mandate, keys) => this.upkeep.complete(run, mandate, keys)
+      }
+    })
+    const power = deps.power
+    this.scheduler = new Scheduler({
+      store: this.store,
+      onChange: (topic) => this.notify(topic),
+      ...(power && {
+        keepAwake: {
+          enabled: () => deps.settings()['familiar.keepAwake'],
+          onBattery: () => power.onBattery(),
+          activeRuns: () => this.engine.activeRuns,
+          hold: (reason) => power.holdAwake(reason)
+        }
+      })
+    })
+    this.upkeep = new Upkeep({
+      store: this.store,
+      scheduler: this.scheduler,
+      templates: deps.upkeepTemplates ?? builtinUpkeepTemplates({ bindings: deps.bindings }),
+      engine: this.engine,
+      board: deps.board ?? NO_BOARD,
+      notify: (topic) => this.notify(topic),
+      mintId: ulid
     })
   }
 
@@ -126,19 +228,78 @@ export class FamiliarHost {
       .recover()
       .then(() => this.tick())
       .catch((err) => console.error('[familiar] startup recovery failed:', err))
+    this.offBrief = this.scheduler.register(
+      briefScheduleSource({
+        settings: () => {
+          const s = this.deps.settings()
+          return {
+            enabled: s['familiar.brief.enabled'],
+            time: s['familiar.brief.time'],
+            weekdays: s['familiar.brief.weekdays']
+          }
+        },
+        fire: () => {
+          this.generateBrief('schedule').catch((err) =>
+            console.error('[familiar] the scheduled brief failed:', err)
+          )
+        }
+      })
+    )
+    this.upkeep.sync()
+    this.offUpkeepBrief = this.briefContributors.register(this.upkeep.briefContributor())
+    const catalog = this.deps.catalog
+    if (catalog) {
+      this.offCatalog = [
+        this.scheduler.register(
+          catalogScheduleSource({
+            enabled: () => this.deps.settings()['familiar.catalogRefresh.enabled'],
+            fire: () => {
+              this.refreshCatalog().catch((err) =>
+                console.error('[familiar] the model catalog refresh failed:', err)
+              )
+            }
+          })
+        ),
+        this.briefContributors.register(
+          catalogBriefContributor({
+            store: this.store,
+            usage: () => catalog.usage(this.store.listMandates())
+          })
+        )
+      ]
+    }
     this.pumpTimer = setInterval(() => void this.tick(), PUMP_INTERVAL_MS)
     this.pumpTimer.unref?.()
+    // Timers stop while the machine sleeps, so waking re-checks the schedule at once.
+    this.offWake =
+      this.deps.power?.onWake(() => {
+        this.scheduler
+          .wake()
+          .then(() => this.engine.pump())
+          .catch((err) => console.error('[familiar] wake re-check failed:', err))
+      }) ?? null
     this.notify('status')
   }
 
-  /** The minute tick: expire stale approvals, then re-check queued runs. */
-  private tick(): Promise<void> {
+  /**
+   * The minute tick: expire stale approvals, fire due schedules (which may
+   * queue runs), then re-check queued runs.
+   */
+  private async tick(): Promise<void> {
     try {
       this.engine.expireApprovals()
     } catch (err) {
       console.error('[familiar] approval expiry failed:', err)
     }
+    await this.scheduler.tick()
     return this.engine.pump()
+  }
+
+  /** Follow a settings change: the name and role, the keep-awake switch and the brief's slot. */
+  syncSettings(): void {
+    this.syncIdentity()
+    this.scheduler.syncKeepAwake()
+    void this.scheduler.tick()
   }
 
   /** Mirror the settings' name and role into the store. */
@@ -158,12 +319,105 @@ export class FamiliarHost {
       role: s['familiar.role'],
       activeRuns: this.store.countRuns('running'),
       pendingApprovals: this.store.listApprovals({ status: 'pending' }).length,
+      nextScheduled: this.scheduler.nextScheduled(),
+      nextByMandate: this.scheduler.nextByMandate(),
       error: null
     }
   }
 
   inbox(): InboxItem[] {
     return this.store.listInbox((this.deps.today ?? localDay)())
+  }
+
+  // ── The brief (D4, D17, §5.10) ─────────────────────────────────────────────
+
+  /**
+   * Write today's brief and store it, replacing an earlier one for the day. A
+   * scheduled brief raises the "brief ready" `report` notice; Generate now
+   * doesn't, since you're already looking. A request while one is being
+   * written joins it.
+   */
+  generateBrief(trigger: 'schedule' | 'manual'): Promise<FamiliarBrief> {
+    this.briefing ??= this.writeBrief(trigger).finally(() => {
+      this.briefing = null
+    })
+    return this.briefing
+  }
+
+  private async writeBrief(trigger: 'schedule' | 'manual'): Promise<FamiliarBrief> {
+    const brief = await produceBrief(
+      {
+        store: this.store,
+        contributors: () => this.briefContributors.list(),
+        readCard: this.deps.readCard,
+        ...(this.deps.summarizeBrief && { summarize: this.deps.summarizeBrief }),
+        defaultCapUsd: () => this.deps.settings()['familiar.defaultDailyCapUsd'],
+        displayName: () => this.displayName(),
+        ...(this.deps.today && { today: this.deps.today })
+      },
+      trigger
+    )
+    if (this.disposed) throw new Error('Familiar stopped before the brief was written.')
+    this.store.saveBrief(brief)
+    this.notify('briefs')
+    this.notify('inbox')
+    if (trigger === 'schedule') {
+      this.deps.alert?.({
+        kind: 'report',
+        toast: true,
+        title: `${this.displayName()}: brief ready`,
+        body: `The brief for ${brief.day} is in the Brief tab.`,
+        itemId: `brief:${brief.day}`
+      })
+    }
+    return brief
+  }
+
+  /**
+   * Re-read Kleron's model catalogs, diff and store them (WS31-22). A notice
+   * names models in use that were retired or repriced. A request while one
+   * runs joins it.
+   */
+  refreshCatalog(): Promise<CatalogRefreshRecord> {
+    const catalog = this.deps.catalog
+    if (!catalog) return Promise.reject(new Error('Catalog refresh is not available.'))
+    this.refreshing ??= refreshCatalogs({
+      store: this.store,
+      read: () => catalog.read(),
+      usage: () => catalog.usage(this.store.listMandates()),
+      alert: (notice) => {
+        if (!this.disposed) this.deps.alert?.(notice)
+      }
+    }).finally(() => {
+      this.refreshing = null
+    })
+    return this.refreshing
+  }
+
+  /** The palette's Refresh model catalog now, summarised for its toast. */
+  async refreshCatalogNow(): Promise<CatalogRefreshSummary> {
+    const record = await this.refreshCatalog()
+    const catalog = this.deps.catalog!
+    return {
+      changes: record.report.changes.length + record.report.newGaps.length,
+      inUse: usedChanges(record.report.changes, catalog.usage(this.store.listMandates())).length,
+      failed: record.report.errors.map((e) => e.source)
+    }
+  }
+
+  private displayName(): string {
+    return this.deps.settings()['familiar.name'].trim() || 'Familiar'
+  }
+
+  /** The inbox's Run now on a catch-up offer. */
+  async runCatchUp(sourceId: string): Promise<void> {
+    await this.scheduler.runCatchUp(sourceId)
+    void this.engine.pump()
+  }
+
+  /** The inbox's Skip on a catch-up offer. */
+  skipCatchUp(sourceId: string): void {
+    this.scheduler.skipCatchUp(sourceId)
   }
 
   // ── Mandates (§7) ──────────────────────────────────────────────────────────
@@ -184,8 +438,17 @@ export class FamiliarHost {
     return this.mandatesChanged(resumeMandates(this.store, ids, Date.now()))
   }
 
-  /** Tell the renderer, and re-check queued runs: an active mandate may admit them. */
+  /** The templates the mandate form's Upkeep step offers. */
+  upkeepTemplates(): UpkeepTemplateInfo[] {
+    return this.upkeep.infos()
+  }
+
+  /**
+   * Tell the renderer, re-sync upkeep sources (a job added or removed), and
+   * re-check queued runs: an active mandate may admit them.
+   */
   private mandatesChanged<T extends Mandate | Mandate[]>(result: T): T {
+    this.upkeep.sync()
     this.notify('mandates')
     void this.engine.pump()
     return result
@@ -202,9 +465,15 @@ export class FamiliarHost {
     this.disposed = true
     this.engine.stop()
     if (this.pumpTimer) clearInterval(this.pumpTimer)
+    this.offWake?.()
+    this.offBrief?.()
+    this.offUpkeepBrief?.()
+    for (const off of this.offCatalog) off()
+    this.upkeep.dispose()
+    this.scheduler.dispose(reason === 'disabled' ? 'off' : 'quit')
     clearFamiliarToolBridge(this.engine)
-    let parked = 0
-    if (reason === 'disabled') parked = this.store.parkRunning('Familiar was turned off')
+    const parkReason = PARK_REASON[reason]
+    const parked = parkReason ? this.store.parkRunning(parkReason) : 0
     this.handle.close()
     this.notify('status')
     if (parked) {
@@ -241,7 +510,7 @@ export class FamiliarHostController {
       return
     }
     if (this.current) {
-      this.current.syncIdentity()
+      this.current.syncSettings()
       return
     }
     // A failed start is reported once; turning the flag off and on retries it.
@@ -275,6 +544,8 @@ export class FamiliarHostController {
       role: s['familiar.role'],
       activeRuns: 0,
       pendingApprovals: 0,
+      nextScheduled: null,
+      nextByMandate: {},
       error: this.lastError
     }
   }

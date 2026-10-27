@@ -132,6 +132,98 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.closeToTray')"
+        :label="label('familiar.closeToTray')"
+        description="Closing the window hides it to the tray (the menu bar on macOS), so Familiar keeps working. Quit from the tray menu. Off: closing the window quits, as it does with Familiar off."
+      >
+        <USwitch v-model="closeToTray" />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.startAtLogin')"
+        :label="label('familiar.startAtLogin')"
+        description="Start Kleron hidden when you log in, so Familiar runs without you opening it. Turning Familiar off removes the login item."
+      >
+        <div class="space-y-3">
+          <USwitch v-model="startAtLogin" />
+          <UAlert
+            v-if="startAtLogin && loginItem?.error"
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-triangle-alert"
+            title="Kleron isn't set to start at login"
+            :description="loginItem.error"
+          />
+          <UAlert
+            v-else-if="startAtLogin && loginItem?.hint"
+            color="neutral"
+            variant="subtle"
+            icon="i-lucide-info"
+            title="Your session may skip XDG autostart"
+            :actions="[{ label: 'Copy line', icon: 'i-lucide-copy', onClick: copyHint }]"
+          >
+            <template #description>
+              Kleron added an autostart entry, but this session doesn't look like it runs them.
+              Hyprland or Sway started without uwsm don't. Start them through uwsm, or add this line
+              to your compositor config:
+              <code class="mt-1 block font-mono break-all">{{ loginItem.hint }}</code>
+            </template>
+          </UAlert>
+        </div>
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.keepAwake')"
+        :label="label('familiar.keepAwake')"
+        description="Stop the machine idling to sleep while it's plugged in, and on battery while a run is active or a schedule is due within 5 minutes. The display can still sleep, and closing the lid or choosing Sleep always works: missed schedules catch up when it wakes."
+      >
+        <USwitch v-model="keepAwake" />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.brief.enabled')"
+        :label="label('familiar.brief.enabled')"
+        description="Write one page each morning on what Familiar did, what waits on you, and what it found. It lives in the Brief tab and never lands in a repo unless you export it. Off: missed briefs are skipped, not caught up."
+      >
+        <USwitch v-model="briefEnabled" />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.brief.time')"
+        :label="label('familiar.brief.time')"
+        description="When the brief is written, in this machine's timezone. A brief missed while the machine slept or Kleron was closed is written once when it's back. Default: 08:00"
+      >
+        <UInput
+          :model-value="briefTime"
+          type="time"
+          class="w-32"
+          :disabled="!briefEnabled"
+          @change="setBriefTime"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.brief.weekdays')"
+        :label="label('familiar.brief.weekdays')"
+        description="The days a brief is written. Default: Monday to Friday"
+      >
+        <UCheckboxGroup
+          v-model="briefWeekdays"
+          :items="WEEKDAY_ITEMS"
+          orientation="horizontal"
+          :disabled="!briefEnabled"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.catalogRefresh.enabled')"
+        :label="label('familiar.catalogRefresh.enabled')"
+        description="Each Monday at 07:30, re-read the OpenRouter, Vercel AI Gateway, Ollama and Kiro model lists and put new, retired and repriced models in the brief. A notice says when a model your routing profiles, mandates or cards use is retired or moves 20% or more in price. It never changes your settings: the fix stays yours. A missed refresh runs once when the machine is back."
+      >
+        <USwitch v-model="catalogRefresh" />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.githubToken')"
         :label="label('familiar.githubToken')"
         description="Used by Familiar's own GitHub checks when `gh auth token` has none. It's never given to the agent: approved pushes and PRs use your own git and gh sign-in, and a run that may push is blocked until `gh auth status` passes. Never shown back after save."
@@ -176,6 +268,11 @@
               class="w-full"
             />
           </UFormField>
+          <UCheckbox
+            v-model="setup.startAtLogin"
+            label="Start Kleron hidden at login"
+            description="So Familiar runs without you opening Kleron. You can change this later."
+          />
         </UForm>
       </template>
       <template #footer>
@@ -202,8 +299,15 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import type { FormError } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
-import type { FamiliarStatus } from '@shared/familiar/types'
+import {
+  BRIEF_WEEKDAYS,
+  type BriefWeekday,
+  type FamiliarLoginItem,
+  type FamiliarStatus
+} from '@shared/familiar/types'
+import { parseWallTime } from '@shared/familiar/wallClock'
 import type { SettingsSchema } from '@shared/settings/schema'
 import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
@@ -241,6 +345,94 @@ const desktopNotifications = computed({
   }
 })
 
+const closeToTray = computed({
+  get: () => settingsStore.get('familiar.closeToTray') as boolean,
+  set: (on: boolean) => {
+    save('familiar.closeToTray', on).catch(() => {})
+  }
+})
+
+const keepAwake = computed({
+  get: () => settingsStore.get('familiar.keepAwake') as boolean,
+  set: (on: boolean) => {
+    save('familiar.keepAwake', on).catch(() => {})
+  }
+})
+
+// ── The brief (WS31-19) ──────────────────────────────────────────────────────
+
+/** Monday first, as a week reads; stored by name in `familiar.brief.weekdays`. */
+const WEEKDAY_ITEMS = [1, 2, 3, 4, 5, 6, 0].map((i) => {
+  const value = BRIEF_WEEKDAYS[i]
+  return { label: value.charAt(0).toUpperCase() + value.slice(1), value }
+})
+
+const briefEnabled = computed({
+  get: () => settingsStore.get('familiar.brief.enabled') as boolean,
+  set: (on: boolean) => {
+    save('familiar.brief.enabled', on).catch(() => {})
+  }
+})
+
+const briefTime = computed(() => settingsStore.get('familiar.brief.time') as string)
+
+function setBriefTime(event: Event): void {
+  const value = (event.target as HTMLInputElement).value.slice(0, 5)
+  if (value === briefTime.value || parseWallTime(value) === null) return
+  save('familiar.brief.time', value).catch(() => {})
+}
+
+const briefWeekdays = computed<BriefWeekday[]>({
+  get: () => settingsStore.get('familiar.brief.weekdays') as BriefWeekday[],
+  set: (days: BriefWeekday[]) => {
+    // Kept in week order, so settings.json reads mon, tue, … whatever was ticked first.
+    const ordered = BRIEF_WEEKDAYS.filter((d) => days.includes(d))
+    save('familiar.brief.weekdays', [...ordered]).catch(() => {})
+  }
+})
+
+const catalogRefresh = computed({
+  get: () => settingsStore.get('familiar.catalogRefresh.enabled') as boolean,
+  set: (on: boolean) => {
+    save('familiar.catalogRefresh.enabled', on).catch(() => {})
+  }
+})
+
+// ── Start at login (D10) ─────────────────────────────────────────────────────
+
+const loginItem = ref<FamiliarLoginItem | null>(null)
+
+const startAtLogin = computed({
+  get: () => settingsStore.get('familiar.startAtLogin') as boolean,
+  set: (on: boolean) => {
+    save('familiar.startAtLogin', on)
+      .then(refreshLoginItem)
+      .catch(() => {})
+  }
+})
+
+async function refreshLoginItem(): Promise<void> {
+  try {
+    loginItem.value = await window.api.familiarLoginItem()
+  } catch (error) {
+    notifyError({
+      title: "Couldn't read Kleron's login item",
+      error,
+      description: 'The main process did not answer. Reopen Settings to try again.'
+    })
+  }
+}
+
+async function copyHint(): Promise<void> {
+  const line = loginItem.value?.hint
+  if (line && !(await copyToClipboard(line))) {
+    notifyError({
+      title: "Couldn't copy the line",
+      description: 'The clipboard refused the write. Select the line and copy it by hand.'
+    })
+  }
+}
+
 function save<K extends keyof SettingsSchema>(key: K, value: SettingsSchema[K]): Promise<void> {
   return settingsStore.set(key, value).catch((error) => {
     notifyError({ title: `Couldn't save ${label(key)}`, error })
@@ -270,7 +462,7 @@ function setNumber(
 // ── Enable, with first-run setup (spec-familiar §8) ──────────────────────────
 
 const setupOpen = ref(false)
-const setup = reactive({ name: '', role: '' })
+const setup = reactive({ name: '', role: '', startAtLogin: false })
 
 const familiarEnabled = computed({
   get: () => settingsStore.get('familiar.enabled') as boolean,
@@ -278,6 +470,7 @@ const familiarEnabled = computed({
     if (on && (!familiarName.value || !familiarRole.value)) {
       setup.name = familiarName.value
       setup.role = familiarRole.value
+      setup.startAtLogin = startAtLogin.value
       setupOpen.value = true
       return
     }
@@ -296,6 +489,7 @@ async function finishSetup(): Promise<void> {
   try {
     await save('familiar.name', setup.name.trim())
     await save('familiar.role', setup.role.trim())
+    await save('familiar.startAtLogin', setup.startAtLogin)
     await save('familiar.enabled', true)
     setupOpen.value = false
   } catch {
@@ -323,8 +517,12 @@ let unsubscribe: (() => void) | null = null
 
 onMounted(() => {
   void refreshStatus()
+  void refreshLoginItem()
+  // Turning Familiar on or off adds or removes the login item.
   unsubscribe = window.api.onFamiliarChanged((change) => {
-    if (change.topic === 'status') void refreshStatus()
+    if (change.topic !== 'status') return
+    void refreshStatus()
+    void refreshLoginItem()
   })
 })
 

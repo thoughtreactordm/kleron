@@ -1,25 +1,56 @@
 <template>
-  <UModal
-    v-model:open="open"
-    :title="editing ? `Edit ${editing.name}` : 'New mandate'"
-    :description="`What ${familiar.name} may work on in one project, and within what limits.`"
+  <!-- The form wraps the whole modal so every step shares one state and one set
+       of errors: inject follows the component tree through UModal's teleport,
+       and the Save button reaches the form through its `form` attribute. -->
+  <UForm
+    id="familiar-mandate"
+    v-slot="{ errors }"
+    :state="state"
+    :validate="validate"
+    @submit="submit"
+    @error="onError"
   >
-    <template #body>
-      <UForm
-        id="familiar-mandate"
-        :state="state"
-        :validate="validate"
-        class="space-y-4"
-        @submit="submit"
-      >
-        <UAlert
-          v-if="editing && editing.status !== 'draft'"
-          color="info"
-          variant="subtle"
-          icon="i-lucide-info"
-          description="Changing the project, allowance or tiers sends this mandate back for approval. Its runs wait until you approve it again."
-        />
+    <StepperModal
+      v-model:open="open"
+      :steps="STEPS"
+      :step="stepIndex"
+      :step-state="(index) => stepState(index, errors)"
+      close-label="Close mandate editor"
+      @select="goTo"
+    >
+      <template #brand>
+        <div class="flex items-center gap-2.5">
+          <UIcon
+            name="i-lucide-cat"
+            class="size-7 text-primary"
+          />
+          <div class="flex min-w-0 flex-col gap-1">
+            <span
+              class="truncate font-mono text-base leading-none font-semibold tracking-tight text-highlighted"
+            >
+              {{ familiar.name }}
+            </span>
+            <span class="type-micro leading-none tracking-widest text-muted uppercase">
+              {{ editing ? 'Edit mandate' : 'New mandate' }}
+            </span>
+          </div>
+        </div>
+      </template>
 
+      <template #sidebar-footer>
+        <p class="type-supporting text-muted">
+          {{
+            editing && editing.status !== 'draft'
+              ? 'Changing the project, schedule, allowance or tiers sends this mandate back for approval. Its runs wait until you approve it again.'
+              : `Saved as a draft. ${familiar.name} runs it only after you approve it.`
+          }}
+        </p>
+      </template>
+
+      <div
+        v-if="current.key === 'basics'"
+        class="flex flex-col gap-5"
+      >
         <UFormField
           label="Name"
           name="name"
@@ -45,7 +76,12 @@
             class="w-full font-mono"
           />
         </UFormField>
+      </div>
 
+      <div
+        v-else-if="current.key === 'brief'"
+        class="flex flex-col gap-5"
+      >
         <UFormField
           label="Goals"
           name="goals"
@@ -87,7 +123,193 @@
             class="w-full"
           />
         </UFormField>
+      </div>
 
+      <div
+        v-else-if="current.key === 'schedule'"
+        class="flex flex-col gap-5"
+      >
+        <UFormField
+          label="Time zone"
+          name="timezone"
+          description="Scheduled jobs run at wall-clock times in this zone, through daylight-saving changes."
+        >
+          <USelectMenu
+            v-model="state.timezone"
+            :items="timeZones"
+            virtualize
+            class="w-full"
+          />
+        </UFormField>
+
+        <UFormField
+          label="Working hours"
+          name="workingHours"
+          description="Scheduled jobs only start inside these hours. Cards you assign run at any hour."
+        >
+          <div class="flex flex-wrap items-center gap-3">
+            <USwitch v-model="state.useWorkingHours" />
+            <template v-if="state.useWorkingHours">
+              <UInput
+                v-model="state.workStart"
+                type="time"
+                aria-label="Working hours start"
+                class="w-32"
+              />
+              <span class="text-sm text-muted">to</span>
+              <UInput
+                v-model="state.workEnd"
+                type="time"
+                aria-label="Working hours end"
+                class="w-32"
+              />
+            </template>
+            <span
+              v-else
+              class="text-sm text-muted"
+              >Any hour</span
+            >
+          </div>
+        </UFormField>
+
+        <UFormField
+          label="Quiet periods"
+          name="quietPeriods"
+          description="No scheduled job starts inside these. A period that ends before it starts runs past midnight."
+        >
+          <div class="flex flex-col gap-2">
+            <div
+              v-for="(period, index) in state.quietPeriods"
+              :key="index"
+              class="flex items-center gap-3"
+            >
+              <UInput
+                v-model="period.start"
+                type="time"
+                aria-label="Quiet period start"
+                class="w-32"
+              />
+              <span class="text-sm text-muted">to</span>
+              <UInput
+                v-model="period.end"
+                type="time"
+                aria-label="Quiet period end"
+                class="w-32"
+              />
+              <UButton
+                icon="i-lucide-x"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                aria-label="Remove quiet period"
+                @click="state.quietPeriods.splice(index, 1)"
+              />
+            </div>
+            <UButton
+              label="Add quiet period"
+              icon="i-lucide-plus"
+              color="neutral"
+              variant="soft"
+              size="sm"
+              class="self-start"
+              @click="state.quietPeriods.push({ start: '12:00', end: '13:00' })"
+            />
+          </div>
+        </UFormField>
+
+        <UFormField name="offerCatchUp">
+          <USwitch
+            v-model="state.offerCatchUp"
+            label="Ask before catching up"
+            description="When jobs were missed while the machine slept or Kleron was closed, put one catch-up in the inbox to run or skip. Off: it runs once on its own."
+          />
+        </UFormField>
+      </div>
+
+      <UFormField
+        v-else-if="current.key === 'upkeep'"
+        name="upkeep"
+        :description="`Upkeep checks report and never change anything. Each new finding becomes a triage card labelled familiar-upkeep; assign one to ${familiar.name} when you want it fixed. They keep to the Schedule step's zone, hours and quiet periods.`"
+      >
+        <p
+          v-if="!familiar.upkeepTemplates.length"
+          class="mt-1 text-sm text-muted"
+        >
+          {{ familiar.name }} is off, so there are no upkeep checks to set up.
+        </p>
+        <div class="mt-1 flex flex-col gap-3">
+          <UCard
+            v-for="template in familiar.upkeepTemplates"
+            :key="template.id"
+            variant="outline"
+            :ui="{ body: 'p-3 sm:p-3 flex flex-col gap-3' }"
+          >
+            <USwitch
+              v-model="state.upkeep[template.id].enabled"
+              :label="template.title"
+              :description="template.description"
+            />
+            <template v-if="state.upkeep[template.id].enabled">
+              <UCheckboxGroup
+                v-model="state.upkeep[template.id].weekdays"
+                :items="WEEKDAY_ITEMS"
+                orientation="horizontal"
+                :aria-label="`${template.title} days`"
+              />
+              <div class="flex flex-wrap items-center gap-2">
+                <div
+                  v-for="(_, index) in state.upkeep[template.id].times"
+                  :key="index"
+                  class="flex items-center gap-1"
+                >
+                  <UInput
+                    v-model="state.upkeep[template.id].times[index]"
+                    type="time"
+                    :aria-label="`${template.title} time`"
+                    class="w-32"
+                  />
+                  <UButton
+                    v-if="state.upkeep[template.id].times.length > 1"
+                    icon="i-lucide-x"
+                    color="neutral"
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Remove time"
+                    @click="state.upkeep[template.id].times.splice(index, 1)"
+                  />
+                </div>
+                <UButton
+                  label="Add time"
+                  icon="i-lucide-plus"
+                  color="neutral"
+                  variant="soft"
+                  size="sm"
+                  @click="state.upkeep[template.id].times.push('12:00')"
+                />
+              </div>
+              <UFormField
+                v-for="option in template.options"
+                :key="option.key"
+                :label="option.label"
+                :description="option.description"
+                size="sm"
+              >
+                <UInputNumber
+                  v-model="state.upkeep[template.id].options[option.key]"
+                  :min="option.min"
+                  :max="option.max"
+                  class="w-32"
+                />
+              </UFormField>
+            </template>
+          </UCard>
+        </div>
+      </UFormField>
+
+      <div
+        v-else-if="current.key === 'limits'"
+        class="flex flex-col gap-5"
+      >
         <div class="grid grid-cols-3 gap-3">
           <UFormField
             label="Runs per day"
@@ -131,6 +353,18 @@
         </div>
 
         <UFormField
+          label="Claude billing"
+          name="claudeBilling"
+          :description="`API credits come from the Anthropic API key in Settings → Providers & Keys, up to the paid $ per day (the default cap is $${settingCap.toFixed(2)} a day).`"
+        >
+          <USelect
+            v-model="state.claudeBilling"
+            :items="BILLING_ITEMS"
+            class="w-full"
+          />
+        </UFormField>
+
+        <UFormField
           label="Routing profile"
           name="routingProfile"
           description="The tier ladder its delegate steps route through."
@@ -141,64 +375,97 @@
             class="w-full"
           />
         </UFormField>
+      </div>
 
-        <UFormField
-          label="Tier overrides"
-          name="tierOverrides"
-          description="Loosen or tighten the global policy for this mandate. Money and config always stay Never."
-        >
-          <div class="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1.5">
-            <template
-              v-for="cls in OVERRIDABLE"
-              :key="cls"
-            >
-              <UTooltip :text="ACTION_CLASS_META[cls].examples">
-                <span class="text-sm text-default truncate">{{
-                  ACTION_CLASS_META[cls].label
-                }}</span>
-              </UTooltip>
-              <USelect
-                v-model="state.overrides[cls]"
-                :items="tierItems(cls)"
-                size="xs"
-                class="w-40"
-              />
-            </template>
-          </div>
-        </UFormField>
-      </UForm>
-    </template>
-    <template #footer>
-      <div class="flex w-full justify-end gap-2">
+      <UFormField
+        v-else
+        name="tierOverrides"
+        description="Loosen or tighten the global policy for this mandate. Money and config always stay Never."
+      >
+        <div class="mt-1 grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2">
+          <template
+            v-for="cls in OVERRIDABLE"
+            :key="cls"
+          >
+            <UTooltip :text="ACTION_CLASS_META[cls].examples">
+              <span class="truncate text-sm text-default">{{ ACTION_CLASS_META[cls].label }}</span>
+            </UTooltip>
+            <USelect
+              v-model="state.overrides[cls]"
+              :items="tierItems(cls)"
+              size="sm"
+              class="w-44"
+            />
+          </template>
+        </div>
+      </UFormField>
+
+      <template #footer>
         <UButton
           color="neutral"
           variant="ghost"
           label="Cancel"
           @click="open = false"
         />
-        <UButton
-          type="submit"
-          form="familiar-mandate"
-          :label="editing ? 'Save' : 'Save draft'"
-          :loading="saving"
-        />
-      </div>
-    </template>
-  </UModal>
+        <div class="flex items-center gap-2">
+          <UButton
+            v-if="stepIndex > 0"
+            variant="soft"
+            color="neutral"
+            icon="i-lucide-arrow-left"
+            label="Back"
+            @click="goTo(stepIndex - 1)"
+          />
+          <UButton
+            v-if="!isLastStep"
+            variant="soft"
+            color="neutral"
+            trailing-icon="i-lucide-arrow-right"
+            label="Next"
+            @click="goTo(stepIndex + 1)"
+          />
+          <UButton
+            type="submit"
+            form="familiar-mandate"
+            icon="i-lucide-check"
+            :label="editing ? 'Save' : 'Save draft'"
+            :loading="saving"
+          />
+        </div>
+      </template>
+    </StepperModal>
+  </UForm>
 </template>
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import type { FormError } from '@nuxt/ui'
-import type { ActionClass, Mandate, MandateInput, PolicyTier } from '@shared/familiar/types'
+import type { FormError, FormErrorEvent } from '@nuxt/ui'
+import type {
+  ActionClass,
+  ClaudeBilling,
+  Mandate,
+  MandateInput,
+  MandateSchedule,
+  PolicyTier,
+  ScheduledJob,
+  UpkeepTemplateInfo,
+  WallTimeWindow,
+  Weekday
+} from '@shared/familiar/types'
 import { errorMessage } from '@shared/errorStrategy'
+import { BRIEF_WEEKDAYS, DEFAULT_CLAUDE_BILLING, claudeBillingOf } from '@shared/familiar/types'
 import { DEFAULT_TIERS, isOverridable } from '@shared/familiar/tiers'
 import { composeMandateBody, parseMandateBody } from '@shared/familiar/mandateBody'
+import { defaultMandateSchedule, parseWallTime, systemTimeZone } from '@shared/familiar/wallClock'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { notifyError } from '@renderer/utils/notifyError'
-import { ACTION_CLASS_META, TIER_META, TIERS } from './familiarFormat'
+import StepperModal, {
+  type StepperModalStep,
+  type StepperModalStepState
+} from '@renderer/components/shared/StepperModal.vue'
+import { ACTION_CLASS_META, CLAUDE_BILLING_META, TIER_META, TIERS } from './familiarFormat'
 import { DEFAULT_PROFILE, useRoutingProfiles } from './useRoutingProfiles'
 
 /** USelect stand-in for "use the global tier". */
@@ -206,6 +473,83 @@ const INHERIT = 'default'
 type OverrideChoice = PolicyTier | typeof INHERIT
 
 const OVERRIDABLE = (Object.keys(DEFAULT_TIERS) as ActionClass[]).filter(isOverridable)
+
+/** One line per Claude billing mode (WS31-25), the default first. */
+const BILLING_ITEMS = (['overflow', 'subscription', 'api'] as const).map((value) => ({
+  value,
+  ...CLAUDE_BILLING_META[value]
+}))
+
+interface MandateStep extends StepperModalStep {
+  /** Form fields this step owns, so errors map back to it. */
+  fields: string[]
+}
+
+const STEPS: MandateStep[] = [
+  {
+    key: 'basics',
+    label: 'Basics',
+    title: 'Name and project',
+    description: 'Where it works',
+    icon: 'i-lucide-folder-git-2',
+    fields: ['name', 'projectRoot']
+  },
+  {
+    key: 'brief',
+    label: 'Brief',
+    title: 'The brief',
+    description: 'What it works on',
+    icon: 'i-lucide-target',
+    fields: ['goals', 'exclusions', 'acceptance']
+  },
+  {
+    key: 'schedule',
+    label: 'Schedule',
+    title: 'When it may run',
+    description: 'Hours and catch-ups',
+    icon: 'i-lucide-calendar-clock',
+    fields: ['timezone', 'workingHours', 'quietPeriods', 'offerCatchUp']
+  },
+  {
+    key: 'upkeep',
+    label: 'Upkeep',
+    title: 'Upkeep checks',
+    description: 'Recurring reports',
+    icon: 'i-lucide-list-checks',
+    fields: ['upkeep']
+  },
+  {
+    key: 'limits',
+    label: 'Limits',
+    title: 'Allowance and routing',
+    description: 'How much it may spend',
+    icon: 'i-lucide-gauge',
+    fields: ['runsPerDay', 'runTimeoutMinutes', 'dailyCapUsd', 'claudeBilling', 'routingProfile']
+  },
+  {
+    key: 'tiers',
+    label: 'Permissions',
+    title: 'Tier overrides',
+    description: 'What it may do unasked',
+    icon: 'i-lucide-shield-check',
+    fields: ['tierOverrides']
+  }
+]
+
+/** Monday first, as a week reads. Checkbox values are strings, so each day is its number as text. */
+const WEEKDAY_ITEMS = [1, 2, 3, 4, 5, 6, 0].map((day) => {
+  const name = BRIEF_WEEKDAYS[day]
+  return { label: name.charAt(0).toUpperCase() + name.slice(1), value: String(day) }
+})
+
+/** One template's job as the Upkeep step edits it. */
+interface UpkeepJobState {
+  enabled: boolean
+  /** `Weekday` numbers as text, for the checkbox group. */
+  weekdays: string[]
+  times: string[]
+  options: Record<string, number>
+}
 
 const familiar = useFamiliarStore()
 const settings = useSettingsStore()
@@ -235,11 +579,107 @@ const state = reactive({
   runsPerDay: 0,
   runTimeoutMinutes: 0,
   dailyCapUsd: 0,
+  claudeBilling: DEFAULT_CLAUDE_BILLING as ClaudeBilling,
   routingProfile: DEFAULT_PROFILE,
-  overrides: {} as Record<ActionClass, OverrideChoice>
+  overrides: {} as Record<ActionClass, OverrideChoice>,
+  timezone: systemTimeZone(),
+  useWorkingHours: false,
+  workStart: '09:00',
+  workEnd: '17:00',
+  quietPeriods: [] as WallTimeWindow[],
+  offerCatchUp: false,
+  /** Keyed by template id: each template is at most one job, whose id is the template's. */
+  upkeep: {} as Record<string, UpkeepJobState>
 })
 
+/** Every IANA zone, plus the current one if the engine leaves it out (`UTC`). */
+const timeZones = computed(() => {
+  const zones = Intl.supportedValuesOf('timeZone')
+  return zones.includes(state.timezone) ? zones : [state.timezone, ...zones]
+})
+
+/** The jobs as the form opened. Ones with no template here are carried through untouched. */
+let jobs: ScheduledJob[] = []
+
+function jobState(template: UpkeepTemplateInfo, job: ScheduledJob | undefined): UpkeepJobState {
+  return {
+    enabled: job?.enabled ?? false,
+    weekdays: (job?.weekdays ?? template.defaultCadence.weekdays).map(String),
+    times: [...(job?.times ?? template.defaultCadence.times)],
+    options: Object.fromEntries(
+      template.options.map((o) => [o.key, job?.options?.[o.key] ?? o.default])
+    )
+  }
+}
+
+/**
+ * The jobs to save: each existing one in its place, updated from the Upkeep
+ * step, then a job for each template switched on for the first time. A job
+ * switched off stays, disabled, so its schedule keeps its place.
+ */
+function formJobs(): ScheduledJob[] {
+  const known = new Map(familiar.upkeepTemplates.map((t) => [t.id, t]))
+  const fromState = (templateId: string, id: string): ScheduledJob => {
+    const s = state.upkeep[templateId]
+    const weekdays = [...new Set(s.weekdays.map(Number) as Weekday[])].sort()
+    return {
+      id,
+      kind: 'upkeep',
+      templateId,
+      weekdays,
+      times: [...new Set(s.times)].sort(),
+      enabled: s.enabled,
+      ...(Object.keys(s.options).length > 0 && { options: { ...s.options } })
+    }
+  }
+  const out = jobs.map((job) =>
+    known.has(job.templateId) ? fromState(job.templateId, job.id) : job
+  )
+  for (const template of familiar.upkeepTemplates) {
+    if (state.upkeep[template.id].enabled && !jobs.some((j) => j.templateId === template.id)) {
+      out.push(fromState(template.id, template.id))
+    }
+  }
+  return out
+}
+/** The schedule as the form opened, so an untouched one isn't sent (and doesn't need re-approval). */
+let openedSchedule = ''
+
+function formSchedule(): MandateSchedule {
+  return {
+    timezone: state.timezone,
+    workingHours: state.useWorkingHours ? { start: state.workStart, end: state.workEnd } : null,
+    quietPeriods: state.quietPeriods.map((q) => ({ start: q.start, end: q.end })),
+    offerCatchUp: state.offerCatchUp,
+    jobs: formJobs()
+  }
+}
+
 const saving = ref(false)
+
+// Every step is open from the start: only Basics has required fields, and a
+// failed save jumps back to whichever step holds the error.
+const stepIndex = ref(0)
+const current = computed(() => STEPS[stepIndex.value])
+const isLastStep = computed(() => stepIndex.value === STEPS.length - 1)
+
+function stepHasErrors(index: number, errors: { name?: string }[]): boolean {
+  return errors.some((e) => e.name !== undefined && STEPS[index].fields.includes(e.name))
+}
+
+function stepState(index: number, errors: { name?: string }[]): StepperModalStepState {
+  return { error: stepHasErrors(index, errors) }
+}
+
+function goTo(index: number): void {
+  if (index >= 0 && index < STEPS.length) stepIndex.value = index
+}
+
+/** A failed save jumps to the first step holding an error, where its field shows it. */
+function onError(event: FormErrorEvent): void {
+  const index = STEPS.findIndex((_, i) => stepHasErrors(i, event.errors))
+  if (index !== -1) stepIndex.value = index
+}
 
 function tierItems(cls: ActionClass): { label: string; value: OverrideChoice }[] {
   return [
@@ -254,6 +694,7 @@ watch(
   (editor) => {
     if (!editor) return
     const m = editor === 'new' ? null : editor
+    stepIndex.value = 0
     const brief = parseMandateBody(m?.body ?? '')
     Object.assign(state, {
       name: m?.name ?? '',
@@ -263,11 +704,32 @@ watch(
       runsPerDay: m?.allowance.runsPerDay ?? 0,
       runTimeoutMinutes: m?.allowance.runTimeoutMinutes ?? 0,
       dailyCapUsd: m?.allowance.dailyCapUsd ?? 0,
+      claudeBilling: m ? claudeBillingOf(m.allowance) : DEFAULT_CLAUDE_BILLING,
       routingProfile: m?.routingProfile || DEFAULT_PROFILE,
       overrides: Object.fromEntries(
         OVERRIDABLE.map((cls) => [cls, m?.tierOverrides[cls] ?? INHERIT])
       ) as Record<ActionClass, OverrideChoice>
     })
+    const schedule = m?.schedule ?? defaultMandateSchedule()
+    jobs = schedule.jobs
+    Object.assign(state, {
+      timezone: schedule.timezone,
+      useWorkingHours: schedule.workingHours !== null,
+      workStart: schedule.workingHours?.start ?? '09:00',
+      workEnd: schedule.workingHours?.end ?? '17:00',
+      quietPeriods: schedule.quietPeriods.map((q) => ({ ...q })),
+      offerCatchUp: schedule.offerCatchUp,
+      upkeep: Object.fromEntries(
+        familiar.upkeepTemplates.map((t) => [
+          t.id,
+          jobState(
+            t,
+            jobs.find((j) => j.templateId === t.id)
+          )
+        ])
+      )
+    })
+    openedSchedule = JSON.stringify(formSchedule())
   },
   { immediate: true }
 )
@@ -281,6 +743,28 @@ function validate(s: Partial<typeof state>): FormError[] {
     errors.push({ name: 'projectRoot', message: "Enter the project's folder" })
   } else if (!ABSOLUTE.test(s.projectRoot.trim())) {
     errors.push({ name: 'projectRoot', message: 'Use an absolute path' })
+  }
+  const badWindow = (w: WallTimeWindow): string | null => {
+    const start = parseWallTime(w.start)
+    const end = parseWallTime(w.end)
+    if (start === null || end === null) return 'Enter a start and end time'
+    return start === end ? "Start and end can't be the same" : null
+  }
+  if (!s.timezone) errors.push({ name: 'timezone', message: 'Pick a time zone' })
+  if (s.useWorkingHours) {
+    const message = badWindow({ start: s.workStart ?? '', end: s.workEnd ?? '' })
+    if (message) errors.push({ name: 'workingHours', message })
+  }
+  const badQuiet = (s.quietPeriods ?? []).map(badWindow).find(Boolean)
+  if (badQuiet) errors.push({ name: 'quietPeriods', message: badQuiet })
+  for (const template of familiar.upkeepTemplates) {
+    const job = s.upkeep?.[template.id]
+    if (!job?.enabled) continue
+    if (!job.weekdays.length) {
+      errors.push({ name: 'upkeep', message: `Pick at least one day for ${template.title}` })
+    } else if (!job.times.length || job.times.some((t) => parseWallTime(t) === null)) {
+      errors.push({ name: 'upkeep', message: `Enter the times ${template.title} runs at` })
+    }
   }
   for (const key of ['runsPerDay', 'runTimeoutMinutes', 'dailyCapUsd'] as const) {
     const n = s[key]
@@ -301,13 +785,16 @@ async function submit(): Promise<void> {
     allowance: {
       runsPerDay: state.runsPerDay,
       runTimeoutMinutes: state.runTimeoutMinutes,
-      dailyCapUsd: state.dailyCapUsd
+      dailyCapUsd: state.dailyCapUsd,
+      claudeBilling: state.claudeBilling
     },
     routingProfile: state.routingProfile === DEFAULT_PROFILE ? null : state.routingProfile,
     tierOverrides: Object.fromEntries(
       Object.entries(state.overrides).filter(([, tier]) => tier !== INHERIT)
     )
   }
+  const schedule = formSchedule()
+  if (JSON.stringify(schedule) !== openedSchedule) input.schedule = schedule
   saving.value = true
   try {
     const saved = await familiar.saveMandate(input)

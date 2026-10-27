@@ -3,7 +3,12 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { execFileSync } from 'child_process'
-import { getLoginShellPath, resolveLoginShellPATH, clearLoginShellPATHCache } from '../environment'
+import {
+  claudeSessionEnv,
+  getLoginShellPath,
+  resolveLoginShellPATH,
+  clearLoginShellPATHCache
+} from '../environment'
 
 // Login-shell discovery is the most platform-divergent code in the subsystem,
 // so every branch is driven by a stubbed platform rather than the host OS.
@@ -165,5 +170,27 @@ describe('platform/environment', () => {
     mockedExec.mockReturnValue('no marker here\n' as never)
     expect(resolveLoginShellPATH()?.startsWith('/usr/bin:/bin')).toBe(true)
     process.env.PATH = originalPath
+  })
+})
+
+describe('claudeSessionEnv (WS31-25)', () => {
+  const base = { PATH: '/usr/bin', ANTHROPIC_AUTH_TOKEN: 'oauth-tok' }
+
+  it('gives an API-billed session the key and drops the auth token that would outrank it', () => {
+    expect(claudeSessionEnv(base, 'api', () => ' sk-ant-key ')).toEqual({
+      PATH: '/usr/bin',
+      ANTHROPIC_API_KEY: 'sk-ant-key'
+    })
+  })
+
+  it('never reads or adds the key for a chat or a subscription run', () => {
+    const readKey = vi.fn(() => 'sk-ant-key')
+    expect(claudeSessionEnv(base, undefined, readKey)).toBe(base)
+    expect(claudeSessionEnv(base, 'subscription', readKey)).toBe(base)
+    expect(readKey).not.toHaveBeenCalled()
+  })
+
+  it('refuses an API-billed session with no key', () => {
+    expect(() => claudeSessionEnv(base, 'api', () => '  ')).toThrow(/Providers & Keys/)
   })
 })

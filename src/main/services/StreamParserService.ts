@@ -664,6 +664,10 @@ export class AgentParser {
         if (obj.subtype === 'init') {
           const model = (obj.model as string) ?? 'unknown'
           const sessionId = obj.session_id as string | undefined
+          // Where the CLI's credentials came from: `none` on a subscription login,
+          // `ANTHROPIC_API_KEY` on the env key an API-billed Familiar run sets.
+          const auth =
+            typeof obj.apiKeySource === 'string' ? { apiKeySource: obj.apiKeySource } : {}
           this.model = model
           this.turn = emptyTurn()
           this.messageUsage.clear()
@@ -680,7 +684,8 @@ export class AgentParser {
               events.push(
                 this.makeEvent('agent:started', `Agent started (${model})`, {
                   model,
-                  ...(sessionId && { sessionId })
+                  ...(sessionId && { sessionId }),
+                  ...auth
                 })
               )
               events.push(this.makeUsageEvent())
@@ -688,7 +693,8 @@ export class AgentParser {
             events.push(
               this.makeEvent('turn:start', `Turn started (${model})`, {
                 model,
-                ...(sessionId && { sessionId })
+                ...(sessionId && { sessionId }),
+                ...auth
               })
             )
             return events
@@ -697,7 +703,8 @@ export class AgentParser {
           const events: StreamEvent[] = [
             this.makeEvent('agent:started', `Agent started (${model})`, {
               model,
-              ...(sessionId && { sessionId })
+              ...(sessionId && { sessionId }),
+              ...auth
             })
           ]
           if (this.initCount === 1) {

@@ -389,9 +389,20 @@ declare global {
       familiarDeny: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarAssign: (taskId: string) => Promise<import('@shared/familiar/types').Run>
       familiarUnassign: (taskId: string) => Promise<void>
+      familiarLoginItem: () => Promise<import('@shared/familiar/types').FamiliarLoginItem>
       familiarRunEvents: (runId: string) => Promise<import('@shared/familiar/types').RunEvent[]>
       familiarResume: (runId: string) => Promise<import('@shared/familiar/types').Run>
       familiarDiscard: (runId: string) => Promise<void>
+      familiarCatchUpRun: (sourceId: string) => Promise<void>
+      familiarCatchUpSkip: (sourceId: string) => Promise<void>
+      familiarBriefs: (limit?: number) => Promise<import('@shared/familiar/types').FamiliarBrief[]>
+      familiarGenerateBrief: () => Promise<import('@shared/familiar/types').FamiliarBrief>
+      familiarRefreshCatalog: () => Promise<import('@shared/familiar/types').CatalogRefreshSummary>
+      familiarUpkeepTemplates: () => Promise<import('@shared/familiar/types').UpkeepTemplateInfo[]>
+      familiarExportBrief: (
+        day: string,
+        projectRoot: string
+      ) => Promise<import('@shared/familiar/types').BriefExportResult>
       familiarSaveMandate: (
         input: import('@shared/familiar/types').MandateInput
       ) => Promise<import('@shared/familiar/types').Mandate>
@@ -409,6 +420,10 @@ declare global {
       ) => Promise<import('@shared/familiar/types').RunWorkspace>
       familiarRunDiff: (runId: string) => Promise<import('@shared/familiar/types').RunFileDiff[]>
       familiarCheckoutRunBranch: (runId: string) => Promise<void>
+      familiarContinueInChat: (
+        runId: string,
+        conversationId: string
+      ) => Promise<import('@shared/familiar/types').ContinueInChatPlan>
       onFamiliarNotice: (
         callback: (notice: import('@shared/familiar/types').FamiliarNotice) => void
       ) => () => void
@@ -620,6 +635,8 @@ declare global {
         model?: string
         effort?: string
         resumeSessionId?: string
+        /** With `resumeSessionId`: fork that session rather than continue it (Claude, Kiro). */
+        forkSession?: boolean
         brand?: string
         agentLabel?: string
       }) => Promise<string>

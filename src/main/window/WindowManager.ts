@@ -7,7 +7,16 @@
 // reads the active window via getMainWindow().
 // =============================================================================
 
-import { app, shell, BrowserWindow, Menu, Tray, nativeImage } from 'electron'
+import {
+  app,
+  shell,
+  BrowserWindow,
+  Menu,
+  Tray,
+  nativeImage,
+  type MenuItemConstructorOptions,
+  type NativeImage
+} from 'electron'
 import path from 'path'
 import { menuSchema, type MenuActionId } from '@shared/menuSchema'
 import { ptyRegistry } from '../services/ptyRegistry'
@@ -26,9 +35,54 @@ const icon = app.isPackaged
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
+let trayBadge = 0
+/** What the tray last showed, so refreshTray skips identical rebuilds. */
+let traySignature = ''
+let appQuitting = false
+
+/** What Familiar adds to the window lifecycle (spec-familiar D10, §5.9). */
+export interface WindowLifecycleHooks {
+  /** Closing the window hides it to the tray instead. */
+  hideOnClose(): boolean
+  /** Closing the window would quit the app, and the quit prompt has something to ask. */
+  askBeforeQuit(): boolean
+  /** Familiar's tray items while it's on, else null. `badge` is the waiting count. */
+  trayItems(badge: number): MenuItemConstructorOptions[] | null
+}
+
+let hooks: WindowLifecycleHooks | null = null
+
+/** Install the hooks once, before the window is created. */
+export function installWindowLifecycle(next: WindowLifecycleHooks): void {
+  hooks = next
+  // Every quit closes the window on the way out; those closes must not hide it.
+  app.on('before-quit', () => {
+    appQuitting = true
+  })
+}
 
 export function getMainWindow(): BrowserWindow | null {
   return mainWindow
+}
+
+/** Bring the main window up, creating it if there is none. */
+export function showMainWindow(): BrowserWindow {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow()
+    return mainWindow!
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+  return mainWindow
+}
+
+/** Show the window and run a menu action in it, once its renderer has loaded. */
+export function showAndRun(action: MenuActionId): void {
+  const win = showMainWindow()
+  const send = (): void => win.webContents.send('menu:execute', action)
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send)
+  else send()
 }
 
 function isHttpExternalNavigation(targetUrl: string, currentUrl: string): boolean {
@@ -126,7 +180,8 @@ export function setupApplicationMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate([macAppMenu, ...schemaMenus]))
 }
 
-export function createWindow(): void {
+/** `hidden` loads the app without showing it: a login start (D10). */
+export function createWindow(opts: { hidden?: boolean } = {}): void {
   resetCloseGuard()
   const chrome = currentWindowChrome()
   mainWindow = new BrowserWindow({
@@ -152,10 +207,25 @@ export function createWindow(): void {
     if (process.platform !== 'darwin') {
       mainWindow?.setIcon(nativeImage.createFromPath(icon))
     }
-    mainWindow?.show()
+    if (!opts.hidden) mainWindow?.show()
   })
 
   mainWindow.on('close', (event) => {
+    if (!appQuitting) {
+      // Familiar on: the window goes to the tray and the app keeps running.
+      if (hooks?.hideOnClose()) {
+        event.preventDefault()
+        mainWindow?.hide()
+        return
+      }
+      // Off macOS, closing the window quits; let the quit prompt ask first.
+      if (process.platform !== 'darwin' && hooks?.askBeforeQuit()) {
+        event.preventDefault()
+        guardedQuit(mainWindow)
+        return
+      }
+    }
+
     // Unapplied chat worktree changes get a prompt first (WS24-13). The close
     // resumes once the renderer answers.
     if (!mayClose(mainWindow, false)) {
@@ -268,6 +338,10 @@ export function createWindow(): void {
     }
   })
 
+  // Embedded preview WebContentsViews mount into this window's contentView
+  // tree, including a window recreated after the first one was destroyed.
+  getPreviewSessionManager().attachWindow(mainWindow)
+
   // UI scale is the window's Chromium page zoom, held at `appearance.uiScale`.
   installAppZoom(mainWindow)
   forwardEditContextMenu(mainWindow.webContents)
@@ -290,18 +364,58 @@ export function createWindow(): void {
   }
 }
 
-export function createTray(): void {
-  if (process.platform === 'darwin') return
-  tray = new Tray(icon)
-  tray.setToolTip('Kleron')
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: 'Show', click: () => mainWindow?.show() },
-      { type: 'separator' },
-      { label: 'Quit', click: () => guardedQuit(mainWindow) }
-    ])
-  )
-  tray.on('double-click', () => mainWindow?.show())
+/**
+ * macOS menu bar icon: a template image, so the system tints it for the bar.
+ * Only its alpha counts, which turns the app icon into a silhouette.
+ */
+function menuBarIcon(): NativeImage {
+  const source = nativeImage.createFromPath(icon)
+  const image = source.resize({ width: 18, height: 18, quality: 'best' })
+  image.addRepresentation({
+    scaleFactor: 2,
+    buffer: source.resize({ width: 36, height: 36, quality: 'best' }).toPNG()
+  })
+  image.setTemplateImage(true)
+  return image
+}
+
+/**
+ * Create, rebuild or remove the tray. Linux and Windows always have one; macOS
+ * gets a menu bar item only while Familiar is on (§13 Q4), and keeps its Dock
+ * icon. Call it again whenever Familiar's state changes.
+ */
+export function refreshTray(): void {
+  const familiarItems = hooks?.trayItems(trayBadge) ?? null
+  const isMac = process.platform === 'darwin'
+  if (isMac && !familiarItems) {
+    tray?.destroy()
+    tray = null
+    return
+  }
+  if (!tray || tray.isDestroyed()) {
+    tray = new Tray(isMac ? menuBarIcon() : icon)
+    traySignature = ''
+    if (!isMac) tray.on('double-click', () => showMainWindow())
+  }
+  const tooltip = trayBadge > 0 ? `Kleron: ${trayBadge} waiting for you` : 'Kleron'
+  const template: MenuItemConstructorOptions[] = [
+    ...(familiarItems ? [...familiarItems, { type: 'separator' as const }] : []),
+    { label: 'Show Kleron', click: () => showMainWindow() },
+    { type: 'separator' },
+    { label: 'Quit', click: () => guardedQuit(mainWindow) }
+  ]
+  // Every settings change lands here, and on Linux each set re-exports the whole
+  // menu over D-Bus. Skip it when nothing visible changed; the click handlers
+  // read live state, so the old menu still acts correctly.
+  const signature = JSON.stringify([
+    tooltip,
+    template.map(({ label, type, enabled }) => [label, type, enabled])
+  ])
+  if (signature === traySignature) return
+  traySignature = signature
+  tray.setToolTip(tooltip)
+  if (isMac) tray.setTitle(trayBadge > 0 ? String(trayBadge) : '')
+  tray.setContextMenu(Menu.buildFromTemplate(template))
 }
 
 /**
@@ -309,6 +423,7 @@ export function createTray(): void {
  * Linux trays have no badge, so the tooltip carries it there; 0 clears both.
  */
 export function setTrayBadge(count: number): void {
-  tray?.setToolTip(count > 0 ? `Kleron: ${count} waiting for you` : 'Kleron')
-  app.setBadgeCount(Math.max(0, count))
+  trayBadge = Math.max(0, count)
+  app.setBadgeCount(trayBadge)
+  refreshTray()
 }

@@ -10,6 +10,7 @@ import type {
   ActionClass,
   Approval,
   ApprovalStatus,
+  CatchUpOffer,
   ChannelDelivery,
   FamiliarBrief,
   FamiliarGoal,
@@ -25,9 +26,13 @@ import type {
   RecoveryRecord,
   Run,
   RunEvent,
+  RunJob,
   RunState,
-  RunTrigger
+  RunTrigger,
+  UpkeepSeverity
 } from '../../shared/familiar/types'
+
+import type { CatalogRefreshRecord } from './catalogRefresh/refresh'
 
 /** The slice of better-sqlite3 the store uses (node:sqlite matches it). */
 export interface FamiliarDb {
@@ -40,6 +45,9 @@ export interface FamiliarDb {
 
 /** Events kept per run; older ones are dropped as new ones land. */
 export const RUN_EVENT_CAP = 500
+
+/** Catalog refreshes kept; each holds a full snapshot. */
+export const CATALOG_REFRESH_CAP = 8
 
 type Row = Record<string, unknown>
 
@@ -79,6 +87,7 @@ function toMandate(r: Row): Mandate {
 }
 
 function toRun(r: Row): Run {
+  const job = parse<RunJob | null>(r.job, null)
   return {
     id: String(r.id),
     mandateId: String(r.mandate_id),
@@ -91,7 +100,8 @@ function toRun(r: Row): Run {
     summary: str(r.summary),
     createdAt: Number(r.created_at),
     startedAt: num(r.started_at),
-    finishedAt: num(r.finished_at)
+    finishedAt: num(r.finished_at),
+    ...(job && { job })
   }
 }
 
@@ -136,6 +146,77 @@ function toBrief(r: Row): FamiliarBrief {
     markdown: String(r.markdown),
     sources: parse<unknown[]>(r.sources, []),
     createdAt: Number(r.created_at)
+  }
+}
+
+/** One schedule source's row (`schedule_state`); see 002_schedule_state.sql. */
+export interface ScheduleState {
+  sourceId: string
+  label: string
+  lastSlotAt: number | null
+  lastFiredAt: number | null
+  lastResult: string | null
+  offerSlotAt: number | null
+  offeredAt: number | null
+}
+
+const emptyScheduleState = (sourceId: string): ScheduleState => ({
+  sourceId,
+  label: '',
+  lastSlotAt: null,
+  lastFiredAt: null,
+  lastResult: null,
+  offerSlotAt: null,
+  offeredAt: null
+})
+
+function toScheduleState(r: Row): ScheduleState {
+  return {
+    sourceId: String(r.source_id),
+    label: String(r.label),
+    lastSlotAt: num(r.last_slot_at),
+    lastFiredAt: num(r.last_fired_at),
+    lastResult: str(r.last_result),
+    offerSlotAt: num(r.offer_slot_at),
+    offeredAt: num(r.offered_at)
+  }
+}
+
+/** One finding an upkeep template reported for a mandate (`upkeep_findings`, 004_upkeep.sql). */
+export interface UpkeepFindingRow {
+  mandateId: string
+  templateId: string
+  key: string
+  severity: UpkeepSeverity
+  title: string
+  /** The triage card filed for it; null until one is. */
+  cardTaskId: string | null
+  /** When it was first reported, or reported again after it was resolved. */
+  firstSeen: number
+  lastSeen: number
+  resolvedAt: number | null
+}
+
+function toCatalogRefresh(r: Row): CatalogRefreshRecord {
+  return {
+    takenAt: Number(r.taken_at),
+    snapshot: parse(r.snapshot, { takenAt: Number(r.taken_at), sources: [] }),
+    gaps: parse(r.gaps, []),
+    report: { changes: [], newGaps: [], errors: [], ...parse(r.report, {}) }
+  }
+}
+
+function toUpkeepFinding(r: Row): UpkeepFindingRow {
+  return {
+    mandateId: String(r.mandate_id),
+    templateId: String(r.template_id),
+    key: String(r.key),
+    severity: r.severity as UpkeepSeverity,
+    title: String(r.title),
+    cardTaskId: str(r.card_task_id),
+    firstSeen: Number(r.first_seen),
+    lastSeen: Number(r.last_seen),
+    resolvedAt: num(r.resolved_at)
   }
 }
 
@@ -273,10 +354,10 @@ export class FamiliarStore {
       .prepare(
         `INSERT INTO runs (
           id, mandate_id, run_trigger, goal_ref, state, worktree, recovery,
-          cost_usd, summary, created_at, started_at, finished_at
+          cost_usd, summary, created_at, started_at, finished_at, job
         ) VALUES (
           @id, @mandate_id, @run_trigger, @goal_ref, @state, @worktree, @recovery,
-          @cost_usd, @summary, @created_at, @started_at, @finished_at
+          @cost_usd, @summary, @created_at, @started_at, @finished_at, @job
         )`
       )
       .run({
@@ -291,7 +372,8 @@ export class FamiliarStore {
         summary: run.summary,
         created_at: run.createdAt,
         started_at: run.startedAt,
-        finished_at: run.finishedAt
+        finished_at: run.finishedAt,
+        job: run.job ? json(run.job) : null
       })
   }
 
@@ -534,11 +616,183 @@ export class FamiliarStore {
     return r ? toBrief(r) : null
   }
 
+  /** Briefs, newest day first. */
+  listBriefs(limit = -1): FamiliarBrief[] {
+    const rows = this.db
+      .prepare('SELECT * FROM briefs ORDER BY day DESC LIMIT ?')
+      .all(limit) as Row[]
+    return rows.map(toBrief)
+  }
+
+  /** The latest brief for a day before `day`: where the next brief's window starts. */
+  getBriefBefore(day: string): FamiliarBrief | null {
+    const r = this.db
+      .prepare('SELECT * FROM briefs WHERE day < ? ORDER BY day DESC LIMIT 1')
+      .get(day) as Row | undefined
+    return r ? toBrief(r) : null
+  }
+
+  // ── schedule_state ─────────────────────────────────────────────────────────
+
+  getScheduleState(sourceId: string): ScheduleState | null {
+    const r = this.db.prepare('SELECT * FROM schedule_state WHERE source_id = ?').get(sourceId) as
+      | Row
+      | undefined
+    return r ? toScheduleState(r) : null
+  }
+
+  /** Insert or update a source's row; fields left out keep their value. */
+  saveScheduleState(sourceId: string, patch: Partial<Omit<ScheduleState, 'sourceId'>>): void {
+    const next = { ...emptyScheduleState(sourceId), ...this.getScheduleState(sourceId), ...patch }
+    this.db
+      .prepare(
+        `INSERT INTO schedule_state (
+          source_id, label, last_slot_at, last_fired_at, last_result, offer_slot_at, offered_at
+        ) VALUES (
+          @source_id, @label, @last_slot_at, @last_fired_at, @last_result, @offer_slot_at, @offered_at
+        )
+        ON CONFLICT (source_id) DO UPDATE SET
+          label = excluded.label, last_slot_at = excluded.last_slot_at,
+          last_fired_at = excluded.last_fired_at, last_result = excluded.last_result,
+          offer_slot_at = excluded.offer_slot_at, offered_at = excluded.offered_at`
+      )
+      .run({
+        source_id: sourceId,
+        label: next.label,
+        last_slot_at: next.lastSlotAt,
+        last_fired_at: next.lastFiredAt,
+        last_result: next.lastResult,
+        offer_slot_at: next.offerSlotAt,
+        offered_at: next.offeredAt
+      })
+  }
+
+  /**
+   * Mark every source so the slots it misses from now are skipped, not caught
+   * up (Familiar turned off). A pending catch-up offer stays.
+   */
+  markSchedulesOff(): void {
+    this.db.prepare(`UPDATE schedule_state SET last_result = 'off'`).run()
+  }
+
+  /** Catch-up offers waiting in the inbox, newest first. */
+  listCatchUpOffers(): CatchUpOffer[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM schedule_state WHERE offer_slot_at IS NOT NULL ORDER BY offered_at DESC`
+      )
+      .all() as Row[]
+    return rows.map((r) => ({
+      sourceId: String(r.source_id),
+      label: String(r.label),
+      slotAt: Number(r.offer_slot_at),
+      offeredAt: Number(r.offered_at ?? r.offer_slot_at)
+    }))
+  }
+
+  // ── upkeep_findings ────────────────────────────────────────────────────────
+
+  getUpkeepFinding(mandateId: string, templateId: string, key: string): UpkeepFindingRow | null {
+    const r = this.db
+      .prepare('SELECT * FROM upkeep_findings WHERE mandate_id = ? AND template_id = ? AND key = ?')
+      .get(mandateId, templateId, key) as Row | undefined
+    return r ? toUpkeepFinding(r) : null
+  }
+
+  /** Insert or replace one finding's row. */
+  saveUpkeepFinding(f: UpkeepFindingRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO upkeep_findings (
+          mandate_id, template_id, key, severity, title, card_task_id,
+          first_seen, last_seen, resolved_at
+        ) VALUES (
+          @mandate_id, @template_id, @key, @severity, @title, @card_task_id,
+          @first_seen, @last_seen, @resolved_at
+        )
+        ON CONFLICT (mandate_id, template_id, key) DO UPDATE SET
+          severity = excluded.severity, title = excluded.title,
+          card_task_id = excluded.card_task_id, first_seen = excluded.first_seen,
+          last_seen = excluded.last_seen, resolved_at = excluded.resolved_at`
+      )
+      .run({
+        mandate_id: f.mandateId,
+        template_id: f.templateId,
+        key: f.key,
+        severity: f.severity,
+        title: f.title,
+        card_task_id: f.cardTaskId,
+        first_seen: f.firstSeen,
+        last_seen: f.lastSeen,
+        resolved_at: f.resolvedAt
+      })
+  }
+
+  /** A template's open findings for a mandate. */
+  listOpenUpkeepFindings(mandateId: string, templateId: string): UpkeepFindingRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM upkeep_findings
+         WHERE mandate_id = ? AND template_id = ? AND resolved_at IS NULL ORDER BY key`
+      )
+      .all(mandateId, templateId) as Row[]
+    return rows.map(toUpkeepFinding)
+  }
+
+  /** Findings first seen, or resolved, in `(since, until]`, oldest first. */
+  listUpkeepFindingChanges(since: number, until: number): UpkeepFindingRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM upkeep_findings
+         WHERE (first_seen > @since AND first_seen <= @until)
+            OR (resolved_at > @since AND resolved_at <= @until)
+         ORDER BY mandate_id, template_id, first_seen, key`
+      )
+      .all({ since, until }) as Row[]
+    return rows.map(toUpkeepFinding)
+  }
+
+  // ── catalog_refreshes ──────────────────────────────────────────────────────
+
+  /** Store a refresh, keeping the newest `CATALOG_REFRESH_CAP`. */
+  saveCatalogRefresh(r: CatalogRefreshRecord): void {
+    this.db
+      .prepare(
+        'INSERT INTO catalog_refreshes (taken_at, snapshot, gaps, report) VALUES (?, ?, ?, ?)'
+      )
+      .run(r.takenAt, json(r.snapshot), json(r.gaps), json(r.report))
+    this.db
+      .prepare(
+        `DELETE FROM catalog_refreshes WHERE id NOT IN (
+           SELECT id FROM catalog_refreshes ORDER BY taken_at DESC, id DESC LIMIT ?
+         )`
+      )
+      .run(CATALOG_REFRESH_CAP)
+  }
+
+  getLatestCatalogRefresh(): CatalogRefreshRecord | null {
+    const r = this.db
+      .prepare('SELECT * FROM catalog_refreshes ORDER BY taken_at DESC, id DESC LIMIT 1')
+      .get() as Row | undefined
+    return r ? toCatalogRefresh(r) : null
+  }
+
+  /** Refreshes taken in `(since, until]`, oldest first. */
+  listCatalogRefreshes(since: number, until: number): CatalogRefreshRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM catalog_refreshes WHERE taken_at > ? AND taken_at <= ?
+         ORDER BY taken_at, id`
+      )
+      .all(since, until) as Row[]
+    return rows.map(toCatalogRefresh)
+  }
+
   // ── inbox ──────────────────────────────────────────────────────────────────
 
   /**
    * What waits for you, newest first (§5.8, §8): pending approvals, runs that
-   * stopped short, and the brief for `today`.
+   * stopped short, catch-up offers, and the brief for `today`.
    */
   listInbox(today: string): InboxItem[] {
     const pending = this.listApprovals({ status: 'pending' })
@@ -559,7 +813,19 @@ export class FamiliarStore {
         id: `run:${run.id}`,
         createdAt: run.finishedAt ?? run.startedAt ?? run.createdAt,
         run,
-        actions: ['resume', 'discard', 'open']
+        // Continue in chat needs the run's branch (§13 Q6).
+        actions: run.recovery?.branch
+          ? ['resume', 'discard', 'continue', 'open']
+          : ['resume', 'discard', 'open']
+      })
+    }
+    for (const offer of this.listCatchUpOffers()) {
+      items.push({
+        kind: 'catch-up',
+        id: `catch-up:${offer.sourceId}`,
+        createdAt: offer.offeredAt,
+        offer,
+        actions: ['run-now', 'skip']
       })
     }
     const brief = this.getBrief(today)

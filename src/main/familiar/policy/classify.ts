@@ -119,7 +119,9 @@ const KLERON_READ = new Set([
   // The approval request tool (§5.6): asking is never itself gated.
   'kleron_familiar_request',
   // Writes only Familiar's own memory, never the project.
-  'kleron_familiar_remember'
+  'kleron_familiar_remember',
+  // An upkeep run's report: the host files the triage cards, not the agent.
+  'kleron_familiar_findings'
 ])
 
 const KLERON_PM_WRITE = new Set([

@@ -56,9 +56,9 @@
           </div>
         </div>
 
-        <!-- Chat-only checkout action (WS1-15) -->
+        <!-- Chat-only checkout (WS1-15), or a chat a Familiar run continued in (WS31-23) -->
         <UButton
-          v-if="cw.isChatOnly.value"
+          v-if="cw.isChatOnly.value || (cw.inFamiliarWorktree.value && !cw.isFamiliar.value)"
           block
           size="xs"
           variant="soft"
@@ -88,7 +88,7 @@
           <!-- Familiar's worktree is shared across its cards; discard lives in its inbox. -->
           <div
             class="grid gap-1.5"
-            :class="cw.isFamiliar.value ? 'grid-cols-2' : 'grid-cols-3'"
+            :class="cw.inFamiliarWorktree.value ? 'grid-cols-2' : 'grid-cols-3'"
           >
             <UButton
               size="xs"
@@ -109,7 +109,7 @@
               @click="onMerge"
             />
             <UButton
-              v-if="!cw.isFamiliar.value"
+              v-if="!cw.inFamiliarWorktree.value"
               size="xs"
               variant="soft"
               color="error"
@@ -121,7 +121,7 @@
             />
           </div>
           <UButton
-            v-if="!cw.isFamiliar.value"
+            v-if="!cw.inFamiliarWorktree.value"
             block
             size="xs"
             variant="ghost"

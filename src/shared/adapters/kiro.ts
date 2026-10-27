@@ -27,7 +27,9 @@ export const KIRO_ADAPTER: KleronAgentAdapter = {
     // WS28-9 hides it otherwise.
     permissionModes: ['default', 'auto', 'plan'],
     taskSource: 'mcp',
-    usesMarkerFallback: false
+    usesMarkerFallback: false,
+    // Used only when the live agent advertises `sessionCapabilities.fork`.
+    sessionFork: true
   },
   mcpInjection: NO_MCP_INJECTION,
   shellGate: IN_PROCESS_SHELL_GATE

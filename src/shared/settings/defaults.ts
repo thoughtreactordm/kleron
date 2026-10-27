@@ -296,6 +296,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Remote HTTP-agentic providers
   'openrouter.apiKey': '',
+  'anthropic.apiKey': '',
   'openrouter.baseUrl': 'https://openrouter.ai/api/v1',
   'openrouter.referer': '',
   'openrouter.title': 'Kleron',
@@ -350,5 +351,12 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.runTimeoutMinutes': 10,
   'familiar.approvalExpiryHours': 48,
   'familiar.desktopNotifications': true,
+  'familiar.closeToTray': true,
+  'familiar.startAtLogin': false,
+  'familiar.keepAwake': true,
+  'familiar.brief.enabled': true,
+  'familiar.brief.time': '08:00',
+  'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
+  'familiar.catalogRefresh.enabled': true,
   'familiar.githubToken': ''
 }

@@ -84,6 +84,18 @@ export const useWorktreesStore = defineStore('worktrees', {
       this.persist()
     },
 
+    /**
+     * Hand an existing worktree to a chat, e.g. the shared Familiar worktree a
+     * run continues in (spec-familiar Q6), so a restart picks it back up instead
+     * of cutting a new one. Adds the record when git listed none yet.
+     */
+    adoptForConversation(info: WorktreeInfo, convId: string): void {
+      const existing = this.worktrees.find((w) => w.id === info.id)
+      if (existing) existing.conversationId = convId
+      else this.worktrees.push({ ...info, conversationId: convId })
+      this.persist()
+    },
+
     /** Update the status of a worktree (e.g. running -> done on agent complete). */
     updateStatus(id: string, status: WorktreeStatus): void {
       const wt = this.worktrees.find((w) => w.id === id)

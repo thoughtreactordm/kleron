@@ -13,6 +13,10 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type {
   Approval,
+  BriefExportResult,
+  CatalogRefreshSummary,
+  ContinueInChatPlan,
+  FamiliarBrief,
   FamiliarStatus,
   FamiliarTopic,
   InboxItem,
@@ -21,22 +25,30 @@ import type {
   Run,
   RunEvent,
   RunFileDiff,
-  RunWorkspace
+  RunWorkspace,
+  UpkeepTemplateInfo
 } from '@shared/familiar/types'
 import { useWorkspaceStore } from './workspace'
 
 /** Newest runs kept for the board's chips and the panel's Runs tab. */
 const RUN_LIMIT = 200
 
+/** Past briefs the Brief tab lists. */
+const BRIEF_LIMIT = 60
+
 const trimSlash = (p: string): string => p.replace(/[\\/]+$/, '')
 
-export type FamiliarTab = 'inbox' | 'runs' | 'mandates' | 'policy'
+export type FamiliarTab = 'inbox' | 'brief' | 'runs' | 'mandates' | 'policy'
 
 export const useFamiliarStore = defineStore('familiar', () => {
   const status = ref<FamiliarStatus | null>(null)
   const mandates = ref<Mandate[]>([])
   const runs = ref<Run[]>([])
   const inbox = ref<InboxItem[]>([])
+  /** Stored briefs, newest day first. */
+  const briefs = ref<FamiliarBrief[]>([])
+  /** The upkeep templates the mandate form offers; fixed while the host runs. */
+  const upkeepTemplates = ref<UpkeepTemplateInfo[]>([])
   const workspace = useWorkspaceStore()
 
   // ── panel view state ─────────────────────────────────────────────────────────
@@ -45,6 +57,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const selectedRunId = ref<string | null>(null)
   /** The mandate form: a mandate to edit, `'new'` for a draft, or closed. */
   const mandateEditor = ref<Mandate | 'new' | null>(null)
+  /** The brief the Brief tab shows; null shows the newest. */
+  const selectedBriefDay = ref<string | null>(null)
 
   let unsubscribe: (() => void) | null = null
 
@@ -102,17 +116,32 @@ export const useFamiliarStore = defineStore('familiar', () => {
       else if (topic === 'mandates') mandates.value = await window.api.familiarMandates()
       else if (topic === 'runs') runs.value = await window.api.familiarRuns({ limit: RUN_LIMIT })
       else if (topic === 'inbox') inbox.value = await window.api.familiarInbox()
+      else if (topic === 'briefs') briefs.value = await window.api.familiarBriefs(BRIEF_LIMIT)
     } catch {
       if (topic === 'mandates') mandates.value = []
       else if (topic === 'runs') runs.value = []
       else if (topic === 'inbox') inbox.value = []
+      else if (topic === 'briefs') briefs.value = []
+    }
+  }
+
+  async function loadTemplates(): Promise<void> {
+    try {
+      upkeepTemplates.value = await window.api.familiarUpkeepTemplates()
+    } catch {
+      upkeepTemplates.value = []
     }
   }
 
   function loadAll(): Promise<void> {
-    return Promise.all([load('status'), load('mandates'), load('runs'), load('inbox')]).then(
-      () => undefined
-    )
+    return Promise.all([
+      load('status'),
+      load('mandates'),
+      load('runs'),
+      load('inbox'),
+      load('briefs'),
+      loadTemplates()
+    ]).then(() => undefined)
   }
 
   // Decisions and edits reject with main's reason; callers report it.
@@ -120,12 +149,17 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const deny = (approvalId: string): Promise<Approval> => window.api.familiarDeny(approvalId)
   const resumeRun = (runId: string): Promise<Run> => window.api.familiarResume(runId)
   const discardRun = (runId: string): Promise<void> => window.api.familiarDiscard(runId)
+  const runCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpRun(sourceId)
+  const skipCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpSkip(sourceId)
   const runEvents = (runId: string): Promise<RunEvent[]> => window.api.familiarRunEvents(runId)
   const runWorkspace = (runId: string): Promise<RunWorkspace> =>
     window.api.familiarRunWorkspace(runId)
   const runDiff = (runId: string): Promise<RunFileDiff[]> => window.api.familiarRunDiff(runId)
   const checkoutRunBranch = (runId: string): Promise<void> =>
     window.api.familiarCheckoutRunBranch(runId)
+  /** Hand a stopped run to the chat `conversationId` (Q6); main binds the card to it. */
+  const continueInChat = (runId: string, conversationId: string): Promise<ContinueInChatPlan> =>
+    window.api.familiarContinueInChat(runId, conversationId)
   const saveMandate = (input: MandateInput): Promise<Mandate> =>
     window.api.familiarSaveMandate(input)
   const approveMandate = (mandateId: string): Promise<Mandate> =>
@@ -136,6 +170,19 @@ export const useFamiliarStore = defineStore('familiar', () => {
   /** Resume these mandates, or every paused one. */
   const resumeMandates = (mandateIds?: string[]): Promise<Mandate[]> =>
     window.api.familiarResumeMandates(mandateIds)
+  /** Write today's brief now; it replaces an earlier one for the day. */
+  const generateBrief = (): Promise<FamiliarBrief> => window.api.familiarGenerateBrief()
+  /** Re-read Kleron's model catalogs now; what changed lands in the next brief. */
+  const refreshCatalog = (): Promise<CatalogRefreshSummary> => window.api.familiarRefreshCatalog()
+  /** Write a brief into one project as a markdown artifact (D17). */
+  const exportBrief = (day: string, projectRoot: string): Promise<BriefExportResult> =>
+    window.api.familiarExportBrief(day, projectRoot)
+
+  /** Show one brief in the Brief tab; null shows the newest. */
+  function showBrief(day: string | null = null): void {
+    selectedBriefDay.value = day
+    tab.value = 'brief'
+  }
 
   /** Show one run in the Runs tab. */
   function showRun(runId: string): void {
@@ -181,9 +228,12 @@ export const useFamiliarStore = defineStore('familiar', () => {
     mandates,
     runs,
     inbox,
+    briefs,
+    upkeepTemplates,
     tab,
     selectedRunId,
     mandateEditor,
+    selectedBriefDay,
     running,
     name,
     activeMandateFor,
@@ -196,14 +246,21 @@ export const useFamiliarStore = defineStore('familiar', () => {
     deny,
     resumeRun,
     discardRun,
+    runCatchUp,
+    skipCatchUp,
     runEvents,
     runWorkspace,
     runDiff,
     checkoutRunBranch,
+    continueInChat,
     saveMandate,
     approveMandate,
     pauseMandates,
     resumeMandates,
+    generateBrief,
+    refreshCatalog,
+    exportBrief,
+    showBrief,
     showRun,
     editMandate,
     init,

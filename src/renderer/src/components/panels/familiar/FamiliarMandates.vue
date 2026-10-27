@@ -21,7 +21,7 @@
   >
     <div class="flex items-center gap-2">
       <p class="type-supporting text-muted flex-1">
-        Changing a mandate's project, allowance or tiers needs your approval again.
+        Changing a mandate's project, schedule, allowance or tiers needs your approval again.
       </p>
       <UButton
         label="New mandate"
@@ -57,6 +57,10 @@
         </dd>
         <dt class="text-muted">Allowance</dt>
         <dd class="min-w-0 text-default">{{ describeAllowance(mandate.allowance) }}</dd>
+        <dt class="text-muted">Schedule</dt>
+        <dd class="min-w-0 text-default">{{ describeSchedule(mandate.schedule) }}</dd>
+        <dt class="text-muted">Next run</dt>
+        <dd class="min-w-0 truncate text-default">{{ nextRun(mandate) }}</dd>
         <dt class="text-muted">Routing</dt>
         <dd class="min-w-0 truncate text-default">{{ profileName(mandate.routingProfile) }}</dd>
         <dt class="text-muted">Overrides</dt>
@@ -129,10 +133,12 @@ import type { ActionClass, Mandate, PolicyTier } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { timeAgo } from '@renderer/utils/timeAgo'
+import { describeSlot } from '@shared/familiar/wallClock'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
 import {
   ACTION_CLASS_META,
   describeAllowance,
+  describeSchedule,
   MANDATE_STATUS_BADGE,
   TIER_META
 } from './familiarFormat'
@@ -143,6 +149,11 @@ const CARD_UI = { body: 'p-3 sm:p-3', footer: 'px-3 py-2 sm:px-3' }
 const familiar = useFamiliarStore()
 const actions = useFamiliarActions()
 const { profileName } = useRoutingProfiles()
+
+function nextRun(mandate: Mandate): string {
+  const next = familiar.status?.nextByMandate[mandate.id]
+  return next ? `${describeSlot(next.at)} · ${next.label}` : 'None scheduled'
+}
 
 function overrides(mandate: Mandate): [ActionClass, PolicyTier][] {
   return Object.entries(mandate.tierOverrides) as [ActionClass, PolicyTier][]

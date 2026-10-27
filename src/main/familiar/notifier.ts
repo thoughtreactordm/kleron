@@ -1,14 +1,15 @@
 // familiar/notifier.ts — where a Familiar notice goes (spec-familiar D21, §5.8).
 // Electron-bound. While the window is visible, approvals and blocked runs toast
 // in the renderer. While it's hidden, they raise an OS notification and the
-// tray badge counts them; `auto + report` notices only count. Showing the
+// tray badge counts them; `report` notices only count. A `report` marked
+// `toast` ("brief ready") also toasts while the window is visible. Showing the
 // window clears the count. `familiar.desktopNotifications` turns off the
 // hidden-window half.
 
 import { BrowserWindow, Notification } from 'electron'
 import { FAMILIAR_IPC, type FamiliarNotice } from '../../shared/familiar/types'
 import { broadcast } from '../services/windowBroadcast'
-import { getMainWindow, setTrayBadge } from '../window/WindowManager'
+import { getMainWindow, setTrayBadge, showMainWindow } from '../window/WindowManager'
 
 export interface FamiliarNotifier {
   alert(notice: FamiliarNotice): void
@@ -42,7 +43,7 @@ export function createFamiliarNotifier(opts: { enabled: () => boolean }): Famili
   return {
     alert(notice) {
       if (visibleWindow()) {
-        if (notice.kind !== 'report') broadcast(FAMILIAR_IPC.notice, notice)
+        if (notice.kind !== 'report' || notice.toast) broadcast(FAMILIAR_IPC.notice, notice)
         return
       }
       if (!opts.enabled()) return
@@ -53,11 +54,7 @@ export function createFamiliarNotifier(opts: { enabled: () => boolean }): Famili
       n.on('close', () => shown.delete(n))
       n.on('click', () => {
         shown.delete(n)
-        const win = getMainWindow()
-        if (!win || win.isDestroyed()) return
-        if (win.isMinimized()) win.restore()
-        win.show()
-        win.focus()
+        showMainWindow()
       })
       n.show()
     },

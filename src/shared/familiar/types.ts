@@ -77,28 +77,120 @@ export interface WallTimeWindow {
   end: string
 }
 
+/** 0 = Sunday … 6 = Saturday, as `Date#getDay`. */
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
+
+/** One recurring job on a mandate's schedule. WS31-20 edits and runs them. */
+export interface ScheduledJob {
+  id: string
+  kind: 'upkeep'
+  templateId: string
+  weekdays: Weekday[]
+  /** Wall times it fires at, `HH:MM` 24h in the schedule's zone. */
+  times: string[]
+  enabled: boolean
+  /** The template's numeric options (`staleDays`); a missing key uses the template default. */
+  options?: Record<string, number>
+}
+
+// ── Upkeep (D4, §12 P2) ──────────────────────────────────────────────────────
+
+export type UpkeepSeverity = 'info' | 'warn' | 'high'
+
+/**
+ * One thing an upkeep template found. `key` is stable across runs, so the same
+ * finding dedupes to one triage card. `title` and `body` may quote repo
+ * content (branch names, commit text) and are treated as untrusted (D19).
+ */
+export interface UpkeepFinding {
+  key: string
+  severity: UpkeepSeverity
+  title: string
+  body: string
+}
+
+/** A numeric template option the mandate form edits per job. */
+export interface UpkeepOptionSpec {
+  key: string
+  label: string
+  description: string
+  default: number
+  min: number
+  max?: number
+}
+
+/** What the renderer knows about a template (the mandate form's Upkeep step). */
+export interface UpkeepTemplateInfo {
+  id: string
+  title: string
+  description: string
+  /** `collect` runs in the host with no agent; `agent` is a RunEngine run. */
+  kind: 'collect' | 'agent'
+  defaultCadence: { weekdays: Weekday[]; times: string[] }
+  options: UpkeepOptionSpec[]
+}
+
+/** What a manual model catalog refresh found (WS31-22), for its toast. */
+export interface CatalogRefreshSummary {
+  /** Models added, retired, repriced or resized since the last refresh. */
+  changes: number
+  /** Models in use that were retired or repriced by 20% or more. */
+  inUse: number
+  /** Catalog sources it couldn't read this time. */
+  failed: string[]
+}
+
+/** The upkeep job a `schedule` run belongs to. */
+export interface RunJob {
+  jobId: string
+  templateId: string
+  /** The template's title when the run was queued, for the Runs tab. */
+  title: string
+  catchUp: boolean
+  /** When the job last fired before this run (`schedule_state`); null on its first run. */
+  previousRunAt: number | null
+}
+
 /** Per-mandate schedule (§5.4): local wall time plus an IANA zone. */
 export interface MandateSchedule {
   /** IANA zone the wall times are in (`Europe/Berlin`). */
   timezone: string
-  /** Allowed weekdays, 0 = Sunday … 6 = Saturday. */
-  weekdays: number[]
-  /** Wall times a scheduled run fires at (`09:00`). */
-  times: string[]
   /** Scheduled runs only start inside these hours (Krew D51). */
   workingHours: WallTimeWindow | null
   quietPeriods: WallTimeWindow[]
   /** Offer the catch-up run in the inbox instead of running it on its own. */
   offerCatchUp: boolean
+  jobs: ScheduledJob[]
 }
+
+/**
+ * How a mandate's Claude runs are billed (D9, WS31-25). `subscription` waits
+ * past the quota reserve, `api` bills the Anthropic API key in Settings →
+ * Providers & Keys, and `overflow` uses the subscription until a window passes
+ * the reserve, then the key.
+ */
+export type ClaudeBilling = 'subscription' | 'api' | 'overflow'
+
+/** What one run was billed to; `overflow` resolves to one of these at admission. */
+export type RunBilling = 'subscription' | 'api'
+
+/** A new mandate's Claude billing. */
+export const DEFAULT_CLAUDE_BILLING: ClaudeBilling = 'overflow'
 
 /** A mandate's daily allowance (§7). Defaults come from `familiar.*` settings. */
 export interface MandateAllowance {
   runsPerDay: number
   /** Wall-clock limit per run, with one safe retry. */
   runTimeoutMinutes: number
-  /** Cap on paid HTTP spend per day. */
+  /** Cap on paid spend per day: the HTTP brands and API-billed Claude runs. */
   dailyCapUsd: number
+  /** Unset on mandates saved before WS31-25, which read as `subscription`. */
+  claudeBilling?: ClaudeBilling
+}
+
+/** The allowance's Claude billing, with old mandates on the subscription. */
+export function claudeBillingOf(allowance: MandateAllowance): ClaudeBilling {
+  return allowance.claudeBilling ?? 'subscription'
 }
 
 /** An approved scope: one project, or the personal mandate. */
@@ -126,8 +218,9 @@ export interface Mandate {
 
 /**
  * What the panel's mandate form saves (§7, §5.10). Omit `id` to create a
- * project mandate as a draft. An edit keeps the schedule and channels, and
- * changing the project, allowance or tiers sends it back for re-approval.
+ * project mandate as a draft. An edit keeps the channels, and the schedule
+ * when `schedule` is omitted. Changing the project, schedule, allowance or
+ * tiers sends it back for re-approval.
  */
 export interface MandateInput {
   id?: string
@@ -137,6 +230,8 @@ export interface MandateInput {
   allowance: MandateAllowance
   routingProfile: string | null
   tierOverrides: TierOverrides
+  /** Omitted keeps the mandate's schedule; null clears it. */
+  schedule?: MandateSchedule | null
 }
 
 /** A personal goal. Project goals are kanban cards, referenced by ULID. */
@@ -173,7 +268,14 @@ export type RunState =
 export interface RecoveryRecord {
   stage?: string
   executor?: string
+  /** The executor's handle for the last attempt (`local-agent:<runId>:…`), not the CLI's id. */
   sessionId?: string
+  /** The agent the run dispatched to (`claude`, `kiro:<model>`, …). */
+  agentId?: string
+  /** The agent CLI's own session id, when the brand reports one; Continue in chat forks it. */
+  cliSessionId?: string
+  /** What the run was billed to (WS31-25); unset on runs before it, which used the subscription. */
+  billing?: RunBilling
   notes?: string[]
   worktree?: string
   /** The run's branch in the Familiar worktree (`wt/familiar-<card>`). */
@@ -184,9 +286,11 @@ export interface RecoveryRecord {
   dirtyFiles?: string[]
   stopReason?: string
   /** Set once you act on a stopped run, which takes it out of the inbox. */
-  resolution?: 'resumed' | 'discarded'
+  resolution?: 'resumed' | 'discarded' | 'continued'
   /** The `resume` run that picked this one up. */
   resumedBy?: string
+  /** The chat you continued this run in (§13 Q6). */
+  continuedIn?: string
 }
 
 /** One wake, from trigger to outcome. */
@@ -205,6 +309,8 @@ export interface Run {
   createdAt: number
   startedAt: number | null
   finishedAt: number | null
+  /** Set on an upkeep run (`trigger: 'schedule'`): the job it ran. */
+  job?: RunJob
 }
 
 /**
@@ -225,6 +331,19 @@ export const FAMILIAR_BRANCH_PREFIX = 'wt/familiar-'
 
 export function isFamiliarConversationId(id: string | null | undefined): boolean {
   return typeof id === 'string' && id.startsWith(FAMILIAR_CONVERSATION_PREFIX)
+}
+
+/** The worktree id of a Familiar branch: `listWorktrees` turns `wt/familiar-x` into `wt-familiar-x`. */
+export function familiarWorktreeId(branch: string): string {
+  return branch.replace('/', '-')
+}
+
+/**
+ * Whether a binding's worktree is the shared Familiar worktree, whoever holds
+ * the card: Familiar itself, or a chat you continued a run in (§13 Q6).
+ */
+export function isFamiliarWorktreeId(id: string | null | undefined): boolean {
+  return typeof id === 'string' && id.startsWith(familiarWorktreeId(FAMILIAR_BRANCH_PREFIX))
 }
 
 /**
@@ -296,6 +415,41 @@ export interface RunFileDiff {
   modified: string
 }
 
+/**
+ * What `continueInChat` hands the renderer (§13 Q6). Main has already checked
+ * the run's branch out in the Familiar worktree and bound the card to the chat.
+ */
+export interface ContinueInChatPlan {
+  projectRoot: string
+  taskId: string
+  /** The Familiar worktree, now on `branch`: the chat's cwd. */
+  cwd: string
+  branch: string
+  worktreeId: string
+  /** The agent the run used; the chat starts on the same brand. */
+  agentId: string
+  brand: AgentBrand
+  /** Set when the brand can fork and the run recorded its CLI session: the chat forks it. */
+  fork: { sessionId: string } | null
+  /** Everything else starts from this, attached to the chat as context. */
+  seed: {
+    summary: string | null
+    state: RunState
+    stopReason: string | null
+    notes: string[]
+    commits: string[]
+    dirtyFiles: string[]
+    /** `git diff base` of the branch, clipped to `CONTINUE_DIFF_MAX_CHARS`. */
+    diff: string
+    diffClipped: boolean
+    /** Pending approvals that continuing expired, as their summaries. */
+    expiredApprovals: string[]
+  }
+}
+
+/** A seeded chat gets at most this much of the run's diff; the rest is in Review changes. */
+export const CONTINUE_DIFF_MAX_CHARS = 60_000
+
 /** One compact StreamEvent a run emitted (capped per run). */
 export interface RunEvent {
   runId: string
@@ -363,18 +517,67 @@ export interface FamiliarBrief {
   createdAt: number
 }
 
+/**
+ * What a brief was built from (`FamiliarBrief.sources`): the window it covers,
+ * the mandates and runs it reports, the contributors that added a section, and
+ * the summary call, when one ran.
+ */
+export type BriefSource =
+  | { kind: 'window'; since: number; until: number; trigger: 'schedule' | 'manual' }
+  | { kind: 'mandate'; id: string }
+  | { kind: 'run'; id: string; state: RunState }
+  | { kind: 'contributor'; id: string }
+  | { kind: 'summary'; model: string; costUsd: number | null }
+
+/** The weekday names `familiar.brief.weekdays` holds, indexed by `Weekday`. */
+export const BRIEF_WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
+
+export type BriefWeekday = (typeof BRIEF_WEEKDAYS)[number]
+
+/** Where an exported brief landed (D17): an artifact in the project you picked. */
+export interface BriefExportResult {
+  projectRoot: string
+  id: string
+  version: number
+  title: string
+  /** False when the same brief was already the artifact's latest version. */
+  changed: boolean
+}
+
 // ── Inbox (§5.8, §8) ─────────────────────────────────────────────────────────
 
-export type InboxAction = 'approve' | 'deny' | 'resume' | 'discard' | 'open'
+export type InboxAction =
+  | 'approve'
+  | 'deny'
+  | 'resume'
+  | 'discard'
+  | 'continue'
+  | 'open'
+  | 'run-now'
+  | 'skip'
+
+/**
+ * Missed scheduled slots a source with `offerCatchUp` asks about instead of
+ * running them (§13 Q2): one per source, however many slots it missed.
+ */
+export interface CatchUpOffer {
+  sourceId: string
+  /** The source's label when it was offered ("Stale branches · kleron"). */
+  label: string
+  /** The latest slot it missed. */
+  slotAt: number
+  offeredAt: number
+}
 
 /**
  * One thing waiting for you. Derived from the store, not stored: pending
- * approvals, runs that stopped short (`interrupted`, `parked`), and today's
- * brief.
+ * approvals, runs that stopped short (`interrupted`, `parked`), catch-up
+ * offers, and today's brief.
  */
 export type InboxItem =
   | { kind: 'approval'; id: string; createdAt: number; approval: Approval; actions: InboxAction[] }
   | { kind: 'run'; id: string; createdAt: number; run: Run; actions: InboxAction[] }
+  | { kind: 'catch-up'; id: string; createdAt: number; offer: CatchUpOffer; actions: InboxAction[] }
   | { kind: 'brief'; id: string; createdAt: number; brief: FamiliarBrief; actions: InboxAction[] }
 
 // ── IPC (§5.1) ───────────────────────────────────────────────────────────────
@@ -389,7 +592,26 @@ export interface FamiliarStatus {
   role: string
   activeRuns: number
   pendingApprovals: number
+  /** The soonest scheduled slot across every source, for the tray's "Next run". */
+  nextScheduled: FamiliarNextRun | null
+  /** The soonest slot per mandate, keyed by mandate id; mandates with none are absent. */
+  nextByMandate: Record<string, FamiliarNextRun>
   /** Why the host failed to start, when enabled but not running. */
+  error: string | null
+}
+
+/** A schedule source's next slot. */
+export interface FamiliarNextRun {
+  at: number
+  label: string
+}
+
+/** Whether Kleron starts at login, as the OS has it (D10). */
+export interface FamiliarLoginItem {
+  enabled: boolean
+  /** Linux: the compositor line for sessions that ignore XDG autostart. */
+  hint: string | null
+  /** Why the last change to the login item failed. */
   error: string | null
 }
 
@@ -400,7 +622,7 @@ export interface FamiliarRunQuery {
 }
 
 /** Which read a `changed` broadcast invalidates. */
-export type FamiliarTopic = 'status' | 'mandates' | 'runs' | 'inbox'
+export type FamiliarTopic = 'status' | 'mandates' | 'runs' | 'inbox' | 'briefs'
 
 export interface FamiliarChange {
   topic: FamiliarTopic
@@ -416,8 +638,10 @@ export interface FamiliarNotice {
   kind: 'approval' | 'blocked' | 'report'
   title: string
   body: string
-  /** The inbox item it points at (`approval:<id>`, `run:<id>`). */
+  /** The inbox item it points at (`approval:<id>`, `run:<id>`, `brief:<day>`). */
   itemId?: string
+  /** A `report` that still toasts while the window is visible ("brief ready"). */
+  toast?: boolean
 }
 
 /** IPC channel names shared by main handlers, preload, and the renderer. */
@@ -454,10 +678,32 @@ export const FAMILIAR_IPC = {
   runDiff: 'familiar:runDiff',
   /** invoke(runId) → void: switch the project's main checkout to the run's branch. */
   checkoutRunBranch: 'familiar:checkoutRunBranch',
+  /**
+   * invoke(runId, conversationId) → ContinueInChatPlan: hand a stopped run to a
+   * new chat (Q6). Checks its branch out in the Familiar worktree, binds the card
+   * to the chat, and expires the run's pending approvals.
+   */
+  continueInChat: 'familiar:continueInChat',
   /** invoke(taskId) → Run: bind an open-project card to Familiar and queue its goal run (Q5). */
   assign: 'familiar:assign',
   /** invoke(taskId) → void: withdraw its queued runs and drop the binding. */
   unassign: 'familiar:unassign',
+  /** invoke() → FamiliarLoginItem. */
+  loginItem: 'familiar:loginItem',
+  /** invoke(sourceId) → void: run a catch-up offer now (the inbox's Run now). */
+  catchUpRun: 'familiar:catchUpRun',
+  /** invoke(sourceId) → void: drop a catch-up offer (the inbox's Skip). */
+  catchUpSkip: 'familiar:catchUpSkip',
+  /** invoke(limit?: number) → FamiliarBrief[], newest day first: the Brief tab's history. */
+  briefs: 'familiar:briefs',
+  /** invoke() → FamiliarBrief: write today's brief now (the palette's Generate brief now). */
+  generateBrief: 'familiar:generateBrief',
+  /** invoke(day, projectRoot) → BriefExportResult: write a brief as a markdown artifact (D17). */
+  exportBrief: 'familiar:exportBrief',
+  /** invoke() → CatalogRefreshSummary: re-read Kleron's model catalogs now (WS31-22). */
+  refreshCatalog: 'familiar:refreshCatalog',
+  /** invoke() → UpkeepTemplateInfo[]: the templates the mandate form's Upkeep step offers. */
+  upkeepTemplates: 'familiar:upkeepTemplates',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */

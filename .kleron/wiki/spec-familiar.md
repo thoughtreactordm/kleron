@@ -44,7 +44,7 @@ Source column: "user" means the user chose it on 2026-10-24. "user (P0 review)" 
 | D6 | Autonomy | **Act locally, gate outward**, through an editable **policy tier list** (§6). Carries Krew D12. | user |
 | D7 | Channels | Desktop inbox, push relay (ntfy-compatible), email. Each is configurable; only the desktop inbox is on by default. Kleron Remote is out of scope (§11). | user |
 | D8 | Connectors | Personal ops use **each CLI's own connectors** (claude.ai Gmail, Calendar, Drive, Notion). No Kleron MCP registry and no native OAuth. | user |
-| D9 | Models | **Smart router, subscription-aware.** Krew's quota rules D25–D29 carry over, plus a daily $ cap per mandate for paid HTTP. | user |
+| D9 | Models | **Smart router, subscription-aware.** Krew's quota rules D25–D29 carry over, plus a daily $ cap per mandate for paid HTTP. **Claude billing per mandate** (decided 2026-10-27, WS31-25): Familiar stays on the Claude Code CLI, and each mandate picks what its Claude runs bill: the subscription, API credits (an Anthropic API key from a Claude Console org), or the subscription then credits once a quota window passes the reserve. New mandates default to subscription-then-credits; older ones read as subscription. Only Familiar runs get the key, never chats. API-billed runs answer to the daily $ cap. | user |
 | D10 | Uptime | Tray, close-to-tray, single instance and start at login (hidden). **Keep-awake instead of wake timers** (decided 2026-10-25 after WS31-3): while Familiar is on and the machine is plugged in, block idle sleep. On battery, hold it only while a run is active or due within minutes. A sleep the user asks for (lid, Sleep menu) is respected, and missed runs catch up on `resume`. OS wake timers are deferred. | user |
 | D11 | Krew | [[spec-krew]] is superseded. Its decisions carry forward as listed in §10; the multi-agent roster is a later phase. | user |
 | D12 | Experience mode | Advanced only, and off by default: `familiar.enabled` with `tier: { min: 'advanced' }` (carries Krew D61). | user (P0 review) |
@@ -146,10 +146,15 @@ The store is `userData/familiar/familiar.db`, with its own migrations under `src
 | `run_events` | compact StreamEvents per run, capped per run, using the same skip list as `TurnJournal` |
 | `approvals` | id, run, action class, exact payload and its hash, status, decided_at, channel deliveries |
 | `notes` | memory notes per mandate (Familiar's private memory) |
-| `ledger` | spend and quota draw per mandate per day |
+| `ledger` | spend and quota draw per mandate per day; host-level spend sits under a `host:<job>` key (WS31-19) |
 | `briefs` | rendered brief markdown and its sources, per day |
+| `schedule_state` | per schedule source: the last slot dealt with, when it last fired and how, and a pending catch-up offer (WS31-18) |
+| `upkeep_findings` | per mandate, template and finding key: severity, title, its triage card, first and last seen, resolved (WS31-20) |
+| `catalog_refreshes` | the newest 8 model catalog refreshes: merged snapshot, static gaps, and the report against the one before (WS31-22) |
 
 Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload hash, approval id and result, with no message bodies. This mirrors Remote's audit log.
+
+*As built (WS31-19):* `003_host_ledger.sql` rebuilt `ledger` without its foreign key to `mandates`, so the brief's summary call can be charged to `host:brief`. An `AFTER DELETE` trigger on `mandates` keeps the cascade for mandate rows. `briefs` is read by `listBriefs` (newest day first) and `getBriefBefore(day)`, where the next brief's window starts.
 
 *As built (WS31-11):* one line per gate decision on an outward class (`push`, `open-pr`, `comment`, `merge`, `send`, `spend-over`, `money`) or on any call a grant passed. Each line holds the tool name, the call's payload hash, the approval id and a result: `queued`, `denied`, `ok` or `failed` (read from the matching tool result), or `allowed` when the run ended before a result came back.
 
@@ -160,6 +165,47 @@ Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload h
 - **Catch-up:** missed runs merge into one catch-up run (Krew D49). Unlike Krew, the catch-up runs on its own within the allowance, unless the mandate says to offer it instead.
 - **The brief** is a built-in schedule (default weekdays at 08:00 local time).
 - **Timezones and DST:** schedules are stored in local wall time plus an IANA zone, and the next fire time is computed in that zone.
+
+*As built (WS31-18):* `src/main/familiar/scheduler.ts` runs `ScheduleSource`s (the brief, upkeep jobs, catalog refresh) on the host's 60 s pump and on `resume` / `unlock-screen`. Wakes less than 10 s apart count once, and overlapping ticks coalesce. The slot math is in `src/shared/familiar/wallClock.ts`. It uses `Intl` only: a spring-forward gap fires at the next valid minute, and a fall-back repeat fires once, at its first occurrence. Each source's `schedule_state.last_slot_at` is its watermark:
+
+- **A new source** starts from now; nothing before it registered is missed.
+- **A catch-up** is a source with more than one missed slot, or one slot first seen more than 2 minutes late (a sleep the OS didn't report). It fires once, for the latest slot, with `catchUp: true`.
+- **An `offerCatchUp` source** stores the offer in its row instead, and the inbox derives a `catch-up` item from it (Run now / Skip). A later on-time slot drops the offer.
+- **Skipped instead of caught up:** turning Familiar off marks every row `off`, and a source whose `active()` is false (its mandate is paused) is marked `paused`. Slots missed in either state are skipped. A quit leaves rows alone, so startup catches up (D20, Q2).
+- **Keep-awake (D10):** each tick holds or releases one `holdAwake` with `familiar.keepAwake` (default on).
+
+*As built (WS31-19):* the brief is the host-level source `brief` (`briefScheduleSource` in `src/main/familiar/brief.ts`), registered by `FamiliarHost.start()`. It reads `familiar.brief.time` (`HH:MM`) and `familiar.brief.weekdays` (`mon` … `sun`, default Monday to Friday) in the system timezone on every check, so a settings change applies at once: the host ticks the scheduler on any settings change. `familiar.brief.enabled` is the source's `active()`, so a brief missed while it's off is skipped. A missed brief catches up on its own, once (Q2). `fire` starts the brief and returns without waiting, because the summary call can take a while and the pass shouldn't wait on it.
+- **Mandate schedules** hold a list of jobs (`MandateSchedule.jobs`), each with its own weekdays and times. WS31-20 edits and runs them. Migration `002` turned P1's single weekdays/times pair into an empty job list.
+
+*As built (WS31-20):* upkeep lives in `src/main/familiar/upkeep/`.
+- **Templates** (`UpkeepTemplate`, `upkeep/types.ts`) either `collect` findings in the host with no agent, or give a RunEngine run a `prompt` that ends on an explicit ask. `upkeep/registry.ts` lists the built-ins. A template declares numeric options (stale branches' `staleDays`), and each job stores its values in `ScheduledJob.options`.
+- **Jobs:** the mandate form's Upkeep step has one switch per template, plus its days, times and options. A template is at most one job per mandate, and the job id is the template id. A job you switch off stays on the schedule, disabled. Changing jobs changes the schedule, so the mandate needs re-approval.
+- **Sources:** `Upkeep.sync()` registers one source per job, `mandate:<id>:job:<jobId>`, on start and on every mandate change. A source is inactive while its job is off or its mandate isn't active, so the slots it misses are skipped rather than caught up. Slots keep to the mandate's zone, working hours and quiet periods.
+- **Collect runs:** a `collect` template runs in the host. It's recorded as a `schedule` run with `recovery.executor: 'host'`, and it never takes the writer lease. A quit mid-check marks it `failed`, not `interrupted`: the next slot runs it again.
+- **Agent runs:** an agent template queues a `schedule` run whose `Run.job` (the `runs.job` column, migration `004`) holds the job id, template id and title, the catch-up flag and `previousRunAt`. The run takes the writer lease and detaches the Familiar worktree at the default branch's tip (`origin/HEAD`, else `main` or `master`). It cuts no branch and binds no card. Its prompt is `buildUpkeepPrompt`, with the template's task last. A `resume` carries the job.
+- **Findings:** they arrive through `kleron_familiar_findings` (class `read`, Familiar profile, project mandates only) or from `collect`. `upkeep_findings` dedupes them per mandate, template and key. A new finding files a triage card: `bug` for `high`, `suggestion` otherwise, labelled `familiar-upkeep`, with its text fenced as repo data (D19). A finished run (`done`) resolves the open findings it didn't report. A failed one resolves nothing. A finding that comes back after its card was closed gets a new card.
+- **Grouped templates** (decided 2026-10-26, after stale branches found 362 branches on this repo) file one card for all their open findings instead of one each. Familiar rewrites that card's list while it's open. Once you close it, a new card is filed only when a new finding turns up. Stale branches is grouped.
+- **The brief:** the `upkeep` contributor lists each mandate's findings that were new or resolved in the window.
+
+*As built (WS31-21):* two more templates.
+- **Agent template prompts** may be async, and may return null when there's nothing to check. A null ends the run `done` with no agent. `UpkeepContext.openFindings` lists the template's findings still open, so a template that only looks at what's new re-checks them. Otherwise a finished run would resolve them.
+- **Dependency scan** (`dependencies`, collect, grouped: this repo's first scan found 141 findings, 52 of them high). It detects one ecosystem per language from the root's lockfiles and manifests: npm, pnpm or yarn; uv, poetry or pip; cargo; go. It then runs that ecosystem's read-only JSON audit and outdated commands through `upkeep/exec.ts`, which uses the login shell's PATH and Windows `.cmd` shims.
+  - Commands: `npm audit` and `npm outdated`, `pnpm audit` and `pnpm outdated`, `yarn audit` (Yarn 1), `pip-audit --no-deps --disable-pip` over `requirements.txt` or a temp `uv export` / `poetry export`, the project `.venv`'s `pip list --outdated` (or `uv pip list --outdated`), `cargo audit` and `govulncheck`.
+  - Keys are `<eco>:<pkg>@<advisory>` and `<eco>:<pkg>@major<N>`. Critical and high advisories are `high`, other advisories `warn`, outdated majors `info`.
+  - A missing tool, a missing cargo plugin, or a command that fails without JSON becomes a note on the run, not a finding.
+  - Nothing that installs, updates or fixes is ever run. The parsers live in `dependencyParse.ts`.
+- **Doc drift** (`doc-drift`, an agent run).
+  - The task fences the default branch's commits since the job last ran (`RunJob.previousRunAt`), or the last `firstRunCommits` (default 50) on its first run. It lists the README, `docs/**/*.md` and `.kleron/wiki/spec-*.md`, and the findings still open.
+  - Keys are `doc-drift:<path>#<section>`.
+  - Reading goes to `kleron_delegate` as `read-digest` capped at `cheap`, through the mandate's routing profile.
+  - With no new commits and nothing open, it returns null.
+
+*As built (WS31-22):* the model catalog refresh is the host-level source `catalog` (`src/main/familiar/catalogRefresh/`). It runs Mondays at 07:30 local time, before the default brief, while `familiar.catalogRefresh.enabled` is on (default on, `ungated`). A missed slot catches up once (Q2). The palette's "Familiar: Refresh model catalog now" runs it on demand.
+- **Reading:** `readCatalogs.ts` (electron-bound) reads through the app's own paths. OpenRouter, Vercel AI Gateway and Ollama go through `resolveProvider(brand).listModels()` after `invalidateCatalog()`. Ollama's list is its installed models. Kiro goes through `kiroCatalog.list(true)`, behind the same CLI check as `kiro:listModels`. A brand with no key or no CLI is left out. A read that fails keeps its last good list, so it never reads as every model retired.
+- **Diff** (`diff.ts`, pure): models added and retired, price changes where both rates are known on both sides, and context-window changes. The first refresh is the baseline.
+- **Static gaps:** OpenAI models a gateway lists (`openai/…`) that `modelCapabilities.ts` lacks. That table is OpenAI-only, so nothing else is checked. Only gaps new since the last refresh are reported.
+- **Notice:** one `report` notice when a model in use is retired or its price moves 20% or more. "In use" means a routing profile's ladder, a project mandate's profile (the active one when it names none), or a card's preferred agent on a mandate's board. All three are matched as `<brand>:<model>`.
+- **The brief:** the `catalog` contributor renders the window's refreshes. It says nothing when nothing changed, so a second refresh with no upstream change adds nothing. It never edits settings, profiles or mandates.
 
 ### 5.5 Watchers
 
@@ -200,6 +246,12 @@ Limits and model choice:
 
 - **Concurrency:** at most 2 runs at a time by default, and one writer per project.
 - *As built (WS31-10):* a queued run's `recovery.stopReason` says what it waits for (run slot, writer lease, mandate, runs or $ for the day, quota). The quota reserve is Krew D27's 80% on any window of the agent's subscription brand. An unreadable meter lets the run go (D28). A run that times out after only `read` or `run-checks` calls, and that left the worktree as it was, is retried once. Otherwise it ends `interrupted`. Queued runs are re-checked every minute and whenever a run ends.
+- *As built (WS31-25):* admission (`RunEngine.billingFor`) decides each Claude run's billing once, by the mandate's `allowance.claudeBilling`:
+  - `subscription`: as before. Past the reserve, the run waits.
+  - `api`: needs the `anthropic.apiKey` secret, or the run parks with a `blocked` notice. It skips the quota reserve and waits only on the daily $ cap.
+  - `overflow`: the subscription until a window passes the reserve, then the key instead of waiting. With no key it waits; with the cap spent it waits on both.
+
+  The run's `ExecutionRequest.billing` reaches `ClaudeStreamSession`, whose `claudeSessionEnv` adds `ANTHROPIC_API_KEY` and drops `ANTHROPIC_AUTH_TOKEN` for `api` only, so chats never see the key. The parser carries the init's `apiKeySource` on `agent:started` and `turn:start`. `LocalAgentExecutor` kills an `api` run unless it reads `ANTHROPIC_API_KEY` (`none` means the subscription login). An API run's `costUsd` goes to the ledger's `spendUsd`, not `quotaDraw`. `RecoveryRecord.billing` records what each Claude run used, and the Runs tab shows "API credits" on those runs. Other brands have no billing. The `kleron_delegate` jobs a run starts keep their own routing profile.
 - **Model choice:** each step goes through the router using the mandate's routing profile. Capacity-driven model switches are allowed only for reads and for steps marked small and low-risk (Krew D25). At the reserve threshold, Familiar does a bounded handoff, then reroutes or waits (Krew D26).
 
 ### 5.7 PolicyGate and enforcement
@@ -238,6 +290,7 @@ Connector sends, such as Gmail `send_message`, are recognized by MCP tool name. 
   - While the window is hidden, it raises an OS notification and counts toward the badge: the tray tooltip on Linux and Windows, `app.setBadgeCount` where the OS has one. `auto + report` notices only count.
   - Showing or focusing the window clears the count. `familiar.desktopNotifications` turns off the hidden-window half.
   - There's no `blocked` run state. A blocked run is `parked`, and `recovery.stage` and `stopReason` say why.
+- *As built (WS31-19):* a scheduled brief sends "brief ready" as a `report` notice with `toast: true`. It toasts while the window is visible, with a Read brief action that opens the Brief tab. While the window is hidden it only adds to the badge, with no OS notification (D21). Generate now sends no notice.
 
 ### 5.9 Uptime
 
@@ -261,13 +314,25 @@ Connector sends, such as Gmail `send_message`, are recognized by MCP tool name. 
 - **Chat:** "Draft a mandate" starts a chat that produces a mandate draft for you to approve (Krew D23). The Runs tab offers "Continue in chat" for brands that can resume a session (P2).
 - **Tier metadata:** `familiar.enabled` gets `{ min: 'advanced' }`; sub-settings are `'ungated'` with reason comments. Record these calls in the tier table in [[spec-experience-modes]].
 - *As built (WS31-13):*
-  - The panel's `featureKey` is `familiar.enabled` (`minTier: 'advanced'`), so it exists only while Familiar is on. It shows Inbox, Runs, Mandates and Policy. There's no Brief tab: today's brief is an inbox item.
+  - The panel's `featureKey` is `familiar.enabled` (`minTier: 'advanced'`), so it exists only while Familiar is on. It shows Inbox, Runs, Mandates and Policy. There's no Brief tab: today's brief is an inbox item. (WS31-19 added the Brief tab.)
   - **Inbox:** each approval shows its summary, action class, brand, tool, the grant it would mint and the exact payload, with Approve, Deny and Open run. Stopped runs offer Resume, Discard (after a confirm) and Open. Decisions go over `familiar:approve`, `familiar:deny`, `familiar:resume` and `familiar:discard`, and none of them waits on the agent (D14).
   - **Runs:** a table of the newest 200 runs. Selecting one shows its details, its recovery record and a timeline from `run_events` (`familiar:runEvents`).
   - *As built (WS31-15):* a run's detail also has a Branch card. It shows the branch, base, changed files, what the shared worktree and the main checkout have checked out, and the branch's PR (`gh pr list --head`). Actions: Review changes (opens the review diff tabs), Open PR, Terminal (opens in the Familiar worktree) and Check out (switches the mandate project's main checkout to the branch). Main reads all of it from git in the mandate's project (`familiar:runWorkspace`, `familiar:runDiff`, `familiar:checkoutRunBranch`), not from the worktree folder, because the worktree detaches between runs and moves on to other cards. The agent-worktree Merge and Discard actions are left out: they remove the worktree, which every card shares.
   - **Mandates:** P1 edits project mandates with a `UForm` modal (`familiar:saveMandate`), and new mandates save as drafts. The brief is `Mandate.body`, written as `## Goals`, `## Exclusions` and `## Acceptance criteria` sections (`shared/familiar/mandateBody.ts`). Changing the project, schedule, allowance or tiers clears `approvedAt` and returns the mandate to `draft`. Approve, Pause and Resume use `familiar:approveMandate`, `familiar:pauseMandates` and `familiar:resumeMandates`. A project has at most one active mandate, because the RunEngine runs one per project.
   - **Policy:** the §6 table (now `shared/familiar/tiers.ts`, shared with the PolicyGate), with `money`, `config` and `unknown` marked fixed, plus one column of overrides per mandate.
   - **Palette:** Open inbox, Run now… (pick a card no chat holds and queue a `goal` run), Pause all mandates, Resume all mandates and New mandate, all gated on `familiar.enabled`. Resume all skips a mandate whose project already has an active one. The `familiar.openInbox` shortcut defaults to `Ctrl+Alt+I`. Notice toasts carry an Open inbox action.
+- *As built (WS31-19):* the brief.
+  - **Producer:** `produceBrief` (`src/main/familiar/brief.ts`) builds deterministic markdown from the store. Its window runs from the latest brief of an earlier day, or the last 24 hours when there's none, so regenerating today gives the same page. It writes one section per active project mandate:
+    - done and failed runs that finished in the window, with each done run's summary, branch and PR (a GitHub PR URL found in the summary or the run's events);
+    - parked runs and interrupted runs with no resolution yet, whatever their age;
+    - pending approvals, as a count and the oldest's age;
+    - cards Familiar worked that are in review now;
+    - spend against the cap and quota draw, per local day in the window, from `ledger`.
+  - **Contributors:** `FamiliarHost.briefContributors` is a `BriefContributors` registry. Each contributor returns sections for the window. One that throws is left out of that brief. Upkeep findings (WS31-20) and catalog changes (WS31-22) plug in here.
+  - **Summary line:** one tool-less delegate job (`RunDelegateOptions.toolless`), routed as `writing` with `maxTier: 'cheap'`, with the sections in a fence longer than any backtick run inside them. Claude runs with `--strict-mcp-config --tools ""`, and Codex with a read-only sandbox. Cursor and Antigravity only lose the shell, so the job runs in an empty `userData/familiar/scratch` folder. No model, a failed job, or `familiar.defaultDailyCapUsd` already spent under `host:brief` ships the deterministic brief. The spend is charged to `host:brief`.
+  - **Brief tab:** shows the selected brief (the newest by default) through the chat markdown pipeline (`renderMarkdownPlain`), with Generate now and Export, then a list of past briefs (`familiar:briefs`, newest 60). The inbox's brief item has a Read button that opens the tab.
+  - **Export (D17):** `familiar:exportBrief` writes the brief as a `markdown` artifact titled "Brief for <day>" in the project you pick: the open project or any mandate's project. The folder must have `.kleron/`. Exporting the same day again adds a version to the same artifact, or nothing when the brief hasn't changed. Nothing else writes a brief into a repo.
+  - **Palette:** Familiar: Generate brief now (`familiar:generateBrief`). A request while a brief is being written joins it.
 
 ## 6. Policy tier list
 
@@ -300,6 +365,7 @@ Rules:
 
 - A mandate can override any tier except the hard-coded `never` set (`money`, `config`).
 - Content that arrives with a trigger never changes a tier (D19).
+- *As built (WS31-20):* a run can carry its own tier layer, checked after the hard-coded `never` set and before the mandate's overrides (`tierFor(cls, overrides, runTiers)`). Upkeep runs get `UPKEEP_RUN_TIERS`: `worktree-write`, `push`, `open-pr`, `merge`, `comment` and `send` are `never`, so upkeep only reports. The run's prompt states the same tiers.
 - Conditional rules come in P3, such as "auto-merge dependency bumps when CI is green" or "auto-push to `familiar/*` branches". They are `{ class, when, tier }` rows checked before the table.
 
 ## 7. Mandates
@@ -313,12 +379,13 @@ A mandate has these fields:
 - allowance:
   - runs per day
   - wall-clock time per run: 10 minutes by default, with one safe retry (Krew D25 defaults)
-  - $ per day for paid HTTP: $1.00 by default
+  - $ per day for paid HTTP and API-billed Claude runs: $1.00 by default
+  - Claude billing: subscription, API credits, or subscription then credits (D9). New mandates default to subscription then credits.
 - routing profile, tier overrides and channels
 
 Rules:
 
-- **Drafting and approval:** mandates are drafted in chat and approved in the panel. Changes to the schedule, allowance or tiers need re-approval.
+- **Drafting and approval:** mandates are drafted in chat and approved in the panel. Changes to the schedule, allowance (Claude billing included) or tiers need re-approval.
 - **Pausing:** pausing a mandate stops new runs; the current run finishes or parks.
 - **The personal mandate** has the same shape with kind `personal`. Its runs go only to brands that have the needed connectors (Claude at launch), and fail with a clear notice if no brand qualifies.
 
@@ -409,13 +476,33 @@ WS31-5, WS31-6 and WS31-7 share no files, so they can run in parallel. WS31-8 an
 
 Acceptance: you assign a card to Familiar. It works in its worktree, then asks to push and open a PR. You approve in the inbox, and the agent pushes and opens the PR under the one-shot grant. The card is left for you to mark Done.
 
-**P2: always-on, brief, upkeep.**
+**P2: always-on, brief, upkeep (cards cut 2026-10-26).**
 
-- Scheduler, close-to-tray, single instance, login item and keep-awake (D10, §14.3).
-- OS notifications.
-- The brief.
-- Upkeep templates: dependency/CVE scan, doc drift, stale branches, model catalog refresh.
-- Continue in chat.
+| Card | Scope | Depends on |
+|---|---|---|
+| WS31-16 | Platform: `keepAwake.ts` (logind `sleep:idle` inhibitor on Linux, `powerSaveBlocker` elsewhere) and `loginItem.ts` (XDG autostart, login items) in `src/main/platform/` (§14.3) | — |
+| WS31-17 | Uptime: single instance, close-to-tray, hidden login start, macOS menu bar tray, quit prompt, `familiar.closeToTray` / `familiar.startAtLogin` | WS31-16 |
+| WS31-18 | Scheduler: `ScheduleSource` engine on the host's minute pump, `resume` / `unlock-screen` re-checks, `schedule_state`, timezones and DST, one catch-up per source, keep-awake hold, `MandateSchedule.jobs`, the mandate Schedule section | WS31-16, WS31-17 |
+| WS31-19 | The brief: host-level source, deterministic producer plus `BriefContributor` registry, optional tool-less summary line, Brief tab with history, export to artifact | WS31-18 |
+| WS31-20 | Upkeep framework: template registry, report-only tier layer, `kleron_familiar_findings`, deduped triage cards, stale-branches template | WS31-18, WS31-19 |
+| WS31-21 | Upkeep templates: dependency/CVE scan (deterministic) and doc drift (agent) | WS31-20 |
+| WS31-22 | Host upkeep: Kleron model catalog refresh, diffed into the brief | WS31-19 |
+| WS31-23 | Continue in chat: fork per brand where supported, seed otherwise (Q6) | — |
+| WS31-25 | Claude billing per mandate: subscription, API credits (`anthropic.apiKey`), or subscription then credits; API runs count against the daily $ cap (cut 2026-10-27) | — |
+| WS31-26 | Familiar model selection: per-mandate agent and effort, per-job override; Claude first, other brands once a live run verifies them (cut 2026-10-27) | — |
+| WS31-27 | Familiar routing: the mandate's routing profile picks each run's model, and pins the run's delegate calls to that profile (cut 2026-10-27) | WS31-26 |
+| WS31-24 | P2 acceptance in the real app | all of the above |
+
+P2 cards merge locally into `ws31/p2-integration` (cut from `0-27-0/integration` on 2026-10-26), which merges into `0-27-0/integration` when P2 is ready. WS31-16 and WS31-23 are merged into it.
+
+WS31-16 and WS31-23 can start in parallel. WS31-16..20 are serial because they share `FamiliarHost.ts`, `shared/familiar/types.ts`, the migrations and `SettingsFamiliar.vue`. WS31-21 and WS31-22 can run in parallel once their dependencies land.
+
+Decided while cutting P2 (2026-10-26):
+- **OS notifications** need no card of their own. WS31-11 already built them (§5.8). P2 adds the macOS tray (WS31-17) and the brief-ready `report` notice (WS31-19).
+- **Upkeep is report-only.** Findings become deduped triage cards and brief items. Upkeep runs can't write the worktree, push, open PRs, merge, comment or send, whatever the mandate overrides. You assign a triage card to Familiar when you want a fix. P3's conditional rules may loosen this.
+- **Model catalog refresh** refreshes Kleron's own catalog. It's a host-level job, not a per-project template, and it never edits settings (`config` is `never`).
+- **The brief is host-level:** one brief across all mandates on its own schedule (`familiar.brief.*`), not a per-mandate job.
+- **Scheduled stewardship is not in P2.** Schedules start upkeep, the brief and catalog refresh. Project goal runs still start from a card you assign.
 
 **P3: events, channels, rules.** Repo/CI watcher, ticket triggers (after WS30-8..17), push relay, email channel, and conditional policy rules.
 
@@ -430,6 +517,7 @@ Acceptance: you assign a card to Familiar. It works in its worktree, then asks t
 None are open. The user answered all six at the P0 review on 2026-10-25:
 
 1. **Allowance defaults: kept.** Paid HTTP is capped at $1.00 per day per mandate. At most 2 runs go at once across Familiar, and each run gets 10 minutes with one safe retry. Each mandate can raise these. Subscription brands follow Krew's quota-reserve rules (D25–D29) instead.
+   - *As built (WS31-25):* `claudeBilling` lives in the mandate's allowance JSON, so no migration was needed. The cap also covers Claude runs billed to API credits. The brief's Spend line reads `N runs · subscription claude 12.3k · paid $0.25 of $1.00`, keeping subscription quota apart from dollars.
 2. **Catch-up: runs on its own.** Each schedule gets one catch-up after `resume` or login, however many slots were missed. Keep-awake (D10) relies on this for sleeps you ask for.
 3. **GitHub credentials: `gh auth token`, falling back to a `SecretsService` token.** The host uses this for its preflight and for the P3 watchers. Before each run that may push, a preflight runs `gh auth status`. If it fails, the run is blocked with a notice. The agent's granted actions use your ambient `git` and `gh` auth (D13, §9).
    - *As built (WS31-11):* admission runs `gh auth status` in the project for any mandate where `push`, `open-pr` or `merge` isn't `never`. On failure the run parks with `stage: 'preflight'` and a notice before it counts against the day. `resolveGitHubToken` (`familiar/github.ts`) tries `gh auth token`, then the `familiar.githubToken` secret. Nothing passes it to an agent.
@@ -688,6 +776,7 @@ Monotonic time is not the same on every OS: `performance.now()` pauses through s
 
 #### Still to verify
 
+- *WS31-16 (2026-10-26, Linux):* `keepAwake.ts`'s exact inhibitor command shows in `systemd-inhibit --list` as `Kleron … sleep:idle … block` while held. It is gone after release, and also gone within a second when the holding process exits without releasing it (`tail --pid`), so a crash can't leave an orphaned inhibitor. A real idle suspend under the hold is still unverified.
 - **The hold actually stops idle sleep.** So far the probe only showed that the assertion, request or inhibitor is created. To prove it on each OS, set the idle-sleep timeout to 1–2 minutes, hold keep-awake past it, and check there's no `suspend`.
 - **Windows Modern Standby (S0) laptops,** where an execution request may not block sleep.
 - **Windows login start:** check that `--hidden` reaches the Run key (`reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run` while the login item is set).

@@ -105,6 +105,13 @@ export interface RunDelegateOptions {
    * result only.
    */
   onStep?: (step: SubagentStep) => void
+  /**
+   * A plain completion with no tools: no shell, no file tools, no marker
+   * grammar (Familiar's brief summary, whose input is agent-written text).
+   * Claude and Codex lose their tools by flag; Cursor and Antigravity only
+   * lose the shell, so pass a scratch `cwd` alongside it.
+   */
+  toolless?: boolean
 }
 
 // ── Tool wiring (the seam) ───────────────────────────────────────────────────
@@ -336,7 +343,8 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   const { timeoutMs, idleTimeoutMs } = delegateTimeouts(opts.timeoutSeconds)
   const wiki = delegateWiki(opts.projectRoot)
   const preload = await buildPreload(cwd, opts.files, opts.wikiDocs, wiki)
-  const allowBash = delegateAllowBash()
+  const toolless = opts.toolless === true
+  const allowBash = !toolless && delegateAllowBash()
   const commandAllowlist = delegateCommandAllowlist()
 
   const oneShot = {
@@ -347,7 +355,8 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     cwd,
     timeoutMs,
     idleTimeoutMs,
-    signal: opts.signal
+    signal: opts.signal,
+    toolless
   }
   // One-shot CLIs: an empty "success" is failed here so it escalates; the KRA
   // runner applies the same rule itself (with a reason — thinking, tool limit).
@@ -413,9 +422,15 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       model: target.model,
       prompt: opts.prompt,
       preload,
-      tools: buildDelegateTools(allowBash, commandAllowlist),
+      tools: toolless ? [] : buildDelegateTools(allowBash, commandAllowlist),
+      toolless,
       useMarkers: capabilities.usesMarkerFallback,
-      runTool: makeRunTool(cwd, controller.signal, allowBash, target.brand, commandAllowlist, wiki),
+      runTool: toolless
+        ? async (call) => ({
+            content: `Tool '${call.function.name}' is not available: this job has no tools.`,
+            isError: true
+          })
+        : makeRunTool(cwd, controller.signal, allowBash, target.brand, commandAllowlist, wiki),
       allowBash,
       commandAllowlist,
       numCtx: target.brand === 'ollama' ? delegateNumCtx() : undefined,

@@ -11,7 +11,12 @@ import { computed, unref, type ComputedRef, type Ref } from 'vue'
 import { isActiveRunStatus } from '@shared/agents/run'
 import type { AgentRun } from '@shared/agents/run'
 import type { TaskWorktreeBinding } from '@shared/kanban'
-import { isFamiliarConversationId, type Run, type RunState } from '@shared/familiar/types'
+import {
+  isFamiliarConversationId,
+  isFamiliarWorktreeId,
+  type Run,
+  type RunState
+} from '@shared/familiar/types'
 import type { WorktreeInfo } from '@renderer/types/worktree'
 import { useFamiliarStore } from '../stores/familiar'
 import { useTaskBindingsStore } from '../stores/taskBindings'
@@ -50,6 +55,12 @@ export interface CardWorktree {
   isChatOnly: ComputedRef<boolean>
   /** True when Familiar holds the card (§13 Q5), with or without its worktree. */
   isFamiliar: ComputedRef<boolean>
+  /**
+   * True when the card's worktree is the one Familiar shares across its cards,
+   * held by Familiar or by a chat a run continued in (Q6). Deleting or re-running
+   * it would take other cards' work with it.
+   */
+  inFamiliarWorktree: ComputedRef<boolean>
   /** The badge to render for the current binding, or null when unbound. */
   badge: ComputedRef<CardBadge | null>
 }
@@ -82,6 +93,7 @@ export function cardWorktreeSnapshot(taskId: string): CardWorktreeSnapshot {
     : !!run && isActiveRunStatus(run.status)
   const isMergeReady = !!binding && !isRunning && (run?.filesChanged ?? 0) > 0
   const isChatOnly = !!binding && binding.worktreeId == null && !isFamiliar
+  const inFamiliarWorktree = isFamiliar || isFamiliarWorktreeId(binding?.worktreeId)
 
   let state: CardWorktreeState = 'bound'
   if (!binding) state = 'unbound'
@@ -112,6 +124,7 @@ export function cardWorktreeSnapshot(taskId: string): CardWorktreeSnapshot {
     state,
     isChatOnly,
     isFamiliar,
+    inFamiliarWorktree,
     badge
   }
 }
@@ -128,6 +141,7 @@ export function useCardWorktree(taskId: Ref<string> | string): CardWorktree {
     state: computed(() => snapshot.value.state),
     isChatOnly: computed(() => snapshot.value.isChatOnly),
     isFamiliar: computed(() => snapshot.value.isFamiliar),
+    inFamiliarWorktree: computed(() => snapshot.value.inFamiliarWorktree),
     badge: computed(() => snapshot.value.badge)
   }
 }

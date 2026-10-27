@@ -1,7 +1,18 @@
 import { ipcMain } from 'electron'
-import { FAMILIAR_IPC, type FamiliarRunQuery, type MandateInput } from '@shared/familiar/types'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import {
+  FAMILIAR_IPC,
+  type BriefExportResult,
+  type FamiliarRunQuery,
+  type MandateInput
+} from '@shared/familiar/types'
+import { ARTIFACT_OPEN_CHANNEL } from '@shared/artifacts'
+import { KLERON_DIR } from '@shared/kanban'
 import type { FamiliarHost } from '../familiar/FamiliarHost'
 import { familiarStatus, getFamiliarHost } from '../familiar/familiarHostMain'
+import { familiarLoginItem } from '../familiar/uptime'
 import {
   checkoutRunBranch,
   readRunDiff,
@@ -9,6 +20,8 @@ import {
   type RunBranchRef
 } from '../familiar/runWorkspace'
 import { getCurrentProjectPath } from '../services/projectState'
+import { ArtifactStoreService } from '../services/artifacts/ArtifactStoreService'
+import { broadcast } from '../services/windowBroadcast'
 
 /**
  * Familiar state for the renderer (spec-familiar §5.1), deciding approvals
@@ -23,6 +36,10 @@ export function registerFamiliarHandlers(): void {
     (_e, query?: FamiliarRunQuery) => getFamiliarHost()?.store.listRuns(query) ?? []
   )
   ipcMain.handle(FAMILIAR_IPC.inbox, () => getFamiliarHost()?.inbox() ?? [])
+  ipcMain.handle(FAMILIAR_IPC.refreshCatalog, () =>
+    runningHost('refresh the model catalog').refreshCatalogNow()
+  )
+  ipcMain.handle(FAMILIAR_IPC.upkeepTemplates, () => getFamiliarHost()?.upkeepTemplates() ?? [])
   ipcMain.handle(FAMILIAR_IPC.approve, (_e, approvalId: string) =>
     runningHost('decide approvals').engine.approve(approvalId)
   )
@@ -58,12 +75,78 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.checkoutRunBranch, (_e, runId: string) =>
     checkoutRunBranch(runBranch(runId))
   )
+  ipcMain.handle(FAMILIAR_IPC.continueInChat, (_e, runId: string, conversationId: string) =>
+    runningHost('continue runs in chat').engine.continueInChat(runId, {
+      conversationId,
+      openProject: getCurrentProjectPath()
+    })
+  )
   ipcMain.handle(FAMILIAR_IPC.assign, (_e, taskId: string) =>
     runningHost('assign cards').engine.assign({ projectRoot: openProject(), taskId })
   )
+  ipcMain.handle(FAMILIAR_IPC.loginItem, () => familiarLoginItem())
+  ipcMain.handle(FAMILIAR_IPC.catchUpRun, (_e, sourceId: string) =>
+    runningHost('run catch-ups').runCatchUp(sourceId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.catchUpSkip, (_e, sourceId: string) => {
+    runningHost('skip catch-ups').skipCatchUp(sourceId)
+  })
   ipcMain.handle(FAMILIAR_IPC.unassign, (_e, taskId: string) => {
     runningHost('unassign cards').engine.unassign({ projectRoot: openProject(), taskId })
   })
+  ipcMain.handle(
+    FAMILIAR_IPC.briefs,
+    (_e, limit?: number) => getFamiliarHost()?.store.listBriefs(limit) ?? []
+  )
+  ipcMain.handle(FAMILIAR_IPC.generateBrief, () =>
+    runningHost('write a brief').generateBrief('manual')
+  )
+  ipcMain.handle(FAMILIAR_IPC.exportBrief, (_e, day: string, projectRoot: string) =>
+    exportBrief(day, projectRoot)
+  )
+}
+
+/**
+ * Write a stored brief into one project as a markdown artifact (D17). This is
+ * the only way a brief reaches a repo, and only the project you picked.
+ */
+function exportBrief(day: string, projectRoot: string): BriefExportResult {
+  const brief = runningHost('export briefs').store.getBrief(day)
+  if (!brief) throw new Error(`There's no brief for ${day}.`)
+  const root = path.resolve(projectRoot)
+  if (!fs.existsSync(path.join(root, KLERON_DIR))) {
+    throw new Error(
+      `${root} has no .kleron folder, so it can't hold artifacts. Pick another project.`
+    )
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-brief-'))
+  try {
+    const source = path.join(dir, `brief-${day}.md`)
+    fs.writeFileSync(source, brief.markdown, 'utf8')
+    const title = `Brief for ${day}`
+    const artifacts = new ArtifactStoreService(() => root)
+    // Exporting the day again adds a version (or nothing, when it's unchanged).
+    const existing = artifacts.list().find((m) => m.type === 'markdown' && m.title === title)
+    const result = artifacts.ingest({ id: existing?.id, type: 'markdown', title, path: source })
+    // The window shows artifacts of the open project only.
+    if (root === getCurrentProjectPath()) {
+      broadcast(ARTIFACT_OPEN_CHANNEL, {
+        id: result.id,
+        type: result.meta.type,
+        title: result.meta.title,
+        version: result.version
+      })
+    }
+    return {
+      projectRoot: root,
+      id: result.id,
+      version: result.version,
+      title,
+      changed: result.changed
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 function runningHost(what: string): FamiliarHost {

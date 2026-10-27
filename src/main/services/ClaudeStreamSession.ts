@@ -5,7 +5,8 @@
 import { spawn, type ChildProcess } from 'child_process'
 import { streamParserService } from './StreamParserService'
 import { settingsService } from './SettingsService'
-import { buildAgentSpawnEnv } from '../platform/environment'
+import { buildAgentSpawnEnv, claudeSessionEnv } from '../platform/environment'
+import { getSecretsService } from './secretsHost'
 import { resolveAgentCwd } from '../util/resolveCwd'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpService } from './KleronMcpService'
@@ -28,7 +29,7 @@ import { openGateHook, type OpenGateHook } from './gateHook'
 import { answerToolHook } from './delegate/shellGate'
 import { toolGatePermissionHandler } from './toolGate'
 import type { PermissionRequest } from '@shared/streamEvents'
-import type { KleronToolProfile } from '../../shared/familiar/types'
+import type { KleronToolProfile, RunBilling } from '../../shared/familiar/types'
 
 // ---------------------------------------------------------------------------
 // IPC batching — coalesce rapid stdout chunks into one message per event loop
@@ -72,6 +73,12 @@ export interface StreamSessionStartOpts {
   effort?: string
   resumeSessionId?: string
   /**
+   * With `resumeSessionId`: fork that session instead of continuing it. The new
+   * session gets the history under a new id; the original is left as it was
+   * (Continue in chat, spec-familiar §13 Q6). Claude and Kiro only.
+   */
+  forkSession?: boolean
+  /**
    * Answers every permission request main-side (WS31-8). The session then
    * never broadcasts a card, refuses renderer replies and refuses any mode
    * that skips the host. Only Claude and Kiro sessions accept one.
@@ -86,6 +93,11 @@ export interface StreamSessionStartOpts {
   toolGate?: ToolGate
   /** The Kleron tool set the session's MCP endpoint exposes (WS31-10); unset → the chat's. */
   toolProfile?: KleronToolProfile
+  /**
+   * `api` bills the session to the Anthropic API key (an API-billed Familiar
+   * run, WS31-25); `start` throws when none is set. Unset → the subscription.
+   */
+  billing?: RunBilling
 }
 
 interface SessionEntry {
@@ -219,6 +231,10 @@ export class ClaudeStreamSessionService {
     const { conversationId, model, effort, resumeSessionId, projectRoot } = opts
     // Empty cwd (project-less welcome chat) → run in the user's home directory.
     const cwd = resolveAgentCwd(opts.cwd)
+    // First, so an API-billed run with no key fails before anything is spawned.
+    const baseEnv = claudeSessionEnv(buildAgentSpawnEnv(), opts.billing, () =>
+      getSecretsService().get('anthropic.apiKey')
+    )
 
     const existing = this.sessions.get(conversationId)
     if (existing) {
@@ -231,7 +247,10 @@ export class ClaudeStreamSessionService {
     const args: string[] = [...STREAM_INPUT_FLAGS]
     if (model) args.push('--model', model)
     if (effort) args.push('--effort', effort)
-    if (resumeSessionId) args.push('--resume', resumeSessionId)
+    if (resumeSessionId) {
+      args.push('--resume', resumeSessionId)
+      if (opts.forkSession) args.push('--fork-session')
+    }
 
     // Attached before anything else is issued, so a gate that can't be set up
     // fails the start with nothing to clean up.
@@ -342,7 +361,7 @@ export class ClaudeStreamSessionService {
 
     const proc = spawn('claude', args, {
       cwd,
-      env: { ...buildAgentSpawnEnv(), ...mcpEnv, ...gateHook?.env },
+      env: { ...baseEnv, ...mcpEnv, ...gateHook?.env },
       stdio: ['pipe', 'pipe', 'pipe']
     })
 

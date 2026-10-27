@@ -1,16 +1,31 @@
 // ---------------------------------------------------------------------------
 // FamiliarPanel decisions (spec-familiar §5.10, D14): approve and deny an
-// approval, resume and discard a stopped run, approve, pause and resume a
-// mandate. Each one runs once at a time, reports a failure with what to do
+// approval, resume, discard or continue a stopped run in chat (Q6), run or
+// skip a catch-up (Q2), approve, pause and resume a mandate. Each one runs once at a time, reports a failure with what to do
 // next, and confirms the outcome. Main does the work; approvals never wait on
 // the agent's tool call, so these return as soon as main has recorded them.
 // ---------------------------------------------------------------------------
 
 import { ref } from 'vue'
 import { errorMessage } from '@shared/errorStrategy'
-import type { Approval, Mandate, Run } from '@shared/familiar/types'
+import type { ContextCard } from '@shared/contextCards'
+import type {
+  Approval,
+  CatchUpOffer,
+  ContinueInChatPlan,
+  Mandate,
+  Run
+} from '@shared/familiar/types'
+import FamiliarContinueModal from '@renderer/components/panels/familiar/FamiliarContinueModal.vue'
 import FamiliarDiscardModal from '@renderer/components/panels/familiar/FamiliarDiscardModal.vue'
+import { forkMarkerKey } from '@renderer/composables/useAgentConfig'
+import { useChatStore } from '@renderer/stores/chat'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useFamiliarStore } from '@renderer/stores/familiar'
+import { useKanbanStore } from '@renderer/stores/kanban'
+import { useLayoutStore } from '@renderer/stores/layout'
+import { useWorktreesStore } from '@renderer/stores/worktrees'
+import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
 import { notifyError } from '@renderer/utils/notifyError'
 
 /** Keys of decisions in flight, shared by every tab that shows the same item. */
@@ -22,6 +37,9 @@ export function useFamiliarActions(): {
   deny: (approval: Approval) => Promise<void>
   resumeRun: (run: Run) => Promise<void>
   discardRun: (run: Run) => Promise<void>
+  continueInChat: (run: Run) => Promise<void>
+  runCatchUp: (offer: CatchUpOffer) => Promise<void>
+  skipCatchUp: (offer: CatchUpOffer) => Promise<void>
   approveMandate: (mandate: Mandate) => Promise<void>
   pauseMandate: (mandate: Mandate) => Promise<void>
   resumeMandate: (mandate: Mandate) => Promise<void>
@@ -82,6 +100,25 @@ export function useFamiliarActions(): {
     if (ok) toast.add({ title: 'Resume queued', color: 'success', icon: 'i-lucide-play' })
   }
 
+  async function runCatchUp(offer: CatchUpOffer): Promise<void> {
+    const ok = await act(
+      `catch-up:${offer.sourceId}`,
+      `Couldn't run the ${offer.label} catch-up`,
+      'Skip it; the next scheduled slot runs as usual.',
+      () => familiar.runCatchUp(offer.sourceId)
+    )
+    if (ok) toast.add({ title: 'Catch-up started', description: offer.label, color: 'success' })
+  }
+
+  async function skipCatchUp(offer: CatchUpOffer): Promise<void> {
+    await act(
+      `catch-up:${offer.sourceId}`,
+      `Couldn't skip the ${offer.label} catch-up`,
+      'Refresh the inbox and try again.',
+      () => familiar.skipCatchUp(offer.sourceId)
+    )
+  }
+
   async function discardRun(run: Run): Promise<void> {
     const confirmed = await overlay
       .create(FamiliarDiscardModal, {
@@ -97,6 +134,137 @@ export function useFamiliarActions(): {
       () => familiar.discardRun(run.id)
     )
     if (ok) toast.add({ title: 'Run discarded', color: 'neutral', icon: 'i-lucide-trash-2' })
+  }
+
+  /**
+   * Hand a stopped run to a new chat on its branch (Q6). Brands that can fork
+   * get the run's own session; the rest start from its card, summary and diff,
+   * pinned as context. Either way the first message is yours.
+   */
+  async function continueInChat(run: Run): Promise<void> {
+    const pendingApprovals = familiar.inbox.flatMap((item) =>
+      item.kind === 'approval' && item.approval.runId === run.id ? [item.approval.summary] : []
+    )
+    if (pendingApprovals.length) {
+      const confirmed = await overlay
+        .create(FamiliarContinueModal, {
+          destroyOnClose: true,
+          props: { name: familiar.name, approvals: pendingApprovals }
+        })
+        .open()
+      if (confirmed !== true) return
+    }
+    let forked = false
+    const ok = await act(
+      `run:${run.id}`,
+      "Couldn't continue the run in chat",
+      'Wait for any Familiar run on this project to finish, then try again.',
+      async () => {
+        const conversationId = crypto.randomUUID()
+        const plan = await familiar.continueInChat(run.id, conversationId)
+        forked = await openContinuedChat(plan, conversationId)
+      }
+    )
+    if (ok) {
+      toast.add({
+        title: 'Continued in chat',
+        description: forked
+          ? `The chat forks ${familiar.name}'s session, so it has the run's full context.`
+          : "The run's card, summary and diff are pinned to the chat.",
+        color: 'success',
+        icon: 'i-lucide-messages-square'
+      })
+    }
+  }
+
+  /** Create and open the chat main bound the card to. Returns whether it forks. */
+  async function openContinuedChat(plan: ContinueInChatPlan, convId: string): Promise<boolean> {
+    const chat = useChatStore()
+    const kanban = useKanbanStore()
+    const agent = chat.agentForBrand(plan.brand, plan.agentId)
+    const fork = agent && plan.fork ? plan.fork : null
+    const card = kanban.cardByTaskId(plan.taskId)
+
+    await chat.createConversation(card ? `Continue: ${card.title}` : `Continue ${plan.branch}`, {
+      id: convId,
+      cwd: plan.cwd,
+      ...(agent && { agentId: agent.id }),
+      ...(fork &&
+        agent && {
+          sessionIds: {
+            [plan.brand]: fork.sessionId,
+            [`${plan.brand}AgentId`]: agent.id,
+            [forkMarkerKey(plan.brand)]: '1'
+          }
+        })
+    })
+    chat.bindChatWorktree(plan.worktreeId, plan.cwd, agent?.id ?? '', convId)
+    useWorktreesStore().adoptForConversation(
+      {
+        id: plan.worktreeId,
+        branch: plan.branch,
+        path: plan.cwd,
+        status: 'done',
+        agentLabel: agent?.label ?? familiar.name,
+        terminalId: `stream:${convId}`,
+        createdAt: new Date().toISOString()
+      },
+      convId
+    )
+
+    if (!fork) {
+      const cards = useContextCardsStore()
+      if (card) cards.add(buildKanbanContextCard(card, kanban.columnTitle(card.status)), convId)
+      for (const seed of seedCards(plan)) cards.add(seed, convId)
+    }
+    await useLayoutStore().openConversationPanel(convId)
+    return !!fork
+  }
+
+  /** The run's outcome and diff as pinned context, for a chat that can't fork. */
+  function seedCards(plan: ContinueInChatPlan): ContextCard[] {
+    const { seed } = plan
+    const now = Date.now()
+    const list = (title: string, items: string[]): string =>
+      items.length ? `\n\n${title}:\n${items.map((i) => `- ${i}`).join('\n')}` : ''
+    const outcome =
+      `${familiar.name}'s run on ${plan.branch} ended ${seed.state}.` +
+      (seed.summary ? `\n\n${seed.summary}` : '') +
+      (seed.stopReason ? `\n\nWhy it stopped: ${seed.stopReason}` : '') +
+      list('Notes', seed.notes) +
+      list('Commits on the branch', seed.commits) +
+      list('Uncommitted files', seed.dirtyFiles) +
+      list(
+        'Approvals it was waiting on (now expired; do them yourself if still wanted)',
+        seed.expiredApprovals
+      )
+    const cards: ContextCard[] = [
+      {
+        id: `familiar-run-${plan.branch}`,
+        type: 'pasted-text',
+        title: `${familiar.name}'s run`,
+        summary: `${seed.state} · ${plan.branch}`,
+        content: outcome,
+        source: { panelId: 'familiar', metadata: { branch: plan.branch } },
+        pinned: true,
+        createdAt: now
+      }
+    ]
+    if (seed.diff.trim()) {
+      cards.push({
+        id: `familiar-diff-${plan.branch}`,
+        type: 'git-diff',
+        title: `Diff of ${plan.branch}`,
+        summary: seed.diffClipped ? 'Clipped; the rest is in Review changes' : 'Against its base',
+        content: seed.diffClipped
+          ? `${seed.diff}\n\n[Diff clipped. Run \`git diff\` against the branch base for the rest.]`
+          : seed.diff,
+        source: { panelId: 'familiar', metadata: { branch: plan.branch } },
+        pinned: true,
+        createdAt: now
+      })
+    }
+    return cards
   }
 
   async function approveMandate(mandate: Mandate): Promise<void> {
@@ -133,6 +301,9 @@ export function useFamiliarActions(): {
     deny,
     resumeRun,
     discardRun,
+    continueInChat,
+    runCatchUp,
+    skipCatchUp,
     approveMandate,
     pauseMandate,
     resumeMandate

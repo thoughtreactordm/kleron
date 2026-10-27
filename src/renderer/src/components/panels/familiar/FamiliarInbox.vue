@@ -3,7 +3,7 @@
     v-if="!familiar.inbox.length"
     icon="i-lucide-inbox"
     title="Nothing waiting for you"
-    description="Approvals, stopped runs and the daily brief show up here."
+    description="Approvals, stopped runs, missed schedules and the daily brief show up here."
   />
   <div
     v-else
@@ -94,27 +94,52 @@
         </div>
       </template>
 
-      <!-- Today's brief -->
+      <!-- Missed scheduled slots, offered instead of run (Q2) -->
+      <template v-else-if="item.kind === 'catch-up'">
+        <div class="flex items-start gap-2">
+          <UIcon
+            name="i-lucide-calendar-clock"
+            class="size-4 shrink-0 mt-0.5 text-info"
+          />
+          <div class="min-w-0 flex-1 space-y-1.5">
+            <p class="type-item-title text-highlighted break-words">
+              {{ item.offer.label }}
+            </p>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <UBadge
+                label="Missed"
+                color="info"
+                variant="subtle"
+                size="sm"
+              />
+              <span class="type-supporting text-dimmed">{{ timeAgo(item.createdAt) }}</span>
+            </div>
+            <p class="type-supporting text-muted">
+              Due {{ describeSlot(item.offer.slotAt) }} while Kleron was asleep or closed. Run it
+              once now, or skip to the next slot.
+            </p>
+          </div>
+        </div>
+      </template>
+
+      <!-- Today's brief: it reads in the Brief tab -->
       <template v-else>
-        <div class="flex items-center gap-2 mb-2">
+        <div class="flex items-center gap-2">
           <UIcon
             name="i-lucide-newspaper"
             class="size-4 shrink-0 text-primary"
           />
           <p class="type-item-title text-highlighted flex-1">Brief for {{ item.brief.day }}</p>
+          <span class="type-supporting text-dimmed">{{ timeAgo(item.createdAt) }}</span>
           <UButton
-            :icon="briefOpen.has(item.id) ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-            :label="briefOpen.has(item.id) ? 'Hide' : 'Open'"
+            label="Read"
+            icon="i-lucide-square-arrow-out-up-right"
             color="neutral"
             variant="ghost"
             size="xs"
-            @click="toggleBrief(item.id)"
+            @click="familiar.showBrief(item.brief.day)"
           />
         </div>
-        <MarkdownViewer
-          v-if="briefOpen.has(item.id)"
-          :content="item.brief.markdown"
-        />
       </template>
 
       <template
@@ -172,12 +197,42 @@
               @click="actions.discardRun(item.run)"
             />
             <UButton
+              v-if="item.actions.includes('continue')"
+              label="Continue in chat"
+              icon="i-lucide-messages-square"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              :disabled="actions.isBusy(`run:${item.run.id}`)"
+              @click="actions.continueInChat(item.run)"
+            />
+            <UButton
               v-if="item.actions.includes('resume')"
               label="Resume"
               icon="i-lucide-play"
               size="xs"
               :loading="actions.isBusy(`run:${item.run.id}`)"
               @click="actions.resumeRun(item.run)"
+            />
+          </template>
+          <template v-else-if="item.kind === 'catch-up'">
+            <UButton
+              v-if="item.actions.includes('skip')"
+              label="Skip"
+              icon="i-lucide-skip-forward"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              :disabled="actions.isBusy(`catch-up:${item.offer.sourceId}`)"
+              @click="actions.skipCatchUp(item.offer)"
+            />
+            <UButton
+              v-if="item.actions.includes('run-now')"
+              label="Run now"
+              icon="i-lucide-play"
+              size="xs"
+              :loading="actions.isBusy(`catch-up:${item.offer.sourceId}`)"
+              @click="actions.runCatchUp(item.offer)"
             />
           </template>
         </div>
@@ -187,14 +242,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
 import type { Approval, Run } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { BADGE_COLOR_CLASS, familiarRunBadge } from '@renderer/composables/useCardWorktree'
 import { timeAgo } from '@renderer/utils/timeAgo'
-import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
+import { describeSlot } from '@shared/familiar/wallClock'
 import { ACTION_CLASS_META } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 
@@ -203,11 +257,6 @@ const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-3 sm:p-3', footer: 'px-3
 const familiar = useFamiliarStore()
 const actions = useFamiliarActions()
 const { goalLabel, mandateName } = useFamiliarLabels()
-
-const briefOpen = ref(new Set<string>())
-function toggleBrief(id: string): void {
-  if (!briefOpen.value.delete(id)) briefOpen.value.add(id)
-}
 
 /** What approving mints: a one-shot grant for exactly this call (D13). */
 function grantLabel(approval: Approval): string {

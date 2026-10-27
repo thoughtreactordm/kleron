@@ -1934,6 +1934,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     secret: true
   },
   {
+    key: 'anthropic.apiKey',
+    label: 'API Key',
+    valueType: 'string',
+    default: '',
+    description:
+      'Anthropic API key from a Claude Console org. Only Familiar runs on API credits use it; chats keep your Claude subscription. Stored encrypted via the OS keyring when available; never shown back in the UI.',
+    group: 'providers',
+    secret: true
+  },
+  {
     key: 'openrouter.baseUrl',
     label: 'Base URL',
     valueType: 'string',
@@ -2373,6 +2383,75 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'While the window is hidden, raise an OS notification and the tray badge when Familiar needs an approval or a run is blocked.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.closeToTray',
+    label: 'Close to Tray',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Closing the window hides it to the tray (the menu bar on macOS) so Familiar keeps working. Quit from the tray menu.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.startAtLogin',
+    label: 'Start at Login',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Start Kleron hidden when you log in, so Familiar runs without you opening it. Turning Familiar off removes the login item.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.keepAwake',
+    label: 'Keep Awake',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Stop the machine idling to sleep while it is plugged in, and on battery while a run is active or a schedule is due within 5 minutes. The display can still sleep, and closing the lid or choosing Sleep always works; missed schedules catch up when it wakes.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.brief.enabled',
+    label: 'Daily Brief',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Write one page each morning on what Familiar did, what waits on you, and what it found. It stays in Familiar and is never written to a repo unless you export it.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.brief.time',
+    label: 'Brief Time',
+    valueType: 'string',
+    default: '08:00',
+    description:
+      'When the brief is written, as HH:MM in 24-hour time in the system timezone. A missed brief is written once when the machine wakes or Kleron starts.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.brief.weekdays',
+    label: 'Brief Days',
+    valueType: 'string[]',
+    default: ['mon', 'tue', 'wed', 'thu', 'fri'],
+    description: 'Days the brief is written: mon, tue, wed, thu, fri, sat, sun.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.catalogRefresh.enabled',
+    label: 'Model Catalog Refresh',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Each Monday morning, re-read Kleron's model catalogs and put what changed in the brief. A notice says when a model your routing profiles, mandates or cards use is retired or its price moves 20% or more. It never changes your settings.",
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
