@@ -1005,9 +1005,9 @@ export const useChatStore = defineStore('chat', () => {
   // ── Message queue (WS10-4) ───────────────────────────────────────────────
   //
   // The composer is always enabled. Submitting while a turn runs appends here
-  // instead of being rejected; Chat.vue drains the queue when the turn ends.
-  // The store owns only the data — dispatch lives in the composer, which is the
-  // one place that knows how to kick off a turn for the selected brand.
+  // instead of being rejected. The store owns only the data; `useQueueDrain`
+  // (installed once in App.vue) sends the next message for every conversation
+  // whose turn has ended, whether or not a Chat panel shows it.
 
   function getQueueFor(convId: string | null): QueuedChatMessage[] {
     return readState(convId).messageQueue
@@ -1039,6 +1039,23 @@ export const useChatStore = defineStore('chat', () => {
 
   function setQueuePaused(convId: string | null, paused: boolean): void {
     readState(convId).queuePaused = paused
+  }
+
+  /**
+   * Conversations ready to send their next queued message: something queued, no
+   * turn running, not paused by a Stop, and no dispatch already claimed. Read
+   * reactively by `useQueueDrain`, so a turn that ends in a hidden chat still
+   * drains its queue.
+   */
+  function idleQueuedConversationIds(): string[] {
+    const ids: string[] = []
+    for (const [key, state] of convStates) {
+      if (key === DRAFT_KEY || state.messageQueue.length === 0) continue
+      if (state.queuePaused || state.queueDispatching) continue
+      if (state.activeTerminalId !== null || state.streamingTurnTerminalId !== null) continue
+      ids.push(key)
+    }
+    return ids
   }
 
   /**
@@ -3409,6 +3426,7 @@ export const useChatStore = defineStore('chat', () => {
     setQueuePaused,
     beginQueueDispatch,
     endQueueDispatch,
+    idleQueuedConversationIds,
     dequeueMessage,
     takeQueued,
     removeQueued,

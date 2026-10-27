@@ -1,0 +1,406 @@
+import { computed, watch } from 'vue'
+import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { useUsageStore } from '@renderer/stores/usage'
+import { notifyError } from '@renderer/utils/notifyError'
+import {
+  agentContentForHistory,
+  historyBeforeCurrentTurn
+} from '@renderer/utils/conversationHistory'
+import type { AgentConfig, ChatMessage } from '@renderer/types'
+import type { AgentImageBlock } from '@shared/agentImages'
+import type { StreamEvent } from '@shared/streamEvents'
+import { buildEmulatedPlanPrompt, isHttpAgenticBrand } from '@shared/adapters'
+import { normalizeReasoningEffort } from '@shared/modelCapabilities'
+import { adapterOf, forkSessionFor, resumeSessionFor, usesStreamSession } from './useAgentConfig'
+import { useKickoff } from './useKickoff'
+
+/** Resolve with the first parser event of one of `types` for `terminalId`. */
+export function waitForParserEvent(
+  terminalId: string,
+  types: string[],
+  timeoutMs: number
+): Promise<StreamEvent> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      unsub()
+      reject(new Error(`Timed out waiting for ${types.join('/')} on ${terminalId}`))
+    }, timeoutMs)
+
+    const unsub = window.api.onParserEvent((event) => {
+      if (event.agentId === terminalId && types.includes(event.type)) {
+        clearTimeout(timer)
+        unsub()
+        resolve(event)
+      }
+    })
+  })
+}
+
+/**
+ * Build an XML conversation-history block from prior messages and prepend it
+ * to the current prompt so a freshly spawned CLI session has full context.
+ */
+function buildContextEnrichedPrompt(
+  currentPrompt: string,
+  messages: readonly Pick<ChatMessage, 'role' | 'content'>[]
+): string {
+  const history = messages.filter(
+    (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
+  )
+  if (history.length === 0) return currentPrompt
+
+  const turns = history
+    .map((m) => {
+      if (m.role === 'user') return `<user>\n${m.content}\n</user>`
+      return `<assistant>\n${agentContentForHistory(m.content)}\n</assistant>`
+    })
+    .join('\n')
+
+  return (
+    `<conversation_history>\n${turns}\n</conversation_history>\n\n` +
+    `The above is our conversation history from a previous session that was interrupted. ` +
+    `Continue the conversation naturally, taking the full history into account.\n\n` +
+    currentPrompt
+  )
+}
+
+export interface SendMessageOptions {
+  /**
+   * Runs once the message's conversation exists, before the agent starts —
+   * Chat.vue uses it to swap a forked panel onto the new conversation.
+   */
+  onConversation?: (convId: string) => Promise<void>
+  /** Retry action for a failed agent start. Omitted, the error has no action. */
+  onRetry?: () => void
+}
+
+/**
+ * Send a message into a conversation by id. Nothing here reads the mounted
+ * Chat panel, so a queued message can be sent for a chat that isn't on screen
+ * (see `useQueueDrain`). The panel's own composer concerns — Fresh Mode, a
+ * bound-panel fork — stay in Chat.vue and arrive here as a resolved target.
+ */
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+export function useChatSend() {
+  const chatStore = useChatStore()
+  const settingsStore = useSettingsStore()
+  const { kickoff, resolveStreamCwd } = useKickoff()
+  const toast = useToast()
+
+  /**
+   * Record the turn's git baseline, add and persist the user bubble, and kick
+   * the agent off. `target` is null only for the welcome draft, which becomes
+   * a conversation here.
+   */
+  async function sendMessage(
+    target: string | null,
+    queued: QueuedChatMessage,
+    opts: SendMessageOptions = {}
+  ): Promise<void> {
+    chatStore.setLastSubmittedPromptFor(target, queued.text)
+    // A dispatch is the user taking the thread forward — any pause set by a
+    // manual Stop is spent.
+    chatStore.setQueuePaused(target, false)
+
+    // Capture git baseline per-message so diff cards show per-turn changes, not cumulative.
+    const [msgBaselineSha, msgUntrackedBaseline] = await Promise.all([
+      window.api.gitHeadSha().catch(() => undefined as string | undefined),
+      window.api.gitDiffNames('HEAD').catch(() => [] as string[])
+    ])
+
+    const userMsg: ChatMessage = {
+      id: queued.id,
+      role: 'user',
+      content: queued.agentPrompt,
+      displayContent: queued.displayContent,
+      timestamp: new Date().toISOString(),
+      gagGif: queued.gagGif,
+      parts: queued.parts,
+      baselineSha: msgBaselineSha ?? undefined,
+      untrackedBaseline: msgUntrackedBaseline
+    }
+    chatStore.addMessageTo(target, userMsg)
+
+    const convId = target ?? (await chatStore.ensureConversation(queued.text))
+    chatStore
+      .persistMessage(convId, userMsg)
+      .catch((err) => console.error('[chat-persist] user message:', err))
+
+    await opts.onConversation?.(convId)
+
+    const agent = chatStore.agentConfigFor(convId)
+    if (!agent) return
+    if (usesStreamSession(agent, settingsStore)) {
+      await streamSessionKickoff(
+        agent,
+        queued.agentPrompt,
+        queued.imageBlocks,
+        convId,
+        opts.onRetry
+      )
+      return
+    }
+    const sendEffort = chatStore.effectiveEffortFor(convId)
+    await kickoff({
+      agent,
+      prompt: queued.agentPrompt,
+      effort:
+        agent.capability && sendEffort
+          ? normalizeReasoningEffort(agent.capability, sendEffort)
+          : sendEffort,
+      fafo: chatStore.fafoFor(convId),
+      userMsgId: userMsg.id
+    })
+  }
+
+  /**
+   * Start or continue a persistent stream-session for an agent.
+   * First turn spawns the process; subsequent turns write NDJSON to stdin.
+   *
+   * When reattaching to a dead session (SIGINT, app restart, idle timeout),
+   * attempts --resume first. If resume fails, injects the full conversation
+   * history (both user and agent turns) as context in the first prompt so the
+   * fresh CLI has complete awareness of the prior thread.
+   */
+  async function streamSessionKickoff(
+    agent: AgentConfig,
+    prompt: string,
+    imageBlocks: AgentImageBlock[] | undefined,
+    convId: string,
+    onRetry?: () => void
+  ): Promise<void> {
+    const terminalId = `stream:${convId}`
+    let effectivePrompt = prompt
+
+    // Show the agent's generating placeholder up front so the UI reflects activity
+    // during the (potentially slow) worktree-create + process-spawn below, rather
+    // than only once the session is live. Empty-content placeholders are excluded
+    // by hasHistory / buildContextEnrichedPrompt, so this never affects the turn.
+    chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '', agent.brand)
+    // Wake the brand's plan-usage poller: the HUD shows session/weekly windows
+    // only for brands the user is actually chatting with.
+    if (agent.brand) useUsageStore().recordActivity(agent.brand)
+
+    try {
+      const isAlive = await window.api.claudeStreamIsAlive(convId)
+
+      if (!isAlive) {
+        const effort = chatStore.effectiveEffortFor(convId)
+        const session = chatStore.getChatSessionFor(convId)
+        const messages = chatStore.getMessagesFor(convId)
+
+        // Capture resume eligibility BEFORE resolving the worktree — creating a
+        // fresh worktree binds the agent id into chatSession, and we don't want
+        // that to retroactively change this turn's resume decision.
+        const resumeSessionId = agent.supportsResume ? resumeSessionFor(session, agent) : undefined
+        const forkSession = !!resumeSessionId && forkSessionFor(session, agent)
+
+        // Restore worktree-create + FAFO on the stream path (B3): FAFO off →
+        // create-or-reuse an isolated worktree; FAFO on → run on the live branch.
+        const streamCwd = await resolveStreamCwd({
+          agent,
+          conversationId: convId,
+          terminalId,
+          fafo: chatStore.fafoFor(convId)
+        })
+
+        // Genuine PRIOR history only — the current turn's user message (appended
+        // before this send) must not count, or a fresh/cleared conversation would
+        // treat its own first message as a resumed session (see
+        // historyBeforeCurrentTurn).
+        const hasHistory = historyBeforeCurrentTurn(messages).some(
+          (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
+        )
+
+        // Claude's start() confirms a resume before it returns (see
+        // ClaudeStreamSession.confirmResume). It can't wait for init here: the CLI
+        // emits init only after the first user message, so that wait always timed
+        // out and replayed the whole history into a session that already had it.
+        const confirmsResume = (agent.brand ?? 'claude') === 'claude'
+        const initPromise =
+          resumeSessionId && hasHistory && !confirmsResume
+            ? waitForParserEvent(terminalId, ['agent:started', 'turn:start'], 30_000)
+            : null
+
+        // Codex wants the normalized reasoning-effort token (`-c
+        // model_reasoning_effort`); Claude takes the raw `--effort` level.
+        const startEffort =
+          agent.brand === 'openai' && agent.capability && effort
+            ? normalizeReasoningEffort(agent.capability, effort)
+            : effort
+
+        const startOpts = {
+          conversationId: convId,
+          cwd: streamCwd,
+          model: agent.model,
+          effort: startEffort ?? undefined,
+          resumeSessionId,
+          forkSession,
+          brand: agent.brand,
+          agentLabel: agent.label
+        }
+        await window.api.claudeStreamStart(startOpts)
+
+        // A Claude resume that didn't land (its session is gone) leaves nothing
+        // alive: start fresh, and the history is injected below instead.
+        let resumed = confirmsResume && !!resumeSessionId
+        if (resumed && !(await window.api.claudeStreamIsAlive(convId))) {
+          resumed = false
+          await window.api.claudeStreamStart({
+            ...startOpts,
+            resumeSessionId: undefined,
+            forkSession: undefined
+          })
+        }
+
+        // Capture which brand/agent actually started this stream — unconditionally,
+        // not only when bindChatWorktree fires (worktree-creation paths only) — so
+        // setClaudeSessionId attributes this turn's session id to the right
+        // sessionIds slot even if the composer moves to a different brand before
+        // the stream finishes. See the ChatSession.brand doc in chat.ts.
+        session.agentId = agent.id
+        session.brand = agent.brand
+
+        chatStore.persistentStreamConvIds.add(convId)
+        chatStore.clearSessionEndState(convId)
+        // Re-apply the conversation's permission mode (Plan/Auto) to the fresh
+        // session before its first turn. Written to stdin ahead of the user message
+        // below, so the CLI is in the right mode when the turn is processed.
+        chatStore.syncPermissionMode(convId)
+
+        let needsContextInjection = false
+
+        if (initPromise) {
+          try {
+            const initEvent = await initPromise
+            needsContextInjection = initEvent.sessionId !== resumeSessionId
+          } catch {
+            needsContextInjection = true
+          }
+        } else {
+          needsContextInjection = hasHistory && !resumed
+        }
+
+        if (needsContextInjection) {
+          // WS20-9: `messages` is only the loaded tail window. Re-injecting
+          // context into a fresh CLI session needs the FULL thread, so read it
+          // straight from the DB (legacy full-history shape) instead of the
+          // window; fall back to the window if that read fails.
+          const fullHistory = await window.api
+            .chatGetMessages(convId)
+            .catch(() => messages as Pick<ChatMessage, 'role' | 'content'>[])
+          // Strip the current turn's user message so only genuine prior turns are
+          // re-injected — otherwise a fresh/cleared thread gets its own first
+          // message framed as a "previous interrupted session".
+          const priorHistory = historyBeforeCurrentTurn(fullHistory)
+          effectivePrompt = buildContextEnrichedPrompt(prompt, priorHistory)
+        }
+      }
+
+      // Emulated plan mode (Codex): prepend the read-only planning discipline so
+      // the agent designs a plan and calls kleron_propose_plan instead of
+      // implementing. Claude's plan flow is CLI-native (set_permission_mode), so
+      // this never fires for it. HTTP-agentic brands (Ollama/OpenRouter/Kimi)
+      // inject the instruction server-side via setPermissionMode → syncPlanInstruction,
+      // so skip them here to avoid double-injection.
+      const adapter = adapterOf(agent)
+      if (
+        !isHttpAgenticBrand(agent.brand) &&
+        adapter?.capabilities.planFlow === 'emulated' &&
+        settingsStore.get('agents.planFlow.enabled') &&
+        chatStore.permissionModeFor(convId) === 'plan'
+      ) {
+        effectivePrompt = `${buildEmulatedPlanPrompt()}\n\n${effectivePrompt}`
+      }
+
+      const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt, imageBlocks)
+      if (!sent) {
+        chatStore.completeAgentMessage(terminalId, false, 'error')
+        toast.add({
+          title: 'Send failed',
+          description:
+            'Agent session rejected the message — it may still be processing the previous turn.',
+          color: 'error',
+          icon: 'i-lucide-alert-circle'
+        })
+      }
+    } catch (err) {
+      // Worktree-create or process-spawn failed: clear the placeholder so it
+      // doesn't hang as a perpetual spinner, and surface the error.
+      chatStore.completeAgentMessage(terminalId, false, 'error')
+      notifyError({
+        title: 'Failed to start agent',
+        error: err,
+        actions: onRetry
+          ? [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: onRetry }]
+          : undefined
+      })
+    }
+  }
+
+  /**
+   * Send the next queued message for `convId`. A manual Stop pauses the queue
+   * so the backlog doesn't immediately undo the stop; `force` is the user
+   * asking directly (Resume), which outranks both the auto-send preference and
+   * a pause.
+   */
+  async function drainQueue(convId: string, opts?: { force?: boolean }): Promise<void> {
+    if (chatStore.isStreamingFor(convId)) return
+    if (!opts?.force) {
+      if (!settingsStore.get('chat.queue.autoSend')) return
+      if (chatStore.isQueuePaused(convId)) return
+    }
+    if (!chatStore.beginQueueDispatch(convId)) return
+    try {
+      const next = chatStore.dequeueMessage(convId)
+      if (!next) return
+      await sendMessage(convId, next)
+    } finally {
+      chatStore.endQueueDispatch(convId)
+    }
+  }
+
+  return { sendMessage, streamSessionKickoff, drainQueue }
+}
+
+/**
+ * Drain every conversation's queue when its turn ends, whether or not a Chat
+ * panel shows it. Install once, from App.vue.
+ *
+ * Level-triggered on purpose: the old per-panel watcher caught the falling
+ * edge of "streaming", so a turn that ended while its chat was hidden was
+ * never noticed. Reading the store's idle-with-a-queue set covers every way a
+ * turn can end (completion, error, idle timeout, session death) for every
+ * brand, and a chat that becomes eligible later (Resume) drains too.
+ */
+export function useQueueDrain(): void {
+  const chatStore = useChatStore()
+  const settingsStore = useSettingsStore()
+  const { drainQueue } = useChatSend()
+
+  const ready = computed(() => {
+    if (!settingsStore.get('chat.queue.autoSend')) return []
+    // The one-shot kickoff path still sends into the focused conversation, so
+    // a one-shot agent's queue waits until its chat is focused.
+    return chatStore
+      .idleQueuedConversationIds()
+      .filter(
+        (id) =>
+          usesStreamSession(chatStore.agentConfigFor(id), settingsStore) ||
+          id === chatStore.currentConversationId
+      )
+  })
+
+  watch(
+    ready,
+    (ids) => {
+      for (const id of ids) {
+        drainQueue(id).catch((err) =>
+          notifyError({ title: 'Could not send a queued message', error: err })
+        )
+      }
+    },
+    { immediate: true }
+  )
+}

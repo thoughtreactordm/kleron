@@ -100,6 +100,7 @@ import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync, resolvedColorMode } from '@renderer/composables/useThemeSync'
+import { useQueueDrain } from '@renderer/composables/useChatSend'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { usePanelCommands, openSettingsAt } from '@renderer/composables/usePanelCommands'
 import { useContextCommands } from '@renderer/composables/useContextCommands'
@@ -471,6 +472,7 @@ onMounted(async () => {
     initPreviewConfigListener()
     useThemeSync()
     chatStore.init()
+    useQueueDrain()
     useAgentRunsStore().init()
     useBackgroundTasksStore().init()
     useUsageStore().init()
