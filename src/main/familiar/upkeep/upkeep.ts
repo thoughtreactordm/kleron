@@ -63,7 +63,8 @@ export function templateInfo(t: UpkeepTemplate): UpkeepTemplateInfo {
     description: t.description,
     kind: t.collect ? 'collect' : 'agent',
     defaultCadence: t.defaultCadence,
-    options: t.options
+    options: t.options,
+    ...(t.suggestedAgent && { suggestedAgent: t.suggestedAgent })
   }
 }
 

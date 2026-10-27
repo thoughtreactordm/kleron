@@ -301,6 +301,38 @@
                   class="w-32"
                 />
               </UFormField>
+              <UFormField
+                v-if="template.kind === 'agent'"
+                label="Agent"
+                :description="suggestion(template)"
+                size="sm"
+              >
+                <div class="grid grid-cols-[1fr_9rem] gap-2">
+                  <USelectMenu
+                    v-model="state.upkeep[template.id].agent.agent"
+                    :items="
+                      agentItems('The mandate\'s agent', state.upkeep[template.id].agent.agent)
+                    "
+                    value-key="value"
+                    :search-input="{ placeholder: 'Search agents…' }"
+                    :aria-label="`${template.title} agent`"
+                  >
+                    <template #leading>
+                      <UIcon
+                        :name="agentIcon(state.upkeep[template.id].agent.agent)"
+                        class="size-4 text-dimmed"
+                      />
+                    </template>
+                  </USelectMenu>
+                  <USelectMenu
+                    v-model="state.upkeep[template.id].agent.effort"
+                    :items="effortItems(state.upkeep[template.id].agent.agent)"
+                    value-key="value"
+                    :search-input="false"
+                    :aria-label="`${template.title} effort`"
+                  />
+                </div>
+              </UFormField>
             </template>
           </UCard>
         </div>
@@ -351,6 +383,36 @@
             />
           </UFormField>
         </div>
+
+        <UFormField
+          label="Agent"
+          name="agent"
+          :description="`What its runs use, unless a card names its own agent or an upkeep job overrides it. Opus 5.5 suits goal runs; most upkeep needs less. Only ${verifiedBrandNames} for now: other agents join once a live ${familiar.name} run has proved them.`"
+        >
+          <div class="grid grid-cols-[1fr_9rem] gap-2">
+            <USelectMenu
+              v-model="state.agent.agent"
+              :items="agentItems('Claude default (the CLI\'s model)', state.agent.agent)"
+              value-key="value"
+              :search-input="{ placeholder: 'Search agents…' }"
+              aria-label="Agent"
+            >
+              <template #leading>
+                <UIcon
+                  :name="agentIcon(state.agent.agent)"
+                  class="size-4 text-dimmed"
+                />
+              </template>
+            </USelectMenu>
+            <USelectMenu
+              v-model="state.agent.effort"
+              :items="effortItems(state.agent.agent)"
+              value-key="value"
+              :search-input="false"
+              aria-label="Effort"
+            />
+          </div>
+        </UFormField>
 
         <UFormField
           label="Claude billing"
@@ -453,7 +515,14 @@ import type {
   Weekday
 } from '@shared/familiar/types'
 import { errorMessage } from '@shared/errorStrategy'
-import { BRIEF_WEEKDAYS, DEFAULT_CLAUDE_BILLING, claudeBillingOf } from '@shared/familiar/types'
+import {
+  BRIEF_WEEKDAYS,
+  DEFAULT_CLAUDE_BILLING,
+  FAMILIAR_VERIFIED_BRANDS,
+  claudeBillingOf,
+  runAgentLabel
+} from '@shared/familiar/types'
+import { agentBrandLabel } from '@shared/agentBrands'
 import { DEFAULT_TIERS, isOverridable } from '@shared/familiar/tiers'
 import { composeMandateBody, parseMandateBody } from '@shared/familiar/mandateBody'
 import { defaultMandateSchedule, parseWallTime, systemTimeZone } from '@shared/familiar/wallClock'
@@ -467,6 +536,12 @@ import StepperModal, {
 } from '@renderer/components/shared/StepperModal.vue'
 import { ACTION_CLASS_META, CLAUDE_BILLING_META, TIER_META, TIERS } from './familiarFormat'
 import { DEFAULT_PROFILE, useRoutingProfiles } from './useRoutingProfiles'
+import {
+  agentFields,
+  fromAgentFields,
+  useFamiliarAgents,
+  type AgentFields
+} from './useFamiliarAgents'
 
 /** USelect stand-in for "use the global tier". */
 const INHERIT = 'default'
@@ -524,7 +599,14 @@ const STEPS: MandateStep[] = [
     title: 'Allowance and routing',
     description: 'How much it may spend',
     icon: 'i-lucide-gauge',
-    fields: ['runsPerDay', 'runTimeoutMinutes', 'dailyCapUsd', 'claudeBilling', 'routingProfile']
+    fields: [
+      'runsPerDay',
+      'runTimeoutMinutes',
+      'dailyCapUsd',
+      'agent',
+      'claudeBilling',
+      'routingProfile'
+    ]
   },
   {
     key: 'tiers',
@@ -549,12 +631,26 @@ interface UpkeepJobState {
   weekdays: string[]
   times: string[]
   options: Record<string, number>
+  /** The job's agent override; "default" is the mandate's. */
+  agent: AgentFields
 }
 
 const familiar = useFamiliarStore()
 const settings = useSettingsStore()
 const workspace = useWorkspaceStore()
 const { profileItems } = useRoutingProfiles()
+const { agentItems, effortItems, agentIcon } = useFamiliarAgents()
+
+const verifiedBrandNames = FAMILIAR_VERIFIED_BRANDS.map(agentBrandLabel).join(', ')
+
+/** A template's suggested agent, as the override's hint. */
+function suggestion(template: UpkeepTemplateInfo): string {
+  const hint = template.suggestedAgent
+  const label = hint && runAgentLabel({ agentId: hint.id, effort: hint.effort })
+  return label
+    ? `Overrides the mandate's agent for this check. Suggested: ${label}.`
+    : "Overrides the mandate's agent for this check."
+}
 
 const settingTimeout = computed(() => `${settings.get('familiar.runTimeoutMinutes')} min`)
 const settingCap = computed(() => settings.get('familiar.defaultDailyCapUsd') as number)
@@ -580,6 +676,7 @@ const state = reactive({
   runTimeoutMinutes: 0,
   dailyCapUsd: 0,
   claudeBilling: DEFAULT_CLAUDE_BILLING as ClaudeBilling,
+  agent: agentFields(null),
   routingProfile: DEFAULT_PROFILE,
   overrides: {} as Record<ActionClass, OverrideChoice>,
   timezone: systemTimeZone(),
@@ -608,7 +705,8 @@ function jobState(template: UpkeepTemplateInfo, job: ScheduledJob | undefined): 
     times: [...(job?.times ?? template.defaultCadence.times)],
     options: Object.fromEntries(
       template.options.map((o) => [o.key, job?.options?.[o.key] ?? o.default])
-    )
+    ),
+    agent: agentFields(job?.agent)
   }
 }
 
@@ -622,6 +720,8 @@ function formJobs(): ScheduledJob[] {
   const fromState = (templateId: string, id: string): ScheduledJob => {
     const s = state.upkeep[templateId]
     const weekdays = [...new Set(s.weekdays.map(Number) as Weekday[])].sort()
+    // Collect templates run without an agent, so only an agent template keeps one.
+    const agent = known.get(templateId)?.kind === 'agent' ? fromAgentFields(s.agent) : null
     return {
       id,
       kind: 'upkeep',
@@ -629,7 +729,8 @@ function formJobs(): ScheduledJob[] {
       weekdays,
       times: [...new Set(s.times)].sort(),
       enabled: s.enabled,
-      ...(Object.keys(s.options).length > 0 && { options: { ...s.options } })
+      ...(Object.keys(s.options).length > 0 && { options: { ...s.options } }),
+      ...(agent && { agent })
     }
   }
   const out = jobs.map((job) =>
@@ -705,6 +806,7 @@ watch(
       runTimeoutMinutes: m?.allowance.runTimeoutMinutes ?? 0,
       dailyCapUsd: m?.allowance.dailyCapUsd ?? 0,
       claudeBilling: m ? claudeBillingOf(m.allowance) : DEFAULT_CLAUDE_BILLING,
+      agent: agentFields(m?.agent),
       routingProfile: m?.routingProfile || DEFAULT_PROFILE,
       overrides: Object.fromEntries(
         OVERRIDABLE.map((cls) => [cls, m?.tierOverrides[cls] ?? INHERIT])
@@ -788,6 +890,7 @@ async function submit(): Promise<void> {
       dailyCapUsd: state.dailyCapUsd,
       claudeBilling: state.claudeBilling
     },
+    agent: fromAgentFields(state.agent),
     routingProfile: state.routingProfile === DEFAULT_PROFILE ? null : state.routingProfile,
     tierOverrides: Object.fromEntries(
       Object.entries(state.overrides).filter(([, tier]) => tier !== INHERIT)

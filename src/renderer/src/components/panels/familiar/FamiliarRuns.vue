@@ -210,6 +210,9 @@
         <p class="truncate text-default">{{ goalLabel(row.original) }}</p>
         <p class="truncate type-supporting text-muted">
           {{ mandateName(row.original.mandateId) }} · {{ TRIGGER_LABEL[row.original.trigger] }}
+          <template v-if="row.original.recovery && runAgentLabel(row.original.recovery)">
+            · {{ runAgentLabel(row.original.recovery) }}
+          </template>
           <template v-if="row.original.recovery?.billing === 'api'">
             · {{ RUN_BILLING_LABEL.api }}
           </template>
@@ -228,7 +231,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { TableColumn, TableRow } from '@nuxt/ui'
-import type { Run, RunEvent } from '@shared/familiar/types'
+import { runAgentLabel, type Run, type RunEvent } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
@@ -280,6 +283,9 @@ const detailRows = computed(() => {
           }
         ]
       : []),
+    ...(run.recovery?.agentId
+      ? [{ label: 'Model', value: runAgentLabel(run.recovery) ?? run.recovery.agentId }]
+      : []),
     { label: 'Cost', value: formatCost(run.costUsd) },
     ...(run.recovery?.billing
       ? [{ label: 'Billed to', value: RUN_BILLING_LABEL[run.recovery.billing] }]
@@ -306,6 +312,7 @@ const recoveryRows = computed(() => {
   add('Commits', r.commits?.map((c) => c.slice(0, 10)).join(', '), true)
   add('Uncommitted', r.dirtyFiles?.join(', '), true)
   add('Executor', [r.executor, r.sessionId].filter(Boolean).join(' · '), true)
+  add('Agent', r.agentId, true)
   add('Notes', r.notes?.join(' · '))
   return rows
 })

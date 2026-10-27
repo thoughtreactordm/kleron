@@ -9,6 +9,7 @@
 import type { KanbanCard } from '../../shared/kanban'
 import {
   BRIEF_WEEKDAYS,
+  runAgentLabel,
   type Approval,
   type BriefSource,
   type FamiliarBrief,
@@ -220,7 +221,7 @@ function mandateSections(
     for (const r of [...runs.done, ...runs.failed, ...runs.parked, ...runs.interrupted]) {
       sources.push({ kind: 'run', id: r.id, state: r.state })
     }
-    const goal = (r: Run): string => goalLabel(r, mandate, cards)
+    const goal = (r: Run): string => withModel(goalLabel(r, mandate, cards), r)
     const blocks = [
       list('Done', runs.done, (r) => doneLine(deps, r, goal(r))),
       list('Failed', runs.failed, (r) => withDetail(goal(r), r.recovery?.stopReason ?? r.summary)),
@@ -267,6 +268,12 @@ function goalLabel(run: Run, mandate: Mandate, cards: CardReader): string {
   if (!run.goalRef) return `Run ${run.id}`
   const card = mandate.projectRoot ? cards(mandate.projectRoot, run.goalRef) : null
   return card ? oneLine(card.title) : `\`${run.goalRef}\``
+}
+
+/** The model a run used, after its label (WS31-26). */
+function withModel(label: string, run: Run): string {
+  const model = run.recovery ? runAgentLabel(run.recovery) : null
+  return model ? `${label} _(${model})_` : label
 }
 
 function list<T>(title: string, items: T[], line: (item: T) => string): string | null {

@@ -93,8 +93,8 @@ const EFFORT_OPTIONS: { value: ReasoningEffort; label: string }[] = [
 ]
 
 /** `max` / `ultracode` are Claude-only; other brands (and an unset agent) see the rest. */
-function effortChoices(
-  agent: AgentConfig | undefined
+export function effortChoices(
+  agent: Pick<AgentConfig, 'brand'> | undefined
 ): { value: ReasoningEffort; label: string }[] {
   if (agent?.brand === 'claude') return EFFORT_OPTIONS
   return EFFORT_OPTIONS.filter((option) => option.value !== 'max' && option.value !== 'ultracode')

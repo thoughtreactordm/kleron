@@ -156,6 +156,7 @@ function mandate(id: string, projectRoot: string, over: Partial<Mandate> = {}): 
     body: 'Keep CI green.',
     schedule: null,
     allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1 },
+    agent: null,
     routingProfile: null,
     tierOverrides: {},
     channels: ['desktop'],
@@ -690,10 +691,11 @@ describe('RunEngine: Claude billing per mandate (WS31-25)', () => {
   })
 
   it('leaves billing off runs of a brand other than Claude', async () => {
-    const h = harness({ agentId: 'openai', anthropicKeySet: () => true })
+    const h = harness({ verifiedBrands: ['claude', 'openai'], anthropicKeySet: () => true })
     h.store.saveMandate(
       mandate('mA', '/projA', {
-        allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: 'api' }
+        allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: 'api' },
+        agent: { id: 'openai' }
       })
     )
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
@@ -1651,5 +1653,144 @@ describe('RunEngine: upkeep runs (WS31-20)', () => {
     await h.engine.recover()
     expect(h.store.getRun('r1')?.state).toBe('failed')
     expect(h.store.listInbox('2026-10-25')).toEqual([])
+  })
+})
+
+describe('RunEngine: the run picks its agent (WS31-26)', () => {
+  const SONNET = { id: 'claude:claude-sonnet-5-5', effort: 'medium' as const }
+
+  it("dispatches on the mandate's agent and effort, and records them", async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA', { agent: SONNET }))
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
+    await h.engine.idle()
+    expect(h.executor.requests[0]).toMatchObject({ agentId: SONNET.id, effort: 'medium' })
+    expect(h.store.getRun(run.id)!.recovery).toMatchObject({
+      agentId: SONNET.id,
+      effort: 'medium'
+    })
+  })
+
+  it("runs the card's agent on a goal run, and notes a card agent it passed over", async () => {
+    const cards: Record<string, Partial<KanbanCard>> = {
+      '01A': { agent: 'claude-opus-5.5', effort: 'high' },
+      '01B': { agent: 'mystery-model' }
+    }
+    const h = harness({ readCard: (_root, taskId) => ({ ...card(taskId), ...cards[taskId] }) })
+    h.store.saveMandate(mandate('mA', '/projA', { agent: SONNET }))
+    const a = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
+    await h.engine.idle()
+    const b = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01B' })
+    await h.engine.idle()
+    expect(h.executor.requests.map((r) => [r.agentId, r.effort])).toEqual([
+      ['claude:claude-opus-5-5', 'high'],
+      [SONNET.id, 'medium']
+    ])
+    expect(h.store.getRun(a.id)!.recovery?.notes ?? []).toEqual([])
+    expect(h.store.getRun(b.id)!.recovery?.notes).toEqual([
+      expect.stringMatching(/Passed over the card's choice \("mystery-model" isn't an agent/)
+    ])
+  })
+
+  it("runs an upkeep job on its override, else the mandate's", async () => {
+    const h = harness({
+      upkeep: {
+        prompt: async () => 'Find drift. Report it now.',
+        report: () => ({ filed: 0, known: 0 }),
+        complete: () => {}
+      }
+    })
+    const job = {
+      kind: 'upkeep' as const,
+      templateId: 'doc-drift',
+      weekdays: [5] as 5[],
+      times: ['16:00'],
+      enabled: true
+    }
+    h.store.saveMandate(
+      mandate('mA', '/projA', {
+        agent: { id: 'claude:claude-opus-5-5' },
+        schedule: {
+          timezone: 'Europe/Berlin',
+          workingHours: null,
+          quietPeriods: [],
+          offerCatchUp: false,
+          jobs: [
+            { ...job, id: 'j1', agent: SONNET },
+            { ...job, id: 'j2' }
+          ]
+        }
+      })
+    )
+    const runJob = (jobId: string): Run['job'] & object => ({
+      jobId,
+      templateId: 'doc-drift',
+      title: 'Doc drift',
+      catchUp: false,
+      previousRunAt: null
+    })
+    h.engine.submitUpkeep({ mandateId: 'mA', job: runJob('j1') })
+    await h.engine.idle()
+    h.engine.submitUpkeep({ mandateId: 'mA', job: runJob('j2') })
+    await h.engine.idle()
+    expect(h.executor.requests.map((r) => r.agentId)).toEqual([SONNET.id, 'claude:claude-opus-5-5'])
+    expect(h.executor.requests[1]).not.toHaveProperty('effort')
+  })
+
+  it('parks a run whose agent is on a brand Familiar has not verified', async () => {
+    const h = harness()
+    // Saved past the form's check (or verified once, and dropped since).
+    h.store.saveMandate(mandate('mA', '/projA', { agent: { id: 'openai:gpt-5.6' } }))
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
+    await h.engine.idle()
+    expect(h.executor.requests).toHaveLength(0)
+    expect(h.store.getRun(run.id)).toMatchObject({
+      state: 'parked',
+      recovery: { stopReason: expect.stringMatching(/openai hasn't passed a live Familiar run/) }
+    })
+  })
+
+  it("drives the quota check and the ledger split with the run's own brand", async () => {
+    const usage = { get: vi.fn().mockResolvedValue({ windows: [] }) }
+    const h = harness({ usage, verifiedBrands: ['claude', 'openai', 'openrouter'] })
+    h.executor.script = () => ({ status: 'done', costUsd: 0.4, tokensUsed: 1_000 })
+    h.store.saveMandate(mandate('mA', '/projA', { agent: { id: 'openai:gpt-5.6' } }))
+    h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
+    await h.engine.idle()
+    expect(usage.get).toHaveBeenCalledWith('openai')
+    expect(h.store.getLedger('mA', '2026-10-25')).toMatchObject({
+      spendUsd: 0,
+      quotaDraw: { openai: 1_000 }
+    })
+
+    // A paid HTTP brand skips the reserve and spends dollars.
+    usage.get.mockClear()
+    h.store.saveMandate(mandate('mA', '/projA', { agent: { id: 'openrouter:z-ai/glm-5' } }))
+    h.engine.submitGoal({ projectRoot: '/projA', taskId: '01B' })
+    await h.engine.idle()
+    expect(usage.get).not.toHaveBeenCalled()
+    expect(h.store.getLedger('mA', '2026-10-25')).toMatchObject({
+      spendUsd: 0.4,
+      quotaDraw: { openai: 1_000 }
+    })
+  })
+
+  it('keeps the agent and effort through a resume, whatever the mandate says now', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA', { agent: SONNET }))
+    h.executor.script = () => ({ status: 'cancelled', error: 'Stopped' })
+    const first = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
+    await h.engine.idle()
+    expect(h.store.getRun(first.id)!.state).toBe('interrupted')
+
+    h.store.saveMandate(mandate('mA', '/projA', { agent: { id: 'claude:claude-opus-5-5' } }))
+    h.executor.script = () => ({ status: 'done', summary: 'Done.' })
+    const resumed = h.engine.resume(first.id)
+    await h.engine.idle()
+    expect(h.executor.requests[1]).toMatchObject({ agentId: SONNET.id, effort: 'medium' })
+    expect(h.store.getRun(resumed.id)!.recovery).toMatchObject({
+      agentId: SONNET.id,
+      effort: 'medium'
+    })
   })
 })

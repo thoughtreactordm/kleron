@@ -9,8 +9,9 @@
 // spend per day, Familiar-wide concurrency, the subscription quota reserve)
 // and the project's writer lease, and parks the run when another live Kleron
 // instance holds the project. It never claims a project itself. It also picks
-// what a Claude run bills (WS31-25): the subscription, or the Anthropic API key
-// under the mandate's daily $ cap.
+// each run's agent and effort (WS31-26, `runAgent.ts`) before the quota check,
+// and what a Claude run bills (WS31-25): the subscription, or the Anthropic API
+// key under the mandate's daily $ cap.
 //
 // Electron-free: everything with a side effect outside the store is a dep, so
 // vitest drives the whole lifecycle with a fake executor and fake git.
@@ -31,6 +32,8 @@ import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '../../shared/streamEve
 import {
   CONTINUE_DIFF_MAX_CHARS,
   FAMILIAR_BRANCH_PREFIX,
+  FAMILIAR_DEFAULT_AGENT_ID,
+  FAMILIAR_VERIFIED_BRANDS,
   claudeBillingOf,
   familiarConversationId,
   familiarWorktreeId,
@@ -40,6 +43,7 @@ import {
   type Approval,
   type ApprovalStatus,
   type ContinueInChatPlan,
+  type FamiliarEffort,
   type FamiliarNote,
   type FamiliarNotice,
   type FamiliarTopic,
@@ -64,6 +68,7 @@ import { stableJson } from './policy/classify'
 import { UPKEEP_RUN_TIERS, tierFor } from '../../shared/familiar/tiers'
 import type { PolicyCall, PolicyDecision, PolicyGrant } from './policy/types'
 import { buildRunPrompt } from './prompt'
+import { resolveRunAgent, type RunAgent } from './runAgent'
 import { familiarToolGate } from './runGate'
 import type { FamiliarStore } from './store'
 import type { FamiliarToolBridge } from './toolBridge'
@@ -177,8 +182,8 @@ export interface RunEngineDeps {
   ghAuthStatus?(projectRoot: string): Promise<GhAuthResult>
   /** Upkeep templates; without them a `schedule` run fails. */
   upkeep?: UpkeepHooks
-  /** The local agent a run dispatches to. Defaults to Claude. */
-  agentId?: string
+  /** Brands a run may use; defaults to FAMILIAR_VERIFIED_BRANDS. Tests widen it. */
+  verifiedBrands?: readonly AgentBrand[]
   now?(): number
   /** Local day for the ledger, `YYYY-MM-DD`. */
   today?(): string
@@ -237,9 +242,21 @@ export const API_KEY_MISSING_REASON =
   'This mandate bills Claude to API credits, and no key is set. ' +
   'Add an Anthropic API key in Settings → Providers & Keys, then resume the run.'
 
-/** The recovery record's `billing`, when the run has one. */
-function billingOf(a: { billing?: RunBilling }): Pick<RecoveryRecord, 'billing'> {
-  return a.billing ? { billing: a.billing } : {}
+/** What admission decided for the run, as its recovery record keeps it. */
+function admittedOf(a: ActiveRun): Pick<RecoveryRecord, 'agentId' | 'effort' | 'billing'> {
+  return {
+    agentId: a.agentId,
+    ...(a.effort && { effort: a.effort }),
+    ...(a.billing && { billing: a.billing })
+  }
+}
+
+/** A run whose agent won't run (WS31-26): its brand isn't verified, or the id is unknown. */
+function agentReason(reason: string): string {
+  return (
+    `${reason}. Pick another agent in the mandate form (Limits, or the job's override), ` +
+    'then resume the run.'
+  )
 }
 
 function ghReason(error: string): string {
@@ -292,7 +309,10 @@ interface ActiveRun {
   run: Run
   mandate: Mandate
   projectRoot: string
+  /** The run's agent (`runAgent.ts`), decided at admission, and its brand and effort. */
+  agentId: string
   brand: AgentBrand
+  effort?: FamiliarEffort
   /** A Claude run's billing, decided at admission; unset for other brands. */
   billing?: RunBilling
   abort: AbortController
@@ -314,10 +334,11 @@ interface ActiveRun {
   findingKeys: Set<string>
 }
 
-type Admission =
-  | { kind: 'start'; billing?: RunBilling }
-  | { kind: 'wait'; reason: string }
-  | { kind: 'park'; reason: string; stage?: string }
+type Hold = { kind: 'wait'; reason: string } | { kind: 'park'; reason: string; stage?: string }
+
+type Billing = { kind: 'start'; billing?: RunBilling } | Hold
+
+type Admission = { kind: 'start'; agent: RunAgent; billing?: RunBilling } | Hold
 
 export class RunEngine implements FamiliarToolBridge {
   private readonly active = new Map<string, ActiveRun>()
@@ -469,6 +490,9 @@ export class RunEngine implements FamiliarToolBridge {
     const carried: RecoveryRecord = {
       ...(prior.recovery?.branch && { branch: prior.recovery.branch }),
       ...(prior.recovery?.base && { base: prior.recovery.base }),
+      // A resume runs on what the stopped run ran on (WS31-26).
+      ...(prior.recovery?.agentId && { agentId: prior.recovery.agentId }),
+      ...(prior.recovery?.effort && { effort: prior.recovery.effort }),
       notes: [`Resumes run ${prior.id}`]
     }
     const run = this.newRun(prior.mandateId, 'resume', prior.goalRef, carried, prior.job)
@@ -594,7 +618,7 @@ export class RunEngine implements FamiliarToolBridge {
       recovery: { ...recovery, resolution: 'continued', continuedIn: input.conversationId }
     })
 
-    const agentId = recovery.agentId ?? this.deps.agentId ?? 'claude'
+    const agentId = recovery.agentId ?? FAMILIAR_DEFAULT_AGENT_ID
     const brand = resolveLocalAgent(agentId).brand
     const clipped = diff.length > CONTINUE_DIFF_MAX_CHARS
     this.notify('runs')
@@ -811,7 +835,7 @@ export class RunEngine implements FamiliarToolBridge {
       if (this.store.getRun(run.id)?.state !== 'queued') continue
       if (verdict.kind === 'wait') this.noteWaiting(run, verdict.reason)
       else if (verdict.kind === 'park') this.park(run, verdict.reason, verdict.stage)
-      else this.launch(run, mandate, verdict.billing)
+      else this.launch(run, mandate, verdict)
     }
   }
 
@@ -830,11 +854,19 @@ export class RunEngine implements FamiliarToolBridge {
     if (allowance.runsPerDay > 0 && ledger.runs >= allowance.runsPerDay) {
       return { kind: 'wait', reason: `Today's ${allowance.runsPerDay} runs are used up` }
     }
+    // The run's own brand drives the quota, billing and gate checks below.
+    const picked = resolveRunAgent({
+      run,
+      mandate,
+      card: run.goalRef && !run.job ? this.deps.readCard(root, run.goalRef) : null,
+      verified: this.deps.verifiedBrands ?? FAMILIAR_VERIFIED_BRANDS
+    })
+    if (!picked.ok) return { kind: 'park', reason: agentReason(picked.reason) }
     const capSpent =
       allowance.dailyCapUsd > 0 && ledger.spendUsd >= allowance.dailyCapUsd
         ? `Today's $${allowance.dailyCapUsd.toFixed(2)} paid budget is spent`
         : null
-    const billing = await this.billingFor(mandate, capSpent)
+    const billing = await this.billingFor(mandate, picked.agent.brand, capSpent)
     if (billing.kind !== 'start') return billing
     // §13 Q3: a run that may push needs a working `gh` sign-in.
     if (this.deps.ghAuthStatus && this.mayUseGitHub(mandate, run)) {
@@ -843,7 +875,7 @@ export class RunEngine implements FamiliarToolBridge {
     }
     // Checked last, right before the run would touch the project (§14.4).
     if (this.deps.isClaimedByOther(root)) return { kind: 'park', reason: CLAIM_REASON }
-    return billing
+    return { ...billing, agent: picked.agent }
   }
 
   /**
@@ -852,8 +884,11 @@ export class RunEngine implements FamiliarToolBridge {
    * the paid HTTP brands; `overflow` bills the key only once a subscription
    * window is past the reserve, and waits as `subscription` does without one.
    */
-  private async billingFor(mandate: Mandate, capSpent: string | null): Promise<Admission> {
-    const brand = this.brand()
+  private async billingFor(
+    mandate: Mandate,
+    brand: AgentBrand,
+    capSpent: string | null
+  ): Promise<Billing> {
     const mode = brand === 'claude' ? claudeBillingOf(mandate.allowance) : null
     const keySet = this.deps.anthropicKeySet?.() ?? false
     if (mode === 'api') {
@@ -938,15 +973,26 @@ export class RunEngine implements FamiliarToolBridge {
 
   // ── Execution ──────────────────────────────────────────────────────────────
 
-  private launch(run: Run, mandate: Mandate, billing: RunBilling | undefined): void {
+  private launch(
+    run: Run,
+    mandate: Mandate,
+    { agent, billing }: Extract<Admission, { kind: 'start' }>
+  ): void {
     const root = mandate.projectRoot!
     const grants = this.startGrants.get(run.id) ?? []
     this.startGrants.delete(run.id)
+    // A card agent passed over is noted where every later recovery write carries it.
+    if (agent.note) {
+      const notes = [...(run.recovery?.notes ?? []), agent.note]
+      run = { ...run, recovery: { ...run.recovery, notes } }
+    }
     const a: ActiveRun = {
       run,
       mandate,
       projectRoot: root,
-      brand: this.brand(),
+      agentId: agent.id,
+      brand: agent.brand,
+      ...(agent.effort && { effort: agent.effort }),
       ...(billing && { billing }),
       abort: new AbortController(),
       grants: new Map(grants.map((g) => [g.id, g])),
@@ -980,7 +1026,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.store.updateRun(run.id, {
       state: 'running',
       startedAt,
-      recovery: { ...carried, stage: 'starting', ...billingOf(a) }
+      recovery: { ...carried, stage: 'starting', ...admittedOf(a) }
     })
     this.store.addToLedger(mandate.id, this.today(), { runs: 1 })
     this.notify('runs')
@@ -1060,7 +1106,7 @@ export class RunEngine implements FamiliarToolBridge {
       worktree: a.worktree,
       recovery: {
         ...carried,
-        ...billingOf(a),
+        ...admittedOf(a),
         stage: 'running',
         executor: EXECUTOR_IDS.LOCAL_AGENT,
         worktree: a.worktree,
@@ -1114,7 +1160,7 @@ export class RunEngine implements FamiliarToolBridge {
       worktree: a.worktree,
       recovery: {
         ...carried,
-        ...billingOf(a),
+        ...admittedOf(a),
         stage: 'running',
         executor: EXECUTOR_IDS.LOCAL_AGENT,
         worktree: a.worktree,
@@ -1195,7 +1241,8 @@ export class RunEngine implements FamiliarToolBridge {
           prompt,
           projectRoot: a.projectRoot,
           context: { cwd: a.worktree },
-          agentId: this.deps.agentId ?? 'claude',
+          agentId: a.agentId,
+          ...(a.effort && { effort: a.effort }),
           signal: attemptAbort.signal,
           toolGate: this.gateFor(a),
           toolProfile: 'familiar',
@@ -1209,7 +1256,7 @@ export class RunEngine implements FamiliarToolBridge {
           recovery: {
             ...this.store.getRun(a.run.id)?.recovery,
             sessionId: handle.id,
-            agentId: request.agentId,
+            agentId: a.agentId,
             ...(status.sessionId && { cliSessionId: status.sessionId })
           }
         })
@@ -1632,10 +1679,6 @@ export class RunEngine implements FamiliarToolBridge {
     } catch (err) {
       console.warn('[familiar] notice failed:', err)
     }
-  }
-
-  private brand(): AgentBrand {
-    return resolveLocalAgent(this.deps.agentId ?? 'claude').brand
   }
 
   private today(): string {

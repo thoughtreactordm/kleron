@@ -53,7 +53,7 @@ export interface LocalAgentExecutorDeps {
   permissionMode?: ClaudePermissionMode
 }
 
-interface ResolvedAgent {
+export interface ResolvedAgent {
   brand: AgentBrand
   model?: string
   label: string
@@ -119,7 +119,23 @@ export function resolveLocalAgent(
   }
 
   const raw = agentId?.trim() || 'claude'
+  const known = matchAgent(raw, ctxModel, ctxLabel)
+  if (known) return known
 
+  // Unknown id — treat as a Claude model string.
+  return { brand: 'claude', model: ctxModel || raw, label: ctxLabel || raw }
+}
+
+/**
+ * `resolveLocalAgent`'s rules without its Claude fallback: null for an id no
+ * rule knows, which Familiar refuses rather than run as a Claude model string.
+ */
+export function knownLocalAgent(agentId: string): ResolvedAgent | null {
+  const raw = agentId.trim()
+  return raw ? matchAgent(raw, '', '') : null
+}
+
+function matchAgent(raw: string, ctxModel: string, ctxLabel: string): ResolvedAgent | null {
   if (isAgentBrand(raw)) {
     return {
       brand: raw,
@@ -176,8 +192,7 @@ export function resolveLocalAgent(
     return { brand: 'claude', ...(model ? { model } : {}), label: ctxLabel || raw }
   }
 
-  // Unknown id — treat as a Claude model string.
-  return { brand: 'claude', model: ctxModel || raw, label: ctxLabel || raw }
+  return null
 }
 
 /** Claude's init `apiKeySource` when it runs on the env key Kleron set. */
