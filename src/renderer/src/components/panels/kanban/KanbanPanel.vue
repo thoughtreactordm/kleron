@@ -69,14 +69,15 @@
       <!-- Board loaded -->
       <template v-else>
         <KanbanToolbar
-          :filter="filter"
+          ref="toolbarRef"
+          :cards="boardCards"
+          :shown="filteredBoardCards.length"
           :density="cardDensity"
           :columns="columns"
           :hidden-column-ids="hiddenColumnIds"
           :view-mode="effectiveView"
           :workstreams-enabled="workstreamsEnabled"
           :refreshing="refreshing"
-          @update:filter="filter = $event"
           @update:density="cardDensity = $event"
           @update:view-mode="viewMode = $event"
           @toggle-column="toggleColumnVisibility"
@@ -114,7 +115,7 @@
               :workstreams="kanban.workstreams"
               :cards="filteredBoardCards"
               :columns="columns"
-              :filter-empty="filter.trim().length > 0"
+              :filter-empty="kanban.boardFilterActive"
               @edit="(card) => openCardReadView(card.taskId)"
               @pin-to-chat="pinToChat"
               @delete="requestDelete"
@@ -341,7 +342,7 @@ const toast = useToast()
 // columns, and the edit/delete modals.
 const { snapshot, loading, refreshing, error, triageCards } = storeToRefs(kanban)
 const initializing = ref(false)
-const filter = ref('')
+const toolbarRef = ref<InstanceType<typeof KanbanToolbar> | null>(null)
 
 // Density is persisted in settings so the choice sticks across sessions; the
 // toolbar control and the Project Management settings tab both write here.
@@ -389,6 +390,21 @@ watch(
 // discarding unsaved edits. When no side panel is open this is a no-op and the
 // board's own Escape (clear selection) handles it.
 function onPanelKeydown(e: KeyboardEvent): void {
+  // Ctrl/Cmd+F in the panel jumps to the board filter; an editor in the side
+  // panel keeps it for its own find.
+  const inEditor = e.target instanceof Element && !!e.target.closest('.cm-editor')
+  if (
+    e.key.toLowerCase() === 'f' &&
+    (e.ctrlKey || e.metaKey) &&
+    !e.shiftKey &&
+    !e.altKey &&
+    !inEditor &&
+    !e.defaultPrevented
+  ) {
+    e.preventDefault()
+    toolbarRef.value?.focusFilter()
+    return
+  }
   if (e.key !== 'Escape' || sidePanel.activePanel.value === null) return
   if (document.querySelector('[role="listbox"],[role="menu"],[role="dialog"]')) return
   e.preventDefault()
@@ -424,16 +440,7 @@ function toggleColumnVisibility(columnId: string): void {
 
 const boardCards = computed(() => kanban.allCards.filter((c) => c.status !== TRIAGE_STATUS))
 
-const filteredBoardCards = computed(() => {
-  const q = filter.value.trim().toLowerCase()
-  if (!q) return boardCards.value
-  return boardCards.value.filter(
-    (c) =>
-      c.title.toLowerCase().includes(q) ||
-      c.labels.some((l) => l.toLowerCase().includes(q)) ||
-      c.body.toLowerCase().includes(q)
-  )
-})
+const filteredBoardCards = computed(() => kanban.filterBoardCards(boardCards.value))
 
 const load = (): Promise<void> => kanban.load()
 const refresh = (): Promise<void> => kanban.refresh()

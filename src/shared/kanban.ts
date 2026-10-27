@@ -41,18 +41,29 @@ export const KANBAN_CARD_DENSITIES: KanbanCardDensity[] = ['compact', 'comfortab
 export type KanbanViewMode = 'board' | 'streams'
 
 /**
- * Per-column display filter (renderer view state — never persisted to a card).
- * Each field narrows the column to cards matching that value; an empty field
- * imposes no constraint, so an all-empty filter shows every card.
+ * Board-wide card filter (renderer view state — never persisted to a card).
+ * Values within one facet OR together and facets AND, so "High or Urgent in
+ * WS31" is two facets. An empty facet imposes no constraint. `text` is split on
+ * whitespace and every term must appear in the card's id, workstream, title,
+ * labels, agent or body.
  */
-export interface KanbanColumnFilter {
-  /** Match cards whose `agent` equals this AgentConfig id. */
-  agent?: string
-  /** Match cards assigned to this workstream tag. */
-  workstream?: string
-  /** Match cards at this priority. */
-  priority?: KanbanPriority
+export interface KanbanBoardFilter {
+  text: string
+  priorities: KanbanPriority[]
+  /** AgentConfig ids. */
+  agents: string[]
+  /** Workstream tags. */
+  workstreams: string[]
+  labels: string[]
 }
+
+export const EMPTY_KANBAN_BOARD_FILTER: KanbanBoardFilter = Object.freeze({
+  text: '',
+  priorities: [],
+  agents: [],
+  workstreams: [],
+  labels: []
+}) as KanbanBoardFilter
 
 /**
  * Per-column display sort key. `order` is the manual drag order (the default) —

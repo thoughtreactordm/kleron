@@ -89,6 +89,7 @@ export type ShortcutAction =
   | 'git.stashPop'
   | 'git.discardAll'
   | 'kanban.newCard'
+  | 'kanban.filter'
   | 'kanban.toggleStreamsView'
   | 'kanban.manageWorkstreams'
   | 'wiki.back'
@@ -210,6 +211,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'git.discardAll': '',
   // Kanban — bindable but unbound by default
   'kanban.newCard': '',
+  // Ctrl+F inside the panel focuses the filter too; this binding works anywhere.
+  'kanban.filter': '',
   'kanban.toggleStreamsView': '',
   'kanban.manageWorkstreams': '',
   // Wiki — browser-style history, active only while the WikiPanel is focused

@@ -20,7 +20,7 @@ import type {
   KanbanColumn,
   KanbanCardCreate,
   KanbanCardUpdate,
-  KanbanColumnFilter,
+  KanbanBoardFilter,
   KanbanColumnSort,
   KanbanTriageKind,
   Workstream,
@@ -31,6 +31,7 @@ import {
   TRIAGE_STATUS,
   DEFAULT_WORKSTREAM_CONFIG,
   DEFAULT_KANBAN_COLUMN_SORT,
+  EMPTY_KANBAN_BOARD_FILTER,
   KANBAN_PRIORITY_RANK
 } from '@shared/kanban'
 
@@ -79,11 +80,10 @@ export const useKanbanStore = defineStore('kanban', () => {
   const addingInColumnId = ref<string | null>(null)
 
   /**
-   * Per-column display filters, keyed by column id. A column absent from the map
-   * (or with an all-empty filter) shows every card. View-only state — never
-   * written back to a card, and not persisted across sessions.
+   * Board-wide filter shared by the board and streams views. View-only state —
+   * never written back to a card, and not persisted across sessions.
    */
-  const columnFilters = ref<Record<string, KanbanColumnFilter>>({})
+  const boardFilter = ref<KanbanBoardFilter>({ ...EMPTY_KANBAN_BOARD_FILTER })
 
   /**
    * Per-column display sorts, keyed by column id. A column absent from the map
@@ -527,57 +527,81 @@ export const useKanbanStore = defineStore('kanban', () => {
     addingInColumnId.value = columnId
   }
 
-  // ── per-column display filter ────────────────────────────────────────────────
-  /** The active filter for a column (empty object when none is set). */
-  function columnFilterFor(columnId: string): KanbanColumnFilter {
-    return columnFilters.value[columnId] ?? {}
-  }
-
-  /** Predicate getter: does this column have any active filter constraint? */
-  const isColumnFiltered = computed(() => (columnId: string): boolean => {
-    const f = columnFilters.value[columnId]
-    return !!f && (!!f.agent || !!f.workstream || !!f.priority)
+  // ── board filter ─────────────────────────────────────────────────────────────
+  /**
+   * Lowercased search text per card, built once per snapshot so a keystroke
+   * scans prepared strings instead of lowercasing every body again.
+   */
+  const searchIndex = computed(() => {
+    const index = new Map<string, string>()
+    for (const c of allCards.value) {
+      index.set(
+        c.taskId,
+        [c.taskId, c.workstreamId, c.workstream, c.title, c.agent, ...c.labels, c.body]
+          .filter(Boolean)
+          .join('\n')
+          .toLowerCase()
+      )
+    }
+    return index
   })
 
-  /**
-   * Merge a partial filter into a column's filter, pruning emptied fields. Pass a
-   * field as `undefined`/`''` to clear just that dimension; when every field ends
-   * up empty the column's entry is dropped entirely (back to "show all").
-   */
-  function setColumnFilter(columnId: string, patch: Partial<KanbanColumnFilter>): void {
-    const merged = { ...columnFilters.value[columnId], ...patch }
-    const cleaned: KanbanColumnFilter = {}
-    if (merged.agent) cleaned.agent = merged.agent
-    if (merged.workstream) cleaned.workstream = merged.workstream
-    if (merged.priority) cleaned.priority = merged.priority
-    const next = { ...columnFilters.value }
-    if (Object.keys(cleaned).length) next[columnId] = cleaned
-    else delete next[columnId]
-    columnFilters.value = next
+  /** Facets currently constraining the board (text excluded). */
+  const boardFacetCount = computed(() => {
+    const f = boardFilter.value
+    return f.priorities.length + f.agents.length + f.workstreams.length + f.labels.length
+  })
+
+  const boardFilterActive = computed(
+    () => boardFacetCount.value > 0 || boardFilter.value.text.trim().length > 0
+  )
+
+  /** The card predicate for the current filter; null when nothing filters. */
+  const boardMatcher = computed<((card: KanbanCard) => boolean) | null>(() => {
+    if (!boardFilterActive.value) return null
+    const f = boardFilter.value
+    const terms = f.text.toLowerCase().split(/\s+/).filter(Boolean)
+    const index = searchIndex.value
+    const priorities = new Set(f.priorities)
+    const agents = new Set(f.agents)
+    const workstreams = new Set(f.workstreams)
+    const labels = new Set(f.labels)
+    return (c) =>
+      (!priorities.size || priorities.has(c.priority)) &&
+      (!agents.size || (!!c.agent && agents.has(c.agent))) &&
+      (!workstreams.size || (!!c.workstream && workstreams.has(c.workstream))) &&
+      (!labels.size || c.labels.some((l) => labels.has(l))) &&
+      (!terms.length || terms.every((t) => index.get(c.taskId)?.includes(t)))
+  })
+
+  /** Narrow a card list by the board filter; the input itself when nothing filters. */
+  function filterBoardCards(cards: KanbanCard[]): KanbanCard[] {
+    const match = boardMatcher.value
+    return match ? cards.filter(match) : cards
   }
 
-  /** Clear a column's filter outright (show every card again). */
-  function clearColumnFilter(columnId: string): void {
-    if (!columnFilters.value[columnId]) return
-    const next = { ...columnFilters.value }
-    delete next[columnId]
-    columnFilters.value = next
+  /** True when the card exists but the board filter hides it (not moved or deleted). */
+  function isHiddenByFilter(taskId: string): boolean {
+    const match = boardMatcher.value
+    const card = match ? allCards.value.find((c) => c.taskId === taskId) : undefined
+    return !!card && !match!(card)
+  }
+
+  function setBoardFilter(patch: Partial<KanbanBoardFilter>): void {
+    boardFilter.value = { ...boardFilter.value, ...patch }
+  }
+
+  function clearBoardFilter(): void {
+    boardFilter.value = { ...EMPTY_KANBAN_BOARD_FILTER }
   }
 
   /**
-   * Apply a column's display filter to a card list, returning the input unchanged
-   * when no filter is set. Pure over the passed list, so it composes on top of the
-   * board-wide search filter the panel already applied.
+   * Set to ask the toolbar to focus its filter box (palette command). A flag,
+   * not a counter, because the toolbar may only mount once the panel opens.
    */
-  function filterColumnCards(columnId: string, cards: KanbanCard[]): KanbanCard[] {
-    const f = columnFilters.value[columnId]
-    if (!f || (!f.agent && !f.workstream && !f.priority)) return cards
-    return cards.filter(
-      (c) =>
-        (!f.agent || c.agent === f.agent) &&
-        (!f.workstream || c.workstream === f.workstream) &&
-        (!f.priority || c.priority === f.priority)
-    )
+  const filterFocusPending = ref(false)
+  function requestFilterFocus(): void {
+    filterFocusPending.value = true
   }
 
   // ── per-column display sort ──────────────────────────────────────────────────
@@ -705,7 +729,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectionAnchor.value = null
     selectedColumnId.value = null
     addingInColumnId.value = null
-    columnFilters.value = {}
+    boardFilter.value = { ...EMPTY_KANBAN_BOARD_FILTER }
     columnSort.value = {}
     exitIntent.value = {}
     pendingMoves.clear()
@@ -747,8 +771,8 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectedCardIds,
     selectedColumnId,
     addingInColumnId,
-    // per-column view state
-    columnFilters,
+    // board + per-column view state
+    boardFilter,
     columnSort,
     exitIntent,
     // workstream state
@@ -787,11 +811,14 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectAllInColumn,
     clearSelection,
     setAddingColumn,
-    columnFilterFor,
-    isColumnFiltered,
-    setColumnFilter,
-    clearColumnFilter,
-    filterColumnCards,
+    boardFacetCount,
+    boardFilterActive,
+    filterBoardCards,
+    isHiddenByFilter,
+    setBoardFilter,
+    clearBoardFilter,
+    filterFocusPending,
+    requestFilterFocus,
     columnSortFor,
     isColumnSorted,
     setColumnSort,
