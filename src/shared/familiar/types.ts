@@ -77,19 +77,30 @@ export interface WallTimeWindow {
   end: string
 }
 
+/** 0 = Sunday … 6 = Saturday, as `Date#getDay`. */
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
+
+/** One recurring job on a mandate's schedule. WS31-20 edits and runs them. */
+export interface ScheduledJob {
+  id: string
+  kind: 'upkeep'
+  templateId: string
+  weekdays: Weekday[]
+  /** Wall times it fires at, `HH:MM` 24h in the schedule's zone. */
+  times: string[]
+  enabled: boolean
+}
+
 /** Per-mandate schedule (§5.4): local wall time plus an IANA zone. */
 export interface MandateSchedule {
   /** IANA zone the wall times are in (`Europe/Berlin`). */
   timezone: string
-  /** Allowed weekdays, 0 = Sunday … 6 = Saturday. */
-  weekdays: number[]
-  /** Wall times a scheduled run fires at (`09:00`). */
-  times: string[]
   /** Scheduled runs only start inside these hours (Krew D51). */
   workingHours: WallTimeWindow | null
   quietPeriods: WallTimeWindow[]
   /** Offer the catch-up run in the inbox instead of running it on its own. */
   offerCatchUp: boolean
+  jobs: ScheduledJob[]
 }
 
 /** A mandate's daily allowance (§7). Defaults come from `familiar.*` settings. */
@@ -126,8 +137,9 @@ export interface Mandate {
 
 /**
  * What the panel's mandate form saves (§7, §5.10). Omit `id` to create a
- * project mandate as a draft. An edit keeps the schedule and channels, and
- * changing the project, allowance or tiers sends it back for re-approval.
+ * project mandate as a draft. An edit keeps the channels, and the schedule
+ * when `schedule` is omitted. Changing the project, schedule, allowance or
+ * tiers sends it back for re-approval.
  */
 export interface MandateInput {
   id?: string
@@ -137,6 +149,8 @@ export interface MandateInput {
   allowance: MandateAllowance
   routingProfile: string | null
   tierOverrides: TierOverrides
+  /** Omitted keeps the mandate's schedule; null clears it. */
+  schedule?: MandateSchedule | null
 }
 
 /** A personal goal. Project goals are kanban cards, referenced by ULID. */
@@ -420,16 +434,38 @@ export interface FamiliarBrief {
 
 // ── Inbox (§5.8, §8) ─────────────────────────────────────────────────────────
 
-export type InboxAction = 'approve' | 'deny' | 'resume' | 'discard' | 'continue' | 'open'
+export type InboxAction =
+  | 'approve'
+  | 'deny'
+  | 'resume'
+  | 'discard'
+  | 'continue'
+  | 'open'
+  | 'run-now'
+  | 'skip'
+
+/**
+ * Missed scheduled slots a source with `offerCatchUp` asks about instead of
+ * running them (§13 Q2): one per source, however many slots it missed.
+ */
+export interface CatchUpOffer {
+  sourceId: string
+  /** The source's label when it was offered ("Stale branches · kleron"). */
+  label: string
+  /** The latest slot it missed. */
+  slotAt: number
+  offeredAt: number
+}
 
 /**
  * One thing waiting for you. Derived from the store, not stored: pending
- * approvals, runs that stopped short (`interrupted`, `parked`), and today's
- * brief.
+ * approvals, runs that stopped short (`interrupted`, `parked`), catch-up
+ * offers, and today's brief.
  */
 export type InboxItem =
   | { kind: 'approval'; id: string; createdAt: number; approval: Approval; actions: InboxAction[] }
   | { kind: 'run'; id: string; createdAt: number; run: Run; actions: InboxAction[] }
+  | { kind: 'catch-up'; id: string; createdAt: number; offer: CatchUpOffer; actions: InboxAction[] }
   | { kind: 'brief'; id: string; createdAt: number; brief: FamiliarBrief; actions: InboxAction[] }
 
 // ── IPC (§5.1) ───────────────────────────────────────────────────────────────
@@ -444,8 +480,18 @@ export interface FamiliarStatus {
   role: string
   activeRuns: number
   pendingApprovals: number
+  /** The soonest scheduled slot across every source, for the tray's "Next run". */
+  nextScheduled: FamiliarNextRun | null
+  /** The soonest slot per mandate, keyed by mandate id; mandates with none are absent. */
+  nextByMandate: Record<string, FamiliarNextRun>
   /** Why the host failed to start, when enabled but not running. */
   error: string | null
+}
+
+/** A schedule source's next slot. */
+export interface FamiliarNextRun {
+  at: number
+  label: string
 }
 
 /** Whether Kleron starts at login, as the OS has it (D10). */
@@ -530,6 +576,10 @@ export const FAMILIAR_IPC = {
   unassign: 'familiar:unassign',
   /** invoke() → FamiliarLoginItem. */
   loginItem: 'familiar:loginItem',
+  /** invoke(sourceId) → void: run a catch-up offer now (the inbox's Run now). */
+  catchUpRun: 'familiar:catchUpRun',
+  /** invoke(sourceId) → void: drop a catch-up offer (the inbox's Skip). */
+  catchUpSkip: 'familiar:catchUpSkip',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */

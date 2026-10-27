@@ -352,5 +352,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.desktopNotifications': true,
   'familiar.closeToTray': true,
   'familiar.startAtLogin': false,
+  'familiar.keepAwake': true,
   'familiar.githubToken': ''
 }

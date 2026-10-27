@@ -730,6 +730,10 @@ const api = {
     ipcRenderer.invoke('familiar:resume', runId) as Promise<import('@shared/familiar/types').Run>,
   familiarDiscard: (runId: string) =>
     ipcRenderer.invoke('familiar:discard', runId) as Promise<void>,
+  familiarCatchUpRun: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:catchUpRun', sourceId) as Promise<void>,
+  familiarCatchUpSkip: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:catchUpSkip', sourceId) as Promise<void>,
   familiarSaveMandate: (input: import('@shared/familiar/types').MandateInput) =>
     ipcRenderer.invoke('familiar:saveMandate', input) as Promise<
       import('@shared/familiar/types').Mandate

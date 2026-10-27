@@ -8,10 +8,15 @@ import type {
   Mandate,
   MandateAllowance,
   MandateInput,
+  MandateSchedule,
   PolicyTier,
-  TierOverrides
+  ScheduledJob,
+  TierOverrides,
+  WallTimeWindow,
+  Weekday
 } from '../../shared/familiar/types'
 import { DEFAULT_TIERS, isOverridable } from '../../shared/familiar/tiers'
+import { isTimeZone, parseWallTime } from '../../shared/familiar/wallClock'
 import type { FamiliarStore } from './store'
 
 export interface MandateClock {
@@ -40,7 +45,8 @@ export function saveMandate(
     body: input.body.trim(),
     allowance: checkAllowance(input.allowance),
     routingProfile: input.routingProfile || null,
-    tierOverrides: checkOverrides(input.tierOverrides)
+    tierOverrides: checkOverrides(input.tierOverrides),
+    ...(input.schedule !== undefined && { schedule: checkSchedule(input.schedule) })
   }
 
   if (!input.id) {
@@ -168,6 +174,39 @@ function sameOverrides(a: TierOverrides, b: TierOverrides): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof TierOverrides>
   for (const key of keys) if (a[key] !== b[key]) return false
   return true
+}
+
+function checkWindow(w: WallTimeWindow, what: string): WallTimeWindow {
+  if (parseWallTime(w.start) === null || parseWallTime(w.end) === null) {
+    throw new Error(`${what} need a start and end as HH:MM, 24-hour.`)
+  }
+  return { start: w.start, end: w.end }
+}
+
+function checkJob(job: ScheduledJob): ScheduledJob {
+  if (!job.id || !job.templateId) throw new Error('A scheduled job needs an id and a template.')
+  if (job.kind !== 'upkeep') throw new Error(`Unknown scheduled job kind "${job.kind}".`)
+  const weekdays = [...new Set(job.weekdays)].sort()
+  if (weekdays.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) {
+    throw new Error('Weekdays run from 0 (Sunday) to 6 (Saturday).')
+  }
+  const times = [...new Set(job.times)].sort()
+  if (times.some((t) => parseWallTime(t) === null)) {
+    throw new Error('Job times must be HH:MM, 24-hour.')
+  }
+  return { ...job, weekdays: weekdays as Weekday[], times, enabled: job.enabled !== false }
+}
+
+function checkSchedule(s: MandateSchedule | null): MandateSchedule | null {
+  if (!s) return null
+  if (!isTimeZone(s.timezone)) throw new Error(`"${s.timezone}" isn't a time zone Kleron knows.`)
+  return {
+    timezone: s.timezone,
+    workingHours: s.workingHours ? checkWindow(s.workingHours, 'Working hours') : null,
+    quietPeriods: (s.quietPeriods ?? []).map((q) => checkWindow(q, 'Quiet periods')),
+    offerCatchUp: Boolean(s.offerCatchUp),
+    jobs: (s.jobs ?? []).map(checkJob)
+  }
 }
 
 function checkAllowance(a: MandateAllowance): MandateAllowance {

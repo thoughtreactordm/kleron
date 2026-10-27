@@ -3,7 +3,7 @@
     v-if="!familiar.inbox.length"
     icon="i-lucide-inbox"
     title="Nothing waiting for you"
-    description="Approvals, stopped runs and the daily brief show up here."
+    description="Approvals, stopped runs, missed schedules and the daily brief show up here."
   />
   <div
     v-else
@@ -89,6 +89,34 @@
               class="type-supporting text-muted font-mono truncate"
             >
               {{ recoveryLine(item.run) }}
+            </p>
+          </div>
+        </div>
+      </template>
+
+      <!-- Missed scheduled slots, offered instead of run (Q2) -->
+      <template v-else-if="item.kind === 'catch-up'">
+        <div class="flex items-start gap-2">
+          <UIcon
+            name="i-lucide-calendar-clock"
+            class="size-4 shrink-0 mt-0.5 text-info"
+          />
+          <div class="min-w-0 flex-1 space-y-1.5">
+            <p class="type-item-title text-highlighted break-words">
+              {{ item.offer.label }}
+            </p>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <UBadge
+                label="Missed"
+                color="info"
+                variant="subtle"
+                size="sm"
+              />
+              <span class="type-supporting text-dimmed">{{ timeAgo(item.createdAt) }}</span>
+            </div>
+            <p class="type-supporting text-muted">
+              Due {{ describeSlot(item.offer.slotAt) }} while Kleron was asleep or closed. Run it
+              once now, or skip to the next slot.
             </p>
           </div>
         </div>
@@ -190,6 +218,26 @@
               @click="actions.resumeRun(item.run)"
             />
           </template>
+          <template v-else-if="item.kind === 'catch-up'">
+            <UButton
+              v-if="item.actions.includes('skip')"
+              label="Skip"
+              icon="i-lucide-skip-forward"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              :disabled="actions.isBusy(`catch-up:${item.offer.sourceId}`)"
+              @click="actions.skipCatchUp(item.offer)"
+            />
+            <UButton
+              v-if="item.actions.includes('run-now')"
+              label="Run now"
+              icon="i-lucide-play"
+              size="xs"
+              :loading="actions.isBusy(`catch-up:${item.offer.sourceId}`)"
+              @click="actions.runCatchUp(item.offer)"
+            />
+          </template>
         </div>
       </template>
     </UCard>
@@ -205,6 +253,7 @@ import { BADGE_COLOR_CLASS, familiarRunBadge } from '@renderer/composables/useCa
 import { timeAgo } from '@renderer/utils/timeAgo'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
+import { describeSlot } from '@shared/familiar/wallClock'
 import { ACTION_CLASS_META } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 

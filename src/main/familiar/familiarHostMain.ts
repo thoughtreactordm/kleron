@@ -2,11 +2,12 @@
 // userData/familiar/familiar.db (migrations under ./sql/, as routeLogDb.ts
 // does) and switches the FamiliarHost with `familiar.enabled`.
 
-import { app } from 'electron'
+import { app, powerMonitor } from 'electron'
 import { createRequire } from 'module'
 import fs from 'fs'
 import path from 'path'
 import type Database from 'better-sqlite3'
+import { holdAwake } from '../platform'
 import { applyMigrations } from '../services/migrations/MigrationRunner'
 import { getExecutorRegistry } from '../services/executors/registryHost'
 import { getProviderUsageService } from '../services/usage/providerUsageHost'
@@ -23,7 +24,12 @@ import {
   unbindTaskWorktree
 } from '../services/TaskWorktreeService'
 import type { FamiliarStatus } from '../../shared/familiar/types'
-import { FamiliarHost, FamiliarHostController, type FamiliarSettings } from './FamiliarHost'
+import {
+  FamiliarHost,
+  FamiliarHostController,
+  type FamiliarPower,
+  type FamiliarSettings
+} from './FamiliarHost'
 import { ghAuthStatus } from './github'
 import { createFamiliarNotifier } from './notifier'
 import { FamiliarStore } from './store'
@@ -63,8 +69,23 @@ const readSettings = (): FamiliarSettings => ({
   'familiar.defaultDailyCapUsd': settingsService.get('familiar.defaultDailyCapUsd'),
   'familiar.runTimeoutMinutes': settingsService.get('familiar.runTimeoutMinutes'),
   'familiar.approvalExpiryHours': settingsService.get('familiar.approvalExpiryHours'),
-  'familiar.desktopNotifications': settingsService.get('familiar.desktopNotifications')
+  'familiar.desktopNotifications': settingsService.get('familiar.desktopNotifications'),
+  'familiar.keepAwake': settingsService.get('familiar.keepAwake')
 })
+
+const power: FamiliarPower = {
+  onBattery: () => powerMonitor.isOnBatteryPower(),
+  holdAwake,
+  // `unlock-screen` is macOS and Windows only; `resume` is the cross-platform signal (§14.3).
+  onWake: (listener) => {
+    powerMonitor.on('resume', listener)
+    powerMonitor.on('unlock-screen', listener)
+    return () => {
+      powerMonitor.off('resume', listener)
+      powerMonitor.off('unlock-screen', listener)
+    }
+  }
+}
 
 const notifier = createFamiliarNotifier({
   enabled: () => readSettings()['familiar.desktopNotifications']
@@ -94,7 +115,8 @@ const controller = new FamiliarHostController(
       auditFile: path.join(familiarDir(), 'audit.jsonl'),
       ghAuthStatus,
       alert: (notice) => notifier.alert(notice),
-      settings: readSettings
+      settings: readSettings,
+      power
     }),
   readSettings,
   broadcast

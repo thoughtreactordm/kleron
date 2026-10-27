@@ -8,6 +8,7 @@
 import type {
   ActionClass,
   MandateAllowance,
+  MandateSchedule,
   MandateStatus,
   PolicyTier,
   RunTrigger
@@ -89,6 +90,20 @@ export function describeAllowance(a: MandateAllowance): string {
     a.runTimeoutMinutes > 0 ? `${a.runTimeoutMinutes} min/run` : 'Default run limit',
     a.dailyCapUsd > 0 ? `$${a.dailyCapUsd.toFixed(2)}/day` : 'Default daily cap'
   ].join(' · ')
+}
+
+/** One line for a mandate's schedule: its zone, hours and catch-up choice. */
+export function describeSchedule(s: MandateSchedule | null): string {
+  if (!s) return 'Not set'
+  const quiet = s.quietPeriods.length
+  return [
+    s.timezone,
+    s.workingHours ? `${s.workingHours.start}–${s.workingHours.end}` : 'any hour',
+    quiet ? `${quiet} quiet ${quiet === 1 ? 'period' : 'periods'}` : '',
+    s.offerCatchUp ? 'offers catch-ups' : ''
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 export interface RunEventLine {

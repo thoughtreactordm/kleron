@@ -121,6 +121,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const deny = (approvalId: string): Promise<Approval> => window.api.familiarDeny(approvalId)
   const resumeRun = (runId: string): Promise<Run> => window.api.familiarResume(runId)
   const discardRun = (runId: string): Promise<void> => window.api.familiarDiscard(runId)
+  const runCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpRun(sourceId)
+  const skipCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpSkip(sourceId)
   const runEvents = (runId: string): Promise<RunEvent[]> => window.api.familiarRunEvents(runId)
   const runWorkspace = (runId: string): Promise<RunWorkspace> =>
     window.api.familiarRunWorkspace(runId)
@@ -200,6 +202,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
     deny,
     resumeRun,
     discardRun,
+    runCatchUp,
+    skipCatchUp,
     runEvents,
     runWorkspace,
     runDiff,

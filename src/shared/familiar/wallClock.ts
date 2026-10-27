@@ -1,0 +1,159 @@
+// shared/familiar/wallClock.ts — wall-clock schedule math (spec-familiar §5.4,
+// §14.3). Slots are local wall times plus an IANA zone, worked out with Intl:
+// no date library. A wall time a spring-forward gap skips fires at the next
+// valid minute; one a fall-back repeats fires once, at its first occurrence.
+
+import type { MandateSchedule, WallTimeWindow, Weekday } from './types'
+
+const MINUTE = 60_000
+const DAY = 24 * 60 * MINUTE
+
+/** Which wall-clock slots a schedule fires at. */
+export interface WallSlotRule {
+  timezone: string
+  weekdays: readonly Weekday[]
+  /** `HH:MM`, 24h. */
+  times: readonly string[]
+  /** Slots outside these hours are dropped (Krew D51). */
+  workingHours?: WallTimeWindow | null
+  /** Slots inside any of these are dropped. */
+  quietPeriods?: readonly WallTimeWindow[]
+}
+
+const WALL_TIME = /^([01]\d|2[0-3]):([0-5]\d)$/
+
+/** Minutes since midnight for `HH:MM`, or null when it isn't one. */
+export function parseWallTime(text: string): number | null {
+  const m = WALL_TIME.exec(text)
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
+
+export function systemTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+}
+
+export function isTimeZone(zone: string): boolean {
+  if (!zone) return false
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** A new mandate's schedule: the system zone, no hours, no jobs. */
+export function defaultMandateSchedule(timezone = systemTimeZone()): MandateSchedule {
+  return { timezone, workingHours: null, quietPeriods: [], offerCatchUp: false, jobs: [] }
+}
+
+/**
+ * Whether a wall time falls in a window. `start` is inclusive and `end`
+ * exclusive; a window whose end is before its start runs past midnight, and
+ * one whose end equals its start covers the whole day.
+ */
+export function inWallWindow(minute: number, window: WallTimeWindow): boolean {
+  const start = parseWallTime(window.start)
+  const end = parseWallTime(window.end)
+  if (start === null || end === null) return false
+  if (start === end) return true
+  return start < end ? minute >= start && minute < end : minute >= start || minute < end
+}
+
+const formatters = new Map<string, Intl.DateTimeFormat>()
+
+function formatter(zone: string): Intl.DateTimeFormat {
+  let f = formatters.get(zone)
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric'
+    })
+    formatters.set(zone, f)
+  }
+  return f
+}
+
+/** The zone's wall clock at an instant, as if it were UTC ms (seconds dropped). */
+function wallStamp(at: number, zone: string): number {
+  const p: Record<string, number> = {}
+  for (const part of formatter(zone).formatToParts(at)) {
+    if (part.type !== 'literal') p[part.type] = Number(part.value)
+  }
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute)
+}
+
+const mod = (n: number, m: number): number => ((n % m) + m) % m
+
+const offsetAt = (at: number, zone: string): number => wallStamp(at, zone) - (at - mod(at, MINUTE))
+
+/**
+ * The first instant the zone's clock reads `wall` (a wall time as UTC ms). In a
+ * spring-forward gap, where it never does, the first minute after the gap.
+ */
+export function wallToInstant(wall: number, zone: string): number {
+  const offsets = new Set([
+    offsetAt(wall - DAY, zone),
+    offsetAt(wall, zone),
+    offsetAt(wall + DAY, zone)
+  ])
+  const candidates = [...offsets].map((o) => wall - o)
+  const hits = candidates.filter((t) => wallStamp(t, zone) === wall)
+  if (hits.length) return Math.min(...hits)
+  let t = Math.min(...candidates)
+  for (let i = 0; i < 24 * 60 && wallStamp(t, zone) < wall; i++) t += MINUTE
+  return t
+}
+
+/** Whether a wall time passes the rule's working hours and quiet periods. */
+function allowed(minute: number, rule: WallSlotRule): boolean {
+  if (rule.workingHours && !inWallWindow(minute, rule.workingHours)) return false
+  return !(rule.quietPeriods ?? []).some((q) => inWallWindow(minute, q))
+}
+
+/** How far ahead to look: two weeks covers any weekday set across a DST change. */
+const HORIZON_DAYS = 15
+
+/** The rule's first slot strictly after `after`, or null when it has none. */
+export function nextWallSlot(rule: WallSlotRule, after: number): number | null {
+  if (!isTimeZone(rule.timezone)) return null
+  const minutes = [...new Set(rule.times.map(parseWallTime))]
+    .filter((m): m is number => m !== null && allowed(m, rule))
+    .sort((a, b) => a - b)
+  if (!minutes.length || !rule.weekdays.length) return null
+  const today = wallStamp(after, rule.timezone)
+  const midnight = today - mod(today, DAY)
+  for (let i = 0; i < HORIZON_DAYS; i++) {
+    const day = midnight + i * DAY
+    if (!rule.weekdays.includes(new Date(day).getUTCDay() as Weekday)) continue
+    for (const minute of minutes) {
+      const at = wallToInstant(day + minute * MINUTE, rule.timezone)
+      if (at > after) return at
+    }
+  }
+  return null
+}
+
+/**
+ * A slot for the tray and panel, in this machine's zone: `08:00` today,
+ * `tomorrow 08:00`, `Tue 08:00` within the week, or `27 Oct 08:00`.
+ */
+export function describeSlot(at: number, now = Date.now()): string {
+  const when = new Date(at)
+  const time = when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  const startOf = (d: Date): number =>
+    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((startOf(when) - startOf(new Date(now))) / DAY)
+  if (days === 0) return time
+  if (days === 1) return `tomorrow ${time}`
+  if (days === -1) return `yesterday ${time}`
+  if (days > 1 && days < 7) {
+    return `${when.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`
+  }
+  return `${when.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`
+}
