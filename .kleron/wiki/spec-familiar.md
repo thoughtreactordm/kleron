@@ -148,6 +148,7 @@ The store is `userData/familiar/familiar.db`, with its own migrations under `src
 | `notes` | memory notes per mandate (Familiar's private memory) |
 | `ledger` | spend and quota draw per mandate per day |
 | `briefs` | rendered brief markdown and its sources, per day |
+| `schedule_state` | per schedule source: the last slot dealt with, when it last fired and how, and a pending catch-up offer (WS31-18) |
 
 Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload hash, approval id and result, with no message bodies. This mirrors Remote's audit log.
 
@@ -160,6 +161,15 @@ Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload h
 - **Catch-up:** missed runs merge into one catch-up run (Krew D49). Unlike Krew, the catch-up runs on its own within the allowance, unless the mandate says to offer it instead.
 - **The brief** is a built-in schedule (default weekdays at 08:00 local time).
 - **Timezones and DST:** schedules are stored in local wall time plus an IANA zone, and the next fire time is computed in that zone.
+
+*As built (WS31-18):* `src/main/familiar/scheduler.ts` runs `ScheduleSource`s (the brief, upkeep jobs, catalog refresh) on the host's 60 s pump and on `resume` / `unlock-screen`. Wakes less than 10 s apart count once, and overlapping ticks coalesce. The slot math is in `src/shared/familiar/wallClock.ts`. It uses `Intl` only: a spring-forward gap fires at the next valid minute, and a fall-back repeat fires once, at its first occurrence. Each source's `schedule_state.last_slot_at` is its watermark:
+
+- **A new source** starts from now; nothing before it registered is missed.
+- **A catch-up** is a source with more than one missed slot, or one slot first seen more than 2 minutes late (a sleep the OS didn't report). It fires once, for the latest slot, with `catchUp: true`.
+- **An `offerCatchUp` source** stores the offer in its row instead, and the inbox derives a `catch-up` item from it (Run now / Skip). A later on-time slot drops the offer.
+- **Skipped instead of caught up:** turning Familiar off marks every row `off`, and a source whose `active()` is false (its mandate is paused) is marked `paused`. Slots missed in either state are skipped. A quit leaves rows alone, so startup catches up (D20, Q2).
+- **Keep-awake (D10):** each tick holds or releases one `holdAwake` with `familiar.keepAwake` (default on).
+- **Mandate schedules** hold a list of jobs (`MandateSchedule.jobs`), each with its own weekdays and times. WS31-20 edits and runs them. Migration `002` turned P1's single weekdays/times pair into an empty job list.
 
 ### 5.5 Watchers
 
