@@ -134,8 +134,11 @@ export interface UpkeepPromptInput {
  * once a run has reported everything it found.
  */
 export interface UpkeepHooks {
-  /** The agent template's prompt; throws when the run's template is gone. */
-  prompt(input: UpkeepPromptInput): string
+  /**
+   * The agent template's prompt, or null when it has nothing to check. Throws
+   * when the run's template is gone.
+   */
+  prompt(input: UpkeepPromptInput): Promise<string | null>
   /** File the findings a run reported (`kleron_familiar_findings`). */
   report(run: Run, mandate: Mandate, findings: UpkeepFinding[]): { filed: number; known: number }
   /** The run finished: findings it never reported are resolved. */
@@ -1074,8 +1077,9 @@ export class RunEngine implements FamiliarToolBridge {
         base: a.base
       }
     })
+    let prompt: string | null
     try {
-      return upkeep.prompt({
+      prompt = await upkeep.prompt({
         run: { ...run, job: run.job },
         mandate,
         identity: this.deps.identity(),
@@ -1087,6 +1091,12 @@ export class RunEngine implements FamiliarToolBridge {
       await this.finish(a, 'failed', { stopReason: errorText(err) })
       return null
     }
+    if (prompt === null) {
+      await this.finish(a, 'done', {})
+      this.store.updateRun(run.id, { summary: 'Nothing new to check since the last run.' })
+      this.notify('runs')
+    }
+    return prompt
   }
 
   /** Put the worktree where the run needs it. False (the run parked) when another run left it dirty. */

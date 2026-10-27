@@ -299,6 +299,9 @@ export class Upkeep implements UpkeepHooks {
       options: jobOptions(template, job),
       lastRunAt: runJob.previousRunAt,
       now: this.now(),
+      openFindings: this.deps.store
+        .listOpenUpkeepFindings(mandate.id, template.id)
+        .map((f) => ({ key: f.key, title: f.title })),
       note: (text) => {
         const line = text.replace(/\s+/g, ' ').trim()
         if (line && !notes.includes(line)) notes.push(line)
@@ -313,7 +316,7 @@ export class Upkeep implements UpkeepHooks {
 
   // ── Agent runs (UpkeepHooks) ───────────────────────────────────────────────
 
-  prompt(input: UpkeepPromptInput): string {
+  async prompt(input: UpkeepPromptInput): Promise<string | null> {
     const { run, mandate } = input
     const job = mandate.schedule?.jobs.find((j) => j.id === run.job.jobId)
     const template = this.templates.get(run.job.templateId)
@@ -322,10 +325,11 @@ export class Upkeep implements UpkeepHooks {
     }
     if (!job) throw new Error(`The upkeep job "${run.job.title}" is no longer on the mandate.`)
     const notes: string[] = []
-    const task = template.prompt(this.context(mandate, job, template, run.job, notes))
+    const task = await template.prompt(this.context(mandate, job, template, run.job, notes))
     for (const text of notes) {
       this.deps.store.appendRunEvent(run.id, { type: 'familiar:upkeep-note', text }, this.now())
     }
+    if (task === null) return null
     return buildUpkeepPrompt({
       identity: input.identity,
       mandate,
