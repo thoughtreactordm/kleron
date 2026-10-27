@@ -21,6 +21,8 @@ import type {
   KanbanCardCreate,
   KanbanCardUpdate,
   KanbanBoardFilter,
+  KanbanCardReadiness,
+  KanbanCardRecency,
   KanbanColumnSort,
   KanbanTriageKind,
   Workstream,
@@ -31,9 +33,12 @@ import {
   TRIAGE_STATUS,
   DEFAULT_WORKSTREAM_CONFIG,
   DEFAULT_KANBAN_COLUMN_SORT,
+  DONE_STATUS,
   EMPTY_KANBAN_BOARD_FILTER,
+  KANBAN_FILTER_UNSET,
   KANBAN_PRIORITY_RANK
 } from '@shared/kanban'
+import { cardWorktreeSnapshot } from '../composables/useCardWorktree'
 
 /** Debounce window for coalescing watcher events into a single refetch. */
 const REFRESH_DEBOUNCE_MS = 150
@@ -43,6 +48,50 @@ const TRIAGE_KINDS: KanbanTriageKind[] = ['bug', 'suggestion', 'human-verify']
 
 /** Bucket key in {@link cardsByWorkstream} for cards with no workstream. */
 export const UNASSIGNED_WORKSTREAM = '__unassigned__'
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const STALE_DAYS = 30
+
+/**
+ * A card is ready when it isn't done and nothing it depends on is still open.
+ * A dependency that no longer exists (deleted, archived) counts as satisfied.
+ * Done cards are neither, so null.
+ */
+function readinessOf(
+  card: KanbanCard,
+  statusById: Map<string, string>
+): KanbanCardReadiness | null {
+  if (card.status === DONE_STATUS) return null
+  const open = (card.dependsOn ?? []).some((id) => {
+    const status = statusById.get(id)
+    return status !== undefined && status !== DONE_STATUS
+  })
+  return open ? 'blocked' : 'ready'
+}
+
+function readinessMatches(
+  picked: Set<KanbanCardReadiness>,
+  readiness: KanbanCardReadiness | null
+): boolean {
+  return readiness !== null && picked.has(readiness)
+}
+
+/** One test for the picked recency buckets (OR), against the card's `updated` time. */
+function recencyTest(buckets: KanbanCardRecency[]): (updated: string) => boolean {
+  const now = Date.now()
+  const midnight = new Date(now).setHours(0, 0, 0, 0)
+  return (updated) => {
+    const at = Date.parse(updated)
+    if (Number.isNaN(at)) return false
+    return buckets.some((b) =>
+      b === 'today'
+        ? at >= midnight
+        : b === 'week'
+          ? at >= now - 7 * DAY_MS
+          : at < now - STALE_DAYS * DAY_MS
+    )
+  }
+}
 
 /** Why a card is leaving the column that currently shows it. */
 export type KanbanCardExitIntent = 'delete' | 'move'
@@ -549,7 +598,16 @@ export const useKanbanStore = defineStore('kanban', () => {
   /** Facets currently constraining the board (text excluded). */
   const boardFacetCount = computed(() => {
     const f = boardFilter.value
-    return f.priorities.length + f.agents.length + f.workstreams.length + f.labels.length
+    return (
+      f.priorities.length +
+      f.agents.length +
+      f.efforts.length +
+      f.workstreams.length +
+      f.labels.length +
+      f.workStates.length +
+      f.readiness.length +
+      f.updated.length
+    )
   })
 
   const boardFilterActive = computed(
@@ -562,15 +620,29 @@ export const useKanbanStore = defineStore('kanban', () => {
     const f = boardFilter.value
     const terms = f.text.toLowerCase().split(/\s+/).filter(Boolean)
     const index = searchIndex.value
-    const priorities = new Set(f.priorities)
+    const priorities = new Set<string>(f.priorities)
     const agents = new Set(f.agents)
+    const efforts = new Set(f.efforts)
     const workstreams = new Set(f.workstreams)
     const labels = new Set(f.labels)
+    const workStates = new Set(f.workStates)
+    const readiness = new Set(f.readiness)
+    const statusById = readiness.size
+      ? new Map(allCards.value.map((c) => [c.taskId, c.status]))
+      : null
+    const recency = f.updated.length ? recencyTest(f.updated) : null
+    // An empty facet passes everything; an unset field matches the "none" choice.
+    const facet = (set: Set<string>, value: string | undefined): boolean =>
+      !set.size || set.has(value || KANBAN_FILTER_UNSET)
     return (c) =>
-      (!priorities.size || priorities.has(c.priority)) &&
-      (!agents.size || (!!c.agent && agents.has(c.agent))) &&
-      (!workstreams.size || (!!c.workstream && workstreams.has(c.workstream))) &&
+      facet(priorities, c.priority) &&
+      facet(agents, c.agent) &&
+      facet(efforts, c.effort) &&
+      facet(workstreams, c.workstream) &&
       (!labels.size || c.labels.some((l) => labels.has(l))) &&
+      (!workStates.size || workStates.has(cardWorktreeSnapshot(c.taskId).state)) &&
+      (!statusById || readinessMatches(readiness, readinessOf(c, statusById))) &&
+      (!recency || recency(c.updated)) &&
       (!terms.length || terms.every((t) => index.get(c.taskId)?.includes(t)))
   })
 

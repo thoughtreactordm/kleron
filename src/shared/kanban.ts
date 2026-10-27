@@ -50,19 +50,44 @@ export type KanbanViewMode = 'board' | 'streams'
 export interface KanbanBoardFilter {
   text: string
   priorities: KanbanPriority[]
-  /** AgentConfig ids. */
+  /** AgentConfig ids, or {@link KANBAN_FILTER_UNSET} for cards with none. */
   agents: string[]
-  /** Workstream tags. */
+  /** Reasoning efforts, or {@link KANBAN_FILTER_UNSET}. */
+  efforts: string[]
+  /** Workstream tags, or {@link KANBAN_FILTER_UNSET}. */
   workstreams: string[]
   labels: string[]
+  /** Live state of the card's work (worktree binding, agent or Familiar run). */
+  workStates: KanbanCardWorkState[]
+  readiness: KanbanCardReadiness[]
+  updated: KanbanCardRecency[]
 }
+
+/** Lifecycle of a card's work: no binding, bound, an agent running, or changes ready to merge. */
+export type KanbanCardWorkState = 'unbound' | 'bound' | 'running' | 'merge-ready'
+
+/** `ready`: not done, and every card it depends on is done (or gone). `blocked`: waiting on one. */
+export type KanbanCardReadiness = 'ready' | 'blocked'
+
+/** Updated since local midnight, within the last 7 days, or untouched for 30+ days. */
+export type KanbanCardRecency = 'today' | 'week' | 'stale'
+
+/** Facet value matching cards that leave the field unset ('none' is a real effort). */
+export const KANBAN_FILTER_UNSET = '__unset__'
+
+/** The column a finished card lands in (merge→done automation targets it too). */
+export const DONE_STATUS = 'done'
 
 export const EMPTY_KANBAN_BOARD_FILTER: KanbanBoardFilter = Object.freeze({
   text: '',
   priorities: [],
   agents: [],
+  efforts: [],
   workstreams: [],
-  labels: []
+  labels: [],
+  workStates: [],
+  readiness: [],
+  updated: []
 }) as KanbanBoardFilter
 
 /**

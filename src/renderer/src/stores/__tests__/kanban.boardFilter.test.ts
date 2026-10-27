@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setupHarness, type ApiMock } from './_harness'
 import { useKanbanStore } from '../kanban'
-import type { KanbanBoardSnapshot, KanbanCard } from '@shared/kanban'
+import { KANBAN_FILTER_UNSET, type KanbanBoardSnapshot, type KanbanCard } from '@shared/kanban'
 
 // ---------------------------------------------------------------------------
 // Board filter: text terms AND together over a prepared index (id, workstream
@@ -44,6 +44,8 @@ let mock: ApiMock
 
 beforeEach(() => {
   mock = setupHarness()
+  // The Work facet reads the worktree stores, which toast via Nuxt's auto-import.
+  vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
   Object.assign(mock.api, {
     kanbanGetBoard: vi.fn(async () => snapshot),
     workstreamGetSnapshot: vi.fn(async () => null),
@@ -84,6 +86,53 @@ describe('kanban board filter', () => {
     kanban.setBoardFilter({ labels: ['ui'] })
     expect(ids(kanban.filterBoardCards(cards))).toEqual(['01B'])
     expect(kanban.boardFacetCount).toBe(3)
+  })
+
+  it('matches unset fields through the None choice', async () => {
+    const kanban = await loaded()
+    kanban.setBoardFilter({ agents: [KANBAN_FILTER_UNSET] })
+    expect(ids(kanban.filterBoardCards(cards))).toEqual(['01A', '01C'])
+    kanban.setBoardFilter({ agents: [KANBAN_FILTER_UNSET, 'claude-opus'] })
+    expect(ids(kanban.filterBoardCards(cards))).toEqual(['01A', '01B', '01C'])
+  })
+
+  it('splits cards into ready and blocked by their open dependencies', async () => {
+    const kanban = await loaded()
+    const deps = [
+      card('D1', { status: 'done' }),
+      card('D2', { status: 'todo' }),
+      card('R1', { dependsOn: ['D1', 'deleted-card'] }),
+      card('B1', { dependsOn: ['D1', 'D2'] })
+    ]
+    kanban.snapshot = { ...snapshot, cards: deps }
+    kanban.setBoardFilter({ readiness: ['ready'] })
+    // D1 is done (neither), D2 and R1 have nothing open.
+    expect(ids(kanban.filterBoardCards(deps))).toEqual(['D2', 'R1'])
+    kanban.setBoardFilter({ readiness: ['blocked'] })
+    expect(ids(kanban.filterBoardCards(deps))).toEqual(['B1'])
+  })
+
+  it('buckets cards by when they were last updated', async () => {
+    const kanban = await loaded()
+    const ago = (days: number): string => new Date(Date.now() - days * 86_400_000).toISOString()
+    const aged = [
+      card('NOW', { updated: new Date().toISOString() }),
+      card('WEEK', { updated: ago(3) }),
+      card('OLD', { updated: ago(45) }),
+      card('BAD', { updated: 'not a date' })
+    ]
+    kanban.setBoardFilter({ updated: ['week'] })
+    expect(ids(kanban.filterBoardCards(aged))).toEqual(['NOW', 'WEEK'])
+    kanban.setBoardFilter({ updated: ['today', 'stale'] })
+    expect(ids(kanban.filterBoardCards(aged))).toEqual(['NOW', 'OLD'])
+  })
+
+  it('treats cards with no binding as not started', async () => {
+    const kanban = await loaded()
+    kanban.setBoardFilter({ workStates: ['unbound'] })
+    expect(ids(kanban.filterBoardCards(cards))).toEqual(['01A', '01B', '01C'])
+    kanban.setBoardFilter({ workStates: ['running'] })
+    expect(kanban.filterBoardCards(cards)).toEqual([])
   })
 
   it('reports hidden cards so their exit skips the animation', async () => {
