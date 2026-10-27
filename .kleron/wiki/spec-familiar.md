@@ -187,6 +187,19 @@ Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload h
 - **Grouped templates** (decided 2026-10-26, after stale branches found 362 branches on this repo) file one card for all their open findings instead of one each. Familiar rewrites that card's list while it's open. Once you close it, a new card is filed only when a new finding turns up. Stale branches is grouped.
 - **The brief:** the `upkeep` contributor lists each mandate's findings that were new or resolved in the window.
 
+*As built (WS31-21):* two more templates.
+- **Agent template prompts** may be async, and may return null when there's nothing to check. A null ends the run `done` with no agent. `UpkeepContext.openFindings` lists the template's findings still open, so a template that only looks at what's new re-checks them. Otherwise a finished run would resolve them.
+- **Dependency scan** (`dependencies`, collect, grouped: this repo's first scan found 141 findings, 52 of them high). It detects one ecosystem per language from the root's lockfiles and manifests: npm, pnpm or yarn; uv, poetry or pip; cargo; go. It then runs that ecosystem's read-only JSON audit and outdated commands through `upkeep/exec.ts`, which uses the login shell's PATH and Windows `.cmd` shims.
+  - Commands: `npm audit` and `npm outdated`, `pnpm audit` and `pnpm outdated`, `yarn audit` (Yarn 1), `pip-audit --no-deps --disable-pip` over `requirements.txt` or a temp `uv export` / `poetry export`, the project `.venv`'s `pip list --outdated` (or `uv pip list --outdated`), `cargo audit` and `govulncheck`.
+  - Keys are `<eco>:<pkg>@<advisory>` and `<eco>:<pkg>@major<N>`. Critical and high advisories are `high`, other advisories `warn`, outdated majors `info`.
+  - A missing tool, a missing cargo plugin, or a command that fails without JSON becomes a note on the run, not a finding.
+  - Nothing that installs, updates or fixes is ever run. The parsers live in `dependencyParse.ts`.
+- **Doc drift** (`doc-drift`, an agent run).
+  - The task fences the default branch's commits since the job last ran (`RunJob.previousRunAt`), or the last `firstRunCommits` (default 50) on its first run. It lists the README, `docs/**/*.md` and `.kleron/wiki/spec-*.md`, and the findings still open.
+  - Keys are `doc-drift:<path>#<section>`.
+  - Reading goes to `kleron_delegate` as `read-digest` capped at `cheap`, through the mandate's routing profile.
+  - With no new commits and nothing open, it returns null.
+
 *As built (WS31-22):* the model catalog refresh is the host-level source `catalog` (`src/main/familiar/catalogRefresh/`). It runs Mondays at 07:30 local time, before the default brief, while `familiar.catalogRefresh.enabled` is on (default on, `ungated`). A missed slot catches up once (Q2). The palette's "Familiar: Refresh model catalog now" runs it on demand.
 - **Reading:** `readCatalogs.ts` (electron-bound) reads through the app's own paths. OpenRouter, Vercel AI Gateway and Ollama go through `resolveProvider(brand).listModels()` after `invalidateCatalog()`. Ollama's list is its installed models. Kiro goes through `kiroCatalog.list(true)`, behind the same CLI check as `kiro:listModels`. A brand with no key or no CLI is left out. A read that fails keeps its last good list, so it never reads as every model retired.
 - **Diff** (`diff.ts`, pure): models added and retired, price changes where both rates are known on both sides, and context-window changes. The first refresh is the baseline.

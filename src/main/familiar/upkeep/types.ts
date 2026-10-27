@@ -29,6 +29,12 @@ export interface UpkeepContext {
    * installed"). Recorded on the run and shown in the brief's Upkeep section.
    */
   note(text: string): void
+  /**
+   * The template's findings still open from earlier runs. A template that only
+   * looks at what's new (doc drift) re-checks these, since a finished run
+   * resolves every open finding it doesn't report again.
+   */
+  openFindings: { key: string; title: string }[]
   /** Collect only: cancelled when Familiar stops. */
   signal?: AbortSignal
 }
@@ -43,8 +49,9 @@ export interface UpkeepTemplate extends Omit<UpkeepTemplateInfo, 'kind'> {
   /** Deterministic, runs in the host with no agent. */
   collect?(ctx: UpkeepContext): Promise<UpkeepFinding[]>
   /**
-   * An agent template: the prompt of a RunEngine run. It reports through
-   * `kleron_familiar_findings` and must end on an explicit ask.
+   * An agent template: the task of a RunEngine run. It reports through
+   * `kleron_familiar_findings` and must end on an explicit ask. Null when
+   * there's nothing to check: the run ends `done` without an agent.
    */
-  prompt?(ctx: UpkeepContext): string
+  prompt?(ctx: UpkeepContext): string | null | Promise<string | null>
 }

@@ -519,7 +519,8 @@ describe('stale branches', () => {
         options: { staleDays: 30 },
         lastRunAt: null,
         now: Date.parse('2026-10-26T00:00:00Z'),
-        note: (t) => notes.push(t)
+        note: (t) => notes.push(t),
+        openFindings: []
       })
       expect(found.map((f) => f.key).sort()).toEqual([
         'branch:refs/heads/merged',

@@ -3,6 +3,8 @@
 
 import type { TaskWorktreeBinding } from '../../../shared/kanban'
 import type { FamiliarBindings } from '../RunEngine'
+import { dependenciesTemplate } from './templates/dependencies'
+import { docDriftTemplate } from './templates/docDrift'
 import { staleBranchesTemplate } from './templates/staleBranches'
 import type { UpkeepTemplate } from './types'
 
@@ -26,6 +28,8 @@ export function builtinUpkeepTemplates(deps: BuiltinTemplateDeps): UpkeepTemplat
   return [
     staleBranchesTemplate({
       heldBranches: (root) => heldWorktreeBranches(deps.bindings.list(root))
-    })
+    }),
+    dependenciesTemplate(),
+    docDriftTemplate()
   ]
 }

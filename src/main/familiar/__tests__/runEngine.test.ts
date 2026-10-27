@@ -1367,9 +1367,9 @@ describe('RunEngine: upkeep runs (WS31-20)', () => {
     const prompts: string[] = []
     const h = harness({
       upkeep: {
-        prompt: ({ run, base, worktree }) => {
+        prompt: async ({ run, base, worktree }) => {
           prompts.push(`${run.job.title} ${worktree} ${base}`)
-          return 'Find drift. Report it now.'
+          return run.job.catchUp ? null : 'Find drift. Report it now.'
         },
         report: (_run, _m, findings) => {
           reported.push(...findings.map((f) => f.key))
@@ -1453,6 +1453,19 @@ describe('RunEngine: upkeep runs (WS31-20)', () => {
     }
     h.engine.submitGoal({ projectRoot: '/projA', taskId: 'C1' })
     await h.engine.idle()
+  })
+
+  it('ends done without an agent when the template has nothing to check', async () => {
+    const h = upkeepHarness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const run = h.engine.submitUpkeep({ mandateId: 'mA', job: { ...job, catchUp: true } })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)).toMatchObject({
+      state: 'done',
+      summary: 'Nothing new to check since the last run.'
+    })
+    expect(h.executor.requests).toEqual([])
+    expect(h.completed).toEqual([])
   })
 
   it("doesn't resolve findings when the run fails", async () => {
