@@ -216,6 +216,14 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.catalogRefresh.enabled')"
+        :label="label('familiar.catalogRefresh.enabled')"
+        description="Each Monday at 07:30, re-read the OpenRouter, Vercel AI Gateway, Ollama and Kiro model lists and put new, retired and repriced models in the brief. A notice says when a model your routing profiles, mandates or cards use is retired or moves 20% or more in price. It never changes your settings: the fix stays yours. A missed refresh runs once when the machine is back."
+      >
+        <USwitch v-model="catalogRefresh" />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.githubToken')"
         :label="label('familiar.githubToken')"
         description="Used by Familiar's own GitHub checks when `gh auth token` has none. It's never given to the agent: approved pushes and PRs use your own git and gh sign-in, and a run that may push is blocked until `gh auth status` passes. Never shown back after save."
@@ -380,6 +388,13 @@ const briefWeekdays = computed<BriefWeekday[]>({
     // Kept in week order, so settings.json reads mon, tue, … whatever was ticked first.
     const ordered = BRIEF_WEEKDAYS.filter((d) => days.includes(d))
     save('familiar.brief.weekdays', [...ordered]).catch(() => {})
+  }
+})
+
+const catalogRefresh = computed({
+  get: () => settingsStore.get('familiar.catalogRefresh.enabled') as boolean,
+  set: (on: boolean) => {
+    save('familiar.catalogRefresh.enabled', on).catch(() => {})
   }
 })
 

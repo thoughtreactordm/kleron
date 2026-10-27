@@ -397,6 +397,7 @@ declare global {
       familiarCatchUpSkip: (sourceId: string) => Promise<void>
       familiarBriefs: (limit?: number) => Promise<import('@shared/familiar/types').FamiliarBrief[]>
       familiarGenerateBrief: () => Promise<import('@shared/familiar/types').FamiliarBrief>
+      familiarRefreshCatalog: () => Promise<import('@shared/familiar/types').CatalogRefreshSummary>
       familiarUpkeepTemplates: () => Promise<import('@shared/familiar/types').UpkeepTemplateInfo[]>
       familiarExportBrief: (
         day: string,

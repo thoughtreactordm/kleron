@@ -223,6 +223,7 @@ export const COMMAND_SETTING_GATES: Readonly<
   'familiar:assign-card': 'familiar.enabled',
   'familiar:open-inbox': 'familiar.enabled',
   'familiar:generate-brief': 'familiar.enabled',
+  'familiar:refresh-catalog': 'familiar.enabled',
   'familiar:run-now': 'familiar.enabled',
   'familiar:pause-all': 'familiar.enabled',
   'familiar:resume-all': 'familiar.enabled',
@@ -852,6 +853,13 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
     label: 'Familiar: Generate brief now',
     category: 'Agent',
     icon: 'i-lucide-newspaper'
+  },
+  {
+    // WS31-22: re-read the model catalogs now; changes land in the next brief.
+    id: 'familiar:refresh-catalog',
+    label: 'Familiar: Refresh model catalog now',
+    category: 'Agent',
+    icon: 'i-lucide-refresh-cw'
   },
   {
     // A `goal` trigger (§3): queue a run on a card now, re-running one it holds.

@@ -27,6 +27,7 @@ import {
 import type { FamiliarStatus } from '../../shared/familiar/types'
 import { DETACHED_TASK_OWNER_PREFIX } from '../../shared/streamEvents'
 import type { BriefSummary } from './brief'
+import { modelUsage, readCatalogs } from './catalogRefresh/readCatalogs'
 import {
   FamiliarHost,
   FamiliarHostController,
@@ -76,7 +77,8 @@ const readSettings = (): FamiliarSettings => ({
   'familiar.keepAwake': settingsService.get('familiar.keepAwake'),
   'familiar.brief.enabled': settingsService.get('familiar.brief.enabled'),
   'familiar.brief.time': settingsService.get('familiar.brief.time'),
-  'familiar.brief.weekdays': settingsService.get('familiar.brief.weekdays')
+  'familiar.brief.weekdays': settingsService.get('familiar.brief.weekdays'),
+  'familiar.catalogRefresh.enabled': settingsService.get('familiar.catalogRefresh.enabled')
 })
 
 /** The delegate jobs the brief's summary runs under: no chat owns them. */
@@ -183,7 +185,8 @@ const controller = new FamiliarHostController(
       alert: (notice) => notifier.alert(notice),
       settings: readSettings,
       power,
-      summarizeBrief
+      summarizeBrief,
+      catalog: { read: () => readCatalogs(), usage: modelUsage }
     }),
   readSettings,
   broadcast

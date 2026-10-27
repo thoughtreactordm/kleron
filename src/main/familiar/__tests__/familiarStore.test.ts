@@ -351,7 +351,8 @@ describe('FamiliarHostController', () => {
       'familiar.keepAwake': true,
       'familiar.brief.enabled': true,
       'familiar.brief.time': '08:00',
-      'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri']
+      'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
+      'familiar.catalogRefresh.enabled': true
     }
     opened = 0
     closed = 0
@@ -527,7 +528,8 @@ describe('FamiliarHost: the brief', () => {
       'familiar.keepAwake': true,
       'familiar.brief.enabled': true,
       'familiar.brief.time': '08:00',
-      'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri']
+      'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
+      'familiar.catalogRefresh.enabled': true
     }
     const h = new FamiliarHost({
       executors: {} as never,

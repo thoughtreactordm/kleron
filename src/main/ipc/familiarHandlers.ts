@@ -36,6 +36,9 @@ export function registerFamiliarHandlers(): void {
     (_e, query?: FamiliarRunQuery) => getFamiliarHost()?.store.listRuns(query) ?? []
   )
   ipcMain.handle(FAMILIAR_IPC.inbox, () => getFamiliarHost()?.inbox() ?? [])
+  ipcMain.handle(FAMILIAR_IPC.refreshCatalog, () =>
+    runningHost('refresh the model catalog').refreshCatalogNow()
+  )
   ipcMain.handle(FAMILIAR_IPC.upkeepTemplates, () => getFamiliarHost()?.upkeepTemplates() ?? [])
   ipcMain.handle(FAMILIAR_IPC.approve, (_e, approvalId: string) =>
     runningHost('decide approvals').engine.approve(approvalId)

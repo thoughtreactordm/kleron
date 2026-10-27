@@ -14,6 +14,7 @@ import { computed, ref } from 'vue'
 import type {
   Approval,
   BriefExportResult,
+  CatalogRefreshSummary,
   ContinueInChatPlan,
   FamiliarBrief,
   FamiliarStatus,
@@ -171,6 +172,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
     window.api.familiarResumeMandates(mandateIds)
   /** Write today's brief now; it replaces an earlier one for the day. */
   const generateBrief = (): Promise<FamiliarBrief> => window.api.familiarGenerateBrief()
+  /** Re-read Kleron's model catalogs now; what changed lands in the next brief. */
+  const refreshCatalog = (): Promise<CatalogRefreshSummary> => window.api.familiarRefreshCatalog()
   /** Write a brief into one project as a markdown artifact (D17). */
   const exportBrief = (day: string, projectRoot: string): Promise<BriefExportResult> =>
     window.api.familiarExportBrief(day, projectRoot)
@@ -255,6 +258,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     pauseMandates,
     resumeMandates,
     generateBrief,
+    refreshCatalog,
     exportBrief,
     showBrief,
     showRun,

@@ -2436,6 +2436,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.catalogRefresh.enabled',
+    label: 'Model Catalog Refresh',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Each Monday morning, re-read Kleron's model catalogs and put what changed in the brief. A notice says when a model your routing profiles, mandates or cards use is retired or its price moves 20% or more. It never changes your settings.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
     key: 'familiar.githubToken',
     label: 'GitHub Token',
     valueType: 'string',

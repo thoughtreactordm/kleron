@@ -16,6 +16,7 @@ import {
   type FamiliarStatus,
   type FamiliarTopic,
   type InboxItem,
+  type CatalogRefreshSummary,
   type Mandate,
   type MandateInput,
   type UpkeepTemplateInfo
@@ -23,6 +24,15 @@ import {
 import { localDay } from '../../shared/familiar/wallClock'
 import { FamiliarAuditLog } from './audit'
 import { BriefContributors, briefScheduleSource, produceBrief, type BriefSummarizer } from './brief'
+import type { CatalogSnapshot } from './catalogRefresh/diff'
+import {
+  catalogBriefContributor,
+  catalogScheduleSource,
+  refreshCatalogs,
+  usedChanges,
+  type CatalogRefreshRecord,
+  type ModelUsage
+} from './catalogRefresh/refresh'
 import { approveMandate, pauseMandates, resumeMandates, saveMandate } from './mandates'
 import { RunEngine, type RunEngineDeps } from './RunEngine'
 import { Scheduler } from './scheduler'
@@ -57,6 +67,7 @@ export type FamiliarSettings = Pick<
   | 'familiar.brief.enabled'
   | 'familiar.brief.time'
   | 'familiar.brief.weekdays'
+  | 'familiar.catalogRefresh.enabled'
 >
 
 /** The OS power seam (D10, §14.3), electron-bound in `familiarHostMain.ts`. */
@@ -101,6 +112,11 @@ export interface FamiliarHostDeps {
   board?: TriageBoard
   /** Upkeep templates; defaults to the built-ins. */
   upkeepTemplates?: UpkeepTemplate[]
+  /** Kleron's model catalogs and where models are used (WS31-22); without it no refresh is scheduled. */
+  catalog?: {
+    read(): Promise<CatalogSnapshot>
+    usage(mandates: Mandate[]): ModelUsage[]
+  }
 }
 
 const NO_BOARD: TriageBoard = {
@@ -139,6 +155,9 @@ export class FamiliarHost {
   private offWake: (() => void) | null = null
   private offBrief: (() => void) | null = null
   private offUpkeepBrief: (() => void) | null = null
+  private offCatalog: (() => void)[] = []
+  /** The refresh in flight, so a second request joins it. */
+  private refreshing: Promise<CatalogRefreshRecord> | null = null
   /** The brief being written, so a second request joins it. */
   private briefing: Promise<FamiliarBrief> | null = null
 
@@ -226,6 +245,27 @@ export class FamiliarHost {
     )
     this.upkeep.sync()
     this.offUpkeepBrief = this.briefContributors.register(this.upkeep.briefContributor())
+    const catalog = this.deps.catalog
+    if (catalog) {
+      this.offCatalog = [
+        this.scheduler.register(
+          catalogScheduleSource({
+            enabled: () => this.deps.settings()['familiar.catalogRefresh.enabled'],
+            fire: () => {
+              this.refreshCatalog().catch((err) =>
+                console.error('[familiar] the model catalog refresh failed:', err)
+              )
+            }
+          })
+        ),
+        this.briefContributors.register(
+          catalogBriefContributor({
+            store: this.store,
+            usage: () => catalog.usage(this.store.listMandates())
+          })
+        )
+      ]
+    }
     this.pumpTimer = setInterval(() => void this.tick(), PUMP_INTERVAL_MS)
     this.pumpTimer.unref?.()
     // Timers stop while the machine sleeps, so waking re-checks the schedule at once.
@@ -331,6 +371,38 @@ export class FamiliarHost {
     return brief
   }
 
+  /**
+   * Re-read Kleron's model catalogs, diff and store them (WS31-22). A notice
+   * names models in use that were retired or repriced. A request while one
+   * runs joins it.
+   */
+  refreshCatalog(): Promise<CatalogRefreshRecord> {
+    const catalog = this.deps.catalog
+    if (!catalog) return Promise.reject(new Error('Catalog refresh is not available.'))
+    this.refreshing ??= refreshCatalogs({
+      store: this.store,
+      read: () => catalog.read(),
+      usage: () => catalog.usage(this.store.listMandates()),
+      alert: (notice) => {
+        if (!this.disposed) this.deps.alert?.(notice)
+      }
+    }).finally(() => {
+      this.refreshing = null
+    })
+    return this.refreshing
+  }
+
+  /** The palette's Refresh model catalog now, summarised for its toast. */
+  async refreshCatalogNow(): Promise<CatalogRefreshSummary> {
+    const record = await this.refreshCatalog()
+    const catalog = this.deps.catalog!
+    return {
+      changes: record.report.changes.length + record.report.newGaps.length,
+      inUse: usedChanges(record.report.changes, catalog.usage(this.store.listMandates())).length,
+      failed: record.report.errors.map((e) => e.source)
+    }
+  }
+
   private displayName(): string {
     return this.deps.settings()['familiar.name'].trim() || 'Familiar'
   }
@@ -394,6 +466,7 @@ export class FamiliarHost {
     this.offWake?.()
     this.offBrief?.()
     this.offUpkeepBrief?.()
+    for (const off of this.offCatalog) off()
     this.upkeep.dispose()
     this.scheduler.dispose(reason === 'disabled' ? 'off' : 'quit')
     clearFamiliarToolBridge(this.engine)
