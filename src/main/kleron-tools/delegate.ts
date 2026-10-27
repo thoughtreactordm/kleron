@@ -4,10 +4,14 @@ import { z } from 'zod'
 import {
   delegateJobService,
   resolveDelegateModel,
+  resolveRoutingProfile,
+  routerEnabled,
   previewDelegateRoute,
   type DelegateResolution
 } from '../services/delegate'
 import { TASK_CLASSES, TIERS } from '../../shared/delegate/route'
+import { familiarToolBridge } from '../familiar/toolBridge'
+import { pinDelegateProfile, type DelegatePin } from './delegatePin'
 import { DelegateIdError } from '../services/delegate/delegateId'
 import { textResult, errMessage, defineTool, type KleronToolContext } from './core'
 import { gateDelegator, gateRoutePreview } from './gate'
@@ -22,6 +26,17 @@ import { gateDelegator, gateRoutePreview } from './gate'
 function delegateRoots(ctx: KleronToolContext): { cwd?: string; projectRoot?: string } {
   if (!ctx.projectRoot) return {}
   return { cwd: ctx.cwd ?? ctx.projectRoot, projectRoot: ctx.projectRoot }
+}
+
+/** The pin for this session's call (`delegatePin.ts`). */
+function pinnedProfile(
+  ctx: KleronToolContext,
+  args: { profile?: string; model?: string }
+): DelegatePin {
+  return pinDelegateProfile(familiarToolBridge()?.delegateProfile(ctx.conversationId), args, {
+    resolve: (requested) => resolveRoutingProfile(requested),
+    routerOn: () => routerEnabled()
+  })
 }
 
 export const delegate = defineTool({
@@ -95,11 +110,13 @@ export const delegate = defineTool({
   },
   gate: gateDelegator,
   async handler(args, ctx) {
+    const pin = pinnedProfile(ctx, args)
+    if ('refused' in pin) return textResult(pin.refused, true)
     let resolved: DelegateResolution | null
     try {
       resolved = await resolveDelegateModel({
         explicit: args.model,
-        profile: args.profile,
+        profile: pin.profile,
         prompt: args.prompt,
         files: args.files,
         wikiDocs: args.wikiDocs,
@@ -226,10 +243,12 @@ export const delegateRoute = defineTool({
   },
   gate: gateRoutePreview,
   async handler(args, ctx) {
+    const pin = pinnedProfile(ctx, args)
+    if ('refused' in pin) return textResult(pin.refused, true)
     try {
       const preview = await previewDelegateRoute({
         prompt: args.prompt,
-        profile: args.profile,
+        profile: pin.profile,
         files: args.files,
         wikiDocs: args.wikiDocs,
         hints: {

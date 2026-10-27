@@ -157,6 +157,16 @@ export function describeRunEvent(event: unknown): RunEventLine {
     detail = [text(e.decision), text(e.actionClass), text(e.tool), text(e.reason)]
       .filter(Boolean)
       .join(' · ')
+  } else if (type === 'familiar:route') {
+    detail = text(e.fellBack)
+      ? `${text(e.profile)}: fell back · ${text(e.fellBack)}`
+      : [
+          text(e.profile),
+          `${text(e.model)} (${text(e.tier)})`,
+          text(e.escalatedFrom) && `escalated from ${text(e.escalatedFrom)}`
+        ]
+          .filter(Boolean)
+          .join(' · ')
   } else if (type === 'familiar:approval') {
     detail = `#${text(e.approvalId)} ${text(e.decision)}`
   } else {

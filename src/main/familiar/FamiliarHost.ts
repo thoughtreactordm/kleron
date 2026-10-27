@@ -99,6 +99,8 @@ export interface FamiliarHostDeps {
   auditFile: string
   /** `gh auth status` for the preflight (`github.ts`). */
   ghAuthStatus?: RunEngineDeps['ghAuthStatus']
+  /** The routing profile's pick for a routed run (WS31-27). */
+  route?: RunEngineDeps['route']
   /** Toast, OS notification or tray badge, by window state (D21). */
   alert?: (notice: FamiliarNotice) => void
   settings: () => FamiliarSettings
@@ -185,11 +187,13 @@ export class FamiliarHost {
       audit: this.audit,
       ...(deps.alert && { alert: deps.alert }),
       ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
+      ...(deps.route && { route: deps.route }),
       ...(deps.today && { today: deps.today }),
       upkeep: {
         prompt: (input) => this.upkeep.prompt(input),
         report: (run, mandate, findings) => this.upkeep.report(run, mandate, findings),
-        complete: (run, mandate, keys) => this.upkeep.complete(run, mandate, keys)
+        complete: (run, mandate, keys) => this.upkeep.complete(run, mandate, keys),
+        routeHints: (templateId) => this.upkeep.routeHints(templateId)
       }
     })
     const power = deps.power

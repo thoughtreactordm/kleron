@@ -173,6 +173,15 @@ describe('mandate lifecycle (spec-familiar §7)', () => {
     expect(() => save({ schedule })).toThrow(/The job's agent/)
   })
 
+  it('keeps "Route through the profile", checking only its effort (WS31-27)', () => {
+    const { save } = setup()
+    expect(save({ agent: { id: 'route', effort: 'high' } }).agent).toEqual({
+      id: 'route',
+      effort: 'high'
+    })
+    expect(() => save({ agent: { id: 'route', effort: 'turbo' as never } })).toThrow(/effort/)
+  })
+
   it('keeps the schedule and channels through an edit', () => {
     const { store, save } = setup()
     const m = save()

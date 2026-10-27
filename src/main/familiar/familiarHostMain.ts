@@ -10,7 +10,7 @@ import type Database from 'better-sqlite3'
 import { holdAwake } from '../platform'
 import { applyMigrations } from '../services/migrations/MigrationRunner'
 import { getExecutorRegistry } from '../services/executors/registryHost'
-import { delegateJobService, resolveDelegateModel } from '../services/delegate'
+import { delegateJobService, resolveDelegateModel, routeFamiliarRun } from '../services/delegate'
 import { getProviderUsageService } from '../services/usage/providerUsageHost'
 import { getSecretsService } from '../services/secretsHost'
 import { settingsService } from '../services/SettingsService'
@@ -182,6 +182,7 @@ const controller = new FamiliarHostController(
       openStore: openFamiliarStore,
       auditFile: path.join(familiarDir(), 'audit.jsonl'),
       ghAuthStatus,
+      route: routeFamiliarRun,
       alert: (notice) => notifier.alert(notice),
       settings: readSettings,
       power,
