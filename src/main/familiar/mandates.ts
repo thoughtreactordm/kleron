@@ -1,15 +1,17 @@
 // familiar/mandates.ts — the mandate lifecycle (spec-familiar §7): drafts from
 // the panel's form, approval, pause and resume. Changing what a mandate may do
-// (its project, schedule, allowance or tiers) clears its approval and sends it
-// back to draft. A project has at most one active mandate. Electron-free.
+// (its project, schedule, allowance, agent or tiers) clears its approval and
+// sends it back to draft. A project has at most one active mandate. Electron-free.
 
 import path from 'path'
 import {
   DEFAULT_CLAUDE_BILLING,
+  FAMILIAR_DEFAULT_AGENT_ID,
   claudeBillingOf,
   type ClaudeBilling,
   type Mandate,
   type MandateAllowance,
+  type MandateAgent,
   type MandateInput,
   type MandateSchedule,
   type PolicyTier,
@@ -20,6 +22,7 @@ import {
 } from '../../shared/familiar/types'
 import { DEFAULT_TIERS, isOverridable } from '../../shared/familiar/tiers'
 import { isTimeZone, parseWallTime } from '../../shared/familiar/wallClock'
+import { checkAgent } from './runAgent'
 import type { FamiliarStore } from './store'
 
 export interface MandateClock {
@@ -52,6 +55,10 @@ export function saveMandate(
     projectRoot: path.resolve(input.projectRoot),
     body: input.body.trim(),
     allowance: checkAllowance(input.allowance, billing),
+    agent:
+      input.agent === undefined
+        ? (prior?.agent ?? null)
+        : input.agent && checkMandateAgent(input.agent, 'The mandate'),
     routingProfile: input.routingProfile || null,
     tierOverrides: checkOverrides(input.tierOverrides),
     ...(input.schedule !== undefined && { schedule: checkSchedule(input.schedule) })
@@ -166,8 +173,9 @@ function assertNoOtherActive(store: FamiliarStore, mandate: Mandate): void {
 }
 
 /**
- * §7: changes to the schedule, allowance (Claude billing included) or tiers
- * need re-approval; so does a new project.
+ * §7: changes to the schedule (a job's agent included), allowance (Claude
+ * billing included), agent or tiers need re-approval, since each changes what
+ * the mandate spends; so does a new project.
  */
 function needsReapproval(prior: Mandate, next: Mandate): boolean {
   return (
@@ -177,6 +185,7 @@ function needsReapproval(prior: Mandate, next: Mandate): boolean {
     prior.allowance.runTimeoutMinutes !== next.allowance.runTimeoutMinutes ||
     prior.allowance.dailyCapUsd !== next.allowance.dailyCapUsd ||
     claudeBillingOf(prior.allowance) !== claudeBillingOf(next.allowance) ||
+    JSON.stringify(prior.agent) !== JSON.stringify(next.agent) ||
     !sameOverrides(prior.tierOverrides, next.tierOverrides)
   )
 }
@@ -205,6 +214,7 @@ function checkJob(job: ScheduledJob): ScheduledJob {
   if (times.some((t) => parseWallTime(t) === null)) {
     throw new Error('Job times must be HH:MM, 24-hour.')
   }
+  const agent = job.agent ? checkMandateAgent(job.agent, 'The job') : null
   const options = Object.entries(job.options ?? {}).filter(
     ([key, n]) => key && typeof n === 'number' && Number.isFinite(n)
   )
@@ -215,7 +225,8 @@ function checkJob(job: ScheduledJob): ScheduledJob {
     weekdays: weekdays as Weekday[],
     times,
     enabled: job.enabled !== false,
-    ...(options.length > 0 && { options: Object.fromEntries(options) })
+    ...(options.length > 0 && { options: Object.fromEntries(options) }),
+    ...(agent && { agent })
   }
 }
 
@@ -242,6 +253,19 @@ function checkAllowance(a: MandateAllowance, billing: ClaudeBilling): MandateAll
     dailyCapUsd: Math.round(count(a.dailyCapUsd, 'The daily cap') * 100) / 100,
     claudeBilling: checkBilling(a.claudeBilling ?? billing)
   }
+}
+
+/**
+ * A known agent on a verified brand (WS31-26), kept as the id you picked: the
+ * form's own `<brand>:<model>`, so it reads back into the picker. The bare
+ * default with no effort is no choice at all.
+ */
+function checkMandateAgent(agent: MandateAgent, what: string): MandateAgent | null {
+  const checked = checkAgent(agent)
+  if (!checked.ok) throw new Error(`${what}'s agent won't run: ${checked.reason}.`)
+  const id = agent.id.trim()
+  if (id === FAMILIAR_DEFAULT_AGENT_ID && !agent.effort) return null
+  return { id, ...(agent.effort && { effort: agent.effort }) }
 }
 
 function checkBilling(billing: ClaudeBilling): ClaudeBilling {

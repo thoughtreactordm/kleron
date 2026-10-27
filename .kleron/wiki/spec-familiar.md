@@ -44,7 +44,7 @@ Source column: "user" means the user chose it on 2026-10-24. "user (P0 review)" 
 | D6 | Autonomy | **Act locally, gate outward**, through an editable **policy tier list** (§6). Carries Krew D12. | user |
 | D7 | Channels | Desktop inbox, push relay (ntfy-compatible), email. Each is configurable; only the desktop inbox is on by default. Kleron Remote is out of scope (§11). | user |
 | D8 | Connectors | Personal ops use **each CLI's own connectors** (claude.ai Gmail, Calendar, Drive, Notion). No Kleron MCP registry and no native OAuth. | user |
-| D9 | Models | **Smart router, subscription-aware.** Krew's quota rules D25–D29 carry over, plus a daily $ cap per mandate for paid HTTP. **Claude billing per mandate** (decided 2026-10-27, WS31-25): Familiar stays on the Claude Code CLI, and each mandate picks what its Claude runs bill: the subscription, API credits (an Anthropic API key from a Claude Console org), or the subscription then credits once a quota window passes the reserve. New mandates default to subscription-then-credits; older ones read as subscription. Only Familiar runs get the key, never chats. API-billed runs answer to the daily $ cap. | user |
+| D9 | Models | **Smart router, subscription-aware.** Krew's quota rules D25–D29 carry over, plus a daily $ cap per mandate for paid HTTP. **Claude billing per mandate** (decided 2026-10-27, WS31-25): Familiar stays on the Claude Code CLI, and each mandate picks what its Claude runs bill: the subscription, API credits (an Anthropic API key from a Claude Console org), or the subscription then credits once a quota window passes the reserve. New mandates default to subscription-then-credits; older ones read as subscription. Only Familiar runs get the key, never chats. API-billed runs answer to the daily $ cap. **Model per mandate** (decided 2026-10-27, WS31-26): a mandate picks the agent and effort its runs use, and an upkeep job can override it, since Opus is more than most work outside codegen and deep research needs. Ids are brand-neutral `<brand>:<model>`, but only brands that have passed a full live Familiar run are offered (Claude so far). Changing either needs re-approval. | user |
 | D10 | Uptime | Tray, close-to-tray, single instance and start at login (hidden). **Keep-awake instead of wake timers** (decided 2026-10-25 after WS31-3): while Familiar is on and the machine is plugged in, block idle sleep. On battery, hold it only while a run is active or due within minutes. A sleep the user asks for (lid, Sleep menu) is respected, and missed runs catch up on `resume`. OS wake timers are deferred. | user |
 | D11 | Krew | [[spec-krew]] is superseded. Its decisions carry forward as listed in §10; the multi-agent roster is a later phase. | user |
 | D12 | Experience mode | Advanced only, and off by default: `familiar.enabled` with `tier: { min: 'advanced' }` (carries Krew D61). | user (P0 review) |
@@ -57,7 +57,7 @@ Source column: "user" means the user chose it on 2026-10-24. "user (P0 review)" 
 | D19 | Untrusted input | Content that arrives with a trigger (PR comments, ticket text, emails, web pages) is data. It can't change tiers, mandates or budgets, and nothing in it counts as an instruction from you. It reaches the model fenced in a labelled untrusted block. Enforcement is the gate, which never reads it. There is no Jev screen: Jev is a model too, so it can be injected, and it can be unavailable. | user (P0 review) |
 | D20 | Restart | Schedules resume on their own after login (reverses Krew D20). A run that was interrupted mid-write resumes only after you confirm it from the inbox. | user (P0 review) |
 | D21 | Desktop notifications | When the window is hidden, an approval request or a run that ends `blocked` (connector auth, a claim conflict, a budget hit) raises an OS notification and a tray badge. `auto + report` notices only update the badge. Both can be turned off (reverses part of Krew D60). On macOS the tray is the menu bar item (Q4). | user (P0 review) |
-| D22 | Brands at launch | **Claude, Codex, Cursor, Kiro and the HTTP brands.** All five passed the WS31-1 gate probe (§14.1). Antigravity is excluded: it gates shell and MCP calls, but file writes anywhere under home land without a prompt, so the gate can't keep it out of the main checkout. | user (P0 review) |
+| D22 | Brands at launch | **Claude, Codex, Cursor, Kiro and the HTTP brands.** All five passed the WS31-1 gate probe (§14.1). Antigravity is excluded: it gates shell and MCP calls, but file writes anywhere under home land without a prompt, so the gate can't keep it out of the main checkout. *WS31-26:* passing the gate probe isn't enough to be picked as a mandate's model. A brand joins `FAMILIAR_VERIFIED_BRANDS` only once a live Familiar run on it has passed gate denials, the `kleron_familiar_*` tools, findings, and cost and quota accounting. Only Claude is in the list so far. | user (P0 review) |
 
 ## 3. Vocabulary
 
@@ -252,6 +252,17 @@ Limits and model choice:
   - `overflow`: the subscription until a window passes the reserve, then the key instead of waiting. With no key it waits; with the cap spent it waits on both.
 
   The run's `ExecutionRequest.billing` reaches `ClaudeStreamSession`, whose `claudeSessionEnv` adds `ANTHROPIC_API_KEY` and drops `ANTHROPIC_AUTH_TOKEN` for `api` only, so chats never see the key. The parser carries the init's `apiKeySource` on `agent:started` and `turn:start`. `LocalAgentExecutor` kills an `api` run unless it reads `ANTHROPIC_API_KEY` (`none` means the subscription login). An API run's `costUsd` goes to the ledger's `spendUsd`, not `quotaDraw`. `RecoveryRecord.billing` records what each Claude run used, and the Runs tab shows "API credits" on those runs. Other brands have no billing. The `kleron_delegate` jobs a run starts keep their own routing profile.
+- *As built (WS31-26):* admission works out each run's agent before the quota check (`familiar/runAgent.ts`, `resolveRunAgent`). The order of precedence:
+  1. A `resume` run keeps the `agentId` and `effort` its run recorded.
+  2. Otherwise the upkeep job's `agent` override comes first.
+  3. Then the card's `agent` and `effort` (goal runs only).
+  4. Then `Mandate.agent`, and last of all bare `claude`, the CLI's default model.
+
+  A card's catalog id (`claude-opus-5.5`) maps through `knownLocalAgent`, which is `resolveLocalAgent` without its catch-all Claude fallback. A card agent that is unknown, or on a brand outside `FAMILIAR_VERIFIED_BRANDS`, falls back to the mandate's agent and leaves a note on the run. A job, mandate or recorded agent that fails the check parks the run. Saving a mandate refuses one too.
+
+  The run's own brand drives `quotaBlock`, the paid-brand ledger split, Claude billing (which applies only when the brand is `claude`) and `familiarToolGate`. `ExecutionRequest` carries the `agentId` and `effort`, and `RecoveryRecord` records them from the moment the run starts. `RunEngineDeps.agentId` is gone. The Runs tab, its detail pane and the brief show each run's model (`runAgentLabel`, e.g. `Sonnet 5.5 · medium`).
+
+  `Mandate.agent` is a new `mandates.agent` JSON column (migration 006). A job's override lives on the job in the schedule JSON, and collect templates drop it. The doc drift template suggests Sonnet 5.5 at `medium`, shown as a hint, never applied.
 - **Model choice:** each step goes through the router using the mandate's routing profile. Capacity-driven model switches are allowed only for reads and for steps marked small and low-risk (Krew D25). At the reserve threshold, Familiar does a bounded handoff, then reroutes or waits (Krew D26).
 
 ### 5.7 PolicyGate and enforcement
@@ -381,11 +392,12 @@ A mandate has these fields:
   - wall-clock time per run: 10 minutes by default, with one safe retry (Krew D25 defaults)
   - $ per day for paid HTTP and API-billed Claude runs: $1.00 by default
   - Claude billing: subscription, API credits, or subscription then credits (D9). New mandates default to subscription then credits.
+- agent and effort (D9): the Claude CLI default when unset. An upkeep job can override it, and a goal run's card can name its own.
 - routing profile, tier overrides and channels
 
 Rules:
 
-- **Drafting and approval:** mandates are drafted in chat and approved in the panel. Changes to the schedule, allowance (Claude billing included) or tiers need re-approval.
+- **Drafting and approval:** mandates are drafted in chat and approved in the panel. Changes to the schedule (a job's agent included), allowance (Claude billing included), agent or tiers need re-approval.
 - **Pausing:** pausing a mandate stops new runs; the current run finishes or parks.
 - **The personal mandate** has the same shape with kind `personal`. Its runs go only to brands that have the needed connectors (Claude at launch), and fail with a clear notice if no brand qualifies.
 

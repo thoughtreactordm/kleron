@@ -77,6 +77,7 @@ function toMandate(r: Row): Mandate {
     body: String(r.body),
     schedule: parse(r.schedule, null),
     allowance: parse(r.allowance, { runsPerDay: 0, runTimeoutMinutes: 0, dailyCapUsd: 0 }),
+    agent: parse(r.agent, null),
     routingProfile: str(r.routing_profile),
     tierOverrides: parse(r.policy_overrides, {}),
     channels: parse(r.channels, ['desktop']),
@@ -266,16 +267,17 @@ export class FamiliarStore {
     this.db
       .prepare(
         `INSERT INTO mandates (
-          id, name, kind, project_root, status, body, schedule, allowance,
+          id, name, kind, project_root, status, body, schedule, allowance, agent,
           routing_profile, policy_overrides, channels, approved_at, created_at, updated_at
         ) VALUES (
-          @id, @name, @kind, @project_root, @status, @body, @schedule, @allowance,
+          @id, @name, @kind, @project_root, @status, @body, @schedule, @allowance, @agent,
           @routing_profile, @policy_overrides, @channels, @approved_at, @created_at, @updated_at
         )
         ON CONFLICT (id) DO UPDATE SET
           name = excluded.name, kind = excluded.kind, project_root = excluded.project_root,
           status = excluded.status, body = excluded.body, schedule = excluded.schedule,
-          allowance = excluded.allowance, routing_profile = excluded.routing_profile,
+          allowance = excluded.allowance, agent = excluded.agent,
+          routing_profile = excluded.routing_profile,
           policy_overrides = excluded.policy_overrides, channels = excluded.channels,
           approved_at = excluded.approved_at, updated_at = excluded.updated_at`
       )
@@ -288,6 +290,7 @@ export class FamiliarStore {
         body: m.body,
         schedule: m.schedule ? json(m.schedule) : null,
         allowance: json(m.allowance),
+        agent: m.agent ? json(m.agent) : null,
         routing_profile: m.routingProfile,
         policy_overrides: json(m.tierOverrides),
         channels: json(m.channels),

@@ -28,6 +28,7 @@ function mandate(over: Partial<Mandate> = {}): Mandate {
     body: '',
     schedule: null,
     allowance: { runsPerDay: 0, runTimeoutMinutes: 0, dailyCapUsd: 0 },
+    agent: null,
     routingProfile: null,
     tierOverrides: {},
     channels: ['desktop'],

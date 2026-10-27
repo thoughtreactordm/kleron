@@ -63,6 +63,8 @@ export function docDriftTemplate(): UpkeepTemplate {
       "An agent reads the default branch's new commits and checks whether the README, docs/ " +
       'or spec docs now say something the code no longer does. Reports only.',
     defaultCadence: { weekdays: [5], times: ['16:00'] },
+    // Reading diffs against docs doesn't need Opus (WS31-26).
+    suggestedAgent: { id: 'claude:claude-sonnet-5-5', effort: 'medium' },
     options: [
       {
         key: 'firstRunCommits',
