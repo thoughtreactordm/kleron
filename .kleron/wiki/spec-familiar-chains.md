@@ -92,6 +92,20 @@ A blocker outside the workstream that isn't Done makes the card wait.
 
 The **run window** is `any` (the default), `working-hours` or `outside-working-hours`, using the mandate's schedule. It only gates when a step *starts*; a running step finishes.
 
+**As built (WS31-42)** — `RunEngine` (`startEpisode`, `queueStep`, `verifyStep`), with the git in `worktree.ts`:
+
+- **Episode start:** the phase branch is cut at `base.sha` with `git branch` (never checked out). Its number goes past every episode the workstream had in this project, and past any branch of that name already in the repo.
+- **Phase tip:** read from the chain, not git: the last step's `mergedSha`, else `base.sha`. A step's `recovery.base` is that sha. The card moves to in-progress when its step is queued.
+- **Verify** runs as host work under the writer lease, after a step's run ends `done` (the same job runs the checks). In order:
+  1. a dirty worktree on the card branch fails with "left uncommitted changes (…)", and the changes stay;
+  2. no commits past the tip fails with "made no commits on …";
+  3. a phase branch with commits the card branch lacks fails with "can't fast-forward …";
+  4. the checks run against the baseline.
+- **On pass:** the worktree switches to the phase branch, runs `merge --ff-only`, and ends detached. A phase branch checked out in the main checkout makes the switch fail, and the chain waits on the minute re-check. Then `mergedSha` is recorded, the card moves to in-review, the card branch is deleted (`-D`) and the card is unbound. `bindings.merged` is not called, because it would move the card to Done.
+- **On fail:** the step gets `outcome: 'failed'` and a `reason`, and the chain parks.
+- **Discard and Continue in chat** on a step's run mark the step `skipped`, with the reason `discarded` or `continued in chat`. This applies to a pending step and to a failed one, and a chain that the failure had parked goes on. Dependents then wait for the card to be Done, as they do for a card outside the chain.
+- **Drift:** each verify compares the base branch's tip with `base.sha` and records `Chain.drift = { sha, seenAt }` (migration `009_chain_drift.sql`). Nothing reads it before landing (WS31-45).
+
 ### 4.4 Checks and baseline (CH6)
 
 - A new mandate field, `checks: string[]`, holds commands run in the worktree root, for example `npm run lint` and `npm run typecheck`. A mandate with no checks can own a workstream only after an explicit "no checks" confirmation in the form.

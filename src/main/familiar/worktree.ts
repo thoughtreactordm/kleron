@@ -153,6 +153,41 @@ export function createFamiliarGit(): FamiliarGit {
       return createGit(worktree).raw(['diff', base])
     },
 
+    async branchTip(projectRoot, branch) {
+      const out = await createGit(projectRoot)
+        .raw(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
+        .catch(() => '')
+      return out.trim() || null
+    },
+
+    async cutBranch(projectRoot, branch, sha) {
+      await createGit(projectRoot).raw(['branch', '--no-track', branch, sha])
+    },
+
+    async commitsBetween(projectRoot, from, to) {
+      const out = await createGit(projectRoot).raw(['log', '--format=%H', `${from}..${to}`])
+      return out.split('\n').filter(Boolean)
+    },
+
+    async fastForward(worktree, target, branch) {
+      const dirty = await dirtyFiles(worktree)
+      if (dirty.length) throw new DirtyWorktreeError(dirty)
+      const git = createGit(worktree)
+      await git.raw(['switch', target])
+      try {
+        await git.raw(['merge', '--ff-only', '--quiet', branch])
+        return (await git.revparse(['HEAD'])).trim()
+      } finally {
+        await git.raw(['switch', '--detach'])
+      }
+    },
+
+    async deleteBranch(projectRoot, branch) {
+      if (await branchExists(projectRoot, branch)) {
+        await createGit(projectRoot).raw(['branch', '-D', branch])
+      }
+    },
+
     async discard(projectRoot, worktree, branch) {
       if (fs.existsSync(worktree)) {
         const git = createGit(worktree)

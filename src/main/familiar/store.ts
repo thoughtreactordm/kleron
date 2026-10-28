@@ -182,6 +182,7 @@ function toChain(r: Row): Chain {
     id: String(r.id),
     ownershipId: String(r.ownership_id),
     base: parse(r.base, { branch: '', sha: '' }),
+    ...(r.drift != null && { drift: parse(r.drift, { sha: '', seenAt: 0 }) }),
     phaseBranch: String(r.phase_branch),
     baseline: parse(r.baseline, null),
     status: r.status as ChainStatus,
@@ -291,11 +292,16 @@ const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
 
 /**
  * Chain fields an episode moves; `id`, `ownershipId` and `createdAt` never
- * change. Null clears `waitReason`, `landedAt` and `pausedAt`.
+ * change. Null clears `drift`, `waitReason`, `landedAt` and `pausedAt`.
  */
 export type ChainPatch = Partial<
   Pick<Chain, 'base' | 'phaseBranch' | 'baseline' | 'status' | 'steps' | 'coordinatorTurns'>
-> & { waitReason?: string | null; landedAt?: number | null; pausedAt?: number | null }
+> & {
+  drift?: Chain['drift'] | null
+  waitReason?: string | null
+  landedAt?: number | null
+  pausedAt?: number | null
+}
 
 /** Chain statuses with no step in flight, which a release stops at once. */
 const IDLE_CHAIN_STATUSES: readonly ChainStatus[] = ['waiting', 'parked']
@@ -713,17 +719,18 @@ export class FamiliarStore {
     this.db
       .prepare(
         `INSERT INTO chains (
-          id, ownership_id, base, phase_branch, baseline, status, wait_reason, steps,
+          id, ownership_id, base, drift, phase_branch, baseline, status, wait_reason, steps,
           coordinator_turns, created_at, landed_at, paused_at
         ) VALUES (
-          @id, @ownership_id, @base, @phase_branch, @baseline, @status, @wait_reason, @steps,
-          @coordinator_turns, @created_at, @landed_at, @paused_at
+          @id, @ownership_id, @base, @drift, @phase_branch, @baseline, @status, @wait_reason,
+          @steps, @coordinator_turns, @created_at, @landed_at, @paused_at
         )`
       )
       .run({
         id: c.id,
         ownership_id: c.ownershipId,
         base: json(c.base),
+        drift: c.drift ? json(c.drift) : null,
         phase_branch: c.phaseBranch,
         baseline: c.baseline ? json(c.baseline) : null,
         status: c.status,
@@ -771,7 +778,8 @@ export class FamiliarStore {
     const result = this.db
       .prepare(
         `UPDATE chains SET
-          base = @base, phase_branch = @phase_branch, baseline = @baseline, status = @status,
+          base = @base, drift = @drift, phase_branch = @phase_branch, baseline = @baseline,
+          status = @status,
           wait_reason = @wait_reason, steps = @steps, coordinator_turns = @coordinator_turns,
           landed_at = @landed_at, paused_at = @paused_at
          WHERE id = @id`
@@ -779,6 +787,7 @@ export class FamiliarStore {
       .run({
         id,
         base: json(c.base),
+        drift: c.drift ? json(c.drift) : null,
         phase_branch: c.phaseBranch,
         baseline: c.baseline ? json(c.baseline) : null,
         status: c.status,
