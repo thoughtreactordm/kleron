@@ -2,7 +2,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { RUN_EVENT_CAP, type FamiliarStore } from '../store'
+import { RUN_ACTIVITY_CAP, type FamiliarStore } from '../store'
 import { migrate, openStore } from './storeHarness'
 import { FamiliarAuditLog } from '../audit'
 import {
@@ -194,14 +194,44 @@ describe('FamiliarStore', () => {
     expect(store.getRun('r2')?.state).toBe('queued')
   })
 
-  it('caps run events per run', () => {
+  it('caps activity rows per run and never drops other events', () => {
     store.saveMandate(mandate())
     store.insertRun(run())
-    for (let i = 0; i < RUN_EVENT_CAP + 5; i++) store.appendRunEvent('r1', { i }, i)
+    store.appendRunEvent('r1', { type: 'familiar:policy', decision: 'ask' }, 0)
+    for (let i = 0; i < RUN_ACTIVITY_CAP + 5; i++) {
+      store.appendRunEvent('r1', { kind: 'activity', text: String(i) }, i)
+      if (i === 2) store.appendRunEvent('r1', { type: 'turn:end' }, i)
+    }
     const events = store.listRunEvents('r1')
-    expect(events).toHaveLength(RUN_EVENT_CAP)
-    expect(events[0].event).toEqual({ i: 5 })
-    expect(events.at(-1)?.seq).toBe(RUN_EVENT_CAP + 5)
+    expect(events).toHaveLength(RUN_ACTIVITY_CAP + 2)
+    expect(events[0].event).toEqual({ type: 'familiar:policy', decision: 'ask' })
+    expect(events[1].event).toEqual({ type: 'turn:end' })
+    expect(events[2].event).toEqual({ kind: 'activity', text: '5' })
+    expect(events.at(-1)?.seq).toBe(RUN_ACTIVITY_CAP + 7)
+  })
+
+  it('updates a row in place under a newer rev, and an incremental read sees it', () => {
+    store.saveMandate(mandate())
+    store.insertRun(run())
+    const told: number[] = []
+    store.onRunEvent = (_runId, seq) => told.push(seq)
+    const call = store.appendRunEvent('r1', { kind: 'activity', callId: 'c1' }, 1)
+    store.appendRunEvent('r1', { type: 'familiar:policy' }, 2)
+    const rev = store.updateRunEvent('r1', call, { kind: 'activity', callId: 'c1', result: 'ok' })
+    expect(rev).toBe(3)
+    expect(told).toEqual([1, 2, 3])
+    expect(store.listRunEvents('r1', { afterSeq: 2 })).toEqual([
+      {
+        runId: 'r1',
+        seq: 1,
+        rev: 3,
+        at: 1,
+        event: { kind: 'activity', callId: 'c1', result: 'ok' }
+      }
+    ])
+    // The next append comes after the update.
+    expect(store.appendRunEvent('r1', { type: 'turn:end' }, 4)).toBe(4)
+    expect(store.updateRunEvent('r1', 99, {})).toBeNull()
   })
 
   it('returns each appended seq, tells the listener, and reads only what is newer', () => {

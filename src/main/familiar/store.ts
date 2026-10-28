@@ -38,6 +38,7 @@ import type {
   RecoveryRecord,
   Run,
   RunEvent,
+  RunEventBody,
   RunEventQuery,
   RunJob,
   RunState,
@@ -57,8 +58,11 @@ export interface FamiliarDb {
   }
 }
 
-/** Events kept per run; older ones are dropped as new ones land. */
-export const RUN_EVENT_CAP = 500
+/**
+ * `activity` rows kept per run (spec-familiar-summary §4.2); the oldest go as
+ * new ones land. Gate and state events don't count and are never dropped.
+ */
+export const RUN_ACTIVITY_CAP = 500
 
 /** Catalog refreshes kept; each holds a full snapshot. */
 export const CATALOG_REFRESH_CAP = 8
@@ -557,38 +561,68 @@ export class FamiliarStore {
 
   // ── run_events ─────────────────────────────────────────────────────────────
 
-  /** Told the seq of every event appended; the host turns it into the `events` topic. */
+  /** Told the seq of every write (append or update); the host turns it into the `events` topic. */
   onRunEvent: ((runId: string, seq: number) => void) | null = null
 
-  /** Append one event, dropping the oldest past RUN_EVENT_CAP. Returns its seq. */
-  appendRunEvent(runId: string, event: unknown, at = Date.now()): number {
+  /** The run's next seq. Appends and updates share it, so `rev` orders every write. */
+  private nextRunEventSeq(runId: string): number {
     const row = this.db
-      .prepare(
-        `INSERT INTO run_events (run_id, seq, at, event)
-         VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM run_events WHERE run_id = ?), ?, ?)
-         RETURNING seq`
-      )
-      .get(runId, runId, at, json(event)) as Row
+      .prepare('SELECT COALESCE(MAX(rev), 0) + 1 AS next FROM run_events WHERE run_id = ?')
+      .get(runId) as Row
+    return Number(row.next)
+  }
+
+  /**
+   * Append one event and return its seq. An `activity` row drops the run's
+   * oldest activity past RUN_ACTIVITY_CAP; other events are kept.
+   */
+  appendRunEvent(runId: string, event: unknown, at = Date.now()): number {
+    const seq = this.nextRunEventSeq(runId)
+    const activity = (event as RunEventBody | null)?.kind === 'activity'
     this.db
       .prepare(
-        `DELETE FROM run_events WHERE run_id = ? AND seq <= (
-           SELECT MAX(seq) - ? FROM run_events WHERE run_id = ?
-         )`
+        'INSERT INTO run_events (run_id, seq, rev, at, event, activity) VALUES (?, ?, ?, ?, ?, ?)'
       )
-      .run(runId, RUN_EVENT_CAP, runId)
-    const seq = Number(row.seq)
+      .run(runId, seq, seq, at, json(event), activity ? 1 : 0)
+    if (activity) {
+      this.db
+        .prepare(
+          `DELETE FROM run_events WHERE run_id = ? AND activity = 1 AND seq <= (
+             SELECT seq FROM run_events WHERE run_id = ? AND activity = 1
+             ORDER BY seq DESC LIMIT 1 OFFSET ?
+           )`
+        )
+        .run(runId, runId, RUN_ACTIVITY_CAP)
+    }
     this.onRunEvent?.(runId, seq)
     return seq
   }
 
-  /** A run's events oldest first, or only those after `query.afterSeq`. */
+  /**
+   * Rewrite one event in place (a tool call taking its result). Returns the
+   * write's seq, now the row's `rev`, or null when the row was capped away.
+   */
+  updateRunEvent(runId: string, seq: number, event: unknown): number | null {
+    const rev = this.nextRunEventSeq(runId)
+    const changed = this.db
+      .prepare('UPDATE run_events SET event = ?, rev = ? WHERE run_id = ? AND seq = ?')
+      .run(json(event), rev, runId, seq).changes
+    if (!Number(changed)) return null
+    this.onRunEvent?.(runId, rev)
+    return rev
+  }
+
+  /** A run's events oldest first, or only those written after `query.afterSeq`. */
   listRunEvents(runId: string, query: RunEventQuery = {}): RunEvent[] {
     const rows = this.db
-      .prepare('SELECT seq, at, event FROM run_events WHERE run_id = ? AND seq > ? ORDER BY seq')
+      .prepare(
+        'SELECT seq, rev, at, event FROM run_events WHERE run_id = ? AND rev > ? ORDER BY seq'
+      )
       .all(runId, query.afterSeq ?? 0) as Row[]
     return rows.map((r) => ({
       runId,
       seq: Number(r.seq),
+      rev: Number(r.rev),
       at: Number(r.at),
       event: parse(r.event, null)
     }))

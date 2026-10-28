@@ -581,10 +581,15 @@ export interface ContinueInChatPlan {
 /** A seeded chat gets at most this much of the run's diff; the rest is in Review changes. */
 export const CONTINUE_DIFF_MAX_CHARS = 60_000
 
-/** One compact StreamEvent a run emitted (capped per run). */
+/** One compact StreamEvent a run emitted (activity capped per run). */
 export interface RunEvent {
   runId: string
   seq: number
+  /**
+   * The seq of the row's last write, from the same counter: equal to `seq`
+   * until a tool call's row takes its result. Incremental reads go by it.
+   */
+  rev: number
   at: number
   /** A compact StreamEvent, or one of the `RunEventBody` variants. */
   event: unknown
@@ -593,7 +598,8 @@ export interface RunEvent {
 /**
  * The agent's own activity, condensed (spec-familiar-summary §5). Maps 1:1
  * onto `ToolUsePart` / `ToolResultPart`, so the timeline renders it with
- * ChatToolCard. Text-only entries carry `text`.
+ * ChatToolCard. Text-only entries carry `text`, the start of a finished message.
+ * A tool call's row takes `result` and `isError` in place when they arrive.
  */
 export interface RunActivityEvent {
   kind: 'activity'
@@ -602,6 +608,7 @@ export interface RunActivityEvent {
   summary?: string
   toolInput?: Record<string, unknown>
   result?: string
+  isError?: boolean
   text?: string
 }
 
@@ -1135,7 +1142,7 @@ export type FamiliarChange =
   | { topic: FamiliarTopic }
   | { topic: 'events'; runId: string; seq: number }
 
-/** Read a run's timeline from scratch, or only what came after `afterSeq`. */
+/** Read a run's timeline from scratch, or only rows written (`rev`) after `afterSeq`. */
 export interface RunEventQuery {
   afterSeq?: number
 }

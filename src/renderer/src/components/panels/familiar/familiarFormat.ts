@@ -23,8 +23,10 @@ import {
   type MandateSchedule,
   type MandateStatus,
   type PolicyTier,
+  type RunActivityEvent,
   type RunTrigger
 } from '@shared/familiar/types'
+import type { ChatMessagePart } from '@renderer/types'
 
 export type BadgeColor = 'neutral' | 'primary' | 'success' | 'info' | 'warning' | 'error'
 
@@ -242,9 +244,39 @@ export interface RunEventLine {
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '')
 
-/** One timeline line for a compact event (RunEngine's `compactEvent` or a `familiar:*` record). */
+type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }>
+type ToolResultPart = Extract<ChatMessagePart, { type: 'tool-result' }>
+
+/**
+ * A tool call's `activity` row as the parts ChatToolCard takes (spec-familiar-summary
+ * §4.6); null for any other event. No `filePath`: the run's paths resolve through
+ * the timeline's file roots instead.
+ */
+export function activityToolParts(
+  event: unknown
+): { toolUse: ToolUsePart; result?: ToolResultPart } | null {
+  const e = event as RunActivityEvent | null
+  if (e?.kind !== 'activity' || !e.toolName) return null
+  const toolUse: ToolUsePart = {
+    type: 'tool-use',
+    toolName: e.toolName,
+    callId: e.callId,
+    summary: e.summary ?? e.toolName,
+    ...(e.toolInput && { toolInput: e.toolInput })
+  }
+  if (e.result === undefined) return { toolUse }
+  return {
+    toolUse,
+    result: { type: 'tool-result', callId: e.callId, content: e.result, isError: e.isError }
+  }
+}
+
+/** One timeline line for a compact event (RunEngine's `compactEvent`, a text `activity` row or a `familiar:*` record). */
 export function describeRunEvent(event: unknown): RunEventLine {
   const e = (event && typeof event === 'object' ? event : {}) as Record<string, unknown>
+  if (e.kind === 'activity') {
+    return { kind: 'text', detail: text(e.text), familiar: false, error: false }
+  }
   const type = text(e.type) || 'event'
   const familiar = type.startsWith('familiar:')
   const kind = type.replace(/^(agent|familiar|turn):/, '')

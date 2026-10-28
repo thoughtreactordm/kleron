@@ -441,9 +441,17 @@ describe('RunEngine: a goal run end to end', () => {
       `checkout /projA/.claude/worktrees/familiar ${familiarBranch('01CARD')} base0`
     )
 
-    // Compact events for this run only, without the skipped types.
-    const types = h.store.listRunEvents(run.id).map((e) => (e.event as { type: string }).type)
-    expect(types).toEqual(['turn:start', 'agent:tool-use', 'turn:end'])
+    // This run's events only, without the skipped types; the tool call is an activity row.
+    expect(h.store.listRunEvents(run.id).map((e) => e.event)).toEqual([
+      { type: 'turn:start' },
+      {
+        kind: 'activity',
+        toolName: 'Edit',
+        summary: 'Edit',
+        toolInput: { file_path: 'src/a.ts' }
+      },
+      { type: 'turn:end', message: 'done' }
+    ])
 
     expect(h.store.listNotes('mA').map((n) => n.body)).toEqual(['Tests live in src/**/__tests__.'])
     // Subscription brand: tokens count as quota draw, not paid spend.
@@ -452,6 +460,73 @@ describe('RunEngine: a goal run end to end', () => {
       spendUsd: 0,
       quotaDraw: { claude: 900 }
     })
+  })
+
+  it('condenses tool calls and finished text into activity rows, filling results in place', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const writes: number[] = []
+    h.store.onRunEvent = (_runId, seq) => writes.push(seq)
+    const long = 'x'.repeat(5_000)
+    h.executor.script = ({ emit }) => {
+      emit([
+        { type: 'agent:reasoning', message: '', content: 'Looking at ' },
+        { type: 'agent:reasoning', message: '', content: 'the   tests.' },
+        { type: 'agent:thinking', message: 'Thinking: hmm' },
+        {
+          type: 'agent:tool-use',
+          toolName: 'Read',
+          callId: 't1',
+          message: 'a.ts',
+          toolInput: { file_path: 'a.ts', note: long }
+        },
+        { type: 'agent:shell-cmd', toolName: 'Bash', callId: 't2', message: 'npm test' }
+      ])
+      emit([
+        { type: 'agent:tool-result', callId: 't1', content: long },
+        { type: 'agent:tool-result', callId: 't2', content: 'boom', isError: true },
+        { type: 'agent:tool-result', callId: 'unknown', content: 'dropped' },
+        { type: 'agent:reasoning', message: long.slice(0, 300), content: long }
+      ])
+      return { status: 'done', summary: 'Done.' }
+    }
+
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+
+    const rows = h.store.listRunEvents(run.id).filter((e) => (e.event as { kind?: string }).kind)
+    expect(rows.map((e) => e.event)).toEqual([
+      { kind: 'activity', text: 'Looking at the tests.' },
+      {
+        kind: 'activity',
+        toolName: 'Read',
+        callId: 't1',
+        summary: 'a.ts',
+        toolInput: { file_path: 'a.ts', note: `${'x'.repeat(400)}…` },
+        result: `${'x'.repeat(2_000)}…`
+      },
+      {
+        kind: 'activity',
+        toolName: 'Bash',
+        callId: 't2',
+        summary: 'npm test',
+        result: 'boom',
+        isError: true
+      },
+      // The last message is finished when the run's tap closes.
+      { kind: 'activity', text: `${'x'.repeat(200)}…` }
+    ])
+    // Results rewrite their rows in place under a newer rev, and an incremental read sees them.
+    const [, read, bash] = rows
+    expect(read.rev).toBeGreaterThan(bash.seq)
+    expect(writes).toContain(read.rev)
+    expect(h.store.listRunEvents(run.id, { afterSeq: bash.seq }).map((e) => e.seq)).toEqual(
+      expect.arrayContaining([read.seq, bash.seq])
+    )
+    // Thinking and deltas are never stored.
+    const types = h.store.listRunEvents(run.id).map((e) => (e.event as { type?: string }).type)
+    expect(types).not.toContain('agent:thinking')
+    expect(types).not.toContain('agent:reasoning')
   })
 
   it('releases the card branch when a run ends clean, and keeps it when the worktree is dirty', async () => {

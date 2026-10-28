@@ -173,16 +173,25 @@
           <span class="shrink-0 font-mono text-dimmed tabular-nums leading-5">{{
             event.time
           }}</span>
-          <UBadge
-            :label="event.line.kind"
-            :color="event.line.error ? 'error' : event.line.familiar ? 'warning' : 'neutral'"
-            variant="subtle"
-            size="sm"
-            class="shrink-0"
+          <ChatToolCard
+            v-if="event.tool"
+            :tool-use="event.tool.toolUse"
+            :result="event.tool.result"
+            :streaming="isRunning"
+            class="min-w-0 flex-1"
           />
-          <span class="min-w-0 text-default break-words line-clamp-2 leading-5">
-            {{ event.line.detail }}
-          </span>
+          <template v-else>
+            <UBadge
+              :label="event.line.kind"
+              :color="event.line.error ? 'error' : event.line.familiar ? 'warning' : 'neutral'"
+              variant="subtle"
+              size="sm"
+              class="shrink-0"
+            />
+            <span class="min-w-0 text-default break-words line-clamp-2 leading-5">
+              {{ event.line.detail }}
+            </span>
+          </template>
         </li>
       </ol>
     </UCard>
@@ -288,7 +297,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import type { TableColumn, TableRow } from '@nuxt/ui'
 import { getGroupedRowModel, type ExpandedState, type Row } from '@tanstack/vue-table'
 import { runAgentLabel, runRouteLabel, type Run, type RunEvent } from '@shared/familiar/types'
@@ -301,8 +310,11 @@ import { timeAgo } from '@renderer/utils/timeAgo'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { swallowTransient } from '@shared/errorStrategy'
+import { FILE_ROOTS_KEY } from '@renderer/composables/chatFileRoots'
+import ChatToolCard from '@renderer/components/chat/ChatToolCard.vue'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
 import {
+  activityToolParts,
   chainBadge,
   describeRunEvent,
   episodeNumber,
@@ -403,8 +415,12 @@ const recoveryRows = computed(() => {
 
 // ── Timeline (run_events) ──────────────────────────────────────────────────
 // Newest first (S1). The full read seeds it; after that the `events` topic
-// names a run's newest seq and only what is past ours is read (S2). With Live
-// off, new lines wait behind "N new" until shown.
+// names a run's newest write and only what is past ours is read (S2). With
+// Live off, new lines wait behind "N new" until shown. A tool call's row is
+// rewritten when its result lands (S3), so it updates where it already is.
+
+// A run's tool paths are in the Familiar worktree, not the open project.
+provide(FILE_ROOTS_KEY, () => [selected.value?.worktree ?? undefined])
 
 /** Shown, oldest first. */
 const events = ref<RunEvent[]>([])
@@ -422,6 +438,7 @@ const timeline = computed(() =>
     .map((e) => ({
       seq: e.seq,
       time: new Date(e.at).toLocaleTimeString(),
+      tool: activityToolParts(e.event),
       line: describeRunEvent(e.event)
     }))
     .reverse()
@@ -431,14 +448,30 @@ const timeline = computed(() =>
 let generation = 0
 let fetching = false
 let fetchAgain = false
+/** The newest write read: a row's `rev`, which an update moves past its `seq`. */
+let lastSeq = 0
 
-const lastSeq = (): number => (held.value.at(-1) ?? events.value.at(-1))?.seq ?? 0
 const newestSeq = (): number =>
   familiar.selectedRunId ? (familiar.eventSeqs[familiar.selectedRunId] ?? 0) : 0
 
-/** Add what is past ours, live or held. A full read racing an incremental one can't double a line. */
+/** Swap in a rewritten row where it is; false when the list doesn't hold it. */
+function replaceRow(list: typeof events, row: RunEvent): boolean {
+  if (!list.value.some((e) => e.seq === row.seq)) return false
+  list.value = list.value.map((e) => (e.seq === row.seq ? row : e))
+  return true
+}
+
+/**
+ * Add what is past ours, live or held; a rewritten row updates in place. A
+ * full read racing an incremental one can't double a line.
+ */
 function take(next: RunEvent[]): void {
-  const fresh = next.filter((e) => e.seq > lastSeq())
+  const fresh: RunEvent[] = []
+  for (const row of next) {
+    if (row.rev <= lastSeq) continue
+    if (!replaceRow(events, row) && !replaceRow(held, row)) fresh.push(row)
+  }
+  lastSeq = Math.max(lastSeq, ...next.map((e) => e.rev))
   if (!fresh.length) return
   if (following.value) events.value = [...events.value, ...fresh]
   else held.value = [...held.value, ...fresh]
@@ -459,7 +492,8 @@ async function loadEvents(): Promise<void> {
     if (gen !== generation) return
     events.value = next
     held.value = []
-    if (newestSeq() > lastSeq()) void fetchNewEvents()
+    lastSeq = Math.max(0, ...next.map((e) => e.rev))
+    if (newestSeq() > lastSeq) void fetchNewEvents()
   } catch (error) {
     notifyError({
       title: "Couldn't load the run's timeline",
@@ -483,7 +517,7 @@ async function fetchNewEvents(): Promise<void> {
   const gen = generation
   try {
     const next = await familiar
-      .runEvents(runId, { afterSeq: lastSeq() })
+      .runEvents(runId, { afterSeq: lastSeq })
       .catch(swallowTransient([] as RunEvent[], 'familiar: timeline events'))
     if (gen === generation) take(next)
   } finally {
@@ -491,7 +525,7 @@ async function fetchNewEvents(): Promise<void> {
   }
   if (fetchAgain) {
     fetchAgain = false
-    if (newestSeq() > lastSeq()) void fetchNewEvents()
+    if (newestSeq() > lastSeq) void fetchNewEvents()
   }
 }
 
@@ -502,6 +536,7 @@ watch(
     generation++
     events.value = []
     held.value = []
+    lastSeq = 0
     eventsLoading.value = false
     live.value = settingsStore.get('familiar.timeline.liveDefault') as boolean
     void loadEvents()
@@ -510,7 +545,7 @@ watch(
 )
 
 watch(newestSeq, (seq) => {
-  if (seq > lastSeq()) void fetchNewEvents()
+  if (seq > lastSeq) void fetchNewEvents()
 })
 
 // Live back on, or the run finishing, shows what was held.

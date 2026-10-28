@@ -71,6 +71,7 @@ import {
   type Mandate,
   type RecoveryRecord,
   type Run,
+  type RunActivityEvent,
   type RunBilling,
   type RunJob,
   type RunPullRequest,
@@ -417,9 +418,64 @@ export function familiarBranch(taskId: string): string {
 export const worktreeIdForBranch = familiarWorktreeId
 
 const EVENT_TEXT_MAX = 400
+/** A finished assistant message keeps its start (spec-familiar-summary §4.2). */
+const ACTIVITY_TEXT_MAX = 200
+/** A tool result kept on its row: room for a Kleron tool's JSON to reach its widget. */
+const ACTIVITY_RESULT_MAX = 2_000
+/** How deep a tool input is kept; anything below is one clipped JSON string. */
+const ACTIVITY_INPUT_DEPTH = 3
+/** Items kept per array in a tool input. */
+const ACTIVITY_INPUT_ITEMS = 20
 
-function clip(text: string): string {
-  return text.length > EVENT_TEXT_MAX ? `${text.slice(0, EVENT_TEXT_MAX)}…` : text
+const TOOL_CALL_EVENTS: ReadonlySet<string> = new Set([
+  'agent:tool-use',
+  'agent:file-edit',
+  'agent:shell-cmd'
+])
+/** Transcript, not activity: thinking streams as deltas on some brands, subagent steps per call. */
+const ACTIVITY_SKIP: ReadonlySet<string> = new Set(['agent:thinking', 'agent:task-updated'])
+
+function clip(text: string, max = EVENT_TEXT_MAX): string {
+  return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+/** A tool input with its strings clipped and its depth and arrays bounded. */
+function clipInput(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return clip(value)
+  if (!value || typeof value !== 'object') return value
+  if (depth >= ACTIVITY_INPUT_DEPTH) return clip(JSON.stringify(value) ?? '')
+  if (Array.isArray(value)) {
+    return value.slice(0, ACTIVITY_INPUT_ITEMS).map((v) => clipInput(v, depth + 1))
+  }
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clipInput(v, depth + 1)]))
+}
+
+/**
+ * A tool call as an `activity` row, shaped like chat's `ToolUsePart`. Its
+ * `summary` is the parser's one-line `message`, which chat uses as is.
+ */
+export function toolCallActivity(event: StreamEvent): RunActivityEvent {
+  const input = event.toolInput
+  const row: RunActivityEvent = {
+    kind: 'activity',
+    toolName: event.toolName ?? 'unknown',
+    summary: event.message || event.toolName || ''
+  }
+  if (event.callId) row.callId = event.callId
+  if (input && typeof input === 'object' && !Array.isArray(input)) {
+    row.toolInput = clipInput(input) as Record<string, unknown>
+  }
+  return row
+}
+
+/** The call's row with its result, shaped like chat's `ToolResultPart`. */
+export function withToolResult(row: RunActivityEvent, event: StreamEvent): RunActivityEvent {
+  const content = event.content ?? event.message ?? ''
+  return {
+    ...row,
+    result: clip(content, ACTIVITY_RESULT_MAX),
+    ...(event.isError && { isError: true })
+  }
 }
 
 /** The few fields of a StreamEvent worth keeping, with text clipped. */
@@ -543,6 +599,10 @@ interface ActiveRun {
   lateGrants: Set<string>
   /** Allowed outward calls waiting for their tool result, by tool-use id. */
   audits: Map<string, Omit<AuditEntry, 'at' | 'result'>>
+  /** Tool calls' activity rows waiting for their result, by tool-use id. */
+  calls: Map<string, { seq: number; row: RunActivityEvent }>
+  /** The assistant message being written, kept until the next event finishes it. */
+  text: { at: number; body: string } | null
   /** Finding keys an upkeep run reported. */
   findingKeys: Set<string>
 }
@@ -2748,6 +2808,8 @@ export class RunEngine implements FamiliarToolBridge {
       merged: false,
       lateGrants: new Set(),
       audits: new Map(),
+      calls: new Map(),
+      text: null,
       findingKeys: new Set()
     }
     this.active.set(run.id, a)
@@ -3420,10 +3482,15 @@ export class RunEngine implements FamiliarToolBridge {
     }
   }
 
-  /** Record the run's stream events, compacted and capped (`RUN_EVENT_CAP`). */
+  /**
+   * Record the run's stream events (spec-familiar-summary §4.2). Tool calls
+   * and finished assistant messages become condensed `activity` rows, capped
+   * by the store (`RUN_ACTIVITY_CAP`); a result fills in its call's row. Text
+   * deltas are never stored. Other events stay compact, uncapped lines.
+   */
   private tapEvents(a: ActiveRun): () => void {
     const prefix = `${STREAM_TERMINAL_PREFIX}${EXECUTOR_SESSION_PREFIX}${EXECUTOR_IDS.LOCAL_AGENT}:${a.run.id}:`
-    return this.deps.onBroadcast((channel, args) => {
+    const off = this.deps.onBroadcast((channel, args) => {
       if (channel !== 'parser:event' || this.stopped) return
       const batch = args[0]
       if (!Array.isArray(batch)) return
@@ -3435,14 +3502,61 @@ export class RunEngine implements FamiliarToolBridge {
           a.audits.delete(event.callId!)
           this.audit({ ...audited, result: event.isError ? 'failed' : 'ok' })
         }
-        if (TURN_JOURNAL_SKIP.has(event.type)) continue
+        if (TURN_JOURNAL_SKIP.has(event.type) || ACTIVITY_SKIP.has(event.type)) continue
         try {
-          this.store.appendRunEvent(a.run.id, compactEvent(event), event.timestamp || this.now())
+          this.recordEvent(a, event)
         } catch (err) {
           console.warn('[familiar] run event dropped:', err)
         }
       }
     })
+    return () => {
+      off()
+      if (this.stopped) return
+      try {
+        this.finishText(a)
+      } catch (err) {
+        console.warn('[familiar] run event dropped:', err)
+      }
+    }
+  }
+
+  private recordEvent(a: ActiveRun, event: StreamEvent): void {
+    const at = event.timestamp || this.now()
+    if (event.type === 'agent:reasoning') {
+      // Deltas on some brands, whole blocks on others: either way only the start is kept.
+      const chunk = event.content ?? event.message ?? ''
+      a.text ??= { at, body: '' }
+      if (a.text.body.length <= ACTIVITY_TEXT_MAX) a.text.body += chunk
+      return
+    }
+    // Anything else ends the message being written.
+    this.finishText(a)
+    if (TOOL_CALL_EVENTS.has(event.type)) {
+      const row = toolCallActivity(event)
+      const seq = this.store.appendRunEvent(a.run.id, row, at)
+      if (event.callId) a.calls.set(event.callId, { seq, row })
+      return
+    }
+    if (event.type === 'agent:tool-result') {
+      const call = event.callId ? a.calls.get(event.callId) : undefined
+      // A call capped away, or one from before a restart, has no row to fill.
+      if (!call) return
+      a.calls.delete(event.callId!)
+      this.store.updateRunEvent(a.run.id, call.seq, withToolResult(call.row, event))
+      return
+    }
+    this.store.appendRunEvent(a.run.id, compactEvent(event), at)
+  }
+
+  /** Store the start of the assistant message being written, if there is one. */
+  private finishText(a: ActiveRun): void {
+    const text = a.text
+    a.text = null
+    const body = text?.body.replace(/\s+/g, ' ').trim()
+    if (!text || !body) return
+    const row: RunActivityEvent = { kind: 'activity', text: clip(body, ACTIVITY_TEXT_MAX) }
+    this.store.appendRunEvent(a.run.id, row, text.at)
   }
 
   private addCost(a: ActiveRun, status: ExecStatus): void {
