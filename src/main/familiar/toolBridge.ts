@@ -3,7 +3,7 @@
 // so it can't be handed the host; the host installs itself here while it runs
 // and removes itself when it goes down. Electron-free.
 
-import type { UpkeepFinding } from '../../shared/familiar/types'
+import type { FamiliarCardUpdate, UpkeepFinding } from '../../shared/familiar/types'
 import type { FamiliarRequestInput } from './approvals'
 
 export interface FamiliarToolBridge {
@@ -15,6 +15,11 @@ export interface FamiliarToolBridge {
    * from a chain step.
    */
   remember(conversationId: string, body: string, opts?: { handoff?: boolean }): { noteId: string }
+  /** Add the agent's update to that run's feed card. Throws when no live run owns the session. */
+  report(
+    conversationId: string,
+    words: Pick<FamiliarCardUpdate, 'headline' | 'body' | 'next'>
+  ): { cardId: string }
   /** File an upkeep run's findings as deduped triage cards. Throws for any other run. */
   findings(conversationId: string, findings: UpkeepFinding[]): { filed: number; known: number }
   /**

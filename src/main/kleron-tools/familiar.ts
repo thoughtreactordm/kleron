@@ -1,9 +1,11 @@
 // familiar.ts — the kleron_familiar_* tools only a Familiar run's session sees:
-// request and remember (spec-familiar §5.6 step 4, D14), and findings, an
-// upkeep run's report (WS31-20, §12 P2).
+// request and remember (spec-familiar §5.6 step 4, D14), findings, an upkeep
+// run's report (WS31-20, §12 P2), and report, the run's own words on its feed
+// card (spec-familiar-summary S6, §4.4).
 
 import { z } from 'zod'
 import { FAMILIAR_REQUEST_ACTIONS } from '../../shared/familiar/types'
+import { WHY_REQUIRED } from '../familiar/approvals'
 import { familiarToolBridge } from '../familiar/toolBridge'
 import { slog, textResult, errMessage, defineTool } from './core'
 import { gateFamiliar, gateProject } from './gate'
@@ -35,7 +37,11 @@ export const familiarRequest = defineTool({
       .unknown()
       .optional()
       .describe('Non-git: the exact tool input, or the command string for a shell tool'),
-    summary: z.string().describe('One line for the owner: what you want to do and why')
+    summary: z.string().describe('One line for the owner: what you want to do'),
+    why: z
+      .string({ error: WHY_REQUIRED })
+      .describe('Required. The goal this action serves and what you checked first'),
+    impact: z.string().optional().describe('What changes for the owner if it goes ahead')
   },
   gate: gateFamiliar,
   async handler(args, ctx) {
@@ -49,6 +55,29 @@ export const familiarRequest = defineTool({
           'to do, carry on with the rest of the work, then finish with a summary. Once the ' +
           'owner approves, a matching call passes exactly once.'
       )
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+export const familiarReport = defineTool({
+  name: 'kleron_familiar_report',
+  description:
+    "Tell the owner, in your own words, where this run is: it updates the run's card in " +
+    'their Familiar feed. Report at milestones: started, a plan, blocked, done. Keep it short.',
+  inputSchema: {
+    headline: z.string().min(1).max(200).describe('One line: what is happening'),
+    body: z.string().max(2000).optional().describe('Short markdown: detail worth knowing'),
+    next: z.string().max(300).optional().describe('What happens next, or what you need')
+  },
+  gate: gateFamiliar,
+  async handler(args, ctx) {
+    const bridge = familiarToolBridge()
+    if (!bridge) return textResult(NO_HOST, true)
+    try {
+      bridge.report(ctx.conversationId, args)
+      return textResult('Reported. Carry on.')
     } catch (err) {
       return textResult(errMessage(err), true)
     }

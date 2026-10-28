@@ -55,6 +55,8 @@ export interface ApprovalRequest {
   summary: string
   /** Why the agent wants it, in its words; the feed shows "No reason given" without one. */
   why?: string
+  /** What changes for you if it goes ahead, in the agent's words (`kleron_familiar_request`). */
+  impact?: string
   /** The grant an approval mints. */
   grant: GrantSpec
 }

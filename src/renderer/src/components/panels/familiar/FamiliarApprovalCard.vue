@@ -49,6 +49,12 @@
           class="chat-markdown text-sm text-default"
           v-html="renderMarkdownPlain(describeGrant(approval.grant))"
         />
+        <p
+          v-if="approval.impact"
+          class="text-sm text-default break-words"
+        >
+          {{ approval.impact }}
+        </p>
       </div>
       <UCollapsible class="space-y-1.5">
         <UButton

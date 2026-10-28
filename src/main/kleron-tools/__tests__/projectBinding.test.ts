@@ -319,7 +319,12 @@ describe('tool profiles', () => {
     const all = exposed(base)
     const familiar = exposed({ ...base, ...toolProfileGate('familiar') })
     const personal = exposed({ ...base, ...toolProfileGate('personal') })
-    const own = ['kleron_familiar_findings', 'kleron_familiar_remember', 'kleron_familiar_request']
+    const own = [
+      'kleron_familiar_findings',
+      'kleron_familiar_remember',
+      'kleron_familiar_report',
+      'kleron_familiar_request'
+    ]
 
     expect([...familiar].filter((n) => !all.has(n)).sort()).toEqual(own)
     // Upkeep findings are project work, so the personal mandate doesn't get them (WS31-20).

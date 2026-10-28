@@ -132,6 +132,8 @@ function toApproval(r: Row): Approval {
     brand: r.brand as AgentBrand,
     tool: String(r.tool),
     summary: String(r.summary),
+    ...(r.why != null && { why: String(r.why) }),
+    ...(r.impact != null && { impact: String(r.impact) }),
     payload: parse(r.payload, null),
     payloadHash: String(r.payload_hash),
     grant: parse<GrantSpec>(r.grant_spec, {
@@ -589,11 +591,11 @@ export class FamiliarStore {
     this.db
       .prepare(
         `INSERT INTO approvals (
-          id, run_id, action_class, brand, tool, summary, payload, payload_hash,
+          id, run_id, action_class, brand, tool, summary, why, impact, payload, payload_hash,
           grant_spec, status, created_at, decided_at, deliveries
         ) VALUES (
-          @id, @run_id, @action_class, @brand, @tool, @summary, @payload, @payload_hash,
-          @grant_spec, @status, @created_at, @decided_at, @deliveries
+          @id, @run_id, @action_class, @brand, @tool, @summary, @why, @impact, @payload,
+          @payload_hash, @grant_spec, @status, @created_at, @decided_at, @deliveries
         )`
       )
       .run({
@@ -603,6 +605,8 @@ export class FamiliarStore {
         brand: a.brand,
         tool: a.tool,
         summary: a.summary,
+        why: a.why ?? null,
+        impact: a.impact ?? null,
         payload: json(a.payload ?? null),
         payload_hash: a.payloadHash,
         grant_spec: json(a.grant),
@@ -641,6 +645,17 @@ export class FamiliarStore {
         `UPDATE approvals SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'`
       )
       .run(status, decidedAt, id)
+    return Number(result.changes) > 0
+  }
+
+  /** Give a pending approval the agent's why (and impact, when given). False once it is settled. */
+  explainApproval(id: string, why: string, impact?: string): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE approvals SET why = ?, impact = COALESCE(?, impact)
+         WHERE id = ? AND status = 'pending'`
+      )
+      .run(why, impact ?? null, id)
     return Number(result.changes) > 0
   }
 

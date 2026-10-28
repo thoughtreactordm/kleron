@@ -121,7 +121,9 @@ const KLERON_READ = new Set([
   // Writes only Familiar's own memory, never the project.
   'kleron_familiar_remember',
   // An upkeep run's report: the host files the triage cards, not the agent.
-  'kleron_familiar_findings'
+  'kleron_familiar_findings',
+  // The run's own update on its card in the owner's feed: local, never outward.
+  'kleron_familiar_report'
 ])
 
 const KLERON_PM_WRITE = new Set([

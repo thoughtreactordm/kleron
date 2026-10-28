@@ -47,6 +47,7 @@ import {
   familiarWorktreeId,
   isFamiliarConversationId,
   isFamiliarWorktreeId,
+  runCardId,
   type ActionClass,
   type Approval,
   type ApprovalStatus,
@@ -61,6 +62,7 @@ import {
   type ChainStep,
   type CheckResult,
   type ContinueInChatPlan,
+  type FamiliarCardUpdate,
   type FamiliarEffort,
   type FamiliarNote,
   type FamiliarNotice,
@@ -3313,6 +3315,13 @@ export class RunEngine implements FamiliarToolBridge {
           })
           if (approval.id === id) this.announceApproval(approval)
           reason = `${decision.reason} This is approval #${approval.id}.`
+          // The gate can't say why the run wants it: ask the agent to, on the same approval.
+          if (!approval.why) {
+            reason +=
+              ' Explain it to the owner: call kleron_familiar_request for this same action ' +
+              '(same target, remote or tool and input) with a why naming the goal it serves ' +
+              'and what you checked first. It attaches to this approval, not a new one.'
+          }
           this.auditDecision(a, call, decision, 'queued', approval.id)
         } else if (decision.kind === 'deny') {
           this.auditDecision(a, call, decision, 'denied', null)
@@ -3545,7 +3554,35 @@ export class RunEngine implements FamiliarToolBridge {
       this.now()
     )
     if (approval.id === id) this.announceApproval(approval)
+    else if (approval.explained) this.notify('inbox')
     return { approvalId: approval.id }
+  }
+
+  report(
+    conversationId: string,
+    words: Pick<FamiliarCardUpdate, 'headline' | 'body' | 'next'>
+  ): { cardId: string } {
+    const a = this.activeFor(conversationId)
+    const headline = words.headline.trim()
+    if (!headline) throw new Error('The headline is empty: say in one line what is happening.')
+    const body = words.body?.trim()
+    const next = words.next?.trim()
+    const { card, changed } = this.store.upsertCard({
+      id: runCardId(a.run.id),
+      kind: 'run',
+      runId: a.run.id,
+      mandateId: a.mandate.id,
+      createdAt: a.run.createdAt,
+      update: {
+        at: this.now(),
+        author: 'agent',
+        headline,
+        ...(body && { body }),
+        ...(next && { next })
+      }
+    })
+    if (changed) this.notify('cards')
+    return { cardId: card.id }
   }
 
   remember(

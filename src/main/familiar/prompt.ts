@@ -163,7 +163,16 @@ function policySection(mandate: Mandate, runTiers: TierOverrides = {}): string {
     "A call the policy refuses comes back denied with the reason. Don't retry it in " +
       'another form. To ask for an outward action, call kleron_familiar_request with the ' +
       'exact payload (for git: the branch or PR number, and the remote). It returns an ' +
-      "approval id at once. Don't wait for it: carry on, then finish."
+      "approval id at once. Don't wait for it: carry on, then finish.",
+    '',
+    'Every request needs a why: the goal it serves and what you checked first (e.g. "Lands ' +
+      'the retry fix for the flaky sync test; tests and lint pass"). If the gate queues a call ' +
+      'for you, call kleron_familiar_request for that same action with a why.',
+    '',
+    '## Reporting',
+    'The owner follows this run in a feed. Post a short update with kleron_familiar_report ' +
+      '(headline, optional body and next) when you start, when you have a plan, when ' +
+      "you're blocked, and when you're done."
   ].join('\n')
 }
 
@@ -396,6 +405,11 @@ export interface LandRunPromptInput {
   granted?: string[]
 }
 
+/** The why a land run's requests carry: the host already checked the episode. */
+const LAND_WHY =
+  "Lands this episode's cards as one PR. The host merged each card onto the phase branch " +
+  'and ran its checks against the baseline.'
+
 /** `text` as one shell word. */
 function shellWord(text: string): string {
   return /^[\w./:@-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`
@@ -440,8 +454,9 @@ export function buildLandPrompt(input: LandRunPromptInput): string {
       '1. Unless the Approved section covers it, ask with kleron_familiar_request: action ' +
         `\`push\`, target \`${phaseBranch}\`, remote \`${remote}\`, and this summary:`,
       `   ${input.summary}`,
+      `   Its why: ${LAND_WHY}`,
       '2. Unless the Approved section covers it, ask the same way for action `open_pr`, target ' +
-        `\`${phaseBranch}\`, with the same summary.`,
+        `\`${phaseBranch}\`, with the same summary and why.`,
       '3. For each approved one, run its command exactly, push first:',
       `   - \`${push}\``,
       `   - \`${pr}\``,

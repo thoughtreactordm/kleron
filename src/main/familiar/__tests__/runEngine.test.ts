@@ -10,18 +10,20 @@ import {
   type TaskWorktreeBindInput,
   type TaskWorktreeBinding
 } from '../../../shared/kanban'
-import type {
-  Chain,
-  ClaudeBilling,
-  FamiliarNotice,
-  InboxItem,
-  Mandate,
-  Run,
-  RunPullRequest,
-  RunState,
-  WorkstreamOwnership,
-  WorkstreamOwnershipInput
+import {
+  runCardId,
+  type Chain,
+  type ClaudeBilling,
+  type FamiliarNotice,
+  type InboxItem,
+  type Mandate,
+  type Run,
+  type RunPullRequest,
+  type RunState,
+  type WorkstreamOwnership,
+  type WorkstreamOwnershipInput
 } from '../../../shared/familiar/types'
+import type { FamiliarRequestInput } from '../approvals'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AuditEntry } from '../audit'
 import type { FamiliarSettings } from '../FamiliarHost'
@@ -480,14 +482,16 @@ describe('RunEngine: a goal run end to end', () => {
       const { approvalId } = h.engine.request(conversationId, {
         action: 'open_pr',
         target: familiarBranch('01CARD'),
-        summary: 'Open the PR for the flaky-test fix'
+        summary: 'Open the PR for the flaky-test fix',
+        why: 'Ships the fix; tests pass.'
       })
       expect(approvalId).toBeTruthy()
       // Asking twice for the same grant doesn't queue twice.
       h.engine.request(conversationId, {
         action: 'open_pr',
         target: familiarBranch('01CARD'),
-        summary: 'again'
+        summary: 'again',
+        why: 'Ships the fix; tests pass.'
       })
       const verdict = req.toolGate!.decide({
         tool: 'Bash',
@@ -522,9 +526,96 @@ describe('RunEngine: a goal run end to end', () => {
   it('refuses a request it could never match, and tools outside a live run', () => {
     const h = harness()
     expect(() =>
-      h.engine.request('conv-chat', { action: 'push', target: 'x', remote: 'o', summary: 's' })
+      h.engine.request('conv-chat', {
+        action: 'push',
+        target: 'x',
+        remote: 'o',
+        summary: 's',
+        why: 'Ships the fix; tests pass.'
+      })
     ).toThrow(/Only a Familiar run/)
     expect(() => h.engine.remember('exec-local-agent:gone:1', 'note')).toThrow(/already ended/)
+    expect(() => h.engine.report('conv-chat', { headline: 'Started' })).toThrow(
+      /Only a Familiar run/
+    )
+  })
+
+  it("adds a report to the calling run's card, by the agent", async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = ({ conversationId }) => {
+      h.engine.report(conversationId, { headline: 'Started', body: ' ', next: 'Fix the test' })
+      h.engine.report(conversationId, { headline: 'Done: the test is fixed' })
+      return { status: 'done', summary: 'ok' }
+    }
+    const other = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01OTHER' })
+    await h.engine.idle()
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+
+    const card = h.store.getRunCard(run.id)!
+    expect(card).toMatchObject({ id: runCardId(run.id), kind: 'run', mandateId: 'mA' })
+    expect(card.updates.map((u) => [u.author, u.headline, u.body, u.next])).toEqual([
+      ['agent', 'Started', undefined, 'Fix the test'],
+      ['agent', 'Done: the test is fixed', undefined, undefined]
+    ])
+    expect(h.store.getRunCard(other.id)!.updates).toHaveLength(2)
+    expect(h.store.listCards().filter((c) => c.kind === 'run')).toHaveLength(2)
+  })
+
+  it('rejects a request without a why, saying what to include', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = ({ conversationId }) => {
+      const ask = { action: 'open_pr', target: familiarBranch('01CARD'), summary: 'PR' } as const
+      expect(() => h.engine.request(conversationId, { ...ask, why: '  ' })).toThrow(
+        /"why" is required.*goal/
+      )
+      expect(() =>
+        h.engine.request(conversationId, { ...ask } as unknown as FamiliarRequestInput)
+      ).toThrow(/"why" is required/)
+      return { status: 'done', summary: 'ok' }
+    }
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+    expect(h.store.listApprovals({ runId: run.id })).toEqual([])
+  })
+
+  it("explains a gate-raised approval with the later request's why, without queueing twice", async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const branch = familiarBranch('01CARD')
+    let queued = ''
+    h.executor.script = ({ req, conversationId }) => {
+      const verdict = req.toolGate!.decide({
+        tool: 'Bash',
+        input: { command: `git push origin ${branch}` },
+        toolUseId: 't1'
+      })
+      expect(verdict.reason).toMatch(/call kleron_familiar_request for this same action/)
+      queued = h.store.listApprovals({ status: 'pending' })[0].id
+      expect(h.store.getApproval(queued)!.why).toBeUndefined()
+      const { approvalId } = h.engine.request(conversationId, {
+        action: 'push',
+        target: branch,
+        remote: 'origin',
+        summary: 'Push the fix',
+        why: 'Ships the flaky-test fix; tests and lint pass.',
+        impact: 'The branch appears on origin.'
+      })
+      expect(approvalId).toBe(queued)
+      return { status: 'done', summary: 'ok' }
+    }
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+
+    const approvals = h.store.listApprovals({ runId: run.id })
+    expect(approvals).toHaveLength(1)
+    expect(approvals[0]).toMatchObject({
+      id: queued,
+      why: 'Ships the flaky-test fix; tests and lint pass.',
+      impact: 'The branch appears on origin.'
+    })
   })
 })
 
@@ -1172,12 +1263,14 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
         action: 'push',
         target: branch,
         remote: 'origin',
-        summary: 'Push the fix'
+        summary: 'Push the fix',
+        why: 'Ships the fix; tests pass.'
       })
       h.engine.request(conversationId, {
         action: 'open_pr',
         target: branch,
-        summary: 'Open the PR'
+        summary: 'Open the PR',
+        why: 'Ships the fix; tests pass.'
       })
       return { status: 'done' }
     }
@@ -1212,9 +1305,15 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
         action: 'push',
         target: branch,
         remote: 'origin',
-        summary: 'Push'
+        summary: 'Push',
+        why: 'Ships the fix; tests pass.'
       })
-      h.engine.request(conversationId, { action: 'open_pr', target: branch, summary: 'PR' })
+      h.engine.request(conversationId, {
+        action: 'open_pr',
+        target: branch,
+        summary: 'PR',
+        why: 'Ships the fix; tests pass.'
+      })
       return { status: 'done' }
     }
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
@@ -1251,7 +1350,8 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
         action: 'push',
         target: branch,
         remote: 'origin',
-        summary: 'Push'
+        summary: 'Push',
+        why: 'Ships the fix; tests pass.'
       })
       return { status: 'done' }
     }
@@ -1263,7 +1363,12 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     expect(h.store.getApproval(stale.id)!.status).toBe('expired')
 
     h.executor.script = ({ conversationId }) => {
-      h.engine.request(conversationId, { action: 'merge', target: '12', summary: 'Merge' })
+      h.engine.request(conversationId, {
+        action: 'merge',
+        target: '12',
+        summary: 'Merge',
+        why: 'Ships the fix; tests pass.'
+      })
       return { status: 'failed', error: 'boom' }
     }
     const failed = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01OTHER' })
@@ -2654,7 +2759,8 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
             action: 'push',
             target: 'wt/familiar-t1',
             remote: 'origin',
-            summary: 'push it'
+            summary: 'push it',
+            why: 'Ships the fix; tests pass.'
           })
         ).toThrow(/A chain step never asks to push/)
         return { status: 'done', summary: 'ok' }
@@ -3105,7 +3211,8 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
               action,
               target: 'familiar/ws31-1',
               ...(action === 'push' && { remote: 'origin' }),
-              summary: 'Land WS31 episode 1'
+              summary: 'Land WS31 episode 1',
+              why: 'Ships the fix; tests pass.'
             })
           }
           return { status: 'done', summary: 'Asked for both.' }

@@ -48,7 +48,8 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   // has no other way to ask for an outward action.
   'kleron_familiar_request',
   'kleron_familiar_remember',
-  'kleron_familiar_findings'
+  'kleron_familiar_findings',
+  'kleron_familiar_report'
 ])
 
 /**
