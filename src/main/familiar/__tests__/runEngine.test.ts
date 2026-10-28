@@ -158,6 +158,10 @@ function fakeGit(): {
     async commitsBetween(_root, _from, to) {
       return to.startsWith('wt/familiar-') ? [...state.commits] : []
     },
+    async onelineLog(_root, _from, to, max) {
+      const commits = to.startsWith('wt/familiar-') ? state.commits : []
+      return commits.slice(0, max).map((c) => `${c} feat: ${c}`)
+    },
     async fastForward(_worktree, target, branch) {
       calls.push(`ff ${target} ${branch}`)
       return `${branch}-tip`
@@ -282,7 +286,10 @@ function harness(over: Partial<RunEngineDeps> = {}): Harness {
     // The window has /projB open; nothing here reads it. Cards live in their projects.
     readCard: (root, taskId) => (root.startsWith('/proj') ? card(taskId) : null),
     readBoard: () => null,
-    hasWorkstream: (root, tag) => root.startsWith('/proj') && tag.startsWith('WS'),
+    readWorkstream: (root, tag) =>
+      root.startsWith('/proj') && tag.startsWith('WS')
+        ? { tag, name: `Workstream ${tag}`, order: 0, cardCounter: 0 }
+        : null,
     isClaimedByOther: () => false,
     onBroadcast: (l) => {
       events.listeners.add(l)
@@ -2459,6 +2466,155 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     expect(chainOf(h, second).phaseBranch).toBe('familiar/ws31-2')
   })
 
+  describe('chain-mode prompt and handoff (WS31-43)', () => {
+    const prompts = (h: Harness): string[] => h.executor.requests.map((r) => r.prompt)
+
+    it('gives each step the chain section and its handoffs, and keeps them to the chain', async () => {
+      const { h, cards } = chainHarness({
+        readWorkstream: (_root, tag) => ({
+          tag,
+          name: 'Familiar',
+          description: 'Chains, per [[spec-familiar-chains]].',
+          order: 0,
+          cardCounter: 3
+        })
+      })
+      cards.push(
+        wsCard(1, { body: 'See [[spec-familiar#4.5]] and [[spec-familiar-chains|the spec]].' }),
+        wsCard(2, { dependsOn: ['T1'] }),
+        wsCard(3, { dependsOn: ['T2'] })
+      )
+      h.executor.script = ({ req, conversationId }) => {
+        const taskId = h.store.getRun(req.runId)!.goalRef
+        if (taskId === 'T1') {
+          h.engine.remember(conversationId, 'Built the parser.\nKeep ids lowercase.', {
+            handoff: true
+          })
+          h.engine.remember(conversationId, 'Tests live in __tests__.')
+        }
+        // T2 leaves no handoff: the host writes one from its commits.
+        return { status: 'done', summary: 'ok' }
+      }
+      const o = own(h)
+      await h.engine.idle()
+      const chain = chainOf(h, o)
+      expect(chain.status).toBe('landing')
+
+      const [first, second, third] = prompts(h)
+      expect(first).toContain('## Workstream WS31: Familiar\nChains, per [[spec-familiar-chains]].')
+      expect(first).toContain('Docs it names: [[spec-familiar-chains]], [[spec-familiar]].')
+      expect(first).toContain('This card is step 1 of 3')
+      expect(first).toContain('Planned after this card (not yours to do):\n- Card T2\n- Card T3')
+      expect(first).not.toContain('## Handoff notes')
+      // No push-and-PR task, and the policy says so.
+      expect(first).not.toMatch(/kleron_familiar_request to push/)
+      expect(first).toMatch(/^- Never: .*push a branch; open a pull request/m)
+      expect(first).toContain('call kleron_familiar_remember with handoff: true')
+      expect(first).toContain('Never push, open a PR, or move cards.')
+      expect(first.trimEnd()).toMatch(/short summary of what you changed\.$/)
+
+      expect(second).toContain('This card is step 2 of 3')
+      expect(second).toContain('- WS31-1 merged wt/fami — Card T1')
+      expect(second).toContain('## Handoff notes from earlier cards\n### WS31-1\nBuilt the parser.')
+      // The handoff isn't a mandate note; the ordinary note is.
+      const memory = second.slice(second.indexOf('## Memory'), second.indexOf('## Workstream'))
+      expect(memory).toContain('Tests live in __tests__.')
+      expect(memory).not.toContain('Built the parser.')
+
+      expect(third).toContain('### WS31-2\nNo handoff note. Commits: feat: c1')
+      expect(third).not.toContain('Planned after this card')
+
+      expect(h.store.listNotes('mA').map((n) => n.body)).toEqual(['Tests live in __tests__.'])
+      expect(
+        h.store
+          .listNotes('mA', { chainId: chain.id })
+          .filter((n) => n.handoff)
+          .map((n) => [n.taskId, n.chainId])
+      ).toEqual([
+        ['T1', chain.id],
+        ['T2', chain.id],
+        ['T3', chain.id]
+      ])
+
+      // A run outside the chain never sees its handoffs.
+      cards.push(card('T9'))
+      h.engine.submitGoal({ projectRoot: '/projA', taskId: 'T9' })
+      await h.engine.idle()
+      const outside = prompts(h).at(-1)!
+      expect(outside).toContain('Tests live in __tests__.')
+      expect(outside).not.toContain('Built the parser.')
+      expect(outside).not.toContain('## Chain progress')
+      expect(outside).toMatch(/kleron_familiar_request to push/)
+    })
+
+    it("denies a step's push and PR at the gate, and refuses to queue them", async () => {
+      const { h, cards } = chainHarness()
+      cards.push(wsCard(1))
+      const verdicts: (string | undefined)[] = []
+      h.executor.script = ({ req, conversationId }) => {
+        for (const command of ['git push origin wt/familiar-t1', 'gh pr create --fill']) {
+          const v = req.toolGate!.decide({ tool: 'Bash', input: { command }, toolUseId: command })
+          expect(v.allow).toBe(false)
+          verdicts.push(v.reason)
+        }
+        expect(() =>
+          h.engine.request(conversationId, {
+            action: 'push',
+            target: 'wt/familiar-t1',
+            remote: 'origin',
+            summary: 'push it'
+          })
+        ).toThrow(/A chain step never asks to push/)
+        return { status: 'done', summary: 'ok' }
+      }
+      own(h)
+      await h.engine.idle()
+      expect(verdicts).toEqual([
+        expect.stringMatching(/"push", which a Familiar is never allowed/),
+        expect.stringMatching(/"open-pr", which a Familiar is never allowed/)
+      ])
+      expect(h.store.listApprovals({})).toEqual([])
+    })
+
+    it('refuses a handoff note outside a chain', async () => {
+      const h = harness()
+      h.store.saveMandate(mandate('mA', '/projA'))
+      h.executor.script = ({ conversationId }) => {
+        expect(() => h.engine.remember(conversationId, 'Done.', { handoff: true })).toThrow(
+          /Only a chain step leaves a handoff note/
+        )
+        return { status: 'done', summary: 'ok' }
+      }
+      h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+      await h.engine.idle()
+      expect(h.store.listRuns()[0].state).toBe('done')
+    })
+
+    it("routes a step by its card's effort, and a card's own agent skips the router", async () => {
+      const asked: FamiliarRouteRequest[] = []
+      const { h, cards } = chainHarness(
+        {
+          route: async (req) => {
+            asked.push(req)
+            return { ok: false, profile: null, reasons: ['nothing fits'] }
+          }
+        },
+        { agent: { id: 'route' } }
+      )
+      cards.push(
+        wsCard(1, { effort: 'xhigh' }),
+        wsCard(2, { effort: 'low', dependsOn: ['T1'] }),
+        wsCard(3, { agent: 'claude:claude-sonnet-5-5', effort: 'max', dependsOn: ['T2'] })
+      )
+      own(h)
+      await h.engine.idle()
+      expect(asked.map((r) => r.hints.minTier)).toEqual(['strong', 'standard'])
+      const ran = h.executor.requests.map((r) => h.store.getRun(r.runId)!.recovery)
+      expect(ran[2]).toMatchObject({ agentId: 'claude:claude-sonnet-5-5', effort: 'max' })
+      expect(ran[2]?.route).toBeUndefined()
+    })
+  })
+
   describe('host checks (WS31-41)', () => {
     const KNOWN = 'TS2304: Cannot find name useToast.'
     const CHECKS = ['npm run lint', 'npm run typecheck']
@@ -2668,7 +2824,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
             ? { board: { version: 2, columns: DEFAULT_KANBAN_COLUMNS }, cards: [...cards] }
             : null,
         readCard: (_root, taskId) => cards.find((c) => c.taskId === taskId) ?? null,
-        hasWorkstream: () => true,
+        readWorkstream: (_root, tag) => ({ tag, name: tag, order: 0, cardCounter: 0 }),
         moveCard: (_root, taskId, status) => {
           moves.push(`${taskId} ${status}`)
           const c = cards.find((x) => x.taskId === taskId)

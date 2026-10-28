@@ -140,6 +140,15 @@ The goal-run prompt (`prompt.ts`) gains a **chain section** that replaces the "a
   - If you can't proceed, end with `kleron_task_blocked` and a reason.
 - **Routing hints:** the existing `GOAL_ROUTE_HINTS`, plus the card's effort mapped to a tier (low and medium → `standard`, high and above → `strong`). The card's preferred agent still wins.
 
+**As built (WS31-43)** — `prompt.ts` (`ChainPromptContext`, `chainSections`, `chainTask`), filled by `RunEngine.chainPrompt` with no model:
+
+- **Sections** sit between Memory and the fenced card: Workstream (name, description, and the `[[…]]` targets in the description and card body, by name), Chain progress, and Handoff notes. The task section then replaces push-and-PR. It lists the mandate's `checks` by name, or says to run the project's checks when there are none.
+- **Progress:** each earlier step is `WS31-28 merged abc1234 — <title>` or `WS31-29 skipped — <reason>`. Then the phase log, `git log --oneline base..phase` (`FamiliarGit.onelineLog`), capped at 50 lines. Then "step N of M" and the titles planned after this card, capped at 10. The plan is `chainSelect` run as if this step had merged, so cards that depend on it are included.
+- **Handoffs:** `kleron_familiar_remember { handoff: true }` stores the note with the run's `chainId` and `taskId`. Outside a chain it throws. The last 5 notes appear in full under `### <ref>`, and older ones by their first line. Handoffs stay out of the Memory section and out of runs outside the chain. A step that merges without one gets `No handoff note. Commits: <subjects>`, read from the git log, right after the fast-forward.
+- **Policy:** `CHAIN_STEP_RUN_TIERS` (`push`, `open-pr` → `never`) is the run's tier layer (`runTiersFor`). The gate denies those calls, `kleron_familiar_request` refuses to queue them, and the prompt's policy lists them under Never. A request for anything a run's tiers mark `never` is refused the same way, upkeep included.
+- **Routing:** `CHAIN_EFFORT_TIERS` in `runRoute.ts` raises a chain step's floor. It sits on top of the priority and `tier:` label lifts, and a card with its own agent never reaches the router.
+- **Deps:** `RunEngineDeps.hasWorkstream` became `readWorkstream`, which returns the `Workstream` or null.
+
 ### 4.6 Landing (CH5, CH11)
 
 When the chain reaches its end condition (§4.2):

@@ -59,17 +59,25 @@ export const familiarRemember = defineTool({
   name: 'kleron_familiar_remember',
   description:
     'Keep a short private note for future runs under this mandate: a decision, a gotcha, ' +
-    'where something lives. Notes come back in your next run. Never store secrets.',
+    'where something lives. Notes come back in your next run. Never store secrets. In a ' +
+    'chain step, set handoff to leave the next cards your handoff note instead.',
   inputSchema: {
-    note: z.string().min(1).max(4000).describe('The note, in a sentence or two')
+    note: z.string().min(1).max(4000).describe('The note, in a sentence or two'),
+    handoff: z
+      .boolean()
+      .optional()
+      .describe(
+        "Chain steps only: this is the card's handoff note (what you built, decisions later " +
+          'cards must respect, follow-ups), read by the rest of the chain'
+      )
   },
   gate: gateFamiliar,
-  async handler({ note }, ctx) {
+  async handler({ note, handoff }, ctx) {
     const bridge = familiarToolBridge()
     if (!bridge) return textResult(NO_HOST, true)
     try {
-      const { noteId } = bridge.remember(ctx.conversationId, note)
-      return textResult(`Noted (${noteId}).`)
+      const { noteId } = bridge.remember(ctx.conversationId, note, { handoff })
+      return textResult(handoff ? `Handoff noted (${noteId}).` : `Noted (${noteId}).`)
     } catch (err) {
       return textResult(errMessage(err), true)
     }

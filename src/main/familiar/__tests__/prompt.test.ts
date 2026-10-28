@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest'
+import type { KanbanCard } from '../../../shared/kanban'
+import type { Mandate } from '../../../shared/familiar/types'
+import { CHAIN_STEP_RUN_TIERS } from '../../../shared/familiar/tiers'
+import {
+  CHAIN_AFTER_MAX,
+  CHAIN_HANDOFFS_FULL,
+  CHAIN_LOG_MAX,
+  buildRunPrompt,
+  type ChainPromptContext,
+  type RunPromptInput
+} from '../prompt'
+
+const card: KanbanCard = {
+  taskId: '01CARD',
+  workstreamId: 'WS31-30',
+  title: 'Chain inbox item',
+  status: 'todo',
+  priority: 'medium',
+  labels: [],
+  created: '',
+  updated: '',
+  order: 0,
+  body: 'Per [[spec-familiar-chains#4.7]].',
+  extra: {}
+}
+
+const mandate: Mandate = {
+  id: 'mA',
+  name: 'Kleron',
+  kind: 'project',
+  projectRoot: '/projA',
+  status: 'active',
+  body: 'Keep CI green.',
+  schedule: null,
+  allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1 },
+  agent: null,
+  routingProfile: null,
+  tierOverrides: {},
+  channels: ['desktop'],
+  checks: ['npm run lint', 'npm run typecheck'],
+  approvedAt: 1,
+  createdAt: 1,
+  updatedAt: 1
+}
+
+function chain(over: Partial<ChainPromptContext> = {}): ChainPromptContext {
+  return {
+    workstream: { tag: 'WS31', name: 'Familiar', description: 'See [[spec-familiar]].' },
+    phaseBranch: 'familiar/ws31-1',
+    steps: [
+      {
+        ref: 'WS31-28',
+        title: 'Live run timeline',
+        outcome: 'merged',
+        mergedSha: 'abc1234def'
+      },
+      { ref: 'WS31-29', title: 'Chain card', outcome: 'skipped', reason: 'discarded' }
+    ],
+    log: ['abc1234 feat: live run timeline'],
+    position: { index: 3, total: 4 },
+    after: ['Landing'],
+    handoffs: [{ ref: 'WS31-28', body: 'Built the timeline.\nKeep events compact.' }],
+    checks: mandate.checks,
+    ...over
+  }
+}
+
+const input = (over: Partial<RunPromptInput> = {}): RunPromptInput => ({
+  identity: { name: 'Pip', role: '' },
+  mandate,
+  card,
+  worktree: '/projA/.claude/worktrees/familiar',
+  branch: 'wt/familiar-01card',
+  notes: [],
+  runTiers: CHAIN_STEP_RUN_TIERS,
+  chain: chain(),
+  ...over
+})
+
+/** The prompt from the chain's first section to the card fence. */
+const chainPart = (prompt: string): string =>
+  prompt.slice(prompt.indexOf('## Workstream'), prompt.indexOf('## The card'))
+
+describe('buildRunPrompt: chain step (WS31-43)', () => {
+  it('adds the chain section and a commit-only task in place of push and PR', () => {
+    const prompt = buildRunPrompt(input())
+    expect(chainPart(prompt)).toMatchInlineSnapshot(`
+      "## Workstream WS31: Familiar
+      See [[spec-familiar]].
+
+      Docs it names: [[spec-familiar]], [[spec-familiar-chains]]. Read only what you need with kleron_wiki_read, and digest a long spec with kleron_delegate instead of reading it whole.
+
+      ## Chain progress
+      This card is step 3 of 4 on the phase branch \`familiar/ws31-1\`. The host merges each step into it.
+
+      - WS31-28 merged abc1234 — Live run timeline
+      - WS31-29 skipped — discarded
+
+      Phase branch commits (newest first):
+      \`\`\`
+      abc1234 feat: live run timeline
+      \`\`\`
+
+      Planned after this card (not yours to do):
+      - Landing
+
+      ## Handoff notes from earlier cards
+      ### WS31-28
+      Built the timeline.
+      Keep events compact.
+
+      "
+    `)
+    expect(prompt.slice(prompt.indexOf('## Your task'))).toMatchInlineSnapshot(`
+      "## Your task
+      - Implement card 01CARD ("Chain inbox item") only, and commit on \`wt/familiar-01card\`.
+      - The host runs \`npm run lint\`, \`npm run typecheck\` after you finish, and a new failure fails this step. Run them yourself first.
+      - Before you end, call kleron_familiar_remember with handoff: true. Say what you built, the decisions later cards must respect, and any follow-ups, in under about 150 words.
+      - If you can't proceed, end with kleron_task_blocked and the reason.
+      - Never push, open a PR, or move cards. The host merges your branch and moves this card.
+
+      Do the task now, and finish with a short summary of what you changed."
+    `)
+    expect(prompt).not.toMatch(/kleron_familiar_request to push/)
+    expect(prompt).toMatch(/^- Never: push a branch; open a pull request;/m)
+  })
+
+  it('keeps the last handoffs in full and older ones as headlines', () => {
+    const handoffs = Array.from({ length: CHAIN_HANDOFFS_FULL + 2 }, (_, i) => ({
+      ref: `WS31-${i + 1}`,
+      body: `Headline ${i + 1}.\nDetail ${i + 1}.`
+    }))
+    const prompt = buildRunPrompt(input({ chain: chain({ handoffs }) }))
+    expect(prompt).toContain(
+      'Older, first lines only:\n- WS31-1: Headline 1.\n- WS31-2: Headline 2.'
+    )
+    expect(prompt).not.toContain('Detail 2.')
+    expect(prompt).toContain('### WS31-3\nHeadline 3.\nDetail 3.')
+    expect(prompt).toContain('### WS31-7\nHeadline 7.\nDetail 7.')
+    expect(prompt.match(/^### WS31-/gm)).toHaveLength(CHAIN_HANDOFFS_FULL)
+  })
+
+  it('caps the phase log and the planned cards', () => {
+    const log = Array.from({ length: CHAIN_LOG_MAX + 1 }, (_, i) => `sha${i} feat: ${i}`)
+    const after = Array.from({ length: CHAIN_AFTER_MAX + 3 }, (_, i) => `Card ${i}`)
+    const prompt = buildRunPrompt(input({ chain: chain({ log, after }) }))
+    expect(prompt).toContain(`Phase branch commits (newest first, latest ${CHAIN_LOG_MAX}):`)
+    expect(prompt).toContain(`sha${CHAIN_LOG_MAX - 1} feat:`)
+    expect(prompt).not.toContain(`sha${CHAIN_LOG_MAX} feat:`)
+    expect(prompt).toContain(`- Card ${CHAIN_AFTER_MAX - 1}\n- and 3 more`)
+  })
+
+  it('leaves a goal run outside a chain as it was', () => {
+    const prompt = buildRunPrompt(input({ chain: undefined, runTiers: undefined }))
+    expect(prompt).not.toContain('## Chain progress')
+    expect(prompt).toMatch(/ask with kleron_familiar_request to push `wt\/familiar-01card`/)
+    expect(prompt).toMatch(/^- Needs the owner's approval .*push a branch; open a pull request/m)
+  })
+})

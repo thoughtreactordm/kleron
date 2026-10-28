@@ -42,17 +42,27 @@ const STRONG_PRIORITIES: ReadonlySet<string> = new Set(['high', 'urgent'])
 /** A card label `tier:<tier>` asks for at least that tier. */
 const TIER_LABEL = /^tier:(local|cheap|standard|strong)$/i
 
+/** A chain step's floor from its card's effort (spec-familiar-chains §4.5, CH9). */
+export const CHAIN_EFFORT_TIERS: Readonly<Record<FamiliarEffort, Tier>> = Object.freeze({
+  low: 'standard',
+  medium: 'standard',
+  high: 'strong',
+  xhigh: 'strong',
+  max: 'strong',
+  ultracode: 'strong'
+})
+
 const tierIndex = (t: Tier): number => TIERS.indexOf(t)
 const higher = (a: Tier | undefined, b: Tier): Tier => (a && tierIndex(a) >= tierIndex(b) ? a : b)
 
 /**
  * The router hints for a run: the template's (upkeep) or the goal default,
- * then the card's priority and `tier:` labels, which may raise the floor but
- * never lower it below the run kind's.
+ * then the card's priority and `tier:` labels, and for a chain step its
+ * effort, which may raise the floor but never lower it below the run kind's.
  */
 export function runRouteHints(input: {
-  run: Pick<Run, 'job'>
-  card: Pick<KanbanCard, 'priority' | 'labels'> | null
+  run: Pick<Run, 'job'> & { recovery?: Run['recovery'] }
+  card: Pick<KanbanCard, 'priority' | 'labels' | 'effort'> | null
   /** The upkeep template's own hints. */
   template?: RouteHints
 }): RouteHints {
@@ -62,6 +72,9 @@ export function runRouteHints(input: {
   if (!card) return hints
   let floor = hints.minTier!
   if (STRONG_PRIORITIES.has(card.priority)) floor = higher(floor, 'strong')
+  if (run.recovery?.chain && card.effort && card.effort !== 'none') {
+    floor = higher(floor, CHAIN_EFFORT_TIERS[card.effort])
+  }
   for (const label of card.labels ?? []) {
     const m = TIER_LABEL.exec(label.trim())
     if (m) floor = higher(floor, m[1].toLowerCase() as Tier)
