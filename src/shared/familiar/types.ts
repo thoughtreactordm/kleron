@@ -1127,8 +1127,17 @@ export interface FamiliarRunQuery {
 /** Which read a `changed` broadcast invalidates. */
 export type FamiliarTopic = 'status' | 'mandates' | 'runs' | 'inbox' | 'briefs' | 'chains' | 'cards'
 
-export interface FamiliarChange {
-  topic: FamiliarTopic
+/**
+ * A stale read, or new lines on one run's timeline (`events`, carrying its
+ * newest seq). Main coalesces `events` per run to about four a second (S2).
+ */
+export type FamiliarChange =
+  | { topic: FamiliarTopic }
+  | { topic: 'events'; runId: string; seq: number }
+
+/** Read a run's timeline from scratch, or only what came after `afterSeq`. */
+export interface RunEventQuery {
+  afterSeq?: number
 }
 
 /**

@@ -396,7 +396,10 @@ declare global {
       familiarAssign: (taskId: string) => Promise<import('@shared/familiar/types').Run>
       familiarUnassign: (taskId: string) => Promise<void>
       familiarLoginItem: () => Promise<import('@shared/familiar/types').FamiliarLoginItem>
-      familiarRunEvents: (runId: string) => Promise<import('@shared/familiar/types').RunEvent[]>
+      familiarRunEvents: (
+        runId: string,
+        query?: import('@shared/familiar/types').RunEventQuery
+      ) => Promise<import('@shared/familiar/types').RunEvent[]>
       familiarResume: (runId: string) => Promise<import('@shared/familiar/types').Run>
       familiarDiscard: (runId: string) => Promise<void>
       familiarCatchUpRun: (sourceId: string) => Promise<void>

@@ -9,6 +9,7 @@ import {
   type FamiliarChainQuery,
   type FamiliarOwnershipQuery,
   type FamiliarRunQuery,
+  type RunEventQuery,
   type MandateInput,
   type WorkstreamOwnershipInput
 } from '@shared/familiar/types'
@@ -56,7 +57,8 @@ export function registerFamiliarHandlers(): void {
   )
   ipcMain.handle(
     FAMILIAR_IPC.runEvents,
-    (_e, runId: string) => getFamiliarHost()?.store.listRunEvents(runId) ?? []
+    (_e, runId: string, query?: RunEventQuery) =>
+      getFamiliarHost()?.store.listRunEvents(runId, query) ?? []
   )
   ipcMain.handle(FAMILIAR_IPC.resume, (_e, runId: string) =>
     runningHost('resume runs').engine.resume(runId)

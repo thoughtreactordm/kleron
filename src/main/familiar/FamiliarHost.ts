@@ -28,6 +28,7 @@ import { FamiliarAuditLog } from './audit'
 import { BriefContributors, briefScheduleSource, produceBrief, type BriefSummarizer } from './brief'
 import { syncCards } from './cards'
 import { chainBriefContributor } from './chainBrief'
+import { eventsTopic, type EventsTopic } from './eventsTopic'
 import type { CatalogSnapshot } from './catalogRefresh/diff'
 import {
   catalogBriefContributor,
@@ -167,6 +168,8 @@ export class FamiliarHost {
   /** Upkeep jobs: one schedule source each, findings to triage cards (WS31-20). */
   readonly upkeep: Upkeep
   private readonly handle: FamiliarStoreHandle
+  /** Each appended run event, coalesced per run into the `events` topic. */
+  private readonly events: EventsTopic
   private disposed = false
   private pumpTimer: ReturnType<typeof setInterval> | null = null
   private offWake: (() => void) | null = null
@@ -182,6 +185,10 @@ export class FamiliarHost {
   constructor(readonly deps: FamiliarHostDeps) {
     this.handle = deps.openStore()
     this.store = this.handle.store
+    this.events = eventsTopic((runId, seq) =>
+      deps.broadcast(FAMILIAR_IPC.changed, { topic: 'events', runId, seq })
+    )
+    this.store.onRunEvent = (runId, seq) => this.events.push(runId, seq)
     this.audit = new FamiliarAuditLog(deps.auditFile)
     this.engine = new RunEngine({
       store: this.store,
@@ -542,6 +549,8 @@ export class FamiliarHost {
     this.offChainBrief?.()
     for (const off of this.offCatalog) off()
     this.upkeep.dispose()
+    this.store.onRunEvent = null
+    this.events.dispose()
     this.scheduler.dispose(reason === 'disabled' ? 'off' : 'quit')
     clearFamiliarToolBridge(this.engine)
     const parkReason = PARK_REASON[reason]

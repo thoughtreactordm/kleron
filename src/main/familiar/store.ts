@@ -38,6 +38,7 @@ import type {
   RecoveryRecord,
   Run,
   RunEvent,
+  RunEventQuery,
   RunJob,
   RunState,
   RunTrigger,
@@ -556,14 +557,18 @@ export class FamiliarStore {
 
   // ── run_events ─────────────────────────────────────────────────────────────
 
-  /** Append one event, dropping the oldest past RUN_EVENT_CAP. */
-  appendRunEvent(runId: string, event: unknown, at = Date.now()): void {
-    this.db
+  /** Told the seq of every event appended; the host turns it into the `events` topic. */
+  onRunEvent: ((runId: string, seq: number) => void) | null = null
+
+  /** Append one event, dropping the oldest past RUN_EVENT_CAP. Returns its seq. */
+  appendRunEvent(runId: string, event: unknown, at = Date.now()): number {
+    const row = this.db
       .prepare(
         `INSERT INTO run_events (run_id, seq, at, event)
-         VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM run_events WHERE run_id = ?), ?, ?)`
+         VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM run_events WHERE run_id = ?), ?, ?)
+         RETURNING seq`
       )
-      .run(runId, runId, at, json(event))
+      .get(runId, runId, at, json(event)) as Row
     this.db
       .prepare(
         `DELETE FROM run_events WHERE run_id = ? AND seq <= (
@@ -571,12 +576,16 @@ export class FamiliarStore {
          )`
       )
       .run(runId, RUN_EVENT_CAP, runId)
+    const seq = Number(row.seq)
+    this.onRunEvent?.(runId, seq)
+    return seq
   }
 
-  listRunEvents(runId: string): RunEvent[] {
+  /** A run's events oldest first, or only those after `query.afterSeq`. */
+  listRunEvents(runId: string, query: RunEventQuery = {}): RunEvent[] {
     const rows = this.db
-      .prepare('SELECT seq, at, event FROM run_events WHERE run_id = ? ORDER BY seq')
-      .all(runId) as Row[]
+      .prepare('SELECT seq, at, event FROM run_events WHERE run_id = ? AND seq > ? ORDER BY seq')
+      .all(runId, query.afterSeq ?? 0) as Row[]
     return rows.map((r) => ({
       runId,
       seq: Number(r.seq),

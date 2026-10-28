@@ -204,6 +204,23 @@ describe('FamiliarStore', () => {
     expect(events.at(-1)?.seq).toBe(RUN_EVENT_CAP + 5)
   })
 
+  it('returns each appended seq, tells the listener, and reads only what is newer', () => {
+    store.saveMandate(mandate())
+    store.insertRun(run())
+    const told: [string, number][] = []
+    store.onRunEvent = (runId, seq) => told.push([runId, seq])
+    expect(store.appendRunEvent('r1', { i: 1 }, 1)).toBe(1)
+    expect(store.appendRunEvent('r1', { i: 2 }, 2)).toBe(2)
+    expect(store.appendRunEvent('r1', { i: 3 }, 3)).toBe(3)
+    expect(told).toEqual([
+      ['r1', 1],
+      ['r1', 2],
+      ['r1', 3]
+    ])
+    expect(store.listRunEvents('r1', { afterSeq: 1 }).map((e) => e.seq)).toEqual([2, 3])
+    expect(store.listRunEvents('r1', { afterSeq: 3 })).toEqual([])
+  })
+
   it('round-trips approvals and settles a pending one once', () => {
     store.saveMandate(mandate())
     store.insertRun(run())

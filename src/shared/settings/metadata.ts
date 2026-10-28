@@ -2495,6 +2495,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.timeline.liveDefault',
+    label: 'Live Run Timeline',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "A running run's timeline adds new events as they happen. Turn this off to start each timeline paused, with new events counted until you show them.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
     key: 'familiar.githubToken',
     label: 'GitHub Token',
     valueType: 'string',

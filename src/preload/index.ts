@@ -730,8 +730,8 @@ const api = {
     ipcRenderer.invoke('familiar:loginItem') as Promise<
       import('@shared/familiar/types').FamiliarLoginItem
     >,
-  familiarRunEvents: (runId: string) =>
-    ipcRenderer.invoke('familiar:runEvents', runId) as Promise<
+  familiarRunEvents: (runId: string, query?: import('@shared/familiar/types').RunEventQuery) =>
+    ipcRenderer.invoke('familiar:runEvents', runId, query) as Promise<
       import('@shared/familiar/types').RunEvent[]
     >,
   familiarResume: (runId: string) =>

@@ -224,6 +224,14 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.timeline.liveDefault')"
+        :label="label('familiar.timeline.liveDefault')"
+        description="While a run is working, its timeline in the Runs tab adds new events as they arrive. Off starts each timeline paused: new events are counted, and you show them with a click. The Live switch on the timeline changes it for that run."
+      >
+        <USwitch v-model="timelineLive" />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.githubToken')"
         :label="label('familiar.githubToken')"
         description="Used by Familiar's own GitHub checks when `gh auth token` has none. It's never given to the agent: approved pushes and PRs use your own git and gh sign-in, and a run that may push is blocked until `gh auth status` passes. Never shown back after save."
@@ -432,6 +440,13 @@ const keepAwake = computed({
   get: () => settingsStore.get('familiar.keepAwake') as boolean,
   set: (on: boolean) => {
     save('familiar.keepAwake', on).catch(() => {})
+  }
+})
+
+const timelineLive = computed({
+  get: () => settingsStore.get('familiar.timeline.liveDefault') as boolean,
+  set: (on: boolean) => {
+    save('familiar.timeline.liveDefault', on).catch(() => {})
   }
 })
 

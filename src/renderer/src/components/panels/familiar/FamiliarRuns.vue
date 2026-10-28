@@ -127,8 +127,24 @@
       <template #header>
         <div class="flex items-center gap-2">
           <p class="type-section-label text-muted flex-1">Timeline</p>
-          <span class="type-supporting text-dimmed tabular-nums">{{ events.length }}</span>
           <UButton
+            v-if="held.length"
+            :label="`${held.length} new`"
+            icon="i-lucide-arrow-up"
+            color="primary"
+            variant="soft"
+            size="xs"
+            @click="showHeld"
+          />
+          <span class="type-supporting text-dimmed tabular-nums">{{ events.length }}</span>
+          <USwitch
+            v-if="isRunning"
+            v-model="live"
+            label="Live"
+            size="xs"
+          />
+          <UButton
+            v-else
             icon="i-lucide-refresh-cw"
             color="neutral"
             variant="ghost"
@@ -283,6 +299,8 @@ import { BADGE_COLOR_CLASS, familiarRunBadge } from '@renderer/composables/useCa
 import { formatCost, formatCostCompact } from '@renderer/components/agents/runFormat'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import { notifyError } from '@renderer/utils/notifyError'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { swallowTransient } from '@shared/errorStrategy'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
 import {
   chainBadge,
@@ -298,6 +316,7 @@ import FamiliarRunBranch from './FamiliarRunBranch.vue'
 const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-3 sm:p-3' }
 
 const familiar = useFamiliarStore()
+const settingsStore = useSettingsStore()
 const actions = useFamiliarActions()
 const { openInBoard } = useKanbanCardActions()
 const { goalLabel, mandateName } = useFamiliarLabels()
@@ -383,25 +402,64 @@ const recoveryRows = computed(() => {
 })
 
 // ── Timeline (run_events) ──────────────────────────────────────────────────
+// Newest first (S1). The full read seeds it; after that the `events` topic
+// names a run's newest seq and only what is past ours is read (S2). With Live
+// off, new lines wait behind "N new" until shown.
 
+/** Shown, oldest first. */
 const events = ref<RunEvent[]>([])
+/** Arrived while Live was off, oldest first. */
+const held = ref<RunEvent[]>([])
 const eventsLoading = ref(false)
+const live = ref(true)
+
+const isRunning = computed(() => selected.value?.state === 'running')
+/** Only a running run pauses; a finished one shows whatever still lands. */
+const following = computed(() => live.value || !isRunning.value)
 
 const timeline = computed(() =>
-  events.value.map((e) => ({
-    seq: e.seq,
-    time: new Date(e.at).toLocaleTimeString(),
-    line: describeRunEvent(e.event)
-  }))
+  events.value
+    .map((e) => ({
+      seq: e.seq,
+      time: new Date(e.at).toLocaleTimeString(),
+      line: describeRunEvent(e.event)
+    }))
+    .reverse()
 )
+
+/** Bumped on every reset, so a read for an earlier run or an older full read lands nowhere. */
+let generation = 0
+let fetching = false
+let fetchAgain = false
+
+const lastSeq = (): number => (held.value.at(-1) ?? events.value.at(-1))?.seq ?? 0
+const newestSeq = (): number =>
+  familiar.selectedRunId ? (familiar.eventSeqs[familiar.selectedRunId] ?? 0) : 0
+
+/** Add what is past ours, live or held. A full read racing an incremental one can't double a line. */
+function take(next: RunEvent[]): void {
+  const fresh = next.filter((e) => e.seq > lastSeq())
+  if (!fresh.length) return
+  if (following.value) events.value = [...events.value, ...fresh]
+  else held.value = [...held.value, ...fresh]
+}
+
+function showHeld(): void {
+  events.value = [...events.value, ...held.value]
+  held.value = []
+}
 
 async function loadEvents(): Promise<void> {
   const runId = familiar.selectedRunId
   if (!runId) return
+  const gen = ++generation
   eventsLoading.value = true
   try {
     const next = await familiar.runEvents(runId)
-    if (familiar.selectedRunId === runId) events.value = next
+    if (gen !== generation) return
+    events.value = next
+    held.value = []
+    if (newestSeq() > lastSeq()) void fetchNewEvents()
   } catch (error) {
     notifyError({
       title: "Couldn't load the run's timeline",
@@ -409,19 +467,56 @@ async function loadEvents(): Promise<void> {
       description: 'Familiar may have just stopped. Refresh the timeline to try again.'
     })
   } finally {
-    eventsLoading.value = false
+    if (gen === generation) eventsLoading.value = false
   }
 }
 
-// A new run, or the shown run moving on, re-reads its events.
+/** One incremental read at a time; a seq arriving mid-read reads again after it. */
+async function fetchNewEvents(): Promise<void> {
+  const runId = familiar.selectedRunId
+  if (!runId) return
+  if (fetching) {
+    fetchAgain = true
+    return
+  }
+  fetching = true
+  const gen = generation
+  try {
+    const next = await familiar
+      .runEvents(runId, { afterSeq: lastSeq() })
+      .catch(swallowTransient([] as RunEvent[], 'familiar: timeline events'))
+    if (gen === generation) take(next)
+  } finally {
+    fetching = false
+  }
+  if (fetchAgain) {
+    fetchAgain = false
+    if (newestSeq() > lastSeq()) void fetchNewEvents()
+  }
+}
+
+// A new run starts from a full read, with Live at its default.
 watch(
-  () => [familiar.selectedRunId, selected.value?.state, selected.value?.costUsd] as const,
-  (next, prev) => {
-    if (next[0] !== prev?.[0]) events.value = []
+  () => familiar.selectedRunId,
+  () => {
+    generation++
+    events.value = []
+    held.value = []
+    eventsLoading.value = false
+    live.value = settingsStore.get('familiar.timeline.liveDefault') as boolean
     void loadEvents()
   },
   { immediate: true }
 )
+
+watch(newestSeq, (seq) => {
+  if (seq > lastSeq()) void fetchNewEvents()
+})
+
+// Live back on, or the run finishing, shows what was held.
+watch(following, (on) => {
+  if (on && held.value.length) showHeld()
+})
 
 const getRowId = (run: Run): string => run.id
 

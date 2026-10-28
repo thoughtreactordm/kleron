@@ -30,6 +30,7 @@ import type {
   MandateInput,
   Run,
   RunEvent,
+  RunEventQuery,
   RunFileDiff,
   RunWorkspace,
   UpkeepTemplateInfo,
@@ -67,6 +68,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const unreadActionCount = computed(
     () => cards.value.filter((c) => c.kind === 'action' && c.item && c.readAt == null).length
   )
+  /** Each run's newest timeline seq, from the `events` topic; a timeline reads what is past its own. */
+  const eventSeqs = ref<Record<string, number>>({})
   /** The upkeep templates the mandate form offers; fixed while the host runs. */
   const upkeepTemplates = ref<UpkeepTemplateInfo[]>([])
   /** Workstreams Familiar owns or owned, newest first. Read with `chains`. */
@@ -206,7 +209,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
   /** Mark a feed card read; a digest unpins. */
   const markCardRead = (cardId: string): Promise<FamiliarCard | null> =>
     window.api.familiarMarkCardRead(cardId)
-  const runEvents = (runId: string): Promise<RunEvent[]> => window.api.familiarRunEvents(runId)
+  /** A run's timeline oldest first; `afterSeq` reads only what is newer. */
+  const runEvents = (runId: string, query?: RunEventQuery): Promise<RunEvent[]> =>
+    window.api.familiarRunEvents(runId, query)
   const runWorkspace = (runId: string): Promise<RunWorkspace> =>
     window.api.familiarRunWorkspace(runId)
   const runDiff = (runId: string): Promise<RunFileDiff[]> => window.api.familiarRunDiff(runId)
@@ -297,7 +302,12 @@ export const useFamiliarStore = defineStore('familiar', () => {
   function init(): void {
     void loadAll()
     if (unsubscribe) return
-    unsubscribe = window.api.onFamiliarChanged(async ({ topic }) => {
+    unsubscribe = window.api.onFamiliarChanged(async (change) => {
+      if (change.topic === 'events') {
+        eventSeqs.value[change.runId] = change.seq
+        return
+      }
+      const { topic } = change
       const wasRunning = running.value
       await load(topic)
       // The host starting or stopping changes what every list reads.
@@ -352,6 +362,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     skipCatchUp,
     markCardRead,
     runEvents,
+    eventSeqs,
     runWorkspace,
     runDiff,
     checkoutRunBranch,

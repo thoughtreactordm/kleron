@@ -744,6 +744,8 @@ export interface SettingsSchema {
   /** Days the brief is written: `mon` … `sun` */
   'familiar.brief.weekdays': string[]
   'familiar.catalogRefresh.enabled': boolean
+  /** A running run's timeline follows new events (Live) when opened */
+  'familiar.timeline.liveDefault': boolean
   /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
   'familiar.githubToken': string
 }
