@@ -1,0 +1,263 @@
+---
+title: 'Spec: Familiar chains (Familiar owns a workstream, serially)'
+created: '2026-10-28T12:57:35.749Z'
+updated: '2026-10-28T12:57:35.749Z'
+---
+# Spec: Familiar chains (Familiar owns a workstream, serially)
+
+Workstream: **WS31 Familiar**. Extends [[spec-familiar]]. The chain core is phase **P2.4**: it lands *before* P2.5 ([[spec-familiar-summary]]) so that Familiar can build P2.5 itself. Coordinator turns and the feed and steering hooks follow once WS31-35, 31 and 37 land.
+Status: **design scoped 2026-10-28** in a Q&A. Cards cut the same day as WS31-39..49 (§6).
+
+## 1. Why
+
+Today you work a phase by assigning each card yourself, in waves. Between waves you merge into the integration branch and pull, because:
+
+- Nothing starts the next card.
+- Kanban `dependsOn` is ignored.
+- Every run branches from the main checkout's HEAD.
+
+The goal is for Familiar to **own a workstream**. It works the cards in dependency order, one fresh session per card, and comes back with one PR. Tokens go only where judgment is needed. Everything deterministic (ordering, branching, merging, checks) is done by the host for free.
+
+Parallelism is deliberately out of scope. Conflicts between parallel cards, and the tokens burned resolving them, cost more than the wall-clock time saved.
+
+## 2. What exists today
+
+- **One goal run per card**, started only by `RunEngine.assign`. Queued runs start oldest first (`RunEngine.ts`, `pumpOnce`). `dependsOn` is never read.
+- **One writer lease and one shared worktree per project**: `.claude/worktrees/familiar` (`worktree.ts`). Card branch: `wt/familiar-<taskid>`.
+- **Base** = `recovery.base ?? git.head(projectRoot)` at admission. Setting `recovery.base` when a run is queued is the seam a chain needs.
+- **Routing per run** (`runRoute.ts`, WS31-27). Goal runs route as `codegen` with a minimum of `standard`, and high or urgent priority lifts them to `strong`. The card's preferred agent and effort take precedence (`runAgent.ts`).
+- **Notes**: `kleron_familiar_remember` writes per-mandate notes, and the 20 newest go into each prompt (`prompt.ts`, `PROMPT_NOTES_MAX`).
+- **Re-checks**: queued runs are re-checked on a timer, for example after a new day or a quota window reset (`FamiliarHost.ts`). Caps and the 80% quota reserve already make runs *wait* instead of failing.
+- **Brief contributors**: `BriefContributor` (WS31-19) lets other features add sections to the brief.
+- **Policy**: `run-checks` and `worktree-write` are auto. `push` and `open-pr` are ask. `card-done` is never.
+
+## 3. Decisions
+
+| # | Decision |
+|---|---|
+| CH1 | **Familiar owns a workstream, live.** You assign a workstream, optionally filtered by label or phase, to a project mandate. The chain works that workstream's open cards, picks up cards added later, and stops at human-only cards. Ownership persists until you **Release** it. |
+| CH2 | **Strictly serial.** One chain step at a time per project, using the existing lease and worktree. No parallel workers. |
+| CH3 | **The host decides the order, the model doesn't.** Eligibility and ordering (§4.2) are deterministic and re-evaluated after every step, so new or edited cards are seen. |
+| CH4 | **There is one local phase branch per episode.** Each card branches from the phase tip, and when its checks pass the host fast-forwards the phase branch onto it. Serial steps can't conflict with each other. |
+| CH5 | **One PR per episode.** No per-card pushes or PRs. When nothing is left to do, a short *land* run asks for one push and one PR into the base branch, under the existing one-shot grants (D13). |
+| CH6 | **The host runs checks against a baseline.** The mandate's `checks` commands run in the worktree with no model involved. A card passes if it adds no *new* failures compared with the baseline recorded at the start of the episode. Failures that already existed (such as the worktree auto-import noise) cost nothing. |
+| CH7 | **On failure: one fresh retry, then a coordinator.** The retry is a new session on the same card branch, seeded with the failing output. If it fails again, a short **coordinator turn** decides (§4.7). Until WS31-35 lands, the chain parks with an inbox item instead. |
+| CH8 | **Each card gets a fresh session with a compact handoff**, never a transcript. Context is the card, the chain's progress lines, the previous cards' handoff notes, and a `git log` of the phase branch. Specs are passed by name, and the agent reads or delegates them as needed. |
+| CH9 | **Models come from the existing router.** Card effort and priority feed `runRoute.ts`. Mechanical runs (land, handoff digest) and coordinator triage ask for the cheapest tier that fits. No brand is hard-coded, so Codex and Cursor slot in once they are verified. |
+| CH10 | **Cards move like they do today.** A card goes to in-progress when its step starts and to in-review when it merges into the phase branch. You mark cards Done after the PR lands (`card-done` stays never). A bulk "Mark episode Done" action is offered after landing. |
+| CH11 | **Episodes are sequential.** After landing, the next episode starts only once the landed phase tip is an ancestor of the local base branch. That is, once you have merged it locally or pulled it, so the next episode always builds on the last. |
+| CH12 | **Budgets pause the chain, they don't fail it.** The mandate's daily cap, runs per day and quota reserve apply to each step. An optional cap per chain is added. A waiting chain resumes on the existing re-check timer. |
+
+## 4. Design
+
+### 4.1 Model
+
+- **`WorkstreamOwnership`**: `{ id, mandateId, projectRoot, workstream, filter?: { labels?, excludeLabels? }, runWindow, capUsd?, status: 'active' | 'released', createdAt }`
+- **`Chain`** (one episode):
+  - `{ id, ownershipId, base: { branch, sha }, phaseBranch, baseline: CheckBaseline, status, steps: ChainStep[], createdAt, landedAt? }`
+  - `status` is one of `running | waiting | parked | landing | landed | stopped`.
+- **`ChainStep`**: `{ taskId, runIds: string[], outcome: 'merged' | 'failed' | 'skipped' | 'pending', mergedSha?, startedAt, endedAt? }`
+- **Phase branch**: `familiar/<workstream-tag lowercased>-<n>`, for example `familiar/ws31-3`. It is cut from the base sha in the Familiar worktree. The base is the branch the main checkout has checked out when the episode starts, for example `0-27-0/integration`.
+- **Handoff notes** reuse the `notes` table with an optional `chain_id` and `task_id`, rather than a new store. `kleron_familiar_remember` gains an optional `handoff: true` flag. Inside a chain run, the flag scopes the note to the chain.
+
+### 4.2 Eligibility and order (CH3)
+
+A card is **eligible** when all of these hold:
+
+- It belongs to the owned workstream and matches the filter.
+- It is in a board column before in-review. Triage cards are never eligible.
+- No chat holds it.
+- It is not **human-only**: labelled `verification`, or carrying the mandate's configured human labels.
+- Every blocker in its `dependsOn` is **satisfied**: either Done, or merged into this episode's phase branch.
+
+A blocker outside the workstream that isn't Done makes the card wait.
+
+**Order:** the first eligible card in topological order, then by priority (urgent first), then by board position.
+
+**Stop points:**
+
+- **No eligible cards, but blocked ones remain** (external blockers): the chain is `waiting`, with an explained inbox item.
+- **Only human-only cards, or nothing, remain:** the chain goes to **landing** (§4.6). Human-only cards are listed for you in the land approval.
+
+### 4.3 A chain step
+
+1. Queue a goal run for the card with `recovery.base` set to the phase tip and `recovery.chain` set to `{ chainId }`. The existing admission path then cuts `wt/familiar-<taskid>` from the phase tip. Caps, quota and lease work unchanged.
+2. The run gets the **chain-mode prompt** (§4.5). It implements, commits on the card branch, leaves a handoff note, and ends. It does **not** ask to push or open a PR.
+3. **The host verifies:** it runs the mandate's `checks` in the worktree and compares the result with the baseline (CH6).
+4. **On pass:**
+   - `git merge --ff-only` the card branch into the phase branch.
+   - Mark the step merged, move the card to in-review, delete the card branch.
+   - Pick the next card.
+5. **On fail:** see §4.7.
+
+The **run window** is `any` (the default), `working-hours` or `outside-working-hours`, using the mandate's schedule. It only gates when a step *starts*; a running step finishes.
+
+### 4.4 Checks and baseline (CH6)
+
+- A new mandate field, `checks: string[]`, holds commands run in the worktree root, for example `npm run lint` and `npm run typecheck`. A mandate with no checks can own a workstream only after an explicit "no checks" confirmation in the form.
+- At the start of an episode the host runs the checks on the base and records a **baseline**: for each command, its exit code and a normalized set of failure lines (file:line plus message, with paths relative to the root).
+- A card **passes** if, for every command, the exit code is 0 or the failure set adds nothing new to the baseline.
+- The output of failing checks is clipped (for example to 8 KB per command) and kept for the retry.
+- The checks are run by the host process, in the `run-checks` class. They get a timeout and are audited. Executing a mandate's own commands is the same trust level as the agent running them, and costs no tokens.
+- **Node modules in the worktree:** confirm how the Familiar worktree resolves `node_modules` today. If it doesn't, symlink the main checkout's folder before the first check.
+
+### 4.5 Chain-mode prompt and handoff (CH8, CH9)
+
+The goal-run prompt (`prompt.ts`) gains a **chain section** that replaces the "ask to push and open a PR" task:
+
+- **Workstream:** its name and description, plus the spec wikilinks found in the description and the card body, *by name*. The agent should read only what it needs, and delegate long specs with `kleron_delegate` for a digest.
+- **Progress:** one line per step (`WS31-28 merged abc1234 — Live run timeline`), and the phase `git log --oneline base..phase`, capped at 50 lines.
+- **Handoffs:** the last 5 handoff notes in full. Older ones become one-line headlines.
+- **Task:**
+  - Implement this card only, and commit on the branch.
+  - The host will run the checks; run them yourself first if you can.
+  - Before ending, call `kleron_familiar_remember` with `handoff: true`: what you built, the decisions a later card must respect, and the follow-ups you saw. Keep it under ~150 words.
+  - If you can't proceed, end with `kleron_task_blocked` and a reason.
+- **Routing hints:** the existing `GOAL_ROUTE_HINTS`, plus the card's effort mapped to a tier (low and medium → `standard`, high and above → `strong`). The card's preferred agent still wins.
+
+### 4.6 Landing (CH5, CH11)
+
+When the chain reaches its end condition (§4.2):
+
+1. If the base branch moved, merge it into the phase branch in the worktree.
+   - On a conflict, the coordinator handles it (§4.7), or the chain parks before WS31-35.
+   - After a successful merge, re-run the checks against a fresh baseline taken on the new base.
+2. Write the PR body **with no model involved**: the episode's step lines plus each card's handoff note, grouped by card.
+3. Queue a short **land run** routed at the cheapest tier that fits. Its job is to ask for **push the phase branch** and **open a PR into the base branch**, through `kleron_familiar_request` with the prepared body as its `why`. Your one approval (one approval each for push and PR, as today) lets it do both.
+4. Mark the episode `landed`. Offer **Mark episode cards Done** (an owner action, not the agent's) once you've merged.
+5. **Next episode:** while ownership is active and eligible cards exist, the host starts a new episode once the landed phase tip is an ancestor of the local base branch (CH11). Until then, it waits with an explained inbox item.
+
+### 4.7 Failure, retry and the coordinator (CH7)
+
+**What counts as a failure:**
+
+- the checks add new failures
+- the run ends `failed` or `interrupted`
+- the agent calls `kleron_task_blocked`
+- it made no commits
+- landing hit a merge conflict
+
+**What happens:**
+
+1. **Retry once.** Queue a `resume` run on the same card branch, with a fresh session and the failure attached: clipped check output, stop reason, the block reason.
+2. **Second failure, before WS31-35:**
+   - The chain parks. The inbox gets a chain item with **Retry**, **Skip card** (only if no remaining chain card depends on it), **Continue in chat** (the existing flow), and **Stop chain**.
+3. **Second failure, after WS31-35** (the coordinator card):
+   - A **coordinator turn** runs. It is a supervisor-style turn with trigger `steer` and the source `chain`, on the mandate's default agent (consistent with summary-spec S9).
+   - It gets a compact chain snapshot and these tools:
+     - `kleron_familiar_chain_retry { taskId, guidance }`: one more attempt with its guidance in the prompt
+     - `kleron_familiar_chain_skip { taskId, reason }`: only with no dependents in the chain
+     - `kleron_familiar_chain_rescope { taskId, note }`: appends a "Chain note" section to the card body (`pm-write`), then retries
+     - `kleron_familiar_chain_resolve`: for landing conflicts. It works in the worktree on the phase branch; the host re-runs the checks after it.
+     - `kleron_familiar_chain_park { reason }`
+   - **Bounds:** one coordinator turn per failure, at most 3 per episode. After that the chain parks.
+   - Coordinator turns can't push, open PRs, create grants or loosen policy. S12 applies.
+
+### 4.8 Surfaces
+
+- **Board:**
+  - The workstream's context menu and Manage Workstreams detail get **Assign to Familiar…** (pick a mandate, a filter, a run window and an optional cap) and **Release**.
+  - An "Owned by Familiar" badge shows on the workstream.
+  - Cards in a step get the existing Familiar assignee chip.
+- **Familiar panel:** the Runs tab groups runs by chain. A **Chains** section above the table shows the episode, the steps (merged, current, pending, human-only), the phase branch, spend, and Pause / Resume / Stop / Release.
+- **Brief:** a `BriefContributor` adds chain progress: steps merged since the last brief, the current step, what is blocked, and what is waiting on you.
+- **Palette:** **Familiar: Assign workstream…** and **Familiar: Show chains**.
+- **Later hooks:**
+  - The summary-feed card model (WS31-29) gains a `chain` card kind, and WS31-31 renders a living chain card.
+  - WS31-37's `@` scoping gains `@chain` (pause, skip, reorder by priority).
+
+### 4.9 Token efficiency, summarized
+
+| Work | Who does it | Cost |
+|---|---|---|
+| Ordering, eligibility, branching, merging, checks, the PR body | Host | 0 tokens |
+| One card | A fresh routed session per card, with the handoff only | Sized to the card |
+| Reading specs | The agent, by name, delegated when long | Cheap tier |
+| Retry | A fresh session plus the clipped failure | One card's worth |
+| Coordinator | Only after a second failure, at most 3 per episode | Small |
+| Landing | A mechanical run at the cheapest tier | Small |
+
+## 5. Data shapes (draft)
+
+```ts
+// src/shared/familiar/types.ts
+export type ChainRunWindow = 'any' | 'working-hours' | 'outside-working-hours'
+export type ChainStatus = 'running' | 'waiting' | 'parked' | 'landing' | 'landed' | 'stopped'
+
+export interface WorkstreamOwnership {
+  id: string
+  mandateId: string
+  projectRoot: string
+  workstream: string // tag, e.g. 'WS31'
+  filter?: { labels?: string[]; excludeLabels?: string[] }
+  runWindow: ChainRunWindow
+  capUsd?: number
+  status: 'active' | 'released'
+  createdAt: number
+}
+
+export interface CheckBaseline {
+  takenAt: number
+  sha: string
+  results: { command: string; exitCode: number; failures: string[] }[]
+}
+
+export interface ChainStep {
+  taskId: string
+  runIds: string[]
+  outcome: 'pending' | 'merged' | 'failed' | 'skipped'
+  mergedSha?: string
+  startedAt: number
+  endedAt?: number
+}
+
+export interface Chain {
+  id: string
+  ownershipId: string
+  base: { branch: string; sha: string }
+  phaseBranch: string
+  baseline: CheckBaseline | null
+  status: ChainStatus
+  waitReason?: string
+  steps: ChainStep[]
+  coordinatorTurns: number
+  createdAt: number
+  landedAt?: number
+}
+
+// Mandate gains:          checks: string[]; humanLabels?: string[]
+// RecoveryRecord gains:   chain?: { chainId: string }
+// FamiliarNote gains:     chainId?: string; taskId?: string; handoff?: boolean
+```
+
+Settings, all `tier: 'ungated' // sub-setting of familiar.enabled`:
+
+- `familiar.chain.retries` (default 1)
+- `familiar.chain.maxCoordinatorTurns` (default 3)
+- `familiar.chain.checkTimeoutMinutes` (default 15)
+
+## 6. Cards (cut 2026-10-28)
+
+Phase labels: `p2.4` is the chain core, `p2.5` is the summary feed and steering (WS31-28..38), and `p2.6` is the chain follow-ups. Owning WS31 with the filter `labels: ['p2.5']` makes the chain work exactly the P2.5 cards.
+
+| Card | Scope | Depends on |
+|---|---|---|
+| **WS31-39** Chain model | Types, `ownerships` and `chains` tables, notes scope columns, IPC and preload, Assign and Release in main | — |
+| **WS31-40** Scheduler | `chainSelect` (eligibility, order, stop points), live pickup, run window, caps and quota waits, Pause / Resume / Stop | 39 |
+| **WS31-41** Host checks | The mandate `checks` field and form, baseline, comparing new failures, timeout and audit, `node_modules` in the worktree | 39 |
+| **WS31-42** Phase branch | Cut per episode, `recovery.base` set to the phase tip, fast-forward merge on pass, Discard and Continue in chat on steps, drift detection | 40, 41 |
+| **WS31-43** Chain-mode prompt | The chain section, `handoff` notes, routing hints from effort, push and PR set to `never` for steps | 42 |
+| **WS31-44** Retry and park | One fresh retry with Previous attempt, the inbox `chain` item, the "exhausted" hook | 43 |
+| **WS31-45** Landing | Base merge, PR body with no model, the land run with push and PR approvals, Mark episode Done, the next-episode gate | 44 |
+| **WS31-46** Surfaces | Assign workstream (board and palette), the Chains section, brief contributor, settings | 45 |
+| **WS31-47** P2.4 acceptance | Fixture workstream FX, then owning WS31 filtered to `p2.5` | 39–46 |
+| **WS31-48** Coordinator (`p2.6`) | A bounded turn on second failures and landing conflicts | 44, 45, WS31-35 |
+| **WS31-49** Feed and steering hooks (`p2.6`) | The `chain` card kind and living card, `@chain` | 46, WS31-29, 31, 37 |
+
+Order: 39 → 40 and 41 → 42 → 43 → 44 → 45 → 46 → 47. WS31-40, 42 and 44 all edit `RunEngine.ts`, so the chain of dependencies keeps them serial. WS31-48 and 49 follow once their P2.5 dependencies land.
+
+## 7. Open questions
+
+1. ~~**Filtering P2.5.**~~ Resolved 2026-10-28: WS31-28..38 carry the `p2.5` label. WS31-38 also has `verification`, so it is human-only.
+2. **Base drift in the middle of an episode.** If the integration branch moves a lot during a long episode, should the host merge the base into the phase branch between steps, not only at landing? The default is landing-only, to keep steps cheap.
+3. **Human-only cards in the middle of a chain.** If a human-only card blocks later cards (for example a manual verification gate in the middle of a phase), the chain waits on it. Should it land a partial episode at that point instead?

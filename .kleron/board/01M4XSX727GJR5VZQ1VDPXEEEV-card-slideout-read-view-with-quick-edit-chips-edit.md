@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XSX727GJR5VZQ1VDPXEEEV
 title: 'Card slideout: read view with quick-edit chips; Edit swaps in the form'
-status: in-review
+status: done
 priority: high
 labels:
   - kanban
@@ -12,9 +12,9 @@ workstreamId: WS30-5
 dependsOn:
   - 01M4XSWQZK9MZJGGPABYSTSGSP
 effort: high
-order: 20
+order: 32
 created: '2026-10-14T18:13:32.869Z'
-updated: '2026-10-22T16:53:13.607Z'
+updated: '2026-10-28T13:33:16.396Z'
 ---
 **Goal:** Opening a card shows the card itself (properties + rendered body), not an edit form. Spec: [[spec-kanban-upgrades]] §7 A6 (decision P1).
 

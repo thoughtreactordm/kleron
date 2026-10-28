@@ -3,7 +3,7 @@ taskId: 01M5X2503W25R1YACHZCZR9X3S
 title: >-
   P2 acceptance: Familiar runs on its own overnight and briefs you in the
   morning
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -20,9 +20,9 @@ dependsOn:
   - 01M5X24D0A77RFET1FM9SXN8V4
   - 01M5X24Q6DPEQ568AZHRETEGRS
 effort: medium
-order: 1
+order: 9
 created: '2026-10-26T21:34:03.898Z'
-updated: '2026-10-27T19:20:20.078Z'
+updated: '2026-10-28T13:33:14.875Z'
 ---
 **Goal:** Prove P2 end to end in the real app, the same way WS31-14 proved P1. Spec: [[spec-familiar]] §12 P2.
 

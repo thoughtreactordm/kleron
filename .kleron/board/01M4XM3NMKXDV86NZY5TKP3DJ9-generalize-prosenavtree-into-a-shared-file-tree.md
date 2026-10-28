@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XM3NMKXDV86NZY5TKP3DJ9
 title: Generalize ProseNavTree into a shared file tree
-status: in-review
+status: done
 priority: high
 labels:
   - explorer
@@ -9,9 +9,9 @@ labels:
   - refactor
 workstream: WS29
 workstreamId: WS29-3
-order: 2
+order: 10
 created: '2026-10-14T16:32:12.946Z'
-updated: '2026-10-22T16:51:48.216Z'
+updated: '2026-10-28T13:33:14.950Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D2).
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M4XM4VG4Q4MNNK4MTNXXQXZ1
 title: File clipboard + copy path + reveal
-status: in-review
+status: done
 priority: low
 labels:
   - explorer
@@ -10,9 +10,9 @@ workstreamId: WS29-10
 dependsOn:
   - 01M4XM3FTM1QCM9QD880F90S2Z
   - 01M4XM4D4PZJM8TASQZQ943SD9
-order: 9
+order: 21
 created: '2026-10-14T16:32:51.714Z'
-updated: '2026-10-22T16:51:53.906Z'
+updated: '2026-10-28T13:33:15.715Z'
 ---
 Spec: [[spec-explorer-overhaul]] (D10).
 

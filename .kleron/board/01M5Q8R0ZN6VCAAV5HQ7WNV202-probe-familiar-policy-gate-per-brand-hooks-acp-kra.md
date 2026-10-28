@@ -1,7 +1,7 @@
 ---
 taskId: 01M5Q8R0ZN6VCAAV5HQ7WNV202
 title: 'Probe: Familiar policy gate per brand (hooks, ACP, KRA)'
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -10,9 +10,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-1
 effort: high
-order: 0
+order: 4
 created: '2026-10-24T15:33:52.243Z'
-updated: '2026-10-24T17:30:44.492Z'
+updated: '2026-10-28T13:33:14.533Z'
 ---
 **Goal:** For each brand, prove that Familiar's PolicyGate can intercept a tool call and deny it before it runs. This must hold even when the user's own CLI settings would allow the call. This card gates P1. Spec: [[spec-familiar]] §5.7, D13, D14, D22.
 
