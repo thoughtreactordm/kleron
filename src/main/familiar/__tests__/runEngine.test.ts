@@ -1,12 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ExecHandle, ExecStatus, ExecutionRequest, Executor } from '../../../shared/executors'
-import type { KanbanCard, TaskWorktreeBindInput, TaskWorktreeBinding } from '../../../shared/kanban'
+import {
+  DEFAULT_KANBAN_COLUMNS,
+  type KanbanCard,
+  type TaskWorktreeBindInput,
+  type TaskWorktreeBinding
+} from '../../../shared/kanban'
 import type {
+  Chain,
   ClaudeBilling,
   FamiliarNotice,
   Mandate,
   Run,
-  RunState
+  RunState,
+  WorkstreamOwnership,
+  WorkstreamOwnershipInput
 } from '../../../shared/familiar/types'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AuditEntry } from '../audit'
@@ -98,6 +106,9 @@ function fakeGit(): {
     },
     async head() {
       return 'base0'
+    },
+    async checkedOutBranch() {
+      return 'main'
     },
     async defaultHead() {
       return 'main0'
@@ -244,6 +255,7 @@ function harness(over: Partial<RunEngineDeps> = {}): Harness {
     },
     // The window has /projB open; nothing here reads it. Cards live in their projects.
     readCard: (root, taskId) => (root.startsWith('/proj') ? card(taskId) : null),
+    readBoard: () => null,
     hasWorkstream: (root, tag) => root.startsWith('/proj') && tag.startsWith('WS'),
     isClaimedByOther: () => false,
     onBroadcast: (l) => {
@@ -2090,5 +2102,324 @@ describe('RunEngine: workstream ownership (WS31-39)', () => {
     expect(h.engine.releaseWorkstream(o.id).status).toBe('released')
     expect(topics).toEqual(['chains', 'chains'])
     expect(() => h.engine.releaseWorkstream('nope')).toThrow(/No Familiar workstream ownership/)
+  })
+})
+
+describe('RunEngine: the chain scheduler (WS31-40)', () => {
+  /** A harness whose /projA board the test edits, with an active mandate on it. */
+  function chainHarness(
+    over: Partial<RunEngineDeps> = {},
+    mandateOver: Partial<Mandate> = {}
+  ): { h: Harness; cards: KanbanCard[] } {
+    const cards: KanbanCard[] = []
+    const h = harness({
+      readBoard: (root) =>
+        root === '/projA'
+          ? { board: { version: 2, columns: DEFAULT_KANBAN_COLUMNS }, cards: [...cards] }
+          : null,
+      readCard: (_root, taskId) => cards.find((c) => c.taskId === taskId) ?? null,
+      ...over
+    })
+    h.store.saveMandate(mandate('mA', '/projA', mandateOver))
+    return { h, cards }
+  }
+
+  function wsCard(n: number, over: Partial<KanbanCard> = {}): KanbanCard {
+    return { ...card(`T${n}`), workstream: 'WS31', workstreamId: `WS31-${n}`, order: n, ...over }
+  }
+
+  const own = (h: Harness, over: Partial<WorkstreamOwnershipInput> = {}): WorkstreamOwnership =>
+    h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31', ...over })
+
+  const chainOf = (h: Harness, o: WorkstreamOwnership): Chain =>
+    h.store.listChains({ ownershipId: o.id })[0]
+
+  const goals = (h: Harness): (string | null)[] =>
+    h.executor.requests.map((r) => h.store.getRun(r.runId)!.goalRef)
+
+  it('starts episode 1 on Assign and works one step at a time, picking up new cards', async () => {
+    const { h, cards } = chainHarness()
+    cards.push(wsCard(1), wsCard(2, { dependsOn: ['T1'] }), wsCard(9, { workstream: 'WS30' }))
+    const first = gate()
+    let live = 0
+    h.executor.script = async ({ req }) => {
+      expect(++live).toBe(1)
+      if (h.executor.requests.length === 1) await first.wait
+      live--
+      return { status: 'done', summary: req.runId }
+    }
+
+    const o = own(h)
+    await vi.waitFor(() => expect(h.executor.requests).toHaveLength(1))
+    const chain = chainOf(h, o)
+    expect(chain).toMatchObject({
+      base: { branch: 'main', sha: 'base0' },
+      phaseBranch: 'familiar/ws31-1',
+      status: 'running',
+      steps: [{ taskId: 'T1', outcome: 'pending' }]
+    })
+    const run = h.store.getRun(chain.steps[0].runIds[0])!
+    expect(run).toMatchObject({ trigger: 'goal', recovery: { chain: { chainId: chain.id } } })
+    // The card is Familiar's from the moment it's queued.
+    expect(h.held.get('/projA T1')?.conversationId).toBe(`familiar:${run.id}`)
+
+    // Live pickup: a card added mid-step is read on the next select.
+    cards.push(wsCard(3, { priority: 'high' }))
+    first.release()
+    await h.engine.idle()
+    expect(goals(h)).toEqual(['T1', 'T3', 'T2'])
+    expect(h.store.getChain(chain.id)).toMatchObject({
+      status: 'landing',
+      steps: [
+        { taskId: 'T1', outcome: 'merged' },
+        { taskId: 'T3', outcome: 'merged' },
+        { taskId: 'T2', outcome: 'merged' }
+      ]
+    })
+    expect(h.store.listRuns().every((r) => r.state === 'done')).toBe(true)
+  })
+
+  it('starts no episode until a card is ready, then starts it on the re-check', async () => {
+    const { h, cards } = chainHarness()
+    cards.push(wsCard(1, { labels: ['verification'] }))
+    const o = own(h)
+    await h.engine.idle()
+    expect(h.store.listChains()).toEqual([])
+
+    cards.push(wsCard(2))
+    await h.engine.advanceChains()
+    await h.engine.idle()
+    expect(goals(h)).toEqual(['T2'])
+    expect(chainOf(h, o).status).toBe('landing')
+  })
+
+  it('waits on a blocker outside the workstream, and goes on once it is Done', async () => {
+    const { h, cards } = chainHarness()
+    const blocker = wsCard(8, { workstream: 'WS30', workstreamId: 'WS30-8' })
+    cards.push(wsCard(1), wsCard(2, { dependsOn: ['T8'] }), blocker)
+    const o = own(h)
+    await h.engine.idle()
+    expect(chainOf(h, o)).toMatchObject({
+      status: 'waiting',
+      waitReason: 'WS31-2 waits on WS30-8 (todo)'
+    })
+    blocker.status = 'done'
+    await h.engine.advanceChains()
+    await h.engine.idle()
+    expect(goals(h)).toEqual(['T1', 'T2'])
+    expect(chainOf(h, o).status).toBe('landing')
+  })
+
+  it('waits on the quota reserve and resumes on the re-check', async () => {
+    const usage = {
+      get: vi.fn().mockResolvedValue({ windows: [{ label: 'Session', percentUsed: 91 }] })
+    }
+    const { h, cards } = chainHarness({ usage })
+    cards.push(wsCard(1))
+    const o = own(h)
+    await h.engine.idle()
+    expect(chainOf(h, o)).toMatchObject({
+      status: 'waiting',
+      waitReason: expect.stringMatching(/Session is at 91%/)
+    })
+    expect(h.executor.requests).toHaveLength(0)
+
+    usage.get.mockResolvedValue({ windows: [{ label: 'Session', percentUsed: 10 }] })
+    await h.engine.advanceChains()
+    await h.engine.pump()
+    await h.engine.idle()
+    expect(goals(h)).toEqual(['T1'])
+    expect(chainOf(h, o)).toMatchObject({ status: 'landing', steps: [{ outcome: 'merged' }] })
+  })
+
+  it("holds the next step once the chain's own cap is spent", async () => {
+    const { h, cards } = chainHarness(
+      { anthropicKeySet: () => true },
+      { allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 50, claudeBilling: 'api' } }
+    )
+    cards.push(wsCard(1), wsCard(2))
+    h.executor.script = () => ({ status: 'done', summary: 'ok', costUsd: 2 })
+    const o = own(h, { capUsd: 1.5 })
+    await h.engine.idle()
+    expect(goals(h)).toEqual(['T1'])
+    expect(chainOf(h, o)).toMatchObject({
+      status: 'waiting',
+      waitReason: "This workstream's $1.50 paid budget is spent",
+      steps: [
+        { taskId: 'T1', outcome: 'merged' },
+        { taskId: 'T2', outcome: 'pending' }
+      ]
+    })
+  })
+
+  it('starts a step only inside its run window', async () => {
+    const schedule = {
+      timezone: 'UTC',
+      workingHours: { start: '09:00', end: '17:00' },
+      quietPeriods: [],
+      offerCatchUp: false,
+      jobs: []
+    }
+    const { h, cards } = chainHarness({}, { schedule })
+    cards.push(wsCard(1))
+    const o = own(h, { runWindow: 'working-hours' })
+    await h.engine.idle()
+    expect(chainOf(h, o).waitReason).toBe('Waiting for working hours (09:00–17:00)')
+
+    h.clock.now = Date.parse('1970-01-01T10:00:00Z')
+    await h.engine.pump()
+    await h.engine.idle()
+    expect(goals(h)).toEqual(['T1'])
+  })
+
+  it('pauses after the current step, and resumes with the next card', async () => {
+    const { h, cards } = chainHarness()
+    cards.push(wsCard(1), wsCard(2))
+    const first = gate()
+    h.executor.script = async () => {
+      if (h.executor.requests.length === 1) await first.wait
+      return { status: 'done', summary: 'ok' }
+    }
+    const o = own(h)
+    await vi.waitFor(() => expect(h.executor.requests).toHaveLength(1))
+    const chain = chainOf(h, o)
+    expect(h.engine.pauseChain(chain.id)).toMatchObject({ status: 'running', pausedAt: 1000 })
+
+    first.release()
+    await h.engine.idle()
+    expect(h.store.getChain(chain.id)).toMatchObject({
+      status: 'waiting',
+      waitReason: expect.stringMatching(/^Paused/),
+      steps: [{ taskId: 'T1', outcome: 'merged' }]
+    })
+    // The re-check leaves a paused chain alone.
+    await h.engine.advanceChains()
+    expect(goals(h)).toEqual(['T1'])
+
+    expect(h.engine.resumeChain(chain.id).pausedAt).toBeUndefined()
+    await h.engine.idle()
+    expect(goals(h)).toEqual(['T1', 'T2'])
+    expect(h.store.getChain(chain.id)!.status).toBe('landing')
+    expect(() => h.engine.resumeChain(chain.id)).toThrow(/not paused/)
+  })
+
+  it('withdraws a step that has not started when you pause or stop', async () => {
+    const usage = {
+      get: vi.fn().mockResolvedValue({ windows: [{ label: 'Session', percentUsed: 91 }] })
+    }
+    const { h, cards } = chainHarness({ usage })
+    cards.push(wsCard(1))
+    const o = own(h)
+    await h.engine.idle()
+    const chain = chainOf(h, o)
+    const queued = chain.steps[0].runIds[0]
+
+    h.engine.pauseChain(chain.id)
+    expect(h.store.getRun(queued)).toMatchObject({
+      state: 'interrupted',
+      recovery: { resolution: 'discarded' }
+    })
+    expect(h.held.has('/projA T1')).toBe(false)
+    expect(h.store.getChain(chain.id)).toMatchObject({
+      status: 'waiting',
+      waitReason: expect.stringMatching(/^Paused/),
+      steps: []
+    })
+
+    // Resume picks the same card again.
+    h.engine.resumeChain(chain.id)
+    await h.engine.idle()
+    const again = h.store.getChain(chain.id)!
+    expect(again.steps).toMatchObject([{ taskId: 'T1', outcome: 'pending' }])
+    expect(again.steps[0].runIds[0]).not.toBe(queued)
+
+    // Stop ends the episode; the ownership stays, and no new episode starts on its own.
+    expect(h.engine.stopChain(chain.id)).toMatchObject({ status: 'stopped', steps: [] })
+    usage.get.mockResolvedValue({ windows: [] })
+    await h.engine.advanceChains()
+    await h.engine.pump()
+    await h.engine.idle()
+    expect(h.executor.requests).toHaveLength(0)
+    expect(h.store.listChains()).toHaveLength(1)
+    expect(h.store.getOwnership(o.id)!.status).toBe('active')
+    expect(() => h.engine.stopChain(chain.id)).toThrow(/already stopped/)
+  })
+
+  it('lets a running step finish after Stop or Release, and starts nothing after it', async () => {
+    for (const end of ['stop', 'release'] as const) {
+      const { h, cards } = chainHarness()
+      cards.push(wsCard(1), wsCard(2))
+      const first = gate()
+      h.executor.script = async () => {
+        await first.wait
+        return { status: 'done', summary: 'ok' }
+      }
+      const o = own(h)
+      await vi.waitFor(() => expect(h.executor.requests).toHaveLength(1))
+      const chain = chainOf(h, o)
+      if (end === 'stop') h.engine.stopChain(chain.id)
+      else h.engine.releaseWorkstream(o.id)
+
+      first.release()
+      await h.engine.idle()
+      expect(goals(h)).toEqual(['T1'])
+      expect(h.store.getChain(chain.id)).toMatchObject({
+        status: 'stopped',
+        waitReason: end === 'stop' ? 'Stopped' : 'Released',
+        steps: [{ taskId: 'T1', outcome: 'merged' }]
+      })
+    }
+  })
+
+  it('parks the chain when a step fails, and a resumed step rejoins it', async () => {
+    let claimed = true
+    const { h, cards } = chainHarness({ isClaimedByOther: () => claimed })
+    cards.push(wsCard(1), wsCard(2))
+    const o = own(h)
+    await h.engine.idle()
+    const chain = chainOf(h, o)
+    const parked = chain.steps[0].runIds[0]
+    expect(h.store.getChain(chain.id)).toMatchObject({
+      status: 'parked',
+      waitReason: expect.stringMatching(/^WS31-1 parked: Another Kleron instance/),
+      steps: [{ taskId: 'T1', outcome: 'failed' }]
+    })
+    // The minute re-check leaves a parked chain for you.
+    await h.engine.advanceChains()
+    expect(h.store.listRuns()).toHaveLength(1)
+
+    claimed = false
+    const resumed = h.engine.resume(parked)
+    expect(resumed.recovery?.chain).toEqual({ chainId: chain.id })
+    await h.engine.idle()
+    expect(goals(h)).toEqual(['T1', 'T2'])
+    expect(h.store.getChain(chain.id)).toMatchObject({
+      status: 'landing',
+      steps: [
+        { taskId: 'T1', runIds: [parked, resumed.id], outcome: 'merged' },
+        { taskId: 'T2', outcome: 'merged' }
+      ]
+    })
+  })
+
+  it('skips a card a chat holds, and numbers a later episode past earlier ones', async () => {
+    const { h, cards } = chainHarness()
+    cards.push(wsCard(1, { priority: 'urgent' }), wsCard(2))
+    h.held.set('/projA T1', {
+      taskId: 'T1',
+      worktreeId: null,
+      conversationId: 'conv-1',
+      createdAt: ''
+    })
+    const first = own(h)
+    await h.engine.idle()
+    expect(goals(h)).toEqual(['T2'])
+    expect(chainOf(h, first).status).toBe('landing')
+
+    h.engine.releaseWorkstream(first.id)
+    h.held.delete('/projA T1')
+    const second = own(h)
+    await h.engine.idle()
+    expect(chainOf(h, second).phaseBranch).toBe('familiar/ws31-2')
   })
 })

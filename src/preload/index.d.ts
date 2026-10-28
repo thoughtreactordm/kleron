@@ -411,6 +411,9 @@ declare global {
       familiarChains: (
         query?: import('@shared/familiar/types').FamiliarChainQuery
       ) => Promise<import('@shared/familiar/types').Chain[]>
+      familiarPauseChain: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
+      familiarResumeChain: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
+      familiarStopChain: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
       familiarExportBrief: (
         day: string,
         projectRoot: string

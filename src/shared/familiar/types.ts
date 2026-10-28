@@ -689,6 +689,8 @@ export interface Chain {
   coordinatorTurns: number
   createdAt: number
   landedAt?: number
+  /** Set while you have it paused: it finishes the step it's on, then waits. */
+  pausedAt?: number
 }
 
 export interface FamiliarOwnershipQuery {
@@ -917,6 +919,12 @@ export const FAMILIAR_IPC = {
   releaseWorkstream: 'familiar:ownerships:release',
   /** invoke(query?: FamiliarChainQuery) → Chain[], newest first. */
   chains: 'familiar:chains:list',
+  /** invoke(chainId) → Chain: pause it; the step it's on finishes, then it waits. */
+  pauseChain: 'familiar:chains:pause',
+  /** invoke(chainId) → Chain: resume a paused chain, which picks its next card. */
+  resumeChain: 'familiar:chains:resume',
+  /** invoke(chainId) → Chain: end the episode, keeping its phase branch. */
+  stopChain: 'familiar:chains:stop',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */
