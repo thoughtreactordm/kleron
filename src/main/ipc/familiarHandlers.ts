@@ -111,6 +111,15 @@ export function registerFamiliarHandlers(): void {
     FAMILIAR_IPC.chains,
     (_e, query?: FamiliarChainQuery) => getFamiliarHost()?.store.listChains(query) ?? []
   )
+  ipcMain.handle(FAMILIAR_IPC.pauseChain, (_e, chainId: string) =>
+    runningHost('pause chains').engine.pauseChain(chainId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.resumeChain, (_e, chainId: string) =>
+    runningHost('resume chains').engine.resumeChain(chainId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.stopChain, (_e, chainId: string) =>
+    runningHost('stop chains').engine.stopChain(chainId)
+  )
   ipcMain.handle(
     FAMILIAR_IPC.briefs,
     (_e, limit?: number) => getFamiliarHost()?.store.listBriefs(limit) ?? []

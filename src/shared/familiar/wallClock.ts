@@ -96,6 +96,11 @@ function wallStamp(at: number, zone: string): number {
 
 const mod = (n: number, m: number): number => ((n % m) + m) % m
 
+/** Minutes since midnight on the zone's clock at an instant. */
+export function wallMinute(at: number, zone: string): number {
+  return mod(wallStamp(at, zone), DAY) / MINUTE
+}
+
 const offsetAt = (at: number, zone: string): number => wallStamp(at, zone) - (at - mod(at, MINUTE))
 
 /**

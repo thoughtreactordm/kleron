@@ -164,6 +164,7 @@ const controller = new FamiliarHostController(
         discarded: (projectRoot, branch) => handleWorktreeDiscarded(projectRoot, branch)
       },
       readCard: (projectRoot, taskId) => kanbanServiceFor(projectRoot).getCard(taskId),
+      readBoard: (projectRoot) => kanbanServiceFor(projectRoot).getBoard(),
       hasWorkstream: (projectRoot, tag) =>
         workstreamService.forRoot(projectRoot).hasWorkstream(tag),
       board: {

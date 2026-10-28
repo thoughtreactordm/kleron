@@ -26,7 +26,12 @@ import {
   type ExecStatus,
   type ExecutionRequest
 } from '../../shared/executors'
-import type { KanbanCard, TaskWorktreeBindInput, TaskWorktreeBinding } from '../../shared/kanban'
+import type {
+  KanbanBoardSnapshot,
+  KanbanCard,
+  TaskWorktreeBindInput,
+  TaskWorktreeBinding
+} from '../../shared/kanban'
 import type { ProviderUsageSnapshot } from '../../shared/providerUsage'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '../../shared/streamEvents'
 import {
@@ -43,6 +48,9 @@ import {
   type ActionClass,
   type Approval,
   type ApprovalStatus,
+  type Chain,
+  type ChainStatus,
+  type ChainStep,
   type ContinueInChatPlan,
   type FamiliarEffort,
   type FamiliarNote,
@@ -71,6 +79,7 @@ import { PolicyGate, payloadHash } from './policy/gate'
 import { stableJson } from './policy/classify'
 import { UPKEEP_RUN_TIERS, tierFor } from '../../shared/familiar/tiers'
 import type { PolicyCall, PolicyDecision, PolicyGrant } from './policy/types'
+import { chainSelect, runWindowHold } from './chainSelect'
 import { buildRunPrompt } from './prompt'
 import { resolveRunAgent, type RouteChoice, type RunAgent } from './runAgent'
 import {
@@ -109,6 +118,8 @@ export interface FamiliarGit {
   ensureWorktree(projectRoot: string): Promise<string>
   /** The main checkout's HEAD commit. */
   head(projectRoot: string): Promise<string>
+  /** The branch the main checkout has checked out; null on a detached HEAD. */
+  checkedOutBranch(projectRoot: string): Promise<string | null>
   /** The project's default branch tip (`origin/HEAD`, else `main` / `master`), else HEAD. */
   defaultHead(projectRoot: string): Promise<string>
   /** Detach a clean worktree at `commit`, for an upkeep run. Throws `DirtyWorktreeError`. */
@@ -179,6 +190,8 @@ export interface RunEngineDeps {
   git: FamiliarGit
   bindings: FamiliarBindings
   readCard(projectRoot: string, taskId: string): KanbanCard | null
+  /** The project's board and every card, read fresh; null when it has no board. */
+  readBoard(projectRoot: string): KanbanBoardSnapshot | null
   /** Whether the project's workstream registry holds `tag`. */
   hasWorkstream(projectRoot: string, tag: string): boolean
   /** `ProjectClaimRegistry.isClaimedByOther`. */
@@ -254,6 +267,12 @@ const RESUMABLE: ReadonlySet<RunState> = new Set<RunState>([
 const DISCARDABLE: ReadonlySet<RunState> = new Set<RunState>([...RESUMABLE, 'failed'])
 /** Runs you can take over in a chat (§13 Q6): any that isn't going or about to. */
 const CONTINUABLE: ReadonlySet<RunState> = new Set<RunState>([...DISCARDABLE, 'done'])
+
+/** Chains with a step to settle or a card to pick; the minute re-check advances them. */
+const LIVE_CHAIN: ChainStatus[] = ['running', 'waiting']
+/** Chains a resumed step run rejoins. */
+const RESUMABLE_CHAIN: ChainStatus[] = [...LIVE_CHAIN, 'parked']
+const PAUSED_REASON = 'Paused. Resume the chain to go on.'
 
 const CHAT_HOLDS_REASON =
   'A chat holds the Familiar worktree. Unassign that card from its chat to free it.'
@@ -403,6 +422,11 @@ export class RunEngine implements FamiliarToolBridge {
   private readonly startGrants = new Map<string, PolicyGrant[]>()
   private pumping: Promise<void> | null = null
   private pumpAgain = false
+  /** The chain re-check in flight (`advanceChains`), and whether another was asked for. */
+  private chaining: Promise<void> | null = null
+  private chainAgain = false
+  /** Why an ownership's next episode can't start, so the minute re-check warns once. */
+  private readonly episodeHolds = new Map<string, string>()
   private stopped = false
   /** Queued runs stay queued: "Finish current runs, then quit" (§5.9). */
   private draining = false
@@ -430,8 +454,12 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * A card was assigned to Familiar: queue a `goal` run under the project's
    * mandate. A card that already has a queued or running run gets that one back.
+   * `chain` makes the run a step of that chain (spec-familiar-chains §4.3).
    */
-  submitGoal(input: { projectRoot: string; taskId: string }): Run {
+  submitGoal(
+    input: { projectRoot: string; taskId: string },
+    opts: { chain?: { chainId: string } } = {}
+  ): Run {
     const mandate = this.mandateFor(input.projectRoot)
     if (!mandate) {
       throw new Error(`No Familiar mandate covers ${input.projectRoot}. Add one first.`)
@@ -440,7 +468,12 @@ export class RunEngine implements FamiliarToolBridge {
       .listRuns({ mandateId: mandate.id, states: ['queued', 'running'] })
       .find((r) => r.goalRef === input.taskId)
     if (open) return open
-    const run = this.newRun(mandate.id, 'goal', input.taskId, null)
+    const run = this.newRun(
+      mandate.id,
+      'goal',
+      input.taskId,
+      opts.chain ? { chain: opts.chain } : null
+    )
     this.store.insertRun(run)
     this.notify('runs')
     void this.pump()
@@ -470,7 +503,10 @@ export class RunEngine implements FamiliarToolBridge {
    * way a chat holds one, then queue its goal run. Needs an active mandate for
    * the project, and refuses a card a chat holds.
    */
-  assign(input: { projectRoot: string; taskId: string }): Run {
+  assign(
+    input: { projectRoot: string; taskId: string },
+    opts: { chain?: { chainId: string } } = {}
+  ): Run {
     const { projectRoot, taskId } = input
     if (this.mandateFor(projectRoot)?.status !== 'active') {
       throw new Error(`No active Familiar mandate covers ${projectRoot}. Approve one first.`)
@@ -479,7 +515,7 @@ export class RunEngine implements FamiliarToolBridge {
     if (held && !isFamiliarConversationId(held.conversationId)) {
       throw new Error('A chat holds this card. Unassign it from that chat first.')
     }
-    const run = this.submitGoal(input)
+    const run = this.submitGoal(input, opts)
     // A run that already started holds the card through its worktree binding.
     if (run.state === 'queued') {
       this.deps.bindings.bind(projectRoot, {
@@ -525,6 +561,7 @@ export class RunEngine implements FamiliarToolBridge {
       this.notify('runs')
       this.notify('status')
     }
+    for (const run of runs) this.chainRunSettled(run)
   }
 
   // ── Workstream ownership (spec-familiar-chains CH1) ──────────────────────────
@@ -580,19 +617,398 @@ export class RunEngine implements FamiliarToolBridge {
     }
     this.store.insertOwnership(ownership)
     this.notify('chains')
+    void this.advanceChains()
     return ownership
   }
 
   /**
-   * Release an ownership (Release). A chain waiting or parked stops now; one
-   * mid-step stops at its next step boundary. Releasing twice is a no-op.
+   * Release an ownership (Release). A chain waiting or parked stops now, as
+   * does one whose step hasn't started; one mid-step stops at its next step
+   * boundary. Releasing twice is a no-op.
    */
   releaseWorkstream(ownershipId: string): WorkstreamOwnership {
     const ownership = this.store.getOwnership(ownershipId)
     if (!ownership) throw new Error(`No Familiar workstream ownership ${ownershipId}.`)
     if (!this.store.releaseOwnership(ownershipId)) return ownership
+    for (const chain of this.store.listChains({ ownershipId, statuses: LIVE_CHAIN })) {
+      this.advanceChain(this.withdrawQueuedStep(chain))
+    }
     this.notify('chains')
     return { ...ownership, status: 'released' }
+  }
+
+  // ── Chains (spec-familiar-chains CH2, CH3, CH12, §4.2, §4.3) ─────────────────
+
+  /**
+   * Pause a chain (Pause): the step it's on finishes, then it waits until you
+   * resume it. A step still queued is withdrawn and picked again on Resume.
+   */
+  pauseChain(chainId: string): Chain {
+    const chain = this.chainOrThrow(chainId)
+    if (!LIVE_CHAIN.includes(chain.status)) {
+      throw new Error(`This chain is ${chain.status}, so there's nothing to pause.`)
+    }
+    if (chain.pausedAt) return chain
+    // Paused first, so the withdrawn step's re-check holds instead of queuing again.
+    this.store.updateChain(chainId, { pausedAt: this.now() })
+    this.advanceChain(this.withdrawQueuedStep(this.store.getChain(chainId)!))
+    this.notify('chains')
+    return this.store.getChain(chainId)!
+  }
+
+  /** Resume a paused chain (Resume): it picks its next card at once. */
+  resumeChain(chainId: string): Chain {
+    const chain = this.chainOrThrow(chainId)
+    if (!chain.pausedAt || !LIVE_CHAIN.includes(chain.status)) {
+      throw new Error(`This chain is ${chain.status}, not paused.`)
+    }
+    this.store.updateChain(chainId, { pausedAt: null })
+    this.advanceChain(this.store.getChain(chainId)!)
+    this.notify('chains')
+    return this.store.getChain(chainId)!
+  }
+
+  /**
+   * End a chain's episode (Stop), keeping its phase branch. A step still
+   * queued is withdrawn; one already running finishes and records its outcome.
+   * The ownership stays: its next episode is the landing gate's call.
+   */
+  stopChain(chainId: string): Chain {
+    const chain = this.chainOrThrow(chainId)
+    if (chain.status === 'landed' || chain.status === 'stopped') {
+      throw new Error(`This chain is already ${chain.status}.`)
+    }
+    this.store.updateChain(chainId, { status: 'stopped', waitReason: 'Stopped', pausedAt: null })
+    this.withdrawQueuedStep(this.store.getChain(chainId)!)
+    this.notify('chains')
+    return this.store.getChain(chainId)!
+  }
+
+  /**
+   * Re-check every owned workstream: settle and advance live chains, and start
+   * episode 1 where an ownership has none yet. Safe to call any time; calls
+   * made while one is in flight run once more after it.
+   */
+  advanceChains(): Promise<void> {
+    if (this.stopped) return Promise.resolve()
+    if (this.chaining) {
+      this.chainAgain = true
+      return this.chaining
+    }
+    this.chaining = (async () => {
+      do {
+        this.chainAgain = false
+        try {
+          await this.advanceChainsOnce()
+        } catch (err) {
+          console.error('[familiar] the chain re-check failed:', err)
+        }
+      } while (this.chainAgain && !this.stopped)
+    })().finally(() => {
+      this.chaining = null
+    })
+    return this.chaining
+  }
+
+  private async advanceChainsOnce(): Promise<void> {
+    for (const chain of this.store.listChains({ statuses: LIVE_CHAIN })) {
+      if (this.stopped) return
+      this.advanceChain(chain)
+    }
+    for (const ownership of this.store.listOwnerships({ status: 'active' })) {
+      if (this.stopped) return
+      if (!this.store.listChains({ ownershipId: ownership.id, limit: 1 }).length) {
+        await this.startEpisode(ownership)
+      }
+    }
+  }
+
+  /**
+   * Start an ownership's first episode when a card is ready (§4.1): a new
+   * chain on the branch the main checkout has out. Cutting the phase branch
+   * from it is the phase-branch card's job (WS31-42).
+   */
+  private async startEpisode(ownership: WorkstreamOwnership): Promise<void> {
+    const mandate = this.store.getMandate(ownership.mandateId)
+    if (mandate?.status !== 'active' || !mandate.projectRoot) return
+    if (this.selectFor(ownership, mandate, null).kind !== 'next') return
+    const root = mandate.projectRoot
+    const [branch, sha] = await Promise.all([
+      this.deps.git.checkedOutBranch(root),
+      this.deps.git.head(root)
+    ])
+    if (this.stopped) return
+    if (!branch) {
+      const reason = `${root} is on a detached HEAD, so ${ownership.workstream} has no base branch.`
+      if (this.episodeHolds.get(ownership.id) !== reason) console.warn(`[familiar] ${reason}`)
+      this.episodeHolds.set(ownership.id, reason)
+      return
+    }
+    this.episodeHolds.delete(ownership.id)
+    // Released, or started by another path, while git answered.
+    if (this.store.getOwnership(ownership.id)?.status !== 'active') return
+    if (this.store.listChains({ ownershipId: ownership.id, limit: 1 }).length) return
+    const chain: Chain = {
+      id: this.mint(),
+      ownershipId: ownership.id,
+      base: { branch, sha },
+      phaseBranch: this.phaseBranchFor(ownership),
+      baseline: null,
+      status: 'running',
+      steps: [],
+      coordinatorTurns: 0,
+      createdAt: this.now()
+    }
+    this.store.insertChain(chain)
+    this.notify('chains')
+    this.advanceChain(chain)
+  }
+
+  /** `familiar/<workstream>-<n>`, numbered past every episode the workstream had here. */
+  private phaseBranchFor(ownership: WorkstreamOwnership): string {
+    const prefix = `familiar/${ownership.workstream.toLowerCase()}-`
+    const taken = this.store
+      .listOwnerships()
+      .filter(
+        (o) =>
+          o.workstream === ownership.workstream && samePath(o.projectRoot, ownership.projectRoot)
+      )
+      .flatMap((o) => this.store.listChains({ ownershipId: o.id }))
+      .map((c) => Number(c.phaseBranch.slice(prefix.length)))
+      .filter((n) => Number.isInteger(n))
+    return `${prefix}${Math.max(0, ...taken) + 1}`
+  }
+
+  /**
+   * One scheduler step for a chain: record the outcome of a step whose run
+   * ended, then, while the chain is live, pick the next card from the board as
+   * it is now (live pickup) and queue it, or wait, or go to landing.
+   */
+  private advanceChain(chain: Chain): void {
+    if (this.stopped) return
+    const ownership = this.store.getOwnership(chain.ownershipId)
+    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    const step = chain.steps.at(-1)
+    let settled: ReturnType<RunEngine['settleStep']> | null = null
+    if (step?.outcome === 'pending') {
+      settled = this.settleStep(chain, step)
+      if (settled.kind === 'in-flight') return
+      chain = this.store.getChain(chain.id)!
+    }
+    if (!LIVE_CHAIN.includes(chain.status)) return
+    if (!ownership || ownership.status !== 'active' || !mandate?.projectRoot) {
+      this.store.updateChain(chain.id, { status: 'stopped', waitReason: 'Released' })
+      this.notify('chains')
+      return
+    }
+    if (settled?.kind === 'park') return this.parkChain(chain, settled.reason)
+    if (settled?.kind === 'wait') return this.holdChain(chain, settled.reason)
+    if (chain.pausedAt) return this.holdChain(chain, PAUSED_REASON)
+    if (mandate.status !== 'active') return this.holdChain(chain, 'The mandate is not active')
+    const decision = this.selectFor(ownership, mandate, chain)
+    if (decision.kind === 'next') return this.queueStep(chain, mandate, decision.taskId)
+    if (decision.kind === 'wait') return this.holdChain(chain, decision.reason)
+    if (decision.kind === 'idle') {
+      return this.holdChain(chain, `No card in ${ownership.workstream} is left to work`)
+    }
+    // Landing itself is the landing card's (WS31-45).
+    this.store.updateChain(chain.id, { status: 'landing', waitReason: null })
+    this.notify('chains')
+  }
+
+  /** What a pending step's latest run came to, recorded on the step. */
+  private settleStep(
+    chain: Chain,
+    step: ChainStep
+  ): { kind: 'in-flight' | 'next' } | { kind: 'wait' | 'park'; reason: string } {
+    const runId = step.runIds.at(-1)
+    const run = runId ? this.store.getRun(runId) : null
+    if (run && (run.state === 'queued' || run.state === 'running' || this.active.has(run.id))) {
+      return { kind: 'in-flight' }
+    }
+    const rec = run?.recovery
+    if (rec?.resolution === 'resumed' && rec.resumedBy) {
+      // `resume` attaches its run to the step; this covers one made before it could.
+      if (!step.runIds.includes(rec.resumedBy)) {
+        this.store.updateChainStep(chain.id, step.taskId, {
+          runIds: [...step.runIds, rec.resumedBy]
+        })
+      }
+      return { kind: 'in-flight' }
+    }
+    const ended = { endedAt: this.now() }
+    const name = this.cardName(chain, step.taskId)
+    if (run?.state === 'waiting-approval' && !rec?.resolution) {
+      return { kind: 'wait', reason: `${name} waits for your approval` }
+    }
+    if (run?.state === 'done') {
+      // Host checks and the fast-forward onto the phase branch go here (WS31-41, WS31-42).
+      this.store.updateChainStep(chain.id, step.taskId, { outcome: 'merged', ...ended })
+      return { kind: 'next' }
+    }
+    if (rec?.resolution) {
+      // You unassigned, discarded or took over the step's run: the chain leaves the card.
+      this.store.updateChainStep(chain.id, step.taskId, { outcome: 'skipped', ...ended })
+      return { kind: 'next' }
+    }
+    // A retry before parking is the retry card's (WS31-44).
+    this.store.updateChainStep(chain.id, step.taskId, { outcome: 'failed', ...ended })
+    return {
+      kind: 'park',
+      reason: `${name} ${run ? run.state : 'lost its run'}: ${rec?.stopReason ?? 'no reason given'}`
+    }
+  }
+
+  /** Queue a card's goal run as the chain's next step, through the normal admission path. */
+  private queueStep(chain: Chain, mandate: Mandate, taskId: string): void {
+    let run: Run
+    try {
+      run = this.assign(
+        { projectRoot: mandate.projectRoot!, taskId },
+        { chain: { chainId: chain.id } }
+      )
+    } catch (err) {
+      return this.holdChain(chain, errorText(err))
+    }
+    if (run.recovery?.chain?.chainId !== chain.id) {
+      return this.holdChain(chain, `${this.cardName(chain, taskId)} already has a run going`)
+    }
+    const step: ChainStep = { taskId, runIds: [run.id], outcome: 'pending', startedAt: this.now() }
+    this.store.updateChain(chain.id, {
+      steps: [...chain.steps, step],
+      status: 'running',
+      waitReason: null
+    })
+    this.notify('chains')
+  }
+
+  /**
+   * Take back a step whose only run hasn't started (Pause, Stop, Release): the
+   * run is withdrawn and the step dropped, so the card can be picked again.
+   */
+  private withdrawQueuedStep(chain: Chain): Chain {
+    const step = chain.steps.at(-1)
+    if (step?.outcome !== 'pending' || step.runIds.length !== 1) return chain
+    const run = this.store.getRun(step.runIds[0])
+    const root = run && this.store.getMandate(run.mandateId)?.projectRoot
+    if (!run || !root || run.state !== 'queued' || this.active.has(run.id)) return chain
+    this.store.updateChain(chain.id, { steps: chain.steps.slice(0, -1) })
+    try {
+      this.unassign({ projectRoot: root, taskId: step.taskId })
+    } catch (err) {
+      console.warn('[familiar] could not withdraw a queued chain step:', err)
+    }
+    return this.store.getChain(chain.id)!
+  }
+
+  /** Ask `chainSelect` about the ownership's workstream, with the board read now. */
+  private selectFor(
+    ownership: WorkstreamOwnership,
+    mandate: Mandate,
+    chain: Chain | null
+  ): ReturnType<typeof chainSelect> {
+    const root = mandate.projectRoot!
+    const snapshot = this.deps.readBoard(root)
+    if (!snapshot) return { kind: 'wait', reason: `${root} has no board to read cards from` }
+    // Cards a chat holds, or that a Familiar run outside this chain is working.
+    const held = new Set<string>()
+    for (const b of this.deps.bindings.list(root)) {
+      if (!isFamiliarConversationId(b.conversationId)) held.add(b.taskId)
+    }
+    for (const r of this.store.listRuns({ mandateId: mandate.id, states: ['queued', 'running'] })) {
+      if (r.goalRef && r.recovery?.chain?.chainId !== chain?.id) held.add(r.goalRef)
+    }
+    return chainSelect({
+      workstream: ownership.workstream,
+      filter: ownership.filter,
+      cards: snapshot.cards,
+      columns: snapshot.board.columns,
+      steps: chain?.steps ?? [],
+      held,
+      humanLabels: mandate.humanLabels
+    })
+  }
+
+  /**
+   * Why a chain step may not start yet (§4.3, CH12): the ownership's run
+   * window, or its cap on paid spend. The mandate's own limits are checked
+   * beside it.
+   */
+  private chainHold(mandate: Mandate, run: Run): string | null {
+    const chain = this.stepChain(run)
+    const ownership = chain && this.store.getOwnership(chain.ownershipId)
+    if (!chain || !ownership) return null
+    const window = runWindowHold(ownership.runWindow, mandate.schedule, this.now())
+    if (window) return window
+    if (ownership.capUsd && this.chainSpend(chain) >= ownership.capUsd) {
+      return `This workstream's $${ownership.capUsd.toFixed(2)} paid budget is spent`
+    }
+    return null
+  }
+
+  /** Paid spend across a chain's runs: API-billed Claude and the HTTP brands. */
+  private chainSpend(chain: Chain): number {
+    let spent = 0
+    for (const id of chain.steps.flatMap((s) => s.runIds)) {
+      const run = this.store.getRun(id)
+      const brand = run?.recovery?.agentId && resolveLocalAgent(run.recovery.agentId).brand
+      if (run && (run.recovery?.billing === 'api' || (brand && PAID_HTTP_BRANDS.has(brand)))) {
+        spent += run.costUsd
+      }
+    }
+    return spent
+  }
+
+  /** A chain step's run ended or left the chain's hands: advance its chain. */
+  private chainRunSettled(run: Run): void {
+    const chain = this.stepChain(run)
+    if (chain) this.advanceChain(chain)
+  }
+
+  /** The chain a run is a step of. */
+  private stepChain(run: Run): Chain | null {
+    const chainId = run.recovery?.chain?.chainId
+    return chainId ? this.store.getChain(chainId) : null
+  }
+
+  /** A resume run joins its step, which is pending again, and the chain runs on. */
+  private attachResume(chain: Chain, prior: Run, run: Run): void {
+    const index = chain.steps.findLastIndex((s) => s.runIds.includes(prior.id))
+    if (index < 0) return
+    const steps = chain.steps.slice()
+    const { endedAt: _ended, ...step } = steps[index]
+    void _ended
+    steps[index] = { ...step, runIds: [...step.runIds, run.id], outcome: 'pending' }
+    const revive = chain.status === 'waiting' || chain.status === 'parked'
+    this.store.updateChain(chain.id, {
+      steps,
+      ...(revive && { status: 'running', waitReason: null })
+    })
+    this.notify('chains')
+  }
+
+  private holdChain(chain: Chain, reason: string): void {
+    if (chain.status === 'waiting' && chain.waitReason === reason) return
+    this.store.updateChain(chain.id, { status: 'waiting', waitReason: reason })
+    this.notify('chains')
+  }
+
+  private parkChain(chain: Chain, reason: string): void {
+    this.store.updateChain(chain.id, { status: 'parked', waitReason: reason })
+    this.notify('chains')
+  }
+
+  private chainOrThrow(chainId: string): Chain {
+    const chain = this.store.getChain(chainId)
+    if (!chain) throw new Error(`No Familiar chain ${chainId}.`)
+    return chain
+  }
+
+  /** A step's card as a wait reason names it. */
+  private cardName(chain: Chain, taskId: string): string {
+    const root = this.store.getOwnership(chain.ownershipId)?.projectRoot
+    const card = root ? this.deps.readCard(root, taskId) : null
+    return card ? (card.workstreamId ?? `"${card.title}"`) : taskId
   }
 
   /**
@@ -617,8 +1033,13 @@ export class RunEngine implements FamiliarToolBridge {
       ...(prior.recovery?.effort && { effort: prior.recovery.effort }),
       notes: [`Resumes run ${prior.id}`]
     }
+    // A chain step's resume is the same step: it joins the step's runs.
+    const stepChain = this.stepChain(prior)
+    const chain = stepChain && RESUMABLE_CHAIN.includes(stepChain.status) ? stepChain : null
+    if (chain) carried.chain = { chainId: chain.id }
     const run = this.newRun(prior.mandateId, 'resume', prior.goalRef, carried, prior.job)
     this.store.insertRun(run)
+    if (chain) this.attachResume(chain, prior, run)
     this.store.updateRun(prior.id, {
       recovery: { ...prior.recovery, resolution: 'resumed', resumedBy: run.id }
     })
@@ -661,6 +1082,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('runs')
     this.notify('inbox')
     this.notify('status')
+    this.chainRunSettled(run)
     void this.pump()
   }
 
@@ -746,6 +1168,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('runs')
     this.notify('inbox')
     this.notify('status')
+    this.chainRunSettled(run)
     return {
       projectRoot: root,
       taskId,
@@ -976,6 +1399,8 @@ export class RunEngine implements FamiliarToolBridge {
     if (allowance.runsPerDay > 0 && ledger.runs >= allowance.runsPerDay) {
       return { kind: 'wait', reason: `Today's ${allowance.runsPerDay} runs are used up` }
     }
+    const chainHold = this.chainHold(mandate, run)
+    if (chainHold) return { kind: 'wait', reason: chainHold }
     // The run's own brand drives the quota, billing and gate checks below.
     const card = run.goalRef && !run.job ? this.deps.readCard(root, run.goalRef) : null
     const picked = resolveRunAgent({ run, mandate, card, verified: this.verified })
@@ -1113,11 +1538,16 @@ export class RunEngine implements FamiliarToolBridge {
     }
   }
 
-  /** Say why a queued run waits, writing only when the reason changes. */
+  /**
+   * Say why a queued run waits, writing only when the reason changes. A chain
+   * step's chain waits with it.
+   */
   private noteWaiting(run: Run, reason: string): void {
     if (run.recovery?.stopReason === reason) return
     this.store.updateRun(run.id, { recovery: { ...run.recovery, stopReason: reason } })
     this.notify('runs')
+    const chain = this.stepChain(run)
+    if (chain?.status === 'running' || chain?.status === 'waiting') this.holdChain(chain, reason)
   }
 
   private mayUseGitHub(mandate: Mandate, run: Run): boolean {
@@ -1134,6 +1564,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('runs')
     this.notify('inbox')
     this.announceBlocked(run.id, reason)
+    this.chainRunSettled(run)
   }
 
   /** A run ended blocked on something other than an approval (D21). */
@@ -1193,6 +1624,8 @@ export class RunEngine implements FamiliarToolBridge {
         this.running.delete(done)
         if (this.stopped) return
         this.notify('status')
+        // The next step is queued before the pump, so it starts in this pass.
+        this.chainRunSettled(run)
         void this.pump()
       })
     this.running.add(done)
@@ -1211,6 +1644,11 @@ export class RunEngine implements FamiliarToolBridge {
     this.store.addToLedger(mandate.id, this.today(), { runs: 1 })
     this.notify('runs')
     this.notify('status')
+    const chain = this.stepChain(run)
+    if (chain?.status === 'waiting') {
+      this.store.updateChain(chain.id, { status: 'running', waitReason: null })
+      this.notify('chains')
+    }
 
     const prompt = run.job ? await this.prepareUpkeep(a) : await this.prepareGoal(a)
     if (prompt === null) return
@@ -1820,8 +2258,8 @@ export class RunEngine implements FamiliarToolBridge {
 
   /** Resolves once no run is in flight and nothing is pumping (tests, quit). */
   async idle(): Promise<void> {
-    while (this.running.size || this.pumping) {
-      await Promise.all([...this.running, this.pumping])
+    while (this.running.size || this.pumping || this.chaining) {
+      await Promise.all([...this.running, this.pumping, this.chaining])
     }
   }
 

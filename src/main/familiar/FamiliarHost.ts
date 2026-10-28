@@ -89,6 +89,7 @@ export interface FamiliarHostDeps {
   /** The card↔worktree binding (TaskWorktreeService). */
   bindings: RunEngineDeps['bindings']
   readCard: RunEngineDeps['readCard']
+  readBoard: RunEngineDeps['readBoard']
   hasWorkstream: RunEngineDeps['hasWorkstream']
   isClaimedByOther: RunEngineDeps['isClaimedByOther']
   /** The main-process broadcast tap a run's events are read from. */
@@ -174,6 +175,7 @@ export class FamiliarHost {
       git: deps.git,
       bindings: deps.bindings,
       readCard: deps.readCard,
+      readBoard: deps.readBoard,
       hasWorkstream: deps.hasWorkstream,
       isClaimedByOther: deps.isClaimedByOther,
       usage: deps.usage,
@@ -281,6 +283,7 @@ export class FamiliarHost {
       this.deps.power?.onWake(() => {
         this.scheduler
           .wake()
+          .then(() => this.engine.advanceChains())
           .then(() => this.engine.pump())
           .catch((err) => console.error('[familiar] wake re-check failed:', err))
       }) ?? null
@@ -289,7 +292,8 @@ export class FamiliarHost {
 
   /**
    * The minute tick: expire stale approvals, fire due schedules (which may
-   * queue runs), then re-check queued runs.
+   * queue runs), re-check owned workstreams' chains (which may queue a step),
+   * then re-check queued runs.
    */
   private async tick(): Promise<void> {
     try {
@@ -298,6 +302,7 @@ export class FamiliarHost {
       console.error('[familiar] approval expiry failed:', err)
     }
     await this.scheduler.tick()
+    await this.engine.advanceChains()
     return this.engine.pump()
   }
 

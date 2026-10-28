@@ -97,6 +97,13 @@ export function createFamiliarGit(): FamiliarGit {
       return (await createGit(projectRoot).revparse(['HEAD'])).trim()
     },
 
+    async checkedOutBranch(projectRoot) {
+      const ref = await createGit(projectRoot)
+        .raw(['symbolic-ref', '--quiet', '--short', 'HEAD'])
+        .catch(() => '')
+      return ref.trim() || null
+    },
+
     async defaultHead(projectRoot) {
       const branch = await defaultBranch(projectRoot)
       return (await createGit(projectRoot).revparse([branch?.ref ?? 'HEAD'])).trim()

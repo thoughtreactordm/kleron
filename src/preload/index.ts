@@ -766,6 +766,18 @@ const api = {
     ipcRenderer.invoke('familiar:chains:list', query) as Promise<
       import('@shared/familiar/types').Chain[]
     >,
+  familiarPauseChain: (chainId: string) =>
+    ipcRenderer.invoke('familiar:chains:pause', chainId) as Promise<
+      import('@shared/familiar/types').Chain
+    >,
+  familiarResumeChain: (chainId: string) =>
+    ipcRenderer.invoke('familiar:chains:resume', chainId) as Promise<
+      import('@shared/familiar/types').Chain
+    >,
+  familiarStopChain: (chainId: string) =>
+    ipcRenderer.invoke('familiar:chains:stop', chainId) as Promise<
+      import('@shared/familiar/types').Chain
+    >,
   familiarExportBrief: (day: string, projectRoot: string) =>
     ipcRenderer.invoke('familiar:exportBrief', day, projectRoot) as Promise<
       import('@shared/familiar/types').BriefExportResult

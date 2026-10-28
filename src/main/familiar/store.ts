@@ -189,7 +189,8 @@ function toChain(r: Row): Chain {
     steps: parse<ChainStep[]>(r.steps, []),
     coordinatorTurns: Number(r.coordinator_turns),
     createdAt: Number(r.created_at),
-    ...(r.landed_at != null && { landedAt: Number(r.landed_at) })
+    ...(r.landed_at != null && { landedAt: Number(r.landed_at) }),
+    ...(r.paused_at != null && { pausedAt: Number(r.paused_at) })
   }
 }
 
@@ -290,11 +291,11 @@ const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
 
 /**
  * Chain fields an episode moves; `id`, `ownershipId` and `createdAt` never
- * change. Null clears `waitReason` and `landedAt`.
+ * change. Null clears `waitReason`, `landedAt` and `pausedAt`.
  */
 export type ChainPatch = Partial<
   Pick<Chain, 'base' | 'phaseBranch' | 'baseline' | 'status' | 'steps' | 'coordinatorTurns'>
-> & { waitReason?: string | null; landedAt?: number | null }
+> & { waitReason?: string | null; landedAt?: number | null; pausedAt?: number | null }
 
 /** Chain statuses with no step in flight, which a release stops at once. */
 const IDLE_CHAIN_STATUSES: readonly ChainStatus[] = ['waiting', 'parked']
@@ -713,10 +714,10 @@ export class FamiliarStore {
       .prepare(
         `INSERT INTO chains (
           id, ownership_id, base, phase_branch, baseline, status, wait_reason, steps,
-          coordinator_turns, created_at, landed_at
+          coordinator_turns, created_at, landed_at, paused_at
         ) VALUES (
           @id, @ownership_id, @base, @phase_branch, @baseline, @status, @wait_reason, @steps,
-          @coordinator_turns, @created_at, @landed_at
+          @coordinator_turns, @created_at, @landed_at, @paused_at
         )`
       )
       .run({
@@ -730,7 +731,8 @@ export class FamiliarStore {
         steps: json(c.steps),
         coordinator_turns: c.coordinatorTurns,
         created_at: c.createdAt,
-        landed_at: c.landedAt ?? null
+        landed_at: c.landedAt ?? null,
+        paused_at: c.pausedAt ?? null
       })
   }
 
@@ -771,7 +773,7 @@ export class FamiliarStore {
         `UPDATE chains SET
           base = @base, phase_branch = @phase_branch, baseline = @baseline, status = @status,
           wait_reason = @wait_reason, steps = @steps, coordinator_turns = @coordinator_turns,
-          landed_at = @landed_at
+          landed_at = @landed_at, paused_at = @paused_at
          WHERE id = @id`
       )
       .run({
@@ -783,7 +785,8 @@ export class FamiliarStore {
         wait_reason: c.waitReason ?? null,
         steps: json(c.steps),
         coordinator_turns: c.coordinatorTurns,
-        landed_at: c.landedAt ?? null
+        landed_at: c.landedAt ?? null,
+        paused_at: c.pausedAt ?? null
       })
     return Number(result.changes) > 0
   }
