@@ -11,7 +11,13 @@ import type {
   Approval,
   ApprovalStatus,
   CatchUpOffer,
+  Chain,
+  ChainRunWindow,
+  ChainStatus,
+  ChainStep,
   ChannelDelivery,
+  FamiliarChainQuery,
+  FamiliarOwnershipQuery,
   FamiliarBrief,
   FamiliarGoal,
   FamiliarIdentity,
@@ -29,7 +35,8 @@ import type {
   RunJob,
   RunState,
   RunTrigger,
-  UpkeepSeverity
+  UpkeepSeverity,
+  WorkstreamOwnership
 } from '../../shared/familiar/types'
 
 import type { CatalogRefreshRecord } from './catalogRefresh/refresh'
@@ -81,6 +88,8 @@ function toMandate(r: Row): Mandate {
     routingProfile: str(r.routing_profile),
     tierOverrides: parse(r.policy_overrides, {}),
     channels: parse(r.channels, ['desktop']),
+    checks: parse(r.checks, []),
+    ...(r.human_labels != null && { humanLabels: parse<string[]>(r.human_labels, []) }),
     approvedAt: num(r.approved_at),
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at)
@@ -138,6 +147,49 @@ function toGoal(r: Row): FamiliarGoal {
     status: r.status as FamiliarGoal['status'],
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at)
+  }
+}
+
+function toNote(r: Row): FamiliarNote {
+  return {
+    id: String(r.id),
+    mandateId: String(r.mandate_id),
+    body: String(r.body),
+    createdAt: Number(r.created_at),
+    ...(r.chain_id != null && { chainId: String(r.chain_id) }),
+    ...(r.task_id != null && { taskId: String(r.task_id) }),
+    ...(Number(r.handoff) === 1 && { handoff: true })
+  }
+}
+
+function toOwnership(r: Row): WorkstreamOwnership {
+  const filter = parse<WorkstreamOwnership['filter'] | null>(r.filter, null)
+  return {
+    id: String(r.id),
+    mandateId: String(r.mandate_id),
+    projectRoot: String(r.project_root),
+    workstream: String(r.workstream),
+    ...(filter && { filter }),
+    runWindow: r.run_window as ChainRunWindow,
+    ...(r.cap_usd != null && { capUsd: Number(r.cap_usd) }),
+    status: r.status as WorkstreamOwnership['status'],
+    createdAt: Number(r.created_at)
+  }
+}
+
+function toChain(r: Row): Chain {
+  return {
+    id: String(r.id),
+    ownershipId: String(r.ownership_id),
+    base: parse(r.base, { branch: '', sha: '' }),
+    phaseBranch: String(r.phase_branch),
+    baseline: parse(r.baseline, null),
+    status: r.status as ChainStatus,
+    ...(r.wait_reason != null && { waitReason: String(r.wait_reason) }),
+    steps: parse<ChainStep[]>(r.steps, []),
+    coordinatorTurns: Number(r.coordinator_turns),
+    createdAt: Number(r.created_at),
+    ...(r.landed_at != null && { landedAt: Number(r.landed_at) })
   }
 }
 
@@ -236,6 +288,17 @@ const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
   finishedAt: 'finished_at'
 }
 
+/**
+ * Chain fields an episode moves; `id`, `ownershipId` and `createdAt` never
+ * change. Null clears `waitReason` and `landedAt`.
+ */
+export type ChainPatch = Partial<
+  Pick<Chain, 'base' | 'phaseBranch' | 'baseline' | 'status' | 'steps' | 'coordinatorTurns'>
+> & { waitReason?: string | null; landedAt?: number | null }
+
+/** Chain statuses with no step in flight, which a release stops at once. */
+const IDLE_CHAIN_STATUSES: readonly ChainStatus[] = ['waiting', 'parked']
+
 export class FamiliarStore {
   constructor(private readonly db: FamiliarDb) {}
 
@@ -268,10 +331,12 @@ export class FamiliarStore {
       .prepare(
         `INSERT INTO mandates (
           id, name, kind, project_root, status, body, schedule, allowance, agent,
-          routing_profile, policy_overrides, channels, approved_at, created_at, updated_at
+          routing_profile, policy_overrides, channels, checks, human_labels,
+          approved_at, created_at, updated_at
         ) VALUES (
           @id, @name, @kind, @project_root, @status, @body, @schedule, @allowance, @agent,
-          @routing_profile, @policy_overrides, @channels, @approved_at, @created_at, @updated_at
+          @routing_profile, @policy_overrides, @channels, @checks, @human_labels,
+          @approved_at, @created_at, @updated_at
         )
         ON CONFLICT (id) DO UPDATE SET
           name = excluded.name, kind = excluded.kind, project_root = excluded.project_root,
@@ -279,6 +344,7 @@ export class FamiliarStore {
           allowance = excluded.allowance, agent = excluded.agent,
           routing_profile = excluded.routing_profile,
           policy_overrides = excluded.policy_overrides, channels = excluded.channels,
+          checks = excluded.checks, human_labels = excluded.human_labels,
           approved_at = excluded.approved_at, updated_at = excluded.updated_at`
       )
       .run({
@@ -294,6 +360,8 @@ export class FamiliarStore {
         routing_profile: m.routingProfile,
         policy_overrides: json(m.tierOverrides),
         channels: json(m.channels),
+        checks: json(m.checks ?? []),
+        human_labels: m.humanLabels ? json(m.humanLabels) : null,
         approved_at: m.approvedAt,
         created_at: m.createdAt,
         updated_at: m.updatedAt
@@ -316,7 +384,10 @@ export class FamiliarStore {
     return rows.map(toMandate)
   }
 
-  /** Delete a mandate and, by cascade, its goals, runs, approvals, notes and ledger. */
+  /**
+   * Delete a mandate and, by cascade, its goals, runs, approvals, notes,
+   * ledger, ownerships and their chains.
+   */
   deleteMandate(id: string): boolean {
     return Number(this.db.prepare('DELETE FROM mandates WHERE id = ?').run(id).changes) > 0
   }
@@ -543,20 +614,196 @@ export class FamiliarStore {
 
   addNote(note: FamiliarNote): void {
     this.db
-      .prepare('INSERT INTO notes (id, mandate_id, body, created_at) VALUES (?, ?, ?, ?)')
-      .run(note.id, note.mandateId, note.body, note.createdAt)
+      .prepare(
+        `INSERT INTO notes (id, mandate_id, body, created_at, chain_id, task_id, handoff)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        note.id,
+        note.mandateId,
+        note.body,
+        note.createdAt,
+        note.chainId ?? null,
+        note.taskId ?? null,
+        note.handoff ? 1 : 0
+      )
   }
 
-  listNotes(mandateId: string): FamiliarNote[] {
+  /**
+   * A mandate's notes for a run's prompt, oldest first. Handoff notes belong to
+   * their chain, so they come back only with that chain's `chainId`.
+   */
+  listNotes(mandateId: string, opts: { chainId?: string } = {}): FamiliarNote[] {
     const rows = this.db
-      .prepare('SELECT * FROM notes WHERE mandate_id = ? ORDER BY created_at')
-      .all(mandateId) as Row[]
-    return rows.map((r) => ({
-      id: String(r.id),
-      mandateId: String(r.mandate_id),
-      body: String(r.body),
-      createdAt: Number(r.created_at)
-    }))
+      .prepare(
+        `SELECT * FROM notes
+         WHERE mandate_id = @mandate_id AND (handoff = 0 OR chain_id = @chain_id)
+         ORDER BY created_at, rowid`
+      )
+      .all({ mandate_id: mandateId, chain_id: opts.chainId ?? null }) as Row[]
+    return rows.map(toNote)
+  }
+
+  // ── ownerships ─────────────────────────────────────────────────────────────
+
+  insertOwnership(o: WorkstreamOwnership): void {
+    this.db
+      .prepare(
+        `INSERT INTO ownerships (
+          id, mandate_id, project_root, workstream, filter, run_window, cap_usd, status, created_at
+        ) VALUES (
+          @id, @mandate_id, @project_root, @workstream, @filter, @run_window, @cap_usd, @status,
+          @created_at
+        )`
+      )
+      .run({
+        id: o.id,
+        mandate_id: o.mandateId,
+        project_root: o.projectRoot,
+        workstream: o.workstream,
+        filter: o.filter ? json(o.filter) : null,
+        run_window: o.runWindow,
+        cap_usd: o.capUsd ?? null,
+        status: o.status,
+        created_at: o.createdAt
+      })
+  }
+
+  getOwnership(id: string): WorkstreamOwnership | null {
+    const r = this.db.prepare('SELECT * FROM ownerships WHERE id = ?').get(id) as Row | undefined
+    return r ? toOwnership(r) : null
+  }
+
+  /** Ownerships, newest first. */
+  listOwnerships(query: FamiliarOwnershipQuery = {}): WorkstreamOwnership[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM ownerships
+         WHERE (@mandate_id IS NULL OR mandate_id = @mandate_id)
+           AND (@status IS NULL OR status = @status)
+         ORDER BY created_at DESC, rowid DESC`
+      )
+      .all({ mandate_id: query.mandateId ?? null, status: query.status ?? null }) as Row[]
+    return rows.map(toOwnership)
+  }
+
+  /**
+   * Release an active ownership. Its waiting and parked chains stop now; a
+   * chain mid-step stops at its next step boundary, when the scheduler sees the
+   * release. False when it was already released (or missing).
+   */
+  releaseOwnership(id: string): boolean {
+    const released = this.db
+      .prepare(`UPDATE ownerships SET status = 'released' WHERE id = ? AND status = 'active'`)
+      .run(id)
+    if (!Number(released.changes)) return false
+    this.db
+      .prepare(
+        `UPDATE chains SET status = 'stopped', wait_reason = 'Released'
+         WHERE ownership_id = ? AND status IN (SELECT value FROM json_each(?))`
+      )
+      .run(id, json(IDLE_CHAIN_STATUSES))
+    return true
+  }
+
+  // ── chains ─────────────────────────────────────────────────────────────────
+
+  insertChain(c: Chain): void {
+    this.db
+      .prepare(
+        `INSERT INTO chains (
+          id, ownership_id, base, phase_branch, baseline, status, wait_reason, steps,
+          coordinator_turns, created_at, landed_at
+        ) VALUES (
+          @id, @ownership_id, @base, @phase_branch, @baseline, @status, @wait_reason, @steps,
+          @coordinator_turns, @created_at, @landed_at
+        )`
+      )
+      .run({
+        id: c.id,
+        ownership_id: c.ownershipId,
+        base: json(c.base),
+        phase_branch: c.phaseBranch,
+        baseline: c.baseline ? json(c.baseline) : null,
+        status: c.status,
+        wait_reason: c.waitReason ?? null,
+        steps: json(c.steps),
+        coordinator_turns: c.coordinatorTurns,
+        created_at: c.createdAt,
+        landed_at: c.landedAt ?? null
+      })
+  }
+
+  getChain(id: string): Chain | null {
+    const r = this.db.prepare('SELECT * FROM chains WHERE id = ?').get(id) as Row | undefined
+    return r ? toChain(r) : null
+  }
+
+  /** Chains, newest first. */
+  listChains(query: FamiliarChainQuery = {}): Chain[] {
+    const statuses = query.statuses?.length ? json(query.statuses) : null
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM chains
+         WHERE (@ownership_id IS NULL OR ownership_id = @ownership_id)
+           AND (@statuses IS NULL OR status IN (SELECT value FROM json_each(@statuses)))
+         ORDER BY created_at DESC, rowid DESC
+         LIMIT @limit`
+      )
+      .all({
+        ownership_id: query.ownershipId ?? null,
+        statuses,
+        limit: query.limit ?? -1
+      }) as Row[]
+    return rows.map(toChain)
+  }
+
+  /** Patch a chain; fields left undefined keep their value. False when it's missing. */
+  updateChain(id: string, patch: ChainPatch): boolean {
+    const current = this.getChain(id)
+    if (!current) return false
+    const c = { ...current }
+    for (const [k, v] of Object.entries(patch)) {
+      if (v !== undefined) Object.assign(c, { [k]: v ?? undefined })
+    }
+    const result = this.db
+      .prepare(
+        `UPDATE chains SET
+          base = @base, phase_branch = @phase_branch, baseline = @baseline, status = @status,
+          wait_reason = @wait_reason, steps = @steps, coordinator_turns = @coordinator_turns,
+          landed_at = @landed_at
+         WHERE id = @id`
+      )
+      .run({
+        id,
+        base: json(c.base),
+        phase_branch: c.phaseBranch,
+        baseline: c.baseline ? json(c.baseline) : null,
+        status: c.status,
+        wait_reason: c.waitReason ?? null,
+        steps: json(c.steps),
+        coordinator_turns: c.coordinatorTurns,
+        landed_at: c.landedAt ?? null
+      })
+    return Number(result.changes) > 0
+  }
+
+  /**
+   * Patch a chain's step for `taskId`, the latest one when the card came back.
+   * False when the chain or the step is missing.
+   */
+  updateChainStep(
+    chainId: string,
+    taskId: string,
+    patch: Partial<Omit<ChainStep, 'taskId'>>
+  ): boolean {
+    const chain = this.getChain(chainId)
+    if (!chain) return false
+    const index = chain.steps.findLastIndex((s) => s.taskId === taskId)
+    if (index < 0) return false
+    const steps = chain.steps.slice()
+    steps[index] = { ...steps[index], ...patch }
+    return this.updateChain(chainId, { steps })
   }
 
   // ── ledger ─────────────────────────────────────────────────────────────────

@@ -15,6 +15,7 @@ import type {
   Approval,
   BriefExportResult,
   CatalogRefreshSummary,
+  Chain,
   ContinueInChatPlan,
   FamiliarBrief,
   FamiliarStatus,
@@ -26,7 +27,9 @@ import type {
   RunEvent,
   RunFileDiff,
   RunWorkspace,
-  UpkeepTemplateInfo
+  UpkeepTemplateInfo,
+  WorkstreamOwnership,
+  WorkstreamOwnershipInput
 } from '@shared/familiar/types'
 import { useWorkspaceStore } from './workspace'
 
@@ -35,6 +38,9 @@ const RUN_LIMIT = 200
 
 /** Past briefs the Brief tab lists. */
 const BRIEF_LIMIT = 60
+
+/** Newest chain episodes kept, across every ownership. */
+const CHAIN_LIMIT = 100
 
 const trimSlash = (p: string): string => p.replace(/[\\/]+$/, '')
 
@@ -49,6 +55,10 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const briefs = ref<FamiliarBrief[]>([])
   /** The upkeep templates the mandate form offers; fixed while the host runs. */
   const upkeepTemplates = ref<UpkeepTemplateInfo[]>([])
+  /** Workstreams Familiar owns or owned, newest first. Read with `chains`. */
+  const ownerships = ref<WorkstreamOwnership[]>([])
+  /** Chain episodes, newest first. */
+  const chains = ref<Chain[]>([])
   const workspace = useWorkspaceStore()
 
   // ── panel view state ─────────────────────────────────────────────────────────
@@ -117,11 +127,23 @@ export const useFamiliarStore = defineStore('familiar', () => {
       else if (topic === 'runs') runs.value = await window.api.familiarRuns({ limit: RUN_LIMIT })
       else if (topic === 'inbox') inbox.value = await window.api.familiarInbox()
       else if (topic === 'briefs') briefs.value = await window.api.familiarBriefs(BRIEF_LIMIT)
+      else if (topic === 'chains') {
+        const [owned, episodes] = await Promise.all([
+          window.api.familiarOwnerships(),
+          window.api.familiarChains({ limit: CHAIN_LIMIT })
+        ])
+        ownerships.value = owned
+        chains.value = episodes
+      }
     } catch {
       if (topic === 'mandates') mandates.value = []
       else if (topic === 'runs') runs.value = []
       else if (topic === 'inbox') inbox.value = []
       else if (topic === 'briefs') briefs.value = []
+      else if (topic === 'chains') {
+        ownerships.value = []
+        chains.value = []
+      }
     }
   }
 
@@ -140,6 +162,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
       load('runs'),
       load('inbox'),
       load('briefs'),
+      load('chains'),
       loadTemplates()
     ]).then(() => undefined)
   }
@@ -201,6 +224,14 @@ export const useFamiliarStore = defineStore('familiar', () => {
     return window.api.familiarAssign(taskId)
   }
 
+  /** Hand a workstream to Familiar under a project mandate; rejects with why. */
+  const ownWorkstream = (input: WorkstreamOwnershipInput): Promise<WorkstreamOwnership> =>
+    window.api.familiarOwnWorkstream(input)
+
+  /** Release a workstream; a chain mid-step stops at its next step boundary. */
+  const releaseWorkstream = (ownershipId: string): Promise<WorkstreamOwnership> =>
+    window.api.familiarReleaseWorkstream(ownershipId)
+
   /** Take a card back from Familiar. Rejects while a run is working it. */
   function unassign(taskId: string): Promise<void> {
     return window.api.familiarUnassign(taskId)
@@ -230,6 +261,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
     inbox,
     briefs,
     upkeepTemplates,
+    ownerships,
+    chains,
     tab,
     selectedRunId,
     mandateEditor,
@@ -242,6 +275,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
     load,
     assign,
     unassign,
+    ownWorkstream,
+    releaseWorkstream,
     approve,
     deny,
     resumeRun,

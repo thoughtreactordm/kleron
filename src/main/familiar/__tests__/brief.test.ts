@@ -32,6 +32,7 @@ function mandate(over: Partial<Mandate> = {}): Mandate {
     routingProfile: null,
     tierOverrides: {},
     channels: ['desktop'],
+    checks: [],
     approvedAt: 1,
     createdAt: 1,
     updatedAt: 1,

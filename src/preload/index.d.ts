@@ -399,6 +399,18 @@ declare global {
       familiarGenerateBrief: () => Promise<import('@shared/familiar/types').FamiliarBrief>
       familiarRefreshCatalog: () => Promise<import('@shared/familiar/types').CatalogRefreshSummary>
       familiarUpkeepTemplates: () => Promise<import('@shared/familiar/types').UpkeepTemplateInfo[]>
+      familiarOwnerships: (
+        query?: import('@shared/familiar/types').FamiliarOwnershipQuery
+      ) => Promise<import('@shared/familiar/types').WorkstreamOwnership[]>
+      familiarOwnWorkstream: (
+        input: import('@shared/familiar/types').WorkstreamOwnershipInput
+      ) => Promise<import('@shared/familiar/types').WorkstreamOwnership>
+      familiarReleaseWorkstream: (
+        ownershipId: string
+      ) => Promise<import('@shared/familiar/types').WorkstreamOwnership>
+      familiarChains: (
+        query?: import('@shared/familiar/types').FamiliarChainQuery
+      ) => Promise<import('@shared/familiar/types').Chain[]>
       familiarExportBrief: (
         day: string,
         projectRoot: string

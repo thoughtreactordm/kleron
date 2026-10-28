@@ -162,6 +162,7 @@ function mandate(id: string, projectRoot: string, over: Partial<Mandate> = {}): 
     routingProfile: null,
     tierOverrides: {},
     channels: ['desktop'],
+    checks: [],
     approvedAt: 1,
     createdAt: 1,
     updatedAt: 1,
@@ -243,6 +244,7 @@ function harness(over: Partial<RunEngineDeps> = {}): Harness {
     },
     // The window has /projB open; nothing here reads it. Cards live in their projects.
     readCard: (root, taskId) => (root.startsWith('/proj') ? card(taskId) : null),
+    hasWorkstream: (root, tag) => root.startsWith('/proj') && tag.startsWith('WS'),
     isClaimedByOther: () => false,
     onBroadcast: (l) => {
       events.listeners.add(l)
@@ -1976,5 +1978,117 @@ describe('RunEngine: route through the profile (WS31-27)', () => {
     h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
     await h.engine.idle()
     expect(seen).toEqual(['cheap', undefined])
+  })
+})
+
+describe('RunEngine: workstream ownership (WS31-39)', () => {
+  /** A harness that records every topic the engine announces. */
+  function withTopics(): { h: Harness; topics: string[] } {
+    const topics: string[] = []
+    return { h: harness({ notify: (topic) => topics.push(topic) }), topics }
+  }
+
+  it('stores an ownership under an active project mandate and tells the panel', () => {
+    const { h, topics } = withTopics()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const o = h.engine.ownWorkstream({
+      mandateId: 'mA',
+      workstream: ' WS31 ',
+      filter: { labels: ['p2.4', ' p2.4', ''], excludeLabels: [] },
+      capUsd: 5
+    })
+    expect(o).toEqual({
+      id: 'id001',
+      mandateId: 'mA',
+      projectRoot: '/projA',
+      workstream: 'WS31',
+      filter: { labels: ['p2.4'] },
+      runWindow: 'any',
+      capUsd: 5,
+      status: 'active',
+      createdAt: 1000
+    })
+    expect(h.store.getOwnership(o.id)).toEqual(o)
+    expect(topics).toEqual(['chains'])
+  })
+
+  it('refuses a missing, personal, draft or paused mandate', () => {
+    const h = harness()
+    h.store.saveMandate(mandate('draft', '/projA', { status: 'draft' }))
+    h.store.saveMandate(mandate('paused', '/projB', { status: 'paused' }))
+    h.store.saveMandate(mandate('me', '/projC', { kind: 'personal', projectRoot: null }))
+    const own =
+      (mandateId: string): unknown =>
+      () =>
+        h.engine.ownWorkstream({ mandateId, workstream: 'WS31' })
+    expect(own('nope')).toThrow(/No Familiar mandate/)
+    expect(own('me')).toThrow(/Only a project mandate/)
+    expect(own('draft')).toThrow(/Approve the mandate/)
+    expect(own('paused')).toThrow(/Approve the mandate/)
+    expect(h.store.listOwnerships()).toEqual([])
+  })
+
+  it('refuses a workstream the project doesn’t have, and bad caps or windows', () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    expect(() => h.engine.ownWorkstream({ mandateId: 'mA', workstream: '  ' })).toThrow(
+      /Pick a workstream/
+    )
+    expect(() => h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'X9' })).toThrow(
+      /no workstream X9/
+    )
+    expect(() => h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS1', capUsd: 0 })).toThrow(
+      /positive dollar/
+    )
+    expect(() =>
+      h.engine.ownWorkstream({
+        mandateId: 'mA',
+        workstream: 'WS1',
+        runWindow: 'weekends' as never
+      })
+    ).toThrow(/Unknown run window/)
+    expect(h.store.listOwnerships()).toEqual([])
+  })
+
+  it('lets one active ownership hold a workstream per project, across mandates', () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.store.saveMandate(mandate('mA2', '/projA/'))
+    h.store.saveMandate(mandate('mB', '/projB'))
+    const first = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
+    expect(() => h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })).toThrow(
+      /already owned under "Mandate mA"/
+    )
+    expect(() => h.engine.ownWorkstream({ mandateId: 'mA2', workstream: 'WS31' })).toThrow(
+      /already owned/
+    )
+    // Another project, or another workstream, is free.
+    h.engine.ownWorkstream({ mandateId: 'mB', workstream: 'WS31' })
+    h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS9' })
+    // Once released, it can be owned again.
+    h.engine.releaseWorkstream(first.id)
+    expect(h.engine.ownWorkstream({ mandateId: 'mA2', workstream: 'WS31' }).status).toBe('active')
+  })
+
+  it('releases once, stopping an idle chain, and refuses an unknown ownership', () => {
+    const { h, topics } = withTopics()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const o = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
+    h.store.insertChain({
+      id: 'c1',
+      ownershipId: o.id,
+      base: { branch: 'main', sha: 'abc' },
+      phaseBranch: 'familiar/ws31-1',
+      baseline: null,
+      status: 'waiting',
+      steps: [],
+      coordinatorTurns: 0,
+      createdAt: 1000
+    })
+    expect(h.engine.releaseWorkstream(o.id)).toEqual({ ...o, status: 'released' })
+    expect(h.store.getChain('c1')?.status).toBe('stopped')
+    expect(h.engine.releaseWorkstream(o.id).status).toBe('released')
+    expect(topics).toEqual(['chains', 'chains'])
+    expect(() => h.engine.releaseWorkstream('nope')).toThrow(/No Familiar workstream ownership/)
   })
 })

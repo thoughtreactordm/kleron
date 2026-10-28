@@ -16,6 +16,7 @@ import { getSecretsService } from '../services/secretsHost'
 import { settingsService } from '../services/SettingsService'
 import { broadcast, onBroadcast } from '../services/windowBroadcast'
 import { kanbanServiceFor } from '../services/KanbanService'
+import { workstreamService } from '../services/WorkstreamService'
 import { isClaimedByOther } from '../services/ProjectClaimRegistry'
 import {
   bindTaskWorktree,
@@ -163,6 +164,8 @@ const controller = new FamiliarHostController(
         discarded: (projectRoot, branch) => handleWorktreeDiscarded(projectRoot, branch)
       },
       readCard: (projectRoot, taskId) => kanbanServiceFor(projectRoot).getCard(taskId),
+      hasWorkstream: (projectRoot, tag) =>
+        workstreamService.forRoot(projectRoot).hasWorkstream(tag),
       board: {
         create: (projectRoot, card) => {
           const kanban = kanbanServiceFor(projectRoot)
