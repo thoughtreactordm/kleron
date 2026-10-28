@@ -53,6 +53,8 @@ export interface ApprovalRequest {
   tool: string
   /** What the agent tried, for the inbox (`git push origin familiar/x`). */
   summary: string
+  /** Why the agent wants it, in its words; the feed shows "No reason given" without one. */
+  why?: string
   /** The grant an approval mints. */
   grant: GrantSpec
 }

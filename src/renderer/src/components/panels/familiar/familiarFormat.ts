@@ -14,6 +14,9 @@ import {
   type ChainRunWindow,
   type ChainStatus,
   type ClaudeBilling,
+  type FamiliarCardAuthor,
+  type GitGrantAction,
+  type GrantSpec,
   type MandateAllowance,
   type Run,
   type RunBilling,
@@ -23,7 +26,14 @@ import {
   type RunTrigger
 } from '@shared/familiar/types'
 
-type BadgeColor = 'neutral' | 'primary' | 'success' | 'info' | 'warning' | 'error'
+export type BadgeColor = 'neutral' | 'primary' | 'success' | 'info' | 'warning' | 'error'
+
+/** Who wrote a feed card's update, for its earlier-updates list. */
+export const AUTHOR_LABEL: Readonly<Record<FamiliarCardAuthor, string>> = {
+  agent: 'Agent',
+  host: 'Kleron',
+  supervisor: 'Supervisor'
+}
 
 export const TIER_META: Readonly<
   Record<PolicyTier, { label: string; color: BadgeColor; description: string }>
@@ -75,6 +85,26 @@ export const ACTION_CLASS_META: Readonly<Record<ActionClass, { label: string; ex
     money: { label: 'Money', examples: 'Payments, purchases, transfers' },
     unknown: { label: 'Unknown tool', examples: 'A tool the classifier cannot name' }
   }
+
+const GIT_GRANT_VERB: Readonly<Record<GitGrantAction, string>> = {
+  push: 'Push {target} to {remote}',
+  'open-pr': 'Open a pull request for {target} on {remote}',
+  merge: 'Merge {target} on {remote}',
+  comment: 'Comment on {target} on {remote}'
+}
+
+/**
+ * What approving lets happen, in plain words with code spans (markdown): the
+ * one-shot grant it mints (D13), e.g. "Push `familiar/ws30-8` to `origin`, once."
+ */
+export function describeGrant(grant: GrantSpec): string {
+  const code = (s: string): string => `\`${s.replace(/`/g, "'")}\``
+  if (grant.kind === 'payload') return `Run this exact ${code(grant.tool)} call, once.`
+  const sentence = GIT_GRANT_VERB[grant.action]
+    .replace('{target}', code(grant.target))
+    .replace('{remote}', code(grant.remote))
+  return `${sentence}, once.`
+}
 
 export const TRIGGER_LABEL: Readonly<Record<RunTrigger, string>> = {
   goal: 'Goal',

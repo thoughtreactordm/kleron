@@ -63,6 +63,10 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const briefs = ref<FamiliarBrief[]>([])
   /** The Summary feed: today's unread digest first, then the most recently updated. */
   const cards = ref<FamiliarFeedCard[]>([])
+  /** Unread cards that still wait on you: the Inbox tab's badge. */
+  const unreadActionCount = computed(
+    () => cards.value.filter((c) => c.kind === 'action' && c.item && c.readAt == null).length
+  )
   /** The upkeep templates the mandate form offers; fixed while the host runs. */
   const upkeepTemplates = ref<UpkeepTemplateInfo[]>([])
   /** Workstreams Familiar owns or owned, newest first. Read with `chains`. */
@@ -313,6 +317,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     inbox,
     briefs,
     cards,
+    unreadActionCount,
     upkeepTemplates,
     ownerships,
     chains,

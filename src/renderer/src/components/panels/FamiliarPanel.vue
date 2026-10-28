@@ -96,7 +96,9 @@ const tabs = computed<TabsItem[]>(() => [
     label: 'Inbox',
     value: 'inbox',
     icon: 'i-lucide-inbox',
-    ...(familiar.inbox.length && { badge: { label: String(familiar.inbox.length), size: 'sm' } })
+    ...(familiar.unreadActionCount && {
+      badge: { label: String(familiar.unreadActionCount), size: 'sm' }
+    })
   },
   { label: 'Brief', value: 'brief', icon: 'i-lucide-newspaper' },
   { label: 'Runs', value: 'runs', icon: 'i-lucide-activity' },
