@@ -1,9 +1,9 @@
 // ---------------------------------------------------------------------------
 // Familiar palette commands (spec-familiar §5.10, WS31-13): open the inbox,
-// write the brief now (WS31-19), pause or resume every mandate, and draft a
-// new one. "Run now…" and "Assign
-// card…" pick a board card, so they live with the board's commands
-// (useKanbanCommands).
+// write the brief now (WS31-19), pause or resume every mandate, draft a new
+// one, assign a workstream and show the chains (spec-familiar-chains §4.8).
+// "Run now…" and "Assign card…" pick a board card, so they live with the
+// board's commands (useKanbanCommands).
 // ---------------------------------------------------------------------------
 
 import { errorMessage } from '@shared/errorStrategy'
@@ -13,6 +13,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useCommandRegistry } from './useCommandRegistry'
+import { useFamiliarActions } from './useFamiliarActions'
 import { openSettingsAt } from './usePanelCommands'
 
 /** Show the FamiliarPanel on `tab`. False (and says why) when it can't open. */
@@ -56,9 +57,15 @@ export function openFamiliarBrief(): void {
   if (openFamiliar('brief')) useFamiliarStore().showBrief()
 }
 
+/** The Runs tab's list, where the Chains section sits on top. */
+export function openFamiliarChains(): void {
+  if (openFamiliar('runs')) useFamiliarStore().selectedRunId = null
+}
+
 export function useFamiliarCommands(): void {
   const { registerAction } = useCommandRegistry()
   const familiar = useFamiliarStore()
+  const actions = useFamiliarActions()
   const toast = useToast()
 
   registerAction('familiar:open-inbox', openFamiliarInbox)
@@ -107,6 +114,20 @@ export function useFamiliarCommands(): void {
   registerAction('familiar:new-mandate', () => {
     if (openFamiliar('mandates')) familiar.editMandate('new')
   })
+
+  // The form's first field picks the workstream; the board's menus preselect it.
+  registerAction('familiar:assign-workstream', () => {
+    if (!useAppStore().currentProject) {
+      notifyError({
+        title: `Can't assign a workstream to ${familiar.name}`,
+        description: 'Workstreams live on a project board. Open a project, then try again.'
+      })
+      return
+    }
+    void actions.assignWorkstream()
+  })
+
+  registerAction('familiar:show-chains', openFamiliarChains)
 
   // §7: pausing stops new runs; a run already going finishes or parks.
   registerAction('familiar:pause-all', async () => {

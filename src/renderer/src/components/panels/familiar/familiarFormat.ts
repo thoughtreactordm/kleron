@@ -1,15 +1,21 @@
 // ---------------------------------------------------------------------------
 // Presentation helpers for the FamiliarPanel (spec-familiar §5.10, §6, §7):
-// labels and badge colours for tiers, action classes, triggers and mandate
-// states, and a one-line reading of a stored run event. Pure, so the copy
-// lives in one place and the tabs stay templates.
+// labels and badge colours for tiers, action classes, triggers, mandate and
+// chain states, and a one-line reading of a stored run event. Pure, so the
+// copy lives in one place and the tabs stay templates.
 // ---------------------------------------------------------------------------
 
 import {
   claudeBillingOf,
   type ActionClass,
+  type Chain,
+  type ChainFailureKind,
+  type ChainLandingFailure,
+  type ChainRunWindow,
+  type ChainStatus,
   type ClaudeBilling,
   type MandateAllowance,
+  type Run,
   type RunBilling,
   type MandateSchedule,
   type MandateStatus,
@@ -109,6 +115,65 @@ export const MANDATE_STATUS_BADGE: Readonly<
   draft: { label: 'Needs approval', color: 'warning', icon: 'i-lucide-file-pen-line' },
   active: { label: 'Active', color: 'success', icon: 'i-lucide-circle-play' },
   paused: { label: 'Paused', color: 'neutral', icon: 'i-lucide-circle-pause' }
+}
+
+export const CHAIN_STATUS_BADGE: Readonly<
+  Record<ChainStatus, { label: string; color: BadgeColor; icon: string }>
+> = {
+  running: { label: 'Running', color: 'primary', icon: 'i-lucide-loader-circle' },
+  waiting: { label: 'Waiting', color: 'neutral', icon: 'i-lucide-hourglass' },
+  parked: { label: 'Parked', color: 'warning', icon: 'i-lucide-octagon-pause' },
+  landing: { label: 'Landing', color: 'info', icon: 'i-lucide-git-merge' },
+  landed: { label: 'Landed', color: 'success', icon: 'i-lucide-git-pull-request' },
+  stopped: { label: 'Stopped', color: 'neutral', icon: 'i-lucide-square' }
+}
+
+/** A chain's badge, with Paused over its status while you have it paused. */
+export function chainBadge(chain: Chain): { label: string; color: BadgeColor; icon: string } {
+  if (chain.pausedAt && (chain.status === 'running' || chain.status === 'waiting')) {
+    return { label: 'Paused', color: 'neutral', icon: 'i-lucide-circle-pause' }
+  }
+  return CHAIN_STATUS_BADGE[chain.status]
+}
+
+export const CHAIN_RUN_WINDOW_LABEL: Readonly<Record<ChainRunWindow, string>> = {
+  any: 'Any time',
+  'working-hours': 'In working hours',
+  'outside-working-hours': 'Outside working hours'
+}
+
+/** A failed chain step's kind, as its badge says it. */
+export const CHAIN_FAILURE_LABEL: Readonly<Record<ChainFailureKind, string>> = {
+  checks: 'New check failures',
+  run: 'Run stopped',
+  blocked: 'Blocked',
+  'no-commits': 'No commits',
+  uncommitted: 'Uncommitted changes',
+  branch: "Branch can't merge"
+}
+
+/** Why a landing parked, as its badge says it. */
+export const LANDING_FAILURE_LABEL: Readonly<Record<ChainLandingFailure['kind'], string>> = {
+  conflict: 'Merge conflict',
+  checks: 'New check failures',
+  'no-pr': 'No PR'
+}
+
+/** Every run a chain episode took: its steps' and its landing's. */
+export function chainRunIds(chain: Chain): string[] {
+  return [...chain.steps.flatMap((s) => s.runIds), ...(chain.landing?.runIds ?? [])]
+}
+
+/** What a chain's runs cost, from the runs the store holds. */
+export function chainSpend(chain: Chain, runs: readonly Run[]): number {
+  const ids = new Set(chainRunIds(chain))
+  return runs.reduce((sum, r) => (ids.has(r.id) ? sum + r.costUsd : sum), 0)
+}
+
+/** A chain's episode number within its ownership, from 1. `chains` is newest first. */
+export function episodeNumber(chain: Chain, chains: readonly Chain[]): number {
+  const mine = chains.filter((c) => c.ownershipId === chain.ownershipId)
+  return mine.length - mine.findIndex((c) => c.id === chain.id)
 }
 
 /** "3 runs/day · 10 min · $1.00/day · API credits", with 0 read as the default or no limit. */

@@ -16,6 +16,8 @@ import type {
   BriefExportResult,
   CatalogRefreshSummary,
   Chain,
+  ChainPlan,
+  ChainPlanQuery,
   ContinueInChatPlan,
   FamiliarBrief,
   FamiliarStatus,
@@ -92,6 +94,11 @@ export const useFamiliarStore = defineStore('familiar', () => {
     )
   })
 
+  /** The workspace's PM root: the project whose board the kanban panel shows. */
+  const pmRoot = computed(
+    () => workspace.folders.find((f) => f.id === workspace.pmRootId)?.path ?? null
+  )
+
   /**
    * Why board cards can't be assigned to Familiar right now, or null when they
    * can: the host must be up and the open project needs an active mandate.
@@ -102,11 +109,18 @@ export const useFamiliarStore = defineStore('familiar', () => {
         ? `${name.value} failed to start: ${status.value.error}`
         : `${name.value} is off. Turn it on in Settings.`
     }
-    const root = workspace.folders.find((f) => f.id === workspace.pmRootId)?.path ?? null
-    if (!activeMandateFor.value(root)) {
+    if (!activeMandateFor.value(pmRoot.value)) {
       return `No active ${name.value} mandate covers this project. Approve one first.`
     }
     return null
+  })
+
+  /** The active ownership of a workstream on the board's project, or undefined. */
+  const ownershipFor = computed(() => (tag: string): WorkstreamOwnership | undefined => {
+    const root = pmRoot.value && trimSlash(pmRoot.value)
+    return ownerships.value.find(
+      (o) => o.status === 'active' && o.workstream === tag && trimSlash(o.projectRoot) === root
+    )
   })
 
   /** The newest run on a card (runs arrive newest first), or undefined. */
@@ -246,6 +260,16 @@ export const useFamiliarStore = defineStore('familiar', () => {
   /** End a chain's episode, keeping its phase branch. */
   const stopChain = (chainId: string): Promise<Chain> => window.api.familiarStopChain(chainId)
 
+  /** Pause a chain: the step it's on finishes, then it waits. */
+  const pauseChain = (chainId: string): Promise<Chain> => window.api.familiarPauseChain(chainId)
+
+  /** Resume a paused chain; it picks its next card at once. */
+  const resumeChain = (chainId: string): Promise<Chain> => window.api.familiarResumeChain(chainId)
+
+  /** The cards a chain would work, in order, from the board as it is now. */
+  const planChain = (query: ChainPlanQuery): Promise<ChainPlan> =>
+    window.api.familiarPlanChain(query)
+
   /** Take a card back from Familiar. Rejects while a run is working it. */
   function unassign(taskId: string): Promise<void> {
     return window.api.familiarUnassign(taskId)
@@ -284,7 +308,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
     running,
     name,
     activeMandateFor,
+    pmRoot,
     assignBlock,
+    ownershipFor,
     latestRunForCard,
     load,
     assign,
@@ -295,6 +321,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
     retryLanding,
     skipChainStep,
     stopChain,
+    pauseChain,
+    resumeChain,
+    planChain,
     approve,
     deny,
     resumeRun,

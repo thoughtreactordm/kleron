@@ -2270,6 +2270,63 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     expect(chainOf(h, o).status).toBe('landed')
   })
 
+  it('previews the order for the Assign form without owning anything (WS31-46)', () => {
+    const { h, cards } = chainHarness({}, { humanLabels: ['design'] })
+    cards.push(
+      wsCard(1),
+      wsCard(2, { dependsOn: ['T1'] }),
+      wsCard(3, { labels: ['verification'] }),
+      wsCard(4, { labels: ['p2.6'] }),
+      wsCard(5, { labels: ['design'] }),
+      wsCard(6, { dependsOn: ['T8'] }),
+      wsCard(8, { workstream: 'WS30', workstreamId: 'WS30-8' })
+    )
+    const plan = h.engine.planChain({
+      mandateId: 'mA',
+      workstream: ' WS31 ',
+      filter: { excludeLabels: ['p2.6', ''] }
+    })
+    expect(plan).toEqual({
+      order: [
+        { taskId: 'T1', ref: 'WS31-1', title: 'Card T1' },
+        { taskId: 'T2', ref: 'WS31-2', title: 'Card T2' }
+      ],
+      blocked: [{ taskId: 'T6', ref: 'WS31-6', title: 'Card T6' }],
+      humanOnly: [
+        { taskId: 'T3', ref: 'WS31-3', title: 'Card T3' },
+        { taskId: 'T5', ref: 'WS31-5', title: 'Card T5' }
+      ]
+    })
+    expect(h.store.listOwnerships()).toEqual([])
+    expect(() => h.engine.planChain({ mandateId: 'nope', workstream: 'WS31' })).toThrow(
+      /Only a project mandate/
+    )
+    expect(() => h.engine.planChain({ ownershipId: 'nope' })).toThrow(/No Familiar workstream/)
+  })
+
+  it("plans a live chain on from its steps, with the step it's on as merged (WS31-46)", async () => {
+    const { h, cards } = chainHarness()
+    cards.push(wsCard(1), wsCard(2, { dependsOn: ['T1'] }), wsCard(3, { dependsOn: ['T2'] }))
+    const first = gate()
+    h.executor.script = async ({ req }) => {
+      if (h.executor.requests.length === 1) await first.wait
+      return { status: 'done', summary: req.runId }
+    }
+    const o = own(h)
+    await vi.waitFor(() => expect(h.executor.requests).toHaveLength(1))
+    expect(chainOf(h, o).steps.map((s) => [s.taskId, s.outcome])).toEqual([['T1', 'pending']])
+    const plan = h.engine.planChain({ ownershipId: o.id })
+    expect(plan.order.map((c) => c.taskId)).toEqual(['T2', 'T3'])
+    expect(plan.blocked).toEqual([])
+    first.release()
+    await h.engine.idle()
+    // Landed: the plan is the next episode's, from the board (merged cards sit in review).
+    expect(chainOf(h, o).status).toBe('landed')
+    for (const c of cards) c.status = 'in-review'
+    cards.push(wsCard(4))
+    expect(h.engine.planChain({ ownershipId: o.id }).order.map((c) => c.taskId)).toEqual(['T4'])
+  })
+
   it('waits on a blocker outside the workstream, and goes on once it is Done', async () => {
     const { h, cards } = chainHarness()
     const blocker = wsCard(8, { workstream: 'WS30', workstreamId: 'WS30-8' })

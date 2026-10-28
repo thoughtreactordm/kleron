@@ -1,7 +1,7 @@
 ---
 title: 'Spec: Familiar chains (Familiar owns a workstream, serially)'
 created: '2026-10-28T12:57:35.749Z'
-updated: '2026-10-28T12:57:35.749Z'
+updated: '2026-10-28T22:00:00.000Z'
 ---
 # Spec: Familiar chains (Familiar owns a workstream, serially)
 
@@ -230,6 +230,15 @@ When the chain reaches its end condition (§4.2):
 - **Later hooks:**
   - The summary-feed card model (WS31-29) gains a `chain` card kind, and WS31-31 renders a living chain card.
   - WS31-37's `@` scoping gains `@chain` (pause, skip, reorder by priority).
+
+**As built (WS31-46):**
+
+- **Plan:** `RunEngine.planChain` (IPC `familiar:chains:plan`) runs `chainPlan` in `chainSelect.ts`. That is `chainSelect`'s order, plus the cards it can't reach yet (`blocked`) and `humanOnly`. It takes `{ ownershipId }`, or Assign's mandate, workstream and filter before an ownership exists. For an episode that hasn't landed, it plans on from the steps, with the step it's on counted as merged (the same rule as the prompt's plan). A landed or stopped episode plans the next one. Assign's preview and the Chains section both read it, so the preview matches what the chain runs.
+- **Assign** (`FamiliarAssignWorkstreamModal.vue`, through `useFamiliarActions.assignWorkstream`): a `UModal` form with the workstream, the mandate (active project mandates on the board's project), include and exclude label typeaheads, the run window, an optional cap, and the order preview. A mandate with no checks shows a warning and needs **Run without checks**. The palette's **Familiar: Assign workstream…** opens it with no workstream picked.
+- **Board:** `useWorkstreamFamiliar` gives the items, Assign to Familiar… or Show chain and Release. They appear on right-click of a Streams view group header, and as buttons in the Manage Workstreams detail view. An "Owned by &lt;name&gt;" `UBadge` shows on the Streams header and in the detail view, and a cat icon on the workstream list row.
+- **Chains section** (`FamiliarChains.vue`, at the top of the Runs list): one card per active ownership, plus any released ownership whose episode hasn't ended. Each shows the episode, status, phase branch and base, spend (`chainSpend`, over the runs the store holds) with its cap, and the step rows: merged (sha), current, failed, skipped, landing, then pending, blocked and human-only from the plan. A row opens its run, or the card on the board when it has none. The plan is re-read on the `chains` and `runs` topics and when the board's cards change. The runs table groups a chain's step and land runs under one collapsible row, using TanStack grouping; any other run is a group of one.
+- **Brief:** `chainBrief.ts`, registered as the `chains` contributor. Per ownership it shows the steps merged in the window, the step being worked, a wait, a parked step or landing, and what waits on you: pending approvals on the episode's runs, the next-episode gate with the PR link (or "mark … Done once it merges"), and human-only cards.
+- **Settings:** `familiar.chain.maxCoordinatorTurns` (default 3, 0–10) is stored for WS31-48. The three chain settings sit in a **Chains** group in `SettingsFamiliar.vue`.
 
 ### 4.9 Token efficiency, summarized
 

@@ -153,6 +153,31 @@ export function chainSelect(input: ChainSelectInput): ChainDecision {
   return merged.size ? { kind: 'land' } : { kind: 'idle' }
 }
 
+/**
+ * Everything the chain would work, for Assign's preview and the Chains section
+ * (§4.8): `chainSelect`'s order, the cards it can't reach yet, and the cards
+ * only you take.
+ */
+export function chainPlan(input: ChainSelectInput): {
+  order: KanbanCard[]
+  blocked: KanbanCard[]
+  humanOnly: KanbanCard[]
+  waitReason?: string
+} {
+  const decision = chainSelect(input)
+  const byId = new Map(input.cards.map((c) => [c.taskId, c]))
+  const order = decision.kind === 'next' ? decision.order.map((id) => byId.get(id)!) : []
+  const planned = new Set(order)
+  return {
+    order,
+    blocked: remainingCards(input, openColumns(input))
+      .filter((c) => !planned.has(c))
+      .sort((a, b) => a.order - b.order),
+    humanOnly: humanOnlyCards(input),
+    ...(decision.kind === 'wait' && { waitReason: decision.reason })
+  }
+}
+
 /** Why no card is eligible: a dependency cycle, else the top card's blockers. */
 function waitReason(
   blocked: KanbanCard[],

@@ -822,6 +822,35 @@ export interface FamiliarChainQuery {
   limit?: number
 }
 
+/** A card in a chain's plan, named as the board has it. */
+export interface ChainPlanCard {
+  taskId: string
+  /** Its workstream id (`WS31-46`), when it has one. */
+  ref?: string
+  title: string
+}
+
+/**
+ * What a chain would work, from `chainSelect` on the board as it is now
+ * (spec-familiar-chains §4.2, §4.8): Assign's preview, and the Chains
+ * section's pending and human-only cards.
+ */
+export interface ChainPlan {
+  /** The cards the chain takes, in order. */
+  order: ChainPlanCard[]
+  /** Matching cards it can't reach yet: they wait on a blocker outside the plan. */
+  blocked: ChainPlanCard[]
+  /** Open cards only you take: labelled `verification` or one of the mandate's human labels. */
+  humanOnly: ChainPlanCard[]
+  /** Why no card can start now, when none can. */
+  waitReason?: string
+}
+
+/** Plan an ownership's chain, or the Assign form's choices before there is one. */
+export type ChainPlanQuery =
+  | { ownershipId: string }
+  | Pick<WorkstreamOwnershipInput, 'mandateId' | 'workstream' | 'filter'>
+
 /** Spend and quota draw for one mandate on one local day. */
 export interface LedgerEntry {
   mandateId: string
@@ -1086,6 +1115,8 @@ export const FAMILIAR_IPC = {
   retryLanding: 'familiar:chains:retryLanding',
   /** invoke(chainId) → Chain: skip the step a chain parked on; refused while a chain card depends on it. */
   skipChainStep: 'familiar:chains:skip',
+  /** invoke(query: ChainPlanQuery) → ChainPlan: the cards a chain would work, in order. */
+  planChain: 'familiar:chains:plan',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */

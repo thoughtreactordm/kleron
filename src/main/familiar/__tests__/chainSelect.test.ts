@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_KANBAN_COLUMNS, type KanbanCard } from '../../../shared/kanban'
 import type { ChainStep, MandateSchedule } from '../../../shared/familiar/types'
-import { chainSelect, runWindowHold, type ChainSelectInput } from '../chainSelect'
+import { chainPlan, chainSelect, runWindowHold, type ChainSelectInput } from '../chainSelect'
 
 function card(n: number, over: Partial<KanbanCard> = {}): KanbanCard {
   return {
@@ -205,5 +205,48 @@ describe('runWindowHold', () => {
     expect(
       runWindowHold('outside-working-hours', { ...schedule, workingHours: null }, at('10:00'))
     ).toMatch(/runs outside working hours/)
+  })
+})
+
+describe('chainPlan', () => {
+  const ids = (cards: KanbanCard[]): string[] => cards.map((c) => c.taskId)
+
+  it("lists the order, the cards it can't reach yet and the ones left for a human", () => {
+    const cards = [
+      card(1),
+      card(2, { dependsOn: ['T1'] }),
+      card(3, { dependsOn: ['T9'] }),
+      card(4, { labels: ['verification'] }),
+      card(5, { labels: ['p2.6'] }),
+      card(9, { workstream: 'WS30', workstreamId: 'WS30-9' })
+    ]
+    const plan = chainPlan({
+      workstream: 'WS31',
+      filter: { excludeLabels: ['p2.6'] },
+      cards,
+      columns: DEFAULT_KANBAN_COLUMNS,
+      steps: [],
+      held: new Set()
+    })
+    expect(ids(plan.order)).toEqual(['T1', 'T2'])
+    expect(ids(plan.blocked)).toEqual(['T3'])
+    expect(ids(plan.humanOnly)).toEqual(['T4'])
+    expect(plan.waitReason).toBeUndefined()
+  })
+
+  it('says why nothing can start when every card waits', () => {
+    const plan = chainPlan({
+      workstream: 'WS31',
+      cards: [
+        card(1, { dependsOn: ['T9'] }),
+        card(9, { workstream: 'WS30', workstreamId: 'WS30-9' })
+      ],
+      columns: DEFAULT_KANBAN_COLUMNS,
+      steps: [],
+      held: new Set()
+    })
+    expect(plan.order).toEqual([])
+    expect(ids(plan.blocked)).toEqual(['T1'])
+    expect(plan.waitReason).toBe('WS31-1 waits on WS30-9 (todo)')
   })
 })
