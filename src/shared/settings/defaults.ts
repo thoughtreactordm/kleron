@@ -350,6 +350,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.defaultDailyCapUsd': 1,
   'familiar.runTimeoutMinutes': 10,
   'familiar.approvalExpiryHours': 48,
+  'familiar.chain.checkTimeoutMinutes': 15,
   'familiar.desktopNotifications': true,
   'familiar.closeToTray': true,
   'familiar.startAtLogin': false,

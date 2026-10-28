@@ -339,6 +339,8 @@ export interface MandateInput {
   tierOverrides: TierOverrides
   /** Omitted keeps the mandate's schedule; null clears it. */
   schedule?: MandateSchedule | null
+  /** Omitted keeps the mandate's checks (a new mandate has none). */
+  checks?: string[]
 }
 
 /** A personal goal. Project goals are kanban cards, referenced by ULID. */
@@ -656,13 +658,49 @@ export interface WorkstreamOwnershipInput {
   /** Defaults to `any`. */
   runWindow?: ChainRunWindow
   capUsd?: number
+  /** You confirmed "Run without checks": required when the mandate has none (CH6). */
+  withoutChecks?: boolean
+}
+
+/**
+ * One mandate check as the host ran it (CH6). `failures` are normalized lines:
+ * `path:line:col message` with the path relative to the worktree, or the bare
+ * output line when the tool's format isn't one Kleron reads.
+ */
+export interface CheckResult {
+  command: string
+  /** -1 when it timed out or couldn't start. */
+  exitCode: number
+  failures: string[]
+  durationMs: number
+  timedOut?: boolean
 }
 
 /** The mandate's checks on the phase branch's base, so a step is judged on what it broke. */
 export interface CheckBaseline {
   takenAt: number
   sha: string
-  results: { command: string; exitCode: number; failures: string[] }[]
+  results: CheckResult[]
+}
+
+/** A step's checks against the baseline: what each command added, clipped for the retry. */
+export interface StepChecks {
+  /** The step run they checked. */
+  runId: string
+  takenAt: number
+  /** The card branch's tip they ran on. */
+  sha: string
+  passed: boolean
+  results: {
+    command: string
+    exitCode: number
+    durationMs: number
+    timedOut?: boolean
+    /** Failures the baseline didn't have, clipped to about 8 KB. */
+    newFailures: string[]
+    /** How many more were clipped off. */
+    omitted?: number
+  }[]
 }
 
 /** One card a chain worked, across the runs it took. */
@@ -671,6 +709,8 @@ export interface ChainStep {
   runIds: string[]
   outcome: 'pending' | 'merged' | 'failed' | 'skipped'
   mergedSha?: string
+  /** The host checks of its latest run (WS31-41); absent when the mandate has none. */
+  checks?: StepChecks
   startedAt: number
   endedAt?: number
 }

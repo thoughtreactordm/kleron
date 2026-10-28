@@ -124,6 +124,24 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.chain.checkTimeoutMinutes')"
+        :label="label('familiar.chain.checkTimeoutMinutes')"
+        description="How long each of a mandate's checks may run when Familiar verifies a workstream step. A check that runs longer is stopped and fails the step. Default: 15"
+      >
+        <UInput
+          :model-value="checkTimeoutMinutes"
+          type="number"
+          :min="1"
+          :max="120"
+          :step="1"
+          class="w-32"
+          @update:model-value="
+            setNumber('familiar.chain.checkTimeoutMinutes', $event, 1, 120, true)
+          "
+        />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.desktopNotifications')"
         :label="label('familiar.desktopNotifications')"
         description="While the window is hidden, raise an OS notification and the tray badge when Familiar needs an approval or a run is blocked. While it's visible, these show as toasts either way."
@@ -319,6 +337,7 @@ type FamiliarNumberKey =
   | 'familiar.defaultDailyCapUsd'
   | 'familiar.runTimeoutMinutes'
   | 'familiar.approvalExpiryHours'
+  | 'familiar.chain.checkTimeoutMinutes'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -337,6 +356,9 @@ const defaultDailyCapUsd = computed(
 const runTimeoutMinutes = computed(() => settingsStore.get('familiar.runTimeoutMinutes') as number)
 const approvalExpiryHours = computed(
   () => settingsStore.get('familiar.approvalExpiryHours') as number
+)
+const checkTimeoutMinutes = computed(
+  () => settingsStore.get('familiar.chain.checkTimeoutMinutes') as number
 )
 const desktopNotifications = computed({
   get: () => settingsStore.get('familiar.desktopNotifications') as boolean,

@@ -28,6 +28,7 @@ import {
 import type { FamiliarStatus } from '../../shared/familiar/types'
 import { DETACHED_TASK_OWNER_PREFIX } from '../../shared/streamEvents'
 import type { BriefSummary } from './brief'
+import { runChecks } from './chainChecks'
 import { modelUsage, readCatalogs } from './catalogRefresh/readCatalogs'
 import {
   FamiliarHost,
@@ -74,6 +75,7 @@ const readSettings = (): FamiliarSettings => ({
   'familiar.defaultDailyCapUsd': settingsService.get('familiar.defaultDailyCapUsd'),
   'familiar.runTimeoutMinutes': settingsService.get('familiar.runTimeoutMinutes'),
   'familiar.approvalExpiryHours': settingsService.get('familiar.approvalExpiryHours'),
+  'familiar.chain.checkTimeoutMinutes': settingsService.get('familiar.chain.checkTimeoutMinutes'),
   'familiar.desktopNotifications': settingsService.get('familiar.desktopNotifications'),
   'familiar.keepAwake': settingsService.get('familiar.keepAwake'),
   'familiar.brief.enabled': settingsService.get('familiar.brief.enabled'),
@@ -187,6 +189,7 @@ const controller = new FamiliarHostController(
       auditFile: path.join(familiarDir(), 'audit.jsonl'),
       ghAuthStatus,
       route: routeFamiliarRun,
+      runChecks,
       alert: (notice) => notifier.alert(notice),
       settings: readSettings,
       power,

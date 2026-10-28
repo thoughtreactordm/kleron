@@ -189,6 +189,7 @@ const settings: FamiliarSettings = {
   'familiar.defaultDailyCapUsd': 1,
   'familiar.runTimeoutMinutes': 10,
   'familiar.approvalExpiryHours': 48,
+  'familiar.chain.checkTimeoutMinutes': 15,
   'familiar.desktopNotifications': true,
   'familiar.keepAwake': true,
   'familiar.brief.enabled': true,
@@ -2004,6 +2005,7 @@ describe('RunEngine: workstream ownership (WS31-39)', () => {
     const { h, topics } = withTopics()
     h.store.saveMandate(mandate('mA', '/projA'))
     const o = h.engine.ownWorkstream({
+      withoutChecks: true,
       mandateId: 'mA',
       workstream: ' WS31 ',
       filter: { labels: ['p2.4', ' p2.4', ''], excludeLabels: [] },
@@ -2032,7 +2034,7 @@ describe('RunEngine: workstream ownership (WS31-39)', () => {
     const own =
       (mandateId: string): unknown =>
       () =>
-        h.engine.ownWorkstream({ mandateId, workstream: 'WS31' })
+        h.engine.ownWorkstream({ withoutChecks: true, mandateId, workstream: 'WS31' })
     expect(own('nope')).toThrow(/No Familiar mandate/)
     expect(own('me')).toThrow(/Only a project mandate/)
     expect(own('draft')).toThrow(/Approve the mandate/)
@@ -2043,17 +2045,18 @@ describe('RunEngine: workstream ownership (WS31-39)', () => {
   it('refuses a workstream the project doesn’t have, and bad caps or windows', () => {
     const h = harness()
     h.store.saveMandate(mandate('mA', '/projA'))
-    expect(() => h.engine.ownWorkstream({ mandateId: 'mA', workstream: '  ' })).toThrow(
-      /Pick a workstream/
-    )
-    expect(() => h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'X9' })).toThrow(
-      /no workstream X9/
-    )
-    expect(() => h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS1', capUsd: 0 })).toThrow(
-      /positive dollar/
-    )
+    expect(() =>
+      h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA', workstream: '  ' })
+    ).toThrow(/Pick a workstream/)
+    expect(() =>
+      h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA', workstream: 'X9' })
+    ).toThrow(/no workstream X9/)
+    expect(() =>
+      h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA', workstream: 'WS1', capUsd: 0 })
+    ).toThrow(/positive dollar/)
     expect(() =>
       h.engine.ownWorkstream({
+        withoutChecks: true,
         mandateId: 'mA',
         workstream: 'WS1',
         runWindow: 'weekends' as never
@@ -2067,25 +2070,31 @@ describe('RunEngine: workstream ownership (WS31-39)', () => {
     h.store.saveMandate(mandate('mA', '/projA'))
     h.store.saveMandate(mandate('mA2', '/projA/'))
     h.store.saveMandate(mandate('mB', '/projB'))
-    const first = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
-    expect(() => h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })).toThrow(
-      /already owned under "Mandate mA"/
-    )
-    expect(() => h.engine.ownWorkstream({ mandateId: 'mA2', workstream: 'WS31' })).toThrow(
-      /already owned/
-    )
+    const first = h.engine.ownWorkstream({
+      withoutChecks: true,
+      mandateId: 'mA',
+      workstream: 'WS31'
+    })
+    expect(() =>
+      h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA', workstream: 'WS31' })
+    ).toThrow(/already owned under "Mandate mA"/)
+    expect(() =>
+      h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA2', workstream: 'WS31' })
+    ).toThrow(/already owned/)
     // Another project, or another workstream, is free.
-    h.engine.ownWorkstream({ mandateId: 'mB', workstream: 'WS31' })
-    h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS9' })
+    h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mB', workstream: 'WS31' })
+    h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA', workstream: 'WS9' })
     // Once released, it can be owned again.
     h.engine.releaseWorkstream(first.id)
-    expect(h.engine.ownWorkstream({ mandateId: 'mA2', workstream: 'WS31' }).status).toBe('active')
+    expect(
+      h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA2', workstream: 'WS31' }).status
+    ).toBe('active')
   })
 
   it('releases once, stopping an idle chain, and refuses an unknown ownership', () => {
     const { h, topics } = withTopics()
     h.store.saveMandate(mandate('mA', '/projA'))
-    const o = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
+    const o = h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA', workstream: 'WS31' })
     h.store.insertChain({
       id: 'c1',
       ownershipId: o.id,
@@ -2129,7 +2138,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
   }
 
   const own = (h: Harness, over: Partial<WorkstreamOwnershipInput> = {}): WorkstreamOwnership =>
-    h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31', ...over })
+    h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA', workstream: 'WS31', ...over })
 
   const chainOf = (h: Harness, o: WorkstreamOwnership): Chain =>
     h.store.listChains({ ownershipId: o.id })[0]
@@ -2421,5 +2430,168 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     const second = own(h)
     await h.engine.idle()
     expect(chainOf(h, second).phaseBranch).toBe('familiar/ws31-2')
+  })
+
+  describe('host checks (WS31-41)', () => {
+    const KNOWN = 'TS2304: Cannot find name useToast.'
+    const CHECKS = ['npm run lint', 'npm run typecheck']
+
+    /**
+     * A chain whose mandate has checks. `failures` gives the typecheck's
+     * failures by the worktree's branch (null: detached, the baseline); lint
+     * always passes. `ran` records each call as `<branch|base>: <commands>`.
+     */
+    function checkedHarness(failures: (branch: string | null) => string[]): {
+      h: Harness
+      cards: KanbanCard[]
+      ran: string[]
+    } {
+      const ran: string[] = []
+      // The fake git's worktree, which the harness creates.
+      let worktree: WorktreeState | null = null
+      const { h, cards } = chainHarness(
+        {
+          runChecks: async (_cwd, commands) => {
+            const branch = worktree!.branch
+            ran.push(`${branch ?? 'base'}: ${commands.join(', ')}`)
+            return commands.map((command) => {
+              const found = command === 'npm run typecheck' ? failures(branch) : []
+              return { command, exitCode: found.length ? 2 : 0, failures: found, durationMs: 1200 }
+            })
+          }
+        },
+        { checks: CHECKS }
+      )
+      worktree = h.git.state
+      return { h, cards, ran }
+    }
+
+    it('asks you to confirm running a workstream without checks', () => {
+      const { h } = chainHarness()
+      expect(() => h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })).toThrow(
+        /has no checks.*Run without checks/
+      )
+      expect(h.store.listOwnerships()).toEqual([])
+      expect(
+        h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31', withoutChecks: true }).status
+      ).toBe('active')
+    })
+
+    it('takes the baseline on the base once, and passes steps that keep only known failures', async () => {
+      // The same error, moved down the file on the branch, is still the known one.
+      const { h, cards, ran } = checkedHarness((branch) => [
+        `src/a.ts:${branch ? 9 : 3}:1 ${KNOWN}`
+      ])
+      cards.push(wsCard(1), wsCard(2))
+      const o = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
+      await h.engine.idle()
+
+      expect(goals(h)).toEqual(['T1', 'T2'])
+      expect(ran).toEqual([
+        `base: ${CHECKS.join(', ')}`,
+        `wt/familiar-t1: ${CHECKS.join(', ')}`,
+        `wt/familiar-t2: ${CHECKS.join(', ')}`
+      ])
+      // Detached at the episode's base before the first step's run.
+      const wt = '/projA/.claude/worktrees/familiar'
+      expect(h.git.calls.indexOf(`detach ${wt} base0`)).toBeLessThan(
+        h.git.calls.findIndex((c) => c.startsWith('checkout '))
+      )
+      const chain = chainOf(h, o)
+      expect(chain.baseline).toEqual({
+        takenAt: 1000,
+        sha: 'base0',
+        results: [
+          { command: 'npm run lint', exitCode: 0, failures: [], durationMs: 1200 },
+          {
+            command: 'npm run typecheck',
+            exitCode: 2,
+            failures: [`src/a.ts:3:1 ${KNOWN}`],
+            durationMs: 1200
+          }
+        ]
+      })
+      expect(chain.status).toBe('landing')
+      expect(chain.steps.map((s) => [s.outcome, s.checks?.passed])).toEqual([
+        ['merged', true],
+        ['merged', true]
+      ])
+      expect(chain.steps[0].checks).toMatchObject({
+        runId: chain.steps[0].runIds[0],
+        sha: 'base0',
+        results: [
+          { command: 'npm run lint', exitCode: 0, newFailures: [] },
+          { command: 'npm run typecheck', exitCode: 2, newFailures: [] }
+        ]
+      })
+      // Each check is audited, the baseline's too, and the lease is free again.
+      const lines = h.audit.filter((a) => a.action === 'run-checks')
+      expect(lines).toHaveLength(6)
+      expect(lines[1]).toMatchObject({
+        tool: 'host',
+        runId: null,
+        approvalId: null,
+        result: 'failed',
+        detail: 'npm run typecheck: exit 2 in 1.2 s, baseline, 1 failures'
+      })
+      expect(lines[3]).toMatchObject({
+        runId: chain.steps[0].runIds[0],
+        result: 'ok',
+        detail: 'npm run typecheck: exit 2 in 1.2 s, 0 new failures'
+      })
+    })
+
+    it('fails a step that adds a failure, keeps it for the retry, and parks the chain', async () => {
+      const { h, cards } = checkedHarness((branch) => [
+        `src/a.ts:3:1 ${KNOWN}`,
+        ...(branch ? ['src/b.ts:1:1 TS2322: Type string is not number.'] : [])
+      ])
+      cards.push(wsCard(1), wsCard(2))
+      const o = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
+      await h.engine.idle()
+
+      expect(goals(h)).toEqual(['T1'])
+      const chain = chainOf(h, o)
+      expect(chain).toMatchObject({
+        status: 'parked',
+        waitReason: 'WS31-1 failed the checks: npm run typecheck (1 new)'
+      })
+      expect(chain.steps[0]).toMatchObject({ outcome: 'failed', checks: { passed: false } })
+      expect(chain.steps[0].checks?.results[1].newFailures).toEqual([
+        'src/b.ts:1:1 TS2322: Type string is not number.'
+      ])
+    })
+
+    it('holds the chain when the checks can’t run, and tries again on the re-check', async () => {
+      let broken = true
+      const { h, cards } = chainHarness(
+        {
+          runChecks: async (_cwd, commands) => {
+            if (broken) throw new Error('the worktree is gone')
+            return commands.map((command) => ({
+              command,
+              exitCode: 0,
+              failures: [],
+              durationMs: 5
+            }))
+          }
+        },
+        { checks: ['npm test'] }
+      )
+      cards.push(wsCard(1))
+      const o = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
+      await h.engine.idle()
+      expect(chainOf(h, o)).toMatchObject({
+        status: 'waiting',
+        waitReason: "Couldn't run the checks: the worktree is gone",
+        steps: []
+      })
+
+      broken = false
+      await h.engine.advanceChains()
+      await h.engine.idle()
+      expect(goals(h)).toEqual(['T1'])
+      expect(chainOf(h, o)).toMatchObject({ status: 'landing', steps: [{ outcome: 'merged' }] })
+    })
   })
 })
