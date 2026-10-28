@@ -140,6 +140,19 @@ export interface FamiliarGit {
   branchExists(projectRoot: string, branch: string): Promise<boolean>
   /** `git diff <base>` in the worktree: the branch's commits plus its uncommitted edits. */
   patch(worktree: string, base: string): Promise<string>
+  /** A local branch's tip commit; null when there's no such branch. */
+  branchTip(projectRoot: string, branch: string): Promise<string | null>
+  /** Create `branch` at `sha` without checking it out. Throws when it exists. */
+  cutBranch(projectRoot: string, branch: string, sha: string): Promise<void>
+  /** Commits on `to` that `from` lacks (`git log from..to`), newest first. */
+  commitsBetween(projectRoot: string, from: string, to: string): Promise<string[]>
+  /**
+   * `git merge --ff-only <branch>` into `target`, in a clean worktree that
+   * ends detached; returns `target`'s new tip. Throws when it can't fast-forward.
+   */
+  fastForward(worktree: string, target: string, branch: string): Promise<string>
+  /** Delete a local branch no worktree has out. A missing one is fine. */
+  deleteBranch(projectRoot: string, branch: string): Promise<void>
 }
 
 /** The card↔worktree binding (TaskWorktreeService), always with the bound project. */
@@ -232,6 +245,8 @@ export interface RunEngineDeps {
     commands: string[],
     options: { timeoutMs: number; signal: AbortSignal }
   ): Promise<CheckResult[]>
+  /** Move a card to a board column (CH10); absent, chain steps leave the board alone. */
+  moveCard?(projectRoot: string, taskId: string, status: string): void
   now?(): number
   /** Local day for the ledger, `YYYY-MM-DD`. */
   today?(): string
@@ -381,6 +396,12 @@ function checksFailure(checks: StepChecks): string {
   return `failed the checks: ${failed.join(', ')}`
 }
 
+/** Why a step's run left its chain: you continued it in chat, unassigned or discarded it. */
+function leftReason(rec: RecoveryRecord): string {
+  if (rec.resolution === 'continued') return 'continued in chat'
+  return rec.stage === 'unassigned' ? 'unassigned from the board' : 'discarded'
+}
+
 /** Trimmed, de-duplicated labels, or undefined when none are left. */
 function cleanLabels(labels: string[] | undefined): string[] | undefined {
   const out = [...new Set((labels ?? []).map((l) => l.trim()).filter(Boolean))]
@@ -426,6 +447,9 @@ interface ActiveRun {
   /** Finding keys an upkeep run reported. */
   findingKeys: Set<string>
 }
+
+/** A goal run as a chain step: its chain, and the phase tip its branch is cut from. */
+type GoalOptions = { chain?: { chainId: string }; base?: string }
 
 type Hold = { kind: 'wait'; reason: string } | { kind: 'park'; reason: string; stage?: string }
 
@@ -479,12 +503,10 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * A card was assigned to Familiar: queue a `goal` run under the project's
    * mandate. A card that already has a queued or running run gets that one back.
-   * `chain` makes the run a step of that chain (spec-familiar-chains §4.3).
+   * `chain` makes the run a step of that chain (spec-familiar-chains §4.3),
+   * and `base` the commit its branch is cut from.
    */
-  submitGoal(
-    input: { projectRoot: string; taskId: string },
-    opts: { chain?: { chainId: string } } = {}
-  ): Run {
+  submitGoal(input: { projectRoot: string; taskId: string }, opts: GoalOptions = {}): Run {
     const mandate = this.mandateFor(input.projectRoot)
     if (!mandate) {
       throw new Error(`No Familiar mandate covers ${input.projectRoot}. Add one first.`)
@@ -493,11 +515,15 @@ export class RunEngine implements FamiliarToolBridge {
       .listRuns({ mandateId: mandate.id, states: ['queued', 'running'] })
       .find((r) => r.goalRef === input.taskId)
     if (open) return open
+    const recovery = {
+      ...(opts.chain && { chain: opts.chain }),
+      ...(opts.base && { base: opts.base })
+    }
     const run = this.newRun(
       mandate.id,
       'goal',
       input.taskId,
-      opts.chain ? { chain: opts.chain } : null
+      Object.keys(recovery).length ? recovery : null
     )
     this.store.insertRun(run)
     this.notify('runs')
@@ -528,10 +554,7 @@ export class RunEngine implements FamiliarToolBridge {
    * way a chat holds one, then queue its goal run. Needs an active mandate for
    * the project, and refuses a card a chat holds.
    */
-  assign(
-    input: { projectRoot: string; taskId: string },
-    opts: { chain?: { chainId: string } } = {}
-  ): Run {
+  assign(input: { projectRoot: string; taskId: string }, opts: GoalOptions = {}): Run {
     const { projectRoot, taskId } = input
     if (this.mandateFor(projectRoot)?.status !== 'active') {
       throw new Error(`No active Familiar mandate covers ${projectRoot}. Approve one first.`)
@@ -756,8 +779,8 @@ export class RunEngine implements FamiliarToolBridge {
 
   /**
    * Start an ownership's first episode when a card is ready (§4.1): a new
-   * chain on the branch the main checkout has out. Cutting the phase branch
-   * from it is the phase-branch card's job (WS31-42).
+   * chain based on the branch the main checkout has out, at its HEAD, with the
+   * phase branch cut there (CH4).
    */
   private async startEpisode(ownership: WorkstreamOwnership): Promise<void> {
     const mandate = this.store.getMandate(ownership.mandateId)
@@ -770,20 +793,26 @@ export class RunEngine implements FamiliarToolBridge {
     ])
     if (this.stopped) return
     if (!branch) {
-      const reason = `${root} is on a detached HEAD, so ${ownership.workstream} has no base branch.`
-      if (this.episodeHolds.get(ownership.id) !== reason) console.warn(`[familiar] ${reason}`)
-      this.episodeHolds.set(ownership.id, reason)
-      return
+      return this.holdEpisode(
+        ownership,
+        `${root} is on a detached HEAD, so ${ownership.workstream} has no base branch.`
+      )
+    }
+    const phaseBranch = await this.phaseBranchFor(ownership, root)
+    // Released, or started by another path, while git answered.
+    if (this.stopped || this.store.getOwnership(ownership.id)?.status !== 'active') return
+    if (this.store.listChains({ ownershipId: ownership.id, limit: 1 }).length) return
+    try {
+      await this.deps.git.cutBranch(root, phaseBranch, sha)
+    } catch (err) {
+      return this.holdEpisode(ownership, `Couldn't cut ${phaseBranch}: ${errorText(err)}`)
     }
     this.episodeHolds.delete(ownership.id)
-    // Released, or started by another path, while git answered.
-    if (this.store.getOwnership(ownership.id)?.status !== 'active') return
-    if (this.store.listChains({ ownershipId: ownership.id, limit: 1 }).length) return
     const chain: Chain = {
       id: this.mint(),
       ownershipId: ownership.id,
       base: { branch, sha },
-      phaseBranch: this.phaseBranchFor(ownership),
+      phaseBranch,
       baseline: null,
       status: 'running',
       steps: [],
@@ -795,8 +824,17 @@ export class RunEngine implements FamiliarToolBridge {
     this.advanceChain(chain)
   }
 
-  /** `familiar/<workstream>-<n>`, numbered past every episode the workstream had here. */
-  private phaseBranchFor(ownership: WorkstreamOwnership): string {
+  /** Why an ownership's episode can't start, warned once until it changes. */
+  private holdEpisode(ownership: WorkstreamOwnership, reason: string): void {
+    if (this.episodeHolds.get(ownership.id) !== reason) console.warn(`[familiar] ${reason}`)
+    this.episodeHolds.set(ownership.id, reason)
+  }
+
+  /**
+   * `familiar/<workstream>-<n>`, numbered past every episode the workstream
+   * had here and past any branch of that name left in the repo.
+   */
+  private async phaseBranchFor(ownership: WorkstreamOwnership, root: string): Promise<string> {
     const prefix = `familiar/${ownership.workstream.toLowerCase()}-`
     const taken = this.store
       .listOwnerships()
@@ -807,7 +845,14 @@ export class RunEngine implements FamiliarToolBridge {
       .flatMap((o) => this.store.listChains({ ownershipId: o.id }))
       .map((c) => Number(c.phaseBranch.slice(prefix.length)))
       .filter((n) => Number.isInteger(n))
-    return `${prefix}${Math.max(0, ...taken) + 1}`
+    let n = Math.max(0, ...taken) + 1
+    while (await this.deps.git.branchExists(root, `${prefix}${n}`)) n++
+    return `${prefix}${n}`
+  }
+
+  /** The phase branch's tip as the chain recorded it: its last merge, else the base. */
+  private phaseTip(chain: Chain): string {
+    return chain.steps.findLast((s) => s.mergedSha)?.mergedSha ?? chain.base.sha
   }
 
   /**
@@ -816,14 +861,14 @@ export class RunEngine implements FamiliarToolBridge {
    * it is now (live pickup) and queue it, or wait, or go to landing.
    */
   private advanceChain(chain: Chain): void {
-    // Checks in flight advance the chain themselves when they end.
+    // Host work in flight advances the chain itself when it ends.
     if (this.stopped || this.checking.has(chain.id)) return
     const ownership = this.store.getOwnership(chain.ownershipId)
     const mandate = ownership && this.store.getMandate(ownership.mandateId)
     const step = chain.steps.at(-1)
     let settled: ReturnType<RunEngine['settleStep']> | null = null
     if (step?.outcome === 'pending') {
-      settled = this.settleStep(chain, step, ownership?.status === 'active' ? mandate : null)
+      settled = this.settleStep(chain, step, mandate)
       if (settled.kind === 'in-flight') return
       chain = this.store.getChain(chain.id)!
     }
@@ -841,7 +886,10 @@ export class RunEngine implements FamiliarToolBridge {
     if (decision.kind === 'next') {
       // The baseline is taken on the base before the episode's first step (CH6).
       if (this.missingBaseline(chain, mandate).length) {
-        const hold = this.startChecks(chain, mandate, null)
+        const hold = this.startHostJob(chain, mandate.projectRoot, 'run the checks', async () => {
+          const worktree = await this.deps.git.ensureWorktree(mandate.projectRoot!)
+          await this.takeBaseline(chain.id, mandate, worktree)
+        })
         return hold ? this.holdChain(chain, hold) : undefined
       }
       return this.queueStep(chain, mandate, decision.taskId)
@@ -857,8 +905,8 @@ export class RunEngine implements FamiliarToolBridge {
 
   /**
    * What a pending step's latest run came to, recorded on the step. A done
-   * run is checked first when `mandate` (its ownership's, while active) has
-   * checks.
+   * run is verified and merged by the host (`verifyStep`), which advances the
+   * chain itself when it ends.
    */
   private settleStep(
     chain: Chain,
@@ -885,36 +933,51 @@ export class RunEngine implements FamiliarToolBridge {
     if (run?.state === 'waiting-approval' && !rec?.resolution) {
       return { kind: 'wait', reason: `${name} waits for your approval` }
     }
-    if (run?.state === 'done') {
-      if (mandate && this.hasHostChecks(mandate) && run.recovery?.branch) {
-        if (step.checks?.runId !== run.id) {
-          const hold = this.startChecks(chain, mandate, run)
-          return hold ? { kind: 'wait', reason: hold } : { kind: 'in-flight' }
-        }
-        if (!step.checks.passed) {
-          // A retry before parking is the retry card's (WS31-44).
-          this.store.updateChainStep(chain.id, step.taskId, { outcome: 'failed', ...ended })
-          return { kind: 'park', reason: `${name} ${checksFailure(step.checks)}` }
-        }
-      }
-      // The fast-forward onto the phase branch goes here (WS31-42).
-      this.store.updateChainStep(chain.id, step.taskId, { outcome: 'merged', ...ended })
-      return { kind: 'next' }
+    if (run?.state === 'done' && !rec?.resolution && mandate?.projectRoot && rec?.branch) {
+      const root = mandate.projectRoot
+      const hold = this.startHostJob(chain, root, `verify ${name}`, () =>
+        this.verifyStep(chain.id, mandate, run)
+      )
+      return hold ? { kind: 'wait', reason: hold } : { kind: 'in-flight' }
     }
     if (rec?.resolution) {
       // You unassigned, discarded or took over the step's run: the chain leaves the card.
-      this.store.updateChainStep(chain.id, step.taskId, { outcome: 'skipped', ...ended })
+      this.store.updateChainStep(chain.id, step.taskId, {
+        outcome: 'skipped',
+        reason: leftReason(rec),
+        ...ended
+      })
       return { kind: 'next' }
     }
     // A retry before parking is the retry card's (WS31-44).
-    this.store.updateChainStep(chain.id, step.taskId, { outcome: 'failed', ...ended })
-    return {
-      kind: 'park',
-      reason: `${name} ${run ? run.state : 'lost its run'}: ${rec?.stopReason ?? 'no reason given'}`
-    }
+    const reason = `${run ? run.state : 'lost its run'}: ${rec?.stopReason ?? 'no reason given'}`
+    this.store.updateChainStep(chain.id, step.taskId, { outcome: 'failed', reason, ...ended })
+    return { kind: 'park', reason: `${name} ${reason}` }
   }
 
-  // ── Host checks (spec-familiar-chains CH6, §4.4) ───────────────────────────
+  /**
+   * A step's run you discarded or continued in chat after its step failed:
+   * the chain leaves the card (skipped, with why), and goes on if the failure
+   * parked it. The scheduler treats the card as external from then on.
+   */
+  private leaveChain(run: Run): void {
+    const chain = this.stepChain(run)
+    const step = chain?.steps.findLast((s) => s.runIds.includes(run.id))
+    const rec = this.store.getRun(run.id)?.recovery
+    if (chain && step?.outcome === 'failed' && step.runIds.at(-1) === run.id && rec) {
+      this.store.updateChainStep(chain.id, step.taskId, {
+        outcome: 'skipped',
+        reason: leftReason(rec)
+      })
+      if (chain.status === 'parked') {
+        this.store.updateChain(chain.id, { status: 'running', waitReason: null })
+      }
+      this.notify('chains')
+    }
+    this.chainRunSettled(run)
+  }
+
+  // ── Host work: checks and the phase branch (spec-familiar-chains CH4, CH6) ──
 
   private hasHostChecks(mandate: Mandate): boolean {
     return !!this.deps.runChecks && mandate.checks.length > 0
@@ -927,25 +990,27 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
-   * Run the checks off the scheduler's path: the baseline on the episode's
-   * base for any command it lacks, then `run`'s branch when given. They hold
-   * the project's writer lease, so no run moves the worktree under them, and
-   * advance the chain when they end. Returns why they can't start yet.
+   * Run host work for a chain off the scheduler's path: the checks baseline,
+   * or a step's verify and merge. It holds the project's writer lease, so no
+   * run moves the worktree under it, and advances the chain when it ends.
+   * Returns why it can't start yet; `what` names the work in those reasons.
    */
-  private startChecks(chain: Chain, mandate: Mandate, run: Run | null): string | null {
-    const root = mandate.projectRoot!
-    if (this.leases.has(root)) return 'Waiting for the project writer lease to run the checks'
+  private startHostJob(
+    chain: Chain,
+    root: string,
+    what: string,
+    work: () => Promise<void>
+  ): string | null {
+    if (this.leases.has(root)) return `Waiting for the project writer lease to ${what}`
     if (this.chatHoldsWorktree(root)) return CHAT_HOLDS_REASON
-    const lease = `checks:${chain.id}`
+    const lease = `chain:${chain.id}`
     this.leases.set(root, lease)
     let failed = false
-    const job = this.runChainChecks(chain, mandate, run)
+    const job = work()
       .catch((err) => {
         failed = true
         const current = this.store.getChain(chain.id)
-        if (current && !this.stopped) {
-          this.holdChain(current, `Couldn't run the checks: ${errorText(err)}`)
-        }
+        if (current && !this.stopped) this.holdChain(current, `Couldn't ${what}: ${errorText(err)}`)
       })
       .finally(() => {
         if (this.leases.get(root) === lease) this.leases.delete(root)
@@ -962,36 +1027,132 @@ export class RunEngine implements FamiliarToolBridge {
     return null
   }
 
-  private async runChainChecks(chain: Chain, mandate: Mandate, run: Run | null): Promise<void> {
-    const worktree = await this.deps.git.ensureWorktree(mandate.projectRoot!)
-    let baseline = chain.baseline
+  /** Take the baseline on the episode's base for any check it lacks (CH6). */
+  private async takeBaseline(chainId: string, mandate: Mandate, worktree: string): Promise<void> {
+    const chain = this.store.getChain(chainId)!
     const missing = this.missingBaseline(chain, mandate)
-    if (missing.length) {
-      await this.deps.git.detach(worktree, chain.base.sha)
-      const results = await this.execChecks(worktree, missing)
+    if (!missing.length) return
+    await this.deps.git.detach(worktree, chain.base.sha)
+    const results = await this.execChecks(worktree, missing)
+    if (this.stopped) return
+    for (const r of results) this.auditCheck(r, null, null)
+    const kept = (chain.baseline?.results ?? []).filter((r) => mandate.checks.includes(r.command))
+    const baseline = { takenAt: this.now(), sha: chain.base.sha, results: [...kept, ...results] }
+    this.store.updateChain(chainId, { baseline })
+    this.notify('chains')
+  }
+
+  /**
+   * Verify a step whose run ended done (§4.3). It must leave a clean worktree
+   * and at least one commit past the phase tip, then pass the checks against
+   * the baseline. On a pass the card branch is fast-forwarded into the phase
+   * branch, the card moves to in-review, and its branch and binding go. On a
+   * fail the step is failed with why (uncommitted changes stay for the
+   * retry), and the chain parks.
+   */
+  private async verifyStep(chainId: string, mandate: Mandate, run: Run): Promise<void> {
+    const git = this.deps.git
+    const root = mandate.projectRoot!
+    const taskId = run.goalRef!
+    const branch = run.recovery!.branch!
+    const chain = this.store.getChain(chainId)!
+    const tip = run.recovery?.base ?? this.phaseTip(chain)
+    const worktree = await git.ensureWorktree(root)
+    await this.noteDrift(chain, root)
+
+    // Never committed on the agent's behalf: what it left stays where it is.
+    const left = await git.inspect(worktree, undefined)
+    if (left.branch === branch && left.dirtyFiles.length) {
+      const files = left.dirtyFiles.slice(0, 5).join(', ')
+      return this.failStep(chainId, taskId, `left uncommitted changes (${files})`)
+    }
+    if (!(await git.branchExists(root, branch))) {
+      return this.failStep(chainId, taskId, `lost its branch ${branch}`)
+    }
+    if (!(await git.commitsBetween(root, tip, branch)).length) {
+      return this.failStep(chainId, taskId, `made no commits on ${branch}`)
+    }
+    if (!(await git.branchTip(root, chain.phaseBranch))) {
+      throw new Error(`the phase branch ${chain.phaseBranch} is gone`)
+    }
+    const behind = await git.commitsBetween(root, branch, chain.phaseBranch)
+    if (behind.length) {
+      return this.failStep(
+        chainId,
+        taskId,
+        `can't fast-forward ${chain.phaseBranch}: it has ${behind.length} commit(s) ${branch} lacks`
+      )
+    }
+
+    if (this.hasHostChecks(mandate)) {
+      await this.takeBaseline(chainId, mandate, worktree)
       if (this.stopped) return
-      for (const r of results) this.auditCheck(r, null, null)
-      const kept = (baseline?.results ?? []).filter((r) => mandate.checks.includes(r.command))
-      baseline = { takenAt: this.now(), sha: chain.base.sha, results: [...kept, ...results] }
-      this.store.updateChain(chain.id, { baseline })
+      await git.checkout(worktree, branch, tip)
+      let checks: StepChecks
+      try {
+        const sha = await git.head(worktree)
+        const results = await this.execChecks(worktree, mandate.checks)
+        if (this.stopped) return
+        const baseline = this.store.getChain(chainId)!.baseline
+        const verdict = compareChecks(baseline?.results ?? [], results)
+        results.forEach((r, i) => this.auditCheck(r, run.id, verdict.results[i].newFailures.length))
+        checks = { runId: run.id, takenAt: this.now(), sha, ...verdict }
+        this.store.updateChainStep(chainId, taskId, { checks })
+        this.notify('chains')
+      } finally {
+        await git
+          .release(worktree, branch)
+          .catch((err) => console.warn('[familiar] could not release the checked branch:', err))
+      }
+      if (!checks.passed) return this.failStep(chainId, taskId, checksFailure(checks))
+    }
+
+    const mergedSha = await git.fastForward(worktree, chain.phaseBranch, branch)
+    this.store.updateChainStep(chainId, taskId, {
+      outcome: 'merged',
+      mergedSha,
+      endedAt: this.now()
+    })
+    this.notify('chains')
+    this.moveCard(root, taskId, 'in-review')
+    await git
+      .deleteBranch(root, branch)
+      .catch((err) => console.warn('[familiar] could not delete the merged card branch:', err))
+    try {
+      this.deps.bindings.unbind(root, taskId)
+    } catch (err) {
+      console.warn('[familiar] could not unbind the merged card:', err)
+    }
+  }
+
+  /** Fail a step with why, and park its chain while it's live (the retry is WS31-44). */
+  private failStep(chainId: string, taskId: string, reason: string): void {
+    this.store.updateChainStep(chainId, taskId, { outcome: 'failed', reason, endedAt: this.now() })
+    const chain = this.store.getChain(chainId)!
+    if (LIVE_CHAIN.includes(chain.status)) {
+      this.parkChain(chain, `${this.cardName(chain, taskId)} ${reason}`)
+    } else {
       this.notify('chains')
     }
-    const branch = run?.recovery?.branch
-    if (!run?.goalRef || !branch) return
-    await this.deps.git.checkout(worktree, branch, run.recovery?.base ?? chain.base.sha)
+  }
+
+  /**
+   * Record the base branch moving past the episode's base, for landing. Steps
+   * don't react to it (spec-familiar-chains open question 2).
+   */
+  private async noteDrift(chain: Chain, root: string): Promise<void> {
+    const tip = await this.deps.git.branchTip(root, chain.base.branch)
+    const moved = tip && tip !== chain.base.sha ? tip : null
+    if ((chain.drift?.sha ?? null) === moved) return
+    this.store.updateChain(chain.id, { drift: moved ? { sha: moved, seenAt: this.now() } : null })
+    this.notify('chains')
+  }
+
+  private moveCard(root: string, taskId: string, status: string): void {
     try {
-      const sha = await this.deps.git.head(worktree)
-      const results = await this.execChecks(worktree, mandate.checks)
-      if (this.stopped) return
-      const verdict = compareChecks(baseline?.results ?? [], results)
-      results.forEach((r, i) => this.auditCheck(r, run.id, verdict.results[i].newFailures.length))
-      const checks: StepChecks = { runId: run.id, takenAt: this.now(), sha, ...verdict }
-      this.store.updateChainStep(chain.id, run.goalRef, { checks })
-      this.notify('chains')
-    } finally {
-      await this.deps.git
-        .release(worktree, branch)
-        .catch((err) => console.warn('[familiar] could not release the checked branch:', err))
+      this.deps.moveCard?.(root, taskId, status)
+    } catch (err) {
+      console.warn(`[familiar] could not move card ${taskId} to ${status}:`, err)
     }
   }
 
@@ -1022,13 +1183,17 @@ export class RunEngine implements FamiliarToolBridge {
     })
   }
 
-  /** Queue a card's goal run as the chain's next step, through the normal admission path. */
+  /**
+   * Queue a card's goal run as the chain's next step, through the normal
+   * admission path, which cuts its branch from the phase tip (§4.3). The card
+   * is bound like an assigned one and moves to in-progress (CH10).
+   */
   private queueStep(chain: Chain, mandate: Mandate, taskId: string): void {
     let run: Run
     try {
       run = this.assign(
         { projectRoot: mandate.projectRoot!, taskId },
-        { chain: { chainId: chain.id } }
+        { chain: { chainId: chain.id }, base: this.phaseTip(chain) }
       )
     } catch (err) {
       return this.holdChain(chain, errorText(err))
@@ -1043,6 +1208,7 @@ export class RunEngine implements FamiliarToolBridge {
       waitReason: null
     })
     this.notify('chains')
+    this.moveCard(mandate.projectRoot!, taskId, 'in-progress')
   }
 
   /**
@@ -1139,8 +1305,9 @@ export class RunEngine implements FamiliarToolBridge {
     const index = chain.steps.findLastIndex((s) => s.runIds.includes(prior.id))
     if (index < 0) return
     const steps = chain.steps.slice()
-    const { endedAt: _ended, ...step } = steps[index]
+    const { endedAt: _ended, reason: _reason, ...step } = steps[index]
     void _ended
+    void _reason
     steps[index] = { ...step, runIds: [...step.runIds, run.id], outcome: 'pending' }
     const revive = chain.status === 'waiting' || chain.status === 'parked'
     this.store.updateChain(chain.id, {
@@ -1245,7 +1412,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('runs')
     this.notify('inbox')
     this.notify('status')
-    this.chainRunSettled(run)
+    this.leaveChain(run)
     void this.pump()
   }
 
@@ -1331,7 +1498,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('runs')
     this.notify('inbox')
     this.notify('status')
-    this.chainRunSettled(run)
+    this.leaveChain(run)
     return {
       projectRoot: root,
       taskId,

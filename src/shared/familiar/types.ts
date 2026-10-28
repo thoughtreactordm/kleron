@@ -708,7 +708,10 @@ export interface ChainStep {
   taskId: string
   runIds: string[]
   outcome: 'pending' | 'merged' | 'failed' | 'skipped'
+  /** The phase branch's tip after its fast-forward. */
   mergedSha?: string
+  /** Why it failed or was skipped: "made no commits", "continued in chat". */
+  reason?: string
   /** The host checks of its latest run (WS31-41); absent when the mandate has none. */
   checks?: StepChecks
   startedAt: number
@@ -720,7 +723,12 @@ export interface Chain {
   id: string
   ownershipId: string
   base: { branch: string; sha: string }
-  /** `familiar/<workstream lowercased>-<n>`. */
+  /**
+   * The base branch's tip when it moved past `base.sha` mid-episode. Steps
+   * don't react to it; landing merges the base in (§4.6, open question 2).
+   */
+  drift?: { sha: string; seenAt: number }
+  /** `familiar/<workstream lowercased>-<n>`, cut from `base.sha` when the episode starts. */
   phaseBranch: string
   baseline: CheckBaseline | null
   status: ChainStatus

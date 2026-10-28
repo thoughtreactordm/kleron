@@ -1,3 +1,7 @@
+import { execFileSync } from 'child_process'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ExecHandle, ExecStatus, ExecutionRequest, Executor } from '../../../shared/executors'
 import {
@@ -31,6 +35,7 @@ import {
 import type { FamiliarRouteRequest, FamiliarRouteResult } from '../runRoute'
 import type { FamiliarStore } from '../store'
 import type { Tier } from '../../../shared/delegate/route'
+import { createFamiliarGit } from '../worktree'
 import { openStore } from './storeHarness'
 
 // ── Fakes ────────────────────────────────────────────────────────────────────
@@ -99,6 +104,8 @@ function fakeGit(): {
   const state: WorktreeState = { branch: null, commits: [], dirtyFiles: [] }
   const calls: string[] = []
   const missing = new Set<string>()
+  // Phase branches exist once cut; every other branch unless `missing` says not.
+  const cut = new Set<string>()
   const git: FamiliarGit = {
     async ensureWorktree(root) {
       calls.push(`ensure ${root}`)
@@ -134,11 +141,29 @@ function fakeGit(): {
       state.branch = null
     },
     async branchExists(_root, branch) {
-      return !missing.has(branch)
+      return branch.startsWith('familiar/') ? cut.has(branch) : !missing.has(branch)
     },
     async patch(worktree, base) {
       calls.push(`patch ${worktree} ${base}`)
       return 'diff --git a/src/a.ts b/src/a.ts\n+fixed\n'
+    },
+    async branchTip(_root, branch) {
+      return branch === 'main' ? 'base0' : branch
+    },
+    async cutBranch(_root, branch, sha) {
+      calls.push(`cut ${branch} ${sha}`)
+      cut.add(branch)
+    },
+    // A card branch holds the worktree's commits; nothing else is ahead of anything.
+    async commitsBetween(_root, _from, to) {
+      return to.startsWith('wt/familiar-') ? [...state.commits] : []
+    },
+    async fastForward(_worktree, target, branch) {
+      calls.push(`ff ${target} ${branch}`)
+      return `${branch}-tip`
+    },
+    async deleteBranch(_root, branch) {
+      calls.push(`delete ${branch}`)
     }
   }
   return { git, state, calls, missing }
@@ -2130,6 +2155,8 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       ...over
     })
     h.store.saveMandate(mandate('mA', '/projA', mandateOver))
+    // Each step's run commits on its card branch.
+    h.git.state.commits = ['c1']
     return { h, cards }
   }
 
@@ -2592,6 +2619,279 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       await h.engine.idle()
       expect(goals(h)).toEqual(['T1'])
       expect(chainOf(h, o)).toMatchObject({ status: 'landing', steps: [{ outcome: 'merged' }] })
+    })
+  })
+
+  describe('phase branch (WS31-42, real git)', () => {
+    const sh = (cwd: string, ...args: string[]): string =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+
+    /**
+     * A chain on a temp repo with the real Familiar git. `work` is each step's
+     * turn, in the Familiar worktree; it defaults to one commit per card.
+     * `moves` records the board moves, which also land on `cards`.
+     */
+    function repoHarness(
+      over: Partial<RunEngineDeps> = {},
+      mandateOver: Partial<Mandate> = {}
+    ): {
+      h: Harness
+      cards: KanbanCard[]
+      repo: string
+      wt: string
+      moves: string[]
+      work: { fn: (taskId: string) => Partial<ExecStatus> }
+    } {
+      const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'familiar-chain-'))
+      repos.push(repo)
+      sh(repo, 'init', '-q', '-b', 'main')
+      sh(repo, 'config', 'user.email', 'test@example.com')
+      sh(repo, 'config', 'user.name', 'Test')
+      fs.writeFileSync(path.join(repo, 'README.md'), 'hi\n')
+      sh(repo, 'add', '.')
+      sh(repo, 'commit', '-q', '-m', 'init')
+      const wt = path.join(repo, '.claude', 'worktrees', 'familiar')
+      const cards: KanbanCard[] = []
+      const moves: string[] = []
+      const work = {
+        fn: (taskId: string): Partial<ExecStatus> => {
+          fs.writeFileSync(path.join(wt, `${taskId}.txt`), `${taskId}\n`)
+          sh(wt, 'add', '.')
+          sh(wt, 'commit', '-q', '-m', `feat: ${taskId}`)
+          return { status: 'done', summary: taskId }
+        }
+      }
+      const h = harness({
+        git: createFamiliarGit(),
+        readBoard: (root) =>
+          root === repo
+            ? { board: { version: 2, columns: DEFAULT_KANBAN_COLUMNS }, cards: [...cards] }
+            : null,
+        readCard: (_root, taskId) => cards.find((c) => c.taskId === taskId) ?? null,
+        hasWorkstream: () => true,
+        moveCard: (_root, taskId, status) => {
+          moves.push(`${taskId} ${status}`)
+          const c = cards.find((x) => x.taskId === taskId)
+          if (c) c.status = status
+        },
+        ...over
+      })
+      h.store.saveMandate(mandate('mA', repo, mandateOver))
+      h.executor.script = ({ req }) => work.fn(h.store.getRun(req.runId)!.goalRef!)
+      return { h, cards, repo, wt, moves, work }
+    }
+
+    const repos: string[] = []
+    afterEach(() => {
+      while (repos.length) fs.rmSync(repos.pop()!, { recursive: true, force: true })
+    })
+
+    it('fast-forwards three serial steps into a linear phase branch', async () => {
+      const ran: string[] = []
+      const { h, cards, repo, wt, moves } = repoHarness(
+        {
+          runChecks: async (cwd, commands) => {
+            ran.push(sh(cwd, 'branch', '--show-current'))
+            return commands.map((command) => ({
+              command,
+              exitCode: 0,
+              failures: [],
+              durationMs: 1
+            }))
+          }
+        },
+        { checks: ['true'] }
+      )
+      cards.push(wsCard(1), wsCard(2, { dependsOn: ['T1'] }), wsCard(3, { dependsOn: ['T2'] }))
+      const base = sh(repo, 'rev-parse', 'HEAD')
+      const o = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
+      await h.engine.idle()
+
+      const chain = chainOf(h, o)
+      expect(chain).toMatchObject({
+        base: { branch: 'main', sha: base },
+        phaseBranch: 'familiar/ws31-1',
+        status: 'landing'
+      })
+      expect(chain.drift).toBeUndefined()
+      expect(goals(h)).toEqual(['T1', 'T2', 'T3'])
+      // Linear: each step's commit sits on the last, with no merge commits.
+      const phase = sh(repo, 'rev-list', '--reverse', `${base}..familiar/ws31-1`).split('\n')
+      expect(phase).toHaveLength(3)
+      expect(sh(repo, 'rev-list', '--merges', `${base}..familiar/ws31-1`)).toBe('')
+      expect(chain.steps.map((s) => [s.taskId, s.outcome, s.mergedSha])).toEqual([
+        ['T1', 'merged', phase[0]],
+        ['T2', 'merged', phase[1]],
+        ['T3', 'merged', phase[2]]
+      ])
+      // Each step was cut from the phase tip its predecessor left.
+      const bases = chain.steps.map((s) => h.store.getRun(s.runIds[0])!.recovery?.base)
+      expect(bases).toEqual([base, phase[0], phase[1]])
+      expect(ran).toEqual(['', 'wt/familiar-t1', 'wt/familiar-t2', 'wt/familiar-t3'])
+      // In-progress on queue, in-review on merge; branches and bindings gone.
+      expect(moves).toEqual([
+        'T1 in-progress',
+        'T1 in-review',
+        'T2 in-progress',
+        'T2 in-review',
+        'T3 in-progress',
+        'T3 in-review'
+      ])
+      expect(sh(repo, 'branch', '--list', 'wt/familiar-*')).toBe('')
+      expect([...h.held.keys()]).toEqual([])
+      // The main checkout never moved; the worktree ends detached.
+      expect(sh(repo, 'rev-parse', 'main')).toBe(base)
+      expect(sh(wt, 'branch', '--show-current')).toBe('')
+    })
+
+    it('fails a step that made no commits, and parks the chain', async () => {
+      const { h, cards, repo, work } = repoHarness()
+      cards.push(wsCard(1), wsCard(2))
+      work.fn = () => ({ status: 'done', summary: 'Looked around.' })
+      const base = sh(repo, 'rev-parse', 'HEAD')
+      const o = own(h)
+      await h.engine.idle()
+
+      expect(goals(h)).toEqual(['T1'])
+      expect(chainOf(h, o)).toMatchObject({
+        status: 'parked',
+        waitReason: 'WS31-1 made no commits on wt/familiar-t1',
+        steps: [{ taskId: 'T1', outcome: 'failed', reason: 'made no commits on wt/familiar-t1' }]
+      })
+      expect(sh(repo, 'rev-parse', 'familiar/ws31-1')).toBe(base)
+      expect(cards[0].status).toBe('in-progress')
+    })
+
+    it('fails a dirty worktree without committing it, and keeps the changes', async () => {
+      const { h, cards, repo, wt, work } = repoHarness()
+      cards.push(wsCard(1))
+      work.fn = (taskId) => {
+        fs.writeFileSync(path.join(wt, `${taskId}.txt`), 'committed\n')
+        sh(wt, 'add', '.')
+        sh(wt, 'commit', '-q', '-m', 'feat: half')
+        fs.writeFileSync(path.join(wt, 'wip.txt'), 'not yet\n')
+        return { status: 'done', summary: 'Most of it.' }
+      }
+      const base = sh(repo, 'rev-parse', 'HEAD')
+      const o = own(h)
+      await h.engine.idle()
+
+      expect(chainOf(h, o)).toMatchObject({
+        status: 'parked',
+        steps: [{ outcome: 'failed', reason: 'left uncommitted changes (wip.txt)' }]
+      })
+      // Nothing was committed for it, and it waits in the worktree for the retry.
+      expect(sh(repo, 'rev-list', '--count', `${base}..wt/familiar-t1`)).toBe('1')
+      expect(sh(wt, 'branch', '--show-current')).toBe('wt/familiar-t1')
+      expect(sh(wt, 'status', '--porcelain')).toBe('?? wip.txt')
+      expect(sh(repo, 'rev-parse', 'familiar/ws31-1')).toBe(base)
+    })
+
+    it('Discard on a failed step resets its card branch only, and the chain leaves the card', async () => {
+      const { h, cards, repo, wt, work } = repoHarness()
+      cards.push(wsCard(1), wsCard(2), wsCard(3, { dependsOn: ['T2'] }))
+      const commit = work.fn
+      let attempts = 0
+      work.fn = (taskId) => {
+        if (taskId !== 'T2') return commit(taskId)
+        // It commits, then fails (each attempt, should the run escalate).
+        fs.writeFileSync(path.join(wt, 'T2.txt'), `attempt ${++attempts}\n`)
+        sh(wt, 'add', '.')
+        sh(wt, 'commit', '-q', '-m', 'feat: T2, broken')
+        return { status: 'failed', error: 'tests broke' }
+      }
+      const o = own(h)
+      await h.engine.idle()
+      let chain = chainOf(h, o)
+      expect(chain).toMatchObject({
+        status: 'parked',
+        steps: [
+          { taskId: 'T1', outcome: 'merged' },
+          { taskId: 'T2', outcome: 'failed' }
+        ]
+      })
+      const phaseTip = sh(repo, 'rev-parse', 'familiar/ws31-1')
+      expect(phaseTip).toBe(chain.steps[0].mergedSha)
+
+      await h.engine.discard(chain.steps[1].runIds[0])
+      await h.engine.idle()
+      chain = chainOf(h, o)
+      expect(sh(repo, 'branch', '--list', 'wt/familiar-t2')).toBe('')
+      expect(sh(repo, 'rev-parse', 'familiar/ws31-1')).toBe(phaseTip)
+      expect(chain.steps[1]).toMatchObject({ outcome: 'skipped', reason: 'discarded' })
+      // T3 depends on the card the chain left, so the chain waits on it rather than parking.
+      expect(chain).toMatchObject({
+        status: 'waiting',
+        waitReason: 'WS31-3 waits on WS31-2 (in-progress)'
+      })
+    })
+
+    it('Continue in chat takes a failed step out of the chain, which goes on without it', async () => {
+      const { h, cards, repo, work } = repoHarness()
+      cards.push(wsCard(1), wsCard(2, { dependsOn: ['T1'] }))
+      work.fn = () => ({ status: 'done', summary: 'Nothing to commit.' })
+      const o = own(h)
+      await h.engine.idle()
+      const runId = chainOf(h, o).steps[0].runIds[0]
+      expect(chainOf(h, o).status).toBe('parked')
+
+      const plan = await h.engine.continueInChat(runId, {
+        conversationId: 'conv-chat',
+        openProject: repo
+      })
+      expect(plan.branch).toBe('wt/familiar-t1')
+      await h.engine.idle()
+      const chain = chainOf(h, o)
+      expect(chain.steps).toMatchObject([
+        { taskId: 'T1', outcome: 'skipped', reason: 'continued in chat' }
+      ])
+      // The chat holds the card now; its dependent waits for it to be Done.
+      expect(h.held.get(`${repo} T1`)?.conversationId).toBe('conv-chat')
+      expect(chain).toMatchObject({
+        status: 'waiting',
+        waitReason: 'WS31-2 waits on WS31-1 (in-progress)'
+      })
+      expect(sh(repo, 'rev-parse', 'familiar/ws31-1')).toBe(chain.base.sha)
+    })
+
+    it('records the base branch moving mid-episode, and steps carry on from the phase tip', async () => {
+      const { h, cards, repo, work } = repoHarness()
+      cards.push(wsCard(1), wsCard(2))
+      const step = work.fn
+      work.fn = (taskId) => {
+        if (taskId === 'T1') {
+          fs.writeFileSync(path.join(repo, 'upstream.txt'), 'moved\n')
+          sh(repo, 'add', 'upstream.txt')
+          sh(repo, 'commit', '-q', '-m', 'chore: someone else')
+        }
+        return step(taskId)
+      }
+      const o = own(h)
+      const base = sh(repo, 'rev-parse', 'HEAD')
+      await h.engine.idle()
+
+      const moved = sh(repo, 'rev-parse', 'main')
+      expect(moved).not.toBe(base)
+      const chain = chainOf(h, o)
+      expect(chain).toMatchObject({
+        status: 'landing',
+        base: { branch: 'main', sha: base },
+        drift: { sha: moved },
+        steps: [{ outcome: 'merged' }, { outcome: 'merged' }]
+      })
+      // The phase branch never took the base's new commit.
+      expect(sh(repo, 'rev-list', '--count', `${base}..familiar/ws31-1`)).toBe('2')
+      expect(() => sh(repo, 'merge-base', '--is-ancestor', moved, 'familiar/ws31-1')).toThrow()
+    })
+
+    it('cuts each episode its own phase branch, past one already in the repo', async () => {
+      const { h, cards, repo } = repoHarness()
+      cards.push(wsCard(1))
+      sh(repo, 'branch', 'familiar/ws31-1')
+      const o = own(h)
+      await h.engine.idle()
+      expect(chainOf(h, o).phaseBranch).toBe('familiar/ws31-2')
+      expect(sh(repo, 'rev-list', '--count', 'familiar/ws31-1..familiar/ws31-2')).toBe('1')
     })
   })
 })

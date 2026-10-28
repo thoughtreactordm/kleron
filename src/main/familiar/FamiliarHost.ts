@@ -196,6 +196,10 @@ export class FamiliarHost {
       ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
       ...(deps.route && { route: deps.route }),
       ...(deps.runChecks && { runChecks: deps.runChecks }),
+      ...(deps.board && {
+        moveCard: (root: string, taskId: string, status: string) =>
+          deps.board!.update(root, taskId, { status })
+      }),
       ...(deps.today && { today: deps.today }),
       upkeep: {
         prompt: (input) => this.upkeep.prompt(input),
