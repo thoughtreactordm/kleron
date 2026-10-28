@@ -3,7 +3,7 @@ taskId: 01M61A949APWKCSX78V0F48BK4
 title: >-
   Chain model: WorkstreamOwnership, Chain and ChainStep types, tables, IPC,
   Assign and Release in main
-status: todo
+status: in-review
 priority: high
 labels:
   - familiar
@@ -12,9 +12,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-39
 effort: high
-order: 6
+order: 38
 created: '2026-10-28T13:13:05.575Z'
-updated: '2026-10-28T14:02:07.484Z'
+updated: '2026-10-28T14:18:44.437Z'
 ---
 **Goal:** Land the data shapes for Familiar owning a workstream before any scheduling logic. Spec: [[spec-familiar-chains]] CH1, CH10, CH11, §4.1, §5.
 
