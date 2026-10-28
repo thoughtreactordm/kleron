@@ -17,6 +17,7 @@ import type {
   InboxItem,
   Mandate,
   Run,
+  RunPullRequest,
   RunState,
   WorkstreamOwnership,
   WorkstreamOwnershipInput
@@ -101,10 +102,17 @@ function fakeGit(): {
   calls: string[]
   /** Branches `branchExists` reports gone. */
   missing: Set<string>
+  /** `<commit> <ref>` pairs `isAncestor` answers yes to, besides the base and a commit itself. */
+  ancestors: Set<string>
+  /** Files `writeGitFile` wrote, by path. */
+  files: Map<string, string>
 } {
   const state: WorktreeState = { branch: null, commits: [], dirtyFiles: [] }
   const calls: string[] = []
   const missing = new Set<string>()
+  const ancestors = new Set<string>()
+  const files = new Map<string, string>()
+  const tips = new Map<string, string>()
   // Phase branches exist once cut; every other branch unless `missing` says not.
   const cut = new Set<string>()
   const git: FamiliarGit = {
@@ -112,8 +120,9 @@ function fakeGit(): {
       calls.push(`ensure ${root}`)
       return `${root}/.claude/worktrees/familiar`
     },
-    async head() {
-      return 'base0'
+    // The worktree's HEAD is its branch's tip, as fastForward names it; the main checkout is at base0.
+    async head(root) {
+      return root.endsWith('/familiar') && state.branch ? `${state.branch}-tip` : 'base0'
     },
     async checkedOutBranch() {
       return 'main'
@@ -149,11 +158,12 @@ function fakeGit(): {
       return 'diff --git a/src/a.ts b/src/a.ts\n+fixed\n'
     },
     async branchTip(_root, branch) {
-      return branch === 'main' ? 'base0' : branch
+      return branch === 'main' ? 'base0' : (tips.get(branch) ?? branch)
     },
     async cutBranch(_root, branch, sha) {
       calls.push(`cut ${branch} ${sha}`)
       cut.add(branch)
+      tips.set(branch, sha)
     },
     // A card branch holds the worktree's commits; nothing else is ahead of anything.
     async commitsBetween(_root, _from, to) {
@@ -165,13 +175,26 @@ function fakeGit(): {
     },
     async fastForward(_worktree, target, branch) {
       calls.push(`ff ${target} ${branch}`)
+      tips.set(target, `${branch}-tip`)
       return `${branch}-tip`
     },
     async deleteBranch(_root, branch) {
       calls.push(`delete ${branch}`)
+    },
+    async isAncestor(_root, commit, ref) {
+      return commit === 'base0' || commit === ref || ancestors.has(`${commit} ${ref}`)
+    },
+    async mergeInto(_worktree, branch, commit) {
+      calls.push(`merge ${commit} into ${branch}`)
+      return { ok: true, sha: `${branch}-merged` }
+    },
+    async writeGitFile(worktree, name, content) {
+      const file = `${worktree}/.git/${name}`
+      files.set(file, content)
+      return file
     }
   }
-  return { git, state, calls, missing }
+  return { git, state, calls, missing, ancestors, files }
 }
 
 function card(taskId: string): KanbanCard {
@@ -2161,6 +2184,11 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
           ? { board: { version: 2, columns: DEFAULT_KANBAN_COLUMNS }, cards: [...cards] }
           : null,
       readCard: (_root, taskId) => cards.find((c) => c.taskId === taskId) ?? null,
+      // The land run opens its PR as soon as it runs.
+      findPullRequest: async (_root, branch) =>
+        h.store.listRuns().some((r) => r.recovery?.land && r.state === 'done')
+          ? { number: 7, url: `https://github.com/o/r/pull/7`, state: 'OPEN', title: branch }
+          : null,
       ...over
     })
     h.store.saveMandate(mandate('mA', '/projA', mandateOver))
@@ -2179,8 +2207,12 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
   const chainOf = (h: Harness, o: WorkstreamOwnership): Chain =>
     h.store.listChains({ ownershipId: o.id })[0]
 
+  /** The cards each step run worked, in order; land runs (no card) are left out. */
   const goals = (h: Harness): (string | null)[] =>
-    h.executor.requests.map((r) => h.store.getRun(r.runId)!.goalRef)
+    h.executor.requests
+      .map((r) => h.store.getRun(r.runId)!)
+      .filter((r) => !r.recovery?.land)
+      .map((r) => r.goalRef)
 
   it('starts episode 1 on Assign and works one step at a time, picking up new cards', async () => {
     const { h, cards } = chainHarness()
@@ -2214,7 +2246,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     await h.engine.idle()
     expect(goals(h)).toEqual(['T1', 'T3', 'T2'])
     expect(h.store.getChain(chain.id)).toMatchObject({
-      status: 'landing',
+      status: 'landed',
       steps: [
         { taskId: 'T1', outcome: 'merged' },
         { taskId: 'T3', outcome: 'merged' },
@@ -2235,7 +2267,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     await h.engine.advanceChains()
     await h.engine.idle()
     expect(goals(h)).toEqual(['T2'])
-    expect(chainOf(h, o).status).toBe('landing')
+    expect(chainOf(h, o).status).toBe('landed')
   })
 
   it('waits on a blocker outside the workstream, and goes on once it is Done', async () => {
@@ -2252,7 +2284,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     await h.engine.advanceChains()
     await h.engine.idle()
     expect(goals(h)).toEqual(['T1', 'T2'])
-    expect(chainOf(h, o).status).toBe('landing')
+    expect(chainOf(h, o).status).toBe('landed')
   })
 
   it('waits on the quota reserve and resumes on the re-check', async () => {
@@ -2274,7 +2306,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     await h.engine.pump()
     await h.engine.idle()
     expect(goals(h)).toEqual(['T1'])
-    expect(chainOf(h, o)).toMatchObject({ status: 'landing', steps: [{ outcome: 'merged' }] })
+    expect(chainOf(h, o)).toMatchObject({ status: 'landed', steps: [{ outcome: 'merged' }] })
   })
 
   it("holds the next step once the chain's own cap is spent", async () => {
@@ -2344,7 +2376,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     expect(h.engine.resumeChain(chain.id).pausedAt).toBeUndefined()
     await h.engine.idle()
     expect(goals(h)).toEqual(['T1', 'T2'])
-    expect(h.store.getChain(chain.id)!.status).toBe('landing')
+    expect(h.store.getChain(chain.id)!.status).toBe('landed')
     expect(() => h.engine.resumeChain(chain.id)).toThrow(/not paused/)
   })
 
@@ -2439,7 +2471,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     await h.engine.idle()
     expect(goals(h)).toEqual(['T1', 'T2'])
     expect(h.store.getChain(chain.id)).toMatchObject({
-      status: 'landing',
+      status: 'landed',
       steps: [
         { taskId: 'T1', runIds: [parked, resumed.id], outcome: 'merged' },
         { taskId: 'T2', outcome: 'merged' }
@@ -2459,7 +2491,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     const first = own(h)
     await h.engine.idle()
     expect(goals(h)).toEqual(['T2'])
-    expect(chainOf(h, first).status).toBe('landing')
+    expect(chainOf(h, first).status).toBe('landed')
 
     h.engine.releaseWorkstream(first.id)
     h.held.delete('/projA T1')
@@ -2500,7 +2532,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       const o = own(h)
       await h.engine.idle()
       const chain = chainOf(h, o)
-      expect(chain.status).toBe('landing')
+      expect(chain.status).toBe('landed')
 
       const [first, second, third] = prompts(h)
       expect(first).toContain('## Workstream WS31: Familiar\nChains, per [[spec-familiar-chains]].')
@@ -2554,6 +2586,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       cards.push(wsCard(1))
       const verdicts: (string | undefined)[] = []
       h.executor.script = ({ req, conversationId }) => {
+        if (h.store.getRun(req.runId)!.recovery?.land) return { status: 'done', summary: 'ok' }
         for (const command of ['git push origin wt/familiar-t1', 'gh pr create --fill']) {
           const v = req.toolGate!.decide({ tool: 'Bash', input: { command }, toolUseId: command })
           expect(v.allow).toBe(false)
@@ -2610,7 +2643,9 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       )
       own(h)
       await h.engine.idle()
-      expect(asked.map((r) => r.hints.minTier)).toEqual(['strong', 'standard'])
+      // The land run asks last, for the cheapest model that writes.
+      expect(asked.map((r) => r.hints.minTier)).toEqual(['strong', 'standard', undefined])
+      expect(asked[2].hints).toEqual({ taskClass: 'writing' })
       const ran = h.executor.requests.map((r) => h.store.getRun(r.runId)!.recovery)
       expect(ran[2]).toMatchObject({ agentId: 'claude:claude-sonnet-5-5', effort: 'max' })
       expect(ran[2]?.route).toBeUndefined()
@@ -2714,7 +2749,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       await h.engine.idle()
 
       const chain = chainOf(h, o)
-      expect(chain).toMatchObject({ status: 'landing', steps: [{ outcome: 'merged', retries: 1 }] })
+      expect(chain).toMatchObject({ status: 'landed', steps: [{ outcome: 'merged', retries: 1 }] })
       expect(h.store.getRun(chain.steps[0].runIds[0])!.recovery?.blocked).toBe(
         'Needs the staging API key.'
       )
@@ -2750,11 +2785,11 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         'The owner adds, for this attempt:\nUse the fixture in tests/fixtures.'
       )
       expect(chainOf(h, o)).toMatchObject({
-        status: 'landing',
+        status: 'landed',
         steps: [{ outcome: 'merged', retries: 2 }]
       })
       expect(chainOf(h, o).steps[0].failure).toBeUndefined()
-      expect(() => h.engine.retryStep(chain.id)).toThrow(/This chain is landing, not parked/)
+      expect(() => h.engine.retryStep(chain.id)).toThrow(/This chain is landed, not parked/)
     })
 
     it('refuses Skip card while a chain card depends on it, and moves the chain on once none do', async () => {
@@ -2784,11 +2819,12 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         ['T2', 'merged', undefined],
         ['T3', 'merged', undefined]
       ])
-      expect(chainOf(h, o).status).toBe('landing')
+      expect(chainOf(h, o).status).toBe('landed')
       // The card is free, and its run is out of the inbox.
       expect(h.store.getRun(last)!.recovery?.resolution).toBe('skipped')
       expect(h.held.has('/projA T1')).toBe(false)
-      expect(inbox(h)).toEqual([])
+      // Only the landed episode is left, offering its merged cards for Done.
+      expect(inbox(h).map((i) => i.kind)).toEqual(['episode'])
     })
 
     it('parks at once with no retries, and Stop chain ends the parked episode', async () => {
@@ -2895,14 +2931,14 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
           }
         ]
       })
-      expect(chain.status).toBe('landing')
+      expect(chain.status).toBe('landed')
       expect(chain.steps.map((s) => [s.outcome, s.checks?.passed])).toEqual([
         ['merged', true],
         ['merged', true]
       ])
       expect(chain.steps[0].checks).toMatchObject({
         runId: chain.steps[0].runIds[0],
-        sha: 'base0',
+        sha: 'wt/familiar-t1-tip',
         results: [
           { command: 'npm run lint', exitCode: 0, newFailures: [] },
           { command: 'npm run typecheck', exitCode: 2, newFailures: [] }
@@ -2987,7 +3023,120 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       await h.engine.advanceChains()
       await h.engine.idle()
       expect(goals(h)).toEqual(['T1'])
-      expect(chainOf(h, o)).toMatchObject({ status: 'landing', steps: [{ outcome: 'merged' }] })
+      expect(chainOf(h, o)).toMatchObject({ status: 'landed', steps: [{ outcome: 'merged' }] })
+    })
+  })
+
+  describe('the land run (WS31-45)', () => {
+    /** A land run that asks for both and finishes; a resume with both grants runs both commands. */
+    function landingHarness(): { h: Harness; verdicts: string[] } {
+      const verdicts: string[] = []
+      let opened = false
+      const { h, cards } = chainHarness({
+        findPullRequest: async (_root, branch) =>
+          opened
+            ? { number: 9, url: 'https://github.com/o/r/pull/9', state: 'OPEN', title: branch }
+            : null
+      })
+      cards.push(wsCard(1))
+      h.executor.script = ({ req, conversationId }) => {
+        const run = h.store.getRun(req.runId)!
+        if (!run.recovery?.land) return { status: 'done', summary: 'ok' }
+        if (run.trigger === 'goal') {
+          for (const action of ['push', 'open_pr'] as const) {
+            h.engine.request(conversationId, {
+              action,
+              target: 'familiar/ws31-1',
+              ...(action === 'push' && { remote: 'origin' }),
+              summary: 'Land WS31 episode 1'
+            })
+          }
+          return { status: 'done', summary: 'Asked for both.' }
+        }
+        for (const command of [
+          'git push origin familiar/ws31-1',
+          "gh pr create --base main --head familiar/ws31-1 --title 'WS31: episode 1' --body-file /x.md"
+        ]) {
+          const v = req.toolGate!.decide({ tool: 'Bash', input: { command }, toolUseId: command })
+          verdicts.push(`${v.allow ? 'allow' : 'deny'} ${command.split(' ').slice(0, 2).join(' ')}`)
+        }
+        opened = true
+        return { status: 'done', summary: 'Opened #9.' }
+      }
+      return { h, verdicts }
+    }
+
+    it('waits for one approval to push and one to open the PR, then lands', async () => {
+      const { h, verdicts } = landingHarness()
+      const o = own(h)
+      await h.engine.idle()
+      let chain = chainOf(h, o)
+      const first = chain.landing!.runIds[0]
+      expect(h.store.getRun(first)!.state).toBe('waiting-approval')
+      expect(chain).toMatchObject({
+        status: 'landing',
+        waitReason: 'Waiting for your approval to push familiar/ws31-1 and open its PR'
+      })
+      const pending = h.store
+        .listApprovals({ status: 'pending' })
+        .sort((a, b) => a.action.localeCompare(b.action))
+      expect(pending.map((a) => [a.action, a.grant])).toEqual([
+        ['open-pr', { kind: 'git', action: 'open-pr', target: 'familiar/ws31-1', remote: '' }],
+        ['push', { kind: 'git', action: 'push', target: 'familiar/ws31-1', remote: 'origin' }]
+      ])
+
+      for (const a of pending) h.engine.approve(a.id)
+      await h.engine.idle()
+      chain = chainOf(h, o)
+      expect(verdicts).toEqual(['allow git push', 'allow gh pr'])
+      expect(chain.landing!.runIds).toHaveLength(2)
+      const resumed = h.store.getRun(chain.landing!.runIds[1])!
+      expect(resumed).toMatchObject({ trigger: 'resume', recovery: { land: true } })
+      expect(chain).toMatchObject({
+        status: 'landed',
+        landing: { pr: { number: 9, url: 'https://github.com/o/r/pull/9' } }
+      })
+      // The only outward step in the whole chain.
+      expect(h.audit.filter((a) => a.action === 'push' || a.action === 'open-pr')).toHaveLength(2)
+    })
+
+    it('keeps the phase branch when you discard the land run, and Retry asks again', async () => {
+      const { h } = landingHarness()
+      const o = own(h)
+      await h.engine.idle()
+      for (const a of h.store.listApprovals({ status: 'pending' })) h.engine.deny(a.id)
+      await h.engine.advanceChains()
+      let chain = chainOf(h, o)
+      expect(chain.waitReason).toMatch(/^The land run has no approval left to wait on/)
+
+      await h.engine.discard(chain.landing!.runIds[0])
+      await h.engine.idle()
+      expect(h.git.calls.some((c) => c.startsWith('discard '))).toBe(false)
+      chain = chainOf(h, o)
+      expect(chain).toMatchObject({
+        status: 'parked',
+        waitReason: 'The land run was discarded',
+        landing: { failure: { kind: 'no-pr' } }
+      })
+
+      h.engine.retryLanding(chain.id)
+      await h.engine.idle()
+      chain = chainOf(h, o)
+      expect(chain.status).toBe('landing')
+      expect(chain.landing!.runIds).toHaveLength(1)
+      expect(chain.landing!.runIds[0]).not.toBe(
+        h.store.listRuns().find((r) => r.recovery?.resolution === 'discarded')?.id
+      )
+    })
+
+    it('withdraws a waiting land run and expires its approvals when you stop the chain', async () => {
+      const { h } = landingHarness()
+      const o = own(h)
+      await h.engine.idle()
+      const chain = chainOf(h, o)
+      h.engine.stopChain(chain.id)
+      expect(h.store.listApprovals({ status: 'pending' })).toEqual([])
+      expect(h.store.getRun(chain.landing!.runIds[0])!.recovery?.resolution).toBe('discarded')
     })
   })
 
@@ -3010,6 +3159,8 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       wt: string
       moves: string[]
       work: { fn: (taskId: string) => Partial<ExecStatus> }
+      land: { fn: (run: Run) => Partial<ExecStatus> }
+      prs: Map<string, RunPullRequest>
     } {
       const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'familiar-chain-'))
       repos.push(repo)
@@ -3022,6 +3173,21 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       const wt = path.join(repo, '.claude', 'worktrees', 'familiar')
       const cards: KanbanCard[] = []
       const moves: string[] = []
+      // The land run changes nothing; `prs` is what gh would list for each head branch.
+      const prs = new Map<string, RunPullRequest>()
+      const land = {
+        fn: (run: Run): Partial<ExecStatus> => {
+          // As if both approvals passed and gh opened the PR.
+          const branch = run.recovery!.branch!
+          prs.set(branch, {
+            number: 7,
+            url: 'https://github.com/o/r/pull/7',
+            state: 'OPEN',
+            title: branch
+          })
+          return { status: 'done', summary: 'Opened the PR.' }
+        }
+      }
       const work = {
         fn: (taskId: string): Partial<ExecStatus> => {
           fs.writeFileSync(path.join(wt, `${taskId}.txt`), `${taskId}\n`)
@@ -3038,6 +3204,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
             : null,
         readCard: (_root, taskId) => cards.find((c) => c.taskId === taskId) ?? null,
         readWorkstream: (_root, tag) => ({ tag, name: tag, order: 0, cardCounter: 0 }),
+        findPullRequest: async (_root, branch) => prs.get(branch) ?? null,
         moveCard: (_root, taskId, status) => {
           moves.push(`${taskId} ${status}`)
           const c = cards.find((x) => x.taskId === taskId)
@@ -3046,8 +3213,11 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         ...over
       })
       h.store.saveMandate(mandate('mA', repo, mandateOver))
-      h.executor.script = ({ req }) => work.fn(h.store.getRun(req.runId)!.goalRef!)
-      return { h, cards, repo, wt, moves, work }
+      h.executor.script = ({ req }) => {
+        const run = h.store.getRun(req.runId)!
+        return run.recovery?.land ? land.fn(run) : work.fn(run.goalRef!)
+      }
+      return { h, cards, repo, wt, moves, work, land, prs }
     }
 
     const repos: string[] = []
@@ -3080,7 +3250,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       expect(chain).toMatchObject({
         base: { branch: 'main', sha: base },
         phaseBranch: 'familiar/ws31-1',
-        status: 'landing'
+        status: 'landed'
       })
       expect(chain.drift).toBeUndefined()
       expect(goals(h)).toEqual(['T1', 'T2', 'T3'])
@@ -3262,14 +3432,18 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       expect(moved).not.toBe(base)
       const chain = chainOf(h, o)
       expect(chain).toMatchObject({
-        status: 'landing',
+        status: 'landed',
         base: { branch: 'main', sha: base },
         drift: { sha: moved },
         steps: [{ outcome: 'merged' }, { outcome: 'merged' }]
       })
-      // The phase branch never took the base's new commit.
-      expect(sh(repo, 'rev-list', '--count', `${base}..familiar/ws31-1`)).toBe('2')
-      expect(() => sh(repo, 'merge-base', '--is-ancestor', moved, 'familiar/ws31-1')).toThrow()
+      // The steps never took the base's new commit: each built on the last step's tip.
+      const second = chain.steps[1]
+      expect(h.store.getRun(second.runIds[0])!.recovery?.base).toBe(chain.steps[0].mergedSha)
+      expect(() => sh(repo, 'merge-base', '--is-ancestor', moved, second.mergedSha!)).toThrow()
+      // Landing merged it in, once.
+      expect(chain.landing).toMatchObject({ baseSha: moved })
+      expect(sh(repo, 'rev-list', '--merges', '--count', `${base}..familiar/ws31-1`)).toBe('1')
     })
 
     it('cuts each episode its own phase branch, past one already in the repo', async () => {
@@ -3280,6 +3454,243 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       await h.engine.idle()
       expect(chainOf(h, o).phaseBranch).toBe('familiar/ws31-2')
       expect(sh(repo, 'rev-list', '--count', 'familiar/ws31-1..familiar/ws31-2')).toBe('1')
+    })
+
+    describe('landing (WS31-45)', () => {
+      type EpisodeItem = Extract<InboxItem, { kind: 'episode' }>
+      /** The inbox's episode item as the host builds it, or undefined. */
+      const episodeItem = (h: Harness): EpisodeItem | undefined => {
+        const item = h.store
+          .listInbox('2026-10-25')
+          .find((i): i is EpisodeItem => i.kind === 'episode')
+        const described = item && h.engine.describeEpisodeItem(item)
+        return described?.kind === 'episode' ? described : undefined
+      }
+      const landRuns = (h: Harness): Run[] =>
+        h.store
+          .listRuns()
+          .filter((r) => r.recovery?.land)
+          .reverse()
+      /** A commit on the main checkout's `main`, as someone else pushing to the base. */
+      const commitOnBase = (repo: string, file: string, text: string): void => {
+        fs.writeFileSync(path.join(repo, file), text)
+        sh(repo, 'add', file)
+        sh(repo, 'commit', '-q', '-m', `chore: ${file} upstream`)
+      }
+
+      it('lands with no drift: no merge, a host-built PR, and the next episode once main has it', async () => {
+        const { h, cards, repo, wt, moves } = repoHarness()
+        cards.push(
+          wsCard(1, { title: 'Scheduler' }),
+          wsCard(2, { title: 'Checks', dependsOn: ['T1'] }),
+          wsCard(5, { title: 'Acceptance', labels: ['verification'] })
+        )
+        const base = sh(repo, 'rev-parse', 'HEAD')
+        const o = own(h)
+        await h.engine.idle()
+
+        const chain = chainOf(h, o)
+        const tip = sh(repo, 'rev-parse', 'familiar/ws31-1')
+        expect(chain).toMatchObject({
+          status: 'landed',
+          landedAt: 1000,
+          landing: {
+            baseSha: base,
+            tip,
+            title: 'WS31: episode 1',
+            pr: { number: 7, url: 'https://github.com/o/r/pull/7' }
+          }
+        })
+        expect(sh(repo, 'rev-list', '--merges', `${base}..familiar/ws31-1`)).toBe('')
+        expect(chain.landing!.body).toContain('### WS31-1 · Scheduler')
+        expect(chain.landing!.body).toContain('## Left for you\n- WS31-5 · Acceptance')
+        expect(chain.landing!.summary).toBe(
+          'Land WS31 episode 1 into main: 2 merged (WS31-1, WS31-2), no host checks. Left for you: WS31-5.'
+        )
+
+        // One land run, on the phase branch, with no card; its body file sits in the git dir.
+        const [land] = landRuns(h)
+        expect(land).toMatchObject({
+          trigger: 'goal',
+          goalRef: null,
+          state: 'done',
+          worktree: wt,
+          recovery: { land: true, chain: { chainId: chain.id }, branch: 'familiar/ws31-1', base }
+        })
+        const prompt = h.executor.requests.find((r) => r.runId === land.id)!.prompt
+        const bodyFile = path.join(
+          repo,
+          '.git',
+          'worktrees',
+          'familiar',
+          `familiar-pr-${chain.id}.md`
+        )
+        expect(fs.readFileSync(bodyFile, 'utf8')).toBe(chain.landing!.body)
+        expect(prompt).toContain('`git push origin familiar/ws31-1`')
+        expect(prompt).toContain(
+          `gh pr create --base main --head familiar/ws31-1 --title 'WS31: episode 1' --body-file ${bodyFile}`
+        )
+        expect(prompt).toContain(chain.landing!.summary)
+        expect(prompt).toMatch(/Never: edit and commit in your worktree/)
+        expect(sh(wt, 'status', '--porcelain')).toBe('')
+        expect(sh(wt, 'branch', '--show-current')).toBe('')
+        expect(h.alerts.at(-1)).toMatchObject({ kind: 'report', itemId: `episode:${chain.id}` })
+
+        // The episode's cards are yours to mark Done (CH10); nothing else moved them.
+        expect(moves.filter((m) => m.endsWith(' done'))).toEqual([])
+        expect(episodeItem(h)).toMatchObject({
+          episode: 1,
+          projectRoot: repo,
+          cards: [
+            { taskId: 'T1', ref: 'WS31-1' },
+            { taskId: 'T2', ref: 'WS31-2' }
+          ],
+          actions: ['mark-done', 'open']
+        })
+
+        // A new card waits for the landed tip to reach main (CH11).
+        cards.push(wsCard(3))
+        await h.engine.advanceChains()
+        await h.engine.idle()
+        expect(h.store.listChains({ ownershipId: o.id })).toHaveLength(1)
+        expect(chainOf(h, o).waitReason).toBe('Merge or pull episode 1 into main to continue')
+
+        sh(repo, 'merge', '-q', '--ff-only', 'familiar/ws31-1')
+        await h.engine.advanceChains()
+        await h.engine.idle()
+        const [next] = h.store.listChains({ ownershipId: o.id })
+        expect(next).toMatchObject({
+          phaseBranch: 'familiar/ws31-2',
+          base: { branch: 'main', sha: tip },
+          status: 'landed',
+          steps: [{ taskId: 'T3', outcome: 'merged' }]
+        })
+        expect(next.landing!.title).toBe('WS31: episode 2')
+      })
+
+      it('merges a moved base in, then re-runs the checks on a fresh baseline', async () => {
+        const ran: string[] = []
+        const { h, cards, repo, work } = repoHarness(
+          {
+            runChecks: async (cwd, commands) => {
+              ran.push(sh(cwd, 'rev-parse', 'HEAD'))
+              return commands.map((command) => ({
+                command,
+                exitCode: 0,
+                failures: [],
+                durationMs: 1
+              }))
+            }
+          },
+          { checks: ['true'] }
+        )
+        cards.push(wsCard(1))
+        const step = work.fn
+        work.fn = (taskId) => {
+          commitOnBase(repo, 'upstream.txt', 'moved\n')
+          return step(taskId)
+        }
+        const o = own(h)
+        await h.engine.idle()
+
+        const chain = chainOf(h, o)
+        const moved = sh(repo, 'rev-parse', 'main')
+        const tip = sh(repo, 'rev-parse', 'familiar/ws31-1')
+        expect(chain).toMatchObject({ status: 'landed', landing: { baseSha: moved, tip } })
+        expect(sh(repo, 'rev-list', '--merges', '--count', `${moved}..familiar/ws31-1`)).toBe('1')
+        expect(sh(repo, 'log', '-1', '--format=%s', 'familiar/ws31-1')).toBe(
+          'Merge main into familiar/ws31-1'
+        )
+        // Baseline on the episode base, the step, then a fresh baseline on the moved base and the merged tip.
+        expect(ran).toEqual([chain.base.sha, chain.steps[0].mergedSha, moved, tip])
+        expect(chain.baseline?.sha).toBe(moved)
+        expect(chain.landing!.checks).toMatchObject({ sha: tip, passed: true })
+        expect(chain.landing!.body).toContain(
+          `\`main\` moved during the episode, so the host merged it in at \`${tip.slice(0, 7)}\``
+        )
+        expect(landRuns(h)[0].recovery?.base).toBe(moved)
+      })
+
+      it('parks on a conflict with its files, and Retry lands once you resolve it', async () => {
+        const { h, cards, repo, wt, work } = repoHarness()
+        cards.push(wsCard(1))
+        work.fn = (taskId) => {
+          commitOnBase(repo, 'README.md', 'theirs\n')
+          fs.writeFileSync(path.join(wt, 'README.md'), 'ours\n')
+          sh(wt, 'commit', '-q', '-am', `feat: ${taskId}`)
+          return { status: 'done', summary: taskId }
+        }
+        const o = own(h)
+        await h.engine.idle()
+
+        const chain = chainOf(h, o)
+        const tip = chain.steps[0].mergedSha!
+        expect(chain).toMatchObject({
+          status: 'parked',
+          waitReason:
+            "main won't merge into familiar/ws31-1: README.md conflict. Resolve it on the phase branch, then Retry",
+          landing: { tip, failure: { kind: 'conflict', files: ['README.md'], output: 'README.md' } }
+        })
+        // The merge was aborted: the phase branch is as the steps left it, the worktree clean.
+        expect(sh(repo, 'rev-parse', 'familiar/ws31-1')).toBe(tip)
+        expect(sh(wt, 'status', '--porcelain')).toBe('')
+        expect(landRuns(h)).toEqual([])
+        expect(h.alerts.at(-1)).toMatchObject({ kind: 'blocked', itemId: `episode:${chain.id}` })
+        expect(episodeItem(h)).toMatchObject({ actions: ['retry', 'stop-chain'] })
+
+        // You resolve it on the phase branch, then Retry.
+        sh(wt, 'switch', '-q', 'familiar/ws31-1')
+        expect(() => sh(wt, 'merge', '-q', 'main')).toThrow()
+        fs.writeFileSync(path.join(wt, 'README.md'), 'both\n')
+        sh(wt, 'commit', '-q', '-am', 'Merge main')
+        sh(wt, 'switch', '-q', '--detach')
+        h.engine.retryLanding(chain.id)
+        await h.engine.idle()
+        expect(chainOf(h, o)).toMatchObject({
+          status: 'landed',
+          landing: { tip: sh(repo, 'rev-parse', 'familiar/ws31-1') }
+        })
+        expect(chainOf(h, o).landing!.failure).toBeUndefined()
+        expect(() => h.engine.retryLanding(chain.id)).toThrow(/landed, not parked while landing/)
+      })
+
+      it('parks when the checks after the base merge find a new failure', async () => {
+        const { h, cards, repo, work } = repoHarness(
+          {
+            // Either change alone is fine; together they break.
+            runChecks: async (cwd, commands) =>
+              commands.map((command) => {
+                const both = ['upstream.txt', 'T1.txt'].every((f) =>
+                  fs.existsSync(path.join(cwd, f))
+                )
+                const failures = both ? ['src/a.ts:1:1 TS2322: the two changes disagree.'] : []
+                return { command, exitCode: both ? 2 : 0, failures, durationMs: 1 }
+              })
+          },
+          { checks: ['npm run typecheck'] }
+        )
+        cards.push(wsCard(1))
+        const step = work.fn
+        work.fn = (taskId) => {
+          commitOnBase(repo, 'upstream.txt', 'moved\n')
+          return step(taskId)
+        }
+        const o = own(h)
+        await h.engine.idle()
+
+        expect(chainOf(h, o)).toMatchObject({
+          status: 'parked',
+          waitReason: 'The checks found new failures after merging main into familiar/ws31-1',
+          landing: {
+            checks: { passed: false },
+            failure: {
+              kind: 'checks',
+              output: '$ npm run typecheck\nsrc/a.ts:1:1 TS2322: the two changes disagree.'
+            }
+          }
+        })
+        expect(landRuns(h)).toEqual([])
+      })
     })
   })
 })

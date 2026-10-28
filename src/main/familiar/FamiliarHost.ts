@@ -107,6 +107,8 @@ export interface FamiliarHostDeps {
   route?: RunEngineDeps['route']
   /** A chain's host checks (`chainChecks.runChecks`, WS31-41). */
   runChecks?: RunEngineDeps['runChecks']
+  /** The PR a chain's phase branch heads (`github.findPullRequest`, WS31-45). */
+  findPullRequest?: RunEngineDeps['findPullRequest']
   /** Toast, OS notification or tray badge, by window state (D21). */
   alert?: (notice: FamiliarNotice) => void
   settings: () => FamiliarSettings
@@ -197,6 +199,7 @@ export class FamiliarHost {
       ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
       ...(deps.route && { route: deps.route }),
       ...(deps.runChecks && { runChecks: deps.runChecks }),
+      ...(deps.findPullRequest && { findPullRequest: deps.findPullRequest }),
       ...(deps.board && {
         moveCard: (root: string, taskId: string, status: string) =>
           deps.board!.update(root, taskId, { status })
@@ -346,9 +349,11 @@ export class FamiliarHost {
   }
 
   inbox(): InboxItem[] {
-    return this.store
-      .listInbox((this.deps.today ?? localDay)())
-      .map((item) => (item.kind === 'chain' ? this.engine.describeChainItem(item) : item))
+    return this.store.listInbox((this.deps.today ?? localDay)()).flatMap((item) => {
+      if (item.kind === 'chain') return [this.engine.describeChainItem(item)]
+      if (item.kind === 'episode') return this.engine.describeEpisodeItem(item) ?? []
+      return [item]
+    })
   }
 
   // ── The brief (D4, D17, §5.10) ─────────────────────────────────────────────

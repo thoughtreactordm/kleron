@@ -126,6 +126,9 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.skipChainStep, (_e, chainId: string) =>
     runningHost('skip chain steps').engine.skipStep(chainId)
   )
+  ipcMain.handle(FAMILIAR_IPC.retryLanding, (_e, chainId: string) =>
+    runningHost('land chains').engine.retryLanding(chainId)
+  )
   ipcMain.handle(
     FAMILIAR_IPC.briefs,
     (_e, limit?: number) => getFamiliarHost()?.store.listBriefs(limit) ?? []

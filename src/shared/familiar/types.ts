@@ -413,6 +413,8 @@ export interface RecoveryRecord {
   previousAttempt?: ChainFailure & { note?: string }
   /** The reason the run gave `kleron_task_blocked`, when it called it. */
   blocked?: string
+  /** Set on a chain's land run (spec-familiar-chains §4.6): it asks to push the phase branch and open the PR. */
+  land?: true
 }
 
 /** One wake, from trigger to outcome. */
@@ -692,8 +694,8 @@ export interface CheckBaseline {
 
 /** A step's checks against the baseline: what each command added, clipped for the retry. */
 export interface StepChecks {
-  /** The step run they checked. */
-  runId: string
+  /** The step run they checked; absent on landing's checks after a base merge. */
+  runId?: string
   takenAt: number
   /** The card branch's tip they ran on. */
   sha: string
@@ -752,6 +754,38 @@ export interface ChainStep {
   endedAt?: number
 }
 
+/**
+ * Why landing parked (§4.6, §4.7): the base wouldn't merge into the phase
+ * branch (`files` conflicted), the checks after that merge found new
+ * failures, or the land run ended without a PR.
+ */
+export interface ChainLandingFailure {
+  kind: 'conflict' | 'checks' | 'no-pr'
+  /** What the inbox shows: the conflicted files, the new failures, or how the run ended. Clipped. */
+  output: string
+  files?: string[]
+}
+
+/** A chain's landing, from the base merge to the PR (spec-familiar-chains §4.6). */
+export interface ChainLanding {
+  /** The base branch's tip the phase branch now holds: merged in when it had moved. */
+  baseSha: string
+  /** The phase branch's tip the PR carries. */
+  tip: string
+  /** The checks re-run on `tip` after a base merge, against a fresh baseline on `baseSha`. */
+  checks?: StepChecks
+  /** The PR's title and body, built by the host with no model. */
+  title: string
+  body: string
+  /** The one line the land run's approvals carry (`kleron_familiar_request`'s summary). */
+  summary: string
+  /** The land runs, oldest first: each approval resumes into a new one. */
+  runIds: string[]
+  failure?: ChainLandingFailure
+  /** The PR, once the host has seen it open. */
+  pr?: { number: number; url: string }
+}
+
 /** One episode of an ownership: a phase branch cut from the base, landed as one PR. */
 export interface Chain {
   id: string
@@ -770,6 +804,8 @@ export interface Chain {
   steps: ChainStep[]
   coordinatorTurns: number
   createdAt: number
+  /** Set once the chain reaches landing; the base merge, the PR body and the land runs. */
+  landing?: ChainLanding
   landedAt?: number
   /** Set while you have it paused: it finishes the step it's on, then waits. */
   pausedAt?: number
@@ -847,6 +883,7 @@ export type InboxAction =
   | 'retry'
   | 'skip-card'
   | 'stop-chain'
+  | 'mark-done'
 
 /**
  * Missed scheduled slots a source with `offerCatchUp` asks about instead of
@@ -882,6 +919,24 @@ export type InboxItem =
       card: { ref: string; title: string } | null
       /** Cards left in the chain that depend on it; Skip card waits until there are none. */
       dependents: string[]
+      actions: InboxAction[]
+    }
+  | {
+      /**
+       * An episode's landing that needs you (§4.6): parked on a conflict, new
+       * check failures or a land run with no PR (Retry, Stop chain), or landed,
+       * with its cards to mark Done and the next-episode gate in `chain.waitReason`.
+       */
+      kind: 'episode'
+      id: string
+      createdAt: number
+      chain: Chain
+      /** The ownership's project, whose board the episode's cards are on. */
+      projectRoot: string
+      /** Its episode number within the ownership, from 1. */
+      episode: number
+      /** Merged cards the board doesn't have Done yet, for Mark episode cards Done. */
+      cards: { taskId: string; ref: string; title: string }[]
       actions: InboxAction[]
     }
   | { kind: 'catch-up'; id: string; createdAt: number; offer: CatchUpOffer; actions: InboxAction[] }
@@ -1027,6 +1082,8 @@ export const FAMILIAR_IPC = {
   stopChain: 'familiar:chains:stop',
   /** invoke(chainId, note?) → Run: one more attempt at the step a chain parked on, with your note. */
   retryChainStep: 'familiar:chains:retry',
+  /** invoke(chainId) → Chain: land a chain that parked while landing again, from the base merge. */
+  retryLanding: 'familiar:chains:retryLanding',
   /** invoke(chainId) → Chain: skip the step a chain parked on; refused while a chain card depends on it. */
   skipChainStep: 'familiar:chains:skip',
   /** main → renderer push of one FamiliarChange. */

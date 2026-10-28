@@ -88,6 +88,22 @@ function remainingCards(input: ChainSelectInput, open: Map<string, number>): Kan
   )
 }
 
+/** The workstream's open, unworked cards only you take (§4.2), which the land PR lists. */
+export function humanOnlyCards(input: ChainSelectInput): KanbanCard[] {
+  const open = openColumns(input)
+  const worked = new Set(input.steps.map((s) => s.taskId))
+  const human = new Set([VERIFICATION_LABEL, ...(input.humanLabels ?? [])])
+  return input.cards.filter(
+    (c) =>
+      c.workstream === input.workstream &&
+      c.status !== TRIAGE_STATUS &&
+      open.has(c.status) &&
+      !worked.has(c.taskId) &&
+      matchesFilter(c, input.filter) &&
+      c.labels.some((l) => human.has(l))
+  )
+}
+
 /**
  * The cards left in the chain that depend on `taskId`, by ref (CH7): Skip
  * card is refused while there are any, since they'd wait on it for good.

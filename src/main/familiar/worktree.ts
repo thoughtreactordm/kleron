@@ -199,6 +199,52 @@ export function createFamiliarGit(): FamiliarGit {
       }
     },
 
+    async isAncestor(projectRoot, commit, ref) {
+      // `--is-ancestor` answers by exit code alone, which simple-git doesn't
+      // reject on, so ask for the merge base: it is `commit` exactly when it's an ancestor.
+      const git = createGit(projectRoot)
+      const [full, base] = await Promise.all([
+        git.revparse([commit]),
+        git.raw(['merge-base', commit, ref]).catch(() => '')
+      ])
+      return base.trim() === full.trim()
+    },
+
+    async mergeInto(worktree, branch, commit, message) {
+      const dirty = await dirtyFiles(worktree)
+      if (dirty.length) throw new DirtyWorktreeError(dirty)
+      const git = createGit(worktree)
+      await git.raw(['switch', branch])
+      try {
+        let failure: unknown = null
+        await git.raw(['merge', '--no-ff', '--no-edit', '-m', message, commit]).catch((err) => {
+          failure = err
+        })
+        // A conflict exits non-zero with its report on stdout, which simple-git may not reject.
+        const conflicts = (await git.raw(['diff', '--name-only', '--diff-filter=U']))
+          .split('\n')
+          .filter(Boolean)
+        const merging = (
+          await git.raw(['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']).catch(() => '')
+        ).trim()
+        if (conflicts.length || merging) {
+          await git.raw(['merge', '--abort'])
+          return { ok: false, conflicts }
+        }
+        if (failure) throw failure
+        return { ok: true, sha: (await git.revparse(['HEAD'])).trim() }
+      } finally {
+        await git.raw(['switch', '--detach'])
+      }
+    },
+
+    async writeGitFile(worktree, name, content) {
+      const dir = (await createGit(worktree).raw(['rev-parse', '--absolute-git-dir'])).trim()
+      const file = path.join(dir, name)
+      await fs.promises.writeFile(file, content, 'utf8')
+      return file
+    },
+
     async discard(projectRoot, worktree, branch) {
       if (fs.existsSync(worktree)) {
         const git = createGit(worktree)
