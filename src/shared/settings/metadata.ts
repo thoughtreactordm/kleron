@@ -2390,6 +2390,19 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.chain.retries',
+    label: 'Step Retries',
+    valueType: 'number',
+    default: 1,
+    min: 0,
+    max: 3,
+    step: 1,
+    description:
+      'How many fresh attempts a failed workstream step gets, each told why the last one failed. After that the chain stops and waits for you in the inbox.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
     key: 'familiar.desktopNotifications',
     label: 'Desktop Notifications',
     valueType: 'boolean',

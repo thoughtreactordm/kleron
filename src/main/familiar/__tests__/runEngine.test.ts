@@ -14,6 +14,7 @@ import type {
   Chain,
   ClaudeBilling,
   FamiliarNotice,
+  InboxItem,
   Mandate,
   Run,
   RunState,
@@ -219,6 +220,7 @@ const settings: FamiliarSettings = {
   'familiar.runTimeoutMinutes': 10,
   'familiar.approvalExpiryHours': 48,
   'familiar.chain.checkTimeoutMinutes': 15,
+  'familiar.chain.retries': 1,
   'familiar.desktopNotifications': true,
   'familiar.keepAwake': true,
   'familiar.brief.enabled': true,
@@ -2615,6 +2617,205 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     })
   })
 
+  describe('retry and park (WS31-44)', () => {
+    type ChainItem = Extract<InboxItem, { kind: 'chain' }>
+    const prompts = (h: Harness): string[] => h.executor.requests.map((r) => r.prompt)
+    /** The inbox as the host builds it: the store's items, chain ones filled in from the board. */
+    const inbox = (h: Harness): InboxItem[] =>
+      h.store
+        .listInbox('2026-10-25')
+        .map((i) => (i.kind === 'chain' ? h.engine.describeChainItem(i) : i))
+    const chainItem = (h: Harness): ChainItem | undefined =>
+      inbox(h).find((i): i is ChainItem => i.kind === 'chain')
+
+    it('retries a failed run once with a Previous attempt, then parks with an inbox item and a notice', async () => {
+      const { h, cards } = chainHarness()
+      cards.push(wsCard(1), wsCard(2, { dependsOn: ['T1'] }))
+      h.executor.script = ({ conversationId }) => {
+        const n = h.executor.requests.length
+        if (n === 1) {
+          h.engine.remember(conversationId, 'Parser half done.', { handoff: true })
+          return { status: 'failed', error: 'tests broke' }
+        }
+        return { status: 'cancelled', error: 'Timed out after 10 minutes' }
+      }
+      const o = own(h)
+      await h.engine.idle()
+
+      expect(goals(h)).toEqual(['T1', 'T1'])
+      const chain = chainOf(h, o)
+      const [first, retry] = chain.steps[0].runIds
+      expect(chain).toMatchObject({
+        status: 'parked',
+        waitReason: 'WS31-1 interrupted: Timed out after 10 minutes',
+        steps: [
+          {
+            taskId: 'T1',
+            outcome: 'failed',
+            retries: 1,
+            failure: { kind: 'run', output: 'interrupted: Timed out after 10 minutes' }
+          }
+        ]
+      })
+      // The retry is a fresh resume run on the same branch, with the failure it follows.
+      expect(h.store.getRun(retry)).toMatchObject({
+        trigger: 'resume',
+        recovery: {
+          branch: 'wt/familiar-t1',
+          previousAttempt: { kind: 'run', output: 'failed: tests broke' },
+          notes: [`Retries run ${first}, which failed (run)`]
+        }
+      })
+      expect(h.store.getRun(retry)!.recovery?.cliSessionId).toBeUndefined()
+      const prompt = prompts(h)[1]
+      expect(prompt).toContain(
+        '## Previous attempt\nThe last attempt at this card failed: the run stopped before it finished.'
+      )
+      expect(prompt).toContain('failed: tests broke')
+      expect(prompt).toContain("That attempt's handoff note:\nParser half done.")
+      // Its own note isn't an earlier card's, and a retry isn't a resume.
+      expect(prompt).not.toContain('## Handoff notes from earlier cards')
+      expect(prompt).not.toContain('## Resuming')
+
+      // One inbox item for the step, in place of its interrupted run's.
+      expect(inbox(h).map((i) => i.kind)).toEqual(['chain'])
+      expect(chainItem(h)).toMatchObject({
+        id: `chain:${chain.id}`,
+        card: { ref: 'WS31-1', title: 'Card T1' },
+        dependents: ['WS31-2'],
+        run: { id: retry },
+        actions: ['retry', 'skip-card', 'continue', 'stop-chain', 'open']
+      })
+      expect(h.alerts.at(-1)).toEqual({
+        kind: 'blocked',
+        title: 'Pip parked the WS31 chain',
+        body: 'WS31-1 failed 2 times: interrupted: Timed out after 10 minutes',
+        itemId: `chain:${chain.id}`
+      })
+    })
+
+    it('treats kleron_task_blocked as a failure, and the retry puts the card back in progress', async () => {
+      const moves: string[] = []
+      const { h, cards } = chainHarness({
+        moveCard: (_root, taskId, status) => void moves.push(`${taskId} ${status}`)
+      })
+      cards.push(wsCard(1))
+      h.executor.script = ({ req }) => {
+        if (h.executor.requests.length === 1) {
+          req.toolGate!.decide({
+            tool: 'mcp__kleron__kleron_task_blocked',
+            input: { reason: 'Needs the staging API key.' },
+            toolUseId: 'b1'
+          })
+        }
+        return { status: 'done', summary: 'ok' }
+      }
+      const o = own(h)
+      await h.engine.idle()
+
+      const chain = chainOf(h, o)
+      expect(chain).toMatchObject({ status: 'landing', steps: [{ outcome: 'merged', retries: 1 }] })
+      expect(h.store.getRun(chain.steps[0].runIds[0])!.recovery?.blocked).toBe(
+        'Needs the staging API key.'
+      )
+      expect(prompts(h)[1]).toContain('failed: it ended blocked, with kleron_task_blocked.')
+      expect(prompts(h)[1]).toContain('Needs the staging API key.')
+      expect(moves).toEqual(['T1 in-progress', 'T1 in-progress', 'T1 in-review'])
+    })
+
+    it('Retry from the inbox runs one more attempt, with your note', async () => {
+      const { h, cards } = chainHarness()
+      cards.push(wsCard(1))
+      let attempt = 0
+      h.executor.script = () =>
+        ++attempt < 3
+          ? { status: 'failed', error: `broke ${attempt}` }
+          : { status: 'done', summary: 'ok' }
+      const o = own(h)
+      await h.engine.idle()
+      const chain = chainOf(h, o)
+      expect(chain.status).toBe('parked')
+
+      const run = h.engine.retryStep(chain.id, '  Use the fixture in tests/fixtures.  ')
+      expect(run.recovery?.previousAttempt).toEqual({
+        kind: 'run',
+        output: 'failed: broke 2',
+        note: 'Use the fixture in tests/fixtures.'
+      })
+      expect(chainOf(h, o).status).toBe('running')
+      expect(chainItem(h)).toBeUndefined()
+      await h.engine.idle()
+
+      expect(prompts(h)[2]).toContain(
+        'The owner adds, for this attempt:\nUse the fixture in tests/fixtures.'
+      )
+      expect(chainOf(h, o)).toMatchObject({
+        status: 'landing',
+        steps: [{ outcome: 'merged', retries: 2 }]
+      })
+      expect(chainOf(h, o).steps[0].failure).toBeUndefined()
+      expect(() => h.engine.retryStep(chain.id)).toThrow(/This chain is landing, not parked/)
+    })
+
+    it('refuses Skip card while a chain card depends on it, and moves the chain on once none do', async () => {
+      const { h, cards } = chainHarness()
+      cards.push(wsCard(1), wsCard(2, { dependsOn: ['T1'] }), wsCard(3))
+      h.executor.script = ({ req }) =>
+        h.store.getRun(req.runId)!.goalRef === 'T1'
+          ? { status: 'failed', error: 'nope' }
+          : { status: 'done', summary: 'ok' }
+      const o = own(h)
+      await h.engine.idle()
+      const chain = chainOf(h, o)
+      expect(chain.status).toBe('parked')
+      expect(() => h.engine.skipStep(chain.id)).toThrow(
+        /WS31-2 depends on WS31-1, so the chain can't go on without it/
+      )
+      expect(chainOf(h, o).status).toBe('parked')
+
+      cards[1].dependsOn = []
+      expect(chainItem(h)?.dependents).toEqual([])
+      const last = chain.steps[0].runIds.at(-1)!
+      h.engine.skipStep(chain.id)
+      await h.engine.idle()
+
+      expect(chainOf(h, o).steps.map((s) => [s.taskId, s.outcome, s.reason])).toEqual([
+        ['T1', 'skipped', 'skipped by you'],
+        ['T2', 'merged', undefined],
+        ['T3', 'merged', undefined]
+      ])
+      expect(chainOf(h, o).status).toBe('landing')
+      // The card is free, and its run is out of the inbox.
+      expect(h.store.getRun(last)!.recovery?.resolution).toBe('skipped')
+      expect(h.held.has('/projA T1')).toBe(false)
+      expect(inbox(h)).toEqual([])
+    })
+
+    it('parks at once with no retries, and Stop chain ends the parked episode', async () => {
+      const { h, cards } = chainHarness({
+        settings: () => ({ ...settings, 'familiar.chain.retries': 0 })
+      })
+      cards.push(wsCard(1))
+      h.executor.script = () => ({ status: 'failed', error: 'nope' })
+      const o = own(h)
+      await h.engine.idle()
+      expect(goals(h)).toEqual(['T1'])
+      const chain = chainOf(h, o)
+      expect(chain).toMatchObject({ status: 'parked', steps: [{ outcome: 'failed' }] })
+      expect(chain.steps[0].retries).toBeUndefined()
+      expect(h.alerts.at(-1)?.body).toBe('WS31-1 failed: failed: nope')
+
+      h.engine.stopChain(chain.id)
+      expect(chainOf(h, o)).toMatchObject({
+        status: 'stopped',
+        phaseBranch: 'familiar/ws31-1',
+        steps: [{ outcome: 'failed' }]
+      })
+      expect(chainItem(h)).toBeUndefined()
+      expect(() => h.engine.skipStep(chain.id)).toThrow(/This chain is stopped, not parked/)
+    })
+  })
+
   describe('host checks (WS31-41)', () => {
     const KNOWN = 'TS2304: Cannot find name useToast.'
     const CHECKS = ['npm run lint', 'npm run typecheck']
@@ -2724,25 +2925,37 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       })
     })
 
-    it('fails a step that adds a failure, keeps it for the retry, and parks the chain', async () => {
+    it('fails a step that adds a failure, retries it with the failure, then parks the chain', async () => {
+      const NEW = 'src/b.ts:1:1 TS2322: Type string is not number.'
       const { h, cards } = checkedHarness((branch) => [
         `src/a.ts:3:1 ${KNOWN}`,
-        ...(branch ? ['src/b.ts:1:1 TS2322: Type string is not number.'] : [])
+        ...(branch ? [NEW] : [])
       ])
       cards.push(wsCard(1), wsCard(2))
       const o = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
       await h.engine.idle()
 
-      expect(goals(h)).toEqual(['T1'])
+      expect(goals(h)).toEqual(['T1', 'T1'])
       const chain = chainOf(h, o)
       expect(chain).toMatchObject({
         status: 'parked',
         waitReason: 'WS31-1 failed the checks: npm run typecheck (1 new)'
       })
-      expect(chain.steps[0]).toMatchObject({ outcome: 'failed', checks: { passed: false } })
-      expect(chain.steps[0].checks?.results[1].newFailures).toEqual([
-        'src/b.ts:1:1 TS2322: Type string is not number.'
-      ])
+      expect(chain.steps[0]).toMatchObject({
+        outcome: 'failed',
+        retries: 1,
+        checks: { passed: false, runId: chain.steps[0].runIds[1] },
+        failure: { kind: 'checks', output: `$ npm run typecheck\n${NEW}` }
+      })
+      expect(chain.steps[0].checks?.results[1].newFailures).toEqual([NEW])
+      // The retry heard exactly what the checks added.
+      const retry = h.executor.requests[1].prompt
+      expect(retry).toContain(
+        '## Previous attempt\nThe last attempt at this card failed: the host checks'
+      )
+      expect(retry).toContain(`$ npm run typecheck\n${NEW}`)
+      expect(retry).not.toContain(KNOWN)
+      expect(retry).not.toContain('## Resuming')
     })
 
     it('holds the chain when the checks can’t run, and tries again on the re-check', async () => {
@@ -2900,7 +3113,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       expect(sh(wt, 'branch', '--show-current')).toBe('')
     })
 
-    it('fails a step that made no commits, and parks the chain', async () => {
+    it('fails a step that made no commits, retries it once, and parks the chain', async () => {
       const { h, cards, repo, work } = repoHarness()
       cards.push(wsCard(1), wsCard(2))
       work.fn = () => ({ status: 'done', summary: 'Looked around.' })
@@ -2908,18 +3121,29 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       const o = own(h)
       await h.engine.idle()
 
-      expect(goals(h)).toEqual(['T1'])
+      expect(goals(h)).toEqual(['T1', 'T1'])
       expect(chainOf(h, o)).toMatchObject({
         status: 'parked',
         waitReason: 'WS31-1 made no commits on wt/familiar-t1',
-        steps: [{ taskId: 'T1', outcome: 'failed', reason: 'made no commits on wt/familiar-t1' }]
+        steps: [
+          {
+            taskId: 'T1',
+            outcome: 'failed',
+            reason: 'made no commits on wt/familiar-t1',
+            failure: { kind: 'no-commits' },
+            retries: 1
+          }
+        ]
       })
       expect(sh(repo, 'rev-parse', 'familiar/ws31-1')).toBe(base)
       expect(cards[0].status).toBe('in-progress')
     })
 
     it('fails a dirty worktree without committing it, and keeps the changes', async () => {
-      const { h, cards, repo, wt, work } = repoHarness()
+      // No retry, so the worktree is as the attempt left it.
+      const { h, cards, repo, wt, work } = repoHarness({
+        settings: () => ({ ...settings, 'familiar.chain.retries': 0 })
+      })
       cards.push(wsCard(1))
       work.fn = (taskId) => {
         fs.writeFileSync(path.join(wt, `${taskId}.txt`), 'committed\n')
@@ -2934,7 +3158,13 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
 
       expect(chainOf(h, o)).toMatchObject({
         status: 'parked',
-        steps: [{ outcome: 'failed', reason: 'left uncommitted changes (wip.txt)' }]
+        steps: [
+          {
+            outcome: 'failed',
+            reason: 'left uncommitted changes (wip.txt)',
+            failure: { kind: 'uncommitted', output: 'wip.txt' }
+          }
+        ]
       })
       // Nothing was committed for it, and it waits in the worktree for the retry.
       expect(sh(repo, 'rev-list', '--count', `${base}..wt/familiar-t1`)).toBe('1')
@@ -2969,7 +3199,9 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       const phaseTip = sh(repo, 'rev-parse', 'familiar/ws31-1')
       expect(phaseTip).toBe(chain.steps[0].mergedSha)
 
-      await h.engine.discard(chain.steps[1].runIds[0])
+      // Its retry failed too; the retry is the run you discard.
+      expect(chain.steps[1].runIds).toHaveLength(2)
+      await h.engine.discard(chain.steps[1].runIds.at(-1)!)
       await h.engine.idle()
       chain = chainOf(h, o)
       expect(sh(repo, 'branch', '--list', 'wt/familiar-t2')).toBe('')
@@ -2988,7 +3220,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       work.fn = () => ({ status: 'done', summary: 'Nothing to commit.' })
       const o = own(h)
       await h.engine.idle()
-      const runId = chainOf(h, o).steps[0].runIds[0]
+      const runId = chainOf(h, o).steps[0].runIds.at(-1)!
       expect(chainOf(h, o).status).toBe('parked')
 
       const plan = await h.engine.continueInChat(runId, {

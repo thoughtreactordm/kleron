@@ -251,11 +251,9 @@ export function classify(call: PolicyCall, opts: ClassifyOptions = {}): Classifi
   const connector = connectorOf(call.tool, call.mcp)
   if (connector) return one(classifyConnector(connector.server, connector.tool))
 
-  const named = MCP_NAME.exec(call.tool)
-  const mcp = call.mcp ?? (named ? { server: named[1], tool: named[2] } : undefined)
-  if (mcp)
-    return /^kleron$/i.test(mcp.server) ? one(classifyKleron(mcp.tool, call)) : one('unknown')
-  if (call.tool.startsWith('kleron_')) return one(classifyKleron(call.tool, call))
+  const kleron = kleronTool(call)
+  if (kleron) return one(classifyKleron(kleron, call))
+  if (call.mcp || MCP_NAME.test(call.tool)) return one('unknown')
 
   const name = call.tool.toLowerCase()
   if (SHELL_TOOLS.has(name)) {
@@ -281,6 +279,14 @@ export function classify(call: PolicyCall, opts: ClassifyOptions = {}): Classifi
   }
   if (READ_TOOLS.has(name)) return one('read')
   return one('unknown')
+}
+
+/** The Kleron tool a call names (`kleron_task_blocked`), however its brand spells it; else null. */
+export function kleronTool(call: Pick<PolicyCall, 'tool' | 'mcp'>): string | null {
+  const named = MCP_NAME.exec(call.tool)
+  const mcp = call.mcp ?? (named ? { server: named[1], tool: named[2] } : undefined)
+  if (mcp) return /^kleron$/i.test(mcp.server) ? mcp.tool : null
+  return call.tool.startsWith('kleron_') ? call.tool : null
 }
 
 function classifyKleron(tool: string, call: PolicyCall): ActionClass {

@@ -63,6 +63,7 @@ export type FamiliarSettings = Pick<
   | 'familiar.runTimeoutMinutes'
   | 'familiar.approvalExpiryHours'
   | 'familiar.chain.checkTimeoutMinutes'
+  | 'familiar.chain.retries'
   | 'familiar.desktopNotifications'
   | 'familiar.keepAwake'
   | 'familiar.brief.enabled'
@@ -345,7 +346,9 @@ export class FamiliarHost {
   }
 
   inbox(): InboxItem[] {
-    return this.store.listInbox((this.deps.today ?? localDay)())
+    return this.store
+      .listInbox((this.deps.today ?? localDay)())
+      .map((item) => (item.kind === 'chain' ? this.engine.describeChainItem(item) : item))
   }
 
   // ── The brief (D4, D17, §5.10) ─────────────────────────────────────────────

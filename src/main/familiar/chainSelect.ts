@@ -62,28 +62,21 @@ function matchesFilter(card: KanbanCard, filter: ChainSelectInput['filter']): bo
   return !filter?.excludeLabels?.some((l) => card.labels.includes(l))
 }
 
-export function chainSelect(input: ChainSelectInput): ChainDecision {
+/** Columns before in-review, by their place on the board; a board without one stops at Done. */
+function openColumns(input: ChainSelectInput): Map<string, number> {
   const columns = [...input.columns].sort((a, b) => a.order - b.order)
-  // Columns before in-review are open; a board without one stops at Done.
   const stop = columns.findIndex((c) => c.id === REVIEW_COLUMN)
   const end = stop >= 0 ? stop : columns.findIndex((c) => c.id === DONE_COLUMN)
-  const open = new Map(
+  return new Map(
     columns.slice(0, end >= 0 ? end : columns.length).map((c, i) => [c.id, i] as const)
   )
-  const byId = new Map(input.cards.map((c) => [c.taskId, c]))
-  const merged = new Set(input.steps.filter((s) => s.outcome === 'merged').map((s) => s.taskId))
+}
+
+/** The workstream's cards the chain may still work: open, unworked, not human-only or held. */
+function remainingCards(input: ChainSelectInput, open: Map<string, number>): KanbanCard[] {
   const worked = new Set(input.steps.map((s) => s.taskId))
   const human = new Set([VERIFICATION_LABEL, ...(input.humanLabels ?? [])])
-
-  // A card that's gone blocks nothing.
-  const satisfied = (id: string): boolean => {
-    const card = byId.get(id)
-    return !card || card.status === DONE_COLUMN || merged.has(id)
-  }
-  const blockersOf = (card: KanbanCard): string[] =>
-    [...new Set(card.dependsOn ?? [])].filter((id) => id !== card.taskId && !satisfied(id))
-
-  const work = input.cards.filter(
+  return input.cards.filter(
     (c) =>
       c.workstream === input.workstream &&
       c.status !== TRIAGE_STATUS &&
@@ -93,6 +86,32 @@ export function chainSelect(input: ChainSelectInput): ChainDecision {
       !c.labels.some((l) => human.has(l)) &&
       !input.held.has(c.taskId)
   )
+}
+
+/**
+ * The cards left in the chain that depend on `taskId`, by ref (CH7): Skip
+ * card is refused while there are any, since they'd wait on it for good.
+ */
+export function chainDependents(input: ChainSelectInput, taskId: string): string[] {
+  return remainingCards(input, openColumns(input))
+    .filter((c) => c.dependsOn?.includes(taskId))
+    .map(ref)
+}
+
+export function chainSelect(input: ChainSelectInput): ChainDecision {
+  const open = openColumns(input)
+  const byId = new Map(input.cards.map((c) => [c.taskId, c]))
+  const merged = new Set(input.steps.filter((s) => s.outcome === 'merged').map((s) => s.taskId))
+
+  // A card that's gone blocks nothing.
+  const satisfied = (id: string): boolean => {
+    const card = byId.get(id)
+    return !card || card.status === DONE_COLUMN || merged.has(id)
+  }
+  const blockersOf = (card: KanbanCard): string[] =>
+    [...new Set(card.dependsOn ?? [])].filter((id) => id !== card.taskId && !satisfied(id))
+
+  const work = remainingCards(input, open)
   // Priority (urgent first), then the column nearest in-review, then the card's order.
   const rank = (a: KanbanCard, b: KanbanCard): number =>
     KANBAN_PRIORITY_RANK[b.priority] - KANBAN_PRIORITY_RANK[a.priority] ||
