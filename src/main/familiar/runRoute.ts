@@ -36,6 +36,13 @@ export const GOAL_ROUTE_HINTS: Readonly<RouteHints> = Object.freeze({
 /** An upkeep template that declares no hints of its own: report-only review. */
 export const UPKEEP_ROUTE_HINTS: Readonly<RouteHints> = Object.freeze({ taskClass: 'review' })
 
+/**
+ * A chain's land run is mechanical: two requests and two commands with a
+ * prepared body (spec-familiar-chains CH9). No floor, so the cheapest tier
+ * that writes and calls tools takes it.
+ */
+export const LAND_ROUTE_HINTS: Readonly<RouteHints> = Object.freeze({ taskClass: 'writing' })
+
 /** Card priorities that lift a goal run to the strong tier. */
 const STRONG_PRIORITIES: ReadonlySet<string> = new Set(['high', 'urgent'])
 
@@ -68,6 +75,7 @@ export function runRouteHints(input: {
 }): RouteHints {
   const { run, card } = input
   if (run.job) return { ...(input.template ?? UPKEEP_ROUTE_HINTS) }
+  if (run.recovery?.land) return { ...LAND_ROUTE_HINTS }
   const hints: RouteHints = { ...GOAL_ROUTE_HINTS }
   if (!card) return hints
   let floor = hints.minTier!

@@ -3,7 +3,7 @@
     v-if="!familiar.inbox.length"
     icon="i-lucide-inbox"
     title="Nothing waiting for you"
-    description="Approvals, stopped runs, parked chains, missed schedules and the daily brief show up here."
+    description="Approvals, stopped runs, parked chains, landed episodes, missed schedules and the daily brief show up here."
   />
   <div
     v-else
@@ -155,6 +155,83 @@
                 <pre
                   class="max-h-64 overflow-auto rounded-md bg-elevated p-2 font-mono text-xs text-default whitespace-pre-wrap break-all"
                   >{{ item.step.failure.output }}</pre
+                >
+              </template>
+            </UCollapsible>
+          </div>
+        </div>
+      </template>
+
+      <!-- An episode's landing: parked on the base merge, the checks or no PR; or its PR opened -->
+      <template v-else-if="item.kind === 'episode'">
+        <div class="flex items-start gap-2">
+          <UIcon
+            :name="
+              item.chain.status === 'landed'
+                ? 'i-lucide-git-pull-request'
+                : 'i-lucide-octagon-pause'
+            "
+            :class="[
+              'size-4 shrink-0 mt-0.5',
+              item.chain.status === 'landed' ? 'text-success' : 'text-warning'
+            ]"
+          />
+          <div class="min-w-0 flex-1 space-y-1.5">
+            <p class="type-item-title text-highlighted break-words">
+              {{ item.chain.landing?.title ?? `Episode ${item.episode}` }}
+            </p>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <UBadge
+                :label="item.chain.status === 'landed' ? 'PR opened' : 'Landing parked'"
+                :color="item.chain.status === 'landed' ? 'success' : 'warning'"
+                variant="subtle"
+                size="sm"
+              />
+              <UBadge
+                v-if="item.chain.landing?.failure"
+                :label="LANDING_FAILURE_LABEL[item.chain.landing.failure.kind]"
+                color="neutral"
+                variant="outline"
+                size="sm"
+              />
+              <span class="type-supporting font-mono text-muted truncate">
+                {{ item.chain.phaseBranch }} → {{ item.chain.base.branch }}
+              </span>
+              <span class="type-supporting text-dimmed">{{ timeAgo(item.createdAt) }}</span>
+            </div>
+            <p
+              v-if="item.chain.waitReason"
+              class="text-sm text-default break-words"
+            >
+              {{ item.chain.waitReason }}.
+            </p>
+            <p
+              v-if="item.cards.length"
+              class="type-supporting text-muted"
+            >
+              {{ item.cards.map((c) => c.ref).join(', ') }}
+              {{ item.cards.length === 1 ? 'is' : 'are' }} merged and not Done yet.
+            </p>
+            <UCollapsible
+              v-if="item.chain.landing?.failure?.output"
+              class="space-y-1.5"
+            >
+              <UButton
+                label="Details"
+                color="neutral"
+                variant="link"
+                size="xs"
+                trailing-icon="i-lucide-chevron-down"
+                class="group px-0"
+                :ui="{
+                  trailingIcon:
+                    'group-data-[state=open]:rotate-180 transition-transform duration-200'
+                }"
+              />
+              <template #content>
+                <pre
+                  class="max-h-64 overflow-auto rounded-md bg-elevated p-2 font-mono text-xs text-default whitespace-pre-wrap break-all"
+                  >{{ item.chain.landing.failure.output }}</pre
                 >
               </template>
             </UCollapsible>
@@ -332,6 +409,52 @@
               @click="actions.retryChainStep(item)"
             />
           </template>
+          <template v-else-if="item.kind === 'episode'">
+            <UButton
+              v-if="item.actions.includes('open') && item.chain.landing?.runIds.length"
+              label="Open run"
+              icon="i-lucide-square-arrow-out-up-right"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              @click="familiar.showRun(item.chain.landing.runIds.at(-1)!)"
+            />
+            <UButton
+              v-if="item.chain.landing?.pr"
+              :label="`Open PR #${item.chain.landing.pr.number}`"
+              icon="i-lucide-git-pull-request"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              @click="openPr(item.chain.landing.pr.url)"
+            />
+            <UButton
+              v-if="item.actions.includes('stop-chain')"
+              label="Stop chain"
+              icon="i-lucide-square"
+              color="error"
+              variant="outline"
+              size="xs"
+              :disabled="actions.isBusy(item.id)"
+              @click="actions.stopChain(item)"
+            />
+            <UButton
+              v-if="item.actions.includes('retry')"
+              label="Retry"
+              icon="i-lucide-rotate-ccw"
+              size="xs"
+              :loading="actions.isBusy(item.id)"
+              @click="actions.retryLanding(item)"
+            />
+            <UButton
+              v-if="item.actions.includes('mark-done')"
+              label="Mark episode cards Done"
+              icon="i-lucide-check-check"
+              size="xs"
+              :loading="actions.isBusy(item.id)"
+              @click="actions.markEpisodeDone(item)"
+            />
+          </template>
           <template v-else-if="item.kind === 'catch-up'">
             <UButton
               v-if="item.actions.includes('skip')"
@@ -359,11 +482,18 @@
 </template>
 
 <script setup lang="ts">
-import type { Approval, ChainFailureKind, ChainStep, Run } from '@shared/familiar/types'
+import type {
+  Approval,
+  ChainFailureKind,
+  ChainLandingFailure,
+  ChainStep,
+  Run
+} from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { BADGE_COLOR_CLASS, familiarRunBadge } from '@renderer/composables/useCardWorktree'
 import { timeAgo } from '@renderer/utils/timeAgo'
+import { notifyError } from '@renderer/utils/notifyError'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
 import { describeSlot } from '@shared/familiar/wallClock'
 import { ACTION_CLASS_META } from './familiarFormat'
@@ -396,6 +526,23 @@ const FAILURE_LABEL: Record<ChainFailureKind, string> = {
   'no-commits': 'No commits',
   uncommitted: 'Uncommitted changes',
   branch: "Branch can't merge"
+}
+
+/** Why a landing parked, as its badge says it. */
+const LANDING_FAILURE_LABEL: Record<ChainLandingFailure['kind'], string> = {
+  conflict: 'Merge conflict',
+  checks: 'New check failures',
+  'no-pr': 'No PR'
+}
+
+function openPr(url: string): void {
+  window.api.openExternal(url).catch((error) => {
+    notifyError({
+      title: "Couldn't open the PR",
+      error,
+      description: `Open ${url} in your browser instead.`
+    })
+  })
 }
 
 /** "Failed after a retry." for a step that had one, so the reason reads as the last attempt's. */

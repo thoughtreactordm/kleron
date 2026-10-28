@@ -52,6 +52,8 @@ import {
   type ApprovalStatus,
   type Chain,
   type ChainFailure,
+  type ChainLanding,
+  type ChainLandingFailure,
   type ChainStatus,
   type ChainStep,
   type CheckResult,
@@ -66,6 +68,7 @@ import {
   type Run,
   type RunBilling,
   type RunJob,
+  type RunPullRequest,
   type RunRoute,
   type RunState,
   type StepChecks,
@@ -88,11 +91,23 @@ import type { FamiliarSettings } from './FamiliarHost'
 import type { GhAuthResult } from './github'
 import { PolicyGate, payloadHash } from './policy/gate'
 import { kleronTool, stableJson } from './policy/classify'
-import { CHAIN_STEP_RUN_TIERS, UPKEEP_RUN_TIERS, tierFor } from '../../shared/familiar/tiers'
+import {
+  CHAIN_LAND_RUN_TIERS,
+  CHAIN_STEP_RUN_TIERS,
+  UPKEEP_RUN_TIERS,
+  tierFor
+} from '../../shared/familiar/tiers'
 import type { PolicyCall, PolicyDecision, PolicyGrant } from './policy/types'
-import { chainDependents, chainSelect, runWindowHold, type ChainSelectInput } from './chainSelect'
+import {
+  chainDependents,
+  chainSelect,
+  humanOnlyCards,
+  runWindowHold,
+  type ChainSelectInput
+} from './chainSelect'
 import { compareChecks } from './chainChecks'
-import { CHAIN_LOG_MAX, buildRunPrompt, type ChainPromptContext } from './prompt'
+import { landBody, landSummary, landTitle, type LandPrInput } from './chainLand'
+import { CHAIN_LOG_MAX, buildLandPrompt, buildRunPrompt, type ChainPromptContext } from './prompt'
 import { resolveRunAgent, type RouteChoice, type RunAgent } from './runAgent'
 import {
   nextRouteModel,
@@ -164,7 +179,19 @@ export interface FamiliarGit {
   fastForward(worktree: string, target: string, branch: string): Promise<string>
   /** Delete a local branch no worktree has out. A missing one is fine. */
   deleteBranch(projectRoot: string, branch: string): Promise<void>
+  /** Whether `commit` is an ancestor of (or is) `ref`: `git merge-base --is-ancestor`. */
+  isAncestor(projectRoot: string, commit: string, ref: string): Promise<boolean>
+  /**
+   * Merge `commit` into `branch` in a clean worktree that ends detached. On a
+   * conflict the merge is aborted and the conflicted files come back.
+   */
+  mergeInto(worktree: string, branch: string, commit: string, message: string): Promise<MergeResult>
+  /** Write `content` to `name` in the worktree's own git dir (never committed); returns its path. */
+  writeGitFile(worktree: string, name: string, content: string): Promise<string>
 }
+
+/** A merge's outcome: the branch's new tip, or the files that conflicted. */
+export type MergeResult = { ok: true; sha: string } | { ok: false; conflicts: string[] }
 
 /** The card↔worktree binding (TaskWorktreeService), always with the bound project. */
 export interface FamiliarBindings {
@@ -258,6 +285,11 @@ export interface RunEngineDeps {
   ): Promise<CheckResult[]>
   /** Move a card to a board column (CH10); absent, chain steps leave the board alone. */
   moveCard?(projectRoot: string, taskId: string, status: string): void
+  /**
+   * The PR `branch` heads, open, merged or closed (`github.findPullRequest`);
+   * throws when gh can't say. Absent, a chain never sees its PR open.
+   */
+  findPullRequest?(projectRoot: string, branch: string): Promise<RunPullRequest | null>
   now?(): number
   /** Local day for the ledger, `YYYY-MM-DD`. */
   today?(): string
@@ -308,8 +340,13 @@ const CONTINUABLE: ReadonlySet<RunState> = new Set<RunState>([...DISCARDABLE, 'd
 
 /** Chains with a step to settle or a card to pick; the minute re-check advances them. */
 const LIVE_CHAIN: ChainStatus[] = ['running', 'waiting']
-/** Chains a resumed step run rejoins. */
-const RESUMABLE_CHAIN: ChainStatus[] = [...LIVE_CHAIN, 'parked']
+/** Chains a resumed step run rejoins; a land run's resume rejoins a landing chain. */
+const RESUMABLE_CHAIN: ChainStatus[] = [...LIVE_CHAIN, 'parked', 'landing']
+/** Chains the minute re-check advances: the live ones and those landing. */
+const ADVANCING_CHAIN: ChainStatus[] = [...LIVE_CHAIN, 'landing']
+
+/** The remote a land run pushes the phase branch to. */
+const LAND_REMOTE = 'origin'
 const PAUSED_REASON = 'Paused. Resume the chain to go on.'
 
 const CHAT_HOLDS_REASON =
@@ -407,6 +444,32 @@ function checksFailure(checks: StepChecks): string {
   return `failed the checks: ${failed.join(', ')}`
 }
 
+/** Why landing parked, as the chain's wait reason says it. */
+function landingReason(chain: Chain, failure: ChainLandingFailure): string {
+  const base = chain.base.branch
+  if (failure.kind === 'conflict') {
+    const files = failure.files ?? []
+    const shown = files.slice(0, 3).join(', ')
+    const more = files.length > 3 ? ` and ${files.length - 3} more` : ''
+    return (
+      `${base} won't merge into ${chain.phaseBranch}` +
+      (files.length ? `: ${shown}${more} conflict` : '') +
+      '. Resolve it on the phase branch, then Retry'
+    )
+  }
+  if (failure.kind === 'checks') {
+    return `The checks found new failures after merging ${base} into ${chain.phaseBranch}`
+  }
+  return failure.output.replace(/\.$/, '')
+}
+
+/** A resolution as "The land run was …" says it. */
+const LEFT_WORDS: Partial<Record<NonNullable<RecoveryRecord['resolution']>, string>> = {
+  discarded: 'discarded',
+  continued: 'continued in chat',
+  skipped: 'skipped'
+}
+
 /** A failed step's new check failures, by command, for its retry and the inbox. */
 function checksOutput(checks: StepChecks): string {
   return checks.results
@@ -439,6 +502,7 @@ function cleanLabels(labels: string[] | undefined): string[] | undefined {
  */
 export function runTiersFor(run: Pick<Run, 'job' | 'recovery'>): TierOverrides {
   if (run.job) return UPKEEP_RUN_TIERS
+  if (run.recovery?.land) return CHAIN_LAND_RUN_TIERS
   return run.recovery?.chain ? CHAIN_STEP_RUN_TIERS : {}
 }
 
@@ -502,6 +566,8 @@ export class RunEngine implements FamiliarToolBridge {
   private chainAgain = false
   /** Why an ownership's next episode can't start, so the minute re-check warns once. */
   private readonly episodeHolds = new Map<string, string>()
+  /** The land run outcome each landing chain last looked for a PR on, so the re-check asks gh once. */
+  private readonly landSeen = new Map<string, string>()
   /** Host checks in flight per chain (CH6); each holds its project's writer lease. */
   private readonly checking = new Map<string, Promise<void>>()
   private readonly checksAbort = new AbortController()
@@ -763,6 +829,7 @@ export class RunEngine implements FamiliarToolBridge {
     }
     this.store.updateChain(chainId, { status: 'stopped', waitReason: 'Stopped', pausedAt: null })
     this.withdrawQueuedStep(this.store.getChain(chainId)!)
+    this.withdrawLandRun(chain)
     this.notify('chains')
     this.notify('inbox')
     return this.store.getChain(chainId)!
@@ -795,43 +862,45 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   private async advanceChainsOnce(): Promise<void> {
-    for (const chain of this.store.listChains({ statuses: LIVE_CHAIN })) {
+    for (const chain of this.store.listChains({ statuses: ADVANCING_CHAIN })) {
       if (this.stopped) return
       this.advanceChain(chain)
     }
     for (const ownership of this.store.listOwnerships({ status: 'active' })) {
       if (this.stopped) return
-      if (!this.store.listChains({ ownershipId: ownership.id, limit: 1 }).length) {
-        await this.startEpisode(ownership)
-      }
+      const [latest] = this.store.listChains({ ownershipId: ownership.id, limit: 1 })
+      if (!latest) await this.startEpisode(ownership)
+      else if (latest.status === 'landed') await this.nextEpisode(ownership, latest)
     }
   }
 
   /**
-   * Start an ownership's first episode when a card is ready (§4.1): a new
-   * chain based on the branch the main checkout has out, at its HEAD, with the
-   * phase branch cut there (CH4).
+   * Start an ownership's episode when a card is ready (§4.1): a new chain
+   * based on the branch the main checkout has out, at its HEAD, with the phase
+   * branch cut there (CH4). A later episode stays on the base its last one
+   * landed into, at that branch's tip (CH11).
    */
-  private async startEpisode(ownership: WorkstreamOwnership): Promise<void> {
+  private async startEpisode(ownership: WorkstreamOwnership, after?: Chain): Promise<void> {
     const mandate = this.store.getMandate(ownership.mandateId)
     if (mandate?.status !== 'active' || !mandate.projectRoot) return
     if (this.selectFor(ownership, mandate, null).kind !== 'next') return
     const root = mandate.projectRoot
-    const [branch, sha] = await Promise.all([
-      this.deps.git.checkedOutBranch(root),
-      this.deps.git.head(root)
-    ])
+    const [branch, sha] = after
+      ? [after.base.branch, await this.deps.git.branchTip(root, after.base.branch)]
+      : await Promise.all([this.deps.git.checkedOutBranch(root), this.deps.git.head(root)])
     if (this.stopped) return
-    if (!branch) {
+    if (!branch || !sha) {
       return this.holdEpisode(
         ownership,
-        `${root} is on a detached HEAD, so ${ownership.workstream} has no base branch.`
+        branch
+          ? `${branch} is gone, so ${ownership.workstream} has no base branch.`
+          : `${root} is on a detached HEAD, so ${ownership.workstream} has no base branch.`
       )
     }
     const phaseBranch = await this.phaseBranchFor(ownership, root)
     // Released, or started by another path, while git answered.
     if (this.stopped || this.store.getOwnership(ownership.id)?.status !== 'active') return
-    if (this.store.listChains({ ownershipId: ownership.id, limit: 1 }).length) return
+    if (this.store.listChains({ ownershipId: ownership.id, limit: 1 })[0]?.id !== after?.id) return
     try {
       await this.deps.git.cutBranch(root, phaseBranch, sha)
     } catch (err) {
@@ -852,6 +921,38 @@ export class RunEngine implements FamiliarToolBridge {
     this.store.insertChain(chain)
     this.notify('chains')
     this.advanceChain(chain)
+  }
+
+  /**
+   * The next-episode gate (CH11): while cards are ready, the ownership's next
+   * episode starts once the last one's landed tip is in its base branch, so
+   * it builds on it. Until then the landed chain says what it waits for.
+   */
+  private async nextEpisode(ownership: WorkstreamOwnership, landed: Chain): Promise<void> {
+    const mandate = this.store.getMandate(ownership.mandateId)
+    if (mandate?.status !== 'active' || !mandate.projectRoot) return
+    const ready = this.selectFor(ownership, mandate, null).kind === 'next'
+    const tip = landed.landing?.tip ?? this.phaseTip(landed)
+    const merged =
+      ready &&
+      (await this.deps.git
+        .isAncestor(mandate.projectRoot, tip, landed.base.branch)
+        .catch(() => false))
+    if (this.stopped) return
+    if (merged) return this.startEpisode(ownership, landed)
+    const reason = ready
+      ? `Merge or pull episode ${this.episodeNumber(landed)} into ${landed.base.branch} to continue`
+      : null
+    if ((landed.waitReason ?? null) === reason) return
+    this.store.updateChain(landed.id, { waitReason: reason })
+    this.notify('chains')
+    this.notify('inbox')
+  }
+
+  /** A chain's episode number within its ownership, from 1. */
+  private episodeNumber(chain: Chain): number {
+    const episodes = this.store.listChains({ ownershipId: chain.ownershipId })
+    return episodes.length - episodes.findIndex((c) => c.id === chain.id)
   }
 
   /** Why an ownership's episode can't start, warned once until it changes. */
@@ -880,9 +981,11 @@ export class RunEngine implements FamiliarToolBridge {
     return `${prefix}${n}`
   }
 
-  /** The phase branch's tip as the chain recorded it: its last merge, else the base. */
+  /** The phase branch's tip as the chain recorded it: its landing, its last merge, else the base. */
   private phaseTip(chain: Chain): string {
-    return chain.steps.findLast((s) => s.mergedSha)?.mergedSha ?? chain.base.sha
+    return (
+      chain.landing?.tip ?? chain.steps.findLast((s) => s.mergedSha)?.mergedSha ?? chain.base.sha
+    )
   }
 
   /**
@@ -893,6 +996,7 @@ export class RunEngine implements FamiliarToolBridge {
   private advanceChain(chain: Chain): void {
     // Host work in flight advances the chain itself when it ends.
     if (this.stopped || this.checking.has(chain.id)) return
+    if (chain.status === 'landing') return this.advanceLanding(chain)
     const ownership = this.store.getOwnership(chain.ownershipId)
     const mandate = ownership && this.store.getMandate(ownership.mandateId)
     const step = chain.steps.at(-1)
@@ -928,9 +1032,342 @@ export class RunEngine implements FamiliarToolBridge {
     if (decision.kind === 'idle') {
       return this.holdChain(chain, `No card in ${ownership.workstream} is left to work`)
     }
-    // Landing itself is the landing card's (WS31-45).
     this.store.updateChain(chain.id, { status: 'landing', waitReason: null })
     this.notify('chains')
+    this.advanceLanding(this.store.getChain(chain.id)!)
+  }
+
+  // ── Landing (spec-familiar-chains CH5, CH10, CH11, §4.6) ─────────────────────
+
+  /**
+   * One landing step (§4.6): merge a moved base into the phase branch and
+   * check the result, write the PR and queue the land run (`prepareLanding`),
+   * then, once that run ends, look for its PR (`settleLanding`). Each stage is
+   * host work or a run, which advances the chain again when it ends.
+   */
+  private advanceLanding(chain: Chain): void {
+    const ownership = this.store.getOwnership(chain.ownershipId)
+    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    const root = mandate?.projectRoot
+    const landing = chain.landing
+    const run = landing ? this.store.getRun(landing.runIds.at(-1) ?? '') : null
+    const inFlight =
+      !!run &&
+      (run.state === 'queued' ||
+        run.state === 'running' ||
+        this.active.has(run.id) ||
+        run.recovery?.resolution === 'resumed')
+    if (inFlight || !mandate || !root) return
+    if (!landing) {
+      // Released before landing began: the episode stays unlanded, its branch kept.
+      if (ownership?.status !== 'active') {
+        this.store.updateChain(chain.id, { status: 'stopped', waitReason: 'Released' })
+        this.notify('chains')
+        return
+      }
+      const hold = this.startHostJob(chain, root, `land ${chain.phaseBranch}`, () =>
+        this.prepareLanding(chain.id, mandate)
+      )
+      return hold ? this.holdChain(chain, hold) : undefined
+    }
+    if (!run) return this.queueLandRun(chain, mandate)
+    const pending = this.store.listApprovals({ runId: run.id, status: 'pending' }).length
+    if (run.state === 'waiting-approval' && pending) {
+      return this.holdChain(
+        chain,
+        `Waiting for your approval to push ${chain.phaseBranch} and open its PR`
+      )
+    }
+    const seen = `${run.id} ${run.state} ${run.recovery?.resolution ?? ''}`
+    if (this.landSeen.get(chain.id) === seen) return
+    const hold = this.startHostJob(chain, root, `look for the ${chain.phaseBranch} PR`, () =>
+      this.settleLanding(chain.id, run.id, seen)
+    )
+    if (hold) this.holdChain(chain, hold)
+  }
+
+  /**
+   * Landing's host work (§4.6 steps 1–2): when the base branch moved, merge
+   * it into the phase branch in the worktree, aborting on a conflict. When the
+   * phase tip isn't the commit the last step was checked on, run the checks
+   * there, against a fresh baseline on the new base. Then write the PR with
+   * no model and queue the land run. A conflict or a new failure parks.
+   */
+  private async prepareLanding(chainId: string, mandate: Mandate): Promise<void> {
+    const git = this.deps.git
+    const root = mandate.projectRoot!
+    let chain = this.store.getChain(chainId)!
+    const worktree = await git.ensureWorktree(root)
+    await this.noteDrift(chain, root)
+    const phase = await git.branchTip(root, chain.phaseBranch)
+    if (!phase) throw new Error(`the phase branch ${chain.phaseBranch} is gone`)
+    const baseSha = (await git.branchTip(root, chain.base.branch)) ?? chain.base.sha
+    let tip = phase
+    let merged = false
+    if (!(await git.isAncestor(root, baseSha, phase))) {
+      const result = await git.mergeInto(
+        worktree,
+        chain.phaseBranch,
+        baseSha,
+        `Merge ${chain.base.branch} into ${chain.phaseBranch}`
+      )
+      if (!result.ok) {
+        const files = result.conflicts
+        const output = files.length ? files.join('\n') : 'The merge stopped with no files listed.'
+        return this.landingFailed(
+          chainId,
+          mandate,
+          { baseSha, tip },
+          {
+            kind: 'conflict',
+            output,
+            files
+          }
+        )
+      }
+      tip = result.sha
+      merged = true
+    }
+
+    let checks: StepChecks | undefined
+    const verified = chain.steps.findLast((s) => s.outcome === 'merged')?.checks?.sha
+    if (this.hasHostChecks(mandate) && tip !== verified) {
+      // A fresh baseline on the base the phase branch now holds (CH6).
+      if (chain.baseline?.sha !== baseSha || this.missingBaseline(chain, mandate).length) {
+        await git.detach(worktree, baseSha)
+        const results = await this.execChecks(worktree, mandate.checks)
+        if (this.stopped) return
+        for (const r of results) this.auditCheck(r, null, null)
+        const baseline = { takenAt: this.now(), sha: baseSha, results }
+        this.store.updateChain(chainId, { baseline })
+        chain = this.store.getChain(chainId)!
+      }
+      await git.detach(worktree, tip)
+      const results = await this.execChecks(worktree, mandate.checks)
+      if (this.stopped) return
+      const verdict = compareChecks(chain.baseline?.results ?? [], results)
+      results.forEach((r, i) => this.auditCheck(r, null, verdict.results[i].newFailures.length))
+      checks = { takenAt: this.now(), sha: tip, ...verdict }
+      if (!checks.passed) {
+        const output = checksOutput(checks)
+        return this.landingFailed(
+          chainId,
+          mandate,
+          { baseSha, tip, checks },
+          {
+            kind: 'checks',
+            output
+          }
+        )
+      }
+    }
+
+    // Stopped while the host worked: nothing is queued for it.
+    if (this.store.getChain(chainId)?.status !== 'landing') return
+    const landing = this.landingRecord(chain, mandate, { baseSha, tip, checks, merged })
+    this.store.updateChain(chainId, { landing, waitReason: null })
+    this.notify('chains')
+    this.queueLandRun(this.store.getChain(chainId)!, mandate)
+  }
+
+  /** The landing's PR, written from the store, the board and the handoffs with no model. */
+  private landingRecord(
+    chain: Chain,
+    mandate: Mandate,
+    at: { baseSha: string; tip: string; checks?: StepChecks; merged?: boolean }
+  ): ChainLanding {
+    const root = mandate.projectRoot!
+    const ownership = this.store.getOwnership(chain.ownershipId)
+    const tag = ownership?.workstream ?? ''
+    const cardOf = (id: string): KanbanCard | null => this.deps.readCard(root, id)
+    const refOf = (id: string, c: KanbanCard | null): string =>
+      c ? (c.workstreamId ?? `"${c.title}"`) : id
+    const handoffs = this.store
+      .listNotes(mandate.id, { chainId: chain.id })
+      .filter((n) => n.handoff && n.chainId === chain.id)
+    const merged = chain.steps.filter((s) => s.outcome === 'merged')
+    const input: LandPrInput = {
+      workstream: { tag, name: this.deps.readWorkstream(root, tag)?.name ?? tag },
+      episode: this.episodeNumber(chain),
+      base: chain.base.branch,
+      phaseBranch: chain.phaseBranch,
+      merged: merged.map((s) => {
+        const c = cardOf(s.taskId)
+        const handoff = handoffs.findLast((n) => n.taskId === s.taskId)?.body
+        return {
+          ref: refOf(s.taskId, c),
+          title: c?.title ?? s.taskId,
+          sha: s.mergedSha ?? '',
+          ...(handoff && { handoff })
+        }
+      }),
+      skipped: chain.steps
+        .filter((s) => s.outcome === 'skipped')
+        .map((s) => {
+          const c = cardOf(s.taskId)
+          return { ref: refOf(s.taskId, c), title: c?.title ?? s.taskId, reason: s.reason ?? '' }
+        }),
+      humanOnly: (() => {
+        const select = ownership && this.selectInput(ownership, mandate, chain)
+        return (select ? humanOnlyCards(select) : []).map((c) => ({
+          ref: refOf(c.taskId, c),
+          title: c.title
+        }))
+      })(),
+      commands: this.hasHostChecks(mandate) ? mandate.checks : [],
+      ...((at.checks ?? merged.at(-1)?.checks) && { checks: at.checks ?? merged.at(-1)!.checks }),
+      ...(at.merged && { baseMerge: { sha: at.tip } })
+    }
+    return {
+      baseSha: at.baseSha,
+      tip: at.tip,
+      ...(at.checks && { checks: at.checks }),
+      title: landTitle(input),
+      body: landBody(input),
+      summary: landSummary(input),
+      runIds: []
+    }
+  }
+
+  /**
+   * Queue the land run (§4.6 step 3): a short goal run with no card, on the
+   * phase branch, routed at the cheapest tier that fits. It asks to push and
+   * to open the PR, one approval each (D13); nothing else in a chain goes out.
+   */
+  private queueLandRun(chain: Chain, mandate: Mandate): void {
+    const landing = chain.landing!
+    const run = this.newRun(mandate.id, 'goal', null, {
+      chain: { chainId: chain.id },
+      land: true,
+      branch: chain.phaseBranch,
+      base: landing.baseSha
+    })
+    this.store.insertRun(run)
+    this.store.updateChain(chain.id, {
+      landing: { ...landing, runIds: [...landing.runIds, run.id] },
+      waitReason: null
+    })
+    this.notify('runs')
+    this.notify('chains')
+    void this.pump()
+  }
+
+  /**
+   * A land run ended (§4.6 step 4): an open or merged PR on the phase branch
+   * lands the episode. A run that finished, or that you discarded, without
+   * one parks the chain; one that stopped short waits for you in the inbox.
+   */
+  private async settleLanding(chainId: string, runId: string, seen: string): Promise<void> {
+    const chain = this.store.getChain(chainId)!
+    const root = this.store.getOwnership(chain.ownershipId)?.projectRoot
+    const pr =
+      root && this.deps.findPullRequest
+        ? await this.deps.findPullRequest(root, chain.phaseBranch)
+        : null
+    const current = this.store.getChain(chainId)
+    const run = this.store.getRun(runId)
+    if (this.stopped || current?.status !== 'landing' || !run) return
+    this.landSeen.set(chainId, seen)
+    if (pr && pr.state !== 'CLOSED') return this.markLanded(current, pr)
+    const rec = run.recovery
+    if (run.state === 'done' || rec?.resolution) {
+      const how = rec?.resolution
+        ? `The land run was ${LEFT_WORDS[rec.resolution] ?? rec.resolution}`
+        : 'The land run finished without opening a PR'
+      const said = rec?.resolution ? '' : (run.summary?.trim().split('\n')[0] ?? '')
+      const mandate = this.store.getMandate(run.mandateId)!
+      return this.landingFailed(chainId, mandate, null, {
+        kind: 'no-pr',
+        output: said ? `${how}: ${said}` : `${how}.`
+      })
+    }
+    const why = rec?.stopReason ? `: ${rec.stopReason}` : ''
+    this.holdChain(
+      current,
+      `The land run ${run.state === 'waiting-approval' ? 'has no approval left to wait on' : `is ${run.state}`}` +
+        `${why}. Resume or discard it in the inbox`
+    )
+  }
+
+  /** The PR opened (§4.6 step 4): the episode is landed, and the next-episode gate takes over. */
+  private markLanded(chain: Chain, pr: RunPullRequest): void {
+    const landing = chain.landing!
+    this.store.updateChain(chain.id, {
+      status: 'landed',
+      landedAt: this.now(),
+      waitReason: null,
+      landing: { ...landing, pr: { number: pr.number, url: pr.url } }
+    })
+    this.landSeen.delete(chain.id)
+    this.notify('chains')
+    this.notify('inbox')
+    const workstream = this.store.getOwnership(chain.ownershipId)?.workstream
+    this.alert({
+      kind: 'report',
+      title: `${this.displayName()} opened the ${workstream ? `${workstream} ` : ''}PR`,
+      body: `#${pr.number} ${landing.title} is ready for your review.`,
+      itemId: `episode:${chain.id}`
+    })
+    void this.advanceChains()
+  }
+
+  /**
+   * Landing failed (a conflict, new check failures, no PR): kept on the
+   * landing, then handed to the same hook as a step's spent retries, which
+   * the coordinator (WS31-48) takes over.
+   */
+  private landingFailed(
+    chainId: string,
+    mandate: Mandate,
+    at: { baseSha: string; tip: string; checks?: StepChecks } | null,
+    failure: ChainLandingFailure
+  ): void {
+    const chain = this.store.getChain(chainId)!
+    if (chain.status !== 'landing') return
+    const clipped =
+      failure.output.length > CHAIN_FAILURE_OUTPUT_MAX
+        ? { ...failure, output: `${failure.output.slice(0, CHAIN_FAILURE_OUTPUT_MAX)}\n…` }
+        : failure
+    const landing = at ? this.landingRecord(chain, mandate, at) : chain.landing!
+    this.store.updateChain(chainId, { landing: { ...landing, failure: clipped } })
+    this.retriesExhausted(this.store.getChain(chainId)!, { landing: clipped })
+  }
+
+  /**
+   * The inbox's Retry on a chain that parked while landing: land again from
+   * the base merge, with a fresh PR body. Commit a conflict's resolution on the
+   * phase branch first; its checks run again.
+   */
+  retryLanding(chainId: string): Chain {
+    const chain = this.chainOrThrow(chainId)
+    if (chain.status !== 'parked' || !chain.landing?.failure) {
+      throw new Error(`This chain is ${chain.status}, not parked while landing.`)
+    }
+    this.store.updateChain(chainId, { status: 'landing', waitReason: null, landing: null })
+    this.landSeen.delete(chainId)
+    this.notify('chains')
+    this.notify('inbox')
+    this.advanceChain(this.store.getChain(chainId)!)
+    return this.store.getChain(chainId)!
+  }
+
+  /** An `episode` inbox item with what only the board knows: the merged cards not yet Done. */
+  describeEpisodeItem(item: Extract<InboxItem, { kind: 'episode' }>): InboxItem | null {
+    const cards = item.chain.steps
+      .filter((s) => s.outcome === 'merged')
+      .flatMap((s) => {
+        const c = this.deps.readCard(item.projectRoot, s.taskId)
+        return c && c.status !== 'done'
+          ? [{ taskId: s.taskId, ref: c.workstreamId ?? `"${c.title}"`, title: c.title }]
+          : []
+      })
+    // A landed episode with every card Done and no gate to explain has nothing left to say.
+    if (item.chain.status === 'landed' && !cards.length && !item.chain.waitReason) return null
+    return {
+      ...item,
+      cards,
+      actions: cards.length ? item.actions : item.actions.filter((a) => a !== 'mark-done')
+    }
   }
 
   /**
@@ -1033,7 +1470,7 @@ export class RunEngine implements FamiliarToolBridge {
         console.warn('[familiar] could not retry the chain step:', err)
       }
     }
-    this.retriesExhausted(chain, step)
+    this.retriesExhausted(chain, { step })
   }
 
   /**
@@ -1041,16 +1478,27 @@ export class RunEngine implements FamiliarToolBridge {
    * coordinator (WS31-48) takes this decision over, the chain parks for you,
    * with an inbox item and a `blocked` notice (D21).
    */
-  private retriesExhausted(chain: Chain, step: ChainStep): void {
+  private retriesExhausted(
+    chain: Chain,
+    cause: { step: ChainStep } | { landing: ChainLandingFailure }
+  ): void {
+    const workstream = this.store.getOwnership(chain.ownershipId)?.workstream
+    const title = `${this.displayName()} parked ${workstream ? `the ${workstream} chain` : 'a chain'}`
+    if ('landing' in cause) {
+      const reason = landingReason(chain, cause.landing)
+      this.parkChain(chain, reason)
+      this.alert({ kind: 'blocked', title, body: reason, itemId: `episode:${chain.id}` })
+      return
+    }
+    const { step } = cause
     const name = this.cardName(chain, step.taskId)
     this.parkChain(chain, `${name} ${step.reason ?? 'failed'}`)
     // A parked run has already said why it's blocked.
     if (this.store.getRun(step.runIds.at(-1) ?? '')?.state === 'parked') return
-    const workstream = this.store.getOwnership(chain.ownershipId)?.workstream
     const tries = (step.retries ?? 0) + 1
     this.alert({
       kind: 'blocked',
-      title: `${this.displayName()} parked ${workstream ? `the ${workstream} chain` : 'a chain'}`,
+      title,
       body: `${name} failed${tries > 1 ? ` ${tries} times` : ''}: ${step.reason ?? 'no reason given'}`,
       itemId: `chain:${chain.id}`
     })
@@ -1435,6 +1883,31 @@ export class RunEngine implements FamiliarToolBridge {
     return this.store.getChain(chain.id)!
   }
 
+  /**
+   * Take back a stopped chain's land run that hasn't started, or that waits on
+   * you: it's withdrawn and its approvals expire, so nothing goes out for it.
+   */
+  private withdrawLandRun(chain: Chain): void {
+    const run = this.store.getRun(chain.landing?.runIds.at(-1) ?? '')
+    if (!run || run.state === 'running' || this.active.has(run.id) || run.recovery?.resolution) {
+      return
+    }
+    for (const approval of this.store.listApprovals({ runId: run.id, status: 'pending' })) {
+      this.settle(approval, 'expired')
+    }
+    if (run.state === 'queued' || RESUMABLE.has(run.state)) {
+      this.store.updateRun(run.id, {
+        ...(run.state === 'queued' && { state: 'interrupted' as const, finishedAt: this.now() }),
+        recovery: {
+          ...run.recovery,
+          stopReason: run.recovery?.stopReason ?? 'Its chain was stopped',
+          resolution: 'discarded'
+        }
+      })
+      this.notify('runs')
+    }
+  }
+
   /** Ask `chainSelect` about the ownership's workstream, with the board read now. */
   private selectFor(
     ownership: WorkstreamOwnership,
@@ -1480,6 +1953,8 @@ export class RunEngine implements FamiliarToolBridge {
    * beside it.
    */
   private chainHold(mandate: Mandate, run: Run): string | null {
+    // The window gates when a step starts; landing finishes what the steps did.
+    if (run.recovery?.land) return null
     const chain = this.stepChain(run)
     const ownership = chain && this.store.getOwnership(chain.ownershipId)
     if (!chain || !ownership) return null
@@ -1539,9 +2014,25 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('chains')
   }
 
+  /** A land run's resume (an approval, or yours) is the landing's latest run, and it lands on. */
+  private attachLandRun(chain: Chain, run: Run): void {
+    if (!chain.landing) return
+    const { failure: _failure, ...landing } = chain.landing
+    void _failure
+    this.store.updateChain(chain.id, {
+      status: 'landing',
+      waitReason: null,
+      landing: { ...landing, runIds: [...landing.runIds, run.id] }
+    })
+    this.landSeen.delete(chain.id)
+    this.notify('chains')
+  }
+
+  /** Say why a chain waits. A landing chain keeps landing, so no step is picked meanwhile. */
   private holdChain(chain: Chain, reason: string): void {
-    if (chain.status === 'waiting' && chain.waitReason === reason) return
-    this.store.updateChain(chain.id, { status: 'waiting', waitReason: reason })
+    const status = chain.status === 'landing' ? 'landing' : 'waiting'
+    if (chain.status === status && chain.waitReason === reason) return
+    this.store.updateChain(chain.id, { status, waitReason: reason })
     this.notify('chains')
   }
 
@@ -1590,6 +2081,7 @@ export class RunEngine implements FamiliarToolBridge {
       ...(prior.recovery?.agentId && { agentId: prior.recovery.agentId }),
       ...(prior.recovery?.effort && { effort: prior.recovery.effort }),
       ...(opts.retry && { previousAttempt: opts.retry }),
+      ...(prior.recovery?.land && { land: true as const }),
       notes: [
         opts.retry
           ? `Retries run ${prior.id}, which failed (${opts.retry.kind})`
@@ -1602,7 +2094,8 @@ export class RunEngine implements FamiliarToolBridge {
     if (chain) carried.chain = { chainId: chain.id }
     const run = this.newRun(prior.mandateId, 'resume', prior.goalRef, carried, prior.job)
     this.store.insertRun(run)
-    if (chain) this.attachResume(chain, prior, run, !!opts.retry)
+    if (chain && carried.land) this.attachLandRun(chain, run)
+    else if (chain) this.attachResume(chain, prior, run, !!opts.retry)
     this.store.updateRun(prior.id, {
       recovery: { ...prior.recovery, resolution: 'resumed', resumedBy: run.id }
     })
@@ -1631,7 +2124,8 @@ export class RunEngine implements FamiliarToolBridge {
     if (root) this.leases.set(root, `discard:${runId}`)
     try {
       const branch = run.recovery?.branch
-      if (root && branch && run.worktree) {
+      // A land run's branch is the phase branch, which holds the whole episode: keep it.
+      if (root && branch && run.worktree && !run.recovery?.land) {
         await this.deps.git.discard(root, run.worktree, branch)
         this.deps.bindings.discarded(root, branch)
       }
@@ -2024,9 +2518,11 @@ export class RunEngine implements FamiliarToolBridge {
     })
     const prompt = run.job
       ? `Upkeep: ${run.job.title}. Read the repository and report findings; change nothing.`
-      : card
-        ? `${card.title}\n\n${card.body}`
-        : `Goal ${run.goalRef ?? run.id}`
+      : run.recovery?.land
+        ? 'Push a branch and open a pull request with a prepared title and body; change nothing.'
+        : card
+          ? `${card.title}\n\n${card.body}`
+          : `Goal ${run.goalRef ?? run.id}`
     let result: FamiliarRouteResult | null = null
     if (this.deps.route) {
       try {
@@ -2112,7 +2608,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.store.updateRun(run.id, { recovery: { ...run.recovery, stopReason: reason } })
     this.notify('runs')
     const chain = this.stepChain(run)
-    if (chain?.status === 'running' || chain?.status === 'waiting') this.holdChain(chain, reason)
+    if (chain && ADVANCING_CHAIN.includes(chain.status)) this.holdChain(chain, reason)
   }
 
   private mayUseGitHub(mandate: Mandate, run: Run): boolean {
@@ -2213,9 +2709,16 @@ export class RunEngine implements FamiliarToolBridge {
     if (chain?.status === 'waiting') {
       this.store.updateChain(chain.id, { status: 'running', waitReason: null })
       this.notify('chains')
+    } else if (chain?.status === 'landing' && chain.waitReason) {
+      this.store.updateChain(chain.id, { waitReason: null })
+      this.notify('chains')
     }
 
-    const prompt = run.job ? await this.prepareUpkeep(a) : await this.prepareGoal(a)
+    const prompt = run.job
+      ? await this.prepareUpkeep(a)
+      : run.recovery?.land
+        ? await this.prepareLand(a)
+        : await this.prepareGoal(a)
     if (prompt === null) return
 
     const unsubscribe = this.tapEvents(a)
@@ -2444,6 +2947,61 @@ export class RunEngine implements FamiliarToolBridge {
       chainId: chain.id,
       taskId,
       handoff: true
+    })
+  }
+
+  /**
+   * A chain's land run (§4.6): the Familiar worktree on the phase branch, the
+   * host's PR body in the worktree's git dir (never committed), and the land
+   * prompt. No card is bound. Null when the run already ended.
+   */
+  private async prepareLand(a: ActiveRun): Promise<string | null> {
+    const { run, mandate, projectRoot } = a
+    const { stopReason: _waited, ...carried } = run.recovery ?? {}
+    void _waited
+    const chain = this.stepChain(run)
+    const landing = chain?.landing
+    if (!chain || !landing) {
+      await this.finish(a, 'failed', { stopReason: 'Its chain has nothing to land' })
+      return null
+    }
+    a.worktree = await this.deps.git.ensureWorktree(projectRoot)
+    a.branch = chain.phaseBranch
+    a.base = landing.baseSha
+    if (
+      !(await this.enterWorktree(a, () => this.deps.git.checkout(a.worktree!, a.branch!, a.base!)))
+    ) {
+      return null
+    }
+    this.store.updateRun(run.id, {
+      worktree: a.worktree,
+      recovery: {
+        ...carried,
+        ...admittedOf(a),
+        stage: 'running',
+        executor: EXECUTOR_IDS.LOCAL_AGENT,
+        worktree: a.worktree,
+        branch: a.branch,
+        base: a.base
+      }
+    })
+    const bodyFile = await this.deps.git.writeGitFile(
+      a.worktree,
+      `familiar-pr-${chain.id}.md`,
+      landing.body
+    )
+    return buildLandPrompt({
+      identity: this.deps.identity(),
+      mandate,
+      worktree: a.worktree,
+      phaseBranch: chain.phaseBranch,
+      base: chain.base.branch,
+      remote: LAND_REMOTE,
+      title: landing.title,
+      bodyFile,
+      summary: landing.summary,
+      runTiers: runTiersFor(run),
+      granted: [...a.grants.values()].map((g) => this.describeGrant(g))
     })
   }
 

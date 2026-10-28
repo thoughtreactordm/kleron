@@ -1,7 +1,8 @@
 // ---------------------------------------------------------------------------
 // FamiliarPanel decisions (spec-familiar §5.10, D14): approve and deny an
 // approval, resume, discard or continue a stopped run in chat (Q6), retry or
-// skip the card a parked chain stopped on, or stop the chain (CH7), run or
+// skip the card a parked chain stopped on, or stop the chain (CH7), retry a
+// landing or mark a landed episode's cards Done (spec-familiar-chains §4.6), run or
 // skip a catch-up (Q2), approve, pause and resume a mandate. Each one runs once at a time, reports a failure with what to do
 // next, and confirms the outcome. Main does the work; approvals never wait on
 // the agent's tool call, so these return as soon as main has recorded them.
@@ -22,6 +23,7 @@ import FamiliarChainRetryModal from '@renderer/components/panels/familiar/Famili
 import FamiliarContinueModal from '@renderer/components/panels/familiar/FamiliarContinueModal.vue'
 import FamiliarDiscardModal from '@renderer/components/panels/familiar/FamiliarDiscardModal.vue'
 import { forkMarkerKey } from '@renderer/composables/useAgentConfig'
+import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useFamiliarStore } from '@renderer/stores/familiar'
@@ -32,6 +34,7 @@ import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
 import { notifyError } from '@renderer/utils/notifyError'
 
 type ChainInboxItem = Extract<InboxItem, { kind: 'chain' }>
+type EpisodeInboxItem = Extract<InboxItem, { kind: 'episode' }>
 
 /** Keys of decisions in flight, shared by every tab that shows the same item. */
 const pending = ref(new Set<string>())
@@ -45,7 +48,9 @@ export function useFamiliarActions(): {
   continueInChat: (run: Run) => Promise<void>
   retryChainStep: (item: ChainInboxItem) => Promise<void>
   skipChainStep: (item: ChainInboxItem) => Promise<void>
-  stopChain: (item: ChainInboxItem) => Promise<void>
+  stopChain: (item: ChainInboxItem | EpisodeInboxItem) => Promise<void>
+  retryLanding: (item: EpisodeInboxItem) => Promise<void>
+  markEpisodeDone: (item: EpisodeInboxItem) => Promise<void>
   runCatchUp: (offer: CatchUpOffer) => Promise<void>
   skipCatchUp: (offer: CatchUpOffer) => Promise<void>
   approveMandate: (mandate: Mandate) => Promise<void>
@@ -143,7 +148,47 @@ export function useFamiliarActions(): {
     }
   }
 
-  async function stopChain(item: ChainInboxItem): Promise<void> {
+  /** Land a chain that parked while landing again, once you've fixed what stopped it. */
+  async function retryLanding(item: EpisodeInboxItem): Promise<void> {
+    const ok = await act(
+      item.id,
+      "Couldn't retry the landing",
+      'Refresh the inbox; if the chain moved on, check it in the Runs tab.',
+      () => familiar.retryLanding(item.chain.id)
+    )
+    if (ok) toast.add({ title: 'Landing again', color: 'success', icon: 'i-lucide-rotate-ccw' })
+  }
+
+  /**
+   * Move a landed episode's merged cards to Done (CH10). It's your action, made
+   * through the board's own move; Familiar never marks a card Done.
+   */
+  async function markEpisodeDone(item: EpisodeInboxItem): Promise<void> {
+    const ok = await act(
+      item.id,
+      "Couldn't mark the episode's cards Done",
+      'Move the rest on the board instead.',
+      async () => {
+        if (useAppStore().currentProject?.path !== item.projectRoot) {
+          throw new Error(`Open ${item.projectRoot} first: its board holds these cards.`)
+        }
+        const kanban = useKanbanStore()
+        for (const card of item.cards) await kanban.moveCard(card.taskId, 'done')
+        await familiar.load('inbox')
+      }
+    )
+    if (ok) {
+      const n = item.cards.length
+      toast.add({
+        title: `${n === 1 ? '1 card' : `${n} cards`} marked Done`,
+        description: item.cards.map((c) => c.ref).join(', '),
+        color: 'success',
+        icon: 'i-lucide-check-check'
+      })
+    }
+  }
+
+  async function stopChain(item: ChainInboxItem | EpisodeInboxItem): Promise<void> {
     const ok = await act(
       item.id,
       "Couldn't stop the chain",
@@ -365,6 +410,8 @@ export function useFamiliarActions(): {
     retryChainStep,
     skipChainStep,
     stopChain,
+    retryLanding,
+    markEpisodeDone,
     runCatchUp,
     skipCatchUp,
     approveMandate,

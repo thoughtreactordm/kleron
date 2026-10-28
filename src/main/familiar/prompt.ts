@@ -378,6 +378,80 @@ export function buildRunPrompt(input: RunPromptInput): string {
   return sections.join('\n\n')
 }
 
+export interface LandRunPromptInput {
+  identity: { name: string; role: string }
+  mandate: Mandate
+  /** The Familiar worktree, on the phase branch. */
+  worktree: string
+  phaseBranch: string
+  /** The base branch the PR goes into. */
+  base: string
+  remote: string
+  title: string
+  /** The PR body the host wrote, outside the worktree's tracked files. */
+  bodyFile: string
+  /** The one line both requests carry. */
+  summary: string
+  runTiers: TierOverrides
+  granted?: string[]
+}
+
+/** `text` as one shell word. */
+function shellWord(text: string): string {
+  return /^[\w./:@-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`
+}
+
+/**
+ * A chain's land run (spec-familiar-chains §4.6): no card and nothing to
+ * change, only the two requests and, once approved, the two commands, with
+ * the host's prepared PR. Short, so the cheapest tier can run it.
+ */
+export function buildLandPrompt(input: LandRunPromptInput): string {
+  const { mandate, worktree, phaseBranch, base, remote } = input
+  const push = `git push ${shellWord(remote)} ${shellWord(phaseBranch)}`
+  const pr =
+    `gh pr create --base ${shellWord(base)} --head ${shellWord(phaseBranch)} ` +
+    `--title ${shellWord(input.title)} --body-file ${shellWord(input.bodyFile)}`
+  return [
+    introSection(input.identity),
+    mandateSection(mandate),
+    [
+      '## Where you work',
+      `- Your worktree is ${worktree}, on the phase branch \`${phaseBranch}\`. The host has ` +
+        'merged and checked every card on it. Change nothing: no edits, commits or card moves.',
+      `- Never touch the project's main checkout at ${mandate.projectRoot}.`
+    ].join('\n'),
+    policySection(mandate, input.runTiers),
+    ...(input.granted?.length
+      ? [
+          [
+            '## Approved',
+            'The owner approved these. Each passes exactly once, so run it exactly as written ' +
+              'below; a second attempt is denied and queues a new approval.',
+            ...input.granted.map((line) => `- ${line}`)
+          ].join('\n')
+        ]
+      : []),
+    [
+      '## Your task: land the episode as one PR',
+      `The host prepared the PR. Its title is "${input.title}" and its body is in ` +
+        `${input.bodyFile}. Don't read or rewrite it.`,
+      '',
+      '1. Unless the Approved section covers it, ask with kleron_familiar_request: action ' +
+        `\`push\`, target \`${phaseBranch}\`, remote \`${remote}\`, and this summary:`,
+      `   ${input.summary}`,
+      '2. Unless the Approved section covers it, ask the same way for action `open_pr`, target ' +
+        `\`${phaseBranch}\`, with the same summary.`,
+      '3. For each approved one, run its command exactly, push first:',
+      `   - \`${push}\``,
+      `   - \`${pr}\``,
+      "An approval you asked for that isn't listed as approved is still waiting. Don't ask again.",
+      '',
+      'Do the task now, and finish with one line: what you asked for, ran, or still wait on.'
+    ].join('\n')
+  ].join('\n\n')
+}
+
 export interface UpkeepRunPromptInput {
   identity: { name: string; role: string }
   mandate: Mandate

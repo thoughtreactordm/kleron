@@ -12,6 +12,7 @@ import type {
   ApprovalStatus,
   CatchUpOffer,
   Chain,
+  ChainLanding,
   ChainRunWindow,
   ChainStatus,
   ChainStep,
@@ -179,6 +180,7 @@ function toOwnership(r: Row): WorkstreamOwnership {
 }
 
 function toChain(r: Row): Chain {
+  const landing = parse<ChainLanding | null>(r.landing, null)
   return {
     id: String(r.id),
     ownershipId: String(r.ownership_id),
@@ -191,6 +193,7 @@ function toChain(r: Row): Chain {
     steps: parse<ChainStep[]>(r.steps, []),
     coordinatorTurns: Number(r.coordinator_turns),
     createdAt: Number(r.created_at),
+    ...(landing && { landing }),
     ...(r.landed_at != null && { landedAt: Number(r.landed_at) }),
     ...(r.paused_at != null && { pausedAt: Number(r.paused_at) })
   }
@@ -293,13 +296,14 @@ const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
 
 /**
  * Chain fields an episode moves; `id`, `ownershipId` and `createdAt` never
- * change. Null clears `drift`, `waitReason`, `landedAt` and `pausedAt`.
+ * change. Null clears `drift`, `waitReason`, `landing`, `landedAt` and `pausedAt`.
  */
 export type ChainPatch = Partial<
   Pick<Chain, 'base' | 'phaseBranch' | 'baseline' | 'status' | 'steps' | 'coordinatorTurns'>
 > & {
   drift?: Chain['drift'] | null
   waitReason?: string | null
+  landing?: ChainLanding | null
   landedAt?: number | null
   pausedAt?: number | null
 }
@@ -721,10 +725,10 @@ export class FamiliarStore {
       .prepare(
         `INSERT INTO chains (
           id, ownership_id, base, drift, phase_branch, baseline, status, wait_reason, steps,
-          coordinator_turns, created_at, landed_at, paused_at
+          coordinator_turns, created_at, landing, landed_at, paused_at
         ) VALUES (
           @id, @ownership_id, @base, @drift, @phase_branch, @baseline, @status, @wait_reason,
-          @steps, @coordinator_turns, @created_at, @landed_at, @paused_at
+          @steps, @coordinator_turns, @created_at, @landing, @landed_at, @paused_at
         )`
       )
       .run({
@@ -739,6 +743,7 @@ export class FamiliarStore {
         steps: json(c.steps),
         coordinator_turns: c.coordinatorTurns,
         created_at: c.createdAt,
+        landing: c.landing ? json(c.landing) : null,
         landed_at: c.landedAt ?? null,
         paused_at: c.pausedAt ?? null
       })
@@ -782,7 +787,7 @@ export class FamiliarStore {
           base = @base, drift = @drift, phase_branch = @phase_branch, baseline = @baseline,
           status = @status,
           wait_reason = @wait_reason, steps = @steps, coordinator_turns = @coordinator_turns,
-          landed_at = @landed_at, paused_at = @paused_at
+          landing = @landing, landed_at = @landed_at, paused_at = @paused_at
          WHERE id = @id`
       )
       .run({
@@ -795,6 +800,7 @@ export class FamiliarStore {
         wait_reason: c.waitReason ?? null,
         steps: json(c.steps),
         coordinator_turns: c.coordinatorTurns,
+        landing: c.landing ? json(c.landing) : null,
         landed_at: c.landedAt ?? null,
         paused_at: c.pausedAt ?? null
       })
@@ -1086,6 +1092,34 @@ export class FamiliarStore {
         card: null,
         dependents: [],
         actions: [...actions, 'stop-chain', 'open']
+      })
+    }
+    // An episode's landing (§4.6): parked on the base merge, the checks or a land run
+    // with no PR; or landed, the latest of its ownership, with its cards and the
+    // next-episode gate. The host adds the cards and drops one with nothing to say.
+    for (const chain of this.listChains({ statuses: ['parked', 'landed'] })) {
+      const landing = chain.landing
+      const ownership = this.getOwnership(chain.ownershipId)
+      if (!landing || !ownership) continue
+      const episodes = this.listChains({ ownershipId: ownership.id })
+      if (chain.status === 'landed' && episodes[0]?.id !== chain.id) continue
+      if (chain.status === 'parked' && !landing.failure) continue
+      const run = landing.runIds.at(-1)
+      if (chain.status === 'parked' && run) stepRuns.add(run)
+      items.push({
+        kind: 'episode',
+        id: `episode:${chain.id}`,
+        createdAt: chain.landedAt ?? chain.steps.at(-1)?.endedAt ?? chain.createdAt,
+        chain,
+        projectRoot: ownership.projectRoot,
+        episode: episodes.length - episodes.findIndex((c) => c.id === chain.id),
+        cards: [],
+        actions: [
+          ...(chain.status === 'landed'
+            ? (['mark-done'] as const)
+            : (['retry', 'stop-chain'] as const)),
+          ...(run ? (['open'] as const) : [])
+        ]
       })
     }
     // A waiting-approval run shows once nothing it waits on is pending (denied or expired).

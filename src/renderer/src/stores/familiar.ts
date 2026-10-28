@@ -240,6 +240,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const skipChainStep = (chainId: string): Promise<Chain> =>
     window.api.familiarSkipChainStep(chainId)
 
+  /** Land a chain that parked while landing again, from the base merge. */
+  const retryLanding = (chainId: string): Promise<Chain> => window.api.familiarRetryLanding(chainId)
+
   /** End a chain's episode, keeping its phase branch. */
   const stopChain = (chainId: string): Promise<Chain> => window.api.familiarStopChain(chainId)
 
@@ -289,6 +292,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     ownWorkstream,
     releaseWorkstream,
     retryChainStep,
+    retryLanding,
     skipChainStep,
     stopChain,
     approve,

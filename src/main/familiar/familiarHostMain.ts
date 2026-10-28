@@ -36,7 +36,7 @@ import {
   type FamiliarPower,
   type FamiliarSettings
 } from './FamiliarHost'
-import { ghAuthStatus } from './github'
+import { findPullRequest, ghAuthStatus } from './github'
 import { createFamiliarNotifier } from './notifier'
 import { FamiliarStore } from './store'
 import { createFamiliarGit } from './worktree'
@@ -191,6 +191,12 @@ const controller = new FamiliarHostController(
       ghAuthStatus,
       route: routeFamiliarRun,
       runChecks,
+      // A gh error throws, so landing waits and asks again rather than reading "no PR".
+      findPullRequest: async (root, branch) => {
+        const found = await findPullRequest(root, branch)
+        if (found.error) throw new Error(found.error)
+        return found.pr
+      },
       alert: (notice) => notifier.alert(notice),
       settings: readSettings,
       power,

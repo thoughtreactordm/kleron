@@ -64,6 +64,20 @@ export const CHAIN_STEP_RUN_TIERS: Readonly<TierOverrides> = {
 }
 
 /**
+ * The run-level layer a chain's land run gets (spec-familiar-chains §4.6): it
+ * changes nothing, and asks only to push the phase branch and open its PR,
+ * which keep the mandate's tiers (one approval each, D13).
+ */
+export const CHAIN_LAND_RUN_TIERS: Readonly<TierOverrides> = {
+  'worktree-write': 'never',
+  'pm-write': 'never',
+  draft: 'never',
+  merge: 'never',
+  comment: 'never',
+  send: 'never'
+}
+
+/**
  * A class's tier. `runTiers` is a run's own layer, checked before the
  * mandate's override, so a mandate can't lift it.
  */
