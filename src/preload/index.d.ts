@@ -420,6 +420,9 @@ declare global {
       ) => Promise<import('@shared/familiar/types').Run>
       familiarSkipChainStep: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
       familiarRetryLanding: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
+      familiarPlanChain: (
+        query: import('@shared/familiar/types').ChainPlanQuery
+      ) => Promise<import('@shared/familiar/types').ChainPlan>
       familiarExportBrief: (
         day: string,
         projectRoot: string

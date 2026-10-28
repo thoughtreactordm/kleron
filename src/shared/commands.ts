@@ -228,6 +228,8 @@ export const COMMAND_SETTING_GATES: Readonly<
   'familiar:pause-all': 'familiar.enabled',
   'familiar:resume-all': 'familiar.enabled',
   'familiar:new-mandate': 'familiar.enabled',
+  'familiar:assign-workstream': 'familiar.enabled',
+  'familiar:show-chains': 'familiar.enabled',
   'chat:toggle-fafo': 'chat.allowFafo',
   'chat:effort-increase': 'chat.showEffortPicker',
   'chat:effort-decrease': 'chat.showEffortPicker',
@@ -891,6 +893,19 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
     label: 'Familiar: New mandate',
     category: 'Agent',
     icon: 'i-lucide-file-plus'
+  },
+  {
+    // spec-familiar-chains CH1: pick a workstream in the form, then a mandate, filter and window.
+    id: 'familiar:assign-workstream',
+    label: 'Familiar: Assign workstream…',
+    category: 'Agent',
+    icon: 'i-lucide-layers'
+  },
+  {
+    id: 'familiar:show-chains',
+    label: 'Familiar: Show chains',
+    category: 'Agent',
+    icon: 'i-lucide-link'
   }
 ]
 

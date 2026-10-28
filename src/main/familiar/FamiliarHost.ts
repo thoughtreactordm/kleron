@@ -24,6 +24,7 @@ import {
 import { localDay } from '../../shared/familiar/wallClock'
 import { FamiliarAuditLog } from './audit'
 import { BriefContributors, briefScheduleSource, produceBrief, type BriefSummarizer } from './brief'
+import { chainBriefContributor } from './chainBrief'
 import type { CatalogSnapshot } from './catalogRefresh/diff'
 import {
   catalogBriefContributor,
@@ -155,7 +156,7 @@ export class FamiliarHost {
   readonly engine: RunEngine
   /** The brief, upkeep and catalog refresh register their schedules here (§5.4). */
   readonly scheduler: Scheduler
-  /** Upkeep findings and catalog changes add their brief sections here. */
+  /** Upkeep findings, catalog changes and chains add their brief sections here. */
   readonly briefContributors = new BriefContributors()
   /** Upkeep jobs: one schedule source each, findings to triage cards (WS31-20). */
   readonly upkeep: Upkeep
@@ -165,6 +166,7 @@ export class FamiliarHost {
   private offWake: (() => void) | null = null
   private offBrief: (() => void) | null = null
   private offUpkeepBrief: (() => void) | null = null
+  private offChainBrief: (() => void) | null = null
   private offCatalog: (() => void)[] = []
   /** The refresh in flight, so a second request joins it. */
   private refreshing: Promise<CatalogRefreshRecord> | null = null
@@ -267,6 +269,13 @@ export class FamiliarHost {
     )
     this.upkeep.sync()
     this.offUpkeepBrief = this.briefContributors.register(this.upkeep.briefContributor())
+    this.offChainBrief = this.briefContributors.register(
+      chainBriefContributor({
+        store: this.store,
+        readCard: this.deps.readCard,
+        plan: (ownershipId) => this.engine.planChain({ ownershipId })
+      })
+    )
     const catalog = this.deps.catalog
     if (catalog) {
       this.offCatalog = [
@@ -495,6 +504,7 @@ export class FamiliarHost {
     this.offWake?.()
     this.offBrief?.()
     this.offUpkeepBrief?.()
+    this.offChainBrief?.()
     for (const off of this.offCatalog) off()
     this.upkeep.dispose()
     this.scheduler.dispose(reason === 'disabled' ? 'off' : 'quit')

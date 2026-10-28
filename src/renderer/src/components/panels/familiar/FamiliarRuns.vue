@@ -172,34 +172,49 @@
     </UCard>
   </div>
 
-  <PanelEmpty
-    v-else-if="!familiar.runs.length"
-    icon="i-lucide-activity"
-    :title="`${familiar.name} hasn't run yet`"
-    description="Assign a card from the board, or use Familiar: Run now… in the command palette."
-  />
-
-  <!-- Every run, newest first -->
+  <!-- Owned workstreams first, then every run newest first, a chain's runs under it -->
   <div
     v-else
-    class="p-3"
+    class="p-3 space-y-3"
   >
+    <FamiliarChains />
+
+    <PanelEmpty
+      v-if="!familiar.runs.length"
+      icon="i-lucide-activity"
+      :title="`${familiar.name} hasn't run yet`"
+      description="Assign a card or a workstream from the board, or use Familiar: Run now… in the command palette."
+    />
+
     <UTable
+      v-else
+      v-model:expanded="expanded"
       :data="familiar.runs"
       :columns="columns"
       :get-row-id="getRowId"
+      :grouping="GROUPING"
+      :grouping-options="GROUPING_OPTIONS"
+      :expanded-options="expandedOptions"
       sticky="header"
       :ui="{
         root: 'rounded-lg ring ring-default',
         base: 'min-w-full table-fixed',
         th: 'py-1.5 px-2',
-        td: 'py-1.5 px-2 cursor-pointer'
+        td: 'py-1.5 px-2 cursor-pointer empty:p-0'
       }"
       class="text-sm"
       @select="onSelect"
     >
       <template #state-cell="{ row }">
-        <UTooltip :text="familiarRunBadge(row.original).label">
+        <UIcon
+          v-if="chainOfRow(row)"
+          :name="row.getIsExpanded() ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+          class="size-4 text-muted"
+        />
+        <UTooltip
+          v-else
+          :text="familiarRunBadge(row.original).label"
+        >
           <UIcon
             :name="familiarRunBadge(row.original).icon"
             :class="['size-4', BADGE_COLOR_CLASS[familiarRunBadge(row.original).color]]"
@@ -207,25 +222,50 @@
         </UTooltip>
       </template>
       <template #goal-cell="{ row }">
-        <p class="truncate text-default">{{ goalLabel(row.original) }}</p>
-        <p class="truncate type-supporting text-muted">
-          {{ mandateName(row.original.mandateId) }} · {{ TRIGGER_LABEL[row.original.trigger] }}
-          <template v-if="row.original.recovery && runRouteLabel(row.original.recovery)">
-            · {{ runRouteLabel(row.original.recovery) }}
-          </template>
-          <template v-else-if="row.original.recovery && runAgentLabel(row.original.recovery)">
-            · {{ runAgentLabel(row.original.recovery) }}
-          </template>
-          <template v-if="row.original.recovery?.billing === 'api'">
-            · {{ RUN_BILLING_LABEL.api }}
-          </template>
-        </p>
+        <template v-if="chainOfRow(row)">
+          <p class="truncate text-default">
+            <UIcon
+              name="i-lucide-link"
+              class="size-3.5 align-[-2px] text-muted"
+            />
+            {{ chainLabel(row) }}
+          </p>
+          <p class="truncate type-supporting text-muted">
+            {{ chainDetail(row) }}
+          </p>
+        </template>
+        <div
+          v-else
+          :class="row.depth > 0 && 'pl-4'"
+        >
+          <p class="truncate text-default">{{ goalLabel(row.original) }}</p>
+          <p class="truncate type-supporting text-muted">
+            {{ mandateName(row.original.mandateId) }} · {{ TRIGGER_LABEL[row.original.trigger] }}
+            <template v-if="row.original.recovery && runRouteLabel(row.original.recovery)">
+              · {{ runRouteLabel(row.original.recovery) }}
+            </template>
+            <template v-else-if="row.original.recovery && runAgentLabel(row.original.recovery)">
+              · {{ runAgentLabel(row.original.recovery) }}
+            </template>
+            <template v-if="row.original.recovery?.billing === 'api'">
+              · {{ RUN_BILLING_LABEL.api }}
+            </template>
+          </p>
+        </div>
       </template>
       <template #cost-cell="{ row }">
-        <span class="tabular-nums text-muted">{{ formatCostCompact(row.original.costUsd) }}</span>
+        <span class="tabular-nums text-muted">{{
+          formatCostCompact(
+            chainOfRow(row)
+              ? row.getLeafRows().reduce((sum, leaf) => sum + leaf.original.costUsd, 0)
+              : row.original.costUsd
+          )
+        }}</span>
       </template>
       <template #when-cell="{ row }">
-        <span class="text-muted">{{ timeAgo(row.original.createdAt) }}</span>
+        <span class="text-muted">{{
+          timeAgo(chainById.get(chainOfRow(row) ?? '')?.createdAt ?? row.original.createdAt)
+        }}</span>
       </template>
     </UTable>
   </div>
@@ -234,6 +274,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { TableColumn, TableRow } from '@nuxt/ui'
+import { getGroupedRowModel, type ExpandedState, type Row } from '@tanstack/vue-table'
 import { runAgentLabel, runRouteLabel, type Run, type RunEvent } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
@@ -243,8 +284,15 @@ import { formatCost, formatCostCompact } from '@renderer/components/agents/runFo
 import { timeAgo } from '@renderer/utils/timeAgo'
 import { notifyError } from '@renderer/utils/notifyError'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
-import { describeRunEvent, RUN_BILLING_LABEL, TRIGGER_LABEL } from './familiarFormat'
+import {
+  chainBadge,
+  describeRunEvent,
+  episodeNumber,
+  RUN_BILLING_LABEL,
+  TRIGGER_LABEL
+} from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
+import FamiliarChains from './FamiliarChains.vue'
 import FamiliarRunBranch from './FamiliarRunBranch.vue'
 
 const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-3 sm:p-3' }
@@ -254,7 +302,11 @@ const actions = useFamiliarActions()
 const { openInBoard } = useKanbanCardActions()
 const { goalLabel, mandateName } = useFamiliarLabels()
 
+/** A step or land run groups under its chain; any other run is a group of one, keyed by itself. */
+const groupKey = (run: Run): string => run.recovery?.chain?.chainId ?? run.id
+
 const columns: TableColumn<Run>[] = [
+  { id: 'group', accessorFn: groupKey },
   { id: 'state', header: '', meta: { class: { th: 'w-8', td: 'w-8' } } },
   { id: 'goal', header: 'Goal' },
   { id: 'cost', header: 'Cost', meta: { class: { th: 'w-20', td: 'w-20' } } },
@@ -373,7 +425,48 @@ watch(
 
 const getRowId = (run: Run): string => run.id
 
+// ── Chain groups ─────────────────────────────────────────────────────────────
+
+const GROUPING = ['group']
+const GROUPING_OPTIONS = {
+  groupedColumnMode: 'remove' as const,
+  getGroupedRowModel: getGroupedRowModel()
+}
+
+/** Chain groups start open; toggling one turns this into a per-row record. */
+const expanded = ref<ExpandedState>(true)
+
+const expandedOptions = {
+  getRowCanExpand: (row: Row<Run>): boolean => !!chainOfRow(row),
+  // Only a chain's group opens: any other group is one run, already shown as its row.
+  getIsRowExpanded: (row: Row<Run>): boolean =>
+    !!chainOfRow(row) && (expanded.value === true || !!expanded.value[row.id])
+}
+
+const chainById = computed(() => new Map(familiar.chains.map((c) => [c.id, c])))
+
+/** The chain a group row stands for; undefined for a run's own row. */
+function chainOfRow(row: Row<Run>): string | undefined {
+  return row.getIsGrouped() ? row.original.recovery?.chain?.chainId : undefined
+}
+
+/** "WS31 · Episode 2", or just "Chain" for one older than the store keeps. */
+function chainLabel(row: Row<Run>): string {
+  const chain = chainById.value.get(chainOfRow(row) ?? '')
+  const tag = familiar.ownerships.find((o) => o.id === chain?.ownershipId)?.workstream
+  return chain && tag ? `${tag} · Episode ${episodeNumber(chain, familiar.chains)}` : 'Chain'
+}
+
+function chainDetail(row: Row<Run>): string {
+  const chain = chainById.value.get(chainOfRow(row) ?? '')
+  const n = row.getLeafRows().length
+  return [chain?.phaseBranch, `${n} ${n === 1 ? 'run' : 'runs'}`, chain && chainBadge(chain).label]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 function onSelect(_e: Event, row: TableRow<Run>): void {
-  familiar.showRun(row.original.id)
+  if (chainOfRow(row)) row.toggleExpanded()
+  else familiar.showRun(row.original.id)
 }
 </script>

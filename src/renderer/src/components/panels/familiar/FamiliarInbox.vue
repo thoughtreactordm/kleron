@@ -114,7 +114,7 @@
               />
               <UBadge
                 v-if="item.step.failure"
-                :label="FAILURE_LABEL[item.step.failure.kind]"
+                :label="CHAIN_FAILURE_LABEL[item.step.failure.kind]"
                 color="neutral"
                 variant="outline"
                 size="sm"
@@ -482,13 +482,7 @@
 </template>
 
 <script setup lang="ts">
-import type {
-  Approval,
-  ChainFailureKind,
-  ChainLandingFailure,
-  ChainStep,
-  Run
-} from '@shared/familiar/types'
+import type { Approval, ChainStep, Run } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { BADGE_COLOR_CLASS, familiarRunBadge } from '@renderer/composables/useCardWorktree'
@@ -496,7 +490,7 @@ import { timeAgo } from '@renderer/utils/timeAgo'
 import { notifyError } from '@renderer/utils/notifyError'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
 import { describeSlot } from '@shared/familiar/wallClock'
-import { ACTION_CLASS_META } from './familiarFormat'
+import { ACTION_CLASS_META, CHAIN_FAILURE_LABEL, LANDING_FAILURE_LABEL } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 
 const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-3 sm:p-3', footer: 'px-3 py-2 sm:px-3' }
@@ -516,23 +510,6 @@ function grantLabel(approval: Approval): string {
 function payloadText(payload: unknown): string {
   if (typeof payload === 'string') return payload
   return JSON.stringify(payload, null, 2) ?? String(payload)
-}
-
-/** A failed chain step's kind, as its badge says it. */
-const FAILURE_LABEL: Record<ChainFailureKind, string> = {
-  checks: 'New check failures',
-  run: 'Run stopped',
-  blocked: 'Blocked',
-  'no-commits': 'No commits',
-  uncommitted: 'Uncommitted changes',
-  branch: "Branch can't merge"
-}
-
-/** Why a landing parked, as its badge says it. */
-const LANDING_FAILURE_LABEL: Record<ChainLandingFailure['kind'], string> = {
-  conflict: 'Merge conflict',
-  checks: 'New check failures',
-  'no-pr': 'No PR'
 }
 
 function openPr(url: string): void {

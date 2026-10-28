@@ -54,6 +54,9 @@ import {
   type ChainFailure,
   type ChainLanding,
   type ChainLandingFailure,
+  type ChainPlan,
+  type ChainPlanCard,
+  type ChainPlanQuery,
   type ChainStatus,
   type ChainStep,
   type CheckResult,
@@ -100,6 +103,7 @@ import {
 import type { PolicyCall, PolicyDecision, PolicyGrant } from './policy/types'
 import {
   chainDependents,
+  chainPlan,
   chainSelect,
   humanOnlyCards,
   runWindowHold,
@@ -784,6 +788,76 @@ export class RunEngine implements FamiliarToolBridge {
     }
     this.notify('chains')
     return { ...ownership, status: 'released' }
+  }
+
+  /**
+   * The cards an ownership's chain would work, from the board now (§4.2,
+   * §4.8): Assign's preview before there is one, and the Chains section's
+   * pending and human-only cards. An episode that hasn't landed plans on from
+   * its steps, with the step it's on as if merged, so the cards waiting on it
+   * count as after it. A landed or stopped one plans the next episode.
+   */
+  planChain(query: ChainPlanQuery): ChainPlan {
+    let ownership: WorkstreamOwnership | null
+    let latest: Chain | undefined
+    if ('ownershipId' in query) {
+      ownership = this.store.getOwnership(query.ownershipId)
+      if (!ownership) throw new Error(`No Familiar workstream ownership ${query.ownershipId}.`)
+      ;[latest] = this.store.listChains({ ownershipId: ownership.id, limit: 1 })
+    } else {
+      const root = this.store.getMandate(query.mandateId)?.projectRoot
+      ownership = root
+        ? {
+            id: '',
+            mandateId: query.mandateId,
+            projectRoot: root,
+            workstream: query.workstream.trim(),
+            filter: {
+              labels: cleanLabels(query.filter?.labels),
+              excludeLabels: cleanLabels(query.filter?.excludeLabels)
+            },
+            runWindow: 'any',
+            status: 'active',
+            createdAt: this.now()
+          }
+        : null
+    }
+    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    if (!ownership || !mandate?.projectRoot) {
+      throw new Error('Only a project mandate can own a workstream.')
+    }
+    const chain =
+      latest && latest.status !== 'landed' && latest.status !== 'stopped'
+        ? {
+            ...latest,
+            steps: latest.steps.map((s, i) =>
+              i === latest.steps.length - 1 && (s.outcome === 'pending' || s.outcome === 'failed')
+                ? { ...s, outcome: 'merged' as const }
+                : s
+            )
+          }
+        : null
+    const input = this.selectInput(ownership, mandate, chain)
+    if (!input) {
+      return {
+        order: [],
+        blocked: [],
+        humanOnly: [],
+        waitReason: `${mandate.projectRoot} has no board to read cards from`
+      }
+    }
+    const plan = chainPlan(input)
+    const named = (c: KanbanCard): ChainPlanCard => ({
+      taskId: c.taskId,
+      ...(c.workstreamId && { ref: c.workstreamId }),
+      title: c.title
+    })
+    return {
+      order: plan.order.map(named),
+      blocked: plan.blocked.map(named),
+      humanOnly: plan.humanOnly.map(named),
+      ...(plan.waitReason && { waitReason: plan.waitReason })
+    }
   }
 
   // ── Chains (spec-familiar-chains CH2, CH3, CH12, §4.2, §4.3) ─────────────────

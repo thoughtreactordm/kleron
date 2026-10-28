@@ -790,6 +790,10 @@ const api = {
     ipcRenderer.invoke('familiar:chains:retryLanding', chainId) as Promise<
       import('@shared/familiar/types').Chain
     >,
+  familiarPlanChain: (query: import('@shared/familiar/types').ChainPlanQuery) =>
+    ipcRenderer.invoke('familiar:chains:plan', query) as Promise<
+      import('@shared/familiar/types').ChainPlan
+    >,
   familiarExportBrief: (day: string, projectRoot: string) =>
     ipcRenderer.invoke('familiar:exportBrief', day, projectRoot) as Promise<
       import('@shared/familiar/types').BriefExportResult

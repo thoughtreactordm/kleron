@@ -1,11 +1,13 @@
 // ---------------------------------------------------------------------------
 // FamiliarPanel decisions (spec-familiar §5.10, D14): approve and deny an
 // approval, resume, discard or continue a stopped run in chat (Q6), retry or
-// skip the card a parked chain stopped on, or stop the chain (CH7), retry a
-// landing or mark a landed episode's cards Done (spec-familiar-chains §4.6), run or
-// skip a catch-up (Q2), approve, pause and resume a mandate. Each one runs once at a time, reports a failure with what to do
-// next, and confirms the outcome. Main does the work; approvals never wait on
-// the agent's tool call, so these return as soon as main has recorded them.
+// skip the card a parked chain stopped on, or pause, resume or stop the chain
+// (CH7), retry a landing or mark a landed episode's cards Done
+// (spec-familiar-chains §4.6), assign or release a workstream (CH1), run or
+// skip a catch-up (Q2), approve, pause and resume a mandate. Each one runs once
+// at a time, reports a failure with what to do next, and confirms the outcome.
+// Main does the work; approvals never wait on the agent's tool call, so these
+// return as soon as main has recorded them.
 // ---------------------------------------------------------------------------
 
 import { ref } from 'vue'
@@ -14,11 +16,14 @@ import type { ContextCard } from '@shared/contextCards'
 import type {
   Approval,
   CatchUpOffer,
+  Chain,
   ContinueInChatPlan,
   InboxItem,
   Mandate,
-  Run
+  Run,
+  WorkstreamOwnership
 } from '@shared/familiar/types'
+import FamiliarAssignWorkstreamModal from '@renderer/components/panels/familiar/FamiliarAssignWorkstreamModal.vue'
 import FamiliarChainRetryModal from '@renderer/components/panels/familiar/FamiliarChainRetryModal.vue'
 import FamiliarContinueModal from '@renderer/components/panels/familiar/FamiliarContinueModal.vue'
 import FamiliarDiscardModal from '@renderer/components/panels/familiar/FamiliarDiscardModal.vue'
@@ -36,6 +41,12 @@ import { notifyError } from '@renderer/utils/notifyError'
 type ChainInboxItem = Extract<InboxItem, { kind: 'chain' }>
 type EpisodeInboxItem = Extract<InboxItem, { kind: 'episode' }>
 
+/** A chain and the busy key its buttons share: an inbox item's id, or `chain:<id>`. */
+type ChainTarget = { id: string; chain: Chain }
+
+/** The busy key the Chains section's buttons use; the inbox's chain item has the same id. */
+export const chainKey = (chain: Chain): string => `chain:${chain.id}`
+
 /** Keys of decisions in flight, shared by every tab that shows the same item. */
 const pending = ref(new Set<string>())
 
@@ -48,7 +59,11 @@ export function useFamiliarActions(): {
   continueInChat: (run: Run) => Promise<void>
   retryChainStep: (item: ChainInboxItem) => Promise<void>
   skipChainStep: (item: ChainInboxItem) => Promise<void>
-  stopChain: (item: ChainInboxItem | EpisodeInboxItem) => Promise<void>
+  stopChain: (target: ChainTarget) => Promise<void>
+  pauseChain: (chain: Chain) => Promise<void>
+  resumeChain: (chain: Chain) => Promise<void>
+  assignWorkstream: (workstream?: string) => Promise<void>
+  releaseWorkstream: (ownership: WorkstreamOwnership) => Promise<void>
   retryLanding: (item: EpisodeInboxItem) => Promise<void>
   markEpisodeDone: (item: EpisodeInboxItem) => Promise<void>
   runCatchUp: (offer: CatchUpOffer) => Promise<void>
@@ -188,19 +203,86 @@ export function useFamiliarActions(): {
     }
   }
 
-  async function stopChain(item: ChainInboxItem | EpisodeInboxItem): Promise<void> {
-    const ok = await act(
-      item.id,
-      "Couldn't stop the chain",
-      'Refresh the inbox and try again.',
-      () => familiar.stopChain(item.chain.id)
+  async function stopChain({ id, chain }: ChainTarget): Promise<void> {
+    const ok = await act(id, "Couldn't stop the chain", 'Refresh the inbox and try again.', () =>
+      familiar.stopChain(chain.id)
     )
     if (ok) {
       toast.add({
         title: 'Chain stopped',
-        description: `${item.chain.phaseBranch} keeps what merged so far.`,
+        description: `${chain.phaseBranch} keeps what merged so far.`,
         color: 'neutral',
         icon: 'i-lucide-square'
+      })
+    }
+  }
+
+  async function pauseChain(chain: Chain): Promise<void> {
+    const ok = await act(
+      chainKey(chain),
+      "Couldn't pause the chain",
+      'It may have moved on. Check the Chains section and try again.',
+      () => familiar.pauseChain(chain.id)
+    )
+    if (ok) {
+      toast.add({
+        title: 'Chain paused',
+        description: 'The step it is on finishes, then it waits for you.',
+        color: 'neutral',
+        icon: 'i-lucide-pause'
+      })
+    }
+  }
+
+  async function resumeChain(chain: Chain): Promise<void> {
+    await act(
+      chainKey(chain),
+      "Couldn't resume the chain",
+      'It may have moved on. Check the Chains section and try again.',
+      () => familiar.resumeChain(chain.id)
+    )
+  }
+
+  /**
+   * Hand a workstream to Familiar (CH1): the form picks the mandate, filter,
+   * run window and cap, with the order the chain will take. The palette opens
+   * it with no workstream picked.
+   */
+  async function assignWorkstream(workstream?: string): Promise<void> {
+    const blocked = familiar.assignBlock
+    if (blocked) {
+      notifyError({ title: `Can't assign a workstream to ${familiar.name}`, description: blocked })
+      return
+    }
+    const ownership = await overlay
+      .create(FamiliarAssignWorkstreamModal, {
+        destroyOnClose: true,
+        props: { workstream }
+      })
+      .open()
+    if (!ownership || typeof ownership !== 'object') return
+    toast.add({
+      title: `${ownership.workstream} assigned to ${familiar.name}`,
+      description: 'Its chain starts with the first ready card. Follow it under Runs → Chains.',
+      color: 'success',
+      icon: 'i-lucide-cat'
+    })
+  }
+
+  /** Take a workstream back. A chain mid-step stops at its next step; its phase branch stays. */
+  async function releaseWorkstream(ownership: WorkstreamOwnership): Promise<void> {
+    const ok = await act(
+      `ownership:${ownership.id}`,
+      `Couldn't release ${ownership.workstream}`,
+      'Refresh the Chains section and try again.',
+      () => familiar.releaseWorkstream(ownership.id)
+    )
+    if (ok) {
+      toast.add({
+        title: `${ownership.workstream} released`,
+        description: `${familiar.name} stops at the end of the step it is on. The phase branch keeps what merged.`,
+        color: 'neutral',
+        icon: 'i-lucide-hand'
       })
     }
   }
@@ -410,6 +492,10 @@ export function useFamiliarActions(): {
     retryChainStep,
     skipChainStep,
     stopChain,
+    pauseChain,
+    resumeChain,
+    assignWorkstream,
+    releaseWorkstream,
     retryLanding,
     markEpisodeDone,
     runCatchUp,

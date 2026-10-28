@@ -5,6 +5,7 @@ import path from 'path'
 import {
   FAMILIAR_IPC,
   type BriefExportResult,
+  type ChainPlanQuery,
   type FamiliarChainQuery,
   type FamiliarOwnershipQuery,
   type FamiliarRunQuery,
@@ -128,6 +129,9 @@ export function registerFamiliarHandlers(): void {
   )
   ipcMain.handle(FAMILIAR_IPC.retryLanding, (_e, chainId: string) =>
     runningHost('land chains').engine.retryLanding(chainId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.planChain, (_e, query: ChainPlanQuery) =>
+    runningHost('plan chains').engine.planChain(query)
   )
   ipcMain.handle(
     FAMILIAR_IPC.briefs,
