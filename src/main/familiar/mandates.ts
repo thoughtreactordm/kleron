@@ -72,6 +72,7 @@ export function saveMandate(
       status: 'draft',
       schedule: null,
       channels: ['desktop'],
+      checks: [],
       approvedAt: null,
       createdAt: clock.now,
       updatedAt: clock.now,

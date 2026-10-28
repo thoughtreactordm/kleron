@@ -308,6 +308,13 @@ export interface Mandate {
   routingProfile: string | null
   tierOverrides: TierOverrides
   channels: FamiliarChannel[]
+  /**
+   * Commands a chain runs in the worktree root to check each step
+   * (spec-familiar-chains), e.g. `npm run lint`. Empty runs none.
+   */
+  checks: string[]
+  /** Card labels, besides `verification`, that keep a card for a human (CH1). */
+  humanLabels?: string[]
   /** When you last approved it. Changes to schedule, allowance or tiers clear it (§7). */
   approvedAt: number | null
   createdAt: number
@@ -395,6 +402,8 @@ export interface RecoveryRecord {
   resumedBy?: string
   /** The chat you continued this run in (§13 Q6). */
   continuedIn?: string
+  /** Set on a run that is one step of a chain (spec-familiar-chains §5). */
+  chain?: { chainId: string }
 }
 
 /** One wake, from trigger to outcome. */
@@ -593,12 +602,104 @@ export interface Approval extends ApprovalRequest {
 
 // ── Memory, ledger, brief (§5.3) ─────────────────────────────────────────────
 
-/** A private memory note for one mandate (`kleron_familiar_remember`). */
+/**
+ * A private memory note for one mandate (`kleron_familiar_remember`). A chain
+ * run's note names its chain and card; a `handoff` note is scoped to the chain
+ * and only reaches that chain's later steps (spec-familiar-chains §4.1).
+ */
 export interface FamiliarNote {
   id: string
   mandateId: string
   body: string
   createdAt: number
+  chainId?: string
+  taskId?: string
+  handoff?: boolean
+}
+
+// ── Chains (spec-familiar-chains §4.1, §5) ───────────────────────────────────
+
+/** When a chain may start its next step. */
+export type ChainRunWindow = 'any' | 'working-hours' | 'outside-working-hours'
+
+export const CHAIN_RUN_WINDOWS: readonly ChainRunWindow[] = [
+  'any',
+  'working-hours',
+  'outside-working-hours'
+]
+
+export type ChainStatus = 'running' | 'waiting' | 'parked' | 'landing' | 'landed' | 'stopped'
+
+/**
+ * Familiar owning one workstream in a project mandate (CH1). Its chain works
+ * the workstream's open cards until you release it.
+ */
+export interface WorkstreamOwnership {
+  id: string
+  mandateId: string
+  /** The mandate's project root when it was assigned. */
+  projectRoot: string
+  /** The workstream tag, e.g. `WS31`. */
+  workstream: string
+  filter?: { labels?: string[]; excludeLabels?: string[] }
+  runWindow: ChainRunWindow
+  capUsd?: number
+  status: 'active' | 'released'
+  createdAt: number
+}
+
+/** What the panel's Assign workstream sends (`familiar:ownerships:own`). */
+export interface WorkstreamOwnershipInput {
+  mandateId: string
+  workstream: string
+  filter?: WorkstreamOwnership['filter']
+  /** Defaults to `any`. */
+  runWindow?: ChainRunWindow
+  capUsd?: number
+}
+
+/** The mandate's checks on the phase branch's base, so a step is judged on what it broke. */
+export interface CheckBaseline {
+  takenAt: number
+  sha: string
+  results: { command: string; exitCode: number; failures: string[] }[]
+}
+
+/** One card a chain worked, across the runs it took. */
+export interface ChainStep {
+  taskId: string
+  runIds: string[]
+  outcome: 'pending' | 'merged' | 'failed' | 'skipped'
+  mergedSha?: string
+  startedAt: number
+  endedAt?: number
+}
+
+/** One episode of an ownership: a phase branch cut from the base, landed as one PR. */
+export interface Chain {
+  id: string
+  ownershipId: string
+  base: { branch: string; sha: string }
+  /** `familiar/<workstream lowercased>-<n>`. */
+  phaseBranch: string
+  baseline: CheckBaseline | null
+  status: ChainStatus
+  waitReason?: string
+  steps: ChainStep[]
+  coordinatorTurns: number
+  createdAt: number
+  landedAt?: number
+}
+
+export interface FamiliarOwnershipQuery {
+  mandateId?: string
+  status?: WorkstreamOwnership['status']
+}
+
+export interface FamiliarChainQuery {
+  ownershipId?: string
+  statuses?: ChainStatus[]
+  limit?: number
 }
 
 /** Spend and quota draw for one mandate on one local day. */
@@ -726,7 +827,7 @@ export interface FamiliarRunQuery {
 }
 
 /** Which read a `changed` broadcast invalidates. */
-export type FamiliarTopic = 'status' | 'mandates' | 'runs' | 'inbox' | 'briefs'
+export type FamiliarTopic = 'status' | 'mandates' | 'runs' | 'inbox' | 'briefs' | 'chains'
 
 export interface FamiliarChange {
   topic: FamiliarTopic
@@ -808,6 +909,14 @@ export const FAMILIAR_IPC = {
   refreshCatalog: 'familiar:refreshCatalog',
   /** invoke() → UpkeepTemplateInfo[]: the templates the mandate form's Upkeep step offers. */
   upkeepTemplates: 'familiar:upkeepTemplates',
+  /** invoke(query?: FamiliarOwnershipQuery) → WorkstreamOwnership[], newest first. */
+  ownerships: 'familiar:ownerships:list',
+  /** invoke(input: WorkstreamOwnershipInput) → WorkstreamOwnership: hand a workstream to Familiar. */
+  ownWorkstream: 'familiar:ownerships:own',
+  /** invoke(ownershipId) → WorkstreamOwnership: release it; a running chain stops at its next step. */
+  releaseWorkstream: 'familiar:ownerships:release',
+  /** invoke(query?: FamiliarChainQuery) → Chain[], newest first. */
+  chains: 'familiar:chains:list',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */

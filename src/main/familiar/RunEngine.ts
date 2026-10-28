@@ -30,6 +30,7 @@ import type { KanbanCard, TaskWorktreeBindInput, TaskWorktreeBinding } from '../
 import type { ProviderUsageSnapshot } from '../../shared/providerUsage'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '../../shared/streamEvents'
 import {
+  CHAIN_RUN_WINDOWS,
   CONTINUE_DIFF_MAX_CHARS,
   FAMILIAR_BRANCH_PREFIX,
   FAMILIAR_DEFAULT_AGENT_ID,
@@ -55,7 +56,9 @@ import {
   type RunRoute,
   type RunState,
   type TierOverrides,
-  type UpkeepFinding
+  type UpkeepFinding,
+  type WorkstreamOwnership,
+  type WorkstreamOwnershipInput
 } from '../../shared/familiar/types'
 import type { ExecutorRegistry } from '../services/executors/ExecutorRegistry'
 import { resolveLocalAgent } from '../services/executors/LocalAgentExecutor'
@@ -176,6 +179,8 @@ export interface RunEngineDeps {
   git: FamiliarGit
   bindings: FamiliarBindings
   readCard(projectRoot: string, taskId: string): KanbanCard | null
+  /** Whether the project's workstream registry holds `tag`. */
+  hasWorkstream(projectRoot: string, tag: string): boolean
   /** `ProjectClaimRegistry.isClaimedByOther`. */
   isClaimedByOther(projectRoot: string): boolean
   /** Subscription quota readings; absent → no reserve check. */
@@ -334,6 +339,12 @@ export function compactEvent(event: StreamEvent): Record<string, unknown> {
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 const samePath = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b)
+
+/** Trimmed, de-duplicated labels, or undefined when none are left. */
+function cleanLabels(labels: string[] | undefined): string[] | undefined {
+  const out = [...new Set((labels ?? []).map((l) => l.trim()).filter(Boolean))]
+  return out.length ? out : undefined
+}
 
 /** A run's own tier layer: upkeep is report-only, whatever the mandate overrides. */
 export function runTiersFor(run: Pick<Run, 'job'>): TierOverrides {
@@ -514,6 +525,74 @@ export class RunEngine implements FamiliarToolBridge {
       this.notify('runs')
       this.notify('status')
     }
+  }
+
+  // ── Workstream ownership (spec-familiar-chains CH1) ──────────────────────────
+
+  /**
+   * Hand a workstream to Familiar under a project mandate (Assign). The mandate
+   * must be active, the workstream must exist in its project, and no other
+   * active ownership may hold it there. The scheduler starts the chain.
+   */
+  ownWorkstream(input: WorkstreamOwnershipInput): WorkstreamOwnership {
+    const mandate = this.store.getMandate(input.mandateId)
+    if (!mandate) throw new Error(`No Familiar mandate ${input.mandateId}.`)
+    if (mandate.kind !== 'project' || !mandate.projectRoot) {
+      throw new Error('Only a project mandate can own a workstream.')
+    }
+    if (mandate.status !== 'active') {
+      throw new Error(`Approve the mandate "${mandate.name}" before it owns a workstream.`)
+    }
+    const projectRoot = mandate.projectRoot
+    const workstream = input.workstream?.trim()
+    if (!workstream) throw new Error('Pick a workstream to assign.')
+    if (!this.deps.hasWorkstream(projectRoot, workstream)) {
+      throw new Error(`There's no workstream ${workstream} in ${projectRoot}.`)
+    }
+    const holder = this.store
+      .listOwnerships({ status: 'active' })
+      .find((o) => o.workstream === workstream && samePath(o.projectRoot, projectRoot))
+    if (holder) {
+      const by = this.store.getMandate(holder.mandateId)?.name ?? holder.mandateId
+      throw new Error(`${workstream} is already owned under "${by}". Release it there first.`)
+    }
+    const runWindow = input.runWindow ?? 'any'
+    if (!CHAIN_RUN_WINDOWS.includes(runWindow)) {
+      throw new Error(`Unknown run window "${runWindow}".`)
+    }
+    if (input.capUsd !== undefined && !(Number.isFinite(input.capUsd) && input.capUsd > 0)) {
+      throw new Error('The workstream cap must be a positive dollar amount.')
+    }
+    const labels = cleanLabels(input.filter?.labels)
+    const excludeLabels = cleanLabels(input.filter?.excludeLabels)
+    const ownership: WorkstreamOwnership = {
+      id: this.mint(),
+      mandateId: mandate.id,
+      projectRoot,
+      workstream,
+      ...((labels || excludeLabels) && {
+        filter: { ...(labels && { labels }), ...(excludeLabels && { excludeLabels }) }
+      }),
+      runWindow,
+      ...(input.capUsd !== undefined && { capUsd: input.capUsd }),
+      status: 'active',
+      createdAt: this.now()
+    }
+    this.store.insertOwnership(ownership)
+    this.notify('chains')
+    return ownership
+  }
+
+  /**
+   * Release an ownership (Release). A chain waiting or parked stops now; one
+   * mid-step stops at its next step boundary. Releasing twice is a no-op.
+   */
+  releaseWorkstream(ownershipId: string): WorkstreamOwnership {
+    const ownership = this.store.getOwnership(ownershipId)
+    if (!ownership) throw new Error(`No Familiar workstream ownership ${ownershipId}.`)
+    if (!this.store.releaseOwnership(ownershipId)) return ownership
+    this.notify('chains')
+    return { ...ownership, status: 'released' }
   }
 
   /**

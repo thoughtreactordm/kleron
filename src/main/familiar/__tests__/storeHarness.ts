@@ -19,7 +19,13 @@ export function open(file = ':memory:'): DatabaseSync {
   return db
 }
 
-export function migrate(db: DatabaseSync): void {
+/** Apply the migrations, or only those up to and including the file `through`. */
+export function migrate(db: DatabaseSync, through?: string): void {
+  const modules = through
+    ? Object.fromEntries(
+        Object.entries(familiarSql).filter(([key]) => (key.split('/').pop() ?? key) <= through)
+      )
+    : familiarSql
   const shim = {
     exec: (sql: string) => db.exec(sql),
     prepare: (sql: string) => db.prepare(sql),
@@ -34,7 +40,7 @@ export function migrate(db: DatabaseSync): void {
       }
     }
   }
-  applyMigrations(shim as unknown as Database.Database, familiarSql)
+  applyMigrations(shim as unknown as Database.Database, modules)
 }
 
 export function openStore(file?: string): { db: DatabaseSync; store: FamiliarStore } {

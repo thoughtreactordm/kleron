@@ -89,6 +89,7 @@ export interface FamiliarHostDeps {
   /** The card↔worktree binding (TaskWorktreeService). */
   bindings: RunEngineDeps['bindings']
   readCard: RunEngineDeps['readCard']
+  hasWorkstream: RunEngineDeps['hasWorkstream']
   isClaimedByOther: RunEngineDeps['isClaimedByOther']
   /** The main-process broadcast tap a run's events are read from. */
   onBroadcast: RunEngineDeps['onBroadcast']
@@ -173,6 +174,7 @@ export class FamiliarHost {
       git: deps.git,
       bindings: deps.bindings,
       readCard: deps.readCard,
+      hasWorkstream: deps.hasWorkstream,
       isClaimedByOther: deps.isClaimedByOther,
       usage: deps.usage,
       // Decoded, not just stored: a key that won't decrypt can't bill a run.

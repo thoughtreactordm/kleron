@@ -5,8 +5,11 @@ import path from 'path'
 import {
   FAMILIAR_IPC,
   type BriefExportResult,
+  type FamiliarChainQuery,
+  type FamiliarOwnershipQuery,
   type FamiliarRunQuery,
-  type MandateInput
+  type MandateInput,
+  type WorkstreamOwnershipInput
 } from '@shared/familiar/types'
 import { ARTIFACT_OPEN_CHANNEL } from '@shared/artifacts'
 import { KLERON_DIR } from '@shared/kanban'
@@ -94,6 +97,20 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.unassign, (_e, taskId: string) => {
     runningHost('unassign cards').engine.unassign({ projectRoot: openProject(), taskId })
   })
+  ipcMain.handle(
+    FAMILIAR_IPC.ownerships,
+    (_e, query?: FamiliarOwnershipQuery) => getFamiliarHost()?.store.listOwnerships(query) ?? []
+  )
+  ipcMain.handle(FAMILIAR_IPC.ownWorkstream, (_e, input: WorkstreamOwnershipInput) =>
+    runningHost('assign workstreams').engine.ownWorkstream(input)
+  )
+  ipcMain.handle(FAMILIAR_IPC.releaseWorkstream, (_e, ownershipId: string) =>
+    runningHost('release workstreams').engine.releaseWorkstream(ownershipId)
+  )
+  ipcMain.handle(
+    FAMILIAR_IPC.chains,
+    (_e, query?: FamiliarChainQuery) => getFamiliarHost()?.store.listChains(query) ?? []
+  )
   ipcMain.handle(
     FAMILIAR_IPC.briefs,
     (_e, limit?: number) => getFamiliarHost()?.store.listBriefs(limit) ?? []

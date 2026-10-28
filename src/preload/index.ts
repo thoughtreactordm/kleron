@@ -750,6 +750,22 @@ const api = {
     ipcRenderer.invoke('familiar:upkeepTemplates') as Promise<
       import('@shared/familiar/types').UpkeepTemplateInfo[]
     >,
+  familiarOwnerships: (query?: import('@shared/familiar/types').FamiliarOwnershipQuery) =>
+    ipcRenderer.invoke('familiar:ownerships:list', query) as Promise<
+      import('@shared/familiar/types').WorkstreamOwnership[]
+    >,
+  familiarOwnWorkstream: (input: import('@shared/familiar/types').WorkstreamOwnershipInput) =>
+    ipcRenderer.invoke('familiar:ownerships:own', input) as Promise<
+      import('@shared/familiar/types').WorkstreamOwnership
+    >,
+  familiarReleaseWorkstream: (ownershipId: string) =>
+    ipcRenderer.invoke('familiar:ownerships:release', ownershipId) as Promise<
+      import('@shared/familiar/types').WorkstreamOwnership
+    >,
+  familiarChains: (query?: import('@shared/familiar/types').FamiliarChainQuery) =>
+    ipcRenderer.invoke('familiar:chains:list', query) as Promise<
+      import('@shared/familiar/types').Chain[]
+    >,
   familiarExportBrief: (day: string, projectRoot: string) =>
     ipcRenderer.invoke('familiar:exportBrief', day, projectRoot) as Promise<
       import('@shared/familiar/types').BriefExportResult
