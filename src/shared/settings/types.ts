@@ -725,6 +725,8 @@ export interface SettingsSchema {
   'familiar.approvalExpiryHours': number
   /** Minutes each chain check command may run before the host kills it (spec-familiar-chains CH6) */
   'familiar.chain.checkTimeoutMinutes': number
+  /** Fresh retries a failed chain step gets before the chain parks (spec-familiar-chains CH7) */
+  'familiar.chain.retries': number
   /** OS notification and tray badge for approvals and blocked runs while the window is hidden */
   'familiar.desktopNotifications': boolean
   /** Closing the window hides it to the tray while Familiar is on (Linux, Windows) */

@@ -3,7 +3,7 @@
     v-if="!familiar.inbox.length"
     icon="i-lucide-inbox"
     title="Nothing waiting for you"
-    description="Approvals, stopped runs, missed schedules and the daily brief show up here."
+    description="Approvals, stopped runs, parked chains, missed schedules and the daily brief show up here."
   />
   <div
     v-else
@@ -90,6 +90,74 @@
             >
               {{ recoveryLine(item.run) }}
             </p>
+          </div>
+        </div>
+      </template>
+
+      <!-- A chain parked on a card that failed, with its retries spent (CH7) -->
+      <template v-else-if="item.kind === 'chain'">
+        <div class="flex items-start gap-2">
+          <UIcon
+            name="i-lucide-octagon-pause"
+            class="size-4 shrink-0 mt-0.5 text-warning"
+          />
+          <div class="min-w-0 flex-1 space-y-1.5">
+            <p class="type-item-title text-highlighted break-words">
+              {{ item.card ? `${item.card.ref} · ${item.card.title}` : item.step.taskId }}
+            </p>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <UBadge
+                label="Chain parked"
+                color="warning"
+                variant="subtle"
+                size="sm"
+              />
+              <UBadge
+                v-if="item.step.failure"
+                :label="FAILURE_LABEL[item.step.failure.kind]"
+                color="neutral"
+                variant="outline"
+                size="sm"
+              />
+              <span class="type-supporting font-mono text-muted truncate">
+                {{ item.chain.phaseBranch }}
+              </span>
+              <span class="type-supporting text-dimmed">{{ timeAgo(item.createdAt) }}</span>
+            </div>
+            <p class="text-sm text-default break-words">
+              {{ attemptsLine(item.step) }} {{ item.step.reason }}
+            </p>
+            <p
+              v-if="item.dependents.length"
+              class="type-supporting text-muted"
+            >
+              {{ item.dependents.join(', ') }}
+              {{ item.dependents.length === 1 ? 'depends' : 'depend' }} on this card, so the chain
+              can't skip it.
+            </p>
+            <UCollapsible
+              v-if="item.step.failure?.output"
+              class="space-y-1.5"
+            >
+              <UButton
+                label="Output"
+                color="neutral"
+                variant="link"
+                size="xs"
+                trailing-icon="i-lucide-chevron-down"
+                class="group px-0"
+                :ui="{
+                  trailingIcon:
+                    'group-data-[state=open]:rotate-180 transition-transform duration-200'
+                }"
+              />
+              <template #content>
+                <pre
+                  class="max-h-64 overflow-auto rounded-md bg-elevated p-2 font-mono text-xs text-default whitespace-pre-wrap break-all"
+                  >{{ item.step.failure.output }}</pre
+                >
+              </template>
+            </UCollapsible>
           </div>
         </div>
       </template>
@@ -215,6 +283,55 @@
               @click="actions.resumeRun(item.run)"
             />
           </template>
+          <template v-else-if="item.kind === 'chain'">
+            <UButton
+              v-if="item.actions.includes('open')"
+              label="Open run"
+              icon="i-lucide-square-arrow-out-up-right"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              @click="familiar.showRun(item.run.id)"
+            />
+            <UButton
+              v-if="item.actions.includes('stop-chain')"
+              label="Stop chain"
+              icon="i-lucide-square"
+              color="error"
+              variant="outline"
+              size="xs"
+              :disabled="actions.isBusy(item.id)"
+              @click="actions.stopChain(item)"
+            />
+            <UButton
+              v-if="item.actions.includes('skip-card')"
+              label="Skip card"
+              icon="i-lucide-skip-forward"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              :disabled="actions.isBusy(item.id) || item.dependents.length > 0"
+              @click="actions.skipChainStep(item)"
+            />
+            <UButton
+              v-if="item.actions.includes('continue')"
+              label="Continue in chat"
+              icon="i-lucide-messages-square"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              :disabled="actions.isBusy(item.id) || actions.isBusy(`run:${item.run.id}`)"
+              @click="actions.continueInChat(item.run)"
+            />
+            <UButton
+              v-if="item.actions.includes('retry')"
+              label="Retry"
+              icon="i-lucide-rotate-ccw"
+              size="xs"
+              :loading="actions.isBusy(item.id)"
+              @click="actions.retryChainStep(item)"
+            />
+          </template>
           <template v-else-if="item.kind === 'catch-up'">
             <UButton
               v-if="item.actions.includes('skip')"
@@ -242,7 +359,7 @@
 </template>
 
 <script setup lang="ts">
-import type { Approval, Run } from '@shared/familiar/types'
+import type { Approval, ChainFailureKind, ChainStep, Run } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { BADGE_COLOR_CLASS, familiarRunBadge } from '@renderer/composables/useCardWorktree'
@@ -269,6 +386,23 @@ function grantLabel(approval: Approval): string {
 function payloadText(payload: unknown): string {
   if (typeof payload === 'string') return payload
   return JSON.stringify(payload, null, 2) ?? String(payload)
+}
+
+/** A failed chain step's kind, as its badge says it. */
+const FAILURE_LABEL: Record<ChainFailureKind, string> = {
+  checks: 'New check failures',
+  run: 'Run stopped',
+  blocked: 'Blocked',
+  'no-commits': 'No commits',
+  uncommitted: 'Uncommitted changes',
+  branch: "Branch can't merge"
+}
+
+/** "Failed after a retry." for a step that had one, so the reason reads as the last attempt's. */
+function attemptsLine(step: ChainStep): string {
+  const retries = step.retries ?? 0
+  if (!retries) return ''
+  return `Failed after ${retries === 1 ? 'a retry' : `${retries} retries`}:`
 }
 
 /** Branch and worktree state the recovery record holds. */

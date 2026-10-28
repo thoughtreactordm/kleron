@@ -24,6 +24,7 @@ import type {
   FamiliarNote,
   FamiliarRunQuery,
   GrantSpec,
+  InboxAction,
   InboxItem,
   LedgerEntry,
   Mandate,
@@ -1065,10 +1066,32 @@ export class FamiliarStore {
       approval,
       actions: ['approve', 'deny', 'open']
     }))
+    // A chain parked on a failed step: one item for the step, in place of its run's (CH7).
+    // The host adds the card and its dependents, which only the board knows.
+    const stepRuns = new Set<string>()
+    for (const chain of this.listChains({ statuses: ['parked'] })) {
+      const step = chain.steps.at(-1)
+      const run = step?.outcome === 'failed' ? this.getRun(step.runIds.at(-1) ?? '') : null
+      if (!step || !run) continue
+      stepRuns.add(run.id)
+      const actions: InboxAction[] = ['retry', 'skip-card']
+      if (run.recovery?.branch && !run.recovery.resolution) actions.push('continue')
+      items.push({
+        kind: 'chain',
+        id: `chain:${chain.id}`,
+        createdAt: step.endedAt ?? chain.createdAt,
+        chain,
+        step,
+        run,
+        card: null,
+        dependents: [],
+        actions: [...actions, 'stop-chain', 'open']
+      })
+    }
     // A waiting-approval run shows once nothing it waits on is pending (denied or expired).
     const waiting = new Set(pending.map((a) => a.runId))
     for (const run of this.listRuns({ states: ['interrupted', 'parked', 'waiting-approval'] })) {
-      if (run.recovery?.resolution) continue
+      if (run.recovery?.resolution || stepRuns.has(run.id)) continue
       if (run.state === 'waiting-approval' && waiting.has(run.id)) continue
       items.push({
         kind: 'run',

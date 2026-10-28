@@ -11,6 +11,7 @@ import type { KanbanCard } from '../../shared/kanban'
 import { parseWikilinks } from '../../shared/wiki'
 import type {
   ActionClass,
+  ChainFailureKind,
   ChainStep,
   FamiliarNote,
   Mandate,
@@ -119,6 +120,8 @@ export interface ChainPromptContext {
   handoffs: { ref: string; body: string }[]
   /** The mandate's checks the host runs after the step. */
   checks: string[]
+  /** Set on a retry: why the attempt before failed, its handoff note, and the owner's note (CH7). */
+  previousAttempt?: { kind: ChainFailureKind; output: string; handoff?: string; note?: string }
 }
 
 export interface RunPromptInput {
@@ -263,6 +266,37 @@ function chainSections(chain: ChainPromptContext, card: KanbanCard): string[] {
   return [work, progress, handoffs]
 }
 
+/** What a failed attempt did, as the retry hears it. */
+const FAILURE_WORDS: Record<ChainFailureKind, string> = {
+  checks: 'the host checks found new failures',
+  run: 'the run stopped before it finished',
+  blocked: 'it ended blocked, with kleron_task_blocked',
+  'no-commits': 'it made no commits',
+  uncommitted: 'it left uncommitted changes, which are still in the worktree',
+  branch: "its branch couldn't be merged into the phase branch"
+}
+
+/** A chain step's retry (spec-familiar-chains §4.7): the failure it follows, in place of Resuming. */
+function previousAttemptSection(
+  prev: NonNullable<ChainPromptContext['previousAttempt']>,
+  branch: string
+): string {
+  const output = prev.output.trim() || '(no output)'
+  const fence = markdownFence(output)
+  return [
+    '## Previous attempt',
+    `The last attempt at this card failed: ${FAILURE_WORDS[prev.kind]}. You are a fresh ` +
+      `session on the same branch, \`${branch}\`. Check its git log and the worktree for what ` +
+      'it left, fix what failed, and finish the card.',
+    '',
+    fence,
+    output,
+    fence,
+    ...(prev.handoff ? ['', "That attempt's handoff note:", prev.handoff.trim()] : []),
+    ...(prev.note ? ['', 'The owner adds, for this attempt:', prev.note.trim()] : [])
+  ].join('\n')
+}
+
 /** A chain step's task: this card only, checks first, a handoff note, and no push or PR. */
 function chainTask(chain: ChainPromptContext, card: KanbanCard, branch: string): string {
   const checks = chain.checks.length
@@ -307,15 +341,17 @@ export function buildRunPrompt(input: RunPromptInput): string {
       '',
       fenceCard(card)
     ].join('\n'),
-    ...(input.resumes
-      ? [
-          `## Resuming\n\nThis picks up run ${input.resumes.runId}` +
-            (input.resumes.stopReason
-              ? `, which stopped because: ${input.resumes.stopReason}`
-              : '') +
-            '. Check the worktree and git log for what is already done before you change anything.'
-        ]
-      : []),
+    ...(chain?.previousAttempt
+      ? [previousAttemptSection(chain.previousAttempt, branch)]
+      : input.resumes
+        ? [
+            `## Resuming\n\nThis picks up run ${input.resumes.runId}` +
+              (input.resumes.stopReason
+                ? `, which stopped because: ${input.resumes.stopReason}`
+                : '') +
+              '. Check the worktree and git log for what is already done before you change anything.'
+          ]
+        : []),
     ...(input.granted?.length
       ? [
           [

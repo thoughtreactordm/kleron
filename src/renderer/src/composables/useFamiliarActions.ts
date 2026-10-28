@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------------------
 // FamiliarPanel decisions (spec-familiar §5.10, D14): approve and deny an
-// approval, resume, discard or continue a stopped run in chat (Q6), run or
+// approval, resume, discard or continue a stopped run in chat (Q6), retry or
+// skip the card a parked chain stopped on, or stop the chain (CH7), run or
 // skip a catch-up (Q2), approve, pause and resume a mandate. Each one runs once at a time, reports a failure with what to do
 // next, and confirms the outcome. Main does the work; approvals never wait on
 // the agent's tool call, so these return as soon as main has recorded them.
@@ -13,9 +14,11 @@ import type {
   Approval,
   CatchUpOffer,
   ContinueInChatPlan,
+  InboxItem,
   Mandate,
   Run
 } from '@shared/familiar/types'
+import FamiliarChainRetryModal from '@renderer/components/panels/familiar/FamiliarChainRetryModal.vue'
 import FamiliarContinueModal from '@renderer/components/panels/familiar/FamiliarContinueModal.vue'
 import FamiliarDiscardModal from '@renderer/components/panels/familiar/FamiliarDiscardModal.vue'
 import { forkMarkerKey } from '@renderer/composables/useAgentConfig'
@@ -28,6 +31,8 @@ import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
 import { notifyError } from '@renderer/utils/notifyError'
 
+type ChainInboxItem = Extract<InboxItem, { kind: 'chain' }>
+
 /** Keys of decisions in flight, shared by every tab that shows the same item. */
 const pending = ref(new Set<string>())
 
@@ -38,6 +43,9 @@ export function useFamiliarActions(): {
   resumeRun: (run: Run) => Promise<void>
   discardRun: (run: Run) => Promise<void>
   continueInChat: (run: Run) => Promise<void>
+  retryChainStep: (item: ChainInboxItem) => Promise<void>
+  skipChainStep: (item: ChainInboxItem) => Promise<void>
+  stopChain: (item: ChainInboxItem) => Promise<void>
   runCatchUp: (offer: CatchUpOffer) => Promise<void>
   skipCatchUp: (offer: CatchUpOffer) => Promise<void>
   approveMandate: (mandate: Mandate) => Promise<void>
@@ -98,6 +106,58 @@ export function useFamiliarActions(): {
       () => familiar.resumeRun(run.id)
     )
     if (ok) toast.add({ title: 'Resume queued', color: 'success', icon: 'i-lucide-play' })
+  }
+
+  /** One more attempt at the card a parked chain stopped on, with an optional note for it. */
+  async function retryChainStep(item: ChainInboxItem): Promise<void> {
+    const note = await overlay
+      .create(FamiliarChainRetryModal, {
+        destroyOnClose: true,
+        props: { card: item.card?.ref ?? item.step.taskId }
+      })
+      .open()
+    if (typeof note !== 'string') return
+    const ok = await act(
+      item.id,
+      "Couldn't retry the card",
+      'Refresh the inbox; if the chain moved on, check it in the Runs tab.',
+      () => familiar.retryChainStep(item.chain.id, note)
+    )
+    if (ok) toast.add({ title: 'Retry queued', color: 'success', icon: 'i-lucide-rotate-ccw' })
+  }
+
+  async function skipChainStep(item: ChainInboxItem): Promise<void> {
+    const ok = await act(
+      item.id,
+      "Couldn't skip the card",
+      'Retry it, continue it in chat, or stop the chain instead.',
+      () => familiar.skipChainStep(item.chain.id)
+    )
+    if (ok) {
+      toast.add({
+        title: 'Card skipped',
+        description: 'The chain goes on without it. The card keeps its column and branch.',
+        color: 'neutral',
+        icon: 'i-lucide-skip-forward'
+      })
+    }
+  }
+
+  async function stopChain(item: ChainInboxItem): Promise<void> {
+    const ok = await act(
+      item.id,
+      "Couldn't stop the chain",
+      'Refresh the inbox and try again.',
+      () => familiar.stopChain(item.chain.id)
+    )
+    if (ok) {
+      toast.add({
+        title: 'Chain stopped',
+        description: `${item.chain.phaseBranch} keeps what merged so far.`,
+        color: 'neutral',
+        icon: 'i-lucide-square'
+      })
+    }
   }
 
   async function runCatchUp(offer: CatchUpOffer): Promise<void> {
@@ -302,6 +362,9 @@ export function useFamiliarActions(): {
     resumeRun,
     discardRun,
     continueInChat,
+    retryChainStep,
+    skipChainStep,
+    stopChain,
     runCatchUp,
     skipCatchUp,
     approveMandate,

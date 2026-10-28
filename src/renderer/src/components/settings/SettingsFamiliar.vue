@@ -142,6 +142,22 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.chain.retries')"
+        :label="label('familiar.chain.retries')"
+        description="How many fresh attempts a failed workstream step gets, each told why the last one failed. After that the chain stops and waits for you in the inbox. Default: 1"
+      >
+        <UInput
+          :model-value="chainRetries"
+          type="number"
+          :min="0"
+          :max="3"
+          :step="1"
+          class="w-32"
+          @update:model-value="setNumber('familiar.chain.retries', $event, 0, 3, true)"
+        />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.desktopNotifications')"
         :label="label('familiar.desktopNotifications')"
         description="While the window is hidden, raise an OS notification and the tray badge when Familiar needs an approval or a run is blocked. While it's visible, these show as toasts either way."
@@ -338,6 +354,7 @@ type FamiliarNumberKey =
   | 'familiar.runTimeoutMinutes'
   | 'familiar.approvalExpiryHours'
   | 'familiar.chain.checkTimeoutMinutes'
+  | 'familiar.chain.retries'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -360,6 +377,7 @@ const approvalExpiryHours = computed(
 const checkTimeoutMinutes = computed(
   () => settingsStore.get('familiar.chain.checkTimeoutMinutes') as number
 )
+const chainRetries = computed(() => settingsStore.get('familiar.chain.retries') as number)
 const desktopNotifications = computed({
   get: () => settingsStore.get('familiar.desktopNotifications') as boolean,
   set: (on: boolean) => {

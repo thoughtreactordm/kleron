@@ -76,6 +76,7 @@ const readSettings = (): FamiliarSettings => ({
   'familiar.runTimeoutMinutes': settingsService.get('familiar.runTimeoutMinutes'),
   'familiar.approvalExpiryHours': settingsService.get('familiar.approvalExpiryHours'),
   'familiar.chain.checkTimeoutMinutes': settingsService.get('familiar.chain.checkTimeoutMinutes'),
+  'familiar.chain.retries': settingsService.get('familiar.chain.retries'),
   'familiar.desktopNotifications': settingsService.get('familiar.desktopNotifications'),
   'familiar.keepAwake': settingsService.get('familiar.keepAwake'),
   'familiar.brief.enabled': settingsService.get('familiar.brief.enabled'),

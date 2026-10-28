@@ -187,6 +187,27 @@ When the chain reaches its end condition (§4.2):
    - **Bounds:** one coordinator turn per failure, at most 3 per episode. After that the chain parks.
    - Coordinator turns can't push, open PRs, create grants or loosen policy. S12 applies.
 
+**As built (WS31-44)** — `RunEngine` (`recordFailure`, `retryOrPark`, `retriesExhausted`, `retryStep`, `skipStep`), the prompt's Previous attempt section, and the inbox's `chain` item:
+
+- **Failure kinds** (`ChainFailureKind`, kept on the step as `failure: { kind, output }`, with the output clipped to 8 KB):
+  - `checks`: the new failures, by command
+  - `run`: the run ended `failed`, `interrupted` or `parked`
+  - `blocked`: the run called `kleron_task_blocked`. The gate keeps the reason on `recovery.blocked`, and a run that then ends `done` fails without being verified.
+  - `no-commits` and `uncommitted`
+  - `branch`: the branch is gone, or it can't fast-forward the phase branch
+- **Retry** (`familiar.chain.retries`, default 1, counted on `step.retries`):
+  - It goes through `resume` with `retry`, which accepts a run however it ended. The new run gets no `cliSessionId`, so its session is fresh. It carries `previousAttempt` and joins `step.runIds`.
+  - The prompt's **Previous attempt** takes the place of Resuming. It has the kind in words, the fenced output, the failed attempt's own handoff note, and your note. That card's handoff notes stay out of "Handoff notes from earlier cards".
+  - A `blocked` retry moves the card back to in-progress.
+  - `branch` failures and `parked` runs aren't retried, because a fresh session can't fix either. They go straight to `retriesExhausted`.
+- **Exhausted:** `retriesExhausted` is the one function the coordinator (WS31-48) replaces. Today it parks the chain and raises a `blocked` notice with `itemId: chain:<id>`. A parked run skips the notice, since it has already raised its own.
+- **Inbox:** `listInbox` adds one `chain` item per parked chain whose last step failed, and leaves out that run's own `run` item. `FamiliarHost.inbox` fills in `card` and `dependents` through `RunEngine.describeChainItem`. The actions:
+  - **Retry** (`retryStep`): one more attempt, whether or not retries are left, with an optional note.
+  - **Skip card** (`skipStep`): refused while `chainDependents` (open, unworked workstream cards that list it in `dependsOn`) isn't empty. The step becomes `skipped by you`, the run's resolution becomes `skipped`, its pending approvals expire, the Familiar binding is dropped, and the card stays in its column.
+  - **Continue in chat:** the existing flow, on the step's latest run.
+  - **Stop chain:** `stopChain`.
+- **Fix:** `pump()` dropped a request that arrived after its loop's last check but before `finally` cleared it. A verify job releasing the lease hit exactly that gap and stranded the retry in the queue. `finally` now pumps again.
+
 ### 4.8 Surfaces
 
 - **Board:**

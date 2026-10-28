@@ -232,6 +232,17 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const releaseWorkstream = (ownershipId: string): Promise<WorkstreamOwnership> =>
     window.api.familiarReleaseWorkstream(ownershipId)
 
+  /** One more attempt at the card a parked chain stopped on, with your note in its prompt. */
+  const retryChainStep = (chainId: string, note?: string): Promise<Run> =>
+    window.api.familiarRetryChainStep(chainId, note)
+
+  /** Skip the card a parked chain stopped on; rejects while a chain card depends on it. */
+  const skipChainStep = (chainId: string): Promise<Chain> =>
+    window.api.familiarSkipChainStep(chainId)
+
+  /** End a chain's episode, keeping its phase branch. */
+  const stopChain = (chainId: string): Promise<Chain> => window.api.familiarStopChain(chainId)
+
   /** Take a card back from Familiar. Rejects while a run is working it. */
   function unassign(taskId: string): Promise<void> {
     return window.api.familiarUnassign(taskId)
@@ -277,6 +288,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
     unassign,
     ownWorkstream,
     releaseWorkstream,
+    retryChainStep,
+    skipChainStep,
+    stopChain,
     approve,
     deny,
     resumeRun,

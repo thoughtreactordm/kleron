@@ -36,6 +36,7 @@ import type {
 import type { ProviderUsageSnapshot } from '../../shared/providerUsage'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '../../shared/streamEvents'
 import {
+  CHAIN_FAILURE_OUTPUT_MAX,
   CHAIN_RUN_WINDOWS,
   CONTINUE_DIFF_MAX_CHARS,
   FAMILIAR_BRANCH_PREFIX,
@@ -50,6 +51,7 @@ import {
   type Approval,
   type ApprovalStatus,
   type Chain,
+  type ChainFailure,
   type ChainStatus,
   type ChainStep,
   type CheckResult,
@@ -58,6 +60,7 @@ import {
   type FamiliarNote,
   type FamiliarNotice,
   type FamiliarTopic,
+  type InboxItem,
   type Mandate,
   type RecoveryRecord,
   type Run,
@@ -84,10 +87,10 @@ import type { AuditEntry, AuditResult } from './audit'
 import type { FamiliarSettings } from './FamiliarHost'
 import type { GhAuthResult } from './github'
 import { PolicyGate, payloadHash } from './policy/gate'
-import { stableJson } from './policy/classify'
+import { kleronTool, stableJson } from './policy/classify'
 import { CHAIN_STEP_RUN_TIERS, UPKEEP_RUN_TIERS, tierFor } from '../../shared/familiar/tiers'
 import type { PolicyCall, PolicyDecision, PolicyGrant } from './policy/types'
-import { chainSelect, runWindowHold } from './chainSelect'
+import { chainDependents, chainSelect, runWindowHold, type ChainSelectInput } from './chainSelect'
 import { compareChecks } from './chainChecks'
 import { CHAIN_LOG_MAX, buildRunPrompt, type ChainPromptContext } from './prompt'
 import { resolveRunAgent, type RouteChoice, type RunAgent } from './runAgent'
@@ -402,6 +405,20 @@ function checksFailure(checks: StepChecks): string {
     return r.exitCode !== 0 && count > 0 ? [`${r.command} (${count} new)`] : []
   })
   return `failed the checks: ${failed.join(', ')}`
+}
+
+/** A failed step's new check failures, by command, for its retry and the inbox. */
+function checksOutput(checks: StepChecks): string {
+  return checks.results
+    .filter((r) => r.timedOut || r.newFailures.length || r.omitted)
+    .map((r) =>
+      [
+        `$ ${r.command}${r.timedOut ? ' (timed out)' : ''}`,
+        ...r.newFailures,
+        ...(r.omitted ? [`… and ${r.omitted} more`] : [])
+      ].join('\n')
+    )
+    .join('\n\n')
 }
 
 /** Why a step's run left its chain: you continued it in chat, unassigned or discarded it. */
@@ -747,6 +764,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.store.updateChain(chainId, { status: 'stopped', waitReason: 'Stopped', pausedAt: null })
     this.withdrawQueuedStep(this.store.getChain(chainId)!)
     this.notify('chains')
+    this.notify('inbox')
     return this.store.getChain(chainId)!
   }
 
@@ -890,7 +908,7 @@ export class RunEngine implements FamiliarToolBridge {
       this.notify('chains')
       return
     }
-    if (settled?.kind === 'park') return this.parkChain(chain, settled.reason)
+    if (settled?.kind === 'failed') return this.retryOrPark(chain, settled.retry)
     if (settled?.kind === 'wait') return this.holdChain(chain, settled.reason)
     if (chain.pausedAt) return this.holdChain(chain, PAUSED_REASON)
     if (mandate.status !== 'active') return this.holdChain(chain, 'The mandate is not active')
@@ -924,7 +942,10 @@ export class RunEngine implements FamiliarToolBridge {
     chain: Chain,
     step: ChainStep,
     mandate: Mandate | null | undefined
-  ): { kind: 'in-flight' | 'next' } | { kind: 'wait' | 'park'; reason: string } {
+  ):
+    | { kind: 'in-flight' | 'next' }
+    | { kind: 'wait'; reason: string }
+    | { kind: 'failed'; retry: boolean } {
     const runId = step.runIds.at(-1)
     const run = runId ? this.store.getRun(runId) : null
     if (run && (run.state === 'queued' || run.state === 'running' || this.active.has(run.id))) {
@@ -945,6 +966,11 @@ export class RunEngine implements FamiliarToolBridge {
     if (run?.state === 'waiting-approval' && !rec?.resolution) {
       return { kind: 'wait', reason: `${name} waits for your approval` }
     }
+    if (run?.state === 'done' && !rec?.resolution && rec?.blocked) {
+      const blocked = { kind: 'blocked' as const, output: rec.blocked }
+      this.recordFailure(chain.id, step.taskId, `ended blocked: ${clip(rec.blocked)}`, blocked)
+      return { kind: 'failed', retry: true }
+    }
     if (run?.state === 'done' && !rec?.resolution && mandate?.projectRoot && rec?.branch) {
       const root = mandate.projectRoot
       const hold = this.startHostJob(chain, root, `verify ${name}`, () =>
@@ -961,10 +987,169 @@ export class RunEngine implements FamiliarToolBridge {
       })
       return { kind: 'next' }
     }
-    // A retry before parking is the retry card's (WS31-44).
     const reason = `${run ? run.state : 'lost its run'}: ${rec?.stopReason ?? 'no reason given'}`
-    this.store.updateChainStep(chain.id, step.taskId, { outcome: 'failed', reason, ...ended })
-    return { kind: 'park', reason: `${name} ${reason}` }
+    this.recordFailure(chain.id, step.taskId, reason, { kind: 'run', output: reason })
+    // A parked run waits on something a fresh attempt can't change: a login, another instance.
+    return { kind: 'failed', retry: !!run && run.state !== 'parked' }
+  }
+
+  /** Record a step's failure: the outcome, why, and the clipped evidence its retry gets. */
+  private recordFailure(
+    chainId: string,
+    taskId: string,
+    reason: string,
+    failure: ChainFailure
+  ): void {
+    const output =
+      failure.output.length > CHAIN_FAILURE_OUTPUT_MAX
+        ? `${failure.output.slice(0, CHAIN_FAILURE_OUTPUT_MAX)}\n…`
+        : failure.output
+    this.store.updateChainStep(chainId, taskId, {
+      outcome: 'failed',
+      reason,
+      failure: { kind: failure.kind, output },
+      endedAt: this.now()
+    })
+  }
+
+  /**
+   * A step failed (§4.7): one fresh attempt on its branch while it has
+   * retries left (`familiar.chain.retries`), told why the last one failed;
+   * else the failure is the coordinator's to decide (`retriesExhausted`).
+   */
+  private retryOrPark(chain: Chain, retry: boolean): void {
+    // Released mid-step: the scheduler stops the chain instead.
+    if (this.store.getOwnership(chain.ownershipId)?.status !== 'active') {
+      return this.notify('chains')
+    }
+    const step = chain.steps.at(-1)!
+    const prior = this.store.getRun(step.runIds.at(-1) ?? '')
+    const limit = Math.max(0, Math.floor(this.deps.settings()['familiar.chain.retries'] ?? 0))
+    if (retry && prior && (step.retries ?? 0) < limit) {
+      try {
+        this.retryRun(chain, step, prior)
+        return
+      } catch (err) {
+        console.warn('[familiar] could not retry the chain step:', err)
+      }
+    }
+    this.retriesExhausted(chain, step)
+  }
+
+  /**
+   * The one place a failed step with no retry left goes. Until the
+   * coordinator (WS31-48) takes this decision over, the chain parks for you,
+   * with an inbox item and a `blocked` notice (D21).
+   */
+  private retriesExhausted(chain: Chain, step: ChainStep): void {
+    const name = this.cardName(chain, step.taskId)
+    this.parkChain(chain, `${name} ${step.reason ?? 'failed'}`)
+    // A parked run has already said why it's blocked.
+    if (this.store.getRun(step.runIds.at(-1) ?? '')?.state === 'parked') return
+    const workstream = this.store.getOwnership(chain.ownershipId)?.workstream
+    const tries = (step.retries ?? 0) + 1
+    this.alert({
+      kind: 'blocked',
+      title: `${this.displayName()} parked ${workstream ? `the ${workstream} chain` : 'a chain'}`,
+      body: `${name} failed${tries > 1 ? ` ${tries} times` : ''}: ${step.reason ?? 'no reason given'}`,
+      itemId: `chain:${chain.id}`
+    })
+  }
+
+  /** A failed step's next attempt: a fresh `resume` session on its branch, with the failure. */
+  private retryRun(chain: Chain, step: ChainStep, prior: Run, note?: string): Run {
+    const failure = step.failure ?? {
+      kind: 'run',
+      output: step.reason ?? 'No reason was recorded.'
+    }
+    const run = this.resume(prior.id, { retry: { ...failure, ...(note && { note }) } })
+    // The card it moved to Blocked is in progress again.
+    const root = this.store.getOwnership(chain.ownershipId)?.projectRoot
+    if (failure.kind === 'blocked' && root) this.moveCard(root, step.taskId, 'in-progress')
+    return run
+  }
+
+  /**
+   * The inbox's Retry on a parked chain: one more fresh attempt at the card
+   * it parked on, with your note in the prompt. Retries left or not.
+   */
+  retryStep(chainId: string, note?: string): Run {
+    const { chain, step, run } = this.parkedStep(chainId)
+    return this.retryRun(chain, step, run, note?.trim() || undefined)
+  }
+
+  /**
+   * The inbox's Skip card on a parked chain: the chain goes on without the
+   * card, which stays in its column with its branch, free for you or a chat.
+   * Refused while a card left in the chain depends on it.
+   */
+  skipStep(chainId: string): Chain {
+    const { chain, step, run } = this.parkedStep(chainId)
+    const name = this.cardName(chain, step.taskId)
+    const dependents = this.dependentsOf(chain, step.taskId)
+    if (dependents.length) {
+      throw new Error(
+        `${dependents.join(', ')} ${dependents.length === 1 ? 'depends' : 'depend'} on ${name}, ` +
+          "so the chain can't go on without it. Retry it, continue it in chat, or stop the chain."
+      )
+    }
+    this.store.updateChainStep(chain.id, step.taskId, {
+      outcome: 'skipped',
+      reason: 'skipped by you'
+    })
+    if (!run.recovery?.resolution) {
+      this.store.updateRun(run.id, { recovery: { ...run.recovery, resolution: 'skipped' } })
+    }
+    for (const approval of this.store.listApprovals({ runId: run.id, status: 'pending' })) {
+      this.settle(approval, 'expired')
+    }
+    const root = this.store.getOwnership(chain.ownershipId)?.projectRoot
+    if (
+      root &&
+      isFamiliarConversationId(this.deps.bindings.get(root, step.taskId)?.conversationId)
+    ) {
+      try {
+        this.deps.bindings.unbind(root, step.taskId)
+      } catch (err) {
+        console.warn('[familiar] could not unbind the skipped card:', err)
+      }
+    }
+    this.store.updateChain(chain.id, { status: 'running', waitReason: null })
+    this.notify('runs')
+    this.notify('inbox')
+    this.notify('chains')
+    this.advanceChain(this.store.getChain(chain.id)!)
+    return this.store.getChain(chain.id)!
+  }
+
+  /** A `chain` inbox item with what only the board knows: its card, and the cards waiting on it. */
+  describeChainItem(item: Extract<InboxItem, { kind: 'chain' }>): InboxItem {
+    const root = this.store.getOwnership(item.chain.ownershipId)?.projectRoot
+    const card = root ? this.deps.readCard(root, item.step.taskId) : null
+    return {
+      ...item,
+      card: card ? { ref: card.workstreamId ?? card.taskId, title: card.title } : null,
+      dependents: this.dependentsOf(item.chain, item.step.taskId)
+    }
+  }
+
+  /** The failed step a parked chain waits on, and its latest run, for the inbox's actions. */
+  private parkedStep(chainId: string): { chain: Chain; step: ChainStep; run: Run } {
+    const chain = this.chainOrThrow(chainId)
+    const step = chain.steps.at(-1)
+    const run = step && this.store.getRun(step.runIds.at(-1) ?? '')
+    if (chain.status !== 'parked' || step?.outcome !== 'failed' || !run) {
+      throw new Error(`This chain is ${chain.status}, not parked on a failed card.`)
+    }
+    return { chain, step, run }
+  }
+
+  /** Cards left in the chain that depend on `taskId`, by ref. */
+  private dependentsOf(chain: Chain, taskId: string): string[] {
+    const ownership = this.store.getOwnership(chain.ownershipId)
+    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    const input = ownership && mandate?.projectRoot && this.selectInput(ownership, mandate, chain)
+    return input ? chainDependents(input, taskId) : []
   }
 
   /**
@@ -1076,24 +1261,26 @@ export class RunEngine implements FamiliarToolBridge {
     const left = await git.inspect(worktree, undefined)
     if (left.branch === branch && left.dirtyFiles.length) {
       const files = left.dirtyFiles.slice(0, 5).join(', ')
-      return this.failStep(chainId, taskId, `left uncommitted changes (${files})`)
+      return this.failStep(chainId, taskId, `left uncommitted changes (${files})`, {
+        kind: 'uncommitted',
+        output: left.dirtyFiles.join('\n')
+      })
     }
     if (!(await git.branchExists(root, branch))) {
-      return this.failStep(chainId, taskId, `lost its branch ${branch}`)
+      const reason = `lost its branch ${branch}`
+      return this.failStep(chainId, taskId, reason, { kind: 'branch', output: reason })
     }
     if (!(await git.commitsBetween(root, tip, branch)).length) {
-      return this.failStep(chainId, taskId, `made no commits on ${branch}`)
+      const reason = `made no commits on ${branch}`
+      return this.failStep(chainId, taskId, reason, { kind: 'no-commits', output: reason })
     }
     if (!(await git.branchTip(root, chain.phaseBranch))) {
       throw new Error(`the phase branch ${chain.phaseBranch} is gone`)
     }
     const behind = await git.commitsBetween(root, branch, chain.phaseBranch)
     if (behind.length) {
-      return this.failStep(
-        chainId,
-        taskId,
-        `can't fast-forward ${chain.phaseBranch}: it has ${behind.length} commit(s) ${branch} lacks`
-      )
+      const reason = `can't fast-forward ${chain.phaseBranch}: it has ${behind.length} commit(s) ${branch} lacks`
+      return this.failStep(chainId, taskId, reason, { kind: 'branch', output: reason })
     }
 
     if (this.hasHostChecks(mandate)) {
@@ -1116,7 +1303,10 @@ export class RunEngine implements FamiliarToolBridge {
           .release(worktree, branch)
           .catch((err) => console.warn('[familiar] could not release the checked branch:', err))
       }
-      if (!checks.passed) return this.failStep(chainId, taskId, checksFailure(checks))
+      if (!checks.passed) {
+        const output = checksOutput(checks)
+        return this.failStep(chainId, taskId, checksFailure(checks), { kind: 'checks', output })
+      }
     }
 
     const mergedSha = await git.fastForward(worktree, chain.phaseBranch, branch)
@@ -1140,15 +1330,15 @@ export class RunEngine implements FamiliarToolBridge {
     }
   }
 
-  /** Fail a step with why, and park its chain while it's live (the retry is WS31-44). */
-  private failStep(chainId: string, taskId: string, reason: string): void {
-    this.store.updateChainStep(chainId, taskId, { outcome: 'failed', reason, endedAt: this.now() })
+  /**
+   * Fail a verified step with why, then retry it or park its chain while it's
+   * live. A branch that can't merge isn't retried: a fresh attempt on it can't fix that.
+   */
+  private failStep(chainId: string, taskId: string, reason: string, failure: ChainFailure): void {
+    this.recordFailure(chainId, taskId, reason, failure)
     const chain = this.store.getChain(chainId)!
-    if (LIVE_CHAIN.includes(chain.status)) {
-      this.parkChain(chain, `${this.cardName(chain, taskId)} ${reason}`)
-    } else {
-      this.notify('chains')
-    }
+    if (LIVE_CHAIN.includes(chain.status)) this.retryOrPark(chain, failure.kind !== 'branch')
+    else this.notify('chains')
   }
 
   /**
@@ -1251,9 +1441,20 @@ export class RunEngine implements FamiliarToolBridge {
     mandate: Mandate,
     chain: Chain | null
   ): ReturnType<typeof chainSelect> {
+    const input = this.selectInput(ownership, mandate, chain)
+    if (input) return chainSelect(input)
+    return { kind: 'wait', reason: `${mandate.projectRoot} has no board to read cards from` }
+  }
+
+  /** What `chainSelect` reads: the board now, and the cards someone else holds. Null with no board. */
+  private selectInput(
+    ownership: WorkstreamOwnership,
+    mandate: Mandate,
+    chain: Chain | null
+  ): ChainSelectInput | null {
     const root = mandate.projectRoot!
     const snapshot = this.deps.readBoard(root)
-    if (!snapshot) return { kind: 'wait', reason: `${root} has no board to read cards from` }
+    if (!snapshot) return null
     // Cards a chat holds, or that a Familiar run outside this chain is working.
     const held = new Set<string>()
     for (const b of this.deps.bindings.list(root)) {
@@ -1262,7 +1463,7 @@ export class RunEngine implements FamiliarToolBridge {
     for (const r of this.store.listRuns({ mandateId: mandate.id, states: ['queued', 'running'] })) {
       if (r.goalRef && r.recovery?.chain?.chainId !== chain?.id) held.add(r.goalRef)
     }
-    return chainSelect({
+    return {
       workstream: ownership.workstream,
       filter: ownership.filter,
       cards: snapshot.cards,
@@ -1270,7 +1471,7 @@ export class RunEngine implements FamiliarToolBridge {
       steps: chain?.steps ?? [],
       held,
       humanLabels: mandate.humanLabels
-    })
+    }
   }
 
   /**
@@ -1315,15 +1516,21 @@ export class RunEngine implements FamiliarToolBridge {
     return chainId ? this.store.getChain(chainId) : null
   }
 
-  /** A resume run joins its step, which is pending again, and the chain runs on. */
-  private attachResume(chain: Chain, prior: Run, run: Run): void {
+  /** A resume run joins its step, which is pending again, and the chain runs on. A retry counts. */
+  private attachResume(chain: Chain, prior: Run, run: Run, retry: boolean): void {
     const index = chain.steps.findLastIndex((s) => s.runIds.includes(prior.id))
     if (index < 0) return
     const steps = chain.steps.slice()
-    const { endedAt: _ended, reason: _reason, ...step } = steps[index]
+    const { endedAt: _ended, reason: _reason, failure: _failure, ...step } = steps[index]
     void _ended
     void _reason
-    steps[index] = { ...step, runIds: [...step.runIds, run.id], outcome: 'pending' }
+    void _failure
+    steps[index] = {
+      ...step,
+      runIds: [...step.runIds, run.id],
+      outcome: 'pending',
+      ...(retry && { retries: (step.retries ?? 0) + 1 })
+    }
     const revive = chain.status === 'waiting' || chain.status === 'parked'
     this.store.updateChain(chain.id, {
       steps,
@@ -1341,6 +1548,7 @@ export class RunEngine implements FamiliarToolBridge {
   private parkChain(chain: Chain, reason: string): void {
     this.store.updateChain(chain.id, { status: 'parked', waitReason: reason })
     this.notify('chains')
+    this.notify('inbox')
   }
 
   private chainOrThrow(chainId: string): Chain {
@@ -1359,12 +1567,17 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * Queue a `resume` run for a stopped run (the inbox's Resume, or an
    * approval). `grants` are one-shot grants it starts with. The stopped run
-   * leaves the inbox, and its pending approvals move to the new run.
+   * leaves the inbox, and its pending approvals move to the new run. `retry`
+   * makes it a failed chain step's next attempt (CH7), whatever the run ended as.
    */
-  resume(runId: string, opts: { grants?: PolicyGrant[] } = {}): Run {
+  resume(
+    runId: string,
+    opts: { grants?: PolicyGrant[]; retry?: RecoveryRecord['previousAttempt'] } = {}
+  ): Run {
     const prior = this.store.getRun(runId)
     if (!prior) throw new Error(`No Familiar run ${runId}.`)
-    if (!RESUMABLE.has(prior.state) || prior.recovery?.resolution) {
+    const stopped = opts.retry ? CONTINUABLE : RESUMABLE
+    if (!stopped.has(prior.state) || prior.recovery?.resolution) {
       throw new Error(`Run ${runId} is ${prior.state} and can't be resumed.`)
     }
     if (prior.recovery?.executor === HOST_EXECUTOR) {
@@ -1376,7 +1589,12 @@ export class RunEngine implements FamiliarToolBridge {
       // A resume runs on what the stopped run ran on (WS31-26).
       ...(prior.recovery?.agentId && { agentId: prior.recovery.agentId }),
       ...(prior.recovery?.effort && { effort: prior.recovery.effort }),
-      notes: [`Resumes run ${prior.id}`]
+      ...(opts.retry && { previousAttempt: opts.retry }),
+      notes: [
+        opts.retry
+          ? `Retries run ${prior.id}, which failed (${opts.retry.kind})`
+          : `Resumes run ${prior.id}`
+      ]
     }
     // A chain step's resume is the same step: it joins the step's runs.
     const stepChain = this.stepChain(prior)
@@ -1384,7 +1602,7 @@ export class RunEngine implements FamiliarToolBridge {
     if (chain) carried.chain = { chainId: chain.id }
     const run = this.newRun(prior.mandateId, 'resume', prior.goalRef, carried, prior.job)
     this.store.insertRun(run)
-    if (chain) this.attachResume(chain, prior, run)
+    if (chain) this.attachResume(chain, prior, run, !!opts.retry)
     this.store.updateRun(prior.id, {
       recovery: { ...prior.recovery, resolution: 'resumed', resumedBy: run.id }
     })
@@ -1704,6 +1922,8 @@ export class RunEngine implements FamiliarToolBridge {
       } while (this.pumpAgain && !this.stopped)
     })().finally(() => {
       this.pumping = null
+      // Asked for after the loop's last check, as host work freed the lease: run it now.
+      if (this.pumpAgain && !this.stopped) void this.pump()
     })
     return this.pumping
   }
@@ -2110,7 +2330,8 @@ export class RunEngine implements FamiliarToolBridge {
           chain,
           mandate,
           taskId,
-          notes.filter((n) => n.handoff)
+          notes.filter((n) => n.handoff),
+          run.recovery?.previousAttempt
         )
       })
     })
@@ -2120,12 +2341,14 @@ export class RunEngine implements FamiliarToolBridge {
    * A chain step's context (§4.5, CH8), read from the store, the board and
    * git with no model: the workstream, the steps before this one, the phase
    * branch's log, the cards planned after it, and the chain's handoff notes.
+   * A retry gets the failure it follows, with that attempt's own handoff note.
    */
   private async chainPrompt(
     chain: Chain,
     mandate: Mandate,
     taskId: string,
-    handoffs: FamiliarNote[]
+    handoffs: FamiliarNote[],
+    previous?: RecoveryRecord['previousAttempt']
   ): Promise<ChainPromptContext> {
     const root = mandate.projectRoot!
     const ownership = this.store.getOwnership(chain.ownershipId)
@@ -2153,6 +2376,7 @@ export class RunEngine implements FamiliarToolBridge {
         return []
       })
     const index = chain.steps.findIndex((s) => s.taskId === taskId)
+    const own = handoffs.findLast((n) => n.taskId === taskId)
     return {
       workstream: {
         tag,
@@ -2175,11 +2399,18 @@ export class RunEngine implements FamiliarToolBridge {
         total: Math.max(chain.steps.length, index + 1) + after.length
       },
       after: after.map((id) => cardOf(id)?.title ?? id),
-      handoffs: handoffs.map((n) => ({
-        ref: n.taskId ? refOf(n.taskId) : 'Earlier',
-        body: n.body
-      })),
-      checks: mandate.checks ?? []
+      handoffs: handoffs
+        .filter((n) => n.taskId !== taskId)
+        .map((n) => ({ ref: n.taskId ? refOf(n.taskId) : 'Earlier', body: n.body })),
+      checks: mandate.checks ?? [],
+      ...(previous && {
+        previousAttempt: {
+          kind: previous.kind,
+          output: previous.output,
+          ...(own && { handoff: own.body }),
+          ...(previous.note && { note: previous.note })
+        }
+      })
     }
   }
 
@@ -2433,6 +2664,8 @@ export class RunEngine implements FamiliarToolBridge {
       mainRoot: a.projectRoot,
       worktreeBranch: a.branch,
       onDecision: (call, decision, toolUseId) => {
+        // The run says it can't go on: a chain step that ends now failed, not finished (§4.7).
+        if (kleronTool(call) === 'kleron_task_blocked') this.noteBlocked(a, call.input)
         let reason: string | undefined
         if (decision.kind === 'deny-queue') {
           const grant = decision.approval.grant
@@ -2483,6 +2716,14 @@ export class RunEngine implements FamiliarToolBridge {
         return reason
       }
     })
+  }
+
+  /** Keep the reason a run gave `kleron_task_blocked` on its recovery record. */
+  private noteBlocked(a: ActiveRun, input: unknown): void {
+    const reason = (input as { reason?: unknown } | null)?.reason
+    const blocked = typeof reason === 'string' && reason.trim() ? reason.trim() : 'No reason given'
+    const recovery = this.store.getRun(a.run.id)?.recovery
+    this.store.updateRun(a.run.id, { recovery: { ...recovery, blocked } })
   }
 
   // ── Audit (§5.3) ─────────────────────────────────────────────────────────

@@ -398,14 +398,21 @@ export interface RecoveryRecord {
   commits?: string[]
   dirtyFiles?: string[]
   stopReason?: string
-  /** Set once you act on a stopped run, which takes it out of the inbox. */
-  resolution?: 'resumed' | 'discarded' | 'continued'
+  /**
+   * Set once you act on a stopped run, which takes it out of the inbox.
+   * `skipped`: you skipped its card on the chain it was a step of.
+   */
+  resolution?: 'resumed' | 'discarded' | 'continued' | 'skipped'
   /** The `resume` run that picked this one up. */
   resumedBy?: string
   /** The chat you continued this run in (§13 Q6). */
   continuedIn?: string
   /** Set on a run that is one step of a chain (spec-familiar-chains §5). */
   chain?: { chainId: string }
+  /** Set on a chain step's retry: why the attempt before it failed, and your note (CH7). */
+  previousAttempt?: ChainFailure & { note?: string }
+  /** The reason the run gave `kleron_task_blocked`, when it called it. */
+  blocked?: string
 }
 
 /** One wake, from trigger to outcome. */
@@ -703,6 +710,29 @@ export interface StepChecks {
   }[]
 }
 
+/**
+ * Why a chain step's run failed (spec-familiar-chains §4.7): the checks added
+ * failures, the run stopped (`failed`, `interrupted`, `parked`), it called
+ * `kleron_task_blocked`, it made no commits, it left uncommitted changes, or
+ * its branch can't be merged (gone, or behind the phase branch).
+ */
+export type ChainFailureKind =
+  | 'checks'
+  | 'run'
+  | 'blocked'
+  | 'no-commits'
+  | 'uncommitted'
+  | 'branch'
+
+export interface ChainFailure {
+  kind: ChainFailureKind
+  /** What a retry and the inbox show: the new check failures, or the stop or block reason. Clipped. */
+  output: string
+}
+
+/** A failed step's `ChainFailure.output` is clipped to this many characters. */
+export const CHAIN_FAILURE_OUTPUT_MAX = 8_000
+
 /** One card a chain worked, across the runs it took. */
 export interface ChainStep {
   taskId: string
@@ -714,6 +744,10 @@ export interface ChainStep {
   reason?: string
   /** The host checks of its latest run (WS31-41); absent when the mandate has none. */
   checks?: StepChecks
+  /** Set while it's failed: what went wrong with its latest run (CH7). */
+  failure?: ChainFailure
+  /** Fresh attempts it had after a failure, the automatic ones and yours. */
+  retries?: number
   startedAt: number
   endedAt?: number
 }
@@ -810,6 +844,9 @@ export type InboxAction =
   | 'open'
   | 'run-now'
   | 'skip'
+  | 'retry'
+  | 'skip-card'
+  | 'stop-chain'
 
 /**
  * Missed scheduled slots a source with `offerCatchUp` asks about instead of
@@ -826,12 +863,27 @@ export interface CatchUpOffer {
 
 /**
  * One thing waiting for you. Derived from the store, not stored: pending
- * approvals, runs that stopped short (`interrupted`, `parked`), catch-up
- * offers, and today's brief.
+ * approvals, runs that stopped short (`interrupted`, `parked`), chains parked
+ * on a failed step, catch-up offers, and today's brief.
  */
 export type InboxItem =
   | { kind: 'approval'; id: string; createdAt: number; approval: Approval; actions: InboxAction[] }
   | { kind: 'run'; id: string; createdAt: number; run: Run; actions: InboxAction[] }
+  | {
+      kind: 'chain'
+      id: string
+      createdAt: number
+      chain: Chain
+      /** The failed step it parked on; its run is this item's, not a `run` item of its own. */
+      step: ChainStep
+      /** The step's latest run, which Continue in chat takes over. */
+      run: Run
+      /** The step's card as the board has it now; null when it's gone. */
+      card: { ref: string; title: string } | null
+      /** Cards left in the chain that depend on it; Skip card waits until there are none. */
+      dependents: string[]
+      actions: InboxAction[]
+    }
   | { kind: 'catch-up'; id: string; createdAt: number; offer: CatchUpOffer; actions: InboxAction[] }
   | { kind: 'brief'; id: string; createdAt: number; brief: FamiliarBrief; actions: InboxAction[] }
 
@@ -973,6 +1025,10 @@ export const FAMILIAR_IPC = {
   resumeChain: 'familiar:chains:resume',
   /** invoke(chainId) → Chain: end the episode, keeping its phase branch. */
   stopChain: 'familiar:chains:stop',
+  /** invoke(chainId, note?) → Run: one more attempt at the step a chain parked on, with your note. */
+  retryChainStep: 'familiar:chains:retry',
+  /** invoke(chainId) → Chain: skip the step a chain parked on; refused while a chain card depends on it. */
+  skipChainStep: 'familiar:chains:skip',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */
