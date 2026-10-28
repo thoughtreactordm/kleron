@@ -30,7 +30,8 @@ import type {
   KanbanBoardSnapshot,
   KanbanCard,
   TaskWorktreeBindInput,
-  TaskWorktreeBinding
+  TaskWorktreeBinding,
+  Workstream
 } from '../../shared/kanban'
 import type { ProviderUsageSnapshot } from '../../shared/providerUsage'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '../../shared/streamEvents'
@@ -73,17 +74,22 @@ import {
 import type { ExecutorRegistry } from '../services/executors/ExecutorRegistry'
 import { resolveLocalAgent } from '../services/executors/LocalAgentExecutor'
 import { TURN_JOURNAL_SKIP } from '../services/TurnJournal'
-import { approvalForRequest, queueApproval, type FamiliarRequestInput } from './approvals'
+import {
+  FamiliarRequestError,
+  approvalForRequest,
+  queueApproval,
+  type FamiliarRequestInput
+} from './approvals'
 import type { AuditEntry, AuditResult } from './audit'
 import type { FamiliarSettings } from './FamiliarHost'
 import type { GhAuthResult } from './github'
 import { PolicyGate, payloadHash } from './policy/gate'
 import { stableJson } from './policy/classify'
-import { UPKEEP_RUN_TIERS, tierFor } from '../../shared/familiar/tiers'
+import { CHAIN_STEP_RUN_TIERS, UPKEEP_RUN_TIERS, tierFor } from '../../shared/familiar/tiers'
 import type { PolicyCall, PolicyDecision, PolicyGrant } from './policy/types'
 import { chainSelect, runWindowHold } from './chainSelect'
 import { compareChecks } from './chainChecks'
-import { buildRunPrompt } from './prompt'
+import { CHAIN_LOG_MAX, buildRunPrompt, type ChainPromptContext } from './prompt'
 import { resolveRunAgent, type RouteChoice, type RunAgent } from './runAgent'
 import {
   nextRouteModel,
@@ -146,6 +152,8 @@ export interface FamiliarGit {
   cutBranch(projectRoot: string, branch: string, sha: string): Promise<void>
   /** Commits on `to` that `from` lacks (`git log from..to`), newest first. */
   commitsBetween(projectRoot: string, from: string, to: string): Promise<string[]>
+  /** `git log --oneline from..to`, newest first, at most `max` lines. */
+  onelineLog(projectRoot: string, from: string, to: string, max: number): Promise<string[]>
   /**
    * `git merge --ff-only <branch>` into `target`, in a clean worktree that
    * ends detached; returns `target`'s new tip. Throws when it can't fast-forward.
@@ -208,8 +216,8 @@ export interface RunEngineDeps {
   readCard(projectRoot: string, taskId: string): KanbanCard | null
   /** The project's board and every card, read fresh; null when it has no board. */
   readBoard(projectRoot: string): KanbanBoardSnapshot | null
-  /** Whether the project's workstream registry holds `tag`. */
-  hasWorkstream(projectRoot: string, tag: string): boolean
+  /** The workstream `tag` in the project's registry, or null when it has none. */
+  readWorkstream(projectRoot: string, tag: string): Workstream | null
   /** `ProjectClaimRegistry.isClaimedByOther`. */
   isClaimedByOther(projectRoot: string): boolean
   /** Subscription quota readings; absent → no reserve check. */
@@ -408,9 +416,13 @@ function cleanLabels(labels: string[] | undefined): string[] | undefined {
   return out.length ? out : undefined
 }
 
-/** A run's own tier layer: upkeep is report-only, whatever the mandate overrides. */
-export function runTiersFor(run: Pick<Run, 'job'>): TierOverrides {
-  return run.job ? UPKEEP_RUN_TIERS : {}
+/**
+ * A run's own tier layer, whatever the mandate overrides: upkeep is
+ * report-only, and a chain step never pushes or opens a PR.
+ */
+export function runTiersFor(run: Pick<Run, 'job' | 'recovery'>): TierOverrides {
+  if (run.job) return UPKEEP_RUN_TIERS
+  return run.recovery?.chain ? CHAIN_STEP_RUN_TIERS : {}
 }
 
 // ── Engine ───────────────────────────────────────────────────────────────────
@@ -637,7 +649,7 @@ export class RunEngine implements FamiliarToolBridge {
     const projectRoot = mandate.projectRoot
     const workstream = input.workstream?.trim()
     if (!workstream) throw new Error('Pick a workstream to assign.')
-    if (!this.deps.hasWorkstream(projectRoot, workstream)) {
+    if (!this.deps.readWorkstream(projectRoot, workstream)) {
       throw new Error(`There's no workstream ${workstream} in ${projectRoot}.`)
     }
     const holder = this.store
@@ -1114,6 +1126,9 @@ export class RunEngine implements FamiliarToolBridge {
       endedAt: this.now()
     })
     this.notify('chains')
+    await this.fallbackHandoff(chain, mandate, taskId, tip, mergedSha).catch((err) =>
+      console.warn('[familiar] could not write the fallback handoff note:', err)
+    )
     this.moveCard(root, taskId, 'in-review')
     await git
       .deleteBranch(root, branch)
@@ -2077,15 +2092,127 @@ export class RunEngine implements FamiliarToolBridge {
       console.error('[familiar] card binding failed:', err)
     }
 
+    // A chain step reads its chain's handoffs apart from the mandate's notes.
+    const chain = this.stepChain(run)
+    const notes = this.store.listNotes(mandate.id, chain ? { chainId: chain.id } : {})
     return buildRunPrompt({
       identity: this.deps.identity(),
       mandate,
       card,
       worktree: a.worktree,
       branch: a.branch,
-      notes: this.store.listNotes(mandate.id),
+      notes: notes.filter((n) => !n.handoff),
+      runTiers: runTiersFor(run),
       resumes: this.resumedRun(run),
-      granted: [...a.grants.values()].map((g) => this.describeGrant(g))
+      granted: [...a.grants.values()].map((g) => this.describeGrant(g)),
+      ...(chain && {
+        chain: await this.chainPrompt(
+          chain,
+          mandate,
+          taskId,
+          notes.filter((n) => n.handoff)
+        )
+      })
+    })
+  }
+
+  /**
+   * A chain step's context (§4.5, CH8), read from the store, the board and
+   * git with no model: the workstream, the steps before this one, the phase
+   * branch's log, the cards planned after it, and the chain's handoff notes.
+   */
+  private async chainPrompt(
+    chain: Chain,
+    mandate: Mandate,
+    taskId: string,
+    handoffs: FamiliarNote[]
+  ): Promise<ChainPromptContext> {
+    const root = mandate.projectRoot!
+    const ownership = this.store.getOwnership(chain.ownershipId)
+    const tag = ownership?.workstream ?? ''
+    const workstream = this.deps.readWorkstream(root, tag)
+    const cards = new Map<string, KanbanCard | null>()
+    const cardOf = (id: string): KanbanCard | null => {
+      if (!cards.has(id)) cards.set(id, this.deps.readCard(root, id))
+      return cards.get(id)!
+    }
+    const refOf = (id: string): string => {
+      const c = cardOf(id)
+      return c ? (c.workstreamId ?? `"${c.title}"`) : id
+    }
+    // Planned as if this step merged, so the cards waiting on it count as after it.
+    const landed = chain.steps.map((s) =>
+      s.taskId === taskId ? { ...s, outcome: 'merged' as const } : s
+    )
+    const next = ownership ? this.selectFor(ownership, mandate, { ...chain, steps: landed }) : null
+    const after = next?.kind === 'next' ? next.order : []
+    const log = await this.deps.git
+      .onelineLog(root, chain.base.sha, chain.phaseBranch, CHAIN_LOG_MAX + 1)
+      .catch((err) => {
+        console.warn('[familiar] could not read the phase branch log:', err)
+        return []
+      })
+    const index = chain.steps.findIndex((s) => s.taskId === taskId)
+    return {
+      workstream: {
+        tag,
+        name: workstream?.name ?? tag,
+        ...(workstream?.description && { description: workstream.description })
+      },
+      phaseBranch: chain.phaseBranch,
+      steps: chain.steps
+        .filter((s) => s.taskId !== taskId)
+        .map((s) => ({
+          ref: refOf(s.taskId),
+          title: cardOf(s.taskId)?.title ?? s.taskId,
+          outcome: s.outcome,
+          ...(s.mergedSha && { mergedSha: s.mergedSha }),
+          ...(s.reason && { reason: s.reason })
+        })),
+      log,
+      position: {
+        index: (index < 0 ? chain.steps.length : index) + 1,
+        total: Math.max(chain.steps.length, index + 1) + after.length
+      },
+      after: after.map((id) => cardOf(id)?.title ?? id),
+      handoffs: handoffs.map((n) => ({
+        ref: n.taskId ? refOf(n.taskId) : 'Earlier',
+        body: n.body
+      })),
+      checks: mandate.checks ?? []
+    }
+  }
+
+  /**
+   * A merged step that left no handoff note gets a one-line one from its
+   * commit subjects, so the next card still hears what landed (§4.5). No model.
+   */
+  private async fallbackHandoff(
+    chain: Chain,
+    mandate: Mandate,
+    taskId: string,
+    from: string,
+    to: string
+  ): Promise<void> {
+    const left = this.store
+      .listNotes(mandate.id, { chainId: chain.id })
+      .some((n) => n.handoff && n.taskId === taskId)
+    if (left) return
+    const subjects = (await this.deps.git.onelineLog(mandate.projectRoot!, from, to, 20))
+      .map((line) => line.replace(/^\S+\s+/, '').trim())
+      .filter(Boolean)
+      .reverse()
+    const body = clip(
+      `No handoff note. Commits: ${subjects.length ? subjects.join('; ') : '(none read)'}`
+    )
+    this.store.addNote({
+      id: this.mint(),
+      mandateId: mandate.id,
+      body,
+      createdAt: this.now(),
+      chainId: chain.id,
+      taskId,
+      handoff: true
     })
   }
 
@@ -2516,6 +2643,15 @@ export class RunEngine implements FamiliarToolBridge {
   request(conversationId: string, req: FamiliarRequestInput): { approvalId: string } {
     const a = this.activeFor(conversationId)
     const { request, payloadHash: hash } = approvalForRequest(req, a.brand)
+    // Asking for what the run's policy never allows would queue an approval no grant can pass.
+    if (tierFor(request.action, a.mandate.tierOverrides, runTiersFor(a.run)) === 'never') {
+      throw new FamiliarRequestError(
+        a.run.recovery?.chain
+          ? `A chain step never asks to ${req.action.replace('_', ' ')}: the host lands the chain ` +
+              'when it ends. Commit your work and finish.'
+          : `"${req.action}" is never allowed in this run. Leave it out and finish with a summary.`
+      )
+    }
     const id = this.mint()
     const approval = queueApproval(this.store, {
       id,
@@ -2539,12 +2675,29 @@ export class RunEngine implements FamiliarToolBridge {
     return { approvalId: approval.id }
   }
 
-  remember(conversationId: string, body: string): { noteId: string } {
+  remember(
+    conversationId: string,
+    body: string,
+    opts: { handoff?: boolean } = {}
+  ): { noteId: string } {
     const a = this.activeFor(conversationId)
     const text = body.trim()
     if (!text) throw new Error('The note is empty.')
+    // A handoff belongs to its chain and card, and only that chain's steps read it.
+    const chainId = a.run.recovery?.chain?.chainId
+    if (opts.handoff && (!chainId || !a.run.goalRef)) {
+      throw new Error(
+        'Only a chain step leaves a handoff note. Keep this as an ordinary note, or put it in your summary.'
+      )
+    }
     const id = this.mint()
-    this.store.addNote({ id, mandateId: a.mandate.id, body: text, createdAt: this.now() })
+    this.store.addNote({
+      id,
+      mandateId: a.mandate.id,
+      body: text,
+      createdAt: this.now(),
+      ...(opts.handoff && { chainId, taskId: a.run.goalRef!, handoff: true })
+    })
     return { noteId: id }
   }
 

@@ -9,8 +9,12 @@ import type { FamiliarRequestInput } from './approvals'
 export interface FamiliarToolBridge {
   /** Queue an approval for the run that owns `conversationId`. Throws with what to fix. */
   request(conversationId: string, req: FamiliarRequestInput): { approvalId: string }
-  /** Keep a note for that run's mandate. Throws when no run owns the session. */
-  remember(conversationId: string, body: string): { noteId: string }
+  /**
+   * Keep a note for that run's mandate; `handoff` keeps it for the run's chain
+   * and card instead. Throws when no run owns the session, or a handoff isn't
+   * from a chain step.
+   */
+  remember(conversationId: string, body: string, opts?: { handoff?: boolean }): { noteId: string }
   /** File an upkeep run's findings as deduped triage cards. Throws for any other run. */
   findings(conversationId: string, findings: UpkeepFinding[]): { filed: number; known: number }
   /**

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RouteDecision } from '../../../shared/delegate/route'
+import type { KanbanPriority } from '../../../shared/kanban'
 import {
   FAMILIAR_MIN_CONTEXT_TOKENS,
   agentIdOfDelegate,
@@ -39,7 +40,7 @@ const routed = (
 })
 
 describe('runRouteHints (WS31-27)', () => {
-  const card = { priority: 'medium' as const, labels: [] as string[] }
+  const card: { priority: KanbanPriority; labels: string[] } = { priority: 'medium', labels: [] }
 
   it('gives a goal run codegen at standard or above', () => {
     expect(runRouteHints({ run: {}, card })).toEqual({ taskClass: 'codegen', minTier: 'standard' })
@@ -53,6 +54,24 @@ describe('runRouteHints (WS31-27)', () => {
     expect(runRouteHints({ run: {}, card: { ...card, labels: ['tier:cheap'] } }).minTier).toBe(
       'standard'
     )
+  })
+
+  it("maps a chain step's card effort to a tier floor (WS31-43)", () => {
+    const step = { recovery: { chain: { chainId: 'ch1' } } }
+    const floor = (effort?: string, over: Partial<typeof card> = {}): string | undefined =>
+      runRouteHints({
+        run: step,
+        card: { ...card, ...over, ...(effort && { effort: effort as 'low' }) }
+      }).minTier
+    expect(floor()).toBe('standard')
+    expect(floor('none')).toBe('standard')
+    expect(floor('low')).toBe('standard')
+    expect(floor('medium')).toBe('standard')
+    for (const effort of ['high', 'xhigh', 'max', 'ultracode']) expect(floor(effort)).toBe('strong')
+    // Priority and labels still lift it.
+    expect(floor('low', { priority: 'high' })).toBe('strong')
+    // Outside a chain, effort doesn't route.
+    expect(runRouteHints({ run: {}, card: { ...card, effort: 'max' } }).minTier).toBe('standard')
   })
 
   it("takes an upkeep template's own hints, else report-only review", () => {

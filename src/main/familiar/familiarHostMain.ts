@@ -167,8 +167,8 @@ const controller = new FamiliarHostController(
       },
       readCard: (projectRoot, taskId) => kanbanServiceFor(projectRoot).getCard(taskId),
       readBoard: (projectRoot) => kanbanServiceFor(projectRoot).getBoard(),
-      hasWorkstream: (projectRoot, tag) =>
-        workstreamService.forRoot(projectRoot).hasWorkstream(tag),
+      readWorkstream: (projectRoot, tag) =>
+        workstreamService.forRoot(projectRoot).getWorkstream(tag),
       board: {
         create: (projectRoot, card) => {
           const kanban = kanbanServiceFor(projectRoot)

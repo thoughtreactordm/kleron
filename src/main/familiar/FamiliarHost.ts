@@ -91,7 +91,7 @@ export interface FamiliarHostDeps {
   bindings: RunEngineDeps['bindings']
   readCard: RunEngineDeps['readCard']
   readBoard: RunEngineDeps['readBoard']
-  hasWorkstream: RunEngineDeps['hasWorkstream']
+  readWorkstream: RunEngineDeps['readWorkstream']
   isClaimedByOther: RunEngineDeps['isClaimedByOther']
   /** The main-process broadcast tap a run's events are read from. */
   onBroadcast: RunEngineDeps['onBroadcast']
@@ -179,7 +179,7 @@ export class FamiliarHost {
       bindings: deps.bindings,
       readCard: deps.readCard,
       readBoard: deps.readBoard,
-      hasWorkstream: deps.hasWorkstream,
+      readWorkstream: deps.readWorkstream,
       isClaimedByOther: deps.isClaimedByOther,
       usage: deps.usage,
       // Decoded, not just stored: a key that won't decrypt can't bill a run.

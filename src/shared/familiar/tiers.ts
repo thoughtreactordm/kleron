@@ -54,6 +54,16 @@ export const UPKEEP_RUN_TIERS: Readonly<TierOverrides> = {
 }
 
 /**
+ * The run-level layer a chain step gets (spec-familiar-chains §4.3): the host
+ * merges its branch into the phase branch, and only the land run asks to push
+ * and open the PR.
+ */
+export const CHAIN_STEP_RUN_TIERS: Readonly<TierOverrides> = {
+  push: 'never',
+  'open-pr': 'never'
+}
+
+/**
  * A class's tier. `runTiers` is a run's own layer, checked before the
  * mandate's override, so a mandate can't lift it.
  */

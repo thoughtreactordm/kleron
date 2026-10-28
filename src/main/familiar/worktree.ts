@@ -169,6 +169,17 @@ export function createFamiliarGit(): FamiliarGit {
       return out.split('\n').filter(Boolean)
     },
 
+    async onelineLog(projectRoot, from, to, max) {
+      const out = await createGit(projectRoot).raw([
+        'log',
+        '--oneline',
+        '--no-decorate',
+        `--max-count=${max}`,
+        `${from}..${to}`
+      ])
+      return out.split('\n').filter(Boolean)
+    },
+
     async fastForward(worktree, target, branch) {
       const dirty = await dirtyFiles(worktree)
       if (dirty.length) throw new DirtyWorktreeError(dirty)
