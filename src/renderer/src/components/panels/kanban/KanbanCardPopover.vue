@@ -200,6 +200,47 @@
             </div>
           </UTooltip>
 
+          <!-- The card's workstream as a Familiar chain: assign it, or show and release it -->
+          <template v-if="streamItem">
+            <UDropdownMenu
+              v-if="streamItem.children"
+              :items="streamChildren"
+              :modal="false"
+              :content="{ side: 'right', align: 'start', sideOffset: 8 }"
+            >
+              <UButton
+                block
+                size="sm"
+                variant="ghost"
+                color="neutral"
+                :icon="streamItem.icon"
+                :label="streamItem.label"
+                trailing-icon="i-lucide-chevron-right"
+                class="justify-start"
+              />
+            </UDropdownMenu>
+            <UTooltip
+              v-else
+              :text="streamItem.description"
+              :disabled="!streamItem.disabled"
+              :content="{ side: 'left' }"
+            >
+              <div>
+                <UButton
+                  block
+                  size="sm"
+                  variant="ghost"
+                  color="neutral"
+                  :icon="streamItem.icon"
+                  :label="streamItem.label"
+                  class="justify-start"
+                  :disabled="!!streamItem.disabled"
+                  @click="onAssignWorkstream"
+                />
+              </div>
+            </UTooltip>
+          </template>
+
           <!-- Quick-set submenus -->
           <UDropdownMenu
             :items="setStatusMenuItems"
@@ -348,6 +389,8 @@ import { useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useChatStore } from '@renderer/stores/chat'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import type { KanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
+import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
+import { useWorkstreamFamiliar } from '@renderer/composables/useWorkstreamFamiliar'
 
 const props = withDefaults(
   defineProps<{
@@ -377,6 +420,26 @@ const badge = computed(() => cw.badge.value)
 const workstreamsEnabled = computed(() => props.actions.workstreamsEnabled.value)
 const familiar = useFamiliarStore()
 const familiarAssign = computed(() => props.actions.familiarAssign.value)
+const familiarActions = useFamiliarActions()
+const streamFamiliar = useWorkstreamFamiliar()
+
+/** The card's workstream entry (spec-familiar-chains CH1); null with workstreams off or none set. */
+const streamItem = computed(() =>
+  workstreamsEnabled.value ? streamFamiliar.cardItem(props.card.workstream) : null
+)
+
+/** Show chain and Release, closing the popover as they run. */
+const streamChildren = computed(() =>
+  asDropdown([
+    ((streamItem.value?.children ?? []) as ContextMenuItem[]).map((item) => ({
+      ...item,
+      onSelect: (e: Event) => {
+        closePopover()
+        item.onSelect?.(e)
+      }
+    }))
+  ])
+)
 const kicking = computed(() => props.actions.kicking.value)
 
 // A card's persisted `agent`/`effort` wins over the chat-bar selection so an
@@ -461,6 +524,13 @@ async function onUnassign(): Promise<void> {
 
 async function onAssignToFamiliar(): Promise<void> {
   if (await props.actions.assignToFamiliar(props.card)) closePopover()
+}
+
+function onAssignWorkstream(): void {
+  const tag = props.card.workstream
+  if (!tag) return
+  closePopover()
+  void familiarActions.assignWorkstream(tag)
 }
 
 async function onUnassignFamiliar(): Promise<void> {

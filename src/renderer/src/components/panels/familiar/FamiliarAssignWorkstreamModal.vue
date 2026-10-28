@@ -1,46 +1,89 @@
 <template>
-  <UModal
-    :title="`Assign a workstream to ${familiar.name}`"
-    description="It works the workstream's open cards one at a time on one phase branch, then asks to open one PR."
-    :ui="{ content: 'sm:max-w-2xl' }"
+  <!-- The form wraps the whole modal so every step shares one state and one set
+       of errors, as the mandate form does; the Assign button reaches it through
+       its `form` attribute. -->
+  <UForm
+    id="familiar-assign-workstream"
+    v-slot="{ errors }"
+    :state="state"
+    :validate="validate"
+    @submit="submit"
+    @error="onError"
   >
-    <template #body>
-      <UForm
-        id="familiar-assign-workstream"
-        :state="state"
-        :validate="validate"
-        class="space-y-4"
-        @submit="submit"
-      >
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <UFormField
-            label="Workstream"
-            name="workstream"
-            required
-          >
-            <USelectMenu
-              v-model="state.workstream"
-              :items="workstreamItems"
-              value-key="value"
-              placeholder="Pick a workstream"
-              :search-input="{ placeholder: 'Find a workstream…' }"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField
-            label="Mandate"
-            name="mandateId"
-            required
-          >
-            <USelect
-              v-model="state.mandateId"
-              :items="mandateItems"
-              placeholder="Pick a mandate"
-              class="w-full"
-            />
-          </UFormField>
+    <StepperModal
+      :open="open"
+      :steps="STEPS"
+      :step="stepIndex"
+      :step-state="(index) => stepState(index, errors)"
+      close-label="Close the workstream assignment"
+      @update:open="(value) => !value && emit('close', null)"
+      @after:leave="emit('after:leave')"
+      @select="goTo"
+    >
+      <template #brand>
+        <div class="flex items-center gap-2.5">
+          <UIcon
+            name="i-lucide-cat"
+            class="size-7 text-primary"
+          />
+          <div class="flex min-w-0 flex-col gap-1">
+            <span
+              class="truncate font-mono text-base leading-none font-semibold tracking-tight text-highlighted"
+            >
+              {{ familiar.name }}
+            </span>
+            <span class="type-micro leading-none tracking-widest text-muted uppercase">
+              Assign workstream
+            </span>
+          </div>
         </div>
+      </template>
 
+      <template #sidebar-footer>
+        <p class="type-supporting text-muted">
+          {{ familiar.name }} works one card at a time on one phase branch, then asks you before it
+          pushes and opens the PR. Release it any time.
+        </p>
+      </template>
+
+      <div
+        v-if="current.key === 'workstream'"
+        class="flex flex-col gap-5"
+      >
+        <UFormField
+          label="Workstream"
+          name="workstream"
+          description="Its open cards are worked in dependency order. Cards added later are picked up too."
+          required
+        >
+          <USelectMenu
+            v-model="state.workstream"
+            :items="workstreamItems"
+            value-key="value"
+            placeholder="Pick a workstream"
+            :search-input="{ placeholder: 'Find a workstream…' }"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField
+          label="Mandate"
+          name="mandateId"
+          description="Its schedule, allowance, policy and checks apply to every step."
+          required
+        >
+          <USelect
+            v-model="state.mandateId"
+            :items="mandateItems"
+            placeholder="Pick a mandate"
+            class="w-full"
+          />
+        </UFormField>
+      </div>
+
+      <div
+        v-else-if="current.key === 'cards'"
+        class="flex flex-col gap-5"
+      >
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <UFormField
             label="Only cards labelled"
@@ -74,66 +117,6 @@
           </UFormField>
         </div>
 
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <UFormField
-            label="Run window"
-            name="runWindow"
-            :description="windowHint"
-          >
-            <USelect
-              v-model="state.runWindow"
-              :items="RUN_WINDOW_ITEMS"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField
-            label="Chain cap"
-            name="capUsd"
-            description="Optional. Paid spend this workstream may draw before it waits for you."
-          >
-            <UInput
-              v-model="state.capUsd"
-              type="number"
-              :min="0"
-              :step="0.5"
-              placeholder="No cap"
-              class="w-40"
-            >
-              <template #leading>
-                <span class="text-muted text-sm">$</span>
-              </template>
-            </UInput>
-          </UFormField>
-        </div>
-
-        <template v-if="mandate">
-          <UFormField
-            v-if="!mandate.checks.length"
-            name="withoutChecks"
-          >
-            <UAlert
-              color="warning"
-              variant="subtle"
-              icon="i-lucide-triangle-alert"
-              title="This mandate has no checks"
-              description="Nothing would verify a step before it merges into the phase branch. Add checks to the mandate on the Mandates tab, or run without them."
-            />
-            <UCheckbox
-              v-model="state.withoutChecks"
-              label="Run without checks"
-              class="mt-2"
-            />
-          </UFormField>
-          <p
-            v-else
-            class="type-supporting text-muted"
-          >
-            Each step is checked with
-            <span class="font-mono">{{ mandate.checks.join(', ') }}</span>
-            before it merges.
-          </p>
-        </template>
-
         <div class="space-y-1.5">
           <div class="flex items-center gap-2">
             <p class="type-section-label text-muted flex-1">Order</p>
@@ -165,7 +148,7 @@
           <template v-else-if="plan">
             <ol
               v-if="previewRows.length"
-              class="max-h-64 overflow-y-auto divide-y divide-default rounded-lg ring ring-default"
+              class="divide-y divide-default rounded-lg ring ring-default"
             >
               <li
                 v-for="row in previewRows"
@@ -223,37 +206,138 @@
             </p>
           </template>
         </div>
-      </UForm>
-    </template>
-    <template #footer>
-      <div class="flex w-full items-center justify-end gap-2">
+      </div>
+
+      <div
+        v-else-if="current.key === 'limits'"
+        class="flex flex-col gap-5"
+      >
+        <UFormField
+          label="Run window"
+          name="runWindow"
+          :description="windowHint"
+        >
+          <USelect
+            v-model="state.runWindow"
+            :items="RUN_WINDOW_ITEMS"
+            class="w-64"
+          />
+        </UFormField>
+        <UFormField
+          label="Chain cap"
+          name="capUsd"
+          description="Optional. Paid spend this workstream may draw before it waits for you. The mandate's daily cap and quota reserve apply as well."
+        >
+          <UInput
+            v-model="state.capUsd"
+            type="number"
+            :min="0"
+            :step="0.5"
+            placeholder="No cap"
+            class="w-40"
+          >
+            <template #leading>
+              <span class="text-muted text-sm">$</span>
+            </template>
+          </UInput>
+        </UFormField>
+      </div>
+
+      <div
+        v-else-if="current.key === 'checks'"
+        class="flex flex-col gap-5"
+      >
+        <p
+          v-if="!mandate"
+          class="text-sm text-muted"
+        >
+          Pick a mandate first: its checks verify each step.
+        </p>
+        <UFormField
+          v-else-if="!mandate.checks.length"
+          name="withoutChecks"
+        >
+          <UAlert
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-triangle-alert"
+            :title="`${mandate.name} has no checks`"
+            description="Nothing would verify a step before it merges into the phase branch. Add checks to the mandate on the Mandates tab, or run without them."
+          />
+          <UCheckbox
+            v-model="state.withoutChecks"
+            label="Run without checks"
+            class="mt-3"
+          />
+        </UFormField>
+        <template v-else>
+          <p class="text-sm text-default">
+            After each step, the host runs these in the worktree. A step merges only if it adds no
+            new failures to what the base already had.
+          </p>
+          <ul class="space-y-1">
+            <li
+              v-for="check in mandate.checks"
+              :key="check"
+              class="flex items-center gap-2 text-sm"
+            >
+              <UIcon
+                name="i-lucide-circle-check"
+                class="size-4 shrink-0 text-success"
+              />
+              <span class="font-mono">{{ check }}</span>
+            </li>
+          </ul>
+        </template>
+      </div>
+
+      <template #footer>
         <UButton
           color="neutral"
           variant="ghost"
           label="Cancel"
           @click="emit('close', null)"
         />
-        <UButton
-          type="submit"
-          form="familiar-assign-workstream"
-          icon="i-lucide-cat"
-          :label="`Assign to ${familiar.name}`"
-          :loading="saving"
-        />
-      </div>
-    </template>
-  </UModal>
+        <div class="flex items-center gap-2">
+          <UButton
+            v-if="stepIndex > 0"
+            variant="soft"
+            color="neutral"
+            icon="i-lucide-arrow-left"
+            label="Back"
+            @click="goTo(stepIndex - 1)"
+          />
+          <UButton
+            v-if="!isLastStep"
+            variant="soft"
+            color="neutral"
+            trailing-icon="i-lucide-arrow-right"
+            label="Next"
+            @click="goTo(stepIndex + 1)"
+          />
+          <UButton
+            type="submit"
+            form="familiar-assign-workstream"
+            icon="i-lucide-cat"
+            :label="`Assign to ${familiar.name}`"
+            :loading="saving"
+          />
+        </div>
+      </template>
+    </StepperModal>
+  </UForm>
 </template>
 
 <script setup lang="ts">
 /**
- * Assign a workstream to Familiar (spec-familiar-chains CH1, §4.8), opened
- * through `useOverlay` from the board or the palette. The preview is main's
- * `chainSelect` on the board now, so its order is the one the chain runs.
- * Closes with the new ownership; a refusal is reported and the form stays.
+ * Assign a workstream to Familiar (spec-familiar-chains CH1, §4.8), on the
+ * mandate form's StepperModal shell and opened through `useOverlay` from the
+ * board, a card or the palette. The order preview is main's `chainSelect` on
+ * the board now, so it's the order the chain runs. Closes with the new
+ * ownership; a refusal is reported and the form stays open.
  */
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import type { FormError } from '@nuxt/ui'
+import type { FormError, FormErrorEvent } from '@nuxt/ui'
 import { errorMessage } from '@shared/errorStrategy'
 import {
   CHAIN_RUN_WINDOWS,
@@ -262,22 +346,67 @@ import {
   type ChainRunWindow,
   type WorkstreamOwnership
 } from '@shared/familiar/types'
+import StepperModal, {
+  type StepperModalStep,
+  type StepperModalStepState
+} from '@renderer/components/shared/StepperModal.vue'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { notifyError } from '@renderer/utils/notifyError'
 import { CHAIN_RUN_WINDOW_LABEL } from './familiarFormat'
 
 const props = defineProps<{
+  /** Set by `useOverlay`. */
+  open?: boolean
   /** The workstream to preselect; the palette leaves it for you to pick. */
   workstream?: string
 }>()
 
 const emit = defineEmits<{
   close: [ownership: WorkstreamOwnership | null]
+  /** Forwarded from the modal, so `useOverlay` unmounts this once it has closed. */
+  'after:leave': []
 }>()
 
 const familiar = useFamiliarStore()
 const kanban = useKanbanStore()
+
+type AssignStep = StepperModalStep & { fields: string[] }
+
+const STEPS: AssignStep[] = [
+  {
+    key: 'workstream',
+    label: 'Workstream',
+    title: 'Workstream and mandate',
+    description: 'What it owns',
+    icon: 'i-lucide-layers',
+    fields: ['workstream', 'mandateId']
+  },
+  {
+    key: 'cards',
+    label: 'Cards',
+    title: 'Which cards, in what order',
+    description: 'Filter and preview',
+    icon: 'i-lucide-list-ordered',
+    fields: ['labels', 'excludeLabels']
+  },
+  {
+    key: 'limits',
+    label: 'Limits',
+    title: 'When it runs and what it spends',
+    description: 'Run window and cap',
+    icon: 'i-lucide-gauge',
+    fields: ['runWindow', 'capUsd']
+  },
+  {
+    key: 'checks',
+    label: 'Checks',
+    title: 'How each step is verified',
+    description: "The mandate's checks",
+    icon: 'i-lucide-shield-check',
+    fields: ['withoutChecks']
+  }
+]
 
 const RUN_WINDOW_ITEMS = CHAIN_RUN_WINDOWS.map((value) => ({
   label: CHAIN_RUN_WINDOW_LABEL[value],
@@ -331,10 +460,10 @@ const labelOptions = computed(() => {
 
 const windowHint = computed(() => {
   if (state.runWindow === 'any') return 'When a step may start. A running step always finishes.'
-  if (mandate.value && !mandate.value.schedule?.workingHours) {
+  const hours = mandate.value?.schedule?.workingHours
+  if (mandate.value && !hours) {
     return 'The mandate has no working hours, so the chain waits until you set them in its schedule.'
   }
-  const hours = mandate.value?.schedule?.workingHours
   return hours ? `Working hours are ${hours.start}–${hours.end}, from the mandate's schedule.` : ''
 })
 
@@ -353,6 +482,30 @@ function validate(s: Partial<typeof state>): FormError[] {
     errors.push({ name: 'withoutChecks', message: 'Confirm running without checks' })
   }
   return errors
+}
+
+// ── Steps ────────────────────────────────────────────────────────────────────
+
+const stepIndex = ref(0)
+const current = computed(() => STEPS[stepIndex.value])
+const isLastStep = computed(() => stepIndex.value === STEPS.length - 1)
+
+function stepHasErrors(index: number, errors: { name?: string }[]): boolean {
+  return errors.some((e) => e.name !== undefined && STEPS[index].fields.includes(e.name))
+}
+
+function stepState(index: number, errors: { name?: string }[]): StepperModalStepState {
+  return { error: stepHasErrors(index, errors) }
+}
+
+function goTo(index: number): void {
+  if (index >= 0 && index < STEPS.length) stepIndex.value = index
+}
+
+/** A refused submit jumps to the first step holding an error, where its field shows it. */
+function onError(event: FormErrorEvent): void {
+  const index = STEPS.findIndex((_, i) => stepHasErrors(i, event.errors))
+  if (index !== -1) stepIndex.value = index
 }
 
 // ── Preview: main's chainSelect on the board now ────────────────────────────
