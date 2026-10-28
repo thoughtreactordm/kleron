@@ -20,6 +20,7 @@ import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { useWorkstreamFamiliar } from '@renderer/composables/useWorkstreamFamiliar'
 import { kanbanPriorityIcon, kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 
 /**
@@ -129,6 +130,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
   const kanban = useKanbanStore()
   const bindings = useTaskBindingsStore()
   const familiar = useFamiliarStore()
+  const streamFamiliar = useWorkstreamFamiliar()
   const settingsStore = useSettingsStore()
   const { agents, availableAgents } = useAgentConfig()
   const { kickoffCard } = useKickoff()
@@ -647,6 +649,9 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         }
       })
     }
+    // The card's workstream, handed to Familiar as a chain (spec-familiar-chains CH1).
+    const streamItem = workstreamsEnabled.value ? streamFamiliar.cardItem(card.workstream) : null
+    if (streamItem) items.push(streamItem)
     items.push(
       {
         label: 'Set status',

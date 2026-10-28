@@ -1,7 +1,8 @@
 // ---------------------------------------------------------------------------
 // The board's Familiar controls for a workstream (spec-familiar-chains CH1,
 // §4.8): whether Familiar owns it, and the Assign to Familiar… and Release
-// items the Streams view's header menu and Manage Workstreams share. Hidden
+// items the Streams view's header menu, Manage Workstreams and a card's menu
+// (for the card's own workstream) share. Hidden
 // while `familiar.enabled` is off; Assign is disabled, with why, until the
 // host is up and the board's project has an active mandate.
 // ---------------------------------------------------------------------------
@@ -18,6 +19,7 @@ export function useWorkstreamFamiliar(): {
   visible: ComputedRef<boolean>
   ownership: (tag: string) => WorkstreamOwnership | undefined
   menuItems: (tag: string) => ContextMenuItem[]
+  cardItem: (tag: string | undefined) => ContextMenuItem | null
 } {
   const familiar = useFamiliarStore()
   const settings = useSettingsStore()
@@ -59,5 +61,18 @@ export function useWorkstreamFamiliar(): {
     ]
   }
 
-  return { visible, ownership, menuItems }
+  /**
+   * A card's entry for its workstream: Assign <tag> to Familiar…, or once it's
+   * owned, a <tag> chain submenu with Show chain and Release. Null for a card
+   * with no workstream.
+   */
+  function cardItem(tag: string | undefined): ContextMenuItem | null {
+    if (!tag) return null
+    const items = menuItems(tag)
+    if (!items.length) return null
+    if (ownership(tag)) return { label: `${tag} chain`, icon: 'i-lucide-link', children: items }
+    return { ...items[0], label: `Assign ${tag} to ${familiar.name}…`, icon: 'i-lucide-layers' }
+  }
+
+  return { visible, ownership, menuItems, cardItem }
 }
