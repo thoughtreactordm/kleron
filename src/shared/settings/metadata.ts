@@ -2377,6 +2377,19 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.chain.checkTimeoutMinutes',
+    label: 'Check Time Limit (minutes)',
+    valueType: 'number',
+    default: 15,
+    min: 1,
+    max: 120,
+    step: 1,
+    description:
+      "How long each of a mandate's checks may run when Familiar verifies a workstream step. A check that runs longer is stopped and fails the step.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
     key: 'familiar.desktopNotifications',
     label: 'Desktop Notifications',
     valueType: 'boolean',

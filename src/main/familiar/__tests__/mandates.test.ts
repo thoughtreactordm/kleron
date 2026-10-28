@@ -96,6 +96,31 @@ describe('mandate lifecycle (spec-familiar §7)', () => {
     }
   })
 
+  it('keeps a mandate’s checks in order, and re-approves a change to them (WS31-41)', () => {
+    const { store, save } = setup()
+    expect(save().checks).toEqual([])
+    const m = save({ id: 'm1', checks: [' npm run lint ', '', 'npm run typecheck'] })
+    expect(m.checks).toEqual(['npm run lint', 'npm run typecheck'])
+    approveMandate(store, 'm1', 5_000)
+
+    // Omitted keeps them; the same list needs no approval.
+    expect(save({ id: 'm1' })).toMatchObject({ status: 'active', checks: m.checks })
+    expect(save({ id: 'm1', checks: [...m.checks] }).status).toBe('active')
+    // Reordered, added or removed, the host would run something new.
+    for (const checks of [['npm run typecheck', 'npm run lint'], ['npm run lint'], []]) {
+      approveMandate(store, 'm1', 6_000)
+      expect(save({ id: 'm1', checks })).toMatchObject({ status: 'draft', checks })
+    }
+  })
+
+  it('refuses checks that repeat, span lines, or run long', () => {
+    const { save } = setup()
+    expect(() => save({ checks: ['npm test', 'npm test '] })).toThrow(/twice/)
+    expect(() => save({ checks: ['npm test\nrm -rf /'] })).toThrow(/one line/)
+    expect(() => save({ checks: ['x'.repeat(501)] })).toThrow(/at most 500/)
+    expect(() => save({ checks: Array.from({ length: 11 }, (_, i) => `c${i}`) })).toThrow(/10/)
+  })
+
   it('bills a new mandate subscription-then-credits, and re-approves a billing change (WS31-25)', () => {
     const { store, save } = setup()
     expect(save().allowance.claudeBilling).toBe('overflow')

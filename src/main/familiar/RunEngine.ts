@@ -51,6 +51,7 @@ import {
   type Chain,
   type ChainStatus,
   type ChainStep,
+  type CheckResult,
   type ContinueInChatPlan,
   type FamiliarEffort,
   type FamiliarNote,
@@ -63,6 +64,7 @@ import {
   type RunJob,
   type RunRoute,
   type RunState,
+  type StepChecks,
   type TierOverrides,
   type UpkeepFinding,
   type WorkstreamOwnership,
@@ -80,6 +82,7 @@ import { stableJson } from './policy/classify'
 import { UPKEEP_RUN_TIERS, tierFor } from '../../shared/familiar/tiers'
 import type { PolicyCall, PolicyDecision, PolicyGrant } from './policy/types'
 import { chainSelect, runWindowHold } from './chainSelect'
+import { compareChecks } from './chainChecks'
 import { buildRunPrompt } from './prompt'
 import { resolveRunAgent, type RouteChoice, type RunAgent } from './runAgent'
 import {
@@ -220,6 +223,15 @@ export interface RunEngineDeps {
    * absent, a routed run falls back to its fixed agent.
    */
   route?(req: FamiliarRouteRequest): Promise<FamiliarRouteResult>
+  /**
+   * Run a mandate's check commands in a worktree (WS31-41, `chainChecks.runChecks`);
+   * absent, chain steps pass unchecked.
+   */
+  runChecks?(
+    cwd: string,
+    commands: string[],
+    options: { timeoutMs: number; signal: AbortSignal }
+  ): Promise<CheckResult[]>
   now?(): number
   /** Local day for the ledger, `YYYY-MM-DD`. */
   today?(): string
@@ -359,6 +371,16 @@ const errorText = (err: unknown): string => (err instanceof Error ? err.message 
 
 const samePath = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b)
 
+/** A failed step's checks as a park reason: "failed the checks: npm run lint (2 new)". */
+function checksFailure(checks: StepChecks): string {
+  const failed = checks.results.flatMap((r) => {
+    if (r.timedOut) return [`${r.command} (timed out)`]
+    const count = r.newFailures.length + (r.omitted ?? 0)
+    return r.exitCode !== 0 && count > 0 ? [`${r.command} (${count} new)`] : []
+  })
+  return `failed the checks: ${failed.join(', ')}`
+}
+
 /** Trimmed, de-duplicated labels, or undefined when none are left. */
 function cleanLabels(labels: string[] | undefined): string[] | undefined {
   const out = [...new Set((labels ?? []).map((l) => l.trim()).filter(Boolean))]
@@ -427,6 +449,9 @@ export class RunEngine implements FamiliarToolBridge {
   private chainAgain = false
   /** Why an ownership's next episode can't start, so the minute re-check warns once. */
   private readonly episodeHolds = new Map<string, string>()
+  /** Host checks in flight per chain (CH6); each holds its project's writer lease. */
+  private readonly checking = new Map<string, Promise<void>>()
+  private readonly checksAbort = new AbortController()
   private stopped = false
   /** Queued runs stay queued: "Finish current runs, then quit" (§5.9). */
   private draining = false
@@ -579,6 +604,12 @@ export class RunEngine implements FamiliarToolBridge {
     }
     if (mandate.status !== 'active') {
       throw new Error(`Approve the mandate "${mandate.name}" before it owns a workstream.`)
+    }
+    if (!mandate.checks.length && !input.withoutChecks) {
+      throw new Error(
+        `"${mandate.name}" has no checks, so nothing would verify each step. ` +
+          'Add checks to the mandate, or confirm Run without checks.'
+      )
     }
     const projectRoot = mandate.projectRoot
     const workstream = input.workstream?.trim()
@@ -785,13 +816,14 @@ export class RunEngine implements FamiliarToolBridge {
    * it is now (live pickup) and queue it, or wait, or go to landing.
    */
   private advanceChain(chain: Chain): void {
-    if (this.stopped) return
+    // Checks in flight advance the chain themselves when they end.
+    if (this.stopped || this.checking.has(chain.id)) return
     const ownership = this.store.getOwnership(chain.ownershipId)
     const mandate = ownership && this.store.getMandate(ownership.mandateId)
     const step = chain.steps.at(-1)
     let settled: ReturnType<RunEngine['settleStep']> | null = null
     if (step?.outcome === 'pending') {
-      settled = this.settleStep(chain, step)
+      settled = this.settleStep(chain, step, ownership?.status === 'active' ? mandate : null)
       if (settled.kind === 'in-flight') return
       chain = this.store.getChain(chain.id)!
     }
@@ -806,7 +838,14 @@ export class RunEngine implements FamiliarToolBridge {
     if (chain.pausedAt) return this.holdChain(chain, PAUSED_REASON)
     if (mandate.status !== 'active') return this.holdChain(chain, 'The mandate is not active')
     const decision = this.selectFor(ownership, mandate, chain)
-    if (decision.kind === 'next') return this.queueStep(chain, mandate, decision.taskId)
+    if (decision.kind === 'next') {
+      // The baseline is taken on the base before the episode's first step (CH6).
+      if (this.missingBaseline(chain, mandate).length) {
+        const hold = this.startChecks(chain, mandate, null)
+        return hold ? this.holdChain(chain, hold) : undefined
+      }
+      return this.queueStep(chain, mandate, decision.taskId)
+    }
     if (decision.kind === 'wait') return this.holdChain(chain, decision.reason)
     if (decision.kind === 'idle') {
       return this.holdChain(chain, `No card in ${ownership.workstream} is left to work`)
@@ -816,10 +855,15 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('chains')
   }
 
-  /** What a pending step's latest run came to, recorded on the step. */
+  /**
+   * What a pending step's latest run came to, recorded on the step. A done
+   * run is checked first when `mandate` (its ownership's, while active) has
+   * checks.
+   */
   private settleStep(
     chain: Chain,
-    step: ChainStep
+    step: ChainStep,
+    mandate: Mandate | null | undefined
   ): { kind: 'in-flight' | 'next' } | { kind: 'wait' | 'park'; reason: string } {
     const runId = step.runIds.at(-1)
     const run = runId ? this.store.getRun(runId) : null
@@ -842,7 +886,18 @@ export class RunEngine implements FamiliarToolBridge {
       return { kind: 'wait', reason: `${name} waits for your approval` }
     }
     if (run?.state === 'done') {
-      // Host checks and the fast-forward onto the phase branch go here (WS31-41, WS31-42).
+      if (mandate && this.hasHostChecks(mandate) && run.recovery?.branch) {
+        if (step.checks?.runId !== run.id) {
+          const hold = this.startChecks(chain, mandate, run)
+          return hold ? { kind: 'wait', reason: hold } : { kind: 'in-flight' }
+        }
+        if (!step.checks.passed) {
+          // A retry before parking is the retry card's (WS31-44).
+          this.store.updateChainStep(chain.id, step.taskId, { outcome: 'failed', ...ended })
+          return { kind: 'park', reason: `${name} ${checksFailure(step.checks)}` }
+        }
+      }
+      // The fast-forward onto the phase branch goes here (WS31-42).
       this.store.updateChainStep(chain.id, step.taskId, { outcome: 'merged', ...ended })
       return { kind: 'next' }
     }
@@ -857,6 +912,114 @@ export class RunEngine implements FamiliarToolBridge {
       kind: 'park',
       reason: `${name} ${run ? run.state : 'lost its run'}: ${rec?.stopReason ?? 'no reason given'}`
     }
+  }
+
+  // ── Host checks (spec-familiar-chains CH6, §4.4) ───────────────────────────
+
+  private hasHostChecks(mandate: Mandate): boolean {
+    return !!this.deps.runChecks && mandate.checks.length > 0
+  }
+
+  /** The mandate's checks the chain's baseline has no result for. */
+  private missingBaseline(chain: Chain, mandate: Mandate): string[] {
+    if (!this.hasHostChecks(mandate)) return []
+    return mandate.checks.filter((c) => !chain.baseline?.results.some((r) => r.command === c))
+  }
+
+  /**
+   * Run the checks off the scheduler's path: the baseline on the episode's
+   * base for any command it lacks, then `run`'s branch when given. They hold
+   * the project's writer lease, so no run moves the worktree under them, and
+   * advance the chain when they end. Returns why they can't start yet.
+   */
+  private startChecks(chain: Chain, mandate: Mandate, run: Run | null): string | null {
+    const root = mandate.projectRoot!
+    if (this.leases.has(root)) return 'Waiting for the project writer lease to run the checks'
+    if (this.chatHoldsWorktree(root)) return CHAT_HOLDS_REASON
+    const lease = `checks:${chain.id}`
+    this.leases.set(root, lease)
+    let failed = false
+    const job = this.runChainChecks(chain, mandate, run)
+      .catch((err) => {
+        failed = true
+        const current = this.store.getChain(chain.id)
+        if (current && !this.stopped) {
+          this.holdChain(current, `Couldn't run the checks: ${errorText(err)}`)
+        }
+      })
+      .finally(() => {
+        if (this.leases.get(root) === lease) this.leases.delete(root)
+        this.checking.delete(chain.id)
+        this.running.delete(job)
+        if (this.stopped) return
+        // A failure waits for the minute re-check rather than retrying at once.
+        const current = this.store.getChain(chain.id)
+        if (current && !failed) this.advanceChain(current)
+        void this.pump()
+      })
+    this.checking.set(chain.id, job)
+    this.running.add(job)
+    return null
+  }
+
+  private async runChainChecks(chain: Chain, mandate: Mandate, run: Run | null): Promise<void> {
+    const worktree = await this.deps.git.ensureWorktree(mandate.projectRoot!)
+    let baseline = chain.baseline
+    const missing = this.missingBaseline(chain, mandate)
+    if (missing.length) {
+      await this.deps.git.detach(worktree, chain.base.sha)
+      const results = await this.execChecks(worktree, missing)
+      if (this.stopped) return
+      for (const r of results) this.auditCheck(r, null, null)
+      const kept = (baseline?.results ?? []).filter((r) => mandate.checks.includes(r.command))
+      baseline = { takenAt: this.now(), sha: chain.base.sha, results: [...kept, ...results] }
+      this.store.updateChain(chain.id, { baseline })
+      this.notify('chains')
+    }
+    const branch = run?.recovery?.branch
+    if (!run?.goalRef || !branch) return
+    await this.deps.git.checkout(worktree, branch, run.recovery?.base ?? chain.base.sha)
+    try {
+      const sha = await this.deps.git.head(worktree)
+      const results = await this.execChecks(worktree, mandate.checks)
+      if (this.stopped) return
+      const verdict = compareChecks(baseline?.results ?? [], results)
+      results.forEach((r, i) => this.auditCheck(r, run.id, verdict.results[i].newFailures.length))
+      const checks: StepChecks = { runId: run.id, takenAt: this.now(), sha, ...verdict }
+      this.store.updateChainStep(chain.id, run.goalRef, { checks })
+      this.notify('chains')
+    } finally {
+      await this.deps.git
+        .release(worktree, branch)
+        .catch((err) => console.warn('[familiar] could not release the checked branch:', err))
+    }
+  }
+
+  private execChecks(worktree: string, commands: string[]): Promise<CheckResult[]> {
+    const minutes = Math.max(1, this.deps.settings()['familiar.chain.checkTimeoutMinutes'])
+    return this.deps.runChecks!(worktree, commands, {
+      timeoutMs: minutes * 60_000,
+      signal: this.checksAbort.signal
+    })
+  }
+
+  /** One audit line per check (`run-checks`): the command, exit, duration and new failures. */
+  private auditCheck(r: CheckResult, runId: string | null, newFailures: number | null): void {
+    const seconds = (r.durationMs / 1000).toFixed(1)
+    const ended = r.timedOut ? `timed out after ${seconds} s` : `exit ${r.exitCode} in ${seconds} s`
+    const found =
+      newFailures === null
+        ? `baseline, ${r.failures.length} failures`
+        : `${newFailures} new failures`
+    this.audit({
+      action: 'run-checks',
+      tool: HOST_EXECUTOR,
+      payloadHash: payloadHash(r.command),
+      approvalId: null,
+      runId,
+      result: !r.timedOut && (r.exitCode === 0 || newFailures === 0) ? 'ok' : 'failed',
+      detail: `${r.command}: ${ended}, ${found}`
+    })
   }
 
   /** Queue a card's goal run as the chain's next step, through the normal admission path. */
@@ -2285,6 +2448,7 @@ export class RunEngine implements FamiliarToolBridge {
     if (this.stopped) return
     this.stopped = true
     for (const a of this.active.values()) a.abort.abort()
+    this.checksAbort.abort()
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────

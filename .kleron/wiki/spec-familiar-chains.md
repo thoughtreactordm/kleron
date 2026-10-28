@@ -100,6 +100,17 @@ The **run window** is `any` (the default), `working-hours` or `outside-working-h
 - The output of failing checks is clipped (for example to 8 KB per command) and kept for the retry.
 - The checks are run by the host process, in the `run-checks` class. They get a timeout and are audited. Executing a mandate's own commands is the same trust level as the agent running them, and costs no tokens.
 - **Node modules in the worktree:** confirm how the Familiar worktree resolves `node_modules` today. If it doesn't, symlink the main checkout's folder before the first check.
+  - *Confirmed 2026-10-28 (WS31-41): no symlink is needed.* The worktree sits inside the project at `.claude/worktrees/familiar`, so Node's resolution and `npm run`'s PATH (every ancestor's `node_modules/.bin`) reach the main checkout's `node_modules` by walking up. The worktree's own `node_modules` holds only a `.vite` cache, and a symlink over it would share that cache with the main checkout's dev server. What the walk can't reach are generated, gitignored files: `src/renderer/auto-imports.d.ts`, `components.d.ts` and `node_modules/.nuxt-ui` (referenced from `tsconfig` paths). On kleron that costs about 76 typecheck errors (`useToast`, `defineShortcuts`, `#build/ui`), which the baseline absorbs. In a real run on kleron (lint and typecheck, about 14 s), the baseline recorded them, a clean commit passed, and a commit with one new type error failed on exactly that error, while known errors on moved lines still matched.
+
+**As built (WS31-41)** — `src/main/familiar/chainChecks.ts`, wired in `RunEngine`:
+
+- Each command runs through the shell with the login shell's PATH (`buildAgentSpawnEnv`), `NO_COLOR=1`, in its own process group so the timeout (`familiar.chain.checkTimeoutMinutes`, default 15) kills its children too.
+- **Normalization:** tsc and vue-tsc (plain and `--pretty`), eslint stylish and unix, and gcc-style `path:line:col` lines become `path:line:col message`, relative to the worktree, errors only. When no line is in a known format, each output line stands for itself, minus npm's own `>` and `npm …` lines. A command that exits 0 records no failures; one that fails silently records `exited with code N`.
+- **Comparison:** failures match on path and message (numbers blanked for unlocated lines), so a moved line is still known. Each baseline failure matches once, so a second copy of a known error is new. A timeout never passes. New failures are clipped to 8 KB per command and kept on the step (`ChainStep.checks`) for the retry.
+- **Baseline:** taken in the Familiar worktree detached at `chain.base.sha`, right before the episode's first step is queued. A command added to the mandate later gets its baseline before the next step's checks.
+- **Scheduling:** checks run off the scheduler's path and hold the project's writer lease, so no run moves the worktree under them. A step whose run ends `done` is checked on its branch, then released. A failed step parks the chain with the reason (the retry is WS31-44). If the checks can't run at all (git error), the chain waits and the minute re-check tries again.
+- **Audit:** one `run-checks` line per command, with `tool: host` and the detail `<command>: exit N in X s, K new failures` (or `baseline, K failures`).
+- **Assign:** `ownWorkstream` refuses a mandate with no checks unless the input carries `withoutChecks: true`. The confirmation dialog comes with the Assign surface (WS31-46).
 
 ### 4.5 Chain-mode prompt and handoff (CH8, CH9)
 

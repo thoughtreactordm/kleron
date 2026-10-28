@@ -62,6 +62,7 @@ export type FamiliarSettings = Pick<
   | 'familiar.defaultDailyCapUsd'
   | 'familiar.runTimeoutMinutes'
   | 'familiar.approvalExpiryHours'
+  | 'familiar.chain.checkTimeoutMinutes'
   | 'familiar.desktopNotifications'
   | 'familiar.keepAwake'
   | 'familiar.brief.enabled'
@@ -103,6 +104,8 @@ export interface FamiliarHostDeps {
   ghAuthStatus?: RunEngineDeps['ghAuthStatus']
   /** The routing profile's pick for a routed run (WS31-27). */
   route?: RunEngineDeps['route']
+  /** A chain's host checks (`chainChecks.runChecks`, WS31-41). */
+  runChecks?: RunEngineDeps['runChecks']
   /** Toast, OS notification or tray badge, by window state (D21). */
   alert?: (notice: FamiliarNotice) => void
   settings: () => FamiliarSettings
@@ -192,6 +195,7 @@ export class FamiliarHost {
       ...(deps.alert && { alert: deps.alert }),
       ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
       ...(deps.route && { route: deps.route }),
+      ...(deps.runChecks && { runChecks: deps.runChecks }),
       ...(deps.today && { today: deps.today }),
       upkeep: {
         prompt: (input) => this.upkeep.prompt(input),
