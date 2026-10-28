@@ -12,6 +12,8 @@ import { ulid } from 'ulid'
 import {
   FAMILIAR_IPC,
   type FamiliarBrief,
+  type FamiliarCard,
+  type FamiliarFeedCard,
   type FamiliarNotice,
   type FamiliarStatus,
   type FamiliarTopic,
@@ -24,6 +26,7 @@ import {
 import { localDay } from '../../shared/familiar/wallClock'
 import { FamiliarAuditLog } from './audit'
 import { BriefContributors, briefScheduleSource, produceBrief, type BriefSummarizer } from './brief'
+import { syncCards } from './cards'
 import { chainBriefContributor } from './chainBrief'
 import type { CatalogSnapshot } from './catalogRefresh/diff'
 import {
@@ -129,6 +132,9 @@ export interface FamiliarHostDeps {
     usage(mandates: Mandate[]): ModelUsage[]
   }
 }
+
+/** Topics whose change can change a feed card, so they also invalidate `cards`. */
+const CARD_SOURCES: ReadonlySet<FamiliarTopic> = new Set(['runs', 'inbox', 'briefs', 'chains'])
 
 const NO_BOARD: TriageBoard = {
   create: () => {
@@ -365,6 +371,34 @@ export class FamiliarHost {
     })
   }
 
+  // ── The Summary feed (spec-familiar-summary S4, S5, S7) ────────────────────
+
+  /**
+   * The feed's cards, brought up to date with today's inbox and live runs
+   * first, so the inbox and the feed never disagree.
+   */
+  cards(limit?: number): FamiliarFeedCard[] {
+    const roots = new Map(this.store.listMandates().map((m) => [m.id, m.projectRoot]))
+    return syncCards(
+      {
+        store: this.store,
+        inbox: this.inbox(),
+        goalTitle: (run) => {
+          const root = roots.get(run.mandateId)
+          return root && run.goalRef ? (this.deps.readCard(root, run.goalRef)?.title ?? null) : null
+        }
+      },
+      limit
+    )
+  }
+
+  /** Mark a card read: the feed's digest unpins. */
+  markCardRead(cardId: string): FamiliarCard | null {
+    const card = this.store.markCardRead(cardId)
+    this.notify('cards')
+    return card
+  }
+
   // ── The brief (D4, D17, §5.10) ─────────────────────────────────────────────
 
   /**
@@ -490,9 +524,10 @@ export class FamiliarHost {
     return result
   }
 
-  /** Tell the renderer a read is stale. */
+  /** Tell the renderer a read is stale. The feed's cards derive from runs, the inbox and briefs. */
   notify(topic: FamiliarTopic): void {
     this.deps.broadcast(FAMILIAR_IPC.changed, { topic })
+    if (CARD_SOURCES.has(topic)) this.deps.broadcast(FAMILIAR_IPC.changed, { topic: 'cards' })
   }
 
   /** Stop, keeping the store on disk (§8). Idempotent. */

@@ -706,6 +706,14 @@ const api = {
     ipcRenderer.invoke('familiar:runs', query) as Promise<import('@shared/familiar/types').Run[]>,
   familiarInbox: () =>
     ipcRenderer.invoke('familiar:inbox') as Promise<import('@shared/familiar/types').InboxItem[]>,
+  familiarCards: (limit?: number) =>
+    ipcRenderer.invoke('familiar:cards:list', limit) as Promise<
+      import('@shared/familiar/types').FamiliarFeedCard[]
+    >,
+  familiarMarkCardRead: (cardId: string) =>
+    ipcRenderer.invoke('familiar:cards:markRead', cardId) as Promise<
+      import('@shared/familiar/types').FamiliarCard | null
+    >,
   familiarApprove: (approvalId: string) =>
     ipcRenderer.invoke('familiar:approve', approvalId) as Promise<
       import('@shared/familiar/types').Approval

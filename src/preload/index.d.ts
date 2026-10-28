@@ -385,6 +385,12 @@ declare global {
         query?: import('@shared/familiar/types').FamiliarRunQuery
       ) => Promise<import('@shared/familiar/types').Run[]>
       familiarInbox: () => Promise<import('@shared/familiar/types').InboxItem[]>
+      familiarCards: (
+        limit?: number
+      ) => Promise<import('@shared/familiar/types').FamiliarFeedCard[]>
+      familiarMarkCardRead: (
+        cardId: string
+      ) => Promise<import('@shared/familiar/types').FamiliarCard | null>
       familiarApprove: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarDeny: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarAssign: (taskId: string) => Promise<import('@shared/familiar/types').Run>

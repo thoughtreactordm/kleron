@@ -356,8 +356,11 @@ export interface FamiliarGoal {
 
 // ── Runs (§3, §5.6) ──────────────────────────────────────────────────────────
 
-/** What started a run (§3). Command palette "Run now…" is a `goal` trigger. */
-export type RunTrigger = 'goal' | 'schedule' | 'repo-event' | 'ticket-event' | 'resume'
+/**
+ * What started a run (§3). Command palette "Run now…" is a `goal` trigger;
+ * `steer` is a supervisor turn Tell Familiar… started (spec-familiar-summary §5).
+ */
+export type RunTrigger = 'goal' | 'schedule' | 'repo-event' | 'ticket-event' | 'resume' | 'steer'
 
 /**
  * Where a run is (§5.3). `parked` covers every block other than an approval
@@ -579,8 +582,36 @@ export interface RunEvent {
   runId: string
   seq: number
   at: number
+  /** A compact StreamEvent, or one of the `RunEventBody` variants. */
   event: unknown
 }
+
+/**
+ * The agent's own activity, condensed (spec-familiar-summary §5). Maps 1:1
+ * onto `ToolUsePart` / `ToolResultPart`, so the timeline renders it with
+ * ChatToolCard. Text-only entries carry `text`.
+ */
+export interface RunActivityEvent {
+  kind: 'activity'
+  callId?: string
+  toolName?: string
+  summary?: string
+  toolInput?: Record<string, unknown>
+  result?: string
+  text?: string
+}
+
+/** An owner instruction injected into a run (Tell Familiar…), from the steering card `cardId`. */
+export interface RunSteerEvent {
+  kind: 'steer'
+  message: string
+  /** True when it cut the live turn short rather than waiting for it to end. */
+  interrupt: boolean
+  cardId: string
+}
+
+/** The `RunEvent.event` shapes Familiar writes itself, beside compact StreamEvents. */
+export type RunEventBody = RunActivityEvent | RunSteerEvent
 
 // ── Approvals (§3, §5.7, D13, D14) ───────────────────────────────────────────
 
@@ -971,6 +1002,83 @@ export type InboxItem =
   | { kind: 'catch-up'; id: string; createdAt: number; offer: CatchUpOffer; actions: InboxAction[] }
   | { kind: 'brief'; id: string; createdAt: number; brief: FamiliarBrief; actions: InboxAction[] }
 
+// ── Summary feed cards (spec-familiar-summary S4, S5, S7, §4.3, §5) ──────────
+
+/**
+ * `run`: one living card per run (S5). `action`: something waiting on you, an
+ * approval nested under its run card, a catch-up offer or an episode's landing.
+ * `digest`: the brief, pinned until read (S7). `steer` and `proposal` come from
+ * Tell Familiar… (S9, S11).
+ */
+export type FamiliarCardKind = 'run' | 'action' | 'digest' | 'steer' | 'proposal'
+
+/** Who wrote an update: the run's agent, the host from what it knows, or a supervisor turn. */
+export type FamiliarCardAuthor = 'agent' | 'host' | 'supervisor'
+
+export interface FamiliarCardUpdate {
+  at: number
+  author: FamiliarCardAuthor
+  headline: string
+  /** Short markdown. */
+  body?: string
+  /** What happens next, or what it needs from you. */
+  next?: string
+}
+
+/** A persistent edit steering proposed (S11). `tighten` applies; `loosen` and instruction edits need Approve. */
+export interface FamiliarProposal {
+  target: { kind: 'mandate' | 'upkeep' | 'policy'; id: string }
+  before: unknown
+  after: unknown
+  effect: 'tighten' | 'loosen'
+  status: 'pending' | 'applied' | 'rejected'
+}
+
+/** One run's overrides from a steering card; they never outlive the run. */
+export interface RunOverrides {
+  instructions?: string
+  capUsd?: number
+  agentId?: string
+  setByCardId: string
+}
+
+/**
+ * One card in the Summary feed, as stored (`familiar_cards`). Host-derived
+ * cards have stable ids that match the inbox's: `run:<runId>`,
+ * `approval:<approvalId>`, `catch-up:<sourceId>`, `episode:<chainId>`,
+ * `brief:<day>`, so a `FamiliarNotice.itemId` names its card.
+ */
+export interface FamiliarCard {
+  id: string
+  kind: FamiliarCardKind
+  runId: string | null
+  mandateId: string | null
+  /** Kind `action` on an approval: the approval it decides. */
+  approvalId?: string
+  /** Kind `proposal`. */
+  proposal?: FamiliarProposal
+  /** Newest last; the card shows the latest. */
+  updates: FamiliarCardUpdate[]
+  readAt: number | null
+  createdAt: number
+  updatedAt: number
+}
+
+/** A card as the feed lists it: the stored card plus what's live about it now. */
+export interface FamiliarFeedCard extends FamiliarCard {
+  /** Today's unread digest: shown above everything else until marked read. */
+  pinned: boolean
+  /** The inbox item it stands for, whose `actions` the card offers; null once nothing waits on it. */
+  item: InboxItem | null
+  /** The run it belongs to, for its state and cost; null on cards with no run. */
+  run: Run | null
+}
+
+/** The id of a run's living card. */
+export function runCardId(runId: string): string {
+  return `run:${runId}`
+}
+
 // ── IPC (§5.1) ───────────────────────────────────────────────────────────────
 
 /** What the host reports about itself. */
@@ -1013,7 +1121,7 @@ export interface FamiliarRunQuery {
 }
 
 /** Which read a `changed` broadcast invalidates. */
-export type FamiliarTopic = 'status' | 'mandates' | 'runs' | 'inbox' | 'briefs' | 'chains'
+export type FamiliarTopic = 'status' | 'mandates' | 'runs' | 'inbox' | 'briefs' | 'chains' | 'cards'
 
 export interface FamiliarChange {
   topic: FamiliarTopic
@@ -1117,6 +1225,10 @@ export const FAMILIAR_IPC = {
   skipChainStep: 'familiar:chains:skip',
   /** invoke(query: ChainPlanQuery) → ChainPlan: the cards a chain would work, in order. */
   planChain: 'familiar:chains:plan',
+  /** invoke(limit?: number) → FamiliarFeedCard[]: the Summary feed, pinned first, then newest. */
+  cards: 'familiar:cards:list',
+  /** invoke(cardId) → FamiliarCard | null: mark a card read, which unpins a digest. */
+  markCardRead: 'familiar:cards:markRead',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */

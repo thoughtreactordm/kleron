@@ -81,7 +81,8 @@ export const TRIGGER_LABEL: Readonly<Record<RunTrigger, string>> = {
   schedule: 'Schedule',
   'repo-event': 'Repo event',
   'ticket-event': 'Ticket event',
-  resume: 'Resume'
+  resume: 'Resume',
+  steer: 'Steer'
 }
 
 /** The mandate form's Claude billing choices (WS31-25), one line each. */

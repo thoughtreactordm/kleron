@@ -1,7 +1,8 @@
 // ---------------------------------------------------------------------------
 // Familiar renderer store (spec-familiar §5.10)
 // ---------------------------------------------------------------------------
-// A reactive mirror of the Familiar host's status, mandates, runs and inbox.
+// A reactive mirror of the Familiar host's status, mandates, runs, inbox and
+// Summary feed cards.
 // Main owns all of it; every change arrives as a `familiar:changed` topic, and
 // this store re-reads just that topic. The board reads it to gate "Assign to
 // Familiar" and to label the assignee chip with the card's latest run state
@@ -20,6 +21,8 @@ import type {
   ChainPlanQuery,
   ContinueInChatPlan,
   FamiliarBrief,
+  FamiliarCard,
+  FamiliarFeedCard,
   FamiliarStatus,
   FamiliarTopic,
   InboxItem,
@@ -44,6 +47,9 @@ const BRIEF_LIMIT = 60
 /** Newest chain episodes kept, across every ownership. */
 const CHAIN_LIMIT = 100
 
+/** Feed cards kept; main always adds whatever is still live. */
+const CARD_LIMIT = 100
+
 const trimSlash = (p: string): string => p.replace(/[\\/]+$/, '')
 
 export type FamiliarTab = 'inbox' | 'brief' | 'runs' | 'mandates' | 'policy'
@@ -55,6 +61,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const inbox = ref<InboxItem[]>([])
   /** Stored briefs, newest day first. */
   const briefs = ref<FamiliarBrief[]>([])
+  /** The Summary feed: today's unread digest first, then the most recently updated. */
+  const cards = ref<FamiliarFeedCard[]>([])
   /** The upkeep templates the mandate form offers; fixed while the host runs. */
   const upkeepTemplates = ref<UpkeepTemplateInfo[]>([])
   /** Workstreams Familiar owns or owned, newest first. Read with `chains`. */
@@ -141,6 +149,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
       else if (topic === 'runs') runs.value = await window.api.familiarRuns({ limit: RUN_LIMIT })
       else if (topic === 'inbox') inbox.value = await window.api.familiarInbox()
       else if (topic === 'briefs') briefs.value = await window.api.familiarBriefs(BRIEF_LIMIT)
+      else if (topic === 'cards') cards.value = await window.api.familiarCards(CARD_LIMIT)
       else if (topic === 'chains') {
         const [owned, episodes] = await Promise.all([
           window.api.familiarOwnerships(),
@@ -154,6 +163,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
       else if (topic === 'runs') runs.value = []
       else if (topic === 'inbox') inbox.value = []
       else if (topic === 'briefs') briefs.value = []
+      else if (topic === 'cards') cards.value = []
       else if (topic === 'chains') {
         ownerships.value = []
         chains.value = []
@@ -176,6 +186,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
       load('runs'),
       load('inbox'),
       load('briefs'),
+      load('cards'),
       load('chains'),
       loadTemplates()
     ]).then(() => undefined)
@@ -188,6 +199,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const discardRun = (runId: string): Promise<void> => window.api.familiarDiscard(runId)
   const runCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpRun(sourceId)
   const skipCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpSkip(sourceId)
+  /** Mark a feed card read; a digest unpins. */
+  const markCardRead = (cardId: string): Promise<FamiliarCard | null> =>
+    window.api.familiarMarkCardRead(cardId)
   const runEvents = (runId: string): Promise<RunEvent[]> => window.api.familiarRunEvents(runId)
   const runWorkspace = (runId: string): Promise<RunWorkspace> =>
     window.api.familiarRunWorkspace(runId)
@@ -298,6 +312,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     runs,
     inbox,
     briefs,
+    cards,
     upkeepTemplates,
     ownerships,
     chains,
@@ -330,6 +345,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     discardRun,
     runCatchUp,
     skipCatchUp,
+    markCardRead,
     runEvents,
     runWorkspace,
     runDiff,

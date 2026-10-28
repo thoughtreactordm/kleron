@@ -40,6 +40,10 @@ export function registerFamiliarHandlers(): void {
     (_e, query?: FamiliarRunQuery) => getFamiliarHost()?.store.listRuns(query) ?? []
   )
   ipcMain.handle(FAMILIAR_IPC.inbox, () => getFamiliarHost()?.inbox() ?? [])
+  ipcMain.handle(FAMILIAR_IPC.cards, (_e, limit?: number) => getFamiliarHost()?.cards(limit) ?? [])
+  ipcMain.handle(FAMILIAR_IPC.markCardRead, (_e, cardId: string) =>
+    runningHost('mark cards read').markCardRead(cardId)
+  )
   ipcMain.handle(FAMILIAR_IPC.refreshCatalog, () =>
     runningHost('refresh the model catalog').refreshCatalogNow()
   )

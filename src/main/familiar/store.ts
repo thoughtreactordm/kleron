@@ -19,7 +19,11 @@ import type {
   ChannelDelivery,
   FamiliarChainQuery,
   FamiliarOwnershipQuery,
+  FamiliarProposal,
   FamiliarBrief,
+  FamiliarCard,
+  FamiliarCardKind,
+  FamiliarCardUpdate,
   FamiliarGoal,
   FamiliarIdentity,
   FamiliarNote,
@@ -57,6 +61,9 @@ export const RUN_EVENT_CAP = 500
 
 /** Catalog refreshes kept; each holds a full snapshot. */
 export const CATALOG_REFRESH_CAP = 8
+
+/** Updates kept per feed card; older ones are dropped as new ones land. */
+export const CARD_UPDATE_CAP = 50
 
 type Row = Record<string, unknown>
 
@@ -199,6 +206,22 @@ function toChain(r: Row): Chain {
   }
 }
 
+function toCard(r: Row): FamiliarCard {
+  const proposal = parse<FamiliarProposal | null>(r.proposal, null)
+  return {
+    id: String(r.id),
+    kind: r.kind as FamiliarCardKind,
+    runId: str(r.run_id),
+    mandateId: str(r.mandate_id),
+    ...(r.approval_id != null && { approvalId: String(r.approval_id) }),
+    ...(proposal && { proposal }),
+    updates: parse<FamiliarCardUpdate[]>(r.updates, []),
+    readAt: num(r.read_at),
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at)
+  }
+}
+
 function toBrief(r: Row): FamiliarBrief {
   return {
     day: String(r.day),
@@ -307,6 +330,21 @@ export type ChainPatch = Partial<
   landedAt?: number | null
   pausedAt?: number | null
 }
+
+/** A card as its writer knows it; `update` lands as its newest update. */
+export interface CardDraft {
+  id: string
+  kind: FamiliarCardKind
+  runId: string | null
+  mandateId: string | null
+  approvalId?: string
+  proposal?: FamiliarProposal
+  createdAt: number
+  update: FamiliarCardUpdate
+}
+
+const sameUpdate = (a: FamiliarCardUpdate, b: FamiliarCardUpdate): boolean =>
+  a.headline === b.headline && a.body === b.body && a.next === b.next
 
 /** Chain statuses with no step in flight, which a release stops at once. */
 const IDLE_CHAIN_STATUSES: readonly ChainStatus[] = ['waiting', 'parked']
@@ -899,6 +937,97 @@ export class FamiliarStore {
       .prepare('SELECT * FROM briefs WHERE day < ? ORDER BY day DESC LIMIT 1')
       .get(day) as Row | undefined
     return r ? toBrief(r) : null
+  }
+
+  // ── familiar_cards ─────────────────────────────────────────────────────────
+
+  getCard(id: string): FamiliarCard | null {
+    const r = this.db.prepare('SELECT * FROM familiar_cards WHERE id = ?').get(id) as
+      | Row
+      | undefined
+    return r ? toCard(r) : null
+  }
+
+  /** A run's living card (S5), or null before it has one. */
+  getRunCard(runId: string): FamiliarCard | null {
+    const r = this.db
+      .prepare("SELECT * FROM familiar_cards WHERE run_id = ? AND kind = 'run'")
+      .get(runId) as Row | undefined
+    return r ? toCard(r) : null
+  }
+
+  /**
+   * Insert a card, or add the draft's update to it. A run card is found by its
+   * run, so a run keeps one card whoever writes it. An update equal to the
+   * latest one by the same author is dropped, so re-deriving a card is a no-op.
+   * Updates stay newest last: one dated before the latest lands at its time.
+   */
+  upsertCard(draft: CardDraft): { card: FamiliarCard; changed: boolean } {
+    const existing =
+      (draft.kind === 'run' && draft.runId ? this.getRunCard(draft.runId) : null) ??
+      this.getCard(draft.id)
+    if (!existing) {
+      this.db
+        .prepare(
+          `INSERT INTO familiar_cards (
+            id, kind, run_id, mandate_id, approval_id, proposal, updates,
+            read_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+        )
+        .run(
+          draft.id,
+          draft.kind,
+          draft.runId,
+          draft.mandateId,
+          draft.approvalId ?? null,
+          draft.proposal ? json(draft.proposal) : null,
+          json([draft.update]),
+          draft.createdAt,
+          draft.update.at
+        )
+      return { card: this.getCard(draft.id)!, changed: true }
+    }
+    const lastByAuthor = existing.updates.findLast((u) => u.author === draft.update.author)
+    const proposalChanged =
+      draft.proposal !== undefined && json(draft.proposal) !== json(existing.proposal)
+    const updateChanged = !lastByAuthor || !sameUpdate(lastByAuthor, draft.update)
+    if (!updateChanged && !proposalChanged) return { card: existing, changed: false }
+    const latestAt = existing.updates.at(-1)?.at ?? existing.updatedAt
+    const updates = updateChanged
+      ? [...existing.updates, { ...draft.update, at: Math.max(draft.update.at, latestAt) }].slice(
+          -CARD_UPDATE_CAP
+        )
+      : existing.updates
+    this.db
+      .prepare(
+        `UPDATE familiar_cards SET updates = ?, proposal = ?, updated_at = ?,
+           mandate_id = COALESCE(mandate_id, ?)
+         WHERE id = ?`
+      )
+      .run(
+        json(updates),
+        draft.proposal ? json(draft.proposal) : existing.proposal ? json(existing.proposal) : null,
+        Math.max(existing.updatedAt, updates.at(-1)?.at ?? 0),
+        draft.mandateId,
+        existing.id
+      )
+    return { card: this.getCard(existing.id)!, changed: true }
+  }
+
+  /** Cards, most recently updated first. */
+  listCards(limit = -1): FamiliarCard[] {
+    const rows = this.db
+      .prepare('SELECT * FROM familiar_cards ORDER BY updated_at DESC, created_at DESC LIMIT ?')
+      .all(limit) as Row[]
+    return rows.map(toCard)
+  }
+
+  /** Mark a card read; a card already read keeps its first time. Null when there is no such card. */
+  markCardRead(id: string, at = Date.now()): FamiliarCard | null {
+    this.db
+      .prepare('UPDATE familiar_cards SET read_at = COALESCE(read_at, ?) WHERE id = ?')
+      .run(at, id)
+    return this.getCard(id)
   }
 
   // ── schedule_state ─────────────────────────────────────────────────────────
