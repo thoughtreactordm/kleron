@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // Familiar palette commands (spec-familiar §5.10, WS31-13): open the inbox,
-// write the brief now (WS31-19), pause or resume every mandate, draft a new
+// focus Tell Familiar… (spec-familiar-summary S8), write the brief now (WS31-19), pause or resume every mandate, draft a new
 // one, assign a workstream and show the chains (spec-familiar-chains §4.8).
 // "Run now…" and "Assign card…" pick a board card, so they live with the
 // board's commands (useKanbanCommands).
@@ -52,6 +52,11 @@ export function openFamiliarInbox(): void {
   openFamiliar('inbox')
 }
 
+/** The Tell Familiar… shortcut and palette entry: the Inbox with its prompt bar focused. */
+export function openTellFamiliar(): void {
+  if (openFamiliar('inbox')) useFamiliarStore().tellFamiliar()
+}
+
 /** The Brief tab on the newest brief ("brief ready" toasts). */
 export function openFamiliarBrief(): void {
   if (openFamiliar('brief')) useFamiliarStore().showBrief()
@@ -69,6 +74,7 @@ export function useFamiliarCommands(): void {
   const toast = useToast()
 
   registerAction('familiar:open-inbox', openFamiliarInbox)
+  registerAction('familiar:tell', openTellFamiliar)
 
   registerAction('familiar:generate-brief', async () => {
     if (!openFamiliar('brief')) return

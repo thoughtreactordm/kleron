@@ -199,6 +199,15 @@
           size="xs"
           @click="familiar.showRun(card.runId)"
         />
+        <UButton
+          v-if="card.run && isSteerable(card.run)"
+          label="Steer…"
+          icon="i-lucide-message-square-share"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          @click="familiar.tellFamiliar({ runId: card.run.id })"
+        />
         <template v-if="item?.kind === 'run'">
           <UButton
             v-if="item.actions.includes('discard')"
@@ -372,6 +381,7 @@ import FamiliarApprovalCard from './FamiliarApprovalCard.vue'
 import {
   AUTHOR_LABEL,
   CHAIN_FAILURE_LABEL,
+  isSteerable,
   LANDING_FAILURE_LABEL,
   type BadgeColor
 } from './familiarFormat'

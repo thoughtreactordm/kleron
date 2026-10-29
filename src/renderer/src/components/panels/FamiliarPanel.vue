@@ -47,8 +47,12 @@
         </template>
       </PanelEmpty>
 
+      <FamiliarTellBar
+        v-if="familiar.running && familiar.tab === 'inbox'"
+        class="shrink-0 px-3 pt-3"
+      />
       <div
-        v-else
+        v-if="familiar.running"
         class="flex-1 min-h-0 overflow-y-auto"
       >
         <FamiliarInbox v-if="familiar.tab === 'inbox'" />
@@ -66,7 +70,7 @@
 <script setup lang="ts">
 /**
  * FamiliarPanel (spec-familiar §5.10): approve requests, read the brief, watch
- * runs, manage mandates and read the policy. It only shows main's state and sends
+ * runs, manage mandates and read the policy. Tell Familiar… sits on top of the Inbox. It only shows main's state and sends
  * decisions (§5.1); the store follows `familiar:changed` for it.
  */
 import { computed } from 'vue'
@@ -81,6 +85,7 @@ import FamiliarRuns from './familiar/FamiliarRuns.vue'
 import FamiliarMandates from './familiar/FamiliarMandates.vue'
 import FamiliarPolicy from './familiar/FamiliarPolicy.vue'
 import FamiliarMandateForm from './familiar/FamiliarMandateForm.vue'
+import FamiliarTellBar from './familiar/FamiliarTellBar.vue'
 
 const familiar = useFamiliarStore()
 

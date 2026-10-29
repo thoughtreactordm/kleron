@@ -24,14 +24,13 @@ import type {
   InboxItem,
   Mandate,
   Run,
-  RunSteerResult,
+  SuperviseInput,
   WorkstreamOwnership
 } from '@shared/familiar/types'
 import FamiliarAssignWorkstreamModal from '@renderer/components/panels/familiar/FamiliarAssignWorkstreamModal.vue'
 import FamiliarChainRetryModal from '@renderer/components/panels/familiar/FamiliarChainRetryModal.vue'
 import FamiliarContinueModal from '@renderer/components/panels/familiar/FamiliarContinueModal.vue'
 import FamiliarDiscardModal from '@renderer/components/panels/familiar/FamiliarDiscardModal.vue'
-import FamiliarSteerModal from '@renderer/components/panels/familiar/FamiliarSteerModal.vue'
 import { forkMarkerKey } from '@renderer/composables/useAgentConfig'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
@@ -52,12 +51,6 @@ type ChainTarget = { id: string; chain: Chain }
 /** The busy key the Chains section's buttons use; the inbox's chain item has the same id. */
 export const chainKey = (chain: Chain): string => `chain:${chain.id}`
 
-const STEER_TOAST: Record<RunSteerResult['delivery'], string> = {
-  live: 'The run takes it as its next turn.',
-  queued: 'The run gets it when its turn starts.',
-  resumed: 'A resume run is queued with it.'
-}
-
 /** Keys of decisions in flight, shared by every tab that shows the same item. */
 const pending = ref(new Set<string>())
 
@@ -67,7 +60,7 @@ export function useFamiliarActions(): {
   deny: (approval: Approval) => Promise<void>
   resumeRun: (run: Run) => Promise<void>
   discardRun: (run: Run) => Promise<void>
-  steerRun: (run: Run) => Promise<void>
+  tell: (input: SuperviseInput) => Promise<Run | null>
   continueInChat: (run: Run) => Promise<void>
   retryChainStep: (item: ChainInboxItem) => Promise<void>
   skipChainStep: (item: ChainInboxItem) => Promise<void>
@@ -336,32 +329,38 @@ export function useFamiliarActions(): {
     if (ok) toast.add({ title: 'Run discarded', color: 'neutral', icon: 'i-lucide-trash-2' })
   }
 
-  /** Ask for an owner instruction and give it to the run: live, ahead of its start, or by resuming it. */
-  async function steerRun(run: Run): Promise<void> {
-    const steer = await overlay
-      .create(FamiliarSteerModal, {
-        destroyOnClose: true,
-        props: { running: run.state === 'running' }
-      })
-      .open()
-    if (!steer) return
-    let result: RunSteerResult | undefined
-    const ok = await act(
-      `run:${run.id}`,
-      "Couldn't steer the run",
-      'Check its state in the Runs tab; a finished run needs a new one instead.',
-      async () => {
-        result = await familiar.steerRun(run.id, steer.text, { interrupt: steer.interrupt })
-      }
-    )
-    if (ok && result) {
+  /**
+   * Tell Familiar… (S8): queue a supervisor turn on the prompt. Its steer card
+   * says what it did, so success needs no toast. Null when it didn't go out.
+   */
+  async function tell(input: SuperviseInput): Promise<Run | null> {
+    let run: Run | null = null
+    const ok = await act('tell', `Couldn't tell ${familiar.name}`, tellRemedy(input), async () => {
+      run = await familiar.supervise(input)
+    })
+    if (!ok || !run) return null
+    const sent: Run = run
+    // A paused mandate still hears you (S9), but what it starts stays held.
+    const mandate = familiar.mandates.find((m) => m.id === sent.mandateId)
+    if (mandate?.status === 'paused') {
       toast.add({
-        title: 'Instruction sent',
-        description: STEER_TOAST[result.delivery],
-        color: 'success',
-        icon: 'i-lucide-message-square-share'
+        title: `"${mandate.name}" is paused`,
+        description: `${familiar.name} acts on what you said, but no new run starts until you resume the mandate.`,
+        color: 'warning',
+        icon: 'i-lucide-pause',
+        actions: [
+          { label: 'Resume', icon: 'i-lucide-play', onClick: () => void resumeMandate(mandate) }
+        ]
       })
     }
+    return sent
+  }
+
+  /** What to do when a prompt is refused: main says why, this says what's next. */
+  function tellRemedy(input: SuperviseInput): string {
+    if (!familiar.running) return 'Turn Familiar on in Settings, then send it again.'
+    if (!input.scope) return 'Type @ to pin it to one run or mandate, then send it again.'
+    return 'Remove the scope chip or pick another with @, then send it again.'
   }
 
   /**
@@ -548,7 +547,7 @@ export function useFamiliarActions(): {
     deny,
     resumeRun,
     discardRun,
-    steerRun,
+    tell,
     continueInChat,
     retryChainStep,
     skipChainStep,

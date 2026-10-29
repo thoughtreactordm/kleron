@@ -1,0 +1,264 @@
+<template>
+  <UChatPrompt
+    ref="promptRef"
+    v-model="text"
+    :rows="1"
+    :maxrows="6"
+    autoresize
+    :submit-on-enter="!menu.isOpen.value"
+    :placeholder="placeholder"
+    variant="subtle"
+    @submit="send"
+    @keydown="onKeydown"
+  >
+    <template
+      v-if="menu.isOpen.value || scopeLabel"
+      #header
+    >
+      <!-- @ suggestions: runs, then mandates -->
+      <div
+        v-if="menu.isOpen.value"
+        class="flex w-full max-h-48 flex-col overflow-y-auto"
+        role="listbox"
+        aria-label="Pin to a run or mandate"
+      >
+        <UButton
+          v-for="(option, index) in menu.filtered.value"
+          :key="option.key"
+          :icon="option.icon"
+          :label="option.label"
+          color="neutral"
+          :variant="index === menu.selectedIndex.value ? 'soft' : 'ghost'"
+          size="xs"
+          block
+          class="justify-start"
+          role="option"
+          :aria-selected="index === menu.selectedIndex.value"
+          @mousedown.prevent="menu.select(index)"
+          @mouseenter="menu.selectedIndex.value = index"
+        >
+          <template #trailing>
+            <span class="ms-auto type-supporting text-muted truncate">{{ option.detail }}</span>
+          </template>
+        </UButton>
+        <p
+          v-if="!menu.filtered.value.length"
+          class="px-2 py-1 type-supporting text-muted"
+        >
+          No run or mandate matches.
+        </p>
+      </div>
+      <UTooltip
+        v-else
+        text="Remove the scope: it then acts across every run and mandate"
+      >
+        <UButton
+          :icon="
+            familiar.tellScope && 'runId' in familiar.tellScope
+              ? 'i-lucide-activity'
+              : 'i-lucide-scroll-text'
+          "
+          :label="scopeLabel"
+          trailing-icon="i-lucide-x"
+          color="primary"
+          variant="soft"
+          size="xs"
+          class="max-w-full"
+          @click="familiar.tellScope = null"
+        />
+      </UTooltip>
+    </template>
+    <template #trailing>
+      <UTooltip :text="`Send to ${familiar.name}`">
+        <UChatPromptSubmit
+          :disabled="!canSend"
+          :aria-label="`Send to ${familiar.name}`"
+        />
+      </UTooltip>
+    </template>
+  </UChatPrompt>
+</template>
+
+<script setup lang="ts">
+/**
+ * Tell Familiar… (spec-familiar-summary S8, §4.5): one prompt on top of the
+ * feed. With no scope it acts across every run and mandate; `@` pins it to one
+ * run or mandate, shown as a removable chip. Sending queues a supervisor turn,
+ * whose steer card in the feed shows its progress, so the bar is free at once.
+ */
+import { computed, nextTick, ref, watch } from 'vue'
+import { isSupervisorRun, STEER_MAX_CHARS, type SuperviseScope } from '@shared/familiar/types'
+import { familiarRunBadge } from '@renderer/composables/useCardWorktree'
+import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
+import { useTypeaheadMenu } from '@renderer/composables/useTypeaheadMenu'
+import { openSettingsAt } from '@renderer/composables/usePanelCommands'
+import { useFamiliarStore } from '@renderer/stores/familiar'
+import { notifyError } from '@renderer/utils/notifyError'
+import { MANDATE_STATUS_BADGE } from './familiarFormat'
+import { useFamiliarLabels } from './useFamiliarLabels'
+
+interface ScopeOption {
+  key: string
+  scope: SuperviseScope
+  label: string
+  detail: string
+  icon: string
+}
+
+/** Recent runs the `@` menu offers; older ones are on the Runs tab. */
+const RUN_OPTIONS = 30
+
+const familiar = useFamiliarStore()
+const actions = useFamiliarActions()
+const { goalLabel, mandateName } = useFamiliarLabels()
+
+const promptRef = ref<{ textareaRef: HTMLTextAreaElement | null } | null>(null)
+const text = ref('')
+
+const options = computed<ScopeOption[]>(() => [
+  ...familiar.runs
+    .filter((run) => !isSupervisorRun(run))
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, RUN_OPTIONS)
+    .map((run) => {
+      const badge = familiarRunBadge(run)
+      return {
+        key: `run:${run.id}`,
+        scope: { runId: run.id },
+        label: goalLabel(run),
+        detail: `${badge.label} · ${mandateName(run.mandateId)}`,
+        icon: badge.icon
+      }
+    }),
+  ...familiar.mandates
+    .filter((m) => m.status !== 'draft')
+    .map((m) => ({
+      key: `mandate:${m.id}`,
+      scope: { mandateId: m.id },
+      label: m.name,
+      detail: `${m.kind} mandate · ${MANDATE_STATUS_BADGE[m.status].label}`,
+      icon: 'i-lucide-scroll-text'
+    }))
+])
+
+const menu = useTypeaheadMenu<ScopeOption>({
+  input: text,
+  trigger: '@',
+  items: options,
+  filter: (option, q) => `${option.label} ${option.detail}`.toLowerCase().includes(q.toLowerCase()),
+  extractQuery: (value) => value.match(/(?:^|\s)@(\S*)$/)?.[1] ?? null
+})
+
+// One scope at a time: picking another replaces it.
+menu.onSelect((option) => {
+  familiar.tellScope = option.scope
+  text.value = text.value.replace(/@\S*$/, '')
+})
+
+const scopeLabel = computed(() => {
+  const scope = familiar.tellScope
+  if (!scope) return ''
+  if ('mandateId' in scope) return `@mandate ${mandateName(scope.mandateId)}`
+  const run = familiar.runs.find((r) => r.id === scope.runId)
+  return `@run ${run ? goalLabel(run) : scope.runId}`
+})
+
+const placeholder = computed(() =>
+  familiar.tellScope
+    ? `Tell ${familiar.name} what to do here…`
+    : `Tell ${familiar.name}… Type @ to pin a run or mandate.`
+)
+
+const sending = ref(false)
+const canSend = computed(
+  () => !sending.value && !!text.value.trim() && text.value.length <= STEER_MAX_CHARS
+)
+
+function onKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Escape' && menu.isOpen.value) {
+    e.preventDefault()
+    text.value = text.value.replace(/@\S*$/, '')
+    return
+  }
+  if (menu.onKeydown(e)) {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+}
+
+async function send(): Promise<void> {
+  if (!canSend.value) return
+  if (!familiar.running) {
+    notifyError({
+      title: `${familiar.name} is off`,
+      description: 'Turn Familiar on in Settings, then send it again.',
+      icon: 'i-lucide-cat',
+      actions: [
+        {
+          label: 'Open Settings',
+          icon: 'i-lucide-settings',
+          onClick: () => openSettingsAt({ section: 'familiar' })
+        }
+      ]
+    })
+    return
+  }
+  sending.value = true
+  try {
+    const scope = familiar.tellScope
+    const run = await actions.tell({ text: text.value.trim(), ...(scope && { scope }) })
+    if (!run) return
+    text.value = ''
+    watchedRunId.value = run.id
+  } finally {
+    sending.value = false
+  }
+}
+
+// ── The sent turn's admission ───────────────────────────────────────────────
+// A turn that can't start (spent cap, draft mandate, no agent) says why once.
+
+const watchedRunId = ref<string | null>(null)
+const watchedRun = computed(() => familiar.runs.find((r) => r.id === watchedRunId.value))
+
+watch(watchedRun, (run) => {
+  if (!run) return
+  const reason = run.recovery?.stopReason
+  const held = run.state === 'parked' || (run.state === 'queued' && !!reason)
+  if (!held && run.state === 'queued') return
+  watchedRunId.value = null
+  if (!held) return
+  const mandate = familiar.mandates.find((m) => m.id === run.mandateId)
+  notifyError({
+    title: `${familiar.name} can't act on that yet`,
+    description: `${reason ?? 'The turn is parked'}. ${
+      run.state === 'parked'
+        ? 'Fix it on the Mandates tab, then send it again.'
+        : "It starts once that clears. If it's today's budget, raise the mandate's daily cap."
+    }`,
+    icon: 'i-lucide-circle-pause',
+    actions: mandate
+      ? [
+          {
+            label: 'Open mandate',
+            icon: 'i-lucide-scroll-text',
+            onClick: () => familiar.editMandate(mandate)
+          }
+        ]
+      : []
+  })
+})
+
+// ── Focus on request (palette, shortcut, Steer…) ────────────────────────────
+
+watch(
+  () => familiar.tellFocusRequested,
+  async (requested) => {
+    if (!requested) return
+    await nextTick()
+    promptRef.value?.textareaRef?.focus()
+    familiar.tellFocusRequested = false
+  },
+  { immediate: true }
+)
+</script>

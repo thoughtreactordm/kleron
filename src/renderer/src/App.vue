@@ -120,6 +120,7 @@ import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
 import {
   openFamiliarBrief,
   openFamiliarInbox,
+  openTellFamiliar,
   useFamiliarCommands
 } from '@renderer/composables/useFamiliarCommands'
 import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
@@ -1007,6 +1008,13 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
       e.preventDefault()
       e.stopPropagation()
       openFamiliarInbox()
+      return
+    }
+    const familiarTellKey = resolve('familiar.tell')
+    if (familiarTellKey && matchesNuxtShortcut(e, familiarTellKey)) {
+      e.preventDefault()
+      e.stopPropagation()
+      openTellFamiliar()
       return
     }
   }

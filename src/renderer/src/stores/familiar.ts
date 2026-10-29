@@ -34,6 +34,7 @@ import type {
   RunFileDiff,
   RunSteerResult,
   SuperviseInput,
+  SuperviseScope,
   RunWorkspace,
   UpkeepTemplateInfo,
   WorkstreamOwnership,
@@ -88,6 +89,10 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const mandateEditor = ref<Mandate | 'new' | null>(null)
   /** The brief the Brief tab shows; null shows the newest. */
   const selectedBriefDay = ref<string | null>(null)
+  /** The Tell Familiar… bar's scope chip (S8): one run, one mandate, or none. */
+  const tellScope = ref<SuperviseScope | null>(null)
+  /** Set to focus the bar; the bar clears it once focused, so a later mount still sees it. */
+  const tellFocusRequested = ref(false)
 
   let unsubscribe: (() => void) | null = null
 
@@ -263,6 +268,13 @@ export const useFamiliarStore = defineStore('familiar', () => {
     tab.value = 'runs'
   }
 
+  /** Show the Inbox with the Tell Familiar… bar focused, pinned to `scope` when given. */
+  function tellFamiliar(scope?: SuperviseScope): void {
+    if (scope) tellScope.value = scope
+    tab.value = 'inbox'
+    tellFocusRequested.value = true
+  }
+
   /** Open the mandate form on the Mandates tab, for a new draft or an edit. */
   function editMandate(mandate: Mandate | 'new'): void {
     tab.value = 'mandates'
@@ -392,6 +404,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
     exportBrief,
     showBrief,
     showRun,
+    tellScope,
+    tellFocusRequested,
+    tellFamiliar,
     editMandate,
     init,
     teardown

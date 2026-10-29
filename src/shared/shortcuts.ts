@@ -97,6 +97,7 @@ export type ShortcutAction =
   | 'artifacts.openLatest'
   | 'artifacts.refine'
   | 'familiar.openInbox'
+  | 'familiar.tell'
 
 /**
  * Default key bindings in Nuxt UI defineShortcuts format (underscore-separated).
@@ -223,5 +224,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'artifacts.refine': '',
   // Familiar (WS31-13): "I" for inbox. Nothing else binds Ctrl+Alt+I, the
   // CodeMirror keymap included.
-  'familiar.openInbox': 'ctrl_alt_i'
+  'familiar.openInbox': 'ctrl_alt_i',
+  // WS31-37: Tell Familiar…, the inbox's prompt bar, so Shift on the inbox key.
+  // Ctrl+Shift+I is insights.toggle; nothing else binds Ctrl+Alt+Shift+I.
+  'familiar.tell': 'ctrl_alt_shift_i'
 }

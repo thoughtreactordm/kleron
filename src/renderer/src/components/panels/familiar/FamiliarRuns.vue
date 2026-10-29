@@ -30,8 +30,7 @@
         color="neutral"
         variant="ghost"
         size="xs"
-        :disabled="actions.isBusy(`run:${selected.id}`)"
-        @click="actions.steerRun(selected)"
+        @click="familiar.tellFamiliar({ runId: selected.id })"
       />
       <UButton
         v-if="selected.goalRef"
@@ -328,6 +327,7 @@ import {
   chainBadge,
   describeRunEvent,
   episodeNumber,
+  isSteerable,
   RUN_BILLING_LABEL,
   TRIGGER_LABEL
 } from './familiarFormat'
@@ -359,18 +359,7 @@ const selected = computed(() =>
 )
 
 /** Resume and Discard apply where the inbox offers them: main decides which runs stopped short. */
-/** Runs a steer reaches: live, queued, or stopped and not yet acted on (main decides the rest). */
-const STEERABLE: ReadonlySet<Run['state']> = new Set<Run['state']>([
-  'queued',
-  'running',
-  'interrupted',
-  'parked',
-  'waiting-approval'
-])
-const steerable = computed(
-  () =>
-    !!selected.value && STEERABLE.has(selected.value.state) && !selected.value.recovery?.resolution
-)
+const steerable = computed(() => !!selected.value && isSteerable(selected.value))
 const stopped = computed(() =>
   familiar.inbox.some((item) => item.kind === 'run' && item.run.id === selected.value?.id)
 )
