@@ -442,8 +442,8 @@ export interface RecoveryRecord {
   priority?: number
 }
 
-/** What a Tell Familiar… prompt is pinned to (S8): one run, one mandate, or neither. */
-export type SuperviseScope = { runId: string } | { mandateId: string }
+/** What a Tell Familiar… prompt is pinned to (S8): one run, one mandate, one chain, or none. */
+export type SuperviseScope = { runId: string } | { mandateId: string } | { chainId: string }
 
 /** One owner prompt for a supervisor turn (spec-familiar-summary S9, §4.5). */
 export interface SuperviseInput {
@@ -456,6 +456,11 @@ export const RUN_CONTROL_ACTIONS = ['pause', 'stop', 'resume', 'requeue', 'prior
 
 export type RunControlAction = (typeof RUN_CONTROL_ACTIONS)[number]
 
+/** What `kleron_familiar_chain_control` does to a chain: its Pause, Resume and Stop buttons. */
+export const CHAIN_CONTROL_ACTIONS = ['pause', 'resume', 'stop'] as const
+
+export type ChainControlAction = (typeof CHAIN_CONTROL_ACTIONS)[number]
+
 /** Whether a run is a supervisor turn Tell Familiar… started, whatever its trigger reads. */
 export function isSupervisorRun(run: Pick<Run, 'recovery'>): boolean {
   return !!run.recovery?.supervise
@@ -464,6 +469,15 @@ export function isSupervisorRun(run: Pick<Run, 'recovery'>): boolean {
 /** A chain coordinator turn's exception; null for every other run (spec-familiar-chains CH7). */
 export function coordinateOf(run: Pick<Run, 'recovery'>): ChainCoordinate | null {
   return run.recovery?.supervise?.coordinate ?? null
+}
+
+/** Every run a chain episode took: its steps', its landing's and its coordinator turns'. */
+export function chainRunIds(chain: Chain): string[] {
+  return [
+    ...chain.steps.flatMap((s) => s.runIds),
+    ...(chain.landing?.runIds ?? []),
+    ...(chain.coordination ?? []).map((c) => c.runId)
+  ]
 }
 
 /** One wake, from trigger to outcome. */
@@ -1119,9 +1133,10 @@ export type InboxItem =
  * `run`: one living card per run (S5). `action`: something waiting on you, an
  * approval nested under its run card, a catch-up offer or an episode's landing.
  * `digest`: the brief, pinned until read (S7). `steer` and `proposal` come from
- * Tell Familiar… (S9, S11).
+ * Tell Familiar… (S9, S11). `chain`: one living card per chain episode
+ * (spec-familiar-chains §4.8), its step runs nested under it.
  */
-export type FamiliarCardKind = 'run' | 'action' | 'digest' | 'steer' | 'proposal'
+export type FamiliarCardKind = 'run' | 'action' | 'digest' | 'steer' | 'proposal' | 'chain'
 
 /** Who wrote an update: the run's agent, the host from what it knows, or a supervisor turn. */
 export type FamiliarCardAuthor = 'agent' | 'host' | 'supervisor'
@@ -1138,6 +1153,8 @@ export interface FamiliarCardUpdate {
   actions?: SupervisorAction[]
   /** A host update a model wrote from the run's events (S6), so the feed can say so. */
   summarized?: HostSummaryMark
+  /** A chain card's event (`merged:<taskId>`, …), so re-deriving its history adds each once. */
+  key?: string
 }
 
 /** Which model summarized a run, and the last run event it read. */
@@ -1211,7 +1228,7 @@ export interface RunOverrides {
  * One card in the Summary feed, as stored (`familiar_cards`). Host-derived
  * cards have stable ids that match the inbox's: `run:<runId>`,
  * `approval:<approvalId>`, `catch-up:<sourceId>`, `episode:<chainId>`,
- * `brief:<day>`, so a `FamiliarNotice.itemId` names its card.
+ * `chain:<chainId>`, `brief:<day>`, so a `FamiliarNotice.itemId` names its card.
  */
 export interface FamiliarCard {
   id: string
@@ -1237,11 +1254,35 @@ export interface FamiliarFeedCard extends FamiliarCard {
   item: InboxItem | null
   /** The run it belongs to, for its state and cost; null on cards with no run. */
   run: Run | null
+  /** Kind `chain`: the episode as it is now, and its progress through the plan. */
+  chain: FeedChain | null
+}
+
+/** A chain card's episode: the chain, and how far through its cards it is. */
+export interface FeedChain {
+  chain: Chain
+  /** The ownership's workstream tag (`WS31`). */
+  workstream: string
+  /** Its episode number within the ownership, from 1. */
+  episode: number
+  /** The ownership's cap on paid spend, when it has one. */
+  capUsd?: number
+  /** Steps merged so far. */
+  merged: number
+  /** Cards the episode takes: its steps, merged or not, and the plan's cards still to come. */
+  total: number
+  /** The step being worked or parked on, as the board names it. */
+  current: ChainPlanCard | null
 }
 
 /** The id of a run's living card. */
 export function runCardId(runId: string): string {
   return `run:${runId}`
+}
+
+/** The id of a chain episode's living card; the inbox's parked-chain item has the same one. */
+export function chainCardId(chainId: string): string {
+  return `chain:${chainId}`
 }
 
 // ── IPC (§5.1) ───────────────────────────────────────────────────────────────

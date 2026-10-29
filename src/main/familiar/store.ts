@@ -369,6 +369,7 @@ const sameUpdate = (a: FamiliarCardUpdate, b: FamiliarCardUpdate): boolean =>
   a.headline === b.headline &&
   a.body === b.body &&
   a.next === b.next &&
+  a.key === b.key &&
   a.summarized?.throughRev === b.summarized?.throughRev
 
 /** Chain statuses with no step in flight, which a release stops at once. */

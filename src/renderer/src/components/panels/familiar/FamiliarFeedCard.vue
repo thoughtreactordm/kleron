@@ -41,6 +41,37 @@
           <span class="type-supporting text-dimmed">{{ timeAgo(latest.at) }}</span>
         </div>
 
+        <!-- A chain's progress through its cards, and the one it's on -->
+        <div
+          v-if="feedChain"
+          class="space-y-1"
+        >
+          <UProgress
+            :model-value="feedChain.merged"
+            :max="Math.max(feedChain.total, 1)"
+            :color="chainBadge(feedChain.chain).color"
+            size="xs"
+          />
+          <p class="type-supporting text-muted truncate">
+            {{ feedChain.merged }} of {{ feedChain.total }} merged
+            <template v-if="feedChain.current">
+              · now
+              <span
+                v-if="feedChain.current.ref"
+                class="font-mono"
+                >{{ feedChain.current.ref }}</span
+              >
+              {{ feedChain.current.title }}
+            </template>
+          </p>
+          <p
+            v-if="chainWait"
+            class="type-supporting text-muted break-words"
+          >
+            <span class="text-dimmed">Waiting:</span> {{ chainWait }}
+          </p>
+        </div>
+
         <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
         <div
           v-if="latest.body"
@@ -185,6 +216,9 @@
       />
     </div>
 
+    <!-- A chain card's step runs (FamiliarInbox) -->
+    <slot />
+
     <template
       v-if="hasFooter"
       #footer
@@ -208,6 +242,60 @@
           size="xs"
           @click="familiar.tellFamiliar({ runId: card.run.id })"
         />
+        <template v-if="feedChain">
+          <UButton
+            v-if="isLiveChain"
+            label="Steer…"
+            icon="i-lucide-message-square-share"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            @click="familiar.tellFamiliar({ chainId: feedChain.chain.id })"
+          />
+          <UButton
+            label="Show chain"
+            icon="i-lucide-link"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            @click="openFamiliarChains()"
+          />
+          <template
+            v-if="feedChain.chain.status === 'running' || feedChain.chain.status === 'waiting'"
+          >
+            <UButton
+              v-if="feedChain.chain.pausedAt"
+              label="Resume"
+              icon="i-lucide-play"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              :loading="actions.isBusy(chainKey(feedChain.chain))"
+              @click="actions.resumeChain(feedChain.chain)"
+            />
+            <UButton
+              v-else
+              label="Pause"
+              icon="i-lucide-pause"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              :loading="actions.isBusy(chainKey(feedChain.chain))"
+              @click="actions.pauseChain(feedChain.chain)"
+            />
+          </template>
+          <!-- A parked chain's item offers its own Stop chain -->
+          <UButton
+            v-if="isLiveChain && !item?.actions.includes('stop-chain')"
+            label="Stop"
+            icon="i-lucide-square"
+            color="error"
+            variant="outline"
+            size="xs"
+            :disabled="actions.isBusy(chainKey(feedChain.chain))"
+            @click="actions.stopChain({ id: chainKey(feedChain.chain), chain: feedChain.chain })"
+          />
+        </template>
         <template v-if="item?.kind === 'run'">
           <UButton
             v-if="item.actions.includes('discard')"
@@ -362,16 +450,19 @@
 <script setup lang="ts">
 /**
  * One card in the Summary feed (spec-familiar-summary S4, S5, S7): a run's
- * living card with its approvals nested under it, an episode's landing, a
- * missed schedule, or the brief's digest. The latest update leads; earlier
- * ones fold away. Every action the inbox item offers is a button here.
+ * living card with its approvals nested under it, a chain episode's card
+ * (spec-familiar-chains §4.8) with its progress, controls and step runs in
+ * the default slot, a missed schedule, or the brief's digest. The latest
+ * update leads; earlier ones fold away. Every action the inbox item offers is
+ * a button here.
  */
 import { computed } from 'vue'
 import type { FamiliarFeedCard, Run } from '@shared/familiar/types'
 import { runAgentLabel } from '@shared/familiar/types'
 import { describeSlot } from '@shared/familiar/wallClock'
 import { useFamiliarStore } from '@renderer/stores/familiar'
-import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
+import { chainKey, useFamiliarActions } from '@renderer/composables/useFamiliarActions'
+import { openFamiliarChains } from '@renderer/composables/useFamiliarCommands'
 import { BADGE_COLOR_CLASS, familiarRunBadge } from '@renderer/composables/useCardWorktree'
 import { formatCostCompact } from '@renderer/components/agents/runFormat'
 import { timeAgo } from '@renderer/utils/timeAgo'
@@ -381,6 +472,8 @@ import FamiliarApprovalCard from './FamiliarApprovalCard.vue'
 import {
   AUTHOR_LABEL,
   CHAIN_FAILURE_LABEL,
+  chainBadge,
+  chainSpend,
   isSteerable,
   LANDING_FAILURE_LABEL,
   type BadgeColor
@@ -412,6 +505,17 @@ const actions = useFamiliarActions()
 const { mandateName } = useFamiliarLabels()
 
 const item = computed(() => props.card.item)
+/** A chain card's episode (spec-familiar-chains §4.8). */
+const feedChain = computed(() => props.card.chain)
+const isLiveChain = computed(() => {
+  const status = feedChain.value?.chain.status
+  return status != null && status !== 'landed' && status !== 'stopped'
+})
+/** Why a chain that isn't parked is waiting: the latest update says a park's reason. */
+const chainWait = computed(() => {
+  const chain = feedChain.value?.chain
+  return chain?.status === 'waiting' && !chain.pausedAt ? (chain.waitReason ?? null) : null
+})
 const latest = computed(() => props.card.updates[props.card.updates.length - 1])
 /** Newest first, the latest left out: it leads the card. */
 const earlier = computed(() => props.card.updates.slice(0, -1).reverse())
@@ -434,24 +538,33 @@ const head = computed(
   } => {
     const { card } = props
     const i = item.value
-    if (i?.kind === 'episode') {
-      const landed = i.chain.status === 'landed'
+    const chain = feedChain.value
+    if (chain) {
+      const badge = chainBadge(chain.chain)
+      const failure =
+        i?.kind === 'chain' && i.step.failure
+          ? CHAIN_FAILURE_LABEL[i.step.failure.kind]
+          : chain.chain.landing?.failure
+            ? LANDING_FAILURE_LABEL[chain.chain.landing.failure.kind]
+            : null
+      const spent = chainSpend(chain.chain, familiar.runs)
       return {
-        icon: landed ? 'i-lucide-git-pull-request' : 'i-lucide-octagon-pause',
-        iconClass: landed ? 'text-success' : 'text-warning',
+        icon: badge.icon,
+        iconClass: BADGE_COLOR_CLASS[badge.color],
         badges: [
-          { label: landed ? 'PR opened' : 'Landing parked', color: landed ? 'success' : 'warning' },
-          ...(i.chain.landing?.failure
-            ? [
-                {
-                  label: LANDING_FAILURE_LABEL[i.chain.landing.failure.kind],
-                  color: 'neutral' as const,
-                  variant: 'outline' as const
-                }
-              ]
+          { label: badge.label, color: badge.color },
+          { label: chain.workstream, color: 'neutral', variant: 'outline' },
+          ...(failure
+            ? [{ label: failure, color: 'neutral' as const, variant: 'outline' as const }]
             : [])
         ],
-        meta: [`${i.chain.phaseBranch} → ${i.chain.base.branch}`]
+        meta: [
+          `Episode ${chain.episode} · ${chain.chain.phaseBranch} → ${chain.chain.base.branch}`,
+          chain.capUsd
+            ? `${formatCostCompact(spent)} of $${chain.capUsd.toFixed(2)}`
+            : formatCostCompact(spent),
+          ...(card.mandateId ? [mandateName(card.mandateId)] : [])
+        ]
       }
     }
     if (i?.kind === 'catch-up') {
@@ -479,16 +592,6 @@ const head = computed(
     if (card.kind === 'steer') {
       badges.push({ label: 'Tell Familiar', color: 'primary', variant: 'outline' })
     }
-    if (i?.kind === 'chain') {
-      badges.push({ label: 'Chain parked', color: 'warning' })
-      if (i.step.failure) {
-        badges.push({
-          label: CHAIN_FAILURE_LABEL[i.step.failure.kind],
-          color: 'neutral',
-          variant: 'outline'
-        })
-      }
-    }
     return {
       icon: badge.icon,
       iconClass: BADGE_COLOR_CLASS[badge.color],
@@ -505,7 +608,11 @@ function runMeta(run: Run): string[] {
 }
 
 const hasFooter = computed(
-  () => props.card.runId != null || props.card.kind === 'digest' || item.value != null
+  () =>
+    props.card.runId != null ||
+    props.card.kind === 'digest' ||
+    item.value != null ||
+    feedChain.value != null
 )
 
 /** Branch and worktree state the recovery record holds. */

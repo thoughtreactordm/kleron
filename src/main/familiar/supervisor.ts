@@ -5,6 +5,8 @@
 
 import type {
   Approval,
+  Chain,
+  ChainStep,
   FamiliarCard,
   FamiliarCardUpdate,
   Mandate,
@@ -40,6 +42,31 @@ export interface SnapshotInput {
   cards: FamiliarCard[]
   /** A run's goal in words (its card's title, its job); null falls back to the ref. */
   goalTitle(run: Run): string | null
+  /** Live chains, each as `chainLine` writes it. */
+  chains?: string[]
+}
+
+export interface ChainLineInput {
+  chain: Pick<Chain, 'id' | 'status' | 'pausedAt' | 'phaseBranch' | 'waitReason'>
+  workstream: string
+  episode: number
+  /** The episode's steps so far, each as the board names its card. */
+  steps: { name: string; outcome: ChainStep['outcome'] }[]
+  /** The cards still to come, in the order the chain takes them. */
+  toCome: string[]
+}
+
+/** One chain for the snapshot: its id and workstream, state, steps and the cards to come. */
+export function chainLine(input: ChainLineInput): string {
+  const { chain } = input
+  const flags = [chain.status, ...(chain.pausedAt ? ['paused'] : [])]
+  const steps = input.steps.map((s) => `${s.name} ${s.outcome}`)
+  return [
+    `- chain ${chain.id} ${input.workstream} episode ${input.episode} [${flags.join(', ')}] on ${chain.phaseBranch}` +
+      (chain.waitReason ? ` · ${oneLine(chain.waitReason, 120)}` : ''),
+    `  steps: ${steps.length ? steps.join(', ') : 'none yet'}`,
+    `  to come: ${input.toCome.length ? input.toCome.join(', ') : 'none'}`
+  ].join('\n')
 }
 
 /** A run's goal in words. */
@@ -82,7 +109,7 @@ function mandateLine(m: Mandate): string {
 
 /**
  * Familiar's state for a supervisor's prompt (S9): mandates, live runs and
- * the latest others, pending approvals and recent card headlines. Supervisor
+ * the latest others, live chains, pending approvals and recent card headlines. Supervisor
  * turns are left out; it can't act on them.
  */
 export function supervisorSnapshot(input: SnapshotInput): string {
@@ -108,6 +135,7 @@ export function supervisorSnapshot(input: SnapshotInput): string {
   return [
     section('Mandates', input.mandates.map(mandateLine)),
     section('Runs (live first, then the latest)', runLines),
+    section('Chains', input.chains ?? []),
     section('Approvals waiting on the owner', approvals),
     section('Recent feed cards', cards)
   ].join('\n\n')

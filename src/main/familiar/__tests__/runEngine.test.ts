@@ -38,6 +38,7 @@ import {
   type RunEngineDeps,
   type WorktreeState
 } from '../RunEngine'
+import type { SupervisorChainInput } from '../toolBridge'
 import type { FamiliarRouteRequest, FamiliarRouteResult } from '../runRoute'
 import type { FamiliarStore } from '../store'
 import type { Tier } from '../../../shared/delegate/route'
@@ -2908,6 +2909,89 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       const ran = h.executor.requests.map((r) => h.store.getRun(r.runId)!.recovery)
       expect(ran[2]).toMatchObject({ agentId: 'claude:claude-sonnet-5-5', effort: 'max' })
       expect(ran[2]?.route).toBeUndefined()
+    })
+  })
+
+  describe('steering a chain from Tell Familiar… (WS31-49)', () => {
+    it('skips a card with no dependents, refuses one with, reprioritizes and pauses', async () => {
+      const { h, cards } = chainHarness({
+        updateCardPriority: (_root, taskId, priority) => {
+          cards.find((c) => c.taskId === taskId)!.priority = priority
+        }
+      })
+      cards.push(
+        wsCard(1),
+        wsCard(2),
+        wsCard(3, { dependsOn: ['T2'] }),
+        wsCard(4),
+        wsCard(5, { workstream: 'WS30', workstreamId: 'WS30-5' })
+      )
+      const first = gate()
+      const said: string[] = []
+      h.executor.script = async ({ req, conversationId }) => {
+        if (req.toolProfile === 'supervisor') {
+          const chainId = h.store.listChains()[0].id
+          const act = (input: SupervisorChainInput): string => {
+            try {
+              return h.engine.supervisorChain(conversationId, input)
+            } catch (err) {
+              return (err as Error).message
+            }
+          }
+          said.push(
+            act({ chainId, action: 'skip', taskId: 'WS31-2', reason: 'covered by 4' }),
+            act({ chainId, action: 'skip', taskId: 'WS31-1', reason: 'not needed' }),
+            act({ chainId, action: 'skip', taskId: 'WS31-3', reason: "it's covered by 4" }),
+            act({
+              chainId: 'ws31',
+              action: 'reprioritize',
+              cards: [{ taskId: 'WS31-4', priority: 'low' }]
+            }),
+            act({ chainId, action: 'skip', taskId: 'WS30-5', reason: 'x' }),
+            act({ chainId, action: 'pause' })
+          )
+          return { status: 'done', summary: 'Skipped WS31-3 and paused.' }
+        }
+        if (h.executor.requests.length === 1) await first.wait
+        return { status: 'done', summary: req.runId }
+      }
+      const o = own(h)
+      await vi.waitFor(() => expect(h.executor.requests).toHaveLength(1))
+      const chain = chainOf(h, o)
+      const turn = h.engine.supervise({ text: 'skip WS31-3', scope: { chainId: chain.id } })
+      await vi.waitFor(() => expect(h.store.getRun(turn.id)!.state).toBe('done'))
+      expect(turn.mandateId).toBe('mA')
+      expect(h.executor.requests.at(-1)!.prompt).toContain(`- chain ${chain.id} WS31 episode 1`)
+
+      expect(said).toEqual([
+        "WS31-3 depends on WS31-2, so the chain can't go on without it. Leave it in, or skip those first.",
+        'WS31-1 is being worked or retried now. Stop the chain, or wait until it parks to skip it.',
+        "Skipped WS31-3; the chain won't take it this episode.",
+        'Set WS31-4 to low; the chain picks its next card in that order.',
+        'No WS31 card WS30-5 on the board.',
+        "Paused the WS31 chain: it finishes the step it's on, then waits."
+      ])
+      expect(cards.find((c) => c.taskId === 'T4')!.priority).toBe('low')
+      // The step in flight stays the chain's last.
+      expect(h.store.getChain(chain.id)!.steps.map((s) => [s.taskId, s.outcome])).toEqual([
+        ['T3', 'skipped'],
+        ['T1', 'pending']
+      ])
+
+      first.release()
+      await h.engine.idle()
+      expect(h.store.getChain(chain.id)).toMatchObject({ status: 'waiting' })
+      expect(goals(h)).toEqual(['T1', null])
+      h.engine.resumeChain(chain.id)
+      await h.engine.idle()
+      // T4 is low now, so T2 goes first; T3 stays skipped.
+      expect(goals(h)).toEqual(['T1', null, 'T2', 'T4'])
+      const card = h.store.getCard(runCardId(turn.id))!
+      expect(card.updates.at(-1)?.actions?.map((a) => a.tool)).toEqual([
+        'chain_skip',
+        'chain_reprioritize',
+        'chain_pause'
+      ])
     })
   })
 

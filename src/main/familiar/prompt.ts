@@ -614,6 +614,13 @@ export function buildSupervisorPrompt(input: SupervisorPromptInput): string {
       '- Change one run’s budget or agent with kleron_familiar_run_budget, and its ' +
         'instructions or limits with kleron_familiar_override. Both last only as long as that ' +
         'run and its resumes.',
+      '- Act on a chain (a workstream Familiar works card by card) with ' +
+        'kleron_familiar_chain_control (pause, resume, stop), kleron_familiar_chain_skip_card ' +
+        '(leave a card out; refused while another card depends on it), ' +
+        'kleron_familiar_chain_reprioritize (set card priorities, which change the order it ' +
+        'picks them in) and kleron_familiar_chain_note (a Chain note that rescopes a card). ' +
+        'Name a chain by its id or workstream tag and a card by its workstream id. Releasing ' +
+        'a workstream is the owner’s button, not yours.',
       '- Lasting changes to a mandate, an upkeep job or a mandate’s policy tiers go through ' +
         'kleron_familiar_propose. Only tightening changes apply at once; the rest wait for ' +
         'the owner’s Approve. Never edit settings or files to get the same effect.',

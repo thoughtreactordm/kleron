@@ -29,6 +29,7 @@ import {
 import type {
   KanbanBoardSnapshot,
   KanbanCard,
+  KanbanPriority,
   TaskWorktreeBindInput,
   TaskWorktreeBinding,
   Workstream
@@ -48,6 +49,7 @@ import {
   familiarWorktreeId,
   isFamiliarConversationId,
   isFamiliarWorktreeId,
+  chainRunIds,
   coordinateOf,
   isSupervisorRun,
   runCardId,
@@ -166,6 +168,7 @@ import {
 } from './runRoute'
 import type { RouteHints } from '../../shared/delegate/route'
 import { familiarToolGate } from './runGate'
+import type { ChainCardSource } from './cards'
 import type { FamiliarStore } from './store'
 import { describeProposal } from '../../shared/familiar/proposals'
 import { pauseMandates, resumeMandates, reviseMandate } from './mandates'
@@ -179,6 +182,7 @@ import {
 } from './proposals'
 import {
   RUN_LIST_MAX,
+  chainLine,
   oneLine,
   runDetail,
   runGoal,
@@ -186,7 +190,7 @@ import {
   steerCardWords,
   supervisorSnapshot
 } from './supervisor'
-import type { FamiliarToolBridge, SupervisorRunsQuery } from './toolBridge'
+import type { FamiliarToolBridge, SupervisorChainInput, SupervisorRunsQuery } from './toolBridge'
 
 // ── Deps ─────────────────────────────────────────────────────────────────────
 
@@ -352,6 +356,8 @@ export interface RunEngineDeps {
   moveCard?(projectRoot: string, taskId: string, status: string): void
   /** Rewrite a card's body (a coordinator's Chain note, CH7); absent, a rescope can't apply. */
   updateCardBody?(projectRoot: string, taskId: string, body: string): void
+  /** Set a card's priority (a supervisor's reprioritize, §4.8); absent, it can't apply. */
+  updateCardPriority?(projectRoot: string, taskId: string, priority: KanbanPriority): void
   /**
    * The PR `branch` heads, open, merged or closed (`github.findPullRequest`);
    * throws when gh can't say. Absent, a chain never sees its PR open.
@@ -2181,6 +2187,55 @@ export class RunEngine implements FamiliarToolBridge {
     }
   }
 
+  /**
+   * What a chain's feed card needs beyond its record (spec-familiar-chains
+   * §4.8): its episode, how far through its cards it is, and how the board
+   * and its handoff notes name each step. Null when its ownership is gone.
+   */
+  describeChainCard(chain: Chain): ChainCardSource | null {
+    const ownership = this.store.getOwnership(chain.ownershipId)
+    if (!ownership) return null
+    const live = chain.status !== 'landed' && chain.status !== 'stopped'
+    // The plan counts the step in flight as merged, so what it lists comes after it.
+    let pending = 0
+    const [latest] = this.store.listChains({ ownershipId: ownership.id, limit: 1 })
+    if (live && latest?.id === chain.id) {
+      try {
+        pending = this.planChain({ ownershipId: ownership.id }).order.length
+      } catch {
+        pending = 0
+      }
+    }
+    const last = chain.steps.at(-1)
+    const current =
+      live && (last?.outcome === 'pending' || last?.outcome === 'failed') ? last : null
+    const card = current && this.deps.readCard(ownership.projectRoot, current.taskId)
+    const handoffs = this.store
+      .listNotes(ownership.mandateId, { chainId: chain.id })
+      .filter((n) => n.handoff)
+    return {
+      mandateId: ownership.mandateId,
+      feed: {
+        chain,
+        workstream: ownership.workstream,
+        episode: this.episodeNumber(chain),
+        ...(ownership.capUsd && { capUsd: ownership.capUsd }),
+        merged: chain.steps.filter((s) => s.outcome === 'merged').length,
+        total: chain.steps.filter((s) => s.outcome !== 'skipped').length + pending,
+        current: current && {
+          taskId: current.taskId,
+          ...(card?.workstreamId && { ref: card.workstreamId }),
+          title: card?.title ?? current.taskId
+        }
+      },
+      events: {
+        cardName: (taskId) => this.cardName(chain, taskId),
+        getRun: (id) => this.store.getRun(id),
+        handoff: (taskId) => handoffs.findLast((n) => n.taskId === taskId)?.body ?? null
+      }
+    }
+  }
+
   /** The failed step a parked chain waits on, and its latest run, for the inbox's actions. */
   private parkedStep(chainId: string): { chain: Chain; step: ChainStep; run: Run } {
     const chain = this.chainOrThrow(chainId)
@@ -2860,6 +2915,12 @@ export class RunEngine implements FamiliarToolBridge {
       if (isSupervisorRun(run)) throw new Error(SUPERVISOR_TARGET_REASON)
       const mandate = this.store.getMandate(run.mandateId)
       if (!mandate) throw new Error(`Run ${run.id}'s mandate is gone.`)
+      return mandate
+    }
+    if (scope && 'chainId' in scope) {
+      const ownership = this.store.getOwnership(this.chainOrThrow(scope.chainId).ownershipId)
+      const mandate = ownership && this.store.getMandate(ownership.mandateId)
+      if (!mandate) throw new Error(`Chain ${scope.chainId}'s mandate is gone.`)
       return mandate
     }
     if (scope) {
@@ -4167,7 +4228,10 @@ export class RunEngine implements FamiliarToolBridge {
       runs: this.store.listRuns({ limit: 200 }),
       pendingApprovals: this.store.listApprovals({ status: 'pending' }),
       cards: this.store.listCards(20),
-      goalTitle: (r) => this.goalTitle(r, roots.get(r.mandateId) ?? null)
+      goalTitle: (r) => this.goalTitle(r, roots.get(r.mandateId) ?? null),
+      chains: this.store
+        .listChains({ statuses: [...LIVE_CHAIN, 'parked', 'landing'] })
+        .flatMap((c) => this.chainSnapshot(c) ?? [])
     })
     const supervise = run.recovery!.supervise!
     return buildSupervisorPrompt({
@@ -4291,6 +4355,11 @@ export class RunEngine implements FamiliarToolBridge {
 
   private describeScope(scope: SuperviseScope): string {
     if ('runId' in scope) return `run ${scope.runId} and the runs that resume it`
+    if ('chainId' in scope) {
+      const chain = this.store.getChain(scope.chainId)
+      const ws = chain && this.store.getOwnership(chain.ownershipId)?.workstream
+      return `the chain ${scope.chainId}${ws ? ` (${ws})` : ''} and its runs`
+    }
     const name = this.store.getMandate(scope.mandateId)?.name ?? scope.mandateId
     return `the runs of the mandate "${oneLine(name, 80)}" (${scope.mandateId})`
   }
@@ -4965,6 +5034,160 @@ export class RunEngine implements FamiliarToolBridge {
     })
   }
 
+  /**
+   * A supervisor's chain action (spec-familiar-chains §4.8), through the
+   * paths the Chains section and the inbox use. Releasing a workstream stays
+   * a button: it reaches too far for a prompt.
+   */
+  supervisorChain(conversationId: string, input: SupervisorChainInput): string {
+    const a = this.supervisorFor(conversationId)
+    const chain = this.targetChain(a, input.chainId)
+    const ws = this.store.getOwnership(chain.ownershipId)?.workstream ?? chain.phaseBranch
+    let summary: string
+    switch (input.action) {
+      case 'pause':
+        this.pauseChain(chain.id)
+        summary = `Paused the ${ws} chain: it finishes the step it's on, then waits.`
+        break
+      case 'resume':
+        this.resumeChain(chain.id)
+        summary = `Resumed the ${ws} chain.`
+        break
+      case 'stop':
+        this.stopChain(chain.id)
+        summary = `Stopped the ${ws} chain; ${chain.phaseBranch} keeps what merged so far.`
+        break
+      case 'skip':
+        summary = this.skipChainCard(chain, input.taskId, `skipped on your word: ${input.reason}`)
+        break
+      case 'reprioritize':
+        summary = this.reprioritizeChain(chain, input.cards)
+        break
+      case 'note':
+        summary = this.noteChainCard(chain, input.taskId, input.note)
+        break
+    }
+    this.audit({
+      action:
+        input.action === 'reprioritize' || input.action === 'note' ? 'pm-write' : 'run-control',
+      tool: `familiar:chain_${input.action}`,
+      payloadHash: payloadHash(stableJson(input)),
+      approvalId: null,
+      runId: a.run.id,
+      result: 'ok',
+      detail: summary
+    })
+    return this.noteAction(a, { tool: `chain_${input.action}`, summary })
+  }
+
+  /** A card of the chain's workstream on the board, by its ULID or its workstream id. */
+  private chainCard(chain: Chain, ref: string): KanbanCard {
+    const ownership = this.store.getOwnership(chain.ownershipId)
+    const board = ownership && this.deps.readBoard(ownership.projectRoot)
+    if (!ownership || !board) throw new Error("This chain's board can't be read.")
+    const want = ref.trim().toLowerCase()
+    const card = board.cards.find(
+      (c) =>
+        c.workstream === ownership.workstream &&
+        (c.taskId.toLowerCase() === want || c.workstreamId?.toLowerCase() === want)
+    )
+    if (!card) throw new Error(`No ${ownership.workstream} card ${ref} on the board.`)
+    return card
+  }
+
+  /**
+   * Leave a card out of the episode on the owner's word. A failed card the
+   * chain parked on goes the inbox's Skip card path; one it hasn't reached
+   * gets a skipped step, so the plan leaves it out. Refused while a card left
+   * in the chain depends on it, and for the card being worked now.
+   */
+  private skipChainCard(chain: Chain, ref: string, reason: string): string {
+    const { taskId } = this.chainCard(chain, ref)
+    const name = this.cardName(chain, taskId)
+    const step = chain.steps.findLast((s) => s.taskId === taskId)
+    const last = chain.steps.at(-1)
+    if (step?.outcome === 'merged' || step?.outcome === 'skipped') {
+      throw new Error(`${name} is already ${step.outcome} in this episode.`)
+    }
+    if (step && step === last && step.outcome === 'failed' && chain.status === 'parked') {
+      const run = this.store.getRun(step.runIds.at(-1) ?? '')
+      if (!run) throw new Error(`${name} has no run to skip.`)
+      this.skipFailedStep(chain, step, run, reason)
+      return `Skipped ${name}; the chain goes on without it.`
+    }
+    if (step) {
+      throw new Error(
+        `${name} is being worked or retried now. Stop the chain, or wait until it parks to skip it.`
+      )
+    }
+    if (chain.status === 'landing' || chain.status === 'landed' || chain.status === 'stopped') {
+      throw new Error(`The chain is ${chain.status}, so it takes no more cards to skip.`)
+    }
+    const dependents = this.dependentsOf(chain, taskId)
+    if (dependents.length) {
+      throw new Error(
+        `${dependents.join(', ')} ${dependents.length === 1 ? 'depends' : 'depend'} on ${name}, ` +
+          "so the chain can't go on without it. Leave it in, or skip those first."
+      )
+    }
+    const now = this.now()
+    const skipped: ChainStep = {
+      taskId,
+      runIds: [],
+      outcome: 'skipped',
+      reason,
+      startedAt: now,
+      endedAt: now
+    }
+    // The step in flight (or parked) stays the chain's last.
+    const steps = chain.steps.slice()
+    const busy = last && (last.outcome === 'pending' || last.outcome === 'failed')
+    steps.splice(busy ? steps.length - 1 : steps.length, 0, skipped)
+    this.store.updateChain(chain.id, { steps })
+    this.notify('chains')
+    this.advanceChain(this.store.getChain(chain.id)!)
+    return `Skipped ${name}; the chain won't take it this episode.`
+  }
+
+  /** Set the chain's cards' priorities on the board, so its next pick follows them (§4.2). */
+  private reprioritizeChain(
+    chain: Chain,
+    cards: { taskId: string; priority: KanbanPriority }[]
+  ): string {
+    const root = this.store.getOwnership(chain.ownershipId)?.projectRoot
+    if (!root || !this.deps.updateCardPriority) {
+      throw new Error("The board can't take priorities in this build.")
+    }
+    if (!cards.length) throw new Error('Name at least one card and its priority.')
+    const merged = new Set(chain.steps.filter((s) => s.outcome === 'merged').map((s) => s.taskId))
+    const targets = cards.map(({ taskId, priority }) => {
+      const card = this.chainCard(chain, taskId)
+      if (merged.has(card.taskId)) {
+        throw new Error(`${this.cardName(chain, card.taskId)} already merged; leave it out.`)
+      }
+      return { card, priority }
+    })
+    for (const { card, priority } of targets) {
+      this.deps.updateCardPriority(root, card.taskId, priority)
+    }
+    this.notify('chains')
+    return `Set ${targets
+      .map(({ card, priority }) => `${card.workstreamId ?? card.title} to ${priority}`)
+      .join(', ')}; the chain picks its next card in that order.`
+  }
+
+  /** Add a Chain note to one of the chain's cards: its next attempt reads it (CH7). */
+  private noteChainCard(chain: Chain, ref: string, note: string): string {
+    const root = this.store.getOwnership(chain.ownershipId)?.projectRoot
+    if (!root || !this.deps.updateCardBody) {
+      throw new Error("The board can't take a Chain note in this build.")
+    }
+    const card = this.chainCard(chain, ref)
+    const day = new Date(this.now()).toISOString().slice(0, 10)
+    this.deps.updateCardBody(root, card.taskId, withChainNote(card.body, note, day))
+    return `Added a Chain note to ${this.cardName(chain, card.taskId)}: “${oneLine(note, 100)}”.`
+  }
+
   supervisorOverride(
     conversationId: string,
     input: { runId: string } & Partial<Omit<RunOverrides, 'setByCardId'>>,
@@ -5009,8 +5232,7 @@ export class RunEngine implements FamiliarToolBridge {
     const a = this.supervisorFor(conversationId)
     const mandate = targetMandate(input.target, this.store.listMandates())
     const scope = a.supervisor!.scope
-    const pinned =
-      scope && ('mandateId' in scope ? scope.mandateId : this.store.getRun(scope.runId)?.mandateId)
+    const pinned = scope && this.scopeMandate(scope)
     if (pinned && pinned !== mandate.id) {
       throw new Error(`"${mandate.name}" is outside what the owner pinned this to. Leave it alone.`)
     }
@@ -5170,12 +5392,69 @@ export class RunEngine implements FamiliarToolBridge {
     const scope = a.supervisor?.scope
     if (!scope) return true
     if ('mandateId' in scope) return run.mandateId === scope.mandateId
+    if ('chainId' in scope) {
+      const chain = this.store.getChain(scope.chainId)
+      return !!chain && chainRunIds(chain).includes(run.id)
+    }
     let id: string | undefined = scope.runId
     for (let hops = 0; id && hops < 100; hops++) {
       if (id === run.id) return true
       id = this.store.getRun(id)?.recovery?.resumedBy
     }
     return false
+  }
+
+  /** A live chain as a supervisor's snapshot lists it; null when its ownership is gone. */
+  private chainSnapshot(chain: Chain): string | null {
+    const ownership = this.store.getOwnership(chain.ownershipId)
+    if (!ownership) return null
+    let toCome: ChainPlanCard[] = []
+    try {
+      toCome = this.planChain({ ownershipId: ownership.id }).order
+    } catch {
+      toCome = []
+    }
+    return chainLine({
+      chain,
+      workstream: ownership.workstream,
+      episode: this.episodeNumber(chain),
+      steps: chain.steps.map((s) => ({ name: this.cardName(chain, s.taskId), outcome: s.outcome })),
+      toCome: toCome.map((c) => c.ref ?? `"${oneLine(c.title, 60)}" (${c.taskId})`)
+    })
+  }
+
+  /** The mandate a scope pins a turn to. */
+  private scopeMandate(scope: SuperviseScope): string | undefined {
+    if ('mandateId' in scope) return scope.mandateId
+    if ('runId' in scope) return this.store.getRun(scope.runId)?.mandateId
+    const chain = this.store.getChain(scope.chainId)
+    return chain ? this.store.getOwnership(chain.ownershipId)?.mandateId : undefined
+  }
+
+  /**
+   * A chain the turn may act on, by its id or its workstream's tag (the
+   * latest episode): in the turn's scope, and not over.
+   */
+  private targetChain(a: ActiveRun, ref: string): Chain {
+    const tag = ref.trim().toLowerCase()
+    const chain =
+      this.store.getChain(ref) ??
+      this.store
+        .listChains({ statuses: [...LIVE_CHAIN, 'parked', 'landing'] })
+        .find((c) => this.store.getOwnership(c.ownershipId)?.workstream.toLowerCase() === tag)
+    if (!chain) {
+      throw new Error(`No live Familiar chain ${ref}. The chains are listed in your prompt.`)
+    }
+    const scope = a.supervisor?.scope
+    const outside =
+      scope &&
+      ('chainId' in scope
+        ? scope.chainId !== chain.id
+        : 'runId' in scope || this.scopeMandate(scope) !== this.scopeMandate({ chainId: chain.id }))
+    if (outside) {
+      throw new Error(`Chain ${chain.id} is outside what the owner pinned this to. Leave it alone.`)
+    }
+    return chain
   }
 
   /** Keep what the turn did for its card and timeline, and say it to the model. */

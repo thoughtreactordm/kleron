@@ -4,11 +4,15 @@
 // card (spec-familiar-summary S6, §4.4). A supervisor turn (Tell Familiar…,
 // §4.5) gets the run tools instead: runs, steer, run_control, run_budget,
 // override, and propose, a lasting edit that tightens at once or waits for
-// Approve (S11). A chain coordinator turn (spec-familiar-chains CH7) gets only
+// Approve (S11), and the chain tools a Tell Familiar… turn steers a chain with
+// (spec-familiar-chains §4.8): chain_control, chain_skip_card,
+// chain_reprioritize and chain_note. A chain coordinator turn (spec-familiar-chains CH7) gets only
 // the chain tools: retry, skip, rescope, resolve and park, one decision a turn.
 
 import { z } from 'zod'
+import { KANBAN_PRIORITY_RANK, type KanbanPriority } from '../../shared/kanban'
 import {
+  CHAIN_CONTROL_ACTIONS,
   FAMILIAR_REQUEST_ACTIONS,
   RUN_CONTROL_ACTIONS,
   STEER_MAX_CHARS,
@@ -303,6 +307,94 @@ export const familiarOverride = defineTool({
         },
         'override'
       )
+    )
+  }
+})
+
+// ── A supervisor's chain tools (spec-familiar-chains §4.8) ────────────────────
+
+const CHAIN_ID = z
+  .string()
+  .min(1)
+  .describe("The chain's id, or its workstream's tag (e.g. WS31) for its latest episode")
+const CHAIN_CARD = z.string().min(1).describe("The card's workstream id (e.g. WS31-33) or its ULID")
+const PRIORITIES = Object.keys(KANBAN_PRIORITY_RANK) as [KanbanPriority, ...KanbanPriority[]]
+
+export const familiarChainControl = defineTool({
+  name: 'kleron_familiar_chain_control',
+  description:
+    "Change a chain's lifecycle, as its Pause, Resume and Stop buttons do. pause: it finishes " +
+    'the step it is on, then waits. resume: it picks its next card at once. stop: it ends the ' +
+    'episode and keeps its phase branch. Releasing the workstream is the owner’s button only.',
+  inputSchema: {
+    chainId: CHAIN_ID,
+    action: z.enum(CHAIN_CONTROL_ACTIONS).describe('What to do')
+  },
+  gate: gateSupervisor,
+  async handler(args, ctx) {
+    return viaBridge((b) => b.supervisorChain(ctx.conversationId, args))
+  }
+})
+
+export const familiarChainSkipCard = defineTool({
+  name: 'kleron_familiar_chain_skip_card',
+  description:
+    "Leave a card out of a chain's episode: the card it parked on, or one it hasn't reached. " +
+    'Refused while a card left in the chain depends on it, and for the card being worked now. ' +
+    'The card stays on the board.',
+  inputSchema: {
+    chainId: CHAIN_ID,
+    taskId: CHAIN_CARD,
+    reason: z.string().min(1).max(STEER_MAX_CHARS).describe('Why, in the owner’s words')
+  },
+  gate: gateSupervisor,
+  async handler({ chainId, taskId, reason }, ctx) {
+    return viaBridge((b) =>
+      b.supervisorChain(ctx.conversationId, { chainId, action: 'skip', taskId, reason })
+    )
+  }
+})
+
+export const familiarChainReprioritize = defineTool({
+  name: 'kleron_familiar_chain_reprioritize',
+  description:
+    "Set the priority of a chain's cards on the board. The chain picks its next card by " +
+    'priority first (urgent before none), within what their dependencies allow, so this ' +
+    'changes the order it works them in.',
+  inputSchema: {
+    chainId: CHAIN_ID,
+    cards: z
+      .array(z.object({ taskId: CHAIN_CARD, priority: z.enum(PRIORITIES) }))
+      .min(1)
+      .max(50)
+      .describe('Each card and its new priority')
+  },
+  gate: gateSupervisor,
+  async handler({ chainId, cards }, ctx) {
+    return viaBridge((b) =>
+      b.supervisorChain(ctx.conversationId, { chainId, action: 'reprioritize', cards })
+    )
+  }
+})
+
+export const familiarChainNote = defineTool({
+  name: 'kleron_familiar_chain_note',
+  description:
+    'Rescope one of a chain’s cards: your note is appended to the card body as a "Chain ' +
+    'note" section, which its next attempt reads. It starts nothing by itself.',
+  inputSchema: {
+    chainId: CHAIN_ID,
+    taskId: CHAIN_CARD,
+    note: z
+      .string()
+      .min(1)
+      .max(STEER_MAX_CHARS)
+      .describe('Markdown: what the card now covers, and what it leaves out')
+  },
+  gate: gateSupervisor,
+  async handler({ chainId, taskId, note }, ctx) {
+    return viaBridge((b) =>
+      b.supervisorChain(ctx.conversationId, { chainId, action: 'note', taskId, note })
     )
   }
 })

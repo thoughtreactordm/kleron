@@ -20,7 +20,7 @@
         v-if="menu.isOpen.value"
         class="flex w-full max-h-48 flex-col overflow-y-auto"
         role="listbox"
-        aria-label="Pin to a run or mandate"
+        aria-label="Pin to a run, chain or mandate"
       >
         <UButton
           v-for="(option, index) in menu.filtered.value"
@@ -45,19 +45,15 @@
           v-if="!menu.filtered.value.length"
           class="px-2 py-1 type-supporting text-muted"
         >
-          No run or mandate matches.
+          No run, chain or mandate matches.
         </p>
       </div>
       <UTooltip
         v-else
-        text="Remove the scope: it then acts across every run and mandate"
+        text="Remove the scope: it then acts across every run, chain and mandate"
       >
         <UButton
-          :icon="
-            familiar.tellScope && 'runId' in familiar.tellScope
-              ? 'i-lucide-activity'
-              : 'i-lucide-scroll-text'
-          "
+          :icon="scopeIcon"
           :label="scopeLabel"
           trailing-icon="i-lucide-x"
           color="primary"
@@ -82,8 +78,9 @@
 <script setup lang="ts">
 /**
  * Tell Familiar… (spec-familiar-summary S8, §4.5): one prompt on top of the
- * feed. With no scope it acts across every run and mandate; `@` pins it to one
- * run or mandate, shown as a removable chip. Sending queues a supervisor turn,
+ * feed. With no scope it acts across every run, chain and mandate; `@` pins it
+ * to one run, chain (spec-familiar-chains §4.8) or mandate, shown as a
+ * removable chip. Sending queues a supervisor turn,
  * whose steer card in the feed shows its progress, so the bar is free at once.
  */
 import { computed, nextTick, ref, watch } from 'vue'
@@ -94,7 +91,7 @@ import { useTypeaheadMenu } from '@renderer/composables/useTypeaheadMenu'
 import { openSettingsAt } from '@renderer/composables/usePanelCommands'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { notifyError } from '@renderer/utils/notifyError'
-import { MANDATE_STATUS_BADGE } from './familiarFormat'
+import { chainBadge, episodeNumber, MANDATE_STATUS_BADGE } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 
 interface ScopeOption {
@@ -107,6 +104,7 @@ interface ScopeOption {
 
 /** Recent runs the `@` menu offers; older ones are on the Runs tab. */
 const RUN_OPTIONS = 30
+const CHAIN_ICON = 'i-lucide-link'
 
 const familiar = useFamiliarStore()
 const actions = useFamiliarActions()
@@ -130,6 +128,16 @@ const options = computed<ScopeOption[]>(() => [
         icon: badge.icon
       }
     }),
+  // Each workstream's live episode: a landed or stopped one takes no steering.
+  ...familiar.chains
+    .filter((chain) => chain.status !== 'landed' && chain.status !== 'stopped')
+    .map((chain) => ({
+      key: `chain:${chain.id}`,
+      scope: { chainId: chain.id },
+      label: `${chainWorkstream(chain.ownershipId)} chain`,
+      detail: `Episode ${episodeNumber(chain, familiar.chains)} · ${chainBadge(chain).label}`,
+      icon: CHAIN_ICON
+    })),
   ...familiar.mandates
     .filter((m) => m.status !== 'draft')
     .map((m) => ({
@@ -155,18 +163,33 @@ menu.onSelect((option) => {
   text.value = text.value.replace(/@\S*$/, '')
 })
 
+function chainWorkstream(ownershipId: string): string {
+  return familiar.ownerships.find((o) => o.id === ownershipId)?.workstream ?? 'Workstream'
+}
+
 const scopeLabel = computed(() => {
   const scope = familiar.tellScope
   if (!scope) return ''
   if ('mandateId' in scope) return `@mandate ${mandateName(scope.mandateId)}`
+  if ('chainId' in scope) {
+    const chain = familiar.chains.find((c) => c.id === scope.chainId)
+    return `@chain ${chain ? chainWorkstream(chain.ownershipId) : scope.chainId}`
+  }
   const run = familiar.runs.find((r) => r.id === scope.runId)
   return `@run ${run ? goalLabel(run) : scope.runId}`
+})
+
+const scopeIcon = computed(() => {
+  const scope = familiar.tellScope
+  if (scope && 'runId' in scope) return 'i-lucide-activity'
+  if (scope && 'chainId' in scope) return CHAIN_ICON
+  return 'i-lucide-scroll-text'
 })
 
 const placeholder = computed(() =>
   familiar.tellScope
     ? `Tell ${familiar.name} what to do here…`
-    : `Tell ${familiar.name}… Type @ to pin a run or mandate.`
+    : `Tell ${familiar.name}… Type @ to pin a run, chain or mandate.`
 )
 
 const sending = ref(false)

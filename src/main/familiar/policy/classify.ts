@@ -132,6 +132,10 @@ const KLERON_READ = new Set([
   'kleron_familiar_run_budget',
   'kleron_familiar_override',
   'kleron_familiar_propose',
+  // A supervisor's chain lifecycle tools (spec-familiar-chains §4.8): the Chains
+  // section's Pause, Resume, Stop and Skip card. Release stays a button.
+  'kleron_familiar_chain_control',
+  'kleron_familiar_chain_skip_card',
   // A chain coordinator turn's chain tools (spec-familiar-chains CH7): each
   // records one decision on its own chain, which the host applies (rescope's
   // card note included) once the turn ends. None reaches past the chain.
@@ -143,6 +147,9 @@ const KLERON_READ = new Set([
 ])
 
 const KLERON_PM_WRITE = new Set([
+  // A supervisor's chain card edits (§4.8): a priority, or a Chain note in the body.
+  'kleron_familiar_chain_reprioritize',
+  'kleron_familiar_chain_note',
   'kleron_kanban_create_card',
   'kleron_kanban_update_card',
   'kleron_kanban_move_card',

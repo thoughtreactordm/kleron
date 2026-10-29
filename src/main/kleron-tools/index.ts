@@ -52,7 +52,11 @@ import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearc
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
 import { delegate, delegateAwait, delegateStatus, delegateRoute } from './delegate'
 import {
+  familiarChainControl,
+  familiarChainNote,
   familiarChainPark,
+  familiarChainReprioritize,
+  familiarChainSkipCard,
   familiarChainRescope,
   familiarChainResolve,
   familiarChainRetry,
@@ -157,6 +161,10 @@ export const KLERON_TOOLS: KleronTool[] = [
   familiarRunBudget,
   familiarOverride,
   familiarPropose,
+  familiarChainControl,
+  familiarChainSkipCard,
+  familiarChainReprioritize,
+  familiarChainNote,
   // Chain coordinator turns only (the coordinator tool profile).
   familiarChainRetry,
   familiarChainSkip,

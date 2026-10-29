@@ -27,6 +27,7 @@ import {
 import { localDay } from '../../shared/familiar/wallClock'
 import { FamiliarAuditLog } from './audit'
 import { BriefContributors, briefScheduleSource, produceBrief, type BriefSummarizer } from './brief'
+import type { KanbanPriority } from '../../shared/kanban'
 import { syncCards } from './cards'
 import { chainBriefContributor } from './chainBrief'
 import { eventsTopic, type EventsTopic } from './eventsTopic'
@@ -52,6 +53,8 @@ import { Upkeep } from './upkeep/upkeep'
 
 /** How often queued runs are re-checked (a new day, a quota window reset). */
 const PUMP_INTERVAL_MS = 60_000
+/** Chain episodes the feed scans for cards, newest first; older ones keep the card they have. */
+const CHAIN_CARD_SCAN = 30
 
 /** An open store and how to close it. */
 export interface FamiliarStoreHandle {
@@ -231,7 +234,9 @@ export class FamiliarHost {
         moveCard: (root: string, taskId: string, status: string) =>
           deps.board!.update(root, taskId, { status }),
         updateCardBody: (root: string, taskId: string, body: string) =>
-          deps.board!.update(root, taskId, { body })
+          deps.board!.update(root, taskId, { body }),
+        updateCardPriority: (root: string, taskId: string, priority: KanbanPriority) =>
+          deps.board!.update(root, taskId, { priority })
       }),
       ...(deps.today && { today: deps.today }),
       ...(deps.personalRoot && { personalRoot: deps.personalRoot }),
@@ -414,8 +419,8 @@ export class FamiliarHost {
   // ── The Summary feed (spec-familiar-summary S4, S5, S7) ────────────────────
 
   /**
-   * The feed's cards, brought up to date with today's inbox and live runs
-   * first, so the inbox and the feed never disagree.
+   * The feed's cards, brought up to date with today's inbox, live runs and
+   * recent chain episodes first, so the inbox and the feed never disagree.
    */
   cards(limit?: number): FamiliarFeedCard[] {
     const roots = new Map(this.store.listMandates().map((m) => [m.id, m.projectRoot]))
@@ -423,7 +428,9 @@ export class FamiliarHost {
       {
         store: this.store,
         inbox: this.inbox(),
-        goalTitle: (run) => this.goalTitle(run, roots.get(run.mandateId))
+        goalTitle: (run) => this.goalTitle(run, roots.get(run.mandateId)),
+        chains: this.store.listChains({ limit: CHAIN_CARD_SCAN }),
+        describeChain: (chain) => this.engine.describeChainCard(chain)
       },
       limit
     )

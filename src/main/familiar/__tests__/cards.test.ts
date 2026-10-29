@@ -259,6 +259,130 @@ describe('syncCards', () => {
   })
 })
 
+describe('chain cards (spec-familiar-chains §4.8)', () => {
+  let store: FamiliarStore
+  const feed = {
+    workstream: 'WS31',
+    episode: 1,
+    merged: 0,
+    total: 3,
+    current: null
+  }
+  const names: Record<string, string> = { t1: 'WS31-1', t2: 'WS31-2', t3: 'WS31-3' }
+  const sync = (now = 1_000): ReturnType<typeof syncCards> =>
+    syncCards({
+      store,
+      inbox: store.listInbox(TODAY),
+      chains: store.listChains(),
+      describeChain: (c) => ({
+        mandateId: 'm1',
+        feed: { chain: c, ...feed },
+        events: {
+          cardName: (id) => names[id] ?? id,
+          getRun: (id) => store.getRun(id),
+          handoff: (id) => (id === 't1' ? 'Card types live in shared/familiar/types.ts.' : null)
+        }
+      }),
+      now: () => now
+    })
+  const chainCard = (cards: ReturnType<typeof syncCards>): ReturnType<typeof syncCards>[number] =>
+    cards.find((c) => c.kind === 'chain')!
+
+  beforeEach(() => {
+    store = openStore().store
+    store.saveMandate(mandate())
+    store.insertOwnership({
+      id: 'o1',
+      mandateId: 'm1',
+      projectRoot: '/repo',
+      workstream: 'WS31',
+      runWindow: 'any',
+      status: 'active',
+      createdAt: 1
+    })
+  })
+
+  it('keeps one card per episode, adding each step as it merges with its handoff note', () => {
+    store.insertRun(
+      run({ id: 's1', state: 'running', startedAt: 20, recovery: { chain: { chainId: 'c1' } } })
+    )
+    store.insertChain(
+      chain({
+        status: 'running',
+        steps: [{ taskId: 't1', runIds: ['s1'], outcome: 'pending', startedAt: 20 }]
+      })
+    )
+    let card = chainCard(sync())
+    expect(card.id).toBe('chain:c1')
+    expect(card.chain?.workstream).toBe('WS31')
+    expect(card.updates.map((u) => u.headline)).toEqual([
+      'Episode 1 started on familiar/ws31-1',
+      'Working on WS31-1'
+    ])
+
+    store.updateChainStep('c1', 't1', { outcome: 'merged', endedAt: 40 })
+    sync()
+    sync()
+    card = chainCard(sync())
+    expect(card.updates.map((u) => u.headline)).toEqual([
+      'Episode 1 started on familiar/ws31-1',
+      'Working on WS31-1',
+      'Merged WS31-1'
+    ])
+    expect(card.updates.at(-1)).toMatchObject({
+      author: 'host',
+      key: 'merged:t1',
+      body: 'Card types live in shared/familiar/types.ts.'
+    })
+    expect(store.listCards().filter((c) => c.kind === 'chain')).toHaveLength(1)
+  })
+
+  it('puts a park on the chain card, with its step run under it carrying no actions', () => {
+    store.insertRun(
+      run({
+        id: 's2',
+        state: 'failed',
+        finishedAt: 60,
+        recovery: { chain: { chainId: 'c1' }, branch: 'wt/x' }
+      })
+    )
+    store.insertChain(
+      chain({
+        status: 'parked',
+        waitReason: 'WS31-2 failed twice',
+        steps: [
+          {
+            taskId: 't2',
+            runIds: ['s2'],
+            outcome: 'failed',
+            failure: { kind: 'checks', output: 'lint: 2 new errors' },
+            startedAt: 30,
+            endedAt: 60
+          }
+        ]
+      })
+    )
+    const cards = sync(2_000)
+    const card = chainCard(cards)
+    expect(card.item?.kind).toBe('chain')
+    expect(card.item?.actions).toContain('skip-card')
+    expect(card.updates.at(-1)).toMatchObject({
+      headline: 'Parked on WS31-2',
+      body: 'WS31-2 failed twice',
+      at: 2_000
+    })
+    const step = cards.find((c) => c.id === 'run:s2')!
+    expect(step.item).toBeNull()
+    // A later sync doesn't restamp the park.
+    expect(chainCard(sync(3_000)).updates.at(-1)?.at).toBe(2_000)
+  })
+
+  it('leaves an old stopped episode without a card alone', () => {
+    store.insertChain(chain({ status: 'stopped' }))
+    expect(sync().some((c) => c.kind === 'chain')).toBe(false)
+  })
+})
+
 describe('deriveCards', () => {
   it('maps every inbox item kind to a card', () => {
     const stopped = run({ id: 'r2', state: 'parked', recovery: { stopReason: 'Budget hit' } })
@@ -338,15 +462,7 @@ describe('deriveCards', () => {
     const derived = deriveCards(Object.values(items), [], (id) => runs[id] ?? null)
     const byId = Object.fromEntries(derived.map((d) => [d.draft.id, d]))
     expect(Object.keys(byId).sort()).toEqual(
-      [
-        'approval:a1',
-        'run:r1',
-        'run:r2',
-        'run:r3',
-        'episode:c2',
-        'catch-up:s1',
-        `brief:${TODAY}`
-      ].sort()
+      ['approval:a1', 'run:r1', 'run:r2', 'run:r3', 'catch-up:s1', `brief:${TODAY}`].sort()
     )
     expect(byId['approval:a1'].draft).toMatchObject({ kind: 'action', runId: 'r1' })
     expect(byId['run:r1'].item).toBeNull()
@@ -355,18 +471,14 @@ describe('deriveCards', () => {
       body: 'Budget hit',
       next: 'Resume or discard it.'
     })
-    // A chain parked on a failed step is its step run's card, with the chain's actions.
-    expect(byId['run:r3'].item?.kind).toBe('chain')
+    // A chain parked on a failed step derives its step run's card; the park's
+    // actions and the episode's landing ride on the chain's card (syncCards).
+    expect(byId['run:r3'].item).toBeNull()
     expect(byId['run:r3'].draft.update).toMatchObject({
       headline: 'Failed: Agent-authored cards',
-      body: 'lint: 2 new errors',
-      next: 'Retry it, skip the card or continue it in chat.'
+      body: 'lint: 2 new errors'
     })
-    expect(byId['episode:c2'].draft).toMatchObject({ kind: 'action', runId: 'r4', mandateId: 'm1' })
-    expect(byId['episode:c2'].draft.update).toMatchObject({
-      headline: 'Episode 1 stopped landing: familiar/ws31-1',
-      body: 'src/a.ts'
-    })
+    expect(byId['run:r3'].draft.update.next).toBeUndefined()
     expect(byId['catch-up:s1'].draft).toMatchObject({ kind: 'action', runId: null })
     expect(byId['catch-up:s1'].draft.update.headline).toBe('Missed: Stale branches · kleron')
     expect(byId[`brief:${TODAY}`].draft.kind).toBe('digest')

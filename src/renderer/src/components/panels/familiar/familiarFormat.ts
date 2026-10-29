@@ -7,6 +7,7 @@
 
 import {
   claudeBillingOf,
+  chainRunIds,
   isSupervisorRun,
   type ActionClass,
   type Chain,
@@ -193,7 +194,6 @@ export const LANDING_FAILURE_LABEL: Readonly<Record<ChainLandingFailure['kind'],
   'no-pr': 'No PR'
 }
 
-/** Every run a chain episode took: its steps' and its landing's. */
 /** Run states a steer reaches: live, queued, or stopped and not yet acted on (main decides the rest). */
 const STEERABLE: ReadonlySet<Run['state']> = new Set<Run['state']>([
   'queued',
@@ -206,14 +206,6 @@ const STEERABLE: ReadonlySet<Run['state']> = new Set<Run['state']>([
 /** Whether Steer… applies to `run`: a Tell Familiar… turn can't be the scope of another. */
 export function isSteerable(run: Run): boolean {
   return STEERABLE.has(run.state) && !run.recovery?.resolution && !isSupervisorRun(run)
-}
-
-export function chainRunIds(chain: Chain): string[] {
-  return [
-    ...chain.steps.flatMap((s) => s.runIds),
-    ...(chain.landing?.runIds ?? []),
-    ...(chain.coordination ?? []).map((c) => c.runId)
-  ]
 }
 
 /** What a chain's runs cost, from the runs the store holds. */

@@ -3,7 +3,9 @@
 // so it can't be handed the host; the host installs itself here while it runs
 // and removes itself when it goes down. Electron-free.
 
+import type { KanbanPriority } from '../../shared/kanban'
 import type {
+  ChainControlAction,
   ChainCoordinatorDecision,
   FamiliarCardUpdate,
   FamiliarProposal,
@@ -64,6 +66,11 @@ export interface FamiliarToolBridge {
     input: { target: FamiliarProposal['target']; change: ProposalChange; why?: string }
   ): string
   /**
+   * Act on a chain (spec-familiar-chains §4.8): pause, resume or stop it,
+   * skip one of its cards, reprioritize its cards, or add a Chain note to one.
+   */
+  supervisorChain(conversationId: string, input: SupervisorChainInput): string
+  /**
    * A chain coordinator turn's one decision (spec-familiar-chains CH7,
    * `RunEngine.chainDecide`): checked now, applied by the host once the turn
    * ends. Throws for any other session, a second decision, or one the chain
@@ -71,6 +78,17 @@ export interface FamiliarToolBridge {
    */
   chainDecide(conversationId: string, decision: ChainCoordinatorDecision): Promise<string>
 }
+
+/** One chain action from a supervisor turn; `chainId` also takes the workstream tag. */
+export type SupervisorChainInput =
+  | { chainId: string; action: ChainControlAction }
+  | { chainId: string; action: 'skip'; taskId: string; reason: string }
+  | {
+      chainId: string
+      action: 'reprioritize'
+      cards: { taskId: string; priority: KanbanPriority }[]
+    }
+  | { chainId: string; action: 'note'; taskId: string; note: string }
 
 export interface SupervisorRunsQuery {
   /** One run in full, with its recent events. */
