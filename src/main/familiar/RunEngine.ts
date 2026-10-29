@@ -45,6 +45,7 @@ import {
   FAMILIAR_VERIFIED_BRANDS,
   STEER_MAX_CHARS,
   SUPERVISE_CONTEXT_MAX_CHARS,
+  SUPERVISE_MODES,
   claudeBillingOf,
   familiarConversationId,
   familiarWorktreeId,
@@ -3029,7 +3030,8 @@ export class RunEngine implements FamiliarToolBridge {
         text,
         ...(scope && { scope }),
         ...(input.directiveId && { directiveId: input.directiveId }),
-        ...(context && { context })
+        ...(context && { context }),
+        ...(input.mode && SUPERVISE_MODES.includes(input.mode) && { mode: input.mode })
       }
     })
     // The ask opens a request (SK2): its card is the thread, and its id the request's.
@@ -4743,6 +4745,7 @@ export class RunEngine implements FamiliarToolBridge {
         text: supervise.text,
         ...(scope && { scope }),
         ...(supervise.context && { context: supervise.context }),
+        ...(supervise.mode && { mode: supervise.mode }),
         ...(filing && { filing }),
         snapshot,
         mandate: a.mandate,

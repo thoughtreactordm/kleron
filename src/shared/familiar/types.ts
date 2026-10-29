@@ -697,7 +697,17 @@ export interface SuperviseInput {
   labels?: string[]
   /** Its workstream tag (`WS31`), for the match rules. */
   workstream?: string
+  /** Hand to Familiar…'s Ask / Run choice (§4.5); unset leaves it to the supervisor. */
+  mode?: SuperviseMode
 }
+
+/**
+ * Ask: the supervisor turn does the work itself. Run: the owner wants it
+ * carried out as a run (spec-familiar-sidekick §4.5).
+ */
+export const SUPERVISE_MODES = ['ask', 'run'] as const
+
+export type SuperviseMode = (typeof SUPERVISE_MODES)[number]
 
 /** How much serialized context one supervisor turn takes. */
 export const SUPERVISE_CONTEXT_MAX_CHARS = 200_000

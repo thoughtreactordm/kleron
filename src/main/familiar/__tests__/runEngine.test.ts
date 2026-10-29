@@ -4696,6 +4696,22 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     await h.engine.idle()
   })
 
+  it("carries Hand to Familiar…'s Ask / Run choice into the turn and drops an unknown one", async () => {
+    const h = harness({ personalRoot: PERSONAL_ROOT })
+    h.store.saveMandate(personal())
+    const run = h.engine.supervise({ text: 'Look into the flaky test', origin: 'ui', mode: 'run' })
+    await vi.waitFor(() => expect(h.store.getRun(run.id)!.state).toBe('done'))
+    expect(supervisorRequests(h)[0].prompt).toContain('The owner chose Run')
+    expect(h.store.getCard(requestCardId(run.id))!.request!.source).toBe('ui')
+
+    const odd = h.engine.supervise({
+      text: 'And this one',
+      mode: 'later' as unknown as 'ask'
+    })
+    expect(h.store.getRun(odd.id)!.recovery!.supervise!.mode).toBeUndefined()
+    await h.engine.idle()
+  })
+
   it("reads the latest brief or one day's, and lists the other days", async () => {
     const h = harness({ personalRoot: PERSONAL_ROOT })
     h.store.saveMandate(personal())
