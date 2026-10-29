@@ -39,6 +39,11 @@ export interface FamiliarToolBridge {
    * no live run owns `conversationId`, so the call routes as usual.
    */
   delegateProfile(conversationId: string): string | null | undefined
+  /**
+   * The latest brief, or `day`'s, with the other days that have one, in words
+   * for the model. Throws when no live Familiar run owns the session.
+   */
+  brief(conversationId: string, query: { day?: string }): string
   // A supervisor turn's run tools (spec-familiar-summary §4.5). Each throws
   // for any other session, and for a run outside the turn's scope. Each
   // returns what it did, in words for the model.

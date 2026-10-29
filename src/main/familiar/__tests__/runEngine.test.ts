@@ -49,6 +49,10 @@ import { openStore } from './storeHarness'
 
 type Listener = (channel: string, args: unknown[]) => void
 
+/** A Tell Familiar… turn, on a project mandate or the personal one. */
+const isSupervisorTurn = (req: ExecutionRequest): boolean =>
+  req.toolProfile === 'supervisor' || req.toolProfile === 'personal-supervisor'
+
 function bus(): { listeners: Set<Listener>; emit(events: Partial<StreamEvent>[]): void } {
   const listeners = new Set<Listener>()
   return {
@@ -482,6 +486,29 @@ describe('RunEngine: a goal run end to end', () => {
       spendUsd: 0,
       quotaDraw: { claude: 900 }
     })
+  })
+
+  it("summarizes a run by what the agent said last, not the executor's timing line", async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const answer = `Fixed the flaky test.\n\n${'The retry was racing the timer. '.repeat(10).trim()}`
+    h.executor.script = ({ emit }) => {
+      emit([
+        { type: 'agent:reasoning', content: 'Looking at the test.' },
+        { type: 'agent:tool-use', toolName: 'Edit', toolInput: { file_path: 'src/a.ts' } },
+        { type: 'agent:reasoning', content: answer },
+        { type: 'turn:end', message: 'Turn finished — 9.0s — $0.05' }
+      ])
+      h.git.state.commits.push('c1')
+      return { status: 'done', summary: 'Turn finished — 9.0s — $0.05' }
+    }
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+
+    const { summary } = h.store.getRun(run.id)!
+    // Whole, past the activity row's clip, with the branch line after it.
+    expect(summary).toMatch(new RegExp(`^${answer.replace(/[.$]/g, '\\$&')}\n\nBranch `))
+    expect(summary).not.toContain('Turn finished')
   })
 
   it('condenses tool calls and finished text into activity rows, filling results in place', async () => {
@@ -2929,7 +2956,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       const first = gate()
       const said: string[] = []
       h.executor.script = async ({ req, conversationId }) => {
-        if (req.toolProfile === 'supervisor') {
+        if (isSupervisorTurn(req)) {
           const chainId = h.store.listChains()[0].id
           const act = (input: SupervisorChainInput): string => {
             try {
@@ -4540,16 +4567,23 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
   }
 
   const supervisorRequests = (h: Harness): ExecutionRequest[] =>
-    h.executor.requests.filter((r) => r.toolProfile === 'supervisor')
+    h.executor.requests.filter(isSupervisorTurn)
 
   it("runs on the scoped mandate's agent from its root, with no lease, ahead of queued runs", async () => {
     const h = harness({ personalRoot: PERSONAL_ROOT })
     h.store.saveMandate(personal())
     h.store.saveMandate(mandate('mA', '/projA', { agent: { id: 'claude:sonnet' } }))
     const held = gate()
-    h.executor.script = async ({ req }) => {
-      if (req.toolProfile !== 'supervisor') await held.wait
-      return { status: 'done', summary: 'Nothing needed changing.' }
+    h.executor.script = async ({ req, emit }) => {
+      if (!isSupervisorTurn(req)) await held.wait
+      // LocalAgentExecutor's summary is the turn's timing line; the answer is the last message.
+      emit([
+        { type: 'agent:reasoning', content: 'Checking the runs.' },
+        { type: 'agent:tool-use', toolName: 'mcp__kleron__kleron_familiar_runs' },
+        { type: 'agent:reasoning', content: 'Nothing needed changing.\n\n- One run is live.' },
+        { type: 'turn:end', message: 'Turn finished — 1.0s — $0.01' }
+      ])
+      return { status: 'done', summary: 'Turn finished — 1.0s — $0.01' }
     }
     const goal = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
     await vi.waitFor(() => expect(h.store.getRun(goal.id)!.state).toBe('running'))
@@ -4571,8 +4605,20 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       ['steer', 'mA']
     ])
     const [u, r] = supervisorRequests(h)
-    expect(u).toMatchObject({ agentId: 'claude:opus', context: { cwd: PERSONAL_ROOT } })
-    expect(r).toMatchObject({ agentId: 'claude:sonnet', context: { cwd: '/projA' } })
+    // The personal mandate has no project; a project mandate's turn gets its board and wiki.
+    expect(u).toMatchObject({
+      agentId: 'claude:opus',
+      context: { cwd: PERSONAL_ROOT },
+      toolProfile: 'personal-supervisor'
+    })
+    expect(r).toMatchObject({
+      agentId: 'claude:sonnet',
+      context: { cwd: '/projA' },
+      toolProfile: 'supervisor'
+    })
+    expect(u.prompt).not.toContain('kleron_kanban_')
+    expect(r.prompt).toContain('The project at /projA is yours to read and keep')
+    expect(r.prompt).toContain('kleron_familiar_brief')
     expect(u.prompt).toContain('<owner-instruction>\nWhat is running?\n</owner-instruction>')
     // The state snapshot is fenced data, and lists the live goal run.
     expect(u.prompt).toMatch(new RegExp(`<familiar-state>[\\s\\S]*${goal.id} \\[running\\]`))
@@ -4588,9 +4634,41 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       ['host', 'You told Pip: “What is running?”'],
       ['supervisor', 'Pip changed nothing']
     ])
-    expect(card.updates[1].body).toBe('Nothing needed changing.')
+    expect(card.updates[1].body).toBe('Nothing needed changing.\n\n- One run is live.')
     held.release()
     await h.engine.idle()
+  })
+
+  it("reads the latest brief or one day's, and lists the other days", async () => {
+    const h = harness({ personalRoot: PERSONAL_ROOT })
+    h.store.saveMandate(personal())
+    for (const day of ['2026-10-24', '2026-10-25']) {
+      h.store.saveBrief({
+        day,
+        markdown: `# Brief for ${day}\n\nAll quiet.`,
+        sources: [],
+        createdAt: 1
+      })
+    }
+    const reads: string[] = []
+    h.executor.script = ({ conversationId }) => {
+      reads.push(h.engine.brief(conversationId, {}))
+      reads.push(h.engine.brief(conversationId, { day: '2026-10-24' }))
+      reads.push(h.engine.brief(conversationId, { day: '2026-10-01' }))
+      return { status: 'done', summary: 'Turn finished — 1.0s — $0.01' }
+    }
+    h.engine.supervise({ text: 'Summarize the latest brief' })
+    await h.engine.idle()
+
+    expect(reads[0]).toMatch(
+      /^# Brief for 2026-10-25\n\nAll quiet\.\n\n---\nOther days with a brief: 2026-10-24\.$/
+    )
+    expect(reads[1]).toContain('# Brief for 2026-10-24')
+    expect(reads[1]).toContain('Other days with a brief: 2026-10-25.')
+    expect(reads[2]).toBe(
+      'No brief for 2026-10-01. Other days with a brief: 2026-10-25, 2026-10-24.'
+    )
+    expect(() => h.engine.brief('stream:someone-else', {})).toThrow(/Only a Familiar run/)
   })
 
   it('starts before older queued runs, and outside the run slots', async () => {
@@ -4601,7 +4679,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     h.store.saveMandate(mandate('mC', '/projC'))
     const held = gate()
     h.executor.script = async ({ req }) => {
-      if (req.toolProfile !== 'supervisor') await held.wait
+      if (!isSupervisorTurn(req)) await held.wait
       return { status: 'done' }
     }
     h.engine.setDraining(true)
@@ -4657,7 +4735,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     const outcomes: Record<string, Partial<ExecStatus>> = {}
     let supervisorRun = ''
     h.executor.script = async ({ req, conversationId }) => {
-      if (req.toolProfile === 'supervisor') {
+      if (isSupervisorTurn(req)) {
         supervisorRun = req.runId
         const e = h.engine
         e.supervisorControl(conversationId, { runId: queued.id, action: 'pause' })
@@ -4784,7 +4862,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
 
     let outside = ''
     h.executor.script = ({ req, conversationId }) => {
-      if (req.toolProfile === 'supervisor') {
+      if (isSupervisorTurn(req)) {
         try {
           h.engine.supervisorRuns(conversationId, { runId: second.id })
         } catch (err) {
@@ -4965,7 +5043,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     ): Promise<(string | Error)[]> {
       const replies: (string | Error)[] = []
       h.executor.script = ({ req, conversationId }) => {
-        if (req.toolProfile === 'supervisor') {
+        if (isSupervisorTurn(req)) {
           for (const call of calls) {
             try {
               replies.push(h.engine.supervisorPropose(conversationId, call))

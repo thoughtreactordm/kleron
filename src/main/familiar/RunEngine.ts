@@ -78,6 +78,7 @@ import {
   type FamiliarProposal,
   type FamiliarTopic,
   type InboxItem,
+  type KleronToolProfile,
   type Mandate,
   type RecoveryRecord,
   type Run,
@@ -118,6 +119,7 @@ import {
   CHAIN_LAND_RUN_TIERS,
   CHAIN_STEP_RUN_TIERS,
   COORDINATOR_LAND_RUN_TIERS,
+  COORDINATOR_RUN_TIERS,
   SUPERVISOR_RUN_TIERS,
   UPKEEP_RUN_TIERS,
   tierFor
@@ -523,6 +525,10 @@ export const worktreeIdForBranch = familiarWorktreeId
 const EVENT_TEXT_MAX = 400
 /** A finished assistant message keeps its start (spec-familiar-summary §4.2). */
 const ACTIVITY_TEXT_MAX = 200
+/** A run's last message, kept whole: its summary, and a steer card's answer to the owner. */
+const SAID_MAX = 2_000
+/** Other days a brief read lists. */
+const BRIEF_LIST_MAX = 14
 /** A tool result kept on its row: room for a Kleron tool's JSON to reach its widget. */
 const ACTIVITY_RESULT_MAX = 2_000
 /** How deep a tool input is kept; anything below is one clipped JSON string. */
@@ -667,11 +673,24 @@ function cleanLabels(labels: string[] | undefined): string[] | undefined {
  * coordinator writes only in the worktree, only to resolve a landing.
  */
 export function runTiersFor(run: Pick<Run, 'job' | 'recovery'>): TierOverrides {
-  if (coordinateOf(run)?.cause === 'landing') return COORDINATOR_LAND_RUN_TIERS
+  const coordinate = coordinateOf(run)
+  if (coordinate) {
+    return coordinate.cause === 'landing' ? COORDINATOR_LAND_RUN_TIERS : COORDINATOR_RUN_TIERS
+  }
   if (run.recovery?.supervise) return SUPERVISOR_RUN_TIERS
   if (run.job) return UPKEEP_RUN_TIERS
   if (run.recovery?.land) return CHAIN_LAND_RUN_TIERS
   return run.recovery?.chain ? CHAIN_STEP_RUN_TIERS : {}
+}
+
+/**
+ * A session's Kleron tool set (§14.4). A supervisor turn on a project mandate
+ * gets that project's board and wiki; the personal mandate has no project.
+ */
+function toolProfileOf(a: ActiveRun): KleronToolProfile {
+  if (a.coordinate) return 'coordinator'
+  if (!a.supervisor) return 'familiar'
+  return a.mandate.projectRoot ? 'supervisor' : 'personal-supervisor'
 }
 
 // ── Engine ───────────────────────────────────────────────────────────────────
@@ -709,6 +728,8 @@ interface ActiveRun {
   calls: Map<string, { seq: number; row: RunActivityEvent }>
   /** The assistant message being written, kept until the next event finishes it. */
   text: { at: number; body: string } | null
+  /** The last finished assistant message, up to `SAID_MAX`. */
+  said: string | null
   /** Finding keys an upkeep run reported. */
   findingKeys: Set<string>
   /** The owner's instructions (`steer`), oldest first; every dispatch gets them ahead of its prompt. */
@@ -3773,6 +3794,7 @@ export class RunEngine implements FamiliarToolBridge {
       audits: new Map(),
       calls: new Map(),
       text: null,
+      said: null,
       findingKeys: new Set(),
       steers: [...steers],
       unsent: [...steers],
@@ -4238,7 +4260,8 @@ export class RunEngine implements FamiliarToolBridge {
       identity: this.deps.identity(),
       text: supervise.text,
       ...(supervise.scope && { scope: this.describeScope(supervise.scope) }),
-      snapshot
+      snapshot,
+      ...(a.mandate.projectRoot && { projectRoot: a.mandate.projectRoot })
     })
   }
 
@@ -4380,7 +4403,9 @@ export class RunEngine implements FamiliarToolBridge {
     if (this.stopped) return
     // A coordinator's decision goes on its chain's line (`settleCoordination`), not a steer card.
     if (a.coordinate) return this.leaveCoordinatorWorktree(a)
-    const closing = clip(status.summary?.trim() || status.output?.trim() || '', 2_000)
+    // What the agent said last is its answer. The executor's `summary` is the
+    // turn's timing line, and its `output` carries thinking too.
+    const closing = a.said ?? clip(status.summary?.trim() || status.output?.trim() || '', 2_000)
     const words = steerCardWords(
       this.displayName(),
       a.supervisor!.actions,
@@ -4448,7 +4473,7 @@ export class RunEngine implements FamiliarToolBridge {
           ...(a.effort && { effort: a.effort }),
           signal: attemptAbort.signal,
           toolGate: this.gateFor(a),
-          toolProfile: a.coordinate ? 'coordinator' : a.supervisor ? 'supervisor' : 'familiar',
+          toolProfile: toolProfileOf(a),
           ...(a.billing && { billing: a.billing })
         }
         const handle = await executor.dispatch(request)
@@ -4557,7 +4582,7 @@ export class RunEngine implements FamiliarToolBridge {
     return familiarToolGate({
       brand: a.brand,
       policy,
-      // A supervisor turn has no worktree: its cwd stands in, and its tiers deny every write.
+      // A supervisor turn has no worktree: its cwd stands in, and its tiers deny every file write.
       worktreeRoot: a.worktree ?? a.projectRoot,
       mainRoot: a.projectRoot,
       worktreeBranch: a.branch,
@@ -4737,7 +4762,7 @@ export class RunEngine implements FamiliarToolBridge {
       // Deltas on some brands, whole blocks on others: either way only the start is kept.
       const chunk = event.content ?? event.message ?? ''
       a.text ??= { at, body: '' }
-      if (a.text.body.length <= ACTIVITY_TEXT_MAX) a.text.body += chunk
+      if (a.text.body.length <= SAID_MAX) a.text.body += chunk
       return
     }
     // Anything else ends the message being written.
@@ -4765,6 +4790,7 @@ export class RunEngine implements FamiliarToolBridge {
     a.text = null
     const body = text?.body.replace(/\s+/g, ' ').trim()
     if (!text || !body) return
+    a.said = clip(text.body.trim(), SAID_MAX)
     const row: RunActivityEvent = { kind: 'activity', text: clip(body, ACTIVITY_TEXT_MAX) }
     this.store.appendRunEvent(a.run.id, row, text.at)
   }
@@ -4809,7 +4835,7 @@ export class RunEngine implements FamiliarToolBridge {
     }
     const summary =
       state === 'done' || state === 'waiting-approval'
-        ? this.summarize(opts.status, a.branch, inspected)
+        ? this.summarize(a.said, opts.status, a.branch, inspected)
         : null
     this.store.updateRun(a.run.id, {
       state,
@@ -4828,12 +4854,17 @@ export class RunEngine implements FamiliarToolBridge {
     if (state === 'parked') this.announceBlocked(a.run.id, opts.stopReason ?? 'The run is parked')
   }
 
+  /**
+   * A finished run's summary: what the agent said last, then its branch. The
+   * executor's own `summary` is the turn's timing line, so it is only the fallback.
+   */
   private summarize(
+    said: string | null,
     status: ExecStatus | undefined,
     branch: string | undefined,
     state: WorktreeState | null
   ): string {
-    const lines = [status?.summary?.trim() || status?.output?.trim() || 'Finished.']
+    const lines = [said || status?.summary?.trim() || status?.output?.trim() || 'Finished.']
     if (branch && state) {
       lines.push(
         '',
@@ -4962,6 +4993,22 @@ export class RunEngine implements FamiliarToolBridge {
   delegateProfile(conversationId: string): string | null | undefined {
     const a = this.liveRun(conversationId)
     return a ? a.mandate.routingProfile : undefined
+  }
+
+  brief(conversationId: string, query: { day?: string }): string {
+    this.activeFor(conversationId)
+    const recent = this.store.listBriefs(BRIEF_LIST_MAX + 1)
+    const brief = query.day ? this.store.getBrief(query.day) : (recent[0] ?? null)
+    const others = recent
+      .map((b) => b.day)
+      .filter((day) => day !== brief?.day)
+      .slice(0, BRIEF_LIST_MAX)
+    const more = others.length ? `Other days with a brief: ${others.join(', ')}.` : ''
+    if (!brief) {
+      const none = query.day ? `No brief for ${query.day}.` : 'Familiar has written no brief yet.'
+      return [none, more].filter(Boolean).join(' ')
+    }
+    return [brief.markdown.trim(), ...(more ? ['', '---', more] : [])].join('\n')
   }
 
   supervisorRuns(conversationId: string, query: SupervisorRunsQuery): string {

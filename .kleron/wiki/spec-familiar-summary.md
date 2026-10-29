@@ -94,8 +94,10 @@ Card shells use `UCard`, `UBadge`, `UButton` and `UCollapsible` for Details. Ins
 - **UI**: `UChatPrompt` (or `UTextarea` with a send button) at the top of the feed, with `@` scope suggestions for runs and mandates. Command palette entry: **Familiar: Tell Familiar…**, with a shortcut.
 - **Supervisor turn**:
   - It is a short run with trigger `steer`, on the scoped mandate's default agent (S9).
-  - It gets no worktree and no writer lease. It is read-only on the repo.
+  - It gets no worktree and no writer lease. It is read-only on the repo's code.
+  - On a project mandate it also gets that project's Kleron tools (profile `supervisor`): board, wiki, workstreams, artifacts and chat search, bound to the mandate's root. Card, wiki and workstream edits are `pm-write` under the mandate's tier; one the mandate would ask for is refused, never queued. It doesn't get the tools for a run's own card (`kleron_task_status`, `_in_review`, `_blocked`), nor any window, settings or preview tool. On the personal mandate, which has no project, it gets none of these (profile `personal-supervisor`). A chain coordinator turn keeps `pm-write` at `never`.
   - It is given Familiar state (runs, mandates, pending approvals, recent cards) and these tools:
+    - `kleron_familiar_brief { day? }`: the latest daily brief or one day's, with the other days that have one (every Familiar session but a coordinator's gets it)
     - `kleron_familiar_runs`: list runs and read one
     - `kleron_familiar_steer { runId, message, interrupt? }`
     - `kleron_familiar_run_control { runId, action: pause | stop | resume | requeue | prioritize }`

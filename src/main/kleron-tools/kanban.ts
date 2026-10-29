@@ -28,7 +28,7 @@ import {
   workstreamsFor,
   type KleronToolContext
 } from './core'
-import { gateKanban, gateOpenCard, gateWorkstreams } from './gate'
+import { gateBoundCard, gateKanban, gateOpenCard, gateWorkstreams } from './gate'
 import { resolveBoundTaskId, boundCard, boundTaskIdCache } from './conversation'
 
 // ── Shared lifecycle hints (verbatim from the former KleronMcpService) ─────────
@@ -548,7 +548,7 @@ export const taskStatus = defineTool({
     'binding, so no taskId is needed. Returns { bound: false } when this chat is not linked ' +
     'to a card.',
   inputSchema: {},
-  gate: gateKanban,
+  gate: gateBoundCard,
   async handler(_args, ctx) {
     const card = boundCard(ctx)
     if (!card) {
@@ -571,7 +571,7 @@ export const taskInReview = defineTool({
     'branch. No taskId needed (resolved from the worktree binding). Never marks a card Done. ' +
     'Requires user approval.',
   inputSchema: {},
-  gate: gateKanban,
+  gate: gateBoundCard,
   async handler(_args, ctx) {
     const taskId = resolveBoundTaskId(ctx)
     if (!taskId) return textResult(noCardError, true)
@@ -604,7 +604,7 @@ export const taskBlocked = defineTool({
   inputSchema: {
     reason: z.string().describe('Short explanation of what is blocking the work')
   },
-  gate: gateKanban,
+  gate: gateBoundCard,
   async handler({ reason }, ctx) {
     const taskId = resolveBoundTaskId(ctx)
     if (!taskId) return textResult(noCardError, true)

@@ -124,6 +124,8 @@ const KLERON_READ = new Set([
   'kleron_familiar_findings',
   // The run's own update on its card in the owner's feed: local, never outward.
   'kleron_familiar_report',
+  // Reads Familiar's own brief from its store.
+  'kleron_familiar_brief',
   // A supervisor turn's run tools (spec-familiar-summary §4.5): they change
   // Familiar's own runs, locally. None creates a grant, approves or changes a tier.
   'kleron_familiar_runs',

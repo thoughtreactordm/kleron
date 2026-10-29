@@ -53,8 +53,10 @@ export interface KleronToolGateInput {
   /** The personal mandate: the familiar profile minus the project tools. Implies `familiar`. */
   personal?: boolean
   /**
-   * A supervisor turn (Tell Familiar…): the personal profile with the run
-   * tools in place of a run's own `kleron_familiar_*` tools. Implies `personal`.
+   * A supervisor turn (Tell Familiar…): the familiar profile with the run
+   * tools in place of a run's own `kleron_familiar_*` tools, and none of the
+   * tools for a run's own card. Implies `familiar`; `personal` comes with it on
+   * the personal mandate, which has no project.
    */
   supervisor?: boolean
   /**
@@ -114,7 +116,8 @@ export function toolProfileGate(
   profile: KleronToolProfile | undefined
 ): Pick<KleronToolGateInput, 'familiar' | 'personal' | 'supervisor' | 'coordinator'> {
   if (!profile) return {}
-  if (profile === 'supervisor') return { familiar: true, personal: true, supervisor: true }
+  if (profile === 'supervisor') return { familiar: true, supervisor: true }
+  if (profile === 'personal-supervisor') return { familiar: true, personal: true, supervisor: true }
   if (profile === 'coordinator') return { familiar: true, personal: true, coordinator: true }
   return { familiar: true, ...(profile === 'personal' && { personal: true }) }
 }
@@ -179,11 +182,16 @@ export const gateFamiliar = (g: KleronToolGateInput): boolean =>
 export const gateSupervisor = (g: KleronToolGateInput): boolean => !!g.supervisor
 /** The chain tools (`kleron_familiar_chain_retry`, …): only a chain coordinator turn sees them. */
 export const gateCoordinator = (g: KleronToolGateInput): boolean => !!g.coordinator
+/** Familiar's own state (the brief): every Familiar session but a coordinator's one-decision turn. */
+export const gateFamiliarState = (g: KleronToolGateInput): boolean =>
+  isFamiliar(g) && !g.coordinator
 /** Tools that need, reveal in, or re-point the window, or change settings: off for Familiar. */
 export const gateWindow = (g: KleronToolGateInput): boolean => !isFamiliar(g)
 /** Project tools (board, wiki, workstreams, artifacts, chat history): off for the personal mandate. */
 export const gateProject = (g: KleronToolGateInput): boolean => !g.personal
 export const gateKanban = (g: KleronToolGateInput): boolean => gateProject(g) && g.kanbanEnabled
+/** The session's own card (`kleron_task_status`, …): a supervisor turn has none. */
+export const gateBoundCard = (g: KleronToolGateInput): boolean => gateKanban(g) && !g.supervisor
 export const gateWorkstreams = (g: KleronToolGateInput): boolean =>
   gateKanban(g) && g.workstreamsEnabled
 export const gateWiki = (g: KleronToolGateInput): boolean => gateProject(g) && g.wikiEnabled

@@ -1,7 +1,8 @@
 // familiar.ts — the kleron_familiar_* tools only a Familiar run's session sees:
 // request and remember (spec-familiar §5.6 step 4, D14), findings, an upkeep
 // run's report (WS31-20, §12 P2), and report, the run's own words on its feed
-// card (spec-familiar-summary S6, §4.4). A supervisor turn (Tell Familiar…,
+// card (spec-familiar-summary S6, §4.4). Every session but a coordinator's
+// reads the daily brief (brief). A supervisor turn (Tell Familiar…,
 // §4.5) gets the run tools instead: runs, steer, run_control, run_budget,
 // override, and propose, a lasting edit that tightens at once or waits for
 // Approve (S11), and the chain tools a Tell Familiar… turn steers a chain with
@@ -24,7 +25,13 @@ import type { ChainCoordinatorDecision } from '../../shared/familiar/types'
 import type { ProposalChange } from '../familiar/proposals'
 import { familiarToolBridge, type FamiliarToolBridge } from '../familiar/toolBridge'
 import { slog, textResult, errMessage, defineTool } from './core'
-import { gateCoordinator, gateFamiliar, gateProject, gateSupervisor } from './gate'
+import {
+  gateCoordinator,
+  gateFamiliar,
+  gateFamiliarState,
+  gateProject,
+  gateSupervisor
+} from './gate'
 
 const NO_HOST = 'Familiar is not running, so nothing can be queued. Finish with a summary instead.'
 
@@ -170,6 +177,27 @@ export const familiarFindings = defineTool({
     } catch (err) {
       return textResult(errMessage(err), true)
     }
+  }
+})
+
+// ── Familiar's state, for any of its sessions ────────────────────────────────
+
+export const familiarBrief = defineTool({
+  name: 'kleron_familiar_brief',
+  description:
+    "Read Familiar's daily brief: the latest one, or one day's. It covers every project " +
+    'mandate since the brief before it: runs done, failed and stopped, approvals waiting, ' +
+    'cards in review and spend. Also lists the other days that have a brief.',
+  inputSchema: {
+    day: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional()
+      .describe('Local day, YYYY-MM-DD; omit for the latest brief')
+  },
+  gate: gateFamiliarState,
+  async handler(args, ctx) {
+    return viaBridge((b) => b.brief(ctx.conversationId, args))
   }
 })
 

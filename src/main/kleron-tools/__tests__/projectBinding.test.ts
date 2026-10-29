@@ -320,6 +320,7 @@ describe('tool profiles', () => {
     const familiar = exposed({ ...base, ...toolProfileGate('familiar') })
     const personal = exposed({ ...base, ...toolProfileGate('personal') })
     const own = [
+      'kleron_familiar_brief',
       'kleron_familiar_findings',
       'kleron_familiar_remember',
       'kleron_familiar_report',
@@ -328,13 +329,17 @@ describe('tool profiles', () => {
 
     expect([...familiar].filter((n) => !all.has(n)).sort()).toEqual(own)
     // Upkeep findings are project work, so the personal mandate doesn't get them (WS31-20).
-    expect(own.filter((n) => personal.has(n))).toEqual(own.slice(1))
+    expect(own.filter((n) => personal.has(n))).toEqual(
+      own.filter((n) => n !== 'kleron_familiar_findings')
+    )
     expect(toolProfileGate(undefined)).toEqual({})
   })
 
   it("gives a supervisor turn the run tools in place of a run's own, and nothing that grants", () => {
+    const familiar = exposed({ ...base, ...toolProfileGate('familiar') })
     const personal = exposed({ ...base, ...toolProfileGate('personal') })
     const supervisor = exposed({ ...base, ...toolProfileGate('supervisor') })
+    const personalSupervisor = exposed({ ...base, ...toolProfileGate('personal-supervisor') })
     const runTools = [
       'kleron_familiar_chain_control',
       'kleron_familiar_chain_note',
@@ -348,18 +353,38 @@ describe('tool profiles', () => {
       'kleron_familiar_steer'
     ]
 
-    expect([...supervisor].filter((n) => !personal.has(n)).sort()).toEqual(runTools)
-    // No approval request, report or memory of a run's own; no settings or project tools.
-    expect([...personal].filter((n) => !supervisor.has(n)).sort()).toEqual([
-      'kleron_familiar_remember',
-      'kleron_familiar_report',
-      'kleron_familiar_request'
-    ])
+    const runOwn = ['kleron_familiar_remember', 'kleron_familiar_report', 'kleron_familiar_request']
+
+    // On a project mandate: the familiar set, project tools included, with the
+    // run tools in place of a run's own and of the tools for a run's own card.
+    expect([...supervisor].filter((n) => !familiar.has(n)).sort()).toEqual(runTools)
+    expect([...familiar].filter((n) => !supervisor.has(n)).sort()).toEqual(
+      [
+        ...runOwn,
+        'kleron_familiar_findings',
+        'kleron_task_blocked',
+        'kleron_task_in_review',
+        'kleron_task_status'
+      ].sort()
+    )
+    expect(supervisor.has('kleron_kanban_move_card')).toBe(true)
+    expect(supervisor.has('kleron_wiki_update')).toBe(true)
+    expect(supervisor.has('kleron_familiar_brief')).toBe(true)
+    // Still no window, settings or preview tools.
     expect(supervisor.has('kleron_change_settings')).toBe(false)
-    expect(supervisor.has('kleron_kanban_move_card')).toBe(false)
-    // Nor do runs ever see the run tools.
-    const familiar = exposed({ ...base, ...toolProfileGate('familiar') })
+    expect(supervisor.has('kleron_open_card')).toBe(false)
+    expect(supervisor.has('kleron_preview_navigate')).toBe(false)
+
+    // On the personal mandate, which has no project: the personal set the same way.
+    expect([...personalSupervisor].filter((n) => !personal.has(n)).sort()).toEqual(runTools)
+    expect([...personal].filter((n) => !personalSupervisor.has(n)).sort()).toEqual(runOwn)
+    expect(personalSupervisor.has('kleron_kanban_move_card')).toBe(false)
+
+    // Nor do runs ever see the run tools, and a coordinator keeps only its chain tools.
     expect(runTools.filter((n) => familiar.has(n) || personal.has(n))).toEqual([])
+    expect(
+      exposed({ ...base, ...toolProfileGate('coordinator') }).has('kleron_familiar_brief')
+    ).toBe(false)
   })
 
   it('gives a familiar session nothing before a mode is picked', () => {

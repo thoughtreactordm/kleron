@@ -584,12 +584,19 @@ export function isFamiliarWorktreeId(id: string | null | undefined): boolean {
 /**
  * The Kleron tool set a Familiar session gets (§14.4): `familiar` drops the
  * window and settings tools and adds `kleron_familiar_*`; `personal` also drops
- * the project tools. `supervisor` is a Tell Familiar… turn: the personal set,
- * with the run tools (`kleron_familiar_runs`, `_steer`, …) in place of the run's own.
- * `coordinator` is a chain coordinator turn: the personal set with only the
- * chain tools (`kleron_familiar_chain_retry`, `_skip`, …).
+ * the project tools. `supervisor` is a Tell Familiar… turn on a project mandate:
+ * the familiar set, bound to that project, with the run tools
+ * (`kleron_familiar_runs`, `_steer`, …) in place of the run's own.
+ * `personal-supervisor` is one on the personal mandate, which has no project:
+ * the personal set with the run tools. `coordinator` is a chain coordinator
+ * turn: the personal set with only the chain tools (`kleron_familiar_chain_retry`, `_skip`, …).
  */
-export type KleronToolProfile = 'familiar' | 'personal' | 'supervisor' | 'coordinator'
+export type KleronToolProfile =
+  | 'familiar'
+  | 'personal'
+  | 'supervisor'
+  | 'personal-supervisor'
+  | 'coordinator'
 
 /** Outward actions `kleron_familiar_request` asks for (§5.6 step 4). */
 export const FAMILIAR_REQUEST_ACTIONS = [

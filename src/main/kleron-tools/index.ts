@@ -52,6 +52,7 @@ import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearc
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
 import { delegate, delegateAwait, delegateStatus, delegateRoute } from './delegate'
 import {
+  familiarBrief,
   familiarChainControl,
   familiarChainNote,
   familiarChainPark,
@@ -154,6 +155,8 @@ export const KLERON_TOOLS: KleronTool[] = [
   familiarRemember,
   familiarFindings,
   familiarReport,
+  // Every Familiar session but a coordinator's.
+  familiarBrief,
   // Supervisor turns only (the supervisor tool profile).
   familiarRuns,
   familiarSteer,
