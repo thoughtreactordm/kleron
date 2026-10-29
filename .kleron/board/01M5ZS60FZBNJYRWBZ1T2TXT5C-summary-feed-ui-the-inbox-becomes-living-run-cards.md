@@ -3,7 +3,7 @@ taskId: 01M5ZS60FZBNJYRWBZ1T2TXT5C
 title: >-
   Summary feed UI: the Inbox becomes living run cards, explained approvals and
   the digest card
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-31
 dependsOn:
   - 01M5ZS5CVMFMSD2TYDGSYD2CAF
 effort: high
-order: 176
+order: 26
 created: '2026-10-27T22:55:03.164Z'
-updated: '2026-10-28T23:15:11.271Z'
+updated: '2026-10-29T21:21:09.955Z'
 ---
 **Goal:** Replace the Inbox's rows with readable cards. Every action available today still works from the card. Spec: [[spec-familiar-summary]] S4, S5, S7, §4.3, §4.6.
 

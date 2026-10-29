@@ -3,7 +3,7 @@ taskId: 01M61A9MJNQ3M9T7JKV64HCDSZ
 title: >-
   Chain scheduler: eligibility, dependency order, stop points, live pickup and
   the episode lifecycle
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-40
 dependsOn:
   - 01M61A949APWKCSX78V0F48BK4
 effort: high
-order: 39
+order: 19
 created: '2026-10-28T13:13:22.258Z'
-updated: '2026-10-28T15:40:48.379Z'
+updated: '2026-10-29T21:21:09.438Z'
 ---
 **Goal:** The host, not a model, decides which card the chain works next, re-checked after every step. Spec: [[spec-familiar-chains]] CH2, CH3, CH12, §4.2, §4.3.
 

@@ -3,7 +3,7 @@ taskId: 01M61AARFMBYP1JHXX6PMY20MZ
 title: >-
   Chain-mode prompt and handoff: compact context per card, handoff notes,
   routing hints from effort
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-43
 dependsOn:
   - 01M61AACFER1TCCRS5PQMJZHV3
 effort: medium
-order: 42
+order: 22
 created: '2026-10-28T13:13:59.026Z'
-updated: '2026-10-28T18:00:00.028Z'
+updated: '2026-10-29T21:21:09.639Z'
 ---
 **Goal:** Every card starts in a fresh session holding just enough context, and leaves a note for the next card. No transcripts, and no compaction across cards. Spec: [[spec-familiar-chains]] CH8, CH9, §4.5.
 

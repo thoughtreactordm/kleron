@@ -3,7 +3,7 @@ taskId: 01M5X22H7TNDZVNCMRVX6A1HJ7
 title: >-
   Uptime: single instance, close-to-tray, hidden login start, macOS menu bar
   tray and quit prompt
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -15,9 +15,9 @@ workstreamDependsOn:
 dependsOn:
   - 01M5X225KP30M1JD4H6FBZGBVN
 effort: high
-order: 33
+order: 13
 created: '2026-10-26T21:32:43.128Z'
-updated: '2026-10-26T23:46:35.327Z'
+updated: '2026-10-29T21:21:09.053Z'
 ---
 **Goal:** Keep Familiar running when you close the window, start it hidden at login, and never run it twice. Spec: [[spec-familiar]] D10, D21, §5.9, §8 (close and quit), §13 Q4, Krew D21–D22.
 

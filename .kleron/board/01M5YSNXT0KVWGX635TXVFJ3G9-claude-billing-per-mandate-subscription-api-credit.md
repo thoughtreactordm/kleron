@@ -3,7 +3,7 @@ taskId: 01M5YSNXT0KVWGX635TXVFJ3G9
 title: >-
   Claude billing per mandate: subscription, API credits, or subscription then
   credits
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -11,9 +11,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-25
 effort: high
-order: 36
+order: 16
 created: '2026-10-27T13:44:30.269Z'
-updated: '2026-10-27T17:35:14.801Z'
+updated: '2026-10-29T21:21:09.254Z'
 ---
 **Goal:** Let a Familiar run bill Claude to an Anthropic API key, so Familiar can spend Claude Console credits instead of, or after, your subscription quota. Spec: [[spec-familiar]] D9 (subscription-aware routing plus a daily $ cap for paid use), §13 Q1.
 

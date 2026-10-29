@@ -3,7 +3,7 @@ taskId: 01M5T1AJE9KYH7TFBN8ERD89GJ
 title: >-
   Project binding: carry projectRoot and cwd from ExecutionRequest to Kleron
   tool handlers
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -11,9 +11,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-5
 effort: high
-order: 23
+order: 3
 created: '2026-10-25T17:21:54.631Z'
-updated: '2026-10-25T17:39:25.031Z'
+updated: '2026-10-29T21:21:08.387Z'
 ---
 **Goal:** Build the binding seam that WS31-4 designed, so a session bound to project B reads and writes B's board, wiki, artifacts and bindings even while the window has project A open. No Familiar code yet: this ships on its own, and unbound sessions behave exactly as today. Spec: [[spec-familiar]] D16, §5.2, §14.4.
 

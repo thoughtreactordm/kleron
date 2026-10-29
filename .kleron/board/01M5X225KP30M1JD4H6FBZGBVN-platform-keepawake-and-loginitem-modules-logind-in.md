@@ -3,7 +3,7 @@ taskId: 01M5X225KP30M1JD4H6FBZGBVN
 title: >-
   Platform: keepAwake and loginItem modules (logind inhibitor, XDG autostart,
   login items)
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -13,9 +13,9 @@ workstreamId: WS31-16
 workstreamDependsOn:
   - WS22
 effort: medium
-order: 31
+order: 11
 created: '2026-10-26T21:32:31.220Z'
-updated: '2026-10-26T23:01:32.747Z'
+updated: '2026-10-29T21:21:08.908Z'
 ---
 **Goal:** Put the two OS primitives D10 needs into WS22's platform layer, so the scheduler and the app lifecycle stay OS-agnostic. P2's first card. Spec: [[spec-familiar]] D10, §5.9, §14.3 ("Where it goes in the platform layer").
 

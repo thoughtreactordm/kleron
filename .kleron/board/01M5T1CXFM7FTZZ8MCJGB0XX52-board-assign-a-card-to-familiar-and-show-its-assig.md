@@ -1,7 +1,7 @@
 ---
 taskId: 01M5T1CXFM7FTZZ8MCJGB0XX52
 title: 'Board: assign a card to Familiar and show its assignee chip'
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -12,9 +12,9 @@ workstreamId: WS31-12
 dependsOn:
   - 01M5T1BBW99CJYJ547XQG0TFP3
 effort: medium
-order: 30
+order: 10
 created: '2026-10-25T17:23:11.474Z'
-updated: '2026-10-26T17:42:55.198Z'
+updated: '2026-10-29T21:21:08.845Z'
 ---
 **Goal:** Let you hand a card to Familiar from the board and see its state on the card. This is the P1 trigger. Spec: [[spec-familiar]] §3 (Goal), §13 Q5, §12 P1 acceptance.
 

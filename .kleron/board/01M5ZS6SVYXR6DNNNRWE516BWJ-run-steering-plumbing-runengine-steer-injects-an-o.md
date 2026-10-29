@@ -3,7 +3,7 @@ taskId: 01M5ZS6SVYXR6DNNNRWE516BWJ
 title: >-
   Run steering plumbing: RunEngine.steer injects an owner instruction into a
   live, queued or stopped run
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -16,9 +16,9 @@ dependsOn:
   - 01M5ZS5QXYDNMVTZ45FYYRR1FC
   - 01M5ZS5CVMFMSD2TYDGSYD2CAF
 effort: high
-order: 179
+order: 29
 created: '2026-10-27T22:55:29.148Z'
-updated: '2026-10-29T00:18:08.625Z'
+updated: '2026-10-29T21:21:10.168Z'
 ---
 **Goal:** Main-process support for redirecting a run in flight. Tell Familiar… builds on it. Spec: [[spec-familiar-summary]] S10, S12, §4.5.
 

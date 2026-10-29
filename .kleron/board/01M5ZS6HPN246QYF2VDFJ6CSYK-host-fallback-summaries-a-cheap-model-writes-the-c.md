@@ -3,7 +3,7 @@ taskId: 01M5ZS6HPN246QYF2VDFJ6CSYK
 title: >-
   Host fallback summaries: a cheap model writes the card when the agent stays
   quiet
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-33
 dependsOn:
   - 01M5ZS687Y12R5VXY84SYW360N
 effort: medium
-order: 178
+order: 28
 created: '2026-10-27T22:55:20.786Z'
-updated: '2026-10-29T00:43:20.848Z'
+updated: '2026-10-29T21:21:10.095Z'
 ---
 **Goal:** No run or approval is left without a readable explanation, even when the agent never reports. Spec: [[spec-familiar-summary]] S6, §4.4.
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M5X24Q6DPEQ568AZHRETEGRS
 title: 'Continue in chat: fork or seed a chat from a Familiar run'
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -9,9 +9,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-23
 effort: high
-order: 32
+order: 12
 created: '2026-10-26T21:33:54.763Z'
-updated: '2026-10-26T23:01:33.641Z'
+updated: '2026-10-29T21:21:08.974Z'
 ---
 **Goal:** Take over a Familiar run yourself, in a normal chat, without losing its context. Spec: [[spec-familiar]] §5.10, §13 Q6. This card has no P2 dependencies and can start right away.
 

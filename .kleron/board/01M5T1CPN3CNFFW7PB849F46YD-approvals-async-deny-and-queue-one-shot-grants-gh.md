@@ -1,7 +1,7 @@
 ---
 taskId: 01M5T1CPN3CNFFW7PB849F46YD
 title: 'Approvals: async deny-and-queue, one-shot grants, gh preflight and audit log'
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -12,9 +12,9 @@ dependsOn:
   - 01M5T1CBQDHVB2P31ZD71T3R23
   - 01M5T1BYAB9Y4Q9JN5TCFDMR09
 effort: high
-order: 29
+order: 9
 created: '2026-10-25T17:23:04.481Z'
-updated: '2026-10-26T15:45:36.234Z'
+updated: '2026-10-29T21:21:08.783Z'
 ---
 **Goal:** Turn an `ask` into an approval you decide later, then let the agent perform exactly the approved action once. This replaces the draft's host verbs. Spec: [[spec-familiar]] D13 (revised), D14, D21, §5.7, §5.8, §9, §13 Q3.
 

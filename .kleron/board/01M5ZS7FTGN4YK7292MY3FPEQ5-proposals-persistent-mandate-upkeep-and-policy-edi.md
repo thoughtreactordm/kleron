@@ -3,7 +3,7 @@ taskId: 01M5ZS7FTGN4YK7292MY3FPEQ5
 title: >-
   Proposals: persistent mandate, upkeep and policy edits from steering. Tighten
   applies, loosen needs Approve
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -16,9 +16,9 @@ dependsOn:
   - 01M5ZS75KEPPSB358PHFZEQ4GM
   - 01M5ZS60FZBNJYRWBZ1T2TXT5C
 effort: high
-order: 181
+order: 31
 created: '2026-10-27T22:55:51.629Z'
-updated: '2026-10-29T00:56:36.922Z'
+updated: '2026-10-29T21:21:10.284Z'
 ---
 **Goal:** Steering can make lasting changes, but nothing that loosens Familiar's limits lands without your explicit Approve. Spec: [[spec-familiar-summary]] S10, S11, §4.5, §4.6.
 

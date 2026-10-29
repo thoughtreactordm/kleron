@@ -3,7 +3,7 @@ taskId: 01M5YV2QX9HDJ6997N5QYXC8Y6
 title: >-
   Familiar model selection: per-mandate agent and effort, per-job override,
   Claude first
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -11,9 +11,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-26
 effort: high
-order: 37
+order: 17
 created: '2026-10-27T14:08:58.790Z'
-updated: '2026-10-27T18:23:53.179Z'
+updated: '2026-10-29T21:21:09.315Z'
 ---
 **Goal:** Choose the model a Familiar run uses, instead of always using the Claude CLI default (Opus 5.5). Opus is overkill for most work outside codegen and deep research. Spec: [[spec-familiar]] D9, D22, §5.6.
 

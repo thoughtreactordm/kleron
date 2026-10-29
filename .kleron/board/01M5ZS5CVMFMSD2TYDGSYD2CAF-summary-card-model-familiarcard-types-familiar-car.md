@@ -3,7 +3,7 @@ taskId: 01M5ZS5CVMFMSD2TYDGSYD2CAF
 title: >-
   Summary card model: FamiliarCard types, familiar_cards table, IPC, and
   inbox-to-card mapping
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -12,9 +12,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-29
 effort: high
-order: 174
+order: 24
 created: '2026-10-27T22:54:43.058Z'
-updated: '2026-10-28T22:36:43.608Z'
+updated: '2026-10-29T21:21:09.761Z'
 ---
 **Goal:** Land the data shapes the Summary feed is built on, before any feed UI. Spec: [[spec-familiar-summary]] S4, S5, S7, §4.3, §5.
 

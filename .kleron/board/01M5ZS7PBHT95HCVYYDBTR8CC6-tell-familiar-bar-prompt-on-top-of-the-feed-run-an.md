@@ -3,7 +3,7 @@ taskId: 01M5ZS7PBHT95HCVYYDBTR8CC6
 title: >-
   Tell Familiar… bar: prompt on top of the feed, @run and @mandate scoping,
   palette entry and shortcut
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -15,9 +15,9 @@ dependsOn:
   - 01M5ZS75KEPPSB358PHFZEQ4GM
   - 01M5ZS60FZBNJYRWBZ1T2TXT5C
 effort: medium
-order: 182
+order: 32
 created: '2026-10-27T22:55:58.318Z'
-updated: '2026-10-29T01:05:28.990Z'
+updated: '2026-10-29T21:21:10.346Z'
 ---
 **Goal:** The one place you talk to Familiar. Spec: [[spec-familiar-summary]] S8, §4.5.
 

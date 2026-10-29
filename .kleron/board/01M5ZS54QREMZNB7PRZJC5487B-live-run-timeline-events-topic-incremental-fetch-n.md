@@ -1,7 +1,7 @@
 ---
 taskId: 01M5ZS54QREMZNB7PRZJC5487B
 title: 'Live run timeline: events topic, incremental fetch, newest first, Live toggle'
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -10,9 +10,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-28
 effort: medium
-order: 173
+order: 23
 created: '2026-10-27T22:54:34.740Z'
-updated: '2026-10-28T23:25:26.586Z'
+updated: '2026-10-29T21:21:09.701Z'
 ---
 **Goal:** Watch a run's timeline update as it happens, without pressing Refresh. Spec: [[spec-familiar-summary]] S1, S2, §4.1.
 

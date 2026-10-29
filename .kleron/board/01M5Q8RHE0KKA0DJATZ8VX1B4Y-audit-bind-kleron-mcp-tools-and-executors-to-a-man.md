@@ -1,7 +1,7 @@
 ---
 taskId: 01M5Q8RHE0KKA0DJATZ8VX1B4Y
 title: 'Audit: bind Kleron MCP tools and executors to a mandate''s project root'
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -10,9 +10,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-4
 effort: medium
-order: 22
+order: 2
 created: '2026-10-24T15:34:09.086Z'
-updated: '2026-10-25T04:47:41.297Z'
+updated: '2026-10-29T21:21:08.310Z'
 ---
 **Goal:** List every place where a Familiar session would resolve "the project" from the project open in the window instead of from its mandate, and design the binding seam. Today a run for a project that isn't open would write to the wrong board. Spec: [[spec-familiar]] D16, §5.2.
 

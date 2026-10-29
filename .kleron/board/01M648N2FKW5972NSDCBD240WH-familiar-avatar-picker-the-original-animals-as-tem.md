@@ -3,7 +3,7 @@ taskId: 01M648N2FKW5972NSDCBD240WH
 title: >-
   Familiar avatar picker: the original animals as templates, chosen look stored
   and shown everywhere
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -14,7 +14,7 @@ workstreamId: WS31-50
 effort: high
 order: 1
 created: '2026-10-29T16:42:23.088Z'
-updated: '2026-10-29T17:32:42.172Z'
+updated: '2026-10-29T21:21:08.256Z'
 ---
 **Goal:** You pick what your Familiar looks like (animal, fur, tone and eyes), and that look shows everywhere it appears. The templates are the **original animals** (cat, fox, rabbit, bear, owl, frog), not the fantasy lineup. Spec: [[spec-familiar-avatar]] §9, §10.
 

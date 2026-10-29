@@ -3,7 +3,7 @@ taskId: 01M61A9Z6ERCXGMYHX9R9PP4N4
 title: >-
   Host checks with a baseline: mandate checks, a baseline per episode, pass on
   no new failures
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-41
 dependsOn:
   - 01M61A949APWKCSX78V0F48BK4
 effort: high
-order: 40
+order: 20
 created: '2026-10-28T13:13:33.132Z'
-updated: '2026-10-28T16:20:51.733Z'
+updated: '2026-10-29T21:21:09.497Z'
 ---
 **Goal:** The host verifies each chain step itself, at no token cost, and isn't fooled by failures that already existed. Spec: [[spec-familiar-chains]] CH6, §4.4.
 
