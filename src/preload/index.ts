@@ -754,6 +754,10 @@ const api = {
     ipcRenderer.invoke('familiar:supervise', input) as Promise<
       import('@shared/familiar/types').Run
     >,
+  familiarReplyToRequest: (cardId: string, text: string) =>
+    ipcRenderer.invoke('familiar:requests:reply', cardId, text) as Promise<
+      import('@shared/familiar/types').Run
+    >,
   familiarCatchUpRun: (sourceId: string) =>
     ipcRenderer.invoke('familiar:catchUpRun', sourceId) as Promise<void>,
   familiarCatchUpSkip: (sourceId: string) =>

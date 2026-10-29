@@ -52,6 +52,7 @@ import {
   chainRunIds,
   coordinateOf,
   isSupervisorRun,
+  requestCardId,
   runCardId,
   type ActionClass,
   type Approval,
@@ -84,6 +85,7 @@ import {
   type Mandate,
   type ProjectAccess,
   type RecoveryRecord,
+  type RequestPin,
   type Run,
   type RunActivityEvent,
   type RunBilling,
@@ -150,8 +152,10 @@ import {
   buildLandPrompt,
   buildRunPrompt,
   buildSupervisorPrompt,
+  buildSupervisorReplyPrompt,
   ownerInstructionTurn,
   ownerInstructionsSection,
+  requestThread,
   runOverridesSection,
   type ChainPromptContext
 } from './prompt'
@@ -551,6 +555,25 @@ function clip(text: string, max = EVENT_TEXT_MAX): string {
   return text.length > max ? `${text.slice(0, max)}…` : text
 }
 
+/** Pins a request card keeps, and how long each chip's label may be. */
+const REQUEST_PINS_MAX = 12
+const PIN_LABEL_MAX = 120
+const PIN_KINDS: ReadonlySet<RequestPin['kind']> = new Set(['run', 'chain', 'directive', 'access'])
+
+/** The renderer's pin snapshot, bounded and with unknown kinds dropped. */
+function cleanPins(pins: RequestPin[] | undefined): RequestPin[] {
+  return (pins ?? [])
+    .filter((p) => PIN_KINDS.has(p.kind) && typeof p.id === 'string' && typeof p.label === 'string')
+    .slice(0, REQUEST_PINS_MAX)
+    .map((p) => ({ kind: p.kind, id: p.id, label: oneLine(p.label, PIN_LABEL_MAX) }))
+}
+
+/** The owner's words on a request card: the first line as its headline, all of it as its body. */
+function ownerUpdate(text: string, at: number): FamiliarCardUpdate {
+  const headline = oneLine(text, 120)
+  return { at, author: 'owner', headline, ...(headline !== text && { body: text }) }
+}
+
 /** A tool input with its strings clipped and its depth and arrays bounded. */
 function clipInput(value: unknown, depth = 0): unknown {
   if (typeof value === 'string') return clip(value)
@@ -746,6 +769,11 @@ interface ActiveRun {
    * took, for its steer card. Its `projectRoot` is only its cwd: it holds no lease.
    */
   supervisor?: { scope?: SuperviseScope; actions: SupervisorAction[] }
+  /**
+   * A request reply's turn that resumes the last turn's session (SK4), with
+   * the prompt a fresh session gets when that one can't come back.
+   */
+  resume?: { sessionId: string; fallbackPrompt: string }
   /** Set on a chain coordinator turn (CH7): the exception it decides. */
   coordinate?: ChainCoordinate
 }
@@ -2772,7 +2800,14 @@ export class RunEngine implements FamiliarToolBridge {
       throw new Error('An upkeep check runs again at its next slot; it has nothing to resume.')
     }
     if (isSupervisorRun(prior)) {
-      throw new Error('A Tell Familiar… turn is not resumed. Tell Familiar again instead.')
+      // A request's turn goes on as the request's next turn (SK4); any other isn't resumed.
+      if (!prior.requestId || coordinateOf(prior)) {
+        throw new Error('A Tell Familiar… turn is not resumed. Tell Familiar again instead.')
+      }
+      return this.replyToRequest(
+        prior.requestId,
+        opts.steers?.join('\n\n') || 'Carry on where you stopped.'
+      )
     }
     const steers = [...(prior.recovery?.steers ?? []), ...(opts.steers ?? [])]
     const carried: RecoveryRecord = {
@@ -2919,23 +2954,82 @@ export class RunEngine implements FamiliarToolBridge {
     const scope = input.scope
     const mandate = this.superviseMandate(scope, input.directiveId)
     const run = this.newRun(mandate, 'steer', null, {
-      supervise: { text, ...(scope && { scope }) }
-    })
-    this.store.insertRun(run)
-    const { changed } = this.store.upsertCard({
-      id: runCardId(run.id),
-      kind: 'steer',
-      runId: run.id,
-      mandateId: mandate.id,
-      createdAt: run.createdAt,
-      update: {
-        at: run.createdAt,
-        author: 'host',
-        headline: `You told ${this.displayName()}: “${oneLine(text, 120)}”`,
-        next: 'It acts on it in a moment, and says here what it did.'
+      supervise: {
+        text,
+        ...(scope && { scope }),
+        ...(input.directiveId && { directiveId: input.directiveId })
       }
     })
+    // The ask opens a request (SK2): its card is the thread, and its id the request's.
+    run.requestId = requestCardId(run.id)
+    this.store.insertRun(run)
+    const { changed } = this.store.upsertCard({
+      id: run.requestId,
+      kind: 'request',
+      runId: run.id,
+      mandateId: mandate.id,
+      request: {
+        source: input.origin ?? 'tell',
+        filing: {
+          by: input.directiveId || scope ? 'explicit' : 'default',
+          directiveId: mandate.directiveId ?? ''
+        },
+        pins: cleanPins(input.pins)
+      },
+      createdAt: run.createdAt,
+      update: ownerUpdate(text, run.createdAt)
+    })
     if (changed) this.notify('cards')
+    this.notify('runs')
+    void this.pump()
+    return run
+  }
+
+  /**
+   * Reply on a request card (SK4): the reply joins its thread as yours, and
+   * the request's next supervisor turn acts on it. That turn resumes the last
+   * turn's CLI session, so it has the context of the thread so far; a session
+   * that can't come back gets the thread in its prompt instead. One turn at a
+   * time: while one is still answering, the reply waits for it.
+   */
+  replyToRequest(cardId: string, text: string): Run {
+    const message = text.trim()
+    if (!message) throw new Error('The reply is empty: say what Familiar should do next.')
+    if (message.length > STEER_MAX_CHARS) {
+      throw new Error(`Keep it under ${STEER_MAX_CHARS} characters.`)
+    }
+    const card = this.store.getCard(cardId)
+    if (card?.kind !== 'request') throw new Error(`No Familiar request ${cardId}.`)
+    const last = this.store.listRuns({ requestId: cardId }).find(isSupervisorRun)
+    const told = last?.recovery?.supervise
+    if (!last || !told) {
+      throw new Error('This request has no turn to continue. Tell Familiar again instead.')
+    }
+    if (last.state === 'queued' || last.state === 'running' || last.state === 'waiting-approval') {
+      throw new Error(`${this.displayName()} is still on your last message. Reply once it answers.`)
+    }
+    const mandate = this.store.getMandate(last.mandateId, last.directiveId)
+    if (!mandate) throw new Error("This request's mandate is gone. Tell Familiar again instead.")
+    const cliSessionId = last.recovery?.cliSessionId
+    const run = this.newRun(mandate, 'steer', null, {
+      supervise: {
+        text: message,
+        ...(told.scope && { scope: told.scope }),
+        ...(told.directiveId && { directiveId: told.directiveId }),
+        follows: { runId: last.id, ...(cliSessionId && { cliSessionId }) }
+      }
+    })
+    run.requestId = cardId
+    this.store.insertRun(run)
+    this.store.upsertCard({
+      id: cardId,
+      kind: 'request',
+      runId: run.id,
+      mandateId: mandate.id,
+      createdAt: card.createdAt,
+      update: ownerUpdate(message, run.createdAt)
+    })
+    this.notify('cards')
     this.notify('runs')
     void this.pump()
     return run
@@ -4318,14 +4412,31 @@ export class RunEngine implements FamiliarToolBridge {
         .flatMap((c) => this.chainSnapshot(c) ?? [])
     })
     const supervise = run.recovery!.supervise!
-    return buildSupervisorPrompt({
-      identity: this.deps.identity(),
-      text: supervise.text,
-      ...(supervise.scope && { scope: this.describeScope(supervise.scope) }),
-      snapshot,
-      mandate: a.mandate,
-      ...(a.mandate.projectRoot && { projectRoot: a.mandate.projectRoot })
-    })
+    const scope = supervise.scope && this.describeScope(supervise.scope)
+    const identity = this.deps.identity()
+    const full = (thread?: string): string =>
+      buildSupervisorPrompt({
+        identity,
+        text: supervise.text,
+        ...(scope && { scope }),
+        snapshot,
+        mandate: a.mandate,
+        ...(a.mandate.projectRoot && { projectRoot: a.mandate.projectRoot }),
+        ...(thread && { thread })
+      })
+    const follows = supervise.follows
+    if (!follows) return full()
+    // The thread before this reply, which is the card's latest owner update.
+    const updates = (run.requestId && this.store.getCard(run.requestId)?.updates) || []
+    const before = updates.slice(
+      0,
+      updates.findLastIndex((u) => u.author === 'owner')
+    )
+    const fallback = full(requestThread(identity.name.trim() || 'Familiar', before))
+    // Only Claude's sessions are resumed here (FAMILIAR_VERIFIED_BRANDS).
+    if (!follows.cliSessionId || a.brand !== 'claude') return fallback
+    a.resume = { sessionId: follows.cliSessionId, fallbackPrompt: fallback }
+    return buildSupervisorReplyPrompt({ text: supervise.text, ...(scope && { scope }), snapshot })
   }
 
   /**
@@ -4475,8 +4586,8 @@ export class RunEngine implements FamiliarToolBridge {
       ok ? closing : `It stopped before it finished: ${reason}`
     )
     const { changed } = this.store.upsertCard({
-      id: runCardId(a.run.id),
-      kind: 'steer',
+      id: a.run.requestId ?? requestCardId(a.run.id),
+      kind: 'request',
       runId: a.run.id,
       mandateId: a.mandate.id,
       createdAt: a.run.createdAt,
@@ -4523,13 +4634,21 @@ export class RunEngine implements FamiliarToolBridge {
         a.unsent = []
         // Overrides set while it ran apply from this attempt on.
         const overrides = runOverridesSection(this.store.getRun(a.run.id)?.overrides)
-        const request: ExecutionRequest = {
-          runId: a.run.id,
-          prompt: [
+        const withPreamble = (body: string): string =>
+          [
             ...(overrides ? [overrides] : []),
             ...(a.steers.length ? [ownerInstructionsSection(a.steers)] : []),
-            prompt
-          ].join('\n\n'),
+            body
+          ].join('\n\n')
+        const request: ExecutionRequest = {
+          runId: a.run.id,
+          prompt: withPreamble(prompt),
+          ...(a.resume && {
+            resume: {
+              sessionId: a.resume.sessionId,
+              fallbackPrompt: withPreamble(a.resume.fallbackPrompt)
+            }
+          }),
           projectRoot: a.projectRoot,
           context: { cwd: a.worktree ?? a.projectRoot },
           agentId: a.agentId,
@@ -5110,8 +5229,9 @@ export class RunEngine implements FamiliarToolBridge {
     this.targetRun(a, input.runId)
     const result = this.steer(input.runId, input.message, {
       ...(input.interrupt && { interrupt: true }),
-      cardId: runCardId(a.run.id)
+      cardId: a.run.requestId ?? runCardId(a.run.id)
     })
+    if (result.runId !== input.runId) this.joinRequest(a, result.runId)
     const summary = {
       live: input.interrupt
         ? 'Interrupted it with your instruction.'
@@ -5133,6 +5253,7 @@ export class RunEngine implements FamiliarToolBridge {
     const a = this.supervisorFor(conversationId)
     this.targetRun(a, input.runId)
     const result = this.controlRun(input.runId, input.action)
+    if (result.runId !== input.runId) this.joinRequest(a, result.runId)
     this.audit({
       action: 'run-control',
       tool: `familiar:${input.action}`,
@@ -5311,7 +5432,7 @@ export class RunEngine implements FamiliarToolBridge {
     const a = this.supervisorFor(conversationId)
     const { runId, ...patch } = input
     const run = this.targetRun(a, runId)
-    const merged = this.setRunOverrides(runId, patch, runCardId(a.run.id))
+    const merged = this.setRunOverrides(runId, patch, a.run.requestId ?? runCardId(a.run.id))
     const parts = [
       ...(patch.capUsd !== undefined ? [`cap $${merged.capUsd!.toFixed(2)} a day`] : []),
       ...(patch.agentId !== undefined ? [`agent ${merged.agentId}`] : []),
@@ -5582,6 +5703,15 @@ export class RunEngine implements FamiliarToolBridge {
       throw new Error(`Chain ${chain.id} is outside what the owner pinned this to. Leave it alone.`)
     }
     return chain
+  }
+
+  /** A run a request's turn started nests under the request's card (§4.1). */
+  private joinRequest(a: ActiveRun, runId: string): void {
+    const requestId = a.run.requestId
+    const run = requestId ? this.store.getRun(runId) : null
+    if (!run || run.requestId || isSupervisorRun(run)) return
+    this.store.updateRun(runId, { requestId })
+    this.notify('cards')
   }
 
   /** Keep what the turn did for its card and timeline, and say it to the model. */

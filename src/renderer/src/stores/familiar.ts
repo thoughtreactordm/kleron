@@ -281,6 +281,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
   ): Promise<RunSteerResult> => window.api.familiarSteer(runId, text, opts)
   /** Tell Familiar…: queue a supervisor turn on the owner's prompt; its steer card reports. */
   const supervise = (input: SuperviseInput): Promise<Run> => window.api.familiarSupervise(input)
+  /** Reply on a request card: its next supervisor turn resumes the thread (SK4). */
+  const replyToRequest = (cardId: string, text: string): Promise<Run> =>
+    window.api.familiarReplyToRequest(cardId, text)
   const runCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpRun(sourceId)
   const skipCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpSkip(sourceId)
   /** Save the look (null resets it); the `status` topic carries it back to every avatar. */
@@ -467,6 +470,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     resumeRun,
     discardRun,
     steerRun,
+    replyToRequest,
     supervise,
     runCatchUp,
     skipCatchUp,

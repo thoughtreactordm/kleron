@@ -417,6 +417,10 @@ declare global {
       familiarSupervise: (
         input: import('@shared/familiar/types').SuperviseInput
       ) => Promise<import('@shared/familiar/types').Run>
+      familiarReplyToRequest: (
+        cardId: string,
+        text: string
+      ) => Promise<import('@shared/familiar/types').Run>
       familiarCatchUpRun: (sourceId: string) => Promise<void>
       familiarCatchUpSkip: (sourceId: string) => Promise<void>
       familiarBriefs: (limit?: number) => Promise<import('@shared/familiar/types').FamiliarBrief[]>

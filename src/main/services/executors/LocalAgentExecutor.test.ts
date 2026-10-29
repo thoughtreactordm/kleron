@@ -714,3 +714,68 @@ describe('LocalAgentExecutor', () => {
     })
   })
 })
+
+describe('LocalAgentExecutor — resuming a session (WS31-54)', () => {
+  /** A session whose `--resume` spawn is dead when `resumes` says so. */
+  function resumable(resumes: boolean): LocalAgentSession & {
+    starts: (FakeStartOpts & { resumeSessionId?: string })[]
+    sent: string[]
+    bus: ReturnType<typeof streamBus>
+  } {
+    const bus = streamBus()
+    const starts: (FakeStartOpts & { resumeSessionId?: string })[] = []
+    const sent: string[] = []
+    let dead = false
+    return {
+      starts,
+      sent,
+      bus,
+      async start(opts) {
+        starts.push(opts as FakeStartOpts & { resumeSessionId?: string })
+        dead = !!opts.resumeSessionId && !resumes
+        return `stream:${opts.conversationId}`
+      },
+      sendUser(conversationId, text) {
+        if (dead) return false
+        sent.push(text)
+        queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
+        return true
+      },
+      interrupt: () => undefined,
+      stop: () => undefined
+    }
+  }
+
+  const request = {
+    runId: 'r',
+    prompt: 'The owner replied: go on',
+    agentId: 'claude',
+    resume: { sessionId: 'cli-1', fallbackPrompt: 'Thread so far… go on' }
+  }
+
+  it('sends the reply into the resumed session', async () => {
+    const session = resumable(true)
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: session.bus.onStreamEvents,
+      resolveCwd: () => '/tmp'
+    })
+    const status = await executor.poll(await executor.dispatch(request))
+    expect(status.status).toBe('done')
+    expect(session.starts.map((s) => s.resumeSessionId)).toEqual(['cli-1'])
+    expect(session.sent).toEqual(['The owner replied: go on'])
+  })
+
+  it('starts fresh with the fallback prompt when the session does not come back', async () => {
+    const session = resumable(false)
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: session.bus.onStreamEvents,
+      resolveCwd: () => '/tmp'
+    })
+    const status = await executor.poll(await executor.dispatch(request))
+    expect(status.status).toBe('done')
+    expect(session.starts.map((s) => s.resumeSessionId)).toEqual(['cli-1', undefined])
+    expect(session.sent).toEqual(['Thread so far… go on'])
+  })
+})

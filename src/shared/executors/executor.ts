@@ -159,6 +159,14 @@ export interface ExecutionRequest {
    * as every chat. Only `LocalAgentExecutor` honours it.
    */
   billing?: RunBilling
+  /**
+   * Continue this CLI session instead of starting a new one (a reply on a
+   * Familiar request, spec-familiar-sidekick SK4). When it can't be resumed
+   * (its transcript is gone, or the cwd moved), a fresh session gets
+   * `fallbackPrompt`, which carries the context itself. Only
+   * `LocalAgentExecutor` honours it.
+   */
+  resume?: { sessionId: string; fallbackPrompt: string }
 }
 
 /**

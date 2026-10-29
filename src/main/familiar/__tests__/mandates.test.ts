@@ -568,3 +568,35 @@ describe('018_directives migration', () => {
     expect(store.getOwnership('o1')!.directiveId).toBe('dir_m1')
   })
 })
+
+describe('019_requests migration', () => {
+  it('turns each Tell steer card into a single-turn request, and backfills its run', () => {
+    const db = open()
+    migrate(db, '018_directives.sql')
+    db.prepare(
+      `INSERT INTO mandates (id, name, kind, project_root, status, body, allowance, created_at, updated_at)
+       VALUES ('p1', 'Me', 'personal', NULL, 'active', '', '{"runsPerDay":2,"runTimeoutMinutes":0,"dailyCapUsd":1}', 1, 1)`
+    ).run()
+    db.prepare(
+      `INSERT INTO runs (id, mandate_id, directive_id, run_trigger, state, created_at)
+       VALUES ('r1', 'p1', 'dir_p1', 'steer', 'done', 1), ('r2', 'p1', 'dir_p1', 'goal', 'done', 1)`
+    ).run()
+    const card = db.prepare(
+      `INSERT INTO familiar_cards (id, kind, run_id, mandate_id, updates, created_at, updated_at)
+       VALUES (?, ?, ?, 'p1', '[{"at":1,"author":"host","headline":"You told Pip: “Hi”"}]', 1, 1)`
+    )
+    card.run('run:r1', 'steer', 'r1')
+    card.run('run:r2', 'run', 'r2')
+    migrate(db)
+    const store = new FamiliarStore(db as unknown as FamiliarDb)
+
+    expect(store.getCard('run:r1')).toMatchObject({
+      kind: 'request',
+      request: { source: 'tell', filing: { by: 'default', directiveId: 'dir_p1' }, pins: [] }
+    })
+    expect(store.getCard('run:r2')).toMatchObject({ kind: 'run' })
+    expect(store.getCard('run:r2')!.request).toBeUndefined()
+    expect(store.getRun('r1')!.requestId).toBe('run:r1')
+    expect(store.getRun('r2')!.requestId).toBeUndefined()
+  })
+})

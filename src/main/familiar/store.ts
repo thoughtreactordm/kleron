@@ -42,6 +42,7 @@ import type {
   PolicyTier,
   ProjectAccess,
   RecoveryRecord,
+  RequestCardFields,
   Run,
   RunEvent,
   RunEventBody,
@@ -199,7 +200,8 @@ function toRun(r: Row): Run {
     startedAt: num(r.started_at),
     finishedAt: num(r.finished_at),
     ...(job && { job }),
-    ...(overrides && { overrides })
+    ...(overrides && { overrides }),
+    ...(r.request_id != null && { requestId: String(r.request_id) })
   }
 }
 
@@ -294,6 +296,7 @@ function toChain(r: Row): Chain {
 
 function toCard(r: Row): FamiliarCard {
   const proposal = parse<FamiliarProposal | null>(r.proposal, null)
+  const request = parse<RequestCardFields | null>(r.request, null)
   return {
     id: String(r.id),
     kind: r.kind as FamiliarCardKind,
@@ -301,6 +304,7 @@ function toCard(r: Row): FamiliarCard {
     mandateId: str(r.mandate_id),
     ...(r.approval_id != null && { approvalId: String(r.approval_id) }),
     ...(proposal && { proposal }),
+    ...(request && { request }),
     updates: parse<FamiliarCardUpdate[]>(r.updates, []),
     readAt: num(r.read_at),
     createdAt: Number(r.created_at),
@@ -390,7 +394,17 @@ function toUpkeepFinding(r: Row): UpkeepFindingRow {
 
 /** Run columns a run's lifetime moves; identity columns never change. */
 export type RunPatch = Partial<
-  Pick<Run, 'state' | 'worktree' | 'recovery' | 'costUsd' | 'summary' | 'startedAt' | 'finishedAt'>
+  Pick<
+    Run,
+    | 'state'
+    | 'worktree'
+    | 'recovery'
+    | 'costUsd'
+    | 'summary'
+    | 'startedAt'
+    | 'finishedAt'
+    | 'requestId'
+  >
 > & {
   /** Null clears them. */
   overrides?: RunOverrides | null
@@ -404,7 +418,8 @@ const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
   summary: 'summary',
   startedAt: 'started_at',
   finishedAt: 'finished_at',
-  overrides: 'overrides'
+  overrides: 'overrides',
+  requestId: 'request_id'
 }
 
 /**
@@ -432,6 +447,8 @@ export interface CardDraft {
   mandateId: string | null
   approvalId?: string
   proposal?: FamiliarProposal
+  /** Kind `request`: set when it is opened; later drafts leave it as it is. */
+  request?: RequestCardFields
   createdAt: number
   update: FamiliarCardUpdate
 }
@@ -763,10 +780,10 @@ export class FamiliarStore {
       .prepare(
         `INSERT INTO runs (
           id, mandate_id, directive_id, run_trigger, goal_ref, state, worktree, recovery,
-          cost_usd, summary, created_at, started_at, finished_at, job, overrides
+          cost_usd, summary, created_at, started_at, finished_at, job, overrides, request_id
         ) VALUES (
           @id, @mandate_id, @directive_id, @run_trigger, @goal_ref, @state, @worktree, @recovery,
-          @cost_usd, @summary, @created_at, @started_at, @finished_at, @job, @overrides
+          @cost_usd, @summary, @created_at, @started_at, @finished_at, @job, @overrides, @request_id
         )`
       )
       .run({
@@ -784,7 +801,8 @@ export class FamiliarStore {
         started_at: run.startedAt,
         finished_at: run.finishedAt,
         job: run.job ? json(run.job) : null,
-        overrides: run.overrides ? json(run.overrides) : null
+        overrides: run.overrides ? json(run.overrides) : null,
+        request_id: run.requestId ?? null
       })
   }
 
@@ -812,11 +830,17 @@ export class FamiliarStore {
       .prepare(
         `SELECT * FROM runs
          WHERE (@mandate_id IS NULL OR mandate_id = @mandate_id)
+           AND (@request_id IS NULL OR request_id = @request_id)
            AND (@states IS NULL OR state IN (SELECT value FROM json_each(@states)))
          ORDER BY created_at DESC, rowid DESC
          LIMIT @limit`
       )
-      .all({ mandate_id: query.mandateId ?? null, states, limit: query.limit ?? -1 }) as Row[]
+      .all({
+        mandate_id: query.mandateId ?? null,
+        request_id: query.requestId ?? null,
+        states,
+        limit: query.limit ?? -1
+      }) as Row[]
     return rows.map(toRun)
   }
 
@@ -1317,8 +1341,10 @@ export class FamiliarStore {
   /**
    * Insert a card, or add the draft's update to it. A run card is found by its
    * run, so a run keeps one card whoever writes it. An update equal to the
-   * latest one by the same author is dropped, so re-deriving a card is a no-op.
-   * Updates stay newest last: one dated before the latest lands at its time.
+   * latest one by the same author is dropped, so re-deriving a card is a no-op;
+   * the owner's words never are (saying "yes" twice is two replies). Updates
+   * stay newest last: one dated before the latest lands at its time. A request
+   * card follows its latest turn's run, and news on it marks it unread again.
    */
   upsertCard(draft: CardDraft): { card: FamiliarCard; changed: boolean } {
     const existing =
@@ -1328,9 +1354,9 @@ export class FamiliarStore {
       this.db
         .prepare(
           `INSERT INTO familiar_cards (
-            id, kind, run_id, mandate_id, approval_id, proposal, updates,
+            id, kind, run_id, mandate_id, approval_id, proposal, request, updates,
             read_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
         )
         .run(
           draft.id,
@@ -1339,6 +1365,7 @@ export class FamiliarStore {
           draft.mandateId,
           draft.approvalId ?? null,
           draft.proposal ? json(draft.proposal) : null,
+          draft.request ? json(draft.request) : null,
           json([draft.update]),
           draft.createdAt,
           draft.update.at
@@ -1358,7 +1385,9 @@ export class FamiliarStore {
       draft.update.author === 'host' &&
       !summarized &&
       existing.updates.some((u) => u.author === 'host' && u.summarized && u.at >= draft.update.at)
-    const updateChanged = !covered && (!lastByAuthor || !sameUpdate(lastByAuthor, draft.update))
+    const updateChanged =
+      draft.update.author === 'owner' ||
+      (!covered && (!lastByAuthor || !sameUpdate(lastByAuthor, draft.update)))
     if (!updateChanged && !proposalChanged) return { card: existing, changed: false }
     const latestAt = existing.updates.at(-1)?.at ?? existing.updatedAt
     const updates = updateChanged
@@ -1366,10 +1395,12 @@ export class FamiliarStore {
           -CARD_UPDATE_CAP
         )
       : existing.updates
+    const request = existing.kind === 'request'
     this.db
       .prepare(
         `UPDATE familiar_cards SET updates = ?, proposal = ?, updated_at = ?,
-           mandate_id = COALESCE(mandate_id, ?)
+           mandate_id = COALESCE(mandate_id, ?), run_id = ?,
+           read_at = CASE WHEN ? THEN NULL ELSE read_at END
          WHERE id = ?`
       )
       .run(
@@ -1377,6 +1408,8 @@ export class FamiliarStore {
         draft.proposal ? json(draft.proposal) : existing.proposal ? json(existing.proposal) : null,
         Math.max(existing.updatedAt, updates.at(-1)?.at ?? 0),
         draft.mandateId,
+        request ? (draft.runId ?? existing.runId) : existing.runId,
+        request && updateChanged && draft.update.author !== 'owner' ? 1 : 0,
         existing.id
       )
     return { card: this.getCard(existing.id)!, changed: true }

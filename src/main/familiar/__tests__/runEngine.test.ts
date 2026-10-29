@@ -11,6 +11,7 @@ import {
   type TaskWorktreeBinding
 } from '../../../shared/kanban'
 import {
+  requestCardId,
   runCardId,
   type Chain,
   type ClaudeBilling,
@@ -3015,7 +3016,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       await h.engine.idle()
       // T4 is low now, so T2 goes first; T3 stays skipped.
       expect(goals(h)).toEqual(['T1', null, 'T2', 'T4'])
-      const card = h.store.getCard(runCardId(turn.id))!
+      const card = h.store.getCard(requestCardId(turn.id))!
       expect(card.updates.at(-1)?.actions?.map((a) => a.tool)).toEqual([
         'chain_skip',
         'chain_reprioritize',
@@ -4629,11 +4630,16 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
 
     // The owner's turn uses none of the day's runs.
     expect(h.store.getLedger('mP', '2026-10-25').runs).toBe(0)
-    // Its card is the steer card: what it was told, then what it did.
-    const card = h.store.getCard(runCardId(unscoped.id))!
-    expect(card.kind).toBe('steer')
+    // Its card is the request: what you asked, then what it did.
+    const card = h.store.getCard(requestCardId(unscoped.id))!
+    expect(card.kind).toBe('request')
+    expect(card.request).toEqual({
+      source: 'tell',
+      filing: { by: 'default', directiveId: expect.any(String) },
+      pins: []
+    })
     expect(card.updates.map((up) => [up.author, up.headline])).toEqual([
-      ['host', 'You told Pip: “What is running?”'],
+      ['owner', 'What is running?'],
       ['supervisor', 'Pip changed nothing']
     ])
     expect(card.updates[1].body).toBe('Nothing needed changing.\n\n- One run is live.')
@@ -4805,11 +4811,11 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
         capUsd: 3,
         agentId: 'claude:haiku',
         instructions: 'Leave Jira alone.',
-        setByCardId: runCardId(supervisorRun)
+        setByCardId: requestCardId(supervisorRun)
       }
     })
 
-    const card = h.store.getCard(runCardId(supervisorRun))!
+    const card = h.store.getCard(requestCardId(supervisorRun))!
     const update = card.updates.at(-1)!
     expect(update).toMatchObject({
       author: 'supervisor',
@@ -4827,7 +4833,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     ])
     // The steer is the owner's, from this card; every change is audited.
     expect(h.store.listRunEvents(queued.id).map((e) => e.event)).toContainEqual(
-      expect.objectContaining({ kind: 'steer', cardId: runCardId(supervisorRun) })
+      expect.objectContaining({ kind: 'steer', cardId: requestCardId(supervisorRun) })
     )
     expect(h.audit.map((e) => e.action).sort()).toEqual([
       'run-control',
@@ -5011,7 +5017,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     // A turn that didn't finish ends failed, out of the inbox, with its card saying why.
     expect(h.store.getRun(sup.id)!.state).toBe('failed')
     expect(h.store.listInbox('2026-10-25').some((i) => i.id === runCardId(sup.id))).toBe(false)
-    expect(h.store.getCard(runCardId(sup.id))!.updates.at(-1)).toMatchObject({
+    expect(h.store.getCard(requestCardId(sup.id))!.updates.at(-1)).toMatchObject({
       author: 'supervisor',
       body: 'It stopped before it finished: gave up'
     })
@@ -5034,6 +5040,147 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
     await h.engine.idle()
     expect(refused).toMatch(/Only a Tell Familiar… turn/)
+  })
+
+  describe('request threads (WS31-54)', () => {
+    /** Each supervisor turn answers with its own line and reports a CLI session. */
+    function answering(h: Harness, answers: string[]): void {
+      h.executor.script = ({ emit }) => {
+        const n = supervisorRequests(h).length
+        emit([
+          { type: 'agent:reasoning', content: answers[n - 1] ?? 'Done.' },
+          { type: 'turn:end', message: 'Turn finished' }
+        ])
+        return { status: 'done', sessionId: `cli-${n}` }
+      }
+    }
+
+    it('asks, answers, and continues on a reply that resumes the last session, in one card', async () => {
+      const h = harness({ personalRoot: PERSONAL_ROOT })
+      h.store.saveMandate(personal())
+      answering(h, ['The sync test flakes on a 1s timer.', 'Raised it to 5s on the card.'])
+      const pins = [{ kind: 'directive' as const, id: 'dir_mP', label: '@mandate Sidekick' }]
+      const ask = h.engine.supervise({
+        text: 'Why does the sync test flake?',
+        directiveId: 'dir_mP',
+        pins
+      })
+      await h.engine.idle()
+      const cardId = requestCardId(ask.id)
+      expect(h.store.getRun(ask.id)).toMatchObject({ requestId: cardId, state: 'done' })
+      expect(h.store.getRun(ask.id)!.recovery?.cliSessionId).toBe('cli-1')
+      h.store.markCardRead(cardId, 1)
+
+      const reply = h.engine.replyToRequest(cardId, 'Then raise it to 5s.')
+      await h.engine.idle()
+      expect(h.store.getRun(reply.id)).toMatchObject({ requestId: cardId, state: 'done' })
+      expect(h.store.getRun(reply.id)!.recovery?.supervise?.follows).toEqual({
+        runId: ask.id,
+        cliSessionId: 'cli-1'
+      })
+
+      const [first, second] = supervisorRequests(h)
+      expect(first.resume).toBeUndefined()
+      // The reply goes into the first turn's session; a fresh one would get the thread.
+      expect(second.resume?.sessionId).toBe('cli-1')
+      expect(second.prompt).toContain('## The owner replied')
+      expect(second.prompt).toContain(
+        '<owner-instruction>\nThen raise it to 5s.\n</owner-instruction>'
+      )
+      expect(second.prompt.trimEnd()).toMatch(/and anything you could not do and why\.$/)
+      expect(second.resume?.fallbackPrompt).toMatch(
+        /<request-thread>[\s\S]*Owner: Why does the sync test flake\?[\s\S]*Pip:[\s\S]*1s timer/
+      )
+      expect(second.resume?.fallbackPrompt).not.toMatch(
+        /<request-thread>[\s\S]*5s\.[\s\S]*<\/request-thread>/
+      )
+
+      const card = h.store.getCard(cardId)!
+      expect(card).toMatchObject({
+        kind: 'request',
+        runId: reply.id,
+        // The answer marks it unread again.
+        readAt: null,
+        request: { source: 'tell', filing: { by: 'explicit', directiveId: 'dir_mP' }, pins }
+      })
+      expect(card.updates.map((u) => [u.author, u.body ?? u.headline])).toEqual([
+        ['owner', 'Why does the sync test flake?'],
+        ['supervisor', 'The sync test flakes on a 1s timer.'],
+        ['owner', 'Then raise it to 5s.'],
+        ['supervisor', 'Raised it to 5s on the card.']
+      ])
+    })
+
+    it('waits for the answer before a reply, and refuses a card that is not a request', async () => {
+      const h = harness({ personalRoot: PERSONAL_ROOT })
+      h.store.saveMandate(personal())
+      const held = gate()
+      h.executor.script = async () => {
+        await held.wait
+        return { status: 'done' }
+      }
+      const ask = h.engine.supervise({ text: 'Status?' })
+      await vi.waitFor(() => expect(h.store.getRun(ask.id)!.state).toBe('running'))
+      expect(() => h.engine.replyToRequest(requestCardId(ask.id), 'And?')).toThrow(/still on/)
+      expect(() => h.engine.replyToRequest(runCardId(ask.id), 'And?')).toThrow(
+        /No Familiar request/
+      )
+      expect(() => h.engine.replyToRequest(requestCardId(ask.id), '  ')).toThrow(/empty/)
+      held.release()
+      await h.engine.idle()
+      // Twice the same words are two replies.
+      answering(h, [])
+      h.engine.replyToRequest(requestCardId(ask.id), 'ok')
+      await h.engine.idle()
+      h.engine.replyToRequest(requestCardId(ask.id), 'ok')
+      await h.engine.idle()
+      const owner = h.store
+        .getCard(requestCardId(ask.id))!
+        .updates.filter((u) => u.author === 'owner')
+      expect(owner.map((u) => u.headline)).toEqual(['Status?', 'ok', 'ok'])
+    })
+
+    it('starts a fresh session with the thread when there is none to resume', async () => {
+      const h = harness({ personalRoot: PERSONAL_ROOT })
+      h.store.saveMandate(personal())
+      h.executor.script = () => ({ status: 'done' })
+      const ask = h.engine.supervise({ text: 'Plan my week' })
+      await h.engine.idle()
+      h.engine.replyToRequest(requestCardId(ask.id), 'Shorter, please')
+      await h.engine.idle()
+      const second = supervisorRequests(h)[1]
+      expect(second.resume).toBeUndefined()
+      expect(second.prompt).toMatch(/<request-thread>\nOwner: Plan my week/)
+      expect(second.prompt).toContain('<owner-instruction>\nShorter, please\n</owner-instruction>')
+    })
+
+    it('nests the runs a turn starts under its request', async () => {
+      const h = harness({ personalRoot: PERSONAL_ROOT })
+      h.store.saveMandate(personal())
+      h.store.saveMandate(mandate('mA', '/projA'))
+      h.executor.script = () => ({ status: 'done' })
+      const goal = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+      await h.engine.idle()
+      let requeued = ''
+      h.executor.script = ({ req, conversationId }) => {
+        if (isSupervisorTurn(req)) {
+          h.engine.supervisorControl(conversationId, { runId: goal.id, action: 'requeue' })
+          requeued = h.store.listRuns({ limit: 1 })[0].id
+        }
+        return { status: 'done' }
+      }
+      const ask = h.engine.supervise({ text: 'Do 01CARD again', scope: { mandateId: 'mA' } })
+      await h.engine.idle()
+      expect(requeued).not.toBe(goal.id)
+      expect(h.store.getRun(requeued)!.requestId).toBe(requestCardId(ask.id))
+      expect(h.store.getRun(goal.id)!.requestId).toBeUndefined()
+      expect(
+        h.store
+          .listRuns({ requestId: requestCardId(ask.id) })
+          .map((r) => r.id)
+          .sort()
+      ).toEqual([ask.id, requeued].sort())
+    })
   })
 
   describe('proposals (S11)', () => {
@@ -5076,7 +5223,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       expect(m.allowance.dailyCapUsd).toBe(0.5)
       expect(synced).toBe(2)
       expect(proposalCards(h)).toEqual([])
-      const steer = h.store.listCards(-1, 'steer')[0]
+      const steer = h.store.listCards(-1, 'request')[0]
       expect(steer.updates.at(-1)!.actions!.map((a) => [a.tool, a.summary])).toEqual([
         ['propose', 'Applied to Mandate mA: Daily paid cap $1.00 → $0.50.'],
         ['propose', 'Applied to Mandate mA: push tier auto → ask.']

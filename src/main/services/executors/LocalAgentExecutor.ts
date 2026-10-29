@@ -434,26 +434,48 @@ export class LocalAgentExecutor implements Executor {
         (typeof execution.context?.cwd === 'string' && execution.context.cwd.trim()) ||
         this.resolveCwd()
 
-      await this.sessions.start({
-        conversationId,
-        cwd,
-        projectRoot: execution.projectRoot,
-        model: agent.model,
-        effort: execution.effort,
-        brand: agent.brand,
-        agentLabel: agent.label,
-        ...(permissionHandler && { permissionHandler }),
-        ...(toolGate && { toolGate }),
-        ...(execution.toolProfile && { toolProfile: execution.toolProfile }),
-        ...(billsApi && { billing: 'api' as const })
-      })
-
-      this.sessions.setPermissionMode?.(conversationId, permissionMode)
-
+      const start = async (resumeSessionId?: string): Promise<void> => {
+        await this.sessions.start({
+          conversationId,
+          cwd,
+          projectRoot: execution.projectRoot,
+          model: agent.model,
+          effort: execution.effort,
+          brand: agent.brand,
+          agentLabel: agent.label,
+          ...(resumeSessionId && { resumeSessionId }),
+          ...(permissionHandler && { permissionHandler }),
+          ...(toolGate && { toolGate }),
+          ...(execution.toolProfile && { toolProfile: execution.toolProfile }),
+          ...(billsApi && { billing: 'api' as const })
+        })
+        this.sessions.setPermissionMode?.(conversationId, permissionMode)
+      }
       const note = toolGate && gatedRunPromptNote(agent.brand)
-      const prompt = [...(note ? [note] : []), execution.prompt, ...steers.splice(0)].join('\n\n')
+      const withNote = (body: string): string => [...(note ? [note] : []), body].join('\n\n')
+
+      const resume = execution.resume
+      await start(resume?.sessionId)
       prompted = true
-      const sent = this.sessions.sendUser(conversationId, prompt)
+      // Steers that came in before the prompt go with it, in either session.
+      const early = steers.splice(0)
+      let sent = this.sessions.sendUser(
+        conversationId,
+        [withNote(execution.prompt), ...early].join('\n\n')
+      )
+      if (!sent && resume) {
+        // The session didn't come back: a fresh one gets the context in its prompt.
+        try {
+          this.sessions.stop(conversationId)
+        } catch {
+          // already gone
+        }
+        await start()
+        sent = this.sessions.sendUser(
+          conversationId,
+          [withNote(resume.fallbackPrompt), ...early].join('\n\n')
+        )
+      }
       if (!sent) {
         finish('failed', 'Session rejected sendUser (dead or turn in flight)')
         return handle

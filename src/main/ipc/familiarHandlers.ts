@@ -82,6 +82,9 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.supervise, (_e, input: SuperviseInput) =>
     runningHost('tell Familiar').engine.supervise(input)
   )
+  ipcMain.handle(FAMILIAR_IPC.replyToRequest, (_e, cardId: string, text: string) =>
+    runningHost('reply to Familiar').engine.replyToRequest(cardId, text)
+  )
   ipcMain.handle(FAMILIAR_IPC.accesses, () => getFamiliarHost()?.store.listAccesses() ?? [])
   ipcMain.handle(FAMILIAR_IPC.saveAccess, (_e, input: ProjectAccessInput) =>
     runningHost('edit project access').saveAccess(input)

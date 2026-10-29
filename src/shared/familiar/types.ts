@@ -380,6 +380,29 @@ export type DirectiveStatus = 'live' | 'draft' | 'paused'
 /** Where a request came from (spec-familiar-sidekick §4.1). */
 export type RequestSource = 'tell' | 'ui' | 'chat' | 'schedule'
 
+/**
+ * How a request was filed to its directive (§4.4). Until the filing card
+ * lands, it's `explicit` (an @ pin) or `default` (the access's default).
+ */
+export interface RequestFiling {
+  by: 'explicit' | 'supervisor' | 'rule' | 'jev' | 'default'
+  directiveId: string
+}
+
+/** One thing a request was pinned to when it was opened, as its chip read. */
+export interface RequestPin {
+  kind: 'run' | 'chain' | 'directive' | 'access'
+  id: string
+  label: string
+}
+
+/** What a `request` card holds beyond its thread (§4.1, §5). */
+export interface RequestCardFields {
+  source: RequestSource
+  filing: RequestFiling
+  pins: RequestPin[]
+}
+
 /** What a directive's match rules file to it (§4.4). */
 export interface DirectiveMatch {
   labels?: string[]
@@ -602,7 +625,12 @@ export interface RecoveryRecord {
    * scope. A chain coordinator turn is one with source `chain`: the host
    * started it on `coordinate`, and `text` is the host's line, not the owner's.
    */
-  supervise?: SuperviseInput & { source?: 'chain'; coordinate?: ChainCoordinate }
+  supervise?: SuperviseInput & {
+    source?: 'chain'
+    coordinate?: ChainCoordinate
+    /** A reply on a request: the turn before it, and the CLI session it resumes (SK4). */
+    follows?: { runId: string; cliSessionId?: string }
+  }
   /** A queued run the owner paused: admission skips it until it is resumed. */
   held?: true
   /** When the owner moved a queued run to the front; the newest goes first. */
@@ -618,6 +646,10 @@ export interface SuperviseInput {
   scope?: SuperviseScope
   /** The directive the turn works under (SK5); its access's default when omitted. */
   directiveId?: string
+  /** Where the ask came from, its request card's `source`; `tell` when omitted. */
+  origin?: RequestSource
+  /** What it was pinned to, as the owner saw it, for the request card. */
+  pins?: RequestPin[]
 }
 
 /** What `kleron_familiar_run_control` does to a run. */
@@ -672,6 +704,11 @@ export interface Run {
   job?: RunJob
   /** A supervisor turn's run-scoped overrides; its resume runs copy them, nothing else does. */
   overrides?: RunOverrides
+  /**
+   * The request card it belongs to (spec-familiar-sidekick §4.1): each of the
+   * request's supervisor turns, and every run one of them started.
+   */
+  requestId?: string
 }
 
 /**
@@ -1316,14 +1353,27 @@ export type InboxItem =
 /**
  * `run`: one living card per run (S5). `action`: something waiting on you, an
  * approval nested under its run card, a catch-up offer or an episode's landing.
- * `digest`: the brief, pinned until read (S7). `steer` and `proposal` come from
- * Tell Familiar… (S9, S11). `chain`: one living card per chain episode
- * (spec-familiar-chains §4.8), its step runs nested under it.
+ * `digest`: the brief, pinned until read (S7). `request`: one owner ask as a
+ * thread you can reply to (spec-familiar-sidekick SK2–SK4), the runs it
+ * started nested under it; `steer` is the kind's legacy name, which migration
+ * 019 renamed. `proposal` comes from a supervisor turn (S11). `chain`: one
+ * living card per chain episode (spec-familiar-chains §4.8), its step runs
+ * nested under it.
  */
-export type FamiliarCardKind = 'run' | 'action' | 'digest' | 'steer' | 'proposal' | 'chain'
+export type FamiliarCardKind =
+  | 'run'
+  | 'action'
+  | 'digest'
+  | 'request'
+  | 'steer'
+  | 'proposal'
+  | 'chain'
 
-/** Who wrote an update: the run's agent, the host from what it knows, or a supervisor turn. */
-export type FamiliarCardAuthor = 'agent' | 'host' | 'supervisor'
+/**
+ * Who wrote an update: the run's agent, the host from what it knows, a
+ * supervisor turn, or the owner (a request's ask and replies).
+ */
+export type FamiliarCardAuthor = 'agent' | 'host' | 'supervisor' | 'owner'
 
 export interface FamiliarCardUpdate {
   at: number
@@ -1423,6 +1473,8 @@ export interface FamiliarCard {
   approvalId?: string
   /** Kind `proposal`. */
   proposal?: FamiliarProposal
+  /** Kind `request`: where it came from, how it was filed, and its pins. */
+  request?: RequestCardFields
   /** Newest last; the card shows the latest. */
   updates: FamiliarCardUpdate[]
   readAt: number | null
@@ -1462,6 +1514,11 @@ export interface FeedChain {
 /** The id of a run's living card. */
 export function runCardId(runId: string): string {
   return `run:${runId}`
+}
+
+/** The id of a request's card, which is also the request's id (`Run.requestId`). */
+export function requestCardId(id: string): string {
+  return `request:${id}`
 }
 
 /** The id of a chain episode's living card; the inbox's parked-chain item has the same one. */
@@ -1508,6 +1565,8 @@ export interface FamiliarLoginItem {
 
 export interface FamiliarRunQuery {
   mandateId?: string
+  /** The runs of one request card: its supervisor turns and what they started. */
+  requestId?: string
   states?: RunState[]
   limit?: number
 }
@@ -1574,6 +1633,11 @@ export const FAMILIAR_IPC = {
    * prompt (Tell Familiar…, spec-familiar-summary S9). Its steer card reports.
    */
   supervise: 'familiar:supervise',
+  /**
+   * invoke(cardId, text) → Run: reply on a request card (SK4). It queues the
+   * request's next supervisor turn, which resumes the last turn's session.
+   */
+  replyToRequest: 'familiar:requests:reply',
   /** invoke(mandateId) → Mandate: approve it, making it active. */
   approveMandate: 'familiar:approveMandate',
   /** invoke(mandateIds?: string[]) → Mandate[]: pause these active mandates, or all of them. */
