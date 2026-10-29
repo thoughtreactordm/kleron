@@ -700,6 +700,10 @@ const api = {
     ipcRenderer.invoke('familiar:status') as Promise<
       import('@shared/familiar/types').FamiliarStatus
     >,
+  familiarSaveAvatar: (avatar: import('@shared/familiar/types').FamiliarAvatar | null) =>
+    ipcRenderer.invoke('familiar:saveAvatar', avatar) as Promise<
+      import('@shared/familiar/types').FamiliarAvatar | null
+    >,
   familiarMandates: () =>
     ipcRenderer.invoke('familiar:mandates') as Promise<import('@shared/familiar/types').Mandate[]>,
   familiarRuns: (query?: import('@shared/familiar/types').FamiliarRunQuery) =>

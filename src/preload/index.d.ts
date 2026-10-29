@@ -380,6 +380,9 @@ declare global {
         callback: (snapshot: import('@shared/providerUsage').ProviderUsageSnapshot) => void
       ) => () => void
       familiarStatus: () => Promise<import('@shared/familiar/types').FamiliarStatus>
+      familiarSaveAvatar: (
+        avatar: import('@shared/familiar/types').FamiliarAvatar | null
+      ) => Promise<import('@shared/familiar/types').FamiliarAvatar | null>
       familiarMandates: () => Promise<import('@shared/familiar/types').Mandate[]>
       familiarRuns: (
         query?: import('@shared/familiar/types').FamiliarRunQuery

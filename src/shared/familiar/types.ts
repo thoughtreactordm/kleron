@@ -68,6 +68,52 @@ export interface FamiliarIdentity {
   name: string
   role: string
   createdAt: number
+  /** The look you picked (spec-familiar-avatar §9); null is the default look. */
+  avatar: FamiliarAvatar | null
+}
+
+// ── Avatar (spec-familiar-avatar) ────────────────────────────────────────────
+
+export const FAMILIAR_SPECIES_IDS = ['cat', 'fox', 'rabbit', 'bear', 'owl', 'frog'] as const
+export type FamiliarSpeciesId = (typeof FAMILIAR_SPECIES_IDS)[number]
+
+export const FAMILIAR_FUR_COLORS = [
+  'midnight',
+  'amber',
+  'orange',
+  'rose',
+  'pink',
+  'violet',
+  'indigo',
+  'sky',
+  'teal',
+  'emerald',
+  'lime',
+  'stone',
+  'slate'
+] as const
+export type FamiliarFurColor = (typeof FAMILIAR_FUR_COLORS)[number]
+
+export const FAMILIAR_EYE_COLORS = [
+  'ink',
+  'amber',
+  'lime',
+  'emerald',
+  'sky',
+  'violet',
+  'rose'
+] as const
+export type FamiliarEyeColor = (typeof FAMILIAR_EYE_COLORS)[number]
+
+export const FAMILIAR_TONES = ['pastel', 'soft', 'rich'] as const
+export type FamiliarTone = (typeof FAMILIAR_TONES)[number]
+
+/** What Familiar looks like: an animal, its fur, how rich the fur is, and its eyes. */
+export interface FamiliarAvatar {
+  species: FamiliarSpeciesId
+  color: FamiliarFurColor
+  eye: FamiliarEyeColor
+  tone: FamiliarTone
 }
 
 // ── Mandates (§7) ────────────────────────────────────────────────────────────
@@ -1295,6 +1341,8 @@ export interface FamiliarStatus {
   running: boolean
   name: string
   role: string
+  /** The saved look; null is the default look (and what a cold start with Familiar off shows). */
+  avatar: FamiliarAvatar | null
   activeRuns: number
   pendingApprovals: number
   /** The soonest scheduled slot across every source, for the tray's "Next run". */
@@ -1418,6 +1466,8 @@ export const FAMILIAR_IPC = {
   catchUpRun: 'familiar:catchUpRun',
   /** invoke(sourceId) → void: drop a catch-up offer (the inbox's Skip). */
   catchUpSkip: 'familiar:catchUpSkip',
+  /** invoke(avatar: FamiliarAvatar | null) → FamiliarAvatar | null: save the look (null resets it). */
+  saveAvatar: 'familiar:saveAvatar',
   /** invoke(limit?: number) → FamiliarBrief[], newest day first: the Brief tab's history. */
   briefs: 'familiar:briefs',
   /** invoke() → FamiliarBrief: write today's brief now (the palette's Generate brief now). */

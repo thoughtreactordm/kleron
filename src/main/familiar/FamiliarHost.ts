@@ -11,6 +11,7 @@ import type { SettingsSchema } from '../../shared/settings/types'
 import { ulid } from 'ulid'
 import {
   FAMILIAR_IPC,
+  type FamiliarAvatar,
   type FamiliarBrief,
   type FamiliarCard,
   type FamiliarFeedCard,
@@ -24,6 +25,7 @@ import {
   type Run,
   type UpkeepTemplateInfo
 } from '../../shared/familiar/types'
+import { parseFamiliarAvatar } from '../../shared/familiar/avatar'
 import { localDay } from '../../shared/familiar/wallClock'
 import { FamiliarAuditLog } from './audit'
 import { BriefContributors, briefScheduleSource, produceBrief, type BriefSummarizer } from './brief'
@@ -393,6 +395,20 @@ export class FamiliarHost {
     this.store.saveIdentity(s['familiar.name'], s['familiar.role'])
   }
 
+  /** The saved look; null is the default. */
+  avatar(): FamiliarAvatar | null {
+    return this.store.getIdentity()?.avatar ?? null
+  }
+
+  /** Save the look (null resets it). An unknown animal, fur, eye or tone is refused. */
+  saveAvatar(avatar: FamiliarAvatar | null): FamiliarAvatar | null {
+    const parsed = avatar === null ? null : parseFamiliarAvatar(avatar)
+    if (avatar !== null && !parsed) throw new Error('That avatar has an unknown animal or colour.')
+    this.store.saveAvatar(parsed)
+    this.notify('status')
+    return parsed
+  }
+
   status(): FamiliarStatus {
     const s = this.deps.settings()
     return {
@@ -400,6 +416,7 @@ export class FamiliarHost {
       running: !this.disposed,
       name: s['familiar.name'],
       role: s['familiar.role'],
+      avatar: this.avatar(),
       activeRuns: this.store.countRuns('running'),
       pendingApprovals: this.store.listApprovals({ status: 'pending' }).length,
       nextScheduled: this.scheduler.nextScheduled(),
@@ -621,6 +638,8 @@ export class FamiliarHost {
 export class FamiliarHostController {
   private current: FamiliarHost | null = null
   private lastError: string | null = null
+  /** The last host's look, so turning Familiar off doesn't change its face. */
+  private lastAvatar: FamiliarAvatar | null = null
 
   constructor(
     private readonly createHost: () => FamiliarHost,
@@ -661,6 +680,7 @@ export class FamiliarHostController {
   stop(reason: FamiliarDisposeReason): void {
     const host = this.current
     this.current = null
+    if (host) this.lastAvatar = host.avatar()
     host?.dispose(reason)
   }
 
@@ -672,6 +692,7 @@ export class FamiliarHostController {
       running: false,
       name: s['familiar.name'],
       role: s['familiar.role'],
+      avatar: this.lastAvatar,
       activeRuns: 0,
       pendingApprovals: 0,
       nextScheduled: null,

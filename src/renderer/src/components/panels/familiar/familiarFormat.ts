@@ -12,11 +12,9 @@ import {
   type ActionClass,
   type Chain,
   type ChainFailureKind,
-  type ChainLandingFailure,
   type ChainRunWindow,
   type ChainStatus,
   type ClaudeBilling,
-  type FamiliarCardAuthor,
   type GitGrantAction,
   type GrantSpec,
   type MandateAllowance,
@@ -32,11 +30,20 @@ import type { ChatMessagePart } from '@renderer/types'
 
 export type BadgeColor = 'neutral' | 'primary' | 'success' | 'info' | 'warning' | 'error'
 
-/** Who wrote a feed card's update, for its earlier-updates list. */
-export const AUTHOR_LABEL: Readonly<Record<FamiliarCardAuthor, string>> = {
-  agent: 'Agent',
-  host: 'Kleron',
-  supervisor: 'Supervisor'
+/** A reply to Familiar's ask, in a message's embed. Colour and variant say which reply it is. */
+export const REPLY_BUTTON = { size: 'sm' } as const
+
+/** Short markdown as one plain line, for a feed message's preview. */
+export function plainPreview(markdown: string | undefined): string {
+  if (!markdown) return ''
+  return markdown
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
+    .replace(/(\*\*|__|\*|_|~~)(\S(?:.*?\S)?)\1/g, '$2')
+    .replace(/`/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 export const TIER_META: Readonly<
@@ -185,13 +192,6 @@ export const CHAIN_FAILURE_LABEL: Readonly<Record<ChainFailureKind, string>> = {
   'no-commits': 'No commits',
   uncommitted: 'Uncommitted changes',
   branch: "Branch can't merge"
-}
-
-/** Why a landing parked, as its badge says it. */
-export const LANDING_FAILURE_LABEL: Readonly<Record<ChainLandingFailure['kind'], string>> = {
-  conflict: 'Merge conflict',
-  checks: 'New check failures',
-  'no-pr': 'No PR'
 }
 
 /** Run states a steer reaches: live, queued, or stopped and not yet acted on (main decides the rest). */

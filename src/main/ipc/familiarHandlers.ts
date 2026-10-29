@@ -6,6 +6,7 @@ import {
   FAMILIAR_IPC,
   type BriefExportResult,
   type ChainPlanQuery,
+  type FamiliarAvatar,
   type FamiliarChainQuery,
   type FamiliarOwnershipQuery,
   type FamiliarRunQuery,
@@ -115,6 +116,9 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.catchUpSkip, (_e, sourceId: string) => {
     runningHost('skip catch-ups').skipCatchUp(sourceId)
   })
+  ipcMain.handle(FAMILIAR_IPC.saveAvatar, (_e, avatar: FamiliarAvatar | null) =>
+    runningHost('change its avatar').saveAvatar(avatar)
+  )
   ipcMain.handle(FAMILIAR_IPC.unassign, (_e, taskId: string) => {
     runningHost('unassign cards').engine.unassign({ projectRoot: openProject(), taskId })
   })

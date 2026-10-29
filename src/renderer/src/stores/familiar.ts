@@ -20,6 +20,7 @@ import type {
   ChainPlan,
   ChainPlanQuery,
   ContinueInChatPlan,
+  FamiliarAvatar,
   FamiliarBrief,
   FamiliarCard,
   FamiliarFeedCard,
@@ -40,6 +41,7 @@ import type {
   WorkstreamOwnership,
   WorkstreamOwnershipInput
 } from '@shared/familiar/types'
+import { DEFAULT_FAMILIAR_AVATAR } from '@shared/familiar/avatar'
 import { useWorkspaceStore } from './workspace'
 
 /** Newest runs kept for the board's chips and the panel's Runs tab. */
@@ -102,6 +104,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
 
   /** The display name, as the chip shows it. */
   const name = computed(() => status.value?.name.trim() || 'Familiar')
+
+  /** The look every avatar wears: the saved one, or the default. */
+  const look = computed((): FamiliarAvatar => status.value?.avatar ?? DEFAULT_FAMILIAR_AVATAR)
 
   /** The active project mandate covering `projectRoot`, or undefined. */
   const activeMandateFor = computed(() => (projectRoot: string | null): Mandate | undefined => {
@@ -221,6 +226,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const supervise = (input: SuperviseInput): Promise<Run> => window.api.familiarSupervise(input)
   const runCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpRun(sourceId)
   const skipCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpSkip(sourceId)
+  /** Save the look (null resets it); the `status` topic carries it back to every avatar. */
+  const saveAvatar = (avatar: FamiliarAvatar | null): Promise<FamiliarAvatar | null> =>
+    window.api.familiarSaveAvatar(avatar)
   /** Mark a feed card read; a digest unpins. */
   const markCardRead = (cardId: string): Promise<FamiliarCard | null> =>
     window.api.familiarMarkCardRead(cardId)
@@ -362,6 +370,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     selectedBriefDay,
     running,
     name,
+    look,
     activeMandateFor,
     pmRoot,
     assignBlock,
@@ -387,6 +396,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     supervise,
     runCatchUp,
     skipCatchUp,
+    saveAvatar,
     markCardRead,
     decideProposal,
     runEvents,

@@ -55,6 +55,17 @@
         />
       </UFormField>
 
+      <!-- Not a settings key: the look is identity, kept in Familiar's store (spec-familiar-avatar §9) -->
+      <UFormField
+        v-show="!filter"
+        id="familiar-avatar"
+        label="Avatar"
+        description="What your Familiar looks like in its panel, the Summary feed and its name colour. Pick an animal, then its fur, tone and eyes."
+        class="scroll-mt-4"
+      >
+        <FamiliarAvatarPicker />
+      </UFormField>
+
       <UFormField
         v-show="vis('familiar.maxConcurrentRuns')"
         :label="label('familiar.maxConcurrentRuns')"
@@ -401,6 +412,7 @@ import {
 } from '@shared/familiar/types'
 import { parseWallTime } from '@shared/familiar/wallClock'
 import type { SettingsSchema } from '@shared/settings/schema'
+import FamiliarAvatarPicker from '../panels/familiar/avatar/FamiliarAvatarPicker.vue'
 import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'

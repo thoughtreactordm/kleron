@@ -26,6 +26,7 @@ import type {
   FamiliarCardKind,
   FamiliarCardUpdate,
   FamiliarGoal,
+  FamiliarAvatar,
   FamiliarIdentity,
   FamiliarNote,
   FamiliarRunQuery,
@@ -48,6 +49,7 @@ import type {
   UpkeepSeverity,
   WorkstreamOwnership
 } from '../../shared/familiar/types'
+import { parseFamiliarAvatar } from '../../shared/familiar/avatar'
 
 import type { CatalogRefreshRecord } from './catalogRefresh/refresh'
 
@@ -381,12 +383,28 @@ export class FamiliarStore {
   // ── familiar ───────────────────────────────────────────────────────────────
 
   getIdentity(): FamiliarIdentity | null {
-    const r = this.db.prepare('SELECT name, role, created_at FROM familiar WHERE id = 1').get() as
-      | Row
-      | undefined
+    const r = this.db
+      .prepare('SELECT name, role, created_at, avatar FROM familiar WHERE id = 1')
+      .get() as Row | undefined
     return r
-      ? { name: String(r.name), role: String(r.role), createdAt: Number(r.created_at) }
+      ? {
+          name: String(r.name),
+          role: String(r.role),
+          createdAt: Number(r.created_at),
+          // A look that no longer parses (an animal since retired) reads as the default.
+          avatar: parseFamiliarAvatar(parse<unknown>(r.avatar, null))
+        }
       : null
+  }
+
+  /** Write the look (null is the default), keeping the name, role and `created_at`. */
+  saveAvatar(avatar: FamiliarAvatar | null, now = Date.now()): void {
+    this.db
+      .prepare(
+        `INSERT INTO familiar (id, name, role, created_at, avatar) VALUES (1, '', '', ?, ?)
+         ON CONFLICT (id) DO UPDATE SET avatar = excluded.avatar`
+      )
+      .run(now, avatar ? json(avatar) : null)
   }
 
   /** Write the name and role, keeping the first `created_at`. */

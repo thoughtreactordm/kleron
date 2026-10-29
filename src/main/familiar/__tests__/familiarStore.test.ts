@@ -138,8 +138,35 @@ describe('FamiliarStore', () => {
     expect(store.getIdentity()).toEqual({
       name: 'Pip',
       role: 'Keeps CI green and cards moving',
-      createdAt: 5
+      createdAt: 5,
+      avatar: null
     })
+  })
+
+  it('stores the avatar beside the identity, and reads a bad one as the default', () => {
+    const { db, store } = openStore()
+    const fox = { species: 'fox', color: 'orange', eye: 'ink', tone: 'soft' } as const
+    // Saved before the name: the row is made, and the name and role fill in later.
+    store.saveAvatar(fox, 3)
+    store.saveIdentity('Pip', 'Keeps CI green', 5)
+    expect(store.getIdentity()).toEqual({
+      name: 'Pip',
+      role: 'Keeps CI green',
+      createdAt: 3,
+      avatar: fox
+    })
+
+    store.saveAvatar(null)
+    expect(store.getIdentity()?.avatar).toBeNull()
+
+    // A retired animal or an unparsable value falls back without throwing.
+    const raw = (avatar: string): void => {
+      db.prepare('UPDATE familiar SET avatar = ? WHERE id = 1').run(avatar)
+    }
+    raw(JSON.stringify({ ...fox, species: 'wyrmling' }))
+    expect(store.getIdentity()?.avatar).toBeNull()
+    raw('{not json')
+    expect(store.getIdentity()?.avatar).toBeNull()
   })
 
   it('round-trips mandates, JSON columns included', () => {
@@ -485,9 +512,21 @@ describe('FamiliarHostController', () => {
     expect(c.host).toBe(host)
     expect(host!.store.getIdentity()?.role).toBe('Keeps CI green and cards moving')
 
+    // The look rides on the status; an unknown animal is refused and changes nothing.
+    expect(c.status().avatar).toBeNull()
+    const owl = { species: 'owl', color: 'slate', eye: 'sky', tone: 'pastel' } as const
+    expect(host!.saveAvatar(owl)).toEqual(owl)
+    expect(c.status().avatar).toEqual(owl)
+    expect(() => host!.saveAvatar({ ...owl, species: 'wisp' } as unknown as typeof owl)).toThrow(
+      /unknown animal/
+    )
+    expect(c.status().avatar).toEqual(owl)
+
     settings['familiar.enabled'] = false
     c.apply()
     expect(c.host).toBeNull()
+    // Off keeps the face it had.
+    expect(c.status().avatar).toEqual(owl)
     expect(host!.isDisposed).toBe(true)
     expect(closed).toBe(1)
 

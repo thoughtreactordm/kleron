@@ -7,7 +7,9 @@
     autoresize
     :submit-on-enter="!menu.isOpen.value"
     :placeholder="placeholder"
-    variant="subtle"
+    variant="outline"
+    color="neutral"
+    :ui="PROMPT_UI"
     @submit="send"
     @keydown="onKeydown"
   >
@@ -65,20 +67,34 @@
       </UTooltip>
     </template>
     <template #trailing>
-      <UTooltip :text="`Send to ${familiar.name}`">
-        <UChatPromptSubmit
-          :disabled="!canSend"
-          :aria-label="`Send to ${familiar.name}`"
-        />
-      </UTooltip>
+      <div class="flex items-center gap-1.5">
+        <UTooltip
+          v-if="!text && !scopeLabel"
+          text="Type @ to pin a run, chain or mandate"
+        >
+          <UKbd
+            value="@"
+            size="sm"
+          />
+        </UTooltip>
+        <UTooltip :text="`Send to ${familiar.name}`">
+          <UChatPromptSubmit
+            :disabled="!canSend"
+            :variant="canSend ? 'solid' : 'ghost'"
+            :color="canSend ? 'primary' : 'neutral'"
+            size="xs"
+            :aria-label="`Send to ${familiar.name}`"
+          />
+        </UTooltip>
+      </div>
     </template>
   </UChatPrompt>
 </template>
 
 <script setup lang="ts">
 /**
- * Tell Familiar… (spec-familiar-summary S8, §4.5): one prompt on top of the
- * feed. With no scope it acts across every run, chain and mandate; `@` pins it
+ * Tell Familiar… (spec-familiar-summary S8, §4.5): one prompt under the
+ * feed's thread. With no scope it acts across every run, chain and mandate; `@` pins it
  * to one run, chain (spec-familiar-chains §4.8) or mandate, shown as a
  * removable chip. Sending queues a supervisor turn,
  * whose steer card in the feed shows its progress, so the bar is free at once.
@@ -105,6 +121,9 @@ interface ScopeOption {
 /** Recent runs the `@` menu offers; older ones are on the Runs tab. */
 const RUN_OPTIONS = 30
 const CHAIN_ICON = 'i-lucide-link'
+const PROMPT_UI = { root: 'gap-1.5 rounded-2xl px-3.5 py-1.5', base: 'pe-16 text-sm' }
+
+const emit = defineEmits<{ sent: [] }>()
 
 const familiar = useFamiliarStore()
 const actions = useFamiliarActions()
@@ -189,7 +208,7 @@ const scopeIcon = computed(() => {
 const placeholder = computed(() =>
   familiar.tellScope
     ? `Tell ${familiar.name} what to do here…`
-    : `Tell ${familiar.name}… Type @ to pin a run, chain or mandate.`
+    : `Tell ${familiar.name} what to do…`
 )
 
 const sending = ref(false)
@@ -233,6 +252,7 @@ async function send(): Promise<void> {
     if (!run) return
     text.value = ''
     watchedRunId.value = run.id
+    emit('sent')
   } finally {
     sending.value = false
   }

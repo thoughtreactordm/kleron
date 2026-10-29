@@ -10,15 +10,22 @@
           size="xs"
         />
         <span class="flex-1" />
+        <!-- Familiar's face: what it's doing right now -->
         <UTooltip
           v-if="familiar.running && familiar.status"
           :text="familiar.status.role"
         >
-          <span class="type-supporting text-muted truncate">
-            {{ familiar.name }}
-            <template v-if="familiar.status.activeRuns">
-              · {{ familiar.status.activeRuns }} running
-            </template>
+          <span class="flex min-w-0 items-center gap-1.5">
+            <FamiliarAvatar
+              :expression="expression"
+              :size="22"
+            />
+            <span class="truncate text-sm font-semibold text-highlighted">{{ familiar.name }}</span>
+            <span
+              v-if="familiar.status.activeRuns"
+              class="type-supporting shrink-0 text-muted"
+              >{{ familiar.status.activeRuns }} running</span
+            >
           </span>
         </UTooltip>
       </div>
@@ -47,16 +54,16 @@
         </template>
       </PanelEmpty>
 
-      <FamiliarTellBar
+      <!-- The Inbox scrolls its own thread, with Tell Familiar… under it -->
+      <FamiliarInbox
         v-if="familiar.running && familiar.tab === 'inbox'"
-        class="shrink-0 px-3 pt-3"
+        class="flex-1 min-h-0"
       />
       <div
-        v-if="familiar.running"
+        v-else-if="familiar.running"
         class="flex-1 min-h-0 overflow-y-auto"
       >
-        <FamiliarInbox v-if="familiar.tab === 'inbox'" />
-        <FamiliarBrief v-else-if="familiar.tab === 'brief'" />
+        <FamiliarBrief v-if="familiar.tab === 'brief'" />
         <FamiliarRuns v-else-if="familiar.tab === 'runs'" />
         <FamiliarMandates v-else-if="familiar.tab === 'mandates'" />
         <FamiliarPolicy v-else />
@@ -70,8 +77,9 @@
 <script setup lang="ts">
 /**
  * FamiliarPanel (spec-familiar §5.10): approve requests, read the brief, watch
- * runs, manage mandates and read the policy. Tell Familiar… sits on top of the Inbox. It only shows main's state and sends
- * decisions (§5.1); the store follows `familiar:changed` for it.
+ * runs, manage mandates and read the policy. Tell Familiar… sits under the
+ * Inbox's thread. It only shows main's state and sends decisions (§5.1); the
+ * store follows `familiar:changed` for it.
  */
 import { computed } from 'vue'
 import type { TabsItem } from '@nuxt/ui'
@@ -85,9 +93,11 @@ import FamiliarRuns from './familiar/FamiliarRuns.vue'
 import FamiliarMandates from './familiar/FamiliarMandates.vue'
 import FamiliarPolicy from './familiar/FamiliarPolicy.vue'
 import FamiliarMandateForm from './familiar/FamiliarMandateForm.vue'
-import FamiliarTellBar from './familiar/FamiliarTellBar.vue'
+import FamiliarAvatar from './familiar/avatar/FamiliarAvatar.vue'
+import { useFamiliarExpression } from './familiar/avatar/expression'
 
 const familiar = useFamiliarStore()
+const expression = useFamiliarExpression()
 
 const tab = computed({
   get: () => familiar.tab,

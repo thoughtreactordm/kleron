@@ -88,6 +88,32 @@ html:not(.dark) {
     font-weight: 500;
   }
 
+  /*
+   * Familiar speaking (FamiliarMessage): a chat message's text. Short
+   * markdown: bold names, inline code, emphasis.
+   */
+  .type-voice {
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--ui-text);
+
+    & p + p {
+      margin-top: 0.5em;
+    }
+
+    & strong {
+      font-weight: 600;
+      color: var(--ui-text-highlighted);
+    }
+
+    & code {
+      font-size: 0.85em;
+      padding: 0.05em 0.3em;
+      border-radius: var(--radius-sm);
+      background: var(--ui-bg-elevated);
+    }
+  }
+
   /* One step heavier than the other titles, whatever weight the theme picks. */
   .type-display {
     @apply text-2xl;

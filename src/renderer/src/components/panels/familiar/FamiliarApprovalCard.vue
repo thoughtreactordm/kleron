@@ -1,104 +1,68 @@
 <template>
-  <!-- Waiting on you: laid out like ChatPermissionPrompt's gated tool, so approvals read the same here and in chat -->
-  <UCard
-    v-if="approval"
-    :ui="PENDING_UI"
+  <FamiliarMessage
+    :id="card.id"
+    :text="voice.text"
+    :at="approval?.createdAt ?? latest.at"
+    :ask="voice.ask"
+    :lead="lead"
+    :expression="voice.ask ? 'needs' : 'idle'"
+    :quiet="!voice.ask"
   >
-    <template #header>
-      <div class="flex items-start gap-2">
-        <UIcon
-          name="i-lucide-shield-alert"
-          class="size-4 shrink-0 mt-0.5 text-warning"
-        />
-        <div class="min-w-0 flex-1 space-y-1">
-          <p class="type-item-title text-highlighted break-words">{{ latest.headline }}</p>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <UBadge
-              :label="ACTION_CLASS_META[approval.action].label"
-              color="warning"
-              variant="subtle"
-              size="sm"
-            />
-            <UBadge
-              :label="approval.brand"
-              color="neutral"
-              variant="outline"
-              size="sm"
-            />
-            <span class="type-supporting font-mono text-muted truncate">{{ approval.tool }}</span>
-            <span class="type-supporting text-dimmed">{{ timeAgo(approval.createdAt) }}</span>
-          </div>
-        </div>
-      </div>
-    </template>
-
-    <div class="space-y-2">
-      <div>
-        <div class="flex items-center gap-1.5">
-          <p class="type-supporting text-dimmed">Why</p>
-          <UTooltip
-            v-if="approval.whyByHost"
-            text="The agent gave no reason, so a model summarized one from the run's recent activity."
-          >
-            <UBadge
-              label="summarized"
-              icon="i-lucide-sparkles"
-              color="neutral"
-              variant="outline"
-              size="sm"
-            />
-          </UTooltip>
-        </div>
-        <p
-          class="text-sm break-words"
-          :class="approval.why ? 'text-default' : 'text-muted italic'"
+    <!-- What it asks to do, the agent's reason, and your answer -->
+    <FamiliarEmbed
+      v-if="approval"
+      :title="ACTION_CLASS_META[approval.action].label"
+      :status="{ label: 'Waiting on you', color: 'warning', icon: 'i-lucide-shield-alert' }"
+      ask
+    >
+      <p
+        class="break-words"
+        :class="approval.why ? 'text-default' : 'text-dimmed italic'"
+      >
+        {{ approval.why || 'No reason given.' }}
+        <UTooltip
+          v-if="approval.whyByHost"
+          text="The agent gave no reason, so a model summarized one from the run's recent activity."
         >
-          {{ approval.why || 'No reason given' }}
-        </p>
-      </div>
-      <div>
-        <p class="type-supporting text-dimmed">What will happen</p>
-        <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-        <div
-          class="chat-markdown text-sm text-default"
-          v-html="renderMarkdownPlain(describeGrant(approval.grant))"
-        />
-        <p
-          v-if="approval.impact"
-          class="text-sm text-default break-words"
-        >
-          {{ approval.impact }}
-        </p>
-      </div>
-      <UCollapsible class="space-y-1.5">
-        <UButton
-          label="Details"
+          <UIcon
+            name="i-lucide-sparkles"
+            class="size-3 text-dimmed"
+          />
+        </UTooltip>
+      </p>
+      <p
+        v-if="approval.impact"
+        class="break-words text-muted"
+      >
+        {{ approval.impact }}
+      </p>
+      <div class="flex flex-wrap gap-1.5">
+        <UBadge
+          icon="i-lucide-terminal"
+          :label="approval.tool"
           color="neutral"
-          variant="link"
-          size="xs"
-          trailing-icon="i-lucide-chevron-down"
-          class="group px-0"
-          :ui="{
-            trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform duration-200'
-          }"
-        />
-        <template #content>
-          <div class="max-h-64 overflow-auto rounded-md bg-default/60 px-2 py-1.5">
-            <ToolResultJsonTree :value="approval.payload" />
-          </div>
-        </template>
-      </UCollapsible>
-    </div>
-
-    <template #footer>
-      <div class="flex flex-wrap items-center gap-2">
-        <UButton
-          v-if="actions.includes('approve')"
-          label="Approve"
-          icon="i-lucide-check"
-          color="primary"
           variant="soft"
           size="sm"
+          class="font-mono"
+        />
+        <UBadge
+          icon="i-lucide-bot"
+          :label="approval.brand"
+          color="neutral"
+          variant="soft"
+          size="sm"
+        />
+      </div>
+
+      <template
+        v-if="actions.includes('approve') || actions.includes('deny')"
+        #footer
+      >
+        <UButton
+          v-if="actions.includes('approve')"
+          label="Allow"
+          icon="i-lucide-check"
+          v-bind="REPLY_BUTTON"
           :loading="familiarActions.isBusy(busyKey)"
           @click="familiarActions.approve(approval)"
         />
@@ -107,70 +71,70 @@
           label="Deny"
           icon="i-lucide-x"
           color="neutral"
-          variant="soft"
-          size="sm"
+          variant="outline"
+          v-bind="REPLY_BUTTON"
           :disabled="familiarActions.isBusy(busyKey)"
           @click="familiarActions.deny(approval)"
         />
-        <span class="flex-1" />
+      </template>
+    </FamiliarEmbed>
+
+    <template
+      v-if="approval"
+      #details
+    >
+      <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
+      <div
+        class="chat-markdown text-sm"
+        v-html="renderMarkdownPlain(describeGrant(approval.grant))"
+      />
+      <div class="max-h-64 overflow-auto rounded-md bg-default/60 px-2 py-1.5">
+        <ToolResultJsonTree :value="approval.payload" />
+      </div>
+    </template>
+
+    <template
+      v-if="approval"
+      #tools
+    >
+      <UTooltip text="Timeline">
         <UButton
-          v-if="!nested && actions.includes('open')"
-          label="Timeline"
           icon="i-lucide-activity"
           color="neutral"
           variant="ghost"
           size="xs"
+          aria-label="Timeline"
           @click="familiar.showRun(approval.runId)"
         />
-      </div>
+      </UTooltip>
     </template>
-  </UCard>
-
-  <!-- Decided: just what happened to it -->
-  <UCard
-    v-else
-    variant="soft"
-    :ui="DECIDED_UI"
-  >
-    <div class="flex items-center gap-2">
-      <UIcon
-        name="i-lucide-shield-check"
-        class="size-4 shrink-0 text-muted"
-      />
-      <p class="type-supporting text-muted flex-1 min-w-0 break-words">{{ latest.headline }}</p>
-      <span class="type-supporting text-dimmed">{{ timeAgo(latest.at) }}</span>
-    </div>
-  </UCard>
+  </FamiliarMessage>
 </template>
 
 <script setup lang="ts">
 /**
- * An approval's action card (spec-familiar-summary S4): the summary, the
- * agent's Why, the grant in plain words, Approve / Deny and the payload under
- * Details. ChatPermissionPrompt can't be reused: it decides through the chat store.
+ * An approval's action card (spec-familiar-summary S4) as Familiar asking:
+ * "Can I …?", with an embed holding the agent's Why, the tool and Allow /
+ * Deny; the grant in plain words and the payload open under Details. Once
+ * decided, one quiet line.
+ * ChatPermissionPrompt can't be reused: it decides through the chat store.
  */
 import { computed } from 'vue'
 import type { FamiliarFeedCard, InboxAction } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
-import { timeAgo } from '@renderer/utils/timeAgo'
 import { renderMarkdownPlain } from '@renderer/utils/markdown'
 import ToolResultJsonTree from '@renderer/components/chat/ToolResultJsonTree.vue'
-import { ACTION_CLASS_META, describeGrant } from './familiarFormat'
+import FamiliarEmbed from './FamiliarEmbed.vue'
+import FamiliarMessage from './FamiliarMessage.vue'
+import { approvalVoice } from './familiarVoice'
+import { ACTION_CLASS_META, describeGrant, REPLY_BUTTON } from './familiarFormat'
 
 const props = defineProps<{
   card: FamiliarFeedCard
-  /** Shown under its run card, whose Timeline button already opens the run. */
-  nested?: boolean
+  /** First of a run of Familiar's messages. */
+  lead?: boolean
 }>()
-
-const PENDING_UI = {
-  root: 'ring-warning/40 bg-warning/5 divide-default',
-  header: 'px-3 py-2 sm:px-3',
-  body: 'px-3 py-2 sm:px-3',
-  footer: 'px-3 py-2 sm:px-3'
-}
-const DECIDED_UI = { body: 'px-3 py-2 sm:px-3' }
 
 const familiar = useFamiliarStore()
 const familiarActions = useFamiliarActions()
@@ -178,6 +142,7 @@ const familiarActions = useFamiliarActions()
 const approval = computed(() =>
   props.card.item?.kind === 'approval' ? props.card.item.approval : null
 )
+const voice = computed(() => approvalVoice(props.card, approval.value))
 const actions = computed<InboxAction[]>(() => props.card.item?.actions ?? [])
 const latest = computed(() => props.card.updates[props.card.updates.length - 1])
 const busyKey = computed(() => `approval:${approval.value?.id}`)

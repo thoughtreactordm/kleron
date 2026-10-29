@@ -1,0 +1,123 @@
+import { describe, it, expect } from 'vitest'
+import type { Approval, FamiliarFeedCard, Run } from '@shared/familiar/types'
+import { approvalVoice, cardVoice, needsYou } from '../familiarVoice'
+
+const labels = { goalLabel: (run: Run) => run.goalRef ?? 'No goal' }
+
+function run(over: Partial<Run> = {}): Run {
+  return {
+    id: 'r1',
+    mandateId: 'm1',
+    trigger: 'goal',
+    goalRef: 'Fix lint',
+    state: 'running',
+    worktree: null,
+    recovery: null,
+    costUsd: 0,
+    summary: null,
+    createdAt: 0,
+    startedAt: 0,
+    finishedAt: null,
+    ...over
+  }
+}
+
+function card(over: Partial<FamiliarFeedCard> = {}): FamiliarFeedCard {
+  return {
+    id: 'run:r1',
+    kind: 'run',
+    runId: 'r1',
+    mandateId: 'm1',
+    updates: [{ at: 1, author: 'host', headline: 'Started' }],
+    readAt: null,
+    createdAt: 0,
+    updatedAt: 1,
+    pinned: false,
+    item: null,
+    run: run(),
+    chain: null,
+    ...over
+  }
+}
+
+describe('cardVoice', () => {
+  it('says a run in the first person, not its headline', () => {
+    expect(cardVoice(card(), labels)).toEqual({
+      text: "I'm working on **Fix lint**.",
+      ask: false,
+      note: undefined
+    })
+  })
+
+  it('says a resumed run by what became of it, whatever state it stopped in', () => {
+    const resumed = card({
+      run: run({ state: 'interrupted', recovery: { resolution: 'resumed' } })
+    })
+    expect(cardVoice(resumed, labels).text).toBe('I picked **Fix lint** back up in a new run.')
+  })
+
+  it('names the model plainly, without its effort', () => {
+    const working = card({ run: run({ recovery: { agentId: 'claude', effort: 'high' } }) })
+    expect(cardVoice(working, labels).text).toBe("I'm working on **Fix lint** with Claude.")
+  })
+
+  it("asks when the item has something to press, and keeps the agent's words as the note", () => {
+    const interrupted = run({ state: 'interrupted', recovery: { stopReason: 'App closed' } })
+    const voice = cardVoice(
+      card({
+        run: interrupted,
+        item: { kind: 'run', id: 'i', createdAt: 0, run: interrupted, actions: ['resume'] },
+        updates: [{ at: 1, author: 'agent', headline: 'Stopped', body: 'Got **halfway**.' }]
+      }),
+      labels
+    )
+    expect(voice).toEqual({
+      text: '**Fix lint** got interrupted: app closed. Want me to pick it back up?',
+      ask: true,
+      note: 'Got halfway.'
+    })
+  })
+
+  it("leaves Kleron's own notes out of the note: the sentence already says them", () => {
+    const voice = cardVoice(
+      card({
+        updates: [{ at: 1, author: 'host', headline: 'Resumed', body: 'A new run picked it up.' }]
+      }),
+      labels
+    )
+    expect(voice.note).toBeUndefined()
+  })
+
+  it('replies to a Tell prompt', () => {
+    const steer = card({
+      kind: 'steer',
+      run: run({ state: 'done', recovery: { supervise: { text: 'pause WS31' } } }),
+      updates: [
+        {
+          at: 1,
+          author: 'supervisor',
+          headline: 'Paused',
+          actions: [{ tool: 'chain', summary: 'Paused WS31' }]
+        }
+      ]
+    } as Partial<FamiliarFeedCard>)
+    expect(cardVoice(steer, labels).text).toBe("Done. Here's what I did:")
+  })
+})
+
+describe('approvalVoice', () => {
+  it('asks to do what the grant allows', () => {
+    const approval = {
+      status: 'pending',
+      grant: { kind: 'git', action: 'push', target: 'ws31/p2', remote: 'origin' }
+    } as unknown as Approval
+    const voice = approvalVoice(card({ approvalId: 'a1' }), approval)
+    expect(voice).toEqual({ text: 'Can I push `ws31/p2` to `origin`?', ask: true })
+  })
+})
+
+describe('needsYou', () => {
+  it('is false for a run nothing waits on', () => {
+    expect(needsYou(card())).toBe(false)
+  })
+})

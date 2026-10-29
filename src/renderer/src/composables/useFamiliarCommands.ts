@@ -135,6 +135,10 @@ export function useFamiliarCommands(): void {
 
   registerAction('familiar:show-chains', openFamiliarChains)
 
+  registerAction('familiar:change-avatar', () =>
+    openSettingsAt({ section: 'familiar', anchor: 'familiar-avatar' })
+  )
+
   // §7: pausing stops new runs; a run already going finishes or parks.
   registerAction('familiar:pause-all', async () => {
     try {

@@ -231,6 +231,7 @@ export const COMMAND_SETTING_GATES: Readonly<
   'familiar:new-mandate': 'familiar.enabled',
   'familiar:assign-workstream': 'familiar.enabled',
   'familiar:show-chains': 'familiar.enabled',
+  'familiar:change-avatar': 'familiar.enabled',
   'chat:toggle-fafo': 'chat.allowFafo',
   'chat:effort-increase': 'chat.showEffortPicker',
   'chat:effort-decrease': 'chat.showEffortPicker',
@@ -914,6 +915,13 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
     label: 'Familiar: Show chains',
     category: 'Agent',
     icon: 'i-lucide-link'
+  },
+  {
+    // spec-familiar-avatar §9: Settings → Familiar, scrolled to the Avatar group.
+    id: 'familiar:change-avatar',
+    label: 'Familiar: Change avatar…',
+    category: 'Agent',
+    icon: 'i-lucide-paw-print'
   }
 ]
 
