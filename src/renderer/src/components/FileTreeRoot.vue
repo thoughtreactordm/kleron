@@ -185,6 +185,7 @@ import FileNavTree, {
 import { useDirListings, toPosixDir, type DirEntry } from '@renderer/composables/useDirListings'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useProsePins } from '@renderer/composables/useProsePins'
+import { useHandToFamiliar } from '@renderer/composables/useHandToFamiliar'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { explorerRevealTarget, isLiveReveal } from '@renderer/composables/useExplorerReveal'
 import { workspacesEnabled } from '@renderer/composables/useWorkspaceCommands'
@@ -224,6 +225,7 @@ const props = defineProps<{ folder: WorkspaceFolder; showHeader: boolean }>()
 const { openFile } = useFileOpen()
 const { openArtifact } = useArtifactPanel()
 const { pinPath } = useProsePins()
+const hand = useHandToFamiliar()
 const workspaceStore = useWorkspaceStore()
 const gitStore = useGitStore()
 const { resolve } = useShortcuts()
@@ -929,6 +931,14 @@ async function openExternal(item: FileNavItem): Promise<void> {
   }
 }
 
+/** A multi-selection's rows as the cards pinning builds. */
+function pathCards(paths: string[]): ContextCard[] {
+  return paths.flatMap(
+    (path) =>
+      contextCard({ key: path, label: basenameOf(path), kind: explorerKindOf(path), path }) ?? []
+  )
+}
+
 function pinToChat(item: FileNavItem): void {
   const card = contextCard(item)
   if (card) contextCardsStore.add(card)
@@ -1016,12 +1026,10 @@ function selectionItems(paths: string[]): ContextMenuItem[][] {
         label: `Pin ${n} to Chat`,
         icon: 'i-lucide-pin',
         onSelect: () => {
-          for (const path of paths) {
-            const kind = explorerKindOf(path)
-            pinToChat({ key: path, label: basenameOf(path), kind, path })
-          }
+          for (const card of pathCards(paths)) contextCardsStore.add(card)
         }
-      }
+      },
+      ...hand.menuItem(() => pathCards(paths))
     ],
     [
       { label: `Cut ${n} Items`, icon: 'i-lucide-scissors', onSelect: () => cutFiles(paths) },
@@ -1089,7 +1097,10 @@ function contextItems(item: FileNavItem): ContextMenuItem[][] {
   if (item.kind === 'file') {
     return [
       ...head,
-      [{ label: 'Pin to Chat', icon: 'i-lucide-pin', onSelect: () => pinToChat(item) }],
+      [
+        { label: 'Pin to Chat', icon: 'i-lucide-pin', onSelect: () => pinToChat(item) },
+        ...hand.menuItem(() => contextCard(item))
+      ],
       [
         {
           label: 'Open in External Editor',
@@ -1111,7 +1122,8 @@ function contextItems(item: FileNavItem): ContextMenuItem[][] {
     ...head,
     [
       { label: 'Pin to Chat', icon: 'i-lucide-pin', onSelect: () => pinToChat(item) },
-      { label: 'Pin to Prose', icon: 'i-lucide-feather', onSelect: () => void pinPath(item.path!) }
+      { label: 'Pin to Prose', icon: 'i-lucide-feather', onSelect: () => void pinPath(item.path!) },
+      ...hand.menuItem(() => contextCard(item))
     ],
     [
       {

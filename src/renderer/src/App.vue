@@ -711,6 +711,15 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     return
   }
 
+  // Hand to Familiar…: the same selection, into Familiar's composer.
+  const handKey = resolve('familiar.handSelection')
+  if (handKey && matchesNuxtShortcut(e, handKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    registryCommands.value.find((c) => c.id === 'familiar:hand-selection')?.action()
+    return
+  }
+
   // Editor code navigation — capture phase, but only swallow the key while the
   // editor actually has focus so the binding passes through everywhere else.
   const goDefKey = resolve('editor.goToDefinition')

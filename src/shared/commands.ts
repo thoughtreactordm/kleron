@@ -223,6 +223,7 @@ export const COMMAND_SETTING_GATES: Readonly<
   'familiar:assign-card': 'familiar.enabled',
   'familiar:open-inbox': 'familiar.enabled',
   'familiar:tell': 'familiar.enabled',
+  'familiar:hand-selection': 'familiar.enabled',
   'familiar:generate-brief': 'familiar.enabled',
   'familiar:refresh-catalog': 'familiar.enabled',
   'familiar:run-now': 'familiar.enabled',
@@ -866,6 +867,13 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-message-square-share'
   },
   {
+    // spec-familiar-sidekick §4.2: the focused editor's or terminal's selection, into the composer.
+    id: 'familiar:hand-selection',
+    label: 'Familiar: Hand selection to Familiar…',
+    category: 'Agent',
+    icon: 'i-lucide-cat'
+  },
+  {
     // WS31-19: write today's brief now, replacing an earlier one for the day.
     id: 'familiar:generate-brief',
     label: 'Familiar: Generate brief now',
@@ -1372,6 +1380,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Familiar
   'familiar:open-inbox': 'familiar.openInbox',
   'familiar:tell': 'familiar.tell',
+  'familiar:hand-selection': 'familiar.handSelection',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',

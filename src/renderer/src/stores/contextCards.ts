@@ -95,6 +95,9 @@ export function familiarTrayKey(requestId?: string): string {
   return `familiar:${requestId ?? 'new'}`
 }
 
+/** Hand to Familiar…'s composer tray (spec-familiar-sidekick §4.2): what was handed over. */
+export const FAMILIAR_HAND_TRAY = 'familiar:hand'
+
 /**
  * Which tray a call works on. Every function takes a tray key: chat passes its
  * conversation id (null for the draft), Familiar a `familiar:` key, and
@@ -284,14 +287,15 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     return recent && panelKind(recent) === 'familiar' ? familiarTrayKey() : undefined
   }
 
+  /** The active panel's selection as a card, through its provider; null when it has none. */
+  function currentSelectionCard(): ContextCard | null {
+    const active = dockviewApi.value?.activePanel
+    const provider = active && selectionProviders.get(active.id)
+    return provider ? provider() : null
+  }
+
   function pinCurrentSelection(): boolean {
-    const api = dockviewApi.value
-    if (!api) return false
-    const active = api.activePanel
-    if (!active) return false
-    const provider = selectionProviders.get(active.id)
-    if (!provider) return false
-    const card = provider()
+    const card = currentSelectionCard()
     if (!card) return false
     add(card, selectionTray())
     return true
@@ -334,6 +338,7 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     togglePreview,
     registerSelectionProvider,
     unregisterSelectionProvider,
+    currentSelectionCard,
     pinCurrentSelection,
     serialize,
     customHintPrefix,
