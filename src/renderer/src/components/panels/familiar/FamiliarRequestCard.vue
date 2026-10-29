@@ -19,11 +19,16 @@
       <FamiliarAttachments :attachments="attachments" />
     </template>
 
-    <!-- What it was pinned to when you asked; open, its context shows on your bubble -->
+    <!-- Where it was filed, what it was pinned to when you asked; open, its context shows on your bubble -->
     <div
-      v-if="pins.length || (!open && contextPins.length)"
+      v-if="filing || pins.length || (!open && contextPins.length)"
       class="mt-1.5 flex flex-wrap gap-1.5"
     >
+      <FamiliarFilingBadge
+        v-if="filing"
+        :card="card"
+        :filing="filing"
+      />
       <UBadge
         v-for="pin in pins"
         :key="`${pin.kind}:${pin.id}`"
@@ -264,6 +269,7 @@ import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { renderMarkdownPlain } from '@renderer/utils/markdown'
 import { CONTEXT_CARD_ICONS, CONTEXT_CARD_LABELS } from '@renderer/utils/contextCardDisplay'
 import FamiliarAttachments from './FamiliarAttachments.vue'
+import FamiliarFilingBadge from './FamiliarFilingBadge.vue'
 import FamiliarMessage from './FamiliarMessage.vue'
 import FamiliarSupervisorActions from './FamiliarSupervisorActions.vue'
 import { cardExpression } from './avatar/expression'
@@ -307,6 +313,10 @@ const promptRef = ref<{ textareaRef: HTMLTextAreaElement | null } | null>(null)
 const latest = computed(() => props.card.updates[props.card.updates.length - 1])
 const voice = computed(() => cardVoice(props.card, { goalLabel }))
 const pins = computed(() => props.card.request?.pins ?? [])
+/** A legacy card filed before directives existed has no directive to show. */
+const filing = computed(() =>
+  props.card.request?.filing.directiveId ? props.card.request.filing : null
+)
 const contextPins = computed<RequestContextPin[]>(() => props.card.request?.context ?? [])
 const askText = computed(() => requestAskText(props.card))
 /** Everything the thread carries (SK9), shown collapsed; open, each bubble shows its own. */

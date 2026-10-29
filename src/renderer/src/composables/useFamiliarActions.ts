@@ -72,6 +72,7 @@ export function useFamiliarActions(): {
   discardRun: (run: Run) => Promise<void>
   tell: (input: SuperviseInput) => Promise<Run | null>
   replyToRequest: (card: FamiliarCard, text: string) => Promise<boolean>
+  refileRequest: (card: FamiliarCard, directiveId: string) => Promise<boolean>
   continueInChat: (run: Run) => Promise<void>
   continueRequestInChat: (card: FamiliarFeedCard) => Promise<void>
   retryChainStep: (item: ChainInboxItem) => Promise<void>
@@ -388,6 +389,19 @@ export function useFamiliarActions(): {
   }
 
   /**
+   * File a request under another mandate (§4.4). The badge shows where it
+   * went, so success needs no toast.
+   */
+  async function refileRequest(card: FamiliarCard, directiveId: string): Promise<boolean> {
+    return act(
+      card.id,
+      "Couldn't re-file the request",
+      'Pick a live mandate under its project, or tell Familiar again.',
+      () => familiar.refileRequest(card.id, directiveId)
+    )
+  }
+
+  /**
    * Take a request to a new chat (SK4): the thread, its pins and the runs it
    * started are pinned to the chat as context, in its project when it has one.
    * The first message is yours.
@@ -675,6 +689,7 @@ export function useFamiliarActions(): {
     discardRun,
     tell,
     replyToRequest,
+    refileRequest,
     continueInChat,
     continueRequestInChat,
     retryChainStep,

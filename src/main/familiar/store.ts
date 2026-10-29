@@ -32,6 +32,7 @@ import type {
   FamiliarIdentity,
   FamiliarNote,
   FamiliarRunQuery,
+  FilingBy,
   GrantSpec,
   InboxAction,
   InboxItem,
@@ -43,6 +44,7 @@ import type {
   ProjectAccess,
   RecoveryRecord,
   RequestCardFields,
+  RequestFiling,
   Run,
   RunEvent,
   RunEventBody,
@@ -404,10 +406,20 @@ export type RunPatch = Partial<
     | 'startedAt'
     | 'finishedAt'
     | 'requestId'
+    | 'directiveId'
   >
 > & {
   /** Null clears them. */
   overrides?: RunOverrides | null
+}
+
+/** One `filing_log` row: a request filed under `to`, from `from` (null the first time). */
+export interface FilingLogEntry {
+  requestId: string
+  from: string | null
+  to: string
+  by: FilingBy
+  at: number
 }
 
 const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
@@ -419,7 +431,8 @@ const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
   startedAt: 'started_at',
   finishedAt: 'finished_at',
   overrides: 'overrides',
-  requestId: 'request_id'
+  requestId: 'request_id',
+  directiveId: 'directive_id'
 }
 
 /**
@@ -1429,6 +1442,40 @@ export class FamiliarStore {
       )
       .all(...(kind ? [kind, limit] : [limit])) as Row[]
     return rows.map(toCard)
+  }
+
+  /** Set a request card's filing (§4.4); its other request fields stay. False when it isn't a request. */
+  setRequestFiling(id: string, filing: RequestFiling): boolean {
+    const card = this.getCard(id)
+    if (card?.kind !== 'request' || !card.request) return false
+    this.db
+      .prepare('UPDATE familiar_cards SET request = ? WHERE id = ?')
+      .run(json({ ...card.request, filing }), id)
+    return true
+  }
+
+  /** Log a request filed under a directive, or moved to another (`filing_log`). */
+  logFiling(entry: FilingLogEntry): void {
+    this.db
+      .prepare(
+        `INSERT INTO filing_log (request_id, from_directive, to_directive, by, at)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(entry.requestId, entry.from, entry.to, entry.by, entry.at)
+  }
+
+  /** A request's filings, oldest first. */
+  listFilingLog(requestId: string): FilingLogEntry[] {
+    const rows = this.db
+      .prepare('SELECT * FROM filing_log WHERE request_id = ? ORDER BY at, id')
+      .all(requestId) as Row[]
+    return rows.map((r) => ({
+      requestId: String(r.request_id),
+      from: str(r.from_directive),
+      to: String(r.to_directive),
+      by: r.by as FilingBy,
+      at: Number(r.at)
+    }))
   }
 
   /** Mark a card read; a card already read keeps its first time. Null when there is no such card. */

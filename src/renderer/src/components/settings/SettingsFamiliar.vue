@@ -268,6 +268,22 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.filing.timeoutMs')"
+        :label="label('familiar.filing.timeoutMs')"
+        description="A request you don't pin to a mandate is filed by Familiar's supervisor, your mandates' match rules, or Jev. This is how long it waits for Jev's pick, in milliseconds, before the default mandate takes the request. Without Jev keys the default takes it at once. Default: 8000"
+      >
+        <UInput
+          :model-value="filingTimeoutMs"
+          type="number"
+          :min="1000"
+          :max="30000"
+          :step="500"
+          class="w-32"
+          @update:model-value="setNumber('familiar.filing.timeoutMs', $event, 1000, 30000, true)"
+        />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.githubToken')"
         :label="label('familiar.githubToken')"
         description="Used by Familiar's own GitHub checks when `gh auth token` has none. It's never given to the agent: approved pushes and PRs use your own git and gh sign-in, and a run that may push is blocked until `gh auth status` passes. Never shown back after save."
@@ -427,6 +443,7 @@ type FamiliarNumberKey =
   | 'familiar.chain.retries'
   | 'familiar.chain.maxCoordinatorTurns'
   | 'familiar.summary.quietMinutes'
+  | 'familiar.filing.timeoutMs'
 
 /** The Chains group's rows, so its heading hides with them under a search. */
 const CHAIN_KEYS = [
@@ -489,6 +506,8 @@ const hostFallback = computed({
 })
 
 const quietMinutes = computed(() => settingsStore.get('familiar.summary.quietMinutes') as number)
+
+const filingTimeoutMs = computed(() => settingsStore.get('familiar.filing.timeoutMs') as number)
 
 const timelineLive = computed({
   get: () => settingsStore.get('familiar.timeline.liveDefault') as boolean,

@@ -85,6 +85,9 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.replyToRequest, (_e, cardId: string, text: string) =>
     runningHost('reply to Familiar').engine.replyToRequest(cardId, text)
   )
+  ipcMain.handle(FAMILIAR_IPC.refileRequest, (_e, cardId: string, directiveId: string) =>
+    runningHost('re-file the request').engine.refileRequest(cardId, directiveId)
+  )
   ipcMain.handle(FAMILIAR_IPC.media, (_e, file: string) =>
     runningHost("show Familiar's images").readMedia(file)
   )

@@ -12,6 +12,7 @@ import { applyMigrations } from '../services/migrations/MigrationRunner'
 import { getExecutorRegistry } from '../services/executors/registryHost'
 import { delegateJobService, resolveDelegateModel, routeFamiliarRun } from '../services/delegate'
 import { getProviderUsageService } from '../services/usage/providerUsageHost'
+import { getDecisionService } from '../services/decision'
 import { getSecretsService } from '../services/secretsHost'
 import { settingsService } from '../services/SettingsService'
 import { broadcast, onBroadcast } from '../services/windowBroadcast'
@@ -92,7 +93,8 @@ const readSettings = (): FamiliarSettings => ({
   'familiar.brief.weekdays': settingsService.get('familiar.brief.weekdays'),
   'familiar.catalogRefresh.enabled': settingsService.get('familiar.catalogRefresh.enabled'),
   'familiar.summary.hostFallback': settingsService.get('familiar.summary.hostFallback'),
-  'familiar.summary.quietMinutes': settingsService.get('familiar.summary.quietMinutes')
+  'familiar.summary.quietMinutes': settingsService.get('familiar.summary.quietMinutes'),
+  'familiar.filing.timeoutMs': settingsService.get('familiar.filing.timeoutMs')
 })
 
 /** The delegate jobs the host's summaries run under: no chat owns them. */
@@ -206,6 +208,7 @@ const controller = new FamiliarHostController(
       mediaDir: path.join(familiarDir(), 'media'),
       ghAuthStatus,
       route: routeFamiliarRun,
+      decide: (req) => getDecisionService().decide(req),
       runChecks,
       // A gh error throws, so landing waits and asks again rather than reading "no PR".
       findPullRequest: async (root, branch) => {

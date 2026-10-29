@@ -382,13 +382,37 @@ export type DirectiveStatus = 'live' | 'draft' | 'paused'
 /** Where a request came from (spec-familiar-sidekick §4.1). */
 export type RequestSource = 'tell' | 'ui' | 'chat' | 'schedule'
 
+/** Who filed a request, in the §4.4 order: the first that applies wins. */
+export type FilingBy = 'explicit' | 'supervisor' | 'rule' | 'jev' | 'default'
+
 /**
- * How a request was filed to its directive (§4.4). Until the filing card
- * lands, it's `explicit` (an @ pin) or `default` (the access's default).
+ * How a request was filed to its directive (SK7, §4.4): `explicit` (an @ pin,
+ * a scope, a re-file), the `supervisor` turn's own call, one directive's match
+ * `rule`, `jev`'s choice, or the access's `default` (Sidekick).
  */
 export interface RequestFiling {
-  by: 'explicit' | 'supervisor' | 'rule' | 'jev' | 'default'
+  by: FilingBy
   directiveId: string
+  /** Jev's confidence in its pick, 0–1. */
+  confidence?: number
+  /** The decision transport Jev answered over. */
+  transport?: string
+  /** One line: why it landed here (the rule that matched, why Jev was passed over). */
+  reason?: string
+  /** Jev is still deciding: its turn waits, and the default stands in. */
+  pending?: true
+}
+
+/** Jev's pick files a request only at or above this confidence (§4.4). */
+export const FILING_CONFIDENCE_MIN = 0.6
+
+/**
+ * Whether a request carries content its owner didn't write (§4.4, open
+ * question 4): a chat or UI hand-off, or pinned context such as a card body.
+ * Such a request is auto-filed only into directives no broader than the default.
+ */
+export function untrustedRequest(fields: Pick<RequestCardFields, 'source' | 'context'>): boolean {
+  return fields.source === 'chat' || fields.source === 'ui' || !!fields.context?.length
 }
 
 /** One thing a request was pinned to when it was opened, as its chip read. */
@@ -669,6 +693,10 @@ export interface SuperviseInput {
   context?: string
   /** Those cards as the request card shows them. */
   contextPins?: RequestContextPin[]
+  /** Labels of what it was handed over with (a kanban card's), for the match rules (§4.4). */
+  labels?: string[]
+  /** Its workstream tag (`WS31`), for the match rules. */
+  workstream?: string
 }
 
 /** How much serialized context one supervisor turn takes. */
@@ -1575,6 +1603,8 @@ export interface FamiliarFeedCard extends FamiliarCard {
   item: InboxItem | null
   /** The run it belongs to, for its state and cost; null on cards with no run. */
   run: Run | null
+  /** Kind `request`: no run it started has begun yet, so it can be re-filed (§4.4). */
+  refilable?: boolean
   /** Kind `chain`: the episode as it is now, and its progress through the plan. */
   chain: FeedChain | null
 }
@@ -1723,6 +1753,11 @@ export const FAMILIAR_IPC = {
    * request's next supervisor turn, which resumes the last turn's session.
    */
   replyToRequest: 'familiar:requests:reply',
+  /**
+   * invoke(cardId, directiveId) → RequestFiling: file a request under another
+   * live directive of its access, while no run it started has begun (§4.4).
+   */
+  refileRequest: 'familiar:requests:refile',
   /**
    * invoke(path) → string: a data URI of a card's image, read from
    * `userData/familiar/media/` (SK9); a path outside it is refused.

@@ -2528,6 +2528,19 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.filing.timeoutMs',
+    label: 'Filing Wait',
+    valueType: 'number',
+    default: 8000,
+    min: 1000,
+    max: 30000,
+    step: 500,
+    description:
+      'Milliseconds Familiar waits for Jev to file a request under one of your mandates before the default mandate takes it.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
     key: 'familiar.githubToken',
     label: 'GitHub Token',
     valueType: 'string',

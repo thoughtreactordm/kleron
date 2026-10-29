@@ -290,6 +290,22 @@ export const familiarSteer = defineTool({
   }
 })
 
+export const familiarFile = defineTool({
+  name: 'kleron_familiar_file',
+  description:
+    "File the owner's request under the mandate that fits it best: its later turns, and the " +
+    'runs it starts, work under that mandate. Pick a directive id from the snapshot. You ' +
+    "can't move a request the owner filed themselves.",
+  inputSchema: {
+    directiveId: z.string().min(1).describe("The mandate's directive id, from the snapshot"),
+    reason: z.string().max(300).optional().describe('One line: why it fits there')
+  },
+  gate: gateSupervisor,
+  async handler(args, ctx) {
+    return viaBridge((b) => b.supervisorFile(ctx.conversationId, args))
+  }
+})
+
 export const familiarRunControl = defineTool({
   name: 'kleron_familiar_run_control',
   description:

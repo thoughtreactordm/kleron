@@ -345,6 +345,7 @@ describe('tool profiles', () => {
       'kleron_familiar_chain_note',
       'kleron_familiar_chain_reprioritize',
       'kleron_familiar_chain_skip_card',
+      'kleron_familiar_file',
       'kleron_familiar_override',
       'kleron_familiar_propose',
       'kleron_familiar_run_budget',

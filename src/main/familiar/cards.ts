@@ -21,6 +21,7 @@ import type {
 } from '../../shared/familiar/types'
 import { chainCardId, isSupervisorRun, runCardId } from '../../shared/familiar/types'
 import { CARD_UPDATE_CAP, type CardDraft, type FamiliarStore } from './store'
+import { requestRefilable } from './filing'
 
 /** Cards the feed lists. */
 export const FEED_CARD_LIMIT = 100
@@ -349,7 +350,10 @@ export function syncCards(deps: CardSyncDeps, limit = FEED_CARD_LIMIT): Familiar
         pinned: card.kind === 'digest' && card.readAt == null && item != null,
         item,
         run: card.runId ? lookupRun(card.runId) : null,
-        chain: feeds.get(card.id) ?? null
+        chain: feeds.get(card.id) ?? null,
+        ...(card.kind === 'request' && {
+          refilable: requestRefilable(store.listRuns({ requestId: card.id }))
+        })
       }
     })
   // Stable: the pinned digest rises, everything else keeps its order.

@@ -596,6 +596,28 @@ export interface SupervisorPromptInput {
    * the owner's reply.
    */
   thread?: string
+  /**
+   * How its request is filed and where else it may go (§4.4 step 2), as
+   * `filingNote` words it; unset when the owner filed it or nothing else fits.
+   */
+  filing?: string
+}
+
+/** A supervisor turn's line on filing its request: where it is, and where it may go instead. */
+export function filingNote(input: {
+  current: string
+  by: string
+  options: Array<{ id: string; name: string; purpose: string }>
+  untrusted: boolean
+}): string {
+  const options = input.options
+    .map((o) => `${o.name} (${o.id})${o.purpose.trim() ? `: ${oneLine(o.purpose, 100)}` : ''}`)
+    .join('; ')
+  return (
+    `- This request is filed under the “${input.current}” mandate (${input.by}). If another ` +
+    'fits it better, file it there with kleron_familiar_file before you act: its later turns ' +
+    `work under it. ${input.untrusted ? 'It carries content the owner didn’t write, so only these can take it' : 'It can go to'}: ${options}.`
+  )
 }
 
 /** A request's thread as a reply turn reads it: who said what, oldest first. */
@@ -693,7 +715,8 @@ export function buildSupervisorPrompt(input: SupervisorPromptInput): string {
       '- This turn changes no repo files and runs no commands. Use the tools above for ' +
         'everything, and read the repo only to answer the owner.',
       '- Match runs to what the owner names by their goal, job or mandate. When none fits, or ' +
-        'more than one does and the prompt can’t tell which, act on none and say so.'
+        'more than one does and the prompt can’t tell which, act on none and say so.',
+      ...(input.filing ? [input.filing] : [])
     ].join('\n'),
     ...(input.mandate?.body.trim() ? [mandateSection(input.mandate)] : []),
     [

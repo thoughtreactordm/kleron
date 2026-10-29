@@ -364,5 +364,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.timeline.liveDefault': true,
   'familiar.summary.hostFallback': true,
   'familiar.summary.quietMinutes': 15,
+  'familiar.filing.timeoutMs': 8000,
   'familiar.githubToken': ''
 }

@@ -98,6 +98,7 @@ export type FamiliarSettings = Pick<
   | 'familiar.catalogRefresh.enabled'
   | 'familiar.summary.hostFallback'
   | 'familiar.summary.quietMinutes'
+  | 'familiar.filing.timeoutMs'
 >
 
 /** The OS power seam (D10, §14.3), electron-bound in `familiarHostMain.ts`. */
@@ -140,6 +141,8 @@ export interface FamiliarHostDeps {
   ghAuthStatus?: RunEngineDeps['ghAuthStatus']
   /** The routing profile's pick for a routed run (WS31-27). */
   route?: RunEngineDeps['route']
+  /** Jev, which files a request no rule did (§4.4, `DecisionService.decide`). */
+  decide?: RunEngineDeps['decide']
   /** A chain's host checks (`chainChecks.runChecks`, WS31-41). */
   runChecks?: RunEngineDeps['runChecks']
   /** The PR a chain's phase branch heads (`github.findPullRequest`, WS31-45). */
@@ -250,6 +253,7 @@ export class FamiliarHost {
       ...(deps.alert && { alert: deps.alert }),
       ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
       ...(deps.route && { route: deps.route }),
+      ...(deps.decide && { decide: deps.decide }),
       ...(deps.runChecks && { runChecks: deps.runChecks }),
       ...(deps.findPullRequest && { findPullRequest: deps.findPullRequest }),
       ...(deps.board && {

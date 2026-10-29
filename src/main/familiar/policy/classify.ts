@@ -130,6 +130,8 @@ const KLERON_READ = new Set([
   // Familiar's own runs, locally. None creates a grant, approves or changes a tier.
   'kleron_familiar_runs',
   'kleron_familiar_steer',
+  // Files the turn's own request under a directive of the same access (§4.4).
+  'kleron_familiar_file',
   'kleron_familiar_run_control',
   'kleron_familiar_run_budget',
   'kleron_familiar_override',

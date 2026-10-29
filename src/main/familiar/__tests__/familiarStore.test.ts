@@ -433,7 +433,8 @@ describe('FamiliarHostController', () => {
       'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
       'familiar.catalogRefresh.enabled': true,
       'familiar.summary.hostFallback': false,
-      'familiar.summary.quietMinutes': 15
+      'familiar.summary.quietMinutes': 15,
+      'familiar.filing.timeoutMs': 8000
     }
     opened = 0
     closed = 0
@@ -631,7 +632,8 @@ describe('FamiliarHost: the brief', () => {
       'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
       'familiar.catalogRefresh.enabled': true,
       'familiar.summary.hostFallback': false,
-      'familiar.summary.quietMinutes': 15
+      'familiar.summary.quietMinutes': 15,
+      'familiar.filing.timeoutMs': 8000
     }
     const h = new FamiliarHost({
       executors: {} as never,

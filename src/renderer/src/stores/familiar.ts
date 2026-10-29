@@ -32,6 +32,7 @@ import type {
   Mandate,
   ProjectAccess,
   ProjectAccessInput,
+  RequestFiling,
   Run,
   RunEvent,
   RunEventQuery,
@@ -284,6 +285,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
   /** Reply on a request card: its next supervisor turn resumes the thread (SK4). */
   const replyToRequest = (cardId: string, text: string): Promise<Run> =>
     window.api.familiarReplyToRequest(cardId, text)
+  /** File a request under another mandate while none of its runs has begun (§4.4). */
+  const refileRequest = (cardId: string, directiveId: string): Promise<RequestFiling> =>
+    window.api.familiarRefileRequest(cardId, directiveId)
   const runCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpRun(sourceId)
   const skipCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpSkip(sourceId)
   /** Save the look (null resets it); the `status` topic carries it back to every avatar. */
@@ -471,6 +475,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     discardRun,
     steerRun,
     replyToRequest,
+    refileRequest,
     supervise,
     runCatchUp,
     skipCatchUp,

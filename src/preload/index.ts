@@ -758,6 +758,10 @@ const api = {
     ipcRenderer.invoke('familiar:requests:reply', cardId, text) as Promise<
       import('@shared/familiar/types').Run
     >,
+  familiarRefileRequest: (cardId: string, directiveId: string) =>
+    ipcRenderer.invoke('familiar:requests:refile', cardId, directiveId) as Promise<
+      import('@shared/familiar/types').RequestFiling
+    >,
   familiarMedia: (path: string) => ipcRenderer.invoke('familiar:media', path) as Promise<string>,
   familiarCatchUpRun: (sourceId: string) =>
     ipcRenderer.invoke('familiar:catchUpRun', sourceId) as Promise<void>,

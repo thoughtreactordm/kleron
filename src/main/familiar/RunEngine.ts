@@ -56,6 +56,7 @@ import {
   requestCardId,
   runCardId,
   uniqueAttachments,
+  untrustedRequest,
   type ActionClass,
   type Approval,
   type ApprovalStatus,
@@ -89,6 +90,7 @@ import {
   type ProjectAccess,
   type RecoveryRecord,
   type RequestContextPin,
+  type RequestFiling,
   type RequestPin,
   type Run,
   type RunActivityEvent,
@@ -157,6 +159,7 @@ import {
   buildRunPrompt,
   buildSupervisorPrompt,
   buildSupervisorReplyPrompt,
+  filingNote,
   ownerInstructionTurn,
   ownerInstructionsSection,
   requestThread,
@@ -186,6 +189,9 @@ import { collectFromToolResult, type AttachmentHooks, type ReportedAttachment } 
 import { mandateView, type FamiliarStore } from './store'
 import { describeProposal } from '../../shared/familiar/proposals'
 import { directiveOf, pauseMandates, resumeMandates, reviseMandate } from './mandates'
+import { filingCandidates, requestRefilable, ruleMatch, ruleReason } from './filing'
+import { fileByJev } from './directiveQuestions'
+import type { DecisionRequest, DecisionResult } from '../../shared/decision/types'
 import {
   classifyProposal,
   isCurrent,
@@ -394,6 +400,11 @@ export interface RunEngineDeps {
   attachments?: AttachmentHooks
   /** A proposal changed a mandate: re-sync upkeep sources and tell the renderer. */
   mandatesChanged?(): void
+  /**
+   * Jev (`DecisionService.decide`), which files a request no rule did (§4.4
+   * step 4). Absent, such a request goes to the access's default.
+   */
+  decide?(req: DecisionRequest): Promise<DecisionResult>
   now?(): number
   /** Local day for the ledger, `YYYY-MM-DD`. */
   today?(): string
@@ -401,6 +412,15 @@ export interface RunEngineDeps {
 }
 
 // ── Constants and helpers ────────────────────────────────────────────────────
+
+/** How a request was filed, as the supervisor prompt says it. */
+const FILING_BY_WORDS: Readonly<Record<RequestFiling['by'], string>> = {
+  explicit: 'by the owner',
+  supervisor: 'by an earlier turn',
+  rule: 'by its match rules',
+  jev: 'by the Jev classifier',
+  default: 'by default'
+}
 
 /** Krew D27: a subscription window at or past this share holds new runs. */
 export const QUOTA_RESERVE_PERCENT = 80
@@ -838,6 +858,8 @@ export class RunEngine implements FamiliarToolBridge {
   private readonly running = new Set<Promise<void>>()
   /** Grants a resume run starts with, until it starts (the approvals layer feeds them). */
   private readonly startGrants = new Map<string, PolicyGrant[]>()
+  /** Supervisor turns waiting on Jev to file their request (§4.4); admission skips them. */
+  private readonly filings = new Map<string, { abort: AbortController; done: Promise<void> }>()
   private pumping: Promise<void> | null = null
   private pumpAgain = false
   /** The chain re-check in flight (`advanceChains`), and whether another was asked for. */
@@ -2994,7 +3016,14 @@ export class RunEngine implements FamiliarToolBridge {
       )
     }
     const scope = input.scope
-    const mandate = this.superviseMandate(scope, input.directiveId)
+    const source = input.origin ?? 'tell'
+    const contextPins = cleanContextPins(input.contextPins)
+    const opened = this.openFiling(
+      this.superviseMandate(scope, input.directiveId),
+      input,
+      untrustedRequest({ source, context: contextPins })
+    )
+    const { mandate, filing } = opened
     const run = this.newRun(mandate, 'steer', null, {
       supervise: {
         text,
@@ -3003,7 +3032,6 @@ export class RunEngine implements FamiliarToolBridge {
         ...(context && { context })
       }
     })
-    const contextPins = cleanContextPins(input.contextPins)
     // The ask opens a request (SK2): its card is the thread, and its id the request's.
     run.requestId = requestCardId(run.id)
     this.store.insertRun(run)
@@ -3013,21 +3041,264 @@ export class RunEngine implements FamiliarToolBridge {
       runId: run.id,
       mandateId: mandate.id,
       request: {
-        source: input.origin ?? 'tell',
-        filing: {
-          by: input.directiveId || scope ? 'explicit' : 'default',
-          directiveId: mandate.directiveId ?? ''
-        },
+        source,
+        filing,
         pins: cleanPins(input.pins),
         ...(contextPins.length > 0 && { context: contextPins })
       },
       createdAt: run.createdAt,
       update: ownerUpdate(text, run.createdAt)
     })
+    this.store.logFiling({
+      requestId: run.requestId,
+      from: null,
+      to: filing.directiveId,
+      by: filing.by,
+      at: run.createdAt
+    })
+    if (opened.jev) this.fileWithJev(run, text, contextPins, opened.jev)
     if (changed) this.notify('cards')
     this.notify('runs')
     void this.pump()
     return run
+  }
+
+  // ── Filing (spec-familiar-sidekick SK7, §4.4) ──────────────────────────────
+
+  /**
+   * File a new request: an explicit directive (an @ pin, a run or chain scope)
+   * stands; otherwise one match rule, else Jev (`jev`: the candidates to ask
+   * over, while the default stands in), else the default. The supervisor turn
+   * may file it again (`supervisorFile`). An untrusted request is only
+   * auto-filed into directives no broader than the default.
+   */
+  private openFiling(
+    resolved: Mandate,
+    input: SuperviseInput,
+    untrusted: boolean
+  ): { mandate: Mandate; filing: RequestFiling; jev?: Directive[] } {
+    const scope = input.scope
+    const explicit = !!input.directiveId || (!!scope && !('mandateId' in scope))
+    const access = this.store.getAccess(resolved.id)
+    if (explicit || !access) {
+      return {
+        mandate: resolved,
+        filing: { by: explicit ? 'explicit' : 'default', directiveId: resolved.directiveId ?? '' }
+      }
+    }
+    const fallback = directiveOf(this.store, access.id)
+    const candidates = filingCandidates(
+      access,
+      this.store.listDirectives(access.id),
+      fallback,
+      untrusted
+    )
+    const facts = {
+      source: input.origin ?? 'tell',
+      ...(input.labels?.length && { labels: input.labels }),
+      ...(input.workstream && { workstream: input.workstream })
+    }
+    const rule = ruleMatch(candidates, facts)
+    if (rule) {
+      return {
+        mandate: this.scopeOf(access, rule.id),
+        filing: { by: 'rule', directiveId: rule.id, reason: ruleReason(rule.match, facts) }
+      }
+    }
+    const mandate = this.scopeOf(access, fallback.id)
+    if (candidates.length < 2) {
+      return { mandate, filing: { by: 'default', directiveId: fallback.id } }
+    }
+    if (!this.deps.decide) {
+      return {
+        mandate,
+        filing: { by: 'default', directiveId: fallback.id, reason: 'Jev is unavailable' }
+      }
+    }
+    return {
+      mandate,
+      filing: { by: 'default', directiveId: fallback.id, pending: true },
+      jev: candidates
+    }
+  }
+
+  /**
+   * Ask Jev to file the request `run` opened, holding the turn until it
+   * answers or `familiar.filing.timeoutMs` passes. Its pick stands only while
+   * nobody filed the request meanwhile; a miss leaves the default.
+   */
+  private fileWithJev(
+    run: Run,
+    text: string,
+    pins: RequestContextPin[],
+    candidates: Directive[]
+  ): void {
+    const cardId = run.requestId!
+    const abort = new AbortController()
+    const timeoutMs = Math.max(1000, this.deps.settings()['familiar.filing.timeoutMs'] ?? 8000)
+    const timer = setTimeout(() => abort.abort(), timeoutMs)
+    const done = fileByJev(this.deps.decide!, {
+      text,
+      pins: pins.map((p) => ({ type: p.type, title: p.title })),
+      candidates,
+      timeoutMs,
+      signal: abort.signal
+    })
+      .then((picked) => {
+        if (this.stopped) return
+        const current = this.store.getCard(cardId)?.request?.filing
+        if (!current?.pending) return
+        this.fileRequest(
+          cardId,
+          'directiveId' in picked
+            ? {
+                by: 'jev',
+                directiveId: picked.directiveId,
+                confidence: picked.confidence,
+                transport: picked.transport
+              }
+            : {
+                by: 'default',
+                directiveId: current.directiveId,
+                reason: picked.reason,
+                ...(picked.confidence !== undefined && { confidence: picked.confidence }),
+                ...(picked.transport && { transport: picked.transport })
+              }
+        )
+      })
+      .catch((err) => {
+        console.warn('[familiar] filing failed:', err)
+      })
+      .finally(() => {
+        clearTimeout(timer)
+        this.filings.delete(run.id)
+        void this.pump()
+      })
+    this.filings.set(run.id, { abort, done })
+  }
+
+  /**
+   * Set a request's filing: its supervisor turns still queued move to the new
+   * directive, and later replies run under it. Runs it started keep theirs.
+   * A move is logged in `filing_log`, and Jev stops deciding.
+   */
+  private fileRequest(cardId: string, next: RequestFiling): RequestFiling {
+    const prior = this.store.getCard(cardId)?.request?.filing
+    if (!prior) throw new Error(`No Familiar request ${cardId}.`)
+    this.store.setRequestFiling(cardId, next)
+    for (const r of this.store.listRuns({ requestId: cardId, states: ['queued'] })) {
+      if (!isSupervisorRun(r)) continue
+      this.filings.get(r.id)?.abort.abort()
+      if (r.directiveId !== next.directiveId) {
+        this.store.updateRun(r.id, { directiveId: next.directiveId })
+      }
+    }
+    if (prior.directiveId !== next.directiveId || prior.by !== next.by) {
+      this.store.logFiling({
+        requestId: cardId,
+        from: prior.directiveId || null,
+        to: next.directiveId,
+        by: next.by,
+        at: this.now()
+      })
+    }
+    this.notify('cards')
+    this.notify('runs')
+    return next
+  }
+
+  /** The supervisor prompt's filing line for `run`'s request; null when it is yours or nothing else fits. */
+  private supervisorFilingNote(run: Run): string | null {
+    const request = run.requestId ? this.store.getCard(run.requestId)?.request : undefined
+    const access = this.store.getAccess(run.mandateId)
+    if (!request || !access || request.filing.by === 'explicit') return null
+    const untrusted = untrustedRequest(request)
+    const fallback = directiveOf(this.store, access.id)
+    const options = filingCandidates(
+      access,
+      this.store.listDirectives(access.id),
+      fallback,
+      untrusted
+    )
+    if (options.length < 2) return null
+    const current = this.store.getDirective(request.filing.directiveId) ?? fallback
+    return filingNote({
+      current: current.name,
+      by: FILING_BY_WORDS[request.filing.by],
+      options,
+      untrusted
+    })
+  }
+
+  /**
+   * Re-file a request under another live directive of its access (§4.4): your
+   * choice, so it files as explicit and no rule, Jev or supervisor moves it
+   * again. Refused once a run it started has begun.
+   */
+  refileRequest(cardId: string, directiveId: string): RequestFiling {
+    const card = this.store.getCard(cardId)
+    const prior = card?.kind === 'request' ? card.request?.filing : undefined
+    if (!card || !prior) throw new Error(`No Familiar request ${cardId}.`)
+    if (!requestRefilable(this.store.listRuns({ requestId: cardId }))) {
+      throw new Error(
+        'A run this request started has already begun, so it stays where it is. Tell Familiar again to file it elsewhere.'
+      )
+    }
+    const directive = this.store.getDirective(directiveId)
+    if (!directive || directive.accessId !== card.mandateId) {
+      throw new Error("That mandate isn't under this request's project. Pick one of its own.")
+    }
+    if (directive.status !== 'live') {
+      throw new Error(`"${directive.name}" isn't live. Approve or resume it first.`)
+    }
+    if (prior.by === 'explicit' && prior.directiveId === directiveId) return prior
+    return this.fileRequest(cardId, { by: 'explicit', directiveId, reason: 'Re-filed by you' })
+  }
+
+  /**
+   * A supervisor turn files its request (§4.4 step 2): over any rule, Jev or
+   * default filing, never over yours. An untrusted request only goes to a
+   * directive no broader than the default.
+   */
+  supervisorFile(conversationId: string, input: { directiveId: string; reason?: string }): string {
+    const a = this.supervisorFor(conversationId)
+    const cardId = a.run.requestId
+    const request = cardId ? this.store.getCard(cardId)?.request : undefined
+    const access = request && this.store.getAccess(a.run.mandateId)
+    if (!cardId || !request || !access) throw new Error('This turn has no request to file.')
+    if (request.filing.by === 'explicit') {
+      throw new Error('The owner filed this request themselves. Leave it where it is.')
+    }
+    const directive = this.store.getDirective(input.directiveId)
+    if (!directive || directive.accessId !== access.id) {
+      throw new Error(
+        `No mandate ${input.directiveId} under this request's project. Use a directive id from the snapshot.`
+      )
+    }
+    const fallback = directiveOf(this.store, access.id)
+    const allowed = filingCandidates(
+      access,
+      this.store.listDirectives(access.id),
+      fallback,
+      untrustedRequest(request)
+    )
+    if (!allowed.some((d) => d.id === directive.id)) {
+      throw new Error(
+        directive.status !== 'live'
+          ? `"${directive.name}" isn't live, so it can't take requests.`
+          : `This request carries content its owner didn't write, so it can only go to a mandate no broader than "${fallback.name}".`
+      )
+    }
+    const reason = input.reason?.trim()
+    this.fileRequest(cardId, {
+      by: 'supervisor',
+      directiveId: directive.id,
+      ...(reason && { reason: oneLine(reason, 160) })
+    })
+    return this.noteAction(a, {
+      tool: 'file',
+      summary: `Filed it under the ${directive.name} mandate.`
+    })
   }
 
   /**
@@ -3053,7 +3324,9 @@ export class RunEngine implements FamiliarToolBridge {
     if (last.state === 'queued' || last.state === 'running' || last.state === 'waiting-approval') {
       throw new Error(`${this.displayName()} is still on your last message. Reply once it answers.`)
     }
-    const mandate = this.store.getMandate(last.mandateId, last.directiveId)
+    // A request re-filed since its last turn answers under where it is filed now.
+    const filed = card.request?.filing.directiveId || last.directiveId
+    const mandate = this.store.getMandate(last.mandateId, filed)
     if (!mandate) throw new Error("This request's mandate is gone. Tell Familiar again instead.")
     const cliSessionId = last.recovery?.cliSessionId
     const run = this.newRun(mandate, 'steer', null, {
@@ -3658,6 +3931,8 @@ export class RunEngine implements FamiliarToolBridge {
         this.noteWaiting(run, HELD_REASON)
         continue
       }
+      // Jev is still filing its request; it starts once it knows its directive.
+      if (this.filings.has(run.id)) continue
       // A supervisor turn takes no run slot: it is short, and holds no lease.
       if (!isSupervisorRun(run) && this.workerSlotsFull()) {
         this.noteWaiting(run, 'Waiting for a free run slot')
@@ -4461,12 +4736,14 @@ export class RunEngine implements FamiliarToolBridge {
     const supervise = run.recovery!.supervise!
     const scope = supervise.scope && this.describeScope(supervise.scope)
     const identity = this.deps.identity()
+    const filing = supervise.follows ? undefined : this.supervisorFilingNote(run)
     const full = (thread?: string): string =>
       buildSupervisorPrompt({
         identity,
         text: supervise.text,
         ...(scope && { scope }),
         ...(supervise.context && { context: supervise.context }),
+        ...(filing && { filing }),
         snapshot,
         mandate: a.mandate,
         ...(a.mandate.projectRoot && { projectRoot: a.mandate.projectRoot }),
@@ -5938,8 +6215,13 @@ export class RunEngine implements FamiliarToolBridge {
 
   /** Resolves once no run is in flight and nothing is pumping (tests, quit). */
   async idle(): Promise<void> {
-    while (this.running.size || this.pumping || this.chaining) {
-      await Promise.all([...this.running, this.pumping, this.chaining])
+    while (this.running.size || this.pumping || this.chaining || this.filings.size) {
+      await Promise.all([
+        ...this.running,
+        this.pumping,
+        this.chaining,
+        ...[...this.filings.values()].map((f) => f.done)
+      ])
     }
   }
 
@@ -5965,6 +6247,7 @@ export class RunEngine implements FamiliarToolBridge {
     if (this.stopped) return
     this.stopped = true
     for (const a of this.active.values()) a.abort.abort()
+    for (const f of this.filings.values()) f.abort.abort()
     this.checksAbort.abort()
   }
 

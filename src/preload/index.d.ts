@@ -421,6 +421,10 @@ declare global {
         cardId: string,
         text: string
       ) => Promise<import('@shared/familiar/types').Run>
+      familiarRefileRequest: (
+        cardId: string,
+        directiveId: string
+      ) => Promise<import('@shared/familiar/types').RequestFiling>
       /** A card image's data URI, read from Familiar's media folder (SK9). */
       familiarMedia: (path: string) => Promise<string>
       familiarCatchUpRun: (sourceId: string) => Promise<void>

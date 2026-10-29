@@ -56,6 +56,8 @@ export interface FamiliarToolBridge {
     conversationId: string,
     input: { runId: string; message: string; interrupt?: boolean }
   ): string
+  /** File the turn's request under a directive (`RunEngine.supervisorFile`, §4.4). */
+  supervisorFile(conversationId: string, input: { directiveId: string; reason?: string }): string
   /** Pause, stop, resume, requeue or prioritize a run (`RunEngine.controlRun`). */
   supervisorControl(
     conversationId: string,
