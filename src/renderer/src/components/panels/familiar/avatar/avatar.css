@@ -43,11 +43,11 @@ svg.fam .mouth-fill {
   stroke-linejoin: round;
 }
 svg.fam .hl {
-  fill: #fff;
-} /* raw-colour-ok: avatar prototype */
+  fill: #fff; /* raw-colour-ok: avatar prototype */
+}
 svg.fam .tongue {
-  fill: #fb7185;
-} /* raw-colour-ok: avatar prototype */
+  fill: #fb7185; /* raw-colour-ok: avatar prototype */
+}
 svg.fam .ink-stroke {
   fill: none;
   stroke: var(--ink);
@@ -66,13 +66,13 @@ svg.fam .whisk {
   opacity: 0.35;
 }
 svg.fam .blush {
-  fill: #fb7185;
-} /* raw-colour-ok: avatar prototype */
+  fill: #fb7185; /* raw-colour-ok: avatar prototype */
+}
 svg.fam .sweat {
-  fill: #bae6fd;
-  stroke: #0284c7;
+  fill: #bae6fd; /* raw-colour-ok: avatar prototype */
+  stroke: #0284c7; /* raw-colour-ok: avatar prototype */
   stroke-width: 0.9;
-} /* raw-colour-ok: avatar prototype */
+}
 svg.fam .zz {
   fill: var(--ink);
   font:
@@ -107,8 +107,8 @@ svg.fam .backdrop-pale {
   fill: var(--light);
 }
 svg.fam .backdrop-dark {
-  fill: #0b0d12;
-} /* raw-colour-ok: avatar prototype */
+  fill: #0b0d12; /* raw-colour-ok: avatar prototype */
+}
 
 svg.fam .blink {
   transform-box: fill-box;
