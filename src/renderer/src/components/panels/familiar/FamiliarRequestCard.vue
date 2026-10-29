@@ -16,6 +16,7 @@
         v-if="latestActions.length"
         :actions="latestActions"
       />
+      <FamiliarAttachments :attachments="attachments" />
     </template>
 
     <!-- What it was pinned to when you asked; open, its context shows on your bubble -->
@@ -93,6 +94,7 @@
             v-if="entry.actions.length"
             :actions="entry.actions"
           />
+          <FamiliarAttachments :attachments="entry.attachments" />
         </template>
       </UChatMessage>
 
@@ -249,6 +251,8 @@
 import { computed, nextTick, ref } from 'vue'
 import {
   STEER_MAX_CHARS,
+  cardAttachments,
+  type FamiliarAttachment,
   type FamiliarCardUpdate,
   type FamiliarFeedCard,
   type RequestContextPin,
@@ -259,6 +263,7 @@ import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { renderMarkdownPlain } from '@renderer/utils/markdown'
 import { CONTEXT_CARD_ICONS, CONTEXT_CARD_LABELS } from '@renderer/utils/contextCardDisplay'
+import FamiliarAttachments from './FamiliarAttachments.vue'
 import FamiliarMessage from './FamiliarMessage.vue'
 import FamiliarSupervisorActions from './FamiliarSupervisorActions.vue'
 import { cardExpression } from './avatar/expression'
@@ -304,6 +309,8 @@ const voice = computed(() => cardVoice(props.card, { goalLabel }))
 const pins = computed(() => props.card.request?.pins ?? [])
 const contextPins = computed<RequestContextPin[]>(() => props.card.request?.context ?? [])
 const askText = computed(() => requestAskText(props.card))
+/** Everything the thread carries (SK9), shown collapsed; open, each bubble shows its own. */
+const attachments = computed(() => cardAttachments(props.card))
 
 /** What the latest turn did, while it's the newest thing on the card. */
 const latestActions = computed<SupervisorAction[]>(() =>
@@ -339,6 +346,7 @@ interface ThreadEntry {
   actions: SupervisorAction[]
   /** On your ask: the context cards sent with it. */
   context: RequestContextPin[]
+  attachments: FamiliarAttachment[]
 }
 
 /** Who said it: you, Familiar, or Kleron noting something. A legacy card's first line is your ask. */
@@ -353,7 +361,8 @@ function entryOf(u: FamiliarCardUpdate, index: number): ThreadEntry {
     at: u.at,
     text,
     actions: u.author === 'supervisor' ? (u.actions ?? []) : [],
-    context: index === 0 ? contextPins.value : []
+    context: index === 0 ? contextPins.value : [],
+    attachments: u.attachments ?? []
   }
 }
 

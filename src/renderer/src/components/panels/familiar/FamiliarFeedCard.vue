@@ -238,6 +238,9 @@
       </template>
     </FamiliarEmbed>
 
+    <!-- What the run made or found -->
+    <FamiliarAttachments :attachments="attachments" />
+
     <!-- The quieter controls, on hover -->
     <template #tools>
       <UTooltip text="Details">
@@ -445,7 +448,7 @@
  */
 import { computed, ref } from 'vue'
 import type { FamiliarCardAuthor, FamiliarFeedCard } from '@shared/familiar/types'
-import { runAgentLabel } from '@shared/familiar/types'
+import { cardAttachments, runAgentLabel } from '@shared/familiar/types'
 import { describeSlot } from '@shared/familiar/wallClock'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useKanbanStore } from '@renderer/stores/kanban'
@@ -456,6 +459,7 @@ import { formatCostCompact } from '@renderer/components/agents/runFormat'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import { notifyError } from '@renderer/utils/notifyError'
 import { renderMarkdownPlain } from '@renderer/utils/markdown'
+import FamiliarAttachments from './FamiliarAttachments.vue'
 import FamiliarEmbed from './FamiliarEmbed.vue'
 import FamiliarMessage from './FamiliarMessage.vue'
 import { cardExpression } from './avatar/expression'
@@ -507,6 +511,8 @@ const isLiveChain = computed(() => {
   return status != null && status !== 'landed' && status !== 'stopped'
 })
 const latest = computed(() => props.card.updates[props.card.updates.length - 1])
+/** Everything the card's updates carry (SK9), each thing once. */
+const attachments = computed(() => cardAttachments(props.card))
 const voice = computed(() => cardVoice(props.card, { goalLabel }))
 
 /** Details open, from the message's link or the toolbar. */
