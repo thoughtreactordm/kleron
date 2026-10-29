@@ -1,7 +1,7 @@
 ---
 taskId: 01M64A817N0ZGTFPNNTB7TNMC0
 title: Familiar avatar on the kanban assignee chip and compact title icon
-status: todo
+status: in-review
 priority: low
 labels:
   - familiar
@@ -12,9 +12,9 @@ workstream: WS31
 workstreamId: WS31-51
 dependsOn:
   - 01M648N2FKW5972NSDCBD240WH
-order: 15
+order: 0
 created: '2026-10-29T17:10:12.979Z'
-updated: '2026-10-29T17:10:12.979Z'
+updated: '2026-10-29T18:13:22.640Z'
 ---
 **Goal:** A card assigned to Familiar shows Familiar's saved look, not the generic worktree icon. Spec: [[spec-familiar-avatar]] §10 (Surfaces). This was split off from WS31-50.
 
