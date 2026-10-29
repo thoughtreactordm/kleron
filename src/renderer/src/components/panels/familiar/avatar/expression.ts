@@ -5,7 +5,7 @@
  * says. Short reactions (approved, failed, new ask) override for 1.8 s.
  */
 import { computed, onBeforeUnmount, ref, watch, type ComputedRef } from 'vue'
-import type { FamiliarAvatar, FamiliarFeedCard } from '@shared/familiar/types'
+import type { FamiliarAvatar, FamiliarFeedCard, Run } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { needsYou } from '../familiarVoice'
 import type { FamiliarExpression } from './kit'
@@ -36,6 +36,28 @@ export function cardExpression(card: FamiliarFeedCard): FamiliarExpression {
     case 'running':
     case 'waiting-approval':
       return 'working'
+    case 'done':
+      return 'done'
+    case 'failed':
+      return 'failed'
+    default:
+      return 'idle'
+  }
+}
+
+/**
+ * The face on a card's assignee chip: its newest run's state. An interrupted run
+ * waits on you to resume or discard it, so it asks like a parked one.
+ */
+export function runExpression(run: Run | undefined): FamiliarExpression {
+  switch (run?.state) {
+    case 'queued':
+    case 'running':
+      return 'working'
+    case 'waiting-approval':
+    case 'parked':
+    case 'interrupted':
+      return 'needs'
     case 'done':
       return 'done'
     case 'failed':

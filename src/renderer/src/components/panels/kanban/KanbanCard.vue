@@ -75,7 +75,13 @@
               :active="armed"
               :text="worktreeBadge.label"
             >
+              <FamiliarAvatar
+                v-if="cw.isFamiliar.value"
+                :expression="familiarExpression"
+                :size="16"
+              />
               <UIcon
+                v-else
                 :name="worktreeBadge.icon"
                 :class="[
                   'size-3.5 shrink-0 mt-px',
@@ -92,17 +98,20 @@
             class="flex mt-1.5"
           >
             <UBadge
-              :icon="worktreeBadge.icon"
               :label="worktreeBadge.label"
               :color="worktreeBadge.color"
               variant="soft"
               size="sm"
               class="max-w-full"
-              :ui="{
-                label: 'truncate',
-                leadingIcon: cw.isRunning.value ? 'animate-spin' : ''
-              }"
-            />
+              :ui="{ label: 'truncate' }"
+            >
+              <template #leading>
+                <FamiliarAvatar
+                  :expression="familiarExpression"
+                  :size="16"
+                />
+              </template>
+            </UBadge>
           </div>
 
           <p
@@ -262,6 +271,8 @@ import { kanbanPriorityColor, kanbanPriorityIcon } from '@renderer/utils/kanbanM
 import KanbanCardPopover from './KanbanCardPopover.vue'
 import KanbanCardActionDialogs from './KanbanCardActionDialogs.vue'
 import LazyTooltip from '@renderer/components/shared/LazyTooltip.vue'
+import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import { runExpression } from '@renderer/components/panels/familiar/avatar/expression'
 import {
   KANBAN_CARD_MENU,
   preventContextMenuFocusRestore,
@@ -384,6 +395,8 @@ const worktreeBadge = computed(() => {
 })
 // Compact cards keep the one-line layout: Familiar shows as the title-row icon.
 const showFamiliarChip = computed(() => cw.isFamiliar.value && props.density !== 'compact')
+// Familiar's face carries the run state, so its working peek replaces the spinner.
+const familiarExpression = computed(() => runExpression(cw.familiarRun.value))
 
 // The card is a Nuxt UI `UCard` in its `soft` variant — a translucent
 // `bg-elevated/50` fill, no ring — so it reads as a quiet surface rather than a
