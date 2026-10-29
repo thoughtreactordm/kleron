@@ -44,6 +44,7 @@ import {
   FAMILIAR_DEFAULT_AGENT_ID,
   FAMILIAR_VERIFIED_BRANDS,
   STEER_MAX_CHARS,
+  SUPERVISE_CONTEXT_MAX_CHARS,
   claudeBillingOf,
   familiarConversationId,
   familiarWorktreeId,
@@ -85,6 +86,7 @@ import {
   type Mandate,
   type ProjectAccess,
   type RecoveryRecord,
+  type RequestContextPin,
   type RequestPin,
   type Run,
   type RunActivityEvent,
@@ -566,6 +568,19 @@ function cleanPins(pins: RequestPin[] | undefined): RequestPin[] {
     .filter((p) => PIN_KINDS.has(p.kind) && typeof p.id === 'string' && typeof p.label === 'string')
     .slice(0, REQUEST_PINS_MAX)
     .map((p) => ({ kind: p.kind, id: p.id, label: oneLine(p.label, PIN_LABEL_MAX) }))
+}
+
+/** The renderer's context-card snapshot (SK10): display fields only, bounded. */
+function cleanContextPins(pins: RequestContextPin[] | undefined): RequestContextPin[] {
+  return (Array.isArray(pins) ? pins : [])
+    .filter((p) => p && typeof p.type === 'string' && typeof p.title === 'string')
+    .slice(0, REQUEST_PINS_MAX)
+    .map((p) => ({
+      type: p.type,
+      title: oneLine(p.title, PIN_LABEL_MAX),
+      ...(typeof p.summary === 'string' && p.summary && { summary: oneLine(p.summary, 200) }),
+      ...(typeof p.path === 'string' && p.path && { path: p.path })
+    }))
 }
 
 /** The owner's words on a request card: the first line as its headline, all of it as its body. */
@@ -2951,15 +2966,23 @@ export class RunEngine implements FamiliarToolBridge {
     if (text.length > STEER_MAX_CHARS) {
       throw new Error(`Keep it under ${STEER_MAX_CHARS} characters.`)
     }
+    const context = typeof input.context === 'string' ? input.context.trim() : ''
+    if (context.length > SUPERVISE_CONTEXT_MAX_CHARS) {
+      throw new Error(
+        'The pinned context is too long: unpin a large file or paste, then send again.'
+      )
+    }
     const scope = input.scope
     const mandate = this.superviseMandate(scope, input.directiveId)
     const run = this.newRun(mandate, 'steer', null, {
       supervise: {
         text,
         ...(scope && { scope }),
-        ...(input.directiveId && { directiveId: input.directiveId })
+        ...(input.directiveId && { directiveId: input.directiveId }),
+        ...(context && { context })
       }
     })
+    const contextPins = cleanContextPins(input.contextPins)
     // The ask opens a request (SK2): its card is the thread, and its id the request's.
     run.requestId = requestCardId(run.id)
     this.store.insertRun(run)
@@ -2974,7 +2997,8 @@ export class RunEngine implements FamiliarToolBridge {
           by: input.directiveId || scope ? 'explicit' : 'default',
           directiveId: mandate.directiveId ?? ''
         },
-        pins: cleanPins(input.pins)
+        pins: cleanPins(input.pins),
+        ...(contextPins.length > 0 && { context: contextPins })
       },
       createdAt: run.createdAt,
       update: ownerUpdate(text, run.createdAt)
@@ -4419,6 +4443,7 @@ export class RunEngine implements FamiliarToolBridge {
         identity,
         text: supervise.text,
         ...(scope && { scope }),
+        ...(supervise.context && { context: supervise.context }),
         snapshot,
         mandate: a.mandate,
         ...(a.mandate.projectRoot && { projectRoot: a.mandate.projectRoot }),

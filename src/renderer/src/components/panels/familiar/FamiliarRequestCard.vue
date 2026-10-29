@@ -18,9 +18,9 @@
       />
     </template>
 
-    <!-- What it was pinned to when you asked -->
+    <!-- What it was pinned to when you asked; open, its context shows on your bubble -->
     <div
-      v-if="pins.length"
+      v-if="pins.length || (!open && contextPins.length)"
       class="mt-1.5 flex flex-wrap gap-1.5"
     >
       <UBadge
@@ -32,6 +32,17 @@
         variant="soft"
         size="sm"
       />
+      <template v-if="!open">
+        <UBadge
+          v-for="(pin, index) in contextPins"
+          :key="`context:${index}`"
+          :icon="CONTEXT_CARD_ICONS[pin.type]"
+          :label="pin.title"
+          color="neutral"
+          variant="outline"
+          size="sm"
+        />
+      </template>
     </div>
 
     <!-- Expanded: the thread, the runs it started, and your reply -->
@@ -57,6 +68,27 @@
             class="chat-markdown text-sm break-words"
             v-html="renderMarkdownPlain(entry.text)"
           />
+          <!-- The context you pinned to the ask -->
+          <div
+            v-if="entry.context.length"
+            class="mt-1.5 flex flex-wrap justify-end gap-1.5"
+          >
+            <UTooltip
+              v-for="(pin, index) in entry.context"
+              :key="index"
+              :text="pin.path ?? pin.summary ?? CONTEXT_CARD_LABELS[pin.type]"
+            >
+              <UBadge
+                :icon="CONTEXT_CARD_ICONS[pin.type]"
+                :label="pin.title"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                class="max-w-56"
+                :ui="{ label: 'truncate' }"
+              />
+            </UTooltip>
+          </div>
           <FamiliarSupervisorActions
             v-if="entry.actions.length"
             :actions="entry.actions"
@@ -219,12 +251,14 @@ import {
   STEER_MAX_CHARS,
   type FamiliarCardUpdate,
   type FamiliarFeedCard,
+  type RequestContextPin,
   type RequestPin,
   type SupervisorAction
 } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { renderMarkdownPlain } from '@renderer/utils/markdown'
+import { CONTEXT_CARD_ICONS, CONTEXT_CARD_LABELS } from '@renderer/utils/contextCardDisplay'
 import FamiliarMessage from './FamiliarMessage.vue'
 import FamiliarSupervisorActions from './FamiliarSupervisorActions.vue'
 import { cardExpression } from './avatar/expression'
@@ -268,6 +302,7 @@ const promptRef = ref<{ textareaRef: HTMLTextAreaElement | null } | null>(null)
 const latest = computed(() => props.card.updates[props.card.updates.length - 1])
 const voice = computed(() => cardVoice(props.card, { goalLabel }))
 const pins = computed(() => props.card.request?.pins ?? [])
+const contextPins = computed<RequestContextPin[]>(() => props.card.request?.context ?? [])
 const askText = computed(() => requestAskText(props.card))
 
 /** What the latest turn did, while it's the newest thing on the card. */
@@ -302,6 +337,8 @@ interface ThreadEntry {
   at: number
   text: string
   actions: SupervisorAction[]
+  /** On your ask: the context cards sent with it. */
+  context: RequestContextPin[]
 }
 
 /** Who said it: you, Familiar, or Kleron noting something. A legacy card's first line is your ask. */
@@ -315,7 +352,8 @@ function entryOf(u: FamiliarCardUpdate, index: number): ThreadEntry {
     who,
     at: u.at,
     text,
-    actions: u.author === 'supervisor' ? (u.actions ?? []) : []
+    actions: u.author === 'supervisor' ? (u.actions ?? []) : [],
+    context: index === 0 ? contextPins.value : []
   }
 }
 

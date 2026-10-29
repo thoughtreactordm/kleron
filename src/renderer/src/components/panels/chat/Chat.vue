@@ -1774,14 +1774,10 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
       .filter((b): b is AgentImageBlock => b !== null)
     serializeOpts = { imageMode: 'native' }
   } else if (imageCards.length > 0) {
-    const imagePaths: Record<string, string> = {}
-    await Promise.all(
-      imageCards.map(async (c) => {
-        const filePath = await ensureAttachmentPath(c)
-        if (filePath) imagePaths[c.id] = filePath
-      })
-    )
-    serializeOpts = { imageMode: 'file', imagePaths }
+    serializeOpts = {
+      imageMode: 'file',
+      imagePaths: await contextCardsStore.imagePathsFor(effectiveConvId.value)
+    }
   }
 
   // Serialize pinned context cards and prepend to the agent-facing prompt.
@@ -1829,26 +1825,6 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     imageBlocks,
     parts: transcriptParts.length ? transcriptParts : undefined,
     queuedAt: new Date().toISOString()
-  }
-}
-
-/**
- * Ensure a pinned image card has a durable on-disk path, writing its data URI to
- * the attachments store on first use and caching the path back onto the card so
- * repeated turns reuse the same file. Used for the temp-file delivery path
- * (non-vision / non-Claude agents Read the file). Returns null on failure.
- */
-async function ensureAttachmentPath(card: ContextCard): Promise<string | null> {
-  const cached = (card.source?.metadata as Record<string, unknown> | undefined)?.filePath
-  if (typeof cached === 'string') return cached
-  if (typeof card.content !== 'string' || !card.content.startsWith('data:image')) return null
-  try {
-    const filePath = await window.api.attachmentsWriteImage(card.content)
-    contextCardsStore.patchMetadata(card.id, { filePath }, effectiveConvId.value)
-    return filePath
-  } catch (err) {
-    console.error('[attachments] write failed:', err)
-    return null
   }
 }
 

@@ -1,9 +1,10 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 
 import type { ContextCard } from '@shared/contextCards'
 import { defaultHintFor, isCustomCardHint, resolveCardHint } from '@shared/contextCards'
-import { dockviewApi } from './layout'
+import { panelKind } from '@shared/panelId'
+import { dockviewApi, useLayoutStore } from './layout'
 import { useChatStore } from './chat'
 import { useSettingsStore } from './settings'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
@@ -83,34 +84,75 @@ function formatCard(card: ContextCard, opts?: ImageSerializeOpts): string | null
   return withIntent(header, card, body)
 }
 
+/** The tray of the chat draft: a chat with no conversation id yet. */
+const CHAT_DRAFT_TRAY = '__draft__'
+
+/**
+ * Tell Familiar…'s tray (spec-familiar-sidekick SK10). A reply on a request
+ * would use `familiar:<requestId>`.
+ */
+export function familiarTrayKey(requestId?: string): string {
+  return `familiar:${requestId ?? 'new'}`
+}
+
+/**
+ * Which tray a call works on. Every function takes a tray key: chat passes its
+ * conversation id (null for the draft), Familiar a `familiar:` key, and
+ * omitting it means the focused chat.
+ */
+export type TrayKey = string | null | undefined
+
 export const useContextCardsStore = defineStore('contextCards', () => {
   // Preview-expanded is chrome, not conversation state — keep it local.
   const previewExpanded = ref(false)
 
-  function focusedKey(): string | null {
-    return useChatStore().currentConversationId
+  /** Pinned cards by tray key. In memory only, like the composer they belong to. */
+  const trays = reactive(new Map<string, ContextCard[]>())
+
+  function keyOf(tray: TrayKey): string {
+    const key = tray === undefined ? useChatStore().currentConversationId : tray
+    return key ?? CHAT_DRAFT_TRAY
   }
 
-  function list(convId?: string | null): ContextCard[] {
-    return useChatStore().pinnedCardsFor(convId === undefined ? focusedKey() : convId)
+  function list(tray?: TrayKey): ContextCard[] {
+    const key = keyOf(tray)
+    let bucket = trays.get(key)
+    if (!bucket) {
+      trays.set(key, [])
+      bucket = trays.get(key)!
+    }
+    return bucket
+  }
+
+  /** Forget a tray: its composer was reset or its conversation dropped. */
+  function dropTray(tray: string | null): void {
+    trays.delete(keyOf(tray))
+  }
+
+  /** Re-key a tray, as when the chat draft becomes a conversation. */
+  function moveTray(from: string | null, to: string): void {
+    const bucket = trays.get(keyOf(from))
+    trays.delete(keyOf(from))
+    if (bucket) trays.set(to, bucket)
+    else trays.delete(to)
   }
 
   const cards = computed(() => list())
   const pinnedCards = computed(() => list().filter((c) => c.pinned))
   const cardCount = computed(() => pinnedCards.value.length)
 
-  function cardsFor(convId: string | null | undefined): ContextCard[] {
-    return list(convId)
+  function cardsFor(tray: TrayKey): ContextCard[] {
+    return list(tray)
   }
-  function pinnedCardsFor(convId: string | null | undefined): ContextCard[] {
-    return list(convId).filter((c) => c.pinned)
+  function pinnedCardsFor(tray: TrayKey): ContextCard[] {
+    return list(tray).filter((c) => c.pinned)
   }
-  function cardCountFor(convId: string | null | undefined): number {
-    return pinnedCardsFor(convId).length
+  function cardCountFor(tray: TrayKey): number {
+    return pinnedCardsFor(tray).length
   }
 
-  function add(card: ContextCard, convId?: string | null): void {
-    const bucket = list(convId)
+  function add(card: ContextCard, tray?: TrayKey): void {
+    const bucket = list(tray)
     if (bucket.some((c) => c.id === card.id)) return
     // Stay within Settings → Chat → Max Pinned Context Cards: the oldest pinned
     // card makes room for the new one.
@@ -129,14 +171,14 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     })
   }
 
-  function remove(id: string, convId?: string | null): void {
-    const bucket = list(convId)
+  function remove(id: string, tray?: TrayKey): void {
+    const bucket = list(tray)
     const idx = bucket.findIndex((c) => c.id === id)
     if (idx !== -1) bucket.splice(idx, 1)
   }
 
-  function reorder(ids: string[], convId?: string | null): void {
-    const bucket = list(convId)
+  function reorder(ids: string[], tray?: TrayKey): void {
+    const bucket = list(tray)
     const map = new Map(bucket.map((c) => [c.id, c]))
     const reordered = ids.flatMap((id) => (map.has(id) ? [map.get(id)!] : []))
     const mentioned = new Set(ids)
@@ -144,18 +186,14 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     bucket.splice(0, bucket.length, ...reordered, ...rest)
   }
 
-  function setHint(id: string, hint: string, convId?: string | null): void {
-    const card = list(convId).find((c) => c.id === id)
+  function setHint(id: string, hint: string, tray?: TrayKey): void {
+    const card = list(tray).find((c) => c.id === id)
     if (!card) return
     card.hint = hint
   }
 
-  function patchMetadata(
-    id: string,
-    metadata: Record<string, unknown>,
-    convId?: string | null
-  ): void {
-    const card = list(convId).find((c) => c.id === id)
+  function patchMetadata(id: string, metadata: Record<string, unknown>, tray?: TrayKey): void {
+    const card = list(tray).find((c) => c.id === id)
     if (!card) return
     card.source = {
       ...card.source,
@@ -163,9 +201,43 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     }
   }
 
+  /**
+   * A durable on-disk path for a pinned image card, for agents that Read it
+   * (`imageMode: 'file'`). The data URI is written to the attachments store on
+   * first use and the path cached on the card, so later sends reuse the file.
+   * Null when it can't be written.
+   */
+  async function imagePathFor(card: ContextCard, tray?: TrayKey): Promise<string | null> {
+    const cached = (card.source?.metadata as Record<string, unknown> | undefined)?.filePath
+    if (typeof cached === 'string') return cached
+    if (typeof card.content !== 'string' || !card.content.startsWith('data:image')) return null
+    try {
+      const filePath = await window.api.attachmentsWriteImage(card.content)
+      patchMetadata(card.id, { filePath }, tray)
+      return filePath
+    } catch (err) {
+      console.error('[attachments] write failed:', err)
+      return null
+    }
+  }
+
+  /** Every pinned image's path, keyed by card id, for `serialize({ imageMode: 'file' })`. */
+  async function imagePathsFor(tray?: TrayKey): Promise<Record<string, string>> {
+    const paths: Record<string, string> = {}
+    await Promise.all(
+      pinnedCardsFor(tray)
+        .filter((c) => c.type === 'image')
+        .map(async (c) => {
+          const filePath = await imagePathFor(c, tray)
+          if (filePath) paths[c.id] = filePath
+        })
+    )
+    return paths
+  }
+
   /** Custom (non-default) hints to prepend on send — keeps default intents silent. */
-  function customHintPrefix(convId?: string | null): string {
-    const lines = pinnedCardsFor(convId)
+  function customHintPrefix(tray?: TrayKey): string {
+    const lines = pinnedCardsFor(tray)
       .filter(isCustomCardHint)
       .map((c) => resolveCardHint(c).trim())
       .filter(Boolean)
@@ -176,15 +248,15 @@ export const useContextCardsStore = defineStore('contextCards', () => {
    * Every pinned card's intent, default ones included — the request line of a
    * send with no typed text, so the turn never ends on context alone.
    */
-  function intentRequest(convId?: string | null): string {
-    return pinnedCardsFor(convId)
+  function intentRequest(tray?: TrayKey): string {
+    return pinnedCardsFor(tray)
       .map((c) => resolveCardHint(c).trim())
       .filter(Boolean)
       .join('\n')
   }
 
-  function clearAll(convId?: string | null): void {
-    const bucket = list(convId)
+  function clearAll(tray?: TrayKey): void {
+    const bucket = list(tray)
     bucket.splice(0, bucket.length)
   }
 
@@ -200,6 +272,18 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     selectionProviders.delete(panelId)
   }
 
+  /**
+   * Where pin-selection pins: Tell Familiar… when the Familiar panel was used
+   * more recently than any chat, else the focused chat.
+   */
+  function selectionTray(): TrayKey {
+    const recent = useLayoutStore().panelMru.find((id) => {
+      const kind = panelKind(id)
+      return kind === 'chat' || kind === 'familiar'
+    })
+    return recent && panelKind(recent) === 'familiar' ? familiarTrayKey() : undefined
+  }
+
   function pinCurrentSelection(): boolean {
     const api = dockviewApi.value
     if (!api) return false
@@ -209,12 +293,12 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     if (!provider) return false
     const card = provider()
     if (!card) return false
-    add(card)
+    add(card, selectionTray())
     return true
   }
 
-  function serialize(opts?: ImageSerializeOpts, convId?: string | null): string {
-    const blocks = pinnedCardsFor(convId)
+  function serialize(opts?: ImageSerializeOpts, tray?: TrayKey): string {
+    const blocks = pinnedCardsFor(tray)
       .map((c) => formatCard(c, opts))
       .filter((b): b is string => b !== null)
     if (blocks.length === 0) return ''
@@ -222,13 +306,11 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     return `${header}\n\n${blocks.join('\n\n')}`
   }
 
-  // Cards live on conversation view-state and are wiped with convStates on
-  // project close. This remaining hook is a belt-and-suspenders clear of the
-  // focused bucket so a mid-session switch never shows the outgoing project's
-  // pins on the incoming draft.
+  // A closing project takes every tray with it, so the next one never shows
+  // the outgoing project's pins.
   const lifecycle = useProjectLifecycle()
   lifecycle.onProjectClose(() => {
-    clearAll()
+    trays.clear()
   })
 
   return {
@@ -244,7 +326,11 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     reorder,
     setHint,
     patchMetadata,
+    imagePathFor,
+    imagePathsFor,
     clearAll,
+    dropTray,
+    moveTray,
     togglePreview,
     registerSelectionProvider,
     unregisterSelectionProvider,

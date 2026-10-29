@@ -1,4 +1,5 @@
 import type { ContextCard, ContextCardType } from '@shared/contextCards'
+import type { RequestContextPin } from '@shared/familiar/types'
 import type { ChatMessagePart } from '../types/chat'
 import { downscaleImageDataUrl } from './imageScale'
 
@@ -83,5 +84,18 @@ export async function contextCardToPart(
     line: typeof meta.startLine === 'number' ? meta.startLine : undefined,
     isDirectory: isDirectory || undefined,
     thumbnailDataUri
+  }
+}
+
+/**
+ * A pinned card as a Familiar request keeps it (SK10): what it is and what it's
+ * called, plus an image's attachment path. Never its content.
+ */
+export function contextCardSnapshot(card: ContextCard, imagePath?: string): RequestContextPin {
+  return {
+    type: card.type,
+    title: card.title,
+    ...(card.summary && { summary: card.summary }),
+    ...(card.type === 'image' && imagePath && { path: imagePath })
   }
 }

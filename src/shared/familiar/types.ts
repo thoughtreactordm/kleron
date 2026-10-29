@@ -4,6 +4,7 @@
 // panel cards can build against them in parallel.
 
 import type { AgentBrand } from '../adapters/types'
+import type { ContextCardType } from '../contextCards'
 import { agentBrandLabel } from '../agentBrands'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { RouteDecision, Tier } from '../delegate/route'
@@ -396,11 +397,24 @@ export interface RequestPin {
   label: string
 }
 
+/**
+ * A context card the owner pinned in Tell Familiar…, as the request keeps it
+ * for display (SK10, §4.6): an image keeps its attachment path, never its data.
+ */
+export interface RequestContextPin {
+  type: ContextCardType
+  title: string
+  summary?: string
+  path?: string
+}
+
 /** What a `request` card holds beyond its thread (§4.1, §5). */
 export interface RequestCardFields {
   source: RequestSource
   filing: RequestFiling
   pins: RequestPin[]
+  /** The context cards sent with the ask, shown on its "you" bubble. */
+  context?: RequestContextPin[]
 }
 
 /** What a directive's match rules file to it (§4.4). */
@@ -650,7 +664,14 @@ export interface SuperviseInput {
   origin?: RequestSource
   /** What it was pinned to, as the owner saw it, for the request card. */
   pins?: RequestPin[]
+  /** The pinned context cards, serialized; the prompt fences it as data (D19). */
+  context?: string
+  /** Those cards as the request card shows them. */
+  contextPins?: RequestContextPin[]
 }
+
+/** How much serialized context one supervisor turn takes. */
+export const SUPERVISE_CONTEXT_MAX_CHARS = 200_000
 
 /** What `kleron_familiar_run_control` does to a run. */
 export const RUN_CONTROL_ACTIONS = ['pause', 'stop', 'resume', 'requeue', 'prioritize'] as const

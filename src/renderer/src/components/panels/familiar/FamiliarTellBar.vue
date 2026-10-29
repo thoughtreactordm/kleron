@@ -1,94 +1,118 @@
 <template>
-  <UChatPrompt
-    ref="promptRef"
-    v-model="text"
-    :rows="1"
-    :maxrows="6"
-    autoresize
-    :submit-on-enter="!menu.isOpen.value"
-    :placeholder="placeholder"
-    variant="outline"
-    color="neutral"
-    :ui="PROMPT_UI"
-    @submit="send"
-    @keydown="onKeydown"
+  <div
+    class="rounded-2xl transition-shadow"
+    :class="isFileDragOver && 'ring-2 ring-primary/50'"
+    @dragenter="onFileDragEnter"
+    @dragover="onFileDragOver"
+    @dragleave="onFileDragLeave"
+    @drop="onFileDrop"
+    @paste="onPaste"
   >
-    <template
-      v-if="menu.isOpen.value || scopeLabel"
-      #header
+    <ContextCardStrip
+      :conversation-id="TRAY"
+      @action="onCardAction"
+    />
+    <UChatPrompt
+      ref="promptRef"
+      v-model="text"
+      :rows="1"
+      :maxrows="6"
+      autoresize
+      :submit-on-enter="!menu.isOpen.value"
+      :placeholder="placeholder"
+      variant="outline"
+      color="neutral"
+      :ui="PROMPT_UI"
+      @submit="send"
+      @keydown="onKeydown"
     >
-      <!-- @ suggestions: runs, chains, mandates, then project access -->
-      <div
-        v-if="menu.isOpen.value"
-        class="flex w-full max-h-48 flex-col overflow-y-auto"
-        role="listbox"
-        aria-label="Pin to a run, chain, mandate or project"
+      <template
+        v-if="menu.isOpen.value || scopeLabel"
+        #header
       >
-        <UButton
-          v-for="(option, index) in menu.filtered.value"
-          :key="option.key"
-          :icon="option.icon"
-          :label="option.label"
-          color="neutral"
-          :variant="index === menu.selectedIndex.value ? 'soft' : 'ghost'"
-          size="xs"
-          block
-          class="justify-start"
-          role="option"
-          :aria-selected="index === menu.selectedIndex.value"
-          @mousedown.prevent="menu.select(index)"
-          @mouseenter="menu.selectedIndex.value = index"
+        <!-- @ suggestions: runs, chains, mandates, then project access -->
+        <div
+          v-if="menu.isOpen.value"
+          class="flex w-full max-h-48 flex-col overflow-y-auto"
+          role="listbox"
+          aria-label="Pin to a run, chain, mandate or project"
         >
-          <template #trailing>
-            <span class="ms-auto type-supporting text-muted truncate">{{ option.detail }}</span>
-          </template>
-        </UButton>
-        <p
-          v-if="!menu.filtered.value.length"
-          class="px-2 py-1 type-supporting text-muted"
-        >
-          No run, chain, mandate or project matches.
-        </p>
-      </div>
-      <UTooltip
-        v-else
-        text="Remove the scope: it then acts across every run, chain, mandate and project"
-      >
-        <UButton
-          :icon="scopeIcon"
-          :label="scopeLabel"
-          trailing-icon="i-lucide-x"
-          color="primary"
-          variant="soft"
-          size="xs"
-          class="max-w-full"
-          @click="familiar.tellScope = null"
-        />
-      </UTooltip>
-    </template>
-    <template #trailing>
-      <div class="flex items-center gap-1.5">
+          <UButton
+            v-for="(option, index) in menu.filtered.value"
+            :key="option.key"
+            :icon="option.icon"
+            :label="option.label"
+            color="neutral"
+            :variant="index === menu.selectedIndex.value ? 'soft' : 'ghost'"
+            size="xs"
+            block
+            class="justify-start"
+            role="option"
+            :aria-selected="index === menu.selectedIndex.value"
+            @mousedown.prevent="menu.select(index)"
+            @mouseenter="menu.selectedIndex.value = index"
+          >
+            <template #trailing>
+              <span class="ms-auto type-supporting text-muted truncate">{{ option.detail }}</span>
+            </template>
+          </UButton>
+          <p
+            v-if="!menu.filtered.value.length"
+            class="px-2 py-1 type-supporting text-muted"
+          >
+            No run, chain, mandate or project matches.
+          </p>
+        </div>
         <UTooltip
-          v-if="!text && !scopeLabel"
-          text="Type @ to pin a run, chain, mandate or project"
+          v-else
+          text="Remove the scope: it then acts across every run, chain, mandate and project"
         >
-          <UKbd
-            value="@"
-            size="md"
+          <UButton
+            :icon="scopeIcon"
+            :label="scopeLabel"
+            trailing-icon="i-lucide-x"
+            color="primary"
+            variant="soft"
+            size="xs"
+            class="max-w-full"
+            @click="familiar.tellScope = null"
           />
         </UTooltip>
-        <UTooltip :text="`Send to ${familiar.name}`">
-          <UChatPromptSubmit
-            :disabled="!canSend"
-            :variant="canSend ? 'solid' : 'ghost'"
-            :color="canSend ? 'primary' : 'neutral'"
-            size="sm"
-            :aria-label="`Send to ${familiar.name}`"
-          />
-        </UTooltip>
-      </div>
-    </template>
-  </UChatPrompt>
+      </template>
+      <template #trailing>
+        <div class="flex items-center gap-1.5">
+          <UTooltip text="Attach files">
+            <UButton
+              icon="i-lucide-paperclip"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              aria-label="Attach files"
+              @click="openFilePicker"
+            />
+          </UTooltip>
+          <UTooltip
+            v-if="!text && !scopeLabel"
+            text="Type @ to pin a run, chain, mandate or project"
+          >
+            <UKbd
+              value="@"
+              size="md"
+            />
+          </UTooltip>
+          <UTooltip :text="`Send to ${familiar.name}`">
+            <UChatPromptSubmit
+              :disabled="!canSend"
+              :variant="canSend ? 'solid' : 'ghost'"
+              :color="canSend ? 'primary' : 'neutral'"
+              size="sm"
+              :aria-label="`Send to ${familiar.name}`"
+            />
+          </UTooltip>
+        </div>
+      </template>
+    </UChatPrompt>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -109,11 +133,17 @@ import {
   type RequestPin,
   type SuperviseInput
 } from '@shared/familiar/types'
+import type { ContextCard } from '@shared/contextCards'
+import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
 import { familiarRunBadge } from '@renderer/composables/useCardWorktree'
+import { useFileDrop } from '@renderer/composables/useFileDrop'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { useTypeaheadMenu } from '@renderer/composables/useTypeaheadMenu'
 import { openSettingsAt } from '@renderer/composables/usePanelCommands'
+import { familiarTrayKey, useContextCardsStore } from '@renderer/stores/contextCards'
 import { useFamiliarStore, type TellScope } from '@renderer/stores/familiar'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { contextCardSnapshot } from '@renderer/utils/contextCardDisplay'
 import { notifyError } from '@renderer/utils/notifyError'
 import {
   chainBadge,
@@ -138,14 +168,28 @@ const DIRECTIVE_ICON = 'i-lucide-scroll-text'
 const ACCESS_ICON = 'i-lucide-shield-half'
 const PROMPT_UI = {
   root: 'gap-1.5 rounded-2xl px-3.5 py-1.5',
-  base: 'pe-20 text-sm',
+  base: 'pe-28 text-sm',
   trailing: 'items-center'
 }
 
 const emit = defineEmits<{ sent: [] }>()
 
+/** The bar's pin tray (SK10); a reply on a request would get `familiar:<requestId>`. */
+const TRAY = familiarTrayKey()
+
 const familiar = useFamiliarStore()
 const actions = useFamiliarActions()
+const contextCards = useContextCardsStore()
+const settings = useSettingsStore()
+const {
+  isFileDragOver,
+  onFileDragEnter,
+  onFileDragOver,
+  onFileDragLeave,
+  onFileDrop,
+  onPaste,
+  openFilePicker
+} = useFileDrop({ conversationId: () => TRAY })
 const { goalLabel, mandateName } = useFamiliarLabels()
 
 const promptRef = ref<{ textareaRef: HTMLTextAreaElement | null } | null>(null)
@@ -292,6 +336,27 @@ function superviseInput(prompt: string, scope: TellScope | null): SuperviseInput
   }
 }
 
+/**
+ * The tray's pins, for the turn (SK10): serialized with images as files every
+ * brand can Read, and snapshotted for the request card's "you" bubble.
+ */
+async function pinnedContext(): Promise<Pick<SuperviseInput, 'context' | 'contextPins'>> {
+  const cards = contextCards.pinnedCardsFor(TRAY)
+  if (!cards.length) return {}
+  const imagePaths = await contextCards.imagePathsFor(TRAY)
+  return {
+    context: contextCards.serialize({ imageMode: 'file', imagePaths }, TRAY),
+    contextPins: cards.map((c) => contextCardSnapshot(c, imagePaths[c.id]))
+  }
+}
+
+/** A chip's quick action: say it in the prompt, about that pin. */
+async function onCardAction(action: string, card: ContextCard): Promise<void> {
+  text.value = `${action} the pinned ${card.title}`
+  await nextTick()
+  promptRef.value?.textareaRef?.focus()
+}
+
 async function send(): Promise<void> {
   if (!canSend.value) return
   if (!familiar.running) {
@@ -311,9 +376,13 @@ async function send(): Promise<void> {
   }
   sending.value = true
   try {
-    const run = await actions.tell(superviseInput(text.value.trim(), familiar.tellScope))
+    const run = await actions.tell({
+      ...superviseInput(text.value.trim(), familiar.tellScope),
+      ...(await pinnedContext())
+    })
     if (!run) return
     text.value = ''
+    if (settings.get('contextCards.autoDismissOnSend')) contextCards.clearAll(TRAY)
     watchedRunId.value = run.id
     emit('sent')
   } finally {
