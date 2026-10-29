@@ -203,6 +203,7 @@ const controller = new FamiliarHostController(
       openStore: openFamiliarStore,
       auditFile: path.join(familiarDir(), 'audit.jsonl'),
       personalRoot: personalDir(),
+      mediaDir: path.join(familiarDir(), 'media'),
       ghAuthStatus,
       route: routeFamiliarRun,
       runChecks,

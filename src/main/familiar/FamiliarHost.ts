@@ -30,6 +30,7 @@ import {
 } from '../../shared/familiar/types'
 import { parseFamiliarAvatar } from '../../shared/familiar/avatar'
 import { localDay } from '../../shared/familiar/wallClock'
+import { createAttachmentHooks, readMediaDataUri } from './attachments'
 import { FamiliarAuditLog } from './audit'
 import { BriefContributors, briefScheduleSource, produceBrief, type BriefSummarizer } from './brief'
 import type { KanbanPriority } from '../../shared/kanban'
@@ -130,6 +131,11 @@ export interface FamiliarHostDeps {
   auditFile: string
   /** The personal mandate's folder, where its supervisor turns run. */
   personalRoot?: string
+  /**
+   * `userData/familiar/media`: local copies of card images (SK9). Without it
+   * cards carry no images and a long answer stays clipped.
+   */
+  mediaDir?: string
   /** `gh auth status` for the preflight (`github.ts`). */
   ghAuthStatus?: RunEngineDeps['ghAuthStatus']
   /** The routing profile's pick for a routed run (WS31-27). */
@@ -256,6 +262,7 @@ export class FamiliarHost {
       }),
       ...(deps.today && { today: deps.today }),
       ...(deps.personalRoot && { personalRoot: deps.personalRoot }),
+      ...(deps.mediaDir && { attachments: createAttachmentHooks(deps.mediaDir) }),
       mandatesChanged: () => this.syncMandates(),
       upkeep: {
         prompt: (input) => this.upkeep.prompt(input),
@@ -480,6 +487,12 @@ export class FamiliarHost {
     const card = this.store.markCardRead(cardId)
     this.notify('cards')
     return card
+  }
+
+  /** A card image as a data URI (SK9); only Familiar's own media folder is read. */
+  readMedia(file: string): string {
+    if (!this.deps.mediaDir) throw new Error('Familiar keeps no card images here.')
+    return readMediaDataUri(this.deps.mediaDir, file)
   }
 
   // ── The brief (D4, D17, §5.10) ─────────────────────────────────────────────

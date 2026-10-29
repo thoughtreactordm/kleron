@@ -41,6 +41,7 @@ import {
   type WorktreeState
 } from '../RunEngine'
 import type { SupervisorChainInput } from '../toolBridge'
+import type { AttachmentHooks } from '../attachments'
 import type { FamiliarRouteRequest, FamiliarRouteResult } from '../runRoute'
 import type { FamiliarStore } from '../store'
 import type { Tier } from '../../../shared/delegate/route'
@@ -649,7 +650,7 @@ describe('RunEngine: a goal run end to end', () => {
     expect(approvals).toHaveLength(2)
   })
 
-  it('refuses a request it could never match, and tools outside a live run', () => {
+  it('refuses a request it could never match, and tools outside a live run', async () => {
     const h = harness()
     expect(() =>
       h.engine.request('conv-chat', {
@@ -661,7 +662,7 @@ describe('RunEngine: a goal run end to end', () => {
       })
     ).toThrow(/Only a Familiar run/)
     expect(() => h.engine.remember('exec-local-agent:gone:1', 'note')).toThrow(/already ended/)
-    expect(() => h.engine.report('conv-chat', { headline: 'Started' })).toThrow(
+    await expect(h.engine.report('conv-chat', { headline: 'Started' })).rejects.toThrow(
       /Only a Familiar run/
     )
   })
@@ -669,9 +670,13 @@ describe('RunEngine: a goal run end to end', () => {
   it("adds a report to the calling run's card, by the agent", async () => {
     const h = harness()
     h.store.saveMandate(mandate('mA', '/projA'))
-    h.executor.script = ({ conversationId }) => {
-      h.engine.report(conversationId, { headline: 'Started', body: ' ', next: 'Fix the test' })
-      h.engine.report(conversationId, { headline: 'Done: the test is fixed' })
+    h.executor.script = async ({ conversationId }) => {
+      await h.engine.report(conversationId, {
+        headline: 'Started',
+        body: ' ',
+        next: 'Fix the test'
+      })
+      await h.engine.report(conversationId, { headline: 'Done: the test is fixed' })
       return { status: 'done', summary: 'ok' }
     }
     const other = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01OTHER' })
@@ -5512,5 +5517,199 @@ describe('RunEngine: directives under one project access (WS31-52)', () => {
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01Y', directiveId: 'dSwap' })
     await h.engine.idle()
     expect(h.store.getRun(run.id)!.recovery?.stopReason).toBe('The mandate is not active')
+  })
+})
+
+describe('RunEngine: card attachments (SK9, SK11)', () => {
+  const PERSONAL_ROOT = '/home/pip/familiar/personal'
+  const personal = (): Mandate =>
+    mandate('mP', '', {
+      kind: 'personal',
+      projectRoot: null,
+      name: 'Personal',
+      agent: { id: 'claude:opus' }
+    })
+
+  /** File I/O fakes: copies and fetches land under /media, answers are artifacts by title. */
+  function hooks(): {
+    attachments: AttachmentHooks
+    answers: { root: string; title: string; markdown: string }[]
+    fetched: string[]
+  } {
+    const answers: { root: string; title: string; markdown: string }[] = []
+    const fetched: string[] = []
+    return {
+      answers,
+      fetched,
+      attachments: {
+        copyImage: (cardId, source) => `/media/${cardId}/${path.basename(source)}`,
+        fetchImage: async (cardId, url) => {
+          fetched.push(url)
+          if (url.includes('broken')) throw new Error('404')
+          return `/media/${cardId}/fetched.png`
+        },
+        writeAnswer: (root, title, markdown) => {
+          answers.push({ root, title, markdown })
+          return {
+            kind: 'artifact',
+            artifactId: '01ans-answer',
+            artifactType: 'markdown',
+            title,
+            version: 1
+          }
+        }
+      }
+    }
+  }
+
+  /** A Kleron tool call and its result, as the parser emits them. */
+  const call = (
+    id: string,
+    tool: string,
+    result: unknown,
+    isError = false
+  ): Partial<StreamEvent>[] => [
+    { type: 'agent:tool-use', toolName: `mcp__kleron__${tool}`, callId: id, message: tool },
+    {
+      type: 'agent:tool-result',
+      callId: id,
+      content: typeof result === 'string' ? result : JSON.stringify(result),
+      ...(isError && { isError: true })
+    }
+  ]
+
+  it('puts what a supervisor turn made on its request card, without a report', async () => {
+    const h = harness({ personalRoot: PERSONAL_ROOT })
+    h.store.saveMandate(personal())
+    h.executor.script = ({ emit }) => {
+      emit([
+        ...call('a1', 'kleron_create_artifact', {
+          id: '01abc-notes',
+          version: 2,
+          type: 'markdown',
+          title: 'Notes',
+          changed: true
+        }),
+        ...call('c1', 'kleron_kanban_create_card', { taskId: 'WS9-1', title: 'Cut card' }),
+        ...call('w1', 'kleron_wiki_create', 'The owner declined.', true),
+        ...call('r1', 'kleron_wiki_read', { name: 'spec', title: 'Spec' }),
+        { type: 'agent:reasoning', content: 'Wrote the notes and cut a card.' }
+      ])
+      return { status: 'done', summary: 'Turn finished — 1.0s' }
+    }
+    const run = h.engine.supervise({ text: 'Research it and cut a card' })
+    await h.engine.idle()
+
+    const latest = h.store.getCard(requestCardId(run.id))!.updates.at(-1)!
+    expect(latest).toMatchObject({ author: 'supervisor', body: 'Wrote the notes and cut a card.' })
+    expect(latest.attachments).toEqual([
+      {
+        kind: 'artifact',
+        artifactId: '01abc-notes',
+        artifactType: 'markdown',
+        title: 'Notes',
+        version: 2,
+        path: path.join(PERSONAL_ROOT, '.kleron', 'artifacts', '01abc-notes', 'v2.md')
+      },
+      { kind: 'card', taskId: 'WS9-1', title: 'Cut card' }
+    ])
+  })
+
+  it('writes an answer past 2000 characters as an attached markdown artifact', async () => {
+    const io = hooks()
+    const h = harness({ personalRoot: PERSONAL_ROOT, attachments: io.attachments })
+    h.store.saveMandate(personal())
+    const answer = `# Findings\n\n${'All of it checks out. '.repeat(200)}`
+    h.executor.script = ({ emit }) => {
+      emit([{ type: 'agent:reasoning', content: answer }])
+      return { status: 'done', summary: 'Turn finished — 1.0s' }
+    }
+    const run = h.engine.supervise({ text: 'Research the release notes' })
+    await h.engine.idle()
+
+    expect(io.answers).toEqual([
+      {
+        root: PERSONAL_ROOT,
+        title: "Pip's answer: Research the release notes",
+        markdown: answer.trim()
+      }
+    ])
+    const latest = h.store.getCard(requestCardId(run.id))!.updates.at(-1)!
+    expect(latest.body!.length).toBeLessThanOrEqual(2_000)
+    expect(latest.body).toMatch(/^# Findings/)
+    expect(latest.body).toMatch(/The full answer is in the attached artifact/)
+    expect(latest.attachments).toEqual([
+      expect.objectContaining({ kind: 'artifact', artifactId: '01ans-answer' })
+    ])
+  })
+
+  it('keeps a short answer on the card and clips a long one when it has no artifact store', async () => {
+    const h = harness({ personalRoot: PERSONAL_ROOT })
+    h.store.saveMandate(personal())
+    h.executor.script = ({ emit }) => {
+      emit([{ type: 'agent:reasoning', content: 'y'.repeat(3_000) }])
+      return { status: 'done', summary: 'Turn finished' }
+    }
+    const run = h.engine.supervise({ text: 'Go long' })
+    await h.engine.idle()
+    const latest = h.store.getCard(requestCardId(run.id))!.updates.at(-1)!
+    expect(latest.body).toBe(`${'y'.repeat(2_000)}…`)
+    expect(latest.attachments).toBeUndefined()
+  })
+
+  it("adds a goal run's tool results to its card when it ends, and its reported links and images", async () => {
+    const io = hooks()
+    const h = harness({ attachments: io.attachments })
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = async ({ emit, conversationId }) => {
+      emit(
+        call('s1', 'kleron_screenshot_artifact', {
+          id: '01abc-page',
+          title: 'Page',
+          version: 3,
+          screenshotPath: '/tmp/shot-1.png'
+        })
+      )
+      await h.engine.report(conversationId, {
+        headline: 'Found the docs',
+        attachments: [
+          { kind: 'link', url: 'https://example.com/docs', title: 'Docs', note: ' ' },
+          { kind: 'image', url: 'https://example.com/chart.png', caption: 'The chart' },
+          { kind: 'image', url: 'https://example.com/broken.png' }
+        ]
+      })
+      emit(
+        call('a1', 'kleron_create_artifact', {
+          id: '01abc-x',
+          version: 1,
+          type: 'html',
+          title: 'X'
+        })
+      )
+      return { status: 'done', summary: 'Done.' }
+    }
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+
+    const card = h.store.getRunCard(run.id)!
+    const media = `/media/${runCardId(run.id)}`
+    expect(card.updates[0]).toMatchObject({ author: 'agent', headline: 'Found the docs' })
+    expect(card.updates[0].attachments).toEqual([
+      { kind: 'image', path: `${media}/shot-1.png`, caption: 'Page v3' },
+      { kind: 'link', url: 'https://example.com/docs', title: 'Docs' },
+      {
+        kind: 'image',
+        path: `${media}/fetched.png`,
+        sourceUrl: 'https://example.com/chart.png',
+        caption: 'The chart'
+      }
+    ])
+    expect(io.fetched).toEqual(['https://example.com/chart.png', 'https://example.com/broken.png'])
+    // What it made after its last report goes on its card as the run ends.
+    const last = card.updates.at(-1)!
+    expect(last).toMatchObject({ author: 'host', headline: expect.stringMatching(/^Done: /) })
+    expect(last.attachments).toEqual([
+      expect.objectContaining({ kind: 'artifact', artifactId: '01abc-x', artifactType: 'html' })
+    ])
   })
 })

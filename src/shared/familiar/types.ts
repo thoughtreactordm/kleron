@@ -4,6 +4,7 @@
 // panel cards can build against them in parallel.
 
 import type { AgentBrand } from '../adapters/types'
+import type { ArtifactType } from '../artifacts'
 import type { ContextCardType } from '../contextCards'
 import { agentBrandLabel } from '../agentBrands'
 import type { ReasoningEffort } from '../modelCapabilities'
@@ -1410,6 +1411,69 @@ export interface FamiliarCardUpdate {
   summarized?: HostSummaryMark
   /** A chain card's event (`merged:<taskId>`, …), so re-deriving its history adds each once. */
   key?: string
+  /**
+   * What the update carries besides words (spec-familiar-sidekick SK9, §4.7):
+   * what the run's session made, collected by the host, and the links and
+   * images its agent reported.
+   */
+  attachments?: FamiliarAttachment[]
+}
+
+/**
+ * One thing on a card (spec-familiar-sidekick §5). Images live as local
+ * copies under `userData/familiar/media/<cardId>/`, never as data in the
+ * card's JSON. `path` on an artifact is its version file, for dragging it into
+ * a chat.
+ */
+export type FamiliarAttachment =
+  | {
+      kind: 'artifact'
+      artifactId: string
+      artifactType: ArtifactType
+      title: string
+      version: number
+      path?: string
+    }
+  | { kind: 'image'; path: string; caption?: string; sourceUrl?: string }
+  | { kind: 'link'; url: string; title?: string; note?: string; thumbPath?: string }
+  | { kind: 'file'; path: string; title?: string }
+  | { kind: 'card'; taskId: string; title: string }
+  | { kind: 'doc'; name: string; title: string }
+  | { kind: 'video'; url?: string; path?: string; title?: string; thumbPath?: string }
+
+/** What makes two attachments the same thing: an artifact's version, a card, a URL, a file. */
+export function attachmentKey(a: FamiliarAttachment): string {
+  switch (a.kind) {
+    case 'artifact':
+      return `artifact:${a.artifactId}:${a.version}`
+    case 'image':
+    case 'file':
+      return `${a.kind}:${a.path}`
+    case 'link':
+      return `link:${a.url}`
+    case 'card':
+      return `card:${a.taskId}`
+    case 'doc':
+      return `doc:${a.name}`
+    case 'video':
+      return `video:${a.url ?? a.path ?? ''}`
+  }
+}
+
+/** Attachments with each thing once, first first. */
+export function uniqueAttachments(list: readonly FamiliarAttachment[]): FamiliarAttachment[] {
+  const seen = new Set<string>()
+  return list.filter((a) => {
+    const key = attachmentKey(a)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+/** Everything a card's updates carry, each thing once, oldest first. */
+export function cardAttachments(card: Pick<FamiliarCard, 'updates'>): FamiliarAttachment[] {
+  return uniqueAttachments(card.updates.flatMap((u) => u.attachments ?? []))
 }
 
 /** Which model summarized a run, and the last run event it read. */
@@ -1659,6 +1723,11 @@ export const FAMILIAR_IPC = {
    * request's next supervisor turn, which resumes the last turn's session.
    */
   replyToRequest: 'familiar:requests:reply',
+  /**
+   * invoke(path) → string: a data URI of a card's image, read from
+   * `userData/familiar/media/` (SK9); a path outside it is refused.
+   */
+  media: 'familiar:media',
   /** invoke(mandateId) → Mandate: approve it, making it active. */
   approveMandate: 'familiar:approveMandate',
   /** invoke(mandateIds?: string[]) → Mandate[]: pause these active mandates, or all of them. */

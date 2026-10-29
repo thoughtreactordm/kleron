@@ -55,6 +55,7 @@ import {
   isSupervisorRun,
   requestCardId,
   runCardId,
+  uniqueAttachments,
   type ActionClass,
   type Approval,
   type ApprovalStatus,
@@ -73,6 +74,7 @@ import {
   type CheckResult,
   type ContinueInChatPlan,
   type FamiliarCard,
+  type FamiliarAttachment,
   type FamiliarCardUpdate,
   type FamiliarEffort,
   type FamiliarNote,
@@ -179,7 +181,8 @@ import {
 } from './runRoute'
 import type { RouteHints } from '../../shared/delegate/route'
 import { familiarToolGate } from './runGate'
-import type { ChainCardSource } from './cards'
+import { runStateAt, runWords, type ChainCardSource } from './cards'
+import { collectFromToolResult, type AttachmentHooks, type ReportedAttachment } from './attachments'
 import { mandateView, type FamiliarStore } from './store'
 import { describeProposal } from '../../shared/familiar/proposals'
 import { directiveOf, pauseMandates, resumeMandates, reviseMandate } from './mandates'
@@ -201,7 +204,12 @@ import {
   steerCardWords,
   supervisorSnapshot
 } from './supervisor'
-import type { FamiliarToolBridge, SupervisorChainInput, SupervisorRunsQuery } from './toolBridge'
+import type {
+  FamiliarReport,
+  FamiliarToolBridge,
+  SupervisorChainInput,
+  SupervisorRunsQuery
+} from './toolBridge'
 
 // ── Deps ─────────────────────────────────────────────────────────────────────
 
@@ -379,6 +387,11 @@ export interface RunEngineDeps {
    * supervisor turn on it runs there. Absent, only project mandates supervise.
    */
   personalRoot?: string
+  /**
+   * Card media and long answers (SK9, SK11, `attachments.ts`). Absent, a
+   * screenshot or reported image is left off the card and a long answer stays clipped.
+   */
+  attachments?: AttachmentHooks
   /** A proposal changed a mandate: re-sync upkeep sources and tell the renderer. */
   mandatesChanged?(): void
   now?(): number
@@ -536,6 +549,10 @@ const EVENT_TEXT_MAX = 400
 const ACTIVITY_TEXT_MAX = 200
 /** A run's last message, kept whole: its summary, and a steer card's answer to the owner. */
 const SAID_MAX = 2_000
+/** A supervisor's answer kept whole: past `SAID_MAX` it becomes a markdown artifact (SK11). */
+const ANSWER_MAX = 100_000
+/** Links and images one report may carry. */
+const REPORT_ATTACHMENTS_MAX = 10
 /** Other days a brief read lists. */
 const BRIEF_LIST_MAX = 14
 /** A tool result kept on its row: room for a Kleron tool's JSON to reach its widget. */
@@ -771,6 +788,10 @@ interface ActiveRun {
   text: { at: number; body: string } | null
   /** The last finished assistant message, up to `SAID_MAX`. */
   said: string | null
+  /** The same message up to `ANSWER_MAX`: a supervisor's long answer (SK11). */
+  answer: string | null
+  /** What its tool calls made, waiting for the run's next card update (SK9). */
+  attachments: FamiliarAttachment[]
   /** Finding keys an upkeep run reported. */
   findingKeys: Set<string>
   /** The owner's instructions (`steer`), oldest first; every dispatch gets them ahead of its prompt. */
@@ -3974,6 +3995,8 @@ export class RunEngine implements FamiliarToolBridge {
       calls: new Map(),
       text: null,
       said: null,
+      answer: null,
+      attachments: [],
       findingKeys: new Set(),
       steers: [...steers],
       unsent: [...steers],
@@ -4604,21 +4627,53 @@ export class RunEngine implements FamiliarToolBridge {
     if (a.coordinate) return this.leaveCoordinatorWorktree(a)
     // What the agent said last is its answer. The executor's `summary` is the
     // turn's timing line, and its `output` carries thinking too.
-    const closing = a.said ?? clip(status.summary?.trim() || status.output?.trim() || '', 2_000)
+    const answer = a.answer ?? clip(status.summary?.trim() || status.output?.trim() || '', SAID_MAX)
+    const long = ok ? this.longAnswer(a, answer) : null
     const words = steerCardWords(
       this.displayName(),
       a.supervisor!.actions,
-      ok ? closing : `It stopped before it finished: ${reason}`
+      ok ? (long?.summary ?? clip(answer, SAID_MAX)) : `It stopped before it finished: ${reason}`
     )
+    const attachments = uniqueAttachments([
+      ...this.takeAttachments(a),
+      ...(long ? [long.attachment] : [])
+    ])
     const { changed } = this.store.upsertCard({
-      id: a.run.requestId ?? requestCardId(a.run.id),
+      id: this.cardIdOf(a),
       kind: 'request',
       runId: a.run.id,
       mandateId: a.mandate.id,
       createdAt: a.run.createdAt,
-      update: { at: this.now(), author: 'supervisor', ...words }
+      update: {
+        at: this.now(),
+        author: 'supervisor',
+        ...words,
+        ...(attachments.length && { attachments })
+      }
     })
     if (changed) this.notify('cards')
+  }
+
+  /**
+   * An answer past `SAID_MAX` (SK11): written whole as a markdown artifact in
+   * the turn's project, with its clipped start as the card's body. Null when it
+   * fits, or can't be written (the card then carries it clipped).
+   */
+  private longAnswer(
+    a: ActiveRun,
+    answer: string
+  ): { summary: string; attachment: FamiliarAttachment } | null {
+    if (answer.length <= SAID_MAX || !this.deps.attachments) return null
+    const ask = a.run.recovery?.supervise?.text
+    const title = `${this.displayName()}'s answer${ask ? `: ${oneLine(ask, 60)}` : ''}`
+    try {
+      const attachment = this.deps.attachments.writeAnswer(a.projectRoot, title, answer)
+      const summary = `${clip(answer, SAID_MAX - 80).trimEnd()}\n\n*The full answer is in the attached artifact.*`
+      return { summary, attachment }
+    } catch (err) {
+      console.warn('[familiar] could not write a long answer as an artifact:', err)
+      return null
+    }
   }
 
   private completeUpkeep(a: ActiveRun): void {
@@ -4969,7 +5024,7 @@ export class RunEngine implements FamiliarToolBridge {
       // Deltas on some brands, whole blocks on others: either way only the start is kept.
       const chunk = event.content ?? event.message ?? ''
       a.text ??= { at, body: '' }
-      if (a.text.body.length <= SAID_MAX) a.text.body += chunk
+      if (a.text.body.length <= ANSWER_MAX) a.text.body += chunk
       return
     }
     // Anything else ends the message being written.
@@ -4986,6 +5041,7 @@ export class RunEngine implements FamiliarToolBridge {
       if (!call) return
       a.calls.delete(event.callId!)
       this.store.updateRunEvent(a.run.id, call.seq, withToolResult(call.row, event))
+      if (!event.isError) this.collectAttachment(a, call.row.toolName ?? '', event)
       return
     }
     this.store.appendRunEvent(a.run.id, compactEvent(event), at)
@@ -4997,9 +5053,108 @@ export class RunEngine implements FamiliarToolBridge {
     a.text = null
     const body = text?.body.replace(/\s+/g, ' ').trim()
     if (!text || !body) return
-    a.said = clip(text.body.trim(), SAID_MAX)
+    a.answer = clip(text.body.trim(), ANSWER_MAX)
+    a.said = clip(a.answer, SAID_MAX)
     const row: RunActivityEvent = { kind: 'activity', text: clip(body, ACTIVITY_TEXT_MAX) }
     this.store.appendRunEvent(a.run.id, row, text.at)
+  }
+
+  /** The card a run's updates land on: a supervisor turn's request, or the run's own. */
+  private cardIdOf(a: ActiveRun): string {
+    return a.supervisor ? (a.run.requestId ?? requestCardId(a.run.id)) : runCardId(a.run.id)
+  }
+
+  /**
+   * Keep what a finished Kleron tool call made for the run's next card update
+   * (SK9, §4.7): an artifact, a card or a doc as is, and a screenshot as a
+   * local copy. It doesn't wait for the agent to report it.
+   */
+  private collectAttachment(a: ActiveRun, toolName: string, event: StreamEvent): void {
+    const found = collectFromToolResult(
+      toolName,
+      event.content ?? event.message ?? '',
+      a.projectRoot
+    )
+    if (!found) return
+    if ('attachment' in found) {
+      a.attachments = uniqueAttachments([...a.attachments, found.attachment])
+      return
+    }
+    if (!this.deps.attachments) return
+    try {
+      const copy = this.deps.attachments.copyImage(this.cardIdOf(a), found.screenshot.path)
+      a.attachments = uniqueAttachments([
+        ...a.attachments,
+        { kind: 'image', path: copy, caption: found.screenshot.caption }
+      ])
+    } catch (err) {
+      console.warn('[familiar] could not keep a screenshot for the card:', err)
+    }
+  }
+
+  /** The run's collected attachments, handed to the update that carries them. */
+  private takeAttachments(a: ActiveRun): FamiliarAttachment[] {
+    const taken = a.attachments
+    a.attachments = []
+    return taken
+  }
+
+  /**
+   * A finished run whose agent never reported what its tools made: the host
+   * puts them on its card, with the words the feed would derive anyway. A
+   * supervisor's go on its request card instead, and a coordinator's nowhere.
+   */
+  private flushAttachments(a: ActiveRun): void {
+    if (a.supervisor || !a.attachments.length) return
+    const run = this.store.getRun(a.run.id)
+    if (!run) return
+    const words = runWords(run, this.goalTitle(run, a.projectRoot))
+    const { changed } = this.store.upsertCard({
+      id: runCardId(run.id),
+      kind: 'run',
+      runId: run.id,
+      mandateId: a.mandate.id,
+      createdAt: run.createdAt,
+      update: {
+        at: runStateAt(run),
+        author: 'host',
+        ...words,
+        attachments: this.takeAttachments(a)
+      }
+    })
+    if (changed) this.notify('cards')
+  }
+
+  /**
+   * A reported link or image as an attachment: an image is copied or fetched
+   * into the card's media folder first. Null when it can't be kept.
+   */
+  private async reportedAttachment(
+    a: ActiveRun,
+    reported: ReportedAttachment
+  ): Promise<FamiliarAttachment | null> {
+    if (reported.kind === 'link') {
+      const title = reported.title?.trim()
+      const note = reported.note?.trim()
+      return { kind: 'link', url: reported.url, ...(title && { title }), ...(note && { note }) }
+    }
+    const hooks = this.deps.attachments
+    if (!hooks) return null
+    const caption = reported.caption?.trim()
+    try {
+      const cardId = this.cardIdOf(a)
+      if (reported.url) {
+        const copy = await hooks.fetchImage(cardId, reported.url)
+        return { kind: 'image', path: copy, sourceUrl: reported.url, ...(caption && { caption }) }
+      }
+      if (reported.path) {
+        const source = path.resolve(a.worktree ?? a.projectRoot, reported.path)
+        return { kind: 'image', path: hooks.copyImage(cardId, source), ...(caption && { caption }) }
+      }
+    } catch (err) {
+      console.warn('[familiar] could not keep a reported image:', err)
+    }
+    return null
   }
 
   private addCost(a: ActiveRun, status: ExecStatus): void {
@@ -5055,6 +5210,7 @@ export class RunEngine implements FamiliarToolBridge {
       recovery,
       ...(summary && { summary })
     })
+    if (!a.coordinate) this.flushAttachments(a)
     // A failed run can't be resumed, so nothing it asked for can be granted.
     if (state === 'failed') {
       for (const approval of this.store.listApprovals({ runId: a.run.id, status: 'pending' })) {
@@ -5133,15 +5289,22 @@ export class RunEngine implements FamiliarToolBridge {
     return { approvalId: approval.id }
   }
 
-  report(
-    conversationId: string,
-    words: Pick<FamiliarCardUpdate, 'headline' | 'body' | 'next'>
-  ): { cardId: string } {
+  async report(conversationId: string, words: FamiliarReport): Promise<{ cardId: string }> {
     const a = this.activeFor(conversationId)
     const headline = words.headline.trim()
     if (!headline) throw new Error('The headline is empty: say in one line what is happening.')
     const body = words.body?.trim()
     const next = words.next?.trim()
+    const reported = await Promise.all(
+      (words.attachments ?? [])
+        .slice(0, REPORT_ATTACHMENTS_MAX)
+        .map((r) => this.reportedAttachment(a, r))
+    )
+    // Whatever its tools made since its last report rides along (SK9).
+    const attachments = uniqueAttachments([
+      ...this.takeAttachments(a),
+      ...reported.filter((r): r is FamiliarAttachment => r !== null)
+    ])
     const { card, changed } = this.store.upsertCard({
       id: runCardId(a.run.id),
       kind: 'run',
@@ -5153,7 +5316,8 @@ export class RunEngine implements FamiliarToolBridge {
         author: 'agent',
         headline,
         ...(body && { body }),
-        ...(next && { next })
+        ...(next && { next }),
+        ...(attachments.length && { attachments })
       }
     })
     if (changed) this.notify('cards')

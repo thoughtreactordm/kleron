@@ -88,18 +88,46 @@ export const familiarReport = defineTool({
   name: 'kleron_familiar_report',
   description:
     "Tell the owner, in your own words, where this run is: it updates the run's card in " +
-    'their Familiar feed. Report at milestones: started, a plan, blocked, done. Keep it short.',
+    'their Familiar feed. Report at milestones: started, a plan, blocked, done. Keep it short. ' +
+    'Artifacts, cards and wiki docs you create show on the card by themselves; attach the ' +
+    'links and images you found.',
   inputSchema: {
     headline: z.string().min(1).max(200).describe('One line: what is happening'),
     body: z.string().max(2000).optional().describe('Short markdown: detail worth knowing'),
-    next: z.string().max(300).optional().describe('What happens next, or what you need')
+    next: z.string().max(300).optional().describe('What happens next, or what you need'),
+    attachments: z
+      .array(
+        z.discriminatedUnion('kind', [
+          z.object({
+            kind: z.literal('link'),
+            url: z.url({ protocol: /^https?$/ }).describe('The page'),
+            title: z.string().max(200).optional().describe('What it is'),
+            note: z.string().max(500).optional().describe('Why it matters')
+          }),
+          z.object({
+            kind: z.literal('image'),
+            url: z
+              .url({ protocol: /^https?$/ })
+              .optional()
+              .describe('An image on the web; Kleron keeps a copy'),
+            path: z
+              .string()
+              .optional()
+              .describe('Or a local image file, relative to your working directory'),
+            caption: z.string().max(300).optional().describe('One line about it')
+          })
+        ])
+      )
+      .max(10)
+      .optional()
+      .describe('Links and images you found, shown on the card')
   },
   gate: gateFamiliar,
   async handler(args, ctx) {
     const bridge = familiarToolBridge()
     if (!bridge) return textResult(NO_HOST, true)
     try {
-      bridge.report(ctx.conversationId, args)
+      await bridge.report(ctx.conversationId, args)
       return textResult('Reported. Carry on.')
     } catch (err) {
       return textResult(errMessage(err), true)

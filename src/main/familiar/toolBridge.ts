@@ -15,6 +15,7 @@ import type {
   UpkeepFinding
 } from '../../shared/familiar/types'
 import type { FamiliarRequestInput } from './approvals'
+import type { ReportedAttachment } from './attachments'
 import type { ProposalChange } from './proposals'
 
 export interface FamiliarToolBridge {
@@ -26,11 +27,12 @@ export interface FamiliarToolBridge {
    * from a chain step.
    */
   remember(conversationId: string, body: string, opts?: { handoff?: boolean }): { noteId: string }
-  /** Add the agent's update to that run's feed card. Throws when no live run owns the session. */
-  report(
-    conversationId: string,
-    words: Pick<FamiliarCardUpdate, 'headline' | 'body' | 'next'>
-  ): { cardId: string }
+  /**
+   * Add the agent's update to that run's feed card, with what its tools made
+   * since its last report and the links and images it found (SK9). Rejects
+   * when no live run owns the session.
+   */
+  report(conversationId: string, words: FamiliarReport): Promise<{ cardId: string }>
   /** File an upkeep run's findings as deduped triage cards. Throws for any other run. */
   findings(conversationId: string, findings: UpkeepFinding[]): { filed: number; known: number }
   /**
@@ -82,6 +84,11 @@ export interface FamiliarToolBridge {
    * refuses (a skip with dependents, a resolve that left the merge undone).
    */
   chainDecide(conversationId: string, decision: ChainCoordinatorDecision): Promise<string>
+}
+
+/** An agent's report: its words, and the links and images it found. */
+export interface FamiliarReport extends Pick<FamiliarCardUpdate, 'headline' | 'body' | 'next'> {
+  attachments?: ReportedAttachment[]
 }
 
 /** One chain action from a supervisor turn; `chainId` also takes the workstream tag. */

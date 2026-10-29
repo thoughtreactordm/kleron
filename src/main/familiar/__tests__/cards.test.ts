@@ -7,6 +7,7 @@ import type {
   Mandate,
   Run
 } from '../../../shared/familiar/types'
+import { cardAttachments } from '../../../shared/familiar/types'
 import { deriveCards, syncCards } from '../cards'
 import type { FamiliarStore } from '../store'
 import { openStore } from './storeHarness'
@@ -191,6 +192,37 @@ describe('syncCards', () => {
     const cards = sync()
     expect(cards.map((c) => c.id)).toEqual(['some-ulid'])
     expect(cards[0].updates.map((u) => u.author)).toEqual(['agent', 'host'])
+  })
+
+  it("keeps the host's attachments when re-deriving the same words without them (SK9)", () => {
+    store.insertRun(run({ state: 'done', startedAt: 20, finishedAt: 30, summary: 'Wrote it.' }))
+    const artifact = {
+      kind: 'artifact' as const,
+      artifactId: '01abc-notes',
+      artifactType: 'markdown' as const,
+      title: 'Notes',
+      version: 1
+    }
+    const done = { headline: 'Done: Summary card model', body: 'Wrote it.' }
+    const draft = (
+      attachments?: (typeof artifact)[]
+    ): Parameters<FamiliarStore['upsertCard']>[0] => ({
+      id: 'run:r1',
+      kind: 'run',
+      runId: 'r1',
+      mandateId: 'm1',
+      createdAt: 10,
+      update: { at: 30, author: 'host', ...done, ...(attachments && { attachments }) }
+    })
+    expect(store.upsertCard(draft([artifact])).changed).toBe(true)
+    const [card] = sync()
+    expect(card.updates).toHaveLength(1)
+    expect(card.updates[0].attachments).toEqual([artifact])
+    // The same words with something new attached are news.
+    expect(store.upsertCard(draft([artifact, { ...artifact, version: 2 }])).changed).toBe(true)
+    expect(
+      cardAttachments(store.getCard('run:r1')!).map((a) => a.kind === 'artifact' && a.version)
+    ).toEqual([1, 2])
   })
 
   it('nests an approval under its run card', () => {

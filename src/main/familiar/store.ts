@@ -453,12 +453,17 @@ export interface CardDraft {
   update: FamiliarCardUpdate
 }
 
-const sameUpdate = (a: FamiliarCardUpdate, b: FamiliarCardUpdate): boolean =>
-  a.headline === b.headline &&
-  a.body === b.body &&
-  a.next === b.next &&
-  a.key === b.key &&
-  a.summarized?.throughRev === b.summarized?.throughRev
+/**
+ * Whether `draft` says nothing `last` didn't. A draft without attachments
+ * re-derives the words of one that had them (SK9), so it adds nothing.
+ */
+const sameUpdate = (last: FamiliarCardUpdate, draft: FamiliarCardUpdate): boolean =>
+  last.headline === draft.headline &&
+  last.body === draft.body &&
+  last.next === draft.next &&
+  last.key === draft.key &&
+  last.summarized?.throughRev === draft.summarized?.throughRev &&
+  (!draft.attachments?.length || json(draft.attachments) === json(last.attachments ?? []))
 
 /** Chain statuses with no step in flight, which a release stops at once. */
 const IDLE_CHAIN_STATUSES: readonly ChainStatus[] = ['waiting', 'parked']
