@@ -76,10 +76,16 @@
   </UContextMenu>
 </template>
 
+<script lang="ts">
+/** One GPU-failure toast until the user turns the setting off. Shared by every tab. */
+let gpuFailureNotified = false
+</script>
+
 <script setup lang="ts">
 import { ref, watch, watchEffect, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { WebglAddon } from '@xterm/addon-webgl'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
@@ -93,6 +99,7 @@ import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { copyToClipboard, readFromClipboard } from '@renderer/utils/clipboard'
+import { notifyError } from '@renderer/utils/notifyError'
 import type { ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
 
 import '@xterm/xterm/css/xterm.css'
@@ -137,6 +144,16 @@ function startTerminal(): void {
 // Reactive padding for the CSS wrapper (triggers fit via ResizeObserver when it changes)
 const termPadding = computed(() => settingsStore.get('terminal.padding') as number)
 
+/** The tab v-show actually paints: the active tab of its pane. Hidden tabs stay mounted. */
+const shownInPane = computed(() => {
+  for (const group of terminalStore.groups) {
+    for (const pane of group.panes) {
+      if (pane.activeTabId === props.tabId) return true
+    }
+  }
+  return false
+})
+
 // Sanity-check bounds for FitAddon output. xterm + FitAddon will happily
 // compute pathologically small dimensions when the container is mid-transition
 // (zero/partial size), and the resulting (cols≈9, rows≈2) gets pushed to the
@@ -158,19 +175,115 @@ let selectionChangeDisposable: { dispose: () => void } | null = null
 let resizeThrottleTimer: ReturnType<typeof setTimeout> | null = null
 let lastSentCols = 0
 let lastSentRows = 0
+let webglAddon: WebglAddon | null = null
+let webglGaveUp = false
+let webglAttaching = false
+
+function containerHasSize(): boolean {
+  const el = containerRef.value
+  if (!el) return false
+  const rect = el.getBoundingClientRect()
+  return rect.width > 0 && rect.height > 0
+}
+
+function detachWebgl(): void {
+  const addon = webglAddon
+  webglAddon = null
+  if (!addon) return
+  try {
+    addon.dispose()
+  } catch {
+    // Context loss can dispose the renderer before we do.
+  }
+}
+
+function notifyGpuFailure(kind: 'start' | 'lost', error?: unknown): void {
+  if (gpuFailureNotified) return
+  gpuFailureNotified = true
+  const turnOff = (): void => {
+    useSettingsStore().set('terminal.gpuAcceleration', false)
+  }
+  if (kind === 'start') {
+    notifyError({
+      title: "Couldn't turn on terminal GPU rendering",
+      error,
+      description: 'WebGL2 is not available, so this terminal is using the standard renderer.',
+      actions: [{ label: 'Turn off', onClick: turnOff }]
+    })
+    return
+  }
+  notifyError({
+    title: 'Terminal GPU rendering stopped',
+    description:
+      'The graphics context was lost, so this terminal is using the standard renderer. Turn GPU rendering off and on to try again.',
+    actions: [{ label: 'Turn off', onClick: turnOff }]
+  })
+}
+
+/**
+ * Attach the WebGL renderer only while this tab is visible and the setting is on.
+ * Each attachment holds a WebGL2 context, and Chromium drops the oldest once it
+ * has too many — hidden tabs (display:none, still mounted) must not keep one.
+ * Disposing the addon hands drawing back to xterm's DOM renderer.
+ */
+function syncWebgl(): void {
+  const enabled = settingsStore.get('terminal.gpuAcceleration')
+  if (!enabled) {
+    webglGaveUp = false
+    gpuFailureNotified = false
+    detachWebgl()
+    return
+  }
+  if (!term || !shownInPane.value || !containerHasSize() || webglGaveUp) {
+    detachWebgl()
+    return
+  }
+  if (webglAddon || webglAttaching) return
+
+  webglAttaching = true
+  let addon: WebglAddon | null = null
+  try {
+    addon = new WebglAddon()
+    webglAddon = addon
+    addon.onContextLoss(() => {
+      if (webglAddon !== addon) return
+      detachWebgl()
+      webglGaveUp = true
+      notifyGpuFailure('lost')
+    })
+    term.loadAddon(addon)
+  } catch (error) {
+    if (webglAddon === addon) webglAddon = null
+    try {
+      addon?.dispose()
+    } catch {
+      // activate threw before the addon finished registering
+    }
+    webglGaveUp = true
+    notifyGpuFailure('start', error)
+  } finally {
+    webglAttaching = false
+  }
+}
 
 function fit(): void {
   if (!fitAddon || !term || !containerRef.value) return
   // Bail if the container hasn't laid out yet — fit() against a zero-size
   // element produces garbage dimensions that get committed to the PTY.
+  // A hidden tab also reports 0×0; drop its WebGL context so it is not one of
+  // the page's limited contexts.
   const rect = containerRef.value.getBoundingClientRect()
-  if (rect.width <= 0 || rect.height <= 0) return
+  if (rect.width <= 0 || rect.height <= 0) {
+    detachWebgl()
+    return
+  }
   try {
     fitAddon.fit()
   } catch {
     // fit can throw if container has zero size
     return
   }
+  syncWebgl()
   const { cols, rows } = term
   if (cols < MIN_FIT_COLS || rows < MIN_FIT_ROWS) return
   if (cols === lastSentCols && rows === lastSentRows) return
@@ -329,6 +442,20 @@ function initXterm(): void {
   resizeObserver.observe(containerRef.value)
 }
 
+const stopGpuSettingWatch = watch(
+  () => settingsStore.get('terminal.gpuAcceleration'),
+  () => syncWebgl()
+)
+
+const stopShownWatch = watch(shownInPane, (shown) => {
+  if (!term) return
+  if (!shown) {
+    detachWebgl()
+    return
+  }
+  nextTick(() => fitWhenReady())
+})
+
 onMounted(() => {
   // A pending tab has no PTY yet — hold xterm init until its shell starts, then
   // build it and tear down the watcher (WS19-14).
@@ -347,6 +474,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (resizeThrottleTimer) clearTimeout(resizeThrottleTimer)
+  stopGpuSettingWatch()
+  stopShownWatch()
   startWatcherStop?.()
   focusWatcherStop?.()
   settingsWatcherStop?.()
@@ -356,6 +485,7 @@ onUnmounted(() => {
   dataUnsub?.()
   resizeObserver?.disconnect()
   unregisterTerminal(props.tabId)
+  detachWebgl()
   term?.dispose()
   term = null
   fitAddon = null
