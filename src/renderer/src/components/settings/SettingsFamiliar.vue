@@ -232,6 +232,31 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.summary.hostFallback')"
+        :label="label('familiar.summary.hostFallback')"
+        description="When a run's agent doesn't explain itself, a cheap model writes the card for it from the run's goal and recent activity: an approval queued with no why, a run that stopped without a report, or one that's been quiet too long. The card shows it was summarized. Its spend counts against the daily cap; with no model reachable, the card keeps Familiar's own plain text."
+      >
+        <USwitch v-model="hostFallback" />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.summary.quietMinutes')"
+        :label="label('familiar.summary.quietMinutes')"
+        description="How long a working run may go without a report before a fallback summary is written. Another one follows only after new activity and another quiet spell. Default: 15"
+      >
+        <UInput
+          :model-value="quietMinutes"
+          type="number"
+          :min="5"
+          :max="240"
+          :step="5"
+          :disabled="!hostFallback"
+          class="w-32"
+          @update:model-value="setNumber('familiar.summary.quietMinutes', $event, 5, 240, true)"
+        />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.githubToken')"
         :label="label('familiar.githubToken')"
         description="Used by Familiar's own GitHub checks when `gh auth token` has none. It's never given to the agent: approved pushes and PRs use your own git and gh sign-in, and a run that may push is blocked until `gh auth status` passes. Never shown back after save."
@@ -389,6 +414,7 @@ type FamiliarNumberKey =
   | 'familiar.chain.checkTimeoutMinutes'
   | 'familiar.chain.retries'
   | 'familiar.chain.maxCoordinatorTurns'
+  | 'familiar.summary.quietMinutes'
 
 /** The Chains group's rows, so its heading hides with them under a search. */
 const CHAIN_KEYS = [
@@ -442,6 +468,15 @@ const keepAwake = computed({
     save('familiar.keepAwake', on).catch(() => {})
   }
 })
+
+const hostFallback = computed({
+  get: () => settingsStore.get('familiar.summary.hostFallback') as boolean,
+  set: (on: boolean) => {
+    save('familiar.summary.hostFallback', on).catch(() => {})
+  }
+})
+
+const quietMinutes = computed(() => settingsStore.get('familiar.summary.quietMinutes') as number)
 
 const timelineLive = computed({
   get: () => settingsStore.get('familiar.timeline.liveDefault') as boolean,

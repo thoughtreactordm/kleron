@@ -267,7 +267,9 @@ const settings: FamiliarSettings = {
   'familiar.brief.enabled': true,
   'familiar.brief.time': '08:00',
   'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
-  'familiar.catalogRefresh.enabled': true
+  'familiar.catalogRefresh.enabled': true,
+  'familiar.summary.hostFallback': false,
+  'familiar.summary.quietMinutes': 15
 }
 
 interface Harness {

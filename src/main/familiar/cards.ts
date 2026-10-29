@@ -47,7 +47,8 @@ function clip(text: string | null | undefined): string | undefined {
   return t.length > BODY_MAX ? `${t.slice(0, BODY_MAX - 1)}…` : t
 }
 
-function goalOf(run: Run, title?: string | null): string {
+/** A run's goal in words: what it was told, its card's title, its job or its ref. */
+export function goalOf(run: Run, title?: string | null): string {
   const told = run.recovery?.supervise?.text.replace(/\s+/g, ' ').trim()
   if (told) return `“${told.length > 80 ? `${told.slice(0, 79)}…` : told}”`
   return title ?? run.job?.title ?? run.goalRef ?? `a ${run.trigger} run`
@@ -89,7 +90,7 @@ export function runWords(run: Run, title?: string | null): Words {
 }
 
 /** When the state a run's words describe began. */
-function runStateAt(run: Run): number {
+export function runStateAt(run: Run): number {
   if (run.finishedAt != null) return run.finishedAt
   if (run.state === 'queued') return run.createdAt
   return run.startedAt ?? run.createdAt

@@ -27,7 +27,7 @@ import {
 } from '../services/TaskWorktreeService'
 import type { FamiliarStatus } from '../../shared/familiar/types'
 import { DETACHED_TASK_OWNER_PREFIX } from '../../shared/streamEvents'
-import type { BriefSummary } from './brief'
+import type { BriefSummary, SummaryHints } from './brief'
 import { runChecks } from './chainChecks'
 import { modelUsage, readCatalogs } from './catalogRefresh/readCatalogs'
 import {
@@ -89,26 +89,32 @@ const readSettings = (): FamiliarSettings => ({
   'familiar.brief.enabled': settingsService.get('familiar.brief.enabled'),
   'familiar.brief.time': settingsService.get('familiar.brief.time'),
   'familiar.brief.weekdays': settingsService.get('familiar.brief.weekdays'),
-  'familiar.catalogRefresh.enabled': settingsService.get('familiar.catalogRefresh.enabled')
+  'familiar.catalogRefresh.enabled': settingsService.get('familiar.catalogRefresh.enabled'),
+  'familiar.summary.hostFallback': settingsService.get('familiar.summary.hostFallback'),
+  'familiar.summary.quietMinutes': settingsService.get('familiar.summary.quietMinutes')
 })
 
-/** The delegate jobs the brief's summary runs under: no chat owns them. */
+/** The delegate jobs the host's summaries run under: no chat owns them. */
 const BRIEF_SUMMARY_OWNER = `${DETACHED_TASK_OWNER_PREFIX}familiar-brief`
 
 const BRIEF_SUMMARY_TIMEOUT_SECONDS = 120
 
 /**
- * The brief's summary line (§5.10): one tool-less delegate job, routed as
- * writing work capped at the cheap tier. It runs in an empty scratch folder,
- * so a CLI brand that keeps file tools has nothing to read or write. Null when
- * no model is set up or the job fails.
+ * The host's summaries (§5.10): the brief's line, and a run's fallback card or
+ * an approval's why (S6). One tool-less delegate job, routed by its task class
+ * and capped at the cheap tier. It runs in an empty scratch folder, so a CLI
+ * brand that keeps file tools has nothing to read or write. Null when no model
+ * is set up or the job fails.
  */
-async function summarizeBrief(prompt: string): Promise<BriefSummary | null> {
+async function summarize(
+  prompt: string,
+  hints: SummaryHints = { taskClass: 'writing' }
+): Promise<BriefSummary | null> {
   const resolved = await resolveDelegateModel({
     prompt,
-    hints: { taskClass: 'writing', maxTier: 'cheap' }
+    hints: { taskClass: hints.taskClass, maxTier: 'cheap' }
   }).catch((err) => {
-    console.warn('[familiar] no model for the brief summary:', err)
+    console.warn('[familiar] no model for a host summary:', err)
     return null
   })
   if (!resolved) return null
@@ -133,7 +139,7 @@ async function summarizeBrief(prompt: string): Promise<BriefSummary | null> {
     BRIEF_SUMMARY_TIMEOUT_SECONDS * 2 + 30
   )
   if (!result?.success || !result.text.trim()) {
-    if (result?.error) console.warn('[familiar] the brief summary failed:', result.error)
+    if (result?.error) console.warn('[familiar] a host summary failed:', result.error)
     return null
   }
   return { text: result.text, model: result.model, costUsd: result.costUsd ?? null }
@@ -208,7 +214,7 @@ const controller = new FamiliarHostController(
       alert: (notice) => notifier.alert(notice),
       settings: readSettings,
       power,
-      summarizeBrief,
+      summarize,
       catalog: { read: () => readCatalogs(), usage: modelUsage }
     }),
   readSettings,

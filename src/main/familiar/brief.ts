@@ -109,12 +109,17 @@ export interface BriefSummary {
   costUsd: number | null
 }
 
+/** How a summary call is routed: the brief's line is `writing`, a run's fallback card `read-digest`. */
+export interface SummaryHints {
+  taskClass: 'writing' | 'read-digest'
+}
+
 /**
  * One tool-less model call at the cheapest tier that fits (§5.10). Resolves
  * null when no model is set up or none answered; the brief then ships without
- * a summary line.
+ * a summary line. The host fallback (`hostSummary.ts`) calls it too.
  */
-export type BriefSummarizer = (prompt: string) => Promise<BriefSummary | null>
+export type BriefSummarizer = (prompt: string, hints?: SummaryHints) => Promise<BriefSummary | null>
 
 export interface BriefDeps {
   store: Pick<
@@ -396,7 +401,9 @@ async function summarizeBrief(
   if (cap > 0 && deps.store.getLedger(BRIEF_LEDGER_KEY, day).spendUsd >= cap) return null
   let result: BriefSummary | null
   try {
-    result = await deps.summarize(briefSummaryPrompt(deps.displayName(), body))
+    result = await deps.summarize(briefSummaryPrompt(deps.displayName(), body), {
+      taskClass: 'writing'
+    })
   } catch (err) {
     console.warn('[familiar] brief summary failed, shipping without one:', err)
     return null

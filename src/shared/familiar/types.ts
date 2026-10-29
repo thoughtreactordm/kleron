@@ -698,6 +698,8 @@ export interface Approval extends ApprovalRequest {
   createdAt: number
   decidedAt: number | null
   deliveries: ChannelDelivery[]
+  /** `why` was written by the host's fallback summary, not the agent (S6). */
+  whyByHost?: boolean
 }
 
 // ── Memory, ledger, brief (§5.3) ─────────────────────────────────────────────
@@ -1083,6 +1085,15 @@ export interface FamiliarCardUpdate {
   next?: string
   /** A supervisor's update: each tool action it took, in order. */
   actions?: SupervisorAction[]
+  /** A host update a model wrote from the run's events (S6), so the feed can say so. */
+  summarized?: HostSummaryMark
+}
+
+/** Which model summarized a run, and the last run event it read. */
+export interface HostSummaryMark {
+  model: string
+  /** The highest run event `rev` the summary saw: a new one makes it stale. */
+  throughRev: number
 }
 
 /** One thing a supervisor turn did, for its steer card ("Familiar did…"). */

@@ -403,7 +403,9 @@ describe('FamiliarHostController', () => {
       'familiar.brief.enabled': true,
       'familiar.brief.time': '08:00',
       'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
-      'familiar.catalogRefresh.enabled': true
+      'familiar.catalogRefresh.enabled': true,
+      'familiar.summary.hostFallback': false,
+      'familiar.summary.quietMinutes': 15
     }
     opened = 0
     closed = 0
@@ -584,7 +586,9 @@ describe('FamiliarHost: the brief', () => {
       'familiar.brief.enabled': true,
       'familiar.brief.time': '08:00',
       'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
-      'familiar.catalogRefresh.enabled': true
+      'familiar.catalogRefresh.enabled': true,
+      'familiar.summary.hostFallback': false,
+      'familiar.summary.quietMinutes': 15
     }
     const h = new FamiliarHost({
       executors: {} as never,
@@ -641,17 +645,17 @@ describe('FamiliarHost: the brief', () => {
 
   it('joins a second request while a brief is being written', async () => {
     let release!: () => void
-    const summarizeBrief = vi.fn(
+    const summarize = vi.fn(
       () =>
         new Promise<null>((resolve) => {
           release = () => resolve(null)
         })
     )
-    const { host: h } = host({ summarizeBrief })
+    const { host: h } = host({ summarize })
     h.store.saveMandate(mandate({ status: 'active' }))
     const first = h.generateBrief('manual')
     const second = h.generateBrief('manual')
-    await vi.waitFor(() => expect(summarizeBrief).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(summarize).toHaveBeenCalledTimes(1))
     release()
     expect(await second).toBe(await first)
     h.dispose('quit')

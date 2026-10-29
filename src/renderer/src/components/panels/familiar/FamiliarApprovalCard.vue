@@ -34,7 +34,21 @@
 
     <div class="space-y-2">
       <div>
-        <p class="type-supporting text-dimmed">Why</p>
+        <div class="flex items-center gap-1.5">
+          <p class="type-supporting text-dimmed">Why</p>
+          <UTooltip
+            v-if="approval.whyByHost"
+            text="The agent gave no reason, so a model summarized one from the run's recent activity."
+          >
+            <UBadge
+              label="summarized"
+              icon="i-lucide-sparkles"
+              color="neutral"
+              variant="outline"
+              size="sm"
+            />
+          </UTooltip>
+        </div>
         <p
           class="text-sm break-words"
           :class="approval.why ? 'text-default' : 'text-muted italic'"

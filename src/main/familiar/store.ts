@@ -142,6 +142,7 @@ function toApproval(r: Row): Approval {
     summary: String(r.summary),
     ...(r.why != null && { why: String(r.why) }),
     ...(r.impact != null && { impact: String(r.impact) }),
+    ...(Number(r.why_by_host) === 1 && { whyByHost: true }),
     payload: parse(r.payload, null),
     payloadHash: String(r.payload_hash),
     grant: parse<GrantSpec>(r.grant_spec, {
@@ -358,7 +359,10 @@ export interface CardDraft {
 }
 
 const sameUpdate = (a: FamiliarCardUpdate, b: FamiliarCardUpdate): boolean =>
-  a.headline === b.headline && a.body === b.body && a.next === b.next
+  a.headline === b.headline &&
+  a.body === b.body &&
+  a.next === b.next &&
+  a.summarized?.throughRev === b.summarized?.throughRev
 
 /** Chain statuses with no step in flight, which a release stops at once. */
 const IDLE_CHAIN_STATUSES: readonly ChainStatus[] = ['waiting', 'parked']
@@ -704,10 +708,24 @@ export class FamiliarStore {
   explainApproval(id: string, why: string, impact?: string): boolean {
     const result = this.db
       .prepare(
-        `UPDATE approvals SET why = ?, impact = COALESCE(?, impact)
+        `UPDATE approvals SET why = ?, impact = COALESCE(?, impact), why_by_host = 0
          WHERE id = ? AND status = 'pending'`
       )
       .run(why, impact ?? null, id)
+    return Number(result.changes) > 0
+  }
+
+  /**
+   * The host fallback's why for a pending approval the agent left unexplained.
+   * False when it's settled or the agent's why landed first.
+   */
+  explainApprovalByHost(id: string, why: string): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE approvals SET why = ?, why_by_host = 1
+         WHERE id = ? AND status = 'pending' AND why IS NULL`
+      )
+      .run(why, id)
     return Number(result.changes) > 0
   }
 
@@ -1054,10 +1072,20 @@ export class FamiliarStore {
         )
       return { card: this.getCard(draft.id)!, changed: true }
     }
-    const lastByAuthor = existing.updates.findLast((u) => u.author === draft.update.author)
+    // A host summary and the host's own words are compared apart, so re-deriving
+    // the plain text doesn't bury a summary the state hasn't moved past.
+    const summarized = !!draft.update.summarized
+    const lastByAuthor = existing.updates.findLast(
+      (u) => u.author === draft.update.author && !!u.summarized === summarized
+    )
     const proposalChanged =
       draft.proposal !== undefined && json(draft.proposal) !== json(existing.proposal)
-    const updateChanged = !lastByAuthor || !sameUpdate(lastByAuthor, draft.update)
+    // Plain words for a state a summary was written after say nothing new.
+    const covered =
+      draft.update.author === 'host' &&
+      !summarized &&
+      existing.updates.some((u) => u.author === 'host' && u.summarized && u.at >= draft.update.at)
+    const updateChanged = !covered && (!lastByAuthor || !sameUpdate(lastByAuthor, draft.update))
     if (!updateChanged && !proposalChanged) return { card: existing, changed: false }
     const latestAt = existing.updates.at(-1)?.at ?? existing.updatedAt
     const updates = updateChanged

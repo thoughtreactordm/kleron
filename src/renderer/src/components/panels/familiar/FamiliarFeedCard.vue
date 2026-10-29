@@ -26,6 +26,18 @@
           >
             {{ meta }}
           </span>
+          <UTooltip
+            v-if="latest.summarized"
+            :text="`The agent didn't report, so ${latest.summarized.model} summarized its recent activity.`"
+          >
+            <UBadge
+              label="summarized"
+              icon="i-lucide-sparkles"
+              color="neutral"
+              variant="outline"
+              size="sm"
+            />
+          </UTooltip>
           <span class="type-supporting text-dimmed">{{ timeAgo(latest.at) }}</span>
         </div>
 
@@ -142,7 +154,8 @@
               >
                 <p class="type-supporting text-muted">
                   <span class="text-highlighted">{{ update.headline }}</span>
-                  · {{ AUTHOR_LABEL[update.author] }} · {{ timeAgo(update.at) }}
+                  · {{ AUTHOR_LABEL[update.author] }}{{ update.summarized ? ', summarized' : '' }} ·
+                  {{ timeAgo(update.at) }}
                 </p>
                 <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
                 <div
