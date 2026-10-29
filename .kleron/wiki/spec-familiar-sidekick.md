@@ -1,12 +1,12 @@
 ---
 title: 'Spec: Familiar sidekick (requests, directives, rich results)'
 created: '2026-10-29T20:56:10.948Z'
-updated: '2026-10-29T20:56:10.948Z'
+updated: '2026-10-29T22:10:00.000Z'
 ---
 # Spec: Familiar sidekick (requests, directives, rich results)
 
 Workstream: **WS31 Familiar**. Proposes a new phase, **P2.7 Sidekick** (label `p2.7`), after P2.6 and ahead of P3 ("events, channels, rules").
-Status: **design scoped 2026-10-29** in a Q&A. Not yet reviewed. No cards cut (see §6 for the proposed list).
+Status: **design scoped 2026-10-29** in a Q&A. Not yet reviewed. Cards cut 2026-10-29 as WS31-52..62 (§6). The open questions (§7) are noted on the cards they affect.
 
 This spec changes parts of [[spec-familiar]] (§7 Mandates) and [[spec-familiar-summary]] (§4.3 Summary feed, §4.5 Tell Familiar…). Where they disagree, this spec wins once it is reviewed. [[spec-familiar-chains]] is unchanged apart from the directive reference in §4.3.
 
@@ -46,7 +46,7 @@ Four things in the current design block this:
 | SK5 | **Mandates split in two.** *Project access* (one per project, approved): the ceiling, meaning spend, outward tiers, default agent and routing profile, checks, channels. *Directives* (many per project, all live at once): scope, meaning name, purpose, body, match rules, plus optional tighter tiers, agent or routing override, sub-budget and schedule. Every run carries an explicit `directiveId`. |
 | SK6 | **Directives can only narrow.** A directive's tiers and budget can't exceed its project access. A directive that only narrows is live immediately. A directive that spends unasked (a schedule) or swaps the agent needs approval. This is the same rule as summary S11: tightening applies at once, loosening becomes a proposal. |
 | SK7 | **Filing order:** an explicit choice (UI action, `@directive`, chain ownership), then the **supervisor** when a supervisor turn is running, then local **match rules**, then **Jev**, then the **default Sidekick** directive. Every request shows a filing badge (how it was filed, with confidence), and can be re-filed while queued. |
-| SK8 | **Delegate quality is controlled by floors, not by trusting the caller.** A directive's routing profile can set a tier floor. Delegates are **read-only unless the call asks for `needs: ['write']`** (WS23 card, cut 2026-10-29). The supervisor prompt tells it to sanity-check delegate results before reporting them. |
+| SK8 | **Delegate quality is controlled by floors, not by trusting the caller.** A directive's routing profile can set a tier floor. Delegates are **read-only unless the call asks for `needs: ['write']`** (WS23-13). The supervisor prompt tells it to sanity-check delegate results before reporting them. |
 | SK9 | **Results carry attachments**: artifacts, images, links, files, cards, docs and videos. The host collects them from run events, and the agent can add them through `kleron_familiar_report`. Generative media stays **cut** (spec-artifacts §9). This covers media Familiar *finds or captures*. |
 | SK10 | **Pins reuse chat's context cards.** Pin trays move into `contextCards` keyed by a string *tray key* (chat uses its conversation id, Familiar uses `familiar:<requestId>` or `familiar:new`). No second pin system. |
 | SK11 | **Long answers become artifacts.** An answer over `SAID_MAX` is written as a markdown artifact and attached. The card body carries the summary. |
@@ -220,22 +220,25 @@ type FamiliarAttachment =
 // New table filing_log(request_id, from_directive, to_directive, by, at).
 ```
 
-## 6. Proposed cards (not cut)
+## 6. Cards (cut 2026-10-29)
 
-| # | Card | Depends on |
+All are in To Do, labelled `p2.7`. Run WS31-47 and WS31-38 (the P2.4 and P2.5 acceptance passes) before WS31-52, so the split starts from a verified baseline. WS31-53 and WS31-54 have no dependencies and can start right away.
+
+| Card | Scope | Depends on |
 |---|---|---|
-| 1 | **Project access + directives: data and engine.** Migration, `accessFor` + explicit `directiveId` through `submitGoal`/`assign`/`supervise`/chains, prompt builds use the directive body, ledger sub-budgets, brief/uptime/snapshot. | — |
-| 2 | **Project access + directive UI.** Split `FamiliarMandateForm`, seed Sidekick, approval rules (SK6), `@directive` in the Tell bar. | 1 |
-| 3 | **Shared pin trays.** Move trays into `contextCards` by tray key, Tell bar pin strip, `supervise` `context`, pin snapshot on the request. | — |
-| 4 | **Card attachments.** Type, host collection from run events, `kleron_familiar_report` attachments, media fetch to `userData`, renderers, drag-out as pins, long answers → artifact (SK11). | — |
-| 5 | **Request threads.** `request` card kind, `owner` replies, resumable supervisor sessions, the bubble that grows in place and expands, Continue in chat for requests. | 1 |
-| 6 | **Filing.** Supervisor filing, match rules, Jev `choice`, default, filing badge, re-file, `filing_log`, untrusted-source restriction. | 1, 5 |
-| 7 | **Sidekick runs.** `kleron_familiar_start`, the Ask / Run toggle, delegate verification steer, routing floors per directive. | 1, 5 |
-| 8 | **Hand to Familiar… entry points.** Kanban card, file tree, selection, chat message, avatar drop target. | 3, 5 |
-| 9 | **Chat bridge.** `kleron_familiar_handoff` / `kleron_familiar_result` for chat agents, back-links. | 5, 7 |
-| 10 | **Link previews + video.** Opt-in preview fetch, video link rows, local video → MediaPanel. | 4 |
+| WS31-52 | **Project access + directives: data and engine.** Migration, `accessFor` + explicit `directiveId` through `submitGoal`/`assign`/`supervise`/chains, prompt builds use the directive body, ledger sub-budgets, brief/uptime/snapshot. | WS31-47, WS31-38 |
+| WS31-53 | **Shared pin trays.** Move trays into `contextCards` by tray key, Tell bar pin strip, `supervise` `context`, pin snapshot. | — |
+| WS31-54 | **Card attachments.** Type, host collection from run events, `kleron_familiar_report` attachments, media fetch to `userData`, renderers, drag-out as pins, long answers → artifact (SK11). | — |
+| WS31-55 | **Project access + directive UI.** Split `FamiliarMandateForm`, seed Sidekick, approval rules (SK6), `@directive` in the Tell bar. | WS31-52 |
+| WS31-56 | **Request threads.** `request` card kind, `owner` replies, resumable supervisor sessions, the bubble that grows in place and expands, Continue in chat for requests. | WS31-52 |
+| WS31-57 | **Link previews + video.** Opt-in preview fetch, video link rows, local video → MediaPanel. | WS31-54 |
+| WS31-58 | **Filing.** Supervisor filing, match rules, Jev `choice`, default, filing badge, re-file, `filing_log`, untrusted-source restriction. | WS31-52, WS31-56 |
+| WS31-59 | **Sidekick runs.** `kleron_familiar_start`, the Ask / Run toggle, delegate verification steer, routing floors per directive. | WS31-52, WS31-56, WS23-13 |
+| WS31-60 | **Hand to Familiar… entry points.** Kanban card, file tree, selection, chat message, avatar drop target. | WS31-53, WS31-56 |
+| WS31-61 | **Chat bridge.** `kleron_familiar_handoff` / `kleron_familiar_result` for chat agents, back-links. | WS31-56, WS31-59 |
+| WS31-62 | **P2.7 acceptance.** Two live directives, a filed and threaded request with rich results, a hand-off from chat, WS31-47/38 regression. | all of the above |
 
-Outside this phase, the read-only-by-default delegate fix is cut as a WS23 card. SK8 depends on it but it ships independently.
+Outside this phase, the read-only-by-default delegate fix is **WS23-13**. SK8 and WS31-59 depend on it, but it ships independently.
 
 ## 7. Open questions
 

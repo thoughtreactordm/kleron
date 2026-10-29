@@ -3,7 +3,7 @@ taskId: 01M5ZS80WVFEWGBB85ETZY277T
 title: >-
   P2.5 acceptance: two runs, one steered mid-turn, an explained approval and an
   approved proposal
-status: backlog
+status: done
 priority: medium
 labels:
   - familiar
@@ -23,9 +23,9 @@ dependsOn:
   - 01M5ZS7FTGN4YK7292MY3FPEQ5
   - 01M5ZS7PBHT95HCVYYDBTR8CC6
 effort: medium
-order: 183
+order: 0
 created: '2026-10-27T22:56:09.113Z'
-updated: '2026-10-28T13:12:49.896Z'
+updated: '2026-10-29T21:29:06.377Z'
 ---
 **Goal:** Prove the phase end to end in the real app. Spec: [[spec-familiar-summary]].
 
