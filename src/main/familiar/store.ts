@@ -18,6 +18,8 @@ import type {
   ChainStatus,
   ChainStep,
   ChannelDelivery,
+  Directive,
+  DirectiveStatus,
   FamiliarChainQuery,
   FamiliarOwnershipQuery,
   FamiliarProposal,
@@ -37,6 +39,8 @@ import type {
   Mandate,
   MandateKind,
   MandateStatus,
+  PolicyTier,
+  ProjectAccess,
   RecoveryRecord,
   Run,
   RunEvent,
@@ -46,10 +50,12 @@ import type {
   RunOverrides,
   RunState,
   RunTrigger,
+  TierOverrides,
   UpkeepSeverity,
   WorkstreamOwnership
 } from '../../shared/familiar/types'
 import { parseFamiliarAvatar } from '../../shared/familiar/avatar'
+import { DEFAULT_TIERS, stricter } from '../../shared/familiar/tiers'
 
 import type { CatalogRefreshRecord } from './catalogRefresh/refresh'
 
@@ -92,15 +98,13 @@ const num = (v: unknown): number | null => (v == null ? null : Number(v))
 
 // ── Row mapping ──────────────────────────────────────────────────────────────
 
-function toMandate(r: Row): Mandate {
+function toAccess(r: Row): ProjectAccess {
   return {
     id: String(r.id),
     name: String(r.name),
     kind: r.kind as MandateKind,
     projectRoot: str(r.project_root),
     status: r.status as MandateStatus,
-    body: String(r.body),
-    schedule: parse(r.schedule, null),
     allowance: parse(r.allowance, { runsPerDay: 0, runTimeoutMinutes: 0, dailyCapUsd: 0 }),
     agent: parse(r.agent, null),
     routingProfile: str(r.routing_profile),
@@ -114,12 +118,76 @@ function toMandate(r: Row): Mandate {
   }
 }
 
+function toDirective(r: Row): Directive {
+  const match = parse<Directive['match'] | null>(r.match, null)
+  const agent = parse<Directive['agent'] | null>(r.agent, null)
+  const tierOverrides = parse<TierOverrides | null>(r.policy_overrides, null)
+  const budget = parse<Directive['budget'] | null>(r.budget, null)
+  return {
+    id: String(r.id),
+    accessId: String(r.access_id),
+    name: String(r.name),
+    purpose: String(r.purpose),
+    body: String(r.body),
+    status: r.status as DirectiveStatus,
+    isDefault: Number(r.is_default) === 1,
+    ...(match && { match }),
+    ...(agent && { agent }),
+    ...(r.routing_profile != null && { routingProfile: String(r.routing_profile) }),
+    ...(tierOverrides && { tierOverrides }),
+    ...(budget && { budget }),
+    schedule: parse(r.schedule, null),
+    approvedAt: num(r.approved_at),
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at)
+  }
+}
+
+/** The id the migration and the compat writes give an access's seeded default directive. */
+export const defaultDirectiveId = (accessId: string): string => `dir_${accessId}`
+
+/** Each class at the stricter of the ceiling's tier and the directive's (SK6). */
+export function tighterTiers(ceiling: TierOverrides, directive: TierOverrides = {}): TierOverrides {
+  const out: TierOverrides = { ...ceiling }
+  for (const [cls, tier] of Object.entries(directive) as [keyof TierOverrides, PolicyTier][]) {
+    if (tier && stricter(tier, ceiling[cls] ?? DEFAULT_TIERS[cls])) out[cls] = tier
+  }
+  return out
+}
+
+/**
+ * An access seen through one of its directives (`Mandate`): the directive's
+ * name, brief and schedule, its agent and profile over the access's, and each
+ * tier at the stricter of the two. It is active only while both are.
+ */
+export function mandateView(access: ProjectAccess, directive: Directive | null): Mandate {
+  if (!directive) return { ...access, body: '', schedule: null }
+  const status: MandateStatus =
+    access.status !== 'active'
+      ? access.status
+      : directive.status === 'live'
+        ? 'active'
+        : directive.status
+  return {
+    ...access,
+    directiveId: directive.id,
+    name: directive.name,
+    status,
+    body: directive.body,
+    schedule: directive.schedule ?? null,
+    agent: directive.agent ?? access.agent,
+    routingProfile: directive.routingProfile ?? access.routingProfile,
+    tierOverrides: tighterTiers(access.tierOverrides, directive.tierOverrides)
+  }
+}
+
 function toRun(r: Row): Run {
   const job = parse<RunJob | null>(r.job, null)
   const overrides = parse<RunOverrides | null>(r.overrides, null)
   return {
     id: String(r.id),
     mandateId: String(r.mandate_id),
+    ...(r.directive_id != null && { directiveId: String(r.directive_id) }),
     trigger: r.run_trigger as RunTrigger,
     goalRef: str(r.goal_ref),
     state: r.state as RunState,
@@ -190,6 +258,7 @@ function toOwnership(r: Row): WorkstreamOwnership {
   return {
     id: String(r.id),
     mandateId: String(r.mandate_id),
+    ...(r.directive_id != null && { directiveId: String(r.directive_id) }),
     projectRoot: String(r.project_root),
     workstream: String(r.workstream),
     ...(filter && { filter }),
@@ -417,57 +486,54 @@ export class FamiliarStore {
       .run(name, role, now)
   }
 
-  // ── mandates ───────────────────────────────────────────────────────────────
+  // ── project access (the `mandates` table) ─────────────────────────────────
 
-  /** Insert or replace a mandate by id. */
-  saveMandate(m: Mandate): void {
+  /** Insert or replace a project access by id. The legacy `body` and `schedule` columns stay as they are. */
+  saveAccess(a: ProjectAccess): void {
     this.db
       .prepare(
         `INSERT INTO mandates (
-          id, name, kind, project_root, status, body, schedule, allowance, agent,
+          id, name, kind, project_root, status, allowance, agent,
           routing_profile, policy_overrides, channels, checks, human_labels,
           approved_at, created_at, updated_at
         ) VALUES (
-          @id, @name, @kind, @project_root, @status, @body, @schedule, @allowance, @agent,
+          @id, @name, @kind, @project_root, @status, @allowance, @agent,
           @routing_profile, @policy_overrides, @channels, @checks, @human_labels,
           @approved_at, @created_at, @updated_at
         )
         ON CONFLICT (id) DO UPDATE SET
           name = excluded.name, kind = excluded.kind, project_root = excluded.project_root,
-          status = excluded.status, body = excluded.body, schedule = excluded.schedule,
-          allowance = excluded.allowance, agent = excluded.agent,
+          status = excluded.status, allowance = excluded.allowance, agent = excluded.agent,
           routing_profile = excluded.routing_profile,
           policy_overrides = excluded.policy_overrides, channels = excluded.channels,
           checks = excluded.checks, human_labels = excluded.human_labels,
           approved_at = excluded.approved_at, updated_at = excluded.updated_at`
       )
       .run({
-        id: m.id,
-        name: m.name,
-        kind: m.kind,
-        project_root: m.projectRoot,
-        status: m.status,
-        body: m.body,
-        schedule: m.schedule ? json(m.schedule) : null,
-        allowance: json(m.allowance),
-        agent: m.agent ? json(m.agent) : null,
-        routing_profile: m.routingProfile,
-        policy_overrides: json(m.tierOverrides),
-        channels: json(m.channels),
-        checks: json(m.checks ?? []),
-        human_labels: m.humanLabels ? json(m.humanLabels) : null,
-        approved_at: m.approvedAt,
-        created_at: m.createdAt,
-        updated_at: m.updatedAt
+        id: a.id,
+        name: a.name,
+        kind: a.kind,
+        project_root: a.projectRoot,
+        status: a.status,
+        allowance: json(a.allowance),
+        agent: a.agent ? json(a.agent) : null,
+        routing_profile: a.routingProfile,
+        policy_overrides: json(a.tierOverrides),
+        channels: json(a.channels),
+        checks: json(a.checks ?? []),
+        human_labels: a.humanLabels ? json(a.humanLabels) : null,
+        approved_at: a.approvedAt,
+        created_at: a.createdAt,
+        updated_at: a.updatedAt
       })
   }
 
-  getMandate(id: string): Mandate | null {
+  getAccess(id: string): ProjectAccess | null {
     const r = this.db.prepare('SELECT * FROM mandates WHERE id = ?').get(id) as Row | undefined
-    return r ? toMandate(r) : null
+    return r ? toAccess(r) : null
   }
 
-  listMandates(filter: { status?: MandateStatus; kind?: MandateKind } = {}): Mandate[] {
+  listAccesses(filter: { status?: MandateStatus; kind?: MandateKind } = {}): ProjectAccess[] {
     const rows = this.db
       .prepare(
         `SELECT * FROM mandates
@@ -475,7 +541,165 @@ export class FamiliarStore {
          ORDER BY created_at`
       )
       .all({ status: filter.status ?? null, kind: filter.kind ?? null }) as Row[]
-    return rows.map(toMandate)
+    return rows.map(toAccess)
+  }
+
+  // ── directives ─────────────────────────────────────────────────────────────
+
+  /** Insert or replace a directive by id. Its access keeps one default (`idx_directives_default`). */
+  saveDirective(d: Directive): void {
+    this.db
+      .prepare(
+        `INSERT INTO directives (
+          id, access_id, name, purpose, body, status, is_default, match, agent,
+          routing_profile, policy_overrides, budget, schedule, approved_at, created_at, updated_at
+        ) VALUES (
+          @id, @access_id, @name, @purpose, @body, @status, @is_default, @match, @agent,
+          @routing_profile, @policy_overrides, @budget, @schedule, @approved_at, @created_at,
+          @updated_at
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          name = excluded.name, purpose = excluded.purpose, body = excluded.body,
+          status = excluded.status, is_default = excluded.is_default, match = excluded.match,
+          agent = excluded.agent, routing_profile = excluded.routing_profile,
+          policy_overrides = excluded.policy_overrides, budget = excluded.budget,
+          schedule = excluded.schedule, approved_at = excluded.approved_at,
+          updated_at = excluded.updated_at`
+      )
+      .run({
+        id: d.id,
+        access_id: d.accessId,
+        name: d.name,
+        purpose: d.purpose,
+        body: d.body,
+        status: d.status,
+        is_default: d.isDefault ? 1 : 0,
+        match: d.match ? json(d.match) : null,
+        agent: d.agent ? json(d.agent) : null,
+        routing_profile: d.routingProfile ?? null,
+        policy_overrides: d.tierOverrides ? json(d.tierOverrides) : null,
+        budget: d.budget ? json(d.budget) : null,
+        schedule: d.schedule ? json(d.schedule) : null,
+        approved_at: d.approvedAt,
+        created_at: d.createdAt,
+        updated_at: d.updatedAt
+      })
+  }
+
+  getDirective(id: string): Directive | null {
+    const r = this.db.prepare('SELECT * FROM directives WHERE id = ?').get(id) as Row | undefined
+    return r ? toDirective(r) : null
+  }
+
+  /** Directives, the default first, then oldest first; `accessId` keeps one access's. */
+  listDirectives(accessId?: string): Directive[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM directives WHERE (@access_id IS NULL OR access_id = @access_id)
+         ORDER BY is_default DESC, created_at, rowid`
+      )
+      .all({ access_id: accessId ?? null }) as Row[]
+    return rows.map(toDirective)
+  }
+
+  /** The access's default directive, or null on one with none yet. */
+  defaultDirective(accessId: string): Directive | null {
+    const r = this.db
+      .prepare('SELECT * FROM directives WHERE access_id = ? AND is_default = 1')
+      .get(accessId) as Row | undefined
+    return r ? toDirective(r) : null
+  }
+
+  /** Delete a directive, keeping its runs. The default can't go. */
+  deleteDirective(id: string): boolean {
+    return (
+      Number(
+        this.db.prepare('DELETE FROM directives WHERE id = ? AND is_default = 0').run(id).changes
+      ) > 0
+    )
+  }
+
+  // ── mandates (an access through a directive) ───────────────────────────────
+
+  /**
+   * Write a mandate through its directive (`directiveId`, else the default,
+   * seeded when the access has none): the directive takes its name, brief and
+   * schedule. Through the default it writes the access's fields too; through
+   * any other directive, whose view merges that directive's overrides, only
+   * the directive's three. The compat path for the mandate form and fixtures.
+   */
+  saveMandate(m: Mandate): void {
+    const directive =
+      (m.directiveId ? this.getDirective(m.directiveId) : this.defaultDirective(m.id)) ?? null
+    if (!directive || directive.isDefault) {
+      this.saveAccess({
+        id: m.id,
+        name: m.name,
+        kind: m.kind,
+        projectRoot: m.projectRoot,
+        status: m.status,
+        allowance: m.allowance,
+        agent: m.agent,
+        routingProfile: m.routingProfile,
+        tierOverrides: m.tierOverrides,
+        channels: m.channels,
+        checks: m.checks,
+        ...(m.humanLabels && { humanLabels: m.humanLabels }),
+        approvedAt: m.approvedAt,
+        createdAt: m.createdAt,
+        updatedAt: m.updatedAt
+      })
+    }
+    this.saveDirective({
+      ...(directive ?? {
+        id: m.directiveId ?? defaultDirectiveId(m.id),
+        accessId: m.id,
+        purpose: '',
+        status: 'live',
+        isDefault: true,
+        approvedAt: m.approvedAt,
+        createdAt: m.createdAt
+      }),
+      name: m.name,
+      body: m.body,
+      schedule: m.schedule,
+      updatedAt: m.updatedAt
+    })
+  }
+
+  /**
+   * The access seen through `directiveId`, or its default directive when that
+   * is omitted or isn't one of the access's.
+   */
+  getMandate(id: string, directiveId?: string): Mandate | null {
+    const access = this.getAccess(id)
+    if (!access) return null
+    const picked = directiveId ? this.getDirective(directiveId) : null
+    const directive = picked?.accessId === id ? picked : this.defaultDirective(id)
+    return mandateView(access, directive)
+  }
+
+  /** Each access through its default directive. */
+  listMandates(filter: { status?: MandateStatus; kind?: MandateKind } = {}): Mandate[] {
+    return this.listAccesses({ kind: filter.kind })
+      .map((a) => mandateView(a, this.defaultDirective(a.id)))
+      .filter((m) => !filter.status || m.status === filter.status)
+  }
+
+  /** Each access through every one of its directives, the default first. */
+  listScopes(filter: { status?: MandateStatus; kind?: MandateKind } = {}): Mandate[] {
+    const byAccess = new Map<string, Directive[]>()
+    for (const d of this.listDirectives()) {
+      byAccess.set(d.accessId, [...(byAccess.get(d.accessId) ?? []), d])
+    }
+    return this.listAccesses({ kind: filter.kind })
+      .flatMap((a) => {
+        const directives = byAccess.get(a.id)
+        return directives?.length
+          ? directives.map((d) => mandateView(a, d))
+          : [mandateView(a, null)]
+      })
+      .filter((m) => !filter.status || m.status === filter.status)
   }
 
   /**
@@ -521,16 +745,17 @@ export class FamiliarStore {
     this.db
       .prepare(
         `INSERT INTO runs (
-          id, mandate_id, run_trigger, goal_ref, state, worktree, recovery,
+          id, mandate_id, directive_id, run_trigger, goal_ref, state, worktree, recovery,
           cost_usd, summary, created_at, started_at, finished_at, job, overrides
         ) VALUES (
-          @id, @mandate_id, @run_trigger, @goal_ref, @state, @worktree, @recovery,
+          @id, @mandate_id, @directive_id, @run_trigger, @goal_ref, @state, @worktree, @recovery,
           @cost_usd, @summary, @created_at, @started_at, @finished_at, @job, @overrides
         )`
       )
       .run({
         id: run.id,
         mandate_id: run.mandateId,
+        directive_id: run.directiveId ?? null,
         run_trigger: run.trigger,
         goal_ref: run.goalRef,
         state: run.state,
@@ -811,15 +1036,17 @@ export class FamiliarStore {
     this.db
       .prepare(
         `INSERT INTO ownerships (
-          id, mandate_id, project_root, workstream, filter, run_window, cap_usd, status, created_at
+          id, mandate_id, directive_id, project_root, workstream, filter, run_window, cap_usd,
+          status, created_at
         ) VALUES (
-          @id, @mandate_id, @project_root, @workstream, @filter, @run_window, @cap_usd, @status,
-          @created_at
+          @id, @mandate_id, @directive_id, @project_root, @workstream, @filter, @run_window,
+          @cap_usd, @status, @created_at
         )`
       )
       .run({
         id: o.id,
         mandate_id: o.mandateId,
+        directive_id: o.directiveId ?? null,
         project_root: o.projectRoot,
         workstream: o.workstream,
         filter: o.filter ? json(o.filter) : null,

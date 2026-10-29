@@ -38,6 +38,9 @@ import {
 } from './findings'
 import type { UpkeepContext, UpkeepTemplate } from './types'
 
+/** The access and directive a job's schedule is on. */
+type Scope = Pick<Mandate, 'id' | 'directiveId'>
+
 /** A job's scheduler source id. `Scheduler.nextByMandate` reads the mandate id back out. */
 export function upkeepSourceId(mandateId: string, jobId: string): string {
   return `mandate:${mandateId}:job:${jobId}`
@@ -125,7 +128,8 @@ export class Upkeep implements UpkeepHooks {
   sync(): void {
     if (this.disposed) return
     const wanted = new Map<string, { signature: string; source: ScheduleSource }>()
-    for (const mandate of this.deps.store.listMandates({ kind: 'project' })) {
+    // Every directive's schedule: the access's default and any other it holds.
+    for (const mandate of this.deps.store.listScopes({ kind: 'project' })) {
       if (!mandate.projectRoot || !mandate.schedule) continue
       for (const job of mandate.schedule.jobs) {
         const template = this.templates.get(job.templateId)
@@ -135,7 +139,7 @@ export class Upkeep implements UpkeepHooks {
         const offerCatchUp = mandate.schedule.offerCatchUp
         wanted.set(id, {
           signature: JSON.stringify({ label, offerCatchUp }),
-          source: this.source(id, mandate.id, job.id, label, offerCatchUp)
+          source: this.source(id, mandate, job.id, label, offerCatchUp)
         })
       }
     }
@@ -152,10 +156,10 @@ export class Upkeep implements UpkeepHooks {
 
   /** A job as the store has it now, with its template; null once either is gone. */
   private live(
-    mandateId: string,
+    scope: Scope,
     jobId: string
   ): { mandate: Mandate; job: ScheduledJob; template: UpkeepTemplate } | null {
-    const mandate = this.deps.store.getMandate(mandateId)
+    const mandate = this.deps.store.getMandate(scope.id, scope.directiveId)
     const job = mandate?.schedule?.jobs.find((j) => j.id === jobId)
     const template = job && this.templates.get(job.templateId)
     return mandate && job && template ? { mandate, job, template } : null
@@ -163,7 +167,7 @@ export class Upkeep implements UpkeepHooks {
 
   private source(
     id: string,
-    mandateId: string,
+    scope: Scope,
     jobId: string,
     label: string,
     offerCatchUp: boolean
@@ -173,7 +177,7 @@ export class Upkeep implements UpkeepHooks {
       label,
       offerCatchUp,
       nextDue: (after) => {
-        const live = this.live(mandateId, jobId)
+        const live = this.live(scope, jobId)
         const schedule = live?.mandate.schedule
         if (!live || !schedule) return null
         const at = nextWallSlot(
@@ -189,16 +193,16 @@ export class Upkeep implements UpkeepHooks {
         return at === null ? null : new Date(at)
       },
       active: () => {
-        const live = this.live(mandateId, jobId)
+        const live = this.live(scope, jobId)
         return !!live && live.job.enabled && live.mandate.status === 'active'
       },
-      fire: async (_slot, { catchUp }) => this.fire(id, mandateId, jobId, catchUp)
+      fire: async (_slot, { catchUp }) => this.fire(id, scope, jobId, catchUp)
     }
   }
 
   /** Start a job. A collect check runs in the background; an agent template queues its run. */
-  private fire(sourceId: string, mandateId: string, jobId: string, catchUp: boolean): void {
-    const live = this.live(mandateId, jobId)
+  private fire(sourceId: string, scope: Scope, jobId: string, catchUp: boolean): void {
+    const live = this.live(scope, jobId)
     if (!live) throw new Error('This upkeep job is no longer on the mandate.')
     const { mandate, job, template } = live
     const runJob: RunJob = {
@@ -210,7 +214,11 @@ export class Upkeep implements UpkeepHooks {
       previousRunAt: this.deps.store.getScheduleState(sourceId)?.lastFiredAt ?? null
     }
     if (!template.collect) {
-      this.deps.engine.submitUpkeep({ mandateId: mandate.id, job: runJob })
+      this.deps.engine.submitUpkeep({
+        mandateId: mandate.id,
+        directiveId: mandate.directiveId,
+        job: runJob
+      })
       return
     }
     if (this.collecting.has(sourceId)) return
@@ -234,6 +242,7 @@ export class Upkeep implements UpkeepHooks {
     const run: Run = {
       id: this.deps.mintId(),
       mandateId: mandate.id,
+      ...(mandate.directiveId && { directiveId: mandate.directiveId }),
       trigger: 'schedule',
       goalRef: null,
       state: 'running',

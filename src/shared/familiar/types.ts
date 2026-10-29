@@ -339,23 +339,26 @@ export function runRouteLabel(r: Pick<RecoveryRecord, 'agentId' | 'route'>): str
   return `Routed: ${name}${tier}${route.escalatedFrom ? ', escalated' : ''}`
 }
 
-/** An approved scope: one project, or the personal mandate. */
-export interface Mandate {
+/**
+ * Project access (spec-familiar-sidekick SK5, §5): the ceiling for one
+ * project, or the personal one. It holds what Familiar may spend and do there;
+ * its directives scope the work under it. Stored in the `mandates` table, so
+ * its id is the id runs, the ledger and ownerships call `mandateId`.
+ */
+export interface ProjectAccess {
   id: string
+  /** The project's display name. */
   name: string
   kind: MandateKind
-  /** The project's main checkout; null for the personal mandate (bound to `userData/familiar/personal/`). */
+  /** The project's main checkout; null for the personal access (bound to `userData/familiar/personal/`). */
   projectRoot: string | null
   status: MandateStatus
-  /** The markdown brief: goals (card filter or cards), exclusions, acceptance criteria. */
-  body: string
-  /** Null until the mandate is scheduled; manual goals still run. */
-  schedule: MandateSchedule | null
   allowance: MandateAllowance
-  /** The agent its runs use unless a job or the card picks one; null is the Claude default. */
+  /** The agent its runs use unless a directive, a job or the card picks one; null is the Claude default. */
   agent: MandateAgent | null
   /** Routing profile id for delegate steps; null uses the default profile. */
   routingProfile: string | null
+  /** The ceiling: no directive may loosen past these (SK6). */
   tierOverrides: TierOverrides
   channels: FamiliarChannel[]
   /**
@@ -365,10 +368,97 @@ export interface Mandate {
   checks: string[]
   /** Card labels, besides `verification`, that keep a card for a human (CH1). */
   humanLabels?: string[]
-  /** When you last approved it. Changes to schedule, allowance or tiers clear it (§7). */
+  /** When you last approved it. Changes to allowance, agent or tiers clear it (§7). */
   approvedAt: number | null
   createdAt: number
   updatedAt: number
+}
+
+/** A directive's state. `draft` waits for an approval it needs (SK6). */
+export type DirectiveStatus = 'live' | 'draft' | 'paused'
+
+/** Where a request came from (spec-familiar-sidekick §4.1). */
+export type RequestSource = 'tell' | 'ui' | 'chat' | 'schedule'
+
+/** What a directive's match rules file to it (§4.4). */
+export interface DirectiveMatch {
+  labels?: string[]
+  workstreams?: string[]
+  sources?: RequestSource[]
+}
+
+/** A directive's own caps, charged alongside its access's (SK6). Unset is no cap of its own. */
+export interface DirectiveBudget {
+  dailyCapUsd?: number
+  runsPerDay?: number
+}
+
+/** The seeded default directive's name. */
+export const SIDEKICK_DIRECTIVE_NAME = 'Sidekick'
+
+/**
+ * A directive (SK5, §5): one scope of work under a project access. Many are
+ * live at once, and every run carries the one it works under. It can only
+ * narrow its access (SK6). The UI calls these mandates.
+ */
+export interface Directive {
+  id: string
+  accessId: string
+  name: string
+  /** One line; Jev's option criterion and the supervisor snapshot's label. */
+  purpose: string
+  /** The markdown brief: goals (card filter or cards), exclusions, acceptance criteria. */
+  body: string
+  status: DirectiveStatus
+  /** The access's fallback directive until filing (§4.4) picks one. One per access. */
+  isDefault: boolean
+  match?: DirectiveMatch
+  /** Swaps the access's agent for this directive's runs; needs approval. */
+  agent?: MandateAgent
+  routingProfile?: string
+  /** Tighten-only, checked against the access ceiling. */
+  tierOverrides?: TierOverrides
+  budget?: DirectiveBudget
+  /** Null until it is scheduled; scheduling needs approval. */
+  schedule?: MandateSchedule | null
+  /** Needed only when it schedules or overrides the agent (SK6). */
+  approvedAt: number | null
+  createdAt: number
+  updatedAt: number
+}
+
+/**
+ * What a directive form saves. Omit `id` to create one under `accessId`; it is
+ * live at once unless it schedules or swaps the agent (SK6). Omitted fields
+ * keep the directive's on an edit; null clears them.
+ */
+export interface DirectiveInput {
+  id?: string
+  accessId: string
+  name: string
+  purpose?: string
+  body: string
+  match?: DirectiveMatch | null
+  agent?: MandateAgent | null
+  routingProfile?: string | null
+  tierOverrides?: TierOverrides
+  budget?: DirectiveBudget | null
+  schedule?: MandateSchedule | null
+}
+
+/**
+ * An access seen through one directive: what a run runs under. The access
+ * gives the ceiling, the directive the name, brief, schedule and any agent or
+ * profile override, and each tier is the stricter of the two. The mandate IPC
+ * reads and writes the access through its default directive until the
+ * directive UI replaces it. `directiveId` is unset only on a hand-built value.
+ */
+export interface Mandate extends ProjectAccess {
+  directiveId?: string
+  /** The directive's brief. */
+  body: string
+  /** The directive's schedule; null runs manual goals only. */
+  schedule: MandateSchedule | null
 }
 
 /**
@@ -495,6 +585,8 @@ export type SuperviseScope = { runId: string } | { mandateId: string } | { chain
 export interface SuperviseInput {
   text: string
   scope?: SuperviseScope
+  /** The directive the turn works under (SK5); its access's default when omitted. */
+  directiveId?: string
 }
 
 /** What `kleron_familiar_run_control` does to a run. */
@@ -529,7 +621,10 @@ export function chainRunIds(chain: Chain): string[] {
 /** One wake, from trigger to outcome. */
 export interface Run {
   id: string
+  /** The project access it bills to. */
   mandateId: string
+  /** The directive it works under (SK5); the engine always sets it. */
+  directiveId?: string
   trigger: RunTrigger
   /** The goal it works: a card ULID or a personal goal id. */
   goalRef: string | null
@@ -819,7 +914,10 @@ export type ChainStatus = 'running' | 'waiting' | 'parked' | 'landing' | 'landed
  */
 export interface WorkstreamOwnership {
   id: string
+  /** The project access it bills to. */
   mandateId: string
+  /** The directive its chains work under (SK5); the access's default when unset. */
+  directiveId?: string
   /** The mandate's project root when it was assigned. */
   projectRoot: string
   /** The workstream tag, e.g. `WS31`. */
@@ -834,6 +932,8 @@ export interface WorkstreamOwnership {
 /** What the panel's Assign workstream sends (`familiar:ownerships:own`). */
 export interface WorkstreamOwnershipInput {
   mandateId: string
+  /** The directive its chains work under; the access's default when omitted. */
+  directiveId?: string
   workstream: string
   filter?: WorkstreamOwnership['filter']
   /** Defaults to `any`. */

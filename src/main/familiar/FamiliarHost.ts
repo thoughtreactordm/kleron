@@ -345,7 +345,7 @@ export class FamiliarHost {
         this.briefContributors.register(
           catalogBriefContributor({
             store: this.store,
-            usage: () => catalog.usage(this.store.listMandates())
+            usage: () => catalog.usage(this.store.listScopes())
           })
         )
       ]
@@ -525,7 +525,7 @@ export class FamiliarHost {
     this.refreshing ??= refreshCatalogs({
       store: this.store,
       read: () => catalog.read(),
-      usage: () => catalog.usage(this.store.listMandates()),
+      usage: () => catalog.usage(this.store.listScopes()),
       alert: (notice) => {
         if (!this.disposed) this.deps.alert?.(notice)
       }
@@ -541,7 +541,7 @@ export class FamiliarHost {
     const catalog = this.deps.catalog!
     return {
       changes: record.report.changes.length + record.report.newGaps.length,
-      inUse: usedChanges(record.report.changes, catalog.usage(this.store.listMandates())).length,
+      inUse: usedChanges(record.report.changes, catalog.usage(this.store.listScopes())).length,
       failed: record.report.errors.map((e) => e.source)
     }
   }

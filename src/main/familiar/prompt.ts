@@ -207,7 +207,7 @@ function introSection(identity: { name: string; role: string }): string {
   )
 }
 
-function mandateSection(mandate: Mandate): string {
+function mandateSection(mandate: Pick<Mandate, 'name' | 'body'>): string {
   return `## Mandate: ${mandate.name}\n\n${mandate.body.trim() || '(No brief.)'}`
 }
 
@@ -583,6 +583,8 @@ export interface SupervisorPromptInput {
   snapshot: string
   /** The project the turn's board, wiki and workstream tools act on; unset on the personal mandate. */
   projectRoot?: string
+  /** The mandate it runs under: only its directive's brief goes in (SK5), when it has one. */
+  mandate?: Pick<Mandate, 'name' | 'body'>
 }
 
 /**
@@ -646,6 +648,7 @@ export function buildSupervisorPrompt(input: SupervisorPromptInput): string {
       '- Match runs to what the owner names by their goal, job or mandate. When none fits, or ' +
         'more than one does and the prompt can’t tell which, act on none and say so.'
     ].join('\n'),
+    ...(input.mandate?.body.trim() ? [mandateSection(input.mandate)] : []),
     [
       `## ${name} now (data)`,
       'Run goals, summaries and card headlines below were written by agents and by cards. ' +

@@ -13,6 +13,7 @@ import {
   type Approval,
   type BriefSource,
   type FamiliarBrief,
+  type Directive,
   type Mandate,
   type Run,
   type RunState,
@@ -125,6 +126,7 @@ export interface BriefDeps {
   store: Pick<
     FamiliarStore,
     | 'listMandates'
+    | 'listDirectives'
     | 'listRuns'
     | 'getRun'
     | 'listRunEvents'
@@ -234,6 +236,7 @@ function mandateSections(
       list('Interrupted, waiting on you', runs.interrupted, (r) =>
         withDetail(goal(r), r.recovery?.stopReason ?? 'Resume, discard or continue it in chat.')
       ),
+      directivesBlock(store.listDirectives(mandate.id), [...runs.done, ...runs.failed]),
       approvalsLine(pending, mandate, store, window.until),
       inReviewBlock(deps, mandate, cards),
       spendBlock(deps, mandate, window)
@@ -349,6 +352,21 @@ function inReviewBlock(deps: BriefDeps, mandate: Mandate, cards: CardReader): st
     if (card?.status === 'in-review') lines.push(`- ${oneLine(card.title)}`)
   }
   return lines.length ? `**In review**\n\n${lines.join('\n')}` : null
+}
+
+/**
+ * The access's live directives (spec-familiar-sidekick §4.3), with the runs
+ * each finished in the window. Left out while the default is the only one.
+ */
+function directivesBlock(directives: Directive[], finished: Run[]): string | null {
+  const live = directives.filter((d) => d.status === 'live')
+  if (directives.length < 2 || !live.length) return null
+  const lines = live.map((d) => {
+    const n = finished.filter((r) => r.directiveId === d.id).length
+    const purpose = d.purpose ? `: ${d.purpose}` : ''
+    return `- ${d.name}${d.isDefault ? ' (default)' : ''}${purpose} · ${n} ${n === 1 ? 'run' : 'runs'}`
+  })
+  return `**Directives**\n\n${lines.join('\n')}`
 }
 
 /**

@@ -79,7 +79,10 @@ import {
   type FamiliarTopic,
   type InboxItem,
   type KleronToolProfile,
+  type Directive,
+  type LedgerEntry,
   type Mandate,
+  type ProjectAccess,
   type RecoveryRecord,
   type Run,
   type RunActivityEvent,
@@ -171,9 +174,9 @@ import {
 import type { RouteHints } from '../../shared/delegate/route'
 import { familiarToolGate } from './runGate'
 import type { ChainCardSource } from './cards'
-import type { FamiliarStore } from './store'
+import { mandateView, type FamiliarStore } from './store'
 import { describeProposal } from '../../shared/familiar/proposals'
-import { pauseMandates, resumeMandates, reviseMandate } from './mandates'
+import { directiveOf, pauseMandates, resumeMandates, reviseMandate } from './mandates'
 import {
   classifyProposal,
   isCurrent,
@@ -753,6 +756,9 @@ type ChainException = { step: ChainStep } | { landing: ChainLandingFailure }
 /** A goal run as a chain step: its chain, and the phase tip its branch is cut from. */
 type GoalOptions = { chain?: { chainId: string }; base?: string }
 
+/** A card for Familiar: its project, and the directive to work it under (the default when omitted). */
+type GoalInput = { projectRoot: string; taskId: string; directiveId?: string }
+
 type Hold = { kind: 'wait'; reason: string } | { kind: 'park'; reason: string; stage?: string }
 
 type Billing = { kind: 'start'; billing?: RunBilling } | Hold
@@ -810,11 +816,12 @@ export class RunEngine implements FamiliarToolBridge {
    * `chain` makes the run a step of that chain (spec-familiar-chains §4.3),
    * and `base` the commit its branch is cut from.
    */
-  submitGoal(input: { projectRoot: string; taskId: string }, opts: GoalOptions = {}): Run {
-    const mandate = this.mandateFor(input.projectRoot)
-    if (!mandate) {
+  submitGoal(input: GoalInput, opts: GoalOptions = {}): Run {
+    const access = this.accessFor(input.projectRoot)
+    if (!access) {
       throw new Error(`No Familiar mandate covers ${input.projectRoot}. Add one first.`)
     }
+    const mandate = this.scopeOf(access, input.directiveId)
     const open = this.store
       .listRuns({ mandateId: mandate.id, states: ['queued', 'running'] })
       .find((r) => r.goalRef === input.taskId)
@@ -824,7 +831,7 @@ export class RunEngine implements FamiliarToolBridge {
       ...(opts.base && { base: opts.base })
     }
     const run = this.newRun(
-      mandate.id,
+      mandate,
       'goal',
       input.taskId,
       Object.keys(recovery).length ? recovery : null
@@ -839,14 +846,15 @@ export class RunEngine implements FamiliarToolBridge {
    * An upkeep job's agent template came due: queue a `schedule` run under the
    * mandate. A job that already has a queued or running run gets that one back.
    */
-  submitUpkeep(input: { mandateId: string; job: RunJob }): Run {
-    const mandate = this.store.getMandate(input.mandateId)
-    if (!mandate) throw new Error(`No Familiar mandate ${input.mandateId}.`)
+  submitUpkeep(input: { mandateId: string; directiveId?: string; job: RunJob }): Run {
+    const access = this.store.getAccess(input.mandateId)
+    if (!access) throw new Error(`No Familiar mandate ${input.mandateId}.`)
+    const mandate = this.scopeOf(access, input.directiveId)
     const open = this.store
       .listRuns({ mandateId: mandate.id, states: ['queued', 'running'] })
       .find((r) => r.job?.jobId === input.job.jobId)
     if (open) return open
-    const run = this.newRun(mandate.id, 'schedule', null, null, input.job)
+    const run = this.newRun(mandate, 'schedule', null, null, input.job)
     this.store.insertRun(run)
     this.notify('runs')
     void this.pump()
@@ -858,9 +866,9 @@ export class RunEngine implements FamiliarToolBridge {
    * way a chat holds one, then queue its goal run. Needs an active mandate for
    * the project, and refuses a card a chat holds.
    */
-  assign(input: { projectRoot: string; taskId: string }, opts: GoalOptions = {}): Run {
+  assign(input: GoalInput, opts: GoalOptions = {}): Run {
     const { projectRoot, taskId } = input
-    if (this.mandateFor(projectRoot)?.status !== 'active') {
+    if (this.accessFor(projectRoot)?.status !== 'active') {
       throw new Error(`No active Familiar mandate covers ${projectRoot}. Approve one first.`)
     }
     const held = this.deps.bindings.get(projectRoot, taskId)
@@ -924,8 +932,9 @@ export class RunEngine implements FamiliarToolBridge {
    * active ownership may hold it there. The scheduler starts the chain.
    */
   ownWorkstream(input: WorkstreamOwnershipInput): WorkstreamOwnership {
-    const mandate = this.store.getMandate(input.mandateId)
-    if (!mandate) throw new Error(`No Familiar mandate ${input.mandateId}.`)
+    const access = this.store.getAccess(input.mandateId)
+    if (!access) throw new Error(`No Familiar mandate ${input.mandateId}.`)
+    const mandate = this.scopeOf(access, input.directiveId)
     if (mandate.kind !== 'project' || !mandate.projectRoot) {
       throw new Error('Only a project mandate can own a workstream.')
     }
@@ -948,7 +957,8 @@ export class RunEngine implements FamiliarToolBridge {
       .listOwnerships({ status: 'active' })
       .find((o) => o.workstream === workstream && samePath(o.projectRoot, projectRoot))
     if (holder) {
-      const by = this.store.getMandate(holder.mandateId)?.name ?? holder.mandateId
+      const by =
+        this.store.getMandate(holder.mandateId, holder.directiveId)?.name ?? holder.mandateId
       throw new Error(`${workstream} is already owned under "${by}". Release it there first.`)
     }
     const runWindow = input.runWindow ?? 'any'
@@ -963,6 +973,7 @@ export class RunEngine implements FamiliarToolBridge {
     const ownership: WorkstreamOwnership = {
       id: this.mint(),
       mandateId: mandate.id,
+      ...(mandate.directiveId && { directiveId: mandate.directiveId }),
       projectRoot,
       workstream,
       ...((labels || excludeLabels) && {
@@ -1010,7 +1021,7 @@ export class RunEngine implements FamiliarToolBridge {
       if (!ownership) throw new Error(`No Familiar workstream ownership ${query.ownershipId}.`)
       ;[latest] = this.store.listChains({ ownershipId: ownership.id, limit: 1 })
     } else {
-      const root = this.store.getMandate(query.mandateId)?.projectRoot
+      const root = this.store.getAccess(query.mandateId)?.projectRoot
       ownership = root
         ? {
             id: '',
@@ -1027,7 +1038,7 @@ export class RunEngine implements FamiliarToolBridge {
           }
         : null
     }
-    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    const mandate = ownership && this.store.getMandate(ownership.mandateId, ownership.directiveId)
     if (!ownership || !mandate?.projectRoot) {
       throw new Error('Only a project mandate can own a workstream.')
     }
@@ -1161,7 +1172,7 @@ export class RunEngine implements FamiliarToolBridge {
    * landed into, at that branch's tip (CH11).
    */
   private async startEpisode(ownership: WorkstreamOwnership, after?: Chain): Promise<void> {
-    const mandate = this.store.getMandate(ownership.mandateId)
+    const mandate = this.store.getMandate(ownership.mandateId, ownership.directiveId)
     if (mandate?.status !== 'active' || !mandate.projectRoot) return
     if (this.selectFor(ownership, mandate, null).kind !== 'next') return
     const root = mandate.projectRoot
@@ -1209,7 +1220,7 @@ export class RunEngine implements FamiliarToolBridge {
    * it builds on it. Until then the landed chain says what it waits for.
    */
   private async nextEpisode(ownership: WorkstreamOwnership, landed: Chain): Promise<void> {
-    const mandate = this.store.getMandate(ownership.mandateId)
+    const mandate = this.store.getMandate(ownership.mandateId, ownership.directiveId)
     if (mandate?.status !== 'active' || !mandate.projectRoot) return
     const ready = this.selectFor(ownership, mandate, null).kind === 'next'
     const tip = landed.landing?.tip ?? this.phaseTip(landed)
@@ -1286,7 +1297,7 @@ export class RunEngine implements FamiliarToolBridge {
     }
     if (chain.status === 'landing') return this.advanceLanding(chain)
     const ownership = this.store.getOwnership(chain.ownershipId)
-    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    const mandate = ownership && this.store.getMandate(ownership.mandateId, ownership.directiveId)
     const step = chain.steps.at(-1)
     let settled: ReturnType<RunEngine['settleStep']> | null = null
     if (step?.outcome === 'pending') {
@@ -1335,7 +1346,7 @@ export class RunEngine implements FamiliarToolBridge {
    */
   private advanceLanding(chain: Chain): void {
     const ownership = this.store.getOwnership(chain.ownershipId)
-    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    const mandate = ownership && this.store.getMandate(ownership.mandateId, ownership.directiveId)
     const root = mandate?.projectRoot
     const landing = chain.landing
     const run = landing ? this.store.getRun(landing.runIds.at(-1) ?? '') : null
@@ -1524,7 +1535,7 @@ export class RunEngine implements FamiliarToolBridge {
    */
   private queueLandRun(chain: Chain, mandate: Mandate): void {
     const landing = chain.landing!
-    const run = this.newRun(mandate.id, 'goal', null, {
+    const run = this.newRun(mandate, 'goal', null, {
       chain: { chainId: chain.id },
       land: true,
       branch: chain.phaseBranch,
@@ -1563,7 +1574,7 @@ export class RunEngine implements FamiliarToolBridge {
         ? `The land run was ${LEFT_WORDS[rec.resolution] ?? rec.resolution}`
         : 'The land run finished without opening a PR'
       const said = rec?.resolution ? '' : (run.summary?.trim().split('\n')[0] ?? '')
-      const mandate = this.store.getMandate(run.mandateId)!
+      const mandate = this.store.getMandate(run.mandateId, run.directiveId)!
       return this.landingFailed(chainId, mandate, null, {
         kind: 'no-pr',
         output: said ? `${how}: ${said}` : `${how}.`
@@ -1822,7 +1833,7 @@ export class RunEngine implements FamiliarToolBridge {
       return false
     }
     const ownership = this.store.getOwnership(chain.ownershipId)
-    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    const mandate = ownership && this.store.getMandate(ownership.mandateId, ownership.directiveId)
     if (ownership?.status !== 'active' || !mandate?.projectRoot) return false
     const coordinate: ChainCoordinate =
       'step' in cause
@@ -1834,7 +1845,7 @@ export class RunEngine implements FamiliarToolBridge {
         : landingReason(chain, cause.landing),
       300
     )
-    const run = this.newRun(mandate.id, 'steer', null, {
+    const run = this.newRun(mandate, 'steer', null, {
       supervise: {
         text: `Decide what the ${ownership.workstream} chain does next: ${failure}`,
         source: 'chain',
@@ -2271,7 +2282,7 @@ export class RunEngine implements FamiliarToolBridge {
   /** Cards left in the chain that depend on `taskId`, by ref. */
   private dependentsOf(chain: Chain, taskId: string): string[] {
     const ownership = this.store.getOwnership(chain.ownershipId)
-    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    const mandate = ownership && this.store.getMandate(ownership.mandateId, ownership.directiveId)
     const input = ownership && mandate?.projectRoot && this.selectInput(ownership, mandate, chain)
     return input ? chainDependents(input, taskId) : []
   }
@@ -2521,7 +2532,7 @@ export class RunEngine implements FamiliarToolBridge {
     let run: Run
     try {
       run = this.assign(
-        { projectRoot: mandate.projectRoot!, taskId },
+        { projectRoot: mandate.projectRoot!, taskId, directiveId: mandate.directiveId },
         { chain: { chainId: chain.id }, base: this.phaseTip(chain) }
       )
     } catch (err) {
@@ -2548,7 +2559,7 @@ export class RunEngine implements FamiliarToolBridge {
     const step = chain.steps.at(-1)
     if (step?.outcome !== 'pending' || step.runIds.length !== 1) return chain
     const run = this.store.getRun(step.runIds[0])
-    const root = run && this.store.getMandate(run.mandateId)?.projectRoot
+    const root = run && this.store.getAccess(run.mandateId)?.projectRoot
     if (!run || !root || run.state !== 'queued' || this.active.has(run.id)) return chain
     this.store.updateChain(chain.id, { steps: chain.steps.slice(0, -1) })
     try {
@@ -2783,7 +2794,13 @@ export class RunEngine implements FamiliarToolBridge {
     const stepChain = this.stepChain(prior)
     const chain = stepChain && RESUMABLE_CHAIN.includes(stepChain.status) ? stepChain : null
     if (chain) carried.chain = { chainId: chain.id }
-    const run = this.newRun(prior.mandateId, 'resume', prior.goalRef, carried, prior.job)
+    const run = this.newRun(
+      { id: prior.mandateId, directiveId: prior.directiveId },
+      'resume',
+      prior.goalRef,
+      carried,
+      prior.job
+    )
     // A run's overrides last as long as its resume chain (S10).
     if (prior.overrides) run.overrides = prior.overrides
     this.store.insertRun(run)
@@ -2900,8 +2917,8 @@ export class RunEngine implements FamiliarToolBridge {
       throw new Error(`Keep it under ${STEER_MAX_CHARS} characters.`)
     }
     const scope = input.scope
-    const mandate = this.superviseMandate(scope)
-    const run = this.newRun(mandate.id, 'steer', null, {
+    const mandate = this.superviseMandate(scope, input.directiveId)
+    const run = this.newRun(mandate, 'steer', null, {
       supervise: { text, ...(scope && { scope }) }
     })
     this.store.insertRun(run)
@@ -2927,32 +2944,39 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * The mandate a supervisor turn runs and bills under: the scoped run's or
    * mandate's, else the personal mandate. Without one, the only active
-   * project mandate stands in; with several, the owner has to pick.
+   * project mandate stands in; with several, the owner has to pick. A run or
+   * chain scope keeps its own directive; otherwise `directiveId` picks one,
+   * and the access's default stands in until filing lands.
    */
-  private superviseMandate(scope: SuperviseScope | undefined): Mandate {
+  private superviseMandate(scope: SuperviseScope | undefined, directiveId?: string): Mandate {
     if (scope && 'runId' in scope) {
       const run = this.store.getRun(scope.runId)
       if (!run) throw new Error(`No Familiar run ${scope.runId}.`)
       if (isSupervisorRun(run)) throw new Error(SUPERVISOR_TARGET_REASON)
-      const mandate = this.store.getMandate(run.mandateId)
+      const mandate = this.store.getMandate(run.mandateId, run.directiveId)
       if (!mandate) throw new Error(`Run ${run.id}'s mandate is gone.`)
       return mandate
     }
     if (scope && 'chainId' in scope) {
       const ownership = this.store.getOwnership(this.chainOrThrow(scope.chainId).ownershipId)
-      const mandate = ownership && this.store.getMandate(ownership.mandateId)
+      const mandate = ownership && this.store.getMandate(ownership.mandateId, ownership.directiveId)
       if (!mandate) throw new Error(`Chain ${scope.chainId}'s mandate is gone.`)
       return mandate
     }
     if (scope) {
-      const mandate = this.store.getMandate(scope.mandateId)
-      if (!mandate) throw new Error(`No Familiar mandate ${scope.mandateId}.`)
-      return mandate
+      const access = this.store.getAccess(scope.mandateId)
+      if (!access) throw new Error(`No Familiar mandate ${scope.mandateId}.`)
+      return this.scopeOf(access, directiveId)
     }
-    const personal = this.store.listMandates({ kind: 'personal' })[0]
-    if (personal) return personal
-    const active = this.store.listMandates({ kind: 'project', status: 'active' })
-    if (active.length === 1) return active[0]
+    if (directiveId) {
+      const access = this.store.getAccess(this.store.getDirective(directiveId)?.accessId ?? '')
+      if (!access) throw new Error(`No Familiar directive ${directiveId}.`)
+      return this.scopeOf(access, directiveId)
+    }
+    const personal = this.store.listAccesses({ kind: 'personal' })[0]
+    if (personal) return this.scopeOf(personal)
+    const active = this.store.listAccesses({ kind: 'project', status: 'active' })
+    if (active.length === 1) return this.scopeOf(active[0])
     throw new Error(
       active.length
         ? 'Several mandates could take this. Pin it to one with @mandate or @run.'
@@ -3070,11 +3094,19 @@ export class RunEngine implements FamiliarToolBridge {
     }
     let next: Run
     if (run.job) {
-      next = this.submitUpkeep({ mandateId: run.mandateId, job: run.job })
+      next = this.submitUpkeep({
+        mandateId: run.mandateId,
+        directiveId: run.directiveId,
+        job: run.job
+      })
     } else {
-      const root = this.store.getMandate(run.mandateId)?.projectRoot
+      const root = this.store.getAccess(run.mandateId)?.projectRoot
       if (!root || !run.goalRef) throw new Error(`Run ${run.id} has no card or job to run again.`)
-      next = this.submitGoal({ projectRoot: root, taskId: run.goalRef })
+      next = this.submitGoal({
+        projectRoot: root,
+        taskId: run.goalRef,
+        directiveId: run.directiveId
+      })
     }
     return { runId: next.id, summary: `Queued run ${next.id} to do it again.` }
   }
@@ -3156,7 +3188,7 @@ export class RunEngine implements FamiliarToolBridge {
     if (!DISCARDABLE.has(run.state) || run.recovery?.resolution) {
       throw new Error(`Run ${runId} is ${run.state} and can't be discarded.`)
     }
-    const root = this.store.getMandate(run.mandateId)?.projectRoot ?? null
+    const root = this.store.getAccess(run.mandateId)?.projectRoot ?? null
     if (root && this.leases.has(root)) {
       throw new Error('A Familiar run is using the worktree right now. Try again when it finishes.')
     }
@@ -3201,7 +3233,7 @@ export class RunEngine implements FamiliarToolBridge {
     if (run.recovery?.resolution === 'resumed') {
       throw new Error('A resume run took this one over. Continue that run instead.')
     }
-    const root = this.store.getMandate(run.mandateId)?.projectRoot ?? null
+    const root = this.store.getAccess(run.mandateId)?.projectRoot ?? null
     if (!root) throw new Error("This run's mandate has no project.")
     // A chat lives in its project's chat.db, next to the card binding.
     if (input.openProject !== root) {
@@ -3492,7 +3524,7 @@ export class RunEngine implements FamiliarToolBridge {
         this.noteWaiting(run, 'Waiting for a free run slot')
         continue
       }
-      const mandate = this.store.getMandate(run.mandateId)
+      const mandate = this.store.getMandate(run.mandateId, run.directiveId)
       if (!mandate) continue
       const verdict = await this.admit(mandate, run)
       if (this.stopped) return
@@ -3566,11 +3598,8 @@ export class RunEngine implements FamiliarToolBridge {
       return { kind: 'wait', reason: 'Waiting for the project writer lease' }
     }
     if (this.chatHoldsWorktree(root)) return { kind: 'wait', reason: CHAT_HOLDS_REASON }
-    const allowance = this.allowanceFor(mandate)
-    const ledger = this.store.getLedger(mandate.id, this.today())
-    if (allowance.runsPerDay > 0 && ledger.runs >= allowance.runsPerDay) {
-      return { kind: 'wait', reason: `Today's ${allowance.runsPerDay} runs are used up` }
-    }
+    const runsHold = this.runsUsedUp(mandate)
+    if (runsHold) return { kind: 'wait', reason: runsHold }
     const chainHold = this.chainHold(mandate, run)
     if (chainHold) return { kind: 'wait', reason: chainHold }
     // The run's own brand drives the quota, billing and gate checks below.
@@ -3606,14 +3635,46 @@ export class RunEngine implements FamiliarToolBridge {
 
   /**
    * Why the mandate's paid budget holds new paid work today, or null. A run's
-   * `capUsd` override stands in for the mandate's daily cap (S10).
+   * `capUsd` override stands in for the mandate's daily cap (S10). A
+   * directive's own cap holds its runs too, whichever is reached first (SK6).
    */
   private capSpent(mandate: Mandate, run?: Pick<Run, 'overrides'>): string | null {
     const cap = run?.overrides?.capUsd ?? this.allowanceFor(mandate).dailyCapUsd
     const ledger = this.store.getLedger(mandate.id, this.today())
-    return cap > 0 && ledger.spendUsd >= cap
-      ? `Today's $${cap.toFixed(2)} paid budget is spent`
-      : null
+    if (cap > 0 && ledger.spendUsd >= cap) return `Today's $${cap.toFixed(2)} paid budget is spent`
+    const own = this.directiveBudget(mandate)
+    const ownCap = own?.budget.dailyCapUsd
+    if (own && ownCap !== undefined && own.ledger.spendUsd >= ownCap) {
+      return `${own.name}'s $${ownCap.toFixed(2)} paid budget for today is spent`
+    }
+    return null
+  }
+
+  /** Why today's runs are used up for the mandate, or its directive's own runs (SK6); null if not. */
+  private runsUsedUp(mandate: Mandate): string | null {
+    const { runsPerDay } = this.allowanceFor(mandate)
+    if (runsPerDay > 0 && this.store.getLedger(mandate.id, this.today()).runs >= runsPerDay) {
+      return `Today's ${runsPerDay} runs are used up`
+    }
+    const own = this.directiveBudget(mandate)
+    const ownRuns = own?.budget.runsPerDay
+    if (own && ownRuns !== undefined && own.ledger.runs >= ownRuns) {
+      return `${own.name}'s ${ownRuns} runs for today are used up`
+    }
+    return null
+  }
+
+  /** The mandate's directive's sub-budget and today's draw on it; null when it has none. */
+  private directiveBudget(
+    mandate: Mandate
+  ): { name: string; budget: NonNullable<Directive['budget']>; ledger: LedgerEntry } | null {
+    const directive = mandate.directiveId ? this.store.getDirective(mandate.directiveId) : null
+    if (!directive?.budget) return null
+    return {
+      name: `"${directive.name}"`,
+      budget: directive.budget,
+      ledger: this.store.getLedger(directive.id, this.today())
+    }
   }
 
   /**
@@ -3833,7 +3894,7 @@ export class RunEngine implements FamiliarToolBridge {
       recovery: { ...carried, stage: 'starting', ...admittedOf(a) }
     })
     // The owner's own turn doesn't use up one of the day's runs; its spend still counts.
-    if (!a.supervisor) this.store.addToLedger(mandate.id, this.today(), { runs: 1 })
+    if (!a.supervisor) this.charge(mandate, { runs: 1 })
     this.notify('runs')
     this.notify('status')
     const chain = this.stepChain(run)
@@ -4247,6 +4308,7 @@ export class RunEngine implements FamiliarToolBridge {
     const roots = new Map(mandates.map((m) => [m.id, m.projectRoot]))
     const snapshot = supervisorSnapshot({
       mandates,
+      directives: this.store.listDirectives(),
       runs: this.store.listRuns({ limit: 200 }),
       pendingApprovals: this.store.listApprovals({ status: 'pending' }),
       cards: this.store.listCards(20),
@@ -4261,6 +4323,7 @@ export class RunEngine implements FamiliarToolBridge {
       text: supervise.text,
       ...(supervise.scope && { scope: this.describeScope(supervise.scope) }),
       snapshot,
+      mandate: a.mandate,
       ...(a.mandate.projectRoot && { projectRoot: a.mandate.projectRoot })
     })
   }
@@ -4803,11 +4866,16 @@ export class RunEngine implements FamiliarToolBridge {
     this.store.updateRun(a.run.id, { costUsd: current + cost })
     // Dollars from an API key count against the cap; a subscription's tokens are quota.
     const paid = PAID_HTTP_BRANDS.has(a.brand) || a.billing === 'api'
-    this.store.addToLedger(
-      a.mandate.id,
-      this.today(),
-      paid ? { spendUsd: cost } : { quotaDraw: { [a.brand]: tokens } }
-    )
+    this.charge(a.mandate, paid ? { spendUsd: cost } : { quotaDraw: { [a.brand]: tokens } })
+  }
+
+  /**
+   * Charge the day's ledger: the access's, and the directive's alongside it
+   * (SK6), which the ledger keys by the directive's id.
+   */
+  private charge(mandate: Mandate, delta: Parameters<FamiliarStore['addToLedger']>[2]): void {
+    this.store.addToLedger(mandate.id, this.today(), delta)
+    if (mandate.directiveId) this.store.addToLedger(mandate.directiveId, this.today(), delta)
   }
 
   /** Write the run's end state and recovery record. */
@@ -5277,7 +5345,7 @@ export class RunEngine implements FamiliarToolBridge {
     input: { target: FamiliarProposal['target']; change: ProposalChange; why?: string }
   ): string {
     const a = this.supervisorFor(conversationId)
-    const mandate = targetMandate(input.target, this.store.listMandates())
+    const mandate = this.proposalTarget(input.target)
     const scope = a.supervisor!.scope
     const pinned = scope && this.scopeMandate(scope)
     if (pinned && pinned !== mandate.id) {
@@ -5342,7 +5410,7 @@ export class RunEngine implements FamiliarToolBridge {
       throw new Error('That proposal expired before it was decided. Ask Familiar again.')
     }
     if (decision === 'approve') {
-      const mandate = targetMandate(proposal.target, this.store.listMandates())
+      const mandate = this.proposalTarget(proposal.target)
       if (!isCurrent(proposal.target, mandate, proposal.before)) {
         throw new Error(
           `"${mandate.name}" changed since this was proposed, so it would no longer do what the ` +
@@ -5367,13 +5435,25 @@ export class RunEngine implements FamiliarToolBridge {
     return n
   }
 
+  /**
+   * What a proposal edits: a directive, or an access through its default
+   * (`targetMandate`). A policy edit reads the access's own tiers, so it never
+   * writes a directive's tightened view back into the ceiling.
+   */
+  private proposalTarget(target: FamiliarProposal['target']): Mandate {
+    const mandate = targetMandate(target, this.store.listScopes())
+    const access = target.kind === 'policy' ? this.store.getAccess(mandate.id) : null
+    return access ? { ...mandate, tierOverrides: access.tierOverrides } : mandate
+  }
+
   /** Write the proposal's mandate edit and status change through the mandate writers. */
   private applyProposal(proposal: FamiliarProposal, mandate: Mandate): void {
     const { revision, status } = proposalRevision(proposal.target, mandate, proposal.after)
     const now = this.now()
     // A resume can refuse (another mandate is active), so it goes first and a refusal changes nothing.
     if (status === 'active') resumeMandates(this.store, [mandate.id], now)
-    if (revision) reviseMandate(this.store, mandate.id, revision, now)
+    // The brief and schedule land on the directive targeted; caps and tiers on the access.
+    if (revision) reviseMandate(this.store, mandate.id, revision, now, mandate.directiveId)
     if (status === 'paused') pauseMandates(this.store, [mandate.id], now)
     this.deps.mandatesChanged?.()
   }
@@ -5571,8 +5651,9 @@ export class RunEngine implements FamiliarToolBridge {
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
+  /** A queued run under `scope`: its access, and the directive it works under (SK5). */
   private newRun(
-    mandateId: string,
+    scope: Pick<Mandate, 'id' | 'directiveId'>,
     trigger: Run['trigger'],
     goalRef: string | null,
     recovery: RecoveryRecord | null,
@@ -5580,7 +5661,8 @@ export class RunEngine implements FamiliarToolBridge {
   ): Run {
     return {
       id: this.mint(),
-      mandateId,
+      mandateId: scope.id,
+      ...(scope.directiveId && { directiveId: scope.directiveId }),
       trigger,
       goalRef,
       state: 'queued',
@@ -5595,19 +5677,28 @@ export class RunEngine implements FamiliarToolBridge {
     }
   }
 
-  /** The project mandate for `projectRoot`, preferring an active one. */
-  private mandateFor(projectRoot: string): Mandate | null {
+  /** The project access for `projectRoot`, preferring an active one. */
+  private accessFor(projectRoot: string): ProjectAccess | null {
     const matches = this.store
-      .listMandates({ kind: 'project' })
-      .filter((m) => m.projectRoot && samePath(m.projectRoot, projectRoot))
-    return matches.find((m) => m.status === 'active') ?? matches[0] ?? null
+      .listAccesses({ kind: 'project' })
+      .filter((a) => a.projectRoot && samePath(a.projectRoot, projectRoot))
+    return matches.find((a) => a.status === 'active') ?? matches[0] ?? null
+  }
+
+  /**
+   * The access seen through `directiveId`, or through its default until
+   * filing (spec-familiar-sidekick §4.4) picks one. A directive from another
+   * access is refused.
+   */
+  private scopeOf(access: ProjectAccess, directiveId?: string): Mandate {
+    return mandateView(access, directiveOf(this.store, access.id, directiveId))
   }
 
   /** Runs on `taskId` under any of `projectRoot`'s mandates. */
   private cardRuns(projectRoot: string, taskId: string, states: RunState[]): Run[] {
     return this.store.listRuns({ states }).filter((r) => {
       if (r.goalRef !== taskId) return false
-      const root = this.store.getMandate(r.mandateId)?.projectRoot
+      const root = this.store.getAccess(r.mandateId)?.projectRoot
       return !!root && samePath(root, projectRoot)
     })
   }

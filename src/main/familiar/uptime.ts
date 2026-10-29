@@ -106,8 +106,8 @@ function trayItems(badge: number): MenuItemConstructorOptions[] | null {
   const host = getFamiliarHost()
   if (!host) return null
   const name = familiarName()
-  const active = host.store.listMandates({ status: 'active' }).length
-  const paused = host.store.listMandates({ status: 'paused' }).length
+  const active = host.store.listAccesses({ status: 'active' }).length
+  const paused = host.store.listAccesses({ status: 'paused' }).length
   const items: MenuItemConstructorOptions[] = [
     {
       label: badge > 0 ? `Open inbox (${badge})` : 'Open inbox',

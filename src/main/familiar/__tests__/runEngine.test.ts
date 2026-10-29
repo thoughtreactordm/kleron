@@ -26,6 +26,7 @@ import {
   type WorkstreamOwnershipInput
 } from '../../../shared/familiar/types'
 import type { FamiliarRequestInput } from '../approvals'
+import { saveDirective } from '../mandates'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AuditEntry } from '../audit'
 import type { FamiliarSettings } from '../FamiliarHost'
@@ -2300,6 +2301,7 @@ describe('RunEngine: workstream ownership (WS31-39)', () => {
     expect(o).toEqual({
       id: 'id001',
       mandateId: 'mA',
+      directiveId: 'dir_mA',
       projectRoot: '/projA',
       workstream: 'WS31',
       filter: { labels: ['p2.4'] },
@@ -5186,5 +5188,120 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       expect((reply as Error).message).toMatch(/outside what the owner pinned/)
       expect(h.store.getMandate('mB')!.allowance.dailyCapUsd).toBe(1)
     })
+  })
+})
+
+describe('RunEngine: directives under one project access (WS31-52)', () => {
+  /** mA with its default directive, plus a live Research directive. */
+  function twoDirectives(h: Harness, allowance?: Mandate['allowance']): string {
+    h.store.saveMandate(mandate('mA', '/projA', allowance && { allowance }))
+    return saveDirective(
+      h.store,
+      { accessId: 'mA', name: 'Research', purpose: 'Digs into questions', body: 'Read widely.' },
+      { now: 2, mintId: () => 'dResearch' }
+    ).id
+  }
+
+  it('runs each directive with its own brief, charged to the access and itself', async () => {
+    const h = harness()
+    const research = twoDirectives(h)
+    expect(h.store.getDirective(research)).toMatchObject({ status: 'live', isDefault: false })
+
+    const one = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01ONE' })
+    await h.engine.idle()
+    const two = h.engine.submitGoal({
+      projectRoot: '/projA',
+      taskId: '01TWO',
+      directiveId: research
+    })
+    await h.engine.idle()
+
+    expect(h.store.getRun(one.id)).toMatchObject({ state: 'done', directiveId: 'dir_mA' })
+    expect(h.store.getRun(two.id)).toMatchObject({ state: 'done', directiveId: research })
+    const [first, second] = h.executor.requests.map((r) => r.prompt)
+    expect(first).toContain('## Mandate: Mandate mA\n\nKeep CI green.')
+    expect(first).not.toContain('Read widely.')
+    expect(second).toContain('## Mandate: Research\n\nRead widely.')
+    expect(second).not.toContain('Keep CI green.')
+    expect(h.store.getLedger('mA', '2026-10-25').runs).toBe(2)
+    expect(h.store.getLedger('dir_mA', '2026-10-25').runs).toBe(1)
+    expect(h.store.getLedger(research, '2026-10-25').runs).toBe(1)
+  })
+
+  it("holds both directives' runs once the project's daily cap is spent", async () => {
+    const h = harness()
+    const research = twoDirectives(h)
+    h.store.addToLedger('mA', '2026-10-25', { spendUsd: 1 })
+    const one = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01ONE' })
+    const two = h.engine.submitGoal({
+      projectRoot: '/projA',
+      taskId: '01TWO',
+      directiveId: research
+    })
+    await h.engine.idle()
+    for (const run of [one, two]) {
+      expect(h.store.getRun(run.id)!.recovery?.stopReason).toBe(
+        "Today's $1.00 paid budget is spent"
+      )
+    }
+  })
+
+  it("stops a directive at its own cap first, leaving the project's other directives running", async () => {
+    const h = harness()
+    const research = twoDirectives(h, { runsPerDay: 5, runTimeoutMinutes: 10, dailyCapUsd: 2 })
+    saveDirective(
+      h.store,
+      {
+        id: research,
+        accessId: 'mA',
+        name: 'Research',
+        body: 'Read widely.',
+        budget: { runsPerDay: 1, dailyCapUsd: 0.5 }
+      },
+      { now: 3, mintId: () => 'unused' }
+    )
+    h.store.addToLedger(research, '2026-10-25', { runs: 1 })
+    const held = h.engine.submitGoal({
+      projectRoot: '/projA',
+      taskId: '01TWO',
+      directiveId: research
+    })
+    await h.engine.idle()
+    expect(h.store.getRun(held.id)!.recovery?.stopReason).toBe(
+      '"Research"\'s 1 runs for today are used up'
+    )
+
+    saveDirective(
+      h.store,
+      { id: research, accessId: 'mA', name: 'Research', body: 'x', budget: { dailyCapUsd: 0.5 } },
+      { now: 4, mintId: () => 'unused' }
+    )
+    h.store.addToLedger(research, '2026-10-25', { spendUsd: 0.5 })
+    await h.engine.pump()
+    expect(h.store.getRun(held.id)!.recovery?.stopReason).toBe(
+      '"Research"\'s $0.50 paid budget for today is spent'
+    )
+
+    const free = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01ONE' })
+    await vi.waitFor(() => expect(h.store.getRun(free.id)!.state).toBe('done'))
+  })
+
+  it('refuses a directive from another access, and holds a draft one', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.store.saveMandate(mandate('mB', '/projB'))
+    expect(() =>
+      h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X', directiveId: 'dir_mB' })
+    ).toThrow(/No Familiar directive dir_mB under this project access/)
+
+    const scheduled = saveDirective(
+      h.store,
+      { accessId: 'mA', name: 'Swapped', body: '', agent: { id: 'claude', effort: 'high' } },
+      { now: 2, mintId: () => 'dSwap' }
+    )
+    expect(scheduled.status).toBe('draft')
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01Y', directiveId: 'dSwap' })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)!.recovery?.stopReason).toBe('The mandate is not active')
   })
 })

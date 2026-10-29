@@ -7,6 +7,7 @@ import type {
   Approval,
   Chain,
   ChainStep,
+  Directive,
   FamiliarCard,
   FamiliarCardUpdate,
   Mandate,
@@ -35,6 +36,8 @@ export function oneLine(text: string, max = 160): string {
 
 export interface SnapshotInput {
   mandates: Mandate[]
+  /** Every directive; each is listed under its access, which a proposal can target by id. */
+  directives?: Directive[]
   /** Newest first, as the store lists them. */
   runs: Run[]
   pendingApprovals: Approval[]
@@ -90,8 +93,17 @@ export function runLine(run: Run, goal: string, mandateName: string): string {
   return `- ${run.id} [${flags.join(', ')}] ${goal} · ${mandateName}${cost}`
 }
 
-/** A mandate with what a proposal can change: its limits, its tier overrides and its jobs' ids. */
-function mandateLine(m: Mandate): string {
+/** A directive under its access: id, name, whether it is the default, status and purpose. */
+function directiveLine(d: Directive): string {
+  const flags = [...(d.isDefault ? ['default'] : []), d.status]
+  return `  - directive ${d.id} ${oneLine(d.name, 60)} (${flags.join(', ')})${d.purpose ? `: ${oneLine(d.purpose, 100)}` : ''}`
+}
+
+/**
+ * A mandate with what a proposal can change: its limits, its tier overrides,
+ * its jobs' ids and its directives.
+ */
+function mandateLine(m: Mandate, directives: Directive[]): string {
   const where = m.kind === 'personal' ? 'personal' : `project ${m.projectRoot ?? '?'}`
   const a = m.allowance
   const limits = `${a.runsPerDay} runs/day, ${a.runTimeoutMinutes} min/run, $${a.dailyCapUsd.toFixed(2)}/day paid`
@@ -103,7 +115,8 @@ function mandateLine(m: Mandate): string {
   return [
     `- ${m.id} ${oneLine(m.name, 80)} (${where}, ${m.status}) · ${limits}` +
       (tiers.length ? ` · tiers ${tiers.join(', ')}` : ''),
-    ...jobs
+    ...jobs,
+    ...directives.filter((d) => d.accessId === m.id).map(directiveLine)
   ].join('\n')
 }
 
@@ -133,7 +146,10 @@ export function supervisorSnapshot(input: SnapshotInput): string {
   const section = (title: string, lines: string[]): string =>
     [`### ${title}`, lines.length ? lines.join('\n') : '(None.)'].join('\n')
   return [
-    section('Mandates', input.mandates.map(mandateLine)),
+    section(
+      'Mandates',
+      input.mandates.map((m) => mandateLine(m, input.directives ?? []))
+    ),
     section('Runs (live first, then the latest)', runLines),
     section('Chains', input.chains ?? []),
     section('Approvals waiting on the owner', approvals),

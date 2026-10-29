@@ -172,7 +172,7 @@ describe('FamiliarStore', () => {
   it('round-trips mandates, JSON columns included', () => {
     const m = mandate()
     store.saveMandate(m)
-    expect(store.getMandate('m1')).toEqual(m)
+    expect(store.getMandate('m1')).toEqual({ ...m, directiveId: 'dir_m1' })
 
     store.saveMandate({ ...m, status: 'paused', approvedAt: null, updatedAt: 2 })
     expect(store.getMandate('m1')?.status).toBe('paused')
