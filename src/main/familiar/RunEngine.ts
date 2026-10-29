@@ -48,12 +48,16 @@ import {
   familiarWorktreeId,
   isFamiliarConversationId,
   isFamiliarWorktreeId,
+  coordinateOf,
   isSupervisorRun,
   runCardId,
   type ActionClass,
   type Approval,
   type ApprovalStatus,
   type Chain,
+  type ChainCoordinate,
+  type ChainCoordination,
+  type ChainCoordinatorDecision,
   type ChainFailure,
   type ChainLanding,
   type ChainLandingFailure,
@@ -111,6 +115,7 @@ import { kleronTool, stableJson } from './policy/classify'
 import {
   CHAIN_LAND_RUN_TIERS,
   CHAIN_STEP_RUN_TIERS,
+  COORDINATOR_LAND_RUN_TIERS,
   SUPERVISOR_RUN_TIERS,
   UPKEEP_RUN_TIERS,
   tierFor
@@ -125,6 +130,13 @@ import {
   type ChainSelectInput
 } from './chainSelect'
 import { compareChecks } from './chainChecks'
+import {
+  COORDINATOR_HANDOFFS,
+  buildCoordinatorPrompt,
+  decisionOutcome,
+  withChainNote,
+  type CoordinatorPromptInput
+} from './chainCoordinator'
 import { landBody, landSummary, landTitle, type LandPrInput } from './chainLand'
 import {
   CHAIN_LOG_MAX,
@@ -338,6 +350,8 @@ export interface RunEngineDeps {
   ): Promise<CheckResult[]>
   /** Move a card to a board column (CH10); absent, chain steps leave the board alone. */
   moveCard?(projectRoot: string, taskId: string, status: string): void
+  /** Rewrite a card's body (a coordinator's Chain note, CH7); absent, a rescope can't apply. */
+  updateCardBody?(projectRoot: string, taskId: string, body: string): void
   /**
    * The PR `branch` heads, open, merged or closed (`github.findPullRequest`);
    * throws when gh can't say. Absent, a chain never sees its PR open.
@@ -643,9 +657,11 @@ function cleanLabels(labels: string[] | undefined): string[] | undefined {
 
 /**
  * A run's own tier layer, whatever the mandate overrides: upkeep is
- * report-only, and a chain step never pushes or opens a PR.
+ * report-only, a chain step never pushes or opens a PR, and a chain
+ * coordinator writes only in the worktree, only to resolve a landing.
  */
 export function runTiersFor(run: Pick<Run, 'job' | 'recovery'>): TierOverrides {
+  if (coordinateOf(run)?.cause === 'landing') return COORDINATOR_LAND_RUN_TIERS
   if (run.recovery?.supervise) return SUPERVISOR_RUN_TIERS
   if (run.job) return UPKEEP_RUN_TIERS
   if (run.recovery?.land) return CHAIN_LAND_RUN_TIERS
@@ -700,7 +716,12 @@ interface ActiveRun {
    * took, for its steer card. Its `projectRoot` is only its cwd: it holds no lease.
    */
   supervisor?: { scope?: SuperviseScope; actions: SupervisorAction[] }
+  /** Set on a chain coordinator turn (CH7): the exception it decides. */
+  coordinate?: ChainCoordinate
 }
+
+/** What a chain parks on, or its coordinator decides about (§4.7): a failed step, or landing. */
+type ChainException = { step: ChainStep } | { landing: ChainLandingFailure }
 
 /** A goal run as a chain step: its chain, and the phase tip its branch is cut from. */
 type GoalOptions = { chain?: { chainId: string }; base?: string }
@@ -1061,6 +1082,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.store.updateChain(chainId, { status: 'stopped', waitReason: 'Stopped', pausedAt: null })
     this.withdrawQueuedStep(this.store.getChain(chainId)!)
     this.withdrawLandRun(chain)
+    this.withdrawCoordinator(chain)
     this.notify('chains')
     this.notify('inbox')
     return this.store.getChain(chainId)!
@@ -1227,6 +1249,14 @@ export class RunEngine implements FamiliarToolBridge {
   private advanceChain(chain: Chain): void {
     // Host work in flight advances the chain itself when it ends.
     if (this.stopped || this.checking.has(chain.id)) return
+    // A coordinator turn decides what's next (§4.7); its end advances the chain again.
+    const coordination = this.pendingCoordination(chain)
+    if (coordination) {
+      const run = this.store.getRun(coordination.runId)
+      const live =
+        !!run && (run.state === 'queued' || run.state === 'running' || this.active.has(run.id))
+      return live ? undefined : this.settleCoordination(chain, coordination)
+    }
     if (chain.status === 'landing') return this.advanceLanding(chain)
     const ownership = this.store.getOwnership(chain.ownershipId)
     const mandate = ownership && this.store.getMandate(ownership.mandateId)
@@ -1705,43 +1735,376 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
-   * The one place a failed step with no retry left goes. Until the
-   * coordinator (WS31-48) takes this decision over, the chain parks for you,
-   * with an inbox item and a `blocked` notice (D21).
+   * The one place a failed step with no retry left, or a landing conflict or
+   * failed recheck, goes (§4.7). A chain coordinator turn decides while the
+   * episode has turns left (`familiar.chain.maxCoordinatorTurns`); otherwise
+   * the chain parks for you.
    */
-  private retriesExhausted(
-    chain: Chain,
-    cause: { step: ChainStep } | { landing: ChainLandingFailure }
-  ): void {
+  private retriesExhausted(chain: Chain, cause: ChainException): void {
+    if (!this.coordinate(chain, cause)) this.parkOn(chain, cause)
+  }
+
+  /**
+   * Park the chain on its exception, with an inbox item and a `blocked`
+   * notice (D21). `why` (the coordinator's reason, or that it made no
+   * decision) follows the failure in the reason.
+   */
+  private parkOn(chain: Chain, cause: ChainException, why?: string): void {
     const workstream = this.store.getOwnership(chain.ownershipId)?.workstream
     const title = `${this.displayName()} parked ${workstream ? `the ${workstream} chain` : 'a chain'}`
+    const and = why ? `. ${why}` : ''
     if ('landing' in cause) {
-      const reason = landingReason(chain, cause.landing)
+      const reason = `${landingReason(chain, cause.landing)}${and}`
       this.parkChain(chain, reason)
       this.alert({ kind: 'blocked', title, body: reason, itemId: `episode:${chain.id}` })
       return
     }
     const { step } = cause
     const name = this.cardName(chain, step.taskId)
-    this.parkChain(chain, `${name} ${step.reason ?? 'failed'}`)
+    this.parkChain(chain, `${name} ${step.reason ?? 'failed'}${and}`)
     // A parked run has already said why it's blocked.
     if (this.store.getRun(step.runIds.at(-1) ?? '')?.state === 'parked') return
     const tries = (step.retries ?? 0) + 1
     this.alert({
       kind: 'blocked',
       title,
-      body: `${name} failed${tries > 1 ? ` ${tries} times` : ''}: ${step.reason ?? 'no reason given'}`,
+      body: `${name} failed${tries > 1 ? ` ${tries} times` : ''}: ${step.reason ?? 'no reason given'}${and}`,
       itemId: `chain:${chain.id}`
     })
   }
 
+  // ── Chain coordinator (spec-familiar-chains CH7, §4.7) ───────────────────────
+
+  /**
+   * Queue a coordinator turn on a chain's exception, instead of parking: a
+   * supervisor run with source `chain` on the mandate's agent (S9), one per
+   * exception, at most `familiar.chain.maxCoordinatorTurns` per episode. The
+   * chain waits on it; its decision applies once the turn ends
+   * (`settleCoordination`). False when it can't have one: no turns left, a
+   * land run that opened no PR, or a parked run, which waits on something no
+   * decision changes (a login, another instance).
+   */
+  private coordinate(chain: Chain, cause: ChainException): boolean {
+    const max = Math.max(
+      0,
+      Math.floor(this.deps.settings()['familiar.chain.maxCoordinatorTurns'] ?? 0)
+    )
+    if (chain.coordinatorTurns >= max) return false
+    if ('landing' in cause && cause.landing.kind === 'no-pr') return false
+    if ('step' in cause && this.store.getRun(cause.step.runIds.at(-1) ?? '')?.state === 'parked') {
+      return false
+    }
+    const ownership = this.store.getOwnership(chain.ownershipId)
+    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    if (ownership?.status !== 'active' || !mandate?.projectRoot) return false
+    const coordinate: ChainCoordinate =
+      'step' in cause
+        ? { chainId: chain.id, cause: 'step', taskId: cause.step.taskId }
+        : { chainId: chain.id, cause: 'landing' }
+    const failure = oneLine(
+      'step' in cause
+        ? `${this.cardName(chain, cause.step.taskId)} ${cause.step.reason ?? 'failed'}`
+        : landingReason(chain, cause.landing),
+      300
+    )
+    const run = this.newRun(mandate.id, 'steer', null, {
+      supervise: {
+        text: `Decide what the ${ownership.workstream} chain does next: ${failure}`,
+        source: 'chain',
+        coordinate
+      }
+    })
+    this.store.insertRun(run)
+    const { chainId: _chainId, ...on } = coordinate
+    void _chainId
+    const entry: ChainCoordination = { runId: run.id, ...on, failure, startedAt: this.now() }
+    this.store.updateChain(chain.id, {
+      // A landing chain keeps landing: the exception is its landing's.
+      status: chain.status === 'landing' ? 'landing' : 'waiting',
+      waitReason: `${failure}. ${this.displayName()}'s coordinator is deciding what's next`,
+      coordinatorTurns: chain.coordinatorTurns + 1,
+      coordination: [...(chain.coordination ?? []), entry]
+    })
+    this.store.appendRunEvent(
+      run.id,
+      { type: 'familiar:coordinate', chainId: chain.id, cause: coordinate.cause, failure },
+      this.now()
+    )
+    this.notify('runs')
+    this.notify('chains')
+    void this.pump()
+    return true
+  }
+
+  /** The coordinator turn a chain waits on: its latest one, until the host applied it. */
+  private pendingCoordination(chain: Chain): ChainCoordination | null {
+    const entry = chain.coordination?.at(-1)
+    return entry && !entry.endedAt ? entry : null
+  }
+
+  /**
+   * A chain's coordinator turn ended (or was cut off): apply its decision, or
+   * park the chain on the exception when it made none. A chain stopped or
+   * released meanwhile only closes the line. Every outcome leaves a line on
+   * the chain view and the audit log.
+   */
+  private settleCoordination(chain: Chain, entry: ChainCoordination): void {
+    const run = this.store.getRun(entry.runId)
+    const ownership = this.store.getOwnership(chain.ownershipId)
+    const cause = this.exceptionOf(chain, entry)
+    const decision = entry.decision
+    let outcome: string
+    let result: AuditResult = 'ok'
+    const close = (): void => {
+      this.closeCoordination(chain.id, entry.runId, outcome)
+      this.audit({
+        action: 'chain-coordinate',
+        tool: `familiar:chain_${decision?.tool ?? 'none'}`,
+        payloadHash: payloadHash(stableJson(decision ?? null)),
+        approvalId: null,
+        runId: entry.runId,
+        result,
+        detail: outcome
+      })
+    }
+    const live = chain.status === 'waiting' || chain.status === 'landing'
+    if (!live || ownership?.status !== 'active' || !cause) {
+      outcome = `Not applied: the chain is ${ownership?.status === 'active' ? chain.status : 'released'}`
+      result = 'denied'
+      close()
+      if (live) this.advanceChain(this.store.getChain(chain.id)!)
+      return
+    }
+    if (!decision) {
+      const why = run?.state === 'done' ? undefined : run?.recovery?.stopReason
+      outcome = `Made no decision${why ? ` (${oneLine(why, 120)})` : ''}, so the chain parked`
+      result = 'denied'
+      close()
+      const said = `${this.displayName()}'s coordinator made no decision`
+      this.parkOn(this.store.getChain(chain.id)!, cause, said)
+      return
+    }
+    // Closed first: applying it advances the chain, which must not find it pending again.
+    outcome = decisionOutcome(decision, entry.taskId ? this.cardName(chain, entry.taskId) : '')
+    this.closeCoordination(chain.id, entry.runId, outcome)
+    try {
+      this.applyDecision(chain, cause, decision)
+    } catch (err) {
+      outcome = `Couldn't ${decision.tool}: ${errorText(err)}`
+      result = 'failed'
+      close()
+      this.parkOn(this.store.getChain(chain.id)!, cause, outcome)
+      return
+    }
+    close()
+  }
+
+  /** Apply a coordinator's decision through the paths the inbox uses. Throws when it can't. */
+  private applyDecision(
+    chain: Chain,
+    cause: ChainException,
+    decision: ChainCoordinatorDecision
+  ): void {
+    if (decision.tool === 'park') {
+      this.parkOn(chain, cause, `${this.displayName()}'s coordinator parked it: ${decision.reason}`)
+      return
+    }
+    if (decision.tool === 'resolve') {
+      // Land again from the base merge: the phase branch holds the fix, and the checks re-run.
+      this.store.updateChain(chain.id, { status: 'landing', waitReason: null, landing: null })
+      this.landSeen.delete(chain.id)
+      this.notify('chains')
+      this.notify('inbox')
+      this.advanceChain(this.store.getChain(chain.id)!)
+      return
+    }
+    if (!('step' in cause)) throw new Error(`a ${decision.tool} is for a failed card, not landing`)
+    const { step } = cause
+    const name = this.cardName(chain, step.taskId)
+    const prior = this.store.getRun(step.runIds.at(-1) ?? '')
+    if (!prior) throw new Error(`${name} has no run to go on from`)
+    if (decision.tool === 'skip') {
+      this.skipFailedStep(chain, step, prior, `skipped by the coordinator: ${decision.reason}`)
+      return
+    }
+    if (decision.tool === 'rescope') {
+      const root = this.store.getOwnership(chain.ownershipId)!.projectRoot
+      const card = this.deps.readCard(root, step.taskId)
+      if (!card || !this.deps.updateCardBody)
+        throw new Error(`the board can't take a note on ${name}`)
+      const day = new Date(this.now()).toISOString().slice(0, 10)
+      this.deps.updateCardBody(root, step.taskId, withChainNote(card.body, decision.note, day))
+      this.audit({
+        action: 'pm-write',
+        tool: 'familiar:chain_rescope',
+        payloadHash: payloadHash(decision.note),
+        approvalId: null,
+        runId: chain.coordination?.at(-1)?.runId ?? null,
+        result: 'ok',
+        detail: `Chain note on ${name}`
+      })
+      this.retryRun(chain, step, prior, {
+        guidance: 'The card now ends with a "Chain note" section that narrows it. Follow it.'
+      })
+      return
+    }
+    this.retryRun(chain, step, prior, { guidance: decision.guidance })
+  }
+
+  /** The exception a coordinator turn was called for, as the chain holds it now; null when it's gone. */
+  private exceptionOf(chain: Chain, entry: ChainCoordination): ChainException | null {
+    if (entry.cause === 'landing') {
+      const failure = chain.landing?.failure
+      return failure ? { landing: failure } : null
+    }
+    const step = chain.steps.at(-1)
+    return step && step.taskId === entry.taskId && step.outcome === 'failed' ? { step } : null
+  }
+
+  private closeCoordination(chainId: string, runId: string, outcome: string): void {
+    const chain = this.store.getChain(chainId)
+    if (!chain?.coordination) return
+    const coordination = chain.coordination.map((c) =>
+      c.runId === runId ? { ...c, endedAt: this.now(), outcome } : c
+    )
+    this.store.updateChain(chainId, { coordination })
+    this.notify('chains')
+  }
+
+  /**
+   * Take back a stopped chain's coordinator turn: a queued one never starts
+   * and its line closes; a live one is cancelled, and its decision isn't
+   * applied once it ends.
+   */
+  private withdrawCoordinator(chain: Chain): void {
+    const entry = this.pendingCoordination(chain)
+    const run = entry && this.store.getRun(entry.runId)
+    if (!entry || !run) return
+    const live = this.active.get(run.id)
+    if (live) {
+      live.stopReason = 'Its chain was stopped'
+      live.abort.abort()
+      return
+    }
+    if (run.state === 'queued') {
+      this.store.updateRun(run.id, {
+        state: 'failed',
+        finishedAt: this.now(),
+        recovery: { ...run.recovery, stage: 'queued', stopReason: 'Its chain was stopped' }
+      })
+      this.notify('runs')
+    }
+    this.closeCoordination(chain.id, run.id, 'Not applied: the chain was stopped')
+  }
+
+  /**
+   * A coordinator turn's decision (`kleron_familiar_chain_*`): checked against
+   * the chain now, recorded on its line, and applied once the turn ends. One
+   * per turn, on its own exception only.
+   */
+  async chainDecide(conversationId: string, input: ChainCoordinatorDecision): Promise<string> {
+    let decision = input
+    const a = this.activeFor(conversationId)
+    const coordinate = a.coordinate
+    if (!coordinate) throw new Error('Only a chain coordinator turn can decide for a chain.')
+    const chain = this.store.getChain(coordinate.chainId)
+    const entry = chain?.coordination?.find((c) => c.runId === a.run.id)
+    if (!chain || !entry || entry.endedAt) throw new Error('This chain has nothing left to decide.')
+    if (entry.decision) {
+      throw new Error(
+        `You already decided (${entry.decision.tool}). One decision per turn: finish now.`
+      )
+    }
+    if (chain.status !== 'waiting' && chain.status !== 'landing') {
+      throw new Error(`The chain is ${chain.status} now, so nothing applies. Finish now.`)
+    }
+    const cause = this.exceptionOf(chain, entry)
+    if (!cause) throw new Error('The failure you were called for is gone. Finish now.')
+    if (decision.tool === 'resolve') {
+      if (!('landing' in cause) || cause.landing.kind === 'no-pr') {
+        throw new Error('Resolve is for a landing conflict or failed recheck only.')
+      }
+      await this.checkResolved(a, chain, cause.landing)
+    } else if (decision.tool !== 'park') {
+      if (!('step' in cause)) {
+        throw new Error(`Landing failed, not a card: resolve it on the phase branch, or park.`)
+      }
+      const { step } = cause
+      const name = this.cardName(chain, step.taskId)
+      if (decision.taskId !== step.taskId && decision.taskId !== name) {
+        throw new Error(`Only ${name} (${step.taskId}) failed. Decide about that card.`)
+      }
+      decision = { ...decision, taskId: step.taskId }
+      if (decision.tool === 'skip') {
+        const dependents = this.dependentsOf(chain, step.taskId)
+        if (dependents.length) {
+          throw new Error(
+            `${dependents.join(', ')} ${dependents.length === 1 ? 'depends' : 'depend'} on ` +
+              `${name}, so the chain can't go on without it. Retry, rescope or park instead.`
+          )
+        }
+      }
+      if (decision.tool === 'rescope' && !this.deps.updateCardBody) {
+        throw new Error("The board can't take a Chain note in this build. Retry or park instead.")
+      }
+    }
+    const coordination = chain.coordination!.map((c) =>
+      c.runId === a.run.id ? { ...c, decision } : c
+    )
+    this.store.updateChain(chain.id, { coordination })
+    this.notify('chains')
+    const summary = decisionOutcome(decision, this.cardName(chain, entry.taskId ?? ''))
+    this.noteAction(a, { tool: `chain_${decision.tool}`, summary })
+    return `Recorded: ${summary}. The host applies it when this turn ends. Finish now with one or two lines on why.`
+  }
+
+  /** Resolve's check: the worktree is clean, and the phase branch holds the base or a fix. */
+  private async checkResolved(
+    a: ActiveRun,
+    chain: Chain,
+    failure: ChainLandingFailure
+  ): Promise<void> {
+    const git = this.deps.git
+    const landing = chain.landing!
+    const root = a.mandate.projectRoot!
+    const state = a.worktree ? await git.inspect(a.worktree, landing.baseSha) : null
+    if (state?.dirtyFiles.length) {
+      throw new Error(
+        `The worktree has uncommitted changes (${state.dirtyFiles.slice(0, 5).join(', ')}). ` +
+          'Finish the merge and commit, then call resolve again.'
+      )
+    }
+    const tip = await git.branchTip(root, chain.phaseBranch)
+    if (!tip) throw new Error(`The phase branch ${chain.phaseBranch} is gone. Park instead.`)
+    if (failure.kind === 'conflict' && !(await git.isAncestor(root, landing.baseSha, tip))) {
+      throw new Error(
+        `${chain.phaseBranch} doesn't contain ${landing.baseSha.slice(0, 7)} yet. Merge it, ` +
+          'resolve the conflicts and commit, then call resolve again.'
+      )
+    }
+    if (failure.kind === 'checks' && tip === landing.tip) {
+      throw new Error(
+        `${chain.phaseBranch} is unchanged since the checks failed. Commit a fix, then call ` +
+          'resolve again.'
+      )
+    }
+  }
+
   /** A failed step's next attempt: a fresh `resume` session on its branch, with the failure. */
-  private retryRun(chain: Chain, step: ChainStep, prior: Run, note?: string): Run {
+  private retryRun(
+    chain: Chain,
+    step: ChainStep,
+    prior: Run,
+    words: { note?: string; guidance?: string } = {}
+  ): Run {
     const failure = step.failure ?? {
       kind: 'run',
       output: step.reason ?? 'No reason was recorded.'
     }
-    const run = this.resume(prior.id, { retry: { ...failure, ...(note && { note }) } })
+    const { note, guidance } = words
+    const run = this.resume(prior.id, {
+      retry: { ...failure, ...(note && { note }), ...(guidance && { guidance }) }
+    })
     // The card it moved to Blocked is in progress again.
     const root = this.store.getOwnership(chain.ownershipId)?.projectRoot
     if (failure.kind === 'blocked' && root) this.moveCard(root, step.taskId, 'in-progress')
@@ -1754,7 +2117,8 @@ export class RunEngine implements FamiliarToolBridge {
    */
   retryStep(chainId: string, note?: string): Run {
     const { chain, step, run } = this.parkedStep(chainId)
-    return this.retryRun(chain, step, run, note?.trim() || undefined)
+    const said = note?.trim()
+    return this.retryRun(chain, step, run, said ? { note: said } : {})
   }
 
   /**
@@ -1764,6 +2128,14 @@ export class RunEngine implements FamiliarToolBridge {
    */
   skipStep(chainId: string): Chain {
     const { chain, step, run } = this.parkedStep(chainId)
+    return this.skipFailedStep(chain, step, run, 'skipped by you')
+  }
+
+  /**
+   * Leave a failed step's card out of the chain (Skip card, or a coordinator's
+   * skip) and go on. Refused while a card left in the chain depends on it.
+   */
+  private skipFailedStep(chain: Chain, step: ChainStep, run: Run, reason: string): Chain {
     const name = this.cardName(chain, step.taskId)
     const dependents = this.dependentsOf(chain, step.taskId)
     if (dependents.length) {
@@ -1772,10 +2144,7 @@ export class RunEngine implements FamiliarToolBridge {
           "so the chain can't go on without it. Retry it, continue it in chat, or stop the chain."
       )
     }
-    this.store.updateChainStep(chain.id, step.taskId, {
-      outcome: 'skipped',
-      reason: 'skipped by you'
-    })
+    this.store.updateChainStep(chain.id, step.taskId, { outcome: 'skipped', reason })
     if (!run.recovery?.resolution) {
       this.store.updateRun(run.id, { recovery: { ...run.recovery, resolution: 'skipped' } })
     }
@@ -2197,10 +2566,14 @@ export class RunEngine implements FamiliarToolBridge {
     return null
   }
 
-  /** Paid spend across a chain's runs: API-billed Claude and the HTTP brands. */
+  /** Paid spend across a chain's runs and coordinator turns: API-billed Claude and the HTTP brands. */
   private chainSpend(chain: Chain): number {
     let spent = 0
-    for (const id of chain.steps.flatMap((s) => s.runIds)) {
+    const ids = [
+      ...chain.steps.flatMap((s) => s.runIds),
+      ...(chain.coordination ?? []).map((c) => c.runId)
+    ]
+    for (const id of ids) {
       const run = this.store.getRun(id)
       const brand = run?.recovery?.agentId && resolveLocalAgent(run.recovery.agentId).brand
       if (run && (run.recovery?.billing === 'api' || (brand && PAID_HTTP_BRANDS.has(brand)))) {
@@ -2210,9 +2583,10 @@ export class RunEngine implements FamiliarToolBridge {
     return spent
   }
 
-  /** A chain step's run ended or left the chain's hands: advance its chain. */
+  /** A chain step's run, or a coordinator turn, ended or left the chain's hands: advance its chain. */
   private chainRunSettled(run: Run): void {
-    const chain = this.stepChain(run)
+    const coordinated = coordinateOf(run)?.chainId
+    const chain = coordinated ? this.store.getChain(coordinated) : this.stepChain(run)
     if (chain) this.advanceChain(chain)
   }
 
@@ -3081,6 +3455,14 @@ export class RunEngine implements FamiliarToolBridge {
     if (!this.supervisorRoot(mandate)) {
       return { kind: 'park', reason: 'The personal mandate has no folder in this build' }
     }
+    // A landing coordinator works in the Familiar worktree, like any writer.
+    if (coordinateOf(run)?.cause === 'landing') {
+      const root = mandate.projectRoot!
+      if (this.leases.has(root)) {
+        return { kind: 'wait', reason: 'Waiting for the project writer lease' }
+      }
+      if (this.chatHoldsWorktree(root)) return { kind: 'wait', reason: CHAT_HOLDS_REASON }
+    }
     const picked = this.pickAgent(mandate, run, null)
     if (!picked.ok) return { kind: 'park', reason: agentReason(picked.reason) }
     // A routed mandate's turn runs on its fixed agent: it is short, and the router reads cards.
@@ -3335,10 +3717,12 @@ export class RunEngine implements FamiliarToolBridge {
       unsent: [...steers],
       ...(supervise && {
         supervisor: { ...(supervise.scope && { scope: supervise.scope }), actions: [] }
-      })
+      }),
+      ...(supervise?.coordinate && { coordinate: supervise.coordinate })
     }
     this.active.set(run.id, a)
-    if (!supervise) this.leases.set(root, run.id)
+    // A landing coordinator resolves in the Familiar worktree, so it holds the writer lease.
+    if (!supervise || supervise.coordinate?.cause === 'landing') this.leases.set(root, run.id)
     const done = this.execute(a)
       .catch((err) => this.finish(a, 'failed', { stopReason: errorText(err) }))
       .catch((err) => console.error('[familiar] run bookkeeping failed:', err))
@@ -3378,13 +3762,15 @@ export class RunEngine implements FamiliarToolBridge {
       this.notify('chains')
     }
 
-    const prompt = a.supervisor
-      ? this.prepareSupervise(a)
-      : run.job
-        ? await this.prepareUpkeep(a)
-        : run.recovery?.land
-          ? await this.prepareLand(a)
-          : await this.prepareGoal(a)
+    const prompt = a.coordinate
+      ? await this.prepareCoordinate(a)
+      : a.supervisor
+        ? this.prepareSupervise(a)
+        : run.job
+          ? await this.prepareUpkeep(a)
+          : run.recovery?.land
+            ? await this.prepareLand(a)
+            : await this.prepareGoal(a)
     if (prompt === null) return
 
     const unsubscribe = this.tapEvents(a)
@@ -3590,7 +3976,8 @@ export class RunEngine implements FamiliarToolBridge {
           kind: previous.kind,
           output: previous.output,
           ...(own && { handoff: own.body }),
-          ...(previous.note && { note: previous.note })
+          ...(previous.note && { note: previous.note }),
+          ...(previous.guidance && { guidance: previous.guidance })
         }
       })
     }
@@ -3791,6 +4178,107 @@ export class RunEngine implements FamiliarToolBridge {
     })
   }
 
+  /**
+   * A chain coordinator turn (§4.7): a compact snapshot of its chain and the
+   * exception. One on a landing failure gets the Familiar worktree on the
+   * phase branch, to resolve there. Null when the turn already ended.
+   */
+  private async prepareCoordinate(a: ActiveRun): Promise<string | null> {
+    const { run, mandate } = a
+    const coordinate = a.coordinate!
+    const { stopReason: _waited, ...carried } = run.recovery ?? {}
+    void _waited
+    const chain = this.store.getChain(coordinate.chainId)
+    const entry = chain?.coordination?.find((c) => c.runId === run.id)
+    const ownership = chain && this.store.getOwnership(chain.ownershipId)
+    const root = mandate.projectRoot
+    const cause = chain && entry && !entry.endedAt ? this.exceptionOf(chain, entry) : null
+    if (!chain || !cause || !ownership || !root) {
+      await this.finish(a, 'failed', { stopReason: 'Its chain has nothing left to decide' })
+      return null
+    }
+    let exception: CoordinatorPromptInput['exception']
+    if ('landing' in cause) {
+      const landing = chain.landing!
+      a.worktree = await this.deps.git.ensureWorktree(root)
+      a.branch = chain.phaseBranch
+      a.base = landing.baseSha
+      const enter = (): Promise<void> => this.deps.git.checkout(a.worktree!, a.branch!, a.base!)
+      if (!(await this.enterWorktree(a, enter))) return null
+      exception = {
+        cause: 'landing',
+        failure: cause.landing,
+        worktree: a.worktree,
+        baseSha: landing.baseSha,
+        checks: this.hasHostChecks(mandate) ? mandate.checks : []
+      }
+    } else {
+      const { step } = cause
+      exception = {
+        cause: 'step',
+        taskId: step.taskId,
+        ref: this.cardName(chain, step.taskId),
+        card: this.deps.readCard(root, step.taskId),
+        failure: step.failure ?? { kind: 'run', output: step.reason ?? '' },
+        reason: step.reason ?? 'no reason given',
+        attempts: (step.retries ?? 0) + 1,
+        dependents: this.dependentsOf(chain, step.taskId)
+      }
+    }
+    this.store.updateRun(run.id, {
+      ...(a.worktree && { worktree: a.worktree }),
+      recovery: {
+        ...carried,
+        ...admittedOf(a),
+        stage: 'running',
+        executor: EXECUTOR_IDS.LOCAL_AGENT,
+        ...(a.worktree && { worktree: a.worktree, branch: a.branch, base: a.base })
+      }
+    })
+    const handoffs = this.store
+      .listNotes(mandate.id, { chainId: chain.id })
+      .filter((n) => n.handoff && n.chainId === chain.id)
+      .sort((x, y) => x.createdAt - y.createdAt)
+      .slice(-COORDINATOR_HANDOFFS)
+      .map((n) => ({ ref: n.taskId ? this.cardName(chain, n.taskId) : 'Earlier', body: n.body }))
+    return buildCoordinatorPrompt({
+      identity: this.deps.identity(),
+      workstream: ownership.workstream,
+      phaseBranch: chain.phaseBranch,
+      base: chain.base.branch,
+      steps: chain.steps.map((s) => ({
+        ref: this.cardName(chain, s.taskId),
+        title: this.deps.readCard(root, s.taskId)?.title ?? s.taskId,
+        outcome: s.outcome,
+        ...(s.reason && { reason: s.reason })
+      })),
+      turn: {
+        used: chain.coordinatorTurns,
+        max: Math.max(
+          chain.coordinatorTurns,
+          Math.floor(this.deps.settings()['familiar.chain.maxCoordinatorTurns'] ?? 0)
+        )
+      },
+      handoffs,
+      exception
+    })
+  }
+
+  /**
+   * Take a landing coordinator off the phase branch unless it resolved there,
+   * while it still holds the lease. A dirty worktree keeps the branch, for
+   * you to see what it left; the chain parks on it.
+   */
+  private async leaveCoordinatorWorktree(a: ActiveRun): Promise<void> {
+    if (!a.worktree || !a.branch) return
+    const chain = this.store.getChain(a.coordinate!.chainId)
+    const decision = chain?.coordination?.find((c) => c.runId === a.run.id)?.decision
+    if (decision?.tool === 'resolve') return
+    await this.deps.git.release(a.worktree, a.branch).catch((err) => {
+      console.warn('[familiar] could not release the coordinator worktree:', err)
+    })
+  }
+
   /** A goal run's card title, read from its project's board; null when it has none. */
   private goalTitle(run: Run, root: string | null): string | null {
     if (!root || !run.goalRef || run.job) return null
@@ -3821,6 +4309,8 @@ export class RunEngine implements FamiliarToolBridge {
         (status.status === 'cancelled' ? 'It was cancelled' : 'The agent failed'))
     await this.finish(a, ok ? 'done' : 'failed', { status, ...(reason && { stopReason: reason }) })
     if (this.stopped) return
+    // A coordinator's decision goes on its chain's line (`settleCoordination`), not a steer card.
+    if (a.coordinate) return this.leaveCoordinatorWorktree(a)
     const closing = clip(status.summary?.trim() || status.output?.trim() || '', 2_000)
     const words = steerCardWords(
       this.displayName(),
@@ -3889,7 +4379,7 @@ export class RunEngine implements FamiliarToolBridge {
           ...(a.effort && { effort: a.effort }),
           signal: attemptAbort.signal,
           toolGate: this.gateFor(a),
-          toolProfile: a.supervisor ? 'supervisor' : 'familiar',
+          toolProfile: a.coordinate ? 'coordinator' : a.supervisor ? 'supervisor' : 'familiar',
           ...(a.billing && { billing: a.billing })
         }
         const handle = await executor.dispatch(request)
@@ -4006,7 +4496,15 @@ export class RunEngine implements FamiliarToolBridge {
         // The run says it can't go on: a chain step that ends now failed, not finished (§4.7).
         if (kleronTool(call) === 'kleron_task_blocked') this.noteBlocked(a, call.input)
         let reason: string | undefined
-        if (decision.kind === 'deny-queue') {
+        if (decision.kind === 'deny-queue' && a.supervisor) {
+          // S12: a supervisor or coordinator turn mints no approval, so nothing waits on it.
+          reason =
+            `${decision.reason} This turn can't ask for approvals.` +
+            (a.coordinate
+              ? ' Park the chain with kleron_familiar_chain_park and say what the owner must allow.'
+              : ' Say in your closing message what the owner should allow.')
+          this.auditDecision(a, call, decision, 'denied', null)
+        } else if (decision.kind === 'deny-queue') {
           const grant = decision.approval.grant
           const id = this.mint()
           const approval = queueApproval(this.store, {
@@ -4650,7 +5148,7 @@ export class RunEngine implements FamiliarToolBridge {
   /** The live supervisor turn a session belongs to. */
   private supervisorFor(conversationId: string): ActiveRun {
     const a = this.activeFor(conversationId)
-    if (!a.supervisor) {
+    if (!a.supervisor || a.coordinate) {
       throw new Error("Only a Tell Familiar… turn can change Familiar's runs.")
     }
     return a

@@ -209,7 +209,11 @@ export function isSteerable(run: Run): boolean {
 }
 
 export function chainRunIds(chain: Chain): string[] {
-  return [...chain.steps.flatMap((s) => s.runIds), ...(chain.landing?.runIds ?? [])]
+  return [
+    ...chain.steps.flatMap((s) => s.runIds),
+    ...(chain.landing?.runIds ?? []),
+    ...(chain.coordination ?? []).map((c) => c.runId)
+  ]
 }
 
 /** What a chain's runs cost, from the runs the store holds. */

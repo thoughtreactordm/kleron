@@ -12,6 +12,7 @@ import type {
   ApprovalStatus,
   CatchUpOffer,
   Chain,
+  ChainCoordination,
   ChainLanding,
   ChainRunWindow,
   ChainStatus,
@@ -210,6 +211,9 @@ function toChain(r: Row): Chain {
     ...(r.wait_reason != null && { waitReason: String(r.wait_reason) }),
     steps: parse<ChainStep[]>(r.steps, []),
     coordinatorTurns: Number(r.coordinator_turns),
+    ...(r.coordination != null && {
+      coordination: parse<ChainCoordination[]>(r.coordination, [])
+    }),
     createdAt: Number(r.created_at),
     ...(landing && { landing }),
     ...(r.landed_at != null && { landedAt: Number(r.landed_at) }),
@@ -337,7 +341,10 @@ const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
  * change. Null clears `drift`, `waitReason`, `landing`, `landedAt` and `pausedAt`.
  */
 export type ChainPatch = Partial<
-  Pick<Chain, 'base' | 'phaseBranch' | 'baseline' | 'status' | 'steps' | 'coordinatorTurns'>
+  Pick<
+    Chain,
+    'base' | 'phaseBranch' | 'baseline' | 'status' | 'steps' | 'coordinatorTurns' | 'coordination'
+  >
 > & {
   drift?: Chain['drift'] | null
   waitReason?: string | null
@@ -848,10 +855,10 @@ export class FamiliarStore {
       .prepare(
         `INSERT INTO chains (
           id, ownership_id, base, drift, phase_branch, baseline, status, wait_reason, steps,
-          coordinator_turns, created_at, landing, landed_at, paused_at
+          coordinator_turns, coordination, created_at, landing, landed_at, paused_at
         ) VALUES (
           @id, @ownership_id, @base, @drift, @phase_branch, @baseline, @status, @wait_reason,
-          @steps, @coordinator_turns, @created_at, @landing, @landed_at, @paused_at
+          @steps, @coordinator_turns, @coordination, @created_at, @landing, @landed_at, @paused_at
         )`
       )
       .run({
@@ -865,6 +872,7 @@ export class FamiliarStore {
         wait_reason: c.waitReason ?? null,
         steps: json(c.steps),
         coordinator_turns: c.coordinatorTurns,
+        coordination: c.coordination ? json(c.coordination) : null,
         created_at: c.createdAt,
         landing: c.landing ? json(c.landing) : null,
         landed_at: c.landedAt ?? null,
@@ -910,6 +918,7 @@ export class FamiliarStore {
           base = @base, drift = @drift, phase_branch = @phase_branch, baseline = @baseline,
           status = @status,
           wait_reason = @wait_reason, steps = @steps, coordinator_turns = @coordinator_turns,
+          coordination = @coordination,
           landing = @landing, landed_at = @landed_at, paused_at = @paused_at
          WHERE id = @id`
       )
@@ -923,6 +932,7 @@ export class FamiliarStore {
         wait_reason: c.waitReason ?? null,
         steps: json(c.steps),
         coordinator_turns: c.coordinatorTurns,
+        coordination: c.coordination ? json(c.coordination) : null,
         landing: c.landing ? json(c.landing) : null,
         landed_at: c.landedAt ?? null,
         paused_at: c.pausedAt ?? null

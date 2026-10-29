@@ -52,6 +52,11 @@ import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearc
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
 import { delegate, delegateAwait, delegateStatus, delegateRoute } from './delegate'
 import {
+  familiarChainPark,
+  familiarChainRescope,
+  familiarChainResolve,
+  familiarChainRetry,
+  familiarChainSkip,
   familiarFindings,
   familiarOverride,
   familiarPropose,
@@ -151,7 +156,13 @@ export const KLERON_TOOLS: KleronTool[] = [
   familiarRunControl,
   familiarRunBudget,
   familiarOverride,
-  familiarPropose
+  familiarPropose,
+  // Chain coordinator turns only (the coordinator tool profile).
+  familiarChainRetry,
+  familiarChainSkip,
+  familiarChainRescope,
+  familiarChainResolve,
+  familiarChainPark
 ]
 
 export function gatedKleronToolNames(gateInput: KleronToolGateInput): string[] {

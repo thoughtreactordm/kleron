@@ -4,7 +4,8 @@
 // card (spec-familiar-summary S6, §4.4). A supervisor turn (Tell Familiar…,
 // §4.5) gets the run tools instead: runs, steer, run_control, run_budget,
 // override, and propose, a lasting edit that tightens at once or waits for
-// Approve (S11).
+// Approve (S11). A chain coordinator turn (spec-familiar-chains CH7) gets only
+// the chain tools: retry, skip, rescope, resolve and park, one decision a turn.
 
 import { z } from 'zod'
 import {
@@ -15,10 +16,11 @@ import {
   type RunState
 } from '../../shared/familiar/types'
 import { WHY_REQUIRED } from '../familiar/approvals'
+import type { ChainCoordinatorDecision } from '../../shared/familiar/types'
 import type { ProposalChange } from '../familiar/proposals'
 import { familiarToolBridge, type FamiliarToolBridge } from '../familiar/toolBridge'
 import { slog, textResult, errMessage, defineTool } from './core'
-import { gateFamiliar, gateProject, gateSupervisor } from './gate'
+import { gateCoordinator, gateFamiliar, gateProject, gateSupervisor } from './gate'
 
 const NO_HOST = 'Familiar is not running, so nothing can be queued. Finish with a summary instead.'
 
@@ -364,5 +366,110 @@ export const familiarPropose = defineTool({
         ...(why && { why })
       })
     )
+  }
+})
+
+// ── Chain coordinator turns (spec-familiar-chains CH7, §4.7) ─────────────────
+
+/** Guidance, a reason or a card note: a few lines, not a spec. */
+const DECISION_MAX = 2_000
+
+/** Record the turn's one decision; the host applies it once the turn ends. */
+async function decide(
+  conversationId: string,
+  decision: ChainCoordinatorDecision
+): Promise<ReturnType<typeof textResult>> {
+  const bridge = familiarToolBridge()
+  if (!bridge) return textResult(NO_HOST, true)
+  try {
+    const said = await bridge.chainDecide(conversationId, decision)
+    slog('familiar-chain-decide', { tool: decision.tool })
+    return textResult(said)
+  } catch (err) {
+    return textResult(errMessage(err), true)
+  }
+}
+
+export const familiarChainRetry = defineTool({
+  name: 'kleron_familiar_chain_retry',
+  description:
+    'Give the failed card one more attempt: a fresh session on its branch, with your guidance ' +
+    'in its Previous attempt section. Use it when the failure looks fixable with a clearer ' +
+    'steer. Your one decision this turn.',
+  inputSchema: {
+    taskId: z.string().min(1).describe('The failed card'),
+    guidance: z
+      .string()
+      .min(1)
+      .max(DECISION_MAX)
+      .describe('What the next attempt should do differently, in a few lines')
+  },
+  gate: gateCoordinator,
+  async handler({ taskId, guidance }, ctx) {
+    return decide(ctx.conversationId, { tool: 'retry', taskId, guidance })
+  }
+})
+
+export const familiarChainSkip = defineTool({
+  name: 'kleron_familiar_chain_skip',
+  description:
+    'Leave the failed card out of this episode and go on with the next one. Refused while a ' +
+    'card left in the chain depends on it. The card stays on the board with its branch. Your ' +
+    'one decision this turn.',
+  inputSchema: {
+    taskId: z.string().min(1).describe('The failed card'),
+    reason: z.string().min(1).max(DECISION_MAX).describe('Why the chain can go on without it')
+  },
+  gate: gateCoordinator,
+  async handler({ taskId, reason }, ctx) {
+    return decide(ctx.conversationId, { tool: 'skip', taskId, reason })
+  }
+})
+
+export const familiarChainRescope = defineTool({
+  name: 'kleron_familiar_chain_rescope',
+  description:
+    'Narrow or clarify the failed card, then retry it: your note is appended to the card ' +
+    'body as a "Chain note" section, which the next attempt reads. Use it when the card asks ' +
+    'for more than one attempt can do, or is ambiguous. Your one decision this turn.',
+  inputSchema: {
+    taskId: z.string().min(1).describe('The failed card'),
+    note: z
+      .string()
+      .min(1)
+      .max(DECISION_MAX)
+      .describe('Markdown: what the card now covers, and what it leaves out')
+  },
+  gate: gateCoordinator,
+  async handler({ taskId, note }, ctx) {
+    return decide(ctx.conversationId, { tool: 'rescope', taskId, note })
+  }
+})
+
+export const familiarChainResolve = defineTool({
+  name: 'kleron_familiar_chain_resolve',
+  description:
+    'Landing failures only. Call it once the phase branch in your worktree holds the fix: ' +
+    'the base merged in with its conflicts resolved, or the failing checks fixed, all ' +
+    'committed and the worktree clean. The host then runs the checks again. Your one ' +
+    'decision this turn.',
+  inputSchema: {},
+  gate: gateCoordinator,
+  async handler(_args, ctx) {
+    return decide(ctx.conversationId, { tool: 'resolve' })
+  }
+})
+
+export const familiarChainPark = defineTool({
+  name: 'kleron_familiar_chain_park',
+  description:
+    'Park the chain for the owner when none of the other tools can help. Say what they need ' +
+    'to decide or do. Your one decision this turn.',
+  inputSchema: {
+    reason: z.string().min(1).max(DECISION_MAX).describe('What the owner needs to know or do')
+  },
+  gate: gateCoordinator,
+  async handler({ reason }, ctx) {
+    return decide(ctx.conversationId, { tool: 'park', reason })
   }
 })

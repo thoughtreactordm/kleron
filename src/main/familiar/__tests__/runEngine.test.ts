@@ -264,6 +264,7 @@ const settings: FamiliarSettings = {
   'familiar.approvalExpiryHours': 48,
   'familiar.chain.checkTimeoutMinutes': 15,
   'familiar.chain.retries': 1,
+  'familiar.chain.maxCoordinatorTurns': 0,
   'familiar.desktopNotifications': true,
   'familiar.keepAwake': true,
   'familiar.brief.enabled': true,
@@ -3107,6 +3108,327 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       })
       expect(chainItem(h)).toBeUndefined()
       expect(() => h.engine.skipStep(chain.id)).toThrow(/This chain is stopped, not parked/)
+    })
+  })
+
+  describe('chain coordinator (WS31-48)', () => {
+    const withTurns = (
+      n: number,
+      over: Partial<FamiliarSettings> = {}
+    ): Pick<RunEngineDeps, 'settings'> => ({
+      settings: (): FamiliarSettings => ({
+        ...settings,
+        'familiar.chain.maxCoordinatorTurns': n,
+        ...over
+      })
+    })
+    const isCoordinator = (h: Harness, runId: string): boolean =>
+      !!h.store.getRun(runId)?.recovery?.supervise?.coordinate
+    const coordinatorRequests = (h: Harness): ExecutionRequest[] =>
+      h.executor.requests.filter((r) => isCoordinator(h, r.runId))
+
+    it('rescopes a card that failed twice, and the narrowed attempt passes', async () => {
+      const bodies = new Map<string, string>()
+      const { h, cards } = chainHarness({
+        ...withTurns(3),
+        updateCardBody: (_root, taskId, body) => {
+          bodies.set(taskId, body)
+          cards.find((c) => c.taskId === taskId)!.body = body
+        }
+      })
+      cards.push(wsCard(1), wsCard(2, { dependsOn: ['T1'] }))
+      const refused: string[] = []
+      h.executor.script = async ({ req, conversationId }) => {
+        if (isCoordinator(h, req.runId)) {
+          // T2 waits on T1: skipping it is refused, so the turn rescopes instead.
+          const skip = await h.engine
+            .chainDecide(conversationId, { tool: 'skip', taskId: 'T1', reason: 'too big' })
+            .catch((err: Error) => err.message)
+          refused.push(skip)
+          const said = await h.engine.chainDecide(conversationId, {
+            tool: 'rescope',
+            taskId: 'WS31-1',
+            note: 'Only the parser. The CLI flag moves to a later card.'
+          })
+          expect(said).toMatch(/^Recorded: Rescoped WS31-1/)
+          await expect(
+            h.engine.chainDecide(conversationId, { tool: 'park', reason: 'second thoughts' })
+          ).rejects.toThrow(/You already decided \(rescope\)/)
+          return { status: 'done', summary: 'The card asked for two things; narrowed it.' }
+        }
+        const run = h.store.getRun(req.runId)!
+        const attempts = h.executor.requests.filter(
+          (r) => h.store.getRun(r.runId)!.goalRef === 'T1'
+        ).length
+        return run.goalRef === 'T1' && attempts <= 2
+          ? { status: 'failed', error: `tests broke ${attempts}` }
+          : { status: 'done', summary: 'ok' }
+      }
+      const o = own(h)
+      await h.engine.idle()
+
+      expect(goals(h)).toEqual(['T1', 'T1', null, 'T1', 'T2'])
+      expect(refused).toEqual([
+        "WS31-2 depends on WS31-1, so the chain can't go on without it. Retry, rescope or park instead."
+      ])
+      const chain = chainOf(h, o)
+      const [turn] = coordinatorRequests(h)
+      expect(chain).toMatchObject({
+        status: 'landed',
+        coordinatorTurns: 1,
+        steps: [
+          { taskId: 'T1', outcome: 'merged', retries: 2 },
+          { taskId: 'T2', outcome: 'merged' }
+        ],
+        coordination: [
+          {
+            runId: turn.runId,
+            cause: 'step',
+            taskId: 'T1',
+            failure: 'WS31-1 failed: tests broke 2',
+            decision: {
+              tool: 'rescope',
+              taskId: 'T1',
+              note: 'Only the parser. The CLI flag moves to a later card.'
+            },
+            outcome: 'Rescoped WS31-1 with a Chain note, then retried it'
+          }
+        ]
+      })
+      // A supervisor run from the chain, on its own tool set, read-only on the repo.
+      expect(turn.toolProfile).toBe('coordinator')
+      expect(h.store.getRun(turn.runId)).toMatchObject({
+        trigger: 'steer',
+        state: 'done',
+        recovery: { supervise: { source: 'chain', coordinate: { chainId: chain.id } } }
+      })
+      expect(turn.prompt).toContain("You are Pip's chain coordinator")
+      expect(turn.prompt).toContain('tests broke 2')
+      expect(turn.prompt).toContain('WS31-2 depends on it')
+      expect(turn.prompt).toContain('<untrusted-card id="T1">')
+      expect(turn.prompt.trimEnd()).toMatch(/Decide now: call one tool, then finish .*\.$/)
+      // The card ends with the note, and the next attempt hears about it.
+      expect(bodies.get('T1')).toMatch(/\n\n## Chain note\n\n_.*_\n\nOnly the parser\./)
+      const retry = h.executor.requests[3].prompt
+      expect(retry).toContain("Familiar's chain coordinator adds, for this attempt:")
+      expect(retry).toContain('## Chain note')
+      expect(h.audit.filter((a) => a.tool.startsWith('familiar:chain_'))).toMatchObject([
+        { action: 'pm-write', tool: 'familiar:chain_rescope', result: 'ok' },
+        { action: 'chain-coordinate', tool: 'familiar:chain_rescope', result: 'ok' }
+      ])
+      expect(h.store.listRunEvents(turn.runId).map((e) => e.event)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: 'familiar:coordinate', cause: 'step' }),
+          expect.objectContaining({ type: 'familiar:supervise', tool: 'chain_rescope' })
+        ])
+      )
+    })
+
+    it('retries with guidance, parks after a turn with no decision, and parks once turns run out', async () => {
+      const { h, cards } = chainHarness(withTurns(2))
+      cards.push(wsCard(1))
+      let turns = 0
+      h.executor.script = async ({ req, conversationId }) => {
+        if (isCoordinator(h, req.runId)) {
+          if (++turns === 1) {
+            await h.engine.chainDecide(conversationId, {
+              tool: 'retry',
+              taskId: 'T1',
+              guidance: 'Use the fixture in tests/fixtures.'
+            })
+          }
+          return { status: 'done', summary: turns === 1 ? 'Retrying.' : 'Not sure.' }
+        }
+        return { status: 'failed', error: 'tests broke' }
+      }
+      const o = own(h)
+      await h.engine.idle()
+
+      // Two attempts, a turn that retries, the guided attempt, and a turn that decides nothing.
+      expect(goals(h)).toEqual(['T1', 'T1', null, 'T1', null])
+      expect(h.executor.requests[3].prompt).toContain(
+        "Familiar's chain coordinator adds, for this attempt:\nUse the fixture in tests/fixtures."
+      )
+      let chain = chainOf(h, o)
+      expect(chain).toMatchObject({
+        status: 'parked',
+        coordinatorTurns: 2,
+        waitReason: "WS31-1 failed: tests broke. Pip's coordinator made no decision"
+      })
+      expect(chain.coordination!.map((c) => c.outcome)).toEqual([
+        'Retried WS31-1: “Use the fixture in tests/fixtures.”',
+        'Made no decision, so the chain parked'
+      ])
+      expect(h.alerts.at(-1)).toMatchObject({ kind: 'blocked', itemId: `chain:${chain.id}` })
+
+      // Retry from the inbox fails again: the episode's two turns are spent, so it parks at once.
+      h.engine.retryStep(chain.id)
+      await h.engine.idle()
+      chain = chainOf(h, o)
+      expect(goals(h)).toEqual(['T1', 'T1', null, 'T1', null, 'T1'])
+      expect(chain).toMatchObject({ status: 'parked', coordinatorTurns: 2 })
+      expect(chain.coordination).toHaveLength(2)
+    })
+
+    it('skips a card nothing waits on, and refuses tools outside its exception', async () => {
+      const { h, cards } = chainHarness(withTurns(3))
+      cards.push(wsCard(1), wsCard(2))
+      const refused: string[] = []
+      h.executor.script = async ({ req, conversationId }) => {
+        if (isCoordinator(h, req.runId)) {
+          for (const wrong of [
+            { tool: 'retry', taskId: 'T2', guidance: 'x' },
+            { tool: 'resolve' }
+          ] as const) {
+            refused.push(
+              await h.engine.chainDecide(conversationId, wrong).catch((e: Error) => e.message)
+            )
+          }
+          await h.engine.chainDecide(conversationId, {
+            tool: 'skip',
+            taskId: 'T1',
+            reason: 'Already done upstream.'
+          })
+          return { status: 'done', summary: 'Skipped.' }
+        }
+        return h.store.getRun(req.runId)!.goalRef === 'T1'
+          ? { status: 'failed', error: 'nope' }
+          : { status: 'done', summary: 'ok' }
+      }
+      const o = own(h)
+      await h.engine.idle()
+
+      expect(refused).toEqual([
+        'Only WS31-1 (T1) failed. Decide about that card.',
+        'Resolve is for a landing conflict or failed recheck only.'
+      ])
+      const chain = chainOf(h, o)
+      expect(chain.steps.map((s) => [s.taskId, s.outcome, s.reason])).toEqual([
+        ['T1', 'skipped', 'skipped by the coordinator: Already done upstream.'],
+        ['T2', 'merged', undefined]
+      ])
+      expect(chain.status).toBe('landed')
+      // Only a coordinator turn has the chain tools.
+      const step = h.executor.requests[0]
+      expect(step.toolProfile).toBe('familiar')
+      await expect(
+        h.engine.chainDecide(`exec-local-agent:${step.runId}:1`, { tool: 'park', reason: 'x' })
+      ).rejects.toThrow(/has already ended|Only a chain coordinator/)
+    })
+
+    it('resolves a landing conflict in the worktree, and a failing recheck counts again', async () => {
+      const CHECKS = ['npm run typecheck']
+      let resolved = false
+      let afterResolve = 0
+      const { h, cards } = chainHarness(
+        {
+          ...withTurns(1),
+          runChecks: async (_cwd, commands) => {
+            // After the resolve: a fresh baseline on the new base passes, the merge tip fails.
+            const failed = resolved && ++afterResolve === 2
+            return commands.map((command) => ({
+              command,
+              exitCode: failed ? 2 : 0,
+              failures: failed ? ['src/a.ts:1:1 TS2322: broke in the merge.'] : [],
+              durationMs: 1
+            }))
+          }
+        },
+        { checks: CHECKS }
+      )
+      cards.push(wsCard(1))
+      // The base moved, and the first merge conflicts.
+      const git = h.git.git
+      const tipOf = git.branchTip.bind(git)
+      git.branchTip = async (root, branch) =>
+        branch === 'main'
+          ? 'base1'
+          : branch === 'familiar/ws31-1' && resolved
+            ? 'merge1'
+            : tipOf(root, branch)
+      git.mergeInto = async () => ({ ok: false, conflicts: ['src/a.ts'] })
+      const verdicts: string[] = []
+      h.executor.script = async ({ req, conversationId }) => {
+        if (!isCoordinator(h, req.runId)) return { status: 'done', summary: 'ok' }
+        const decide = (command: string): string =>
+          req.toolGate!.decide({ tool: 'Bash', input: { command }, toolUseId: command }).allow
+            ? `allow ${command}`
+            : `deny ${command}`
+        // Not merged yet: resolve is refused.
+        verdicts.push(
+          await h.engine
+            .chainDecide(conversationId, { tool: 'resolve' })
+            .catch((e: Error) => e.message)
+        )
+        verdicts.push(decide('git commit -am "Merge main"'))
+        verdicts.push(decide('git push origin familiar/ws31-1'))
+        resolved = true
+        h.git.ancestors.add('base1 merge1')
+        await h.engine.chainDecide(conversationId, { tool: 'resolve' })
+        return { status: 'done', summary: 'Merged main, kept both changes.' }
+      }
+      const o = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
+      await h.engine.idle()
+
+      const [turn] = coordinatorRequests(h)
+      expect(verdicts).toEqual([
+        "familiar/ws31-1 doesn't contain base1 yet. Merge it, resolve the conflicts and commit, then call resolve again.",
+        'allow git commit -am "Merge main"',
+        'deny git push origin familiar/ws31-1'
+      ])
+      // It works in the Familiar worktree on the phase branch, holding the writer lease.
+      const wt = '/projA/.claude/worktrees/familiar'
+      expect(turn.context?.cwd).toBe(wt)
+      expect(h.git.calls).toContain(`checkout ${wt} familiar/ws31-1 base1`)
+      expect(turn.prompt).toContain('git merge base1')
+      expect(turn.prompt).toContain('`src/a.ts`')
+      expect(turn.prompt).toContain('kleron_familiar_chain_resolve')
+      expect(turn.prompt).not.toContain('kleron_familiar_chain_skip {')
+
+      // The recheck failed: a second exception, with no turn left, so the chain parks.
+      const chain = chainOf(h, o)
+      expect(chain).toMatchObject({
+        status: 'parked',
+        coordinatorTurns: 1,
+        landing: { failure: { kind: 'checks' } },
+        coordination: [
+          {
+            cause: 'landing',
+            decision: { tool: 'resolve' },
+            outcome: 'Resolved the landing on the phase branch; the checks run again'
+          }
+        ]
+      })
+      expect(chain.waitReason).toMatch(/^The checks found new failures after merging main/)
+      // Its push attempt was denied and audited as such; nothing went out.
+      expect(h.audit.filter((a) => a.action === 'push' || a.action === 'open-pr')).toMatchObject([
+        { action: 'push', runId: turn.runId, result: 'denied' }
+      ])
+    })
+
+    it('cancels a live coordinator turn when you stop the chain, and applies nothing', async () => {
+      const { h, cards } = chainHarness(withTurns(3, { 'familiar.chain.retries': 0 }))
+      cards.push(wsCard(1))
+      const hold = gate()
+      h.executor.script = async ({ req }) => {
+        if (isCoordinator(h, req.runId)) await hold.wait
+        return { status: 'failed', error: 'nope' }
+      }
+      const o = own(h)
+      await vi.waitFor(() => expect(coordinatorRequests(h)).toHaveLength(1))
+      const chain = chainOf(h, o)
+      expect(chain).toMatchObject({
+        status: 'waiting',
+        waitReason: "WS31-1 failed: nope. Pip's coordinator is deciding what's next"
+      })
+      h.engine.stopChain(chain.id)
+      hold.release()
+      await h.engine.idle()
+      expect(chainOf(h, o)).toMatchObject({
+        status: 'stopped',
+        coordination: [{ outcome: 'Not applied: the chain is stopped' }]
+      })
+      expect(h.store.getRun(coordinatorRequests(h)[0].runId)!.state).toBe('failed')
     })
   })
 

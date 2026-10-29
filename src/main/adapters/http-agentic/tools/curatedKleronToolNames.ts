@@ -56,7 +56,13 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_familiar_run_control',
   'kleron_familiar_run_budget',
   'kleron_familiar_override',
-  'kleron_familiar_propose'
+  'kleron_familiar_propose',
+  // Chain coordinator turns only (gated by the coordinator tool profile).
+  'kleron_familiar_chain_retry',
+  'kleron_familiar_chain_skip',
+  'kleron_familiar_chain_rescope',
+  'kleron_familiar_chain_resolve',
+  'kleron_familiar_chain_park'
 ])
 
 /**

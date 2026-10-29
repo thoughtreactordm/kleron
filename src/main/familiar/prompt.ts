@@ -171,7 +171,13 @@ export interface ChainPromptContext {
   /** The mandate's checks the host runs after the step. */
   checks: string[]
   /** Set on a retry: why the attempt before failed, its handoff note, and the owner's note (CH7). */
-  previousAttempt?: { kind: ChainFailureKind; output: string; handoff?: string; note?: string }
+  previousAttempt?: {
+    kind: ChainFailureKind
+    output: string
+    handoff?: string
+    note?: string
+    guidance?: string
+  }
 }
 
 export interface RunPromptInput {
@@ -325,8 +331,8 @@ function chainSections(chain: ChainPromptContext, card: KanbanCard): string[] {
   return [work, progress, handoffs]
 }
 
-/** What a failed attempt did, as the retry hears it. */
-const FAILURE_WORDS: Record<ChainFailureKind, string> = {
+/** What a failed attempt did, as the retry (and the chain coordinator) hears it. */
+export const FAILURE_WORDS: Record<ChainFailureKind, string> = {
   checks: 'the host checks found new failures',
   run: 'the run stopped before it finished',
   blocked: 'it ended blocked, with kleron_task_blocked',
@@ -352,7 +358,10 @@ function previousAttemptSection(
     output,
     fence,
     ...(prev.handoff ? ['', "That attempt's handoff note:", prev.handoff.trim()] : []),
-    ...(prev.note ? ['', 'The owner adds, for this attempt:', prev.note.trim()] : [])
+    ...(prev.note ? ['', 'The owner adds, for this attempt:', prev.note.trim()] : []),
+    ...(prev.guidance
+      ? ['', "Familiar's chain coordinator adds, for this attempt:", prev.guidance.trim()]
+      : [])
   ].join('\n')
 }
 

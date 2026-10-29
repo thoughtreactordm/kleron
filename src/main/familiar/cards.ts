@@ -49,6 +49,8 @@ function clip(text: string | null | undefined): string | undefined {
 
 /** A run's goal in words: what it was told, its card's title, its job or its ref. */
 export function goalOf(run: Run, title?: string | null): string {
+  // A coordinator turn's text is the host's line, not something the owner said.
+  if (run.recovery?.supervise?.coordinate) return 'the chain coordinator'
   const told = run.recovery?.supervise?.text.replace(/\s+/g, ' ').trim()
   if (told) return `“${told.length > 80 ? `${told.slice(0, 79)}…` : told}”`
   return title ?? run.job?.title ?? run.goalRef ?? `a ${run.trigger} run`

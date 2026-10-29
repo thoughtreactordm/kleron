@@ -44,7 +44,9 @@ export interface SnapshotInput {
 
 /** A run's goal in words. */
 export function runGoal(run: Run, title: string | null): string {
-  if (run.recovery?.supervise) return `Tell Familiar: “${oneLine(run.recovery.supervise.text, 80)}”`
+  const supervise = run.recovery?.supervise
+  if (supervise?.coordinate) return `Chain coordinator: ${oneLine(supervise.text, 100)}`
+  if (supervise) return `Tell Familiar: “${oneLine(supervise.text, 80)}”`
   return oneLine(title ?? run.job?.title ?? run.goalRef ?? `a ${run.trigger} run`, 100)
 }
 

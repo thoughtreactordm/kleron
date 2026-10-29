@@ -416,8 +416,11 @@ export interface RecoveryRecord {
   continuedIn?: string
   /** Set on a run that is one step of a chain (spec-familiar-chains §5). */
   chain?: { chainId: string }
-  /** Set on a chain step's retry: why the attempt before it failed, and your note (CH7). */
-  previousAttempt?: ChainFailure & { note?: string }
+  /**
+   * Set on a chain step's retry: why the attempt before it failed, your note,
+   * and the chain coordinator's guidance (CH7).
+   */
+  previousAttempt?: ChainFailure & { note?: string; guidance?: string }
   /** The reason the run gave `kleron_task_blocked`, when it called it. */
   blocked?: string
   /** Set on a chain's land run (spec-familiar-chains §4.6): it asks to push the phase branch and open the PR. */
@@ -427,8 +430,12 @@ export interface RecoveryRecord {
    * Every start of it gets them ahead of its prompt, and its resume carries them.
    */
   steers?: string[]
-  /** Set on a supervisor turn (`trigger: 'steer'`): the owner's prompt and its scope. */
-  supervise?: SuperviseInput
+  /**
+   * Set on a supervisor turn (`trigger: 'steer'`): the owner's prompt and its
+   * scope. A chain coordinator turn is one with source `chain`: the host
+   * started it on `coordinate`, and `text` is the host's line, not the owner's.
+   */
+  supervise?: SuperviseInput & { source?: 'chain'; coordinate?: ChainCoordinate }
   /** A queued run the owner paused: admission skips it until it is resumed. */
   held?: true
   /** When the owner moved a queued run to the front; the newest goes first. */
@@ -452,6 +459,11 @@ export type RunControlAction = (typeof RUN_CONTROL_ACTIONS)[number]
 /** Whether a run is a supervisor turn Tell Familiar… started, whatever its trigger reads. */
 export function isSupervisorRun(run: Pick<Run, 'recovery'>): boolean {
   return !!run.recovery?.supervise
+}
+
+/** A chain coordinator turn's exception; null for every other run (spec-familiar-chains CH7). */
+export function coordinateOf(run: Pick<Run, 'recovery'>): ChainCoordinate | null {
+  return run.recovery?.supervise?.coordinate ?? null
 }
 
 /** One wake, from trigger to outcome. */
@@ -514,8 +526,10 @@ export function isFamiliarWorktreeId(id: string | null | undefined): boolean {
  * window and settings tools and adds `kleron_familiar_*`; `personal` also drops
  * the project tools. `supervisor` is a Tell Familiar… turn: the personal set,
  * with the run tools (`kleron_familiar_runs`, `_steer`, …) in place of the run's own.
+ * `coordinator` is a chain coordinator turn: the personal set with only the
+ * chain tools (`kleron_familiar_chain_retry`, `_skip`, …).
  */
-export type KleronToolProfile = 'familiar' | 'personal' | 'supervisor'
+export type KleronToolProfile = 'familiar' | 'personal' | 'supervisor' | 'coordinator'
 
 /** Outward actions `kleron_familiar_request` asks for (§5.6 step 4). */
 export const FAMILIAR_REQUEST_ACTIONS = [
@@ -826,6 +840,40 @@ export interface ChainFailure {
 /** A failed step's `ChainFailure.output` is clipped to this many characters. */
 export const CHAIN_FAILURE_OUTPUT_MAX = 8_000
 
+/**
+ * What a chain coordinator turn was called for (spec-familiar-chains CH7,
+ * §4.7): a step that failed with no retry left, or landing that hit a
+ * conflict or a failed recheck.
+ */
+export interface ChainCoordinate {
+  chainId: string
+  cause: 'step' | 'landing'
+  /** The failed step's card; set when `cause` is `step`. */
+  taskId?: string
+}
+
+/** The one decision a coordinator turn makes, through its `kleron_familiar_chain_*` tool. */
+export type ChainCoordinatorDecision =
+  | { tool: 'retry'; taskId: string; guidance: string }
+  | { tool: 'skip'; taskId: string; reason: string }
+  | { tool: 'rescope'; taskId: string; note: string }
+  | { tool: 'resolve' }
+  | { tool: 'park'; reason: string }
+
+/** One coordinator turn on a chain's view: the exception, the decision, and what came of it. */
+export interface ChainCoordination extends Omit<ChainCoordinate, 'chainId'> {
+  runId: string
+  /** The failure it was called for, in one line. */
+  failure: string
+  startedAt: number
+  /** Set when the turn calls its tool; the host applies it once the turn ends. */
+  decision?: ChainCoordinatorDecision
+  /** Set once the host applied the decision, or parked the chain without one. */
+  endedAt?: number
+  /** What came of it, in one line. */
+  outcome?: string
+}
+
 /** One card a chain worked, across the runs it took. */
 export interface ChainStep {
   taskId: string
@@ -893,7 +941,10 @@ export interface Chain {
   status: ChainStatus
   waitReason?: string
   steps: ChainStep[]
+  /** Coordinator turns this episode has had (`familiar.chain.maxCoordinatorTurns` bounds them). */
   coordinatorTurns: number
+  /** Its coordinator turns, oldest first (CH7): what each was called for and what it decided. */
+  coordination?: ChainCoordination[]
   createdAt: number
   /** Set once the chain reaches landing; the base merge, the PR body and the land runs. */
   landing?: ChainLanding

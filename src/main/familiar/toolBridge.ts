@@ -4,6 +4,7 @@
 // and removes itself when it goes down. Electron-free.
 
 import type {
+  ChainCoordinatorDecision,
   FamiliarCardUpdate,
   FamiliarProposal,
   RunControlAction,
@@ -62,6 +63,13 @@ export interface FamiliarToolBridge {
     conversationId: string,
     input: { target: FamiliarProposal['target']; change: ProposalChange; why?: string }
   ): string
+  /**
+   * A chain coordinator turn's one decision (spec-familiar-chains CH7,
+   * `RunEngine.chainDecide`): checked now, applied by the host once the turn
+   * ends. Throws for any other session, a second decision, or one the chain
+   * refuses (a skip with dependents, a resolve that left the merge undone).
+   */
+  chainDecide(conversationId: string, decision: ChainCoordinatorDecision): Promise<string>
 }
 
 export interface SupervisorRunsQuery {

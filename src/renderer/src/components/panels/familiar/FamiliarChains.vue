@@ -118,7 +118,9 @@
             <span
               class="min-w-0 flex-1 truncate text-left"
               :class="
-                row.kind === 'pending' || row.kind === 'human' ? 'text-muted' : 'text-default'
+                row.kind === 'pending' || row.kind === 'human' || row.kind === 'coordinator'
+                  ? 'text-muted'
+                  : 'text-default'
               "
             >
               {{ row.title }}
@@ -203,7 +205,7 @@
 /**
  * The Runs tab's Chains section (spec-familiar-chains §4.8): each owned
  * workstream's latest episode, its steps (merged, current, failed, skipped),
- * the cards still to come and the ones left for you, its spend, and Pause,
+ * its coordinator turns under the failure each decided about, the cards still to come and the ones left for you, its spend, and Pause,
  * Resume, Stop and Release. Clicking a step opens its run; a card with no run
  * opens on the board. The plan is main's `chainSelect`, re-read on every
  * `chains` or `runs` change and whenever the board's cards change.
@@ -246,6 +248,7 @@ type StepKind =
   | 'failed'
   | 'skipped'
   | 'landing'
+  | 'coordinator'
   | 'pending'
   | 'blocked'
   | 'human'
@@ -256,6 +259,7 @@ const STEP_META: Record<StepKind, { icon: string; color: string }> = {
   failed: { icon: 'i-lucide-circle-x', color: 'text-error' },
   skipped: { icon: 'i-lucide-skip-forward', color: 'text-dimmed' },
   landing: { icon: 'i-lucide-git-pull-request', color: 'text-info' },
+  coordinator: { icon: 'i-lucide-compass', color: 'text-warning' },
   pending: { icon: 'i-lucide-circle-dashed', color: 'text-dimmed' },
   blocked: { icon: 'i-lucide-octagon-pause', color: 'text-dimmed' },
   human: { icon: 'i-lucide-user', color: 'text-muted' }
@@ -396,6 +400,23 @@ function rowsFor(ownership: WorkstreamOwnership, chain: Chain | null): StepRow[]
           : 'Landing',
       runId: landing.runIds.at(-1)
     })
+  }
+  for (const turn of chain?.coordination ?? []) {
+    // Under the step it decided about (or landing), after that one's earlier turns.
+    const at = rows.findLastIndex((r) =>
+      turn.taskId
+        ? r.taskId === turn.taskId
+        : r.kind === 'landing' || (r.kind === 'coordinator' && !r.taskId)
+    )
+    const row: StepRow = {
+      key: `coordinator:${turn.runId}`,
+      kind: 'coordinator',
+      ...(turn.taskId && { taskId: turn.taskId }),
+      title: turn.outcome ?? turn.failure,
+      detail: turn.endedAt ? 'Coordinator' : turn.decision ? 'Decided' : 'Deciding…',
+      runId: turn.runId
+    }
+    rows.splice(at < 0 ? rows.length : at + 1, 0, row)
   }
   if (!plan) return rows
   // A landed or stopped episode is done; what's ready now waits for the next one.

@@ -131,7 +131,15 @@ const KLERON_READ = new Set([
   'kleron_familiar_run_control',
   'kleron_familiar_run_budget',
   'kleron_familiar_override',
-  'kleron_familiar_propose'
+  'kleron_familiar_propose',
+  // A chain coordinator turn's chain tools (spec-familiar-chains CH7): each
+  // records one decision on its own chain, which the host applies (rescope's
+  // card note included) once the turn ends. None reaches past the chain.
+  'kleron_familiar_chain_retry',
+  'kleron_familiar_chain_skip',
+  'kleron_familiar_chain_rescope',
+  'kleron_familiar_chain_resolve',
+  'kleron_familiar_chain_park'
 ])
 
 const KLERON_PM_WRITE = new Set([

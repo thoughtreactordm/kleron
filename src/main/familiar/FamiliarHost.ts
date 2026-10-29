@@ -71,6 +71,7 @@ export type FamiliarSettings = Pick<
   | 'familiar.approvalExpiryHours'
   | 'familiar.chain.checkTimeoutMinutes'
   | 'familiar.chain.retries'
+  | 'familiar.chain.maxCoordinatorTurns'
   | 'familiar.desktopNotifications'
   | 'familiar.keepAwake'
   | 'familiar.brief.enabled'
@@ -228,7 +229,9 @@ export class FamiliarHost {
       ...(deps.findPullRequest && { findPullRequest: deps.findPullRequest }),
       ...(deps.board && {
         moveCard: (root: string, taskId: string, status: string) =>
-          deps.board!.update(root, taskId, { status })
+          deps.board!.update(root, taskId, { status }),
+        updateCardBody: (root: string, taskId: string, body: string) =>
+          deps.board!.update(root, taskId, { body })
       }),
       ...(deps.today && { today: deps.today }),
       ...(deps.personalRoot && { personalRoot: deps.personalRoot }),
