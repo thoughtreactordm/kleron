@@ -35,41 +35,6 @@
               class="mt-4 mb-1"
               :ui="{ label: 'text-xs font-semibold text-dimmed' }"
             />
-            <!-- What you told it, as your own message, with Familiar's reaction -->
-            <article
-              v-else-if="entry.type === 'you'"
-              class="-mx-3 mt-3 flex gap-3 px-3 pt-1.5 pb-0.5 hover:bg-elevated/40"
-            >
-              <div class="flex w-18 shrink-0 justify-center">
-                <UAvatar
-                  icon="i-lucide-user-round"
-                  size="lg"
-                  class="mt-0.5 bg-accented"
-                  alt="You"
-                />
-              </div>
-              <div class="min-w-0 flex-1">
-                <p class="flex items-baseline gap-2">
-                  <span class="text-sm font-semibold text-highlighted">You</span>
-                  <span class="text-xs text-dimmed tabular-nums">{{ clockTime(entry.at) }}</span>
-                </p>
-                <p class="type-voice whitespace-pre-wrap break-words">{{ entry.text }}</p>
-                <UTooltip
-                  v-if="entry.reaction"
-                  :text="`${familiar.name}: ${entry.reaction.label}`"
-                >
-                  <span
-                    class="mt-1 inline-flex items-center gap-1 rounded-full bg-primary/10 py-0.5 ps-0.5 pe-2 text-xs text-default ring ring-primary/30"
-                  >
-                    <FamiliarAvatar
-                      :expression="entry.reaction.expression"
-                      :size="18"
-                    />
-                    {{ entry.reaction.label }}
-                  </span>
-                </UTooltip>
-              </div>
-            </article>
             <FamiliarApprovalCard
               v-else-if="entry.card.approvalId"
               :card="entry.card"
@@ -80,6 +45,15 @@
             <FamiliarProposalCard
               v-else-if="isProposalCard(entry.card)"
               :card="entry.card"
+              :lead="entry.lead"
+              :data-card-id="entry.card.id"
+              :data-unread="entry.card.readAt == null || undefined"
+            />
+            <!-- Your ask and its thread, with the runs it started -->
+            <FamiliarRequestCard
+              v-else-if="isRequestCard(entry.card)"
+              :card="entry.card"
+              :runs="entry.settled"
               :lead="entry.lead"
               :data-card-id="entry.card.id"
               :data-unread="entry.card.readAt == null || undefined"
@@ -150,14 +124,15 @@
 /**
  * The Summary feed (spec-familiar-summary S4, S5, S7) as a conversation with
  * Familiar: main's cards, oldest first and the newest at the bottom, each
- * said in Familiar's voice. A run's pending approvals and a chain's open step
- * runs (spec-familiar-chains §4.8) follow their card as messages of their own;
- * decided approvals and settled steps fold into its Tell me more. A Tell
- * Familiar… prompt shows as your message, its reply under it. Messages close
+ * said in Familiar's voice. A run's pending approvals, a chain's open step
+ * runs (spec-familiar-chains §4.8) and the open runs a request started
+ * (spec-familiar-sidekick §4.1) follow their card as messages of their own;
+ * decided approvals and settled runs fold into the card. Each Tell
+ * Familiar… ask is one request card, its thread inside it. Messages close
  * together share one face; a day starts a new section, a New line marks
- * where you stopped reading, Familiar reacts to what you told it, and a
- * typing line says what it's working on now. A card is read once
- * half of it has been on screen; the digest only when you read it.
+ * where you stopped reading, and a typing line says what it's working on
+ * now. A card is read once half of it has been on screen; the digest only
+ * when you read it.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
@@ -173,16 +148,16 @@ import PanelEmpty from '../_shared/PanelEmpty.vue'
 import FamiliarApprovalCard from './FamiliarApprovalCard.vue'
 import FamiliarFeedCard from './FamiliarFeedCard.vue'
 import FamiliarProposalCard from './FamiliarProposalCard.vue'
+import FamiliarRequestCard from './FamiliarRequestCard.vue'
 import FamiliarTellBar from './FamiliarTellBar.vue'
 import { needsYou } from './familiarVoice'
 import FamiliarAvatar from './avatar/FamiliarAvatar.vue'
-import type { FamiliarExpression } from './avatar/kit'
 import { useFamiliarLabels } from './useFamiliarLabels'
 
 interface FeedEntry {
   card: FeedCard
   approvals: FeedCard[]
-  /** A chain card's run cards. */
+  /** A chain card's step runs, or the runs a request card started. */
   steps: FeedEntry[]
 }
 
@@ -197,22 +172,8 @@ type CardRow = {
   lead: boolean
 }
 
-type ThreadItem =
-  | { type: 'day'; key: string; label: string }
-  | {
-      type: 'you'
-      key: string
-      text: string
-      at: number
-      /** Familiar's reaction to it, from how the turn went. */
-      reaction: Reaction | null
-    }
-  | CardRow
+type ThreadItem = { type: 'day'; key: string; label: string } | CardRow
 
-interface Reaction {
-  expression: FamiliarExpression
-  label: string
-}
 const TYPING_DELAYS = [
   '[animation-delay:0ms]',
   '[animation-delay:200ms]',
@@ -234,26 +195,30 @@ const listEl = ref<HTMLElement | null>(null)
 
 const oldestFirst = (a: FeedCard, b: FeedCard): number => a.updatedAt - b.updatedAt
 
-/** Top-level cards, each with its run's approvals and its chain's step runs. */
+/** Top-level cards, each with its run's approvals and its chain's or request's runs. */
 const feed = computed<FeedEntry[]>(() => {
   const runCards = new Set(familiar.cards.flatMap((c) => (c.kind === 'run' ? [c.runId] : [])))
-  // A run card under the chain card whose episode took it.
-  const chainOf = new Map<string, string>()
+  const requests = new Set(familiar.cards.filter(isRequestCard).map((c) => c.id))
+  // A run card under the chain card whose episode took it, or the request that started it.
+  const parentOf = new Map<string, string>()
   for (const card of familiar.cards) {
+    if (card.kind === 'run' && card.runId && requests.has(card.run?.requestId ?? '')) {
+      parentOf.set(card.runId, card.run!.requestId!)
+    }
     if (card.kind !== 'chain' || !card.chain) continue
     for (const runId of chainRunIds(card.chain.chain)) {
-      if (runCards.has(runId)) chainOf.set(runId, card.id)
+      if (runCards.has(runId)) parentOf.set(runId, card.id)
     }
   }
   const nested = new Map<string, FeedCard[]>()
   const steps = new Map<string, FeedCard[]>()
   const top: FeedCard[] = []
   for (const card of familiar.cards) {
-    const chainId = card.kind === 'run' && card.runId ? chainOf.get(card.runId) : undefined
+    const parentId = card.kind === 'run' && card.runId ? parentOf.get(card.runId) : undefined
     if (card.kind === 'action' && card.approvalId && card.runId && runCards.has(card.runId)) {
       nested.set(card.runId, [...(nested.get(card.runId) ?? []), card])
-    } else if (chainId) {
-      steps.set(chainId, [...(steps.get(chainId) ?? []), card])
+    } else if (parentId) {
+      steps.set(parentId, [...(steps.get(parentId) ?? []), card])
     } else top.push(card)
   }
   const entry = (card: FeedCard): FeedEntry => ({
@@ -285,37 +250,11 @@ const isPending = (approval: FeedCard): boolean => approval.item?.kind === 'appr
 const isProposalCard = (card: FeedCard): card is FeedCard & { proposal: FamiliarProposal } =>
   card.kind === 'proposal' && card.proposal != null
 
+/** A request's thread; a card from before requests (`steer`) reads as a single-turn one. */
+const isRequestCard = (card: FeedCard): boolean => card.kind === 'request' || card.kind === 'steer'
+
 const sameCards = (a: FeedCard[], b: FeedCard[]): boolean =>
   a.length === b.length && a.every((card, i) => card === b[i])
-
-/** What you told Familiar, for a Tell turn; a chain coordinator turn has none. */
-function promptOf(card: FeedCard): string | null {
-  const supervise = card.kind === 'steer' ? card.run?.recovery?.supervise : undefined
-  return supervise && supervise.source !== 'chain' ? supervise.text : null
-}
-
-/** How Familiar reacts to what you told it: the turn's state, as a face and a word. */
-function reactionTo(card: FeedCard): Reaction | null {
-  switch (card.run?.state) {
-    case 'queued':
-    case 'running':
-    case 'waiting-approval':
-      return { expression: 'working', label: 'On it' }
-    case 'done':
-      return { expression: 'done', label: 'Done' }
-    case 'parked':
-      return { expression: 'needs', label: 'Stuck' }
-    case 'failed':
-    case 'interrupted':
-      return { expression: 'failed', label: "Couldn't finish" }
-    default:
-      return null
-  }
-}
-
-function clockTime(at: number): string {
-  return new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-}
 
 function dayLabel(at: number): string {
   const day = new Date(at)
@@ -338,7 +277,7 @@ const thread = computed<ThreadItem[]>(() => {
   const out: ThreadItem[] = []
   const rows = new Map<string, CardRow>()
   let lastDay = ''
-  let lastSpeaker: 'you' | 'familiar' | null = null
+  let lastSpeaker: 'familiar' | null = null
   let lastAt = 0
   const say = (card: FeedCard, approvals: FeedCard[] = [], settled: FeedCard[] = []): void => {
     const lead = lastSpeaker !== 'familiar' || Math.abs(card.updatedAt - lastAt) > GROUP_GAP_MS
@@ -362,17 +301,6 @@ const thread = computed<ThreadItem[]>(() => {
       out.push({ type: 'day', key: `day:${day}`, label: day })
       lastDay = day
       lastSpeaker = null
-    }
-    const prompt = promptOf(entry.card)
-    if (prompt) {
-      out.push({
-        type: 'you',
-        key: `you:${entry.card.id}`,
-        text: prompt,
-        at: entry.card.createdAt,
-        reaction: reactionTo(entry.card)
-      })
-      lastSpeaker = 'you'
     }
     say(
       entry.card,
@@ -501,9 +429,9 @@ function onSeen(entries: IntersectionObserverEntry[]): void {
     familiar
       .markCardRead(id)
       .catch(swallowTransient(null, 'familiar: mark card read'))
-      .then((card) => {
-        // Not marked: let the next sighting try again.
-        if (!card) requested.delete(id)
+      .then(() => {
+        // Marked or not, a later sighting may send it again: a request's news makes it unread.
+        requested.delete(id)
       })
   }
 }

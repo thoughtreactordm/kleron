@@ -1,0 +1,347 @@
+<template>
+  <FamiliarMessage
+    :id="card.id"
+    :text="voice.text"
+    :note="open ? '' : voice.note"
+    :at="latest.at"
+    :lead="lead"
+    :expression="cardExpression(card)"
+  >
+    <!-- Collapsed: what you asked, and what the latest turn did -->
+    <template v-if="!open">
+      <p class="mt-0.5 line-clamp-1 text-sm text-muted">
+        <span class="text-dimmed">You asked:</span> {{ askText }}
+      </p>
+      <FamiliarSupervisorActions
+        v-if="latestActions.length"
+        :actions="latestActions"
+      />
+    </template>
+
+    <!-- What it was pinned to when you asked -->
+    <div
+      v-if="pins.length"
+      class="mt-1.5 flex flex-wrap gap-1.5"
+    >
+      <UBadge
+        v-for="pin in pins"
+        :key="`${pin.kind}:${pin.id}`"
+        :icon="PIN_ICON[pin.kind]"
+        :label="pin.label"
+        color="neutral"
+        variant="soft"
+        size="sm"
+      />
+    </div>
+
+    <!-- Expanded: the thread, the runs it started, and your reply -->
+    <div
+      v-if="open"
+      class="mt-2 max-w-2xl space-y-2"
+    >
+      <UChatMessage
+        v-for="entry in thread"
+        :id="entry.key"
+        :key="entry.key"
+        :role="entry.mine ? 'user' : 'assistant'"
+        :parts="[]"
+        :side="entry.mine ? 'right' : 'left'"
+        :variant="entry.mine ? 'soft' : 'naked'"
+      >
+        <template #content>
+          <p class="type-supporting text-dimmed">
+            {{ entry.who }} · <span class="tabular-nums">{{ clockTime(entry.at) }}</span>
+          </p>
+          <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
+          <div
+            class="chat-markdown text-sm break-words"
+            v-html="renderMarkdownPlain(entry.text)"
+          />
+          <FamiliarSupervisorActions
+            v-if="entry.actions.length"
+            :actions="entry.actions"
+          />
+        </template>
+      </UChatMessage>
+
+      <!-- Runs this request started that need nothing now; live ones follow as their own messages -->
+      <ul
+        v-if="runs.length"
+        class="space-y-1"
+      >
+        <li
+          v-for="run in runs"
+          :key="run.id"
+          class="type-supporting flex items-baseline gap-2 text-muted"
+        >
+          <UIcon
+            name="i-lucide-corner-down-right"
+            class="size-3.5 shrink-0 self-center text-dimmed"
+          />
+          <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
+          <span
+            class="chat-markdown min-w-0 flex-1 break-words [&_p]:inline"
+            v-html="renderMarkdownPlain(cardVoice(run, { goalLabel }).text)"
+          />
+          <UButton
+            v-if="run.runId"
+            label="Run"
+            trailing-icon="i-lucide-arrow-up-right"
+            color="neutral"
+            variant="link"
+            size="xs"
+            class="shrink-0 p-0"
+            @click="familiar.showRun(run.runId)"
+          />
+        </li>
+      </ul>
+
+      <UChatPrompt
+        ref="promptRef"
+        v-model="reply"
+        :rows="1"
+        :maxrows="6"
+        autoresize
+        :placeholder="answering ? `${familiar.name} is answering…` : `Reply to ${familiar.name}…`"
+        variant="outline"
+        color="neutral"
+        :ui="PROMPT_UI"
+        @submit="send"
+      >
+        <template #trailing>
+          <UTooltip :text="`Reply to ${familiar.name}`">
+            <UChatPromptSubmit
+              :disabled="!canSend"
+              :variant="canSend ? 'solid' : 'ghost'"
+              :color="canSend ? 'primary' : 'neutral'"
+              size="sm"
+              :aria-label="`Reply to ${familiar.name}`"
+            />
+          </UTooltip>
+        </template>
+      </UChatPrompt>
+    </div>
+
+    <template #actions>
+      <UButton
+        :label="open ? 'Collapse' : replyLabel"
+        :icon="open ? 'i-lucide-chevrons-down-up' : 'i-lucide-message-square-reply'"
+        color="neutral"
+        variant="link"
+        size="xs"
+        class="p-0"
+        :aria-expanded="open"
+        @click="toggle"
+      />
+      <span
+        v-if="card.readAt == null && !open"
+        class="size-2 rounded-full bg-primary"
+        role="status"
+        aria-label="Unread"
+      />
+      <template v-if="open">
+        <UButton
+          label="Continue in chat"
+          icon="i-lucide-messages-square"
+          color="neutral"
+          variant="link"
+          size="xs"
+          class="p-0"
+          :disabled="actions.isBusy(card.id)"
+          @click="actions.continueRequestInChat(card)"
+        />
+        <UButton
+          v-if="card.runId"
+          label="Details"
+          icon="i-lucide-activity"
+          color="neutral"
+          variant="link"
+          size="xs"
+          class="p-0"
+          @click="familiar.showRun(card.runId)"
+        />
+      </template>
+    </template>
+
+    <!-- The quieter controls, on hover -->
+    <template #tools>
+      <UTooltip text="Reply">
+        <UButton
+          icon="i-lucide-reply"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          aria-label="Reply"
+          @click="openReply"
+        />
+      </UTooltip>
+      <UTooltip text="Continue in chat">
+        <UButton
+          icon="i-lucide-messages-square"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          aria-label="Continue in chat"
+          :disabled="actions.isBusy(card.id)"
+          @click="actions.continueRequestInChat(card)"
+        />
+      </UTooltip>
+      <UTooltip
+        v-if="card.runId"
+        text="Timeline"
+      >
+        <UButton
+          icon="i-lucide-activity"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          aria-label="Timeline"
+          @click="familiar.showRun(card.runId)"
+        />
+      </UTooltip>
+    </template>
+  </FamiliarMessage>
+</template>
+
+<script setup lang="ts">
+/**
+ * One request in the Summary feed (spec-familiar-sidekick SK2–SK4): your ask
+ * and everything said about it since, as one message from Familiar that grows
+ * in place. Collapsed, it wears the latest turn's face and words, what you
+ * asked, its pins, the reply count and an unread dot. Expanded, the thread
+ * reads as chat bubbles (yours on the right), with the runs it started, an
+ * inline reply box that continues the same session, Continue in chat and the
+ * timeline. Runs it started that need you follow as their own messages
+ * (FamiliarInbox nests them the way it nests a chain's step runs).
+ */
+import { computed, nextTick, ref } from 'vue'
+import {
+  STEER_MAX_CHARS,
+  type FamiliarCardUpdate,
+  type FamiliarFeedCard,
+  type RequestPin,
+  type SupervisorAction
+} from '@shared/familiar/types'
+import { useFamiliarStore } from '@renderer/stores/familiar'
+import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
+import { renderMarkdownPlain } from '@renderer/utils/markdown'
+import FamiliarMessage from './FamiliarMessage.vue'
+import FamiliarSupervisorActions from './FamiliarSupervisorActions.vue'
+import { cardExpression } from './avatar/expression'
+import { cardVoice } from './familiarVoice'
+import { requestAskText } from './familiarFormat'
+import { useFamiliarLabels } from './useFamiliarLabels'
+
+const props = withDefaults(
+  defineProps<{
+    card: FamiliarFeedCard
+    /** Run cards this request started that need nothing now. */
+    runs?: FamiliarFeedCard[]
+    /** First of a run of Familiar's messages. */
+    lead?: boolean
+  }>(),
+  { runs: () => [] }
+)
+
+const PIN_ICON: Readonly<Record<RequestPin['kind'], string>> = {
+  run: 'i-lucide-activity',
+  chain: 'i-lucide-link',
+  directive: 'i-lucide-scroll-text',
+  access: 'i-lucide-shield-half'
+}
+const PROMPT_UI = {
+  root: 'gap-1.5 rounded-2xl px-3.5 py-1.5',
+  base: 'pe-12 text-sm',
+  trailing: 'items-center'
+}
+
+const familiar = useFamiliarStore()
+const actions = useFamiliarActions()
+const { goalLabel } = useFamiliarLabels()
+
+/** Inline expansion at every width (the spec's open question 1). */
+const open = ref(false)
+const reply = ref('')
+const sending = ref(false)
+const promptRef = ref<{ textareaRef: HTMLTextAreaElement | null } | null>(null)
+
+const latest = computed(() => props.card.updates[props.card.updates.length - 1])
+const voice = computed(() => cardVoice(props.card, { goalLabel }))
+const pins = computed(() => props.card.request?.pins ?? [])
+const askText = computed(() => requestAskText(props.card))
+
+/** What the latest turn did, while it's the newest thing on the card. */
+const latestActions = computed<SupervisorAction[]>(() =>
+  latest.value.author === 'supervisor' ? (latest.value.actions ?? []) : []
+)
+
+const replyLabel = computed(() => {
+  const n = props.card.updates.length - 1
+  if (n <= 0) return 'Reply'
+  return `${n} ${n === 1 ? 'reply' : 'replies'}`
+})
+
+/** A turn is still on it: a reply waits until it answers. */
+const answering = computed(() => {
+  const state = props.card.run?.state
+  return state === 'queued' || state === 'running' || state === 'waiting-approval'
+})
+
+const canSend = computed(
+  () =>
+    !sending.value &&
+    !answering.value &&
+    !!reply.value.trim() &&
+    reply.value.length <= STEER_MAX_CHARS
+)
+
+interface ThreadEntry {
+  key: string
+  mine: boolean
+  who: string
+  at: number
+  text: string
+  actions: SupervisorAction[]
+}
+
+/** Who said it: you, Familiar, or Kleron noting something. A legacy card's first line is your ask. */
+function entryOf(u: FamiliarCardUpdate, index: number): ThreadEntry {
+  const mine = u.author === 'owner' || (index === 0 && u.author === 'host')
+  const who = mine ? 'You' : u.author === 'host' ? 'Kleron' : familiar.name
+  const text = index === 0 ? askText.value : (u.body ?? u.headline)
+  return {
+    key: `${props.card.id}:${index}`,
+    mine,
+    who,
+    at: u.at,
+    text,
+    actions: u.author === 'supervisor' ? (u.actions ?? []) : []
+  }
+}
+
+const thread = computed(() => props.card.updates.map(entryOf))
+
+function clockTime(at: number): string {
+  return new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+}
+
+function toggle(): void {
+  open.value = !open.value
+}
+
+async function openReply(): Promise<void> {
+  open.value = true
+  await nextTick()
+  promptRef.value?.textareaRef?.focus()
+}
+
+async function send(): Promise<void> {
+  if (!canSend.value) return
+  sending.value = true
+  try {
+    if (await actions.replyToRequest(props.card, reply.value.trim())) reply.value = ''
+  } finally {
+    sending.value = false
+  }
+}
+</script>

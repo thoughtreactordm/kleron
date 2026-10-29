@@ -118,7 +118,7 @@ export function cardVoice(card: FamiliarFeedCard, labels: VoiceLabels): Voice {
 
   const run = card.run
   if (!run) return { text: latest.headline, ask, note }
-  if (card.kind === 'steer') return { ...steerVoice(card, run), ask }
+  if (card.kind === 'request' || card.kind === 'steer') return { ...steerVoice(card, run), ask }
   return { text: runText(run, labels.goalLabel(run), ask), ask, note }
 }
 
@@ -159,14 +159,19 @@ function runText(run: Run, goal: string, ask: boolean): string {
   }
 }
 
-/** My reply to a Tell prompt, or a chain coordinator turn I took on my own. */
+/**
+ * Where a request stands, as my latest turn on it says (`run` is that turn),
+ * or a chain coordinator turn I took on my own.
+ */
 function steerVoice(card: FamiliarFeedCard, run: Run): Omit<Voice, 'ask'> {
   const latest = card.updates[card.updates.length - 1]
+  // Your reply waits on my next turn; until it answers, nothing I said is news.
+  const answered = latest.author !== 'owner'
   // The card lists what it did under the message, each linked to its run.
-  const did = !!latest.actions?.length
+  const did = answered && !!latest.actions?.length
   const coordinating = run.recovery?.supervise?.source === 'chain'
   const reason = run.recovery?.stopReason
-  const note = plainPreview(latest.body) || undefined
+  const note = (answered && plainPreview(latest.body)) || undefined
   switch (run.state) {
     case 'queued':
       return reason

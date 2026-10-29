@@ -98,11 +98,17 @@
  * to one run, chain (spec-familiar-chains §4.8), mandate or project access,
  * shown as a removable chip. A mandate is a directive (spec-familiar-sidekick
  * SK5): the turn is scoped to its project and works under it, so `@Research do
- * X` runs under Research. Sending queues a supervisor turn,
- * whose steer card in the feed shows its progress, so the bar is free at once.
+ * X` runs under Research. Sending opens a request (spec-familiar-sidekick SK2):
+ * a supervisor turn whose card in the feed is the thread you reply on, so the
+ * bar is free at once.
  */
 import { computed, nextTick, ref, watch } from 'vue'
-import { isSupervisorRun, STEER_MAX_CHARS, type SuperviseInput } from '@shared/familiar/types'
+import {
+  isSupervisorRun,
+  STEER_MAX_CHARS,
+  type RequestPin,
+  type SuperviseInput
+} from '@shared/familiar/types'
 import { familiarRunBadge } from '@renderer/composables/useCardWorktree'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { useTypeaheadMenu } from '@renderer/composables/useTypeaheadMenu'
@@ -258,18 +264,31 @@ function onKeydown(e: KeyboardEvent): void {
   }
 }
 
+/** The scope chip as the request card keeps it. */
+function pinOf(scope: TellScope): RequestPin {
+  const label = scopeLabel.value
+  if ('directiveId' in scope) return { kind: 'directive', id: scope.directiveId, label }
+  if ('mandateId' in scope) return { kind: 'access', id: scope.mandateId, label }
+  if ('chainId' in scope) return { kind: 'chain', id: scope.chainId, label }
+  return { kind: 'run', id: scope.runId, label }
+}
+
 /**
- * What the turn sends. A mandate pin scopes it to its project access and names
- * the directive explicitly, so it works under that mandate.
+ * What the turn sends: the ask opens a request card, which keeps the chip. A
+ * mandate pin scopes it to its project access and names the directive
+ * explicitly, so it works under that mandate.
  */
 function superviseInput(prompt: string, scope: TellScope | null): SuperviseInput {
-  if (!scope) return { text: prompt }
-  if (!('directiveId' in scope)) return { text: prompt, scope }
+  if (!scope) return { text: prompt, origin: 'tell' }
+  const pins = [pinOf(scope)]
+  if (!('directiveId' in scope)) return { text: prompt, scope, origin: 'tell', pins }
   const accessId = familiar.directives.find((d) => d.id === scope.directiveId)?.accessId
   return {
     text: prompt,
     directiveId: scope.directiveId,
-    ...(accessId && { scope: { mandateId: accessId } })
+    ...(accessId && { scope: { mandateId: accessId } }),
+    origin: 'tell',
+    pins
   }
 }
 

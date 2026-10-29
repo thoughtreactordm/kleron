@@ -238,33 +238,6 @@
       </template>
     </FamiliarEmbed>
 
-    <!-- What a Tell turn did, each linked to the run it touched -->
-    <ul
-      v-if="card.kind === 'steer' && latest.actions?.length"
-      class="mt-1 space-y-1"
-    >
-      <li
-        v-for="(action, index) in latest.actions"
-        :key="index"
-        class="flex items-start gap-1.5 text-sm"
-      >
-        <UIcon
-          name="i-lucide-check"
-          class="mt-0.5 size-3.5 shrink-0 text-success"
-        />
-        <span class="min-w-0 flex-1 break-words">{{ action.summary }}</span>
-        <UButton
-          v-if="action.runId"
-          label="Open run"
-          color="neutral"
-          variant="link"
-          size="xs"
-          class="shrink-0 p-0"
-          @click="familiar.showRun(action.runId)"
-        />
-      </li>
-    </ul>
-
     <!-- The quieter controls, on hover -->
     <template #tools>
       <UTooltip text="Details">
@@ -463,7 +436,7 @@
  * One card in the Summary feed (spec-familiar-summary S4, S5, S7) as a
  * message from Familiar: a run's living card, a chain episode's card
  * (spec-familiar-chains §4.8) with its progress, a missed schedule, the
- * brief's digest or a reply to Tell Familiar…. familiarVoice says it in the
+ * brief's digest. A Tell Familiar… request is FamiliarRequestCard. familiarVoice says it in the
  * first person and the avatar wears its face; an embed carries what it's
  * about (status, workstream, branches, a chain's pips) with your replies in
  * its footer. The quieter controls sit in the hover toolbar, and the author's
@@ -517,7 +490,8 @@ const COLLAPSE_BUTTON_UI = {
 const AUTHOR_SAYS: Readonly<Record<FamiliarCardAuthor, string>> = {
   agent: 'The agent reported',
   host: 'Kleron noted',
-  supervisor: 'I noted'
+  supervisor: 'I noted',
+  owner: 'You said'
 }
 
 const familiar = useFamiliarStore()
@@ -549,7 +523,7 @@ interface Embed {
   summary?: string
 }
 
-/** What the message is about, as an embed; a Tell reply has none. */
+/** What the message is about, as an embed. */
 const embed = computed((): Embed | null => {
   const { card } = props
   const i = item.value
@@ -572,7 +546,7 @@ const embed = computed((): Embed | null => {
     return { title: `Brief for ${day}`, summary: voice.value.note }
   }
   const run = card.run
-  if (!run || card.kind === 'steer') return null
+  if (!run) return null
   const badge = familiarRunBadge(run)
   return {
     title: goalLabel(run),
@@ -612,7 +586,7 @@ const chips = computed((): Chip[] => {
     return [{ icon: 'i-lucide-calendar', label: `Due ${describeSlot(i.offer.slotAt)}` }]
   }
   const run = props.card.run
-  if (!run || props.card.kind === 'steer' || props.card.kind === 'digest') return []
+  if (!run || props.card.kind === 'digest') return []
   const r = run.recovery
   const agent = r ? runAgentLabel(r) : null
   return [

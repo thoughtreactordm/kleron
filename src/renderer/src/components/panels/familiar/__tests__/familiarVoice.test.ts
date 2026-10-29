@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { Approval, FamiliarFeedCard, Run } from '@shared/familiar/types'
 import { approvalVoice, cardVoice, needsYou } from '../familiarVoice'
+import { requestTranscript } from '../familiarFormat'
 
 const labels = { goalLabel: (run: Run) => run.goalRef ?? 'No goal' }
 
@@ -102,6 +103,70 @@ describe('cardVoice', () => {
       ]
     } as Partial<FamiliarFeedCard>)
     expect(cardVoice(steer, labels).text).toBe("Done. Here's what I did:")
+  })
+
+  it("says a request's reply is waiting, not the last answer, until the next turn answers", () => {
+    const thread = [
+      { at: 1, author: 'owner' as const, headline: 'Why does sync flake?' },
+      {
+        at: 2,
+        author: 'supervisor' as const,
+        headline: 'Pip changed nothing',
+        body: 'A 1s timer.'
+      },
+      { at: 3, author: 'owner' as const, headline: 'Raise it' }
+    ]
+    const waiting = card({
+      id: 'request:r2',
+      kind: 'request',
+      run: run({ id: 'r2', state: 'queued', recovery: { supervise: { text: 'Raise it' } } }),
+      updates: thread
+    })
+    expect(cardVoice(waiting, labels)).toEqual({
+      text: "Got it. I'll get to that shortly.",
+      ask: false
+    })
+    const answered = card({
+      ...waiting,
+      run: run({ id: 'r2', state: 'done', recovery: { supervise: { text: 'Raise it' } } }),
+      updates: [
+        ...thread,
+        { at: 4, author: 'supervisor', headline: 'Pip did one thing', body: 'Raised it.' }
+      ]
+    })
+    expect(cardVoice(answered, labels)).toEqual({ text: 'Done.', ask: false, note: 'Raised it.' })
+  })
+})
+
+describe('requestTranscript', () => {
+  it('reads the thread oldest first, with pins, actions and the runs it started', () => {
+    const request = card({
+      id: 'request:r1',
+      kind: 'request',
+      request: {
+        source: 'tell',
+        filing: { by: 'explicit', directiveId: 'd1' },
+        pins: [{ kind: 'directive', id: 'd1', label: '@mandate Sidekick' }]
+      },
+      updates: [
+        { at: 1, author: 'owner', headline: 'Redo 01CARD' },
+        {
+          at: 2,
+          author: 'supervisor',
+          headline: 'Pip did one thing',
+          body: 'Requeued it.',
+          actions: [{ tool: 'run_control', runId: 'r9', summary: 'Requeue: queued run r9' }]
+        }
+      ]
+    })
+    expect(requestTranscript(request, 'Pip', ['Fix lint: queued (run r9)'])).toBe(
+      [
+        'Pinned to: @mandate Sidekick',
+        '**You:** Redo 01CARD',
+        '**Pip:** Requeued it.\n- Requeue: queued run r9 (run r9)',
+        'Runs it started:\n- Fix lint: queued (run r9)'
+      ].join('\n\n')
+    )
   })
 })
 
