@@ -428,6 +428,16 @@ export interface Directive {
 }
 
 /**
+ * SK6: a directive needs approval only when it spends unasked (a scheduled
+ * job) or swaps the agent. Anything else only narrows, so it is live on save.
+ */
+export function directiveNeedsApproval(
+  d: Pick<Directive, 'agent'> & { schedule?: MandateSchedule | null }
+): boolean {
+  return !!d.agent || !!d.schedule?.jobs.length
+}
+
+/**
  * What a directive form saves. Omit `id` to create one under `accessId`; it is
  * live at once unless it schedules or swaps the agent (SK6). Omitted fields
  * keep the directive's on an edit; null clears them.
@@ -481,6 +491,27 @@ export interface MandateInput {
   schedule?: MandateSchedule | null
   /** Omitted keeps the mandate's checks (a new mandate has none). */
   checks?: string[]
+}
+
+/**
+ * What the Project access form saves (SK5): the ceiling alone. Omit `id` to
+ * create one as a draft, with Sidekick seeded as its default directive.
+ * Changing the project, allowance, agent, tiers or checks sends it back for
+ * re-approval (§7).
+ */
+export interface ProjectAccessInput {
+  id?: string
+  name: string
+  projectRoot: string
+  allowance: MandateAllowance
+  /** Omitted keeps the access's agent; null is the Claude default. */
+  agent?: MandateAgent | null
+  routingProfile: string | null
+  tierOverrides: TierOverrides
+  /** Omitted keeps the access's checks (a new access has none). */
+  checks?: string[]
+  /** Omitted keeps the access's human labels. */
+  humanLabels?: string[]
 }
 
 /** A personal goal. Project goals are kanban cards, referenced by ULID. */
@@ -1543,14 +1574,26 @@ export const FAMILIAR_IPC = {
    * prompt (Tell Familiar…, spec-familiar-summary S9). Its steer card reports.
    */
   supervise: 'familiar:supervise',
-  /** invoke(input: MandateInput) → Mandate: create a draft, or edit a mandate. */
-  saveMandate: 'familiar:saveMandate',
   /** invoke(mandateId) → Mandate: approve it, making it active. */
   approveMandate: 'familiar:approveMandate',
   /** invoke(mandateIds?: string[]) → Mandate[]: pause these active mandates, or all of them. */
   pauseMandates: 'familiar:pauseMandates',
   /** invoke(mandateIds?: string[]) → Mandate[]: resume these paused mandates, or all of them. */
   resumeMandates: 'familiar:resumeMandates',
+  /** invoke() → ProjectAccess[], oldest first: each project's ceiling, and the personal one. */
+  accesses: 'familiar:accesses',
+  /** invoke(input: ProjectAccessInput) → ProjectAccess: create a draft access, or edit one. */
+  saveAccess: 'familiar:accesses:save',
+  /** invoke() → Directive[]: every access's directives, each default first. */
+  directives: 'familiar:directives',
+  /** invoke(input: DirectiveInput) → Directive: create or edit one (SK6 decides if it waits for Approve). */
+  saveDirective: 'familiar:directives:save',
+  /** invoke(directiveId) → Directive: approve a draft's schedule or agent swap, making it live. */
+  approveDirective: 'familiar:directives:approve',
+  /** invoke(directiveId) → Directive: make a live directive its access's default. */
+  setDefaultDirective: 'familiar:directives:setDefault',
+  /** invoke(directiveId) → Directive: delete it; the default, or one still working, can't go. */
+  deleteDirective: 'familiar:directives:delete',
   /** invoke(runId) → RunWorkspace: the run's branch, changed files, worktree state and PR. */
   runWorkspace: 'familiar:runWorkspace',
   /** invoke(runId) → RunFileDiff[]: each changed file's base and branch content. */

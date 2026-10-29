@@ -20,8 +20,11 @@ import {
   type FamiliarTopic,
   type InboxItem,
   type CatalogRefreshSummary,
+  type Directive,
+  type DirectiveInput,
   type Mandate,
-  type MandateInput,
+  type ProjectAccess,
+  type ProjectAccessInput,
   type Run,
   type UpkeepTemplateInfo
 } from '../../shared/familiar/types'
@@ -43,7 +46,16 @@ import {
   type CatalogRefreshRecord,
   type ModelUsage
 } from './catalogRefresh/refresh'
-import { approveMandate, pauseMandates, resumeMandates, saveMandate } from './mandates'
+import {
+  approveDirective,
+  approveMandate,
+  deleteDirective,
+  pauseMandates,
+  resumeMandates,
+  saveDirective,
+  saveProjectAccess,
+  setDefaultDirective
+} from './mandates'
 import { RunEngine, type RunEngineDeps } from './RunEngine'
 import { Scheduler } from './scheduler'
 import type { FamiliarStore } from './store'
@@ -563,10 +575,6 @@ export class FamiliarHost {
 
   // ── Mandates (§7) ──────────────────────────────────────────────────────────
 
-  saveMandate(input: MandateInput): Mandate {
-    return this.mandatesChanged(saveMandate(this.store, input, { now: Date.now(), mintId: ulid }))
-  }
-
   approveMandate(id: string): Mandate {
     return this.mandatesChanged(approveMandate(this.store, id, Date.now()))
   }
@@ -579,6 +587,30 @@ export class FamiliarHost {
     return this.mandatesChanged(resumeMandates(this.store, ids, Date.now()))
   }
 
+  // ── Project access and directives (SK5, SK6) ───────────────────────────────
+
+  saveAccess(input: ProjectAccessInput): ProjectAccess {
+    return this.mandatesChanged(
+      saveProjectAccess(this.store, input, { now: Date.now(), mintId: ulid })
+    )
+  }
+
+  saveDirective(input: DirectiveInput): Directive {
+    return this.mandatesChanged(saveDirective(this.store, input, { now: Date.now(), mintId: ulid }))
+  }
+
+  approveDirective(id: string): Directive {
+    return this.mandatesChanged(approveDirective(this.store, id, Date.now()))
+  }
+
+  setDefaultDirective(id: string): Directive {
+    return this.mandatesChanged(setDefaultDirective(this.store, id, Date.now()))
+  }
+
+  deleteDirective(id: string): Directive {
+    return this.mandatesChanged(deleteDirective(this.store, id))
+  }
+
   /** The templates the mandate form's Upkeep step offers. */
   upkeepTemplates(): UpkeepTemplateInfo[] {
     return this.upkeep.infos()
@@ -588,7 +620,7 @@ export class FamiliarHost {
    * Tell the renderer, re-sync upkeep sources (a job added or removed), and
    * re-check queued runs: an active mandate may admit them.
    */
-  private mandatesChanged<T extends Mandate | Mandate[]>(result: T): T {
+  private mandatesChanged<T>(result: T): T {
     this.syncMandates()
     return result
   }

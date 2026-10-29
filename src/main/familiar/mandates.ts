@@ -1,11 +1,11 @@
 // familiar/mandates.ts — the mandate lifecycle (spec-familiar §7): drafts from
 // the panel's form, approval, pause and resume. Changing what a mandate may do
 // (its project, schedule, allowance, agent or tiers) clears its approval and
-// sends it back to draft. A project has at most one active access; the mandate
-// calls edit it through its default directive until the directive UI lands.
-// Directives (spec-familiar-sidekick SK5, SK6) only narrow their access: a
-// looser tier or a bigger budget is refused, and only a schedule or an agent
-// swap needs approval. Electron-free.
+// sends it back to draft. A project has at most one active access. The Project
+// access form edits the ceiling alone (`saveProjectAccess`); the mandate calls
+// edit it through its default directive. Directives (spec-familiar-sidekick
+// SK5, SK6) only narrow their access: a looser tier or a bigger budget is
+// refused, and only a schedule or an agent swap needs approval. Electron-free.
 
 import path from 'path'
 import {
@@ -14,6 +14,7 @@ import {
   FAMILIAR_ROUTED_AGENT_ID,
   SIDEKICK_DIRECTIVE_NAME,
   claudeBillingOf,
+  directiveNeedsApproval,
   type ClaudeBilling,
   type Directive,
   type DirectiveBudget,
@@ -26,6 +27,7 @@ import {
   type MandateSchedule,
   type PolicyTier,
   type ProjectAccess,
+  type ProjectAccessInput,
   type RequestSource,
   type ScheduledJob,
   type TierOverrides,
@@ -104,6 +106,67 @@ export function saveMandate(
   }
   store.saveMandate(next)
   return getMandate(store, next.id)
+}
+
+/**
+ * Create a draft project access, or edit one (SK5): the ceiling alone, so the
+ * directives under it keep their briefs and schedules. A new one gets Sidekick
+ * as its default directive. Changing what it may spend or do clears its
+ * approval (§7).
+ */
+export function saveProjectAccess(
+  store: FamiliarStore,
+  input: ProjectAccessInput,
+  clock: MandateClock
+): ProjectAccess {
+  const name = input.name.trim()
+  if (!name) throw new Error('Give the project access a name.')
+  if (!input.projectRoot.trim() || !path.isAbsolute(input.projectRoot)) {
+    throw new Error("The project root must be the absolute path of the project's main checkout.")
+  }
+  const prior = input.id ? getAccess(store, input.id) : null
+  if (prior && prior.kind !== 'project') throw new Error(`"${prior.name}" isn't a project access.`)
+  const fields = {
+    name,
+    projectRoot: path.resolve(input.projectRoot),
+    allowance: checkAllowance(
+      input.allowance,
+      prior ? claudeBillingOf(prior.allowance) : DEFAULT_CLAUDE_BILLING
+    ),
+    agent:
+      input.agent === undefined
+        ? (prior?.agent ?? null)
+        : input.agent && checkMandateAgent(input.agent, 'The project access'),
+    routingProfile: input.routingProfile || null,
+    tierOverrides: checkOverrides(input.tierOverrides),
+    ...(input.checks !== undefined && { checks: checkChecks(input.checks) }),
+    ...(input.humanLabels !== undefined && { humanLabels: checkLabels(input.humanLabels) })
+  }
+
+  if (!prior) {
+    const access: ProjectAccess = {
+      id: clock.mintId(),
+      kind: 'project',
+      status: 'draft',
+      channels: ['desktop'],
+      checks: [],
+      approvedAt: null,
+      createdAt: clock.now,
+      updatedAt: clock.now,
+      ...fields
+    }
+    store.saveAccess(access)
+    directiveOf(store, access.id)
+    return access
+  }
+
+  const next: ProjectAccess = { ...prior, ...fields, updatedAt: clock.now }
+  if (accessChanged(prior, next)) {
+    next.status = 'draft'
+    next.approvedAt = null
+  }
+  store.saveAccess(next)
+  return next
 }
 
 /** Approve a draft (or re-approve an edited mandate), making it active. */
@@ -262,7 +325,7 @@ export function saveDirective(
     ...(budget && Object.keys(budget).length > 0 && { budget }),
     ...(match && Object.keys(match).length > 0 && { match })
   }
-  const asks = needsDirectiveApproval(fields)
+  const asks = directiveNeedsApproval(fields)
   const changedAsk =
     !!prior &&
     (JSON.stringify(prior.schedule ?? null) !== JSON.stringify(fields.schedule) ||
@@ -286,17 +349,59 @@ export function saveDirective(
 
 /** Approve a draft directive's schedule or agent swap, making it live. */
 export function approveDirective(store: FamiliarStore, id: string, now: number): Directive {
-  const directive = store.getDirective(id)
-  if (!directive) throw new Error(`No Familiar directive ${id}.`)
+  const directive = getDirective(store, id)
   if (directive.status !== 'draft') return directive
   const next: Directive = { ...directive, status: 'live', approvedAt: now, updatedAt: now }
   store.saveDirective(next)
   return next
 }
 
-/** SK6: a directive spends unasked when it schedules, and swaps the agent with an override. */
-function needsDirectiveApproval(d: Pick<Directive, 'schedule' | 'agent'>): boolean {
-  return !!d.agent || !!d.schedule?.jobs.length
+/**
+ * Make a live directive its access's default: the one runs fall back to until
+ * filing (§4.4) picks another.
+ */
+export function setDefaultDirective(store: FamiliarStore, id: string, now: number): Directive {
+  const directive = getDirective(store, id)
+  if (directive.isDefault) return directive
+  if (directive.status !== 'live') {
+    throw new Error(`"${directive.name}" isn't live, so it can't be the default. Approve it first.`)
+  }
+  store.setDefaultDirective(directive.accessId, id, now)
+  return getDirective(store, id)
+}
+
+/**
+ * Delete a directive, keeping its finished runs. The default can't go, nor one
+ * that still works a workstream or has a run queued or under way.
+ */
+export function deleteDirective(store: FamiliarStore, id: string): Directive {
+  const directive = getDirective(store, id)
+  if (directive.isDefault) {
+    throw new Error(`"${directive.name}" is the default. Make another one the default first.`)
+  }
+  const owned = store
+    .listOwnerships({ mandateId: directive.accessId, status: 'active' })
+    .find((o) => o.directiveId === id)
+  if (owned) {
+    throw new Error(`"${directive.name}" works the ${owned.workstream} workstream. Release it first.`)
+  }
+  const busy = store
+    .listRuns({
+      mandateId: directive.accessId,
+      states: ['queued', 'running', 'waiting-approval']
+    })
+    .some((r) => r.directiveId === id)
+  if (busy) {
+    throw new Error(`"${directive.name}" has a run queued or under way. Let it finish first.`)
+  }
+  store.deleteDirective(id)
+  return directive
+}
+
+function getDirective(store: FamiliarStore, id: string): Directive {
+  const directive = store.getDirective(id)
+  if (!directive) throw new Error(`No Familiar directive ${id}.`)
+  return directive
 }
 
 /** The access's directive `directiveId`, or its default; one is seeded if it has none. */
@@ -318,7 +423,7 @@ export function directiveOf(
   const seeded: Directive = {
     id: defaultDirectiveId(accessId),
     accessId,
-    name: access.kind === 'personal' ? SIDEKICK_DIRECTIVE_NAME : access.name,
+    name: SIDEKICK_DIRECTIVE_NAME,
     purpose: '',
     body: '',
     status: 'live',
@@ -427,15 +532,23 @@ function assertNoOtherActive(store: FamiliarStore, access: ProjectAccess): void 
 }
 
 /**
- * §7: changes to the schedule (a job's agent included), allowance (Claude
- * billing included), agent or tiers need re-approval, since each changes what
- * the mandate spends; so do a new project and new checks, which the host runs
- * unasked (CH6).
+ * §7: changes to the schedule (a job's agent included) need re-approval, and so
+ * does any change `accessChanged` finds.
  */
 function needsReapproval(prior: Mandate, next: Mandate): boolean {
   return (
+    accessChanged(prior, next) || JSON.stringify(prior.schedule) !== JSON.stringify(next.schedule)
+  )
+}
+
+/**
+ * §7: changes to the allowance (Claude billing included), agent or tiers need
+ * re-approval, since each changes what the access spends; so do a new project
+ * and new checks, which the host runs unasked (CH6).
+ */
+function accessChanged(prior: ProjectAccess, next: ProjectAccess): boolean {
+  return (
     !samePath(prior.projectRoot ?? '', next.projectRoot ?? '') ||
-    JSON.stringify(prior.schedule) !== JSON.stringify(next.schedule) ||
     JSON.stringify(prior.checks ?? []) !== JSON.stringify(next.checks ?? []) ||
     prior.allowance.runsPerDay !== next.allowance.runsPerDay ||
     prior.allowance.runTimeoutMinutes !== next.allowance.runTimeoutMinutes ||
@@ -548,6 +661,11 @@ function checkChecks(checks: string[]): string[] {
   const repeated = out.find((c, i) => out.indexOf(c) !== i)
   if (repeated) throw new Error(`"${repeated}" is in the checks twice.`)
   return out
+}
+
+/** Card labels that keep a card for a human (CH1): trimmed, once each. */
+function checkLabels(labels: string[]): string[] {
+  return [...new Set(labels.map((l) => l.trim()).filter(Boolean))]
 }
 
 function checkBilling(billing: ClaudeBilling): ClaudeBilling {

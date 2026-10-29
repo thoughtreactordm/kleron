@@ -6,13 +6,14 @@ import {
   FAMILIAR_IPC,
   type BriefExportResult,
   type ChainPlanQuery,
+  type DirectiveInput,
   type FamiliarAvatar,
   type FamiliarChainQuery,
   type FamiliarOwnershipQuery,
   type FamiliarRunQuery,
   type RunEventQuery,
+  type ProjectAccessInput,
   type SuperviseInput,
-  type MandateInput,
   type WorkstreamOwnershipInput
 } from '@shared/familiar/types'
 import { ARTIFACT_OPEN_CHANNEL } from '@shared/artifacts'
@@ -81,8 +82,22 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.supervise, (_e, input: SuperviseInput) =>
     runningHost('tell Familiar').engine.supervise(input)
   )
-  ipcMain.handle(FAMILIAR_IPC.saveMandate, (_e, input: MandateInput) =>
-    runningHost('edit mandates').saveMandate(input)
+  ipcMain.handle(FAMILIAR_IPC.accesses, () => getFamiliarHost()?.store.listAccesses() ?? [])
+  ipcMain.handle(FAMILIAR_IPC.saveAccess, (_e, input: ProjectAccessInput) =>
+    runningHost('edit project access').saveAccess(input)
+  )
+  ipcMain.handle(FAMILIAR_IPC.directives, () => getFamiliarHost()?.store.listDirectives() ?? [])
+  ipcMain.handle(FAMILIAR_IPC.saveDirective, (_e, input: DirectiveInput) =>
+    runningHost('edit mandates').saveDirective(input)
+  )
+  ipcMain.handle(FAMILIAR_IPC.approveDirective, (_e, directiveId: string) =>
+    runningHost('approve mandates').approveDirective(directiveId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.setDefaultDirective, (_e, directiveId: string) =>
+    runningHost('change the default mandate').setDefaultDirective(directiveId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.deleteDirective, (_e, directiveId: string) =>
+    runningHost('delete mandates').deleteDirective(directiveId)
   )
   ipcMain.handle(FAMILIAR_IPC.approveMandate, (_e, mandateId: string) =>
     runningHost('approve mandates').approveMandate(mandateId)

@@ -610,6 +610,21 @@ export class FamiliarStore {
     return r ? toDirective(r) : null
   }
 
+  /**
+   * Move the access's default to `id`. The old one is cleared first, since
+   * `idx_directives_default` checks each row as it is written.
+   */
+  setDefaultDirective(accessId: string, id: string, now: number): void {
+    this.db
+      .prepare(
+        'UPDATE directives SET is_default = 0, updated_at = ? WHERE access_id = ? AND is_default = 1'
+      )
+      .run(now, accessId)
+    this.db
+      .prepare('UPDATE directives SET is_default = 1, updated_at = ? WHERE id = ? AND access_id = ?')
+      .run(now, id, accessId)
+  }
+
   /** Delete a directive, keeping its runs. The default can't go. */
   deleteDirective(id: string): boolean {
     return (

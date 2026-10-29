@@ -451,9 +451,23 @@ declare global {
         day: string,
         projectRoot: string
       ) => Promise<import('@shared/familiar/types').BriefExportResult>
-      familiarSaveMandate: (
-        input: import('@shared/familiar/types').MandateInput
-      ) => Promise<import('@shared/familiar/types').Mandate>
+      familiarAccesses: () => Promise<import('@shared/familiar/types').ProjectAccess[]>
+      familiarSaveAccess: (
+        input: import('@shared/familiar/types').ProjectAccessInput
+      ) => Promise<import('@shared/familiar/types').ProjectAccess>
+      familiarDirectives: () => Promise<import('@shared/familiar/types').Directive[]>
+      familiarSaveDirective: (
+        input: import('@shared/familiar/types').DirectiveInput
+      ) => Promise<import('@shared/familiar/types').Directive>
+      familiarApproveDirective: (
+        directiveId: string
+      ) => Promise<import('@shared/familiar/types').Directive>
+      familiarSetDefaultDirective: (
+        directiveId: string
+      ) => Promise<import('@shared/familiar/types').Directive>
+      familiarDeleteDirective: (
+        directiveId: string
+      ) => Promise<import('@shared/familiar/types').Directive>
       familiarApproveMandate: (
         mandateId: string
       ) => Promise<import('@shared/familiar/types').Mandate>

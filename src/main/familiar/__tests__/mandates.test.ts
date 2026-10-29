@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import type { DirectiveInput, MandateInput } from '../../../shared/familiar/types'
+import type {
+  DirectiveInput,
+  MandateInput,
+  ProjectAccessInput
+} from '../../../shared/familiar/types'
 import {
   approveDirective,
   approveMandate,
+  deleteDirective,
   pauseMandates,
   resumeMandates,
   reviseMandate,
   saveDirective,
-  saveMandate
+  saveMandate,
+  saveProjectAccess,
+  setDefaultDirective
 } from '../mandates'
 import { migrate, open } from './storeHarness'
 import { FamiliarStore, type FamiliarDb } from '../store'
@@ -422,6 +429,91 @@ describe('directives (spec-familiar-sidekick SK5, SK6)', () => {
     expect(store.getDirective(research.id)!.body).toBe('New brief')
     expect(store.getMandate('m1')!.body).toBe('## Goals\n\nlabel:familiar')
     expect(store.getAccess('m1')!.allowance.dailyCapUsd).toBe(3)
+  })
+
+  it('moves the default to a live directive, and refuses a draft', () => {
+    const { store, directive } = withAccess()
+    const research = directive({})
+    const scheduled = directive({ agent: { id: 'claude', effort: 'high' } })
+    expect(() => setDefaultDirective(store, scheduled.id, 30)).toThrow(/isn't live/)
+    expect(setDefaultDirective(store, research.id, 30)).toMatchObject({ isDefault: true })
+    expect(store.defaultDirective('m1')!.id).toBe(research.id)
+    expect(store.getDirective('dir_m1')!.isDefault).toBe(false)
+    expect(store.getMandate('m1')!.directiveId).toBe(research.id)
+  })
+
+  it("deletes a directive, but not the default or one that's still working", () => {
+    const { store, directive } = withAccess()
+    const research = directive({})
+    const triage = directive({ name: 'Card triage' })
+    expect(() => deleteDirective(store, 'dir_m1')).toThrow(/is the default/)
+    store.insertOwnership({
+      id: 'o1',
+      mandateId: 'm1',
+      directiveId: triage.id,
+      projectRoot: '/repo',
+      workstream: 'WS9',
+      runWindow: 'any',
+      status: 'active',
+      createdAt: 1
+    })
+    expect(() => deleteDirective(store, triage.id)).toThrow(/works the WS9 workstream/)
+    expect(deleteDirective(store, research.id).id).toBe(research.id)
+    expect(store.listDirectives('m1').map((d) => d.id)).toEqual(['dir_m1', triage.id])
+  })
+})
+
+describe('project access form (SK5)', () => {
+  function saveAccess(
+    store: FamiliarStore,
+    over: Partial<ProjectAccessInput> = {},
+    now = 1
+  ): ReturnType<typeof saveProjectAccess> {
+    return saveProjectAccess(
+      store,
+      {
+        name: 'Kleron',
+        projectRoot: '/repo',
+        allowance: { runsPerDay: 3, runTimeoutMinutes: 0, dailyCapUsd: 0 },
+        routingProfile: null,
+        tierOverrides: {},
+        ...over
+      },
+      { now, mintId: () => 'a1' }
+    )
+  }
+
+  it('creates a draft access with Sidekick seeded as its default', () => {
+    const { store } = openStore()
+    const access = saveAccess(store, { humanLabels: [' design ', 'design', ''] })
+    expect(access).toMatchObject({
+      id: 'a1',
+      status: 'draft',
+      checks: [],
+      humanLabels: ['design']
+    })
+    expect(store.listDirectives('a1')).toEqual([
+      expect.objectContaining({ name: 'Sidekick', isDefault: true, status: 'live', body: '' })
+    ])
+  })
+
+  it("edits the ceiling alone, keeping the directives' briefs, and clears approval on a spend change", () => {
+    const { store } = openStore()
+    saveAccess(store)
+    approveMandate(store, 'a1', 2)
+    store.saveDirective({ ...store.defaultDirective('a1')!, body: 'Keep CI green.' })
+
+    const renamed = saveAccess(store, { id: 'a1', name: 'Kleron app' }, 3)
+    expect(renamed).toMatchObject({ name: 'Kleron app', status: 'active', approvedAt: 2 })
+    expect(store.defaultDirective('a1')).toMatchObject({ name: 'Sidekick', body: 'Keep CI green.' })
+
+    const raised = saveAccess(
+      store,
+      { id: 'a1', allowance: { runsPerDay: 5, runTimeoutMinutes: 0, dailyCapUsd: 0 } },
+      4
+    )
+    expect(raised).toMatchObject({ status: 'draft', approvedAt: null })
+    expect(() => saveAccess(store, { id: 'a1', projectRoot: 'repo' })).toThrow(/absolute/)
   })
 })
 
