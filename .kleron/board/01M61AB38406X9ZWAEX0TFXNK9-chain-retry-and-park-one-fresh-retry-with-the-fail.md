@@ -3,7 +3,7 @@ taskId: 01M61AB38406X9ZWAEX0TFXNK9
 title: >-
   Chain retry and park: one fresh retry with the failure attached, then an inbox
   item with Retry, Skip, Continue in chat, Stop
-status: todo
+status: done
 priority: high
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-44
 dependsOn:
   - 01M61AARFMBYP1JHXX6PMY20MZ
 effort: medium
-order: 11
+order: 1
 created: '2026-10-28T13:14:10.049Z'
-updated: '2026-10-28T14:02:07.880Z'
+updated: '2026-10-29T01:14:24.966Z'
 ---
 **Goal:** A failed card gets one cheap second chance, and then waits for you with a clear explanation. Spec: [[spec-familiar-chains]] CH7, §4.7.
 

@@ -3,7 +3,7 @@ taskId: 01M61ACYYSHH193FAVAZ25CZQE
 title: >-
   Chain feed and steering hooks: a living chain card in the Summary feed and
   @chain in Tell Familiar…
-status: backlog
+status: in-review
 priority: low
 labels:
   - familiar
@@ -19,7 +19,7 @@ dependsOn:
 effort: medium
 order: 194
 created: '2026-10-28T13:15:11.190Z'
-updated: '2026-10-28T13:15:11.190Z'
+updated: '2026-10-29T01:48:30.212Z'
 ---
 **Goal:** Chains show up where the rest of Familiar's story lives, and you can steer them in words. Spec: [[spec-familiar-chains]] §4.8. Builds on [[spec-familiar-summary]] (WS31-29, 31 and 37).
 
