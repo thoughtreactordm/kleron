@@ -5286,6 +5286,29 @@ describe('RunEngine: directives under one project access (WS31-52)', () => {
     await vi.waitFor(() => expect(h.store.getRun(free.id)!.state).toBe('done'))
   })
 
+  it('runs a Tell turn pinned to a directive under that directive (@Research do X)', async () => {
+    const h = harness()
+    const research = twoDirectives(h)
+    const pinned = h.engine.supervise({ text: 'Do X', directiveId: research })
+    const scoped = h.engine.supervise({
+      text: 'Do Y',
+      scope: { mandateId: 'mA' },
+      directiveId: research
+    })
+    const byAccess = h.engine.supervise({ text: 'Do Z', scope: { mandateId: 'mA' } })
+    for (const run of [pinned, scoped, byAccess]) {
+      await vi.waitFor(() => expect(h.store.getRun(run.id)!.state).toBe('done'))
+    }
+    expect([pinned, scoped, byAccess].map((r) => [r.mandateId, r.directiveId])).toEqual([
+      ['mA', research],
+      ['mA', research],
+      ['mA', 'dir_mA']
+    ])
+    expect(() => h.engine.supervise({ text: 'Do X', directiveId: 'dGone' })).toThrow(
+      /No Familiar directive dGone/
+    )
+  })
+
   it('refuses a directive from another access, and holds a draft one', async () => {
     const h = harness()
     h.store.saveMandate(mandate('mA', '/projA'))
