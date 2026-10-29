@@ -5,12 +5,14 @@
 
 import type {
   FamiliarCardUpdate,
+  FamiliarProposal,
   RunControlAction,
   RunOverrides,
   RunState,
   UpkeepFinding
 } from '../../shared/familiar/types'
 import type { FamiliarRequestInput } from './approvals'
+import type { ProposalChange } from './proposals'
 
 export interface FamiliarToolBridge {
   /** Queue an approval for the run that owns `conversationId`. Throws with what to fix. */
@@ -54,6 +56,11 @@ export interface FamiliarToolBridge {
     conversationId: string,
     input: { runId: string } & Partial<Omit<RunOverrides, 'setByCardId'>>,
     tool: 'run_budget' | 'override'
+  ): string
+  /** A lasting edit (`RunEngine.supervisorPropose`): a tighten applies, a loosen waits for Approve. */
+  supervisorPropose(
+    conversationId: string,
+    input: { target: FamiliarProposal['target']; change: ProposalChange; why?: string }
   ): string
 }
 

@@ -714,6 +714,10 @@ const api = {
     ipcRenderer.invoke('familiar:cards:markRead', cardId) as Promise<
       import('@shared/familiar/types').FamiliarCard | null
     >,
+  familiarDecideProposal: (cardId: string, decision: 'approve' | 'reject') =>
+    ipcRenderer.invoke('familiar:proposals:decide', cardId, decision) as Promise<
+      import('@shared/familiar/types').FamiliarCard
+    >,
   familiarApprove: (approvalId: string) =>
     ipcRenderer.invoke('familiar:approve', approvalId) as Promise<
       import('@shared/familiar/types').Approval

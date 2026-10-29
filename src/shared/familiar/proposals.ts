@@ -1,0 +1,56 @@
+// shared/familiar/proposals.ts — a proposal's changes in words (spec-familiar-summary
+// S11, §4.6): one row per changed value for the feed's proposal card, and the
+// one line main puts in the card's headline and the supervisor's action. Shared
+// so both say a change the same way.
+
+import type { ActionClass, ProposalSide, Weekday } from './types'
+
+/** One changed value: what it is, and how it reads before and after. */
+export interface ProposalRow {
+  /** `dailyCapUsd`, `tier:push`, … */
+  key: string
+  label: string
+  before: string
+  after: string
+}
+
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+
+const days = (d: Weekday[] | undefined): string =>
+  d?.length ? d.map((n) => DAY_NAMES[n]).join(' ') : 'none'
+
+const onOff = (on: boolean | undefined): string => (on ? 'On' : 'Off')
+
+/** The value rows, instructions left out: the card shows those as text. */
+export function proposalRows(before: ProposalSide, after: ProposalSide): ProposalRow[] {
+  const rows: ProposalRow[] = []
+  const row = (key: string, label: string, read: (s: ProposalSide) => string): void => {
+    rows.push({ key, label, before: read(before), after: read(after) })
+  }
+  if (after.status !== undefined)
+    row('status', 'Mandate', (s) => (s.status === 'paused' ? 'Paused' : 'Active'))
+  if (after.dailyCapUsd !== undefined) {
+    row('dailyCapUsd', 'Daily paid cap', (s) => `$${(s.dailyCapUsd ?? 0).toFixed(2)}`)
+  }
+  if (after.runsPerDay !== undefined) row('runsPerDay', 'Runs per day', (s) => String(s.runsPerDay))
+  if (after.runTimeoutMinutes !== undefined) {
+    row('runTimeoutMinutes', 'Run time limit', (s) => `${s.runTimeoutMinutes} min`)
+  }
+  if (after.removed !== undefined) row('removed', 'Job', (s) => (s.removed ? 'Removed' : 'Kept'))
+  if (after.enabled !== undefined) row('enabled', 'Job', (s) => onOff(s.enabled))
+  if (after.weekdays !== undefined) row('weekdays', 'Weekdays', (s) => days(s.weekdays))
+  if (after.times !== undefined) {
+    row('times', 'Times', (s) => (s.times?.length ? s.times.join(' ') : 'none'))
+  }
+  for (const cls of Object.keys(after.tiers ?? {}) as ActionClass[]) {
+    row(`tier:${cls}`, `${cls} tier`, (s) => s.tiers?.[cls] ?? '?')
+  }
+  return rows
+}
+
+/** The whole change on one line: `Daily paid cap $5.00 → $2.00, new instructions`. */
+export function describeProposal(before: ProposalSide, after: ProposalSide): string {
+  const parts = proposalRows(before, after).map((r) => `${r.label} ${r.before} → ${r.after}`)
+  if (after.instructions !== undefined) parts.unshift('new instructions')
+  return parts.join(', ')
+}

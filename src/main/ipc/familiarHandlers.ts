@@ -46,6 +46,11 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.markCardRead, (_e, cardId: string) =>
     runningHost('mark cards read').markCardRead(cardId)
   )
+  ipcMain.handle(
+    FAMILIAR_IPC.decideProposal,
+    (_e, cardId: string, decision: 'approve' | 'reject') =>
+      runningHost('decide proposals').engine.decideProposal(cardId, decision)
+  )
   ipcMain.handle(FAMILIAR_IPC.refreshCatalog, () =>
     runningHost('refresh the model catalog').refreshCatalogNow()
   )

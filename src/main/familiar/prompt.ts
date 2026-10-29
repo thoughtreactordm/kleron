@@ -605,10 +605,11 @@ export function buildSupervisorPrompt(input: SupervisorPromptInput): string {
       '- Change one run’s budget or agent with kleron_familiar_run_budget, and its ' +
         'instructions or limits with kleron_familiar_override. Both last only as long as that ' +
         'run and its resumes.',
-      '- Lasting changes to a mandate, an upkeep job or the policy go through ' +
-        'kleron_familiar_propose. Never edit settings or files to get the same effect.',
-      '- You can’t approve, deny or grant anything, or change a policy tier. If the owner ' +
-        'asks you to, tell them to use Approve on the approval card.',
+      '- Lasting changes to a mandate, an upkeep job or a mandate’s policy tiers go through ' +
+        'kleron_familiar_propose. Only tightening changes apply at once; the rest wait for ' +
+        'the owner’s Approve. Never edit settings or files to get the same effect.',
+      '- You can’t approve, deny or grant anything. If the owner asks you to, tell them to ' +
+        'use Approve on the approval or proposal card.',
       '- This turn changes no files and runs no commands: only read, and use the tools above.',
       '- Match runs to what the owner names by their goal, job or mandate. When none fits, or ' +
         'more than one does and the prompt can’t tell which, act on none and say so.'

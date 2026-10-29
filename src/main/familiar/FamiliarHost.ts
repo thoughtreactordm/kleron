@@ -232,6 +232,7 @@ export class FamiliarHost {
       }),
       ...(deps.today && { today: deps.today }),
       ...(deps.personalRoot && { personalRoot: deps.personalRoot }),
+      mandatesChanged: () => this.syncMandates(),
       upkeep: {
         prompt: (input) => this.upkeep.prompt(input),
         report: (run, mandate, findings) => this.upkeep.report(run, mandate, findings),
@@ -352,13 +353,14 @@ export class FamiliarHost {
   }
 
   /**
-   * The minute tick: expire stale approvals, fire due schedules (which may
+   * The minute tick: expire stale approvals and proposals, fire due schedules (which may
    * queue runs), re-check owned workstreams' chains (which may queue a step),
    * then re-check queued runs. Fallback summaries for quiet runs go on beside it.
    */
   private async tick(): Promise<void> {
     try {
       this.engine.expireApprovals()
+      this.engine.expireProposals()
     } catch (err) {
       console.error('[familiar] approval expiry failed:', err)
     }
@@ -558,10 +560,14 @@ export class FamiliarHost {
    * re-check queued runs: an active mandate may admit them.
    */
   private mandatesChanged<T extends Mandate | Mandate[]>(result: T): T {
+    this.syncMandates()
+    return result
+  }
+
+  private syncMandates(): void {
     this.upkeep.sync()
     this.notify('mandates')
     void this.engine.pump()
-    return result
   }
 
   /** Tell the renderer a read is stale. The feed's cards derive from runs, the inbox and briefs. */

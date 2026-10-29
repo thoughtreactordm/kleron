@@ -153,6 +153,43 @@ export function resumeMandates(
   return resumed
 }
 
+/** What a confirmed proposal writes; omitted fields keep the mandate's. */
+export interface MandateRevision {
+  body?: string
+  allowance?: Partial<Omit<MandateAllowance, 'claudeBilling'>>
+  schedule?: MandateSchedule | null
+  tierOverrides?: TierOverrides
+}
+
+/**
+ * Apply a confirmed edit (spec-familiar-summary S11): a tighten, or a loosen
+ * you approved on its proposal card. It goes through the form's checks but
+ * keeps the mandate's status and approval, since the edit is confirmed already.
+ */
+export function reviseMandate(
+  store: FamiliarStore,
+  id: string,
+  revision: MandateRevision,
+  now: number
+): Mandate {
+  const prior = getMandate(store, id)
+  const next: Mandate = {
+    ...prior,
+    ...(revision.body !== undefined && { body: revision.body.trim() }),
+    ...(revision.allowance && {
+      allowance: checkAllowance(
+        { ...prior.allowance, ...revision.allowance },
+        claudeBillingOf(prior.allowance)
+      )
+    }),
+    ...(revision.schedule !== undefined && { schedule: checkSchedule(revision.schedule) }),
+    ...(revision.tierOverrides && { tierOverrides: checkOverrides(revision.tierOverrides) }),
+    updatedAt: now
+  }
+  store.saveMandate(next)
+  return next
+}
+
 function getMandate(store: FamiliarStore, id: string): Mandate {
   const mandate = store.getMandate(id)
   if (!mandate) throw new Error(`No Familiar mandate ${id}.`)

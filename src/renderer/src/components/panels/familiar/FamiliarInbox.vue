@@ -21,6 +21,12 @@
         :data-card-id="entry.card.id"
         :data-unread="entry.card.readAt == null || undefined"
       />
+      <FamiliarProposalCard
+        v-else-if="entry.card.kind === 'proposal' && entry.card.proposal"
+        :card="{ ...entry.card, proposal: entry.card.proposal }"
+        :data-card-id="entry.card.id"
+        :data-unread="entry.card.readAt == null || undefined"
+      />
       <FamiliarFeedCard
         v-else
         :card="entry.card"
@@ -36,7 +42,7 @@
 /**
  * The Summary feed (spec-familiar-summary S4, S5, S7): main's cards, with each
  * approval nested under its run's card. The unread digest leads, then what
- * waits on you, then what's running, then the rest, newest first. A card is
+ * waits on you (pending proposals included), then what's running, then the rest, newest first. A card is
  * read once half of it has been on screen; the digest only when you read it.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -46,6 +52,7 @@ import { useFamiliarStore } from '@renderer/stores/familiar'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
 import FamiliarApprovalCard from './FamiliarApprovalCard.vue'
 import FamiliarFeedCard from './FamiliarFeedCard.vue'
+import FamiliarProposalCard from './FamiliarProposalCard.vue'
 
 interface FeedEntry {
   card: FeedCard
@@ -82,6 +89,7 @@ const feed = computed<FeedEntry[]>(() => {
   const rank = ({ card, approvals }: FeedEntry): number => {
     if (card.pinned) return 0
     if ((card.item && card.kind !== 'digest') || approvals.some((a) => a.item)) return 1
+    if (card.proposal?.status === 'pending') return 1
     if (card.run && LIVE_STATES.has(card.run.state)) return 2
     return 3
   }

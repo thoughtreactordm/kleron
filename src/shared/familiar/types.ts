@@ -1106,13 +1106,40 @@ export interface SupervisorAction {
   summary: string
 }
 
-/** A persistent edit steering proposed (S11). `tighten` applies; `loosen` and instruction edits need Approve. */
+/**
+ * A persistent edit steering proposed (S11). `tighten` applies at once;
+ * `loosen` (instruction edits included) waits for Approve, and expires after
+ * `familiar.approvalExpiryHours` like an approval.
+ */
 export interface FamiliarProposal {
-  target: { kind: 'mandate' | 'upkeep' | 'policy'; id: string }
-  before: unknown
-  after: unknown
+  /** A mandate or a policy (both by mandate id), or an upkeep job by its id. */
+  target: { kind: ProposalTargetKind; id: string }
+  /** The touched fields as they were. */
+  before: ProposalSide
+  /** The same fields as the proposal sets them. */
+  after: ProposalSide
   effect: 'tighten' | 'loosen'
-  status: 'pending' | 'applied' | 'rejected'
+  status: 'pending' | 'applied' | 'rejected' | 'expired'
+}
+
+export type ProposalTargetKind = 'mandate' | 'upkeep' | 'policy'
+
+/**
+ * One side of a proposal: only the fields it changes. A mandate's
+ * `instructions` (its brief), caps and status; an upkeep job's `enabled`,
+ * `removed` and cadence; a policy's effective tiers per class.
+ */
+export interface ProposalSide {
+  instructions?: string
+  dailyCapUsd?: number
+  runsPerDay?: number
+  runTimeoutMinutes?: number
+  status?: 'active' | 'paused'
+  enabled?: boolean
+  removed?: boolean
+  weekdays?: Weekday[]
+  times?: string[]
+  tiers?: Partial<Record<ActionClass, PolicyTier>>
 }
 
 /**
@@ -1335,6 +1362,11 @@ export const FAMILIAR_IPC = {
   cards: 'familiar:cards:list',
   /** invoke(cardId) → FamiliarCard | null: mark a card read, which unpins a digest. */
   markCardRead: 'familiar:cards:markRead',
+  /**
+   * invoke(cardId, decision: 'approve' | 'reject') → FamiliarCard: decide a
+   * pending proposal card; Approve applies it (spec-familiar-summary S11).
+   */
+  decideProposal: 'familiar:proposals:decide',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */

@@ -3,16 +3,19 @@
 // run's report (WS31-20, §12 P2), and report, the run's own words on its feed
 // card (spec-familiar-summary S6, §4.4). A supervisor turn (Tell Familiar…,
 // §4.5) gets the run tools instead: runs, steer, run_control, run_budget,
-// override, and propose, a stub until the proposals card lands.
+// override, and propose, a lasting edit that tightens at once or waits for
+// Approve (S11).
 
 import { z } from 'zod'
 import {
   FAMILIAR_REQUEST_ACTIONS,
   RUN_CONTROL_ACTIONS,
   STEER_MAX_CHARS,
+  type PolicyTier,
   type RunState
 } from '../../shared/familiar/types'
 import { WHY_REQUIRED } from '../familiar/approvals'
+import type { ProposalChange } from '../familiar/proposals'
 import { familiarToolBridge, type FamiliarToolBridge } from '../familiar/toolBridge'
 import { slog, textResult, errMessage, defineTool } from './core'
 import { gateFamiliar, gateProject, gateSupervisor } from './gate'
@@ -302,29 +305,64 @@ export const familiarOverride = defineTool({
   }
 })
 
-/** Until proposals land (S11), a lasting edit is only described to the owner. */
-export const PROPOSE_UNAVAILABLE =
-  "Lasting changes can't be proposed yet: proposals come in a later update. Nothing was " +
-  'changed. Tell the owner in your closing message what you would change, and that they can ' +
-  'make it in the mandate form for now.'
+const TIERS: [PolicyTier, ...PolicyTier[]] = ['auto', 'auto-report', 'ask', 'never']
 
 export const familiarPropose = defineTool({
   name: 'kleron_familiar_propose',
   description:
-    'Propose a lasting change to a mandate, an upkeep job or a policy tier. Tightening ' +
-    'changes apply at once; loosening ones wait for the owner to approve.',
+    'Make a lasting change to a mandate, one of its upkeep jobs or its policy tiers. Changes ' +
+    'that tighten Familiar (a lower cap or limit, a stricter tier, a paused mandate or job, a ' +
+    'removed job, fewer weekdays or times) apply at once. Anything that loosens, any edit to ' +
+    "a mandate's instructions, and any mix wait as a proposal card for the owner's Approve. " +
+    'Give only the fields the target takes: mandate: instructions, dailyCapUsd, runsPerDay, ' +
+    'runTimeoutMinutes, paused. upkeep: enabled, remove, weekdays, times. policy: tiers.',
   inputSchema: {
     target: z
       .object({
         kind: z.enum(['mandate', 'upkeep', 'policy']),
-        id: z.string().describe('The mandate id, or the upkeep job id')
+        id: z.string().describe('The mandate id (mandate, policy), or the upkeep job id')
       })
       .describe('What to change'),
-    change: z.string().min(1).max(STEER_MAX_CHARS).describe('The change, in words')
+    change: z
+      .object({
+        instructions: z
+          .string()
+          .max(20_000)
+          .optional()
+          .describe("Mandate: its whole new brief, replacing today's"),
+        dailyCapUsd: z.number().min(0).optional().describe('Mandate: daily paid cap, in dollars'),
+        runsPerDay: z.number().int().min(0).optional().describe('Mandate: runs a day'),
+        runTimeoutMinutes: z.number().int().min(1).optional().describe('Mandate: per-run limit'),
+        paused: z.boolean().optional().describe('Mandate: pause it (true) or resume it (false)'),
+        enabled: z.boolean().optional().describe('Upkeep: turn the job on or off'),
+        remove: z.literal(true).optional().describe('Upkeep: take the job off the schedule'),
+        weekdays: z
+          .array(z.number().int().min(0).max(6))
+          .optional()
+          .describe('Upkeep: the days it runs, 0 = Sunday'),
+        times: z.array(z.string()).optional().describe('Upkeep: wall times it fires, HH:MM'),
+        tiers: z
+          .record(z.string(), z.enum(TIERS))
+          .optional()
+          .describe('Policy: a tier per action class, e.g. { "push": "never" }')
+      })
+      .describe('The new values; leave out what stays'),
+    why: z
+      .string()
+      .max(STEER_MAX_CHARS)
+      .optional()
+      .describe('One or two lines for the owner: what they asked that this serves')
   },
   gate: gateSupervisor,
-  // A stub: the proposals card replaces it (spec-familiar-summary S11).
-  async handler() {
-    return textResult(PROPOSE_UNAVAILABLE)
+  async handler(args, ctx) {
+    const { target, change, why } = args
+    // The zod schema bounds weekdays to 0–6; the classifier refuses unknown tier classes.
+    return viaBridge((b) =>
+      b.supervisorPropose(ctx.conversationId, {
+        target,
+        change: change as ProposalChange,
+        ...(why && { why })
+      })
+    )
   }
 })

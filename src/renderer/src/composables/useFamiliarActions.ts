@@ -5,7 +5,8 @@
 // (CH7), retry a landing or mark a landed episode's cards Done
 // (spec-familiar-chains §4.6), assign or release a workstream (CH1), run or
 // skip a catch-up (Q2), approve, pause and resume a mandate, and steer a run
-// with an owner instruction (spec-familiar-summary §4.5). Each one runs once
+// with an owner instruction (spec-familiar-summary §4.5), and approve or reject
+// a steering proposal (S11). Each one runs once
 // at a time, reports a failure with what to do next, and confirms the outcome.
 // Main does the work; approvals never wait on the agent's tool call, so these
 // return as soon as main has recorded them.
@@ -19,6 +20,7 @@ import type {
   CatchUpOffer,
   Chain,
   ContinueInChatPlan,
+  FamiliarCard,
   InboxItem,
   Mandate,
   Run,
@@ -81,6 +83,7 @@ export function useFamiliarActions(): {
   approveMandate: (mandate: Mandate) => Promise<void>
   pauseMandate: (mandate: Mandate) => Promise<void>
   resumeMandate: (mandate: Mandate) => Promise<void>
+  decideProposal: (card: FamiliarCard, decision: 'approve' | 'reject') => Promise<void>
 } {
   const familiar = useFamiliarStore()
   const toast = useToast()
@@ -520,8 +523,27 @@ export function useFamiliarActions(): {
     )
   }
 
+  async function decideProposal(card: FamiliarCard, decision: 'approve' | 'reject'): Promise<void> {
+    const approving = decision === 'approve'
+    const ok = await act(
+      card.id,
+      approving ? "Couldn't apply the proposal" : "Couldn't reject the proposal",
+      approving
+        ? 'Nothing was changed. Reject it and ask Familiar again, or edit the mandate yourself.'
+        : 'Refresh the feed and try again.',
+      () => familiar.decideProposal(card.id, decision)
+    )
+    if (ok) {
+      toast.add({
+        title: approving ? 'Proposal applied' : 'Proposal rejected',
+        color: approving ? 'success' : 'neutral'
+      })
+    }
+  }
+
   return {
     isBusy,
+    decideProposal,
     approve,
     deny,
     resumeRun,

@@ -391,6 +391,10 @@ declare global {
       familiarMarkCardRead: (
         cardId: string
       ) => Promise<import('@shared/familiar/types').FamiliarCard | null>
+      familiarDecideProposal: (
+        cardId: string,
+        decision: 'approve' | 'reject'
+      ) => Promise<import('@shared/familiar/types').FamiliarCard>
       familiarApprove: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarDeny: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarAssign: (taskId: string) => Promise<import('@shared/familiar/types').Run>

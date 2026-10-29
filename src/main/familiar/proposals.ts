@@ -1,0 +1,269 @@
+// familiar/proposals.ts — lasting edits a supervisor turn proposes
+// (spec-familiar-summary S11, §4.5): what a change touches, before and after,
+// whether it tightens or loosens Familiar's limits, and the mandate write that
+// applies it. A tighten applies at once; a loosen waits for your Approve. The
+// engine owns the cards and the audit. Pure and Electron-free.
+
+import type {
+  ActionClass,
+  FamiliarProposal,
+  Mandate,
+  PolicyTier,
+  ProposalSide,
+  ProposalTargetKind,
+  ScheduledJob,
+  Weekday
+} from '../../shared/familiar/types'
+import { DEFAULT_TIERS, isOverridable } from '../../shared/familiar/tiers'
+import type { MandateRevision } from './mandates'
+
+/** What `kleron_familiar_propose` may change; each field fits one target kind. */
+export interface ProposalChange {
+  /** Mandate: its brief, replaced whole. */
+  instructions?: string
+  dailyCapUsd?: number
+  runsPerDay?: number
+  runTimeoutMinutes?: number
+  /** Mandate: pause it (true) or resume it (false). */
+  paused?: boolean
+  /** Upkeep job: turn it on or off. */
+  enabled?: boolean
+  /** Upkeep job: take it off the schedule. */
+  remove?: boolean
+  weekdays?: Weekday[]
+  times?: string[]
+  /** Policy: a tier per action class. */
+  tiers?: Partial<Record<ActionClass, PolicyTier>>
+}
+
+const FIELDS: Record<ProposalTargetKind, readonly (keyof ProposalChange)[]> = {
+  mandate: ['instructions', 'dailyCapUsd', 'runsPerDay', 'runTimeoutMinutes', 'paused'],
+  upkeep: ['enabled', 'remove', 'weekdays', 'times'],
+  policy: ['tiers']
+}
+
+/** Strictness, least first: a tier further along tightens. */
+const TIER_RANK: Record<PolicyTier, number> = { auto: 0, 'auto-report': 1, ask: 2, never: 3 }
+
+type Target = FamiliarProposal['target']
+
+/** The mandate a target edits: the mandate itself, or the one whose schedule holds the job. */
+export function targetMandate(target: Target, mandates: Mandate[]): Mandate {
+  if (target.kind === 'upkeep') {
+    const owner = mandates.find((m) => m.schedule?.jobs.some((j) => j.id === target.id))
+    if (!owner) throw new Error(`No upkeep job ${target.id}. The mandates list their jobs' ids.`)
+    return owner
+  }
+  const mandate = mandates.find((m) => m.id === target.id)
+  if (!mandate) throw new Error(`No Familiar mandate ${target.id}.`)
+  return mandate
+}
+
+function jobOf(mandate: Mandate, jobId: string): ScheduledJob | undefined {
+  return mandate.schedule?.jobs.find((j) => j.id === jobId)
+}
+
+const sortedUnique = <T extends string | number>(xs: T[]): T[] => [...new Set(xs)].sort()
+
+/** The target's current values for `keys`, as a proposal side. */
+export function currentSide(
+  target: Target,
+  mandate: Mandate,
+  keys: readonly (keyof ProposalSide)[]
+): ProposalSide {
+  const side: ProposalSide = {}
+  const job = target.kind === 'upkeep' ? jobOf(mandate, target.id) : undefined
+  if (target.kind === 'upkeep' && !job) throw new Error(`Upkeep job ${target.id} is gone.`)
+  for (const key of keys) {
+    switch (key) {
+      case 'instructions':
+        side.instructions = mandate.body
+        break
+      case 'dailyCapUsd':
+      case 'runsPerDay':
+      case 'runTimeoutMinutes':
+        side[key] = mandate.allowance[key]
+        break
+      case 'status':
+        if (mandate.status === 'draft') {
+          throw new Error(`"${mandate.name}" is a draft. Approve it in the mandate form first.`)
+        }
+        side.status = mandate.status
+        break
+      case 'enabled':
+        side.enabled = job!.enabled
+        break
+      case 'removed':
+        side.removed = false
+        break
+      case 'weekdays':
+        side.weekdays = sortedUnique(job!.weekdays)
+        break
+      case 'times':
+        side.times = sortedUnique(job!.times)
+        break
+      case 'tiers':
+        break
+    }
+  }
+  return side
+}
+
+/** The effective tier per class, as `tiers` reads it. */
+function currentTiers(mandate: Mandate, classes: ActionClass[]): ProposalSide['tiers'] {
+  return Object.fromEntries(
+    classes.map((cls) => [cls, mandate.tierOverrides[cls] ?? DEFAULT_TIERS[cls]])
+  )
+}
+
+/**
+ * What a change touches, before and after, with fields that change nothing
+ * dropped. Throws when a field doesn't fit the target or nothing would change.
+ */
+export function proposalSides(
+  target: Target,
+  change: ProposalChange,
+  mandate: Mandate
+): { before: ProposalSide; after: ProposalSide } {
+  const given = (Object.keys(change) as (keyof ProposalChange)[]).filter(
+    (k) => change[k] !== undefined
+  )
+  const misfit = given.filter((k) => !FIELDS[target.kind].includes(k))
+  if (misfit.length) {
+    throw new Error(
+      `A ${target.kind} proposal can't change ${misfit.join(', ')}. ` +
+        `It changes ${FIELDS[target.kind].join(', ')}.`
+    )
+  }
+  const after: ProposalSide = {}
+  if (change.instructions !== undefined) after.instructions = change.instructions.trim()
+  for (const key of ['dailyCapUsd', 'runsPerDay', 'runTimeoutMinutes'] as const) {
+    const n = change[key]
+    if (n === undefined) continue
+    if (!Number.isFinite(n) || n < 0) throw new Error(`${key} can't be negative.`)
+    after[key] = key === 'dailyCapUsd' ? Math.round(n * 100) / 100 : Math.round(n)
+  }
+  if (change.paused !== undefined) after.status = change.paused ? 'paused' : 'active'
+  if (change.enabled !== undefined) after.enabled = change.enabled
+  if (change.remove) after.removed = true
+  if (change.weekdays !== undefined) {
+    if (change.weekdays.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) {
+      throw new Error('Weekdays run from 0 (Sunday) to 6 (Saturday).')
+    }
+    after.weekdays = sortedUnique(change.weekdays)
+  }
+  if (change.times !== undefined) {
+    if (change.times.some((t) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(t))) {
+      throw new Error('Job times must be HH:MM, 24-hour.')
+    }
+    after.times = sortedUnique(change.times)
+  }
+  if (change.tiers) {
+    const tiers = Object.entries(change.tiers) as [ActionClass, PolicyTier][]
+    for (const [cls, tier] of tiers) {
+      if (!(cls in DEFAULT_TIERS)) throw new Error(`Unknown action class "${cls}".`)
+      if (!isOverridable(cls)) throw new Error(`The "${cls}" tier is fixed and can't change.`)
+      if (!(tier in TIER_RANK)) throw new Error(`Unknown tier "${tier}" for "${cls}".`)
+    }
+    if (tiers.length) after.tiers = Object.fromEntries(tiers)
+  }
+
+  const before = currentSide(target, mandate, Object.keys(after) as (keyof ProposalSide)[])
+  if (after.tiers) {
+    before.tiers = currentTiers(mandate, Object.keys(after.tiers) as ActionClass[])
+    for (const cls of Object.keys(after.tiers) as ActionClass[]) {
+      if (before.tiers![cls] === after.tiers[cls]) {
+        delete before.tiers![cls]
+        delete after.tiers[cls]
+      }
+    }
+    if (!Object.keys(after.tiers).length) {
+      delete before.tiers
+      delete after.tiers
+    }
+  }
+  for (const key of Object.keys(after) as (keyof ProposalSide)[]) {
+    if (key !== 'tiers' && sameValue(before[key], after[key])) {
+      delete before[key]
+      delete after[key]
+    }
+  }
+  if (!Object.keys(after).length) throw new Error('That changes nothing: the values already match.')
+  return { before, after }
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+/** Whether the target still reads as `before`, so applying `after` does what the card says. */
+export function isCurrent(target: Target, mandate: Mandate, before: ProposalSide): boolean {
+  const keys = (Object.keys(before) as (keyof ProposalSide)[]).filter((k) => k !== 'tiers')
+  const now = currentSide(target, mandate, keys)
+  if (before.tiers) now.tiers = currentTiers(mandate, Object.keys(before.tiers) as ActionClass[])
+  return sameValue(now, before)
+}
+
+const subset = <T>(xs: T[], of: T[]): boolean => xs.every((x) => of.includes(x))
+
+/**
+ * Tighten or loosen (S11). Tighten: a lower cap or limit, a stricter tier, a
+ * paused mandate, a paused or removed job, a narrower cadence. Instruction
+ * text always loosens (spec open question 2), and so does a mix.
+ */
+export function classifyProposal(
+  before: ProposalSide,
+  after: ProposalSide
+): FamiliarProposal['effect'] {
+  const tightens: boolean[] = []
+  if (after.instructions !== undefined) tightens.push(false)
+  for (const key of ['dailyCapUsd', 'runsPerDay', 'runTimeoutMinutes'] as const) {
+    if (after[key] !== undefined) tightens.push(after[key] < (before[key] ?? Infinity))
+  }
+  if (after.status !== undefined) tightens.push(after.status === 'paused')
+  if (after.enabled !== undefined) tightens.push(!after.enabled)
+  if (after.removed !== undefined) tightens.push(after.removed)
+  if (after.weekdays !== undefined) tightens.push(subset(after.weekdays, before.weekdays ?? []))
+  if (after.times !== undefined) tightens.push(subset(after.times, before.times ?? []))
+  for (const [cls, tier] of Object.entries(after.tiers ?? {}) as [ActionClass, PolicyTier][]) {
+    const was = before.tiers?.[cls] ?? DEFAULT_TIERS[cls]
+    tightens.push(TIER_RANK[tier] > TIER_RANK[was])
+  }
+  return tightens.length > 0 && tightens.every(Boolean) ? 'tighten' : 'loosen'
+}
+
+/** The mandate write `after` makes, and the status change it asks for, if any. */
+export function proposalRevision(
+  target: Target,
+  mandate: Mandate,
+  after: ProposalSide
+): { revision: MandateRevision | null; status: 'active' | 'paused' | null } {
+  const revision: MandateRevision = {}
+  if (after.instructions !== undefined) revision.body = after.instructions
+  const allowance = {
+    ...(after.dailyCapUsd !== undefined && { dailyCapUsd: after.dailyCapUsd }),
+    ...(after.runsPerDay !== undefined && { runsPerDay: after.runsPerDay }),
+    ...(after.runTimeoutMinutes !== undefined && { runTimeoutMinutes: after.runTimeoutMinutes })
+  }
+  if (Object.keys(allowance).length) revision.allowance = allowance
+  if (target.kind === 'upkeep' && mandate.schedule) {
+    const jobs = after.removed
+      ? mandate.schedule.jobs.filter((j) => j.id !== target.id)
+      : mandate.schedule.jobs.map((j) =>
+          j.id !== target.id
+            ? j
+            : {
+                ...j,
+                ...(after.enabled !== undefined && { enabled: after.enabled }),
+                ...(after.weekdays && { weekdays: after.weekdays }),
+                ...(after.times && { times: after.times })
+              }
+        )
+    revision.schedule = { ...mandate.schedule, jobs }
+  }
+  if (after.tiers) revision.tierOverrides = { ...mandate.tierOverrides, ...after.tiers }
+  return {
+    revision: Object.keys(revision).length ? revision : null,
+    status: after.status ?? null
+  }
+}

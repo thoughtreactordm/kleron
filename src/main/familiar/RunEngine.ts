@@ -64,10 +64,12 @@ import {
   type ChainStep,
   type CheckResult,
   type ContinueInChatPlan,
+  type FamiliarCard,
   type FamiliarCardUpdate,
   type FamiliarEffort,
   type FamiliarNote,
   type FamiliarNotice,
+  type FamiliarProposal,
   type FamiliarTopic,
   type InboxItem,
   type Mandate,
@@ -153,6 +155,16 @@ import {
 import type { RouteHints } from '../../shared/delegate/route'
 import { familiarToolGate } from './runGate'
 import type { FamiliarStore } from './store'
+import { describeProposal } from '../../shared/familiar/proposals'
+import { pauseMandates, resumeMandates, reviseMandate } from './mandates'
+import {
+  classifyProposal,
+  isCurrent,
+  proposalRevision,
+  proposalSides,
+  targetMandate,
+  type ProposalChange
+} from './proposals'
 import {
   RUN_LIST_MAX,
   oneLine,
@@ -336,6 +348,8 @@ export interface RunEngineDeps {
    * supervisor turn on it runs there. Absent, only project mandates supervise.
    */
   personalRoot?: string
+  /** A proposal changed a mandate: re-sync upkeep sources and tell the renderer. */
+  mandatesChanged?(): void
   now?(): number
   /** Local day for the ledger, `YYYY-MM-DD`. */
   today?(): string
@@ -4482,6 +4496,154 @@ export class RunEngine implements FamiliarToolBridge {
       tool,
       runId,
       summary: `Set ${parts.join(', ')} for this run, ${when}.`
+    })
+  }
+
+  /**
+   * A lasting edit from a supervisor turn (spec-familiar-summary S11): a
+   * tighten applies now and is reported on the steer card; a loosen waits as a
+   * pending proposal card for your Approve.
+   */
+  supervisorPropose(
+    conversationId: string,
+    input: { target: FamiliarProposal['target']; change: ProposalChange; why?: string }
+  ): string {
+    const a = this.supervisorFor(conversationId)
+    const mandate = targetMandate(input.target, this.store.listMandates())
+    const scope = a.supervisor!.scope
+    const pinned =
+      scope && ('mandateId' in scope ? scope.mandateId : this.store.getRun(scope.runId)?.mandateId)
+    if (pinned && pinned !== mandate.id) {
+      throw new Error(`"${mandate.name}" is outside what the owner pinned this to. Leave it alone.`)
+    }
+    const { before, after } = proposalSides(input.target, input.change, mandate)
+    const effect = classifyProposal(before, after)
+    const words = describeProposal(before, after)
+    const proposal: FamiliarProposal = {
+      target: input.target,
+      before,
+      after,
+      effect,
+      status: 'pending'
+    }
+    if (effect === 'tighten') {
+      this.applyProposal(proposal, mandate)
+      this.auditProposal({ ...proposal, status: 'applied' }, a.run.id, 'tighten applied')
+      return this.noteAction(a, {
+        tool: 'propose',
+        summary: `Applied to ${mandate.name}: ${words}.`
+      })
+    }
+    const at = this.now()
+    const why = input.why?.trim()
+    const { card } = this.store.upsertCard({
+      id: `proposal:${this.mint()}`,
+      kind: 'proposal',
+      runId: null,
+      mandateId: mandate.id,
+      proposal,
+      createdAt: at,
+      update: {
+        at,
+        author: 'supervisor',
+        headline: `Proposed for ${oneLine(mandate.name, 60)}: ${oneLine(words, 140)}`,
+        ...(why && { body: why }),
+        next: 'Approve to apply it, or Reject to leave things as they are.'
+      }
+    })
+    this.auditProposal(proposal, a.run.id, card.id)
+    this.notify('cards')
+    this.noteAction(a, {
+      tool: 'propose',
+      summary: `Proposed for ${mandate.name}: ${words}. It waits for your Approve on its card.`
+    })
+    return (
+      `This loosens Familiar's limits, so it waits as proposal card ${card.id} for the ` +
+      "owner's Approve. Nothing changed yet. Say so in your closing message."
+    )
+  }
+
+  /** The feed's Approve or Reject on a pending proposal card. Approve applies it. */
+  decideProposal(cardId: string, decision: 'approve' | 'reject'): FamiliarCard {
+    const card = this.store.getCard(cardId)
+    const proposal = card?.kind === 'proposal' ? card.proposal : undefined
+    if (!card || !proposal) throw new Error(`No proposal card ${cardId}.`)
+    if (proposal.status !== 'pending')
+      throw new Error(`That proposal is ${proposal.status} already.`)
+    if (card.createdAt <= this.now() - this.expiryMs()) {
+      this.settleProposal(card, 'expired')
+      throw new Error('That proposal expired before it was decided. Ask Familiar again.')
+    }
+    if (decision === 'approve') {
+      const mandate = targetMandate(proposal.target, this.store.listMandates())
+      if (!isCurrent(proposal.target, mandate, proposal.before)) {
+        throw new Error(
+          `"${mandate.name}" changed since this was proposed, so it would no longer do what the ` +
+            'card says. Reject it and ask Familiar again.'
+        )
+      }
+      this.applyProposal(proposal, mandate)
+    }
+    return this.settleProposal(card, decision === 'approve' ? 'applied' : 'rejected')
+  }
+
+  /** Expire proposals older than `familiar.approvalExpiryHours`, like approvals. Returns how many. */
+  expireProposals(): number {
+    if (this.stopped) return 0
+    const cutoff = this.now() - this.expiryMs()
+    let n = 0
+    for (const card of this.store.listCards(-1, 'proposal')) {
+      if (card.proposal?.status !== 'pending' || card.createdAt > cutoff) continue
+      this.settleProposal(card, 'expired')
+      n++
+    }
+    return n
+  }
+
+  /** Write the proposal's mandate edit and status change through the mandate writers. */
+  private applyProposal(proposal: FamiliarProposal, mandate: Mandate): void {
+    const { revision, status } = proposalRevision(proposal.target, mandate, proposal.after)
+    const now = this.now()
+    // A resume can refuse (another mandate is active), so it goes first and a refusal changes nothing.
+    if (status === 'active') resumeMandates(this.store, [mandate.id], now)
+    if (revision) reviseMandate(this.store, mandate.id, revision, now)
+    if (status === 'paused') pauseMandates(this.store, [mandate.id], now)
+    this.deps.mandatesChanged?.()
+  }
+
+  /** Close a pending proposal card: the host's update says what became of it. */
+  private settleProposal(
+    card: FamiliarCard,
+    status: Exclude<FamiliarProposal['status'], 'pending'>
+  ): FamiliarCard {
+    const proposal: FamiliarProposal = { ...card.proposal!, status }
+    const words = oneLine(describeProposal(proposal.before, proposal.after), 140)
+    const said = { applied: 'Applied', rejected: 'Rejected', expired: 'Expired' }[status]
+    const { card: next } = this.store.upsertCard({
+      id: card.id,
+      kind: 'proposal',
+      runId: card.runId,
+      mandateId: card.mandateId,
+      proposal,
+      createdAt: card.createdAt,
+      update: { at: this.now(), author: 'host', headline: `${said}: ${words}` }
+    })
+    this.auditProposal(proposal, card.runId, status === 'applied' ? 'approved' : status)
+    this.notify('cards')
+    return next
+  }
+
+  private auditProposal(proposal: FamiliarProposal, runId: string | null, detail: string): void {
+    this.audit({
+      action: 'proposal',
+      tool: `familiar:propose:${proposal.target.kind}`,
+      payloadHash: payloadHash(stableJson({ target: proposal.target, after: proposal.after })),
+      approvalId: null,
+      runId,
+      result: { pending: 'queued', applied: 'ok', rejected: 'denied', expired: 'denied' }[
+        proposal.status
+      ] as AuditResult,
+      detail
     })
   }
 

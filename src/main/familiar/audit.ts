@@ -18,9 +18,10 @@ export interface AuditEntry {
   at: number
   /**
    * The outward call's class, `steer` (an owner instruction given to the run),
-   * or what a supervisor turn changed: `run-control`, `run-override`.
+   * what a supervisor turn changed: `run-control`, `run-override`, or a lasting
+   * edit's `proposal` (applied, queued, approved, rejected or expired).
    */
-  action: ActionClass | 'steer' | 'run-control' | 'run-override'
+  action: ActionClass | 'steer' | 'run-control' | 'run-override' | 'proposal'
   /** The tool name the brand reported (`Bash`, `mcp__claude_ai_Gmail__send_message`). */
   tool: string
   payloadHash: string

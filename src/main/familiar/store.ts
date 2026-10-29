@@ -1109,11 +1109,14 @@ export class FamiliarStore {
     return { card: this.getCard(existing.id)!, changed: true }
   }
 
-  /** Cards, most recently updated first. */
-  listCards(limit = -1): FamiliarCard[] {
+  /** Cards, most recently updated first; `kind` keeps only that kind. */
+  listCards(limit = -1, kind?: FamiliarCardKind): FamiliarCard[] {
     const rows = this.db
-      .prepare('SELECT * FROM familiar_cards ORDER BY updated_at DESC, created_at DESC LIMIT ?')
-      .all(limit) as Row[]
+      .prepare(
+        `SELECT * FROM familiar_cards ${kind ? 'WHERE kind = ?' : ''}
+         ORDER BY updated_at DESC, created_at DESC LIMIT ?`
+      )
+      .all(...(kind ? [kind, limit] : [limit])) as Row[]
     return rows.map(toCard)
   }
 

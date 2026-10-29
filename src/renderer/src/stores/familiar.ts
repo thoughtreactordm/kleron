@@ -219,6 +219,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
   /** Mark a feed card read; a digest unpins. */
   const markCardRead = (cardId: string): Promise<FamiliarCard | null> =>
     window.api.familiarMarkCardRead(cardId)
+  /** Approve (apply) or reject a pending proposal card. */
+  const decideProposal = (cardId: string, decision: 'approve' | 'reject'): Promise<FamiliarCard> =>
+    window.api.familiarDecideProposal(cardId, decision)
   /** A run's timeline oldest first; `afterSeq` reads only what is newer. */
   const runEvents = (runId: string, query?: RunEventQuery): Promise<RunEvent[]> =>
     window.api.familiarRunEvents(runId, query)
@@ -373,6 +376,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     runCatchUp,
     skipCatchUp,
     markCardRead,
+    decideProposal,
     runEvents,
     eventSeqs,
     runWorkspace,

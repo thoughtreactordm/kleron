@@ -14,9 +14,11 @@ import {
   runCardId,
   type Chain,
   type ClaudeBilling,
+  type FamiliarCard,
   type FamiliarNotice,
   type InboxItem,
   type Mandate,
+  type SuperviseScope,
   type Run,
   type RunPullRequest,
   type RunState,
@@ -4546,5 +4548,159 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
     await h.engine.idle()
     expect(refused).toMatch(/Only a Tell Familiar… turn/)
+  })
+
+  describe('proposals (S11)', () => {
+    /** Run one supervisor turn on mA that makes `calls` and keeps their replies. */
+    async function proposeTurn(
+      h: Harness,
+      calls: Parameters<RunEngine['supervisorPropose']>[1][],
+      scope: SuperviseScope = { mandateId: 'mA' }
+    ): Promise<(string | Error)[]> {
+      const replies: (string | Error)[] = []
+      h.executor.script = ({ req, conversationId }) => {
+        if (req.toolProfile === 'supervisor') {
+          for (const call of calls) {
+            try {
+              replies.push(h.engine.supervisorPropose(conversationId, call))
+            } catch (err) {
+              replies.push(err as Error)
+            }
+          }
+        }
+        return { status: 'done' }
+      }
+      h.engine.supervise({ text: 'Rein it in', scope })
+      await h.engine.idle()
+      return replies
+    }
+
+    const proposalCards = (h: Harness): FamiliarCard[] => h.store.listCards(-1, 'proposal')
+
+    it('applies a tighten at once, keeping the approval, and reports it on the steer card', async () => {
+      let synced = 0
+      const h = harness({ mandatesChanged: () => synced++ })
+      h.store.saveMandate(mandate('mA', '/projA', { tierOverrides: { push: 'auto' } }))
+      await proposeTurn(h, [
+        { target: { kind: 'mandate', id: 'mA' }, change: { dailyCapUsd: 0.5 } },
+        { target: { kind: 'policy', id: 'mA' }, change: { tiers: { push: 'ask' } } }
+      ])
+      const m = h.store.getMandate('mA')!
+      expect(m).toMatchObject({ status: 'active', approvedAt: 1, tierOverrides: {} })
+      expect(m.allowance.dailyCapUsd).toBe(0.5)
+      expect(synced).toBe(2)
+      expect(proposalCards(h)).toEqual([])
+      const steer = h.store.listCards(-1, 'steer')[0]
+      expect(steer.updates.at(-1)!.actions!.map((a) => [a.tool, a.summary])).toEqual([
+        ['propose', 'Applied to Mandate mA: Daily paid cap $1.00 → $0.50.'],
+        ['propose', 'Applied to Mandate mA: push tier auto → ask.']
+      ])
+      expect(h.audit.filter((e) => e.action === 'proposal').map((e) => e.result)).toEqual([
+        'ok',
+        'ok'
+      ])
+    })
+
+    it('holds a loosen as a pending card; Approve applies it, Reject leaves it unchanged', async () => {
+      const h = harness()
+      h.store.saveMandate(mandate('mA', '/projA'))
+      const replies = await proposeTurn(h, [
+        {
+          target: { kind: 'mandate', id: 'mA' },
+          change: { instructions: 'Keep CI green. Docs too.' },
+          why: 'You asked it to cover docs.'
+        },
+        { target: { kind: 'mandate', id: 'mA' }, change: { runTimeoutMinutes: 60 } }
+      ])
+      expect(replies[0]).toMatch(/waits as proposal card proposal:/)
+      expect(h.store.getMandate('mA')).toMatchObject({ body: 'Keep CI green.' })
+      const byField = (key: string): FamiliarCard =>
+        proposalCards(h).find((c) => key in c.proposal!.after)!
+      const [timeout, text] = [byField('runTimeoutMinutes'), byField('instructions')]
+      expect(text.proposal).toMatchObject({
+        effect: 'loosen',
+        status: 'pending',
+        before: { instructions: 'Keep CI green.' },
+        after: { instructions: 'Keep CI green. Docs too.' }
+      })
+      expect(text.updates[0]).toMatchObject({
+        author: 'supervisor',
+        body: 'You asked it to cover docs.'
+      })
+
+      const approved = h.engine.decideProposal(text.id, 'approve')
+      expect(approved.proposal!.status).toBe('applied')
+      expect(approved.updates.at(-1)!.headline).toBe('Applied: new instructions')
+      expect(h.store.getMandate('mA')).toMatchObject({
+        body: 'Keep CI green. Docs too.',
+        status: 'active'
+      })
+      expect(() => h.engine.decideProposal(text.id, 'reject')).toThrow(/applied already/)
+
+      expect(h.engine.decideProposal(timeout.id, 'reject').proposal!.status).toBe('rejected')
+      expect(h.store.getMandate('mA')!.allowance.runTimeoutMinutes).toBe(10)
+      expect(
+        h.audit.filter((e) => e.action === 'proposal').map((e) => [e.result, e.detail])
+      ).toEqual([
+        ['queued', text.id],
+        ['queued', timeout.id],
+        ['ok', 'approved'],
+        ['denied', 'rejected']
+      ])
+    })
+
+    it('expires a pending proposal, and refuses one whose target moved on', async () => {
+      const h = harness()
+      const job = {
+        id: 'job1',
+        kind: 'upkeep' as const,
+        templateId: 'stale-branches',
+        weekdays: [1 as const],
+        times: ['09:00'],
+        enabled: false
+      }
+      const schedule = {
+        timezone: 'UTC',
+        workingHours: null,
+        quietPeriods: [],
+        offerCatchUp: false,
+        jobs: [job]
+      }
+      h.store.saveMandate(mandate('mA', '/projA', { schedule }))
+      await proposeTurn(h, [
+        { target: { kind: 'upkeep', id: 'job1' }, change: { enabled: true } },
+        { target: { kind: 'mandate', id: 'mA' }, change: { dailyCapUsd: 9 } }
+      ])
+      const byField = (key: string): FamiliarCard =>
+        proposalCards(h).find((c) => key in c.proposal!.after)!
+      const [cap, enable] = [byField('dailyCapUsd'), byField('enabled')]
+      expect(enable.proposal).toMatchObject({ effect: 'loosen', after: { enabled: true } })
+
+      // The owner raised the cap in the form meanwhile: Approve would misstate it.
+      h.store.saveMandate({
+        ...h.store.getMandate('mA')!,
+        allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 3 }
+      })
+      expect(() => h.engine.decideProposal(cap.id, 'approve')).toThrow(/changed since/)
+      expect(h.store.getCard(cap.id)!.proposal!.status).toBe('pending')
+
+      h.clock.now += 49 * 3_600_000
+      expect(h.engine.expireProposals()).toBe(2)
+      expect(h.store.getCard(enable.id)!.proposal!.status).toBe('expired')
+      expect(() => h.engine.decideProposal(enable.id, 'approve')).toThrow(/expired already/)
+      expect(h.store.getMandate('mA')!.schedule!.jobs[0].enabled).toBe(false)
+    })
+
+    it('stays inside the scope the owner pinned', async () => {
+      const h = harness()
+      h.store.saveMandate(mandate('mA', '/projA'))
+      h.store.saveMandate(mandate('mB', '/projB'))
+      const [reply] = await proposeTurn(h, [
+        { target: { kind: 'mandate', id: 'mB' }, change: { dailyCapUsd: 0 } }
+      ])
+      expect(reply).toBeInstanceOf(Error)
+      expect((reply as Error).message).toMatch(/outside what the owner pinned/)
+      expect(h.store.getMandate('mB')!.allowance.dailyCapUsd).toBe(1)
+    })
   })
 })

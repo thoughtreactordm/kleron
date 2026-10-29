@@ -61,9 +61,21 @@ export function runLine(run: Run, goal: string, mandateName: string): string {
   return `- ${run.id} [${flags.join(', ')}] ${goal} · ${mandateName}${cost}`
 }
 
+/** A mandate with what a proposal can change: its limits, its tier overrides and its jobs' ids. */
 function mandateLine(m: Mandate): string {
   const where = m.kind === 'personal' ? 'personal' : `project ${m.projectRoot ?? '?'}`
-  return `- ${m.id} ${oneLine(m.name, 80)} (${where}, ${m.status})`
+  const a = m.allowance
+  const limits = `${a.runsPerDay} runs/day, ${a.runTimeoutMinutes} min/run, $${a.dailyCapUsd.toFixed(2)}/day paid`
+  const tiers = Object.entries(m.tierOverrides).map(([cls, tier]) => `${cls}=${tier}`)
+  const jobs = (m.schedule?.jobs ?? []).map(
+    (j) =>
+      `  - job ${j.id} ${j.templateId} (${j.enabled ? 'on' : 'off'}) days ${j.weekdays.join(',') || 'none'} at ${j.times.join(',') || 'none'}`
+  )
+  return [
+    `- ${m.id} ${oneLine(m.name, 80)} (${where}, ${m.status}) · ${limits}` +
+      (tiers.length ? ` · tiers ${tiers.join(', ')}` : ''),
+    ...jobs
+  ].join('\n')
 }
 
 /**
