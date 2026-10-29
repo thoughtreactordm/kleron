@@ -706,6 +706,18 @@ const api = {
     ipcRenderer.invoke('familiar:runs', query) as Promise<import('@shared/familiar/types').Run[]>,
   familiarInbox: () =>
     ipcRenderer.invoke('familiar:inbox') as Promise<import('@shared/familiar/types').InboxItem[]>,
+  familiarCards: (limit?: number) =>
+    ipcRenderer.invoke('familiar:cards:list', limit) as Promise<
+      import('@shared/familiar/types').FamiliarFeedCard[]
+    >,
+  familiarMarkCardRead: (cardId: string) =>
+    ipcRenderer.invoke('familiar:cards:markRead', cardId) as Promise<
+      import('@shared/familiar/types').FamiliarCard | null
+    >,
+  familiarDecideProposal: (cardId: string, decision: 'approve' | 'reject') =>
+    ipcRenderer.invoke('familiar:proposals:decide', cardId, decision) as Promise<
+      import('@shared/familiar/types').FamiliarCard
+    >,
   familiarApprove: (approvalId: string) =>
     ipcRenderer.invoke('familiar:approve', approvalId) as Promise<
       import('@shared/familiar/types').Approval
@@ -722,14 +734,22 @@ const api = {
     ipcRenderer.invoke('familiar:loginItem') as Promise<
       import('@shared/familiar/types').FamiliarLoginItem
     >,
-  familiarRunEvents: (runId: string) =>
-    ipcRenderer.invoke('familiar:runEvents', runId) as Promise<
+  familiarRunEvents: (runId: string, query?: import('@shared/familiar/types').RunEventQuery) =>
+    ipcRenderer.invoke('familiar:runEvents', runId, query) as Promise<
       import('@shared/familiar/types').RunEvent[]
     >,
   familiarResume: (runId: string) =>
     ipcRenderer.invoke('familiar:resume', runId) as Promise<import('@shared/familiar/types').Run>,
   familiarDiscard: (runId: string) =>
     ipcRenderer.invoke('familiar:discard', runId) as Promise<void>,
+  familiarSteer: (runId: string, text: string, opts?: { interrupt?: boolean; cardId?: string }) =>
+    ipcRenderer.invoke('familiar:runs:steer', runId, text, opts) as Promise<
+      import('@shared/familiar/types').RunSteerResult
+    >,
+  familiarSupervise: (input: import('@shared/familiar/types').SuperviseInput) =>
+    ipcRenderer.invoke('familiar:supervise', input) as Promise<
+      import('@shared/familiar/types').Run
+    >,
   familiarCatchUpRun: (sourceId: string) =>
     ipcRenderer.invoke('familiar:catchUpRun', sourceId) as Promise<void>,
   familiarCatchUpSkip: (sourceId: string) =>

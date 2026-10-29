@@ -222,6 +222,7 @@ export const COMMAND_SETTING_GATES: Readonly<
 > = {
   'familiar:assign-card': 'familiar.enabled',
   'familiar:open-inbox': 'familiar.enabled',
+  'familiar:tell': 'familiar.enabled',
   'familiar:generate-brief': 'familiar.enabled',
   'familiar:refresh-catalog': 'familiar.enabled',
   'familiar:run-now': 'familiar.enabled',
@@ -856,6 +857,13 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-inbox'
   },
   {
+    // spec-familiar-summary S8: focus the prompt bar on top of the feed.
+    id: 'familiar:tell',
+    label: 'Familiar: Tell Familiar…',
+    category: 'Agent',
+    icon: 'i-lucide-message-square-share'
+  },
+  {
     // WS31-19: write today's brief now, replacing an earlier one for the day.
     id: 'familiar:generate-brief',
     label: 'Familiar: Generate brief now',
@@ -1346,6 +1354,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'artifact:refine': 'artifacts.refine',
   // Familiar
   'familiar:open-inbox': 'familiar.openInbox',
+  'familiar:tell': 'familiar.tell',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',

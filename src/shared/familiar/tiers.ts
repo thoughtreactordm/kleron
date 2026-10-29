@@ -78,6 +78,41 @@ export const CHAIN_LAND_RUN_TIERS: Readonly<TierOverrides> = {
 }
 
 /**
+ * The run-level layer a supervisor turn gets (spec-familiar-summary §4.5): it
+ * reads, and acts only through its own `kleron_familiar_*` tools, which
+ * classify as `read`. Everything else is denied, never queued, so it can't
+ * raise an approval either.
+ */
+export const SUPERVISOR_RUN_TIERS: Readonly<TierOverrides> = {
+  'worktree-write': 'never',
+  'run-checks': 'never',
+  'shell-other': 'never',
+  'pm-write': 'never',
+  draft: 'never',
+  push: 'never',
+  'open-pr': 'never',
+  comment: 'never',
+  merge: 'never',
+  send: 'never',
+  'spend-over': 'never',
+  'card-done': 'never',
+  unknown: 'never'
+}
+
+/**
+ * The run-level layer a chain coordinator turn on a landing failure gets
+ * (spec-familiar-chains §4.7): a supervisor turn's, except that it may write
+ * and run the checks in the Familiar worktree, under the mandate's tiers, to
+ * resolve the base merge on the phase branch. It still can't push, open a PR,
+ * merge, or write outside the worktree (S12).
+ */
+export const COORDINATOR_LAND_RUN_TIERS: Readonly<TierOverrides> = Object.fromEntries(
+  Object.entries(SUPERVISOR_RUN_TIERS).filter(
+    ([cls]) => cls !== 'worktree-write' && cls !== 'run-checks'
+  )
+)
+
+/**
  * A class's tier. `runTiers` is a run's own layer, checked before the
  * mandate's override, so a mandate can't lift it.
  */

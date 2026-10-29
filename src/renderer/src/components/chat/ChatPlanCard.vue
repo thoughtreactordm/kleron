@@ -21,6 +21,7 @@
         />
       </div>
       <UButton
+        v-if="openable"
         icon="i-lucide-file-text"
         size="xs"
         variant="ghost"
@@ -84,12 +85,19 @@
 import { computed, ref } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
 
-const props = defineProps<{
-  content: string
-  filePath?: string
-  status: 'pending' | 'approved' | 'rejected'
-  disabled: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    content: string
+    filePath?: string
+    status: 'pending' | 'approved' | 'rejected'
+    disabled: boolean
+    /** The header's label; defaults to `Plan`, or `Plan — <file>` with a `filePath`. */
+    title?: string
+    /** Offer Open in Markdown (chat's plans); the Familiar feed's proposals have no file. */
+    openable?: boolean
+  }>(),
+  { title: undefined, openable: true }
+)
 
 const emit = defineEmits<{
   (e: 'approve'): void
@@ -100,6 +108,7 @@ const emit = defineEmits<{
 const expanded = ref(false)
 
 const planLabel = computed(() => {
+  if (props.title) return props.title
   if (!props.filePath) return 'Plan'
   const name = props.filePath.split('/').pop() ?? 'Plan'
   return `Plan — ${name}`

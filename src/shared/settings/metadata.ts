@@ -2495,6 +2495,39 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.timeline.liveDefault',
+    label: 'Live Run Timeline',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "A running run's timeline adds new events as they happen. Turn this off to start each timeline paused, with new events counted until you show them.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.summary.hostFallback',
+    label: 'Fallback Summaries',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "When a run's agent doesn't explain itself, a cheap model writes its card or an approval's why from the run's recent activity. Spend counts against the daily cap.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.summary.quietMinutes',
+    label: 'Quiet Run Summary',
+    valueType: 'number',
+    default: 15,
+    min: 5,
+    max: 240,
+    step: 5,
+    description:
+      'Minutes a working run may go without a report before a fallback summary is written for it.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
     key: 'familiar.githubToken',
     label: 'GitHub Token',
     valueType: 'string',

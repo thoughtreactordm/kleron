@@ -385,14 +385,35 @@ declare global {
         query?: import('@shared/familiar/types').FamiliarRunQuery
       ) => Promise<import('@shared/familiar/types').Run[]>
       familiarInbox: () => Promise<import('@shared/familiar/types').InboxItem[]>
+      familiarCards: (
+        limit?: number
+      ) => Promise<import('@shared/familiar/types').FamiliarFeedCard[]>
+      familiarMarkCardRead: (
+        cardId: string
+      ) => Promise<import('@shared/familiar/types').FamiliarCard | null>
+      familiarDecideProposal: (
+        cardId: string,
+        decision: 'approve' | 'reject'
+      ) => Promise<import('@shared/familiar/types').FamiliarCard>
       familiarApprove: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarDeny: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarAssign: (taskId: string) => Promise<import('@shared/familiar/types').Run>
       familiarUnassign: (taskId: string) => Promise<void>
       familiarLoginItem: () => Promise<import('@shared/familiar/types').FamiliarLoginItem>
-      familiarRunEvents: (runId: string) => Promise<import('@shared/familiar/types').RunEvent[]>
+      familiarRunEvents: (
+        runId: string,
+        query?: import('@shared/familiar/types').RunEventQuery
+      ) => Promise<import('@shared/familiar/types').RunEvent[]>
       familiarResume: (runId: string) => Promise<import('@shared/familiar/types').Run>
       familiarDiscard: (runId: string) => Promise<void>
+      familiarSteer: (
+        runId: string,
+        text: string,
+        opts?: { interrupt?: boolean; cardId?: string }
+      ) => Promise<import('@shared/familiar/types').RunSteerResult>
+      familiarSupervise: (
+        input: import('@shared/familiar/types').SuperviseInput
+      ) => Promise<import('@shared/familiar/types').Run>
       familiarCatchUpRun: (sourceId: string) => Promise<void>
       familiarCatchUpSkip: (sourceId: string) => Promise<void>
       familiarBriefs: (limit?: number) => Promise<import('@shared/familiar/types').FamiliarBrief[]>

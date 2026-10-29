@@ -48,7 +48,25 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   // has no other way to ask for an outward action.
   'kleron_familiar_request',
   'kleron_familiar_remember',
-  'kleron_familiar_findings'
+  'kleron_familiar_findings',
+  'kleron_familiar_report',
+  // Supervisor turns only (gated by the supervisor tool profile).
+  'kleron_familiar_runs',
+  'kleron_familiar_steer',
+  'kleron_familiar_run_control',
+  'kleron_familiar_run_budget',
+  'kleron_familiar_override',
+  'kleron_familiar_propose',
+  'kleron_familiar_chain_control',
+  'kleron_familiar_chain_skip_card',
+  'kleron_familiar_chain_reprioritize',
+  'kleron_familiar_chain_note',
+  // Chain coordinator turns only (gated by the coordinator tool profile).
+  'kleron_familiar_chain_retry',
+  'kleron_familiar_chain_skip',
+  'kleron_familiar_chain_rescope',
+  'kleron_familiar_chain_resolve',
+  'kleron_familiar_chain_park'
 ])
 
 /**

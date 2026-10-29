@@ -52,6 +52,16 @@ export interface KleronToolGateInput {
   familiar?: boolean
   /** The personal mandate: the familiar profile minus the project tools. Implies `familiar`. */
   personal?: boolean
+  /**
+   * A supervisor turn (Tell Familiar…): the personal profile with the run
+   * tools in place of a run's own `kleron_familiar_*` tools. Implies `personal`.
+   */
+  supervisor?: boolean
+  /**
+   * A chain coordinator turn (spec-familiar-chains CH7): the personal profile
+   * with only the chain tools (`kleron_familiar_chain_*`). Implies `personal`.
+   */
+  coordinator?: boolean
 }
 
 export function safeBool(
@@ -78,6 +88,8 @@ export function kleronToolGateInput(opts: {
   taskSource: AdapterCapabilities['taskSource']
   familiar?: boolean
   personal?: boolean
+  supervisor?: boolean
+  coordinator?: boolean
 }): KleronToolGateInput {
   return {
     ...opts,
@@ -100,8 +112,10 @@ export function kleronToolGateInput(opts: {
 /** The gate flags a session's tool profile sets (WS31-10). */
 export function toolProfileGate(
   profile: KleronToolProfile | undefined
-): Pick<KleronToolGateInput, 'familiar' | 'personal'> {
+): Pick<KleronToolGateInput, 'familiar' | 'personal' | 'supervisor' | 'coordinator'> {
   if (!profile) return {}
+  if (profile === 'supervisor') return { familiar: true, personal: true, supervisor: true }
+  if (profile === 'coordinator') return { familiar: true, personal: true, coordinator: true }
   return { familiar: true, ...(profile === 'personal' && { personal: true }) }
 }
 
@@ -158,8 +172,13 @@ export function exposesKleronTool(
 const isFamiliar = (g: KleronToolGateInput): boolean => !!(g.familiar || g.personal)
 
 // Gate predicates (named for readability at the registration sites).
-/** Familiar's own tools (`kleron_familiar_*`): only a Familiar session sees them. */
-export const gateFamiliar = (g: KleronToolGateInput): boolean => isFamiliar(g)
+/** A run's own Familiar tools (request, report, …): a Familiar run's session, not a supervisor's. */
+export const gateFamiliar = (g: KleronToolGateInput): boolean =>
+  isFamiliar(g) && !g.supervisor && !g.coordinator
+/** The run tools (`kleron_familiar_runs`, `_steer`, …): only a supervisor turn sees them. */
+export const gateSupervisor = (g: KleronToolGateInput): boolean => !!g.supervisor
+/** The chain tools (`kleron_familiar_chain_retry`, …): only a chain coordinator turn sees them. */
+export const gateCoordinator = (g: KleronToolGateInput): boolean => !!g.coordinator
 /** Tools that need, reveal in, or re-point the window, or change settings: off for Familiar. */
 export const gateWindow = (g: KleronToolGateInput): boolean => !isFamiliar(g)
 /** Project tools (board, wiki, workstreams, artifacts, chat history): off for the personal mandate. */

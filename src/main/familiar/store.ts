@@ -12,6 +12,7 @@ import type {
   ApprovalStatus,
   CatchUpOffer,
   Chain,
+  ChainCoordination,
   ChainLanding,
   ChainRunWindow,
   ChainStatus,
@@ -19,7 +20,11 @@ import type {
   ChannelDelivery,
   FamiliarChainQuery,
   FamiliarOwnershipQuery,
+  FamiliarProposal,
   FamiliarBrief,
+  FamiliarCard,
+  FamiliarCardKind,
+  FamiliarCardUpdate,
   FamiliarGoal,
   FamiliarIdentity,
   FamiliarNote,
@@ -34,7 +39,10 @@ import type {
   RecoveryRecord,
   Run,
   RunEvent,
+  RunEventBody,
+  RunEventQuery,
   RunJob,
+  RunOverrides,
   RunState,
   RunTrigger,
   UpkeepSeverity,
@@ -52,11 +60,17 @@ export interface FamiliarDb {
   }
 }
 
-/** Events kept per run; older ones are dropped as new ones land. */
-export const RUN_EVENT_CAP = 500
+/**
+ * `activity` rows kept per run (spec-familiar-summary §4.2); the oldest go as
+ * new ones land. Gate and state events don't count and are never dropped.
+ */
+export const RUN_ACTIVITY_CAP = 500
 
 /** Catalog refreshes kept; each holds a full snapshot. */
 export const CATALOG_REFRESH_CAP = 8
+
+/** Updates kept per feed card; older ones are dropped as new ones land. */
+export const CARD_UPDATE_CAP = 50
 
 type Row = Record<string, unknown>
 
@@ -100,6 +114,7 @@ function toMandate(r: Row): Mandate {
 
 function toRun(r: Row): Run {
   const job = parse<RunJob | null>(r.job, null)
+  const overrides = parse<RunOverrides | null>(r.overrides, null)
   return {
     id: String(r.id),
     mandateId: String(r.mandate_id),
@@ -113,7 +128,8 @@ function toRun(r: Row): Run {
     createdAt: Number(r.created_at),
     startedAt: num(r.started_at),
     finishedAt: num(r.finished_at),
-    ...(job && { job })
+    ...(job && { job }),
+    ...(overrides && { overrides })
   }
 }
 
@@ -125,6 +141,9 @@ function toApproval(r: Row): Approval {
     brand: r.brand as AgentBrand,
     tool: String(r.tool),
     summary: String(r.summary),
+    ...(r.why != null && { why: String(r.why) }),
+    ...(r.impact != null && { impact: String(r.impact) }),
+    ...(Number(r.why_by_host) === 1 && { whyByHost: true }),
     payload: parse(r.payload, null),
     payloadHash: String(r.payload_hash),
     grant: parse<GrantSpec>(r.grant_spec, {
@@ -192,10 +211,29 @@ function toChain(r: Row): Chain {
     ...(r.wait_reason != null && { waitReason: String(r.wait_reason) }),
     steps: parse<ChainStep[]>(r.steps, []),
     coordinatorTurns: Number(r.coordinator_turns),
+    ...(r.coordination != null && {
+      coordination: parse<ChainCoordination[]>(r.coordination, [])
+    }),
     createdAt: Number(r.created_at),
     ...(landing && { landing }),
     ...(r.landed_at != null && { landedAt: Number(r.landed_at) }),
     ...(r.paused_at != null && { pausedAt: Number(r.paused_at) })
+  }
+}
+
+function toCard(r: Row): FamiliarCard {
+  const proposal = parse<FamiliarProposal | null>(r.proposal, null)
+  return {
+    id: String(r.id),
+    kind: r.kind as FamiliarCardKind,
+    runId: str(r.run_id),
+    mandateId: str(r.mandate_id),
+    ...(r.approval_id != null && { approvalId: String(r.approval_id) }),
+    ...(proposal && { proposal }),
+    updates: parse<FamiliarCardUpdate[]>(r.updates, []),
+    readAt: num(r.read_at),
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at)
   }
 }
 
@@ -282,7 +320,10 @@ function toUpkeepFinding(r: Row): UpkeepFindingRow {
 /** Run columns a run's lifetime moves; identity columns never change. */
 export type RunPatch = Partial<
   Pick<Run, 'state' | 'worktree' | 'recovery' | 'costUsd' | 'summary' | 'startedAt' | 'finishedAt'>
->
+> & {
+  /** Null clears them. */
+  overrides?: RunOverrides | null
+}
 
 const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
   state: 'state',
@@ -291,7 +332,8 @@ const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
   costUsd: 'cost_usd',
   summary: 'summary',
   startedAt: 'started_at',
-  finishedAt: 'finished_at'
+  finishedAt: 'finished_at',
+  overrides: 'overrides'
 }
 
 /**
@@ -299,7 +341,10 @@ const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
  * change. Null clears `drift`, `waitReason`, `landing`, `landedAt` and `pausedAt`.
  */
 export type ChainPatch = Partial<
-  Pick<Chain, 'base' | 'phaseBranch' | 'baseline' | 'status' | 'steps' | 'coordinatorTurns'>
+  Pick<
+    Chain,
+    'base' | 'phaseBranch' | 'baseline' | 'status' | 'steps' | 'coordinatorTurns' | 'coordination'
+  >
 > & {
   drift?: Chain['drift'] | null
   waitReason?: string | null
@@ -307,6 +352,25 @@ export type ChainPatch = Partial<
   landedAt?: number | null
   pausedAt?: number | null
 }
+
+/** A card as its writer knows it; `update` lands as its newest update. */
+export interface CardDraft {
+  id: string
+  kind: FamiliarCardKind
+  runId: string | null
+  mandateId: string | null
+  approvalId?: string
+  proposal?: FamiliarProposal
+  createdAt: number
+  update: FamiliarCardUpdate
+}
+
+const sameUpdate = (a: FamiliarCardUpdate, b: FamiliarCardUpdate): boolean =>
+  a.headline === b.headline &&
+  a.body === b.body &&
+  a.next === b.next &&
+  a.key === b.key &&
+  a.summarized?.throughRev === b.summarized?.throughRev
 
 /** Chain statuses with no step in flight, which a release stops at once. */
 const IDLE_CHAIN_STATUSES: readonly ChainStatus[] = ['waiting', 'parked']
@@ -440,10 +504,10 @@ export class FamiliarStore {
       .prepare(
         `INSERT INTO runs (
           id, mandate_id, run_trigger, goal_ref, state, worktree, recovery,
-          cost_usd, summary, created_at, started_at, finished_at, job
+          cost_usd, summary, created_at, started_at, finished_at, job, overrides
         ) VALUES (
           @id, @mandate_id, @run_trigger, @goal_ref, @state, @worktree, @recovery,
-          @cost_usd, @summary, @created_at, @started_at, @finished_at, @job
+          @cost_usd, @summary, @created_at, @started_at, @finished_at, @job, @overrides
         )`
       )
       .run({
@@ -459,7 +523,8 @@ export class FamiliarStore {
         created_at: run.createdAt,
         started_at: run.startedAt,
         finished_at: run.finishedAt,
-        job: run.job ? json(run.job) : null
+        job: run.job ? json(run.job) : null,
+        overrides: run.overrides ? json(run.overrides) : null
       })
   }
 
@@ -469,7 +534,8 @@ export class FamiliarStore {
     const sets = entries.map((k) => `${RUN_PATCH_COLUMNS[k]} = @${k}`).join(', ')
     const params: Row = { id }
     for (const k of entries) {
-      params[k] = k === 'recovery' ? (patch.recovery ? json(patch.recovery) : null) : patch[k]
+      const value = patch[k]
+      params[k] = k === 'recovery' || k === 'overrides' ? (value ? json(value) : null) : value
     }
     return Number(this.db.prepare(`UPDATE runs SET ${sets} WHERE id = @id`).run(params).changes) > 0
   }
@@ -516,30 +582,68 @@ export class FamiliarStore {
 
   // ── run_events ─────────────────────────────────────────────────────────────
 
-  /** Append one event, dropping the oldest past RUN_EVENT_CAP. */
-  appendRunEvent(runId: string, event: unknown, at = Date.now()): void {
-    this.db
-      .prepare(
-        `INSERT INTO run_events (run_id, seq, at, event)
-         VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM run_events WHERE run_id = ?), ?, ?)`
-      )
-      .run(runId, runId, at, json(event))
-    this.db
-      .prepare(
-        `DELETE FROM run_events WHERE run_id = ? AND seq <= (
-           SELECT MAX(seq) - ? FROM run_events WHERE run_id = ?
-         )`
-      )
-      .run(runId, RUN_EVENT_CAP, runId)
+  /** Told the seq of every write (append or update); the host turns it into the `events` topic. */
+  onRunEvent: ((runId: string, seq: number) => void) | null = null
+
+  /** The run's next seq. Appends and updates share it, so `rev` orders every write. */
+  private nextRunEventSeq(runId: string): number {
+    const row = this.db
+      .prepare('SELECT COALESCE(MAX(rev), 0) + 1 AS next FROM run_events WHERE run_id = ?')
+      .get(runId) as Row
+    return Number(row.next)
   }
 
-  listRunEvents(runId: string): RunEvent[] {
+  /**
+   * Append one event and return its seq. An `activity` row drops the run's
+   * oldest activity past RUN_ACTIVITY_CAP; other events are kept.
+   */
+  appendRunEvent(runId: string, event: unknown, at = Date.now()): number {
+    const seq = this.nextRunEventSeq(runId)
+    const activity = (event as RunEventBody | null)?.kind === 'activity'
+    this.db
+      .prepare(
+        'INSERT INTO run_events (run_id, seq, rev, at, event, activity) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+      .run(runId, seq, seq, at, json(event), activity ? 1 : 0)
+    if (activity) {
+      this.db
+        .prepare(
+          `DELETE FROM run_events WHERE run_id = ? AND activity = 1 AND seq <= (
+             SELECT seq FROM run_events WHERE run_id = ? AND activity = 1
+             ORDER BY seq DESC LIMIT 1 OFFSET ?
+           )`
+        )
+        .run(runId, runId, RUN_ACTIVITY_CAP)
+    }
+    this.onRunEvent?.(runId, seq)
+    return seq
+  }
+
+  /**
+   * Rewrite one event in place (a tool call taking its result). Returns the
+   * write's seq, now the row's `rev`, or null when the row was capped away.
+   */
+  updateRunEvent(runId: string, seq: number, event: unknown): number | null {
+    const rev = this.nextRunEventSeq(runId)
+    const changed = this.db
+      .prepare('UPDATE run_events SET event = ?, rev = ? WHERE run_id = ? AND seq = ?')
+      .run(json(event), rev, runId, seq).changes
+    if (!Number(changed)) return null
+    this.onRunEvent?.(runId, rev)
+    return rev
+  }
+
+  /** A run's events oldest first, or only those written after `query.afterSeq`. */
+  listRunEvents(runId: string, query: RunEventQuery = {}): RunEvent[] {
     const rows = this.db
-      .prepare('SELECT seq, at, event FROM run_events WHERE run_id = ? ORDER BY seq')
-      .all(runId) as Row[]
+      .prepare(
+        'SELECT seq, rev, at, event FROM run_events WHERE run_id = ? AND rev > ? ORDER BY seq'
+      )
+      .all(runId, query.afterSeq ?? 0) as Row[]
     return rows.map((r) => ({
       runId,
       seq: Number(r.seq),
+      rev: Number(r.rev),
       at: Number(r.at),
       event: parse(r.event, null)
     }))
@@ -551,11 +655,11 @@ export class FamiliarStore {
     this.db
       .prepare(
         `INSERT INTO approvals (
-          id, run_id, action_class, brand, tool, summary, payload, payload_hash,
+          id, run_id, action_class, brand, tool, summary, why, impact, payload, payload_hash,
           grant_spec, status, created_at, decided_at, deliveries
         ) VALUES (
-          @id, @run_id, @action_class, @brand, @tool, @summary, @payload, @payload_hash,
-          @grant_spec, @status, @created_at, @decided_at, @deliveries
+          @id, @run_id, @action_class, @brand, @tool, @summary, @why, @impact, @payload,
+          @payload_hash, @grant_spec, @status, @created_at, @decided_at, @deliveries
         )`
       )
       .run({
@@ -565,6 +669,8 @@ export class FamiliarStore {
         brand: a.brand,
         tool: a.tool,
         summary: a.summary,
+        why: a.why ?? null,
+        impact: a.impact ?? null,
         payload: json(a.payload ?? null),
         payload_hash: a.payloadHash,
         grant_spec: json(a.grant),
@@ -603,6 +709,31 @@ export class FamiliarStore {
         `UPDATE approvals SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'`
       )
       .run(status, decidedAt, id)
+    return Number(result.changes) > 0
+  }
+
+  /** Give a pending approval the agent's why (and impact, when given). False once it is settled. */
+  explainApproval(id: string, why: string, impact?: string): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE approvals SET why = ?, impact = COALESCE(?, impact), why_by_host = 0
+         WHERE id = ? AND status = 'pending'`
+      )
+      .run(why, impact ?? null, id)
+    return Number(result.changes) > 0
+  }
+
+  /**
+   * The host fallback's why for a pending approval the agent left unexplained.
+   * False when it's settled or the agent's why landed first.
+   */
+  explainApprovalByHost(id: string, why: string): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE approvals SET why = ?, why_by_host = 1
+         WHERE id = ? AND status = 'pending' AND why IS NULL`
+      )
+      .run(why, id)
     return Number(result.changes) > 0
   }
 
@@ -725,10 +856,10 @@ export class FamiliarStore {
       .prepare(
         `INSERT INTO chains (
           id, ownership_id, base, drift, phase_branch, baseline, status, wait_reason, steps,
-          coordinator_turns, created_at, landing, landed_at, paused_at
+          coordinator_turns, coordination, created_at, landing, landed_at, paused_at
         ) VALUES (
           @id, @ownership_id, @base, @drift, @phase_branch, @baseline, @status, @wait_reason,
-          @steps, @coordinator_turns, @created_at, @landing, @landed_at, @paused_at
+          @steps, @coordinator_turns, @coordination, @created_at, @landing, @landed_at, @paused_at
         )`
       )
       .run({
@@ -742,6 +873,7 @@ export class FamiliarStore {
         wait_reason: c.waitReason ?? null,
         steps: json(c.steps),
         coordinator_turns: c.coordinatorTurns,
+        coordination: c.coordination ? json(c.coordination) : null,
         created_at: c.createdAt,
         landing: c.landing ? json(c.landing) : null,
         landed_at: c.landedAt ?? null,
@@ -787,6 +919,7 @@ export class FamiliarStore {
           base = @base, drift = @drift, phase_branch = @phase_branch, baseline = @baseline,
           status = @status,
           wait_reason = @wait_reason, steps = @steps, coordinator_turns = @coordinator_turns,
+          coordination = @coordination,
           landing = @landing, landed_at = @landed_at, paused_at = @paused_at
          WHERE id = @id`
       )
@@ -800,6 +933,7 @@ export class FamiliarStore {
         wait_reason: c.waitReason ?? null,
         steps: json(c.steps),
         coordinator_turns: c.coordinatorTurns,
+        coordination: c.coordination ? json(c.coordination) : null,
         landing: c.landing ? json(c.landing) : null,
         landed_at: c.landedAt ?? null,
         paused_at: c.pausedAt ?? null
@@ -899,6 +1033,110 @@ export class FamiliarStore {
       .prepare('SELECT * FROM briefs WHERE day < ? ORDER BY day DESC LIMIT 1')
       .get(day) as Row | undefined
     return r ? toBrief(r) : null
+  }
+
+  // ── familiar_cards ─────────────────────────────────────────────────────────
+
+  getCard(id: string): FamiliarCard | null {
+    const r = this.db.prepare('SELECT * FROM familiar_cards WHERE id = ?').get(id) as
+      | Row
+      | undefined
+    return r ? toCard(r) : null
+  }
+
+  /** A run's living card (S5), or null before it has one. */
+  getRunCard(runId: string): FamiliarCard | null {
+    const r = this.db
+      .prepare("SELECT * FROM familiar_cards WHERE run_id = ? AND kind = 'run'")
+      .get(runId) as Row | undefined
+    return r ? toCard(r) : null
+  }
+
+  /**
+   * Insert a card, or add the draft's update to it. A run card is found by its
+   * run, so a run keeps one card whoever writes it. An update equal to the
+   * latest one by the same author is dropped, so re-deriving a card is a no-op.
+   * Updates stay newest last: one dated before the latest lands at its time.
+   */
+  upsertCard(draft: CardDraft): { card: FamiliarCard; changed: boolean } {
+    const existing =
+      (draft.kind === 'run' && draft.runId ? this.getRunCard(draft.runId) : null) ??
+      this.getCard(draft.id)
+    if (!existing) {
+      this.db
+        .prepare(
+          `INSERT INTO familiar_cards (
+            id, kind, run_id, mandate_id, approval_id, proposal, updates,
+            read_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+        )
+        .run(
+          draft.id,
+          draft.kind,
+          draft.runId,
+          draft.mandateId,
+          draft.approvalId ?? null,
+          draft.proposal ? json(draft.proposal) : null,
+          json([draft.update]),
+          draft.createdAt,
+          draft.update.at
+        )
+      return { card: this.getCard(draft.id)!, changed: true }
+    }
+    // A host summary and the host's own words are compared apart, so re-deriving
+    // the plain text doesn't bury a summary the state hasn't moved past.
+    const summarized = !!draft.update.summarized
+    const lastByAuthor = existing.updates.findLast(
+      (u) => u.author === draft.update.author && !!u.summarized === summarized
+    )
+    const proposalChanged =
+      draft.proposal !== undefined && json(draft.proposal) !== json(existing.proposal)
+    // Plain words for a state a summary was written after say nothing new.
+    const covered =
+      draft.update.author === 'host' &&
+      !summarized &&
+      existing.updates.some((u) => u.author === 'host' && u.summarized && u.at >= draft.update.at)
+    const updateChanged = !covered && (!lastByAuthor || !sameUpdate(lastByAuthor, draft.update))
+    if (!updateChanged && !proposalChanged) return { card: existing, changed: false }
+    const latestAt = existing.updates.at(-1)?.at ?? existing.updatedAt
+    const updates = updateChanged
+      ? [...existing.updates, { ...draft.update, at: Math.max(draft.update.at, latestAt) }].slice(
+          -CARD_UPDATE_CAP
+        )
+      : existing.updates
+    this.db
+      .prepare(
+        `UPDATE familiar_cards SET updates = ?, proposal = ?, updated_at = ?,
+           mandate_id = COALESCE(mandate_id, ?)
+         WHERE id = ?`
+      )
+      .run(
+        json(updates),
+        draft.proposal ? json(draft.proposal) : existing.proposal ? json(existing.proposal) : null,
+        Math.max(existing.updatedAt, updates.at(-1)?.at ?? 0),
+        draft.mandateId,
+        existing.id
+      )
+    return { card: this.getCard(existing.id)!, changed: true }
+  }
+
+  /** Cards, most recently updated first; `kind` keeps only that kind. */
+  listCards(limit = -1, kind?: FamiliarCardKind): FamiliarCard[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM familiar_cards ${kind ? 'WHERE kind = ?' : ''}
+         ORDER BY updated_at DESC, created_at DESC LIMIT ?`
+      )
+      .all(...(kind ? [kind, limit] : [limit])) as Row[]
+    return rows.map(toCard)
+  }
+
+  /** Mark a card read; a card already read keeps its first time. Null when there is no such card. */
+  markCardRead(id: string, at = Date.now()): FamiliarCard | null {
+    this.db
+      .prepare('UPDATE familiar_cards SET read_at = COALESCE(read_at, ?) WHERE id = ?')
+      .run(at, id)
+    return this.getCard(id)
   }
 
   // ── schedule_state ─────────────────────────────────────────────────────────
@@ -1125,7 +1363,8 @@ export class FamiliarStore {
     // A waiting-approval run shows once nothing it waits on is pending (denied or expired).
     const waiting = new Set(pending.map((a) => a.runId))
     for (const run of this.listRuns({ states: ['interrupted', 'parked', 'waiting-approval'] })) {
-      if (run.recovery?.resolution || stepRuns.has(run.id)) continue
+      // A Tell Familiar… turn cut off is told again, not resumed: its steer card says so.
+      if (run.recovery?.resolution || run.recovery?.supervise || stepRuns.has(run.id)) continue
       if (run.state === 'waiting-approval' && waiting.has(run.id)) continue
       items.push({
         kind: 'run',

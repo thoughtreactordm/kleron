@@ -121,10 +121,35 @@ const KLERON_READ = new Set([
   // Writes only Familiar's own memory, never the project.
   'kleron_familiar_remember',
   // An upkeep run's report: the host files the triage cards, not the agent.
-  'kleron_familiar_findings'
+  'kleron_familiar_findings',
+  // The run's own update on its card in the owner's feed: local, never outward.
+  'kleron_familiar_report',
+  // A supervisor turn's run tools (spec-familiar-summary §4.5): they change
+  // Familiar's own runs, locally. None creates a grant, approves or changes a tier.
+  'kleron_familiar_runs',
+  'kleron_familiar_steer',
+  'kleron_familiar_run_control',
+  'kleron_familiar_run_budget',
+  'kleron_familiar_override',
+  'kleron_familiar_propose',
+  // A supervisor's chain lifecycle tools (spec-familiar-chains §4.8): the Chains
+  // section's Pause, Resume, Stop and Skip card. Release stays a button.
+  'kleron_familiar_chain_control',
+  'kleron_familiar_chain_skip_card',
+  // A chain coordinator turn's chain tools (spec-familiar-chains CH7): each
+  // records one decision on its own chain, which the host applies (rescope's
+  // card note included) once the turn ends. None reaches past the chain.
+  'kleron_familiar_chain_retry',
+  'kleron_familiar_chain_skip',
+  'kleron_familiar_chain_rescope',
+  'kleron_familiar_chain_resolve',
+  'kleron_familiar_chain_park'
 ])
 
 const KLERON_PM_WRITE = new Set([
+  // A supervisor's chain card edits (§4.8): a priority, or a Chain note in the body.
+  'kleron_familiar_chain_reprioritize',
+  'kleron_familiar_chain_note',
   'kleron_kanban_create_card',
   'kleron_kanban_update_card',
   'kleron_kanban_move_card',

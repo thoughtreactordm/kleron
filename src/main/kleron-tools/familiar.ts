@@ -1,12 +1,30 @@
 // familiar.ts — the kleron_familiar_* tools only a Familiar run's session sees:
-// request and remember (spec-familiar §5.6 step 4, D14), and findings, an
-// upkeep run's report (WS31-20, §12 P2).
+// request and remember (spec-familiar §5.6 step 4, D14), findings, an upkeep
+// run's report (WS31-20, §12 P2), and report, the run's own words on its feed
+// card (spec-familiar-summary S6, §4.4). A supervisor turn (Tell Familiar…,
+// §4.5) gets the run tools instead: runs, steer, run_control, run_budget,
+// override, and propose, a lasting edit that tightens at once or waits for
+// Approve (S11), and the chain tools a Tell Familiar… turn steers a chain with
+// (spec-familiar-chains §4.8): chain_control, chain_skip_card,
+// chain_reprioritize and chain_note. A chain coordinator turn (spec-familiar-chains CH7) gets only
+// the chain tools: retry, skip, rescope, resolve and park, one decision a turn.
 
 import { z } from 'zod'
-import { FAMILIAR_REQUEST_ACTIONS } from '../../shared/familiar/types'
-import { familiarToolBridge } from '../familiar/toolBridge'
+import { KANBAN_PRIORITY_RANK, type KanbanPriority } from '../../shared/kanban'
+import {
+  CHAIN_CONTROL_ACTIONS,
+  FAMILIAR_REQUEST_ACTIONS,
+  RUN_CONTROL_ACTIONS,
+  STEER_MAX_CHARS,
+  type PolicyTier,
+  type RunState
+} from '../../shared/familiar/types'
+import { WHY_REQUIRED } from '../familiar/approvals'
+import type { ChainCoordinatorDecision } from '../../shared/familiar/types'
+import type { ProposalChange } from '../familiar/proposals'
+import { familiarToolBridge, type FamiliarToolBridge } from '../familiar/toolBridge'
 import { slog, textResult, errMessage, defineTool } from './core'
-import { gateFamiliar, gateProject } from './gate'
+import { gateCoordinator, gateFamiliar, gateProject, gateSupervisor } from './gate'
 
 const NO_HOST = 'Familiar is not running, so nothing can be queued. Finish with a summary instead.'
 
@@ -35,7 +53,11 @@ export const familiarRequest = defineTool({
       .unknown()
       .optional()
       .describe('Non-git: the exact tool input, or the command string for a shell tool'),
-    summary: z.string().describe('One line for the owner: what you want to do and why')
+    summary: z.string().describe('One line for the owner: what you want to do'),
+    why: z
+      .string({ error: WHY_REQUIRED })
+      .describe('Required. The goal this action serves and what you checked first'),
+    impact: z.string().optional().describe('What changes for the owner if it goes ahead')
   },
   gate: gateFamiliar,
   async handler(args, ctx) {
@@ -49,6 +71,29 @@ export const familiarRequest = defineTool({
           'to do, carry on with the rest of the work, then finish with a summary. Once the ' +
           'owner approves, a matching call passes exactly once.'
       )
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+export const familiarReport = defineTool({
+  name: 'kleron_familiar_report',
+  description:
+    "Tell the owner, in your own words, where this run is: it updates the run's card in " +
+    'their Familiar feed. Report at milestones: started, a plan, blocked, done. Keep it short.',
+  inputSchema: {
+    headline: z.string().min(1).max(200).describe('One line: what is happening'),
+    body: z.string().max(2000).optional().describe('Short markdown: detail worth knowing'),
+    next: z.string().max(300).optional().describe('What happens next, or what you need')
+  },
+  gate: gateFamiliar,
+  async handler(args, ctx) {
+    const bridge = familiarToolBridge()
+    if (!bridge) return textResult(NO_HOST, true)
+    try {
+      bridge.report(ctx.conversationId, args)
+      return textResult('Reported. Carry on.')
     } catch (err) {
       return textResult(errMessage(err), true)
     }
@@ -125,5 +170,398 @@ export const familiarFindings = defineTool({
     } catch (err) {
       return textResult(errMessage(err), true)
     }
+  }
+})
+
+// ── Supervisor turns (spec-familiar-summary §4.5) ────────────────────────────
+
+const RUN_STATES: [RunState, ...RunState[]] = [
+  'queued',
+  'running',
+  'waiting-approval',
+  'parked',
+  'done',
+  'failed',
+  'interrupted'
+]
+
+/** Run a bridge call for the session, as the tool's text or its error. */
+function viaBridge(call: (bridge: FamiliarToolBridge) => string): ReturnType<typeof textResult> {
+  const bridge = familiarToolBridge()
+  if (!bridge) return textResult(NO_HOST, true)
+  try {
+    return textResult(call(bridge))
+  } catch (err) {
+    return textResult(errMessage(err), true)
+  }
+}
+
+export const familiarRuns = defineTool({
+  name: 'kleron_familiar_runs',
+  description:
+    "List Familiar's runs, newest first, or read one run with its recent events. Use it to " +
+    'find the run the owner means before you act on it.',
+  inputSchema: {
+    runId: z.string().optional().describe('Read this run in full, with its recent events'),
+    states: z.array(z.enum(RUN_STATES)).optional().describe('Only runs in these states'),
+    mandateId: z.string().optional().describe("Only this mandate's runs"),
+    limit: z.number().int().min(1).max(50).optional().describe('At most this many (default 20)')
+  },
+  gate: gateSupervisor,
+  async handler(args, ctx) {
+    return viaBridge((b) => b.supervisorRuns(ctx.conversationId, args))
+  }
+})
+
+export const familiarSteer = defineTool({
+  name: 'kleron_familiar_steer',
+  description:
+    'Give a run an instruction from the owner. A running run takes it when its current turn ' +
+    'ends (or at once with interrupt), a queued one when it starts, and a stopped one is ' +
+    'resumed with it. It changes what the run does, never what it may do.',
+  inputSchema: {
+    runId: z.string().describe('The run'),
+    message: z
+      .string()
+      .min(1)
+      .max(STEER_MAX_CHARS)
+      .describe("The instruction, in the owner's words where you can"),
+    interrupt: z.boolean().optional().describe('Stop its current turn first')
+  },
+  gate: gateSupervisor,
+  async handler(args, ctx) {
+    return viaBridge((b) => b.supervisorSteer(ctx.conversationId, args))
+  }
+})
+
+export const familiarRunControl = defineTool({
+  name: 'kleron_familiar_run_control',
+  description:
+    "Change a run's lifecycle. pause: hold a queued run in the queue. stop: cancel a running " +
+    'or queued run; it can resume later. resume: let a paused run start, or resume a stopped ' +
+    'one. requeue: resume a stopped run, or run a finished one again. prioritize: start a ' +
+    'queued run before the others.',
+  inputSchema: {
+    runId: z.string().describe('The run'),
+    action: z.enum(RUN_CONTROL_ACTIONS).describe('What to do')
+  },
+  gate: gateSupervisor,
+  async handler(args, ctx) {
+    return viaBridge((b) => b.supervisorControl(ctx.conversationId, args))
+  }
+})
+
+export const familiarRunBudget = defineTool({
+  name: 'kleron_familiar_run_budget',
+  description:
+    "Change one run's budget or agent. capUsd replaces its mandate's daily paid cap for this " +
+    'run; agentId switches its model (e.g. "claude:sonnet") from its next start. Both last ' +
+    'only as long as this run and its resumes.',
+  inputSchema: {
+    runId: z.string().describe('The run'),
+    capUsd: z.number().positive().optional().describe("The run's daily paid cap, in dollars"),
+    agentId: z.string().min(1).optional().describe('The agent to run it on: brand or brand:model')
+  },
+  gate: gateSupervisor,
+  async handler({ runId, capUsd, agentId }, ctx) {
+    return viaBridge((b) =>
+      b.supervisorOverride(
+        ctx.conversationId,
+        { runId, ...(capUsd !== undefined && { capUsd }), ...(agentId && { agentId }) },
+        'run_budget'
+      )
+    )
+  }
+})
+
+export const familiarOverride = defineTool({
+  name: 'kleron_familiar_override',
+  description:
+    "Override the mandate for one run: instructions its prompt reads ahead of the mandate's " +
+    'brief, and limits (a daily paid cap, a time limit). They apply from its next start and ' +
+    'end with the run and its resumes. An empty instructions string clears earlier ones.',
+  inputSchema: {
+    runId: z.string().describe('The run'),
+    instructions: z
+      .string()
+      .max(STEER_MAX_CHARS)
+      .optional()
+      .describe('What the run should do differently from its mandate'),
+    limits: z
+      .object({
+        capUsd: z.number().positive().optional().describe("The run's daily paid cap, in dollars"),
+        timeoutMinutes: z.number().int().min(1).optional().describe('Its wall-clock limit')
+      })
+      .optional()
+  },
+  gate: gateSupervisor,
+  async handler({ runId, instructions, limits }, ctx) {
+    return viaBridge((b) =>
+      b.supervisorOverride(
+        ctx.conversationId,
+        {
+          runId,
+          ...(instructions !== undefined && { instructions }),
+          ...(limits?.capUsd !== undefined && { capUsd: limits.capUsd }),
+          ...(limits?.timeoutMinutes !== undefined && { timeoutMinutes: limits.timeoutMinutes })
+        },
+        'override'
+      )
+    )
+  }
+})
+
+// ── A supervisor's chain tools (spec-familiar-chains §4.8) ────────────────────
+
+const CHAIN_ID = z
+  .string()
+  .min(1)
+  .describe("The chain's id, or its workstream's tag (e.g. WS31) for its latest episode")
+const CHAIN_CARD = z.string().min(1).describe("The card's workstream id (e.g. WS31-33) or its ULID")
+const PRIORITIES = Object.keys(KANBAN_PRIORITY_RANK) as [KanbanPriority, ...KanbanPriority[]]
+
+export const familiarChainControl = defineTool({
+  name: 'kleron_familiar_chain_control',
+  description:
+    "Change a chain's lifecycle, as its Pause, Resume and Stop buttons do. pause: it finishes " +
+    'the step it is on, then waits. resume: it picks its next card at once. stop: it ends the ' +
+    'episode and keeps its phase branch. Releasing the workstream is the owner’s button only.',
+  inputSchema: {
+    chainId: CHAIN_ID,
+    action: z.enum(CHAIN_CONTROL_ACTIONS).describe('What to do')
+  },
+  gate: gateSupervisor,
+  async handler(args, ctx) {
+    return viaBridge((b) => b.supervisorChain(ctx.conversationId, args))
+  }
+})
+
+export const familiarChainSkipCard = defineTool({
+  name: 'kleron_familiar_chain_skip_card',
+  description:
+    "Leave a card out of a chain's episode: the card it parked on, or one it hasn't reached. " +
+    'Refused while a card left in the chain depends on it, and for the card being worked now. ' +
+    'The card stays on the board.',
+  inputSchema: {
+    chainId: CHAIN_ID,
+    taskId: CHAIN_CARD,
+    reason: z.string().min(1).max(STEER_MAX_CHARS).describe('Why, in the owner’s words')
+  },
+  gate: gateSupervisor,
+  async handler({ chainId, taskId, reason }, ctx) {
+    return viaBridge((b) =>
+      b.supervisorChain(ctx.conversationId, { chainId, action: 'skip', taskId, reason })
+    )
+  }
+})
+
+export const familiarChainReprioritize = defineTool({
+  name: 'kleron_familiar_chain_reprioritize',
+  description:
+    "Set the priority of a chain's cards on the board. The chain picks its next card by " +
+    'priority first (urgent before none), within what their dependencies allow, so this ' +
+    'changes the order it works them in.',
+  inputSchema: {
+    chainId: CHAIN_ID,
+    cards: z
+      .array(z.object({ taskId: CHAIN_CARD, priority: z.enum(PRIORITIES) }))
+      .min(1)
+      .max(50)
+      .describe('Each card and its new priority')
+  },
+  gate: gateSupervisor,
+  async handler({ chainId, cards }, ctx) {
+    return viaBridge((b) =>
+      b.supervisorChain(ctx.conversationId, { chainId, action: 'reprioritize', cards })
+    )
+  }
+})
+
+export const familiarChainNote = defineTool({
+  name: 'kleron_familiar_chain_note',
+  description:
+    'Rescope one of a chain’s cards: your note is appended to the card body as a "Chain ' +
+    'note" section, which its next attempt reads. It starts nothing by itself.',
+  inputSchema: {
+    chainId: CHAIN_ID,
+    taskId: CHAIN_CARD,
+    note: z
+      .string()
+      .min(1)
+      .max(STEER_MAX_CHARS)
+      .describe('Markdown: what the card now covers, and what it leaves out')
+  },
+  gate: gateSupervisor,
+  async handler({ chainId, taskId, note }, ctx) {
+    return viaBridge((b) =>
+      b.supervisorChain(ctx.conversationId, { chainId, action: 'note', taskId, note })
+    )
+  }
+})
+
+const TIERS: [PolicyTier, ...PolicyTier[]] = ['auto', 'auto-report', 'ask', 'never']
+
+export const familiarPropose = defineTool({
+  name: 'kleron_familiar_propose',
+  description:
+    'Make a lasting change to a mandate, one of its upkeep jobs or its policy tiers. Changes ' +
+    'that tighten Familiar (a lower cap or limit, a stricter tier, a paused mandate or job, a ' +
+    'removed job, fewer weekdays or times) apply at once. Anything that loosens, any edit to ' +
+    "a mandate's instructions, and any mix wait as a proposal card for the owner's Approve. " +
+    'Give only the fields the target takes: mandate: instructions, dailyCapUsd, runsPerDay, ' +
+    'runTimeoutMinutes, paused. upkeep: enabled, remove, weekdays, times. policy: tiers.',
+  inputSchema: {
+    target: z
+      .object({
+        kind: z.enum(['mandate', 'upkeep', 'policy']),
+        id: z.string().describe('The mandate id (mandate, policy), or the upkeep job id')
+      })
+      .describe('What to change'),
+    change: z
+      .object({
+        instructions: z
+          .string()
+          .max(20_000)
+          .optional()
+          .describe("Mandate: its whole new brief, replacing today's"),
+        dailyCapUsd: z.number().min(0).optional().describe('Mandate: daily paid cap, in dollars'),
+        runsPerDay: z.number().int().min(0).optional().describe('Mandate: runs a day'),
+        runTimeoutMinutes: z.number().int().min(1).optional().describe('Mandate: per-run limit'),
+        paused: z.boolean().optional().describe('Mandate: pause it (true) or resume it (false)'),
+        enabled: z.boolean().optional().describe('Upkeep: turn the job on or off'),
+        remove: z.literal(true).optional().describe('Upkeep: take the job off the schedule'),
+        weekdays: z
+          .array(z.number().int().min(0).max(6))
+          .optional()
+          .describe('Upkeep: the days it runs, 0 = Sunday'),
+        times: z.array(z.string()).optional().describe('Upkeep: wall times it fires, HH:MM'),
+        tiers: z
+          .record(z.string(), z.enum(TIERS))
+          .optional()
+          .describe('Policy: a tier per action class, e.g. { "push": "never" }')
+      })
+      .describe('The new values; leave out what stays'),
+    why: z
+      .string()
+      .max(STEER_MAX_CHARS)
+      .optional()
+      .describe('One or two lines for the owner: what they asked that this serves')
+  },
+  gate: gateSupervisor,
+  async handler(args, ctx) {
+    const { target, change, why } = args
+    // The zod schema bounds weekdays to 0–6; the classifier refuses unknown tier classes.
+    return viaBridge((b) =>
+      b.supervisorPropose(ctx.conversationId, {
+        target,
+        change: change as ProposalChange,
+        ...(why && { why })
+      })
+    )
+  }
+})
+
+// ── Chain coordinator turns (spec-familiar-chains CH7, §4.7) ─────────────────
+
+/** Guidance, a reason or a card note: a few lines, not a spec. */
+const DECISION_MAX = 2_000
+
+/** Record the turn's one decision; the host applies it once the turn ends. */
+async function decide(
+  conversationId: string,
+  decision: ChainCoordinatorDecision
+): Promise<ReturnType<typeof textResult>> {
+  const bridge = familiarToolBridge()
+  if (!bridge) return textResult(NO_HOST, true)
+  try {
+    const said = await bridge.chainDecide(conversationId, decision)
+    slog('familiar-chain-decide', { tool: decision.tool })
+    return textResult(said)
+  } catch (err) {
+    return textResult(errMessage(err), true)
+  }
+}
+
+export const familiarChainRetry = defineTool({
+  name: 'kleron_familiar_chain_retry',
+  description:
+    'Give the failed card one more attempt: a fresh session on its branch, with your guidance ' +
+    'in its Previous attempt section. Use it when the failure looks fixable with a clearer ' +
+    'steer. Your one decision this turn.',
+  inputSchema: {
+    taskId: z.string().min(1).describe('The failed card'),
+    guidance: z
+      .string()
+      .min(1)
+      .max(DECISION_MAX)
+      .describe('What the next attempt should do differently, in a few lines')
+  },
+  gate: gateCoordinator,
+  async handler({ taskId, guidance }, ctx) {
+    return decide(ctx.conversationId, { tool: 'retry', taskId, guidance })
+  }
+})
+
+export const familiarChainSkip = defineTool({
+  name: 'kleron_familiar_chain_skip',
+  description:
+    'Leave the failed card out of this episode and go on with the next one. Refused while a ' +
+    'card left in the chain depends on it. The card stays on the board with its branch. Your ' +
+    'one decision this turn.',
+  inputSchema: {
+    taskId: z.string().min(1).describe('The failed card'),
+    reason: z.string().min(1).max(DECISION_MAX).describe('Why the chain can go on without it')
+  },
+  gate: gateCoordinator,
+  async handler({ taskId, reason }, ctx) {
+    return decide(ctx.conversationId, { tool: 'skip', taskId, reason })
+  }
+})
+
+export const familiarChainRescope = defineTool({
+  name: 'kleron_familiar_chain_rescope',
+  description:
+    'Narrow or clarify the failed card, then retry it: your note is appended to the card ' +
+    'body as a "Chain note" section, which the next attempt reads. Use it when the card asks ' +
+    'for more than one attempt can do, or is ambiguous. Your one decision this turn.',
+  inputSchema: {
+    taskId: z.string().min(1).describe('The failed card'),
+    note: z
+      .string()
+      .min(1)
+      .max(DECISION_MAX)
+      .describe('Markdown: what the card now covers, and what it leaves out')
+  },
+  gate: gateCoordinator,
+  async handler({ taskId, note }, ctx) {
+    return decide(ctx.conversationId, { tool: 'rescope', taskId, note })
+  }
+})
+
+export const familiarChainResolve = defineTool({
+  name: 'kleron_familiar_chain_resolve',
+  description:
+    'Landing failures only. Call it once the phase branch in your worktree holds the fix: ' +
+    'the base merged in with its conflicts resolved, or the failing checks fixed, all ' +
+    'committed and the worktree clean. The host then runs the checks again. Your one ' +
+    'decision this turn.',
+  inputSchema: {},
+  gate: gateCoordinator,
+  async handler(_args, ctx) {
+    return decide(ctx.conversationId, { tool: 'resolve' })
+  }
+})
+
+export const familiarChainPark = defineTool({
+  name: 'kleron_familiar_chain_park',
+  description:
+    'Park the chain for the owner when none of the other tools can help. Say what they need ' +
+    'to decide or do. Your one decision this turn.',
+  inputSchema: {
+    reason: z.string().min(1).max(DECISION_MAX).describe('What the owner needs to know or do')
+  },
+  gate: gateCoordinator,
+  async handler({ reason }, ctx) {
+    return decide(ctx.conversationId, { tool: 'park', reason })
   }
 })

@@ -53,6 +53,10 @@ export interface ApprovalRequest {
   tool: string
   /** What the agent tried, for the inbox (`git push origin familiar/x`). */
   summary: string
+  /** Why the agent wants it, in its words; the feed shows "No reason given" without one. */
+  why?: string
+  /** What changes for you if it goes ahead, in the agent's words (`kleron_familiar_request`). */
+  impact?: string
   /** The grant an approval mints. */
   grant: GrantSpec
 }
@@ -356,8 +360,11 @@ export interface FamiliarGoal {
 
 // ── Runs (§3, §5.6) ──────────────────────────────────────────────────────────
 
-/** What started a run (§3). Command palette "Run now…" is a `goal` trigger. */
-export type RunTrigger = 'goal' | 'schedule' | 'repo-event' | 'ticket-event' | 'resume'
+/**
+ * What started a run (§3). Command palette "Run now…" is a `goal` trigger;
+ * `steer` is a supervisor turn Tell Familiar… started (spec-familiar-summary §5).
+ */
+export type RunTrigger = 'goal' | 'schedule' | 'repo-event' | 'ticket-event' | 'resume' | 'steer'
 
 /**
  * Where a run is (§5.3). `parked` covers every block other than an approval
@@ -409,12 +416,68 @@ export interface RecoveryRecord {
   continuedIn?: string
   /** Set on a run that is one step of a chain (spec-familiar-chains §5). */
   chain?: { chainId: string }
-  /** Set on a chain step's retry: why the attempt before it failed, and your note (CH7). */
-  previousAttempt?: ChainFailure & { note?: string }
+  /**
+   * Set on a chain step's retry: why the attempt before it failed, your note,
+   * and the chain coordinator's guidance (CH7).
+   */
+  previousAttempt?: ChainFailure & { note?: string; guidance?: string }
   /** The reason the run gave `kleron_task_blocked`, when it called it. */
   blocked?: string
   /** Set on a chain's land run (spec-familiar-chains §4.6): it asks to push the phase branch and open the PR. */
   land?: true
+  /**
+   * The owner's instructions to this run (`RunEngine.steer`), oldest first.
+   * Every start of it gets them ahead of its prompt, and its resume carries them.
+   */
+  steers?: string[]
+  /**
+   * Set on a supervisor turn (`trigger: 'steer'`): the owner's prompt and its
+   * scope. A chain coordinator turn is one with source `chain`: the host
+   * started it on `coordinate`, and `text` is the host's line, not the owner's.
+   */
+  supervise?: SuperviseInput & { source?: 'chain'; coordinate?: ChainCoordinate }
+  /** A queued run the owner paused: admission skips it until it is resumed. */
+  held?: true
+  /** When the owner moved a queued run to the front; the newest goes first. */
+  priority?: number
+}
+
+/** What a Tell Familiar… prompt is pinned to (S8): one run, one mandate, one chain, or none. */
+export type SuperviseScope = { runId: string } | { mandateId: string } | { chainId: string }
+
+/** One owner prompt for a supervisor turn (spec-familiar-summary S9, §4.5). */
+export interface SuperviseInput {
+  text: string
+  scope?: SuperviseScope
+}
+
+/** What `kleron_familiar_run_control` does to a run. */
+export const RUN_CONTROL_ACTIONS = ['pause', 'stop', 'resume', 'requeue', 'prioritize'] as const
+
+export type RunControlAction = (typeof RUN_CONTROL_ACTIONS)[number]
+
+/** What `kleron_familiar_chain_control` does to a chain: its Pause, Resume and Stop buttons. */
+export const CHAIN_CONTROL_ACTIONS = ['pause', 'resume', 'stop'] as const
+
+export type ChainControlAction = (typeof CHAIN_CONTROL_ACTIONS)[number]
+
+/** Whether a run is a supervisor turn Tell Familiar… started, whatever its trigger reads. */
+export function isSupervisorRun(run: Pick<Run, 'recovery'>): boolean {
+  return !!run.recovery?.supervise
+}
+
+/** A chain coordinator turn's exception; null for every other run (spec-familiar-chains CH7). */
+export function coordinateOf(run: Pick<Run, 'recovery'>): ChainCoordinate | null {
+  return run.recovery?.supervise?.coordinate ?? null
+}
+
+/** Every run a chain episode took: its steps', its landing's and its coordinator turns'. */
+export function chainRunIds(chain: Chain): string[] {
+  return [
+    ...chain.steps.flatMap((s) => s.runIds),
+    ...(chain.landing?.runIds ?? []),
+    ...(chain.coordination ?? []).map((c) => c.runId)
+  ]
 }
 
 /** One wake, from trigger to outcome. */
@@ -435,6 +498,8 @@ export interface Run {
   finishedAt: number | null
   /** Set on an upkeep run (`trigger: 'schedule'`): the job it ran. */
   job?: RunJob
+  /** A supervisor turn's run-scoped overrides; its resume runs copy them, nothing else does. */
+  overrides?: RunOverrides
 }
 
 /**
@@ -473,9 +538,12 @@ export function isFamiliarWorktreeId(id: string | null | undefined): boolean {
 /**
  * The Kleron tool set a Familiar session gets (§14.4): `familiar` drops the
  * window and settings tools and adds `kleron_familiar_*`; `personal` also drops
- * the project tools.
+ * the project tools. `supervisor` is a Tell Familiar… turn: the personal set,
+ * with the run tools (`kleron_familiar_runs`, `_steer`, …) in place of the run's own.
+ * `coordinator` is a chain coordinator turn: the personal set with only the
+ * chain tools (`kleron_familiar_chain_retry`, `_skip`, …).
  */
-export type KleronToolProfile = 'familiar' | 'personal'
+export type KleronToolProfile = 'familiar' | 'personal' | 'supervisor' | 'coordinator'
 
 /** Outward actions `kleron_familiar_request` asks for (§5.6 step 4). */
 export const FAMILIAR_REQUEST_ACTIONS = [
@@ -574,13 +642,62 @@ export interface ContinueInChatPlan {
 /** A seeded chat gets at most this much of the run's diff; the rest is in Review changes. */
 export const CONTINUE_DIFF_MAX_CHARS = 60_000
 
-/** One compact StreamEvent a run emitted (capped per run). */
+/** One compact StreamEvent a run emitted (activity capped per run). */
 export interface RunEvent {
   runId: string
   seq: number
+  /**
+   * The seq of the row's last write, from the same counter: equal to `seq`
+   * until a tool call's row takes its result. Incremental reads go by it.
+   */
+  rev: number
   at: number
+  /** A compact StreamEvent, or one of the `RunEventBody` variants. */
   event: unknown
 }
+
+/**
+ * The agent's own activity, condensed (spec-familiar-summary §5). Maps 1:1
+ * onto `ToolUsePart` / `ToolResultPart`, so the timeline renders it with
+ * ChatToolCard. Text-only entries carry `text`, the start of a finished message.
+ * A tool call's row takes `result` and `isError` in place when they arrive.
+ */
+export interface RunActivityEvent {
+  kind: 'activity'
+  callId?: string
+  toolName?: string
+  summary?: string
+  toolInput?: Record<string, unknown>
+  result?: string
+  isError?: boolean
+  text?: string
+}
+
+/** An owner instruction injected into a run (Tell Familiar…), from the steering card `cardId`. */
+export interface RunSteerEvent {
+  kind: 'steer'
+  message: string
+  /** True when it cut the live turn short rather than waiting for it to end. */
+  interrupt: boolean
+  /** Unset when the instruction came from the run's own Steer… action. */
+  cardId?: string
+}
+
+/** The longest owner instruction `RunEngine.steer` takes. */
+export const STEER_MAX_CHARS = 4000
+
+/**
+ * Where a steer went: into the live session as its next turn, ahead of the
+ * prompt of a run that hasn't started its turn yet, or onto a `resume` run
+ * of a stopped one. `runId` is the run that carries it.
+ */
+export interface RunSteerResult {
+  runId: string
+  delivery: 'live' | 'queued' | 'resumed'
+}
+
+/** The `RunEvent.event` shapes Familiar writes itself, beside compact StreamEvents. */
+export type RunEventBody = RunActivityEvent | RunSteerEvent
 
 // ── Approvals (§3, §5.7, D13, D14) ───────────────────────────────────────────
 
@@ -609,6 +726,8 @@ export interface Approval extends ApprovalRequest {
   createdAt: number
   decidedAt: number | null
   deliveries: ChannelDelivery[]
+  /** `why` was written by the host's fallback summary, not the agent (S6). */
+  whyByHost?: boolean
 }
 
 // ── Memory, ledger, brief (§5.3) ─────────────────────────────────────────────
@@ -735,6 +854,40 @@ export interface ChainFailure {
 /** A failed step's `ChainFailure.output` is clipped to this many characters. */
 export const CHAIN_FAILURE_OUTPUT_MAX = 8_000
 
+/**
+ * What a chain coordinator turn was called for (spec-familiar-chains CH7,
+ * §4.7): a step that failed with no retry left, or landing that hit a
+ * conflict or a failed recheck.
+ */
+export interface ChainCoordinate {
+  chainId: string
+  cause: 'step' | 'landing'
+  /** The failed step's card; set when `cause` is `step`. */
+  taskId?: string
+}
+
+/** The one decision a coordinator turn makes, through its `kleron_familiar_chain_*` tool. */
+export type ChainCoordinatorDecision =
+  | { tool: 'retry'; taskId: string; guidance: string }
+  | { tool: 'skip'; taskId: string; reason: string }
+  | { tool: 'rescope'; taskId: string; note: string }
+  | { tool: 'resolve' }
+  | { tool: 'park'; reason: string }
+
+/** One coordinator turn on a chain's view: the exception, the decision, and what came of it. */
+export interface ChainCoordination extends Omit<ChainCoordinate, 'chainId'> {
+  runId: string
+  /** The failure it was called for, in one line. */
+  failure: string
+  startedAt: number
+  /** Set when the turn calls its tool; the host applies it once the turn ends. */
+  decision?: ChainCoordinatorDecision
+  /** Set once the host applied the decision, or parked the chain without one. */
+  endedAt?: number
+  /** What came of it, in one line. */
+  outcome?: string
+}
+
 /** One card a chain worked, across the runs it took. */
 export interface ChainStep {
   taskId: string
@@ -802,7 +955,10 @@ export interface Chain {
   status: ChainStatus
   waitReason?: string
   steps: ChainStep[]
+  /** Coordinator turns this episode has had (`familiar.chain.maxCoordinatorTurns` bounds them). */
   coordinatorTurns: number
+  /** Its coordinator turns, oldest first (CH7): what each was called for and what it decided. */
+  coordination?: ChainCoordination[]
   createdAt: number
   /** Set once the chain reaches landing; the base merge, the PR body and the land runs. */
   landing?: ChainLanding
@@ -971,6 +1127,164 @@ export type InboxItem =
   | { kind: 'catch-up'; id: string; createdAt: number; offer: CatchUpOffer; actions: InboxAction[] }
   | { kind: 'brief'; id: string; createdAt: number; brief: FamiliarBrief; actions: InboxAction[] }
 
+// ── Summary feed cards (spec-familiar-summary S4, S5, S7, §4.3, §5) ──────────
+
+/**
+ * `run`: one living card per run (S5). `action`: something waiting on you, an
+ * approval nested under its run card, a catch-up offer or an episode's landing.
+ * `digest`: the brief, pinned until read (S7). `steer` and `proposal` come from
+ * Tell Familiar… (S9, S11). `chain`: one living card per chain episode
+ * (spec-familiar-chains §4.8), its step runs nested under it.
+ */
+export type FamiliarCardKind = 'run' | 'action' | 'digest' | 'steer' | 'proposal' | 'chain'
+
+/** Who wrote an update: the run's agent, the host from what it knows, or a supervisor turn. */
+export type FamiliarCardAuthor = 'agent' | 'host' | 'supervisor'
+
+export interface FamiliarCardUpdate {
+  at: number
+  author: FamiliarCardAuthor
+  headline: string
+  /** Short markdown. */
+  body?: string
+  /** What happens next, or what it needs from you. */
+  next?: string
+  /** A supervisor's update: each tool action it took, in order. */
+  actions?: SupervisorAction[]
+  /** A host update a model wrote from the run's events (S6), so the feed can say so. */
+  summarized?: HostSummaryMark
+  /** A chain card's event (`merged:<taskId>`, …), so re-deriving its history adds each once. */
+  key?: string
+}
+
+/** Which model summarized a run, and the last run event it read. */
+export interface HostSummaryMark {
+  model: string
+  /** The highest run event `rev` the summary saw: a new one makes it stale. */
+  throughRev: number
+}
+
+/** One thing a supervisor turn did, for its steer card ("Familiar did…"). */
+export interface SupervisorAction {
+  /** The tool, without its `kleron_familiar_` prefix: `steer`, `run_control`, … */
+  tool: string
+  /** The run it touched; a steer that resumed one names the new run. */
+  runId?: string
+  /** One line: what it did. */
+  summary: string
+}
+
+/**
+ * A persistent edit steering proposed (S11). `tighten` applies at once;
+ * `loosen` (instruction edits included) waits for Approve, and expires after
+ * `familiar.approvalExpiryHours` like an approval.
+ */
+export interface FamiliarProposal {
+  /** A mandate or a policy (both by mandate id), or an upkeep job by its id. */
+  target: { kind: ProposalTargetKind; id: string }
+  /** The touched fields as they were. */
+  before: ProposalSide
+  /** The same fields as the proposal sets them. */
+  after: ProposalSide
+  effect: 'tighten' | 'loosen'
+  status: 'pending' | 'applied' | 'rejected' | 'expired'
+}
+
+export type ProposalTargetKind = 'mandate' | 'upkeep' | 'policy'
+
+/**
+ * One side of a proposal: only the fields it changes. A mandate's
+ * `instructions` (its brief), caps and status; an upkeep job's `enabled`,
+ * `removed` and cadence; a policy's effective tiers per class.
+ */
+export interface ProposalSide {
+  instructions?: string
+  dailyCapUsd?: number
+  runsPerDay?: number
+  runTimeoutMinutes?: number
+  status?: 'active' | 'paused'
+  enabled?: boolean
+  removed?: boolean
+  weekdays?: Weekday[]
+  times?: string[]
+  tiers?: Partial<Record<ActionClass, PolicyTier>>
+}
+
+/**
+ * One run's overrides from a steering card; they never outlive the run. The
+ * run's prompt reads `instructions` ahead of the mandate's brief; `capUsd`
+ * replaces the mandate's daily $ cap for it, `timeoutMinutes` its wall-clock
+ * limit, and `agentId` its agent from its next start.
+ */
+export interface RunOverrides {
+  instructions?: string
+  capUsd?: number
+  timeoutMinutes?: number
+  agentId?: string
+  setByCardId: string
+}
+
+/**
+ * One card in the Summary feed, as stored (`familiar_cards`). Host-derived
+ * cards have stable ids that match the inbox's: `run:<runId>`,
+ * `approval:<approvalId>`, `catch-up:<sourceId>`, `episode:<chainId>`,
+ * `chain:<chainId>`, `brief:<day>`, so a `FamiliarNotice.itemId` names its card.
+ */
+export interface FamiliarCard {
+  id: string
+  kind: FamiliarCardKind
+  runId: string | null
+  mandateId: string | null
+  /** Kind `action` on an approval: the approval it decides. */
+  approvalId?: string
+  /** Kind `proposal`. */
+  proposal?: FamiliarProposal
+  /** Newest last; the card shows the latest. */
+  updates: FamiliarCardUpdate[]
+  readAt: number | null
+  createdAt: number
+  updatedAt: number
+}
+
+/** A card as the feed lists it: the stored card plus what's live about it now. */
+export interface FamiliarFeedCard extends FamiliarCard {
+  /** Today's unread digest: shown above everything else until marked read. */
+  pinned: boolean
+  /** The inbox item it stands for, whose `actions` the card offers; null once nothing waits on it. */
+  item: InboxItem | null
+  /** The run it belongs to, for its state and cost; null on cards with no run. */
+  run: Run | null
+  /** Kind `chain`: the episode as it is now, and its progress through the plan. */
+  chain: FeedChain | null
+}
+
+/** A chain card's episode: the chain, and how far through its cards it is. */
+export interface FeedChain {
+  chain: Chain
+  /** The ownership's workstream tag (`WS31`). */
+  workstream: string
+  /** Its episode number within the ownership, from 1. */
+  episode: number
+  /** The ownership's cap on paid spend, when it has one. */
+  capUsd?: number
+  /** Steps merged so far. */
+  merged: number
+  /** Cards the episode takes: its steps, merged or not, and the plan's cards still to come. */
+  total: number
+  /** The step being worked or parked on, as the board names it. */
+  current: ChainPlanCard | null
+}
+
+/** The id of a run's living card. */
+export function runCardId(runId: string): string {
+  return `run:${runId}`
+}
+
+/** The id of a chain episode's living card; the inbox's parked-chain item has the same one. */
+export function chainCardId(chainId: string): string {
+  return `chain:${chainId}`
+}
+
 // ── IPC (§5.1) ───────────────────────────────────────────────────────────────
 
 /** What the host reports about itself. */
@@ -1013,10 +1327,19 @@ export interface FamiliarRunQuery {
 }
 
 /** Which read a `changed` broadcast invalidates. */
-export type FamiliarTopic = 'status' | 'mandates' | 'runs' | 'inbox' | 'briefs' | 'chains'
+export type FamiliarTopic = 'status' | 'mandates' | 'runs' | 'inbox' | 'briefs' | 'chains' | 'cards'
 
-export interface FamiliarChange {
-  topic: FamiliarTopic
+/**
+ * A stale read, or new lines on one run's timeline (`events`, carrying its
+ * newest seq). Main coalesces `events` per run to about four a second (S2).
+ */
+export type FamiliarChange =
+  | { topic: FamiliarTopic }
+  | { topic: 'events'; runId: string; seq: number }
+
+/** Read a run's timeline from scratch, or only rows written (`rev`) after `afterSeq`. */
+export interface RunEventQuery {
+  afterSeq?: number
 }
 
 /**
@@ -1055,6 +1378,16 @@ export const FAMILIAR_IPC = {
   resume: 'familiar:resume',
   /** invoke(runId) → void: throw away a stopped run's branch (the inbox's Discard). */
   discard: 'familiar:discard',
+  /**
+   * invoke(runId, text, opts?: { interrupt?, cardId? }) → RunSteerResult: give
+   * a live, queued or stopped run an owner instruction (spec-familiar-summary §4.5).
+   */
+  steer: 'familiar:runs:steer',
+  /**
+   * invoke(input: SuperviseInput) → Run: queue a supervisor turn on the owner's
+   * prompt (Tell Familiar…, spec-familiar-summary S9). Its steer card reports.
+   */
+  supervise: 'familiar:supervise',
   /** invoke(input: MandateInput) → Mandate: create a draft, or edit a mandate. */
   saveMandate: 'familiar:saveMandate',
   /** invoke(mandateId) → Mandate: approve it, making it active. */
@@ -1117,6 +1450,15 @@ export const FAMILIAR_IPC = {
   skipChainStep: 'familiar:chains:skip',
   /** invoke(query: ChainPlanQuery) → ChainPlan: the cards a chain would work, in order. */
   planChain: 'familiar:chains:plan',
+  /** invoke(limit?: number) → FamiliarFeedCard[]: the Summary feed, pinned first, then newest. */
+  cards: 'familiar:cards:list',
+  /** invoke(cardId) → FamiliarCard | null: mark a card read, which unpins a digest. */
+  markCardRead: 'familiar:cards:markRead',
+  /**
+   * invoke(cardId, decision: 'approve' | 'reject') → FamiliarCard: decide a
+   * pending proposal card; Approve applies it (spec-familiar-summary S11).
+   */
+  decideProposal: 'familiar:proposals:decide',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */

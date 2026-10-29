@@ -244,6 +244,101 @@ describe('LocalAgentExecutor', () => {
     expect(status.status).toBe('cancelled')
   })
 
+  it('steer interrupts first, then sends the instruction as the next turn of the same session', async () => {
+    const bus = streamBus()
+    const log: string[] = []
+    const sends: string[] = []
+    let agentId = ''
+    const session = makeSession({
+      onSend(conversationId, text) {
+        agentId = `stream:${conversationId}`
+        sends.push(text)
+        log.push(`send ${sends.length}`)
+      }
+    })
+    const interrupt = session.interrupt.bind(session)
+    session.interrupt = (conversationId) => {
+      log.push('interrupt')
+      interrupt(conversationId)
+    }
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp/project'
+    })
+
+    const done = executor.dispatch({ runId: 'run-s', prompt: 'do the card', agentId: 'claude' })
+    await vi.waitFor(() => expect(sends).toHaveLength(1))
+
+    expect(executor.steer('other-run', 'nope')).toBe(false)
+    expect(executor.steer('run-s', 'Only fix the test.', { interrupt: true })).toBe(true)
+    expect(log).toEqual(['send 1', 'interrupt'])
+
+    // The interrupted turn ends: the instruction goes in as the next turn, and the dispatch waits on.
+    bus.emit([ev('turn:end', agentId, { message: 'Turn finished' })])
+    expect(sends).toEqual(['do the card', 'Only fix the test.'])
+    expect(log).toEqual(['send 1', 'interrupt', 'send 2'])
+    expect(session.stopped).toEqual([])
+
+    bus.emit([ev('turn:end', agentId, { message: 'Turn finished' })])
+    const status = await executor.poll(await done)
+    expect(status.status).toBe('done')
+    expect(session.stopped).toHaveLength(1)
+    // Once the dispatch is over, there is nothing to steer.
+    expect(executor.steer('run-s', 'too late')).toBe(false)
+  })
+
+  it('steer before the prompt goes out rides with it, with no interrupt', async () => {
+    const bus = streamBus()
+    const sends: string[] = []
+    let releaseStart!: () => void
+    const started = new Promise<void>((r) => (releaseStart = r))
+    const session = makeSession({
+      onSend(conversationId, text) {
+        sends.push(text)
+        queueMicrotask(() => bus.emit([ev('turn:end', `stream:${conversationId}`)]))
+      }
+    })
+    const start = session.start.bind(session)
+    session.start = async (opts) => {
+      await started
+      return start(opts)
+    }
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp/project'
+    })
+    const done = executor.dispatch({ runId: 'run-p', prompt: 'do the card', agentId: 'claude' })
+    expect(executor.steer('run-p', 'Use the new fixture.', { interrupt: true })).toBe(true)
+    releaseStart()
+    expect((await executor.poll(await done)).status).toBe('done')
+    expect(sends).toEqual(['do the card\n\nUse the new fixture.'])
+    expect(session.interrupted).toEqual([])
+  })
+
+  it("won't steer a brand whose session can't take a live instruction", async () => {
+    const bus = streamBus()
+    const session = makeSession()
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp/project'
+    })
+    const controller = new AbortController()
+    const done = executor.dispatch({
+      runId: 'run-c',
+      prompt: 'p',
+      agentId: 'openai:gpt-5.4',
+      signal: controller.signal
+    })
+    await vi.waitFor(() => expect(session.starts).toHaveLength(1))
+    expect(executor.steer('run-c', 'change course', { interrupt: true })).toBe(false)
+    expect(session.interrupted).toEqual([])
+    controller.abort()
+    await done
+  })
+
   it('AbortSignal cancels the turn', async () => {
     const bus = streamBus()
     const session = makeSession()

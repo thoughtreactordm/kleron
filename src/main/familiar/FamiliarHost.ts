@@ -12,6 +12,8 @@ import { ulid } from 'ulid'
 import {
   FAMILIAR_IPC,
   type FamiliarBrief,
+  type FamiliarCard,
+  type FamiliarFeedCard,
   type FamiliarNotice,
   type FamiliarStatus,
   type FamiliarTopic,
@@ -19,12 +21,17 @@ import {
   type CatalogRefreshSummary,
   type Mandate,
   type MandateInput,
+  type Run,
   type UpkeepTemplateInfo
 } from '../../shared/familiar/types'
 import { localDay } from '../../shared/familiar/wallClock'
 import { FamiliarAuditLog } from './audit'
 import { BriefContributors, briefScheduleSource, produceBrief, type BriefSummarizer } from './brief'
+import type { KanbanPriority } from '../../shared/kanban'
+import { syncCards } from './cards'
 import { chainBriefContributor } from './chainBrief'
+import { eventsTopic, type EventsTopic } from './eventsTopic'
+import { HostSummaries } from './hostSummary'
 import type { CatalogSnapshot } from './catalogRefresh/diff'
 import {
   catalogBriefContributor,
@@ -46,6 +53,8 @@ import { Upkeep } from './upkeep/upkeep'
 
 /** How often queued runs are re-checked (a new day, a quota window reset). */
 const PUMP_INTERVAL_MS = 60_000
+/** Chain episodes the feed scans for cards, newest first; older ones keep the card they have. */
+const CHAIN_CARD_SCAN = 30
 
 /** An open store and how to close it. */
 export interface FamiliarStoreHandle {
@@ -65,12 +74,15 @@ export type FamiliarSettings = Pick<
   | 'familiar.approvalExpiryHours'
   | 'familiar.chain.checkTimeoutMinutes'
   | 'familiar.chain.retries'
+  | 'familiar.chain.maxCoordinatorTurns'
   | 'familiar.desktopNotifications'
   | 'familiar.keepAwake'
   | 'familiar.brief.enabled'
   | 'familiar.brief.time'
   | 'familiar.brief.weekdays'
   | 'familiar.catalogRefresh.enabled'
+  | 'familiar.summary.hostFallback'
+  | 'familiar.summary.quietMinutes'
 >
 
 /** The OS power seam (D10, §14.3), electron-bound in `familiarHostMain.ts`. */
@@ -102,6 +114,8 @@ export interface FamiliarHostDeps {
   /** Open (and migrate) the store. Called once, by the constructor. */
   openStore: () => FamiliarStoreHandle
   auditFile: string
+  /** The personal mandate's folder, where its supervisor turns run. */
+  personalRoot?: string
   /** `gh auth status` for the preflight (`github.ts`). */
   ghAuthStatus?: RunEngineDeps['ghAuthStatus']
   /** The routing profile's pick for a routed run (WS31-27). */
@@ -117,8 +131,11 @@ export interface FamiliarHostDeps {
   today?: () => string
   /** Keep-awake and wake events; without it the scheduler still runs, on the pump alone. */
   power?: FamiliarPower
-  /** The brief's summary line (§5.10); without it the brief ships deterministic. */
-  summarizeBrief?: BriefSummarizer
+  /**
+   * The brief's summary line (§5.10) and the host fallback summaries (S6);
+   * without it the brief and the feed's cards stay deterministic.
+   */
+  summarize?: BriefSummarizer
   /** Where upkeep files triage cards; without it a finding is recorded but files no card. */
   board?: TriageBoard
   /** Upkeep templates; defaults to the built-ins. */
@@ -129,6 +146,9 @@ export interface FamiliarHostDeps {
     usage(mandates: Mandate[]): ModelUsage[]
   }
 }
+
+/** Topics whose change can change a feed card, so they also invalidate `cards`. */
+const CARD_SOURCES: ReadonlySet<FamiliarTopic> = new Set(['runs', 'inbox', 'briefs', 'chains'])
 
 const NO_BOARD: TriageBoard = {
   create: () => {
@@ -160,7 +180,11 @@ export class FamiliarHost {
   readonly briefContributors = new BriefContributors()
   /** Upkeep jobs: one schedule source each, findings to triage cards (WS31-20). */
   readonly upkeep: Upkeep
+  /** Cards and approval whys a cheap model writes when a run's agent stays quiet (S6). */
+  readonly summaries: HostSummaries
   private readonly handle: FamiliarStoreHandle
+  /** Each appended run event, coalesced per run into the `events` topic. */
+  private readonly events: EventsTopic
   private disposed = false
   private pumpTimer: ReturnType<typeof setInterval> | null = null
   private offWake: (() => void) | null = null
@@ -176,6 +200,10 @@ export class FamiliarHost {
   constructor(readonly deps: FamiliarHostDeps) {
     this.handle = deps.openStore()
     this.store = this.handle.store
+    this.events = eventsTopic((runId, seq) =>
+      deps.broadcast(FAMILIAR_IPC.changed, { topic: 'events', runId, seq })
+    )
+    this.store.onRunEvent = (runId, seq) => this.events.push(runId, seq)
     this.audit = new FamiliarAuditLog(deps.auditFile)
     this.engine = new RunEngine({
       store: this.store,
@@ -204,9 +232,15 @@ export class FamiliarHost {
       ...(deps.findPullRequest && { findPullRequest: deps.findPullRequest }),
       ...(deps.board && {
         moveCard: (root: string, taskId: string, status: string) =>
-          deps.board!.update(root, taskId, { status })
+          deps.board!.update(root, taskId, { status }),
+        updateCardBody: (root: string, taskId: string, body: string) =>
+          deps.board!.update(root, taskId, { body }),
+        updateCardPriority: (root: string, taskId: string, priority: KanbanPriority) =>
+          deps.board!.update(root, taskId, { priority })
       }),
       ...(deps.today && { today: deps.today }),
+      ...(deps.personalRoot && { personalRoot: deps.personalRoot }),
+      mandatesChanged: () => this.syncMandates(),
       upkeep: {
         prompt: (input) => this.upkeep.prompt(input),
         report: (run, mandate, findings) => this.upkeep.report(run, mandate, findings),
@@ -235,6 +269,21 @@ export class FamiliarHost {
       board: deps.board ?? NO_BOARD,
       notify: (topic) => this.notify(topic),
       mintId: ulid
+    })
+    this.summaries = new HostSummaries({
+      store: this.store,
+      ...(deps.summarize && { summarize: deps.summarize }),
+      settings: () => {
+        const s = deps.settings()
+        return {
+          enabled: s['familiar.summary.hostFallback'],
+          quietMinutes: s['familiar.summary.quietMinutes'],
+          capUsd: s['familiar.defaultDailyCapUsd']
+        }
+      },
+      goalTitle: (run) => this.goalTitle(run),
+      notify: (topic) => this.notify(topic),
+      ...(deps.today && { today: deps.today })
     })
   }
 
@@ -312,16 +361,18 @@ export class FamiliarHost {
   }
 
   /**
-   * The minute tick: expire stale approvals, fire due schedules (which may
+   * The minute tick: expire stale approvals and proposals, fire due schedules (which may
    * queue runs), re-check owned workstreams' chains (which may queue a step),
-   * then re-check queued runs.
+   * then re-check queued runs. Fallback summaries for quiet runs go on beside it.
    */
   private async tick(): Promise<void> {
     try {
       this.engine.expireApprovals()
+      this.engine.expireProposals()
     } catch (err) {
       console.error('[familiar] approval expiry failed:', err)
     }
+    this.summaries.check().catch((err) => console.error('[familiar] host summaries failed:', err))
     await this.scheduler.tick()
     await this.engine.advanceChains()
     return this.engine.pump()
@@ -365,6 +416,41 @@ export class FamiliarHost {
     })
   }
 
+  // ── The Summary feed (spec-familiar-summary S4, S5, S7) ────────────────────
+
+  /**
+   * The feed's cards, brought up to date with today's inbox, live runs and
+   * recent chain episodes first, so the inbox and the feed never disagree.
+   */
+  cards(limit?: number): FamiliarFeedCard[] {
+    const roots = new Map(this.store.listMandates().map((m) => [m.id, m.projectRoot]))
+    return syncCards(
+      {
+        store: this.store,
+        inbox: this.inbox(),
+        goalTitle: (run) => this.goalTitle(run, roots.get(run.mandateId)),
+        chains: this.store.listChains({ limit: CHAIN_CARD_SCAN }),
+        describeChain: (chain) => this.engine.describeChainCard(chain)
+      },
+      limit
+    )
+  }
+
+  /** A run's goal card's title, or null without one. */
+  private goalTitle(
+    run: Run,
+    root = this.store.getMandate(run.mandateId)?.projectRoot
+  ): string | null {
+    return root && run.goalRef ? (this.deps.readCard(root, run.goalRef)?.title ?? null) : null
+  }
+
+  /** Mark a card read: the feed's digest unpins. */
+  markCardRead(cardId: string): FamiliarCard | null {
+    const card = this.store.markCardRead(cardId)
+    this.notify('cards')
+    return card
+  }
+
   // ── The brief (D4, D17, §5.10) ─────────────────────────────────────────────
 
   /**
@@ -386,7 +472,7 @@ export class FamiliarHost {
         store: this.store,
         contributors: () => this.briefContributors.list(),
         readCard: this.deps.readCard,
-        ...(this.deps.summarizeBrief && { summarize: this.deps.summarizeBrief }),
+        ...(this.deps.summarize && { summarize: this.deps.summarize }),
         defaultCapUsd: () => this.deps.settings()['familiar.defaultDailyCapUsd'],
         displayName: () => this.displayName(),
         ...(this.deps.today && { today: this.deps.today })
@@ -484,15 +570,20 @@ export class FamiliarHost {
    * re-check queued runs: an active mandate may admit them.
    */
   private mandatesChanged<T extends Mandate | Mandate[]>(result: T): T {
-    this.upkeep.sync()
-    this.notify('mandates')
-    void this.engine.pump()
+    this.syncMandates()
     return result
   }
 
-  /** Tell the renderer a read is stale. */
+  private syncMandates(): void {
+    this.upkeep.sync()
+    this.notify('mandates')
+    void this.engine.pump()
+  }
+
+  /** Tell the renderer a read is stale. The feed's cards derive from runs, the inbox and briefs. */
   notify(topic: FamiliarTopic): void {
     this.deps.broadcast(FAMILIAR_IPC.changed, { topic })
+    if (CARD_SOURCES.has(topic)) this.deps.broadcast(FAMILIAR_IPC.changed, { topic: 'cards' })
   }
 
   /** Stop, keeping the store on disk (§8). Idempotent. */
@@ -507,6 +598,8 @@ export class FamiliarHost {
     this.offChainBrief?.()
     for (const off of this.offCatalog) off()
     this.upkeep.dispose()
+    this.store.onRunEvent = null
+    this.events.dispose()
     this.scheduler.dispose(reason === 'disabled' ? 'off' : 'quit')
     clearFamiliarToolBridge(this.engine)
     const parkReason = PARK_REASON[reason]

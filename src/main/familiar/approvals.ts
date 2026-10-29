@@ -29,9 +29,18 @@ export interface FamiliarRequestInput {
   tool?: string
   /** Non-git: the call's exact input, or the command string for a shell tool. */
   input?: unknown
-  /** One line for the inbox: what and why. */
+  /** One line for the inbox: what you want to do. */
   summary: string
+  /** Why: the goal it serves and what was checked first. Required; blank fails. */
+  why: string
+  /** What changes for the owner if it goes ahead. */
+  impact?: string
 }
+
+/** What a request without a why is told, so the retry includes one. */
+export const WHY_REQUIRED =
+  '"why" is required: in a sentence or two, say which goal this action serves and what you ' +
+  'checked first (e.g. tests and lint pass, the branch is up to date). Call again with it.'
 
 const GIT_ACTIONS: Partial<Record<FamiliarRequestAction, GitGrantAction>> = {
   push: 'push',
@@ -66,6 +75,10 @@ export function approvalForRequest(
 ): { request: ApprovalRequest; payloadHash: string } {
   const action = ACTION_CLASS[req.action]
   const summary = req.summary.trim() || req.action
+  const why = req.why?.trim()
+  if (!why) throw new FamiliarRequestError(WHY_REQUIRED)
+  const impact = req.impact?.trim()
+  const explained = { why, ...(impact && { impact }) }
   const git = GIT_ACTIONS[req.action]
   const target = req.target?.trim()
   // A ticket comment goes through a connector tool, not gh: no target, a tool instead.
@@ -81,7 +94,7 @@ export function approvalForRequest(
     }
     const grant: GrantSpec = { kind: 'git', action: git, target, remote }
     return {
-      request: { action, brand, tool: req.tool?.trim() || 'git', summary, grant },
+      request: { action, brand, tool: req.tool?.trim() || 'git', summary, ...explained, grant },
       payloadHash: payloadHash(stableJson({ action: git, target, remote }))
     }
   }
@@ -98,6 +111,7 @@ export function approvalForRequest(
       brand,
       tool,
       summary,
+      ...explained,
       grant: { kind: 'payload', action, tool, payloadHash: hash }
     },
     payloadHash: hash
@@ -107,6 +121,8 @@ export function approvalForRequest(
 /**
  * Store `request` as a pending approval for `runId`, or return the pending one
  * that already asks for the same grant, so a retried call doesn't queue twice.
+ * A request with a why explains the one already queued (a gate-raised approval
+ * starts without one); `explained` says it did.
  */
 export function queueApproval(
   store: FamiliarStore,
@@ -118,12 +134,17 @@ export function queueApproval(
     payloadHash: string
     now: number
   }
-): Approval {
+): Approval & { explained?: boolean } {
   const grantKey = stableJson(args.request.grant)
   const existing = store
     .listApprovals({ runId: args.runId, status: 'pending' })
     .find((a) => stableJson(a.grant) === grantKey)
-  if (existing) return existing
+  if (existing) {
+    const { why, impact } = args.request
+    const changed = !!why && (why !== existing.why || (!!impact && impact !== existing.impact))
+    if (!changed || !store.explainApproval(existing.id, why, impact)) return existing
+    return { ...(store.getApproval(existing.id) ?? existing), explained: true }
+  }
   const approval: Approval = {
     ...args.request,
     id: args.id,

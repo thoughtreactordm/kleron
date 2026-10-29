@@ -1,545 +1,231 @@
 <template>
   <PanelEmpty
-    v-if="!familiar.inbox.length"
+    v-if="!feed.length"
     icon="i-lucide-inbox"
     title="Nothing waiting for you"
-    description="Approvals, stopped runs, parked chains, landed episodes, missed schedules and the daily brief show up here."
+    description="Runs, approvals, parked chains, landed episodes, missed schedules and the daily brief show up here."
   />
   <div
     v-else
+    ref="listEl"
     class="p-3 space-y-3"
   >
-    <UCard
-      v-for="item in familiar.inbox"
-      :key="item.id"
-      variant="outline"
-      :ui="CARD_UI"
+    <template
+      v-for="entry in feed"
+      :key="entry.card.id"
     >
-      <!-- Approval: the exact action and payload, waiting on you (D14) -->
-      <template v-if="item.kind === 'approval'">
-        <div class="flex items-start gap-2">
-          <UIcon
-            name="i-lucide-shield-question"
-            class="size-4 shrink-0 mt-0.5 text-warning"
-          />
-          <div class="min-w-0 flex-1 space-y-1.5">
-            <p class="type-item-title text-highlighted break-words">
-              {{ item.approval.summary }}
-            </p>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <UBadge
-                :label="ACTION_CLASS_META[item.approval.action].label"
-                color="warning"
-                variant="subtle"
-                size="sm"
-              />
-              <UBadge
-                :label="item.approval.brand"
-                color="neutral"
-                variant="outline"
-                size="sm"
-              />
-              <span class="type-supporting font-mono text-muted truncate">
-                {{ item.approval.tool }}
-              </span>
-              <span class="type-supporting text-dimmed">{{ timeAgo(item.createdAt) }}</span>
-            </div>
-            <p class="type-supporting text-muted">
-              {{ grantLabel(item.approval) }}
-            </p>
-            <pre
-              class="max-h-48 overflow-auto rounded-md bg-elevated p-2 font-mono text-xs text-default whitespace-pre-wrap break-all"
-              >{{ payloadText(item.approval.payload) }}</pre
-            >
-          </div>
-        </div>
-      </template>
-
-      <!-- A run that stopped short: interrupted, parked, or done waiting -->
-      <template v-else-if="item.kind === 'run'">
-        <div class="flex items-start gap-2">
-          <UIcon
-            :name="familiarRunBadge(item.run).icon"
-            :class="['size-4 shrink-0 mt-0.5', BADGE_COLOR_CLASS[familiarRunBadge(item.run).color]]"
-          />
-          <div class="min-w-0 flex-1 space-y-1.5">
-            <p class="type-item-title text-highlighted break-words">
-              {{ goalLabel(item.run) }}
-            </p>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <UBadge
-                :label="familiarRunBadge(item.run).label"
-                :color="familiarRunBadge(item.run).color"
-                variant="subtle"
-                size="sm"
-              />
-              <span class="type-supporting text-muted truncate">
-                {{ mandateName(item.run.mandateId) }}
-              </span>
-              <span class="type-supporting text-dimmed">{{ timeAgo(item.createdAt) }}</span>
-            </div>
-            <p
-              v-if="item.run.recovery?.stopReason"
-              class="text-sm text-default break-words"
-            >
-              {{ item.run.recovery.stopReason }}
-            </p>
-            <p
-              v-if="recoveryLine(item.run)"
-              class="type-supporting text-muted font-mono truncate"
-            >
-              {{ recoveryLine(item.run) }}
-            </p>
-          </div>
-        </div>
-      </template>
-
-      <!-- A chain parked on a card that failed, with its retries spent (CH7) -->
-      <template v-else-if="item.kind === 'chain'">
-        <div class="flex items-start gap-2">
-          <UIcon
-            name="i-lucide-octagon-pause"
-            class="size-4 shrink-0 mt-0.5 text-warning"
-          />
-          <div class="min-w-0 flex-1 space-y-1.5">
-            <p class="type-item-title text-highlighted break-words">
-              {{ item.card ? `${item.card.ref} · ${item.card.title}` : item.step.taskId }}
-            </p>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <UBadge
-                label="Chain parked"
-                color="warning"
-                variant="subtle"
-                size="sm"
-              />
-              <UBadge
-                v-if="item.step.failure"
-                :label="CHAIN_FAILURE_LABEL[item.step.failure.kind]"
-                color="neutral"
-                variant="outline"
-                size="sm"
-              />
-              <span class="type-supporting font-mono text-muted truncate">
-                {{ item.chain.phaseBranch }}
-              </span>
-              <span class="type-supporting text-dimmed">{{ timeAgo(item.createdAt) }}</span>
-            </div>
-            <p class="text-sm text-default break-words">
-              {{ attemptsLine(item.step) }} {{ item.step.reason }}
-            </p>
-            <p
-              v-if="item.dependents.length"
-              class="type-supporting text-muted"
-            >
-              {{ item.dependents.join(', ') }}
-              {{ item.dependents.length === 1 ? 'depends' : 'depend' }} on this card, so the chain
-              can't skip it.
-            </p>
-            <UCollapsible
-              v-if="item.step.failure?.output"
-              class="space-y-1.5"
-            >
-              <UButton
-                label="Output"
-                color="neutral"
-                variant="link"
-                size="xs"
-                trailing-icon="i-lucide-chevron-down"
-                class="group px-0"
-                :ui="{
-                  trailingIcon:
-                    'group-data-[state=open]:rotate-180 transition-transform duration-200'
-                }"
-              />
-              <template #content>
-                <pre
-                  class="max-h-64 overflow-auto rounded-md bg-elevated p-2 font-mono text-xs text-default whitespace-pre-wrap break-all"
-                  >{{ item.step.failure.output }}</pre
-                >
-              </template>
-            </UCollapsible>
-          </div>
-        </div>
-      </template>
-
-      <!-- An episode's landing: parked on the base merge, the checks or no PR; or its PR opened -->
-      <template v-else-if="item.kind === 'episode'">
-        <div class="flex items-start gap-2">
-          <UIcon
-            :name="
-              item.chain.status === 'landed'
-                ? 'i-lucide-git-pull-request'
-                : 'i-lucide-octagon-pause'
-            "
-            :class="[
-              'size-4 shrink-0 mt-0.5',
-              item.chain.status === 'landed' ? 'text-success' : 'text-warning'
-            ]"
-          />
-          <div class="min-w-0 flex-1 space-y-1.5">
-            <p class="type-item-title text-highlighted break-words">
-              {{ item.chain.landing?.title ?? `Episode ${item.episode}` }}
-            </p>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <UBadge
-                :label="item.chain.status === 'landed' ? 'PR opened' : 'Landing parked'"
-                :color="item.chain.status === 'landed' ? 'success' : 'warning'"
-                variant="subtle"
-                size="sm"
-              />
-              <UBadge
-                v-if="item.chain.landing?.failure"
-                :label="LANDING_FAILURE_LABEL[item.chain.landing.failure.kind]"
-                color="neutral"
-                variant="outline"
-                size="sm"
-              />
-              <span class="type-supporting font-mono text-muted truncate">
-                {{ item.chain.phaseBranch }} → {{ item.chain.base.branch }}
-              </span>
-              <span class="type-supporting text-dimmed">{{ timeAgo(item.createdAt) }}</span>
-            </div>
-            <p
-              v-if="item.chain.waitReason"
-              class="text-sm text-default break-words"
-            >
-              {{ item.chain.waitReason }}.
-            </p>
-            <p
-              v-if="item.cards.length"
-              class="type-supporting text-muted"
-            >
-              {{ item.cards.map((c) => c.ref).join(', ') }}
-              {{ item.cards.length === 1 ? 'is' : 'are' }} merged and not Done yet.
-            </p>
-            <UCollapsible
-              v-if="item.chain.landing?.failure?.output"
-              class="space-y-1.5"
-            >
-              <UButton
-                label="Details"
-                color="neutral"
-                variant="link"
-                size="xs"
-                trailing-icon="i-lucide-chevron-down"
-                class="group px-0"
-                :ui="{
-                  trailingIcon:
-                    'group-data-[state=open]:rotate-180 transition-transform duration-200'
-                }"
-              />
-              <template #content>
-                <pre
-                  class="max-h-64 overflow-auto rounded-md bg-elevated p-2 font-mono text-xs text-default whitespace-pre-wrap break-all"
-                  >{{ item.chain.landing.failure.output }}</pre
-                >
-              </template>
-            </UCollapsible>
-          </div>
-        </div>
-      </template>
-
-      <!-- Missed scheduled slots, offered instead of run (Q2) -->
-      <template v-else-if="item.kind === 'catch-up'">
-        <div class="flex items-start gap-2">
-          <UIcon
-            name="i-lucide-calendar-clock"
-            class="size-4 shrink-0 mt-0.5 text-info"
-          />
-          <div class="min-w-0 flex-1 space-y-1.5">
-            <p class="type-item-title text-highlighted break-words">
-              {{ item.offer.label }}
-            </p>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <UBadge
-                label="Missed"
-                color="info"
-                variant="subtle"
-                size="sm"
-              />
-              <span class="type-supporting text-dimmed">{{ timeAgo(item.createdAt) }}</span>
-            </div>
-            <p class="type-supporting text-muted">
-              Due {{ describeSlot(item.offer.slotAt) }} while Kleron was asleep or closed. Run it
-              once now, or skip to the next slot.
-            </p>
-          </div>
-        </div>
-      </template>
-
-      <!-- Today's brief: it reads in the Brief tab -->
-      <template v-else>
-        <div class="flex items-center gap-2">
-          <UIcon
-            name="i-lucide-newspaper"
-            class="size-4 shrink-0 text-primary"
-          />
-          <p class="type-item-title text-highlighted flex-1">Brief for {{ item.brief.day }}</p>
-          <span class="type-supporting text-dimmed">{{ timeAgo(item.createdAt) }}</span>
-          <UButton
-            label="Read"
-            icon="i-lucide-square-arrow-out-up-right"
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            @click="familiar.showBrief(item.brief.day)"
-          />
-        </div>
-      </template>
-
-      <template
-        v-if="item.kind !== 'brief'"
-        #footer
+      <!-- An approval whose run has no card of its own -->
+      <FamiliarApprovalCard
+        v-if="entry.card.approvalId"
+        :card="entry.card"
+        :data-card-id="entry.card.id"
+        :data-unread="entry.card.readAt == null || undefined"
+      />
+      <FamiliarProposalCard
+        v-else-if="entry.card.kind === 'proposal' && entry.card.proposal"
+        :card="{ ...entry.card, proposal: entry.card.proposal }"
+        :data-card-id="entry.card.id"
+        :data-unread="entry.card.readAt == null || undefined"
+      />
+      <FamiliarFeedCard
+        v-else
+        :card="entry.card"
+        :approvals="entry.approvals"
+        :data-card-id="entry.card.id"
+        :data-unread="(entry.card.readAt == null && entry.card.kind !== 'digest') || undefined"
       >
-        <div class="flex flex-wrap items-center justify-end gap-2">
-          <template v-if="item.kind === 'approval'">
+        <!-- A chain's step and land runs: the ones that need you or are going, then the rest folded -->
+        <template v-if="entry.steps.length">
+          <FamiliarFeedCard
+            v-for="step in openSteps(entry)"
+            :key="step.card.id"
+            :card="step.card"
+            :approvals="step.approvals"
+            :data-card-id="step.card.id"
+            :data-unread="step.card.readAt == null || undefined"
+          />
+          <UCollapsible
+            v-if="restSteps(entry).length"
+            class="space-y-2"
+          >
             <UButton
-              v-if="item.actions.includes('open')"
-              label="Open run"
-              icon="i-lucide-square-arrow-out-up-right"
+              :label="
+                restSteps(entry).length === 1
+                  ? '1 earlier step run'
+                  : `${restSteps(entry).length} earlier step runs`
+              "
               color="neutral"
-              variant="ghost"
+              variant="link"
               size="xs"
-              @click="familiar.showRun(item.approval.runId)"
+              trailing-icon="i-lucide-chevron-down"
+              class="group px-0"
+              :ui="COLLAPSE_BUTTON_UI"
             />
-            <UButton
-              v-if="item.actions.includes('deny')"
-              label="Deny"
-              icon="i-lucide-x"
-              color="neutral"
-              variant="outline"
-              size="xs"
-              :disabled="actions.isBusy(`approval:${item.approval.id}`)"
-              @click="actions.deny(item.approval)"
-            />
-            <UButton
-              v-if="item.actions.includes('approve')"
-              label="Approve"
-              icon="i-lucide-check"
-              size="xs"
-              :loading="actions.isBusy(`approval:${item.approval.id}`)"
-              @click="actions.approve(item.approval)"
-            />
-          </template>
-          <template v-else-if="item.kind === 'run'">
-            <UButton
-              v-if="item.actions.includes('open')"
-              label="Open"
-              icon="i-lucide-square-arrow-out-up-right"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              @click="familiar.showRun(item.run.id)"
-            />
-            <UButton
-              v-if="item.actions.includes('discard')"
-              label="Discard"
-              icon="i-lucide-trash-2"
-              color="error"
-              variant="outline"
-              size="xs"
-              :disabled="actions.isBusy(`run:${item.run.id}`)"
-              @click="actions.discardRun(item.run)"
-            />
-            <UButton
-              v-if="item.actions.includes('continue')"
-              label="Continue in chat"
-              icon="i-lucide-messages-square"
-              color="neutral"
-              variant="outline"
-              size="xs"
-              :disabled="actions.isBusy(`run:${item.run.id}`)"
-              @click="actions.continueInChat(item.run)"
-            />
-            <UButton
-              v-if="item.actions.includes('resume')"
-              label="Resume"
-              icon="i-lucide-play"
-              size="xs"
-              :loading="actions.isBusy(`run:${item.run.id}`)"
-              @click="actions.resumeRun(item.run)"
-            />
-          </template>
-          <template v-else-if="item.kind === 'chain'">
-            <UButton
-              v-if="item.actions.includes('open')"
-              label="Open run"
-              icon="i-lucide-square-arrow-out-up-right"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              @click="familiar.showRun(item.run.id)"
-            />
-            <UButton
-              v-if="item.actions.includes('stop-chain')"
-              label="Stop chain"
-              icon="i-lucide-square"
-              color="error"
-              variant="outline"
-              size="xs"
-              :disabled="actions.isBusy(item.id)"
-              @click="actions.stopChain(item)"
-            />
-            <UButton
-              v-if="item.actions.includes('skip-card')"
-              label="Skip card"
-              icon="i-lucide-skip-forward"
-              color="neutral"
-              variant="outline"
-              size="xs"
-              :disabled="actions.isBusy(item.id) || item.dependents.length > 0"
-              @click="actions.skipChainStep(item)"
-            />
-            <UButton
-              v-if="item.actions.includes('continue')"
-              label="Continue in chat"
-              icon="i-lucide-messages-square"
-              color="neutral"
-              variant="outline"
-              size="xs"
-              :disabled="actions.isBusy(item.id) || actions.isBusy(`run:${item.run.id}`)"
-              @click="actions.continueInChat(item.run)"
-            />
-            <UButton
-              v-if="item.actions.includes('retry')"
-              label="Retry"
-              icon="i-lucide-rotate-ccw"
-              size="xs"
-              :loading="actions.isBusy(item.id)"
-              @click="actions.retryChainStep(item)"
-            />
-          </template>
-          <template v-else-if="item.kind === 'episode'">
-            <UButton
-              v-if="item.actions.includes('open') && item.chain.landing?.runIds.length"
-              label="Open run"
-              icon="i-lucide-square-arrow-out-up-right"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              @click="familiar.showRun(item.chain.landing.runIds.at(-1)!)"
-            />
-            <UButton
-              v-if="item.chain.landing?.pr"
-              :label="`Open PR #${item.chain.landing.pr.number}`"
-              icon="i-lucide-git-pull-request"
-              color="neutral"
-              variant="outline"
-              size="xs"
-              @click="openPr(item.chain.landing.pr.url)"
-            />
-            <UButton
-              v-if="item.actions.includes('stop-chain')"
-              label="Stop chain"
-              icon="i-lucide-square"
-              color="error"
-              variant="outline"
-              size="xs"
-              :disabled="actions.isBusy(item.id)"
-              @click="actions.stopChain(item)"
-            />
-            <UButton
-              v-if="item.actions.includes('retry')"
-              label="Retry"
-              icon="i-lucide-rotate-ccw"
-              size="xs"
-              :loading="actions.isBusy(item.id)"
-              @click="actions.retryLanding(item)"
-            />
-            <UButton
-              v-if="item.actions.includes('mark-done')"
-              label="Mark episode cards Done"
-              icon="i-lucide-check-check"
-              size="xs"
-              :loading="actions.isBusy(item.id)"
-              @click="actions.markEpisodeDone(item)"
-            />
-          </template>
-          <template v-else-if="item.kind === 'catch-up'">
-            <UButton
-              v-if="item.actions.includes('skip')"
-              label="Skip"
-              icon="i-lucide-skip-forward"
-              color="neutral"
-              variant="outline"
-              size="xs"
-              :disabled="actions.isBusy(`catch-up:${item.offer.sourceId}`)"
-              @click="actions.skipCatchUp(item.offer)"
-            />
-            <UButton
-              v-if="item.actions.includes('run-now')"
-              label="Run now"
-              icon="i-lucide-play"
-              size="xs"
-              :loading="actions.isBusy(`catch-up:${item.offer.sourceId}`)"
-              @click="actions.runCatchUp(item.offer)"
-            />
-          </template>
-        </div>
-      </template>
-    </UCard>
+            <template #content>
+              <div class="space-y-2">
+                <FamiliarFeedCard
+                  v-for="step in restSteps(entry)"
+                  :key="step.card.id"
+                  :card="step.card"
+                  :approvals="step.approvals"
+                  :data-card-id="step.card.id"
+                  :data-unread="step.card.readAt == null || undefined"
+                />
+              </div>
+            </template>
+          </UCollapsible>
+        </template>
+      </FamiliarFeedCard>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { Approval, ChainStep, Run } from '@shared/familiar/types'
+/**
+ * The Summary feed (spec-familiar-summary S4, S5, S7): main's cards, with each
+ * approval nested under its run's card, and each chain step's and land run's
+ * card under its chain's (spec-familiar-chains §4.8). The unread digest
+ * leads, then what waits on you (pending proposals included), then what's
+ * running, then the rest, newest first. A card is read once half of it has
+ * been on screen; the digest only when you read it.
+ */
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  chainRunIds,
+  type ChainStatus,
+  type FamiliarFeedCard as FeedCard,
+  type RunState
+} from '@shared/familiar/types'
+import { swallowTransient } from '@shared/errorStrategy'
 import { useFamiliarStore } from '@renderer/stores/familiar'
-import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
-import { BADGE_COLOR_CLASS, familiarRunBadge } from '@renderer/composables/useCardWorktree'
-import { timeAgo } from '@renderer/utils/timeAgo'
-import { notifyError } from '@renderer/utils/notifyError'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
-import { describeSlot } from '@shared/familiar/wallClock'
-import { ACTION_CLASS_META, CHAIN_FAILURE_LABEL, LANDING_FAILURE_LABEL } from './familiarFormat'
-import { useFamiliarLabels } from './useFamiliarLabels'
+import FamiliarApprovalCard from './FamiliarApprovalCard.vue'
+import FamiliarFeedCard from './FamiliarFeedCard.vue'
+import FamiliarProposalCard from './FamiliarProposalCard.vue'
 
-const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-3 sm:p-3', footer: 'px-3 py-2 sm:px-3' }
+interface FeedEntry {
+  card: FeedCard
+  approvals: FeedCard[]
+  /** A chain card's run cards, newest first. */
+  steps: FeedEntry[]
+}
+
+const COLLAPSE_BUTTON_UI = {
+  trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform duration-200'
+}
+
+const LIVE_STATES: ReadonlySet<RunState> = new Set(['queued', 'running', 'waiting-approval'])
+const LIVE_CHAIN_STATUSES: ReadonlySet<ChainStatus> = new Set([
+  'running',
+  'waiting',
+  'parked',
+  'landing'
+])
+/** A card this tall on screen counts as seen even when it's under half visible. */
+const SEEN_HEIGHT_PX = 200
 
 const familiar = useFamiliarStore()
-const actions = useFamiliarActions()
-const { goalLabel, mandateName } = useFamiliarLabels()
+const listEl = ref<HTMLElement | null>(null)
 
-/** What approving mints: a one-shot grant for exactly this call (D13). */
-function grantLabel(approval: Approval): string {
-  const g = approval.grant
-  return g.kind === 'git'
-    ? `Approving allows one ${g.action} of ${g.target} to ${g.remote}.`
-    : `Approving allows this exact ${g.tool} call once.`
-}
+const newestFirst = (a: FeedCard, b: FeedCard): number => b.updatedAt - a.updatedAt
 
-function payloadText(payload: unknown): string {
-  if (typeof payload === 'string') return payload
-  return JSON.stringify(payload, null, 2) ?? String(payload)
-}
-
-function openPr(url: string): void {
-  window.api.openExternal(url).catch((error) => {
-    notifyError({
-      title: "Couldn't open the PR",
-      error,
-      description: `Open ${url} in your browser instead.`
-    })
+const feed = computed<FeedEntry[]>(() => {
+  const runCards = new Set(familiar.cards.flatMap((c) => (c.kind === 'run' ? [c.runId] : [])))
+  // A run card under the chain card whose episode took it.
+  const chainOf = new Map<string, string>()
+  for (const card of familiar.cards) {
+    if (card.kind !== 'chain' || !card.chain) continue
+    for (const runId of chainRunIds(card.chain.chain)) {
+      if (runCards.has(runId)) chainOf.set(runId, card.id)
+    }
+  }
+  const nested = new Map<string, FeedCard[]>()
+  const steps = new Map<string, FeedCard[]>()
+  const top: FeedCard[] = []
+  for (const card of familiar.cards) {
+    const chainId = card.kind === 'run' && card.runId ? chainOf.get(card.runId) : undefined
+    if (card.kind === 'action' && card.approvalId && card.runId && runCards.has(card.runId)) {
+      nested.set(card.runId, [...(nested.get(card.runId) ?? []), card])
+    } else if (chainId) {
+      steps.set(chainId, [...(steps.get(chainId) ?? []), card])
+    } else top.push(card)
+  }
+  const entry = (card: FeedCard): FeedEntry => ({
+    card,
+    // Pending first, then newest.
+    approvals: (card.kind === 'run' && card.runId ? (nested.get(card.runId) ?? []) : []).sort(
+      (a, b) => Number(b.item != null) - Number(a.item != null) || newestFirst(a, b)
+    ),
+    steps: (steps.get(card.id) ?? []).sort(newestFirst).map(entry)
   })
+  const rank = ({ card, approvals, steps }: FeedEntry): number => {
+    if (card.pinned) return 0
+    if ((card.item && card.kind !== 'digest') || approvals.some((a) => a.item)) return 1
+    if (card.proposal?.status === 'pending') return 1
+    if (steps.some((s) => rank(s) === 1)) return 1
+    if (card.run && LIVE_STATES.has(card.run.state)) return 2
+    if (card.chain && LIVE_CHAIN_STATUSES.has(card.chain.chain.status)) return 2
+    return 3
+  }
+  return top.map(entry).sort((a, b) => rank(a) - rank(b) || newestFirst(a.card, b.card))
+})
+
+/** A step run is open while it needs you or is going; the rest fold away. */
+function isOpenStep({ card, approvals }: FeedEntry): boolean {
+  return (
+    card.item != null ||
+    approvals.some((a) => a.item) ||
+    (card.run != null && LIVE_STATES.has(card.run.state))
+  )
 }
 
-/** "Failed after a retry." for a step that had one, so the reason reads as the last attempt's. */
-function attemptsLine(step: ChainStep): string {
-  const retries = step.retries ?? 0
-  if (!retries) return ''
-  return `Failed after ${retries === 1 ? 'a retry' : `${retries} retries`}:`
+const openSteps = (entry: FeedEntry): FeedEntry[] => entry.steps.filter(isOpenStep)
+const restSteps = (entry: FeedEntry): FeedEntry[] => entry.steps.filter((s) => !isOpenStep(s))
+
+// ── Read when seen ─────────────────────────────────────────────────────────
+
+/** Ids already sent to main, so a reload in flight doesn't send them twice. */
+const requested = new Set<string>()
+let observer: IntersectionObserver | null = null
+
+function onSeen(entries: IntersectionObserverEntry[]): void {
+  if (document.visibilityState !== 'visible') return
+  for (const entry of entries) {
+    const el = entry.target as HTMLElement
+    const id = el.dataset.cardId
+    if (!id || el.dataset.unread == null || requested.has(id) || !entry.isIntersecting) continue
+    if (entry.intersectionRatio < 0.5 && entry.intersectionRect.height < SEEN_HEIGHT_PX) continue
+    requested.add(id)
+    familiar
+      .markCardRead(id)
+      .catch(swallowTransient(null, 'familiar: mark card read'))
+      .then((card) => {
+        // Not marked: let the next sighting try again.
+        if (!card) requested.delete(id)
+      })
+  }
 }
 
-/** Branch and worktree state the recovery record holds. */
-function recoveryLine(run: Run): string {
-  const r = run.recovery
-  if (!r) return ''
-  return [
-    r.branch,
-    r.commits?.length ? `${r.commits.length} commits` : '',
-    r.dirtyFiles?.length ? `${r.dirtyFiles.length} uncommitted files` : '',
-    r.stage ? `at ${r.stage}` : ''
-  ]
-    .filter(Boolean)
-    .join(' · ')
+/** Watch every unread card on screen now; re-observing fires each once more. */
+function observeUnread(): void {
+  if (!observer) return
+  observer.disconnect()
+  listEl.value
+    ?.querySelectorAll<HTMLElement>('[data-card-id][data-unread]')
+    .forEach((el) => observer!.observe(el))
 }
+
+onMounted(() => {
+  observer = new IntersectionObserver(onSeen, { threshold: [0.1, 0.5, 1] })
+  document.addEventListener('visibilitychange', observeUnread)
+  observeUnread()
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', observeUnread)
+  observer?.disconnect()
+  observer = null
+})
+
+watch(feed, observeUnread, { flush: 'post' })
 </script>

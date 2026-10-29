@@ -319,12 +319,47 @@ describe('tool profiles', () => {
     const all = exposed(base)
     const familiar = exposed({ ...base, ...toolProfileGate('familiar') })
     const personal = exposed({ ...base, ...toolProfileGate('personal') })
-    const own = ['kleron_familiar_findings', 'kleron_familiar_remember', 'kleron_familiar_request']
+    const own = [
+      'kleron_familiar_findings',
+      'kleron_familiar_remember',
+      'kleron_familiar_report',
+      'kleron_familiar_request'
+    ]
 
     expect([...familiar].filter((n) => !all.has(n)).sort()).toEqual(own)
     // Upkeep findings are project work, so the personal mandate doesn't get them (WS31-20).
     expect(own.filter((n) => personal.has(n))).toEqual(own.slice(1))
     expect(toolProfileGate(undefined)).toEqual({})
+  })
+
+  it("gives a supervisor turn the run tools in place of a run's own, and nothing that grants", () => {
+    const personal = exposed({ ...base, ...toolProfileGate('personal') })
+    const supervisor = exposed({ ...base, ...toolProfileGate('supervisor') })
+    const runTools = [
+      'kleron_familiar_chain_control',
+      'kleron_familiar_chain_note',
+      'kleron_familiar_chain_reprioritize',
+      'kleron_familiar_chain_skip_card',
+      'kleron_familiar_override',
+      'kleron_familiar_propose',
+      'kleron_familiar_run_budget',
+      'kleron_familiar_run_control',
+      'kleron_familiar_runs',
+      'kleron_familiar_steer'
+    ]
+
+    expect([...supervisor].filter((n) => !personal.has(n)).sort()).toEqual(runTools)
+    // No approval request, report or memory of a run's own; no settings or project tools.
+    expect([...personal].filter((n) => !supervisor.has(n)).sort()).toEqual([
+      'kleron_familiar_remember',
+      'kleron_familiar_report',
+      'kleron_familiar_request'
+    ])
+    expect(supervisor.has('kleron_change_settings')).toBe(false)
+    expect(supervisor.has('kleron_kanban_move_card')).toBe(false)
+    // Nor do runs ever see the run tools.
+    const familiar = exposed({ ...base, ...toolProfileGate('familiar') })
+    expect(runTools.filter((n) => familiar.has(n) || personal.has(n))).toEqual([])
   })
 
   it('gives a familiar session nothing before a mode is picked', () => {

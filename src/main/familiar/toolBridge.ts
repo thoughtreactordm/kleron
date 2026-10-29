@@ -3,8 +3,19 @@
 // so it can't be handed the host; the host installs itself here while it runs
 // and removes itself when it goes down. Electron-free.
 
-import type { UpkeepFinding } from '../../shared/familiar/types'
+import type { KanbanPriority } from '../../shared/kanban'
+import type {
+  ChainControlAction,
+  ChainCoordinatorDecision,
+  FamiliarCardUpdate,
+  FamiliarProposal,
+  RunControlAction,
+  RunOverrides,
+  RunState,
+  UpkeepFinding
+} from '../../shared/familiar/types'
 import type { FamiliarRequestInput } from './approvals'
+import type { ProposalChange } from './proposals'
 
 export interface FamiliarToolBridge {
   /** Queue an approval for the run that owns `conversationId`. Throws with what to fix. */
@@ -15,6 +26,11 @@ export interface FamiliarToolBridge {
    * from a chain step.
    */
   remember(conversationId: string, body: string, opts?: { handoff?: boolean }): { noteId: string }
+  /** Add the agent's update to that run's feed card. Throws when no live run owns the session. */
+  report(
+    conversationId: string,
+    words: Pick<FamiliarCardUpdate, 'headline' | 'body' | 'next'>
+  ): { cardId: string }
   /** File an upkeep run's findings as deduped triage cards. Throws for any other run. */
   findings(conversationId: string, findings: UpkeepFinding[]): { filed: number; known: number }
   /**
@@ -23,6 +39,63 @@ export interface FamiliarToolBridge {
    * no live run owns `conversationId`, so the call routes as usual.
    */
   delegateProfile(conversationId: string): string | null | undefined
+  // A supervisor turn's run tools (spec-familiar-summary §4.5). Each throws
+  // for any other session, and for a run outside the turn's scope. Each
+  // returns what it did, in words for the model.
+  /** List runs, or read one with its recent events. */
+  supervisorRuns(conversationId: string, query: SupervisorRunsQuery): string
+  /** Give a run an owner instruction (`RunEngine.steer`). */
+  supervisorSteer(
+    conversationId: string,
+    input: { runId: string; message: string; interrupt?: boolean }
+  ): string
+  /** Pause, stop, resume, requeue or prioritize a run (`RunEngine.controlRun`). */
+  supervisorControl(
+    conversationId: string,
+    input: { runId: string; action: RunControlAction }
+  ): string
+  /** Set a run's overrides (`RunEngine.setRunOverrides`): budget, agent, instructions or limits. */
+  supervisorOverride(
+    conversationId: string,
+    input: { runId: string } & Partial<Omit<RunOverrides, 'setByCardId'>>,
+    tool: 'run_budget' | 'override'
+  ): string
+  /** A lasting edit (`RunEngine.supervisorPropose`): a tighten applies, a loosen waits for Approve. */
+  supervisorPropose(
+    conversationId: string,
+    input: { target: FamiliarProposal['target']; change: ProposalChange; why?: string }
+  ): string
+  /**
+   * Act on a chain (spec-familiar-chains §4.8): pause, resume or stop it,
+   * skip one of its cards, reprioritize its cards, or add a Chain note to one.
+   */
+  supervisorChain(conversationId: string, input: SupervisorChainInput): string
+  /**
+   * A chain coordinator turn's one decision (spec-familiar-chains CH7,
+   * `RunEngine.chainDecide`): checked now, applied by the host once the turn
+   * ends. Throws for any other session, a second decision, or one the chain
+   * refuses (a skip with dependents, a resolve that left the merge undone).
+   */
+  chainDecide(conversationId: string, decision: ChainCoordinatorDecision): Promise<string>
+}
+
+/** One chain action from a supervisor turn; `chainId` also takes the workstream tag. */
+export type SupervisorChainInput =
+  | { chainId: string; action: ChainControlAction }
+  | { chainId: string; action: 'skip'; taskId: string; reason: string }
+  | {
+      chainId: string
+      action: 'reprioritize'
+      cards: { taskId: string; priority: KanbanPriority }[]
+    }
+  | { chainId: string; action: 'note'; taskId: string; note: string }
+
+export interface SupervisorRunsQuery {
+  /** One run in full, with its recent events. */
+  runId?: string
+  states?: RunState[]
+  mandateId?: string
+  limit?: number
 }
 
 let current: FamiliarToolBridge | null = null

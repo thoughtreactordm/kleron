@@ -80,6 +80,12 @@ export interface AdapterCapabilities {
    */
   sessionFork?: boolean
   /**
+   * A live session takes another user turn in the same process, including
+   * right after an interrupt, so an owner instruction can steer a running
+   * Familiar run (spec-familiar-summary §4.5). Claude's stream-json session.
+   */
+  liveSteer?: boolean
+  /**
    * The selected model accepts image input, so tool-result images (screenshots)
    * can be fed back to it. Set per model by the http-agentic probe; absent on
    * the static brand descriptors.

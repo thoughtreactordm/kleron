@@ -9,6 +9,8 @@ import {
   type FamiliarChainQuery,
   type FamiliarOwnershipQuery,
   type FamiliarRunQuery,
+  type RunEventQuery,
+  type SuperviseInput,
   type MandateInput,
   type WorkstreamOwnershipInput
 } from '@shared/familiar/types'
@@ -40,6 +42,15 @@ export function registerFamiliarHandlers(): void {
     (_e, query?: FamiliarRunQuery) => getFamiliarHost()?.store.listRuns(query) ?? []
   )
   ipcMain.handle(FAMILIAR_IPC.inbox, () => getFamiliarHost()?.inbox() ?? [])
+  ipcMain.handle(FAMILIAR_IPC.cards, (_e, limit?: number) => getFamiliarHost()?.cards(limit) ?? [])
+  ipcMain.handle(FAMILIAR_IPC.markCardRead, (_e, cardId: string) =>
+    runningHost('mark cards read').markCardRead(cardId)
+  )
+  ipcMain.handle(
+    FAMILIAR_IPC.decideProposal,
+    (_e, cardId: string, decision: 'approve' | 'reject') =>
+      runningHost('decide proposals').engine.decideProposal(cardId, decision)
+  )
   ipcMain.handle(FAMILIAR_IPC.refreshCatalog, () =>
     runningHost('refresh the model catalog').refreshCatalogNow()
   )
@@ -52,13 +63,22 @@ export function registerFamiliarHandlers(): void {
   )
   ipcMain.handle(
     FAMILIAR_IPC.runEvents,
-    (_e, runId: string) => getFamiliarHost()?.store.listRunEvents(runId) ?? []
+    (_e, runId: string, query?: RunEventQuery) =>
+      getFamiliarHost()?.store.listRunEvents(runId, query) ?? []
   )
   ipcMain.handle(FAMILIAR_IPC.resume, (_e, runId: string) =>
     runningHost('resume runs').engine.resume(runId)
   )
   ipcMain.handle(FAMILIAR_IPC.discard, (_e, runId: string) =>
     runningHost('discard runs').engine.discard(runId)
+  )
+  ipcMain.handle(
+    FAMILIAR_IPC.steer,
+    (_e, runId: string, text: string, opts?: { interrupt?: boolean; cardId?: string }) =>
+      runningHost('steer runs').engine.steer(runId, text, opts)
+  )
+  ipcMain.handle(FAMILIAR_IPC.supervise, (_e, input: SuperviseInput) =>
+    runningHost('tell Familiar').engine.supervise(input)
   )
   ipcMain.handle(FAMILIAR_IPC.saveMandate, (_e, input: MandateInput) =>
     runningHost('edit mandates').saveMandate(input)
