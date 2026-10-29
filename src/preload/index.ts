@@ -738,6 +738,10 @@ const api = {
     ipcRenderer.invoke('familiar:resume', runId) as Promise<import('@shared/familiar/types').Run>,
   familiarDiscard: (runId: string) =>
     ipcRenderer.invoke('familiar:discard', runId) as Promise<void>,
+  familiarSteer: (runId: string, text: string, opts?: { interrupt?: boolean; cardId?: string }) =>
+    ipcRenderer.invoke('familiar:runs:steer', runId, text, opts) as Promise<
+      import('@shared/familiar/types').RunSteerResult
+    >,
   familiarCatchUpRun: (sourceId: string) =>
     ipcRenderer.invoke('familiar:catchUpRun', sourceId) as Promise<void>,
   familiarCatchUpSkip: (sourceId: string) =>

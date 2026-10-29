@@ -422,6 +422,11 @@ export interface RecoveryRecord {
   blocked?: string
   /** Set on a chain's land run (spec-familiar-chains §4.6): it asks to push the phase branch and open the PR. */
   land?: true
+  /**
+   * The owner's instructions to this run (`RunEngine.steer`), oldest first.
+   * Every start of it gets them ahead of its prompt, and its resume carries them.
+   */
+  steers?: string[]
 }
 
 /** One wake, from trigger to outcome. */
@@ -618,7 +623,21 @@ export interface RunSteerEvent {
   message: string
   /** True when it cut the live turn short rather than waiting for it to end. */
   interrupt: boolean
-  cardId: string
+  /** Unset when the instruction came from the run's own Steer… action. */
+  cardId?: string
+}
+
+/** The longest owner instruction `RunEngine.steer` takes. */
+export const STEER_MAX_CHARS = 4000
+
+/**
+ * Where a steer went: into the live session as its next turn, ahead of the
+ * prompt of a run that hasn't started its turn yet, or onto a `resume` run
+ * of a stopped one. `runId` is the run that carries it.
+ */
+export interface RunSteerResult {
+  runId: string
+  delivery: 'live' | 'queued' | 'resumed'
 }
 
 /** The `RunEvent.event` shapes Familiar writes itself, beside compact StreamEvents. */
@@ -1183,6 +1202,11 @@ export const FAMILIAR_IPC = {
   resume: 'familiar:resume',
   /** invoke(runId) → void: throw away a stopped run's branch (the inbox's Discard). */
   discard: 'familiar:discard',
+  /**
+   * invoke(runId, text, opts?: { interrupt?, cardId? }) → RunSteerResult: give
+   * a live, queued or stopped run an owner instruction (spec-familiar-summary §4.5).
+   */
+  steer: 'familiar:runs:steer',
   /** invoke(input: MandateInput) → Mandate: create a draft, or edit a mandate. */
   saveMandate: 'familiar:saveMandate',
   /** invoke(mandateId) → Mandate: approve it, making it active. */

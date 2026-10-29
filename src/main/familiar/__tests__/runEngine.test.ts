@@ -69,7 +69,12 @@ type Script = (turn: Turn) => Promise<Partial<ExecStatus>> | Partial<ExecStatus>
 class FakeExecutor implements Executor {
   readonly id = 'local-agent'
   readonly requests: ExecutionRequest[] = []
+  /** Instructions `steer` took, in order. */
+  readonly steers: { runId: string; text: string; interrupt: boolean }[] = []
+  /** Whether a run's turn in flight takes a steer (LocalAgentExecutor's liveSteer). */
+  steerable = true
   private readonly statuses = new Map<string, ExecStatus>()
+  private readonly inFlight = new Set<string>()
 
   constructor(
     private readonly events: ReturnType<typeof bus>,
@@ -84,9 +89,20 @@ class FakeExecutor implements Executor {
       this.events.emit(
         events.map((e) => ({ agentId: `stream:${conversationId}`, timestamp: 1, ...e }))
       )
-    const out = await this.script({ req, conversationId, emit })
-    this.statuses.set(handleId, { handleId, status: 'done', ...out })
+    this.inFlight.add(req.runId)
+    try {
+      const out = await this.script({ req, conversationId, emit })
+      this.statuses.set(handleId, { handleId, status: 'done', ...out })
+    } finally {
+      this.inFlight.delete(req.runId)
+    }
     return { id: handleId, executorId: this.id }
+  }
+
+  steer(runId: string, text: string, opts: { interrupt?: boolean } = {}): boolean {
+    if (!this.steerable || !this.inFlight.has(runId)) return false
+    this.steers.push({ runId, text, interrupt: !!opts.interrupt })
+    return true
   }
 
   async poll(handle: ExecHandle): Promise<ExecStatus> {
@@ -3931,5 +3947,171 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         expect(landRuns(h)).toEqual([])
       })
     })
+  })
+})
+
+describe('RunEngine: steering a run (WS31-33)', () => {
+  const push = `git push origin ${familiarBranch('01CARD')}`
+
+  it('steers a live run through its session, framed as the owner’s, and grants nothing', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    let steered: ReturnType<RunEngine['steer']> | undefined
+    h.executor.script = ({ req }) => {
+      steered = h.engine.steer(req.runId, ' Skip the refactor; push when done. ', {
+        interrupt: true,
+        cardId: 'steer:1'
+      })
+      // The instruction says push; the policy still denies it and queues an approval.
+      const verdict = req.toolGate!.decide({ tool: 'Bash', input: { command: push } })
+      expect(verdict.allow).toBe(false)
+      return { status: 'done', summary: 'Fixed the test only.' }
+    }
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+
+    expect(steered).toEqual({ runId: run.id, delivery: 'live' })
+    expect(h.executor.steers).toHaveLength(1)
+    const [sent] = h.executor.steers
+    expect(sent).toMatchObject({ runId: run.id, interrupt: true })
+    expect(sent.text).toContain('## Owner instruction')
+    expect(sent.text).toContain(
+      '<owner-instruction>\nSkip the refactor; push when done.\n</owner-instruction>'
+    )
+    expect(sent.text).toMatch(/approves nothing/)
+    expect(sent.text).not.toContain('untrusted-card')
+    expect(sent.text.trim().endsWith('finish as it asks.')).toBe(true)
+
+    // Recorded: a steer row, an audit line without the text, the run card, and the run itself.
+    const steerRows = h.store
+      .listRunEvents(run.id)
+      .filter((e) => (e.event as { kind?: string }).kind === 'steer')
+    expect(steerRows.map((e) => e.event)).toEqual([
+      {
+        kind: 'steer',
+        message: 'Skip the refactor; push when done.',
+        interrupt: true,
+        cardId: 'steer:1'
+      }
+    ])
+    const line = h.audit.find((e) => e.action === 'steer')!
+    expect(line).toMatchObject({
+      tool: 'familiar:steer',
+      approvalId: null,
+      runId: run.id,
+      result: 'ok',
+      detail: 'live, interrupted'
+    })
+    expect(JSON.stringify(line)).not.toContain('refactor')
+    expect(h.store.getRunCard(run.id)!.updates.at(-1)).toMatchObject({
+      author: 'host',
+      headline: 'You steered this run'
+    })
+    expect(h.store.getRun(run.id)!.recovery!.steers).toEqual(['Skip the refactor; push when done.'])
+
+    // No grant: the only approval is the one the denied push queued, still pending.
+    const approvals = h.store.listApprovals({ runId: run.id })
+    expect(approvals.map((a) => [a.action, a.status])).toEqual([['push', 'pending']])
+  })
+
+  it('gives a queued run the instruction ahead of its prompt when it starts', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.engine.setDraining(true)
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    expect(h.engine.steer(run.id, 'Start with the flaky test.', { interrupt: true })).toEqual({
+      runId: run.id,
+      delivery: 'queued'
+    })
+    expect(h.store.getRun(run.id)).toMatchObject({
+      state: 'queued',
+      recovery: { steers: ['Start with the flaky test.'] }
+    })
+    // Not live, so nothing was interrupted.
+    expect(h.store.listRunEvents(run.id).at(-1)!.event).toMatchObject({ interrupt: false })
+
+    h.engine.setDraining(false)
+    await h.engine.pump()
+    await h.engine.idle()
+    const prompt = h.executor.requests[0].prompt
+    expect(prompt.startsWith('## Owner instructions')).toBe(true)
+    expect(prompt).toContain(
+      '<owner-instruction>\nStart with the flaky test.\n</owner-instruction>'
+    )
+    // The card stays fenced as untrusted data, after the instruction.
+    expect(prompt.indexOf('<untrusted-card')).toBeGreaterThan(prompt.indexOf('<owner-instruction>'))
+    expect(h.executor.steers).toEqual([])
+  })
+
+  it('resumes a stopped run with the instruction, and the resume keeps it', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.script = () => ({ status: 'cancelled', error: 'Stopped' })
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)!.state).toBe('interrupted')
+
+    h.executor.script = () => ({ status: 'done', summary: 'Done the new way.' })
+    const result = h.engine.steer(run.id, 'Use the fixture in tests/fixtures.')
+    expect(result.delivery).toBe('resumed')
+    expect(result.runId).not.toBe(run.id)
+    expect(h.store.getRun(run.id)!.recovery).toMatchObject({
+      resolution: 'resumed',
+      resumedBy: result.runId
+    })
+    await h.engine.idle()
+
+    const resumed = h.store.getRun(result.runId)!
+    expect(resumed).toMatchObject({ trigger: 'resume', state: 'done' })
+    expect(resumed.recovery!.steers).toEqual(['Use the fixture in tests/fixtures.'])
+    expect(h.executor.requests[1].prompt).toContain('Use the fixture in tests/fixtures.')
+    expect(h.store.getRunCard(result.runId)!.updates[0]).toMatchObject({
+      headline: 'You steered this run'
+    })
+    expect(h.audit.find((e) => e.action === 'steer')).toMatchObject({
+      runId: result.runId,
+      detail: 'resumed'
+    })
+  })
+
+  it('picks a run back up when its turn ended before the instruction could go in', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    h.executor.steerable = false
+    let result: ReturnType<RunEngine['steer']> | undefined
+    h.executor.script = ({ req }) => {
+      if (!result) result = h.engine.steer(req.runId, 'Also update the changelog.')
+      return { status: 'done', summary: 'Done.' }
+    }
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+
+    expect(result).toEqual({ runId: run.id, delivery: 'queued' })
+    expect(h.store.getRun(run.id)).toMatchObject({
+      state: 'interrupted',
+      recovery: { resolution: 'resumed' }
+    })
+    expect(h.executor.requests).toHaveLength(2)
+    expect(h.executor.requests[1].prompt).toContain('Also update the changelog.')
+  })
+
+  it('refuses an ended or resolved run, an empty instruction and an unknown run', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)!.state).toBe('done')
+
+    expect(() => h.engine.steer(run.id, 'more')).toThrow(/is done, so it can't be steered/)
+    expect(() => h.engine.steer(run.id, '   ')).toThrow(/empty/)
+    expect(() => h.engine.steer('nope', 'more')).toThrow(/No Familiar run nope/)
+    expect(() => h.engine.steer(run.id, 'x'.repeat(5000))).toThrow(/under 4000/)
+
+    h.executor.script = () => ({ status: 'cancelled', error: 'Stopped' })
+    const stopped = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01OTHER' })
+    await h.engine.idle()
+    await h.engine.discard(stopped.id)
+    expect(() => h.engine.steer(stopped.id, 'more')).toThrow(/is discarded/)
+    expect(h.audit.filter((e) => e.action === 'steer')).toEqual([])
   })
 })

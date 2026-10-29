@@ -16,7 +16,8 @@ export type AuditResult = 'ok' | 'failed' | 'denied' | 'queued' | 'allowed'
 
 export interface AuditEntry {
   at: number
-  action: ActionClass
+  /** The outward call's class, or `steer`: an owner instruction given to the run. */
+  action: ActionClass | 'steer'
   /** The tool name the brand reported (`Bash`, `mcp__claude_ai_Gmail__send_message`). */
   tool: string
   payloadHash: string

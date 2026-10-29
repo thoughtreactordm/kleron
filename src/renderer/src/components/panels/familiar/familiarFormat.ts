@@ -277,6 +277,10 @@ export function describeRunEvent(event: unknown): RunEventLine {
   if (e.kind === 'activity') {
     return { kind: 'text', detail: text(e.text), familiar: false, error: false }
   }
+  if (e.kind === 'steer') {
+    const detail = e.interrupt === true ? `${text(e.message)} (interrupted)` : text(e.message)
+    return { kind: 'steer', detail, familiar: true, error: false }
+  }
   const type = text(e.type) || 'event'
   const familiar = type.startsWith('familiar:')
   const kind = type.replace(/^(agent|familiar|turn):/, '')

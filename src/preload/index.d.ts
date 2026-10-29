@@ -402,6 +402,11 @@ declare global {
       ) => Promise<import('@shared/familiar/types').RunEvent[]>
       familiarResume: (runId: string) => Promise<import('@shared/familiar/types').Run>
       familiarDiscard: (runId: string) => Promise<void>
+      familiarSteer: (
+        runId: string,
+        text: string,
+        opts?: { interrupt?: boolean; cardId?: string }
+      ) => Promise<import('@shared/familiar/types').RunSteerResult>
       familiarCatchUpRun: (sourceId: string) => Promise<void>
       familiarCatchUpSkip: (sourceId: string) => Promise<void>
       familiarBriefs: (limit?: number) => Promise<import('@shared/familiar/types').FamiliarBrief[]>

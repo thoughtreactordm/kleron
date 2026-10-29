@@ -18,7 +18,7 @@
 
 import path from 'path'
 import { ulid } from 'ulid'
-import { canForkSession } from '../../shared/adapters'
+import { canForkSession, canSteerLive } from '../../shared/adapters'
 import type { AgentBrand } from '../../shared/adapters/types'
 import {
   EXECUTOR_IDS,
@@ -42,6 +42,7 @@ import {
   FAMILIAR_BRANCH_PREFIX,
   FAMILIAR_DEFAULT_AGENT_ID,
   FAMILIAR_VERIFIED_BRANDS,
+  STEER_MAX_CHARS,
   claudeBillingOf,
   familiarConversationId,
   familiarWorktreeId,
@@ -77,6 +78,8 @@ import {
   type RunPullRequest,
   type RunRoute,
   type RunState,
+  type RunSteerEvent,
+  type RunSteerResult,
   type StepChecks,
   type TierOverrides,
   type UpkeepFinding,
@@ -114,7 +117,14 @@ import {
 } from './chainSelect'
 import { compareChecks } from './chainChecks'
 import { landBody, landSummary, landTitle, type LandPrInput } from './chainLand'
-import { CHAIN_LOG_MAX, buildLandPrompt, buildRunPrompt, type ChainPromptContext } from './prompt'
+import {
+  CHAIN_LOG_MAX,
+  buildLandPrompt,
+  buildRunPrompt,
+  ownerInstructionTurn,
+  ownerInstructionsSection,
+  type ChainPromptContext
+} from './prompt'
 import { resolveRunAgent, type RouteChoice, type RunAgent } from './runAgent'
 import {
   nextRouteModel,
@@ -334,6 +344,14 @@ const OUTWARD: ReadonlySet<ActionClass> = new Set<ActionClass>([
 
 /** Classes that need a GitHub sign-in, so a run that may do one gets the gh preflight. */
 const GITHUB_CLASSES = ['push', 'open-pr', 'merge'] as const
+
+/** What a steered run's card says happens next, by where the instruction went. */
+const STEER_NEXT: Record<RunSteerResult['delivery'] | 'interrupted', string> = {
+  live: 'It takes your instruction when its current turn ends.',
+  interrupted: 'It stopped its turn to take your instruction.',
+  queued: 'It gets your instruction when its turn starts.',
+  resumed: 'A resume run picks the work up with your instruction.'
+}
 
 /** Stopped runs the inbox can resume, and the ones it can discard. */
 const RESUMABLE: ReadonlySet<RunState> = new Set<RunState>([
@@ -605,6 +623,10 @@ interface ActiveRun {
   text: { at: number; body: string } | null
   /** Finding keys an upkeep run reported. */
   findingKeys: Set<string>
+  /** The owner's instructions (`steer`), oldest first; every dispatch gets them ahead of its prompt. */
+  steers: string[]
+  /** Ones no session has had yet: they wait for the next dispatch, or a resume. */
+  unsent: string[]
 }
 
 /** A goal run as a chain step: its chain, and the phase tip its branch is cut from. */
@@ -2199,7 +2221,12 @@ export class RunEngine implements FamiliarToolBridge {
    */
   resume(
     runId: string,
-    opts: { grants?: PolicyGrant[]; retry?: RecoveryRecord['previousAttempt'] } = {}
+    opts: {
+      grants?: PolicyGrant[]
+      retry?: RecoveryRecord['previousAttempt']
+      /** Owner instructions it starts with, after the ones the stopped run had. */
+      steers?: string[]
+    } = {}
   ): Run {
     const prior = this.store.getRun(runId)
     if (!prior) throw new Error(`No Familiar run ${runId}.`)
@@ -2210,6 +2237,7 @@ export class RunEngine implements FamiliarToolBridge {
     if (prior.recovery?.executor === HOST_EXECUTOR) {
       throw new Error('An upkeep check runs again at its next slot; it has nothing to resume.')
     }
+    const steers = [...(prior.recovery?.steers ?? []), ...(opts.steers ?? [])]
     const carried: RecoveryRecord = {
       ...(prior.recovery?.branch && { branch: prior.recovery.branch }),
       ...(prior.recovery?.base && { base: prior.recovery.base }),
@@ -2218,6 +2246,7 @@ export class RunEngine implements FamiliarToolBridge {
       ...(prior.recovery?.effort && { effort: prior.recovery.effort }),
       ...(opts.retry && { previousAttempt: opts.retry }),
       ...(prior.recovery?.land && { land: true as const }),
+      ...(steers.length > 0 && { steers }),
       notes: [
         opts.retry
           ? `Retries run ${prior.id}, which failed (${opts.retry.kind})`
@@ -2241,6 +2270,90 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('inbox')
     void this.pump()
     return run
+  }
+
+  /**
+   * Give a run an owner instruction (spec-familiar-summary §4.5, S12). A live
+   * run gets it in its session as the next turn, at once with `interrupt`; a
+   * queued run, or a live one between turns, gets it ahead of its prompt; a
+   * stopped run is resumed with it. It is framed as the owner's, apart from
+   * the untrusted fences, and grants nothing: outward actions still need an
+   * approved one-shot grant (D13). `cardId` is the Tell Familiar… card it came from.
+   */
+  steer(
+    runId: string,
+    text: string,
+    opts: { interrupt?: boolean; cardId?: string } = {}
+  ): RunSteerResult {
+    const message = text.trim()
+    if (!message) throw new Error('The instruction is empty: say what the run should do.')
+    if (message.length > STEER_MAX_CHARS) {
+      throw new Error(`Keep the instruction under ${STEER_MAX_CHARS} characters.`)
+    }
+    const run = this.store.getRun(runId)
+    if (!run) throw new Error(`No Familiar run ${runId}.`)
+    const a = this.active.get(runId)
+    let result: RunSteerResult
+    let interrupted = false
+    if (a) {
+      if (!canSteerLive(a.brand)) {
+        throw new Error(
+          `A ${a.brand} run can't take an instruction while it runs. Stop it, then steer it ` +
+            'to resume with the instruction.'
+        )
+      }
+      a.steers.push(message)
+      const executor = this.deps.executors.resolve(EXECUTOR_IDS.LOCAL_AGENT)
+      const interrupt = !!opts.interrupt
+      const live = executor.steer?.(runId, ownerInstructionTurn(message), { interrupt }) ?? false
+      if (!live) a.unsent.push(message)
+      interrupted = live && interrupt
+      result = { runId, delivery: live ? 'live' : 'queued' }
+    } else if (run.state === 'queued') {
+      const steers = [...(run.recovery?.steers ?? []), message]
+      this.store.updateRun(runId, { recovery: { ...run.recovery, steers } })
+      result = { runId, delivery: 'queued' }
+    } else if (RESUMABLE.has(run.state) && !run.recovery?.resolution) {
+      result = { runId: this.resume(runId, { steers: [message] }).id, delivery: 'resumed' }
+    } else {
+      const why = run.recovery?.resolution ? `${run.recovery.resolution}` : run.state
+      throw new Error(`Run ${runId} is ${why}, so it can't be steered. Start a new run instead.`)
+    }
+
+    const steered = result.runId === runId ? run : (this.store.getRun(result.runId) ?? run)
+    const event: RunSteerEvent = {
+      kind: 'steer',
+      message: clip(message),
+      interrupt: interrupted,
+      ...(opts.cardId && { cardId: opts.cardId })
+    }
+    this.store.appendRunEvent(steered.id, event, this.now())
+    this.audit({
+      action: 'steer',
+      tool: 'familiar:steer',
+      payloadHash: payloadHash(message),
+      approvalId: null,
+      runId: steered.id,
+      result: 'ok',
+      detail: interrupted ? `${result.delivery}, interrupted` : result.delivery
+    })
+    const { changed } = this.store.upsertCard({
+      id: runCardId(steered.id),
+      kind: 'run',
+      runId: steered.id,
+      mandateId: steered.mandateId,
+      createdAt: steered.createdAt,
+      update: {
+        at: this.now(),
+        author: 'host',
+        headline: 'You steered this run',
+        body: clip(message),
+        next: STEER_NEXT[interrupted ? 'interrupted' : result.delivery]
+      }
+    })
+    if (changed) this.notify('cards')
+    this.notify('runs')
+    return result
   }
 
   /**
@@ -2792,6 +2905,8 @@ export class RunEngine implements FamiliarToolBridge {
       run = { ...run, recovery: { ...run.recovery, notes } }
     }
     if (route) this.store.appendRunEvent(run.id, routeEvent(route), this.now())
+    // Read again: a steer can land on the queued run while it is admitted.
+    const steers = this.store.getRun(run.id)?.recovery?.steers ?? run.recovery?.steers ?? []
     const a: ActiveRun = {
       run,
       mandate,
@@ -2810,7 +2925,9 @@ export class RunEngine implements FamiliarToolBridge {
       audits: new Map(),
       calls: new Map(),
       text: null,
-      findingKeys: new Set()
+      findingKeys: new Set(),
+      steers: [...steers],
+      unsent: [...steers]
     }
     this.active.set(run.id, a)
     this.leases.set(root, run.id)
@@ -2895,6 +3012,18 @@ export class RunEngine implements FamiliarToolBridge {
       if (grants.length && !this.stopped) {
         if (!waiting) this.store.updateRun(run.id, { state: 'waiting-approval' })
         this.resume(run.id, { grants })
+      } else if (a.unsent.length && !this.stopped) {
+        // A steer that came as the turn ended: the run picks up again to take it.
+        if (!waiting) {
+          this.store.updateRun(run.id, {
+            state: 'interrupted',
+            recovery: {
+              ...this.store.getRun(run.id)?.recovery,
+              stopReason: 'Your instruction came as the run finished, so it resumes to take it'
+            }
+          })
+        }
+        this.resume(run.id)
       }
     }
     if (a.merged && a.branch) this.deps.bindings.merged(projectRoot, a.branch)
@@ -3242,9 +3371,11 @@ export class RunEngine implements FamiliarToolBridge {
       )
       let status: ExecStatus
       try {
+        // Every session of the run hears all of them: a retry starts from scratch.
+        a.unsent = []
         const request: ExecutionRequest = {
           runId: a.run.id,
-          prompt,
+          prompt: a.steers.length ? `${ownerInstructionsSection(a.steers)}\n\n${prompt}` : prompt,
           projectRoot: a.projectRoot,
           context: { cwd: a.worktree },
           agentId: a.agentId,
@@ -3594,7 +3725,8 @@ export class RunEngine implements FamiliarToolBridge {
       ...(a.branch && { branch: a.branch }),
       ...(a.base && { base: a.base }),
       ...(inspected && { commits: inspected.commits, dirtyFiles: inspected.dirtyFiles }),
-      ...(opts.stopReason && { stopReason: opts.stopReason })
+      ...(opts.stopReason && { stopReason: opts.stopReason }),
+      ...(a.steers.length > 0 && { steers: a.steers })
     }
     const summary =
       state === 'done' || state === 'waiting-approval'

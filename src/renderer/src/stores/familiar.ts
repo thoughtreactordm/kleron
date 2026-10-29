@@ -32,6 +32,7 @@ import type {
   RunEvent,
   RunEventQuery,
   RunFileDiff,
+  RunSteerResult,
   RunWorkspace,
   UpkeepTemplateInfo,
   WorkstreamOwnership,
@@ -204,6 +205,12 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const deny = (approvalId: string): Promise<Approval> => window.api.familiarDeny(approvalId)
   const resumeRun = (runId: string): Promise<Run> => window.api.familiarResume(runId)
   const discardRun = (runId: string): Promise<void> => window.api.familiarDiscard(runId)
+  /** Give a live, queued or stopped run an owner instruction. */
+  const steerRun = (
+    runId: string,
+    text: string,
+    opts?: { interrupt?: boolean; cardId?: string }
+  ): Promise<RunSteerResult> => window.api.familiarSteer(runId, text, opts)
   const runCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpRun(sourceId)
   const skipCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpSkip(sourceId)
   /** Mark a feed card read; a digest unpins. */
@@ -358,6 +365,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     deny,
     resumeRun,
     discardRun,
+    steerRun,
     runCatchUp,
     skipCatchUp,
     markCardRead,

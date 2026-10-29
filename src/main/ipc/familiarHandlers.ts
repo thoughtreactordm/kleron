@@ -66,6 +66,11 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.discard, (_e, runId: string) =>
     runningHost('discard runs').engine.discard(runId)
   )
+  ipcMain.handle(
+    FAMILIAR_IPC.steer,
+    (_e, runId: string, text: string, opts?: { interrupt?: boolean; cardId?: string }) =>
+      runningHost('steer runs').engine.steer(runId, text, opts)
+  )
   ipcMain.handle(FAMILIAR_IPC.saveMandate, (_e, input: MandateInput) =>
     runningHost('edit mandates').saveMandate(input)
   )

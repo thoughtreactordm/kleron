@@ -4,7 +4,8 @@
 // skip the card a parked chain stopped on, or pause, resume or stop the chain
 // (CH7), retry a landing or mark a landed episode's cards Done
 // (spec-familiar-chains §4.6), assign or release a workstream (CH1), run or
-// skip a catch-up (Q2), approve, pause and resume a mandate. Each one runs once
+// skip a catch-up (Q2), approve, pause and resume a mandate, and steer a run
+// with an owner instruction (spec-familiar-summary §4.5). Each one runs once
 // at a time, reports a failure with what to do next, and confirms the outcome.
 // Main does the work; approvals never wait on the agent's tool call, so these
 // return as soon as main has recorded them.
@@ -21,12 +22,14 @@ import type {
   InboxItem,
   Mandate,
   Run,
+  RunSteerResult,
   WorkstreamOwnership
 } from '@shared/familiar/types'
 import FamiliarAssignWorkstreamModal from '@renderer/components/panels/familiar/FamiliarAssignWorkstreamModal.vue'
 import FamiliarChainRetryModal from '@renderer/components/panels/familiar/FamiliarChainRetryModal.vue'
 import FamiliarContinueModal from '@renderer/components/panels/familiar/FamiliarContinueModal.vue'
 import FamiliarDiscardModal from '@renderer/components/panels/familiar/FamiliarDiscardModal.vue'
+import FamiliarSteerModal from '@renderer/components/panels/familiar/FamiliarSteerModal.vue'
 import { forkMarkerKey } from '@renderer/composables/useAgentConfig'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
@@ -47,6 +50,12 @@ type ChainTarget = { id: string; chain: Chain }
 /** The busy key the Chains section's buttons use; the inbox's chain item has the same id. */
 export const chainKey = (chain: Chain): string => `chain:${chain.id}`
 
+const STEER_TOAST: Record<RunSteerResult['delivery'], string> = {
+  live: 'The run takes it as its next turn.',
+  queued: 'The run gets it when its turn starts.',
+  resumed: 'A resume run is queued with it.'
+}
+
 /** Keys of decisions in flight, shared by every tab that shows the same item. */
 const pending = ref(new Set<string>())
 
@@ -56,6 +65,7 @@ export function useFamiliarActions(): {
   deny: (approval: Approval) => Promise<void>
   resumeRun: (run: Run) => Promise<void>
   discardRun: (run: Run) => Promise<void>
+  steerRun: (run: Run) => Promise<void>
   continueInChat: (run: Run) => Promise<void>
   retryChainStep: (item: ChainInboxItem) => Promise<void>
   skipChainStep: (item: ChainInboxItem) => Promise<void>
@@ -323,6 +333,34 @@ export function useFamiliarActions(): {
     if (ok) toast.add({ title: 'Run discarded', color: 'neutral', icon: 'i-lucide-trash-2' })
   }
 
+  /** Ask for an owner instruction and give it to the run: live, ahead of its start, or by resuming it. */
+  async function steerRun(run: Run): Promise<void> {
+    const steer = await overlay
+      .create(FamiliarSteerModal, {
+        destroyOnClose: true,
+        props: { running: run.state === 'running' }
+      })
+      .open()
+    if (!steer) return
+    let result: RunSteerResult | undefined
+    const ok = await act(
+      `run:${run.id}`,
+      "Couldn't steer the run",
+      'Check its state in the Runs tab; a finished run needs a new one instead.',
+      async () => {
+        result = await familiar.steerRun(run.id, steer.text, { interrupt: steer.interrupt })
+      }
+    )
+    if (ok && result) {
+      toast.add({
+        title: 'Instruction sent',
+        description: STEER_TOAST[result.delivery],
+        color: 'success',
+        icon: 'i-lucide-message-square-share'
+      })
+    }
+  }
+
   /**
    * Hand a stopped run to a new chat on its branch (Q6). Brands that can fork
    * get the run's own session; the rest start from its card, summary and diff,
@@ -488,6 +526,7 @@ export function useFamiliarActions(): {
     deny,
     resumeRun,
     discardRun,
+    steerRun,
     continueInChat,
     retryChainStep,
     skipChainStep,
