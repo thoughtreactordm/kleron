@@ -1,8 +1,9 @@
 <template>
   <div class="p-3 space-y-3">
     <p class="type-supporting text-muted">
-      What {{ familiar.name }} may do on its own. A mandate can override any tier except Money and
-      Config, which are always Never. Unknown tools always ask.
+      What {{ familiar.name }} may do on its own. A project access can override any tier except
+      Money and Config, which are always Never, and its mandates can only tighten it. Unknown tools
+      always ask.
     </p>
     <div class="flex flex-wrap gap-1.5">
       <UTooltip
@@ -46,7 +47,7 @@
           />
           <UTooltip
             v-if="!isOverridable(row.original.cls)"
-            text="Fixed: no mandate can change it"
+            text="Fixed: no project access can change it"
           >
             <UIcon
               name="i-lucide-lock"
@@ -56,14 +57,14 @@
         </div>
       </template>
       <template
-        v-for="mandate in familiar.mandates"
-        :key="mandate.id"
-        #[`${mandate.id}-cell`]="{ row }"
+        v-for="access in familiar.accesses"
+        :key="access.id"
+        #[`${access.id}-cell`]="{ row }"
       >
         <UBadge
-          v-if="mandate.tierOverrides[row.original.cls] && isOverridable(row.original.cls)"
-          :label="TIER_META[tierFor(row.original.cls, mandate.tierOverrides)].label"
-          :color="TIER_META[tierFor(row.original.cls, mandate.tierOverrides)].color"
+          v-if="access.tierOverrides[row.original.cls] && isOverridable(row.original.cls)"
+          :label="TIER_META[tierFor(row.original.cls, access.tierOverrides)].label"
+          :color="TIER_META[tierFor(row.original.cls, access.tierOverrides)].color"
           variant="solid"
           size="sm"
         />
@@ -75,10 +76,11 @@
       </template>
     </UTable>
     <p
-      v-if="familiar.mandates.length"
+      v-if="familiar.accesses.length"
       class="type-supporting text-dimmed"
     >
-      A mandate column shows only its overrides; — means it follows the default.
+      A project column shows only its overrides; — means it follows the default. Edit them from the
+      Mandates tab.
     </p>
   </div>
 </template>
@@ -102,6 +104,6 @@ const rows: PolicyRow[] = (Object.keys(DEFAULT_TIERS) as ActionClass[]).map((cls
 const columns = computed<TableColumn<PolicyRow>[]>(() => [
   { id: 'class', header: 'Action' },
   { id: 'default', header: 'Default' },
-  ...familiar.mandates.map((m) => ({ id: m.id, header: m.name }))
+  ...familiar.accesses.map((a) => ({ id: a.id, header: a.name }))
 ])
 </script>

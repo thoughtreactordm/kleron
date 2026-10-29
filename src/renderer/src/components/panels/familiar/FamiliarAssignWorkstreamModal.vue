@@ -354,6 +354,7 @@ import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { notifyError } from '@renderer/utils/notifyError'
 import { CHAIN_RUN_WINDOW_LABEL } from './familiarFormat'
+import { useFamiliarLabels } from './useFamiliarLabels'
 
 const props = defineProps<{
   /** Set by `useOverlay`. */
@@ -414,6 +415,8 @@ const RUN_WINDOW_ITEMS = CHAIN_RUN_WINDOWS.map((value) => ({
 }))
 
 /** Active project mandates on the board's project. */
+const { mandateName } = useFamiliarLabels()
+
 const mandates = computed(() => {
   const root = familiar.pmRoot?.replace(/[\\/]+$/, '')
   return familiar.mandates.filter(
@@ -436,7 +439,10 @@ const state = reactive({
 
 const mandate = computed(() => mandates.value.find((m) => m.id === state.mandateId))
 
-const mandateItems = computed(() => mandates.value.map((m) => ({ label: m.name, value: m.id })))
+// A mandate view carries its default directive's name; the picker names the project.
+const mandateItems = computed(() =>
+  mandates.value.map((m) => ({ label: mandateName(m.id), value: m.id }))
+)
 
 /** Every workstream; ones Familiar already owns here can't be picked twice. */
 const workstreamItems = computed(() =>

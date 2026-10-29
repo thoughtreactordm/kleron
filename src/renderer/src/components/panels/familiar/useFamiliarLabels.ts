@@ -5,7 +5,8 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 
 /**
  * Names for the ids a run carries: its goal card's title, an upkeep run's
- * template or a chain's land run, and its mandate's name.
+ * template or a chain's land run, and its project access's name (the id runs
+ * call `mandateId`).
  */
 export function useFamiliarLabels(): {
   goalLabel: (run: Run) => string
@@ -14,7 +15,7 @@ export function useFamiliarLabels(): {
   const familiar = useFamiliarStore()
   const kanban = useKanbanStore()
   const cardTitles = computed(() => new Map(kanban.allCards.map((c) => [c.taskId, c.title])))
-  const mandateNames = computed(() => new Map(familiar.mandates.map((m) => [m.id, m.name])))
+  const mandateNames = computed(() => new Map(familiar.accesses.map((a) => [a.id, a.name])))
 
   return {
     goalLabel: (run) => {

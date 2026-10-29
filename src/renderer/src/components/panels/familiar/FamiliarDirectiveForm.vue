@@ -3,7 +3,7 @@
        of errors: inject follows the component tree through UModal's teleport,
        and the Save button reaches the form through its `form` attribute. -->
   <UForm
-    id="familiar-mandate"
+    id="familiar-directive"
     v-slot="{ errors }"
     :state="state"
     :validate="validate"
@@ -32,19 +32,19 @@
             </span>
             <span class="type-micro leading-none tracking-widest text-muted uppercase">
               {{ editing ? 'Edit mandate' : 'New mandate' }}
+              <template v-if="access"> · {{ access.name }}</template>
             </span>
           </div>
         </div>
       </template>
 
       <template #sidebar-footer>
-        <p class="type-supporting text-muted">
-          {{
-            editing && editing.status !== 'draft'
-              ? 'Changing the project, schedule, allowance or tiers sends this mandate back for approval. Its runs wait until you approve it again.'
-              : `Saved as a draft. ${familiar.name} runs it only after you approve it.`
-          }}
-        </p>
+        <UAlert
+          :icon="approvalRule.icon"
+          :color="approvalRule.color"
+          variant="subtle"
+          :description="approvalRule.text"
+        />
       </template>
 
       <div
@@ -58,22 +58,61 @@
         >
           <UInput
             v-model="state.name"
-            placeholder="Keep the board moving"
+            placeholder="Research"
             autofocus
             class="w-full"
           />
         </UFormField>
 
         <UFormField
-          label="Project root"
-          name="projectRoot"
-          description="The project's main checkout: the folder that owns its board."
-          required
+          label="Purpose"
+          name="purpose"
+          description="One line on what it's for. Filing reads it to pick a mandate for a request."
         >
           <UInput
-            v-model="state.projectRoot"
-            placeholder="/path/to/project"
-            class="w-full font-mono"
+            v-model="state.purpose"
+            placeholder="Digs into questions and writes up what it finds"
+            class="w-full"
+          />
+        </UFormField>
+
+        <UFormField
+          label="Card labels"
+          name="matchLabels"
+          description="Requests about cards with any of these labels file here."
+        >
+          <UInputTags
+            v-model="state.matchLabels"
+            placeholder="Add label…"
+            icon="i-lucide-tag"
+            add-on-blur
+            class="w-full"
+          />
+        </UFormField>
+
+        <UFormField
+          label="Workstreams"
+          name="matchWorkstreams"
+          description="Requests about cards in these workstreams file here."
+        >
+          <UInputTags
+            v-model="state.matchWorkstreams"
+            placeholder="WS31"
+            icon="i-lucide-layers"
+            add-on-blur
+            class="w-full"
+          />
+        </UFormField>
+
+        <UFormField
+          label="Sources"
+          name="matchSources"
+          description="Requests from these entry points file here."
+        >
+          <UCheckboxGroup
+            v-model="state.matchSources"
+            :items="SOURCE_ITEMS"
+            orientation="horizontal"
           />
         </UFormField>
       </div>
@@ -339,60 +378,18 @@
       </UFormField>
 
       <div
-        v-else-if="current.key === 'limits'"
+        v-else
         class="flex flex-col gap-5"
       >
-        <div class="grid grid-cols-3 gap-3">
-          <UFormField
-            label="Runs per day"
-            name="runsPerDay"
-            hint="0 = no limit"
-          >
-            <UInput
-              v-model.number="state.runsPerDay"
-              type="number"
-              :min="0"
-              :step="1"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField
-            label="Minutes per run"
-            name="runTimeoutMinutes"
-            :hint="`0 = ${settingTimeout}`"
-          >
-            <UInput
-              v-model.number="state.runTimeoutMinutes"
-              type="number"
-              :min="0"
-              :step="1"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField
-            label="Paid $ per day"
-            name="dailyCapUsd"
-            :hint="`0 = $${settingCap.toFixed(2)}`"
-          >
-            <UInput
-              v-model.number="state.dailyCapUsd"
-              type="number"
-              :min="0"
-              :step="0.5"
-              class="w-full"
-            />
-          </UFormField>
-        </div>
-
         <UFormField
           label="Agent"
           name="agent"
-          :description="`What its runs use, unless a card names its own agent or an upkeep job overrides it. Opus 5.5 suits goal runs; most upkeep needs less. Route through the profile lets the routing profile pick each run's model, falling back to Claude default. Only ${verifiedBrandNames} for now: other agents join once a live ${familiar.name} run has proved them.`"
+          :description="`Swaps the project's agent for this mandate's runs, unless a card or an upkeep job names its own. A swap waits for your Approve.`"
         >
           <div class="grid grid-cols-[1fr_9rem] gap-2">
             <USelectMenu
               v-model="state.agent.agent"
-              :items="agentItems('Claude default (the CLI\'s model)', state.agent.agent)"
+              :items="agentItems('The project\'s agent', state.agent.agent)"
               value-key="value"
               :search-input="{ placeholder: 'Search agents…' }"
               aria-label="Agent"
@@ -415,115 +412,71 @@
         </UFormField>
 
         <UFormField
-          label="Claude billing"
-          name="claudeBilling"
-          :description="`API credits come from the Anthropic API key in Settings → Providers & Keys, up to the paid $ per day (the default cap is $${settingCap.toFixed(2)} a day).`"
-        >
-          <USelect
-            v-model="state.claudeBilling"
-            :items="BILLING_ITEMS"
-            class="w-full"
-          />
-        </UFormField>
-
-        <UFormField
           label="Routing profile"
           name="routingProfile"
-          description="The tier ladder its delegate calls are held to, and that picks each run's model when the agent routes through the profile."
+          description="The tier ladder its delegate calls are held to, instead of the project's."
         >
           <USelect
             v-model="state.routingProfile"
-            :items="profileItems(editing?.routingProfile ?? null)"
+            :items="routingItems"
             class="w-full"
           />
         </UFormField>
-      </div>
 
-      <UFormField
-        v-else-if="current.key === 'checks'"
-        name="checks"
-        :description="`When ${familiar.name} works a workstream, it runs these in its worktree after each card, in order, and the card passes only if they add no new failures. Failures already on the base branch don't count. Each runs for up to ${settingCheckTimeout}.`"
-      >
-        <div class="mt-1 flex flex-col gap-2">
-          <div
-            v-for="(_, index) in state.checks"
-            :key="index"
-            class="flex items-center gap-1"
+        <div class="grid grid-cols-2 gap-3">
+          <UFormField
+            label="Runs per day"
+            name="budgetRuns"
+            :hint="budgetHints.runs"
           >
             <UInput
-              v-model="state.checks[index]"
-              placeholder="npm run lint"
-              aria-label="Check command"
-              class="flex-1 font-mono"
-              @update:model-value="checksTouched = true"
+              v-model.number="state.budgetRuns"
+              type="number"
+              :min="0"
+              :step="1"
+              class="w-full"
             />
-            <UButton
-              icon="i-lucide-arrow-up"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              aria-label="Move check up"
-              :disabled="index === 0"
-              @click="moveCheck(index, -1)"
-            />
-            <UButton
-              icon="i-lucide-arrow-down"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              aria-label="Move check down"
-              :disabled="index === state.checks.length - 1"
-              @click="moveCheck(index, 1)"
-            />
-            <UButton
-              icon="i-lucide-x"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              aria-label="Remove check"
-              @click="removeCheck(index)"
-            />
-          </div>
-          <p
-            v-if="!state.checks.length"
-            class="text-sm text-muted"
+          </UFormField>
+          <UFormField
+            label="Paid $ per day"
+            name="budgetUsd"
+            :hint="budgetHints.usd"
           >
-            No checks. Assigning a workstream will ask you to confirm running without them.
-          </p>
-          <UButton
-            label="Add check"
-            icon="i-lucide-plus"
-            color="neutral"
-            variant="soft"
-            size="sm"
-            class="self-start"
-            @click="addCheck"
-          />
+            <UInput
+              v-model.number="state.budgetUsd"
+              type="number"
+              :min="0"
+              :step="0.5"
+              class="w-full"
+            />
+          </UFormField>
         </div>
-      </UFormField>
 
-      <UFormField
-        v-else
-        name="tierOverrides"
-        description="Loosen or tighten the global policy for this mandate. Money and config always stay Never."
-      >
-        <div class="mt-1 grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2">
-          <template
-            v-for="cls in OVERRIDABLE"
-            :key="cls"
-          >
-            <UTooltip :text="ACTION_CLASS_META[cls].examples">
-              <span class="truncate text-sm text-default">{{ ACTION_CLASS_META[cls].label }}</span>
-            </UTooltip>
-            <USelect
-              v-model="state.overrides[cls]"
-              :items="tierItems(cls)"
-              size="sm"
-              class="w-44"
-            />
-          </template>
-        </div>
-      </UFormField>
+        <UFormField
+          name="tierOverrides"
+          label="Permissions"
+          description="Tighten the project's tiers for this mandate. It can't loosen them: change the project access for that."
+        >
+          <div class="mt-1 grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2">
+            <template
+              v-for="cls in OVERRIDABLE"
+              :key="cls"
+            >
+              <UTooltip :text="ACTION_CLASS_META[cls].examples">
+                <span class="truncate text-sm text-default">{{
+                  ACTION_CLASS_META[cls].label
+                }}</span>
+              </UTooltip>
+              <USelect
+                v-model="state.overrides[cls]"
+                :items="tierItems(cls)"
+                size="sm"
+                class="w-44"
+              />
+            </template>
+          </div>
+        </UFormField>
+      </div>
 
       <template #footer>
         <UButton
@@ -551,9 +504,9 @@
           />
           <UButton
             type="submit"
-            form="familiar-mandate"
+            form="familiar-directive"
             icon="i-lucide-check"
-            :label="editing ? 'Save' : 'Save draft'"
+            :label="approvalRule.waits ? 'Save for approval' : 'Save'"
             :loading="saving"
           />
         </div>
@@ -563,41 +516,38 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * The directive form (spec-familiar-sidekick SK5, SK6), which the UI calls a
+ * mandate: one scope of work under a project access. Its tiers and budget can
+ * only narrow the access. It goes live on save unless it schedules jobs or
+ * swaps the agent, which wait for Approve; the sidebar says which applies.
+ */
 import { computed, reactive, ref, watch } from 'vue'
 import type { FormError, FormErrorEvent } from '@nuxt/ui'
 import type {
   ActionClass,
-  ClaudeBilling,
-  Mandate,
-  MandateInput,
+  Directive,
+  DirectiveInput,
   MandateSchedule,
   PolicyTier,
+  RequestSource,
   ScheduledJob,
   UpkeepTemplateInfo,
   WallTimeWindow,
   Weekday
 } from '@shared/familiar/types'
 import { errorMessage } from '@shared/errorStrategy'
-import {
-  BRIEF_WEEKDAYS,
-  DEFAULT_CLAUDE_BILLING,
-  FAMILIAR_VERIFIED_BRANDS,
-  claudeBillingOf,
-  runAgentLabel
-} from '@shared/familiar/types'
-import { agentBrandLabel } from '@shared/agentBrands'
-import { DEFAULT_TIERS, isOverridable } from '@shared/familiar/tiers'
+import { BRIEF_WEEKDAYS, directiveNeedsApproval, runAgentLabel } from '@shared/familiar/types'
+import { DEFAULT_TIERS, isOverridable, stricter } from '@shared/familiar/tiers'
 import { composeMandateBody, parseMandateBody } from '@shared/familiar/mandateBody'
 import { defaultMandateSchedule, parseWallTime, systemTimeZone } from '@shared/familiar/wallClock'
 import { useFamiliarStore } from '@renderer/stores/familiar'
-import { useSettingsStore } from '@renderer/stores/settings'
-import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { notifyError } from '@renderer/utils/notifyError'
 import StepperModal, {
   type StepperModalStep,
   type StepperModalStepState
 } from '@renderer/components/shared/StepperModal.vue'
-import { ACTION_CLASS_META, CLAUDE_BILLING_META, TIER_META, TIERS } from './familiarFormat'
+import { ACTION_CLASS_META, TIER_META, TIERS } from './familiarFormat'
 import { DEFAULT_PROFILE, useRoutingProfiles } from './useRoutingProfiles'
 import {
   agentFields,
@@ -606,31 +556,33 @@ import {
   type AgentFields
 } from './useFamiliarAgents'
 
-/** USelect stand-in for "use the global tier". */
+/** USelect stand-in for "the project's tier". */
 const INHERIT = 'default'
 type OverrideChoice = PolicyTier | typeof INHERIT
 
 const OVERRIDABLE = (Object.keys(DEFAULT_TIERS) as ActionClass[]).filter(isOverridable)
 
-/** One line per Claude billing mode (WS31-25), the default first. */
-const BILLING_ITEMS = (['overflow', 'subscription', 'api'] as const).map((value) => ({
-  value,
-  ...CLAUDE_BILLING_META[value]
-}))
+/** The entry points a request can come from (§4.1). */
+const SOURCE_ITEMS: { label: string; value: RequestSource }[] = [
+  { label: 'Tell Familiar…', value: 'tell' },
+  { label: 'Hand to Familiar…', value: 'ui' },
+  { label: 'Chat hand-offs', value: 'chat' },
+  { label: 'Schedules', value: 'schedule' }
+]
 
-interface MandateStep extends StepperModalStep {
+interface DirectiveStep extends StepperModalStep {
   /** Form fields this step owns, so errors map back to it. */
   fields: string[]
 }
 
-const STEPS: MandateStep[] = [
+const STEPS: DirectiveStep[] = [
   {
     key: 'basics',
     label: 'Basics',
-    title: 'Name and project',
-    description: 'Where it works',
-    icon: 'i-lucide-folder-git-2',
-    fields: ['name', 'projectRoot']
+    title: 'Name and filing',
+    description: 'What it is for',
+    icon: 'i-lucide-signpost',
+    fields: ['name', 'purpose', 'matchLabels', 'matchWorkstreams', 'matchSources']
   },
   {
     key: 'brief',
@@ -657,35 +609,12 @@ const STEPS: MandateStep[] = [
     fields: ['upkeep']
   },
   {
-    key: 'limits',
-    label: 'Limits',
-    title: 'Allowance and routing',
-    description: 'How much it may spend',
-    icon: 'i-lucide-gauge',
-    fields: [
-      'runsPerDay',
-      'runTimeoutMinutes',
-      'dailyCapUsd',
-      'agent',
-      'claudeBilling',
-      'routingProfile'
-    ]
-  },
-  {
-    key: 'checks',
-    label: 'Checks',
-    title: 'Step checks',
-    description: 'What verifies each card',
-    icon: 'i-lucide-circle-check-big',
-    fields: ['checks']
-  },
-  {
-    key: 'tiers',
-    label: 'Permissions',
-    title: 'Tier overrides',
-    description: 'What it may do unasked',
+    key: 'overrides',
+    label: 'Overrides',
+    title: 'Agent, budget and tiers',
+    description: 'Narrower than the project',
     icon: 'i-lucide-shield-check',
-    fields: ['tierOverrides']
+    fields: ['agent', 'routingProfile', 'budgetRuns', 'budgetUsd', 'tierOverrides']
   }
 ]
 
@@ -707,12 +636,8 @@ interface UpkeepJobState {
 }
 
 const familiar = useFamiliarStore()
-const settings = useSettingsStore()
-const workspace = useWorkspaceStore()
-const { profileItems } = useRoutingProfiles()
+const { profileItems, profileName } = useRoutingProfiles()
 const { agentItems, effortItems, agentIcon } = useFamiliarAgents()
-
-const verifiedBrandNames = FAMILIAR_VERIFIED_BRANDS.map(agentBrandLabel).join(', ')
 
 /** A template's suggested agent, as the override's hint. */
 function suggestion(template: UpkeepTemplateInfo): string {
@@ -723,35 +648,34 @@ function suggestion(template: UpkeepTemplateInfo): string {
     : "Overrides the mandate's agent for this check."
 }
 
-const settingTimeout = computed(() => `${settings.get('familiar.runTimeoutMinutes')} min`)
-const settingCap = computed(() => settings.get('familiar.defaultDailyCapUsd') as number)
-const settingCheckTimeout = computed(
-  () => `${settings.get('familiar.chain.checkTimeoutMinutes')} min`
-)
+const editing = computed<Directive | null>(() => familiar.directiveEditor?.directive ?? null)
 
-const editing = computed<Mandate | null>(() =>
-  familiar.mandateEditor && familiar.mandateEditor !== 'new' ? familiar.mandateEditor : null
+/** The project access it narrows: its ceiling bounds the tiers and budget offered. */
+const access = computed(() =>
+  familiar.accesses.find((a) => a.id === familiar.directiveEditor?.accessId)
 )
 
 const open = computed({
-  get: () => familiar.mandateEditor !== null,
+  get: () => familiar.directiveEditor !== null,
   set: (value: boolean) => {
-    if (!value) familiar.mandateEditor = null
+    if (!value) familiar.directiveEditor = null
   }
 })
 
 const state = reactive({
   name: '',
-  projectRoot: '',
+  purpose: '',
+  matchLabels: [] as string[],
+  matchWorkstreams: [] as string[],
+  matchSources: [] as RequestSource[],
   goals: '',
   exclusions: '',
   acceptance: '',
-  runsPerDay: 0,
-  runTimeoutMinutes: 0,
-  dailyCapUsd: 0,
-  claudeBilling: DEFAULT_CLAUDE_BILLING as ClaudeBilling,
   agent: agentFields(null),
   routingProfile: DEFAULT_PROFILE,
+  /** 0 is no cap of its own: the project's applies. */
+  budgetRuns: 0,
+  budgetUsd: 0,
   overrides: {} as Record<ActionClass, OverrideChoice>,
   timezone: systemTimeZone(),
   useWorkingHours: false,
@@ -760,34 +684,51 @@ const state = reactive({
   quietPeriods: [] as WallTimeWindow[],
   offerCatchUp: false,
   /** Keyed by template id: each template is at most one job, whose id is the template's. */
-  upkeep: {} as Record<string, UpkeepJobState>,
-  checks: [] as string[]
+  upkeep: {} as Record<string, UpkeepJobState>
 })
-
-/** You edited the checks, so a new mandate's project no longer refills them. */
-const checksTouched = ref(false)
-
-function addCheck(): void {
-  checksTouched.value = true
-  state.checks.push('')
-}
-
-function removeCheck(index: number): void {
-  checksTouched.value = true
-  state.checks.splice(index, 1)
-}
-
-function moveCheck(index: number, by: -1 | 1): void {
-  checksTouched.value = true
-  const [command] = state.checks.splice(index, 1)
-  state.checks.splice(index + by, 0, command)
-}
 
 /** Every IANA zone, plus the current one if the engine leaves it out (`UTC`). */
 const timeZones = computed(() => {
   const zones = Intl.supportedValuesOf('timeZone')
   return zones.includes(state.timezone) ? zones : [state.timezone, ...zones]
 })
+
+/** The routing choices, "default" reading as the project's profile. */
+const routingItems = computed(() =>
+  profileItems(editing.value?.routingProfile ?? null).map((item) =>
+    item.value === DEFAULT_PROFILE
+      ? { ...item, label: `The project's (${profileName(access.value?.routingProfile ?? null)})` }
+      : item
+  )
+)
+
+/** What 0 falls back to in each budget field: the project's own cap. */
+const budgetHints = computed(() => {
+  const caps = access.value?.allowance
+  return {
+    runs: caps?.runsPerDay ? `0 = the project's ${caps.runsPerDay}` : "0 = the project's",
+    usd: caps?.dailyCapUsd
+      ? `0 = the project's $${caps.dailyCapUsd.toFixed(2)}`
+      : "0 = the project's"
+  }
+})
+
+/** The project's tier for a class: the most a mandate may allow. */
+function ceiling(cls: ActionClass): PolicyTier {
+  return access.value?.tierOverrides[cls] ?? DEFAULT_TIERS[cls]
+}
+
+/** The project's tier, then only the stricter ones (SK6). */
+function tierItems(cls: ActionClass): { label: string; value: OverrideChoice }[] {
+  const top = ceiling(cls)
+  return [
+    { label: `The project's (${TIER_META[top].label})`, value: INHERIT },
+    ...TIERS.filter((tier) => stricter(tier, top)).map((tier) => ({
+      label: TIER_META[tier].label,
+      value: tier
+    }))
+  ]
+}
 
 /** The jobs as the form opened. Ones with no template here are carried through untouched. */
 let jobs: ScheduledJob[] = []
@@ -837,6 +778,7 @@ function formJobs(): ScheduledJob[] {
   }
   return out
 }
+
 /** The schedule as the form opened, so an untouched one isn't sent (and doesn't need re-approval). */
 let openedSchedule = ''
 
@@ -849,6 +791,45 @@ function formSchedule(): MandateSchedule {
     jobs: formJobs()
   }
 }
+
+/** The schedule a save sends: the form's when you changed it, else undefined (kept). */
+function changedSchedule(): MandateSchedule | undefined {
+  const schedule = formSchedule()
+  return JSON.stringify(schedule) !== openedSchedule ? schedule : undefined
+}
+
+/**
+ * Which SK6 rule this save falls under, mirroring `saveDirective`: one that
+ * schedules or swaps the agent waits for Approve when it is new or either
+ * changed; anything else only narrows, so it is live on save.
+ */
+const approvalRule = computed(() => {
+  const prior = editing.value
+  const agent = fromAgentFields(state.agent)
+  const schedule = changedSchedule() ?? prior?.schedule ?? null
+  const asks = directiveNeedsApproval({ agent: agent ?? undefined, schedule })
+  const changed =
+    !prior ||
+    JSON.stringify(prior.schedule ?? null) !== JSON.stringify(schedule) ||
+    JSON.stringify(prior.agent ?? null) !== JSON.stringify(agent)
+  const waits = asks && (changed || prior?.approvedAt == null)
+  if (waits) {
+    return {
+      waits,
+      icon: 'i-lucide-file-pen-line',
+      color: 'warning' as const,
+      text: `It schedules jobs or swaps the agent, so it waits for your Approve before ${familiar.name} runs it.`
+    }
+  }
+  return {
+    waits,
+    icon: 'i-lucide-circle-play',
+    color: 'success' as const,
+    text: asks
+      ? 'Its schedule and agent are approved already, so it stays live when you save.'
+      : 'It only narrows the project access, so it goes live as soon as you save.'
+  }
+})
 
 const saving = ref(false)
 
@@ -876,39 +857,33 @@ function onError(event: FormErrorEvent): void {
   if (index !== -1) stepIndex.value = index
 }
 
-function tierItems(cls: ActionClass): { label: string; value: OverrideChoice }[] {
-  return [
-    { label: `Default (${TIER_META[DEFAULT_TIERS[cls]].label})`, value: INHERIT },
-    ...TIERS.map((tier) => ({ label: TIER_META[tier].label, value: tier }))
-  ]
-}
-
-// Fill the form each time it opens: from the mandate, or blank for a draft on the open project.
+// Fill the form each time it opens: from the directive, or blank under its access.
 watch(
-  () => familiar.mandateEditor,
+  () => familiar.directiveEditor,
   (editor) => {
     if (!editor) return
-    const m = editor === 'new' ? null : editor
+    const d = editor.directive
     stepIndex.value = 0
-    const brief = parseMandateBody(m?.body ?? '')
     Object.assign(state, {
-      name: m?.name ?? '',
-      projectRoot:
-        m?.projectRoot ?? workspace.folders.find((f) => f.id === workspace.pmRootId)?.path ?? '',
-      ...brief,
-      checks: [...(m?.checks ?? [])],
-      runsPerDay: m?.allowance.runsPerDay ?? 0,
-      runTimeoutMinutes: m?.allowance.runTimeoutMinutes ?? 0,
-      dailyCapUsd: m?.allowance.dailyCapUsd ?? 0,
-      claudeBilling: m ? claudeBillingOf(m.allowance) : DEFAULT_CLAUDE_BILLING,
-      agent: agentFields(m?.agent),
-      routingProfile: m?.routingProfile || DEFAULT_PROFILE,
+      name: d?.name ?? '',
+      purpose: d?.purpose ?? '',
+      matchLabels: [...(d?.match?.labels ?? [])],
+      matchWorkstreams: [...(d?.match?.workstreams ?? [])],
+      matchSources: [...(d?.match?.sources ?? [])],
+      ...parseMandateBody(d?.body ?? ''),
+      agent: agentFields(d?.agent),
+      routingProfile: d?.routingProfile || DEFAULT_PROFILE,
+      budgetRuns: d?.budget?.runsPerDay ?? 0,
+      budgetUsd: d?.budget?.dailyCapUsd ?? 0,
+      // A tier the project has since tightened past reads as the project's.
       overrides: Object.fromEntries(
-        OVERRIDABLE.map((cls) => [cls, m?.tierOverrides[cls] ?? INHERIT])
+        OVERRIDABLE.map((cls) => {
+          const tier = d?.tierOverrides?.[cls]
+          return [cls, tier && stricter(tier, ceiling(cls)) ? tier : INHERIT]
+        })
       ) as Record<ActionClass, OverrideChoice>
     })
-    checksTouched.value = false
-    const schedule = m?.schedule ?? defaultMandateSchedule()
+    const schedule = d?.schedule ?? defaultMandateSchedule()
     jobs = schedule.jobs
     Object.assign(state, {
       timezone: schedule.timezone,
@@ -932,45 +907,9 @@ watch(
   { immediate: true }
 )
 
-const ABSOLUTE = /^(\/|[a-zA-Z]:[\\/]|\\\\)/
-
-/** A new mandate's checks: the project's `lint` and `typecheck` scripts, where it has them. */
-async function suggestedChecks(root: string): Promise<string[]> {
-  if (!ABSOLUTE.test(root)) return []
-  try {
-    const pkg = JSON.parse(
-      await window.api.fsReadFile(`${root.replace(/[\\/]+$/, '')}/package.json`)
-    )
-    const scripts: Record<string, unknown> = pkg?.scripts ?? {}
-    return ['lint', 'typecheck'].filter((s) => s in scripts).map((s) => `npm run ${s}`)
-  } catch {
-    // No package.json, or one that won't parse: no suggestion.
-    return []
-  }
-}
-
-// A new mandate follows its project's scripts until you edit the list. After
-// the fill above, so a reopened form reads its fresh state.
-watch(
-  () => (editing.value || !open.value ? null : state.projectRoot.trim()),
-  async (root) => {
-    if (root === null || checksTouched.value) return
-    const suggested = await suggestedChecks(root)
-    if (!checksTouched.value && !editing.value && state.projectRoot.trim() === root) {
-      state.checks = suggested
-    }
-  },
-  { immediate: true }
-)
-
 function validate(s: Partial<typeof state>): FormError[] {
   const errors: FormError[] = []
   if (!s.name?.trim()) errors.push({ name: 'name', message: 'Give the mandate a name' })
-  if (!s.projectRoot?.trim()) {
-    errors.push({ name: 'projectRoot', message: "Enter the project's folder" })
-  } else if (!ABSOLUTE.test(s.projectRoot.trim())) {
-    errors.push({ name: 'projectRoot', message: 'Use an absolute path' })
-  }
   const badWindow = (w: WallTimeWindow): string | null => {
     const start = parseWallTime(w.start)
     const end = parseWallTime(w.end)
@@ -993,13 +932,17 @@ function validate(s: Partial<typeof state>): FormError[] {
       errors.push({ name: 'upkeep', message: `Enter the times ${template.title} runs at` })
     }
   }
-  const checks = (s.checks ?? []).map((c) => c.trim()).filter(Boolean)
-  const repeated = checks.find((c, i) => checks.indexOf(c) !== i)
-  if (repeated) errors.push({ name: 'checks', message: `"${repeated}" is in the list twice` })
-  for (const key of ['runsPerDay', 'runTimeoutMinutes', 'dailyCapUsd'] as const) {
-    const n = s[key]
+  // SK6: a sub-budget stays inside the project's caps; 0 on the project is its default cap.
+  const caps = access.value?.allowance
+  const budget = [
+    ['budgetRuns', s.budgetRuns, caps?.runsPerDay ?? 0, `${caps?.runsPerDay} runs a day`],
+    ['budgetUsd', s.budgetUsd, caps?.dailyCapUsd ?? 0, `$${caps?.dailyCapUsd.toFixed(2)} a day`]
+  ] as const
+  for (const [name, n, cap, most] of budget) {
     if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) {
-      errors.push({ name: key, message: 'Enter 0 or more' })
+      errors.push({ name, message: 'Enter 0 or more' })
+    } else if (cap > 0 && n > cap) {
+      errors.push({ name, message: `The project allows ${most} at most` })
     }
   }
   return errors
@@ -1007,39 +950,43 @@ function validate(s: Partial<typeof state>): FormError[] {
 
 async function submit(): Promise<void> {
   const prior = editing.value
-  const input: MandateInput = {
+  const editor = familiar.directiveEditor
+  if (!editor) return
+  const match = {
+    ...(state.matchLabels.length && { labels: [...state.matchLabels] }),
+    ...(state.matchWorkstreams.length && { workstreams: [...state.matchWorkstreams] }),
+    ...(state.matchSources.length && { sources: [...state.matchSources] })
+  }
+  const budget = {
+    ...(state.budgetRuns > 0 && { runsPerDay: state.budgetRuns }),
+    ...(state.budgetUsd > 0 && { dailyCapUsd: state.budgetUsd })
+  }
+  const input: DirectiveInput = {
     ...(prior && { id: prior.id }),
+    accessId: editor.accessId,
     name: state.name.trim(),
-    projectRoot: state.projectRoot.trim(),
+    purpose: state.purpose,
     body: composeMandateBody(state),
-    allowance: {
-      runsPerDay: state.runsPerDay,
-      runTimeoutMinutes: state.runTimeoutMinutes,
-      dailyCapUsd: state.dailyCapUsd,
-      claudeBilling: state.claudeBilling
-    },
+    match: Object.keys(match).length ? match : null,
     agent: fromAgentFields(state.agent),
     routingProfile: state.routingProfile === DEFAULT_PROFILE ? null : state.routingProfile,
     tierOverrides: Object.fromEntries(
       Object.entries(state.overrides).filter(([, tier]) => tier !== INHERIT)
     ),
-    checks: state.checks.map((c) => c.trim()).filter(Boolean)
+    budget: Object.keys(budget).length ? budget : null
   }
-  const schedule = formSchedule()
-  if (JSON.stringify(schedule) !== openedSchedule) input.schedule = schedule
+  const schedule = changedSchedule()
+  if (schedule) input.schedule = schedule
   saving.value = true
   try {
-    const saved = await familiar.saveMandate(input)
-    familiar.mandateEditor = null
-    const reapprove = prior && prior.status !== 'draft' && saved.status === 'draft'
+    const saved = await familiar.saveDirective(input)
+    familiar.directiveEditor = null
     useToast().add({
-      title: prior ? 'Mandate saved' : 'Mandate drafted',
+      title: prior ? 'Mandate saved' : 'Mandate added',
       description:
-        saved.status !== 'draft'
-          ? saved.name
-          : reapprove
-            ? `${saved.name} needs your approval again before it runs.`
-            : `Approve ${saved.name} on the Mandates tab to let ${familiar.name} run it.`,
+        saved.status === 'draft'
+          ? `Approve ${saved.name} on the Mandates tab to let ${familiar.name} run it.`
+          : `${saved.name} is live.`,
       color: saved.status === 'draft' ? 'warning' : 'success',
       icon: 'i-lucide-scroll-text'
     })

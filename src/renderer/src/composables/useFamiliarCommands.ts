@@ -117,8 +117,23 @@ export function useFamiliarCommands(): void {
     }
   })
 
+  // A new mandate (directive) goes under the open project's access, else the personal one.
   registerAction('familiar:new-mandate', () => {
-    if (openFamiliar('mandates')) familiar.editMandate('new')
+    if (!openFamiliar('mandates')) return
+    const access =
+      familiar.activeMandateFor(familiar.pmRoot) ??
+      familiar.accesses.find((a) => a.kind === 'personal')
+    if (access) familiar.editDirective(access.id)
+    else familiar.editAccess('new')
+  })
+
+  registerAction('familiar:edit-project-access', () => {
+    if (!openFamiliar('mandates')) return
+    const root = familiar.pmRoot?.replace(/[\\/]+$/, '')
+    const access = familiar.accesses.find(
+      (a) => a.kind === 'project' && a.projectRoot?.replace(/[\\/]+$/, '') === root
+    )
+    familiar.editAccess(access ?? 'new')
   })
 
   // The form's first field picks the workstream; the board's menus preselect it.
@@ -163,7 +178,7 @@ export function useFamiliarCommands(): void {
   })
 
   registerAction('familiar:resume-all', async () => {
-    const wasPaused = familiar.mandates.filter((m) => m.status === 'paused').length
+    const wasPaused = familiar.accesses.filter((a) => a.status === 'paused').length
     try {
       const resumed = await familiar.resumeMandates()
       const skipped = wasPaused - resumed.length

@@ -21,6 +21,7 @@ import {
   type Run,
   type RunBilling,
   type MandateSchedule,
+  type DirectiveStatus,
   type MandateStatus,
   type PolicyTier,
   type RunActivityEvent,
@@ -156,6 +157,15 @@ export const MANDATE_STATUS_BADGE: Readonly<
 > = {
   draft: { label: 'Needs approval', color: 'warning', icon: 'i-lucide-file-pen-line' },
   active: { label: 'Active', color: 'success', icon: 'i-lucide-circle-play' },
+  paused: { label: 'Paused', color: 'neutral', icon: 'i-lucide-circle-pause' }
+}
+
+/** A directive's state, as the Mandates tab shows it (SK6). */
+export const DIRECTIVE_STATUS_BADGE: Readonly<
+  Record<DirectiveStatus, { label: string; color: BadgeColor; icon: string }>
+> = {
+  draft: { label: 'Needs approval', color: 'warning', icon: 'i-lucide-file-pen-line' },
+  live: { label: 'Live', color: 'success', icon: 'i-lucide-circle-play' },
   paused: { label: 'Paused', color: 'neutral', icon: 'i-lucide-circle-pause' }
 }
 

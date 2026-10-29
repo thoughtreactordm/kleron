@@ -383,7 +383,9 @@ export function deleteDirective(store: FamiliarStore, id: string): Directive {
     .listOwnerships({ mandateId: directive.accessId, status: 'active' })
     .find((o) => o.directiveId === id)
   if (owned) {
-    throw new Error(`"${directive.name}" works the ${owned.workstream} workstream. Release it first.`)
+    throw new Error(
+      `"${directive.name}" works the ${owned.workstream} workstream. Release it first.`
+    )
   }
   const busy = store
     .listRuns({

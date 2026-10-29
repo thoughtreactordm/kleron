@@ -69,7 +69,8 @@
         <FamiliarPolicy v-else />
       </div>
 
-      <FamiliarMandateForm />
+      <FamiliarAccessForm />
+      <FamiliarDirectiveForm />
     </div>
   </DockviewProviders>
 </template>
@@ -92,7 +93,8 @@ import FamiliarBrief from './familiar/FamiliarBrief.vue'
 import FamiliarRuns from './familiar/FamiliarRuns.vue'
 import FamiliarMandates from './familiar/FamiliarMandates.vue'
 import FamiliarPolicy from './familiar/FamiliarPolicy.vue'
-import FamiliarMandateForm from './familiar/FamiliarMandateForm.vue'
+import FamiliarAccessForm from './familiar/FamiliarAccessForm.vue'
+import FamiliarDirectiveForm from './familiar/FamiliarDirectiveForm.vue'
 import FamiliarAvatar from './familiar/avatar/FamiliarAvatar.vue'
 import { useFamiliarExpression } from './familiar/avatar/expression'
 

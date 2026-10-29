@@ -229,6 +229,7 @@ export const COMMAND_SETTING_GATES: Readonly<
   'familiar:pause-all': 'familiar.enabled',
   'familiar:resume-all': 'familiar.enabled',
   'familiar:new-mandate': 'familiar.enabled',
+  'familiar:edit-project-access': 'familiar.enabled',
   'familiar:assign-workstream': 'familiar.enabled',
   'familiar:show-chains': 'familiar.enabled',
   'familiar:change-avatar': 'familiar.enabled',
@@ -898,10 +899,18 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-circle-play'
   },
   {
+    // spec-familiar-sidekick SK5: a directive under the open project's access, else the personal one.
     id: 'familiar:new-mandate',
     label: 'Familiar: New mandate',
     category: 'Agent',
     icon: 'i-lucide-file-plus'
+  },
+  {
+    // SK5: the open project's ceiling, or a new access for it.
+    id: 'familiar:edit-project-access',
+    label: 'Familiar: Project access…',
+    category: 'Agent',
+    icon: 'i-lucide-shield-half'
   },
   {
     // spec-familiar-chains CH1: pick a workstream in the form, then a mandate, filter and window.

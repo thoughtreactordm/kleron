@@ -621,7 +621,9 @@ export class FamiliarStore {
       )
       .run(now, accessId)
     this.db
-      .prepare('UPDATE directives SET is_default = 1, updated_at = ? WHERE id = ? AND access_id = ?')
+      .prepare(
+        'UPDATE directives SET is_default = 1, updated_at = ? WHERE id = ? AND access_id = ?'
+      )
       .run(now, id, accessId)
   }
 

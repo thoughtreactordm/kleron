@@ -17,12 +17,12 @@
       v-if="menu.isOpen.value || scopeLabel"
       #header
     >
-      <!-- @ suggestions: runs, then mandates -->
+      <!-- @ suggestions: runs, chains, mandates, then project access -->
       <div
         v-if="menu.isOpen.value"
         class="flex w-full max-h-48 flex-col overflow-y-auto"
         role="listbox"
-        aria-label="Pin to a run, chain or mandate"
+        aria-label="Pin to a run, chain, mandate or project"
       >
         <UButton
           v-for="(option, index) in menu.filtered.value"
@@ -47,12 +47,12 @@
           v-if="!menu.filtered.value.length"
           class="px-2 py-1 type-supporting text-muted"
         >
-          No run, chain or mandate matches.
+          No run, chain, mandate or project matches.
         </p>
       </div>
       <UTooltip
         v-else
-        text="Remove the scope: it then acts across every run, chain and mandate"
+        text="Remove the scope: it then acts across every run, chain, mandate and project"
       >
         <UButton
           :icon="scopeIcon"
@@ -70,7 +70,7 @@
       <div class="flex items-center gap-1.5">
         <UTooltip
           v-if="!text && !scopeLabel"
-          text="Type @ to pin a run, chain or mandate"
+          text="Type @ to pin a run, chain, mandate or project"
         >
           <UKbd
             value="@"
@@ -95,24 +95,31 @@
 /**
  * Tell Familiar… (spec-familiar-summary S8, §4.5): one prompt under the
  * feed's thread. With no scope it acts across every run, chain and mandate; `@` pins it
- * to one run, chain (spec-familiar-chains §4.8) or mandate, shown as a
- * removable chip. Sending queues a supervisor turn,
+ * to one run, chain (spec-familiar-chains §4.8), mandate or project access,
+ * shown as a removable chip. A mandate is a directive (spec-familiar-sidekick
+ * SK5): the turn is scoped to its project and works under it, so `@Research do
+ * X` runs under Research. Sending queues a supervisor turn,
  * whose steer card in the feed shows its progress, so the bar is free at once.
  */
 import { computed, nextTick, ref, watch } from 'vue'
-import { isSupervisorRun, STEER_MAX_CHARS, type SuperviseScope } from '@shared/familiar/types'
+import { isSupervisorRun, STEER_MAX_CHARS, type SuperviseInput } from '@shared/familiar/types'
 import { familiarRunBadge } from '@renderer/composables/useCardWorktree'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { useTypeaheadMenu } from '@renderer/composables/useTypeaheadMenu'
 import { openSettingsAt } from '@renderer/composables/usePanelCommands'
-import { useFamiliarStore } from '@renderer/stores/familiar'
+import { useFamiliarStore, type TellScope } from '@renderer/stores/familiar'
 import { notifyError } from '@renderer/utils/notifyError'
-import { chainBadge, episodeNumber, MANDATE_STATUS_BADGE } from './familiarFormat'
+import {
+  chainBadge,
+  DIRECTIVE_STATUS_BADGE,
+  episodeNumber,
+  MANDATE_STATUS_BADGE
+} from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 
 interface ScopeOption {
   key: string
-  scope: SuperviseScope
+  scope: TellScope
   label: string
   detail: string
   icon: string
@@ -121,6 +128,8 @@ interface ScopeOption {
 /** Recent runs the `@` menu offers; older ones are on the Runs tab. */
 const RUN_OPTIONS = 30
 const CHAIN_ICON = 'i-lucide-link'
+const DIRECTIVE_ICON = 'i-lucide-scroll-text'
+const ACCESS_ICON = 'i-lucide-shield-half'
 const PROMPT_UI = {
   root: 'gap-1.5 rounded-2xl px-3.5 py-1.5',
   base: 'pe-20 text-sm',
@@ -161,14 +170,26 @@ const options = computed<ScopeOption[]>(() => [
       detail: `Episode ${episodeNumber(chain, familiar.chains)} · ${chainBadge(chain).label}`,
       icon: CHAIN_ICON
     })),
-  ...familiar.mandates
-    .filter((m) => m.status !== 'draft')
-    .map((m) => ({
-      key: `mandate:${m.id}`,
-      scope: { mandateId: m.id },
-      label: m.name,
-      detail: `${m.kind} mandate · ${MANDATE_STATUS_BADGE[m.status].label}`,
-      icon: 'i-lucide-scroll-text'
+  // Mandates are directives; a draft one can't run yet.
+  ...familiar.directives
+    .filter((d) => d.status !== 'draft')
+    .map((d) => ({
+      key: `directive:${d.id}`,
+      scope: { directiveId: d.id },
+      label: d.name,
+      detail: `Mandate · ${mandateName(d.accessId)}${
+        d.status === 'live' ? '' : ` · ${DIRECTIVE_STATUS_BADGE[d.status].label}`
+      }`,
+      icon: DIRECTIVE_ICON
+    })),
+  ...familiar.accesses
+    .filter((a) => a.status !== 'draft')
+    .map((a) => ({
+      key: `access:${a.id}`,
+      scope: { mandateId: a.id },
+      label: a.name,
+      detail: `Project access · ${MANDATE_STATUS_BADGE[a.status].label}`,
+      icon: ACCESS_ICON
     }))
 ])
 
@@ -193,7 +214,11 @@ function chainWorkstream(ownershipId: string): string {
 const scopeLabel = computed(() => {
   const scope = familiar.tellScope
   if (!scope) return ''
-  if ('mandateId' in scope) return `@mandate ${mandateName(scope.mandateId)}`
+  if ('directiveId' in scope) {
+    const name = familiar.directives.find((d) => d.id === scope.directiveId)?.name
+    return `@mandate ${name ?? scope.directiveId}`
+  }
+  if ('mandateId' in scope) return `@project ${mandateName(scope.mandateId)}`
   if ('chainId' in scope) {
     const chain = familiar.chains.find((c) => c.id === scope.chainId)
     return `@chain ${chain ? chainWorkstream(chain.ownershipId) : scope.chainId}`
@@ -206,7 +231,8 @@ const scopeIcon = computed(() => {
   const scope = familiar.tellScope
   if (scope && 'runId' in scope) return 'i-lucide-activity'
   if (scope && 'chainId' in scope) return CHAIN_ICON
-  return 'i-lucide-scroll-text'
+  if (scope && 'mandateId' in scope) return ACCESS_ICON
+  return DIRECTIVE_ICON
 })
 
 const placeholder = computed(() =>
@@ -232,6 +258,21 @@ function onKeydown(e: KeyboardEvent): void {
   }
 }
 
+/**
+ * What the turn sends. A mandate pin scopes it to its project access and names
+ * the directive explicitly, so it works under that mandate.
+ */
+function superviseInput(prompt: string, scope: TellScope | null): SuperviseInput {
+  if (!scope) return { text: prompt }
+  if (!('directiveId' in scope)) return { text: prompt, scope }
+  const accessId = familiar.directives.find((d) => d.id === scope.directiveId)?.accessId
+  return {
+    text: prompt,
+    directiveId: scope.directiveId,
+    ...(accessId && { scope: { mandateId: accessId } })
+  }
+}
+
 async function send(): Promise<void> {
   if (!canSend.value) return
   if (!familiar.running) {
@@ -251,8 +292,7 @@ async function send(): Promise<void> {
   }
   sending.value = true
   try {
-    const scope = familiar.tellScope
-    const run = await actions.tell({ text: text.value.trim(), ...(scope && { scope }) })
+    const run = await actions.tell(superviseInput(text.value.trim(), familiar.tellScope))
     if (!run) return
     text.value = ''
     watchedRunId.value = run.id
@@ -275,21 +315,24 @@ watch(watchedRun, (run) => {
   if (!held && run.state === 'queued') return
   watchedRunId.value = null
   if (!held) return
-  const mandate = familiar.mandates.find((m) => m.id === run.mandateId)
+  const access = familiar.accesses.find((a) => a.id === run.mandateId)
   notifyError({
     title: `${familiar.name} can't act on that yet`,
     description: `${reason ?? 'The turn is parked'}. ${
       run.state === 'parked'
         ? 'Fix it on the Mandates tab, then send it again.'
-        : "It starts once that clears. If it's today's budget, raise the mandate's daily cap."
+        : "It starts once that clears. If it's today's budget, raise the project access's daily cap."
     }`,
     icon: 'i-lucide-circle-pause',
-    actions: mandate
+    actions: access
       ? [
           {
-            label: 'Open mandate',
-            icon: 'i-lucide-scroll-text',
-            onClick: () => familiar.editMandate(mandate)
+            label: access.kind === 'project' ? 'Open project access' : 'Open mandates',
+            icon: ACCESS_ICON,
+            onClick: () => {
+              if (access.kind === 'project') familiar.editAccess(access)
+              else familiar.tab = 'mandates'
+            }
           }
         ]
       : []
