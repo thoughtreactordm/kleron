@@ -582,6 +582,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 32
   },
   {
+    key: 'terminal.gpuAcceleration',
+    label: 'GPU Rendering',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Draw the terminal with WebGL. Faster scrolling and redraws. Falls back to the standard renderer if WebGL is unavailable or the graphics context is lost',
+    group: 'terminal'
+  },
+  {
     key: 'terminal.defaultCwd',
     label: 'Default Directory',
     valueType: 'string',
