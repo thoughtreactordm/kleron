@@ -350,6 +350,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.defaultDailyCapUsd': 1,
   'familiar.runTimeoutMinutes': 10,
   'familiar.approvalExpiryHours': 48,
+  'familiar.chain.checkTimeoutMinutes': 15,
+  'familiar.chain.retries': 1,
+  'familiar.chain.maxCoordinatorTurns': 3,
   'familiar.desktopNotifications': true,
   'familiar.closeToTray': true,
   'familiar.startAtLogin': false,
@@ -358,5 +361,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.brief.time': '08:00',
   'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
   'familiar.catalogRefresh.enabled': true,
+  'familiar.timeline.liveDefault': true,
+  'familiar.summary.hostFallback': true,
+  'familiar.summary.quietMinutes': 15,
   'familiar.githubToken': ''
 }

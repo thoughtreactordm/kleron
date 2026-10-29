@@ -54,6 +54,75 @@ export const UPKEEP_RUN_TIERS: Readonly<TierOverrides> = {
 }
 
 /**
+ * The run-level layer a chain step gets (spec-familiar-chains §4.3): the host
+ * merges its branch into the phase branch, and only the land run asks to push
+ * and open the PR.
+ */
+export const CHAIN_STEP_RUN_TIERS: Readonly<TierOverrides> = {
+  push: 'never',
+  'open-pr': 'never'
+}
+
+/**
+ * The run-level layer a chain's land run gets (spec-familiar-chains §4.6): it
+ * changes nothing, and asks only to push the phase branch and open its PR,
+ * which keep the mandate's tiers (one approval each, D13).
+ */
+export const CHAIN_LAND_RUN_TIERS: Readonly<TierOverrides> = {
+  'worktree-write': 'never',
+  'pm-write': 'never',
+  draft: 'never',
+  merge: 'never',
+  comment: 'never',
+  send: 'never'
+}
+
+/**
+ * The run-level layer a supervisor turn gets (spec-familiar-summary §4.5): it
+ * reads, acts through its own `kleron_familiar_*` tools, which classify as
+ * `read`, and edits the board, wiki and workstreams (`pm-write`) under the
+ * mandate's tier. Everything else is denied, and so is a `pm-write` the
+ * mandate asks for: the turn never queues an approval.
+ */
+export const SUPERVISOR_RUN_TIERS: Readonly<TierOverrides> = {
+  'worktree-write': 'never',
+  'run-checks': 'never',
+  'shell-other': 'never',
+  draft: 'never',
+  push: 'never',
+  'open-pr': 'never',
+  comment: 'never',
+  merge: 'never',
+  send: 'never',
+  'spend-over': 'never',
+  'card-done': 'never',
+  unknown: 'never'
+}
+
+/**
+ * The run-level layer a chain coordinator turn gets (spec-familiar-chains
+ * CH7): a supervisor turn's without the board edits. Its one decision goes
+ * through the chain tools, and the host applies it to the cards.
+ */
+export const COORDINATOR_RUN_TIERS: Readonly<TierOverrides> = {
+  ...SUPERVISOR_RUN_TIERS,
+  'pm-write': 'never'
+}
+
+/**
+ * The run-level layer a chain coordinator turn on a landing failure gets
+ * (spec-familiar-chains §4.7): a coordinator turn's, except that it may write
+ * and run the checks in the Familiar worktree, under the mandate's tiers, to
+ * resolve the base merge on the phase branch. It still can't push, open a PR,
+ * merge, or write outside the worktree (S12).
+ */
+export const COORDINATOR_LAND_RUN_TIERS: Readonly<TierOverrides> = Object.fromEntries(
+  Object.entries(COORDINATOR_RUN_TIERS).filter(
+    ([cls]) => cls !== 'worktree-write' && cls !== 'run-checks'
+  )
+)
+
+/**
  * A class's tier. `runTiers` is a run's own layer, checked before the
  * mandate's override, so a mandate can't lift it.
  */

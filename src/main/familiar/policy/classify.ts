@@ -121,10 +121,37 @@ const KLERON_READ = new Set([
   // Writes only Familiar's own memory, never the project.
   'kleron_familiar_remember',
   // An upkeep run's report: the host files the triage cards, not the agent.
-  'kleron_familiar_findings'
+  'kleron_familiar_findings',
+  // The run's own update on its card in the owner's feed: local, never outward.
+  'kleron_familiar_report',
+  // Reads Familiar's own brief from its store.
+  'kleron_familiar_brief',
+  // A supervisor turn's run tools (spec-familiar-summary §4.5): they change
+  // Familiar's own runs, locally. None creates a grant, approves or changes a tier.
+  'kleron_familiar_runs',
+  'kleron_familiar_steer',
+  'kleron_familiar_run_control',
+  'kleron_familiar_run_budget',
+  'kleron_familiar_override',
+  'kleron_familiar_propose',
+  // A supervisor's chain lifecycle tools (spec-familiar-chains §4.8): the Chains
+  // section's Pause, Resume, Stop and Skip card. Release stays a button.
+  'kleron_familiar_chain_control',
+  'kleron_familiar_chain_skip_card',
+  // A chain coordinator turn's chain tools (spec-familiar-chains CH7): each
+  // records one decision on its own chain, which the host applies (rescope's
+  // card note included) once the turn ends. None reaches past the chain.
+  'kleron_familiar_chain_retry',
+  'kleron_familiar_chain_skip',
+  'kleron_familiar_chain_rescope',
+  'kleron_familiar_chain_resolve',
+  'kleron_familiar_chain_park'
 ])
 
 const KLERON_PM_WRITE = new Set([
+  // A supervisor's chain card edits (§4.8): a priority, or a Chain note in the body.
+  'kleron_familiar_chain_reprioritize',
+  'kleron_familiar_chain_note',
   'kleron_kanban_create_card',
   'kleron_kanban_update_card',
   'kleron_kanban_move_card',
@@ -251,11 +278,9 @@ export function classify(call: PolicyCall, opts: ClassifyOptions = {}): Classifi
   const connector = connectorOf(call.tool, call.mcp)
   if (connector) return one(classifyConnector(connector.server, connector.tool))
 
-  const named = MCP_NAME.exec(call.tool)
-  const mcp = call.mcp ?? (named ? { server: named[1], tool: named[2] } : undefined)
-  if (mcp)
-    return /^kleron$/i.test(mcp.server) ? one(classifyKleron(mcp.tool, call)) : one('unknown')
-  if (call.tool.startsWith('kleron_')) return one(classifyKleron(call.tool, call))
+  const kleron = kleronTool(call)
+  if (kleron) return one(classifyKleron(kleron, call))
+  if (call.mcp || MCP_NAME.test(call.tool)) return one('unknown')
 
   const name = call.tool.toLowerCase()
   if (SHELL_TOOLS.has(name)) {
@@ -281,6 +306,14 @@ export function classify(call: PolicyCall, opts: ClassifyOptions = {}): Classifi
   }
   if (READ_TOOLS.has(name)) return one('read')
   return one('unknown')
+}
+
+/** The Kleron tool a call names (`kleron_task_blocked`), however its brand spells it; else null. */
+export function kleronTool(call: Pick<PolicyCall, 'tool' | 'mcp'>): string | null {
+  const named = MCP_NAME.exec(call.tool)
+  const mcp = call.mcp ?? (named ? { server: named[1], tool: named[2] } : undefined)
+  if (mcp) return /^kleron$/i.test(mcp.server) ? mcp.tool : null
+  return call.tool.startsWith('kleron_') ? call.tool : null
 }
 
 function classifyKleron(tool: string, call: PolicyCall): ActionClass {

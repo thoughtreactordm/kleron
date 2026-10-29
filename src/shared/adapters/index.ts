@@ -45,6 +45,11 @@ export function canForkSession(brand: AgentBrand | undefined): boolean {
   return !!brand && ADAPTERS[brand]?.capabilities.sessionFork === true
 }
 
+/** Whether a running session of this brand can be steered with an owner instruction (see `liveSteer`). */
+export function canSteerLive(brand: AgentBrand | undefined): boolean {
+  return !!brand && ADAPTERS[brand]?.capabilities.liveSteer === true
+}
+
 /**
  * Brands served by the in-process HTTP-agentic runtime (no CLI process) — they
  * share the `HttpAgenticSession` transport and route through `streamSessionKickoff`.

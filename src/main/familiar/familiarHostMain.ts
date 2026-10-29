@@ -27,7 +27,8 @@ import {
 } from '../services/TaskWorktreeService'
 import type { FamiliarStatus } from '../../shared/familiar/types'
 import { DETACHED_TASK_OWNER_PREFIX } from '../../shared/streamEvents'
-import type { BriefSummary } from './brief'
+import type { BriefSummary, SummaryHints } from './brief'
+import { runChecks } from './chainChecks'
 import { modelUsage, readCatalogs } from './catalogRefresh/readCatalogs'
 import {
   FamiliarHost,
@@ -35,7 +36,7 @@ import {
   type FamiliarPower,
   type FamiliarSettings
 } from './FamiliarHost'
-import { ghAuthStatus } from './github'
+import { findPullRequest, ghAuthStatus } from './github'
 import { createFamiliarNotifier } from './notifier'
 import { FamiliarStore } from './store'
 import { createFamiliarGit } from './worktree'
@@ -49,6 +50,13 @@ const familiarSqlModules = import.meta.glob('./sql/*.sql', {
 }) as Record<string, string>
 
 const familiarDir = (): string => path.join(app.getPath('userData'), 'familiar')
+
+/** The personal mandate's folder (spec-familiar §3): a supervisor turn on it runs here. */
+function personalDir(): string {
+  const dir = path.join(familiarDir(), 'personal')
+  fs.mkdirSync(dir, { recursive: true })
+  return dir
+}
 
 function openFamiliarStore(): { store: FamiliarStore; close(): void } {
   const file = path.join(familiarDir(), 'familiar.db')
@@ -74,31 +82,40 @@ const readSettings = (): FamiliarSettings => ({
   'familiar.defaultDailyCapUsd': settingsService.get('familiar.defaultDailyCapUsd'),
   'familiar.runTimeoutMinutes': settingsService.get('familiar.runTimeoutMinutes'),
   'familiar.approvalExpiryHours': settingsService.get('familiar.approvalExpiryHours'),
+  'familiar.chain.checkTimeoutMinutes': settingsService.get('familiar.chain.checkTimeoutMinutes'),
+  'familiar.chain.retries': settingsService.get('familiar.chain.retries'),
+  'familiar.chain.maxCoordinatorTurns': settingsService.get('familiar.chain.maxCoordinatorTurns'),
   'familiar.desktopNotifications': settingsService.get('familiar.desktopNotifications'),
   'familiar.keepAwake': settingsService.get('familiar.keepAwake'),
   'familiar.brief.enabled': settingsService.get('familiar.brief.enabled'),
   'familiar.brief.time': settingsService.get('familiar.brief.time'),
   'familiar.brief.weekdays': settingsService.get('familiar.brief.weekdays'),
-  'familiar.catalogRefresh.enabled': settingsService.get('familiar.catalogRefresh.enabled')
+  'familiar.catalogRefresh.enabled': settingsService.get('familiar.catalogRefresh.enabled'),
+  'familiar.summary.hostFallback': settingsService.get('familiar.summary.hostFallback'),
+  'familiar.summary.quietMinutes': settingsService.get('familiar.summary.quietMinutes')
 })
 
-/** The delegate jobs the brief's summary runs under: no chat owns them. */
+/** The delegate jobs the host's summaries run under: no chat owns them. */
 const BRIEF_SUMMARY_OWNER = `${DETACHED_TASK_OWNER_PREFIX}familiar-brief`
 
 const BRIEF_SUMMARY_TIMEOUT_SECONDS = 120
 
 /**
- * The brief's summary line (§5.10): one tool-less delegate job, routed as
- * writing work capped at the cheap tier. It runs in an empty scratch folder,
- * so a CLI brand that keeps file tools has nothing to read or write. Null when
- * no model is set up or the job fails.
+ * The host's summaries (§5.10): the brief's line, and a run's fallback card or
+ * an approval's why (S6). One tool-less delegate job, routed by its task class
+ * and capped at the cheap tier. It runs in an empty scratch folder, so a CLI
+ * brand that keeps file tools has nothing to read or write. Null when no model
+ * is set up or the job fails.
  */
-async function summarizeBrief(prompt: string): Promise<BriefSummary | null> {
+async function summarize(
+  prompt: string,
+  hints: SummaryHints = { taskClass: 'writing' }
+): Promise<BriefSummary | null> {
   const resolved = await resolveDelegateModel({
     prompt,
-    hints: { taskClass: 'writing', maxTier: 'cheap' }
+    hints: { taskClass: hints.taskClass, maxTier: 'cheap' }
   }).catch((err) => {
-    console.warn('[familiar] no model for the brief summary:', err)
+    console.warn('[familiar] no model for a host summary:', err)
     return null
   })
   if (!resolved) return null
@@ -123,7 +140,7 @@ async function summarizeBrief(prompt: string): Promise<BriefSummary | null> {
     BRIEF_SUMMARY_TIMEOUT_SECONDS * 2 + 30
   )
   if (!result?.success || !result.text.trim()) {
-    if (result?.error) console.warn('[familiar] the brief summary failed:', result.error)
+    if (result?.error) console.warn('[familiar] a host summary failed:', result.error)
     return null
   }
   return { text: result.text, model: result.model, costUsd: result.costUsd ?? null }
@@ -164,8 +181,9 @@ const controller = new FamiliarHostController(
         discarded: (projectRoot, branch) => handleWorktreeDiscarded(projectRoot, branch)
       },
       readCard: (projectRoot, taskId) => kanbanServiceFor(projectRoot).getCard(taskId),
-      hasWorkstream: (projectRoot, tag) =>
-        workstreamService.forRoot(projectRoot).hasWorkstream(tag),
+      readBoard: (projectRoot) => kanbanServiceFor(projectRoot).getBoard(),
+      readWorkstream: (projectRoot, tag) =>
+        workstreamService.forRoot(projectRoot).getWorkstream(tag),
       board: {
         create: (projectRoot, card) => {
           const kanban = kanbanServiceFor(projectRoot)
@@ -184,12 +202,20 @@ const controller = new FamiliarHostController(
       broadcast,
       openStore: openFamiliarStore,
       auditFile: path.join(familiarDir(), 'audit.jsonl'),
+      personalRoot: personalDir(),
       ghAuthStatus,
       route: routeFamiliarRun,
+      runChecks,
+      // A gh error throws, so landing waits and asks again rather than reading "no PR".
+      findPullRequest: async (root, branch) => {
+        const found = await findPullRequest(root, branch)
+        if (found.error) throw new Error(found.error)
+        return found.pr
+      },
       alert: (notice) => notifier.alert(notice),
       settings: readSettings,
       power,
-      summarizeBrief,
+      summarize,
       catalog: { read: () => readCatalogs(), usage: modelUsage }
     }),
   readSettings,

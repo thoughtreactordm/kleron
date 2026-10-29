@@ -15,7 +15,7 @@ import type {
   Executor
 } from '../../../shared/executors'
 import { EXECUTOR_IDS, EXECUTOR_SESSION_PREFIX } from '../../../shared/executors'
-import { ADAPTERS } from '../../../shared/adapters'
+import { ADAPTERS, canSteerLive } from '../../../shared/adapters'
 import type { AgentBrand } from '../../../shared/adapters/types'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AgentSessionStartOpts } from '../AgentSessionService'
@@ -61,10 +61,13 @@ export interface ResolvedAgent {
 
 interface JobState {
   handle: ExecHandle
+  runId: string
   conversationId: string
   status: ExecStatus
   /** In-flight abort controller for cancel() while dispatch is awaiting. */
   abort?: AbortController
+  /** Queue an owner instruction for the next turn, while dispatch is awaiting (`steer`). */
+  steer?: (text: string, interrupt: boolean) => boolean
 }
 
 function isAgentBrand(v: string): v is AgentBrand {
@@ -272,7 +275,13 @@ export class LocalAgentExecutor implements Executor {
 
     const jobAbort = new AbortController()
     const status: ExecStatus = { handleId, status: 'running' }
-    const job: JobState = { handle, conversationId, status, abort: jobAbort }
+    const job: JobState = {
+      handle,
+      runId: execution.runId,
+      conversationId,
+      status,
+      abort: jobAbort
+    }
     this.jobs.set(handleId, job)
 
     const outputChunks: string[] = []
@@ -294,6 +303,20 @@ export class LocalAgentExecutor implements Executor {
       if (costUsd > 0) status.costUsd = costUsd
       if (filesChanged.size > 0) status.filesChanged = [...filesChanged]
       if (error || turnError) status.error = error || turnError
+    }
+
+    // Owner instructions for the next turn. They go in when a turn ends, never
+    // into a turn in flight (as chat's queue), so one turn:end is one turn.
+    // Before the prompt is sent there is no turn to interrupt: they go with it.
+    const steers: string[] = []
+    let prompted = false
+    if (canSteerLive(agent.brand)) {
+      job.steer = (text, interrupt) => {
+        if (terminalKind) return false
+        steers.push(text)
+        if (interrupt && prompted) this.sessions.interrupt(conversationId)
+        return true
+      }
     }
 
     let resolveTurn!: () => void
@@ -367,7 +390,11 @@ export class LocalAgentExecutor implements Executor {
           settle()
         } else if (event.type === 'turn:end') {
           if (event.message) summary = event.message
-          if (!billingConfirmed) finish('failed', apiBillingMismatch(undefined))
+          if (billingConfirmed && steers.length) {
+            // The run isn't over: the owner's instructions are its next turn.
+            if (this.sessions.sendUser(conversationId, steers.splice(0).join('\n\n'))) continue
+            finish('failed', "Session rejected the owner's instruction (dead or turn in flight)")
+          } else if (!billingConfirmed) finish('failed', apiBillingMismatch(undefined))
           else if (event.message === 'interrupted') finish('cancelled')
           else finish('done')
           settle()
@@ -424,7 +451,8 @@ export class LocalAgentExecutor implements Executor {
       this.sessions.setPermissionMode?.(conversationId, permissionMode)
 
       const note = toolGate && gatedRunPromptNote(agent.brand)
-      const prompt = note ? `${note}\n\n${execution.prompt}` : execution.prompt
+      const prompt = [...(note ? [note] : []), execution.prompt, ...steers.splice(0)].join('\n\n')
+      prompted = true
       const sent = this.sessions.sendUser(conversationId, prompt)
       if (!sent) {
         finish('failed', 'Session rejected sendUser (dead or turn in flight)')
@@ -450,7 +478,20 @@ export class LocalAgentExecutor implements Executor {
         // best-effort cleanup
       }
       delete job.abort
+      delete job.steer
     }
+  }
+
+  /**
+   * Queue an owner instruction for `runId`'s dispatch in flight: it goes in
+   * as the session's next turn when the live one ends, which `interrupt`
+   * makes happen now. Only brands with `liveSteer` take one.
+   */
+  steer(runId: string, text: string, opts: { interrupt?: boolean } = {}): boolean {
+    for (const job of this.jobs.values()) {
+      if (job.runId === runId && job.steer) return job.steer(text, !!opts.interrupt)
+    }
+    return false
   }
 
   async poll(handle: ExecHandle): Promise<ExecStatus> {

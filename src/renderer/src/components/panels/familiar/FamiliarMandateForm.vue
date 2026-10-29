@@ -440,6 +440,69 @@
       </div>
 
       <UFormField
+        v-else-if="current.key === 'checks'"
+        name="checks"
+        :description="`When ${familiar.name} works a workstream, it runs these in its worktree after each card, in order, and the card passes only if they add no new failures. Failures already on the base branch don't count. Each runs for up to ${settingCheckTimeout}.`"
+      >
+        <div class="mt-1 flex flex-col gap-2">
+          <div
+            v-for="(_, index) in state.checks"
+            :key="index"
+            class="flex items-center gap-1"
+          >
+            <UInput
+              v-model="state.checks[index]"
+              placeholder="npm run lint"
+              aria-label="Check command"
+              class="flex-1 font-mono"
+              @update:model-value="checksTouched = true"
+            />
+            <UButton
+              icon="i-lucide-arrow-up"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              aria-label="Move check up"
+              :disabled="index === 0"
+              @click="moveCheck(index, -1)"
+            />
+            <UButton
+              icon="i-lucide-arrow-down"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              aria-label="Move check down"
+              :disabled="index === state.checks.length - 1"
+              @click="moveCheck(index, 1)"
+            />
+            <UButton
+              icon="i-lucide-x"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              aria-label="Remove check"
+              @click="removeCheck(index)"
+            />
+          </div>
+          <p
+            v-if="!state.checks.length"
+            class="text-sm text-muted"
+          >
+            No checks. Assigning a workstream will ask you to confirm running without them.
+          </p>
+          <UButton
+            label="Add check"
+            icon="i-lucide-plus"
+            color="neutral"
+            variant="soft"
+            size="sm"
+            class="self-start"
+            @click="addCheck"
+          />
+        </div>
+      </UFormField>
+
+      <UFormField
         v-else
         name="tierOverrides"
         description="Loosen or tighten the global policy for this mandate. Money and config always stay Never."
@@ -609,6 +672,14 @@ const STEPS: MandateStep[] = [
     ]
   },
   {
+    key: 'checks',
+    label: 'Checks',
+    title: 'Step checks',
+    description: 'What verifies each card',
+    icon: 'i-lucide-circle-check-big',
+    fields: ['checks']
+  },
+  {
     key: 'tiers',
     label: 'Permissions',
     title: 'Tier overrides',
@@ -654,6 +725,9 @@ function suggestion(template: UpkeepTemplateInfo): string {
 
 const settingTimeout = computed(() => `${settings.get('familiar.runTimeoutMinutes')} min`)
 const settingCap = computed(() => settings.get('familiar.defaultDailyCapUsd') as number)
+const settingCheckTimeout = computed(
+  () => `${settings.get('familiar.chain.checkTimeoutMinutes')} min`
+)
 
 const editing = computed<Mandate | null>(() =>
   familiar.mandateEditor && familiar.mandateEditor !== 'new' ? familiar.mandateEditor : null
@@ -686,8 +760,28 @@ const state = reactive({
   quietPeriods: [] as WallTimeWindow[],
   offerCatchUp: false,
   /** Keyed by template id: each template is at most one job, whose id is the template's. */
-  upkeep: {} as Record<string, UpkeepJobState>
+  upkeep: {} as Record<string, UpkeepJobState>,
+  checks: [] as string[]
 })
+
+/** You edited the checks, so a new mandate's project no longer refills them. */
+const checksTouched = ref(false)
+
+function addCheck(): void {
+  checksTouched.value = true
+  state.checks.push('')
+}
+
+function removeCheck(index: number): void {
+  checksTouched.value = true
+  state.checks.splice(index, 1)
+}
+
+function moveCheck(index: number, by: -1 | 1): void {
+  checksTouched.value = true
+  const [command] = state.checks.splice(index, 1)
+  state.checks.splice(index + by, 0, command)
+}
 
 /** Every IANA zone, plus the current one if the engine leaves it out (`UTC`). */
 const timeZones = computed(() => {
@@ -802,6 +896,7 @@ watch(
       projectRoot:
         m?.projectRoot ?? workspace.folders.find((f) => f.id === workspace.pmRootId)?.path ?? '',
       ...brief,
+      checks: [...(m?.checks ?? [])],
       runsPerDay: m?.allowance.runsPerDay ?? 0,
       runTimeoutMinutes: m?.allowance.runTimeoutMinutes ?? 0,
       dailyCapUsd: m?.allowance.dailyCapUsd ?? 0,
@@ -812,6 +907,7 @@ watch(
         OVERRIDABLE.map((cls) => [cls, m?.tierOverrides[cls] ?? INHERIT])
       ) as Record<ActionClass, OverrideChoice>
     })
+    checksTouched.value = false
     const schedule = m?.schedule ?? defaultMandateSchedule()
     jobs = schedule.jobs
     Object.assign(state, {
@@ -837,6 +933,35 @@ watch(
 )
 
 const ABSOLUTE = /^(\/|[a-zA-Z]:[\\/]|\\\\)/
+
+/** A new mandate's checks: the project's `lint` and `typecheck` scripts, where it has them. */
+async function suggestedChecks(root: string): Promise<string[]> {
+  if (!ABSOLUTE.test(root)) return []
+  try {
+    const pkg = JSON.parse(
+      await window.api.fsReadFile(`${root.replace(/[\\/]+$/, '')}/package.json`)
+    )
+    const scripts: Record<string, unknown> = pkg?.scripts ?? {}
+    return ['lint', 'typecheck'].filter((s) => s in scripts).map((s) => `npm run ${s}`)
+  } catch {
+    // No package.json, or one that won't parse: no suggestion.
+    return []
+  }
+}
+
+// A new mandate follows its project's scripts until you edit the list. After
+// the fill above, so a reopened form reads its fresh state.
+watch(
+  () => (editing.value || !open.value ? null : state.projectRoot.trim()),
+  async (root) => {
+    if (root === null || checksTouched.value) return
+    const suggested = await suggestedChecks(root)
+    if (!checksTouched.value && !editing.value && state.projectRoot.trim() === root) {
+      state.checks = suggested
+    }
+  },
+  { immediate: true }
+)
 
 function validate(s: Partial<typeof state>): FormError[] {
   const errors: FormError[] = []
@@ -868,6 +993,9 @@ function validate(s: Partial<typeof state>): FormError[] {
       errors.push({ name: 'upkeep', message: `Enter the times ${template.title} runs at` })
     }
   }
+  const checks = (s.checks ?? []).map((c) => c.trim()).filter(Boolean)
+  const repeated = checks.find((c, i) => checks.indexOf(c) !== i)
+  if (repeated) errors.push({ name: 'checks', message: `"${repeated}" is in the list twice` })
   for (const key of ['runsPerDay', 'runTimeoutMinutes', 'dailyCapUsd'] as const) {
     const n = s[key]
     if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) {
@@ -894,7 +1022,8 @@ async function submit(): Promise<void> {
     routingProfile: state.routingProfile === DEFAULT_PROFILE ? null : state.routingProfile,
     tierOverrides: Object.fromEntries(
       Object.entries(state.overrides).filter(([, tier]) => tier !== INHERIT)
-    )
+    ),
+    checks: state.checks.map((c) => c.trim()).filter(Boolean)
   }
   const schedule = formSchedule()
   if (JSON.stringify(schedule) !== openedSchedule) input.schedule = schedule

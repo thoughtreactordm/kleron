@@ -3,7 +3,7 @@ taskId: 01M5ZS687Y12R5VXY84SYW360N
 title: >-
   Agent-authored cards: kleron_familiar_report, a required why on
   kleron_familiar_request, rationale for gate-raised approvals
-status: backlog
+status: in-review
 priority: high
 labels:
   - familiar
@@ -16,7 +16,7 @@ dependsOn:
 effort: medium
 order: 177
 created: '2026-10-27T22:55:11.100Z'
-updated: '2026-10-28T13:12:43.912Z'
+updated: '2026-10-28T23:20:09.708Z'
 ---
 **Goal:** The agent tells you, in its own words, what it is doing and why it needs an approval. Spec: [[spec-familiar-summary]] S6, §4.4.
 

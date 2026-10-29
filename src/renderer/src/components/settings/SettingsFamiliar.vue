@@ -55,6 +55,17 @@
         />
       </UFormField>
 
+      <!-- Not a settings key: the look is identity, kept in Familiar's store (spec-familiar-avatar §9) -->
+      <UFormField
+        v-show="!filter"
+        id="familiar-avatar"
+        label="Avatar"
+        description="What your Familiar looks like in its panel, the Summary feed and its name colour. Pick an animal, then its fur, tone and eyes."
+        class="scroll-mt-4"
+      >
+        <FamiliarAvatarPicker />
+      </UFormField>
+
       <UFormField
         v-show="vis('familiar.maxConcurrentRuns')"
         :label="label('familiar.maxConcurrentRuns')"
@@ -224,12 +235,104 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.timeline.liveDefault')"
+        :label="label('familiar.timeline.liveDefault')"
+        description="While a run is working, its timeline in the Runs tab adds new events as they arrive. Off starts each timeline paused: new events are counted, and you show them with a click. The Live switch on the timeline changes it for that run."
+      >
+        <USwitch v-model="timelineLive" />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.summary.hostFallback')"
+        :label="label('familiar.summary.hostFallback')"
+        description="When a run's agent doesn't explain itself, a cheap model writes the card for it from the run's goal and recent activity: an approval queued with no why, a run that stopped without a report, or one that's been quiet too long. The card shows it was summarized. Its spend counts against the daily cap; with no model reachable, the card keeps Familiar's own plain text."
+      >
+        <USwitch v-model="hostFallback" />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.summary.quietMinutes')"
+        :label="label('familiar.summary.quietMinutes')"
+        description="How long a working run may go without a report before a fallback summary is written. Another one follows only after new activity and another quiet spell. Default: 15"
+      >
+        <UInput
+          :model-value="quietMinutes"
+          type="number"
+          :min="5"
+          :max="240"
+          :step="5"
+          :disabled="!hostFallback"
+          class="w-32"
+          @update:model-value="setNumber('familiar.summary.quietMinutes', $event, 5, 240, true)"
+        />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.githubToken')"
         :label="label('familiar.githubToken')"
         description="Used by Familiar's own GitHub checks when `gh auth token` has none. It's never given to the agent: approved pushes and PRs use your own git and gh sign-in, and a run that may push is blocked until `gh auth status` passes. Never shown back after save."
       >
         <SecretInput secret-key="familiar.githubToken" />
       </UFormField>
+    </div>
+
+    <!-- Workstreams Familiar owns (spec-familiar-chains) -->
+    <div v-show="anyVis(...CHAIN_KEYS)">
+      <USeparator class="my-6" />
+      <p class="type-section-label text-muted mb-4">Chains</p>
+      <div class="space-y-6">
+        <UFormField
+          v-show="vis('familiar.chain.checkTimeoutMinutes')"
+          :label="label('familiar.chain.checkTimeoutMinutes')"
+          description="How long each of a mandate's checks may run when Familiar verifies a workstream step. A check that runs longer is stopped and fails the step. Default: 15"
+        >
+          <UInput
+            :model-value="checkTimeoutMinutes"
+            type="number"
+            :min="1"
+            :max="120"
+            :step="1"
+            class="w-32"
+            @update:model-value="
+              setNumber('familiar.chain.checkTimeoutMinutes', $event, 1, 120, true)
+            "
+          />
+        </UFormField>
+
+        <UFormField
+          v-show="vis('familiar.chain.retries')"
+          :label="label('familiar.chain.retries')"
+          description="How many fresh attempts a failed workstream step gets, each told why the last one failed. After that the chain stops and waits for you in the inbox. Default: 1"
+        >
+          <UInput
+            :model-value="chainRetries"
+            type="number"
+            :min="0"
+            :max="3"
+            :step="1"
+            class="w-32"
+            @update:model-value="setNumber('familiar.chain.retries', $event, 0, 3, true)"
+          />
+        </UFormField>
+
+        <UFormField
+          v-show="vis('familiar.chain.maxCoordinatorTurns')"
+          :label="label('familiar.chain.maxCoordinatorTurns')"
+          description="How many short coordinator turns one episode may spend deciding what to do after a step fails twice or landing hits a conflict. After that the chain stops and waits for you in the inbox. Default: 3"
+        >
+          <UInput
+            :model-value="maxCoordinatorTurns"
+            type="number"
+            :min="0"
+            :max="10"
+            :step="1"
+            class="w-32"
+            @update:model-value="
+              setNumber('familiar.chain.maxCoordinatorTurns', $event, 0, 10, true)
+            "
+          />
+        </UFormField>
+      </div>
     </div>
 
     <UModal
@@ -309,6 +412,7 @@ import {
 } from '@shared/familiar/types'
 import { parseWallTime } from '@shared/familiar/wallClock'
 import type { SettingsSchema } from '@shared/settings/schema'
+import FamiliarAvatarPicker from '../panels/familiar/avatar/FamiliarAvatarPicker.vue'
 import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
@@ -319,12 +423,23 @@ type FamiliarNumberKey =
   | 'familiar.defaultDailyCapUsd'
   | 'familiar.runTimeoutMinutes'
   | 'familiar.approvalExpiryHours'
+  | 'familiar.chain.checkTimeoutMinutes'
+  | 'familiar.chain.retries'
+  | 'familiar.chain.maxCoordinatorTurns'
+  | 'familiar.summary.quietMinutes'
+
+/** The Chains group's rows, so its heading hides with them under a search. */
+const CHAIN_KEYS = [
+  'familiar.chain.checkTimeoutMinutes',
+  'familiar.chain.retries',
+  'familiar.chain.maxCoordinatorTurns'
+]
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label } = useSettingsFields(props)
+const { vis, anyVis, label } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 
@@ -337,6 +452,13 @@ const defaultDailyCapUsd = computed(
 const runTimeoutMinutes = computed(() => settingsStore.get('familiar.runTimeoutMinutes') as number)
 const approvalExpiryHours = computed(
   () => settingsStore.get('familiar.approvalExpiryHours') as number
+)
+const checkTimeoutMinutes = computed(
+  () => settingsStore.get('familiar.chain.checkTimeoutMinutes') as number
+)
+const chainRetries = computed(() => settingsStore.get('familiar.chain.retries') as number)
+const maxCoordinatorTurns = computed(
+  () => settingsStore.get('familiar.chain.maxCoordinatorTurns') as number
 )
 const desktopNotifications = computed({
   get: () => settingsStore.get('familiar.desktopNotifications') as boolean,
@@ -356,6 +478,22 @@ const keepAwake = computed({
   get: () => settingsStore.get('familiar.keepAwake') as boolean,
   set: (on: boolean) => {
     save('familiar.keepAwake', on).catch(() => {})
+  }
+})
+
+const hostFallback = computed({
+  get: () => settingsStore.get('familiar.summary.hostFallback') as boolean,
+  set: (on: boolean) => {
+    save('familiar.summary.hostFallback', on).catch(() => {})
+  }
+})
+
+const quietMinutes = computed(() => settingsStore.get('familiar.summary.quietMinutes') as number)
+
+const timelineLive = computed({
+  get: () => settingsStore.get('familiar.timeline.liveDefault') as boolean,
+  set: (on: boolean) => {
+    save('familiar.timeline.liveDefault', on).catch(() => {})
   }
 })
 

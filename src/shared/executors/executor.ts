@@ -196,4 +196,11 @@ export interface Executor {
   dispatch(execution: ExecutionRequest): Promise<ExecHandle>
   poll(handle: ExecHandle): Promise<ExecStatus>
   cancel(handle: ExecHandle): Promise<void>
+  /**
+   * Give the dispatch in flight for `runId` an owner instruction as its next
+   * turn, cutting the live turn short first with `interrupt` (Familiar
+   * steering). False when no turn of that run is in flight, or its session
+   * can't take one. Only `LocalAgentExecutor` implements it.
+   */
+  steer?(runId: string, text: string, opts?: { interrupt?: boolean }): boolean
 }

@@ -1,0 +1,201 @@
+<template>
+  <FamiliarMessage
+    :id="card.id"
+    :text="proposalVoice(proposal, targetLabel)"
+    :note="plainPreview(why)"
+    :at="latest.at"
+    :ask="pending"
+    :lead="lead"
+    :expression="pending ? 'needs' : proposal.status === 'applied' ? 'done' : 'idle'"
+    :quiet="!pending"
+  >
+    <!-- What it changes: in view while it waits on you, under Details once decided -->
+    <template #[changesSlot]>
+      <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
+      <div
+        v-if="why && changesSlot === 'details'"
+        class="chat-markdown text-sm text-default break-words"
+        v-html="renderMarkdownPlain(why)"
+      />
+
+      <!-- Value changes, in KleronSettingsWidget's row pattern -->
+      <div
+        v-if="rows.length"
+        class="flex flex-col gap-0.5"
+      >
+        <div
+          v-for="row in rows"
+          :key="row.key"
+          class="flex items-center gap-1.5 py-0.5"
+        >
+          <span class="type-supporting min-w-0 truncate text-default">{{ row.label }}</span>
+          <UBadge
+            :label="row.before"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            class="ml-auto max-w-48 shrink-0 truncate font-mono"
+          />
+          <UIcon
+            name="i-lucide-arrow-right"
+            class="size-3.5 shrink-0 text-dimmed"
+          />
+          <UBadge
+            :label="row.after"
+            color="neutral"
+            variant="subtle"
+            size="sm"
+            class="max-w-48 shrink-0 truncate font-mono"
+          />
+        </div>
+      </div>
+
+      <!-- New instructions decide through the plan card's own Approve / Reject -->
+      <template v-if="proposal.after.instructions !== undefined">
+        <ChatPlanCard
+          :content="proposal.after.instructions || '_No instructions._'"
+          :status="PLAN_STATUS[proposal.status]"
+          :disabled="busy"
+          :openable="false"
+          title="New instructions"
+          @approve="decide('approve')"
+          @reject="decide('reject')"
+        />
+        <UCollapsible class="space-y-1.5">
+          <UButton
+            label="Current instructions"
+            color="neutral"
+            variant="link"
+            size="xs"
+            trailing-icon="i-lucide-chevron-down"
+            class="group px-0"
+            :ui="COLLAPSE_BUTTON_UI"
+          />
+          <template #content>
+            <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
+            <div
+              class="chat-markdown max-h-64 overflow-auto rounded-md bg-elevated p-2 text-sm text-muted break-words"
+              v-html="renderMarkdownPlain(proposal.before.instructions || '_None._')"
+            />
+          </template>
+        </UCollapsible>
+      </template>
+
+      <p
+        v-if="pending && latest.next"
+        class="type-supporting text-muted"
+      >
+        {{ latest.next }}
+      </p>
+    </template>
+
+    <!-- The supervisor's full reason, once the preview isn't enough -->
+    <template
+      v-if="pending && why"
+      #details
+    >
+      <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
+      <div
+        class="chat-markdown text-sm text-default break-words"
+        v-html="renderMarkdownPlain(why)"
+      />
+    </template>
+
+    <template
+      v-if="pending && proposal.after.instructions === undefined"
+      #actions
+    >
+      <UButton
+        label="Approve"
+        icon="i-lucide-check"
+        variant="soft"
+        v-bind="REPLY_BUTTON"
+        :loading="busy"
+        @click="decide('approve')"
+      />
+      <UButton
+        label="Reject"
+        icon="i-lucide-x"
+        color="neutral"
+        variant="outline"
+        v-bind="REPLY_BUTTON"
+        :disabled="busy"
+        @click="decide('reject')"
+      />
+    </template>
+  </FamiliarMessage>
+</template>
+
+<script setup lang="ts">
+/**
+ * A lasting edit steering proposed (spec-familiar-summary S11, §4.6), as
+ * Familiar asking for it: what it changes before and after, in view with
+ * Approve / Reject while it waits and under Tell me more once decided. Value
+ * changes use KleronSettingsWidget's row pattern; new instructions use
+ * ChatPlanCard, whose Approve / Reject decide the whole proposal.
+ */
+import { computed } from 'vue'
+import type { ActionClass, FamiliarFeedCard, FamiliarProposal } from '@shared/familiar/types'
+import { proposalRows } from '@shared/familiar/proposals'
+import { useFamiliarStore } from '@renderer/stores/familiar'
+import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
+import { renderMarkdownPlain } from '@renderer/utils/markdown'
+import ChatPlanCard from '@renderer/components/chat/ChatPlanCard.vue'
+import FamiliarMessage from './FamiliarMessage.vue'
+import { proposalVoice } from './familiarVoice'
+import { ACTION_CLASS_META, plainPreview, REPLY_BUTTON } from './familiarFormat'
+import { useFamiliarLabels } from './useFamiliarLabels'
+
+const props = defineProps<{
+  card: FamiliarFeedCard & { proposal: FamiliarProposal }
+  /** First of a run of Familiar's messages. */
+  lead?: boolean
+}>()
+
+const COLLAPSE_BUTTON_UI = {
+  trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform duration-200'
+}
+
+const PLAN_STATUS: Record<FamiliarProposal['status'], 'pending' | 'approved' | 'rejected'> = {
+  pending: 'pending',
+  applied: 'approved',
+  rejected: 'rejected',
+  expired: 'rejected'
+}
+
+const familiar = useFamiliarStore()
+const actions = useFamiliarActions()
+const { mandateName } = useFamiliarLabels()
+
+const proposal = computed(() => props.card.proposal)
+const pending = computed(() => proposal.value.status === 'pending')
+const latest = computed(() => props.card.updates[props.card.updates.length - 1])
+/** The supervisor's reason, from the update that proposed it. */
+const why = computed(() => props.card.updates.find((u) => u.author === 'supervisor')?.body)
+const busy = computed(() => actions.isBusy(props.card.id))
+const changesSlot = computed(() => (pending.value ? 'default' : 'details'))
+
+const rows = computed(() =>
+  proposalRows(proposal.value.before, proposal.value.after).map((row) =>
+    row.key.startsWith('tier:')
+      ? { ...row, label: `${ACTION_CLASS_META[row.key.slice(5) as ActionClass].label} tier` }
+      : row
+  )
+)
+
+const targetLabel = computed(() => {
+  const { target } = proposal.value
+  const mandate = props.card.mandateId ? mandateName(props.card.mandateId) : target.id
+  if (target.kind === 'policy') return `${mandate} · policy`
+  if (target.kind === 'mandate') return mandate
+  const job = familiar.mandates
+    .find((m) => m.id === props.card.mandateId)
+    ?.schedule?.jobs.find((j) => j.id === target.id)
+  return `${mandate} · upkeep ${job?.templateId ?? target.id}`
+})
+
+function decide(decision: 'approve' | 'reject'): void {
+  // Reports its own failures.
+  void actions.decideProposal(props.card, decision)
+}
+</script>

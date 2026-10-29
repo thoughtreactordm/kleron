@@ -723,6 +723,12 @@ export interface SettingsSchema {
   'familiar.runTimeoutMinutes': number
   /** Hours a pending approval waits before it expires */
   'familiar.approvalExpiryHours': number
+  /** Minutes each chain check command may run before the host kills it (spec-familiar-chains CH6) */
+  'familiar.chain.checkTimeoutMinutes': number
+  /** Fresh retries a failed chain step gets before the chain parks (spec-familiar-chains CH7) */
+  'familiar.chain.retries': number
+  /** Coordinator turns an episode may spend on failures before it parks (spec-familiar-chains §4.7) */
+  'familiar.chain.maxCoordinatorTurns': number
   /** OS notification and tray badge for approvals and blocked runs while the window is hidden */
   'familiar.desktopNotifications': boolean
   /** Closing the window hides it to the tray while Familiar is on (Linux, Windows) */
@@ -738,6 +744,12 @@ export interface SettingsSchema {
   /** Days the brief is written: `mon` … `sun` */
   'familiar.brief.weekdays': string[]
   'familiar.catalogRefresh.enabled': boolean
+  /** A running run's timeline follows new events (Live) when opened */
+  'familiar.timeline.liveDefault': boolean
+  /** A cheap model writes a run's card, or an approval's why, when the agent stays quiet */
+  'familiar.summary.hostFallback': boolean
+  /** Minutes a running run may go without a report before the host fallback summarizes it */
+  'familiar.summary.quietMinutes': number
   /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
   'familiar.githubToken': string
 }

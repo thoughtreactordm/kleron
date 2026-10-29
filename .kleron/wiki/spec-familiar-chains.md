@@ -1,7 +1,7 @@
 ---
 title: 'Spec: Familiar chains (Familiar owns a workstream, serially)'
 created: '2026-10-28T12:57:35.749Z'
-updated: '2026-10-28T12:57:35.749Z'
+updated: '2026-10-28T22:00:00.000Z'
 ---
 # Spec: Familiar chains (Familiar owns a workstream, serially)
 
@@ -92,6 +92,20 @@ A blocker outside the workstream that isn't Done makes the card wait.
 
 The **run window** is `any` (the default), `working-hours` or `outside-working-hours`, using the mandate's schedule. It only gates when a step *starts*; a running step finishes.
 
+**As built (WS31-42)** — `RunEngine` (`startEpisode`, `queueStep`, `verifyStep`), with the git in `worktree.ts`:
+
+- **Episode start:** the phase branch is cut at `base.sha` with `git branch` (never checked out). Its number goes past every episode the workstream had in this project, and past any branch of that name already in the repo.
+- **Phase tip:** read from the chain, not git: the last step's `mergedSha`, else `base.sha`. A step's `recovery.base` is that sha. The card moves to in-progress when its step is queued.
+- **Verify** runs as host work under the writer lease, after a step's run ends `done` (the same job runs the checks). In order:
+  1. a dirty worktree on the card branch fails with "left uncommitted changes (…)", and the changes stay;
+  2. no commits past the tip fails with "made no commits on …";
+  3. a phase branch with commits the card branch lacks fails with "can't fast-forward …";
+  4. the checks run against the baseline.
+- **On pass:** the worktree switches to the phase branch, runs `merge --ff-only`, and ends detached. A phase branch checked out in the main checkout makes the switch fail, and the chain waits on the minute re-check. Then `mergedSha` is recorded, the card moves to in-review, the card branch is deleted (`-D`) and the card is unbound. `bindings.merged` is not called, because it would move the card to Done.
+- **On fail:** the step gets `outcome: 'failed'` and a `reason`, and the chain parks.
+- **Discard and Continue in chat** on a step's run mark the step `skipped`, with the reason `discarded` or `continued in chat`. This applies to a pending step and to a failed one, and a chain that the failure had parked goes on. Dependents then wait for the card to be Done, as they do for a card outside the chain.
+- **Drift:** each verify compares the base branch's tip with `base.sha` and records `Chain.drift = { sha, seenAt }` (migration `009_chain_drift.sql`). Nothing reads it before landing (WS31-45).
+
 ### 4.4 Checks and baseline (CH6)
 
 - A new mandate field, `checks: string[]`, holds commands run in the worktree root, for example `npm run lint` and `npm run typecheck`. A mandate with no checks can own a workstream only after an explicit "no checks" confirmation in the form.
@@ -100,6 +114,17 @@ The **run window** is `any` (the default), `working-hours` or `outside-working-h
 - The output of failing checks is clipped (for example to 8 KB per command) and kept for the retry.
 - The checks are run by the host process, in the `run-checks` class. They get a timeout and are audited. Executing a mandate's own commands is the same trust level as the agent running them, and costs no tokens.
 - **Node modules in the worktree:** confirm how the Familiar worktree resolves `node_modules` today. If it doesn't, symlink the main checkout's folder before the first check.
+  - *Confirmed 2026-10-28 (WS31-41): no symlink is needed.* The worktree sits inside the project at `.claude/worktrees/familiar`, so Node's resolution and `npm run`'s PATH (every ancestor's `node_modules/.bin`) reach the main checkout's `node_modules` by walking up. The worktree's own `node_modules` holds only a `.vite` cache, and a symlink over it would share that cache with the main checkout's dev server. What the walk can't reach are generated, gitignored files: `src/renderer/auto-imports.d.ts`, `components.d.ts` and `node_modules/.nuxt-ui` (referenced from `tsconfig` paths). On kleron that costs about 76 typecheck errors (`useToast`, `defineShortcuts`, `#build/ui`), which the baseline absorbs. In a real run on kleron (lint and typecheck, about 14 s), the baseline recorded them, a clean commit passed, and a commit with one new type error failed on exactly that error, while known errors on moved lines still matched.
+
+**As built (WS31-41)** — `src/main/familiar/chainChecks.ts`, wired in `RunEngine`:
+
+- Each command runs through the shell with the login shell's PATH (`buildAgentSpawnEnv`), `NO_COLOR=1`, in its own process group so the timeout (`familiar.chain.checkTimeoutMinutes`, default 15) kills its children too.
+- **Normalization:** tsc and vue-tsc (plain and `--pretty`), eslint stylish and unix, and gcc-style `path:line:col` lines become `path:line:col message`, relative to the worktree, errors only. When no line is in a known format, each output line stands for itself, minus npm's own `>` and `npm …` lines. A command that exits 0 records no failures; one that fails silently records `exited with code N`.
+- **Comparison:** failures match on path and message (numbers blanked for unlocated lines), so a moved line is still known. Each baseline failure matches once, so a second copy of a known error is new. A timeout never passes. New failures are clipped to 8 KB per command and kept on the step (`ChainStep.checks`) for the retry.
+- **Baseline:** taken in the Familiar worktree detached at `chain.base.sha`, right before the episode's first step is queued. A command added to the mandate later gets its baseline before the next step's checks.
+- **Scheduling:** checks run off the scheduler's path and hold the project's writer lease, so no run moves the worktree under them. A step whose run ends `done` is checked on its branch, then released. A failed step parks the chain with the reason (the retry is WS31-44). If the checks can't run at all (git error), the chain waits and the minute re-check tries again.
+- **Audit:** one `run-checks` line per command, with `tool: host` and the detail `<command>: exit N in X s, K new failures` (or `baseline, K failures`).
+- **Assign:** `ownWorkstream` refuses a mandate with no checks unless the input carries `withoutChecks: true`. The confirmation dialog comes with the Assign surface (WS31-46).
 
 ### 4.5 Chain-mode prompt and handoff (CH8, CH9)
 
@@ -115,6 +140,15 @@ The goal-run prompt (`prompt.ts`) gains a **chain section** that replaces the "a
   - If you can't proceed, end with `kleron_task_blocked` and a reason.
 - **Routing hints:** the existing `GOAL_ROUTE_HINTS`, plus the card's effort mapped to a tier (low and medium → `standard`, high and above → `strong`). The card's preferred agent still wins.
 
+**As built (WS31-43)** — `prompt.ts` (`ChainPromptContext`, `chainSections`, `chainTask`), filled by `RunEngine.chainPrompt` with no model:
+
+- **Sections** sit between Memory and the fenced card: Workstream (name, description, and the `[[…]]` targets in the description and card body, by name), Chain progress, and Handoff notes. The task section then replaces push-and-PR. It lists the mandate's `checks` by name, or says to run the project's checks when there are none.
+- **Progress:** each earlier step is `WS31-28 merged abc1234 — <title>` or `WS31-29 skipped — <reason>`. Then the phase log, `git log --oneline base..phase` (`FamiliarGit.onelineLog`), capped at 50 lines. Then "step N of M" and the titles planned after this card, capped at 10. The plan is `chainSelect` run as if this step had merged, so cards that depend on it are included.
+- **Handoffs:** `kleron_familiar_remember { handoff: true }` stores the note with the run's `chainId` and `taskId`. Outside a chain it throws. The last 5 notes appear in full under `### <ref>`, and older ones by their first line. Handoffs stay out of the Memory section and out of runs outside the chain. A step that merges without one gets `No handoff note. Commits: <subjects>`, read from the git log, right after the fast-forward.
+- **Policy:** `CHAIN_STEP_RUN_TIERS` (`push`, `open-pr` → `never`) is the run's tier layer (`runTiersFor`). The gate denies those calls, `kleron_familiar_request` refuses to queue them, and the prompt's policy lists them under Never. A request for anything a run's tiers mark `never` is refused the same way, upkeep included.
+- **Routing:** `CHAIN_EFFORT_TIERS` in `runRoute.ts` raises a chain step's floor. It sits on top of the priority and `tier:` label lifts, and a card with its own agent never reaches the router.
+- **Deps:** `RunEngineDeps.hasWorkstream` became `readWorkstream`, which returns the `Workstream` or null.
+
 ### 4.6 Landing (CH5, CH11)
 
 When the chain reaches its end condition (§4.2):
@@ -126,6 +160,16 @@ When the chain reaches its end condition (§4.2):
 3. Queue a short **land run** routed at the cheapest tier that fits. Its job is to ask for **push the phase branch** and **open a PR into the base branch**, through `kleron_familiar_request` with the prepared body as its `why`. Your one approval (one approval each for push and PR, as today) lets it do both.
 4. Mark the episode `landed`. Offer **Mark episode cards Done** (an owner action, not the agent's) once you've merged.
 5. **Next episode:** while ownership is active and eligible cards exist, the host starts a new episode once the landed phase tip is an ancestor of the local base branch (CH11). Until then, it waits with an explained inbox item.
+
+**As built (WS31-45)** — `RunEngine` (`advanceLanding`, `prepareLanding`, `settleLanding`, `markLanded`, `landingFailed`, `retryLanding`, `nextEpisode`), the PR in `chainLand.ts`, the land prompt in `prompt.ts` (`buildLandPrompt`), and `Chain.landing` (migration `010_chain_landing.sql`):
+
+- **Base merge:** host work under the writer lease. When the base tip isn't an ancestor of the phase tip, `git merge --no-ff` it into the phase branch in the worktree (`FamiliarGit.mergeInto`, which ends detached). On a conflict the merge is aborted, and `landing.failure = { kind: 'conflict', files }` goes to `retriesExhausted`, the same hook as a step's spent retries. It now takes `{ step }` or `{ landing }`, so WS31-48 replaces one function.
+- **Checks:** they run again whenever the phase tip isn't the commit the last merged step was checked on. That covers a base merge, and a fix you committed to resolve a conflict. When the base moved, a fresh baseline is taken on it first. A new failure parks with `kind: 'checks'`, and the merge commit stays for you to fix on the phase branch.
+- **PR, with no model:** the title is `<tag> <name>: episode N`. The body lists each merged card with its short sha and handoff note, then the skipped cards with their reasons, the human-only cards left (`humanOnlyCards`), the checks with their results, and a line when the base was merged in. A one-line `summary` is what both approvals carry.
+- **Land run:** a `goal` run with no card, `recovery.land`, on the phase branch with `base` = the merged base tip. Its route hints are `LAND_ROUTE_HINTS` (`taskClass: 'writing'`, no floor), and its tier layer is `CHAIN_LAND_RUN_TIERS`: no edits, pm-writes, drafts, merges, comments or sends. Push and open-pr keep the mandate's tiers, so they need one approval each. The body file is written to the worktree's git dir (`writeGitFile`), so it's never committed and never dirties the worktree. The prompt gives the two exact commands, `git push origin <phase>` and `gh pr create --base <base> --head <phase> --title … --body-file …`. A land run skips the run window and the cap. Each approval resumes into a new land run, which joins `landing.runIds`. Discarding a land run keeps the phase branch. Stop chain withdraws a waiting land run and expires its approvals.
+- **PR detection:** once a land run ends, the host asks gh (`findPullRequest`) once per run outcome. An open or merged PR marks the chain `landed`, sets `landedAt` and `landing.pr`, and raises a `report` notice. A run that finished without a PR, or that you discarded, parks with `kind: 'no-pr'`. One that stopped short waits on its own inbox item.
+- **Inbox:** an `episode` item covers a parked landing (Retry, Stop chain, Open run) and the ownership's latest landed episode (Open PR, plus **Mark episode cards Done** while merged cards aren't Done). Mark Done is the owner's action, through the board's own `moveCard` on the open project. The item drops once every card is Done and no gate needs explaining. The Chains view (WS31-46) can reuse the same action.
+- **Gate:** the minute re-check runs `nextEpisode` for an ownership whose latest chain is `landed`. While cards are ready and the landed tip isn't in the base (`isAncestor`, via `merge-base`), the landed chain's `waitReason` reads "Merge or pull episode N into `<base>` to continue". Once it is, the next episode starts on the same base branch, at its tip. A squash-merged PR never makes the tip an ancestor, so pull a merge or fast-forward.
 
 ### 4.7 Failure, retry and the coordinator (CH7)
 
@@ -153,6 +197,27 @@ When the chain reaches its end condition (§4.2):
    - **Bounds:** one coordinator turn per failure, at most 3 per episode. After that the chain parks.
    - Coordinator turns can't push, open PRs, create grants or loosen policy. S12 applies.
 
+**As built (WS31-44)** — `RunEngine` (`recordFailure`, `retryOrPark`, `retriesExhausted`, `retryStep`, `skipStep`), the prompt's Previous attempt section, and the inbox's `chain` item:
+
+- **Failure kinds** (`ChainFailureKind`, kept on the step as `failure: { kind, output }`, with the output clipped to 8 KB):
+  - `checks`: the new failures, by command
+  - `run`: the run ended `failed`, `interrupted` or `parked`
+  - `blocked`: the run called `kleron_task_blocked`. The gate keeps the reason on `recovery.blocked`, and a run that then ends `done` fails without being verified.
+  - `no-commits` and `uncommitted`
+  - `branch`: the branch is gone, or it can't fast-forward the phase branch
+- **Retry** (`familiar.chain.retries`, default 1, counted on `step.retries`):
+  - It goes through `resume` with `retry`, which accepts a run however it ended. The new run gets no `cliSessionId`, so its session is fresh. It carries `previousAttempt` and joins `step.runIds`.
+  - The prompt's **Previous attempt** takes the place of Resuming. It has the kind in words, the fenced output, the failed attempt's own handoff note, and your note. That card's handoff notes stay out of "Handoff notes from earlier cards".
+  - A `blocked` retry moves the card back to in-progress.
+  - `branch` failures and `parked` runs aren't retried, because a fresh session can't fix either. They go straight to `retriesExhausted`.
+- **Exhausted:** `retriesExhausted` is the one function the coordinator (WS31-48) replaces. Today it parks the chain and raises a `blocked` notice with `itemId: chain:<id>`. A parked run skips the notice, since it has already raised its own.
+- **Inbox:** `listInbox` adds one `chain` item per parked chain whose last step failed, and leaves out that run's own `run` item. `FamiliarHost.inbox` fills in `card` and `dependents` through `RunEngine.describeChainItem`. The actions:
+  - **Retry** (`retryStep`): one more attempt, whether or not retries are left, with an optional note.
+  - **Skip card** (`skipStep`): refused while `chainDependents` (open, unworked workstream cards that list it in `dependsOn`) isn't empty. The step becomes `skipped by you`, the run's resolution becomes `skipped`, its pending approvals expire, the Familiar binding is dropped, and the card stays in its column.
+  - **Continue in chat:** the existing flow, on the step's latest run.
+  - **Stop chain:** `stopChain`.
+- **Fix:** `pump()` dropped a request that arrived after its loop's last check but before `finally` cleared it. A verify job releasing the lease hit exactly that gap and stranded the retry in the queue. `finally` now pumps again.
+
 ### 4.8 Surfaces
 
 - **Board:**
@@ -165,6 +230,15 @@ When the chain reaches its end condition (§4.2):
 - **Later hooks:**
   - The summary-feed card model (WS31-29) gains a `chain` card kind, and WS31-31 renders a living chain card.
   - WS31-37's `@` scoping gains `@chain` (pause, skip, reorder by priority).
+
+**As built (WS31-46):**
+
+- **Plan:** `RunEngine.planChain` (IPC `familiar:chains:plan`) runs `chainPlan` in `chainSelect.ts`. That is `chainSelect`'s order, plus the cards it can't reach yet (`blocked`) and `humanOnly`. It takes `{ ownershipId }`, or Assign's mandate, workstream and filter before an ownership exists. For an episode that hasn't landed, it plans on from the steps, with the step it's on counted as merged (the same rule as the prompt's plan). A landed or stopped episode plans the next one. Assign's preview and the Chains section both read it, so the preview matches what the chain runs.
+- **Assign** (`FamiliarAssignWorkstreamModal.vue`, through `useFamiliarActions.assignWorkstream`): the mandate form's `StepperModal` shell, in four steps. **Workstream** has the workstream and the mandate (active project mandates on the board's project). **Cards** has the include and exclude label typeaheads and the order preview. **Limits** has the run window and the optional cap. **Checks** lists the mandate's checks; a mandate with none shows a warning and needs **Run without checks**. A refused submit jumps to the step with the error. The palette's **Familiar: Assign workstream…** opens it with no workstream picked.
+- **Board:** `useWorkstreamFamiliar` gives the items, Assign to Familiar… or Show chain and Release. They appear on right-click of a Streams view group header, and as buttons in the Manage Workstreams detail view. A card with a workstream gets the same choice, in its context menu and in `KanbanCardPopover`. That is **Assign <tag> to Familiar…** while the workstream is unowned, and a **<tag> chain** submenu with Show chain and Release once it's owned. An "Owned by &lt;name&gt;" `UBadge` shows on the Streams header and in the detail view, and a cat icon on the workstream list row.
+- **Chains section** (`FamiliarChains.vue`, at the top of the Runs list): one card per active ownership, plus any released ownership whose episode hasn't ended. Each shows the episode, status, phase branch and base, spend (`chainSpend`, over the runs the store holds) with its cap, and the step rows: merged (sha), current, failed, skipped, landing, then pending, blocked and human-only from the plan. A row opens its run, or the card on the board when it has none. The plan is re-read on the `chains` and `runs` topics and when the board's cards change. The runs table groups a chain's step and land runs under one collapsible row, using TanStack grouping; any other run is a group of one.
+- **Brief:** `chainBrief.ts`, registered as the `chains` contributor. Per ownership it shows the steps merged in the window, the step being worked, a wait, a parked step or landing, and what waits on you: pending approvals on the episode's runs, the next-episode gate with the PR link (or "mark … Done once it merges"), and human-only cards.
+- **Settings:** `familiar.chain.maxCoordinatorTurns` (default 3, 0–10) is stored for WS31-48. The three chain settings sit in a **Chains** group in `SettingsFamiliar.vue`.
 
 ### 4.9 Token efficiency, summarized
 

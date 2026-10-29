@@ -1,23 +1,50 @@
 // ---------------------------------------------------------------------------
 // Presentation helpers for the FamiliarPanel (spec-familiar §5.10, §6, §7):
-// labels and badge colours for tiers, action classes, triggers and mandate
-// states, and a one-line reading of a stored run event. Pure, so the copy
-// lives in one place and the tabs stay templates.
+// labels and badge colours for tiers, action classes, triggers, mandate and
+// chain states, and a one-line reading of a stored run event. Pure, so the
+// copy lives in one place and the tabs stay templates.
 // ---------------------------------------------------------------------------
 
 import {
   claudeBillingOf,
+  chainRunIds,
+  isSupervisorRun,
   type ActionClass,
+  type Chain,
+  type ChainFailureKind,
+  type ChainRunWindow,
+  type ChainStatus,
   type ClaudeBilling,
+  type GitGrantAction,
+  type GrantSpec,
   type MandateAllowance,
+  type Run,
   type RunBilling,
   type MandateSchedule,
   type MandateStatus,
   type PolicyTier,
+  type RunActivityEvent,
   type RunTrigger
 } from '@shared/familiar/types'
+import type { ChatMessagePart } from '@renderer/types'
 
-type BadgeColor = 'neutral' | 'primary' | 'success' | 'info' | 'warning' | 'error'
+export type BadgeColor = 'neutral' | 'primary' | 'success' | 'info' | 'warning' | 'error'
+
+/** A reply to Familiar's ask, in a message's embed. Colour and variant say which reply it is. */
+export const REPLY_BUTTON = { size: 'sm' } as const
+
+/** Short markdown as one plain line, for a feed message's preview. */
+export function plainPreview(markdown: string | undefined): string {
+  if (!markdown) return ''
+  return markdown
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
+    .replace(/(\*\*|__|\*|_|~~)(\S(?:.*?\S)?)\1/g, '$2')
+    .replace(/`/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 
 export const TIER_META: Readonly<
   Record<PolicyTier, { label: string; color: BadgeColor; description: string }>
@@ -70,12 +97,33 @@ export const ACTION_CLASS_META: Readonly<Record<ActionClass, { label: string; ex
     unknown: { label: 'Unknown tool', examples: 'A tool the classifier cannot name' }
   }
 
+const GIT_GRANT_VERB: Readonly<Record<GitGrantAction, string>> = {
+  push: 'Push {target} to {remote}',
+  'open-pr': 'Open a pull request for {target} on {remote}',
+  merge: 'Merge {target} on {remote}',
+  comment: 'Comment on {target} on {remote}'
+}
+
+/**
+ * What approving lets happen, in plain words with code spans (markdown): the
+ * one-shot grant it mints (D13), e.g. "Push `familiar/ws30-8` to `origin`, once."
+ */
+export function describeGrant(grant: GrantSpec): string {
+  const code = (s: string): string => `\`${s.replace(/`/g, "'")}\``
+  if (grant.kind === 'payload') return `Run this exact ${code(grant.tool)} call, once.`
+  const sentence = GIT_GRANT_VERB[grant.action]
+    .replace('{target}', code(grant.target))
+    .replace('{remote}', code(grant.remote))
+  return `${sentence}, once.`
+}
+
 export const TRIGGER_LABEL: Readonly<Record<RunTrigger, string>> = {
   goal: 'Goal',
   schedule: 'Schedule',
   'repo-event': 'Repo event',
   'ticket-event': 'Ticket event',
-  resume: 'Resume'
+  resume: 'Resume',
+  steer: 'Steer'
 }
 
 /** The mandate form's Claude billing choices (WS31-25), one line each. */
@@ -109,6 +157,67 @@ export const MANDATE_STATUS_BADGE: Readonly<
   draft: { label: 'Needs approval', color: 'warning', icon: 'i-lucide-file-pen-line' },
   active: { label: 'Active', color: 'success', icon: 'i-lucide-circle-play' },
   paused: { label: 'Paused', color: 'neutral', icon: 'i-lucide-circle-pause' }
+}
+
+export const CHAIN_STATUS_BADGE: Readonly<
+  Record<ChainStatus, { label: string; color: BadgeColor; icon: string }>
+> = {
+  running: { label: 'Running', color: 'primary', icon: 'i-lucide-loader-circle' },
+  waiting: { label: 'Waiting', color: 'neutral', icon: 'i-lucide-hourglass' },
+  parked: { label: 'Parked', color: 'warning', icon: 'i-lucide-octagon-pause' },
+  landing: { label: 'Landing', color: 'info', icon: 'i-lucide-git-merge' },
+  landed: { label: 'Landed', color: 'success', icon: 'i-lucide-git-pull-request' },
+  stopped: { label: 'Stopped', color: 'neutral', icon: 'i-lucide-square' }
+}
+
+/** A chain's badge, with Paused over its status while you have it paused. */
+export function chainBadge(chain: Chain): { label: string; color: BadgeColor; icon: string } {
+  if (chain.pausedAt && (chain.status === 'running' || chain.status === 'waiting')) {
+    return { label: 'Paused', color: 'neutral', icon: 'i-lucide-circle-pause' }
+  }
+  return CHAIN_STATUS_BADGE[chain.status]
+}
+
+export const CHAIN_RUN_WINDOW_LABEL: Readonly<Record<ChainRunWindow, string>> = {
+  any: 'Any time',
+  'working-hours': 'In working hours',
+  'outside-working-hours': 'Outside working hours'
+}
+
+/** A failed chain step's kind, as its badge says it. */
+export const CHAIN_FAILURE_LABEL: Readonly<Record<ChainFailureKind, string>> = {
+  checks: 'New check failures',
+  run: 'Run stopped',
+  blocked: 'Blocked',
+  'no-commits': 'No commits',
+  uncommitted: 'Uncommitted changes',
+  branch: "Branch can't merge"
+}
+
+/** Run states a steer reaches: live, queued, or stopped and not yet acted on (main decides the rest). */
+const STEERABLE: ReadonlySet<Run['state']> = new Set<Run['state']>([
+  'queued',
+  'running',
+  'interrupted',
+  'parked',
+  'waiting-approval'
+])
+
+/** Whether Steer… applies to `run`: a Tell Familiar… turn can't be the scope of another. */
+export function isSteerable(run: Run): boolean {
+  return STEERABLE.has(run.state) && !run.recovery?.resolution && !isSupervisorRun(run)
+}
+
+/** What a chain's runs cost, from the runs the store holds. */
+export function chainSpend(chain: Chain, runs: readonly Run[]): number {
+  const ids = new Set(chainRunIds(chain))
+  return runs.reduce((sum, r) => (ids.has(r.id) ? sum + r.costUsd : sum), 0)
+}
+
+/** A chain's episode number within its ownership, from 1. `chains` is newest first. */
+export function episodeNumber(chain: Chain, chains: readonly Chain[]): number {
+  const mine = chains.filter((c) => c.ownershipId === chain.ownershipId)
+  return mine.length - mine.findIndex((c) => c.id === chain.id)
 }
 
 /** "3 runs/day · 10 min · $1.00/day · API credits", with 0 read as the default or no limit. */
@@ -146,9 +255,43 @@ export interface RunEventLine {
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '')
 
-/** One timeline line for a compact event (RunEngine's `compactEvent` or a `familiar:*` record). */
+type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }>
+type ToolResultPart = Extract<ChatMessagePart, { type: 'tool-result' }>
+
+/**
+ * A tool call's `activity` row as the parts ChatToolCard takes (spec-familiar-summary
+ * §4.6); null for any other event. No `filePath`: the run's paths resolve through
+ * the timeline's file roots instead.
+ */
+export function activityToolParts(
+  event: unknown
+): { toolUse: ToolUsePart; result?: ToolResultPart } | null {
+  const e = event as RunActivityEvent | null
+  if (e?.kind !== 'activity' || !e.toolName) return null
+  const toolUse: ToolUsePart = {
+    type: 'tool-use',
+    toolName: e.toolName,
+    callId: e.callId,
+    summary: e.summary ?? e.toolName,
+    ...(e.toolInput && { toolInput: e.toolInput })
+  }
+  if (e.result === undefined) return { toolUse }
+  return {
+    toolUse,
+    result: { type: 'tool-result', callId: e.callId, content: e.result, isError: e.isError }
+  }
+}
+
+/** One timeline line for a compact event (RunEngine's `compactEvent`, a text `activity` row or a `familiar:*` record). */
 export function describeRunEvent(event: unknown): RunEventLine {
   const e = (event && typeof event === 'object' ? event : {}) as Record<string, unknown>
+  if (e.kind === 'activity') {
+    return { kind: 'text', detail: text(e.text), familiar: false, error: false }
+  }
+  if (e.kind === 'steer') {
+    const detail = e.interrupt === true ? `${text(e.message)} (interrupted)` : text(e.message)
+    return { kind: 'steer', detail, familiar: true, error: false }
+  }
   const type = text(e.type) || 'event'
   const familiar = type.startsWith('familiar:')
   const kind = type.replace(/^(agent|familiar|turn):/, '')

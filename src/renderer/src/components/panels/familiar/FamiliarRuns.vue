@@ -24,6 +24,15 @@
         {{ goalLabel(selected) }}
       </span>
       <UButton
+        v-if="steerable"
+        icon="i-lucide-message-square-share"
+        label="Steer…"
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        @click="familiar.tellFamiliar({ runId: selected.id })"
+      />
+      <UButton
         v-if="selected.goalRef"
         icon="i-lucide-square-kanban"
         label="Card"
@@ -127,8 +136,24 @@
       <template #header>
         <div class="flex items-center gap-2">
           <p class="type-section-label text-muted flex-1">Timeline</p>
-          <span class="type-supporting text-dimmed tabular-nums">{{ events.length }}</span>
           <UButton
+            v-if="held.length"
+            :label="`${held.length} new`"
+            icon="i-lucide-arrow-up"
+            color="primary"
+            variant="soft"
+            size="xs"
+            @click="showHeld"
+          />
+          <span class="type-supporting text-dimmed tabular-nums">{{ events.length }}</span>
+          <USwitch
+            v-if="isRunning"
+            v-model="live"
+            label="Live"
+            size="xs"
+          />
+          <UButton
+            v-else
             icon="i-lucide-refresh-cw"
             color="neutral"
             variant="ghost"
@@ -157,49 +182,73 @@
           <span class="shrink-0 font-mono text-dimmed tabular-nums leading-5">{{
             event.time
           }}</span>
-          <UBadge
-            :label="event.line.kind"
-            :color="event.line.error ? 'error' : event.line.familiar ? 'warning' : 'neutral'"
-            variant="subtle"
-            size="sm"
-            class="shrink-0"
+          <ChatToolCard
+            v-if="event.tool"
+            :tool-use="event.tool.toolUse"
+            :result="event.tool.result"
+            :streaming="isRunning"
+            class="min-w-0 flex-1"
           />
-          <span class="min-w-0 text-default break-words line-clamp-2 leading-5">
-            {{ event.line.detail }}
-          </span>
+          <template v-else>
+            <UBadge
+              :label="event.line.kind"
+              :color="event.line.error ? 'error' : event.line.familiar ? 'warning' : 'neutral'"
+              variant="subtle"
+              size="sm"
+              class="shrink-0"
+            />
+            <span class="min-w-0 text-default break-words line-clamp-2 leading-5">
+              {{ event.line.detail }}
+            </span>
+          </template>
         </li>
       </ol>
     </UCard>
   </div>
 
-  <PanelEmpty
-    v-else-if="!familiar.runs.length"
-    icon="i-lucide-activity"
-    :title="`${familiar.name} hasn't run yet`"
-    description="Assign a card from the board, or use Familiar: Run now… in the command palette."
-  />
-
-  <!-- Every run, newest first -->
+  <!-- Owned workstreams first, then every run newest first, a chain's runs under it -->
   <div
     v-else
-    class="p-3"
+    class="p-3 space-y-3"
   >
+    <FamiliarChains />
+
+    <PanelEmpty
+      v-if="!familiar.runs.length"
+      icon="i-lucide-activity"
+      :title="`${familiar.name} hasn't run yet`"
+      description="Assign a card or a workstream from the board, or use Familiar: Run now… in the command palette."
+    />
+
     <UTable
+      v-else
+      v-model:expanded="expanded"
       :data="familiar.runs"
       :columns="columns"
       :get-row-id="getRowId"
+      :grouping="GROUPING"
+      :grouping-options="GROUPING_OPTIONS"
+      :expanded-options="expandedOptions"
       sticky="header"
       :ui="{
         root: 'rounded-lg ring ring-default',
         base: 'min-w-full table-fixed',
         th: 'py-1.5 px-2',
-        td: 'py-1.5 px-2 cursor-pointer'
+        td: 'py-1.5 px-2 cursor-pointer empty:p-0'
       }"
       class="text-sm"
       @select="onSelect"
     >
       <template #state-cell="{ row }">
-        <UTooltip :text="familiarRunBadge(row.original).label">
+        <UIcon
+          v-if="chainOfRow(row)"
+          :name="row.getIsExpanded() ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+          class="size-4 text-muted"
+        />
+        <UTooltip
+          v-else
+          :text="familiarRunBadge(row.original).label"
+        >
           <UIcon
             :name="familiarRunBadge(row.original).icon"
             :class="['size-4', BADGE_COLOR_CLASS[familiarRunBadge(row.original).color]]"
@@ -207,33 +256,59 @@
         </UTooltip>
       </template>
       <template #goal-cell="{ row }">
-        <p class="truncate text-default">{{ goalLabel(row.original) }}</p>
-        <p class="truncate type-supporting text-muted">
-          {{ mandateName(row.original.mandateId) }} · {{ TRIGGER_LABEL[row.original.trigger] }}
-          <template v-if="row.original.recovery && runRouteLabel(row.original.recovery)">
-            · {{ runRouteLabel(row.original.recovery) }}
-          </template>
-          <template v-else-if="row.original.recovery && runAgentLabel(row.original.recovery)">
-            · {{ runAgentLabel(row.original.recovery) }}
-          </template>
-          <template v-if="row.original.recovery?.billing === 'api'">
-            · {{ RUN_BILLING_LABEL.api }}
-          </template>
-        </p>
+        <template v-if="chainOfRow(row)">
+          <p class="truncate text-default">
+            <UIcon
+              name="i-lucide-link"
+              class="size-3.5 align-[-2px] text-muted"
+            />
+            {{ chainLabel(row) }}
+          </p>
+          <p class="truncate type-supporting text-muted">
+            {{ chainDetail(row) }}
+          </p>
+        </template>
+        <div
+          v-else
+          :class="row.depth > 0 && 'pl-4'"
+        >
+          <p class="truncate text-default">{{ goalLabel(row.original) }}</p>
+          <p class="truncate type-supporting text-muted">
+            {{ mandateName(row.original.mandateId) }} · {{ TRIGGER_LABEL[row.original.trigger] }}
+            <template v-if="row.original.recovery && runRouteLabel(row.original.recovery)">
+              · {{ runRouteLabel(row.original.recovery) }}
+            </template>
+            <template v-else-if="row.original.recovery && runAgentLabel(row.original.recovery)">
+              · {{ runAgentLabel(row.original.recovery) }}
+            </template>
+            <template v-if="row.original.recovery?.billing === 'api'">
+              · {{ RUN_BILLING_LABEL.api }}
+            </template>
+          </p>
+        </div>
       </template>
       <template #cost-cell="{ row }">
-        <span class="tabular-nums text-muted">{{ formatCostCompact(row.original.costUsd) }}</span>
+        <span class="tabular-nums text-muted">{{
+          formatCostCompact(
+            chainOfRow(row)
+              ? row.getLeafRows().reduce((sum, leaf) => sum + leaf.original.costUsd, 0)
+              : row.original.costUsd
+          )
+        }}</span>
       </template>
       <template #when-cell="{ row }">
-        <span class="text-muted">{{ timeAgo(row.original.createdAt) }}</span>
+        <span class="text-muted">{{
+          timeAgo(chainById.get(chainOfRow(row) ?? '')?.createdAt ?? row.original.createdAt)
+        }}</span>
       </template>
     </UTable>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import type { TableColumn, TableRow } from '@nuxt/ui'
+import { getGroupedRowModel, type ExpandedState, type Row } from '@tanstack/vue-table'
 import { runAgentLabel, runRouteLabel, type Run, type RunEvent } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
@@ -242,19 +317,37 @@ import { BADGE_COLOR_CLASS, familiarRunBadge } from '@renderer/composables/useCa
 import { formatCost, formatCostCompact } from '@renderer/components/agents/runFormat'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import { notifyError } from '@renderer/utils/notifyError'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { swallowTransient } from '@shared/errorStrategy'
+import { FILE_ROOTS_KEY } from '@renderer/composables/chatFileRoots'
+import ChatToolCard from '@renderer/components/chat/ChatToolCard.vue'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
-import { describeRunEvent, RUN_BILLING_LABEL, TRIGGER_LABEL } from './familiarFormat'
+import {
+  activityToolParts,
+  chainBadge,
+  describeRunEvent,
+  episodeNumber,
+  isSteerable,
+  RUN_BILLING_LABEL,
+  TRIGGER_LABEL
+} from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
+import FamiliarChains from './FamiliarChains.vue'
 import FamiliarRunBranch from './FamiliarRunBranch.vue'
 
 const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-3 sm:p-3' }
 
 const familiar = useFamiliarStore()
+const settingsStore = useSettingsStore()
 const actions = useFamiliarActions()
 const { openInBoard } = useKanbanCardActions()
 const { goalLabel, mandateName } = useFamiliarLabels()
 
+/** A step or land run groups under its chain; any other run is a group of one, keyed by itself. */
+const groupKey = (run: Run): string => run.recovery?.chain?.chainId ?? run.id
+
 const columns: TableColumn<Run>[] = [
+  { id: 'group', accessorFn: groupKey },
   { id: 'state', header: '', meta: { class: { th: 'w-8', td: 'w-8' } } },
   { id: 'goal', header: 'Goal' },
   { id: 'cost', header: 'Cost', meta: { class: { th: 'w-20', td: 'w-20' } } },
@@ -266,6 +359,7 @@ const selected = computed(() =>
 )
 
 /** Resume and Discard apply where the inbox offers them: main decides which runs stopped short. */
+const steerable = computed(() => !!selected.value && isSteerable(selected.value))
 const stopped = computed(() =>
   familiar.inbox.some((item) => item.kind === 'run' && item.run.id === selected.value?.id)
 )
@@ -331,25 +425,86 @@ const recoveryRows = computed(() => {
 })
 
 // ── Timeline (run_events) ──────────────────────────────────────────────────
+// Newest first (S1). The full read seeds it; after that the `events` topic
+// names a run's newest write and only what is past ours is read (S2). With
+// Live off, new lines wait behind "N new" until shown. A tool call's row is
+// rewritten when its result lands (S3), so it updates where it already is.
 
+// A run's tool paths are in the Familiar worktree, not the open project.
+provide(FILE_ROOTS_KEY, () => [selected.value?.worktree ?? undefined])
+
+/** Shown, oldest first. */
 const events = ref<RunEvent[]>([])
+/** Arrived while Live was off, oldest first. */
+const held = ref<RunEvent[]>([])
 const eventsLoading = ref(false)
+const live = ref(true)
+
+const isRunning = computed(() => selected.value?.state === 'running')
+/** Only a running run pauses; a finished one shows whatever still lands. */
+const following = computed(() => live.value || !isRunning.value)
 
 const timeline = computed(() =>
-  events.value.map((e) => ({
-    seq: e.seq,
-    time: new Date(e.at).toLocaleTimeString(),
-    line: describeRunEvent(e.event)
-  }))
+  events.value
+    .map((e) => ({
+      seq: e.seq,
+      time: new Date(e.at).toLocaleTimeString(),
+      tool: activityToolParts(e.event),
+      line: describeRunEvent(e.event)
+    }))
+    .reverse()
 )
+
+/** Bumped on every reset, so a read for an earlier run or an older full read lands nowhere. */
+let generation = 0
+let fetching = false
+let fetchAgain = false
+/** The newest write read: a row's `rev`, which an update moves past its `seq`. */
+let lastSeq = 0
+
+const newestSeq = (): number =>
+  familiar.selectedRunId ? (familiar.eventSeqs[familiar.selectedRunId] ?? 0) : 0
+
+/** Swap in a rewritten row where it is; false when the list doesn't hold it. */
+function replaceRow(list: typeof events, row: RunEvent): boolean {
+  if (!list.value.some((e) => e.seq === row.seq)) return false
+  list.value = list.value.map((e) => (e.seq === row.seq ? row : e))
+  return true
+}
+
+/**
+ * Add what is past ours, live or held; a rewritten row updates in place. A
+ * full read racing an incremental one can't double a line.
+ */
+function take(next: RunEvent[]): void {
+  const fresh: RunEvent[] = []
+  for (const row of next) {
+    if (row.rev <= lastSeq) continue
+    if (!replaceRow(events, row) && !replaceRow(held, row)) fresh.push(row)
+  }
+  lastSeq = Math.max(lastSeq, ...next.map((e) => e.rev))
+  if (!fresh.length) return
+  if (following.value) events.value = [...events.value, ...fresh]
+  else held.value = [...held.value, ...fresh]
+}
+
+function showHeld(): void {
+  events.value = [...events.value, ...held.value]
+  held.value = []
+}
 
 async function loadEvents(): Promise<void> {
   const runId = familiar.selectedRunId
   if (!runId) return
+  const gen = ++generation
   eventsLoading.value = true
   try {
     const next = await familiar.runEvents(runId)
-    if (familiar.selectedRunId === runId) events.value = next
+    if (gen !== generation) return
+    events.value = next
+    held.value = []
+    lastSeq = Math.max(0, ...next.map((e) => e.rev))
+    if (newestSeq() > lastSeq) void fetchNewEvents()
   } catch (error) {
     notifyError({
       title: "Couldn't load the run's timeline",
@@ -357,23 +512,102 @@ async function loadEvents(): Promise<void> {
       description: 'Familiar may have just stopped. Refresh the timeline to try again.'
     })
   } finally {
-    eventsLoading.value = false
+    if (gen === generation) eventsLoading.value = false
   }
 }
 
-// A new run, or the shown run moving on, re-reads its events.
+/** One incremental read at a time; a seq arriving mid-read reads again after it. */
+async function fetchNewEvents(): Promise<void> {
+  const runId = familiar.selectedRunId
+  if (!runId) return
+  if (fetching) {
+    fetchAgain = true
+    return
+  }
+  fetching = true
+  const gen = generation
+  try {
+    const next = await familiar
+      .runEvents(runId, { afterSeq: lastSeq })
+      .catch(swallowTransient([] as RunEvent[], 'familiar: timeline events'))
+    if (gen === generation) take(next)
+  } finally {
+    fetching = false
+  }
+  if (fetchAgain) {
+    fetchAgain = false
+    if (newestSeq() > lastSeq) void fetchNewEvents()
+  }
+}
+
+// A new run starts from a full read, with Live at its default.
 watch(
-  () => [familiar.selectedRunId, selected.value?.state, selected.value?.costUsd] as const,
-  (next, prev) => {
-    if (next[0] !== prev?.[0]) events.value = []
+  () => familiar.selectedRunId,
+  () => {
+    generation++
+    events.value = []
+    held.value = []
+    lastSeq = 0
+    eventsLoading.value = false
+    live.value = settingsStore.get('familiar.timeline.liveDefault') as boolean
     void loadEvents()
   },
   { immediate: true }
 )
 
+watch(newestSeq, (seq) => {
+  if (seq > lastSeq) void fetchNewEvents()
+})
+
+// Live back on, or the run finishing, shows what was held.
+watch(following, (on) => {
+  if (on && held.value.length) showHeld()
+})
+
 const getRowId = (run: Run): string => run.id
 
+// ── Chain groups ─────────────────────────────────────────────────────────────
+
+const GROUPING = ['group']
+const GROUPING_OPTIONS = {
+  groupedColumnMode: 'remove' as const,
+  getGroupedRowModel: getGroupedRowModel()
+}
+
+/** Chain groups start open; toggling one turns this into a per-row record. */
+const expanded = ref<ExpandedState>(true)
+
+const expandedOptions = {
+  getRowCanExpand: (row: Row<Run>): boolean => !!chainOfRow(row),
+  // Only a chain's group opens: any other group is one run, already shown as its row.
+  getIsRowExpanded: (row: Row<Run>): boolean =>
+    !!chainOfRow(row) && (expanded.value === true || !!expanded.value[row.id])
+}
+
+const chainById = computed(() => new Map(familiar.chains.map((c) => [c.id, c])))
+
+/** The chain a group row stands for; undefined for a run's own row. */
+function chainOfRow(row: Row<Run>): string | undefined {
+  return row.getIsGrouped() ? row.original.recovery?.chain?.chainId : undefined
+}
+
+/** "WS31 · Episode 2", or just "Chain" for one older than the store keeps. */
+function chainLabel(row: Row<Run>): string {
+  const chain = chainById.value.get(chainOfRow(row) ?? '')
+  const tag = familiar.ownerships.find((o) => o.id === chain?.ownershipId)?.workstream
+  return chain && tag ? `${tag} · Episode ${episodeNumber(chain, familiar.chains)}` : 'Chain'
+}
+
+function chainDetail(row: Row<Run>): string {
+  const chain = chainById.value.get(chainOfRow(row) ?? '')
+  const n = row.getLeafRows().length
+  return [chain?.phaseBranch, `${n} ${n === 1 ? 'run' : 'runs'}`, chain && chainBadge(chain).label]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 function onSelect(_e: Event, row: TableRow<Run>): void {
-  familiar.showRun(row.original.id)
+  if (chainOfRow(row)) row.toggleExpanded()
+  else familiar.showRun(row.original.id)
 }
 </script>

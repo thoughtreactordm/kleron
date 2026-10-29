@@ -97,6 +97,13 @@ export function createFamiliarGit(): FamiliarGit {
       return (await createGit(projectRoot).revparse(['HEAD'])).trim()
     },
 
+    async checkedOutBranch(projectRoot) {
+      const ref = await createGit(projectRoot)
+        .raw(['symbolic-ref', '--quiet', '--short', 'HEAD'])
+        .catch(() => '')
+      return ref.trim() || null
+    },
+
     async defaultHead(projectRoot) {
       const branch = await defaultBranch(projectRoot)
       return (await createGit(projectRoot).revparse([branch?.ref ?? 'HEAD'])).trim()
@@ -144,6 +151,98 @@ export function createFamiliarGit(): FamiliarGit {
 
     async patch(worktree, base) {
       return createGit(worktree).raw(['diff', base])
+    },
+
+    async branchTip(projectRoot, branch) {
+      const out = await createGit(projectRoot)
+        .raw(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
+        .catch(() => '')
+      return out.trim() || null
+    },
+
+    async cutBranch(projectRoot, branch, sha) {
+      await createGit(projectRoot).raw(['branch', '--no-track', branch, sha])
+    },
+
+    async commitsBetween(projectRoot, from, to) {
+      const out = await createGit(projectRoot).raw(['log', '--format=%H', `${from}..${to}`])
+      return out.split('\n').filter(Boolean)
+    },
+
+    async onelineLog(projectRoot, from, to, max) {
+      const out = await createGit(projectRoot).raw([
+        'log',
+        '--oneline',
+        '--no-decorate',
+        `--max-count=${max}`,
+        `${from}..${to}`
+      ])
+      return out.split('\n').filter(Boolean)
+    },
+
+    async fastForward(worktree, target, branch) {
+      const dirty = await dirtyFiles(worktree)
+      if (dirty.length) throw new DirtyWorktreeError(dirty)
+      const git = createGit(worktree)
+      await git.raw(['switch', target])
+      try {
+        await git.raw(['merge', '--ff-only', '--quiet', branch])
+        return (await git.revparse(['HEAD'])).trim()
+      } finally {
+        await git.raw(['switch', '--detach'])
+      }
+    },
+
+    async deleteBranch(projectRoot, branch) {
+      if (await branchExists(projectRoot, branch)) {
+        await createGit(projectRoot).raw(['branch', '-D', branch])
+      }
+    },
+
+    async isAncestor(projectRoot, commit, ref) {
+      // `--is-ancestor` answers by exit code alone, which simple-git doesn't
+      // reject on, so ask for the merge base: it is `commit` exactly when it's an ancestor.
+      const git = createGit(projectRoot)
+      const [full, base] = await Promise.all([
+        git.revparse([commit]),
+        git.raw(['merge-base', commit, ref]).catch(() => '')
+      ])
+      return base.trim() === full.trim()
+    },
+
+    async mergeInto(worktree, branch, commit, message) {
+      const dirty = await dirtyFiles(worktree)
+      if (dirty.length) throw new DirtyWorktreeError(dirty)
+      const git = createGit(worktree)
+      await git.raw(['switch', branch])
+      try {
+        let failure: unknown = null
+        await git.raw(['merge', '--no-ff', '--no-edit', '-m', message, commit]).catch((err) => {
+          failure = err
+        })
+        // A conflict exits non-zero with its report on stdout, which simple-git may not reject.
+        const conflicts = (await git.raw(['diff', '--name-only', '--diff-filter=U']))
+          .split('\n')
+          .filter(Boolean)
+        const merging = (
+          await git.raw(['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']).catch(() => '')
+        ).trim()
+        if (conflicts.length || merging) {
+          await git.raw(['merge', '--abort'])
+          return { ok: false, conflicts }
+        }
+        if (failure) throw failure
+        return { ok: true, sha: (await git.revparse(['HEAD'])).trim() }
+      } finally {
+        await git.raw(['switch', '--detach'])
+      }
+    },
+
+    async writeGitFile(worktree, name, content) {
+      const dir = (await createGit(worktree).raw(['rev-parse', '--absolute-git-dir'])).trim()
+      const file = path.join(dir, name)
+      await fs.promises.writeFile(file, content, 'utf8')
+      return file
     },
 
     async discard(projectRoot, worktree, branch) {

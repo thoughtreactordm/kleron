@@ -222,12 +222,16 @@ export const COMMAND_SETTING_GATES: Readonly<
 > = {
   'familiar:assign-card': 'familiar.enabled',
   'familiar:open-inbox': 'familiar.enabled',
+  'familiar:tell': 'familiar.enabled',
   'familiar:generate-brief': 'familiar.enabled',
   'familiar:refresh-catalog': 'familiar.enabled',
   'familiar:run-now': 'familiar.enabled',
   'familiar:pause-all': 'familiar.enabled',
   'familiar:resume-all': 'familiar.enabled',
   'familiar:new-mandate': 'familiar.enabled',
+  'familiar:assign-workstream': 'familiar.enabled',
+  'familiar:show-chains': 'familiar.enabled',
+  'familiar:change-avatar': 'familiar.enabled',
   'chat:toggle-fafo': 'chat.allowFafo',
   'chat:effort-increase': 'chat.showEffortPicker',
   'chat:effort-decrease': 'chat.showEffortPicker',
@@ -854,6 +858,13 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-inbox'
   },
   {
+    // spec-familiar-summary S8: focus the prompt bar on top of the feed.
+    id: 'familiar:tell',
+    label: 'Familiar: Tell Familiar…',
+    category: 'Agent',
+    icon: 'i-lucide-message-square-share'
+  },
+  {
     // WS31-19: write today's brief now, replacing an earlier one for the day.
     id: 'familiar:generate-brief',
     label: 'Familiar: Generate brief now',
@@ -891,6 +902,26 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
     label: 'Familiar: New mandate',
     category: 'Agent',
     icon: 'i-lucide-file-plus'
+  },
+  {
+    // spec-familiar-chains CH1: pick a workstream in the form, then a mandate, filter and window.
+    id: 'familiar:assign-workstream',
+    label: 'Familiar: Assign workstream…',
+    category: 'Agent',
+    icon: 'i-lucide-layers'
+  },
+  {
+    id: 'familiar:show-chains',
+    label: 'Familiar: Show chains',
+    category: 'Agent',
+    icon: 'i-lucide-link'
+  },
+  {
+    // spec-familiar-avatar §9: Settings → Familiar, scrolled to the Avatar group.
+    id: 'familiar:change-avatar',
+    label: 'Familiar: Change avatar…',
+    category: 'Agent',
+    icon: 'i-lucide-paw-print'
   }
 ]
 
@@ -1331,6 +1362,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'artifact:refine': 'artifacts.refine',
   // Familiar
   'familiar:open-inbox': 'familiar.openInbox',
+  'familiar:tell': 'familiar.tell',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',

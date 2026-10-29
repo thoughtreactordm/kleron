@@ -3,7 +3,7 @@ taskId: 01M61ACPCWKZDP18VYZHZ92Y0Q
 title: >-
   Chain coordinator: a bounded turn on second failures and landing conflicts,
   with retry, skip, rescope, resolve and park tools
-status: backlog
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -19,7 +19,7 @@ dependsOn:
 effort: high
 order: 193
 created: '2026-10-28T13:15:02.425Z'
-updated: '2026-10-28T13:15:02.425Z'
+updated: '2026-10-29T01:31:22.796Z'
 ---
 **Goal:** Fewer parks. A short, fresh judgment turn handles the cases the host can't, and spends tokens only on exceptions. Spec: [[spec-familiar-chains]] CH7, §4.7. Builds on the supervisor turn (WS31-35, [[spec-familiar-summary]] S9, S12).
 

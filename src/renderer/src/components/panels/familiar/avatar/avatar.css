@@ -1,0 +1,222 @@
+/* Avatar SVG paint and motion, ported from the familiar avatar prototype (spec-familiar-avatar). SVG fill classes are the agreed exception to Nuxt-UI-only styling. */
+
+svg.fam {
+  display: block;
+  overflow: visible;
+}
+svg.fam .fur {
+  fill: var(--fur);
+}
+svg.fam .shade {
+  fill: var(--shade);
+}
+svg.fam .light {
+  fill: var(--light);
+}
+svg.fam .nose {
+  fill: var(--nose);
+}
+svg.fam .beak {
+  fill: var(--line);
+}
+svg.fam .ink-fill {
+  fill: var(--ink);
+}
+svg.fam .eye-fill {
+  fill: var(--eye);
+}
+svg.fam .pupil {
+  display: none;
+  fill: var(--pupil);
+}
+svg.fam.iris .pupil {
+  display: inline;
+}
+svg.fam.iris .eye-fill {
+  stroke: var(--pupil);
+  stroke-width: 0.8;
+}
+svg.fam .mouth-fill {
+  fill: var(--mouth);
+  stroke: var(--ink);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+svg.fam .hl {
+  fill: #fff; /* raw-colour-ok: avatar prototype */
+}
+svg.fam .tongue {
+  fill: #fb7185; /* raw-colour-ok: avatar prototype */
+}
+svg.fam .ink-stroke {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+svg.fam .thin {
+  stroke-width: 2;
+}
+svg.fam .whisk {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  opacity: 0.35;
+}
+svg.fam .blush {
+  fill: #fb7185; /* raw-colour-ok: avatar prototype */
+}
+svg.fam .sweat {
+  fill: #bae6fd; /* raw-colour-ok: avatar prototype */
+  stroke: #0284c7; /* raw-colour-ok: avatar prototype */
+  stroke-width: 0.9;
+}
+svg.fam .zz {
+  fill: var(--ink);
+  font:
+    700 11px ui-sans-serif,
+    system-ui,
+    sans-serif;
+  transform-box: fill-box;
+  opacity: 0;
+  animation: fam-zz 2.6s ease-in-out infinite;
+}
+svg.fam.outline .sil,
+svg.fam.rim .sil {
+  stroke: var(--line);
+  stroke-width: 2.6;
+  stroke-linejoin: round;
+}
+svg.fam.badge.outline .sil,
+svg.fam.badge.rim .sil {
+  stroke-width: 2;
+}
+svg.fam.mini .whisk,
+svg.fam.badge.tiny .whisk {
+  display: none;
+}
+svg.fam.tiny .ink-stroke {
+  stroke-width: 3.2;
+}
+svg.fam.tiny .thin {
+  stroke-width: 2.8;
+}
+svg.fam .backdrop-pale {
+  fill: var(--light);
+}
+svg.fam .backdrop-dark {
+  fill: #0b0d12; /* raw-colour-ok: avatar prototype */
+}
+
+svg.fam .blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fam-blink 5.2s infinite;
+}
+svg.fam .peek-l,
+svg.fam .peek-r {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fam-peek-l 3.6s ease-in-out infinite;
+}
+svg.fam .peek-r {
+  animation-name: fam-peek-r;
+}
+svg.fam .peek-mouth {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fam-peek-mouth 3.6s ease-in-out infinite;
+}
+svg.fam .swap {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fam-swap 0.2s ease-out;
+}
+@keyframes fam-blink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes fam-peek-l {
+  0%,
+  20%,
+  100% {
+    transform: translateX(0) scale(1);
+  }
+  35%,
+  55% {
+    transform: translateX(-1.6px) scale(1.06);
+  }
+  70%,
+  90% {
+    transform: translateX(1.4px) scale(0.95);
+  }
+}
+@keyframes fam-peek-r {
+  0%,
+  20%,
+  100% {
+    transform: translateX(0) scale(1);
+  }
+  35%,
+  55% {
+    transform: translateX(-1.6px) scale(0.95);
+  }
+  70%,
+  90% {
+    transform: translateX(1.4px) scale(1.06);
+  }
+}
+@keyframes fam-peek-mouth {
+  0%,
+  20%,
+  100% {
+    transform: translateX(0) rotate(0);
+  }
+  35%,
+  55% {
+    transform: translateX(1.2px) rotate(-7deg);
+  }
+  70%,
+  90% {
+    transform: translateX(-1.2px) rotate(7deg);
+  }
+}
+@keyframes fam-zz {
+  0% {
+    opacity: 0;
+    transform: translate(0, 4px);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(4px, -8px);
+  }
+}
+@keyframes fam-swap {
+  from {
+    opacity: 0.2;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  svg.fam * {
+    animation: none !important;
+  }
+  svg.fam .zz {
+    opacity: 1;
+  }
+}

@@ -62,7 +62,8 @@ export function saveMandate(
         : input.agent && checkMandateAgent(input.agent, 'The mandate'),
     routingProfile: input.routingProfile || null,
     tierOverrides: checkOverrides(input.tierOverrides),
-    ...(input.schedule !== undefined && { schedule: checkSchedule(input.schedule) })
+    ...(input.schedule !== undefined && { schedule: checkSchedule(input.schedule) }),
+    ...(input.checks !== undefined && { checks: checkChecks(input.checks) })
   }
 
   if (!prior) {
@@ -152,6 +153,43 @@ export function resumeMandates(
   return resumed
 }
 
+/** What a confirmed proposal writes; omitted fields keep the mandate's. */
+export interface MandateRevision {
+  body?: string
+  allowance?: Partial<Omit<MandateAllowance, 'claudeBilling'>>
+  schedule?: MandateSchedule | null
+  tierOverrides?: TierOverrides
+}
+
+/**
+ * Apply a confirmed edit (spec-familiar-summary S11): a tighten, or a loosen
+ * you approved on its proposal card. It goes through the form's checks but
+ * keeps the mandate's status and approval, since the edit is confirmed already.
+ */
+export function reviseMandate(
+  store: FamiliarStore,
+  id: string,
+  revision: MandateRevision,
+  now: number
+): Mandate {
+  const prior = getMandate(store, id)
+  const next: Mandate = {
+    ...prior,
+    ...(revision.body !== undefined && { body: revision.body.trim() }),
+    ...(revision.allowance && {
+      allowance: checkAllowance(
+        { ...prior.allowance, ...revision.allowance },
+        claudeBillingOf(prior.allowance)
+      )
+    }),
+    ...(revision.schedule !== undefined && { schedule: checkSchedule(revision.schedule) }),
+    ...(revision.tierOverrides && { tierOverrides: checkOverrides(revision.tierOverrides) }),
+    updatedAt: now
+  }
+  store.saveMandate(next)
+  return next
+}
+
 function getMandate(store: FamiliarStore, id: string): Mandate {
   const mandate = store.getMandate(id)
   if (!mandate) throw new Error(`No Familiar mandate ${id}.`)
@@ -177,12 +215,14 @@ function assertNoOtherActive(store: FamiliarStore, mandate: Mandate): void {
 /**
  * §7: changes to the schedule (a job's agent included), allowance (Claude
  * billing included), agent or tiers need re-approval, since each changes what
- * the mandate spends; so does a new project.
+ * the mandate spends; so do a new project and new checks, which the host runs
+ * unasked (CH6).
  */
 function needsReapproval(prior: Mandate, next: Mandate): boolean {
   return (
     !samePath(prior.projectRoot ?? '', next.projectRoot ?? '') ||
     JSON.stringify(prior.schedule) !== JSON.stringify(next.schedule) ||
+    JSON.stringify(prior.checks ?? []) !== JSON.stringify(next.checks ?? []) ||
     prior.allowance.runsPerDay !== next.allowance.runsPerDay ||
     prior.allowance.runTimeoutMinutes !== next.allowance.runTimeoutMinutes ||
     prior.allowance.dailyCapUsd !== next.allowance.dailyCapUsd ||
@@ -275,6 +315,25 @@ function checkMandateAgent(agent: MandateAgent, what: string): MandateAgent | nu
   const id = agent.id.trim()
   if (id === FAMILIAR_DEFAULT_AGENT_ID && !agent.effort) return null
   return { id, ...(agent.effort && { effort: agent.effort }) }
+}
+
+const MAX_CHECKS = 10
+const MAX_CHECK_LENGTH = 500
+
+/** The chain's check commands (CH6): one shell line each, in order, blanks dropped. */
+function checkChecks(checks: string[]): string[] {
+  const out = checks.map((c) => c.trim()).filter(Boolean)
+  if (out.length > MAX_CHECKS)
+    throw new Error(`Keep the checks to ${MAX_CHECKS} commands or fewer.`)
+  for (const command of out) {
+    if (/[\r\n]/.test(command)) throw new Error('Each check is one command on one line.')
+    if (command.length > MAX_CHECK_LENGTH) {
+      throw new Error(`A check can be at most ${MAX_CHECK_LENGTH} characters.`)
+    }
+  }
+  const repeated = out.find((c, i) => out.indexOf(c) !== i)
+  if (repeated) throw new Error(`"${repeated}" is in the checks twice.`)
+  return out
 }
 
 function checkBilling(billing: ClaudeBilling): ClaudeBilling {

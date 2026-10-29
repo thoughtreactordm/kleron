@@ -700,12 +700,28 @@ const api = {
     ipcRenderer.invoke('familiar:status') as Promise<
       import('@shared/familiar/types').FamiliarStatus
     >,
+  familiarSaveAvatar: (avatar: import('@shared/familiar/types').FamiliarAvatar | null) =>
+    ipcRenderer.invoke('familiar:saveAvatar', avatar) as Promise<
+      import('@shared/familiar/types').FamiliarAvatar | null
+    >,
   familiarMandates: () =>
     ipcRenderer.invoke('familiar:mandates') as Promise<import('@shared/familiar/types').Mandate[]>,
   familiarRuns: (query?: import('@shared/familiar/types').FamiliarRunQuery) =>
     ipcRenderer.invoke('familiar:runs', query) as Promise<import('@shared/familiar/types').Run[]>,
   familiarInbox: () =>
     ipcRenderer.invoke('familiar:inbox') as Promise<import('@shared/familiar/types').InboxItem[]>,
+  familiarCards: (limit?: number) =>
+    ipcRenderer.invoke('familiar:cards:list', limit) as Promise<
+      import('@shared/familiar/types').FamiliarFeedCard[]
+    >,
+  familiarMarkCardRead: (cardId: string) =>
+    ipcRenderer.invoke('familiar:cards:markRead', cardId) as Promise<
+      import('@shared/familiar/types').FamiliarCard | null
+    >,
+  familiarDecideProposal: (cardId: string, decision: 'approve' | 'reject') =>
+    ipcRenderer.invoke('familiar:proposals:decide', cardId, decision) as Promise<
+      import('@shared/familiar/types').FamiliarCard
+    >,
   familiarApprove: (approvalId: string) =>
     ipcRenderer.invoke('familiar:approve', approvalId) as Promise<
       import('@shared/familiar/types').Approval
@@ -722,14 +738,22 @@ const api = {
     ipcRenderer.invoke('familiar:loginItem') as Promise<
       import('@shared/familiar/types').FamiliarLoginItem
     >,
-  familiarRunEvents: (runId: string) =>
-    ipcRenderer.invoke('familiar:runEvents', runId) as Promise<
+  familiarRunEvents: (runId: string, query?: import('@shared/familiar/types').RunEventQuery) =>
+    ipcRenderer.invoke('familiar:runEvents', runId, query) as Promise<
       import('@shared/familiar/types').RunEvent[]
     >,
   familiarResume: (runId: string) =>
     ipcRenderer.invoke('familiar:resume', runId) as Promise<import('@shared/familiar/types').Run>,
   familiarDiscard: (runId: string) =>
     ipcRenderer.invoke('familiar:discard', runId) as Promise<void>,
+  familiarSteer: (runId: string, text: string, opts?: { interrupt?: boolean; cardId?: string }) =>
+    ipcRenderer.invoke('familiar:runs:steer', runId, text, opts) as Promise<
+      import('@shared/familiar/types').RunSteerResult
+    >,
+  familiarSupervise: (input: import('@shared/familiar/types').SuperviseInput) =>
+    ipcRenderer.invoke('familiar:supervise', input) as Promise<
+      import('@shared/familiar/types').Run
+    >,
   familiarCatchUpRun: (sourceId: string) =>
     ipcRenderer.invoke('familiar:catchUpRun', sourceId) as Promise<void>,
   familiarCatchUpSkip: (sourceId: string) =>
@@ -765,6 +789,34 @@ const api = {
   familiarChains: (query?: import('@shared/familiar/types').FamiliarChainQuery) =>
     ipcRenderer.invoke('familiar:chains:list', query) as Promise<
       import('@shared/familiar/types').Chain[]
+    >,
+  familiarPauseChain: (chainId: string) =>
+    ipcRenderer.invoke('familiar:chains:pause', chainId) as Promise<
+      import('@shared/familiar/types').Chain
+    >,
+  familiarResumeChain: (chainId: string) =>
+    ipcRenderer.invoke('familiar:chains:resume', chainId) as Promise<
+      import('@shared/familiar/types').Chain
+    >,
+  familiarStopChain: (chainId: string) =>
+    ipcRenderer.invoke('familiar:chains:stop', chainId) as Promise<
+      import('@shared/familiar/types').Chain
+    >,
+  familiarRetryChainStep: (chainId: string, note?: string) =>
+    ipcRenderer.invoke('familiar:chains:retry', chainId, note) as Promise<
+      import('@shared/familiar/types').Run
+    >,
+  familiarSkipChainStep: (chainId: string) =>
+    ipcRenderer.invoke('familiar:chains:skip', chainId) as Promise<
+      import('@shared/familiar/types').Chain
+    >,
+  familiarRetryLanding: (chainId: string) =>
+    ipcRenderer.invoke('familiar:chains:retryLanding', chainId) as Promise<
+      import('@shared/familiar/types').Chain
+    >,
+  familiarPlanChain: (query: import('@shared/familiar/types').ChainPlanQuery) =>
+    ipcRenderer.invoke('familiar:chains:plan', query) as Promise<
+      import('@shared/familiar/types').ChainPlan
     >,
   familiarExportBrief: (day: string, projectRoot: string) =>
     ipcRenderer.invoke('familiar:exportBrief', day, projectRoot) as Promise<

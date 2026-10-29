@@ -3,7 +3,7 @@ taskId: 01M61ABEBZD5J4KPZ7ZMBJP717
 title: >-
   Chain landing: base merge, a PR body built with no model, a land run that asks
   to push and open the PR, next-episode gate
-status: todo
+status: done
 priority: high
 labels:
   - familiar
@@ -15,9 +15,9 @@ workstreamId: WS31-45
 dependsOn:
   - 01M61AB38406X9ZWAEX0TFXNK9
 effort: high
-order: 12
+order: 0
 created: '2026-10-28T13:14:21.437Z'
-updated: '2026-10-28T14:02:07.968Z'
+updated: '2026-10-29T01:14:38.008Z'
 ---
 **Goal:** A finished episode comes back to you as one PR, behind the usual approvals, and the next episode builds on it. Spec: [[spec-familiar-chains]] CH5, CH10, CH11, §4.6.
 

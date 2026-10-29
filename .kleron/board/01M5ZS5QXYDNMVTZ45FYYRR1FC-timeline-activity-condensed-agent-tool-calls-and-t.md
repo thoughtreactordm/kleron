@@ -3,7 +3,7 @@ taskId: 01M5ZS5QXYDNMVTZ45FYYRR1FC
 title: >-
   Timeline activity: condensed agent tool calls and text in run_events, rendered
   with ChatToolCard
-status: backlog
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -17,7 +17,7 @@ dependsOn:
 effort: high
 order: 175
 created: '2026-10-27T22:54:54.395Z'
-updated: '2026-10-28T13:12:42.124Z'
+updated: '2026-10-29T00:07:22.091Z'
 ---
 **Goal:** The live timeline shows what the agent is doing, not only gate and state events. It is still not a full transcript. Spec: [[spec-familiar-summary]] S3, §4.2, §4.6.
 

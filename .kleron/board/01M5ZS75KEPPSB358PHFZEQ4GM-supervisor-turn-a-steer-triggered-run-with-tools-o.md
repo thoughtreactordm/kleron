@@ -3,7 +3,7 @@ taskId: 01M5ZS75KEPPSB358PHFZEQ4GM
 title: >-
   Supervisor turn: a steer-triggered run with tools over Familiar's state, and
   run-scoped overrides
-status: backlog
+status: in-review
 priority: high
 labels:
   - familiar
@@ -18,7 +18,7 @@ dependsOn:
 effort: high
 order: 180
 created: '2026-10-27T22:55:41.162Z'
-updated: '2026-10-28T13:12:46.912Z'
+updated: '2026-10-29T00:35:07.247Z'
 ---
 **Goal:** One open-ended owner prompt drives Familiar: it redirects runs, manages their lifecycle and budget, and overrides a mandate for one run. No full chat needed. Spec: [[spec-familiar-summary]] S8–S12, §4.5.
 

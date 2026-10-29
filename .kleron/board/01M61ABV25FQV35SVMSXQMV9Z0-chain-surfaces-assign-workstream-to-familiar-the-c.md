@@ -3,7 +3,7 @@ taskId: 01M61ABV25FQV35SVMSXQMV9Z0
 title: >-
   Chain surfaces: Assign workstream to Familiar, the Chains section, brief
   contributor, palette and settings
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -15,9 +15,9 @@ workstreamId: WS31-46
 dependsOn:
   - 01M61ABEBZD5J4KPZ7ZMBJP717
 effort: high
-order: 13
+order: 0
 created: '2026-10-28T13:14:34.434Z'
-updated: '2026-10-28T14:02:08.081Z'
+updated: '2026-10-29T01:14:49.225Z'
 ---
 **Goal:** You can hand Familiar a workstream from the board, and see where the chain stands without opening runs. Spec: [[spec-familiar-chains]] CH1, CH12, §4.8.
 

@@ -380,19 +380,43 @@ declare global {
         callback: (snapshot: import('@shared/providerUsage').ProviderUsageSnapshot) => void
       ) => () => void
       familiarStatus: () => Promise<import('@shared/familiar/types').FamiliarStatus>
+      familiarSaveAvatar: (
+        avatar: import('@shared/familiar/types').FamiliarAvatar | null
+      ) => Promise<import('@shared/familiar/types').FamiliarAvatar | null>
       familiarMandates: () => Promise<import('@shared/familiar/types').Mandate[]>
       familiarRuns: (
         query?: import('@shared/familiar/types').FamiliarRunQuery
       ) => Promise<import('@shared/familiar/types').Run[]>
       familiarInbox: () => Promise<import('@shared/familiar/types').InboxItem[]>
+      familiarCards: (
+        limit?: number
+      ) => Promise<import('@shared/familiar/types').FamiliarFeedCard[]>
+      familiarMarkCardRead: (
+        cardId: string
+      ) => Promise<import('@shared/familiar/types').FamiliarCard | null>
+      familiarDecideProposal: (
+        cardId: string,
+        decision: 'approve' | 'reject'
+      ) => Promise<import('@shared/familiar/types').FamiliarCard>
       familiarApprove: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarDeny: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarAssign: (taskId: string) => Promise<import('@shared/familiar/types').Run>
       familiarUnassign: (taskId: string) => Promise<void>
       familiarLoginItem: () => Promise<import('@shared/familiar/types').FamiliarLoginItem>
-      familiarRunEvents: (runId: string) => Promise<import('@shared/familiar/types').RunEvent[]>
+      familiarRunEvents: (
+        runId: string,
+        query?: import('@shared/familiar/types').RunEventQuery
+      ) => Promise<import('@shared/familiar/types').RunEvent[]>
       familiarResume: (runId: string) => Promise<import('@shared/familiar/types').Run>
       familiarDiscard: (runId: string) => Promise<void>
+      familiarSteer: (
+        runId: string,
+        text: string,
+        opts?: { interrupt?: boolean; cardId?: string }
+      ) => Promise<import('@shared/familiar/types').RunSteerResult>
+      familiarSupervise: (
+        input: import('@shared/familiar/types').SuperviseInput
+      ) => Promise<import('@shared/familiar/types').Run>
       familiarCatchUpRun: (sourceId: string) => Promise<void>
       familiarCatchUpSkip: (sourceId: string) => Promise<void>
       familiarBriefs: (limit?: number) => Promise<import('@shared/familiar/types').FamiliarBrief[]>
@@ -411,6 +435,18 @@ declare global {
       familiarChains: (
         query?: import('@shared/familiar/types').FamiliarChainQuery
       ) => Promise<import('@shared/familiar/types').Chain[]>
+      familiarPauseChain: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
+      familiarResumeChain: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
+      familiarStopChain: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
+      familiarRetryChainStep: (
+        chainId: string,
+        note?: string
+      ) => Promise<import('@shared/familiar/types').Run>
+      familiarSkipChainStep: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
+      familiarRetryLanding: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
+      familiarPlanChain: (
+        query: import('@shared/familiar/types').ChainPlanQuery
+      ) => Promise<import('@shared/familiar/types').ChainPlan>
       familiarExportBrief: (
         day: string,
         projectRoot: string

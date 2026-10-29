@@ -2,7 +2,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { RUN_EVENT_CAP, type FamiliarStore } from '../store'
+import { RUN_ACTIVITY_CAP, type FamiliarStore } from '../store'
 import { migrate, openStore } from './storeHarness'
 import { FamiliarAuditLog } from '../audit'
 import {
@@ -138,8 +138,35 @@ describe('FamiliarStore', () => {
     expect(store.getIdentity()).toEqual({
       name: 'Pip',
       role: 'Keeps CI green and cards moving',
-      createdAt: 5
+      createdAt: 5,
+      avatar: null
     })
+  })
+
+  it('stores the avatar beside the identity, and reads a bad one as the default', () => {
+    const { db, store } = openStore()
+    const fox = { species: 'fox', color: 'orange', eye: 'ink', tone: 'soft' } as const
+    // Saved before the name: the row is made, and the name and role fill in later.
+    store.saveAvatar(fox, 3)
+    store.saveIdentity('Pip', 'Keeps CI green', 5)
+    expect(store.getIdentity()).toEqual({
+      name: 'Pip',
+      role: 'Keeps CI green',
+      createdAt: 3,
+      avatar: fox
+    })
+
+    store.saveAvatar(null)
+    expect(store.getIdentity()?.avatar).toBeNull()
+
+    // A retired animal or an unparsable value falls back without throwing.
+    const raw = (avatar: string): void => {
+      db.prepare('UPDATE familiar SET avatar = ? WHERE id = 1').run(avatar)
+    }
+    raw(JSON.stringify({ ...fox, species: 'wyrmling' }))
+    expect(store.getIdentity()?.avatar).toBeNull()
+    raw('{not json')
+    expect(store.getIdentity()?.avatar).toBeNull()
   })
 
   it('round-trips mandates, JSON columns included', () => {
@@ -194,14 +221,61 @@ describe('FamiliarStore', () => {
     expect(store.getRun('r2')?.state).toBe('queued')
   })
 
-  it('caps run events per run', () => {
+  it('caps activity rows per run and never drops other events', () => {
     store.saveMandate(mandate())
     store.insertRun(run())
-    for (let i = 0; i < RUN_EVENT_CAP + 5; i++) store.appendRunEvent('r1', { i }, i)
+    store.appendRunEvent('r1', { type: 'familiar:policy', decision: 'ask' }, 0)
+    for (let i = 0; i < RUN_ACTIVITY_CAP + 5; i++) {
+      store.appendRunEvent('r1', { kind: 'activity', text: String(i) }, i)
+      if (i === 2) store.appendRunEvent('r1', { type: 'turn:end' }, i)
+    }
     const events = store.listRunEvents('r1')
-    expect(events).toHaveLength(RUN_EVENT_CAP)
-    expect(events[0].event).toEqual({ i: 5 })
-    expect(events.at(-1)?.seq).toBe(RUN_EVENT_CAP + 5)
+    expect(events).toHaveLength(RUN_ACTIVITY_CAP + 2)
+    expect(events[0].event).toEqual({ type: 'familiar:policy', decision: 'ask' })
+    expect(events[1].event).toEqual({ type: 'turn:end' })
+    expect(events[2].event).toEqual({ kind: 'activity', text: '5' })
+    expect(events.at(-1)?.seq).toBe(RUN_ACTIVITY_CAP + 7)
+  })
+
+  it('updates a row in place under a newer rev, and an incremental read sees it', () => {
+    store.saveMandate(mandate())
+    store.insertRun(run())
+    const told: number[] = []
+    store.onRunEvent = (_runId, seq) => told.push(seq)
+    const call = store.appendRunEvent('r1', { kind: 'activity', callId: 'c1' }, 1)
+    store.appendRunEvent('r1', { type: 'familiar:policy' }, 2)
+    const rev = store.updateRunEvent('r1', call, { kind: 'activity', callId: 'c1', result: 'ok' })
+    expect(rev).toBe(3)
+    expect(told).toEqual([1, 2, 3])
+    expect(store.listRunEvents('r1', { afterSeq: 2 })).toEqual([
+      {
+        runId: 'r1',
+        seq: 1,
+        rev: 3,
+        at: 1,
+        event: { kind: 'activity', callId: 'c1', result: 'ok' }
+      }
+    ])
+    // The next append comes after the update.
+    expect(store.appendRunEvent('r1', { type: 'turn:end' }, 4)).toBe(4)
+    expect(store.updateRunEvent('r1', 99, {})).toBeNull()
+  })
+
+  it('returns each appended seq, tells the listener, and reads only what is newer', () => {
+    store.saveMandate(mandate())
+    store.insertRun(run())
+    const told: [string, number][] = []
+    store.onRunEvent = (runId, seq) => told.push([runId, seq])
+    expect(store.appendRunEvent('r1', { i: 1 }, 1)).toBe(1)
+    expect(store.appendRunEvent('r1', { i: 2 }, 2)).toBe(2)
+    expect(store.appendRunEvent('r1', { i: 3 }, 3)).toBe(3)
+    expect(told).toEqual([
+      ['r1', 1],
+      ['r1', 2],
+      ['r1', 3]
+    ])
+    expect(store.listRunEvents('r1', { afterSeq: 1 }).map((e) => e.seq)).toEqual([2, 3])
+    expect(store.listRunEvents('r1', { afterSeq: 3 })).toEqual([])
   })
 
   it('round-trips approvals and settles a pending one once', () => {
@@ -349,12 +423,17 @@ describe('FamiliarHostController', () => {
       'familiar.defaultDailyCapUsd': 1,
       'familiar.runTimeoutMinutes': 10,
       'familiar.approvalExpiryHours': 48,
+      'familiar.chain.checkTimeoutMinutes': 15,
+      'familiar.chain.retries': 1,
+      'familiar.chain.maxCoordinatorTurns': 0,
       'familiar.desktopNotifications': true,
       'familiar.keepAwake': true,
       'familiar.brief.enabled': true,
       'familiar.brief.time': '08:00',
       'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
-      'familiar.catalogRefresh.enabled': true
+      'familiar.catalogRefresh.enabled': true,
+      'familiar.summary.hostFallback': false,
+      'familiar.summary.quietMinutes': 15
     }
     opened = 0
     closed = 0
@@ -390,7 +469,8 @@ describe('FamiliarHostController', () => {
           git: {} as never,
           bindings: {} as never,
           readCard: () => null,
-          hasWorkstream: () => false,
+          readBoard: () => null,
+          readWorkstream: () => null,
           isClaimedByOther: () => false,
           onBroadcast: () => () => {},
           broadcast,
@@ -412,7 +492,7 @@ describe('FamiliarHostController', () => {
     expect(c.status()).toMatchObject({ enabled: false, running: false, activeRuns: 0 })
   })
 
-  it('starts on enable and disposes on disable, parking runs and keeping the store', () => {
+  it('starts on enable and disposes on disable, parking runs and keeping the store', async () => {
     const c = controller()
     settings['familiar.enabled'] = true
     c.apply()
@@ -421,6 +501,8 @@ describe('FamiliarHostController', () => {
     expect(opened).toBe(1)
     expect(host!.store.getIdentity()?.name).toBe('Pip')
     expect(c.status()).toMatchObject({ enabled: true, running: true, name: 'Pip' })
+    // Topics go out once the tick ends.
+    await Promise.resolve()
     expect(sent).toContainEqual([FAMILIAR_IPC.changed, { topic: 'status' }])
 
     host!.store.saveMandate(mandate())
@@ -432,9 +514,21 @@ describe('FamiliarHostController', () => {
     expect(c.host).toBe(host)
     expect(host!.store.getIdentity()?.role).toBe('Keeps CI green and cards moving')
 
+    // The look rides on the status; an unknown animal is refused and changes nothing.
+    expect(c.status().avatar).toBeNull()
+    const owl = { species: 'owl', color: 'slate', eye: 'sky', tone: 'pastel' } as const
+    expect(host!.saveAvatar(owl)).toEqual(owl)
+    expect(c.status().avatar).toEqual(owl)
+    expect(() => host!.saveAvatar({ ...owl, species: 'wisp' } as unknown as typeof owl)).toThrow(
+      /unknown animal/
+    )
+    expect(c.status().avatar).toEqual(owl)
+
     settings['familiar.enabled'] = false
     c.apply()
     expect(c.host).toBeNull()
+    // Off keeps the face it had.
+    expect(c.status().avatar).toEqual(owl)
     expect(host!.isDisposed).toBe(true)
     expect(closed).toBe(1)
 
@@ -527,12 +621,17 @@ describe('FamiliarHost: the brief', () => {
       'familiar.defaultDailyCapUsd': 1,
       'familiar.runTimeoutMinutes': 10,
       'familiar.approvalExpiryHours': 48,
+      'familiar.chain.checkTimeoutMinutes': 15,
+      'familiar.chain.retries': 1,
+      'familiar.chain.maxCoordinatorTurns': 0,
       'familiar.desktopNotifications': true,
       'familiar.keepAwake': true,
       'familiar.brief.enabled': true,
       'familiar.brief.time': '08:00',
       'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
-      'familiar.catalogRefresh.enabled': true
+      'familiar.catalogRefresh.enabled': true,
+      'familiar.summary.hostFallback': false,
+      'familiar.summary.quietMinutes': 15
     }
     const h = new FamiliarHost({
       executors: {} as never,
@@ -541,7 +640,8 @@ describe('FamiliarHost: the brief', () => {
       git: {} as never,
       bindings: {} as never,
       readCard: () => null,
-      hasWorkstream: () => false,
+      readBoard: () => null,
+      readWorkstream: () => null,
       isClaimedByOther: () => false,
       onBroadcast: () => () => {},
       broadcast: (_channel, arg) => sent.push(arg),
@@ -557,6 +657,22 @@ describe('FamiliarHost: the brief', () => {
     })
     return { host: h, sent, notices }
   }
+
+  it('sends each changed topic once per tick, with cards once for all its sources', async () => {
+    const { host: h, sent } = host()
+    await Promise.resolve()
+    sent.length = 0
+    h.notify('runs')
+    h.notify('inbox')
+    h.notify('runs')
+    expect(sent).toEqual([])
+    await Promise.resolve()
+    expect(sent).toEqual([{ topic: 'runs' }, { topic: 'cards' }, { topic: 'inbox' }])
+    h.notify('status')
+    await Promise.resolve()
+    expect(sent.slice(3)).toEqual([{ topic: 'status' }])
+    h.dispose('quit')
+  })
 
   it('writes the brief now, stores it and tells the panel, without a notice', async () => {
     const { host: h, sent, notices } = host()
@@ -588,17 +704,17 @@ describe('FamiliarHost: the brief', () => {
 
   it('joins a second request while a brief is being written', async () => {
     let release!: () => void
-    const summarizeBrief = vi.fn(
+    const summarize = vi.fn(
       () =>
         new Promise<null>((resolve) => {
           release = () => resolve(null)
         })
     )
-    const { host: h } = host({ summarizeBrief })
+    const { host: h } = host({ summarize })
     h.store.saveMandate(mandate({ status: 'active' }))
     const first = h.generateBrief('manual')
     const second = h.generateBrief('manual')
-    await vi.waitFor(() => expect(summarizeBrief).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(summarize).toHaveBeenCalledTimes(1))
     release()
     expect(await second).toBe(await first)
     h.dispose('quit')

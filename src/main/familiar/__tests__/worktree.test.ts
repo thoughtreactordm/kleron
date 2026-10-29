@@ -61,6 +61,42 @@ describe('Familiar worktree git (real repo)', () => {
     expect(git(repo, 'branch', '--show-current')).toBe(branch)
   })
 
+  it('fast-forwards a phase branch onto a card branch, and refuses one that diverged', async () => {
+    const familiarGit = createFamiliarGit()
+    const wt = await familiarGit.ensureWorktree(repo)
+    const base = await familiarGit.head(repo)
+    await familiarGit.cutBranch(repo, 'familiar/ws1-1', base)
+    await expect(familiarGit.cutBranch(repo, 'familiar/ws1-1', base)).rejects.toThrow()
+
+    await familiarGit.checkout(wt, 'wt/familiar-01card', base)
+    fs.writeFileSync(path.join(wt, 'a.txt'), 'a\n')
+    git(wt, 'add', '.')
+    git(wt, 'commit', '-q', '-m', 'a')
+    await familiarGit.release(wt, 'wt/familiar-01card')
+    expect(await familiarGit.commitsBetween(repo, base, 'wt/familiar-01card')).toHaveLength(1)
+
+    const tip = await familiarGit.fastForward(wt, 'familiar/ws1-1', 'wt/familiar-01card')
+    expect(tip).toBe(await familiarGit.branchTip(repo, 'wt/familiar-01card'))
+    expect(await familiarGit.branchTip(repo, 'familiar/ws1-1')).toBe(tip)
+    expect(git(wt, 'branch', '--show-current')).toBe('')
+
+    // A card cut from the old tip can't fast-forward; the worktree still ends detached.
+    await familiarGit.checkout(wt, 'wt/familiar-02card', base)
+    fs.writeFileSync(path.join(wt, 'b.txt'), 'b\n')
+    git(wt, 'add', '.')
+    git(wt, 'commit', '-q', '-m', 'b')
+    await familiarGit.release(wt, 'wt/familiar-02card')
+    await expect(
+      familiarGit.fastForward(wt, 'familiar/ws1-1', 'wt/familiar-02card')
+    ).rejects.toThrow()
+    expect(await familiarGit.branchTip(repo, 'familiar/ws1-1')).toBe(tip)
+    expect(git(wt, 'branch', '--show-current')).toBe('')
+
+    await familiarGit.deleteBranch(repo, 'wt/familiar-02card')
+    await familiarGit.deleteBranch(repo, 'wt/familiar-02card')
+    expect(await familiarGit.branchTip(repo, 'wt/familiar-02card')).toBeNull()
+  })
+
   it('discards a branch that was never created without failing', async () => {
     const familiarGit = createFamiliarGit()
     const wt = await familiarGit.ensureWorktree(repo)

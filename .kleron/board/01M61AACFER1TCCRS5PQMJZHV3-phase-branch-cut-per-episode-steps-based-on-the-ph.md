@@ -3,7 +3,7 @@ taskId: 01M61AACFER1TCCRS5PQMJZHV3
 title: >-
   Phase branch: cut per episode, steps based on the phase tip, fast-forward
   merge when checks pass
-status: todo
+status: in-review
 priority: high
 labels:
   - familiar
@@ -15,9 +15,9 @@ dependsOn:
   - 01M61A9MJNQ3M9T7JKV64HCDSZ
   - 01M61A9Z6ERCXGMYHX9R9PP4N4
 effort: high
-order: 9
+order: 41
 created: '2026-10-28T13:13:46.732Z'
-updated: '2026-10-28T14:02:07.715Z'
+updated: '2026-10-28T16:53:57.217Z'
 ---
 **Goal:** Each card builds on the cards before it, with no human merging in between. Spec: [[spec-familiar-chains]] CH4, CH10, §4.1, §4.3.
 

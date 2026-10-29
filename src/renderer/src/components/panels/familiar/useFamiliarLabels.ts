@@ -4,8 +4,8 @@ import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useKanbanStore } from '@renderer/stores/kanban'
 
 /**
- * Names for the ids a run carries: its goal card's title, or an upkeep run's
- * template, and its mandate's name.
+ * Names for the ids a run carries: its goal card's title, an upkeep run's
+ * template or a chain's land run, and its mandate's name.
  */
 export function useFamiliarLabels(): {
   goalLabel: (run: Run) => string
@@ -19,6 +19,7 @@ export function useFamiliarLabels(): {
   return {
     goalLabel: (run) => {
       if (run.job) return `Upkeep: ${run.job.title}`
+      if (run.recovery?.land) return 'Land the episode: push and open the PR'
       return run.goalRef ? (cardTitles.value.get(run.goalRef) ?? run.goalRef) : 'No goal'
     },
     mandateName: (id) => mandateNames.value.get(id) ?? 'Unknown mandate'

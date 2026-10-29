@@ -1,7 +1,8 @@
 // ---------------------------------------------------------------------------
 // Familiar renderer store (spec-familiar §5.10)
 // ---------------------------------------------------------------------------
-// A reactive mirror of the Familiar host's status, mandates, runs and inbox.
+// A reactive mirror of the Familiar host's status, mandates, runs, inbox and
+// Summary feed cards.
 // Main owns all of it; every change arrives as a `familiar:changed` topic, and
 // this store re-reads just that topic. The board reads it to gate "Assign to
 // Familiar" and to label the assignee chip with the card's latest run state
@@ -10,14 +11,19 @@
 // ---------------------------------------------------------------------------
 
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import type {
   Approval,
   BriefExportResult,
   CatalogRefreshSummary,
   Chain,
+  ChainPlan,
+  ChainPlanQuery,
   ContinueInChatPlan,
+  FamiliarAvatar,
   FamiliarBrief,
+  FamiliarCard,
+  FamiliarFeedCard,
   FamiliarStatus,
   FamiliarTopic,
   InboxItem,
@@ -25,12 +31,17 @@ import type {
   MandateInput,
   Run,
   RunEvent,
+  RunEventQuery,
   RunFileDiff,
+  RunSteerResult,
+  SuperviseInput,
+  SuperviseScope,
   RunWorkspace,
   UpkeepTemplateInfo,
   WorkstreamOwnership,
   WorkstreamOwnershipInput
 } from '@shared/familiar/types'
+import { DEFAULT_FAMILIAR_AVATAR } from '@shared/familiar/avatar'
 import { useWorkspaceStore } from './workspace'
 
 /** Newest runs kept for the board's chips and the panel's Runs tab. */
@@ -42,17 +53,53 @@ const BRIEF_LIMIT = 60
 /** Newest chain episodes kept, across every ownership. */
 const CHAIN_LIMIT = 100
 
+/** Feed cards kept; main always adds whatever is still live. */
+const CARD_LIMIT = 100
+
 const trimSlash = (p: string): string => p.replace(/[\\/]+$/, '')
+
+/**
+ * `next` with every card that hasn't changed since `prev` kept as the same
+ * object, so the feed re-renders only the cards that did. `signatures` holds
+ * each kept card's JSON, so a reload serializes only what main just sent. Every
+ * card the same and in the same order returns `prev` itself.
+ */
+export function keepUnchanged(
+  prev: FamiliarFeedCard[],
+  next: FamiliarFeedCard[],
+  signatures: WeakMap<FamiliarFeedCard, string>
+): FamiliarFeedCard[] {
+  const byId = new Map(prev.map((card) => [card.id, card]))
+  const merged = next.map((card) => {
+    const signature = JSON.stringify(card)
+    const old = byId.get(card.id)
+    if (old && signatures.get(old) === signature) return old
+    signatures.set(card, signature)
+    return card
+  })
+  const same = merged.length === prev.length && merged.every((card, i) => card === prev[i])
+  return same ? prev : merged
+}
 
 export type FamiliarTab = 'inbox' | 'brief' | 'runs' | 'mandates' | 'policy'
 
 export const useFamiliarStore = defineStore('familiar', () => {
   const status = ref<FamiliarStatus | null>(null)
   const mandates = ref<Mandate[]>([])
-  const runs = ref<Run[]>([])
+  // Lists main replaces whole are shallow: no deep proxies over every run and card.
+  const runs = shallowRef<Run[]>([])
   const inbox = ref<InboxItem[]>([])
   /** Stored briefs, newest day first. */
   const briefs = ref<FamiliarBrief[]>([])
+  /** The Summary feed: today's unread digest first, then the most recently updated. */
+  const cards = shallowRef<FamiliarFeedCard[]>([])
+  const cardSignatures = new WeakMap<FamiliarFeedCard, string>()
+  /** Unread cards that still wait on you: the Inbox tab's badge. */
+  const unreadActionCount = computed(
+    () => cards.value.filter((c) => c.kind === 'action' && c.item && c.readAt == null).length
+  )
+  /** Each run's newest timeline seq, from the `events` topic; a timeline reads what is past its own. */
+  const eventSeqs = ref<Record<string, number>>({})
   /** The upkeep templates the mandate form offers; fixed while the host runs. */
   const upkeepTemplates = ref<UpkeepTemplateInfo[]>([])
   /** Workstreams Familiar owns or owned, newest first. Read with `chains`. */
@@ -69,6 +116,10 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const mandateEditor = ref<Mandate | 'new' | null>(null)
   /** The brief the Brief tab shows; null shows the newest. */
   const selectedBriefDay = ref<string | null>(null)
+  /** The Tell Familiar… bar's scope chip (S8): one run, one mandate, or none. */
+  const tellScope = ref<SuperviseScope | null>(null)
+  /** Set to focus the bar; the bar clears it once focused, so a later mount still sees it. */
+  const tellFocusRequested = ref(false)
 
   let unsubscribe: (() => void) | null = null
 
@@ -78,6 +129,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
 
   /** The display name, as the chip shows it. */
   const name = computed(() => status.value?.name.trim() || 'Familiar')
+
+  /** The look every avatar wears: the saved one, or the default. */
+  const look = computed((): FamiliarAvatar => status.value?.avatar ?? DEFAULT_FAMILIAR_AVATAR)
 
   /** The active project mandate covering `projectRoot`, or undefined. */
   const activeMandateFor = computed(() => (projectRoot: string | null): Mandate | undefined => {
@@ -92,6 +146,11 @@ export const useFamiliarStore = defineStore('familiar', () => {
     )
   })
 
+  /** The workspace's PM root: the project whose board the kanban panel shows. */
+  const pmRoot = computed(
+    () => workspace.folders.find((f) => f.id === workspace.pmRootId)?.path ?? null
+  )
+
   /**
    * Why board cards can't be assigned to Familiar right now, or null when they
    * can: the host must be up and the open project needs an active mandate.
@@ -102,11 +161,18 @@ export const useFamiliarStore = defineStore('familiar', () => {
         ? `${name.value} failed to start: ${status.value.error}`
         : `${name.value} is off. Turn it on in Settings.`
     }
-    const root = workspace.folders.find((f) => f.id === workspace.pmRootId)?.path ?? null
-    if (!activeMandateFor.value(root)) {
+    if (!activeMandateFor.value(pmRoot.value)) {
       return `No active ${name.value} mandate covers this project. Approve one first.`
     }
     return null
+  })
+
+  /** The active ownership of a workstream on the board's project, or undefined. */
+  const ownershipFor = computed(() => (tag: string): WorkstreamOwnership | undefined => {
+    const root = pmRoot.value && trimSlash(pmRoot.value)
+    return ownerships.value.find(
+      (o) => o.status === 'active' && o.workstream === tag && trimSlash(o.projectRoot) === root
+    )
   })
 
   /** The newest run on a card (runs arrive newest first), or undefined. */
@@ -127,7 +193,10 @@ export const useFamiliarStore = defineStore('familiar', () => {
       else if (topic === 'runs') runs.value = await window.api.familiarRuns({ limit: RUN_LIMIT })
       else if (topic === 'inbox') inbox.value = await window.api.familiarInbox()
       else if (topic === 'briefs') briefs.value = await window.api.familiarBriefs(BRIEF_LIMIT)
-      else if (topic === 'chains') {
+      else if (topic === 'cards') {
+        const next = await window.api.familiarCards(CARD_LIMIT)
+        cards.value = keepUnchanged(cards.value, next, cardSignatures)
+      } else if (topic === 'chains') {
         const [owned, episodes] = await Promise.all([
           window.api.familiarOwnerships(),
           window.api.familiarChains({ limit: CHAIN_LIMIT })
@@ -140,6 +209,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
       else if (topic === 'runs') runs.value = []
       else if (topic === 'inbox') inbox.value = []
       else if (topic === 'briefs') briefs.value = []
+      else if (topic === 'cards') cards.value = []
       else if (topic === 'chains') {
         ownerships.value = []
         chains.value = []
@@ -162,6 +232,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
       load('runs'),
       load('inbox'),
       load('briefs'),
+      load('cards'),
       load('chains'),
       loadTemplates()
     ]).then(() => undefined)
@@ -172,9 +243,28 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const deny = (approvalId: string): Promise<Approval> => window.api.familiarDeny(approvalId)
   const resumeRun = (runId: string): Promise<Run> => window.api.familiarResume(runId)
   const discardRun = (runId: string): Promise<void> => window.api.familiarDiscard(runId)
+  /** Give a live, queued or stopped run an owner instruction. */
+  const steerRun = (
+    runId: string,
+    text: string,
+    opts?: { interrupt?: boolean; cardId?: string }
+  ): Promise<RunSteerResult> => window.api.familiarSteer(runId, text, opts)
+  /** Tell Familiar…: queue a supervisor turn on the owner's prompt; its steer card reports. */
+  const supervise = (input: SuperviseInput): Promise<Run> => window.api.familiarSupervise(input)
   const runCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpRun(sourceId)
   const skipCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpSkip(sourceId)
-  const runEvents = (runId: string): Promise<RunEvent[]> => window.api.familiarRunEvents(runId)
+  /** Save the look (null resets it); the `status` topic carries it back to every avatar. */
+  const saveAvatar = (avatar: FamiliarAvatar | null): Promise<FamiliarAvatar | null> =>
+    window.api.familiarSaveAvatar(avatar)
+  /** Mark a feed card read; a digest unpins. */
+  const markCardRead = (cardId: string): Promise<FamiliarCard | null> =>
+    window.api.familiarMarkCardRead(cardId)
+  /** Approve (apply) or reject a pending proposal card. */
+  const decideProposal = (cardId: string, decision: 'approve' | 'reject'): Promise<FamiliarCard> =>
+    window.api.familiarDecideProposal(cardId, decision)
+  /** A run's timeline oldest first; `afterSeq` reads only what is newer. */
+  const runEvents = (runId: string, query?: RunEventQuery): Promise<RunEvent[]> =>
+    window.api.familiarRunEvents(runId, query)
   const runWorkspace = (runId: string): Promise<RunWorkspace> =>
     window.api.familiarRunWorkspace(runId)
   const runDiff = (runId: string): Promise<RunFileDiff[]> => window.api.familiarRunDiff(runId)
@@ -213,6 +303,13 @@ export const useFamiliarStore = defineStore('familiar', () => {
     tab.value = 'runs'
   }
 
+  /** Show the Inbox with the Tell Familiar… bar focused, pinned to `scope` when given. */
+  function tellFamiliar(scope?: SuperviseScope): void {
+    if (scope) tellScope.value = scope
+    tab.value = 'inbox'
+    tellFocusRequested.value = true
+  }
+
   /** Open the mandate form on the Mandates tab, for a new draft or an edit. */
   function editMandate(mandate: Mandate | 'new'): void {
     tab.value = 'mandates'
@@ -232,6 +329,30 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const releaseWorkstream = (ownershipId: string): Promise<WorkstreamOwnership> =>
     window.api.familiarReleaseWorkstream(ownershipId)
 
+  /** One more attempt at the card a parked chain stopped on, with your note in its prompt. */
+  const retryChainStep = (chainId: string, note?: string): Promise<Run> =>
+    window.api.familiarRetryChainStep(chainId, note)
+
+  /** Skip the card a parked chain stopped on; rejects while a chain card depends on it. */
+  const skipChainStep = (chainId: string): Promise<Chain> =>
+    window.api.familiarSkipChainStep(chainId)
+
+  /** Land a chain that parked while landing again, from the base merge. */
+  const retryLanding = (chainId: string): Promise<Chain> => window.api.familiarRetryLanding(chainId)
+
+  /** End a chain's episode, keeping its phase branch. */
+  const stopChain = (chainId: string): Promise<Chain> => window.api.familiarStopChain(chainId)
+
+  /** Pause a chain: the step it's on finishes, then it waits. */
+  const pauseChain = (chainId: string): Promise<Chain> => window.api.familiarPauseChain(chainId)
+
+  /** Resume a paused chain; it picks its next card at once. */
+  const resumeChain = (chainId: string): Promise<Chain> => window.api.familiarResumeChain(chainId)
+
+  /** The cards a chain would work, in order, from the board as it is now. */
+  const planChain = (query: ChainPlanQuery): Promise<ChainPlan> =>
+    window.api.familiarPlanChain(query)
+
   /** Take a card back from Familiar. Rejects while a run is working it. */
   function unassign(taskId: string): Promise<void> {
     return window.api.familiarUnassign(taskId)
@@ -241,7 +362,12 @@ export const useFamiliarStore = defineStore('familiar', () => {
   function init(): void {
     void loadAll()
     if (unsubscribe) return
-    unsubscribe = window.api.onFamiliarChanged(async ({ topic }) => {
+    unsubscribe = window.api.onFamiliarChanged(async (change) => {
+      if (change.topic === 'events') {
+        eventSeqs.value[change.runId] = change.seq
+        return
+      }
+      const { topic } = change
       const wasRunning = running.value
       await load(topic)
       // The host starting or stopping changes what every list reads.
@@ -260,6 +386,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
     runs,
     inbox,
     briefs,
+    cards,
+    unreadActionCount,
     upkeepTemplates,
     ownerships,
     chains,
@@ -269,21 +397,37 @@ export const useFamiliarStore = defineStore('familiar', () => {
     selectedBriefDay,
     running,
     name,
+    look,
     activeMandateFor,
+    pmRoot,
     assignBlock,
+    ownershipFor,
     latestRunForCard,
     load,
     assign,
     unassign,
     ownWorkstream,
     releaseWorkstream,
+    retryChainStep,
+    retryLanding,
+    skipChainStep,
+    stopChain,
+    pauseChain,
+    resumeChain,
+    planChain,
     approve,
     deny,
     resumeRun,
     discardRun,
+    steerRun,
+    supervise,
     runCatchUp,
     skipCatchUp,
+    saveAvatar,
+    markCardRead,
+    decideProposal,
     runEvents,
+    eventSeqs,
     runWorkspace,
     runDiff,
     checkoutRunBranch,
@@ -297,6 +441,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
     exportBrief,
     showBrief,
     showRun,
+    tellScope,
+    tellFocusRequested,
+    tellFamiliar,
     editMandate,
     init,
     teardown

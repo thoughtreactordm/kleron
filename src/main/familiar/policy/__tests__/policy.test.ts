@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { classify, evaluate, parseShell, PolicyGate, tierFor } from '..'
 import type { ActionClass, PolicyCall, PolicyGrant } from '..'
+import { COORDINATOR_RUN_TIERS, SUPERVISOR_RUN_TIERS } from '../../../../shared/familiar/tiers'
 
 const MAIN = '/repo'
 const WT = '/repo-worktrees/familiar'
@@ -280,6 +281,21 @@ describe('tiers', () => {
       remote: 'origin'
     })
     expect(d.reason).toMatch(/queued/)
+  })
+
+  it("lets a supervisor turn edit the board under the mandate's tier, and a coordinator never", () => {
+    const edit = call('kleron_kanban_update_card', { taskId: '01CARD', title: 'Sharper' })
+    const supervisor = { runTiers: SUPERVISOR_RUN_TIERS }
+    expect(evaluate(edit, [], supervisor).kind).toBe('allow-report')
+    // A mandate that asks first still asks; the engine refuses it rather than queue (S12).
+    const asks = { ...supervisor, overrides: { 'pm-write': 'ask' as const } }
+    expect(evaluate(edit, [], asks).kind).toBe('deny-queue')
+    const done = call('kleron_kanban_move_card', { taskId: '01CARD', status: 'done' })
+    expect(evaluate(done, [], supervisor).kind).toBe('deny')
+    expect(evaluate(bash('git commit -m x', { cwd: MAIN }), [], supervisor).kind).toBe('deny')
+
+    expect(evaluate(edit, [], { runTiers: COORDINATOR_RUN_TIERS }).kind).toBe('deny')
+    expect(evaluate(call('kleron_familiar_brief', {}), [], supervisor).kind).toBe('allow')
   })
 
   it('denies a git action that leaves its target implicit', () => {

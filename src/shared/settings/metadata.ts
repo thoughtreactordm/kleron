@@ -2377,6 +2377,45 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.chain.checkTimeoutMinutes',
+    label: 'Check Time Limit (minutes)',
+    valueType: 'number',
+    default: 15,
+    min: 1,
+    max: 120,
+    step: 1,
+    description:
+      "How long each of a mandate's checks may run when Familiar verifies a workstream step. A check that runs longer is stopped and fails the step.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.chain.retries',
+    label: 'Step Retries',
+    valueType: 'number',
+    default: 1,
+    min: 0,
+    max: 3,
+    step: 1,
+    description:
+      'How many fresh attempts a failed workstream step gets, each told why the last one failed. After that the chain stops and waits for you in the inbox.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.chain.maxCoordinatorTurns',
+    label: 'Coordinator Turns per Episode',
+    valueType: 'number',
+    default: 3,
+    min: 0,
+    max: 10,
+    step: 1,
+    description:
+      'How many short coordinator turns one episode may spend deciding what to do after a step fails twice or landing hits a conflict. After that the chain stops and waits for you in the inbox.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
     key: 'familiar.desktopNotifications',
     label: 'Desktop Notifications',
     valueType: 'boolean',
@@ -2452,6 +2491,39 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       "Each Monday morning, re-read Kleron's model catalogs and put what changed in the brief. A notice says when a model your routing profiles, mandates or cards use is retired or its price moves 20% or more. It never changes your settings.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.timeline.liveDefault',
+    label: 'Live Run Timeline',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "A running run's timeline adds new events as they happen. Turn this off to start each timeline paused, with new events counted until you show them.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.summary.hostFallback',
+    label: 'Fallback Summaries',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "When a run's agent doesn't explain itself, a cheap model writes its card or an approval's why from the run's recent activity. Spend counts against the daily cap.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.summary.quietMinutes',
+    label: 'Quiet Run Summary',
+    valueType: 'number',
+    default: 15,
+    min: 5,
+    max: 240,
+    step: 5,
+    description:
+      'Minutes a working run may go without a report before a fallback summary is written for it.',
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
