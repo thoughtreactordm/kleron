@@ -41,6 +41,7 @@ import type {
   RunEventBody,
   RunEventQuery,
   RunJob,
+  RunOverrides,
   RunState,
   RunTrigger,
   UpkeepSeverity,
@@ -112,6 +113,7 @@ function toMandate(r: Row): Mandate {
 
 function toRun(r: Row): Run {
   const job = parse<RunJob | null>(r.job, null)
+  const overrides = parse<RunOverrides | null>(r.overrides, null)
   return {
     id: String(r.id),
     mandateId: String(r.mandate_id),
@@ -125,7 +127,8 @@ function toRun(r: Row): Run {
     createdAt: Number(r.created_at),
     startedAt: num(r.started_at),
     finishedAt: num(r.finished_at),
-    ...(job && { job })
+    ...(job && { job }),
+    ...(overrides && { overrides })
   }
 }
 
@@ -312,7 +315,10 @@ function toUpkeepFinding(r: Row): UpkeepFindingRow {
 /** Run columns a run's lifetime moves; identity columns never change. */
 export type RunPatch = Partial<
   Pick<Run, 'state' | 'worktree' | 'recovery' | 'costUsd' | 'summary' | 'startedAt' | 'finishedAt'>
->
+> & {
+  /** Null clears them. */
+  overrides?: RunOverrides | null
+}
 
 const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
   state: 'state',
@@ -321,7 +327,8 @@ const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
   costUsd: 'cost_usd',
   summary: 'summary',
   startedAt: 'started_at',
-  finishedAt: 'finished_at'
+  finishedAt: 'finished_at',
+  overrides: 'overrides'
 }
 
 /**
@@ -485,10 +492,10 @@ export class FamiliarStore {
       .prepare(
         `INSERT INTO runs (
           id, mandate_id, run_trigger, goal_ref, state, worktree, recovery,
-          cost_usd, summary, created_at, started_at, finished_at, job
+          cost_usd, summary, created_at, started_at, finished_at, job, overrides
         ) VALUES (
           @id, @mandate_id, @run_trigger, @goal_ref, @state, @worktree, @recovery,
-          @cost_usd, @summary, @created_at, @started_at, @finished_at, @job
+          @cost_usd, @summary, @created_at, @started_at, @finished_at, @job, @overrides
         )`
       )
       .run({
@@ -504,7 +511,8 @@ export class FamiliarStore {
         created_at: run.createdAt,
         started_at: run.startedAt,
         finished_at: run.finishedAt,
-        job: run.job ? json(run.job) : null
+        job: run.job ? json(run.job) : null,
+        overrides: run.overrides ? json(run.overrides) : null
       })
   }
 
@@ -514,7 +522,8 @@ export class FamiliarStore {
     const sets = entries.map((k) => `${RUN_PATCH_COLUMNS[k]} = @${k}`).join(', ')
     const params: Row = { id }
     for (const k of entries) {
-      params[k] = k === 'recovery' ? (patch.recovery ? json(patch.recovery) : null) : patch[k]
+      const value = patch[k]
+      params[k] = k === 'recovery' || k === 'overrides' ? (value ? json(value) : null) : value
     }
     return Number(this.db.prepare(`UPDATE runs SET ${sets} WHERE id = @id`).run(params).changes) > 0
   }
@@ -1312,7 +1321,8 @@ export class FamiliarStore {
     // A waiting-approval run shows once nothing it waits on is pending (denied or expired).
     const waiting = new Set(pending.map((a) => a.runId))
     for (const run of this.listRuns({ states: ['interrupted', 'parked', 'waiting-approval'] })) {
-      if (run.recovery?.resolution || stepRuns.has(run.id)) continue
+      // A Tell Familiar… turn cut off is told again, not resumed: its steer card says so.
+      if (run.recovery?.resolution || run.recovery?.supervise || stepRuns.has(run.id)) continue
       if (run.state === 'waiting-approval' && waiting.has(run.id)) continue
       items.push({
         kind: 'run',

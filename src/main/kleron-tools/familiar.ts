@@ -1,14 +1,21 @@
 // familiar.ts — the kleron_familiar_* tools only a Familiar run's session sees:
 // request and remember (spec-familiar §5.6 step 4, D14), findings, an upkeep
 // run's report (WS31-20, §12 P2), and report, the run's own words on its feed
-// card (spec-familiar-summary S6, §4.4).
+// card (spec-familiar-summary S6, §4.4). A supervisor turn (Tell Familiar…,
+// §4.5) gets the run tools instead: runs, steer, run_control, run_budget,
+// override, and propose, a stub until the proposals card lands.
 
 import { z } from 'zod'
-import { FAMILIAR_REQUEST_ACTIONS } from '../../shared/familiar/types'
+import {
+  FAMILIAR_REQUEST_ACTIONS,
+  RUN_CONTROL_ACTIONS,
+  STEER_MAX_CHARS,
+  type RunState
+} from '../../shared/familiar/types'
 import { WHY_REQUIRED } from '../familiar/approvals'
-import { familiarToolBridge } from '../familiar/toolBridge'
+import { familiarToolBridge, type FamiliarToolBridge } from '../familiar/toolBridge'
 import { slog, textResult, errMessage, defineTool } from './core'
-import { gateFamiliar, gateProject } from './gate'
+import { gateFamiliar, gateProject, gateSupervisor } from './gate'
 
 const NO_HOST = 'Familiar is not running, so nothing can be queued. Finish with a summary instead.'
 
@@ -154,5 +161,170 @@ export const familiarFindings = defineTool({
     } catch (err) {
       return textResult(errMessage(err), true)
     }
+  }
+})
+
+// ── Supervisor turns (spec-familiar-summary §4.5) ────────────────────────────
+
+const RUN_STATES: [RunState, ...RunState[]] = [
+  'queued',
+  'running',
+  'waiting-approval',
+  'parked',
+  'done',
+  'failed',
+  'interrupted'
+]
+
+/** Run a bridge call for the session, as the tool's text or its error. */
+function viaBridge(call: (bridge: FamiliarToolBridge) => string): ReturnType<typeof textResult> {
+  const bridge = familiarToolBridge()
+  if (!bridge) return textResult(NO_HOST, true)
+  try {
+    return textResult(call(bridge))
+  } catch (err) {
+    return textResult(errMessage(err), true)
+  }
+}
+
+export const familiarRuns = defineTool({
+  name: 'kleron_familiar_runs',
+  description:
+    "List Familiar's runs, newest first, or read one run with its recent events. Use it to " +
+    'find the run the owner means before you act on it.',
+  inputSchema: {
+    runId: z.string().optional().describe('Read this run in full, with its recent events'),
+    states: z.array(z.enum(RUN_STATES)).optional().describe('Only runs in these states'),
+    mandateId: z.string().optional().describe("Only this mandate's runs"),
+    limit: z.number().int().min(1).max(50).optional().describe('At most this many (default 20)')
+  },
+  gate: gateSupervisor,
+  async handler(args, ctx) {
+    return viaBridge((b) => b.supervisorRuns(ctx.conversationId, args))
+  }
+})
+
+export const familiarSteer = defineTool({
+  name: 'kleron_familiar_steer',
+  description:
+    'Give a run an instruction from the owner. A running run takes it when its current turn ' +
+    'ends (or at once with interrupt), a queued one when it starts, and a stopped one is ' +
+    'resumed with it. It changes what the run does, never what it may do.',
+  inputSchema: {
+    runId: z.string().describe('The run'),
+    message: z
+      .string()
+      .min(1)
+      .max(STEER_MAX_CHARS)
+      .describe("The instruction, in the owner's words where you can"),
+    interrupt: z.boolean().optional().describe('Stop its current turn first')
+  },
+  gate: gateSupervisor,
+  async handler(args, ctx) {
+    return viaBridge((b) => b.supervisorSteer(ctx.conversationId, args))
+  }
+})
+
+export const familiarRunControl = defineTool({
+  name: 'kleron_familiar_run_control',
+  description:
+    "Change a run's lifecycle. pause: hold a queued run in the queue. stop: cancel a running " +
+    'or queued run; it can resume later. resume: let a paused run start, or resume a stopped ' +
+    'one. requeue: resume a stopped run, or run a finished one again. prioritize: start a ' +
+    'queued run before the others.',
+  inputSchema: {
+    runId: z.string().describe('The run'),
+    action: z.enum(RUN_CONTROL_ACTIONS).describe('What to do')
+  },
+  gate: gateSupervisor,
+  async handler(args, ctx) {
+    return viaBridge((b) => b.supervisorControl(ctx.conversationId, args))
+  }
+})
+
+export const familiarRunBudget = defineTool({
+  name: 'kleron_familiar_run_budget',
+  description:
+    "Change one run's budget or agent. capUsd replaces its mandate's daily paid cap for this " +
+    'run; agentId switches its model (e.g. "claude:sonnet") from its next start. Both last ' +
+    'only as long as this run and its resumes.',
+  inputSchema: {
+    runId: z.string().describe('The run'),
+    capUsd: z.number().positive().optional().describe("The run's daily paid cap, in dollars"),
+    agentId: z.string().min(1).optional().describe('The agent to run it on: brand or brand:model')
+  },
+  gate: gateSupervisor,
+  async handler({ runId, capUsd, agentId }, ctx) {
+    return viaBridge((b) =>
+      b.supervisorOverride(
+        ctx.conversationId,
+        { runId, ...(capUsd !== undefined && { capUsd }), ...(agentId && { agentId }) },
+        'run_budget'
+      )
+    )
+  }
+})
+
+export const familiarOverride = defineTool({
+  name: 'kleron_familiar_override',
+  description:
+    "Override the mandate for one run: instructions its prompt reads ahead of the mandate's " +
+    'brief, and limits (a daily paid cap, a time limit). They apply from its next start and ' +
+    'end with the run and its resumes. An empty instructions string clears earlier ones.',
+  inputSchema: {
+    runId: z.string().describe('The run'),
+    instructions: z
+      .string()
+      .max(STEER_MAX_CHARS)
+      .optional()
+      .describe('What the run should do differently from its mandate'),
+    limits: z
+      .object({
+        capUsd: z.number().positive().optional().describe("The run's daily paid cap, in dollars"),
+        timeoutMinutes: z.number().int().min(1).optional().describe('Its wall-clock limit')
+      })
+      .optional()
+  },
+  gate: gateSupervisor,
+  async handler({ runId, instructions, limits }, ctx) {
+    return viaBridge((b) =>
+      b.supervisorOverride(
+        ctx.conversationId,
+        {
+          runId,
+          ...(instructions !== undefined && { instructions }),
+          ...(limits?.capUsd !== undefined && { capUsd: limits.capUsd }),
+          ...(limits?.timeoutMinutes !== undefined && { timeoutMinutes: limits.timeoutMinutes })
+        },
+        'override'
+      )
+    )
+  }
+})
+
+/** Until proposals land (S11), a lasting edit is only described to the owner. */
+export const PROPOSE_UNAVAILABLE =
+  "Lasting changes can't be proposed yet: proposals come in a later update. Nothing was " +
+  'changed. Tell the owner in your closing message what you would change, and that they can ' +
+  'make it in the mandate form for now.'
+
+export const familiarPropose = defineTool({
+  name: 'kleron_familiar_propose',
+  description:
+    'Propose a lasting change to a mandate, an upkeep job or a policy tier. Tightening ' +
+    'changes apply at once; loosening ones wait for the owner to approve.',
+  inputSchema: {
+    target: z
+      .object({
+        kind: z.enum(['mandate', 'upkeep', 'policy']),
+        id: z.string().describe('The mandate id, or the upkeep job id')
+      })
+      .describe('What to change'),
+    change: z.string().min(1).max(STEER_MAX_CHARS).describe('The change, in words')
+  },
+  gate: gateSupervisor,
+  // A stub: the proposals card replaces it (spec-familiar-summary S11).
+  async handler() {
+    return textResult(PROPOSE_UNAVAILABLE)
   }
 })

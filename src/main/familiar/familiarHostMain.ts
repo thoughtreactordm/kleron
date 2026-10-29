@@ -51,6 +51,13 @@ const familiarSqlModules = import.meta.glob('./sql/*.sql', {
 
 const familiarDir = (): string => path.join(app.getPath('userData'), 'familiar')
 
+/** The personal mandate's folder (spec-familiar §3): a supervisor turn on it runs here. */
+function personalDir(): string {
+  const dir = path.join(familiarDir(), 'personal')
+  fs.mkdirSync(dir, { recursive: true })
+  return dir
+}
+
 function openFamiliarStore(): { store: FamiliarStore; close(): void } {
   const file = path.join(familiarDir(), 'familiar.db')
   fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -188,6 +195,7 @@ const controller = new FamiliarHostController(
       broadcast,
       openStore: openFamiliarStore,
       auditFile: path.join(familiarDir(), 'audit.jsonl'),
+      personalRoot: personalDir(),
       ghAuthStatus,
       route: routeFamiliarRun,
       runChecks,

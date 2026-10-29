@@ -123,7 +123,15 @@ const KLERON_READ = new Set([
   // An upkeep run's report: the host files the triage cards, not the agent.
   'kleron_familiar_findings',
   // The run's own update on its card in the owner's feed: local, never outward.
-  'kleron_familiar_report'
+  'kleron_familiar_report',
+  // A supervisor turn's run tools (spec-familiar-summary §4.5): they change
+  // Familiar's own runs, locally. None creates a grant, approves or changes a tier.
+  'kleron_familiar_runs',
+  'kleron_familiar_steer',
+  'kleron_familiar_run_control',
+  'kleron_familiar_run_budget',
+  'kleron_familiar_override',
+  'kleron_familiar_propose'
 ])
 
 const KLERON_PM_WRITE = new Set([

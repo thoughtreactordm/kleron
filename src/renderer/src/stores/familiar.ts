@@ -33,6 +33,7 @@ import type {
   RunEventQuery,
   RunFileDiff,
   RunSteerResult,
+  SuperviseInput,
   RunWorkspace,
   UpkeepTemplateInfo,
   WorkstreamOwnership,
@@ -211,6 +212,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
     text: string,
     opts?: { interrupt?: boolean; cardId?: string }
   ): Promise<RunSteerResult> => window.api.familiarSteer(runId, text, opts)
+  /** Tell Familiar…: queue a supervisor turn on the owner's prompt; its steer card reports. */
+  const supervise = (input: SuperviseInput): Promise<Run> => window.api.familiarSupervise(input)
   const runCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpRun(sourceId)
   const skipCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpSkip(sourceId)
   /** Mark a feed card read; a digest unpins. */
@@ -366,6 +369,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     resumeRun,
     discardRun,
     steerRun,
+    supervise,
     runCatchUp,
     skipCatchUp,
     markCardRead,

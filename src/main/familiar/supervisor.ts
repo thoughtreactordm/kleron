@@ -1,0 +1,151 @@
+// familiar/supervisor.ts — what a supervisor turn reads and writes, as text
+// (spec-familiar-summary §4.5, S9–S12): the state snapshot its prompt carries,
+// `kleron_familiar_runs`' answers, and its steer card's words. The engine
+// owns the turn itself (`RunEngine.supervise`). Pure and Electron-free.
+
+import type {
+  Approval,
+  FamiliarCard,
+  FamiliarCardUpdate,
+  Mandate,
+  Run,
+  RunEvent,
+  SupervisorAction
+} from '../../shared/familiar/types'
+import { isSupervisorRun } from '../../shared/familiar/types'
+
+/** Runs the snapshot lists: every live one, then the most recent others up to this. */
+export const SNAPSHOT_RUNS_MAX = 30
+/** Card headlines the snapshot lists, newest first. */
+export const SNAPSHOT_CARDS_MAX = 10
+/** Events one run's read returns, newest last. */
+export const RUN_DETAIL_EVENTS_MAX = 20
+/** Runs one list read returns at most. */
+export const RUN_LIST_MAX = 50
+
+const LIVE_STATES: ReadonlySet<Run['state']> = new Set(['queued', 'running', 'waiting-approval'])
+
+/** `text` on one line, at most `max` characters. */
+export function oneLine(text: string, max = 160): string {
+  const line = text.replace(/\s+/g, ' ').trim()
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line
+}
+
+export interface SnapshotInput {
+  mandates: Mandate[]
+  /** Newest first, as the store lists them. */
+  runs: Run[]
+  pendingApprovals: Approval[]
+  /** Most recently updated first. */
+  cards: FamiliarCard[]
+  /** A run's goal in words (its card's title, its job); null falls back to the ref. */
+  goalTitle(run: Run): string | null
+}
+
+/** A run's goal in words. */
+export function runGoal(run: Run, title: string | null): string {
+  if (run.recovery?.supervise) return `Tell Familiar: “${oneLine(run.recovery.supervise.text, 80)}”`
+  return oneLine(title ?? run.job?.title ?? run.goalRef ?? `a ${run.trigger} run`, 100)
+}
+
+/** One line per run: id, state, goal, mandate and spend. */
+export function runLine(run: Run, goal: string, mandateName: string): string {
+  const flags = [
+    run.state,
+    ...(run.recovery?.held ? ['paused'] : []),
+    ...(run.recovery?.priority ? ['prioritized'] : []),
+    ...(run.recovery?.resolution ? [run.recovery.resolution] : []),
+    ...(run.recovery?.chain ? ['chain step'] : [])
+  ]
+  const cost = run.costUsd > 0 ? ` · $${run.costUsd.toFixed(2)}` : ''
+  return `- ${run.id} [${flags.join(', ')}] ${goal} · ${mandateName}${cost}`
+}
+
+function mandateLine(m: Mandate): string {
+  const where = m.kind === 'personal' ? 'personal' : `project ${m.projectRoot ?? '?'}`
+  return `- ${m.id} ${oneLine(m.name, 80)} (${where}, ${m.status})`
+}
+
+/**
+ * Familiar's state for a supervisor's prompt (S9): mandates, live runs and
+ * the latest others, pending approvals and recent card headlines. Supervisor
+ * turns are left out; it can't act on them.
+ */
+export function supervisorSnapshot(input: SnapshotInput): string {
+  const names = new Map(input.mandates.map((m) => [m.id, m.name]))
+  const mandateName = (id: string): string => oneLine(names.get(id) ?? id, 60)
+  const runs = input.runs.filter((r) => !isSupervisorRun(r))
+  const live = runs.filter((r) => LIVE_STATES.has(r.state))
+  const rest = runs
+    .filter((r) => !LIVE_STATES.has(r.state))
+    .slice(0, Math.max(0, SNAPSHOT_RUNS_MAX - live.length))
+  const runLines = [...live, ...rest].map((r) =>
+    runLine(r, runGoal(r, input.goalTitle(r)), mandateName(r.mandateId))
+  )
+  const approvals = input.pendingApprovals.map(
+    (a) => `- ${a.id} for run ${a.runId}: ${oneLine(a.summary, 120)}`
+  )
+  const cards = input.cards.slice(0, SNAPSHOT_CARDS_MAX).flatMap((c) => {
+    const latest = c.updates.at(-1)
+    return latest ? [`- ${c.id}: ${oneLine(latest.headline, 120)}`] : []
+  })
+  const section = (title: string, lines: string[]): string =>
+    [`### ${title}`, lines.length ? lines.join('\n') : '(None.)'].join('\n')
+  return [
+    section('Mandates', input.mandates.map(mandateLine)),
+    section('Runs (live first, then the latest)', runLines),
+    section('Approvals waiting on the owner', approvals),
+    section('Recent feed cards', cards)
+  ].join('\n\n')
+}
+
+/** One event as a line: the activity summary, a steer, or the compact event clipped. */
+function eventLine(e: RunEvent): string {
+  const ev = (e.event ?? {}) as Record<string, unknown>
+  if (ev.kind === 'activity') {
+    const what = typeof ev.summary === 'string' ? ev.summary : (ev.toolName ?? ev.text ?? '')
+    return `- ${ev.toolName ? 'tool' : 'said'}: ${oneLine(String(what), 200)}`
+  }
+  if (ev.kind === 'steer') return `- owner steered: ${oneLine(String(ev.message ?? ''), 200)}`
+  return `- ${oneLine(JSON.stringify(ev), 200)}`
+}
+
+/** One run in full for `kleron_familiar_runs`: its record, overrides and recent events. */
+export function runDetail(run: Run, goal: string, mandateName: string, events: RunEvent[]): string {
+  const rec = run.recovery ?? {}
+  const facts = [
+    runLine(run, goal, mandateName),
+    `trigger: ${run.trigger}`,
+    ...(rec.agentId ? [`agent: ${rec.agentId}`] : []),
+    ...(rec.stopReason ? [`stop reason: ${oneLine(rec.stopReason, 300)}`] : []),
+    ...(rec.resumedBy ? [`resumed by: ${rec.resumedBy}`] : []),
+    ...(rec.branch ? [`branch: ${rec.branch}`] : []),
+    ...(rec.steers?.length ? [`owner instructions: ${rec.steers.length}`] : []),
+    ...(run.overrides
+      ? [`overrides: ${JSON.stringify({ ...run.overrides, setByCardId: undefined })}`]
+      : []),
+    ...(run.summary ? [`summary: ${oneLine(run.summary, 400)}`] : [])
+  ]
+  const recent = events.slice(-RUN_DETAIL_EVENTS_MAX).map(eventLine)
+  return [
+    ...facts,
+    '',
+    'Recent events, oldest first:',
+    ...(recent.length ? recent : ['(None.)'])
+  ].join('\n')
+}
+
+/** The words of a supervisor's steer card: what it did, each action with its run, and its closing message. */
+export function steerCardWords(
+  name: string,
+  actions: SupervisorAction[],
+  closing: string | undefined
+): Omit<FamiliarCardUpdate, 'at' | 'author'> {
+  const did = actions.length
+  const headline =
+    did === 0
+      ? `${name} changed nothing`
+      : `${name} did ${did === 1 ? 'one thing' : `${did} things`}`
+  const body = closing?.trim()
+  return { headline, ...(body && { body }), ...(did > 0 && { actions }) }
+}

@@ -10,6 +10,7 @@ import {
   type FamiliarOwnershipQuery,
   type FamiliarRunQuery,
   type RunEventQuery,
+  type SuperviseInput,
   type MandateInput,
   type WorkstreamOwnershipInput
 } from '@shared/familiar/types'
@@ -70,6 +71,9 @@ export function registerFamiliarHandlers(): void {
     FAMILIAR_IPC.steer,
     (_e, runId: string, text: string, opts?: { interrupt?: boolean; cardId?: string }) =>
       runningHost('steer runs').engine.steer(runId, text, opts)
+  )
+  ipcMain.handle(FAMILIAR_IPC.supervise, (_e, input: SuperviseInput) =>
+    runningHost('tell Familiar').engine.supervise(input)
   )
   ipcMain.handle(FAMILIAR_IPC.saveMandate, (_e, input: MandateInput) =>
     runningHost('edit mandates').saveMandate(input)

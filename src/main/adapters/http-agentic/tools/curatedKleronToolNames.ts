@@ -49,7 +49,14 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_familiar_request',
   'kleron_familiar_remember',
   'kleron_familiar_findings',
-  'kleron_familiar_report'
+  'kleron_familiar_report',
+  // Supervisor turns only (gated by the supervisor tool profile).
+  'kleron_familiar_runs',
+  'kleron_familiar_steer',
+  'kleron_familiar_run_control',
+  'kleron_familiar_run_budget',
+  'kleron_familiar_override',
+  'kleron_familiar_propose'
 ])
 
 /**

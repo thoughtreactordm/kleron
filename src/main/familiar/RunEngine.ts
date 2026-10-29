@@ -48,6 +48,7 @@ import {
   familiarWorktreeId,
   isFamiliarConversationId,
   isFamiliarWorktreeId,
+  isSupervisorRun,
   runCardId,
   type ActionClass,
   type Approval,
@@ -74,13 +75,18 @@ import {
   type Run,
   type RunActivityEvent,
   type RunBilling,
+  type RunControlAction,
   type RunJob,
+  type RunOverrides,
   type RunPullRequest,
   type RunRoute,
   type RunState,
   type RunSteerEvent,
   type RunSteerResult,
   type StepChecks,
+  type SuperviseInput,
+  type SuperviseScope,
+  type SupervisorAction,
   type TierOverrides,
   type UpkeepFinding,
   type WorkstreamOwnership,
@@ -103,6 +109,7 @@ import { kleronTool, stableJson } from './policy/classify'
 import {
   CHAIN_LAND_RUN_TIERS,
   CHAIN_STEP_RUN_TIERS,
+  SUPERVISOR_RUN_TIERS,
   UPKEEP_RUN_TIERS,
   tierFor
 } from '../../shared/familiar/tiers'
@@ -121,11 +128,19 @@ import {
   CHAIN_LOG_MAX,
   buildLandPrompt,
   buildRunPrompt,
+  buildSupervisorPrompt,
   ownerInstructionTurn,
   ownerInstructionsSection,
+  runOverridesSection,
   type ChainPromptContext
 } from './prompt'
-import { resolveRunAgent, type RouteChoice, type RunAgent } from './runAgent'
+import {
+  checkAgent,
+  resolveRunAgent,
+  type PickedAgent,
+  type RouteChoice,
+  type RunAgent
+} from './runAgent'
 import {
   nextRouteModel,
   refuseRouteCandidate,
@@ -138,7 +153,16 @@ import {
 import type { RouteHints } from '../../shared/delegate/route'
 import { familiarToolGate } from './runGate'
 import type { FamiliarStore } from './store'
-import type { FamiliarToolBridge } from './toolBridge'
+import {
+  RUN_LIST_MAX,
+  oneLine,
+  runDetail,
+  runGoal,
+  runLine,
+  steerCardWords,
+  supervisorSnapshot
+} from './supervisor'
+import type { FamiliarToolBridge, SupervisorRunsQuery } from './toolBridge'
 
 // ── Deps ─────────────────────────────────────────────────────────────────────
 
@@ -307,6 +331,11 @@ export interface RunEngineDeps {
    * throws when gh can't say. Absent, a chain never sees its PR open.
    */
   findPullRequest?(projectRoot: string, branch: string): Promise<RunPullRequest | null>
+  /**
+   * The personal mandate's folder (`userData/familiar/personal/`): a
+   * supervisor turn on it runs there. Absent, only project mandates supervise.
+   */
+  personalRoot?: string
   now?(): number
   /** Local day for the ledger, `YYYY-MM-DD`. */
   today?(): string
@@ -354,6 +383,28 @@ const STEER_NEXT: Record<RunSteerResult['delivery'] | 'interrupted', string> = {
 }
 
 /** Stopped runs the inbox can resume, and the ones it can discard. */
+/** Why a queued run the owner paused waits. */
+const HELD_REASON = 'Paused by you. Resume it to let it start.'
+
+/** Why a run the owner stopped stopped. */
+const STOPPED_REASON = 'Stopped by your instruction'
+
+/** A supervisor turn can't change its own kind of run. */
+const SUPERVISOR_TARGET_REASON =
+  'That run is a Tell Familiar… turn, not one a supervisor can change.'
+
+/** A run's resume chain may take overrides while one of its runs is in these states. */
+const OVERRIDABLE: ReadonlySet<RunState> = new Set<RunState>([
+  'queued',
+  'running',
+  'waiting-approval',
+  'parked',
+  'interrupted'
+])
+
+/** The longest wall-clock limit an override may give one run. */
+const OVERRIDE_TIMEOUT_MAX_MINUTES = 24 * 60
+
 const RESUMABLE: ReadonlySet<RunState> = new Set<RunState>([
   'interrupted',
   'parked',
@@ -581,6 +632,7 @@ function cleanLabels(labels: string[] | undefined): string[] | undefined {
  * report-only, and a chain step never pushes or opens a PR.
  */
 export function runTiersFor(run: Pick<Run, 'job' | 'recovery'>): TierOverrides {
+  if (run.recovery?.supervise) return SUPERVISOR_RUN_TIERS
   if (run.job) return UPKEEP_RUN_TIERS
   if (run.recovery?.land) return CHAIN_LAND_RUN_TIERS
   return run.recovery?.chain ? CHAIN_STEP_RUN_TIERS : {}
@@ -627,6 +679,13 @@ interface ActiveRun {
   steers: string[]
   /** Ones no session has had yet: they wait for the next dispatch, or a resume. */
   unsent: string[]
+  /** Why the owner stopped it (`controlRun` stop), ahead of the executor's cancel reason. */
+  stopReason?: string
+  /**
+   * Set on a supervisor turn: what it is pinned to, and every tool action it
+   * took, for its steer card. Its `projectRoot` is only its cwd: it holds no lease.
+   */
+  supervisor?: { scope?: SuperviseScope; actions: SupervisorAction[] }
 }
 
 /** A goal run as a chain step: its chain, and the phase tip its branch is cut from. */
@@ -2237,6 +2296,9 @@ export class RunEngine implements FamiliarToolBridge {
     if (prior.recovery?.executor === HOST_EXECUTOR) {
       throw new Error('An upkeep check runs again at its next slot; it has nothing to resume.')
     }
+    if (isSupervisorRun(prior)) {
+      throw new Error('A Tell Familiar… turn is not resumed. Tell Familiar again instead.')
+    }
     const steers = [...(prior.recovery?.steers ?? []), ...(opts.steers ?? [])]
     const carried: RecoveryRecord = {
       ...(prior.recovery?.branch && { branch: prior.recovery.branch }),
@@ -2258,6 +2320,8 @@ export class RunEngine implements FamiliarToolBridge {
     const chain = stepChain && RESUMABLE_CHAIN.includes(stepChain.status) ? stepChain : null
     if (chain) carried.chain = { chainId: chain.id }
     const run = this.newRun(prior.mandateId, 'resume', prior.goalRef, carried, prior.job)
+    // A run's overrides last as long as its resume chain (S10).
+    if (prior.overrides) run.overrides = prior.overrides
     this.store.insertRun(run)
     if (chain && carried.land) this.attachLandRun(chain, run)
     else if (chain) this.attachResume(chain, prior, run, !!opts.retry)
@@ -2354,6 +2418,262 @@ export class RunEngine implements FamiliarToolBridge {
     if (changed) this.notify('cards')
     this.notify('runs')
     return result
+  }
+
+  // ── Supervisor turns (spec-familiar-summary §4.5, S8–S12) ──────────────────
+
+  /**
+   * Tell Familiar…: queue a supervisor turn on the owner's prompt. It runs on
+   * the scoped mandate's agent (the personal mandate's when unscoped) and
+   * bills to that mandate's daily cap (S9). It gets no worktree and no writer
+   * lease, is read-only on repos, and starts ahead of queued runs. It acts
+   * through the `kleron_familiar_*` run tools, and its card says what it did.
+   */
+  supervise(input: SuperviseInput): Run {
+    const text = input.text.trim()
+    if (!text) throw new Error('Say what Familiar should do.')
+    if (text.length > STEER_MAX_CHARS) {
+      throw new Error(`Keep it under ${STEER_MAX_CHARS} characters.`)
+    }
+    const scope = input.scope
+    const mandate = this.superviseMandate(scope)
+    const run = this.newRun(mandate.id, 'steer', null, {
+      supervise: { text, ...(scope && { scope }) }
+    })
+    this.store.insertRun(run)
+    const { changed } = this.store.upsertCard({
+      id: runCardId(run.id),
+      kind: 'steer',
+      runId: run.id,
+      mandateId: mandate.id,
+      createdAt: run.createdAt,
+      update: {
+        at: run.createdAt,
+        author: 'host',
+        headline: `You told ${this.displayName()}: “${oneLine(text, 120)}”`,
+        next: 'It acts on it in a moment, and says here what it did.'
+      }
+    })
+    if (changed) this.notify('cards')
+    this.notify('runs')
+    void this.pump()
+    return run
+  }
+
+  /**
+   * The mandate a supervisor turn runs and bills under: the scoped run's or
+   * mandate's, else the personal mandate. Without one, the only active
+   * project mandate stands in; with several, the owner has to pick.
+   */
+  private superviseMandate(scope: SuperviseScope | undefined): Mandate {
+    if (scope && 'runId' in scope) {
+      const run = this.store.getRun(scope.runId)
+      if (!run) throw new Error(`No Familiar run ${scope.runId}.`)
+      if (isSupervisorRun(run)) throw new Error(SUPERVISOR_TARGET_REASON)
+      const mandate = this.store.getMandate(run.mandateId)
+      if (!mandate) throw new Error(`Run ${run.id}'s mandate is gone.`)
+      return mandate
+    }
+    if (scope) {
+      const mandate = this.store.getMandate(scope.mandateId)
+      if (!mandate) throw new Error(`No Familiar mandate ${scope.mandateId}.`)
+      return mandate
+    }
+    const personal = this.store.listMandates({ kind: 'personal' })[0]
+    if (personal) return personal
+    const active = this.store.listMandates({ kind: 'project', status: 'active' })
+    if (active.length === 1) return active[0]
+    throw new Error(
+      active.length
+        ? 'Several mandates could take this. Pin it to one with @mandate or @run.'
+        : 'No active mandate can take this. Approve one first.'
+    )
+  }
+
+  /** Where a supervisor turn runs: its mandate's main checkout (read-only), or the personal folder. */
+  private supervisorRoot(mandate: Mandate): string | null {
+    return mandate.projectRoot ?? this.deps.personalRoot ?? null
+  }
+
+  /**
+   * Change a run's lifecycle (`kleron_familiar_run_control`), through the
+   * paths the inbox and board use. `pause` holds a queued run in the queue and
+   * `resume` lets it go, or resumes a stopped run; `stop` cancels a live run
+   * (it ends interrupted, so it can resume) or withdraws a queued one;
+   * `requeue` resumes a stopped run or queues a fresh run of a finished one's
+   * card or job; `prioritize` moves a queued run to the front.
+   */
+  controlRun(runId: string, action: RunControlAction): { runId: string; summary: string } {
+    const run = this.store.getRun(runId)
+    if (!run) throw new Error(`No Familiar run ${runId}.`)
+    if (isSupervisorRun(run)) throw new Error(SUPERVISOR_TARGET_REASON)
+    const rec = run.recovery ?? {}
+    const live = this.active.get(runId)
+    const stopped = RESUMABLE.has(run.state) && !rec.resolution
+    const done = (summary: string, id = runId): { runId: string; summary: string } => {
+      this.notify('runs')
+      void this.pump()
+      return { runId: id, summary }
+    }
+    // Back in the queue's usual order: unpaused, unprioritized, then `patch`.
+    const requeued = (patch: Partial<RecoveryRecord>): void => {
+      const { held: _h, priority: _p, stopReason, ...kept } = rec
+      void _h
+      void _p
+      const waited = stopReason && stopReason !== HELD_REASON ? { stopReason } : {}
+      this.store.updateRun(runId, { recovery: { ...kept, ...waited, ...patch } })
+    }
+    switch (action) {
+      case 'pause':
+        if (live || run.state !== 'queued') {
+          throw new Error(
+            `Run ${runId} is ${run.state}: only a queued run can be paused. Stop it instead; ` +
+              'a stopped run can resume later.'
+          )
+        }
+        if (rec.held) return { runId, summary: 'It was already paused.' }
+        this.store.updateRun(runId, {
+          recovery: { ...rec, held: true, stopReason: HELD_REASON }
+        })
+        return done('Paused it: it stays queued until resumed.')
+      case 'resume':
+        if (run.state === 'queued' && !live) {
+          if (!rec.held) return { runId, summary: 'It was already queued.' }
+          requeued({})
+          return done('Let it start again.')
+        }
+        if (stopped) {
+          const next = this.resume(runId)
+          return done(`Resumed it as run ${next.id}.`, next.id)
+        }
+        throw new Error(`Run ${runId} is ${rec.resolution ?? run.state}, so it can't be resumed.`)
+      case 'stop':
+        if (live) {
+          live.stopReason = STOPPED_REASON
+          live.abort.abort()
+          return done('Stopped it. It can resume later.')
+        }
+        if (run.state === 'queued') {
+          const { held: _h, priority: _p, stopReason: _s, ...kept } = rec
+          void _h
+          void _p
+          void _s
+          this.store.updateRun(runId, {
+            state: 'interrupted',
+            finishedAt: this.now(),
+            recovery: { ...kept, stage: 'queued', stopReason: STOPPED_REASON }
+          })
+          this.notify('inbox')
+          this.notify('status')
+          this.chainRunSettled(run)
+          return done('Stopped it before it started. It can resume later.')
+        }
+        throw new Error(`Run ${runId} is ${run.state} already: there is nothing to stop.`)
+      case 'requeue':
+        if (run.state === 'queued' && !live) {
+          requeued({})
+          return done('Put it back in line, in its usual order.')
+        }
+        if (stopped) {
+          const next = this.resume(runId)
+          return done(`Requeued it as run ${next.id}.`, next.id)
+        }
+        return this.rerun(run)
+      case 'prioritize':
+        if (live || run.state !== 'queued') {
+          throw new Error(`Run ${runId} is ${run.state}: only a queued run can go first.`)
+        }
+        requeued({ priority: this.now() })
+        return done('Moved it to the front of the queue.')
+    }
+  }
+
+  /** A fresh run of a finished run's card or upkeep job (`requeue`). */
+  private rerun(run: Run): { runId: string; summary: string } {
+    if (run.state !== 'done' && run.state !== 'failed') {
+      throw new Error(
+        `Run ${run.id} is ${run.recovery?.resolution ?? run.state}: requeue it later.`
+      )
+    }
+    if (run.recovery?.chain) {
+      throw new Error('A chain step runs again through its chain: use Retry on the chain card.')
+    }
+    let next: Run
+    if (run.job) {
+      next = this.submitUpkeep({ mandateId: run.mandateId, job: run.job })
+    } else {
+      const root = this.store.getMandate(run.mandateId)?.projectRoot
+      if (!root || !run.goalRef) throw new Error(`Run ${run.id} has no card or job to run again.`)
+      next = this.submitGoal({ projectRoot: root, taskId: run.goalRef })
+    }
+    return { runId: next.id, summary: `Queued run ${next.id} to do it again.` }
+  }
+
+  /**
+   * Set a run's overrides (S10): instructions its prompt reads ahead of the
+   * mandate's, a daily $ cap in place of the mandate's, a wall-clock limit or
+   * an agent. They merge with what it has, take effect from its next start,
+   * and pass to its resume runs only, so they end with its resume chain.
+   */
+  setRunOverrides(
+    runId: string,
+    patch: Partial<Omit<RunOverrides, 'setByCardId'>>,
+    cardId: string
+  ): RunOverrides {
+    const run = this.store.getRun(runId)
+    if (!run) throw new Error(`No Familiar run ${runId}.`)
+    if (isSupervisorRun(run)) throw new Error(SUPERVISOR_TARGET_REASON)
+    if (!OVERRIDABLE.has(run.state) || run.recovery?.resolution) {
+      throw new Error(
+        `Run ${runId} is ${run.recovery?.resolution ?? run.state}, and overrides end with a run. ` +
+          'Requeue it first.'
+      )
+    }
+    const clean: Partial<RunOverrides> = {}
+    if (patch.instructions !== undefined) {
+      const text = patch.instructions.trim()
+      if (text.length > STEER_MAX_CHARS) {
+        throw new Error(`Keep the instructions under ${STEER_MAX_CHARS} characters.`)
+      }
+      clean.instructions = text
+    }
+    if (patch.capUsd !== undefined) {
+      if (!Number.isFinite(patch.capUsd) || patch.capUsd <= 0) {
+        throw new Error('A run cap is a dollar amount above 0.')
+      }
+      clean.capUsd = patch.capUsd
+    }
+    if (patch.timeoutMinutes !== undefined) {
+      const minutes = Math.round(patch.timeoutMinutes)
+      if (!(minutes >= 1 && minutes <= OVERRIDE_TIMEOUT_MAX_MINUTES)) {
+        throw new Error(`A run's time limit is 1 to ${OVERRIDE_TIMEOUT_MAX_MINUTES} minutes.`)
+      }
+      clean.timeoutMinutes = minutes
+    }
+    if (patch.agentId !== undefined) {
+      const checked = checkAgent({ id: patch.agentId }, this.verified)
+      if (!checked.ok) throw new Error(`Can't switch it to ${patch.agentId}: ${checked.reason}.`)
+      clean.agentId = checked.agent.id
+    }
+    const fields = Object.keys(clean)
+    if (!fields.length)
+      throw new Error('Say what to change: instructions, a cap, a time limit or an agent.')
+    const merged: RunOverrides = { ...run.overrides, ...clean, setByCardId: cardId }
+    // An empty instruction clears the one before.
+    if (!merged.instructions) delete merged.instructions
+    this.store.updateRun(runId, { overrides: merged })
+    this.store.appendRunEvent(runId, { type: 'familiar:override', fields, cardId }, this.now())
+    this.audit({
+      action: 'run-override',
+      tool: 'familiar:override',
+      payloadHash: payloadHash(stableJson(clean)),
+      approvalId: null,
+      runId,
+      result: 'ok',
+      detail: fields.join(', ')
+    })
+    this.notify('runs')
+    return merged
   }
 
   /**
@@ -2627,6 +2947,15 @@ export class RunEngine implements FamiliarToolBridge {
         })
         continue
       }
+      if (rec.supervise) {
+        // A Tell Familiar… turn isn't resumed: the owner asks again.
+        this.store.updateRun(run.id, {
+          state: 'failed',
+          finishedAt: this.now(),
+          recovery: { ...rec, stage: 'interrupted', stopReason: 'Kleron stopped during the turn' }
+        })
+        continue
+      }
       const state = run.worktree
         ? await this.deps.git.inspect(run.worktree, rec.base).catch(() => null)
         : null
@@ -2673,10 +3002,23 @@ export class RunEngine implements FamiliarToolBridge {
 
   private async pumpOnce(): Promise<void> {
     if (this.draining) return
-    const queued = this.store.listRuns({ states: ['queued'] }).reverse()
+    // Oldest first, after supervisor turns (the owner is waiting) and runs the owner put first.
+    const queued = this.store
+      .listRuns({ states: ['queued'] })
+      .reverse()
+      .sort(
+        (a, b) =>
+          Number(isSupervisorRun(b)) - Number(isSupervisorRun(a)) ||
+          (b.recovery?.priority ?? 0) - (a.recovery?.priority ?? 0)
+      )
     for (const run of queued) {
       if (this.stopped || this.draining) return
-      if (this.active.size >= Math.max(1, this.deps.settings()['familiar.maxConcurrentRuns'])) {
+      if (run.recovery?.held) {
+        this.noteWaiting(run, HELD_REASON)
+        continue
+      }
+      // A supervisor turn takes no run slot: it is short, and holds no lease.
+      if (!isSupervisorRun(run) && this.workerSlotsFull()) {
         this.noteWaiting(run, 'Waiting for a free run slot')
         continue
       }
@@ -2692,7 +3034,51 @@ export class RunEngine implements FamiliarToolBridge {
     }
   }
 
+  /** Every run slot (`familiar.maxConcurrentRuns`) is taken by a run other than a supervisor turn. */
+  private workerSlotsFull(): boolean {
+    let workers = 0
+    for (const a of this.active.values()) if (!a.supervisor) workers++
+    return workers >= Math.max(1, this.deps.settings()['familiar.maxConcurrentRuns'])
+  }
+
+  /** The run's agent: an override's (S10) first, else `resolveRunAgent`'s pick. */
+  private pickAgent(mandate: Mandate, run: Run, card: KanbanCard | null): PickedAgent {
+    const forced = run.overrides?.agentId
+    if (forced) {
+      const checked = checkAgent({ id: forced }, this.verified)
+      return checked.ok ? checked : { ok: false, reason: `The run's override: ${checked.reason}` }
+    }
+    return resolveRunAgent({ run, mandate, card, verified: this.verified })
+  }
+
+  /**
+   * A supervisor turn's admission (S9): the mandate's agent, billed to its cap,
+   * and none of a worker's checks. It takes no lease and touches no project,
+   * so the claim check and the gh preflight don't apply; a paused mandate still
+   * hears its owner.
+   */
+  private async admitSupervisor(mandate: Mandate, run: Run): Promise<Admission> {
+    if (mandate.status === 'draft') {
+      return {
+        kind: 'park',
+        reason: 'Approve the mandate first: a Tell Familiar… turn bills to it'
+      }
+    }
+    if (!this.supervisorRoot(mandate)) {
+      return { kind: 'park', reason: 'The personal mandate has no folder in this build' }
+    }
+    const picked = this.pickAgent(mandate, run, null)
+    if (!picked.ok) return { kind: 'park', reason: agentReason(picked.reason) }
+    // A routed mandate's turn runs on its fixed agent: it is short, and the router reads cards.
+    const choice = 'route' in picked ? checkAgent(picked.route.fallback, this.verified) : picked
+    if (!choice.ok) return { kind: 'park', reason: agentReason(choice.reason) }
+    const billing = await this.billingFor(mandate, choice.agent.brand, this.capSpent(mandate, run))
+    if (billing.kind !== 'start') return billing
+    return { ...billing, agent: choice.agent }
+  }
+
   private async admit(mandate: Mandate, run: Run): Promise<Admission> {
+    if (isSupervisorRun(run)) return this.admitSupervisor(mandate, run)
     if (mandate.status !== 'active') return { kind: 'wait', reason: 'The mandate is not active' }
     const root = mandate.projectRoot
     if (mandate.kind !== 'project' || !root) {
@@ -2711,7 +3097,7 @@ export class RunEngine implements FamiliarToolBridge {
     if (chainHold) return { kind: 'wait', reason: chainHold }
     // The run's own brand drives the quota, billing and gate checks below.
     const card = run.goalRef && !run.job ? this.deps.readCard(root, run.goalRef) : null
-    const picked = resolveRunAgent({ run, mandate, card, verified: this.verified })
+    const picked = this.pickAgent(mandate, run, card)
     if (!picked.ok) return { kind: 'park', reason: agentReason(picked.reason) }
     // A routed run asks the router first, so its model's brand drives the checks (WS31-27).
     let agent: RunAgent
@@ -2724,7 +3110,7 @@ export class RunEngine implements FamiliarToolBridge {
     } else {
       agent = picked.agent
     }
-    const billing = await this.billingFor(mandate, agent.brand, this.capSpent(mandate))
+    const billing = await this.billingFor(mandate, agent.brand, this.capSpent(mandate, run))
     if (billing.kind !== 'start') return billing
     // §13 Q3: a run that may push needs a working `gh` sign-in.
     if (this.deps.ghAuthStatus && this.mayUseGitHub(mandate, run)) {
@@ -2740,12 +3126,15 @@ export class RunEngine implements FamiliarToolBridge {
     return this.deps.verifiedBrands ?? FAMILIAR_VERIFIED_BRANDS
   }
 
-  /** Why the mandate's paid budget holds new paid work today, or null. */
-  private capSpent(mandate: Mandate): string | null {
-    const allowance = this.allowanceFor(mandate)
+  /**
+   * Why the mandate's paid budget holds new paid work today, or null. A run's
+   * `capUsd` override stands in for the mandate's daily cap (S10).
+   */
+  private capSpent(mandate: Mandate, run?: Pick<Run, 'overrides'>): string | null {
+    const cap = run?.overrides?.capUsd ?? this.allowanceFor(mandate).dailyCapUsd
     const ledger = this.store.getLedger(mandate.id, this.today())
-    return allowance.dailyCapUsd > 0 && ledger.spendUsd >= allowance.dailyCapUsd
-      ? `Today's $${allowance.dailyCapUsd.toFixed(2)} paid budget is spent`
+    return cap > 0 && ledger.spendUsd >= cap
+      ? `Today's $${cap.toFixed(2)} paid budget is spent`
       : null
   }
 
@@ -2894,7 +3283,9 @@ export class RunEngine implements FamiliarToolBridge {
     mandate: Mandate,
     { agent, billing, route, notes: routeNotes }: Extract<Admission, { kind: 'start' }>
   ): void {
-    const root = mandate.projectRoot!
+    const supervise = run.recovery?.supervise
+    // A supervisor turn's root is only its cwd; admission checked it has one.
+    const root = supervise ? this.supervisorRoot(mandate)! : mandate.projectRoot!
     const grants = this.startGrants.get(run.id) ?? []
     this.startGrants.delete(run.id)
     // A card agent passed over, or a route that fell back, is noted where
@@ -2927,10 +3318,13 @@ export class RunEngine implements FamiliarToolBridge {
       text: null,
       findingKeys: new Set(),
       steers: [...steers],
-      unsent: [...steers]
+      unsent: [...steers],
+      ...(supervise && {
+        supervisor: { ...(supervise.scope && { scope: supervise.scope }), actions: [] }
+      })
     }
     this.active.set(run.id, a)
-    this.leases.set(root, run.id)
+    if (!supervise) this.leases.set(root, run.id)
     const done = this.execute(a)
       .catch((err) => this.finish(a, 'failed', { stopReason: errorText(err) }))
       .catch((err) => console.error('[familiar] run bookkeeping failed:', err))
@@ -2957,7 +3351,8 @@ export class RunEngine implements FamiliarToolBridge {
       startedAt,
       recovery: { ...carried, stage: 'starting', ...admittedOf(a) }
     })
-    this.store.addToLedger(mandate.id, this.today(), { runs: 1 })
+    // The owner's own turn doesn't use up one of the day's runs; its spend still counts.
+    if (!a.supervisor) this.store.addToLedger(mandate.id, this.today(), { runs: 1 })
     this.notify('runs')
     this.notify('status')
     const chain = this.stepChain(run)
@@ -2969,17 +3364,19 @@ export class RunEngine implements FamiliarToolBridge {
       this.notify('chains')
     }
 
-    const prompt = run.job
-      ? await this.prepareUpkeep(a)
-      : run.recovery?.land
-        ? await this.prepareLand(a)
-        : await this.prepareGoal(a)
+    const prompt = a.supervisor
+      ? this.prepareSupervise(a)
+      : run.job
+        ? await this.prepareUpkeep(a)
+        : run.recovery?.land
+          ? await this.prepareLand(a)
+          : await this.prepareGoal(a)
     if (prompt === null) return
 
     const unsubscribe = this.tapEvents(a)
     let status: ExecStatus
     try {
-      const before = await this.deps.git.inspect(a.worktree!, a.base).catch(() => null)
+      const before = await this.inspectWorktree(a)
       status = await this.dispatchWithRetry(a, prompt)
       if (status.status === 'failed' && !this.stopped && (await this.escalate(a, status, before))) {
         status = await this.dispatchWithRetry(a, prompt)
@@ -2991,12 +3388,13 @@ export class RunEngine implements FamiliarToolBridge {
       a.audits.clear()
     }
     if (this.stopped) return
+    if (a.supervisor) return this.settleSupervisor(a, status)
     if (status.status === 'failed') {
       await this.finish(a, 'failed', { status, stopReason: status.error ?? 'The agent failed' })
     } else if (status.status === 'cancelled') {
       await this.finish(a, 'interrupted', {
         status,
-        stopReason: status.error ?? 'The run was cancelled'
+        stopReason: a.stopReason ?? status.error ?? 'The run was cancelled'
       })
     } else {
       // A grant approved mid-run that the agent never got to use resumes it (D14).
@@ -3339,6 +3737,93 @@ export class RunEngine implements FamiliarToolBridge {
     }
   }
 
+  /** The run's worktree as git sees it; null without one (a supervisor turn) or when git can't say. */
+  private inspectWorktree(a: ActiveRun): Promise<WorktreeState | null> {
+    if (!a.worktree) return Promise.resolve(null)
+    return this.deps.git.inspect(a.worktree, a.base).catch(() => null)
+  }
+
+  /**
+   * A supervisor turn (§4.5): no worktree, no branch, no card; the owner's
+   * prompt and a snapshot of Familiar's state.
+   */
+  private prepareSupervise(a: ActiveRun): string {
+    const { run } = a
+    const { stopReason: _waited, ...carried } = run.recovery ?? {}
+    void _waited
+    this.store.updateRun(run.id, {
+      recovery: {
+        ...carried,
+        ...admittedOf(a),
+        stage: 'running',
+        executor: EXECUTOR_IDS.LOCAL_AGENT
+      }
+    })
+    const mandates = this.store.listMandates()
+    const roots = new Map(mandates.map((m) => [m.id, m.projectRoot]))
+    const snapshot = supervisorSnapshot({
+      mandates,
+      runs: this.store.listRuns({ limit: 200 }),
+      pendingApprovals: this.store.listApprovals({ status: 'pending' }),
+      cards: this.store.listCards(20),
+      goalTitle: (r) => this.goalTitle(r, roots.get(r.mandateId) ?? null)
+    })
+    const supervise = run.recovery!.supervise!
+    return buildSupervisorPrompt({
+      identity: this.deps.identity(),
+      text: supervise.text,
+      ...(supervise.scope && { scope: this.describeScope(supervise.scope) }),
+      snapshot
+    })
+  }
+
+  /** A goal run's card title, read from its project's board; null when it has none. */
+  private goalTitle(run: Run, root: string | null): string | null {
+    if (!root || !run.goalRef || run.job) return null
+    try {
+      return this.deps.readCard(root, run.goalRef)?.title ?? null
+    } catch {
+      return null
+    }
+  }
+
+  private describeScope(scope: SuperviseScope): string {
+    if ('runId' in scope) return `run ${scope.runId} and the runs that resume it`
+    const name = this.store.getMandate(scope.mandateId)?.name ?? scope.mandateId
+    return `the runs of the mandate "${oneLine(name, 80)}" (${scope.mandateId})`
+  }
+
+  /**
+   * End a supervisor turn and post its steer card: each action it took and its
+   * closing message (S9). A turn that didn't finish ends failed, not stopped:
+   * there is nothing to resume, the owner tells Familiar again.
+   */
+  private async settleSupervisor(a: ActiveRun, status: ExecStatus): Promise<void> {
+    const ok = status.status === 'done'
+    const reason = ok
+      ? undefined
+      : (a.stopReason ??
+        status.error ??
+        (status.status === 'cancelled' ? 'It was cancelled' : 'The agent failed'))
+    await this.finish(a, ok ? 'done' : 'failed', { status, ...(reason && { stopReason: reason }) })
+    if (this.stopped) return
+    const closing = clip(status.summary?.trim() || status.output?.trim() || '', 2_000)
+    const words = steerCardWords(
+      this.displayName(),
+      a.supervisor!.actions,
+      ok ? closing : `It stopped before it finished: ${reason}`
+    )
+    const { changed } = this.store.upsertCard({
+      id: runCardId(a.run.id),
+      kind: 'steer',
+      runId: a.run.id,
+      mandateId: a.mandate.id,
+      createdAt: a.run.createdAt,
+      update: { at: this.now(), author: 'supervisor', ...words }
+    })
+    if (changed) this.notify('cards')
+  }
+
   private completeUpkeep(a: ActiveRun): void {
     try {
       this.deps.upkeep?.complete(a.run, a.mandate, [...a.findingKeys])
@@ -3353,11 +3838,13 @@ export class RunEngine implements FamiliarToolBridge {
    * ends `interrupted`, since replaying a write could duplicate it.
    */
   private async dispatchWithRetry(a: ActiveRun, prompt: string): Promise<ExecStatus> {
-    const minutes = this.allowanceFor(a.mandate).runTimeoutMinutes
+    const minutes =
+      this.store.getRun(a.run.id)?.overrides?.timeoutMinutes ??
+      this.allowanceFor(a.mandate).runTimeoutMinutes
     const executor = this.deps.executors.resolve(EXECUTOR_IDS.LOCAL_AGENT)
     for (let attempt = 0; ; attempt++) {
       a.wrote = false
-      const before = await this.deps.git.inspect(a.worktree!, a.base).catch(() => null)
+      const before = await this.inspectWorktree(a)
       const attemptAbort = new AbortController()
       const onStop = (): void => attemptAbort.abort()
       a.abort.signal.addEventListener('abort', onStop, { once: true })
@@ -3373,16 +3860,22 @@ export class RunEngine implements FamiliarToolBridge {
       try {
         // Every session of the run hears all of them: a retry starts from scratch.
         a.unsent = []
+        // Overrides set while it ran apply from this attempt on.
+        const overrides = runOverridesSection(this.store.getRun(a.run.id)?.overrides)
         const request: ExecutionRequest = {
           runId: a.run.id,
-          prompt: a.steers.length ? `${ownerInstructionsSection(a.steers)}\n\n${prompt}` : prompt,
+          prompt: [
+            ...(overrides ? [overrides] : []),
+            ...(a.steers.length ? [ownerInstructionsSection(a.steers)] : []),
+            prompt
+          ].join('\n\n'),
           projectRoot: a.projectRoot,
-          context: { cwd: a.worktree },
+          context: { cwd: a.worktree ?? a.projectRoot },
           agentId: a.agentId,
           ...(a.effort && { effort: a.effort }),
           signal: attemptAbort.signal,
           toolGate: this.gateFor(a),
-          toolProfile: 'familiar',
+          toolProfile: a.supervisor ? 'supervisor' : 'familiar',
           ...(a.billing && { billing: a.billing })
         }
         const handle = await executor.dispatch(request)
@@ -3402,7 +3895,7 @@ export class RunEngine implements FamiliarToolBridge {
         a.abort.signal.removeEventListener('abort', onStop)
       }
       if (!timedOut) return status
-      const after = await this.deps.git.inspect(a.worktree!, a.base).catch(() => null)
+      const after = await this.inspectWorktree(a)
       const changed =
         !before ||
         !after ||
@@ -3433,7 +3926,7 @@ export class RunEngine implements FamiliarToolBridge {
     if (!next || !a.route) return false
     if (!a.run.job) {
       if (a.wroteAny) return false
-      const after = await this.deps.git.inspect(a.worktree!, a.base).catch(() => null)
+      const after = await this.inspectWorktree(a)
       const changed =
         !before ||
         !after ||
@@ -3444,7 +3937,11 @@ export class RunEngine implements FamiliarToolBridge {
     // A model on another brand bills differently: it must clear the checks itself.
     let billing = a.billing
     if (next.agent.brand !== a.brand) {
-      const verdict = await this.billingFor(a.mandate, next.agent.brand, this.capSpent(a.mandate))
+      const verdict = await this.billingFor(
+        a.mandate,
+        next.agent.brand,
+        this.capSpent(a.mandate, this.store.getRun(a.run.id) ?? a.run)
+      )
       if (verdict.kind !== 'start') return false
       billing = verdict.billing
     }
@@ -3487,7 +3984,8 @@ export class RunEngine implements FamiliarToolBridge {
     return familiarToolGate({
       brand: a.brand,
       policy,
-      worktreeRoot: a.worktree!,
+      // A supervisor turn has no worktree: its cwd stands in, and its tiers deny every write.
+      worktreeRoot: a.worktree ?? a.projectRoot,
       mainRoot: a.projectRoot,
       worktreeBranch: a.branch,
       onDecision: (call, decision, toolUseId) => {
@@ -3770,6 +4268,13 @@ export class RunEngine implements FamiliarToolBridge {
 
   request(conversationId: string, req: FamiliarRequestInput): { approvalId: string } {
     const a = this.activeFor(conversationId)
+    // S12: steering never mints a grant, so a supervisor turn has nothing to ask for.
+    if (a.supervisor) {
+      throw new FamiliarRequestError(
+        'A Tell Familiar… turn asks for no approvals. Say in your closing message what the ' +
+          'owner should approve on its card.'
+      )
+    }
     const { request, payloadHash: hash } = approvalForRequest(req, a.brand)
     // Asking for what the run's policy never allows would queue an approval no grant can pass.
     if (tierFor(request.action, a.mandate.tierOverrides, runTiersFor(a.run)) === 'never') {
@@ -3876,6 +4381,157 @@ export class RunEngine implements FamiliarToolBridge {
   delegateProfile(conversationId: string): string | null | undefined {
     const a = this.liveRun(conversationId)
     return a ? a.mandate.routingProfile : undefined
+  }
+
+  supervisorRuns(conversationId: string, query: SupervisorRunsQuery): string {
+    const a = this.supervisorFor(conversationId)
+    const mandates = this.store.listMandates()
+    const byId = new Map(mandates.map((m) => [m.id, m]))
+    const nameOf = (id: string): string => oneLine(byId.get(id)?.name ?? id, 60)
+    const goalOf = (r: Run): string =>
+      runGoal(r, this.goalTitle(r, byId.get(r.mandateId)?.projectRoot ?? null))
+    if (query.runId) {
+      const run = this.targetRun(a, query.runId)
+      return runDetail(run, goalOf(run), nameOf(run.mandateId), this.store.listRunEvents(run.id))
+    }
+    const limit = Math.min(Math.max(1, query.limit ?? 20), RUN_LIST_MAX)
+    const runs = this.store
+      .listRuns({
+        ...(query.mandateId && { mandateId: query.mandateId }),
+        ...(query.states?.length && { states: query.states })
+      })
+      .filter((r) => !isSupervisorRun(r) && this.inScope(a, r))
+      .slice(0, limit)
+    if (!runs.length) return 'No runs match.'
+    return runs.map((r) => runLine(r, goalOf(r), nameOf(r.mandateId))).join('\n')
+  }
+
+  supervisorSteer(
+    conversationId: string,
+    input: { runId: string; message: string; interrupt?: boolean }
+  ): string {
+    const a = this.supervisorFor(conversationId)
+    this.targetRun(a, input.runId)
+    const result = this.steer(input.runId, input.message, {
+      ...(input.interrupt && { interrupt: true }),
+      cardId: runCardId(a.run.id)
+    })
+    const summary = {
+      live: input.interrupt
+        ? 'Interrupted it with your instruction.'
+        : 'It takes the instruction when its current turn ends.',
+      queued: 'It gets the instruction when it starts.',
+      resumed: `Resumed it as run ${result.runId} with the instruction.`
+    }[result.delivery]
+    return this.noteAction(a, {
+      tool: 'steer',
+      runId: result.runId,
+      summary: `Told it: “${oneLine(input.message, 100)}”. ${summary}`
+    })
+  }
+
+  supervisorControl(
+    conversationId: string,
+    input: { runId: string; action: RunControlAction }
+  ): string {
+    const a = this.supervisorFor(conversationId)
+    this.targetRun(a, input.runId)
+    const result = this.controlRun(input.runId, input.action)
+    this.audit({
+      action: 'run-control',
+      tool: `familiar:${input.action}`,
+      payloadHash: payloadHash(input.runId),
+      approvalId: null,
+      runId: input.runId,
+      result: 'ok',
+      ...(result.runId !== input.runId && { detail: `now ${result.runId}` })
+    })
+    return this.noteAction(a, {
+      tool: 'run_control',
+      runId: result.runId,
+      summary: `${input.action[0].toUpperCase()}${input.action.slice(1)}: ${result.summary}`
+    })
+  }
+
+  supervisorOverride(
+    conversationId: string,
+    input: { runId: string } & Partial<Omit<RunOverrides, 'setByCardId'>>,
+    tool: 'run_budget' | 'override'
+  ): string {
+    const a = this.supervisorFor(conversationId)
+    const { runId, ...patch } = input
+    const run = this.targetRun(a, runId)
+    const merged = this.setRunOverrides(runId, patch, runCardId(a.run.id))
+    const parts = [
+      ...(patch.capUsd !== undefined ? [`cap $${merged.capUsd!.toFixed(2)} a day`] : []),
+      ...(patch.agentId !== undefined ? [`agent ${merged.agentId}`] : []),
+      ...(patch.timeoutMinutes !== undefined ? [`${merged.timeoutMinutes} minute limit`] : []),
+      ...(patch.instructions !== undefined
+        ? [
+            merged.instructions
+              ? `instructions “${oneLine(merged.instructions, 80)}”`
+              : 'no instructions'
+          ]
+        : [])
+    ]
+    const when =
+      run.state === 'queued' || RESUMABLE.has(run.state)
+        ? 'from its next start'
+        : 'from its next attempt or resume'
+    return this.noteAction(a, {
+      tool,
+      runId,
+      summary: `Set ${parts.join(', ')} for this run, ${when}.`
+    })
+  }
+
+  /** The live supervisor turn a session belongs to. */
+  private supervisorFor(conversationId: string): ActiveRun {
+    const a = this.activeFor(conversationId)
+    if (!a.supervisor) {
+      throw new Error("Only a Tell Familiar… turn can change Familiar's runs.")
+    }
+    return a
+  }
+
+  /** A run the turn may act on: it exists, isn't a supervisor turn, and is in the turn's scope. */
+  private targetRun(a: ActiveRun, runId: string): Run {
+    const run = this.store.getRun(runId)
+    if (!run) throw new Error(`No Familiar run ${runId}. List runs with kleron_familiar_runs.`)
+    if (isSupervisorRun(run)) throw new Error(SUPERVISOR_TARGET_REASON)
+    if (!this.inScope(a, run)) {
+      throw new Error(`Run ${runId} is outside what the owner pinned this to. Leave it alone.`)
+    }
+    return run
+  }
+
+  /** A run-scoped turn reaches its run and the runs that resume it; a mandate-scoped one, that mandate's runs. */
+  private inScope(a: ActiveRun, run: Run): boolean {
+    const scope = a.supervisor?.scope
+    if (!scope) return true
+    if ('mandateId' in scope) return run.mandateId === scope.mandateId
+    let id: string | undefined = scope.runId
+    for (let hops = 0; id && hops < 100; hops++) {
+      if (id === run.id) return true
+      id = this.store.getRun(id)?.recovery?.resumedBy
+    }
+    return false
+  }
+
+  /** Keep what the turn did for its card and timeline, and say it to the model. */
+  private noteAction(a: ActiveRun, action: SupervisorAction): string {
+    a.supervisor!.actions.push(action)
+    this.store.appendRunEvent(
+      a.run.id,
+      {
+        type: 'familiar:supervise',
+        tool: action.tool,
+        runId: action.runId,
+        summary: action.summary
+      },
+      this.now()
+    )
+    return action.summary
   }
 
   /** The live run a session belongs to: its id is `exec-local-agent:<runId>:<n>`. */

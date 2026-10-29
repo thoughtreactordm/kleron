@@ -742,6 +742,10 @@ const api = {
     ipcRenderer.invoke('familiar:runs:steer', runId, text, opts) as Promise<
       import('@shared/familiar/types').RunSteerResult
     >,
+  familiarSupervise: (input: import('@shared/familiar/types').SuperviseInput) =>
+    ipcRenderer.invoke('familiar:supervise', input) as Promise<
+      import('@shared/familiar/types').Run
+    >,
   familiarCatchUpRun: (sourceId: string) =>
     ipcRenderer.invoke('familiar:catchUpRun', sourceId) as Promise<void>,
   familiarCatchUpSkip: (sourceId: string) =>

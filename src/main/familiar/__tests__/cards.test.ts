@@ -147,6 +147,37 @@ describe('syncCards', () => {
     expect(settled[0].updates.at(-1)?.headline).toBe('Discarded: Summary card model')
   })
 
+  it("leaves a supervisor turn's steer card to the turn: no host lines while it runs or after", () => {
+    const told = { supervise: { text: 'Stop the docs upkeep' } }
+    store.insertRun(run({ trigger: 'steer', goalRef: null, recovery: told }))
+    store.upsertCard({
+      id: 'run:r1',
+      kind: 'steer',
+      runId: 'r1',
+      mandateId: 'm1',
+      createdAt: 10,
+      update: { at: 10, author: 'host', headline: 'You told Pip: “Stop the docs upkeep”' }
+    })
+    store.updateRun('r1', { state: 'running', startedAt: 20 })
+    sync()
+    store.updateRun('r1', { state: 'done', finishedAt: 30, summary: 'Stopped it.' })
+    store.upsertCard({
+      id: 'run:r1',
+      kind: 'steer',
+      runId: 'r1',
+      mandateId: 'm1',
+      createdAt: 10,
+      update: { at: 30, author: 'supervisor', headline: 'Pip did one thing' }
+    })
+    const [card] = sync()
+    expect(card).toMatchObject({ id: 'run:r1', kind: 'steer', item: null })
+    expect(card.updates.map((u) => [u.author, u.headline])).toEqual([
+      ['host', 'You told Pip: “Stop the docs upkeep”'],
+      ['supervisor', 'Pip did one thing']
+    ])
+    expect(card.run?.state).toBe('done')
+  })
+
   it('upserts a run card by its run, whatever id the writer used', () => {
     store.insertRun(run())
     store.upsertCard({

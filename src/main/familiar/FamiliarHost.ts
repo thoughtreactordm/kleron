@@ -106,6 +106,8 @@ export interface FamiliarHostDeps {
   /** Open (and migrate) the store. Called once, by the constructor. */
   openStore: () => FamiliarStoreHandle
   auditFile: string
+  /** The personal mandate's folder, where its supervisor turns run. */
+  personalRoot?: string
   /** `gh auth status` for the preflight (`github.ts`). */
   ghAuthStatus?: RunEngineDeps['ghAuthStatus']
   /** The routing profile's pick for a routed run (WS31-27). */
@@ -220,6 +222,7 @@ export class FamiliarHost {
           deps.board!.update(root, taskId, { status })
       }),
       ...(deps.today && { today: deps.today }),
+      ...(deps.personalRoot && { personalRoot: deps.personalRoot }),
       upkeep: {
         prompt: (input) => this.upkeep.prompt(input),
         report: (run, mandate, findings) => this.upkeep.report(run, mandate, findings),

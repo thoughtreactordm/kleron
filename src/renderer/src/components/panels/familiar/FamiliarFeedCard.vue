@@ -42,6 +42,34 @@
           <span class="text-dimmed">Next:</span> {{ latest.next }}
         </p>
 
+        <!-- What a supervisor turn did, each linked to the run it touched -->
+        <ul
+          v-if="latest.actions?.length"
+          class="space-y-1"
+        >
+          <li
+            v-for="(action, index) in latest.actions"
+            :key="index"
+            class="flex items-start gap-1.5 type-supporting text-default"
+          >
+            <UIcon
+              name="i-lucide-check"
+              class="size-3.5 shrink-0 mt-0.5 text-success"
+            />
+            <span class="min-w-0 flex-1 break-words">{{ action.summary }}</span>
+            <UButton
+              v-if="action.runId"
+              label="Run"
+              trailing-icon="i-lucide-arrow-up-right"
+              color="neutral"
+              variant="link"
+              size="xs"
+              class="shrink-0 p-0"
+              @click="familiar.showRun(action.runId)"
+            />
+          </li>
+        </ul>
+
         <!-- What the inbox item adds that the update doesn't say -->
         <p
           v-if="item?.kind === 'run' && recoveryLine(item.run)"
@@ -425,6 +453,9 @@ const head = computed(
     }
     const badge = familiarRunBadge(run)
     const badges: HeadBadge[] = [{ label: badge.label, color: badge.color }]
+    if (card.kind === 'steer') {
+      badges.push({ label: 'Tell Familiar', color: 'primary', variant: 'outline' })
+    }
     if (i?.kind === 'chain') {
       badges.push({ label: 'Chain parked', color: 'warning' })
       if (i.step.failure) {

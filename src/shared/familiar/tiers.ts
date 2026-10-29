@@ -78,6 +78,28 @@ export const CHAIN_LAND_RUN_TIERS: Readonly<TierOverrides> = {
 }
 
 /**
+ * The run-level layer a supervisor turn gets (spec-familiar-summary §4.5): it
+ * reads, and acts only through its own `kleron_familiar_*` tools, which
+ * classify as `read`. Everything else is denied, never queued, so it can't
+ * raise an approval either.
+ */
+export const SUPERVISOR_RUN_TIERS: Readonly<TierOverrides> = {
+  'worktree-write': 'never',
+  'run-checks': 'never',
+  'shell-other': 'never',
+  'pm-write': 'never',
+  draft: 'never',
+  push: 'never',
+  'open-pr': 'never',
+  comment: 'never',
+  merge: 'never',
+  send: 'never',
+  'spend-over': 'never',
+  'card-done': 'never',
+  unknown: 'never'
+}
+
+/**
  * A class's tier. `runTiers` is a run's own layer, checked before the
  * mandate's override, so a mandate can't lift it.
  */

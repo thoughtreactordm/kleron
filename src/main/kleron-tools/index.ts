@@ -51,7 +51,18 @@ import { createArtifact, screenshotArtifact } from './artifacts'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
 import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
 import { delegate, delegateAwait, delegateStatus, delegateRoute } from './delegate'
-import { familiarFindings, familiarReport, familiarRequest, familiarRemember } from './familiar'
+import {
+  familiarFindings,
+  familiarOverride,
+  familiarPropose,
+  familiarReport,
+  familiarRequest,
+  familiarRemember,
+  familiarRunBudget,
+  familiarRunControl,
+  familiarRuns,
+  familiarSteer
+} from './familiar'
 
 export type { KleronTool, KleronToolContext } from './core'
 export {
@@ -133,7 +144,14 @@ export const KLERON_TOOLS: KleronTool[] = [
   familiarRequest,
   familiarRemember,
   familiarFindings,
-  familiarReport
+  familiarReport,
+  // Supervisor turns only (the supervisor tool profile).
+  familiarRuns,
+  familiarSteer,
+  familiarRunControl,
+  familiarRunBudget,
+  familiarOverride,
+  familiarPropose
 ]
 
 export function gatedKleronToolNames(gateInput: KleronToolGateInput): string[] {

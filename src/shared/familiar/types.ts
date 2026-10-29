@@ -427,6 +427,31 @@ export interface RecoveryRecord {
    * Every start of it gets them ahead of its prompt, and its resume carries them.
    */
   steers?: string[]
+  /** Set on a supervisor turn (`trigger: 'steer'`): the owner's prompt and its scope. */
+  supervise?: SuperviseInput
+  /** A queued run the owner paused: admission skips it until it is resumed. */
+  held?: true
+  /** When the owner moved a queued run to the front; the newest goes first. */
+  priority?: number
+}
+
+/** What a Tell Familiar… prompt is pinned to (S8): one run, one mandate, or neither. */
+export type SuperviseScope = { runId: string } | { mandateId: string }
+
+/** One owner prompt for a supervisor turn (spec-familiar-summary S9, §4.5). */
+export interface SuperviseInput {
+  text: string
+  scope?: SuperviseScope
+}
+
+/** What `kleron_familiar_run_control` does to a run. */
+export const RUN_CONTROL_ACTIONS = ['pause', 'stop', 'resume', 'requeue', 'prioritize'] as const
+
+export type RunControlAction = (typeof RUN_CONTROL_ACTIONS)[number]
+
+/** Whether a run is a supervisor turn Tell Familiar… started, whatever its trigger reads. */
+export function isSupervisorRun(run: Pick<Run, 'recovery'>): boolean {
+  return !!run.recovery?.supervise
 }
 
 /** One wake, from trigger to outcome. */
@@ -447,6 +472,8 @@ export interface Run {
   finishedAt: number | null
   /** Set on an upkeep run (`trigger: 'schedule'`): the job it ran. */
   job?: RunJob
+  /** A supervisor turn's run-scoped overrides; its resume runs copy them, nothing else does. */
+  overrides?: RunOverrides
 }
 
 /**
@@ -485,9 +512,10 @@ export function isFamiliarWorktreeId(id: string | null | undefined): boolean {
 /**
  * The Kleron tool set a Familiar session gets (§14.4): `familiar` drops the
  * window and settings tools and adds `kleron_familiar_*`; `personal` also drops
- * the project tools.
+ * the project tools. `supervisor` is a Tell Familiar… turn: the personal set,
+ * with the run tools (`kleron_familiar_runs`, `_steer`, …) in place of the run's own.
  */
-export type KleronToolProfile = 'familiar' | 'personal'
+export type KleronToolProfile = 'familiar' | 'personal' | 'supervisor'
 
 /** Outward actions `kleron_familiar_request` asks for (§5.6 step 4). */
 export const FAMILIAR_REQUEST_ACTIONS = [
@@ -1053,6 +1081,18 @@ export interface FamiliarCardUpdate {
   body?: string
   /** What happens next, or what it needs from you. */
   next?: string
+  /** A supervisor's update: each tool action it took, in order. */
+  actions?: SupervisorAction[]
+}
+
+/** One thing a supervisor turn did, for its steer card ("Familiar did…"). */
+export interface SupervisorAction {
+  /** The tool, without its `kleron_familiar_` prefix: `steer`, `run_control`, … */
+  tool: string
+  /** The run it touched; a steer that resumed one names the new run. */
+  runId?: string
+  /** One line: what it did. */
+  summary: string
 }
 
 /** A persistent edit steering proposed (S11). `tighten` applies; `loosen` and instruction edits need Approve. */
@@ -1064,10 +1104,16 @@ export interface FamiliarProposal {
   status: 'pending' | 'applied' | 'rejected'
 }
 
-/** One run's overrides from a steering card; they never outlive the run. */
+/**
+ * One run's overrides from a steering card; they never outlive the run. The
+ * run's prompt reads `instructions` ahead of the mandate's brief; `capUsd`
+ * replaces the mandate's daily $ cap for it, `timeoutMinutes` its wall-clock
+ * limit, and `agentId` its agent from its next start.
+ */
 export interface RunOverrides {
   instructions?: string
   capUsd?: number
+  timeoutMinutes?: number
   agentId?: string
   setByCardId: string
 }
@@ -1207,6 +1253,11 @@ export const FAMILIAR_IPC = {
    * a live, queued or stopped run an owner instruction (spec-familiar-summary §4.5).
    */
   steer: 'familiar:runs:steer',
+  /**
+   * invoke(input: SuperviseInput) → Run: queue a supervisor turn on the owner's
+   * prompt (Tell Familiar…, spec-familiar-summary S9). Its steer card reports.
+   */
+  supervise: 'familiar:supervise',
   /** invoke(input: MandateInput) → Mandate: create a draft, or edit a mandate. */
   saveMandate: 'familiar:saveMandate',
   /** invoke(mandateId) → Mandate: approve it, making it active. */

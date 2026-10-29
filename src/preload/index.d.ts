@@ -407,6 +407,9 @@ declare global {
         text: string,
         opts?: { interrupt?: boolean; cardId?: string }
       ) => Promise<import('@shared/familiar/types').RunSteerResult>
+      familiarSupervise: (
+        input: import('@shared/familiar/types').SuperviseInput
+      ) => Promise<import('@shared/familiar/types').Run>
       familiarCatchUpRun: (sourceId: string) => Promise<void>
       familiarCatchUpSkip: (sourceId: string) => Promise<void>
       familiarBriefs: (limit?: number) => Promise<import('@shared/familiar/types').FamiliarBrief[]>

@@ -3,7 +3,13 @@
 // so it can't be handed the host; the host installs itself here while it runs
 // and removes itself when it goes down. Electron-free.
 
-import type { FamiliarCardUpdate, UpkeepFinding } from '../../shared/familiar/types'
+import type {
+  FamiliarCardUpdate,
+  RunControlAction,
+  RunOverrides,
+  RunState,
+  UpkeepFinding
+} from '../../shared/familiar/types'
 import type { FamiliarRequestInput } from './approvals'
 
 export interface FamiliarToolBridge {
@@ -28,6 +34,35 @@ export interface FamiliarToolBridge {
    * no live run owns `conversationId`, so the call routes as usual.
    */
   delegateProfile(conversationId: string): string | null | undefined
+  // A supervisor turn's run tools (spec-familiar-summary §4.5). Each throws
+  // for any other session, and for a run outside the turn's scope. Each
+  // returns what it did, in words for the model.
+  /** List runs, or read one with its recent events. */
+  supervisorRuns(conversationId: string, query: SupervisorRunsQuery): string
+  /** Give a run an owner instruction (`RunEngine.steer`). */
+  supervisorSteer(
+    conversationId: string,
+    input: { runId: string; message: string; interrupt?: boolean }
+  ): string
+  /** Pause, stop, resume, requeue or prioritize a run (`RunEngine.controlRun`). */
+  supervisorControl(
+    conversationId: string,
+    input: { runId: string; action: RunControlAction }
+  ): string
+  /** Set a run's overrides (`RunEngine.setRunOverrides`): budget, agent, instructions or limits. */
+  supervisorOverride(
+    conversationId: string,
+    input: { runId: string } & Partial<Omit<RunOverrides, 'setByCardId'>>,
+    tool: 'run_budget' | 'override'
+  ): string
+}
+
+export interface SupervisorRunsQuery {
+  /** One run in full, with its recent events. */
+  runId?: string
+  states?: RunState[]
+  mandateId?: string
+  limit?: number
 }
 
 let current: FamiliarToolBridge | null = null

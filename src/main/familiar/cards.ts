@@ -14,7 +14,7 @@ import type {
   InboxItem,
   Run
 } from '../../shared/familiar/types'
-import { runCardId } from '../../shared/familiar/types'
+import { isSupervisorRun, runCardId } from '../../shared/familiar/types'
 import type { CardDraft, FamiliarStore } from './store'
 
 /** Cards the feed lists. */
@@ -48,6 +48,8 @@ function clip(text: string | null | undefined): string | undefined {
 }
 
 function goalOf(run: Run, title?: string | null): string {
+  const told = run.recovery?.supervise?.text.replace(/\s+/g, ' ').trim()
+  if (told) return `“${told.length > 80 ? `${told.slice(0, 79)}…` : told}”`
   return title ?? run.job?.title ?? run.goalRef ?? `a ${run.trigger} run`
 }
 
@@ -272,7 +274,8 @@ export function deriveCards(
       }
     }
   }
-  for (const run of liveRuns) putRun(run, null)
+  // A live supervisor turn's card already says what it was told; its own update follows.
+  for (const run of liveRuns) if (!isSupervisorRun(run)) putRun(run, null)
   return [...out.values()]
 }
 
