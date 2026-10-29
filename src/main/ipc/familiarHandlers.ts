@@ -91,6 +91,10 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.media, (_e, file: string) =>
     runningHost("show Familiar's images").readMedia(file)
   )
+  ipcMain.handle(
+    FAMILIAR_IPC.linkPreview,
+    (_e, url: string) => getFamiliarHost()?.linkPreview(url) ?? null
+  )
   ipcMain.handle(FAMILIAR_IPC.accesses, () => getFamiliarHost()?.store.listAccesses() ?? [])
   ipcMain.handle(FAMILIAR_IPC.saveAccess, (_e, input: ProjectAccessInput) =>
     runningHost('edit project access').saveAccess(input)

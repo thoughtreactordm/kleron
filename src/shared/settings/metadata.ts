@@ -2495,6 +2495,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.linkPreviews.enabled',
+    label: 'Link Previews',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Fetch the title and thumbnail of the links on Familiar's cards, once per link. Off, a link stays a plain row and nothing is fetched.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
     key: 'familiar.timeline.liveDefault',
     label: 'Live Run Timeline',
     valueType: 'boolean',

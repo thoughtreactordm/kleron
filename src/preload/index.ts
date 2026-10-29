@@ -763,6 +763,10 @@ const api = {
       import('@shared/familiar/types').RequestFiling
     >,
   familiarMedia: (path: string) => ipcRenderer.invoke('familiar:media', path) as Promise<string>,
+  familiarLinkPreview: (url: string) =>
+    ipcRenderer.invoke('familiar:link-preview', url) as Promise<
+      import('@shared/familiar/types').LinkPreview | null
+    >,
   familiarCatchUpRun: (sourceId: string) =>
     ipcRenderer.invoke('familiar:catchUpRun', sourceId) as Promise<void>,
   familiarCatchUpSkip: (sourceId: string) =>

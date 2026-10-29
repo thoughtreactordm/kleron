@@ -5406,8 +5406,8 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
-   * A reported link or image as an attachment: an image is copied or fetched
-   * into the card's media folder first. Null when it can't be kept.
+   * A reported link, image or video as an attachment: an image is copied or
+   * fetched into the card's media folder first. Null when it can't be kept.
    */
   private async reportedAttachment(
     a: ActiveRun,
@@ -5417,6 +5417,16 @@ export class RunEngine implements FamiliarToolBridge {
       const title = reported.title?.trim()
       const note = reported.note?.trim()
       return { kind: 'link', url: reported.url, ...(title && { title }), ...(note && { note }) }
+    }
+    if (reported.kind === 'video') {
+      // Kept where it is, not copied: a web video opens out (OQ2), a local one in MediaPanel.
+      const title = reported.title?.trim()
+      const where = reported.url
+        ? { url: reported.url }
+        : reported.path
+          ? { path: path.resolve(a.worktree ?? a.projectRoot, reported.path) }
+          : null
+      return where && { kind: 'video', ...where, ...(title && { title }) }
     }
     const hooks = this.deps.attachments
     if (!hooks) return null

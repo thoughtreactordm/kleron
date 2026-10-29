@@ -1514,6 +1514,60 @@ export function cardAttachments(card: Pick<FamiliarCard, 'updates'>): FamiliarAt
   return uniqueAttachments(card.updates.flatMap((u) => u.attachments ?? []))
 }
 
+/**
+ * A link's preview, fetched by the host while `familiar.linkPreviews.enabled`
+ * is on (SK9, §4.7). The title is the page's own text: untrusted, shown on the
+ * card and never put into a prompt or a dragged context card (D19).
+ */
+export interface LinkPreview {
+  title?: string
+  /** The page's `og:image`, copied under `userData/familiar/media/`. */
+  thumbPath?: string
+}
+
+/** Hosts whose pages are a video: shown as a video row that opens out, never embedded (OQ2). */
+const WEB_VIDEO_HOSTS = [
+  'youtube.com',
+  'youtu.be',
+  'vimeo.com',
+  'loom.com',
+  'dailymotion.com',
+  'twitch.tv',
+  'tiktok.com'
+]
+
+/** The YouTube video id in a watch, short, shorts or embed link. */
+function youTubeId(url: URL): string | null {
+  const host = url.hostname.replace(/^(www|m)\./, '')
+  const id =
+    host === 'youtu.be'
+      ? url.pathname.slice(1).split('/')[0]
+      : host === 'youtube.com'
+        ? (url.searchParams.get('v') ??
+          url.pathname.match(/^\/(?:shorts|embed|live)\/([^/?#]+)/)?.[1] ??
+          null)
+        : null
+  return id && /^[\w-]{6,20}$/.test(id) ? id : null
+}
+
+/**
+ * Whether `url` is a web video (YouTube, Vimeo and the like), and the
+ * thumbnail it has without reading the page (YouTube's). Null for any other link.
+ */
+export function webVideoOf(url: string): { thumbUrl?: string } | null {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null
+  const host = parsed.hostname.toLowerCase()
+  if (!WEB_VIDEO_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return null
+  const id = youTubeId(parsed)
+  return id ? { thumbUrl: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` } : {}
+}
+
 /** Which model summarized a run, and the last run event it read. */
 export interface HostSummaryMark {
   model: string
@@ -1773,6 +1827,12 @@ export const FAMILIAR_IPC = {
    * `userData/familiar/media/` (SK9); a path outside it is refused.
    */
   media: 'familiar:media',
+  /**
+   * invoke(url) → LinkPreview | null: a link's title and thumbnail, fetched
+   * once per URL; null while `familiar.linkPreviews.enabled` is off or the
+   * fetch failed (SK9).
+   */
+  linkPreview: 'familiar:link-preview',
   /** invoke(mandateId) → Mandate: approve it, making it active. */
   approveMandate: 'familiar:approveMandate',
   /** invoke(mandateIds?: string[]) → Mandate[]: pause these active mandates, or all of them. */

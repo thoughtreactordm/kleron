@@ -90,7 +90,7 @@ export const familiarReport = defineTool({
     "Tell the owner, in your own words, where this run is: it updates the run's card in " +
     'their Familiar feed. Report at milestones: started, a plan, blocked, done. Keep it short. ' +
     'Artifacts, cards and wiki docs you create show on the card by themselves; attach the ' +
-    'links and images you found.',
+    'links, images and videos you found.',
   inputSchema: {
     headline: z.string().min(1).max(200).describe('One line: what is happening'),
     body: z.string().max(2000).optional().describe('Short markdown: detail worth knowing'),
@@ -115,12 +115,24 @@ export const familiarReport = defineTool({
               .optional()
               .describe('Or a local image file, relative to your working directory'),
             caption: z.string().max(300).optional().describe('One line about it')
+          }),
+          z.object({
+            kind: z.literal('video'),
+            url: z
+              .url({ protocol: /^https?$/ })
+              .optional()
+              .describe('A video on the web (YouTube, Vimeo, …); it opens in the browser'),
+            path: z
+              .string()
+              .optional()
+              .describe('Or a local video file, relative to your working directory'),
+            title: z.string().max(200).optional().describe('What it is')
           })
         ])
       )
       .max(10)
       .optional()
-      .describe('Links and images you found, shown on the card')
+      .describe('Links, images and videos you found, shown on the card')
   },
   gate: gateFamiliar,
   async handler(args, ctx) {

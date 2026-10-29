@@ -235,6 +235,14 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.linkPreviews.enabled')"
+        :label="label('familiar.linkPreviews.enabled')"
+        description="Show the title and thumbnail of each link on Familiar's cards. Kleron fetches the page once per link and keeps the thumbnail with Familiar's card images. The page's text is only shown to you, never given to an agent. Off, links stay plain rows and nothing is fetched."
+      >
+        <USwitch v-model="linkPreviews" />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.timeline.liveDefault')"
         :label="label('familiar.timeline.liveDefault')"
         description="While a run is working, its timeline in the Runs tab adds new events as they arrive. Off starts each timeline paused: new events are counted, and you show them with a click. The Live switch on the timeline changes it for that run."
@@ -552,6 +560,13 @@ const catalogRefresh = computed({
   get: () => settingsStore.get('familiar.catalogRefresh.enabled') as boolean,
   set: (on: boolean) => {
     save('familiar.catalogRefresh.enabled', on).catch(() => {})
+  }
+})
+
+const linkPreviews = computed({
+  get: () => settingsStore.get('familiar.linkPreviews.enabled') as boolean,
+  set: (on: boolean) => {
+    save('familiar.linkPreviews.enabled', on).catch(() => {})
   }
 })
 

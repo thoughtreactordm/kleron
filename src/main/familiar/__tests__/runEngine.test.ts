@@ -283,6 +283,7 @@ const settings: FamiliarSettings = {
   'familiar.brief.time': '08:00',
   'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
   'familiar.catalogRefresh.enabled': true,
+  'familiar.linkPreviews.enabled': false,
   'familiar.summary.hostFallback': false,
   'familiar.summary.quietMinutes': 15,
   'familiar.filing.timeoutMs': 8000
@@ -5935,7 +5936,7 @@ describe('RunEngine: card attachments (SK9, SK11)', () => {
     expect(latest.attachments).toBeUndefined()
   })
 
-  it("adds a goal run's tool results to its card when it ends, and its reported links and images", async () => {
+  it("adds a goal run's tool results to its card when it ends, and its reported links, videos and images", async () => {
     const io = hooks()
     const h = harness({ attachments: io.attachments })
     h.store.saveMandate(mandate('mA', '/projA'))
@@ -5952,6 +5953,9 @@ describe('RunEngine: card attachments (SK9, SK11)', () => {
         headline: 'Found the docs',
         attachments: [
           { kind: 'link', url: 'https://example.com/docs', title: 'Docs', note: ' ' },
+          { kind: 'video', url: 'https://youtu.be/dQw4w9WgXcQ', title: ' Talk ' },
+          { kind: 'video', path: 'out/clip.mp4' },
+          { kind: 'video' },
           { kind: 'image', url: 'https://example.com/chart.png', caption: 'The chart' },
           { kind: 'image', url: 'https://example.com/broken.png' }
         ]
@@ -5975,6 +5979,8 @@ describe('RunEngine: card attachments (SK9, SK11)', () => {
     expect(card.updates[0].attachments).toEqual([
       { kind: 'image', path: `${media}/shot-1.png`, caption: 'Page v3' },
       { kind: 'link', url: 'https://example.com/docs', title: 'Docs' },
+      { kind: 'video', url: 'https://youtu.be/dQw4w9WgXcQ', title: 'Talk' },
+      { kind: 'video', path: expect.stringMatching(/[\\/]out[\\/]clip\.mp4$/) },
       {
         kind: 'image',
         path: `${media}/fetched.png`,

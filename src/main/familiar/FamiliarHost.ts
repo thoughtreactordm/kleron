@@ -22,6 +22,7 @@ import {
   type CatalogRefreshSummary,
   type Directive,
   type DirectiveInput,
+  type LinkPreview,
   type Mandate,
   type ProjectAccess,
   type ProjectAccessInput,
@@ -31,6 +32,7 @@ import {
 import { parseFamiliarAvatar } from '../../shared/familiar/avatar'
 import { localDay } from '../../shared/familiar/wallClock'
 import { createAttachmentHooks, readMediaDataUri } from './attachments'
+import { createLinkPreviews } from './linkPreviews'
 import { FamiliarAuditLog } from './audit'
 import { BriefContributors, briefScheduleSource, produceBrief, type BriefSummarizer } from './brief'
 import type { KanbanPriority } from '../../shared/kanban'
@@ -96,6 +98,7 @@ export type FamiliarSettings = Pick<
   | 'familiar.brief.time'
   | 'familiar.brief.weekdays'
   | 'familiar.catalogRefresh.enabled'
+  | 'familiar.linkPreviews.enabled'
   | 'familiar.summary.hostFallback'
   | 'familiar.summary.quietMinutes'
   | 'familiar.filing.timeoutMs'
@@ -221,9 +224,17 @@ export class FamiliarHost {
   private refreshing: Promise<CatalogRefreshRecord> | null = null
   /** The brief being written, so a second request joins it. */
   private briefing: Promise<FamiliarBrief> | null = null
+  /** Link titles and thumbnails, fetched once per URL while the setting is on (SK9). */
+  private readonly linkPreviews: ReturnType<typeof createLinkPreviews> | null
 
   constructor(readonly deps: FamiliarHostDeps) {
     this.handle = deps.openStore()
+    this.linkPreviews = deps.mediaDir
+      ? createLinkPreviews({
+          mediaDir: deps.mediaDir,
+          enabled: () => deps.settings()['familiar.linkPreviews.enabled']
+        })
+      : null
     this.store = this.handle.store
     this.events = eventsTopic((runId, seq) =>
       deps.broadcast(FAMILIAR_IPC.changed, { topic: 'events', runId, seq })
@@ -497,6 +508,11 @@ export class FamiliarHost {
   readMedia(file: string): string {
     if (!this.deps.mediaDir) throw new Error('Familiar keeps no card images here.')
     return readMediaDataUri(this.deps.mediaDir, file)
+  }
+
+  /** A link's title and thumbnail for its card (SK9); null while previews are off. */
+  linkPreview(url: string): Promise<LinkPreview | null> {
+    return this.linkPreviews?.preview(url) ?? Promise.resolve(null)
   }
 
   // ── The brief (D4, D17, §5.10) ─────────────────────────────────────────────

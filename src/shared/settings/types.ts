@@ -744,6 +744,7 @@ export interface SettingsSchema {
   /** Days the brief is written: `mon` … `sun` */
   'familiar.brief.weekdays': string[]
   'familiar.catalogRefresh.enabled': boolean
+  'familiar.linkPreviews.enabled': boolean
   /** A running run's timeline follows new events (Live) when opened */
   'familiar.timeline.liveDefault': boolean
   /** A cheap model writes a run's card, or an approval's why, when the agent stays quiet */

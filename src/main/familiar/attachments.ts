@@ -25,10 +25,14 @@ export type CollectedAttachment =
   | { attachment: FamiliarAttachment }
   | { screenshot: { path: string; caption: string } }
 
-/** A link or image the agent reported (`kleron_familiar_report`): an image by URL or local path. */
+/**
+ * A link, image or video the agent reported (`kleron_familiar_report`): an
+ * image or video by URL or local path.
+ */
 export type ReportedAttachment =
   | { kind: 'link'; url: string; title?: string; note?: string }
   | { kind: 'image'; url?: string; path?: string; caption?: string }
+  | { kind: 'video'; url?: string; path?: string; title?: string }
 
 /** The file I/O attachments need, so the engine stays testable without it. */
 export interface AttachmentHooks {
@@ -152,7 +156,7 @@ function folderOf(cardId: string): string {
 }
 
 /** A media file's name: the source's hash, so the same image lands once per card. */
-function mediaName(source: string, ext: string): string {
+export function mediaName(source: string, ext: string): string {
   return `${crypto.createHash('sha256').update(source).digest('hex').slice(0, 16)}.${ext}`
 }
 
@@ -178,6 +182,32 @@ export function writeMarkdownArtifact(
   }
 }
 
+/** An http(s) URL, or a throw naming what it is instead. */
+export function webUrl(url: string, what: string): URL {
+  const parsed = new URL(url)
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error(`Only http and https ${what} can be fetched, not ${parsed.protocol}`)
+  }
+  return parsed
+}
+
+/** Fetch an image URL into `dir`, named by the URL's hash; returns the copy's path. */
+export async function fetchImageInto(dir: string, url: string): Promise<string> {
+  const parsed = webUrl(url, 'images')
+  const res = await fetch(parsed, { signal: AbortSignal.timeout(IMAGE_FETCH_MS) })
+  if (!res.ok) throw new Error(`${url} answered ${res.status}`)
+  const mime = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
+  const ext = IMAGE_EXTS[mime]
+  if (!ext) throw new Error(`${url} isn't an image (${mime || 'no content type'})`)
+  const declared = Number(res.headers.get('content-length') ?? 0)
+  if (declared > IMAGE_MAX_BYTES) throw new Error(`${url} is larger than 10 MB`)
+  const bytes = Buffer.from(await res.arrayBuffer())
+  if (bytes.byteLength > IMAGE_MAX_BYTES) throw new Error(`${url} is larger than 10 MB`)
+  const target = path.join(dir, mediaName(url, ext))
+  fs.writeFileSync(target, bytes)
+  return target
+}
+
 /** The attachment hooks over `mediaDir` (`userData/familiar/media`). */
 export function createAttachmentHooks(mediaDir: string): AttachmentHooks {
   const folder = (cardId: string): string => {
@@ -193,23 +223,8 @@ export function createAttachmentHooks(mediaDir: string): AttachmentHooks {
       if (!fs.existsSync(target)) fs.copyFileSync(source, target)
       return target
     },
-    async fetchImage(cardId, url) {
-      const parsed = new URL(url)
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-        throw new Error(`Only http and https images can be fetched, not ${parsed.protocol}`)
-      }
-      const res = await fetch(parsed, { signal: AbortSignal.timeout(IMAGE_FETCH_MS) })
-      if (!res.ok) throw new Error(`${url} answered ${res.status}`)
-      const mime = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
-      const ext = IMAGE_EXTS[mime]
-      if (!ext) throw new Error(`${url} isn't an image (${mime || 'no content type'})`)
-      const declared = Number(res.headers.get('content-length') ?? 0)
-      if (declared > IMAGE_MAX_BYTES) throw new Error(`${url} is larger than 10 MB`)
-      const bytes = Buffer.from(await res.arrayBuffer())
-      if (bytes.byteLength > IMAGE_MAX_BYTES) throw new Error(`${url} is larger than 10 MB`)
-      const target = path.join(folder(cardId), mediaName(url, ext))
-      fs.writeFileSync(target, bytes)
-      return target
+    fetchImage(cardId, url) {
+      return fetchImageInto(folder(cardId), url)
     },
     writeAnswer(root, title, markdown) {
       const result = writeMarkdownArtifact(root, title, markdown)

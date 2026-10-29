@@ -432,6 +432,7 @@ describe('FamiliarHostController', () => {
       'familiar.brief.time': '08:00',
       'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
       'familiar.catalogRefresh.enabled': true,
+      'familiar.linkPreviews.enabled': false,
       'familiar.summary.hostFallback': false,
       'familiar.summary.quietMinutes': 15,
       'familiar.filing.timeoutMs': 8000
@@ -631,6 +632,7 @@ describe('FamiliarHost: the brief', () => {
       'familiar.brief.time': '08:00',
       'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
       'familiar.catalogRefresh.enabled': true,
+      'familiar.linkPreviews.enabled': false,
       'familiar.summary.hostFallback': false,
       'familiar.summary.quietMinutes': 15,
       'familiar.filing.timeoutMs': 8000

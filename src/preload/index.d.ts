@@ -427,6 +427,10 @@ declare global {
       ) => Promise<import('@shared/familiar/types').RequestFiling>
       /** A card image's data URI, read from Familiar's media folder (SK9). */
       familiarMedia: (path: string) => Promise<string>
+      /** A link's title and thumbnail, or null while link previews are off (SK9). */
+      familiarLinkPreview: (
+        url: string
+      ) => Promise<import('@shared/familiar/types').LinkPreview | null>
       familiarCatchUpRun: (sourceId: string) => Promise<void>
       familiarCatchUpSkip: (sourceId: string) => Promise<void>
       familiarBriefs: (limit?: number) => Promise<import('@shared/familiar/types').FamiliarBrief[]>

@@ -92,6 +92,7 @@ const readSettings = (): FamiliarSettings => ({
   'familiar.brief.time': settingsService.get('familiar.brief.time'),
   'familiar.brief.weekdays': settingsService.get('familiar.brief.weekdays'),
   'familiar.catalogRefresh.enabled': settingsService.get('familiar.catalogRefresh.enabled'),
+  'familiar.linkPreviews.enabled': settingsService.get('familiar.linkPreviews.enabled'),
   'familiar.summary.hostFallback': settingsService.get('familiar.summary.hostFallback'),
   'familiar.summary.quietMinutes': settingsService.get('familiar.summary.quietMinutes'),
   'familiar.filing.timeoutMs': settingsService.get('familiar.filing.timeoutMs')
