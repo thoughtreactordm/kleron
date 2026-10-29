@@ -7,7 +7,11 @@
     ]"
     :data-ask="ask || undefined"
   >
-    <div class="flex gap-3">
+    <!-- Off screen, the browser skips this message's style, layout and paint, as
+         chat does (.chat-msg-root in chat-markdown.css). Contained here and not on
+         the article, because containment clips: the hover toolbar sits above the
+         article's edge. The -m-1 p-1 pair leaves room for focus rings. -->
+    <div class="-m-1 flex gap-3 p-1 [contain-intrinsic-size:auto_96px] [content-visibility:auto]">
       <!-- The gutter: Familiar's face on the first of a run, the time on hover after -->
       <div class="flex w-18 shrink-0 justify-center">
         <FamiliarAvatar
@@ -41,7 +45,7 @@
         <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
         <div
           :class="quiet ? 'text-sm text-muted' : 'type-voice'"
-          v-html="renderMarkdownPlain(text)"
+          v-html="html"
         />
         <p
           v-if="note && !open"
@@ -102,6 +106,7 @@ import { computed } from 'vue'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
 import { renderMarkdownPlain } from '@renderer/utils/markdown'
+import { currentTheme } from '@renderer/utils/shiki'
 import FamiliarAvatar from './avatar/FamiliarAvatar.vue'
 import { lookAccent } from './avatar/accent'
 import type { FamiliarExpression } from './avatar/kit'
@@ -131,6 +136,14 @@ const entranceClass = useMountEntrance()
 /** Details open: the toolbar's Details button toggles it from the card. */
 const open = defineModel<boolean>('open', { default: false })
 const nameColor = computed(() => lookAccent(familiar.look))
+/**
+ * Rendered once per text, not on every re-render. The theme is a dependency
+ * so a switch re-highlights code blocks, as chat's `useMessageSegments` does.
+ */
+const html = computed(() => {
+  void currentTheme.value
+  return renderMarkdownPlain(props.text)
+})
 
 const clockTime = computed(() =>
   new Date(props.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })

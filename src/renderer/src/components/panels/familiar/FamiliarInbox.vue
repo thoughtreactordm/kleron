@@ -78,8 +78,8 @@
               :data-unread="entry.card.readAt == null || undefined"
             />
             <FamiliarProposalCard
-              v-else-if="entry.card.kind === 'proposal' && entry.card.proposal"
-              :card="{ ...entry.card, proposal: entry.card.proposal }"
+              v-else-if="isProposalCard(entry.card)"
+              :card="entry.card"
               :lead="entry.lead"
               :data-card-id="entry.card.id"
               :data-unread="entry.card.readAt == null || undefined"
@@ -164,6 +164,7 @@ import {
   chainRunIds,
   isSupervisorRun,
   type FamiliarFeedCard as FeedCard,
+  type FamiliarProposal,
   type RunState
 } from '@shared/familiar/types'
 import { swallowTransient } from '@shared/errorStrategy'
@@ -185,6 +186,17 @@ interface FeedEntry {
   steps: FeedEntry[]
 }
 
+type CardRow = {
+  type: 'card'
+  key: string
+  card: FeedCard
+  /** Decided approvals, for its Tell me more. */
+  approvals: FeedCard[]
+  /** Settled step runs, for its Tell me more. */
+  settled: FeedCard[]
+  lead: boolean
+}
+
 type ThreadItem =
   | { type: 'day'; key: string; label: string }
   | {
@@ -195,16 +207,7 @@ type ThreadItem =
       /** Familiar's reaction to it, from how the turn went. */
       reaction: Reaction | null
     }
-  | {
-      type: 'card'
-      key: string
-      card: FeedCard
-      /** Decided approvals, for its Tell me more. */
-      approvals: FeedCard[]
-      /** Settled step runs, for its Tell me more. */
-      settled: FeedCard[]
-      lead: boolean
-    }
+  | CardRow
 
 interface Reaction {
   expression: FamiliarExpression
@@ -279,6 +282,12 @@ function isOpenStep({ card, approvals }: FeedEntry): boolean {
 
 const isPending = (approval: FeedCard): boolean => approval.item?.kind === 'approval'
 
+const isProposalCard = (card: FeedCard): card is FeedCard & { proposal: FamiliarProposal } =>
+  card.kind === 'proposal' && card.proposal != null
+
+const sameCards = (a: FeedCard[], b: FeedCard[]): boolean =>
+  a.length === b.length && a.every((card, i) => card === b[i])
+
 /** What you told Familiar, for a Tell turn; a chain coordinator turn has none. */
 function promptOf(card: FeedCard): string | null {
   const supervise = card.kind === 'steer' ? card.run?.recovery?.supervise : undefined
@@ -318,14 +327,32 @@ function dayLabel(at: number): string {
   return day.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
 }
 
+/**
+ * Last thread's card rows. A row whose card, folds and lead are unchanged is
+ * reused, so its message gets the same props and skips re-rendering: the store
+ * keeps unchanged cards as the same objects (`keepUnchanged`).
+ */
+let lastRows = new Map<string, CardRow>()
+
 const thread = computed<ThreadItem[]>(() => {
   const out: ThreadItem[] = []
+  const rows = new Map<string, CardRow>()
   let lastDay = ''
   let lastSpeaker: 'you' | 'familiar' | null = null
   let lastAt = 0
   const say = (card: FeedCard, approvals: FeedCard[] = [], settled: FeedCard[] = []): void => {
     const lead = lastSpeaker !== 'familiar' || Math.abs(card.updatedAt - lastAt) > GROUP_GAP_MS
-    out.push({ type: 'card', key: card.id, card, approvals, settled, lead })
+    const prev = lastRows.get(card.id)
+    const row =
+      prev &&
+      prev.card === card &&
+      prev.lead === lead &&
+      sameCards(prev.approvals, approvals) &&
+      sameCards(prev.settled, settled)
+        ? prev
+        : { type: 'card' as const, key: card.id, card, approvals, settled, lead }
+    rows.set(card.id, row)
+    out.push(row)
     lastSpeaker = 'familiar'
     lastAt = card.updatedAt
   }
@@ -361,6 +388,7 @@ const thread = computed<ThreadItem[]>(() => {
       for (const approval of step.approvals.filter(isPending)) say(approval)
     }
   }
+  lastRows = rows
   return out
 })
 
@@ -381,11 +409,28 @@ const asksBelow = ref(false)
 
 function scrollToBottom(): void {
   stickToBottom = true
-  void nextTick(() => {
-    const el = scroller.value
-    if (el) el.scrollTop = el.scrollHeight
-  })
+  void nextTick(pinToBottom)
 }
+
+function pinToBottom(): void {
+  const el = scroller.value
+  if (el) el.scrollTop = el.scrollHeight
+}
+
+/**
+ * Messages change height after they mount: an off-screen one resolves its
+ * `content-visibility` placeholder to its real height once it's shown, and
+ * media load late. While the thread is stuck to the bottom, follow it. The
+ * observer runs before the scroll event the shift causes, so `onScroll` still
+ * finds the thread at the bottom.
+ */
+const resizes = new ResizeObserver(() => {
+  if (stickToBottom) pinToBottom()
+})
+watch(listEl, (el, old) => {
+  if (old) resizes.unobserve(old)
+  if (el) resizes.observe(el)
+})
 
 /** Asks in the thread, when none of them is on screen. */
 function updateHiddenAsks(): void {
@@ -481,6 +526,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  resizes.disconnect()
   document.removeEventListener('visibilitychange', observeUnread)
   observer?.disconnect()
   observer = null

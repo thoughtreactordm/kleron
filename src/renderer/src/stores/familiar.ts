@@ -11,7 +11,7 @@
 // ---------------------------------------------------------------------------
 
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import type {
   Approval,
   BriefExportResult,
@@ -58,17 +58,42 @@ const CARD_LIMIT = 100
 
 const trimSlash = (p: string): string => p.replace(/[\\/]+$/, '')
 
+/**
+ * `next` with every card that hasn't changed since `prev` kept as the same
+ * object, so the feed re-renders only the cards that did. `signatures` holds
+ * each kept card's JSON, so a reload serializes only what main just sent. Every
+ * card the same and in the same order returns `prev` itself.
+ */
+export function keepUnchanged(
+  prev: FamiliarFeedCard[],
+  next: FamiliarFeedCard[],
+  signatures: WeakMap<FamiliarFeedCard, string>
+): FamiliarFeedCard[] {
+  const byId = new Map(prev.map((card) => [card.id, card]))
+  const merged = next.map((card) => {
+    const signature = JSON.stringify(card)
+    const old = byId.get(card.id)
+    if (old && signatures.get(old) === signature) return old
+    signatures.set(card, signature)
+    return card
+  })
+  const same = merged.length === prev.length && merged.every((card, i) => card === prev[i])
+  return same ? prev : merged
+}
+
 export type FamiliarTab = 'inbox' | 'brief' | 'runs' | 'mandates' | 'policy'
 
 export const useFamiliarStore = defineStore('familiar', () => {
   const status = ref<FamiliarStatus | null>(null)
   const mandates = ref<Mandate[]>([])
-  const runs = ref<Run[]>([])
+  // Lists main replaces whole are shallow: no deep proxies over every run and card.
+  const runs = shallowRef<Run[]>([])
   const inbox = ref<InboxItem[]>([])
   /** Stored briefs, newest day first. */
   const briefs = ref<FamiliarBrief[]>([])
   /** The Summary feed: today's unread digest first, then the most recently updated. */
-  const cards = ref<FamiliarFeedCard[]>([])
+  const cards = shallowRef<FamiliarFeedCard[]>([])
+  const cardSignatures = new WeakMap<FamiliarFeedCard, string>()
   /** Unread cards that still wait on you: the Inbox tab's badge. */
   const unreadActionCount = computed(
     () => cards.value.filter((c) => c.kind === 'action' && c.item && c.readAt == null).length
@@ -168,8 +193,10 @@ export const useFamiliarStore = defineStore('familiar', () => {
       else if (topic === 'runs') runs.value = await window.api.familiarRuns({ limit: RUN_LIMIT })
       else if (topic === 'inbox') inbox.value = await window.api.familiarInbox()
       else if (topic === 'briefs') briefs.value = await window.api.familiarBriefs(BRIEF_LIMIT)
-      else if (topic === 'cards') cards.value = await window.api.familiarCards(CARD_LIMIT)
-      else if (topic === 'chains') {
+      else if (topic === 'cards') {
+        const next = await window.api.familiarCards(CARD_LIMIT)
+        cards.value = keepUnchanged(cards.value, next, cardSignatures)
+      } else if (topic === 'chains') {
         const [owned, episodes] = await Promise.all([
           window.api.familiarOwnerships(),
           window.api.familiarChains({ limit: CHAIN_LIMIT })

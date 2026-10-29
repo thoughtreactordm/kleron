@@ -74,7 +74,7 @@
         >
           <UKbd
             value="@"
-            size="sm"
+            size="md"
           />
         </UTooltip>
         <UTooltip :text="`Send to ${familiar.name}`">
@@ -82,7 +82,7 @@
             :disabled="!canSend"
             :variant="canSend ? 'solid' : 'ghost'"
             :color="canSend ? 'primary' : 'neutral'"
-            size="xs"
+            size="sm"
             :aria-label="`Send to ${familiar.name}`"
           />
         </UTooltip>
@@ -121,7 +121,11 @@ interface ScopeOption {
 /** Recent runs the `@` menu offers; older ones are on the Runs tab. */
 const RUN_OPTIONS = 30
 const CHAIN_ICON = 'i-lucide-link'
-const PROMPT_UI = { root: 'gap-1.5 rounded-2xl px-3.5 py-1.5', base: 'pe-16 text-sm' }
+const PROMPT_UI = {
+  root: 'gap-1.5 rounded-2xl px-3.5 py-1.5',
+  base: 'pe-20 text-sm',
+  trailing: 'items-center'
+}
 
 const emit = defineEmits<{ sent: [] }>()
 

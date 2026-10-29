@@ -187,6 +187,8 @@ export class FamiliarHost {
   private readonly handle: FamiliarStoreHandle
   /** Each appended run event, coalesced per run into the `events` topic. */
   private readonly events: EventsTopic
+  /** Topics changed in this tick, sent once at its end; null when none wait. */
+  private pendingTopics: Set<FamiliarTopic> | null = null
   private disposed = false
   private pumpTimer: ReturnType<typeof setInterval> | null = null
   private offWake: (() => void) | null = null
@@ -597,10 +599,21 @@ export class FamiliarHost {
     void this.engine.pump()
   }
 
-  /** Tell the renderer a read is stale. The feed's cards derive from runs, the inbox and briefs. */
+  /**
+   * Tell the renderer a read is stale. The feed's cards derive from runs, the
+   * inbox, briefs and chains. Topics are sent once per tick, so a run that
+   * finishes (`runs`, then `inbox`) costs the renderer one feed reload, not two.
+   */
   notify(topic: FamiliarTopic): void {
-    this.deps.broadcast(FAMILIAR_IPC.changed, { topic })
-    if (CARD_SOURCES.has(topic)) this.deps.broadcast(FAMILIAR_IPC.changed, { topic: 'cards' })
+    const flush = this.pendingTopics === null
+    const pending = (this.pendingTopics ??= new Set())
+    pending.add(topic)
+    if (CARD_SOURCES.has(topic)) pending.add('cards')
+    if (!flush) return
+    queueMicrotask(() => {
+      this.pendingTopics = null
+      for (const t of pending) this.deps.broadcast(FAMILIAR_IPC.changed, { topic: t })
+    })
   }
 
   /** Stop, keeping the store on disk (§8). Idempotent. */

@@ -492,7 +492,7 @@ describe('FamiliarHostController', () => {
     expect(c.status()).toMatchObject({ enabled: false, running: false, activeRuns: 0 })
   })
 
-  it('starts on enable and disposes on disable, parking runs and keeping the store', () => {
+  it('starts on enable and disposes on disable, parking runs and keeping the store', async () => {
     const c = controller()
     settings['familiar.enabled'] = true
     c.apply()
@@ -501,6 +501,8 @@ describe('FamiliarHostController', () => {
     expect(opened).toBe(1)
     expect(host!.store.getIdentity()?.name).toBe('Pip')
     expect(c.status()).toMatchObject({ enabled: true, running: true, name: 'Pip' })
+    // Topics go out once the tick ends.
+    await Promise.resolve()
     expect(sent).toContainEqual([FAMILIAR_IPC.changed, { topic: 'status' }])
 
     host!.store.saveMandate(mandate())
@@ -655,6 +657,22 @@ describe('FamiliarHost: the brief', () => {
     })
     return { host: h, sent, notices }
   }
+
+  it('sends each changed topic once per tick, with cards once for all its sources', async () => {
+    const { host: h, sent } = host()
+    await Promise.resolve()
+    sent.length = 0
+    h.notify('runs')
+    h.notify('inbox')
+    h.notify('runs')
+    expect(sent).toEqual([])
+    await Promise.resolve()
+    expect(sent).toEqual([{ topic: 'runs' }, { topic: 'cards' }, { topic: 'inbox' }])
+    h.notify('status')
+    await Promise.resolve()
+    expect(sent.slice(3)).toEqual([{ topic: 'status' }])
+    h.dispose('quit')
+  })
 
   it('writes the brief now, stores it and tells the panel, without a notice', async () => {
     const { host: h, sent, notices } = host()
