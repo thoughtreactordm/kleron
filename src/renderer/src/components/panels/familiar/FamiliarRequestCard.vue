@@ -2,15 +2,23 @@
   <FamiliarMessage
     :id="card.id"
     :text="voice.text"
-    :note="open ? '' : voice.note"
+    :note="open || briefOnly ? '' : voice.note"
     :at="latest.at"
     :lead="lead"
     :expression="cardExpression(card)"
   >
-    <!-- Collapsed: what you asked, and what the latest turn did -->
+    <!-- Collapsed: what you asked, and what the latest turn did; the brief's request shows the brief -->
     <template v-if="!open">
-      <p class="mt-0.5 line-clamp-1 text-sm text-muted">
-        <span class="font-medium">{{ fromChat ? 'Handed over:' : 'You asked:' }}</span>
+      <FamiliarBriefBody
+        v-if="briefOnly && digestBrief"
+        :brief="digestBrief"
+        class="mt-1"
+      />
+      <p
+        v-else-if="!opened || card.run"
+        class="mt-0.5 line-clamp-1 text-sm text-muted"
+      >
+        <span class="font-medium">{{ askLabel }}</span>
         {{ askText }}
       </p>
       <FamiliarSupervisorActions
@@ -86,7 +94,12 @@
           <p class="type-supporting text-muted">
             {{ entry.who }} · <span class="tabular-nums">{{ clockTime(entry.at) }}</span>
           </p>
+          <FamiliarBriefBody
+            v-if="entry.brief"
+            :brief="entry.brief"
+          />
           <FamiliarMarkdown
+            v-else
             :text="entry.text"
             class="chat-markdown text-sm break-words"
           />
@@ -156,6 +169,28 @@
         :aria-expanded="open"
         @click="toggle"
       />
+      <!-- The brief's request: the Brief tab, and Mark read to unpin it -->
+      <template v-if="digestDay">
+        <UButton
+          label="Read brief"
+          icon="i-lucide-newspaper"
+          color="neutral"
+          variant="link"
+          size="xs"
+          class="p-0"
+          @click="readBrief"
+        />
+        <UButton
+          v-if="card.pinned"
+          label="Mark read"
+          icon="i-lucide-check"
+          color="neutral"
+          variant="link"
+          size="xs"
+          class="p-0"
+          @click="markRead"
+        />
+      </template>
       <span
         v-if="card.readAt == null && !open"
         class="size-2 rounded-full bg-primary"
@@ -245,13 +280,17 @@
  * reads as chat bubbles (yours on the right), with the runs it started, an
  * inline reply box that continues the same session, Continue in chat and the
  * timeline. Runs it started that need you follow as their own messages
- * (FamiliarInbox nests them the way it nests a chain's step runs).
+ * (FamiliarInbox nests them the way it nests a chain's step runs). A request
+ * Kleron opened for a schedule (spec-familiar-p3 P1) starts with Kleron's
+ * message, not yours; the brief's request shows the brief and stays pinned
+ * until you mark it read.
  */
 import { computed, nextTick, ref } from 'vue'
 import {
   STEER_MAX_CHARS,
   cardAttachments,
   type FamiliarAttachment,
+  type FamiliarBrief,
   type FamiliarCardUpdate,
   type FamiliarFeedCard,
   type RequestContextPin,
@@ -266,6 +305,7 @@ import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { notifyError } from '@renderer/utils/notifyError'
 import { CONTEXT_CARD_ICONS, CONTEXT_CARD_LABELS } from '@renderer/utils/contextCardDisplay'
 import FamiliarAttachments from './FamiliarAttachments.vue'
+import FamiliarBriefBody from './FamiliarBriefBody.vue'
 import FamiliarDetailsSection from './FamiliarDetailsSection.vue'
 import FamiliarFacts from './FamiliarFacts.vue'
 import FamiliarFilingBadge from './FamiliarFilingBadge.vue'
@@ -321,6 +361,22 @@ const filing = computed(() =>
 )
 const contextPins = computed<RequestContextPin[]>(() => props.card.request?.context ?? [])
 const askText = computed(() => requestAskText(props.card))
+
+/** Kleron opened it for a schedule (P1): the thread starts with Kleron's message. */
+const opened = computed(() => !!props.card.request?.origin)
+const askLabel = computed(() =>
+  fromChat.value ? 'Handed over:' : opened.value ? 'Kleron:' : 'You asked:'
+)
+/** The brief's request (P2). */
+const digestDay = computed(() => props.card.request?.digest?.day ?? null)
+/** Today's brief on its request, whose page stands in for the first message. */
+const digestBrief = computed<FamiliarBrief | null>(() =>
+  digestDay.value && props.card.item?.kind === 'brief' ? props.card.item.brief : null
+)
+/** Nothing said on it since: collapsed, the brief is the whole message. */
+const briefOnly = computed(
+  () => !!digestBrief.value && props.card.updates.every((u) => u.author === 'host')
+)
 
 /** The chat a hand-off came from (§4.8), titled from the chat list. */
 const fromChat = computed(() => {
@@ -380,10 +436,25 @@ interface ThreadEntry {
   /** On your ask: the context cards sent with it. */
   context: RequestContextPin[]
   attachments: FamiliarAttachment[]
+  /** The brief's request: its page, shown in place of the first message's text. */
+  brief?: FamiliarBrief
 }
 
 /** Who said it: you, Familiar, or Kleron noting something. A legacy card's first line is your ask. */
 function entryOf(u: FamiliarCardUpdate, index: number): ThreadEntry {
+  if (index === 0 && opened.value) {
+    return {
+      key: `${props.card.id}:${index}`,
+      mine: false,
+      who: 'Kleron',
+      at: u.at,
+      text: u.body ? `**${u.headline}**\n\n${u.body}` : u.headline,
+      actions: [],
+      context: [],
+      attachments: u.attachments ?? [],
+      ...(digestBrief.value && { brief: digestBrief.value })
+    }
+  }
   const mine = u.author === 'owner' || (index === 0 && u.author === 'host')
   // A chat's hand-off opens the thread in its agent's words, not yours.
   const handedOver = index === 0 && !!fromChat.value
@@ -412,10 +483,20 @@ const thread = computed(() => props.card.updates.map(entryOf))
 /** Where the request came from, when, and how far the thread has gone. */
 const facts = computed((): FamiliarFact[] => {
   const first = props.card.updates[0]
+  const schedule = props.card.request?.origin?.schedule
+  const from = fromChat.value
+    ? `A chat agent, in ${fromChat.value.title}`
+    : !opened.value
+      ? 'You'
+      : schedule?.catchUp
+        ? 'A schedule, caught up after a missed slot'
+        : schedule
+          ? 'A schedule'
+          : 'Kleron'
   const out: FamiliarFact[] = [
-    { label: 'From', value: fromChat.value ? `A chat agent, in ${fromChat.value.title}` : 'You' },
+    { label: 'From', value: from },
     {
-      label: 'Asked',
+      label: opened.value ? 'Opened' : 'Asked',
       value: new Date(first.at).toLocaleString(undefined, {
         dateStyle: 'medium',
         timeStyle: 'short'
@@ -440,6 +521,25 @@ async function openReply(): Promise<void> {
   open.value = true
   await nextTick()
   promptRef.value?.textareaRef?.focus()
+}
+
+/** Reading the brief's request unpins it. */
+async function markRead(): Promise<void> {
+  try {
+    await familiar.markCardRead(props.card.id)
+  } catch (error) {
+    notifyError({
+      title: "Couldn't mark the brief read",
+      error,
+      description: 'It stays pinned. Try again, or restart Familiar from Settings.'
+    })
+  }
+}
+
+function readBrief(): void {
+  if (!digestDay.value) return
+  familiar.showBrief(digestDay.value)
+  void markRead()
 }
 
 async function send(): Promise<void> {

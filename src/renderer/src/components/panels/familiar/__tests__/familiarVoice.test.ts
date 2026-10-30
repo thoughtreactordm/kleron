@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { Approval, FamiliarFeedCard, Run } from '@shared/familiar/types'
 import { approvalVoice, cardVoice, needsYou } from '../familiarVoice'
-import { requestTranscript } from '../familiarFormat'
+import { requestAskText, requestTranscript } from '../familiarFormat'
 
 const labels = { goalLabel: (run: Run) => run.goalRef ?? 'No goal' }
 
@@ -142,6 +142,45 @@ describe('cardVoice', () => {
       ]
     })
     expect(cardVoice(answered, labels)).toEqual({ text: 'Done.', ask: false, note: 'Raised it.' })
+  })
+})
+
+describe('a request Kleron opened (spec-familiar-p3 P1, P2)', () => {
+  const scheduled = (over: Partial<FamiliarFeedCard> = {}): FamiliarFeedCard =>
+    card({
+      id: 'request:brief-2026-10-20',
+      kind: 'request',
+      runId: null,
+      run: null,
+      request: {
+        source: 'schedule',
+        filing: { by: 'explicit', directiveId: 'd1' },
+        pins: [],
+        origin: { schedule: { sourceId: 'brief', slotAt: 1 } },
+        digest: { day: '2026-10-20' }
+      },
+      updates: [{ at: 1, author: 'host', headline: 'Brief for 2026-10-20', body: 'Quiet day.' }],
+      ...over
+    })
+
+  it('speaks as the digest until a reply starts a turn, then as that turn', () => {
+    expect(cardVoice(scheduled(), labels).text).toBe('Your brief for 2026-10-20 is ready.')
+    const replied = scheduled({
+      run: run({ state: 'queued', recovery: { supervise: { text: 'Why?' } } }),
+      updates: [
+        { at: 1, author: 'host', headline: 'Brief for 2026-10-20', body: 'Quiet day.' },
+        { at: 2, author: 'owner', headline: 'Why?' }
+      ]
+    })
+    expect(cardVoice(replied, labels).text).toBe("Got it. I'll get to that shortly.")
+    // Its ask is Kleron's line, never your reply.
+    expect(requestAskText(replied)).toBe('Brief for 2026-10-20')
+  })
+
+  it("opens the transcript with Kleron's message", () => {
+    expect(requestTranscript(scheduled(), 'Pip')).toBe(
+      '**Kleron:** Brief for 2026-10-20\n\nQuiet day.'
+    )
   })
 })
 

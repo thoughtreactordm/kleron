@@ -99,8 +99,11 @@ export function cardVoice(card: FamiliarFeedCard, labels: VoiceLabels): Voice {
   const note = authored ? plainPreview(latest.body) || undefined : undefined
   const item = card.item
 
-  if (card.kind === 'digest') {
-    const day = item?.kind === 'brief' ? item.brief.day : card.id.replace(/^brief:/, '')
+  // The brief's request speaks as the digest until a reply starts a turn on it.
+  if (card.kind === 'digest' || (card.request?.digest && !card.run)) {
+    const day =
+      card.request?.digest?.day ??
+      (item?.kind === 'brief' ? item.brief.day : card.id.replace(/^brief:/, ''))
     const today = new Date().toLocaleDateString('en-CA')
     return {
       text: day === today ? 'Your brief for today is ready.' : `Your brief for ${day} is ready.`,

@@ -50,11 +50,14 @@ export const COLLAPSE_BUTTON_UI = {
 /**
  * What you asked on a request card, in full: its first owner update, or on a
  * card from before requests (a host line, "You told …") the turn's own text.
+ * A request Kleron opened (a schedule, spec-familiar-p3 P1) starts with its
+ * own line instead.
  */
 export function requestAskText(card: FamiliarCard & { run?: Run | null }): string {
   const first = card.updates[0]
   if (!first) return ''
   if (first.author === 'owner') return first.body ?? first.headline
+  if (card.request?.origin) return first.headline
   return card.run?.recovery?.supervise?.text ?? first.headline
 }
 
@@ -69,6 +72,9 @@ export function requestTranscript(
 ): string {
   const pins = card.request?.pins ?? []
   const lines = card.updates.map((u, index) => {
+    if (index === 0 && card.request?.origin) {
+      return `**Kleron:** ${[u.headline, u.body].filter(Boolean).join('\n\n')}`
+    }
     if (index === 0) {
       const who = card.request?.source === 'chat' ? 'Handed over from a chat' : 'You'
       return `**${who}:** ${requestAskText(card)}`

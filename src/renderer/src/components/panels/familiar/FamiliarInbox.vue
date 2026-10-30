@@ -50,13 +50,14 @@
               :data-unread="entry.card.readAt == null || undefined"
             />
             <!-- Your ask and its thread, with the runs it started -->
+            <!-- A pinned brief stays unread until you mark it so -->
             <FamiliarRequestCard
               v-else-if="isRequestCard(entry.card)"
               :card="entry.card"
               :runs="entry.settled"
               :lead="entry.lead"
               :data-card-id="entry.card.id"
-              :data-unread="entry.card.readAt == null || undefined"
+              :data-unread="(entry.card.readAt == null && !entry.card.pinned) || undefined"
             />
             <FamiliarFeedCard
               v-else
@@ -138,6 +139,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   chainRunIds,
+  isDigestCard,
   isSettledRun,
   isSupervisorRun,
   type FamiliarFeedCard as FeedCard,
@@ -438,9 +440,8 @@ watch(
   [thread, askCount, working],
   () => {
     newMarkerKey.value ??=
-      thread.value.find(
-        (t) => t.type === 'card' && t.card.readAt == null && t.card.kind !== 'digest'
-      )?.key ?? null
+      thread.value.find((t) => t.type === 'card' && t.card.readAt == null && !isDigestCard(t.card))
+        ?.key ?? null
     if (stickToBottom) scrollToBottom()
     observeUnread()
     void nextTick(updateHiddenAsks)
