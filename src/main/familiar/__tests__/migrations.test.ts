@@ -268,3 +268,25 @@ describe('021_project_access migration', () => {
     expect(store.getLedger('host:brief', '2026-10-30').spendUsd).toBe(0.01)
   })
 })
+
+describe('023_drop_run_window migration', () => {
+  it('drops the run window, so an ownership that ran in working hours runs at any time', () => {
+    const db = openDb()
+    migrate(db, '022_trusted_mcp.sql')
+    db.exec(`
+      INSERT INTO project_access (id, name, kind, project_root, status, body, allowance,
+        created_at, updated_at)
+      VALUES ('a1', 'Kleron', 'project', '/repo', 'active', '', '${ALLOWANCE}', 1, 1);
+      INSERT INTO ownerships (id, access_id, directive_id, project_root, workstream, run_window,
+        cap_usd, status, created_at)
+      VALUES ('o1', 'a1', 'dir_a1', '/repo', 'WS31', 'working-hours', 2.5, 'active', 1);
+    `)
+    migrate(db)
+
+    const columns = db.prepare('PRAGMA table_info(ownerships)').all() as { name: string }[]
+    expect(columns.map((c) => c.name)).not.toContain('run_window')
+    const ownership = storeOf(db).getOwnership('o1')
+    expect(ownership).toMatchObject({ workstream: 'WS31', capUsd: 2.5, status: 'active' })
+    expect(ownership).not.toHaveProperty('runWindow')
+  })
+})

@@ -2,7 +2,7 @@
 // FamiliarPanel decisions (spec-familiar §5.10, D14): approve and deny an
 // approval, resume, discard or continue a stopped run in chat (Q6), retry or
 // skip the card a parked chain stopped on, or pause, resume or stop the chain
-// (CH7), retry a landing or mark a landed episode's cards Done
+// (CH7), retry a landing or mark a landing's cards Done
 // (spec-familiar-chains §4.6), assign or release a workstream (CH1), run or
 // skip a catch-up (Q2), approve, pause and resume a project access, approve,
 // make default or delete one of its directives (SK5), and steer a run
@@ -54,7 +54,7 @@ import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
 import { notifyError } from '@renderer/utils/notifyError'
 
 type ChainInboxItem = Extract<InboxItem, { kind: 'chain' }>
-type EpisodeInboxItem = Extract<InboxItem, { kind: 'episode' }>
+type LandingInboxItem = Extract<InboxItem, { kind: 'episode' }>
 
 /** A chain and the busy key its buttons share: an inbox item's id, or `chain:<id>`. */
 type ChainTarget = { id: string; chain: Chain }
@@ -83,8 +83,8 @@ export function useFamiliarActions(): {
   resumeChain: (chain: Chain) => Promise<void>
   assignWorkstream: (workstream?: string) => Promise<void>
   releaseWorkstream: (ownership: WorkstreamOwnership) => Promise<void>
-  retryLanding: (item: EpisodeInboxItem) => Promise<void>
-  markEpisodeDone: (item: EpisodeInboxItem) => Promise<void>
+  retryLanding: (item: LandingInboxItem) => Promise<void>
+  markLandedDone: (item: LandingInboxItem) => Promise<void>
   runCatchUp: (offer: CatchUpOffer) => Promise<void>
   skipCatchUp: (offer: CatchUpOffer) => Promise<void>
   approveAccess: (access: ProjectAccess) => Promise<void>
@@ -189,7 +189,7 @@ export function useFamiliarActions(): {
   }
 
   /** Land a chain that parked while landing again, once you've fixed what stopped it. */
-  async function retryLanding(item: EpisodeInboxItem): Promise<void> {
+  async function retryLanding(item: LandingInboxItem): Promise<void> {
     const ok = await act(
       item.id,
       "Couldn't retry the landing",
@@ -200,13 +200,13 @@ export function useFamiliarActions(): {
   }
 
   /**
-   * Move a landed episode's merged cards to Done (CH10). It's your action, made
+   * Move a landing's merged cards to Done (CH10). It's your action, made
    * through the board's own move; Familiar never marks a card Done.
    */
-  async function markEpisodeDone(item: EpisodeInboxItem): Promise<void> {
+  async function markLandedDone(item: LandingInboxItem): Promise<void> {
     const ok = await act(
       item.id,
-      "Couldn't mark the episode's cards Done",
+      "Couldn't mark the landed cards Done",
       'Move the rest on the board instead.',
       async () => {
         if (useAppStore().currentProject?.path !== item.projectRoot) {
@@ -270,7 +270,7 @@ export function useFamiliarActions(): {
 
   /**
    * Hand a workstream to Familiar (CH1): the form picks the directive, filter,
-   * run window and cap, with the order the chain will take. The palette opens
+   * cap per landing, with the order the chain will take. The palette opens
    * it with no workstream picked.
    */
   async function assignWorkstream(workstream?: string): Promise<void> {
@@ -720,7 +720,7 @@ export function useFamiliarActions(): {
     assignWorkstream,
     releaseWorkstream,
     retryLanding,
-    markEpisodeDone,
+    markLandedDone,
     runCatchUp,
     skipCatchUp,
     approveAccess,

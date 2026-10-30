@@ -509,7 +509,6 @@ describe('directives (spec-familiar-sidekick SK5, SK6)', () => {
       directiveId: triage.id,
       projectRoot: '/repo',
       workstream: 'WS9',
-      runWindow: 'any',
       status: 'active',
       createdAt: 1
     })

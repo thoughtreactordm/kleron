@@ -301,7 +301,6 @@ describe('chain cards (spec-familiar-chains §4.8)', () => {
   let store: FamiliarStore
   const feed = {
     workstream: 'WS31',
-    episode: 1,
     merged: 0,
     total: 3,
     current: null
@@ -334,13 +333,12 @@ describe('chain cards (spec-familiar-chains §4.8)', () => {
       accessId: 'm1',
       projectRoot: '/repo',
       workstream: 'WS31',
-      runWindow: 'any',
       status: 'active',
       createdAt: 1
     })
   })
 
-  it('keeps one card per episode, adding each step as it merges with its handoff note', () => {
+  it('keeps one card per chain, adding each step as it merges with its handoff note', () => {
     store.insertRun(
       run({ id: 's1', state: 'running', startedAt: 20, recovery: { chain: { chainId: 'c1' } } })
     )
@@ -354,7 +352,7 @@ describe('chain cards (spec-familiar-chains §4.8)', () => {
     expect(card.id).toBe('chain:c1')
     expect(card.chain?.workstream).toBe('WS31')
     expect(card.updates.map((u) => u.headline)).toEqual([
-      'Episode 1 started on familiar/ws31-1',
+      'Started familiar/ws31-1',
       'Working on WS31-1'
     ])
 
@@ -363,7 +361,7 @@ describe('chain cards (spec-familiar-chains §4.8)', () => {
     sync()
     card = chainCard(sync())
     expect(card.updates.map((u) => u.headline)).toEqual([
-      'Episode 1 started on familiar/ws31-1',
+      'Started familiar/ws31-1',
       'Working on WS31-1',
       'Merged WS31-1'
     ])
@@ -415,7 +413,7 @@ describe('chain cards (spec-familiar-chains §4.8)', () => {
     expect(chainCard(sync(3_000)).updates.at(-1)?.at).toBe(2_000)
   })
 
-  it('leaves an old stopped episode without a card alone', () => {
+  it('leaves an old stopped chain without a card alone', () => {
     store.insertChain(chain({ status: 'stopped' }))
     expect(sync().some((c) => c.kind === 'chain')).toBe(false)
   })
@@ -477,7 +475,6 @@ describe('deriveCards', () => {
           }
         }),
         projectRoot: '/repo',
-        episode: 1,
         cards: [],
         actions: ['retry', 'stop-chain', 'open']
       },
@@ -510,7 +507,7 @@ describe('deriveCards', () => {
       next: 'Resume or discard it.'
     })
     // A chain parked on a failed step derives its step run's card; the park's
-    // actions and the episode's landing ride on the chain's card (syncCards).
+    // actions and the chain's landing ride on the chain's card (syncCards).
     expect(byId['run:r3'].item).toBeNull()
     expect(byId['run:r3'].draft.update).toMatchObject({
       headline: 'Failed: Agent-authored cards',

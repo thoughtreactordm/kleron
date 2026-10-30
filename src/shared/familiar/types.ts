@@ -778,7 +778,7 @@ export function coordinateOf(run: Pick<Run, 'recovery'>): ChainCoordinate | null
   return run.recovery?.supervise?.coordinate ?? null
 }
 
-/** Every run a chain episode took: its steps', its landing's and its coordinator turns'. */
+/** Every run a chain took: its steps', its landing's and its coordinator turns'. */
 export function chainRunIds(chain: Chain): string[] {
   return [
     ...chain.steps.flatMap((s) => s.runIds),
@@ -1071,15 +1071,6 @@ export interface FamiliarNote {
 
 // ── Chains (spec-familiar-chains §4.1, §5) ───────────────────────────────────
 
-/** When a chain may start its next step. */
-export type ChainRunWindow = 'any' | 'working-hours' | 'outside-working-hours'
-
-export const CHAIN_RUN_WINDOWS: readonly ChainRunWindow[] = [
-  'any',
-  'working-hours',
-  'outside-working-hours'
-]
-
 export type ChainStatus = 'running' | 'waiting' | 'parked' | 'landing' | 'landed' | 'stopped'
 
 /**
@@ -1097,7 +1088,7 @@ export interface WorkstreamOwnership {
   /** The workstream tag, e.g. `WS31`. */
   workstream: string
   filter?: { labels?: string[]; excludeLabels?: string[] }
-  runWindow: ChainRunWindow
+  /** Paid spend each landing (one chain, one PR) may reach before its steps hold. */
   capUsd?: number
   status: 'active' | 'released'
   createdAt: number
@@ -1110,8 +1101,6 @@ export interface WorkstreamOwnershipInput {
   directiveId?: string
   workstream: string
   filter?: WorkstreamOwnership['filter']
-  /** Defaults to `any`. */
-  runWindow?: ChainRunWindow
   capUsd?: number
   /** You confirmed "Run without checks": required when the access has none (CH6). */
   withoutChecks?: boolean
@@ -1266,23 +1255,23 @@ export interface ChainLanding {
   pr?: { number: number; url: string }
 }
 
-/** One episode of an ownership: a phase branch cut from the base, landed as one PR. */
+/** One landing of an ownership: a phase branch cut from the base, landed as one PR. */
 export interface Chain {
   id: string
   ownershipId: string
   base: { branch: string; sha: string }
   /**
-   * The base branch's tip when it moved past `base.sha` mid-episode. Steps
+   * The base branch's tip when it moved past `base.sha` mid-chain. Steps
    * don't react to it; landing merges the base in (§4.6, open question 2).
    */
   drift?: { sha: string; seenAt: number }
-  /** `familiar/<workstream lowercased>-<n>`, cut from `base.sha` when the episode starts. */
+  /** `familiar/<workstream lowercased>-<n>`, cut from `base.sha` when the chain starts. */
   phaseBranch: string
   baseline: CheckBaseline | null
   status: ChainStatus
   waitReason?: string
   steps: ChainStep[]
-  /** Coordinator turns this episode has had (`familiar.chain.maxCoordinatorTurns` bounds them). */
+  /** Coordinator turns this chain has had (`familiar.chain.maxCoordinatorTurns` bounds them). */
   coordinatorTurns: number
   /** Its coordinator turns, oldest first (CH7): what each was called for and what it decided. */
   coordination?: ChainCoordination[]
@@ -1435,19 +1424,19 @@ export type InboxItem =
     }
   | {
       /**
-       * An episode's landing that needs you (§4.6): parked on a conflict, new
+       * A chain's landing that needs you (§4.6): parked on a conflict, new
        * check failures or a land run with no PR (Retry, Stop chain), or landed,
-       * with its cards to mark Done and the next-episode gate in `chain.waitReason`.
+       * with its cards to mark Done and the next-landing gate in `chain.waitReason`.
+       * The kind keeps its legacy name: stored card ids are `episode:<chainId>`.
+       * The UI names the landing by `chain.phaseBranch`.
        */
       kind: 'episode'
       id: string
       createdAt: number
       chain: Chain
-      /** The ownership's project, whose board the episode's cards are on. */
+      /** The ownership's project, whose board the landing's cards are on. */
       projectRoot: string
-      /** Its episode number within the ownership, from 1. */
-      episode: number
-      /** Merged cards the board doesn't have Done yet, for Mark episode cards Done. */
+      /** Merged cards the board doesn't have Done yet, for Mark landed cards Done. */
       cards: { taskId: string; ref: string; title: string }[]
       actions: InboxAction[]
     }
@@ -1458,12 +1447,12 @@ export type InboxItem =
 
 /**
  * `run`: one living card per run (S5). `action`: something waiting on you, an
- * approval nested under its run card, a catch-up offer or an episode's landing.
+ * approval nested under its run card, a catch-up offer or a chain's landing.
  * `digest`: the brief, pinned until read (S7). `request`: one owner ask as a
  * thread you can reply to (spec-familiar-sidekick SK2–SK4), the runs it
  * started nested under it; `steer` is the kind's legacy name, which migration
  * 019 renamed. `proposal` comes from a supervisor turn (S11). `chain`: one
- * living card per chain episode (spec-familiar-chains §4.8), its step runs
+ * living card per chain landing (spec-familiar-chains §4.8), its step runs
  * nested under it.
  */
 export type FamiliarCardKind =
@@ -1717,22 +1706,20 @@ export interface FamiliarFeedCard extends FamiliarCard {
   run: Run | null
   /** Kind `request`: no run it started has begun yet, so it can be re-filed (§4.4). */
   refilable?: boolean
-  /** Kind `chain`: the episode as it is now, and its progress through the plan. */
+  /** Kind `chain`: the landing as it is now, and its progress through the plan. */
   chain: FeedChain | null
 }
 
-/** A chain card's episode: the chain, and how far through its cards it is. */
+/** A chain card's landing: the chain, and how far through its cards it is. */
 export interface FeedChain {
   chain: Chain
   /** The ownership's workstream tag (`WS31`). */
   workstream: string
-  /** Its episode number within the ownership, from 1. */
-  episode: number
-  /** The ownership's cap on paid spend, when it has one. */
+  /** The ownership's cap on paid spend per landing, when it has one. */
   capUsd?: number
   /** Steps merged so far. */
   merged: number
-  /** Cards the episode takes: its steps, merged or not, and the plan's cards still to come. */
+  /** Cards the landing takes: its steps, merged or not, and the plan's cards still to come. */
   total: number
   /** The step being worked or parked on, as the board names it. */
   current: ChainPlanCard | null
@@ -1748,7 +1735,7 @@ export function requestCardId(id: string): string {
   return `request:${id}`
 }
 
-/** The id of a chain episode's living card; the inbox's parked-chain item has the same one. */
+/** The id of a chain landing's living card; the inbox's parked-chain item has the same one. */
 export function chainCardId(chainId: string): string {
   return `chain:${chainId}`
 }
@@ -1945,7 +1932,7 @@ export const FAMILIAR_IPC = {
   pauseChain: 'familiar:chains:pause',
   /** invoke(chainId) → Chain: resume a paused chain, which picks its next card. */
   resumeChain: 'familiar:chains:resume',
-  /** invoke(chainId) → Chain: end the episode, keeping its phase branch. */
+  /** invoke(chainId) → Chain: end the chain, keeping its phase branch. */
   stopChain: 'familiar:chains:stop',
   /** invoke(chainId, note?) → Run: one more attempt at the step a chain parked on, with your note. */
   retryChainStep: 'familiar:chains:retry',

@@ -166,12 +166,7 @@ import { useFamiliarStore, type TellScope } from '@renderer/stores/familiar'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { contextCardSnapshot } from '@renderer/utils/contextCardDisplay'
 import { notifyError } from '@renderer/utils/notifyError'
-import {
-  chainBadge,
-  DIRECTIVE_STATUS_BADGE,
-  episodeNumber,
-  ACCESS_STATUS_BADGE
-} from './familiarFormat'
+import { chainBadge, DIRECTIVE_STATUS_BADGE, ACCESS_STATUS_BADGE } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 
 interface ScopeOption {
@@ -242,14 +237,14 @@ const options = computed<ScopeOption[]>(() => [
         icon: badge.icon
       }
     }),
-  // Each workstream's live episode: a landed or stopped one takes no steering.
+  // Each workstream's live chain: a landed or stopped one takes no steering.
   ...familiar.chains
     .filter((chain) => chain.status !== 'landed' && chain.status !== 'stopped')
     .map((chain) => ({
       key: `chain:${chain.id}`,
       scope: { chainId: chain.id },
       label: `${chainWorkstream(chain.ownershipId)} chain`,
-      detail: `Episode ${episodeNumber(chain, familiar.chains)} · ${chainBadge(chain).label}`,
+      detail: `${chain.phaseBranch} · ${chainBadge(chain).label}`,
       icon: CHAIN_ICON
     })),
   // A draft directive can't run yet.

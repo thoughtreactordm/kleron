@@ -342,7 +342,7 @@
         <UFormField
           v-show="vis('familiar.chain.maxCoordinatorTurns')"
           :label="label('familiar.chain.maxCoordinatorTurns')"
-          description="How many short coordinator turns one episode may spend deciding what to do after a step fails twice or landing hits a conflict. After that the chain stops and waits for you in the inbox. Default: 3"
+          description="How many short coordinator turns one landing may spend deciding what to do after a step fails twice or landing hits a conflict. After that the chain stops and waits for you in the inbox. Default: 3"
         >
           <UInput
             :model-value="maxCoordinatorTurns"

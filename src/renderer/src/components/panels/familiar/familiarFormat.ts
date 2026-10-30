@@ -12,7 +12,6 @@ import {
   type ActionClass,
   type Chain,
   type ChainFailureKind,
-  type ChainRunWindow,
   type ChainStatus,
   type ClaudeBilling,
   type FamiliarCard,
@@ -252,12 +251,6 @@ export function chainBadge(chain: Chain): { label: string; color: BadgeColor; ic
   return CHAIN_STATUS_BADGE[chain.status]
 }
 
-export const CHAIN_RUN_WINDOW_LABEL: Readonly<Record<ChainRunWindow, string>> = {
-  any: 'Any time',
-  'working-hours': 'In working hours',
-  'outside-working-hours': 'Outside working hours'
-}
-
 /** A failed chain step's kind, as its badge says it. */
 export const CHAIN_FAILURE_LABEL: Readonly<Record<ChainFailureKind, string>> = {
   checks: 'New check failures',
@@ -286,12 +279,6 @@ export function isSteerable(run: Run): boolean {
 export function chainSpend(chain: Chain, runs: readonly Run[]): number {
   const ids = new Set(chainRunIds(chain))
   return runs.reduce((sum, r) => (ids.has(r.id) ? sum + r.costUsd : sum), 0)
-}
-
-/** A chain's episode number within its ownership, from 1. `chains` is newest first. */
-export function episodeNumber(chain: Chain, chains: readonly Chain[]): number {
-  const mine = chains.filter((c) => c.ownershipId === chain.ownershipId)
-  return mine.length - mine.findIndex((c) => c.id === chain.id)
 }
 
 /** "3 runs/day · 10 min · $1.00/day · API credits", with 0 read as the default or no limit. */

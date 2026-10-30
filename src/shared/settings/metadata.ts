@@ -2413,14 +2413,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'familiar.chain.maxCoordinatorTurns',
-    label: 'Coordinator Turns per Episode',
+    label: 'Coordinator Turns per Landing',
     valueType: 'number',
     default: 3,
     min: 0,
     max: 10,
     step: 1,
     description:
-      'How many short coordinator turns one episode may spend deciding what to do after a step fails twice or landing hits a conflict. After that the chain stops and waits for you in the inbox.',
+      'How many short coordinator turns one landing may spend deciding what to do after a step fails twice or landing hits a conflict. After that the chain stops and waits for you in the inbox.',
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },

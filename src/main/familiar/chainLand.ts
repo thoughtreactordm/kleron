@@ -1,6 +1,6 @@
-// familiar/chainLand.ts — a chain episode's PR, written by the host with no
+// familiar/chainLand.ts — a chain's landing PR, written by the host with no
 // model (spec-familiar-chains §4.6, CH5): the title from the workstream and
-// episode, each merged card with its short sha and handoff note, the skipped
+// phase branch, each merged card with its short sha and handoff note, the skipped
 // cards and why, the human-only cards left for the owner, and the checks.
 // The one-line summary is what the land run's push and PR approvals carry.
 // Electron-free.
@@ -9,8 +9,6 @@ import type { StepChecks } from '../../shared/familiar/types'
 
 export interface LandPrInput {
   workstream: { tag: string; name: string }
-  /** The episode's number within its ownership, from 1. */
-  episode: number
   /** The base branch the PR goes into. */
   base: string
   phaseBranch: string
@@ -29,11 +27,14 @@ export interface LandPrInput {
 
 const short = (sha: string): string => sha.slice(0, 7)
 
-/** `WS31 Familiar: episode 2`, or `WS31: episode 2` when the name is the tag. */
-export function landTitle(input: Pick<LandPrInput, 'workstream' | 'episode'>): string {
-  const { tag, name } = input.workstream
-  const label = name.trim() && name.trim() !== tag ? `${tag} ${name.trim()}` : tag
-  return `${label}: episode ${input.episode}`
+/** `WS31 Familiar`, or `WS31` when the name is the tag. */
+function workstreamLabel({ tag, name }: LandPrInput['workstream']): string {
+  return name.trim() && name.trim() !== tag ? `${tag} ${name.trim()}` : tag
+}
+
+/** `WS31 Familiar: familiar/ws31-2`: the landing is named by its phase branch. */
+export function landTitle(input: Pick<LandPrInput, 'workstream' | 'phaseBranch'>): string {
+  return `${workstreamLabel(input.workstream)}: ${input.phaseBranch}`
 }
 
 /** One check's result in words, as the PR states it. */
@@ -55,12 +56,11 @@ function checksSection(input: LandPrInput): string[] {
 }
 
 export function landBody(input: LandPrInput): string {
-  const { tag, name } = input.workstream
   const cards = input.merged.length === 1 ? '1 card' : `${input.merged.length} cards`
   const sections: string[][] = [
     [
-      `Episode ${input.episode} of **${tag}${name.trim() && name.trim() !== tag ? ` ${name.trim()}` : ''}**: ` +
-        `${cards}, each merged into \`${input.phaseBranch}\` once the host checks passed.`
+      `**${workstreamLabel(input.workstream)}**: ${cards}, each merged into ` +
+        `\`${input.phaseBranch}\` once the host checks passed.`
     ],
     [
       '## Merged',
@@ -84,7 +84,7 @@ export function landBody(input: LandPrInput): string {
   sections.push(checksSection(input))
   if (input.baseMerge) {
     sections.push([
-      `\`${input.base}\` moved during the episode, so the host merged it in at ` +
+      `\`${input.base}\` moved during the chain, so the host merged it in at ` +
         `\`${short(input.baseMerge.sha)}\` and ran the checks again on the result.`
     ])
   }
@@ -109,5 +109,5 @@ export function landSummary(input: LandPrInput): string {
   const left = input.humanOnly.length
     ? ` Left for you: ${input.humanOnly.map((c) => c.ref).join(', ')}.`
     : ''
-  return `Land ${input.workstream.tag} episode ${input.episode} into ${input.base}: ${parts.join(', ')}.${left}`
+  return `Land ${input.workstream.tag} ${input.phaseBranch} into ${input.base}: ${parts.join(', ')}.${left}`
 }

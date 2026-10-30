@@ -31,7 +31,6 @@ function ownership(over: Partial<WorkstreamOwnership> = {}): WorkstreamOwnership
     accessId: 'm1',
     projectRoot: '/repo',
     workstream: 'WS31',
-    runWindow: 'any',
     status: 'active',
     createdAt: 10,
     ...over
@@ -132,7 +131,6 @@ describe('FamiliarStore: ownerships and chains', () => {
     seedAccess(store, projectAccess())
     const full = ownership({
       filter: { labels: ['p2.4'], excludeLabels: ['verification'] },
-      runWindow: 'outside-working-hours',
       capUsd: 5
     })
     store.insertOwnership(full)

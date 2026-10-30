@@ -43,7 +43,7 @@
 <script setup lang="ts">
 /**
  * What a Familiar message is about, as a rich embed under it: the run, chain
- * episode, PR, brief or approval, with its workstream label, status, the
+ * landing, PR, brief or approval, with its workstream label, status, the
  * facts that matter at a glance, and your replies in the footer.
  */
 import { useKanbanStore } from '@renderer/stores/kanban'

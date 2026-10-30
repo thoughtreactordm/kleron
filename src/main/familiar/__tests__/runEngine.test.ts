@@ -2403,7 +2403,6 @@ describe('RunEngine: workstream ownership (WS31-39)', () => {
       projectRoot: '/projA',
       workstream: 'WS31',
       filter: { labels: ['p2.4'] },
-      runWindow: 'any',
       capUsd: 5,
       status: 'active',
       createdAt: 1000
@@ -2440,14 +2439,6 @@ describe('RunEngine: workstream ownership (WS31-39)', () => {
     expect(() =>
       h.engine.ownWorkstream({ withoutChecks: true, accessId: 'mA', workstream: 'WS1', capUsd: 0 })
     ).toThrow(/positive dollar/)
-    expect(() =>
-      h.engine.ownWorkstream({
-        withoutChecks: true,
-        accessId: 'mA',
-        workstream: 'WS1',
-        runWindow: 'weekends' as never
-      })
-    ).toThrow(/Unknown run window/)
     expect(h.store.listOwnerships()).toEqual([])
   })
 
@@ -2543,7 +2534,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       .filter((r) => !r.recovery?.land)
       .map((r) => r.goalRef)
 
-  it('starts episode 1 on Assign and works one step at a time, picking up new cards', async () => {
+  it('starts the first chain on Assign and works one step at a time, picking up new cards', async () => {
     const { h, cards } = chainHarness()
     cards.push(wsCard(1), wsCard(2, { dependsOn: ['T1'] }), wsCard(9, { workstream: 'WS30' }))
     const first = gate()
@@ -2585,7 +2576,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     expect(h.store.listRuns().every((r) => r.state === 'done')).toBe(true)
   })
 
-  it('starts no episode until a card is ready, then starts it on the re-check', async () => {
+  it('starts no chain until a card is ready, then starts it on the re-check', async () => {
     const { h, cards } = chainHarness()
     cards.push(wsCard(1, { labels: ['verification'] }))
     const o = own(h)
@@ -2649,7 +2640,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     expect(plan.blocked).toEqual([])
     first.release()
     await h.engine.idle()
-    // Landed: the plan is the next episode's, from the board (merged cards sit in review).
+    // Landed: the plan is the next chain's, from the board (merged cards sit in review).
     expect(chainOf(h, o).status).toBe('landed')
     for (const c of cards) c.status = 'in-review'
     cards.push(wsCard(4))
@@ -2707,7 +2698,8 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     expect(goals(h)).toEqual(['T1'])
     expect(chainOf(h, o)).toMatchObject({
       status: 'waiting',
-      waitReason: "This workstream's $1.50 paid budget is spent",
+      waitReason:
+        'This workstream may spend up to $1.50 per landing (PR), and familiar/ws31-1 has spent it',
       steps: [
         { taskId: 'T1', outcome: 'merged' },
         { taskId: 'T2', outcome: 'pending' }
@@ -2715,7 +2707,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     })
   })
 
-  it('starts a step only inside its run window', async () => {
+  it('starts a step at any hour: a chain has no run window', async () => {
     const schedule = {
       timezone: 'UTC',
       workingHours: { start: '09:00', end: '17:00' },
@@ -2725,12 +2717,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     }
     const { h, cards } = chainHarness({}, { schedule })
     cards.push(wsCard(1))
-    const o = own(h, { runWindow: 'working-hours' })
-    await h.engine.idle()
-    expect(chainOf(h, o).waitReason).toBe('Waiting for working hours (09:00–17:00)')
-
-    h.clock.now = Date.parse('1970-01-01T10:00:00Z')
-    await h.engine.pump()
+    own(h)
     await h.engine.idle()
     expect(goals(h)).toEqual(['T1'])
   })
@@ -2796,7 +2783,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     expect(again.steps).toMatchObject([{ taskId: 'T1', outcome: 'pending' }])
     expect(again.steps[0].runIds[0]).not.toBe(queued)
 
-    // Stop ends the episode; the ownership stays, and no new episode starts on its own.
+    // Stop ends the chain; the ownership stays, and no new chain starts on its own.
     expect(h.engine.stopChain(chain.id)).toMatchObject({ status: 'stopped', steps: [] })
     usage.get.mockResolvedValue({ windows: [] })
     await h.engine.advanceChains()
@@ -2865,7 +2852,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     })
   })
 
-  it('skips a card a chat holds, and numbers a later episode past earlier ones', async () => {
+  it('skips a card a chat holds, and numbers a later chain past earlier ones', async () => {
     const { h, cards } = chainHarness()
     cards.push(wsCard(1, { priority: 'urgent' }), wsCard(2))
     h.held.set('/projA T1', {
@@ -3088,12 +3075,12 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       const turn = h.engine.supervise({ text: 'skip WS31-3', scope: { chainId: chain.id } })
       await vi.waitFor(() => expect(h.store.getRun(turn.id)!.state).toBe('done'))
       expect(turn.accessId).toBe('mA')
-      expect(h.executor.requests.at(-1)!.prompt).toContain(`- chain ${chain.id} WS31 episode 1`)
+      expect(h.executor.requests.at(-1)!.prompt).toContain(`- chain ${chain.id} WS31 [`)
 
       expect(said).toEqual([
         "WS31-3 depends on WS31-2, so the chain can't go on without it. Leave it in, or skip those first.",
         'WS31-1 is being worked or retried now. Stop the chain, or wait until it parks to skip it.',
-        "Skipped WS31-3; the chain won't take it this episode.",
+        "Skipped WS31-3; the chain won't take it before it lands.",
         'Set WS31-4 to low; the chain picks its next card in that order.',
         'No WS31 card WS30-5 on the board.',
         "Paused the WS31 chain: it finishes the step it's on, then waits."
@@ -3293,11 +3280,11 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       // The card is free, and its run is out of the inbox.
       expect(h.store.getRun(last)!.recovery?.resolution).toBe('skipped')
       expect(h.held.has('/projA T1')).toBe(false)
-      // Only the landed episode is left, offering its merged cards for Done.
+      // Only the landed chain is left, offering its merged cards for Done.
       expect(inbox(h).map((i) => i.kind)).toEqual(['episode'])
     })
 
-    it('parks at once with no retries, and Stop chain ends the parked episode', async () => {
+    it('parks at once with no retries, and Stop chain ends the parked chain', async () => {
       const { h, cards } = chainHarness({
         settings: () => ({ ...settings, 'familiar.chain.retries': 0 })
       })
@@ -3472,7 +3459,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       ])
       expect(h.alerts.at(-1)).toMatchObject({ kind: 'blocked', itemId: `chain:${chain.id}` })
 
-      // Retry from the inbox fails again: the episode's two turns are spent, so it parks at once.
+      // Retry from the inbox fails again: the chain's two turns are spent, so it parks at once.
       h.engine.retryStep(chain.id)
       await h.engine.idle()
       chain = chainOf(h, o)
@@ -3703,7 +3690,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         `wt/familiar-t1: ${CHECKS.join(', ')}`,
         `wt/familiar-t2: ${CHECKS.join(', ')}`
       ])
-      // Detached at the episode's base before the first step's run.
+      // Detached at the chain's base before the first step's run.
       const wt = '/projA/.claude/worktrees/familiar'
       expect(h.git.calls.indexOf(`detach ${wt} base0`)).toBeLessThan(
         h.git.calls.findIndex((c) => c.startsWith('checkout '))
@@ -3839,7 +3826,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
               action,
               target: 'familiar/ws31-1',
               ...(action === 'push' && { remote: 'origin' }),
-              summary: 'Land WS31 episode 1',
+              summary: 'Land WS31 familiar/ws31-1',
               why: 'Ships the fix; tests pass.'
             })
           }
@@ -3847,7 +3834,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         }
         for (const command of [
           'git push origin familiar/ws31-1',
-          "gh pr create --base main --head familiar/ws31-1 --title 'WS31: episode 1' --body-file /x.md"
+          "gh pr create --base main --head familiar/ws31-1 --title 'WS31: familiar/ws31-1' --body-file /x.md"
         ]) {
           const v = req.toolGate!.decide({ tool: 'Bash', input: { command }, toolUseId: command })
           verdicts.push(`${v.allow ? 'allow' : 'deny'} ${command.split(' ').slice(0, 2).join(' ')}`)
@@ -4204,7 +4191,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       expect(sh(repo, 'rev-parse', 'familiar/ws31-1')).toBe(chain.base.sha)
     })
 
-    it('records the base branch moving mid-episode, and steps carry on from the phase tip', async () => {
+    it('records the base branch moving mid-chain, and steps carry on from the phase tip', async () => {
       const { h, cards, repo, work } = repoHarness()
       cards.push(wsCard(1), wsCard(2))
       const step = work.fn
@@ -4238,7 +4225,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       expect(sh(repo, 'rev-list', '--merges', '--count', `${base}..familiar/ws31-1`)).toBe('1')
     })
 
-    it('cuts each episode its own phase branch, past one already in the repo', async () => {
+    it('cuts each chain its own phase branch, past one already in the repo', async () => {
       const { h, cards, repo } = repoHarness()
       cards.push(wsCard(1))
       sh(repo, 'branch', 'familiar/ws31-1')
@@ -4249,13 +4236,13 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     })
 
     describe('landing (WS31-45)', () => {
-      type EpisodeItem = Extract<InboxItem, { kind: 'episode' }>
-      /** The inbox's episode item as the host builds it, or undefined. */
-      const episodeItem = (h: Harness): EpisodeItem | undefined => {
+      type LandingItem = Extract<InboxItem, { kind: 'episode' }>
+      /** The inbox's landing item as the host builds it, or undefined. */
+      const landingItem = (h: Harness): LandingItem | undefined => {
         const item = h.store
           .listInbox('2026-10-25')
-          .find((i): i is EpisodeItem => i.kind === 'episode')
-        const described = item && h.engine.describeEpisodeItem(item)
+          .find((i): i is LandingItem => i.kind === 'episode')
+        const described = item && h.engine.describeLandingItem(item)
         return described?.kind === 'episode' ? described : undefined
       }
       const landRuns = (h: Harness): Run[] =>
@@ -4270,7 +4257,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         sh(repo, 'commit', '-q', '-m', `chore: ${file} upstream`)
       }
 
-      it('lands with no drift: no merge, a host-built PR, and the next episode once main has it', async () => {
+      it('lands with no drift: no merge, a host-built PR, and the next chain once main has it', async () => {
         const { h, cards, repo, wt, moves } = repoHarness()
         cards.push(
           wsCard(1, { title: 'Scheduler' }),
@@ -4289,7 +4276,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
           landing: {
             baseSha: base,
             tip,
-            title: 'WS31: episode 1',
+            title: 'WS31: familiar/ws31-1',
             pr: { number: 7, url: 'https://github.com/o/r/pull/7' }
           }
         })
@@ -4297,7 +4284,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         expect(chain.landing!.body).toContain('### WS31-1 · Scheduler')
         expect(chain.landing!.body).toContain('## Left for you\n- WS31-5 · Acceptance')
         expect(chain.landing!.summary).toBe(
-          'Land WS31 episode 1 into main: 2 merged (WS31-1, WS31-2), no host checks. Left for you: WS31-5.'
+          'Land WS31 familiar/ws31-1 into main: 2 merged (WS31-1, WS31-2), no host checks. Left for you: WS31-5.'
         )
 
         // One land run, on the phase branch, with no card; its body file sits in the git dir.
@@ -4320,7 +4307,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         expect(fs.readFileSync(bodyFile, 'utf8')).toBe(chain.landing!.body)
         expect(prompt).toContain('`git push origin familiar/ws31-1`')
         expect(prompt).toContain(
-          `gh pr create --base main --head familiar/ws31-1 --title 'WS31: episode 1' --body-file ${bodyFile}`
+          `gh pr create --base main --head familiar/ws31-1 --title 'WS31: familiar/ws31-1' --body-file ${bodyFile}`
         )
         expect(prompt).toContain(chain.landing!.summary)
         expect(prompt).toMatch(/Never: edit and commit in your worktree/)
@@ -4328,10 +4315,10 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         expect(sh(wt, 'branch', '--show-current')).toBe('')
         expect(h.alerts.at(-1)).toMatchObject({ kind: 'report', itemId: `episode:${chain.id}` })
 
-        // The episode's cards are yours to mark Done (CH10); nothing else moved them.
+        // The chain's cards are yours to mark Done (CH10); nothing else moved them.
         expect(moves.filter((m) => m.endsWith(' done'))).toEqual([])
-        expect(episodeItem(h)).toMatchObject({
-          episode: 1,
+        expect(landingItem(h)).toMatchObject({
+          chain: { phaseBranch: 'familiar/ws31-1' },
           projectRoot: repo,
           cards: [
             { taskId: 'T1', ref: 'WS31-1' },
@@ -4345,7 +4332,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         await h.engine.advanceChains()
         await h.engine.idle()
         expect(h.store.listChains({ ownershipId: o.id })).toHaveLength(1)
-        expect(chainOf(h, o).waitReason).toBe('Merge or pull episode 1 into main to continue')
+        expect(chainOf(h, o).waitReason).toBe('Merge or pull familiar/ws31-1 into main to continue')
 
         sh(repo, 'merge', '-q', '--ff-only', 'familiar/ws31-1')
         await h.engine.advanceChains()
@@ -4357,7 +4344,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
           status: 'landed',
           steps: [{ taskId: 'T3', outcome: 'merged' }]
         })
-        expect(next.landing!.title).toBe('WS31: episode 2')
+        expect(next.landing!.title).toBe('WS31: familiar/ws31-2')
       })
 
       it('merges a moved base in, then re-runs the checks on a fresh baseline', async () => {
@@ -4393,12 +4380,12 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         expect(sh(repo, 'log', '-1', '--format=%s', 'familiar/ws31-1')).toBe(
           'Merge main into familiar/ws31-1'
         )
-        // Baseline on the episode base, the step, then a fresh baseline on the moved base and the merged tip.
+        // Baseline on the chain base, the step, then a fresh baseline on the moved base and the merged tip.
         expect(ran).toEqual([chain.base.sha, chain.steps[0].mergedSha, moved, tip])
         expect(chain.baseline?.sha).toBe(moved)
         expect(chain.landing!.checks).toMatchObject({ sha: tip, passed: true })
         expect(chain.landing!.body).toContain(
-          `\`main\` moved during the episode, so the host merged it in at \`${tip.slice(0, 7)}\``
+          `\`main\` moved during the chain, so the host merged it in at \`${tip.slice(0, 7)}\``
         )
         expect(landRuns(h)[0].recovery?.base).toBe(moved)
       })
@@ -4428,7 +4415,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         expect(sh(wt, 'status', '--porcelain')).toBe('')
         expect(landRuns(h)).toEqual([])
         expect(h.alerts.at(-1)).toMatchObject({ kind: 'blocked', itemId: `episode:${chain.id}` })
-        expect(episodeItem(h)).toMatchObject({ actions: ['retry', 'stop-chain'] })
+        expect(landingItem(h)).toMatchObject({ actions: ['retry', 'stop-chain'] })
 
         // You resolve it on the phase branch, then Retry.
         sh(wt, 'switch', '-q', 'familiar/ws31-1')

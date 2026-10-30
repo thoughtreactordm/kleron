@@ -205,7 +205,7 @@ const feed = computed<FeedEntry[]>(() => {
     familiar.cards.flatMap((c) => (c.kind === 'run' && c.runId ? [[c.runId, c] as const] : []))
   )
   const requests = new Set(familiar.cards.filter(isRequestCard).map((c) => c.id))
-  // A run card under the chain card whose episode took it, or the request that started it.
+  // A run card under the chain card whose chain took it, or the request that started it.
   const parentOf = new Map<string, string>()
   for (const card of familiar.cards) {
     if (card.kind === 'run' && card.runId && requests.has(card.run?.requestId ?? '')) {

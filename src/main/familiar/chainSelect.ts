@@ -8,13 +8,7 @@ import {
   type KanbanCard,
   type KanbanColumn
 } from '../../shared/kanban'
-import type {
-  ChainRunWindow,
-  ChainStep,
-  DirectiveSchedule,
-  WorkstreamOwnership
-} from '../../shared/familiar/types'
-import { inWallWindow, wallMinute } from '../../shared/familiar/wallClock'
+import type { ChainStep, WorkstreamOwnership } from '../../shared/familiar/types'
 
 /** The label that always keeps a card for a human (CH1). */
 export const VERIFICATION_LABEL = 'verification'
@@ -29,7 +23,7 @@ export interface ChainSelectInput {
   /** Every card on the board: a blocker can sit outside the workstream. */
   cards: KanbanCard[]
   columns: KanbanColumn[]
-  /** The episode's steps so far. A card it already worked is never picked again. */
+  /** The chain's steps so far. A card it already worked is never picked again. */
   steps: ChainStep[]
   /**
    * Cards someone else holds, from the bindings: a chat, or a Familiar run
@@ -232,34 +226,6 @@ function findCycle(
   for (const card of from) {
     const found = visit(card.taskId)
     if (found) return found
-  }
-  return null
-}
-
-/**
- * Why the ownership's run window holds a step's start right now, or null.
- * Working hours come from the directive's schedule; a window that needs them
- * waits until they're set.
- */
-export function runWindowHold(
-  window: ChainRunWindow,
-  schedule: DirectiveSchedule | null,
-  now: number
-): string | null {
-  if (window === 'any') return null
-  const hours = schedule?.workingHours
-  if (!schedule || !hours) {
-    return (
-      `This workstream runs ${window === 'working-hours' ? 'in' : 'outside'} working hours, ` +
-      "and the directive has none. Set them in the directive's schedule."
-    )
-  }
-  const inside = inWallWindow(wallMinute(now, schedule.timezone), hours)
-  if (window === 'working-hours' && !inside) {
-    return `Waiting for working hours (${hours.start}–${hours.end})`
-  }
-  if (window === 'outside-working-hours' && inside) {
-    return `Waiting for working hours to end at ${hours.end}`
   }
   return null
 }

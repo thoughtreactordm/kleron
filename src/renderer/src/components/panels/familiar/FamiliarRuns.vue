@@ -326,7 +326,6 @@ import {
   activityToolParts,
   chainBadge,
   describeRunEvent,
-  episodeNumber,
   isSteerable,
   RUN_BILLING_LABEL,
   TRIGGER_LABEL
@@ -591,11 +590,11 @@ function chainOfRow(row: Row<Run>): string | undefined {
   return row.getIsGrouped() ? row.original.recovery?.chain?.chainId : undefined
 }
 
-/** "WS31 · Episode 2", or just "Chain" for one older than the store keeps. */
+/** "WS31 · familiar/ws31-2", or just "Chain" for one older than the store keeps. */
 function chainLabel(row: Row<Run>): string {
   const chain = chainById.value.get(chainOfRow(row) ?? '')
   const tag = familiar.ownerships.find((o) => o.id === chain?.ownershipId)?.workstream
-  return chain && tag ? `${tag} · Episode ${episodeNumber(chain, familiar.chains)}` : 'Chain'
+  return chain && tag ? `${tag} · ${chain.phaseBranch}` : 'Chain'
 }
 
 function chainDetail(row: Row<Run>): string {

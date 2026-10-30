@@ -70,7 +70,7 @@ import { Upkeep } from './upkeep/upkeep'
 
 /** How often queued runs are re-checked (a new day, a quota window reset). */
 const PUMP_INTERVAL_MS = 60_000
-/** Chain episodes the feed scans for cards, newest first; older ones keep the card they have. */
+/** Chains the feed scans for cards, newest first; older ones keep the card they have. */
 const CHAIN_CARD_SCAN = 30
 
 /** An open store and how to close it. */
@@ -470,7 +470,7 @@ export class FamiliarHost {
   inbox(): InboxItem[] {
     return this.store.listInbox((this.deps.today ?? localDay)()).flatMap((item) => {
       if (item.kind === 'chain') return [this.engine.describeChainItem(item)]
-      if (item.kind === 'episode') return this.engine.describeEpisodeItem(item) ?? []
+      if (item.kind === 'episode') return this.engine.describeLandingItem(item) ?? []
       return [item]
     })
   }
@@ -479,7 +479,7 @@ export class FamiliarHost {
 
   /**
    * The feed's cards, brought up to date with today's inbox, live runs and
-   * recent chain episodes first, so the inbox and the feed never disagree.
+   * recent chains first, so the inbox and the feed never disagree.
    */
   cards(limit?: number): FamiliarFeedCard[] {
     const roots = new Map(this.store.listAccesses().map((a) => [a.id, a.projectRoot]))

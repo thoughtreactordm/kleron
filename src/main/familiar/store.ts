@@ -15,7 +15,6 @@ import type {
   Chain,
   ChainCoordination,
   ChainLanding,
-  ChainRunWindow,
   ChainStatus,
   ChainStep,
   ChannelDelivery,
@@ -266,7 +265,6 @@ function toOwnership(r: Row): WorkstreamOwnership {
     projectRoot: String(r.project_root),
     workstream: String(r.workstream),
     ...(filter && { filter }),
-    runWindow: r.run_window as ChainRunWindow,
     ...(r.cap_usd != null && { capUsd: Number(r.cap_usd) }),
     status: r.status as WorkstreamOwnership['status'],
     createdAt: Number(r.created_at)
@@ -436,7 +434,7 @@ const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
 }
 
 /**
- * Chain fields an episode moves; `id`, `ownershipId` and `createdAt` never
+ * Chain fields a chain moves; `id`, `ownershipId` and `createdAt` never
  * change. Null clears `drift`, `waitReason`, `landing`, `landedAt` and `pausedAt`.
  */
 export type ChainPatch = Partial<
@@ -1082,11 +1080,11 @@ export class FamiliarStore {
     this.db
       .prepare(
         `INSERT INTO ownerships (
-          id, access_id, directive_id, project_root, workstream, filter, run_window, cap_usd,
+          id, access_id, directive_id, project_root, workstream, filter, cap_usd,
           status, created_at
         ) VALUES (
-          @id, @access_id, @directive_id, @project_root, @workstream, @filter, @run_window,
-          @cap_usd, @status, @created_at
+          @id, @access_id, @directive_id, @project_root, @workstream, @filter, @cap_usd,
+          @status, @created_at
         )`
       )
       .run({
@@ -1096,7 +1094,6 @@ export class FamiliarStore {
         project_root: o.projectRoot,
         workstream: o.workstream,
         filter: o.filter ? json(o.filter) : null,
-        run_window: o.runWindow,
         cap_usd: o.capUsd ?? null,
         status: o.status,
         created_at: o.createdAt
@@ -1666,15 +1663,15 @@ export class FamiliarStore {
         actions: [...actions, 'stop-chain', 'open']
       })
     }
-    // An episode's landing (§4.6): parked on the base merge, the checks or a land run
+    // A chain's landing (§4.6): parked on the base merge, the checks or a land run
     // with no PR; or landed, the latest of its ownership, with its cards and the
-    // next-episode gate. The host adds the cards and drops one with nothing to say.
+    // next-landing gate. The host adds the cards and drops one with nothing to say.
     for (const chain of this.listChains({ statuses: ['parked', 'landed'] })) {
       const landing = chain.landing
       const ownership = this.getOwnership(chain.ownershipId)
       if (!landing || !ownership) continue
-      const episodes = this.listChains({ ownershipId: ownership.id })
-      if (chain.status === 'landed' && episodes[0]?.id !== chain.id) continue
+      const [latest] = this.listChains({ ownershipId: ownership.id, limit: 1 })
+      if (chain.status === 'landed' && latest?.id !== chain.id) continue
       if (chain.status === 'parked' && !landing.failure) continue
       const run = landing.runIds.at(-1)
       if (chain.status === 'parked' && run) stepRuns.add(run)
@@ -1684,7 +1681,6 @@ export class FamiliarStore {
         createdAt: chain.landedAt ?? chain.steps.at(-1)?.endedAt ?? chain.createdAt,
         chain,
         projectRoot: ownership.projectRoot,
-        episode: episodes.length - episodes.findIndex((c) => c.id === chain.id),
         cards: [],
         actions: [
           ...(chain.status === 'landed'

@@ -519,7 +519,7 @@ export const familiarOverride = defineTool({
 const CHAIN_ID = z
   .string()
   .min(1)
-  .describe("The chain's id, or its workstream's tag (e.g. WS31) for its latest episode")
+  .describe("The chain's id, or its workstream's tag (e.g. WS31) for its latest chain")
 const CHAIN_CARD = z.string().min(1).describe("The card's workstream id (e.g. WS31-33) or its ULID")
 const PRIORITIES = Object.keys(KANBAN_PRIORITY_RANK) as [KanbanPriority, ...KanbanPriority[]]
 
@@ -528,7 +528,7 @@ export const familiarChainControl = defineTool({
   description:
     "Change a chain's lifecycle, as its Pause, Resume and Stop buttons do. pause: it finishes " +
     'the step it is on, then waits. resume: it picks its next card at once. stop: it ends the ' +
-    'episode and keeps its phase branch. Releasing the workstream is the owner’s button only.',
+    'chain and keeps its phase branch. Releasing the workstream is the owner’s button only.',
   inputSchema: {
     chainId: CHAIN_ID,
     action: z.enum(CHAIN_CONTROL_ACTIONS).describe('What to do')
@@ -542,7 +542,7 @@ export const familiarChainControl = defineTool({
 export const familiarChainSkipCard = defineTool({
   name: 'kleron_familiar_chain_skip_card',
   description:
-    "Leave a card out of a chain's episode: the card it parked on, or one it hasn't reached. " +
+    "Leave a card out of a chain before it lands: the card it parked on, or one it hasn't reached. " +
     'Refused while a card left in the chain depends on it, and for the card being worked now. ' +
     'The card stays on the board.',
   inputSchema: {
@@ -738,7 +738,7 @@ export const familiarChainRetry = defineTool({
 export const familiarChainSkip = defineTool({
   name: 'kleron_familiar_chain_skip',
   description:
-    'Leave the failed card out of this episode and go on with the next one. Refused while a ' +
+    'Leave the failed card out of this chain and go on with the next one. Refused while a ' +
     'card left in the chain depends on it. The card stays on the board with its branch. Your ' +
     'one decision this turn.',
   inputSchema: {

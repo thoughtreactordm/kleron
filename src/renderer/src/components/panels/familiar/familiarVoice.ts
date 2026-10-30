@@ -89,7 +89,7 @@ export function approvalVoice(card: FamiliarFeedCard, approval: Approval | null)
   }
 }
 
-/** A run, a chain episode, a missed schedule, the brief or a Tell reply. */
+/** A run, a chain's landing, a missed schedule, the brief or a Tell reply. */
 export function cardVoice(card: FamiliarFeedCard, labels: VoiceLabels): Voice {
   const latest = card.updates[card.updates.length - 1]
   const ask = needsYou(card)
@@ -208,8 +208,9 @@ function steerVoice(card: FamiliarFeedCard, run: Run): Omit<Voice, 'ask'> {
 
 function chainVoice(card: FamiliarFeedCard): Pick<Voice, 'text'> {
   const feed = card.chain!
-  const { chain, workstream, episode, merged, total, current } = feed
+  const { chain, workstream, merged, total, current } = feed
   const ws = `**${workstream}**`
+  const branch = `\`${chain.phaseBranch}\``
   const step = current ? `${current.ref ?? current.title}` : 'the current card'
   const item = card.item
   if (item?.kind === 'chain' && item.step.failure) {
@@ -228,7 +229,7 @@ function chainVoice(card: FamiliarFeedCard): Pick<Voice, 'text'> {
     const failure = chain.landing?.failure
     if (failure) {
       return {
-        text: `Landing episode ${episode} of ${ws} ${LANDING_FAILURE_PHRASE[failure.kind]}.${
+        text: `Landing ${branch} for ${ws} ${LANDING_FAILURE_PHRASE[failure.kind]}.${
           item.actions.includes('retry') ? ' Want me to try again?' : ''
         }`
       }
@@ -236,7 +237,7 @@ function chainVoice(card: FamiliarFeedCard): Pick<Voice, 'text'> {
     const pr = chain.landing?.pr ? ` in PR #${chain.landing.pr.number}` : ''
     const cards = item.cards.map((c) => c.ref).join(', ')
     return {
-      text: `Episode ${episode} of ${ws} landed${pr}.${
+      text: `${ws} landed ${branch}${pr}.${
         item.actions.includes('mark-done') && cards ? ` Should I mark ${cards} Done?` : ''
       }`
     }
@@ -257,10 +258,10 @@ function chainVoice(card: FamiliarFeedCard): Pick<Voice, 'text'> {
     case 'parked':
       return { text: `I parked ${ws} at ${at}.` }
     case 'landing':
-      return { text: `I'm landing episode ${episode} of ${ws}.` }
+      return { text: `I'm landing ${branch} for ${ws}.` }
     case 'landed':
       return {
-        text: `Episode ${episode} of ${ws} landed${chain.landing?.pr ? ` in PR #${chain.landing.pr.number}` : ''}.`
+        text: `${ws} landed ${branch}${chain.landing?.pr ? ` in PR #${chain.landing.pr.number}` : ''}.`
       }
     case 'stopped':
       return { text: `I stopped ${ws}.` }

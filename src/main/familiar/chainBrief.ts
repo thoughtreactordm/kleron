@@ -1,7 +1,7 @@
 // familiar/chainBrief.ts — the brief's chain section (spec-familiar-chains
 // §4.8): per owned workstream, the steps merged since the last brief, the step
 // it's on, what it waits or parked on, and what waits on you (approvals, the
-// next-episode merge, cards only you take). Built from the store and the board
+// next-landing merge, cards only you take). Built from the store and the board
 // with no model. Electron-free.
 
 import type { KanbanCard } from '../../shared/kanban'
@@ -76,15 +76,12 @@ function ownershipBlock(
   const active = ownership.status === 'active'
   if (!active && !merged.length) return null
 
-  const heading = latest
-    ? `### ${ownership.workstream} · episode ${chains.length}`
-    : `### ${ownership.workstream}`
-  const lines: string[] = [heading]
+  const lines: string[] = [`### ${ownership.workstream}`]
   if (latest) {
     const state = latest.pausedAt ? `${latest.status}, paused` : latest.status
     lines.push(`\`${latest.phaseBranch}\` → \`${latest.base.branch}\` · ${state}`)
   } else {
-    lines.push('No episode has started yet: no card is ready.')
+    lines.push('No landing has started yet: no card is ready.')
   }
   if (!active) lines.push('Released.')
 
@@ -126,7 +123,7 @@ function ownershipBlock(
   return lines.join('\n\n')
 }
 
-/** Approvals on the episode's runs, the next-episode merge, and the cards only you take. */
+/** Approvals on the chain's runs, the next-landing merge, and the cards only you take. */
 function waitingOnYou(
   deps: ChainBriefDeps,
   ownership: WorkstreamOwnership,

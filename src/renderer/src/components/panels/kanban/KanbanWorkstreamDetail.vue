@@ -213,7 +213,7 @@ import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { openFamiliarChains } from '@renderer/composables/useFamiliarCommands'
 import { useWorkstreamFamiliar } from '@renderer/composables/useWorkstreamFamiliar'
-import { chainBadge, episodeNumber } from '../familiar/familiarFormat'
+import { chainBadge } from '../familiar/familiarFormat'
 import KanbanWorkstreamForm from './KanbanWorkstreamForm.vue'
 
 const props = defineProps<{
@@ -283,16 +283,16 @@ const cardTotal = computed(() => statusCounts.value.reduce((sum, row) => sum + r
 
 const ownership = computed(() => (props.tag ? ownershipOf(props.tag) : undefined))
 
-/** "Under Kleron · episode 2, Running", from the ownership's latest chain. */
+/** "Under Kleron · familiar/ws31-2, running", from the ownership's latest chain. */
 const ownershipLine = computed(() => {
   const owned = ownership.value
   if (!owned) return ''
   const access =
     familiar.accesses.find((a) => a.id === owned.accessId)?.name ?? 'its project access'
   const chain = familiar.chains.find((c) => c.ownershipId === owned.id)
-  if (!chain) return `Under ${access}. No episode has started yet.`
+  if (!chain) return `Under ${access}. Nothing has started yet.`
   const state = chainBadge(chain).label
-  return `Under ${access} · episode ${episodeNumber(chain, familiar.chains)}, ${state.toLowerCase()}.`
+  return `Under ${access} · ${chain.phaseBranch}, ${state.toLowerCase()}.`
 })
 
 watch(

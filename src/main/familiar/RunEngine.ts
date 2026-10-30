@@ -39,7 +39,6 @@ import type { ProviderUsageSnapshot } from '../../shared/providerUsage'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '../../shared/streamEvents'
 import {
   CHAIN_FAILURE_OUTPUT_MAX,
-  CHAIN_RUN_WINDOWS,
   CONTINUE_DIFF_MAX_CHARS,
   FAMILIAR_BRANCH_PREFIX,
   FAMILIAR_DEFAULT_AGENT_ID,
@@ -152,7 +151,6 @@ import {
   chainPlan,
   chainSelect,
   humanOnlyCards,
-  runWindowHold,
   type ChainSelectInput
 } from './chainSelect'
 import { compareChecks } from './chainChecks'
@@ -918,8 +916,8 @@ export class RunEngine implements FamiliarToolBridge {
   /** The chain re-check in flight (`advanceChains`), and whether another was asked for. */
   private chaining: Promise<void> | null = null
   private chainAgain = false
-  /** Why an ownership's next episode can't start, so the minute re-check warns once. */
-  private readonly episodeHolds = new Map<string, string>()
+  /** Why an ownership's next landing can't start, so the minute re-check warns once. */
+  private readonly landingHolds = new Map<string, string>()
   /** The land run outcome each landing chain last looked for a PR on, so the re-check asks gh once. */
   private readonly landSeen = new Map<string, string>()
   /** Host checks in flight per chain (CH6); each holds its project's writer lease. */
@@ -1102,10 +1100,6 @@ export class RunEngine implements FamiliarToolBridge {
         this.store.getScope(holder.accessId, holder.directiveId)?.directive.name ?? holder.accessId
       throw new Error(`${workstream} is already owned under "${by}". Release it there first.`)
     }
-    const runWindow = input.runWindow ?? 'any'
-    if (!CHAIN_RUN_WINDOWS.includes(runWindow)) {
-      throw new Error(`Unknown run window "${runWindow}".`)
-    }
     if (input.capUsd !== undefined && !(Number.isFinite(input.capUsd) && input.capUsd > 0)) {
       throw new Error('The workstream cap must be a positive dollar amount.')
     }
@@ -1120,7 +1114,6 @@ export class RunEngine implements FamiliarToolBridge {
       ...((labels || excludeLabels) && {
         filter: { ...(labels && { labels }), ...(excludeLabels && { excludeLabels }) }
       }),
-      runWindow,
       ...(input.capUsd !== undefined && { capUsd: input.capUsd }),
       status: 'active',
       createdAt: this.now()
@@ -1150,9 +1143,9 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * The cards an ownership's chain would work, from the board now (§4.2,
    * §4.8): Assign's preview before there is one, and the Chains section's
-   * pending and human-only cards. An episode that hasn't landed plans on from
+   * pending and human-only cards. A chain that hasn't landed plans on from
    * its steps, with the step it's on as if merged, so the cards waiting on it
-   * count as after it. A landed or stopped one plans the next episode.
+   * count as after it. A landed or stopped one plans the next landing.
    */
   planChain(query: ChainPlanQuery): ChainPlan {
     let ownership: WorkstreamOwnership | null
@@ -1173,7 +1166,6 @@ export class RunEngine implements FamiliarToolBridge {
               labels: cleanLabels(query.filter?.labels),
               excludeLabels: cleanLabels(query.filter?.excludeLabels)
             },
-            runWindow: 'any',
             status: 'active',
             createdAt: this.now()
           }
@@ -1249,9 +1241,9 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
-   * End a chain's episode (Stop), keeping its phase branch. A step still
+   * End a chain (Stop), keeping its phase branch. A step still
    * queued is withdrawn; one already running finishes and records its outcome.
-   * The ownership stays: its next episode is the landing gate's call.
+   * The ownership stays: its next landing is the gate's call.
    */
   stopChain(chainId: string): Chain {
     const chain = this.chainOrThrow(chainId)
@@ -1269,7 +1261,7 @@ export class RunEngine implements FamiliarToolBridge {
 
   /**
    * Re-check every owned workstream: settle and advance live chains, and start
-   * episode 1 where an ownership has none yet. Safe to call any time; calls
+   * the first chain where an ownership has none yet. Safe to call any time; calls
    * made while one is in flight run once more after it.
    */
   advanceChains(): Promise<void> {
@@ -1301,18 +1293,18 @@ export class RunEngine implements FamiliarToolBridge {
     for (const ownership of this.store.listOwnerships({ status: 'active' })) {
       if (this.stopped) return
       const [latest] = this.store.listChains({ ownershipId: ownership.id, limit: 1 })
-      if (!latest) await this.startEpisode(ownership)
-      else if (latest.status === 'landed') await this.nextEpisode(ownership, latest)
+      if (!latest) await this.startLanding(ownership)
+      else if (latest.status === 'landed') await this.nextLanding(ownership, latest)
     }
   }
 
   /**
-   * Start an ownership's episode when a card is ready (§4.1): a new chain
+   * Start an ownership's next landing when a card is ready (§4.1): a new chain
    * based on the branch the main checkout has out, at its HEAD, with the phase
-   * branch cut there (CH4). A later episode stays on the base its last one
+   * branch cut there (CH4). A later landing stays on the base its last one
    * landed into, at that branch's tip (CH11).
    */
-  private async startEpisode(ownership: WorkstreamOwnership, after?: Chain): Promise<void> {
+  private async startLanding(ownership: WorkstreamOwnership, after?: Chain): Promise<void> {
     const work = this.store.getScope(ownership.accessId, ownership.directiveId)
     if (!work || scopeStatus(work) !== 'active' || !work.access.projectRoot) return
     if (this.selectFor(ownership, work, null).kind !== 'next') return
@@ -1322,7 +1314,7 @@ export class RunEngine implements FamiliarToolBridge {
       : await Promise.all([this.deps.git.checkedOutBranch(root), this.deps.git.head(root)])
     if (this.stopped) return
     if (!branch || !sha) {
-      return this.holdEpisode(
+      return this.holdLanding(
         ownership,
         branch
           ? `${branch} is gone, so ${ownership.workstream} has no base branch.`
@@ -1336,9 +1328,9 @@ export class RunEngine implements FamiliarToolBridge {
     try {
       await this.deps.git.cutBranch(root, phaseBranch, sha)
     } catch (err) {
-      return this.holdEpisode(ownership, `Couldn't cut ${phaseBranch}: ${errorText(err)}`)
+      return this.holdLanding(ownership, `Couldn't cut ${phaseBranch}: ${errorText(err)}`)
     }
-    this.episodeHolds.delete(ownership.id)
+    this.landingHolds.delete(ownership.id)
     const chain: Chain = {
       id: this.mint(),
       ownershipId: ownership.id,
@@ -1356,11 +1348,11 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
-   * The next-episode gate (CH11): while cards are ready, the ownership's next
-   * episode starts once the last one's landed tip is in its base branch, so
+   * The next-landing gate (CH11): while cards are ready, the ownership's next
+   * landing starts once the last one's landed tip is in its base branch, so
    * it builds on it. Until then the landed chain says what it waits for.
    */
-  private async nextEpisode(ownership: WorkstreamOwnership, landed: Chain): Promise<void> {
+  private async nextLanding(ownership: WorkstreamOwnership, landed: Chain): Promise<void> {
     const work = this.store.getScope(ownership.accessId, ownership.directiveId)
     if (!work || scopeStatus(work) !== 'active' || !work.access.projectRoot) return
     const ready = this.selectFor(ownership, work, null).kind === 'next'
@@ -1371,9 +1363,9 @@ export class RunEngine implements FamiliarToolBridge {
         .isAncestor(work.access.projectRoot, tip, landed.base.branch)
         .catch(() => false))
     if (this.stopped) return
-    if (merged) return this.startEpisode(ownership, landed)
+    if (merged) return this.startLanding(ownership, landed)
     const reason = ready
-      ? `Merge or pull episode ${this.episodeNumber(landed)} into ${landed.base.branch} to continue`
+      ? `Merge or pull ${landed.phaseBranch} into ${landed.base.branch} to continue`
       : null
     if ((landed.waitReason ?? null) === reason) return
     this.store.updateChain(landed.id, { waitReason: reason })
@@ -1381,20 +1373,14 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('inbox')
   }
 
-  /** A chain's episode number within its ownership, from 1. */
-  private episodeNumber(chain: Chain): number {
-    const episodes = this.store.listChains({ ownershipId: chain.ownershipId })
-    return episodes.length - episodes.findIndex((c) => c.id === chain.id)
-  }
-
-  /** Why an ownership's episode can't start, warned once until it changes. */
-  private holdEpisode(ownership: WorkstreamOwnership, reason: string): void {
-    if (this.episodeHolds.get(ownership.id) !== reason) console.warn(`[familiar] ${reason}`)
-    this.episodeHolds.set(ownership.id, reason)
+  /** Why an ownership's next landing can't start, warned once until it changes. */
+  private holdLanding(ownership: WorkstreamOwnership, reason: string): void {
+    if (this.landingHolds.get(ownership.id) !== reason) console.warn(`[familiar] ${reason}`)
+    this.landingHolds.set(ownership.id, reason)
   }
 
   /**
-   * `familiar/<workstream>-<n>`, numbered past every episode the workstream
+   * `familiar/<workstream>-<n>`, numbered past every chain the workstream
    * had here and past any branch of that name left in the repo.
    */
   private async phaseBranchFor(ownership: WorkstreamOwnership, root: string): Promise<string> {
@@ -1459,7 +1445,7 @@ export class RunEngine implements FamiliarToolBridge {
       return this.holdChain(chain, 'The directive or its project access is not active')
     const decision = this.selectFor(ownership, work, chain)
     if (decision.kind === 'next') {
-      // The baseline is taken on the base before the episode's first step (CH6).
+      // The baseline is taken on the base before the chain's first step (CH6).
       if (this.missingBaseline(chain, work).length) {
         const hold = this.startHostJob(
           chain,
@@ -1505,7 +1491,7 @@ export class RunEngine implements FamiliarToolBridge {
         run.recovery?.resolution === 'resumed')
     if (inFlight || !work || !root) return
     if (!landing) {
-      // Released before landing began: the episode stays unlanded, its branch kept.
+      // Released before landing began: the chain stays unlanded, its branch kept.
       if (ownership?.status !== 'active') {
         this.store.updateChain(chain.id, { status: 'stopped', waitReason: 'Released' })
         this.notify('chains')
@@ -1634,7 +1620,6 @@ export class RunEngine implements FamiliarToolBridge {
     const merged = chain.steps.filter((s) => s.outcome === 'merged')
     const input: LandPrInput = {
       workstream: { tag, name: this.deps.readWorkstream(root, tag)?.name ?? tag },
-      episode: this.episodeNumber(chain),
       base: chain.base.branch,
       phaseBranch: chain.phaseBranch,
       merged: merged.map((s) => {
@@ -1700,7 +1685,7 @@ export class RunEngine implements FamiliarToolBridge {
 
   /**
    * A land run ended (§4.6 step 4): an open or merged PR on the phase branch
-   * lands the episode. A run that finished, or that you discarded, without
+   * lands the chain. A run that finished, or that you discarded, without
    * one parks the chain; one that stopped short waits for you in the inbox.
    */
   private async settleLanding(chainId: string, runId: string, seen: string): Promise<void> {
@@ -1735,7 +1720,7 @@ export class RunEngine implements FamiliarToolBridge {
     )
   }
 
-  /** The PR opened (§4.6 step 4): the episode is landed, and the next-episode gate takes over. */
+  /** The PR opened (§4.6 step 4): the chain is landed, and the next-landing gate takes over. */
   private markLanded(chain: Chain, pr: RunPullRequest): void {
     const landing = chain.landing!
     this.store.updateChain(chain.id, {
@@ -1797,8 +1782,8 @@ export class RunEngine implements FamiliarToolBridge {
     return this.store.getChain(chainId)!
   }
 
-  /** An `episode` inbox item with what only the board knows: the merged cards not yet Done. */
-  describeEpisodeItem(item: Extract<InboxItem, { kind: 'episode' }>): InboxItem | null {
+  /** A landing (`episode`) inbox item with what only the board knows: the merged cards not yet Done. */
+  describeLandingItem(item: Extract<InboxItem, { kind: 'episode' }>): InboxItem | null {
     const cards = item.chain.steps
       .filter((s) => s.outcome === 'merged')
       .flatMap((s) => {
@@ -1807,7 +1792,7 @@ export class RunEngine implements FamiliarToolBridge {
           ? [{ taskId: s.taskId, ref: c.workstreamId ?? `"${c.title}"`, title: c.title }]
           : []
       })
-    // A landed episode with every card Done and no gate to explain has nothing left to say.
+    // A landed chain with every card Done and no gate to explain has nothing left to say.
     if (item.chain.status === 'landed' && !cards.length && !item.chain.waitReason) return null
     return {
       ...item,
@@ -1922,7 +1907,7 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * The one place a failed step with no retry left, or a landing conflict or
    * failed recheck, goes (§4.7). A chain coordinator turn decides while the
-   * episode has turns left (`familiar.chain.maxCoordinatorTurns`); otherwise
+   * chain has turns left (`familiar.chain.maxCoordinatorTurns`); otherwise
    * the chain parks for you.
    */
   private retriesExhausted(chain: Chain, cause: ChainException): void {
@@ -1963,7 +1948,7 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * Queue a coordinator turn on a chain's exception, instead of parking: a
    * supervisor run with source `chain` on the directive's agent (S9), one per
-   * exception, at most `familiar.chain.maxCoordinatorTurns` per episode. The
+   * exception, at most `familiar.chain.maxCoordinatorTurns` per chain. The
    * chain waits on it; its decision applies once the turn ends
    * (`settleCoordination`). False when it can't have one: no turns left, a
    * land run that opened no PR, or a parked run, which waits on something no
@@ -2368,7 +2353,7 @@ export class RunEngine implements FamiliarToolBridge {
 
   /**
    * What a chain's feed card needs beyond its record (spec-familiar-chains
-   * §4.8): its episode, how far through its cards it is, and how the board
+   * §4.8): its landing, how far through its cards it is, and how the board
    * and its handoff notes name each step. Null when its ownership is gone.
    */
   describeChainCard(chain: Chain): ChainCardSource | null {
@@ -2397,7 +2382,6 @@ export class RunEngine implements FamiliarToolBridge {
       feed: {
         chain,
         workstream: ownership.workstream,
-        episode: this.episodeNumber(chain),
         ...(ownership.capUsd && { capUsd: ownership.capUsd }),
         merged: chain.steps.filter((s) => s.outcome === 'merged').length,
         total: chain.steps.filter((s) => s.outcome !== 'skipped').length + pending,
@@ -2506,7 +2490,7 @@ export class RunEngine implements FamiliarToolBridge {
     return null
   }
 
-  /** Take the baseline on the episode's base for any check it lacks (CH6). */
+  /** Take the baseline on the chain's base for any check it lacks (CH6). */
   private async takeBaseline(chainId: string, work: RunScope, worktree: string): Promise<void> {
     const chain = this.store.getChain(chainId)!
     const missing = this.missingBaseline(chain, work)
@@ -2626,7 +2610,7 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
-   * Record the base branch moving past the episode's base, for landing. Steps
+   * Record the base branch moving past the chain's base, for landing. Steps
    * don't react to it (spec-familiar-chains open question 2).
    */
   private async noteDrift(chain: Chain, root: string): Promise<void> {
@@ -2787,20 +2771,20 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
-   * Why a chain step may not start yet (§4.3, CH12): the ownership's run
-   * window, or its cap on paid spend. The access's own limits are checked
-   * beside it.
+   * Why a chain step may not start yet (§4.3, CH12): the ownership's cap on
+   * paid spend per landing. The access's own limits are checked beside it.
    */
-  private chainHold(work: RunScope, run: Run): string | null {
-    // The window gates when a step starts; landing finishes what the steps did.
+  private chainHold(run: Run): string | null {
+    // The cap gates when a step starts; landing finishes what the steps did.
     if (run.recovery?.land) return null
     const chain = this.stepChain(run)
     const ownership = chain && this.store.getOwnership(chain.ownershipId)
     if (!chain || !ownership) return null
-    const window = runWindowHold(ownership.runWindow, work.directive.schedule ?? null, this.now())
-    if (window) return window
     if (ownership.capUsd && this.chainSpend(chain) >= ownership.capUsd) {
-      return `This workstream's $${ownership.capUsd.toFixed(2)} paid budget is spent`
+      return (
+        `This workstream may spend up to $${ownership.capUsd.toFixed(2)} per landing (PR), ` +
+        `and ${chain.phaseBranch} has spent it`
+      )
     }
     return null
   }
@@ -3900,7 +3884,7 @@ export class RunEngine implements FamiliarToolBridge {
     if (root) this.leases.set(root, `discard:${runId}`)
     try {
       const branch = run.recovery?.branch
-      // A land run's branch is the phase branch, which holds the whole episode: keep it.
+      // A land run's branch is the phase branch, which holds the whole landing: keep it.
       if (root && branch && run.worktree && !run.recovery?.land) {
         await this.deps.git.discard(root, run.worktree, branch)
         this.deps.bindings.discarded(root, branch)
@@ -4356,7 +4340,7 @@ export class RunEngine implements FamiliarToolBridge {
     }
     const runsHold = this.runsUsedUp(work)
     if (runsHold) return { kind: 'wait', reason: runsHold }
-    const chainHold = this.chainHold(work, run)
+    const chainHold = this.chainHold(run)
     if (chainHold) return { kind: 'wait', reason: chainHold }
     // The run's own brand drives the quota, billing and gate checks below.
     const card = run.goalRef && !run.job ? this.deps.readCard(root, run.goalRef) : null
@@ -6259,7 +6243,7 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
-   * Leave a card out of the episode on the owner's word. A failed card the
+   * Leave a card out of the chain on the owner's word. A failed card the
    * chain parked on goes the inbox's Skip card path; one it hasn't reached
    * gets a skipped step, so the plan leaves it out. Refused while a card left
    * in the chain depends on it, and for the card being worked now.
@@ -6270,7 +6254,7 @@ export class RunEngine implements FamiliarToolBridge {
     const step = chain.steps.findLast((s) => s.taskId === taskId)
     const last = chain.steps.at(-1)
     if (step?.outcome === 'merged' || step?.outcome === 'skipped') {
-      throw new Error(`${name} is already ${step.outcome} in this episode.`)
+      throw new Error(`${name} is already ${step.outcome} in this chain.`)
     }
     if (step && step === last && step.outcome === 'failed' && chain.status === 'parked') {
       const run = this.store.getRun(step.runIds.at(-1) ?? '')
@@ -6309,7 +6293,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.store.updateChain(chain.id, { steps })
     this.notify('chains')
     this.advanceChain(this.store.getChain(chain.id)!)
-    return `Skipped ${name}; the chain won't take it this episode.`
+    return `Skipped ${name}; the chain won't take it before it lands.`
   }
 
   /** Set the chain's cards' priorities on the board, so its next pick follows them (§4.2). */
@@ -6634,7 +6618,6 @@ export class RunEngine implements FamiliarToolBridge {
     return chainLine({
       chain,
       workstream: ownership.workstream,
-      episode: this.episodeNumber(chain),
       steps: chain.steps.map((s) => ({ name: this.cardName(chain, s.taskId), outcome: s.outcome })),
       toCome: toCome.map((c) => c.ref ?? `"${oneLine(c.title, 60)}" (${c.taskId})`)
     })
@@ -6650,7 +6633,7 @@ export class RunEngine implements FamiliarToolBridge {
 
   /**
    * A chain the turn may act on, by its id or its workstream's tag (the
-   * latest episode): in the turn's scope, and not over.
+   * latest chain): in the turn's scope, and not over.
    */
   private targetChain(a: ActiveRun, ref: string): Chain {
     const tag = ref.trim().toLowerCase()

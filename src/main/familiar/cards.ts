@@ -5,7 +5,7 @@
 // in `familiar_cards`, and the host writes each card's update from what it
 // knows (goal, state, stop reason). Agent and supervisor updates land on the
 // same cards later. Re-deriving is idempotent: an unchanged update is dropped.
-// A chain episode has its own living card (spec-familiar-chains §4.8): its
+// A chain's landing has its own living card (spec-familiar-chains §4.8): its
 // history as keyed host updates, with its parked or landing inbox item.
 
 import type {
@@ -32,7 +32,7 @@ const BODY_MAX = 600
 /** The runs that have a living card without an inbox item: they're working, or about to. */
 const LIVE_RUN_STATES = ['queued', 'running', 'waiting-approval'] as const
 
-/** A landed episode with no card yet gets one for this long after it landed. */
+/** A landed chain with no card yet gets one for this long after it landed. */
 const LANDED_CARD_MS = 7 * 24 * 60 * 60 * 1000
 
 type Words = Omit<FamiliarCardUpdate, 'at' | 'author'>
@@ -42,7 +42,7 @@ type CardStore = Pick<
   'getRun' | 'getApproval' | 'getCard' | 'listRuns' | 'listCards' | 'upsertCard'
 >
 
-/** What the host knows about a chain episode that its record doesn't say: the board and its notes. */
+/** What the host knows about a chain that its record doesn't say: the board and its notes. */
 export interface ChainCardSource {
   accessId: string
   feed: FeedChain
@@ -55,7 +55,7 @@ export interface CardSyncDeps {
   inbox: InboxItem[]
   /** A run's goal in words (its card's title); null falls back to the job or the ref. */
   goalTitle?: (run: Run) => string | null
-  /** Recent chain episodes, newest first; each live or recent one has a card. */
+  /** Recent chains, newest first; each live or recent one has a card. */
   chains?: Chain[]
   /** A chain's card source; null when its ownership is gone. */
   describeChain?: (chain: Chain) => ChainCardSource | null
@@ -147,7 +147,7 @@ function briefExcerpt(markdown: string): string | undefined {
 function nextFor(item: InboxItem): string | undefined {
   const a = new Set(item.actions)
   if (a.has('retry') && a.has('skip-card')) return 'Retry it, skip the card or continue it in chat.'
-  if (a.has('mark-done')) return 'Mark the episode cards Done.'
+  if (a.has('mark-done')) return 'Mark the landed cards Done.'
   if (a.has('retry')) return 'Retry the landing or stop the chain.'
   if (a.has('resume')) {
     return a.has('continue') ? 'Resume, discard or continue it in chat.' : 'Resume or discard it.'
@@ -177,7 +177,7 @@ interface Derived {
  * The cards today's inbox and live runs map to, one per card id. An approval
  * becomes an action card under its run's card, which it also derives; a chain
  * parked on a failed step derives its step run's card; a brief is the digest.
- * Chain and episode items go on chain cards, which `syncChainCards` writes.
+ * Chain and landing (`episode`) items go on chain cards, which `syncChainCards` writes.
  */
 export function deriveCards(
   inbox: InboxItem[],
@@ -281,7 +281,7 @@ export function deriveCards(
 /**
  * A card nothing in the inbox or live runs stands for any more: its run
  * finished or was resolved, or its approval was decided. Null when the host
- * has nothing new to say (a catch-up or episode that was acted on, a digest).
+ * has nothing new to say (a catch-up or landing that was acted on, a digest).
  */
 function settleDraft(
   card: FamiliarCard,
@@ -401,14 +401,15 @@ const withBody = (text: string | null | undefined): { body?: string } => {
 /**
  * A chain's history, oldest first, with no model call: steps started,
  * retried, merged, failed and skipped, coordinator turns and what they
- * decided, a pause, a park, landing and how the episode ended.
+ * decided, a pause, a park, landing and how the chain ended.
  */
-export function chainEvents(chain: Chain, episode: number, deps: ChainEventDeps): ChainEvent[] {
+export function chainEvents(chain: Chain, deps: ChainEventDeps): ChainEvent[] {
   const events: ChainEvent[] = [
     {
+      // The key keeps its legacy name so cards already holding it don't repeat it.
       key: 'episode',
       at: chain.createdAt,
-      headline: `Episode ${episode} started on ${chain.phaseBranch}`
+      headline: `Started ${chain.phaseBranch}`
     }
   ]
   const latest = (): number => Math.max(deps.now, ...events.map((e) => e.at))
@@ -520,7 +521,7 @@ export function chainEvents(chain: Chain, episode: number, deps: ChainEventDeps)
       key: 'landed',
       at: chain.landedAt ?? latest(),
       headline: pr ? `Landed: PR #${pr.number} is open` : `Landed ${chain.phaseBranch}`,
-      next: 'Mark the episode cards Done once it merges.'
+      next: 'Mark the landed cards Done once it merges.'
     })
   } else if (chain.status === 'stopped') {
     events.push({
@@ -536,7 +537,7 @@ export function chainEvents(chain: Chain, episode: number, deps: ChainEventDeps)
 /**
  * Bring each live or recent chain's card up to date: every event its history
  * has that the card doesn't yet, oldest first. A chain's parked or landing
- * inbox item rides on its card. Returns each card's episode, by card id.
+ * inbox item rides on its card. Returns each card's landing, by card id.
  */
 function syncChainCards(
   deps: CardSyncDeps,
@@ -549,7 +550,7 @@ function syncChainCards(
   const items = new Map<string, Extract<InboxItem, { kind: 'chain' | 'episode' }>>()
   for (const item of deps.inbox) {
     if (item.kind !== 'chain' && item.kind !== 'episode') continue
-    // A park on a failed step says more than the landing's item of the same episode.
+    // A park on a failed step says more than the landing's item of the same chain.
     if (!items.has(item.chain.id) || item.kind === 'chain') items.set(item.chain.id, item)
   }
   // A chain with an inbox item has its card, however far back it started.
@@ -568,7 +569,7 @@ function syncChainCards(
     // Keys that fell off a full card stay off: nothing older than its oldest update comes back.
     const floor =
       card && card.updates.length >= CARD_UPDATE_CAP ? card.updates[0].at : Number.NEGATIVE_INFINITY
-    const events = chainEvents(chain, source.feed.episode, { ...source.events, now })
+    const events = chainEvents(chain, { ...source.events, now })
     for (const event of events) {
       if (seen.has(event.key) || event.at <= floor) continue
       card = store.upsertCard({

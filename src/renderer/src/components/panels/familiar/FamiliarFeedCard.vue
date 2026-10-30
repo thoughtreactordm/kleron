@@ -159,12 +159,12 @@
         <template v-else-if="item?.kind === 'episode'">
           <UButton
             v-if="item.actions.includes('mark-done')"
-            label="Mark episode cards Done"
+            label="Mark landed cards Done"
             icon="i-lucide-check-check"
             variant="soft"
             v-bind="REPLY_BUTTON"
             :loading="actions.isBusy(item.id)"
-            @click="actions.markEpisodeDone(item)"
+            @click="actions.markLandedDone(item)"
           />
           <UButton
             v-if="item.actions.includes('retry')"
@@ -437,7 +437,7 @@
 <script setup lang="ts">
 /**
  * One card in the Summary feed (spec-familiar-summary S4, S5, S7) as a
- * message from Familiar: a run's living card, a chain episode's card
+ * message from Familiar: a run's living card, a chain landing's card
  * (spec-familiar-chains §4.8) with its progress, a missed schedule, the
  * brief's digest. A Tell Familiar… request is FamiliarRequestCard. familiarVoice says it in the
  * first person and the avatar wears its face; an embed carries what it's
@@ -504,7 +504,7 @@ const actions = useFamiliarActions()
 const { goalLabel, accessName } = useFamiliarLabels()
 
 const item = computed(() => props.card.item)
-/** A chain card's episode (spec-familiar-chains §4.8). */
+/** A chain card's landing (spec-familiar-chains §4.8). */
 const feedChain = computed(() => props.card.chain)
 const isLiveChain = computed(() => {
   const status = feedChain.value?.chain.status
@@ -536,7 +536,7 @@ const embed = computed((): Embed | null => {
   const chain = feedChain.value
   if (chain) {
     return {
-      title: `Episode ${chain.episode}`,
+      title: chain.chain.phaseBranch,
       tag: chain.workstream,
       status: chainBadge(chain.chain)
     }

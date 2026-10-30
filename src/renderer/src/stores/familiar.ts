@@ -55,7 +55,7 @@ const RUN_LIMIT = 200
 /** Past briefs the Brief tab lists. */
 const BRIEF_LIMIT = 60
 
-/** Newest chain episodes kept, across every ownership. */
+/** Newest chains kept, across every ownership. */
 const CHAIN_LIMIT = 100
 
 /** Feed cards kept; main always adds whatever is still live. */
@@ -121,7 +121,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const upkeepTemplates = ref<UpkeepTemplateInfo[]>([])
   /** Workstreams Familiar owns or owned, newest first. Read with `chains`. */
   const ownerships = ref<WorkstreamOwnership[]>([])
-  /** Chain episodes, newest first. */
+  /** Chains, newest first. */
   const chains = ref<Chain[]>([])
   const workspace = useWorkspaceStore()
 
@@ -225,12 +225,12 @@ export const useFamiliarStore = defineStore('familiar', () => {
         const next = await window.api.familiarCards(CARD_LIMIT)
         cards.value = keepUnchanged(cards.value, next, cardSignatures)
       } else if (topic === 'chains') {
-        const [owned, episodes] = await Promise.all([
+        const [owned, latest] = await Promise.all([
           window.api.familiarOwnerships(),
           window.api.familiarChains({ limit: CHAIN_LIMIT })
         ])
         ownerships.value = owned
-        chains.value = episodes
+        chains.value = latest
       }
     } catch {
       if (topic === 'accesses') {
@@ -396,7 +396,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
   /** Land a chain that parked while landing again, from the base merge. */
   const retryLanding = (chainId: string): Promise<Chain> => window.api.familiarRetryLanding(chainId)
 
-  /** End a chain's episode, keeping its phase branch. */
+  /** End a chain, keeping its phase branch. */
   const stopChain = (chainId: string): Promise<Chain> => window.api.familiarStopChain(chainId)
 
   /** Pause a chain: the step it's on finishes, then it waits. */

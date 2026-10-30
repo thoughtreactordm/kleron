@@ -186,7 +186,7 @@ export interface ChainPromptContext {
   }[]
   /** `git log --oneline base..phase`, newest first, up to CHAIN_LOG_MAX + 1 lines. */
   log: string[]
-  /** This card's place among the episode's steps and the planned ones after it, 1-based. */
+  /** This card's place among the chain's steps and the planned ones after it, 1-based. */
   position: { index: number; total: number }
   /** Titles of the cards planned after this one, in order. */
   after: string[]
@@ -615,9 +615,9 @@ export interface LandRunPromptInput {
   granted?: string[]
 }
 
-/** The why a land run's requests carry: the host already checked the episode. */
+/** The why a land run's requests carry: the host already checked the chain. */
 const LAND_WHY =
-  "Lands this episode's cards as one PR. The host merged each card onto the phase branch " +
+  "Lands this phase branch's cards as one PR. The host merged each card onto the phase branch " +
   'and ran its checks against the baseline.'
 
 /** `text` as one shell word. */
@@ -657,7 +657,7 @@ export function buildLandPrompt(input: LandRunPromptInput): string {
         ]
       : []),
     [
-      '## Your task: land the episode as one PR',
+      '## Your task: land the phase branch as one PR',
       `The host prepared the PR. Its title is "${input.title}" and its body is in ` +
         `${input.bodyFile}. Don't read or rewrite it.`,
       '',
