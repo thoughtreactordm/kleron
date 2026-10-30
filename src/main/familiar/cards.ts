@@ -20,7 +20,14 @@ import type {
   InboxItem,
   Run
 } from '../../shared/familiar/types'
-import { chainCardId, isSupervisorRun, runCardId } from '../../shared/familiar/types'
+import {
+  briefRequestId,
+  chainCardId,
+  isDigestCard,
+  isHostRun,
+  isSupervisorRun,
+  runCardId
+} from '../../shared/familiar/types'
 import { CARD_UPDATE_CAP, type CardDraft, type FamiliarStore } from './store'
 import { requestRefilable } from './filing'
 
@@ -180,8 +187,10 @@ interface Derived {
 /**
  * The cards today's inbox and live runs map to, one per card id. An approval
  * becomes an action card under its run's card, which it also derives; a chain
- * parked on a failed step derives its step run's card; a brief is the digest.
- * Chain and landing (`episode`) items go on chain cards, which `syncChainCards` writes.
+ * parked on a failed step derives its step run's card; a brief with no request
+ * (written before P2, or with no access to file it under) is the digest.
+ * Chain and landing (`episode`) items go on chain cards, which `syncChainCards`
+ * writes. A host run (an upkeep check) has no card: its request says what it found.
  */
 export function deriveCards(
   inbox: InboxItem[],
@@ -278,7 +287,7 @@ export function deriveCards(
     }
   }
   // A live supervisor turn's card already says what it was told; its own update follows.
-  for (const run of liveRuns) if (!isSupervisorRun(run)) putRun(run, null)
+  for (const run of liveRuns) if (!isSupervisorRun(run) && !isHostRun(run)) putRun(run, null)
   return [...out.values()]
 }
 
@@ -333,7 +342,14 @@ export function syncCards(deps: CardSyncDeps, limit = FEED_CARD_LIMIT): Familiar
   for (const run of liveRuns) runs.set(run.id, run)
 
   const live = new Map<string, { card: FamiliarCard; item: InboxItem | null }>()
-  for (const { draft, item } of deriveCards(inbox, liveRuns, lookupRun, goalTitle)) {
+  // The brief rides on its request (P2), which the host opened when it wrote it.
+  const derivable = inbox.filter((item) => {
+    if (item.kind !== 'brief') return true
+    const request = store.getCard(briefRequestId(item.brief.day))
+    if (request) live.set(request.id, { card: request, item })
+    return !request
+  })
+  for (const { draft, item } of deriveCards(derivable, liveRuns, lookupRun, goalTitle)) {
     const { card } = store.upsertCard(draft)
     live.set(card.id, { card, item })
   }
@@ -353,7 +369,9 @@ export function syncCards(deps: CardSyncDeps, limit = FEED_CARD_LIMIT): Familiar
       const item = live.get(card.id)?.item ?? null
       return {
         ...card,
-        pinned: card.kind === 'digest' && card.readAt == null && item != null,
+        // A legacy digest pins while its brief is today's; the brief's request until it's read.
+        pinned:
+          isDigestCard(card) && card.readAt == null && (card.kind !== 'digest' || item != null),
         item,
         run: card.runId ? lookupRun(card.runId) : null,
         chain: feeds.get(card.id) ?? null,

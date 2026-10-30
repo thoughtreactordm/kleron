@@ -453,6 +453,14 @@ export interface RequestContextPin {
   path?: string
 }
 
+/**
+ * What opened a request the owner didn't ask for in words (spec-familiar-p3
+ * §4.1, §5): a schedule's slot, which the scheduler fired or caught up.
+ */
+export interface RequestOrigin {
+  schedule?: { sourceId: string; slotAt: number; catchUp?: boolean }
+}
+
 /** What a `request` card holds beyond its thread (§4.1, §5). */
 export interface RequestCardFields {
   source: RequestSource
@@ -462,6 +470,20 @@ export interface RequestCardFields {
   context?: RequestContextPin[]
   /** Source `chat`: the chat whose agent handed it over (§4.8), for its "from" link. */
   conversationId?: string
+  /** Opened by the host (a schedule), not by your words; its first update is the host's. */
+  origin?: RequestOrigin
+  /** The brief's request: the feed pins it until it's read (P2). */
+  digest?: { day: string }
+}
+
+/** Whether a feed card is the brief's digest: the legacy `digest` card, or the brief's request. */
+export function isDigestCard(card: Pick<FamiliarCard, 'kind' | 'request'>): boolean {
+  return card.kind === 'digest' || !!card.request?.digest
+}
+
+/** The id of the brief's request for `day`: one per day, so a rewrite lands on the same thread. */
+export function briefRequestId(day: string): string {
+  return requestCardId(`brief-${day}`)
 }
 
 /** What `kleron_familiar_result` tells a chat agent about its hand-off (§4.8). */
@@ -765,6 +787,14 @@ export type ChainControlAction = (typeof CHAIN_CONTROL_ACTIONS)[number]
 /** Whether a run is a supervisor turn Tell Familiar… started, whatever its trigger reads. */
 export function isSupervisorRun(run: Pick<Run, 'recovery'>): boolean {
   return !!run.recovery?.supervise
+}
+
+/** `RecoveryRecord.executor` of a run the host does itself: an upkeep `collect` check. */
+export const HOST_EXECUTOR = 'host'
+
+/** A run the host did itself; what it found goes on a request, not a card of its own (P2). */
+export function isHostRun(run: Pick<Run, 'recovery'>): boolean {
+  return run.recovery?.executor === HOST_EXECUTOR
 }
 
 /**

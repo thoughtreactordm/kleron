@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Approval, Chain, FamiliarBrief, InboxItem, Run } from '../../../shared/familiar/types'
-import { cardAttachments } from '../../../shared/familiar/types'
+import { HOST_EXECUTOR, briefRequestId, cardAttachments } from '../../../shared/familiar/types'
 import { deriveCards, syncCards } from '../cards'
 import type { FamiliarStore } from '../store'
 import { openStore, seedAccess, type AccessFixture } from './storeHarness'
@@ -286,6 +286,48 @@ describe('syncCards', () => {
       brief({ narrative: 'I fixed the tray badge for you.\n\nOne approval waits on you.' })
     )
     expect(sync()[0].updates.at(-1)).toMatchObject({ body: 'I fixed the tray badge for you.' })
+  })
+
+  it('puts the brief on its request, pinned until read, and never derives a digest for it (P2)', () => {
+    store.insertRun(run({ state: 'running', startedAt: 90 }))
+    store.saveBrief(brief({ narrative: 'Two runs landed.' }))
+    const id = briefRequestId(TODAY)
+    store.upsertCard({
+      id,
+      kind: 'request',
+      runId: null,
+      accessId: 'm1',
+      request: {
+        source: 'schedule',
+        filing: { by: 'explicit', directiveId: 'dir_m1' },
+        pins: [],
+        origin: { schedule: { sourceId: 'brief', slotAt: 40 } },
+        digest: { day: TODAY }
+      },
+      createdAt: 40,
+      update: { at: 40, author: 'host', headline: `Brief for ${TODAY}`, body: 'Two runs landed.' }
+    })
+    let cards = sync()
+    expect(cards.map((c) => [c.id, c.kind, c.pinned, c.item?.kind ?? null])).toEqual([
+      [id, 'request', true, 'brief'],
+      ['run:r1', 'run', false, null]
+    ])
+    expect(store.getCard(`brief:${TODAY}`)).toBeNull()
+
+    store.markCardRead(id, 100)
+    cards = sync()
+    expect(cards.map((c) => [c.id, c.pinned])).toEqual([
+      ['run:r1', false],
+      [id, false]
+    ])
+  })
+
+  it('gives a host run (an upkeep scan) no card of its own: its request says what it found', () => {
+    const recovery = { stage: 'collecting', executor: HOST_EXECUTOR }
+    store.insertRun(run({ trigger: 'schedule', goalRef: null, state: 'running', recovery }))
+    expect(sync()).toEqual([])
+    store.updateRun('r1', { state: 'done', finishedAt: 20 })
+    expect(sync()).toEqual([])
   })
 
   it('lists a live card however old it is', () => {

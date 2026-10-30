@@ -11,6 +11,7 @@ import type { SettingsSchema } from '../../shared/settings/types'
 import { ulid } from 'ulid'
 import {
   FAMILIAR_IPC,
+  briefRequestId,
   type FamiliarAvatar,
   type FamiliarBrief,
   type FamiliarCard,
@@ -25,6 +26,7 @@ import {
   type LinkPreview,
   type ProjectAccess,
   type ProjectAccessInput,
+  type RequestOrigin,
   type Run,
   type RunScope,
   type UpkeepTemplateInfo
@@ -34,7 +36,13 @@ import { localDay } from '../../shared/familiar/wallClock'
 import { createAttachmentHooks, readMediaDataUri } from './attachments'
 import { createLinkPreviews } from './linkPreviews'
 import { FamiliarAuditLog } from './audit'
-import { BriefContributors, briefScheduleSource, produceBrief, type BriefSummarizer } from './brief'
+import {
+  BRIEF_SOURCE_ID,
+  BriefContributors,
+  briefScheduleSource,
+  produceBrief,
+  type BriefSummarizer
+} from './brief'
 import type { KanbanPriority } from '../../shared/kanban'
 import { syncCards } from './cards'
 import { chainBriefContributor } from './chainBrief'
@@ -42,9 +50,11 @@ import { eventsTopic, type EventsTopic } from './eventsTopic'
 import { HostSummaries } from './hostSummary'
 import type { CatalogSnapshot } from './catalogRefresh/diff'
 import {
+  CATALOG_SOURCE_ID,
   catalogBriefContributor,
   catalogScheduleSource,
   refreshCatalogs,
+  renderCatalogReport,
   usedChanges,
   type CatalogRefreshRecord,
   type ModelUsage
@@ -178,6 +188,11 @@ export interface FamiliarHostDeps {
 }
 
 /** Topics whose change can change a feed card, so they also invalidate `cards`. */
+/** A scheduled slot as a request's origin (P1). */
+export function scheduleOrigin(sourceId: string, slot: Date, catchUp: boolean): RequestOrigin {
+  return { schedule: { sourceId, slotAt: slot.getTime(), ...(catchUp && { catchUp }) } }
+}
+
 const CARD_SOURCES: ReadonlySet<FamiliarTopic> = new Set(['runs', 'inbox', 'briefs', 'chains'])
 
 const NO_BOARD: TriageBoard = {
@@ -353,9 +368,9 @@ export class FamiliarHost {
             weekdays: s['familiar.brief.weekdays']
           }
         },
-        fire: () => {
-          this.generateBrief('schedule').catch((err) =>
-            console.error('[familiar] the scheduled brief failed:', err)
+        fire: (catchUp, slot) => {
+          this.generateBrief('schedule', scheduleOrigin(BRIEF_SOURCE_ID, slot, catchUp)).catch(
+            (err) => console.error('[familiar] the scheduled brief failed:', err)
           )
         }
       })
@@ -375,10 +390,12 @@ export class FamiliarHost {
         this.scheduler.register(
           catalogScheduleSource({
             enabled: () => this.deps.settings()['familiar.catalogRefresh.enabled'],
-            fire: () => {
-              this.refreshCatalog().catch((err) =>
-                console.error('[familiar] the model catalog refresh failed:', err)
-              )
+            fire: (catchUp, slot) => {
+              this.refreshCatalog()
+                .then((record) =>
+                  this.openCatalogRequest(record, scheduleOrigin(CATALOG_SOURCE_ID, slot, catchUp))
+                )
+                .catch((err) => console.error('[familiar] the model catalog refresh failed:', err))
             }
           })
         ),
@@ -525,19 +542,23 @@ export class FamiliarHost {
   // ── The brief (D4, D17, §5.10) ─────────────────────────────────────────────
 
   /**
-   * Write today's brief and store it, replacing an earlier one for the day. A
+   * Write today's brief and store it, replacing an earlier one for the day,
+   * then open the day's brief request (P2) or add the rewrite to it. A
    * scheduled brief raises the "brief ready" `report` notice; Generate now
    * doesn't, since you're already looking. A request while one is being
-   * written joins it.
+   * written joins it. `origin` is the scheduled slot it was written for.
    */
-  generateBrief(trigger: 'schedule' | 'manual'): Promise<FamiliarBrief> {
-    this.briefing ??= this.writeBrief(trigger).finally(() => {
+  generateBrief(trigger: 'schedule' | 'manual', origin?: RequestOrigin): Promise<FamiliarBrief> {
+    this.briefing ??= this.writeBrief(trigger, origin).finally(() => {
       this.briefing = null
     })
     return this.briefing
   }
 
-  private async writeBrief(trigger: 'schedule' | 'manual'): Promise<FamiliarBrief> {
+  private async writeBrief(
+    trigger: 'schedule' | 'manual',
+    origin: RequestOrigin = {}
+  ): Promise<FamiliarBrief> {
     const brief = await produceBrief(
       {
         store: this.store,
@@ -552,6 +573,7 @@ export class FamiliarHost {
     )
     if (this.disposed) throw new Error('Familiar stopped before the brief was written.')
     this.store.saveBrief(brief)
+    this.openBriefRequest(brief, trigger, origin)
     this.notify('briefs')
     this.notify('inbox')
     if (trigger === 'schedule') {
@@ -585,6 +607,60 @@ export class FamiliarHost {
       this.refreshing = null
     })
     return this.refreshing
+  }
+
+  /**
+   * The brief's request (P2): its first update is the narrative, the feed pins
+   * it until read, and a reply asks about it in the same thread. With no
+   * access to file it under, the brief stays a plain digest card.
+   */
+  private openBriefRequest(
+    brief: FamiliarBrief,
+    trigger: 'schedule' | 'manual',
+    origin: RequestOrigin
+  ): void {
+    const narrative = brief.narrative.trim()
+    try {
+      this.engine.openRequest({
+        id: briefRequestId(brief.day),
+        source: trigger === 'schedule' ? 'schedule' : 'ui',
+        text: `Write the brief for ${brief.day}.`,
+        origin,
+        digest: { day: brief.day },
+        update: { headline: `Brief for ${brief.day}`, ...(narrative && { body: narrative }) }
+      })
+    } catch (err) {
+      console.warn('[familiar] the brief opened no request:', err)
+    }
+  }
+
+  /**
+   * A scheduled catalog refresh that found something opens a request with the
+   * diff (P2), under where an unscoped Tell goes. One that found nothing opens none.
+   */
+  private openCatalogRequest(record: CatalogRefreshRecord, origin: RequestOrigin): void {
+    const { changes, newGaps, errors } = record.report
+    const catalog = this.deps.catalog
+    if (this.disposed || !catalog || (!changes.length && !newGaps.length)) return
+    const usage = catalog.usage(this.store.listScopes())
+    const inUse = usedChanges(changes, usage).length
+    const count = changes.length + newGaps.length
+    try {
+      this.engine.openRequest({
+        source: 'schedule',
+        text: "Refresh Kleron's model catalogs and report what changed.",
+        origin,
+        update: {
+          headline:
+            `Model catalog: ${count} ${count === 1 ? 'change' : 'changes'}` +
+            (inUse ? `, ${inUse} in use` : ''),
+          body: renderCatalogReport(changes, newGaps, errors, usage),
+          ...(inUse > 0 && { next: 'Update the routing profiles or cards that use them.' })
+        }
+      })
+    } catch (err) {
+      console.warn('[familiar] the catalog refresh opened no request:', err)
+    }
   }
 
   /** The palette's Refresh model catalog now, summarised for its toast. */

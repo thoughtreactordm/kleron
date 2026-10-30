@@ -692,7 +692,7 @@ export function briefWeekdays(names: readonly string[]): Weekday[] {
  */
 export function briefScheduleSource(opts: {
   settings: () => BriefScheduleSettings
-  fire: (catchUp: boolean) => void
+  fire: (catchUp: boolean, slot: Date) => void
   timezone?: () => string
 }): ScheduleSource {
   return {
@@ -710,8 +710,8 @@ export function briefScheduleSource(opts: {
       )
       return at === null ? null : new Date(at)
     },
-    async fire(_slot, { catchUp }) {
-      opts.fire(catchUp)
+    async fire(slot, { catchUp }) {
+      opts.fire(catchUp, slot)
     },
     active: () => opts.settings().enabled
   }

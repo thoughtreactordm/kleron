@@ -11,6 +11,7 @@ import {
   type TaskWorktreeBinding
 } from '../../../shared/kanban'
 import {
+  briefRequestId,
   requestCardId,
   runCardId,
   type Approval,
@@ -4786,6 +4787,18 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
   const supervisorRequests = (h: Harness): ExecutionRequest[] =>
     h.executor.requests.filter(isSupervisorTurn)
 
+  /** Each supervisor turn answers with its own line and reports a CLI session. */
+  function answering(h: Harness, answers: string[]): void {
+    h.executor.script = ({ emit }) => {
+      const n = supervisorRequests(h).length
+      emit([
+        { type: 'agent:reasoning', content: answers[n - 1] ?? 'Done.' },
+        { type: 'turn:end', message: 'Turn finished' }
+      ])
+      return { status: 'done', sessionId: `cli-${n}` }
+    }
+  }
+
   it("runs on the scoped access's agent from its root, with no lease, ahead of queued runs", async () => {
     const h = harness({ personalRoot: PERSONAL_ROOT })
     seedAccess(h.store, personal())
@@ -5315,18 +5328,6 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
   })
 
   describe('request threads (WS31-54)', () => {
-    /** Each supervisor turn answers with its own line and reports a CLI session. */
-    function answering(h: Harness, answers: string[]): void {
-      h.executor.script = ({ emit }) => {
-        const n = supervisorRequests(h).length
-        emit([
-          { type: 'agent:reasoning', content: answers[n - 1] ?? 'Done.' },
-          { type: 'turn:end', message: 'Turn finished' }
-        ])
-        return { status: 'done', sessionId: `cli-${n}` }
-      }
-    }
-
     it('asks, answers, and continues on a reply that resumes the last session, in one card', async () => {
       const h = harness({ personalRoot: PERSONAL_ROOT })
       seedAccess(h.store, personal())
@@ -5452,6 +5453,144 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
           .map((r) => r.id)
           .sort()
       ).toEqual([ask.id, requeued].sort())
+    })
+  })
+
+  describe('requests the host opens (WS31-73, spec-familiar-p3 P1, P2)', () => {
+    const DAY = '2026-10-25'
+    const origin = { schedule: { sourceId: 'brief', slotAt: 5, catchUp: true } }
+
+    function briefRequest(h: Harness): string {
+      h.store.saveBrief({
+        day: DAY,
+        narrative: 'A quiet day. WS31-58 failed.',
+        markdown: '## Kleron\n\n- WS31-58 failed: the lint check found 2 errors\n',
+        sources: [],
+        createdAt: 10
+      })
+      return h.engine.openRequest({
+        id: briefRequestId(DAY),
+        source: 'schedule',
+        text: `Write the brief for ${DAY}.`,
+        origin,
+        digest: { day: DAY },
+        update: { headline: `Brief for ${DAY}`, body: 'A quiet day. WS31-58 failed.' }
+      }).requestId
+    }
+
+    it('opens the brief as a request with no turn, and a reply asks about it in the thread', async () => {
+      const h = harness({ personalRoot: PERSONAL_ROOT })
+      seedAccess(h.store, personal())
+      const cardId = briefRequest(h)
+      expect(cardId).toBe(briefRequestId(DAY))
+      // The host said its piece: no model turn until you reply.
+      expect(h.store.listRuns({ requestId: cardId })).toEqual([])
+      const card = h.store.getCard(cardId)!
+      expect(card).toMatchObject({
+        kind: 'request',
+        runId: null,
+        accessId: 'mP',
+        request: {
+          source: 'schedule',
+          filing: { by: 'explicit', directiveId: 'dir_mP' },
+          pins: [],
+          origin,
+          digest: { day: DAY }
+        }
+      })
+      // A catch-up says so.
+      expect(card.updates).toMatchObject([
+        {
+          author: 'host',
+          headline: `Catch-up: Brief for ${DAY}`,
+          body: 'A quiet day. WS31-58 failed.'
+        }
+      ])
+      expect(h.store.listFilingLog(cardId)).toHaveLength(1)
+
+      answering(h, ['The lint check found 2 errors.', 'Fixed on the card.'])
+      const reply = h.engine.replyToRequest(cardId, 'Why did WS31-58 fail?')
+      await h.engine.idle()
+      expect(h.store.getRun(reply.id)).toMatchObject({
+        requestId: cardId,
+        state: 'done',
+        trigger: 'steer',
+        directiveId: 'dir_mP'
+      })
+      const [first] = supervisorRequests(h)
+      expect(first.resume).toBeUndefined()
+      expect(first.prompt).toMatch(
+        /<request-thread>\nKleron: Catch-up: Brief for 2026-10-25\nA quiet day/
+      )
+      // The brief's whole page rides along as data, not just the narrative the card shows.
+      expect(first.prompt).toContain('Kleron opened this request about the page below.')
+      expect(first.prompt).toMatch(/<pinned-context>[\s\S]*the lint check found 2 errors/)
+      expect(first.prompt).toContain(
+        '<owner-instruction>\nWhy did WS31-58 fail?\n</owner-instruction>'
+      )
+
+      // The next reply continues that turn's session, with the page still at hand.
+      const again = h.engine.replyToRequest(cardId, 'Fix it.')
+      await h.engine.idle()
+      expect(h.store.getRun(again.id)!.recovery?.supervise).toMatchObject({
+        follows: { runId: reply.id, cliSessionId: 'cli-1' },
+        context: expect.stringContaining('the lint check found 2 errors')
+      })
+      expect(h.store.getCard(cardId)!.updates.map((u) => u.author)).toEqual([
+        'host',
+        'owner',
+        'supervisor',
+        'owner',
+        'supervisor'
+      ])
+    })
+
+    it('adds a rewrite to the same request, and refuses a reply on a Tell card with no turn', () => {
+      const h = harness({ personalRoot: PERSONAL_ROOT })
+      seedAccess(h.store, personal())
+      const cardId = briefRequest(h)
+      h.store.markCardRead(cardId, 20)
+      h.engine.openRequest({
+        id: cardId,
+        source: 'ui',
+        text: `Write the brief for ${DAY}.`,
+        origin: {},
+        digest: { day: DAY },
+        update: { headline: `Brief for ${DAY}`, body: 'Rewritten.' }
+      })
+      const card = h.store.getCard(cardId)!
+      expect(card.updates.map((u) => u.body)).toEqual([
+        'A quiet day. WS31-58 failed.',
+        'Rewritten.'
+      ])
+      // The rewrite is news; the request keeps how it was opened.
+      expect(card.readAt).toBeNull()
+      expect(card.request).toMatchObject({ source: 'schedule', origin })
+      expect(h.store.listFilingLog(cardId)).toHaveLength(1)
+    })
+
+    it("queues a first turn on the text when the host has nothing to say, under the job's directive", async () => {
+      const h = harness({ personalRoot: PERSONAL_ROOT })
+      seedAccess(h.store, personal())
+      seedAccess(h.store, projectAccess('mA', '/projA'))
+      h.executor.script = () => ({ status: 'done' })
+      const { requestId, run } = h.engine.openRequest({
+        source: 'schedule',
+        text: 'Summarise what landed this week.',
+        directiveId: 'dir_mA',
+        origin: { schedule: { sourceId: 'access:mA:job:j9', slotAt: 7 } }
+      })
+      expect(run).not.toBeNull()
+      expect(run!.requestId).toBe(requestId)
+      await h.engine.idle()
+      expect(h.store.getRun(run!.id)).toMatchObject({ state: 'done', accessId: 'mA' })
+      expect(supervisorRequests(h)[0].prompt).toContain(
+        '<owner-instruction>\nSummarise what landed this week.\n</owner-instruction>'
+      )
+      expect(h.store.getCard(requestId)!.updates[0]).toMatchObject({
+        author: 'host',
+        headline: 'Summarise what landed this week.'
+      })
     })
   })
 

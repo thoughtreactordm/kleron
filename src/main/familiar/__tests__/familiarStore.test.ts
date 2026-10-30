@@ -14,6 +14,7 @@ import {
 } from '../FamiliarHost'
 import {
   FAMILIAR_IPC,
+  briefRequestId,
   type Approval,
   type FamiliarNotice,
   type Run,
@@ -727,6 +728,34 @@ describe('FamiliarHost: the brief', () => {
         itemId: 'brief:2026-10-26'
       }
     ])
+    h.dispose('quit')
+  })
+
+  it("opens the day's brief as a pinned request, and a rewrite lands on the same thread (P2)", async () => {
+    const { host: h } = host()
+    seedAccess(h.store, projectAccess({ status: 'active' }))
+    const origin = { schedule: { sourceId: 'brief', slotAt: 5, catchUp: true } }
+    const brief = await h.generateBrief('schedule', origin)
+    const id = briefRequestId('2026-10-26')
+    const [card] = h.cards()
+    expect(card).toMatchObject({
+      id,
+      kind: 'request',
+      pinned: true,
+      item: { kind: 'brief', brief: { day: '2026-10-26' } },
+      request: { source: 'schedule', origin, digest: { day: '2026-10-26' } }
+    })
+    expect(card.updates).toMatchObject([
+      { author: 'host', headline: 'Catch-up: Brief for 2026-10-26', body: brief.narrative.trim() }
+    ])
+    // No legacy digest card, and no model turn until you reply.
+    expect(h.store.getCard('brief:2026-10-26')).toBeNull()
+    expect(h.store.listRuns({ requestId: id })).toEqual([])
+
+    h.markCardRead(id)
+    expect(h.cards()[0].pinned).toBe(false)
+    await h.generateBrief('manual')
+    expect(h.store.getCard(id)!.updates).toHaveLength(2)
     h.dispose('quit')
   })
 

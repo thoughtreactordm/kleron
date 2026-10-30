@@ -181,7 +181,7 @@ function pct(change: CatalogChange): string {
 /** The weekly host-level source. A missed refresh catches up once, on its own (Q2). */
 export function catalogScheduleSource(opts: {
   enabled: () => boolean
-  fire: () => void
+  fire: (catchUp: boolean, slot: Date) => void
   timezone?: () => string
 }): ScheduleSource {
   return {
@@ -194,8 +194,8 @@ export function catalogScheduleSource(opts: {
       )
       return at === null ? null : new Date(at)
     },
-    async fire() {
-      opts.fire()
+    async fire(slot, { catchUp }) {
+      opts.fire(catchUp, slot)
     },
     active: () => opts.enabled()
   }

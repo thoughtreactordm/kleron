@@ -56,6 +56,7 @@ import {
   chainRunIds,
   coordinateOf,
   isSupervisorRun,
+  HOST_EXECUTOR,
   requestCardId,
   runCardId,
   cardAttachments,
@@ -96,7 +97,9 @@ import {
   type RecoveryRecord,
   type RequestContextPin,
   type RequestFiling,
+  type RequestOrigin,
   type RequestPin,
+  type RequestSource,
   type Run,
   type RunScope,
   type SidekickGoal,
@@ -196,6 +199,7 @@ import {
 import type { RouteHints } from '../../shared/delegate/route'
 import { familiarToolGate } from './runGate'
 import { runStateAt, runWords, type ChainCardSource } from './cards'
+import { briefDocument } from './brief'
 import { collectFromToolResult, type AttachmentHooks, type ReportedAttachment } from './attachments'
 import { scopeProfile, scopeStatus, scopeTiers, scopeTrustedMcp, type FamiliarStore } from './store'
 import { describeProposal } from '../../shared/familiar/proposals'
@@ -348,7 +352,31 @@ export interface UpkeepHooks {
 }
 
 /** `RecoveryRecord.executor` of an upkeep `collect` run, which the host runs itself. */
-export const HOST_EXECUTOR = 'host'
+export { HOST_EXECUTOR }
+
+/**
+ * A request the host opens for a schedule (spec-familiar-p3 P1, §4.1): filed
+ * to `directiveId` as explicit, like an @ pin. With `update`, the host has
+ * already said its piece (the brief, an upkeep scan's findings, a catalog
+ * diff), so no turn is queued and your first reply starts one with the thread
+ * in its prompt. Without it, `text` is a supervisor turn's ask, queued like a Tell.
+ */
+export interface OpenRequestInput {
+  /** `ui` for Generate now on the brief; every other host request is a schedule's. */
+  source: Extract<RequestSource, 'schedule' | 'ui'>
+  /** The ask in the host's words: the queued turn's prompt, or what the request is for. */
+  text: string
+  /** Unset: where an unscoped Tell goes, the personal access's default directive. */
+  directiveId?: string
+  pins?: RequestPin[]
+  origin: RequestOrigin
+  /** The host's first update. */
+  update?: Omit<FamiliarCardUpdate, 'at' | 'author'>
+  /** The brief's request (P2): pinned in the feed until read. */
+  digest?: { day: string }
+  /** A stable id (`briefRequestId`): opening it again adds `update` to the same thread. */
+  id?: string
+}
 
 export interface RunEngineDeps {
   store: FamiliarStore
@@ -1004,8 +1032,15 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * An upkeep job's agent template came due: queue a `schedule` run under the
    * directive. A job that already has a queued or running run gets that one back.
+   * With `request`, the run nests under a request opened for it (P2): the
+   * host's update says what it is checking, and the run reports beneath it.
    */
-  submitUpkeep(input: { accessId: string; directiveId?: string; job: RunJob }): Run {
+  submitUpkeep(input: {
+    accessId: string
+    directiveId?: string
+    job: RunJob
+    request?: Omit<OpenRequestInput, 'directiveId'> & Pick<Required<OpenRequestInput>, 'update'>
+  }): Run {
     const access = this.store.getAccess(input.accessId)
     if (!access) throw new Error(`No Familiar project access ${input.accessId}.`)
     const work = this.scopeOf(access, input.directiveId)
@@ -1014,6 +1049,12 @@ export class RunEngine implements FamiliarToolBridge {
       .find((r) => r.job?.jobId === input.job.jobId)
     if (open) return open
     const run = this.newRun(runIds(work), 'schedule', null, null, input.job)
+    if (input.request) {
+      run.requestId = this.openRequest({
+        ...input.request,
+        directiveId: work.directive.id
+      }).requestId
+    }
     this.store.insertRun(run)
     this.notify('runs')
     void this.pump()
@@ -3201,6 +3242,75 @@ export class RunEngine implements FamiliarToolBridge {
     return run
   }
 
+  /**
+   * Open a request for a schedule (spec-familiar-p3 P1, §4.1): the path
+   * `supervise` takes for a Tell, with the filing explicit (the job's own
+   * directive, or an unscoped Tell's) and the host's `update` as its first message. Without an
+   * update, its first supervisor turn is queued on `text`. Returns the request
+   * id and that turn, if one was queued.
+   */
+  openRequest(input: OpenRequestInput): { requestId: string; run: Run | null } {
+    const text = input.text.trim()
+    if (!text) throw new Error('A request needs words: say what it is for.')
+    if (text.length > STEER_MAX_CHARS) {
+      throw new Error(`Keep it under ${STEER_MAX_CHARS} characters.`)
+    }
+    const work = this.superviseScope(undefined, input.directiveId)
+    const { access, directive } = work
+    const at = this.now()
+    const filing: RequestFiling = { by: 'explicit', directiveId: directive.id }
+    const words = input.update ?? { headline: oneLine(text, 120) }
+    // A slot fired late, once, for the ones missed (§4.1): its headline says so.
+    const headline = input.origin.schedule?.catchUp ? `Catch-up: ${words.headline}` : words.headline
+    const run = input.update
+      ? null
+      : this.newRun(runIds(work), 'steer', null, {
+          supervise: { text, directiveId: directive.id }
+        })
+    const requestId = input.id ?? requestCardId(run?.id ?? this.mint())
+    const existing = this.store.getCard(requestId)
+    if (run) {
+      run.requestId = requestId
+      this.store.insertRun(run)
+    }
+    this.store.upsertCard({
+      id: requestId,
+      kind: 'request',
+      runId: run?.id ?? existing?.runId ?? null,
+      accessId: access.id,
+      request: {
+        source: input.source,
+        filing,
+        pins: cleanPins(input.pins),
+        origin: input.origin,
+        ...(input.digest && { digest: input.digest })
+      },
+      createdAt: existing?.createdAt ?? at,
+      update: { at, author: 'host', ...words, headline }
+    })
+    if (!existing) {
+      this.store.logFiling({ requestId, from: null, to: directive.id, by: 'explicit', at })
+    }
+    this.notify('cards')
+    if (run) {
+      this.notify('runs')
+      void this.pump()
+    }
+    return { requestId, run }
+  }
+
+  /**
+   * What a host-opened request's first turn reads as data beside its thread:
+   * the brief's whole page on the brief's request, since the card shows only
+   * its narrative. Nothing for other requests.
+   */
+  private openedContext(card: FamiliarCard): string | undefined {
+    const day = card.request?.digest?.day
+    const brief = day ? this.store.getBrief(day) : null
+    if (!brief) return undefined
+    return clip(briefDocument(brief), SUPERVISE_CONTEXT_MAX_CHARS)
+  }
+
   // ── Filing (spec-familiar-sidekick SK7, §4.4) ──────────────────────────────
 
   /**
@@ -3570,6 +3680,8 @@ export class RunEngine implements FamiliarToolBridge {
     if (card?.kind !== 'request') throw new Error(`No Familiar request ${cardId}.`)
     const last = this.store.listRuns({ requestId: cardId }).find(isSupervisorRun)
     const told = last?.recovery?.supervise
+    // A request the host opened (P1) has no turn until you reply: this starts it.
+    if (!last && card.request?.origin) return this.firstReply(card, message)
     if (!last || !told) {
       throw new Error('This request has no turn to continue. Tell Familiar again instead.')
     }
@@ -3586,6 +3698,8 @@ export class RunEngine implements FamiliarToolBridge {
         text: message,
         ...(told.scope && { scope: told.scope }),
         ...(told.directiveId && { directiveId: told.directiveId }),
+        // The brief's page stays with a host-opened request, for a session that can't resume.
+        ...(card.request?.origin && told.context && { context: told.context }),
         follows: { runId: last.id, ...(cliSessionId && { cliSessionId }) }
       }
     })
@@ -3593,6 +3707,36 @@ export class RunEngine implements FamiliarToolBridge {
     this.store.insertRun(run)
     this.store.upsertCard({
       id: cardId,
+      kind: 'request',
+      runId: run.id,
+      accessId: work.access.id,
+      createdAt: card.createdAt,
+      update: ownerUpdate(message, run.createdAt)
+    })
+    this.notify('cards')
+    this.notify('runs')
+    void this.pump()
+    return run
+  }
+
+  /**
+   * The first turn on a request the host opened: your reply is its ask, the
+   * host's updates before it are its thread, and the brief's page (on the
+   * brief's request) rides along as data. It runs where the request is filed.
+   */
+  private firstReply(card: FamiliarCard, message: string): Run {
+    const directiveId = card.request!.filing.directiveId
+    const directive = this.store.getDirective(directiveId)
+    const work = directive && this.store.getScope(directive.accessId, directive.id)
+    if (!work) throw new Error("This request's directive is gone. Tell Familiar again instead.")
+    const context = this.openedContext(card)
+    const run = this.newRun(runIds(work), 'steer', null, {
+      supervise: { text: message, directiveId, ...(context && { context }) }
+    })
+    run.requestId = card.id
+    this.store.insertRun(run)
+    this.store.upsertCard({
+      id: card.id,
       kind: 'request',
       runId: run.id,
       accessId: work.access.id,
@@ -5245,6 +5389,7 @@ export class RunEngine implements FamiliarToolBridge {
         ...(fromChat && !supervise.follows && { handoff: true }),
         ...(scope && { scope }),
         ...(supervise.context && { context: supervise.context }),
+        ...(supervise.context && card?.request?.origin && { hostContext: true }),
         ...(supervise.mode && { mode: supervise.mode }),
         ...(filing && { filing }),
         snapshot,
@@ -5253,7 +5398,6 @@ export class RunEngine implements FamiliarToolBridge {
         ...(thread && { thread })
       })
     const follows = supervise.follows
-    if (!follows) return full()
     // The thread before this reply, which is the card's latest owner update.
     const updates = card?.updates ?? []
     const before = updates
@@ -5263,7 +5407,10 @@ export class RunEngine implements FamiliarToolBridge {
       )
       // A chat's hand-off opened the thread; the chat agent wrote it, not the owner.
       .map((u, i) => (fromChat && i === 0 ? { ...u, author: 'chat' } : u))
-    const fallback = full(requestThread(identity.name.trim() || 'Familiar', before))
+    const thread = (): string => requestThread(identity.name.trim() || 'Familiar', before)
+    // A first turn has no thread, unless the host opened the request and spoke first (P1).
+    if (!follows) return full(before.length ? thread() : undefined)
+    const fallback = full(thread())
     // Only Claude's sessions are resumed here (FAMILIAR_VERIFIED_BRANDS).
     if (!follows.cliSessionId || a.brand !== 'claude') return fallback
     a.resume = { sessionId: follows.cliSessionId, fallbackPrompt: fallback }

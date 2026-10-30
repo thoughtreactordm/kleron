@@ -4,33 +4,34 @@
 // host and is recorded as a `schedule` run; an agent template queues a
 // `schedule` run on the RunEngine, which calls back through `UpkeepHooks` for
 // its prompt and findings. Either way the result is findings, filed as deduped
-// triage cards (`findings.ts`). Electron-free.
+// triage cards (`findings.ts`). Each fire reports as a request (spec-familiar-p3
+// P2): a collect scan opens one only when something is new or resolved, and an
+// agent template's run nests under the one it opens. Electron-free.
 
 import type { RouteHints } from '../../../shared/delegate/route'
 import { errorMessage } from '../../../shared/errorStrategy'
 import { nextWallSlot } from '../../../shared/familiar/wallClock'
-import type {
-  FamiliarTopic,
-  Run,
-  RunScope,
-  RunJob,
-  ScheduledJob,
-  UpkeepFinding,
-  UpkeepTemplateInfo
+import {
+  HOST_EXECUTOR,
+  type FamiliarCardUpdate,
+  type FamiliarTopic,
+  type RequestOrigin,
+  type Run,
+  type RunScope,
+  type RunJob,
+  type ScheduledJob,
+  type UpkeepFinding,
+  type UpkeepTemplateInfo
 } from '../../../shared/familiar/types'
 import type { BriefContributor } from '../brief'
 import { buildUpkeepPrompt } from '../prompt'
-import {
-  HOST_EXECUTOR,
-  type RunEngine,
-  type UpkeepHooks,
-  type UpkeepPromptInput
-} from '../RunEngine'
+import type { RunEngine, UpkeepHooks, UpkeepPromptInput } from '../RunEngine'
 import type { ScheduleSource, Scheduler } from '../scheduler'
 import { scopeStatus, type FamiliarStore } from '../store'
 import {
   recordFindings,
   resolveMissing,
+  scanUpdate,
   uniqueFindings,
   upkeepBriefContributor,
   type FindingsTemplate,
@@ -42,6 +43,15 @@ import type { UpkeepContext, UpkeepTemplate } from './types'
 interface JobScope {
   accessId: string
   directiveId: string
+}
+
+/** One fire of a job, as its request names it. */
+interface Scan {
+  /** `Dependencies · kleron`. */
+  label: string
+  /** What the request is for. */
+  text: string
+  origin: RequestOrigin
 }
 
 /** A job's scheduler source id. `Scheduler.nextByAccess` reads the access id back out. */
@@ -79,7 +89,7 @@ export interface UpkeepDeps {
   store: FamiliarStore
   scheduler: Pick<Scheduler, 'register'>
   templates: UpkeepTemplate[]
-  engine: Pick<RunEngine, 'submitUpkeep'>
+  engine: Pick<RunEngine, 'submitUpkeep' | 'openRequest'>
   board: TriageBoard
   notify(topic: FamiliarTopic): void
   now?(): number
@@ -202,15 +212,30 @@ export class Upkeep implements UpkeepHooks {
         const live = this.live(scope, jobId)
         return !!live && live.job.enabled && scopeStatus(live.work) === 'active'
       },
-      fire: async (_slot, { catchUp }) => this.fire(id, scope, jobId, catchUp)
+      fire: async (slot, { catchUp }) => this.fire(id, scope, jobId, slot, catchUp)
     }
   }
 
-  /** Start a job. A collect check runs in the background; an agent template queues its run. */
-  private fire(sourceId: string, scope: JobScope, jobId: string, catchUp: boolean): void {
+  /**
+   * Start a job. A collect check runs in the background and opens a request
+   * only when it finds something new or resolved; an agent template opens its
+   * request and queues its run under it (P2).
+   */
+  private fire(
+    sourceId: string,
+    scope: JobScope,
+    jobId: string,
+    slot: Date,
+    catchUp: boolean
+  ): void {
     const live = this.live(scope, jobId)
     if (!live) throw new Error('This upkeep job is no longer on the directive.')
     const { work, job, template } = live
+    const scan: Scan = {
+      label: `${template.title} · ${work.directive.name}`,
+      text: `Run the ${template.title} upkeep check for the ${work.directive.name} directive.`,
+      origin: { schedule: { sourceId, slotAt: slot.getTime(), ...(catchUp && { catchUp }) } }
+    }
     const runJob: RunJob = {
       jobId: job.id,
       templateId: template.id,
@@ -223,12 +248,21 @@ export class Upkeep implements UpkeepHooks {
       this.deps.engine.submitUpkeep({
         accessId: work.access.id,
         directiveId: work.directive.id,
-        job: runJob
+        job: runJob,
+        request: {
+          source: 'schedule',
+          text: scan.text,
+          origin: scan.origin,
+          update: {
+            headline: `Checking ${scan.label}`,
+            body: 'Its run reports below, and files what it finds as triage cards.'
+          }
+        }
       })
       return
     }
     if (this.collecting.has(sourceId)) return
-    const done = this.collect(work, job, template, runJob).finally(() => {
+    const done = this.collect(work, job, template, runJob, scan).finally(() => {
       this.collecting.delete(sourceId)
     })
     this.collecting.set(sourceId, done)
@@ -236,12 +270,13 @@ export class Upkeep implements UpkeepHooks {
 
   // ── Collect runs ───────────────────────────────────────────────────────────
 
-  /** Run a collect template in the host, recorded as a `schedule` run. */
+  /** Run a collect template in the host, recorded as a `schedule` run under the request it opens. */
   private async collect(
     work: RunScope,
     job: ScheduledJob,
     template: UpkeepTemplate,
-    runJob: RunJob
+    runJob: RunJob,
+    scan: Scan
   ): Promise<void> {
     const { store } = this.deps
     const startedAt = this.now()
@@ -286,6 +321,14 @@ export class Upkeep implements UpkeepHooks {
         summary: collectSummary(found, filed.filed, resolved.length, notes),
         recovery: { stage: 'done', executor: HOST_EXECUTOR, ...(notes.length > 0 && { notes }) }
       })
+      const update = scanUpdate({
+        label: scan.label,
+        fresh: filed.fresh,
+        resolved,
+        cards: filed.cards,
+        notes
+      })
+      if (update) this.openScan(run, work, scan, update)
     } catch (err) {
       if (this.disposed) return
       store.updateRun(run.id, {
@@ -298,8 +341,35 @@ export class Upkeep implements UpkeepHooks {
           ...(notes.length > 0 && { notes })
         }
       })
+      // A check that couldn't run is news too: it has no card of its own.
+      this.openScan(run, work, scan, {
+        headline: `${scan.label} couldn't run`,
+        body: [errorMessage(err), ...notes].join(' '),
+        next: 'It tries again at its next slot.'
+      })
     }
     this.deps.notify('runs')
+  }
+
+  /** Open the scan's request, and nest its run under it. */
+  private openScan(
+    run: Run,
+    work: RunScope,
+    scan: Scan,
+    update: Omit<FamiliarCardUpdate, 'at' | 'author'>
+  ): void {
+    try {
+      const { requestId } = this.deps.engine.openRequest({
+        source: 'schedule',
+        text: scan.text,
+        directiveId: work.directive.id,
+        origin: scan.origin,
+        update
+      })
+      this.deps.store.updateRun(run.id, { requestId })
+    } catch (err) {
+      console.warn('[familiar] an upkeep scan opened no request:', err)
+    }
   }
 
   private context(
