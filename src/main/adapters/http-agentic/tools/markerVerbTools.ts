@@ -37,7 +37,9 @@ export const MARKER_VERB_TO_TOOL: Record<MarkerVerb, string> = {
  * session (which appends its interaction/PM verbs) and the delegate runner.
  * Keep the verb/payload examples in sync with `markerGrammar.ts`.
  */
-export function coreMarkerGrammarLines(opts: { bash: boolean }): string[] {
+export function coreMarkerGrammarLines(opts: { bash: boolean; writable?: boolean }): string[] {
+  // Chat always teaches writes. A read-only delegate passes `writable: false`.
+  const writable = opts.writable !== false
   return [
     'You cannot call tools directly. To take an action, write a directive on its own line:',
     '⟦KLERON:<verb> <one-line JSON>⟧',
@@ -47,8 +49,12 @@ export function coreMarkerGrammarLines(opts: { bash: boolean }): string[] {
     'directive inside a code fence (it will be ignored there).',
     opts.bash ? 'File & shell verbs:' : 'File verbs:',
     '- read_file {"path":"src/x.ts"}',
-    '- write_file {"path":"notes.txt","content":"…"}',
-    '- edit_file {"path":"src/x.ts","old_string":"…","new_string":"…","replace_all":false}',
+    ...(writable
+      ? [
+          '- write_file {"path":"notes.txt","content":"…"}',
+          '- edit_file {"path":"src/x.ts","old_string":"…","new_string":"…","replace_all":false}'
+        ]
+      : []),
     '- list_dir {"path":"src"}',
     // The example must be a command every consumer may actually run: delegates
     // get a governed shell (`delegate/commandPolicy.ts`) that refuses `git`.

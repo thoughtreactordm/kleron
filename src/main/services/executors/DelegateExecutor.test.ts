@@ -50,9 +50,11 @@ const noopEmit: DelegateEmit = () => {}
 
 describe('DelegateExecutor', () => {
   it('dispatches a cheap job through the queue into ExecStatus', async () => {
-    const jobs = new DelegateJobService(async (opts) =>
-      ok(`ran:${opts.prompt}`, { costUsd: 0.002 })
-    )
+    const seen: Array<boolean | undefined> = []
+    const jobs = new DelegateJobService(async (opts) => {
+      seen.push(opts.writable)
+      return ok(`ran:${opts.prompt}`, { costUsd: 0.002 })
+    })
     const executor = createDelegateExecutor({
       jobs,
       resolveModel: () => 'ollama:qwen3:8b',
@@ -78,6 +80,7 @@ describe('DelegateExecutor', () => {
     expect(status.output).toContain('summarize the diff')
     expect(status.tokensUsed).toBe(12)
     expect(status.costUsd).toBe(0.002)
+    expect(seen).toEqual([true])
   })
 
   it('AbortSignal cancels an in-flight delegate job', async () => {
