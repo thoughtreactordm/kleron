@@ -88,6 +88,7 @@ import {
   type FamiliarNotice,
   type FamiliarProposal,
   type FamiliarTopic,
+  type McpTrustLevel,
   type InboxItem,
   type KleronToolProfile,
   type Directive,
@@ -142,7 +143,8 @@ import {
   PM_RUN_TIERS,
   SUPERVISOR_RUN_TIERS,
   UPKEEP_RUN_TIERS,
-  tierFor
+  tierFor,
+  trustableMcpServer
 } from '../../shared/familiar/tiers'
 import type { PolicyCall, PolicyDecision, PolicyGrant } from './policy/types'
 import {
@@ -197,7 +199,7 @@ import type { RouteHints } from '../../shared/delegate/route'
 import { familiarToolGate } from './runGate'
 import { runStateAt, runWords, type ChainCardSource } from './cards'
 import { collectFromToolResult, type AttachmentHooks, type ReportedAttachment } from './attachments'
-import { scopeProfile, scopeStatus, scopeTiers, type FamiliarStore } from './store'
+import { scopeProfile, scopeStatus, scopeTiers, scopeTrustedMcp, type FamiliarStore } from './store'
 import { describeProposal } from '../../shared/familiar/proposals'
 import { directiveOf, pauseAccesses, resumeAccesses, reviseScope } from './access'
 import { filingCandidates, requestRefilable, ruleMatch, ruleReason } from './filing'
@@ -5556,6 +5558,7 @@ export class RunEngine implements FamiliarToolBridge {
   private gateFor(a: ActiveRun): ExecutionRequest['toolGate'] {
     const policy = new PolicyGate({
       overrides: scopeTiers(a.work),
+      trustedMcp: scopeTrustedMcp(a.work),
       runTiers: runTiersFor(a.run),
       readOnlyDelegates: delegatesReadOnly(a.work, a.run)
     })
@@ -6416,8 +6419,28 @@ export class RunEngine implements FamiliarToolBridge {
         summary: `Applied to ${work.directive.name}: ${words}.`
       })
     }
+    const card = this.fileProposal(work, proposal, 'supervisor', input.why, a.run.id)
+    this.noteAction(a, {
+      tool: 'propose',
+      summary: `Proposed for ${work.directive.name}: ${words}. It waits for your Approve on its card.`
+    })
+    return (
+      `This loosens Familiar's limits, so it waits as proposal card ${card.id} for the ` +
+      "owner's Approve. Nothing changed yet. Say so in your closing message."
+    )
+  }
+
+  /** A loosen's pending proposal card, waiting for your Approve. */
+  private fileProposal(
+    work: RunScope,
+    proposal: FamiliarProposal,
+    author: 'supervisor' | 'host',
+    why: string | undefined,
+    runId: string | null
+  ): FamiliarCard {
     const at = this.now()
-    const why = input.why?.trim()
+    const words = describeProposal(proposal.before, proposal.after)
+    const body = why?.trim()
     const { card } = this.store.upsertCard({
       id: `proposal:${this.mint()}`,
       kind: 'proposal',
@@ -6427,21 +6450,47 @@ export class RunEngine implements FamiliarToolBridge {
       createdAt: at,
       update: {
         at,
-        author: 'supervisor',
+        author,
         headline: `Proposed for ${oneLine(work.directive.name, 60)}: ${oneLine(words, 140)}`,
-        ...(why && { body: why }),
+        ...(body && { body }),
         next: 'Approve to apply it, or Reject to leave things as they are.'
       }
     })
-    this.auditProposal(proposal, a.run.id, card.id)
+    this.auditProposal(proposal, runId, card.id)
     this.notify('cards')
-    this.noteAction(a, {
-      tool: 'propose',
-      summary: `Proposed for ${work.directive.name}: ${words}. It waits for your Approve on its card.`
-    })
-    return (
-      `This loosens Familiar's limits, so it waits as proposal card ${card.id} for the ` +
-      "owner's Approve. Nothing changed yet. Say so in your closing message."
+    return card
+  }
+
+  /**
+   * An approval card's "Trust <server>…" (spec-familiar §6, amended
+   * 2026-10-30): a policy proposal trusting the MCP server an `unknown`
+   * approval's tool is on, filed for your Approve like any loosen. The
+   * approval itself stays pending.
+   */
+  proposeMcpTrust(approvalId: string, level: McpTrustLevel): FamiliarCard {
+    const approval = this.store.getApproval(approvalId)
+    if (!approval) throw new Error(`No Familiar approval ${approvalId}.`)
+    const server = approval.action === 'unknown' ? trustableMcpServer(approval.tool) : null
+    if (!server)
+      throw new Error(`${approval.tool} isn't on an MCP server a project access can trust.`)
+    const run = this.store.getRun(approval.runId)
+    if (!run) throw new Error(`The run behind approval ${approvalId} is gone.`)
+    const target: FamiliarProposal['target'] = { kind: 'policy', id: run.accessId }
+    const work = this.proposalTarget(target)
+    const { before, after } = proposalSides(target, { trust: { [server]: level } }, work)
+    const proposal: FamiliarProposal = {
+      target,
+      before,
+      after,
+      effect: classifyProposal(before, after),
+      status: 'pending'
+    }
+    return this.fileProposal(
+      work,
+      proposal,
+      'host',
+      `From the approval for ${approval.tool}.`,
+      run.id
     )
   }
 

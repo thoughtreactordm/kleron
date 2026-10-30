@@ -14,9 +14,11 @@ import {
   decideDelegateCommand
 } from '../../services/delegate/commandPolicy'
 import { isRealPathWithinRoot } from '../../util/pathConfinement'
+import { isMcpReadVerb, mcpTrustOf } from '../../../shared/familiar/tiers'
 import { classifyConnector, connectorOf } from './connectors'
 import { classifyGh, classifyGit, type GitVerdict } from './git'
 import { parseShell, type ShellSegment } from './shell'
+import type { McpTrust } from '../../../shared/familiar/types'
 import type { ActionClass, ClassifiedPart, PolicyCall } from './types'
 
 export interface ClassifyOptions {
@@ -28,6 +30,11 @@ export interface ClassifyOptions {
    * `kleron_delegate` call then only reads, so it is `read`.
    */
   readOnlyDelegates?: boolean
+  /**
+   * The run scope's trusted MCP servers (§6, amended 2026-10-30). Never
+   * consulted for Kleron's own tools or a claude.ai connector.
+   */
+  trustedMcp?: readonly McpTrust[]
 }
 
 export interface Classification {
@@ -283,12 +290,17 @@ export function classify(call: PolicyCall, opts: ClassifyOptions = {}): Classifi
     payload
   })
 
+  // A connector's table comes first, and the trust list never reaches it.
   const connector = connectorOf(call.tool, call.mcp)
-  if (connector) return one(classifyConnector(connector.server, connector.tool))
+  if (connector) {
+    const cls = classifyConnector(connector.server, connector.tool)
+    return one(cls === 'unknown' && isMcpReadVerb(connector.tool) ? 'read' : cls)
+  }
 
   const kleron = kleronTool(call)
   if (kleron) return one(classifyKleron(kleron, call, opts))
-  if (call.mcp || MCP_NAME.test(call.tool)) return one('unknown')
+  const mcp = mcpOf(call)
+  if (mcp) return one(classifyMcp(mcp.server, mcp.tool, opts.trustedMcp))
 
   const name = call.tool.toLowerCase()
   if (SHELL_TOOLS.has(name)) {
@@ -316,12 +328,36 @@ export function classify(call: PolicyCall, opts: ClassifyOptions = {}): Classifi
   return one('unknown')
 }
 
+/** The MCP server and bare tool a call names, from the brand's identity or `mcp__<server>__<tool>`. */
+export function mcpOf(
+  call: Pick<PolicyCall, 'tool' | 'mcp'>
+): { server: string; tool: string } | undefined {
+  const named = MCP_NAME.exec(call.tool)
+  return call.mcp ?? (named ? { server: named[1], tool: named[2] } : undefined)
+}
+
 /** The Kleron tool a call names (`kleron_task_blocked`), however its brand spells it; else null. */
 export function kleronTool(call: Pick<PolicyCall, 'tool' | 'mcp'>): string | null {
-  const named = MCP_NAME.exec(call.tool)
-  const mcp = call.mcp ?? (named ? { server: named[1], tool: named[2] } : undefined)
+  const mcp = mcpOf(call)
   if (mcp) return /^kleron$/i.test(mcp.server) ? mcp.tool : null
   return call.tool.startsWith('kleron_') ? call.tool : null
+}
+
+/**
+ * Any other MCP tool (§6, amended 2026-10-30): `read` when its name starts
+ * with a read verb or its server is trusted for reads, `mcp-trusted` (auto +
+ * report) when the server is trusted for all, else `unknown`.
+ */
+function classifyMcp(
+  server: string,
+  tool: string,
+  trusted: readonly McpTrust[] | undefined
+): ActionClass {
+  if (isMcpReadVerb(tool)) return 'read'
+  const level = mcpTrustOf(trusted, server)
+  if (level === 'read') return 'read'
+  if (level === 'all') return 'mcp-trusted'
+  return 'unknown'
 }
 
 function classifyKleron(tool: string, call: PolicyCall, opts: ClassifyOptions): ActionClass {

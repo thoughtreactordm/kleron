@@ -15,7 +15,7 @@ import {
   saveProjectAccess,
   setDefaultDirective
 } from '../access'
-import { scopeStatus, scopeTiers, type FamiliarStore } from '../store'
+import { scopeStatus, scopeTiers, scopeTrustedMcp, type FamiliarStore } from '../store'
 import { openStore, seedAccess } from './storeHarness'
 
 function input(over: Partial<ProjectAccessInput> = {}): ProjectAccessInput {
@@ -108,6 +108,42 @@ describe('project access lifecycle (spec-familiar §7)', () => {
       approveAccess(store, 'm1', 6_000)
       expect(save({ id: 'm1', ...change })).toMatchObject({ status: 'draft', approvedAt: null })
     }
+  })
+
+  it('keeps trusted MCP servers sorted and once each, and re-approves a change (§6)', () => {
+    const { store, save } = setup()
+    const m = save({
+      trustedMcp: [
+        { server: ' nuxt-ui-remote ', level: 'read' },
+        { server: 'linear', level: 'all' },
+        { server: '', level: 'read' }
+      ]
+    })
+    expect(m.trustedMcp).toEqual([
+      { server: 'linear', level: 'all' },
+      { server: 'nuxt-ui-remote', level: 'read' }
+    ])
+    expect(store.getAccess('m1')!.trustedMcp).toEqual(m.trustedMcp)
+    approveAccess(store, m.id, 5)
+    // Omitted keeps the list, and the approval.
+    expect(save({ id: m.id }).status).toBe('active')
+    const changed = save({ id: m.id, trustedMcp: [{ server: 'linear', level: 'read' }] })
+    expect(changed.status).toBe('draft')
+    expect(() =>
+      save({
+        id: m.id,
+        trustedMcp: [
+          { server: 'Linear', level: 'read' },
+          { server: 'linear', level: 'all' }
+        ]
+      })
+    ).toThrow(/twice/)
+    expect(() => save({ id: m.id, trustedMcp: [{ server: 'kleron', level: 'all' }] })).toThrow(
+      /can't be trusted/
+    )
+    expect(() =>
+      save({ id: m.id, trustedMcp: [{ server: 'claude_ai_Gmail', level: 'all' }] })
+    ).toThrow(/connector/)
   })
 
   it('keeps an access’s checks in order, and re-approves a change to them (WS31-41)', () => {
@@ -364,6 +400,28 @@ describe('directives (spec-familiar-sidekick SK5, SK6)', () => {
       merge: 'ask',
       draft: 'never'
     })
+  })
+
+  it("keeps a directive's trusted MCP servers inside the access's list (§6, SK6)", () => {
+    const { store, directive } = withAccess({
+      trustedMcp: [
+        { server: 'linear', level: 'all' },
+        { server: 'context7', level: 'read' }
+      ]
+    })
+    expect(() => directive({ trustedMcp: [{ server: 'github', level: 'read' }] })).toThrow(
+      /can't trust "github": the project access doesn't/
+    )
+    expect(() => directive({ trustedMcp: [{ server: 'context7', level: 'all' }] })).toThrow(
+      /past the project's read/
+    )
+    const narrow = directive({ trustedMcp: [{ server: 'linear', level: 'read' }] })
+    expect(scopeTrustedMcp(store.getScope('m1', narrow.id)!)).toEqual([
+      { server: 'linear', level: 'read' }
+    ])
+    // No list keeps the access's whole.
+    const whole = directive({ name: 'Whole' })
+    expect(scopeTrustedMcp(store.getScope('m1', whole.id)!)).toHaveLength(2)
   })
 
   it("keeps a directive's budget inside the access's caps", () => {

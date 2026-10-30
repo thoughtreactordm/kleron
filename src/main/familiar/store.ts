@@ -8,6 +8,7 @@
 import type { AgentBrand } from '../../shared/adapters/types'
 import type {
   ActionClass,
+  McpTrust,
   Approval,
   ApprovalStatus,
   CatchUpOffer,
@@ -59,7 +60,7 @@ import type {
   WorkstreamOwnership
 } from '../../shared/familiar/types'
 import { parseFamiliarAvatar } from '../../shared/familiar/avatar'
-import { DEFAULT_TIERS, stricter } from '../../shared/familiar/tiers'
+import { DEFAULT_TIERS, narrowMcpTrust, stricter } from '../../shared/familiar/tiers'
 
 import type { CatalogRefreshRecord } from './catalogRefresh/refresh'
 
@@ -116,6 +117,7 @@ function toAccess(r: Row): ProjectAccess {
     channels: parse(r.channels, ['desktop']),
     checks: parse(r.checks, []),
     ...(r.human_labels != null && { humanLabels: parse<string[]>(r.human_labels, []) }),
+    ...(r.trusted_mcp != null && { trustedMcp: parse<McpTrust[]>(r.trusted_mcp, []) }),
     approvedAt: num(r.approved_at),
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at)
@@ -139,6 +141,7 @@ function toDirective(r: Row): Directive {
     ...(agent && { agent }),
     ...(r.routing_profile != null && { routingProfile: String(r.routing_profile) }),
     ...(tierOverrides && { tierOverrides }),
+    ...(r.trusted_mcp != null && { trustedMcp: parse<McpTrust[]>(r.trusted_mcp, []) }),
     ...(budget && { budget }),
     schedule: parse(r.schedule, null),
     approvedAt: num(r.approved_at),
@@ -168,6 +171,10 @@ export function scopeStatus({ access, directive }: RunScope): AccessStatus {
 /** A run scope's tiers: each class at the stricter of the access's and the directive's (SK6). */
 export const scopeTiers = ({ access, directive }: RunScope): TierOverrides =>
   tighterTiers(access.tierOverrides, directive.tierOverrides)
+
+/** A run scope's trusted MCP servers: the access's, narrowed by the directive's (SK6). */
+export const scopeTrustedMcp = ({ access, directive }: RunScope): McpTrust[] =>
+  narrowMcpTrust(access.trustedMcp, directive.trustedMcp)
 
 /** A run scope's agent: the directive's swap, else the access's. */
 export const scopeAgent = ({ access, directive }: RunScope): AgentChoice | null =>
@@ -522,11 +529,11 @@ export class FamiliarStore {
       .prepare(
         `INSERT INTO project_access (
           id, name, kind, project_root, status, allowance, agent,
-          routing_profile, policy_overrides, channels, checks, human_labels,
+          routing_profile, policy_overrides, channels, checks, human_labels, trusted_mcp,
           approved_at, created_at, updated_at
         ) VALUES (
           @id, @name, @kind, @project_root, @status, @allowance, @agent,
-          @routing_profile, @policy_overrides, @channels, @checks, @human_labels,
+          @routing_profile, @policy_overrides, @channels, @checks, @human_labels, @trusted_mcp,
           @approved_at, @created_at, @updated_at
         )
         ON CONFLICT (id) DO UPDATE SET
@@ -535,6 +542,7 @@ export class FamiliarStore {
           routing_profile = excluded.routing_profile,
           policy_overrides = excluded.policy_overrides, channels = excluded.channels,
           checks = excluded.checks, human_labels = excluded.human_labels,
+          trusted_mcp = excluded.trusted_mcp,
           approved_at = excluded.approved_at, updated_at = excluded.updated_at`
       )
       .run({
@@ -550,6 +558,7 @@ export class FamiliarStore {
         channels: json(a.channels),
         checks: json(a.checks ?? []),
         human_labels: a.humanLabels ? json(a.humanLabels) : null,
+        trusted_mcp: a.trustedMcp?.length ? json(a.trustedMcp) : null,
         approved_at: a.approvedAt,
         created_at: a.createdAt,
         updated_at: a.updatedAt
@@ -582,17 +591,19 @@ export class FamiliarStore {
       .prepare(
         `INSERT INTO directives (
           id, access_id, name, purpose, body, status, is_default, match, agent,
-          routing_profile, policy_overrides, budget, schedule, approved_at, created_at, updated_at
+          routing_profile, policy_overrides, trusted_mcp, budget, schedule, approved_at,
+          created_at, updated_at
         ) VALUES (
           @id, @access_id, @name, @purpose, @body, @status, @is_default, @match, @agent,
-          @routing_profile, @policy_overrides, @budget, @schedule, @approved_at, @created_at,
-          @updated_at
+          @routing_profile, @policy_overrides, @trusted_mcp, @budget, @schedule, @approved_at,
+          @created_at, @updated_at
         )
         ON CONFLICT (id) DO UPDATE SET
           name = excluded.name, purpose = excluded.purpose, body = excluded.body,
           status = excluded.status, is_default = excluded.is_default, match = excluded.match,
           agent = excluded.agent, routing_profile = excluded.routing_profile,
-          policy_overrides = excluded.policy_overrides, budget = excluded.budget,
+          policy_overrides = excluded.policy_overrides, trusted_mcp = excluded.trusted_mcp,
+          budget = excluded.budget,
           schedule = excluded.schedule, approved_at = excluded.approved_at,
           updated_at = excluded.updated_at`
       )
@@ -608,6 +619,7 @@ export class FamiliarStore {
         agent: d.agent ? json(d.agent) : null,
         routing_profile: d.routingProfile ?? null,
         policy_overrides: d.tierOverrides ? json(d.tierOverrides) : null,
+        trusted_mcp: d.trustedMcp ? json(d.trustedMcp) : null,
         budget: d.budget ? json(d.budget) : null,
         schedule: d.schedule ? json(d.schedule) : null,
         approved_at: d.approvedAt,
@@ -879,6 +891,24 @@ export class FamiliarStore {
     if (!Number(changed)) return null
     this.onRunEvent?.(runId, rev)
     return rev
+  }
+
+  /** MCP servers an access's runs called or asked to call a tool on (`mcp__<server>__…`). */
+  seenMcpServers(accessId: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT a.tool AS text FROM approvals a JOIN runs r ON r.id = a.run_id
+           WHERE r.access_id = @id AND a.tool LIKE 'mcp\\_\\_%' ESCAPE '\\'
+         UNION
+         SELECT e.event AS text FROM run_events e JOIN runs r ON r.id = e.run_id
+           WHERE r.access_id = @id AND e.event LIKE '%mcp\\_\\_%' ESCAPE '\\'`
+      )
+      .all({ id: accessId }) as { text: string }[]
+    const out = new Set<string>()
+    for (const { text } of rows) {
+      for (const m of text.matchAll(/mcp__([\w.-]+?)__\w/g)) out.add(m[1])
+    }
+    return [...out]
   }
 
   /** A run's events oldest first, or only those written after `query.afterSeq`. */

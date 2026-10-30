@@ -13,6 +13,7 @@ import { parseWikilinks } from '../../shared/wiki'
 import type {
   ActionClass,
   ChainFailureKind,
+  McpTrust,
   ChainStep,
   Directive,
   FamiliarNote,
@@ -23,15 +24,15 @@ import type {
   SuperviseMode,
   TierOverrides
 } from '../../shared/familiar/types'
-import { UPKEEP_RUN_TIERS, tierFor } from '../../shared/familiar/tiers'
-import { scopeTiers } from './store'
+import { MCP_READ_VERBS, UPKEEP_RUN_TIERS, tierFor } from '../../shared/familiar/tiers'
+import { scopeTiers, scopeTrustedMcp } from './store'
 
 /**
- * Each class in plain words. `unknown` is covered by its own line, and
- * `start-run` is left out: only a supervisor turn can start a run, and its
- * prompt says how.
+ * Each class in plain words. `unknown` and `mcp-trusted` are covered by their
+ * own lines, and `start-run` is left out: only a supervisor turn can start a
+ * run, and its prompt says how.
  */
-const CLASS_WORDS: Record<Exclude<ActionClass, 'unknown' | 'start-run'>, string> = {
+const CLASS_WORDS: Record<Exclude<ActionClass, 'unknown' | 'start-run' | 'mcp-trusted'>, string> = {
   read: 'read files, git history, the board, the wiki and tickets',
   'worktree-write': 'edit and commit in your worktree',
   'run-checks': "run the project's allowlisted tests, lint, typecheck and builds",
@@ -56,8 +57,15 @@ const TIER_HEADINGS: Record<PolicyTier, string> = {
   never: 'Never'
 }
 
-/** The scope's tier table, one line per tier, strictest last. `runTiers` is the run's own layer. */
-export function tiersInPlainWords(tiers: TierOverrides, runTiers: TierOverrides = {}): string {
+/**
+ * The scope's tier table, one line per tier, strictest last, then the MCP
+ * rules (§6). `runTiers` is the run's own layer.
+ */
+export function tiersInPlainWords(
+  tiers: TierOverrides,
+  runTiers: TierOverrides = {},
+  trustedMcp: readonly McpTrust[] = []
+): string {
   const byTier: Record<PolicyTier, string[]> = { auto: [], 'auto-report': [], ask: [], never: [] }
   for (const [cls, words] of Object.entries(CLASS_WORDS) as [ActionClass, string][]) {
     byTier[tierFor(cls, tiers, runTiers)].push(words)
@@ -65,6 +73,16 @@ export function tiersInPlainWords(tiers: TierOverrides, runTiers: TierOverrides 
   const lines = (Object.keys(TIER_HEADINGS) as PolicyTier[])
     .filter((tier) => byTier[tier].length)
     .map((tier) => `- ${TIER_HEADINGS[tier]}: ${byTier[tier].join('; ')}.`)
+  if (tierFor('read', tiers, runTiers) === 'auto') {
+    lines.push(`- MCP tools whose names start with ${MCP_READ_VERBS.join(', ')} count as reads.`)
+  }
+  const all = tierFor('mcp-trusted', tiers, runTiers)
+  const trusted = trustedMcp.map((t) =>
+    t.level === 'read'
+      ? `${t.server} (its tools count as reads)`
+      : `${t.server} (${all === 'never' ? 'its other tools are denied in this run' : 'any tool; the owner is told'})`
+  )
+  if (trusted.length) lines.push(`- Trusted MCP servers: ${trusted.join('; ')}.`)
   lines.push('- Any tool not covered above needs approval.')
   return lines.join('\n')
 }
@@ -222,7 +240,7 @@ function directiveSection(directive: Pick<Directive, 'name' | 'body'>): string {
 function policySection(work: RunScope, runTiers: TierOverrides = {}): string {
   return [
     "## This directive's policy",
-    tiersInPlainWords(scopeTiers(work), runTiers),
+    tiersInPlainWords(scopeTiers(work), runTiers, scopeTrustedMcp(work)),
     '',
     "A call the policy refuses comes back denied with the reason. Don't retry it in " +
       'another form. To ask for an outward action, call kleron_familiar_request with the ' +

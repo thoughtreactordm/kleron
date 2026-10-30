@@ -720,6 +720,12 @@ const api = {
     ipcRenderer.invoke('familiar:proposals:decide', cardId, decision) as Promise<
       import('@shared/familiar/types').FamiliarCard
     >,
+  familiarTrustMcp: (approvalId: string, level: 'read' | 'all') =>
+    ipcRenderer.invoke('familiar:approvals:trustMcp', approvalId, level) as Promise<
+      import('@shared/familiar/types').FamiliarCard
+    >,
+  familiarMcpServers: (projectRoot: string | null, accessId?: string) =>
+    ipcRenderer.invoke('familiar:mcpServers', projectRoot, accessId) as Promise<string[]>,
   familiarApprove: (approvalId: string) =>
     ipcRenderer.invoke('familiar:approve', approvalId) as Promise<
       import('@shared/familiar/types').Approval

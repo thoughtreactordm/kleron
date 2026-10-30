@@ -33,10 +33,25 @@ export type ActionClass =
   | 'card-done'
   | 'config'
   | 'money'
+  // A tool on an MCP server the access trusts at `all` (§6, amended 2026-10-30).
+  | 'mcp-trusted'
   | 'unknown'
 
 /** §6 tiers. `auto-report` is the spec's `auto + report`. */
 export type PolicyTier = 'auto' | 'auto-report' | 'ask' | 'never'
+
+/**
+ * How far an access trusts one MCP server (§6, amended 2026-10-30): `read`
+ * makes all of its tools `read`, `all` makes them `mcp-trusted` (auto +
+ * report). Never reaches Kleron's own tools or the claude.ai connector table.
+ */
+export type McpTrustLevel = 'read' | 'all'
+
+export interface McpTrust {
+  /** The server's name as the agent reports it (`nuxt-ui-remote`). */
+  server: string
+  level: McpTrustLevel
+}
 
 /** A per-class tier override. The hard-coded `never` set ignores it. */
 export type TierOverrides = Partial<Record<ActionClass, PolicyTier>>
@@ -363,6 +378,8 @@ export interface ProjectAccess {
   routingProfile: string | null
   /** The ceiling: no directive may loosen past these (SK6). */
   tierOverrides: TierOverrides
+  /** MCP servers whose tools need no approval; absent trusts none. */
+  trustedMcp?: McpTrust[]
   channels: FamiliarChannel[]
   /**
    * Commands a chain runs in the worktree root to check each step
@@ -496,6 +513,11 @@ export interface Directive {
   routingProfile?: string
   /** Tighten-only, checked against the access ceiling. */
   tierOverrides?: TierOverrides
+  /**
+   * Narrow-only: the access's trusted servers this directive keeps, each at
+   * or below the access's level. Absent keeps the access's list whole.
+   */
+  trustedMcp?: McpTrust[]
   budget?: DirectiveBudget
   /** Null until it is scheduled; scheduling needs approval. */
   schedule?: DirectiveSchedule | null
@@ -530,6 +552,8 @@ export interface DirectiveInput {
   agent?: AgentChoice | null
   routingProfile?: string | null
   tierOverrides?: TierOverrides
+  /** Null keeps the access's list whole. */
+  trustedMcp?: McpTrust[] | null
   budget?: DirectiveBudget | null
   schedule?: DirectiveSchedule | null
 }
@@ -564,6 +588,8 @@ export interface ProjectAccessInput {
   checks?: string[]
   /** Omitted keeps the access's human labels. */
   humanLabels?: string[]
+  /** Omitted keeps the access's trusted MCP servers. */
+  trustedMcp?: McpTrust[]
 }
 
 /** A personal goal. Project goals are kanban cards, referenced by ULID. */
@@ -1639,6 +1665,8 @@ export interface ProposalSide {
   weekdays?: Weekday[]
   times?: string[]
   tiers?: Partial<Record<ActionClass, PolicyTier>>
+  /** A policy's trust per MCP server; `none` is untrusted. */
+  trust?: Record<string, McpTrustLevel | 'none'>
 }
 
 /**
@@ -1936,6 +1964,16 @@ export const FAMILIAR_IPC = {
    * pending proposal card; Approve applies it (spec-familiar-summary S11).
    */
   decideProposal: 'familiar:proposals:decide',
+  /**
+   * invoke(approvalId, level: McpTrustLevel) → FamiliarCard: file a pending
+   * policy proposal trusting the MCP server an `unknown` approval's tool is on.
+   */
+  trustMcp: 'familiar:approvals:trustMcp',
+  /**
+   * invoke(projectRoot: string | null, accessId?) → string[]: MCP server names
+   * Kleron knows for a project, for the trusted servers picker.
+   */
+  mcpServers: 'familiar:mcpServers',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */

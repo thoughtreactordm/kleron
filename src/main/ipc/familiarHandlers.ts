@@ -10,6 +10,7 @@ import {
   type FamiliarChainQuery,
   type FamiliarOwnershipQuery,
   type FamiliarRunQuery,
+  type McpTrustLevel,
   type RunEventQuery,
   type ProjectAccessInput,
   type SuperviseInput,
@@ -21,6 +22,7 @@ import { writeMarkdownArtifact } from '../familiar/attachments'
 import type { FamiliarHost } from '../familiar/FamiliarHost'
 import { familiarStatus, getFamiliarHost } from '../familiar/familiarHostMain'
 import { familiarLoginItem } from '../familiar/uptime'
+import { knownMcpServers } from '../familiar/mcpServers'
 import {
   checkoutRunBranch,
   readRunDiff,
@@ -54,6 +56,15 @@ export function registerFamiliarHandlers(): void {
   )
   ipcMain.handle(FAMILIAR_IPC.refreshCatalog, () =>
     runningHost('refresh the model catalog').refreshCatalogNow()
+  )
+  ipcMain.handle(FAMILIAR_IPC.trustMcp, (_e, approvalId: string, level: McpTrustLevel) =>
+    runningHost('trust MCP servers').engine.proposeMcpTrust(approvalId, level)
+  )
+  ipcMain.handle(FAMILIAR_IPC.mcpServers, (_e, projectRoot: string | null, accessId?: string) =>
+    knownMcpServers(
+      projectRoot,
+      accessId ? (getFamiliarHost()?.store.seenMcpServers(accessId) ?? []) : []
+    )
   )
   ipcMain.handle(FAMILIAR_IPC.upkeepTemplates, () => getFamiliarHost()?.upkeepTemplates() ?? [])
   ipcMain.handle(FAMILIAR_IPC.approve, (_e, approvalId: string) =>

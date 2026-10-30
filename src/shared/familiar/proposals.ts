@@ -7,7 +7,7 @@ import type { ActionClass, ProposalSide, Weekday } from './types'
 
 /** One changed value: what it is, and how it reads before and after. */
 export interface ProposalRow {
-  /** `dailyCapUsd`, `tier:push`, … */
+  /** `dailyCapUsd`, `tier:push`, `trust:nuxt-ui-remote`, … */
   key: string
   label: string
   before: string
@@ -44,6 +44,10 @@ export function proposalRows(before: ProposalSide, after: ProposalSide): Proposa
   }
   for (const cls of Object.keys(after.tiers ?? {}) as ActionClass[]) {
     row(`tier:${cls}`, `${cls} tier`, (s) => s.tiers?.[cls] ?? '?')
+  }
+  const trustWords = { none: 'Not trusted', read: 'Reads', all: 'All tools' } as const
+  for (const server of Object.keys(after.trust ?? {})) {
+    row(`trust:${server}`, `${server} MCP trust`, (s) => trustWords[s.trust?.[server] ?? 'none'])
   }
   return rows
 }

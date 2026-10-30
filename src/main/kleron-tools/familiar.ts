@@ -608,12 +608,13 @@ export const familiarPropose = defineTool({
   name: 'kleron_familiar_propose',
   description:
     'Make a lasting change to a directive, one of its upkeep jobs, or its project access’s ' +
-    'limits or policy tiers. Changes that tighten Familiar (a lower cap or limit, a stricter ' +
-    'tier, a paused access or job, a removed job, fewer weekdays or times) apply at once. ' +
+    'limits, policy tiers or trusted MCP servers. Changes that tighten Familiar (a lower cap ' +
+    'or limit, a stricter tier, less MCP trust, a paused access or job, a removed job, fewer ' +
+    'weekdays or times) apply at once. ' +
     "Anything that loosens, any edit to a directive's instructions, and any mix wait as a " +
     "proposal card for the owner's Approve. Give only the fields the target takes: " +
     'directive: instructions (its brief), and its access’s dailyCapUsd, runsPerDay, ' +
-    'runTimeoutMinutes, paused. upkeep: enabled, remove, weekdays, times. policy: tiers.',
+    'runTimeoutMinutes, paused. upkeep: enabled, remove, weekdays, times. policy: tiers, trust.',
   inputSchema: {
     target: z
       .object({
@@ -663,7 +664,14 @@ export const familiarPropose = defineTool({
         tiers: z
           .record(z.string(), z.enum(TIERS))
           .optional()
-          .describe('Policy: a tier per action class, e.g. { "push": "never" }')
+          .describe('Policy: a tier per action class, e.g. { "push": "never" }'),
+        trust: z
+          .record(z.string(), z.enum(['none', 'read', 'all']))
+          .optional()
+          .describe(
+            'Policy: a trust level per MCP server, e.g. { "nuxt-ui-remote": "read" }. read makes ' +
+              'all its tools reads, all lets any of its tools run with the owner told, none drops it'
+          )
       })
       .describe('The new values; leave out what stays'),
     why: z

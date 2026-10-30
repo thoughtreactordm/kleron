@@ -5388,6 +5388,63 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       ])
     })
 
+    it("files an approval's Trust <server>… as a pending loosen; Approve trusts it (§6)", () => {
+      const h = harness()
+      seedAccess(h.store, projectAccess('mA', '/projA'))
+      h.store.insertRun({
+        id: 'r1',
+        accessId: 'mA',
+        trigger: 'goal',
+        goalRef: '01CARD',
+        state: 'waiting-approval',
+        worktree: null,
+        recovery: null,
+        costUsd: 0,
+        summary: null,
+        createdAt: 5,
+        startedAt: 6,
+        finishedAt: null
+      })
+      const approval = (id: string, tool: string, action: 'unknown' | 'send'): void =>
+        h.store.insertApproval({
+          id,
+          runId: 'r1',
+          action,
+          brand: 'claude',
+          tool,
+          summary: tool,
+          grant: { kind: 'payload', action, tool, payloadHash: 'h' },
+          payload: {},
+          payloadHash: 'h',
+          status: 'pending',
+          createdAt: 7,
+          decidedAt: null,
+          deliveries: []
+        })
+      approval('a1', 'mcp__linear__create_issue', 'unknown')
+      approval('a2', 'mcp__claude_ai_Gmail__label_thread', 'unknown')
+      approval('a3', 'mcp__claude_ai_Gmail__send_message', 'send')
+
+      const card = h.engine.proposeMcpTrust('a1', 'all')
+      expect(card.proposal).toMatchObject({
+        target: { kind: 'policy', id: 'mA' },
+        effect: 'loosen',
+        status: 'pending',
+        before: { trust: { linear: 'none' } },
+        after: { trust: { linear: 'all' } }
+      })
+      expect(h.store.getAccess('mA')!.trustedMcp).toBeUndefined()
+      expect(h.store.getApproval('a1')!.status).toBe('pending')
+      h.engine.decideProposal(card.id, 'approve')
+      expect(h.store.getAccess('mA')).toMatchObject({
+        status: 'active',
+        trustedMcp: [{ server: 'linear', level: 'all' }]
+      })
+
+      expect(() => h.engine.proposeMcpTrust('a2', 'read')).toThrow(/can trust/)
+      expect(() => h.engine.proposeMcpTrust('a3', 'read')).toThrow(/can trust/)
+    })
+
     it('holds a loosen as a pending card; Approve applies it, Reject leaves it unchanged', async () => {
       const h = harness()
       seedAccess(h.store, projectAccess('mA', '/projA'))

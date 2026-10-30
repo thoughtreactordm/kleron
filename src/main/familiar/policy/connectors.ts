@@ -1,7 +1,8 @@
 // familiar/policy/connectors.ts — claude.ai connector tools by exact name
 // (spec-familiar §14.2). Connectors add tools without notice, so anything not
-// listed here falls through to `unknown` (`ask`), including Gmail's mailbox
-// upkeep tools, which §14.2 leaves without a class for now.
+// listed here falls through to the read-verb rule (§6) and else `unknown`
+// (`ask`), including Gmail's mailbox upkeep tools, which §14.2 leaves without
+// a class for now. A project access's MCP trust list never reaches them.
 
 import type { ActionClass } from './types'
 

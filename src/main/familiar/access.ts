@@ -1,8 +1,8 @@
 // familiar/access.ts — the project access lifecycle (spec-familiar §7): drafts
 // from the panel's Project access form, approval, pause and resume. Changing
-// what an access may do (its project, allowance, agent, tiers or checks)
-// clears its approval and sends it back to draft. A project has at most one
-// active access. Directives (spec-familiar-sidekick SK5, SK6) only narrow
+// what an access may do (its project, allowance, agent, tiers, trusted MCP
+// servers or checks) clears its approval and sends it back to draft. A
+// project has at most one active access. Directives (spec-familiar-sidekick SK5, SK6) only narrow
 // their access: a looser tier or a bigger budget is refused, and only a
 // schedule or an agent swap needs approval. Electron-free.
 
@@ -22,6 +22,8 @@ import {
   type AccessAllowance,
   type AgentChoice,
   type DirectiveSchedule,
+  type McpTrust,
+  type McpTrustLevel,
   type PolicyTier,
   type ProjectAccess,
   type ProjectAccessInput,
@@ -32,7 +34,14 @@ import {
   type WallTimeWindow,
   type Weekday
 } from '../../shared/familiar/types'
-import { DEFAULT_TIERS, isOverridable, stricter } from '../../shared/familiar/tiers'
+import {
+  DEFAULT_TIERS,
+  MCP_TRUST_RANK,
+  isOverridable,
+  mcpServerKey,
+  mcpTrustOf,
+  stricter
+} from '../../shared/familiar/tiers'
 import { isTimeZone, parseWallTime } from '../../shared/familiar/wallClock'
 import { FAMILIAR_EFFORTS, checkAgent } from './runAgent'
 import { defaultDirectiveId, type FamiliarStore } from './store'
@@ -45,6 +54,8 @@ export interface AccessClock {
 const TIERS: ReadonlySet<PolicyTier> = new Set(['auto', 'auto-report', 'ask', 'never'])
 
 const BILLINGS: ReadonlySet<ClaudeBilling> = new Set(['subscription', 'api', 'overflow'])
+
+const TRUST_LEVELS: ReadonlySet<McpTrustLevel> = new Set(['read', 'all'])
 
 const samePath = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b)
 
@@ -80,7 +91,8 @@ export function saveProjectAccess(
     routingProfile: input.routingProfile || null,
     tierOverrides: checkOverrides(input.tierOverrides),
     ...(input.checks !== undefined && { checks: checkChecks(input.checks) }),
-    ...(input.humanLabels !== undefined && { humanLabels: checkLabels(input.humanLabels) })
+    ...(input.humanLabels !== undefined && { humanLabels: checkLabels(input.humanLabels) }),
+    ...(input.trustedMcp !== undefined && { trustedMcp: checkTrust(input.trustedMcp) })
   }
 
   if (!prior) {
@@ -175,6 +187,7 @@ export interface ScopeRevision {
   allowance?: Partial<Omit<AccessAllowance, 'claudeBilling'>>
   schedule?: DirectiveSchedule | null
   tierOverrides?: TierOverrides
+  trustedMcp?: McpTrust[]
 }
 
 /**
@@ -192,7 +205,7 @@ export function reviseScope(
   directiveId?: string
 ): RunScope {
   const access = getAccess(store, id)
-  if (revision.allowance || revision.tierOverrides) {
+  if (revision.allowance || revision.tierOverrides || revision.trustedMcp) {
     store.saveAccess({
       ...access,
       ...(revision.allowance && {
@@ -202,6 +215,7 @@ export function reviseScope(
         )
       }),
       ...(revision.tierOverrides && { tierOverrides: checkOverrides(revision.tierOverrides) }),
+      ...(revision.trustedMcp && { trustedMcp: checkTrust(revision.trustedMcp) }),
       updatedAt: now
     })
   }
@@ -250,6 +264,10 @@ export function saveDirective(
     input.tierOverrides === undefined
       ? prior?.tierOverrides
       : checkDirectiveTiers(access, input.tierOverrides)
+  const trustedMcp =
+    input.trustedMcp === undefined
+      ? prior?.trustedMcp
+      : input.trustedMcp && checkDirectiveTrust(access, input.trustedMcp)
   const budget =
     input.budget === undefined ? prior?.budget : input.budget && checkBudget(access, input.budget)
   const match = input.match === undefined ? prior?.match : input.match && checkMatch(input.match)
@@ -265,6 +283,7 @@ export function saveDirective(
     ...(agent && { agent }),
     ...(routingProfile && { routingProfile }),
     ...(tierOverrides && Object.keys(tierOverrides).length > 0 && { tierOverrides }),
+    ...(trustedMcp && { trustedMcp }),
     ...(budget && Object.keys(budget).length > 0 && { budget }),
     ...(match && Object.keys(match).length > 0 && { match })
   }
@@ -402,6 +421,26 @@ function checkDirectiveTiers(access: ProjectAccess, overrides: TierOverrides): T
   return out
 }
 
+/**
+ * The directive's trusted MCP servers (SK6): only servers the access trusts,
+ * each at or below the access's level. Adding a server or raising a level is a
+ * change to the project access instead.
+ */
+function checkDirectiveTrust(access: ProjectAccess, list: McpTrust[]): McpTrust[] {
+  const out = checkTrust(list)
+  for (const t of out) {
+    const cap = mcpTrustOf(access.trustedMcp, t.server)
+    if (MCP_TRUST_RANK[t.level] > MCP_TRUST_RANK[cap]) {
+      throw new Error(
+        cap === 'none'
+          ? `A directive can't trust "${t.server}": the project access doesn't. Change the project access instead.`
+          : `A directive can't trust "${t.server}" past the project's ${cap}. Change the project access instead.`
+      )
+    }
+  }
+  return out
+}
+
 /** A sub-budget within the access's caps (SK6); a zero cap on the access is the default, so unchecked here. */
 function checkBudget(access: ProjectAccess, budget: DirectiveBudget): DirectiveBudget {
   const out: DirectiveBudget = {}
@@ -484,7 +523,8 @@ function accessChanged(prior: ProjectAccess, next: ProjectAccess): boolean {
     prior.allowance.dailyCapUsd !== next.allowance.dailyCapUsd ||
     claudeBillingOf(prior.allowance) !== claudeBillingOf(next.allowance) ||
     JSON.stringify(prior.agent) !== JSON.stringify(next.agent) ||
-    !sameOverrides(prior.tierOverrides, next.tierOverrides)
+    !sameOverrides(prior.tierOverrides, next.tierOverrides) ||
+    JSON.stringify(prior.trustedMcp ?? []) !== JSON.stringify(next.trustedMcp ?? [])
   )
 }
 
@@ -590,6 +630,27 @@ function checkChecks(checks: string[]): string[] {
   const repeated = out.find((c, i) => out.indexOf(c) !== i)
   if (repeated) throw new Error(`"${repeated}" is in the checks twice.`)
   return out
+}
+
+/** Trusted MCP servers: trimmed names, a known level, each server once, sorted. */
+function checkTrust(list: McpTrust[]): McpTrust[] {
+  const out: McpTrust[] = []
+  for (const t of list) {
+    const server = t.server.trim()
+    if (!server) continue
+    if (!TRUST_LEVELS.has(t.level))
+      throw new Error(`Unknown trust level "${t.level}" for "${server}".`)
+    if (/^kleron$/i.test(server))
+      throw new Error("Kleron's own tools have their own classes; it can't be trusted.")
+    if (/^claude[._ ]ai(?:[._ ]|$)/i.test(server)) {
+      throw new Error(`"${server}" is a claude.ai connector, whose tools keep their classes.`)
+    }
+    if (out.some((o) => mcpServerKey(o.server) === mcpServerKey(server))) {
+      throw new Error(`"${server}" is in the trusted servers twice.`)
+    }
+    out.push({ server, level: t.level })
+  }
+  return out.sort((a, b) => a.server.localeCompare(b.server))
 }
 
 /** Card labels that keep a card for a human (CH1): trimmed, once each. */

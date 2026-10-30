@@ -397,6 +397,11 @@ declare global {
         cardId: string,
         decision: 'approve' | 'reject'
       ) => Promise<import('@shared/familiar/types').FamiliarCard>
+      familiarTrustMcp: (
+        approvalId: string,
+        level: import('@shared/familiar/types').McpTrustLevel
+      ) => Promise<import('@shared/familiar/types').FamiliarCard>
+      familiarMcpServers: (projectRoot: string | null, accessId?: string) => Promise<string[]>
       familiarApprove: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarDeny: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarAssign: (taskId: string) => Promise<import('@shared/familiar/types').Run>
