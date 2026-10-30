@@ -98,10 +98,9 @@
       v-if="approval"
       #details
     >
-      <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-      <div
+      <FamiliarMarkdown
+        :text="describeGrant(approval.grant)"
         class="chat-markdown text-sm"
-        v-html="renderMarkdownPlain(describeGrant(approval.grant))"
       />
       <div class="max-h-64 overflow-auto rounded-md bg-default/60 px-2 py-1.5">
         <ToolResultJsonTree :value="approval.payload" />
@@ -141,12 +140,12 @@ import type { FamiliarFeedCard, InboxAction, McpTrustLevel } from '@shared/famil
 import { trustableMcpServer } from '@shared/familiar/tiers'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
-import { renderMarkdownPlain } from '@renderer/utils/markdown'
 import ToolResultJsonTree from '@renderer/components/chat/ToolResultJsonTree.vue'
 import FamiliarEmbed from './FamiliarEmbed.vue'
 import FamiliarMessage from './FamiliarMessage.vue'
 import { approvalVoice } from './familiarVoice'
 import { ACTION_CLASS_META, MCP_TRUST_META, describeGrant, REPLY_BUTTON } from './familiarFormat'
+import FamiliarMarkdown from './FamiliarMarkdown.vue'
 
 const props = defineProps<{
   card: FamiliarFeedCard

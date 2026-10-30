@@ -56,10 +56,9 @@
           />
         </div>
       </template>
-      <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-      <div
+      <FamiliarMarkdown
+        :text="brief?.markdown ?? ''"
         class="chat-markdown text-sm leading-relaxed"
-        v-html="html"
       />
     </UCard>
 
@@ -95,9 +94,9 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 import { errorMessage } from '@shared/errorStrategy'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
-import { renderMarkdownPlain } from '@renderer/utils/markdown'
 import { notifyError } from '@renderer/utils/notifyError'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
+import FamiliarMarkdown from './FamiliarMarkdown.vue'
 
 const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-3 sm:p-3' }
 
@@ -112,8 +111,6 @@ const brief = computed(
   () =>
     familiar.briefs.find((b) => b.day === familiar.selectedBriefDay) ?? familiar.briefs[0] ?? null
 )
-
-const html = computed(() => (brief.value ? renderMarkdownPlain(brief.value.markdown) : ''))
 
 const trimSlash = (p: string): string => p.replace(/[\\/]+$/, '')
 const baseName = (p: string): string => trimSlash(p).split(/[\\/]/).pop() || p

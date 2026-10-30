@@ -62,12 +62,12 @@
           </dd>
         </template>
       </dl>
-      <p
+      <FamiliarMarkdown
         v-if="selected.summary"
-        class="mt-3 text-sm text-default whitespace-pre-wrap break-words"
-      >
-        {{ selected.summary }}
-      </p>
+        :text="selected.summary"
+        :run-id="selected.id"
+        class="chat-markdown mt-3 text-sm text-default break-words"
+      />
     </UCard>
 
     <FamiliarRunBranch :run="selected" />
@@ -333,6 +333,7 @@ import {
 import { useFamiliarLabels } from './useFamiliarLabels'
 import FamiliarChains from './FamiliarChains.vue'
 import FamiliarRunBranch from './FamiliarRunBranch.vue'
+import FamiliarMarkdown from './FamiliarMarkdown.vue'
 
 const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-3 sm:p-3' }
 

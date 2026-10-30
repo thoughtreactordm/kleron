@@ -1,5 +1,6 @@
-import type { ContextCard } from '@shared/contextCards'
+import { CONTEXT_CARD_MIME, type ContextCard } from '@shared/contextCards'
 import type { FamiliarAttachment } from '@shared/familiar/types'
+import { setPillDragImage } from './dragImage'
 
 /** Where a card dragged out of Familiar's feed came from. */
 const SOURCE_PANEL = 'familiar'
@@ -125,4 +126,12 @@ export function attachmentContextCard(
         content: `Wiki doc "${title}" ([[${attachment.name}]]). Read it with kleron_wiki_read.`
       })
   }
+}
+
+/** Start dragging one of Familiar's chips into a chat as `card`. */
+export function setContextCardDrag(dataTransfer: DataTransfer, card: ContextCard): void {
+  dataTransfer.effectAllowed = 'copy'
+  dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
+  dataTransfer.setData('text/plain', card.summary)
+  setPillDragImage(dataTransfer, card.title, { tone: 'neutral', offsetX: 0, offsetY: 0 })
 }

@@ -16,7 +16,7 @@ import type MarkdownIt from 'markdown-it'
  * Intentionally conservative to avoid false positives on URLs or
  * other colon-containing strings.
  */
-const FILE_REF_RE =
+export const FILE_REF_RE =
   /^((?:[a-zA-Z]:[\\/]|\.{1,2}[\\/]|[\\/])?(?:[^\s<>"'`|*?:\\/]+[\\/])+[^\s<>"'`|*?:\\/]+\.(?:ts|tsx|js|jsx|mjs|cjs|vue|json|css|html|htm|md|py|sh|bash|zsh|yaml|yml|toml|rs|go|java|kt|swift|cpp|c|h|rb|php))(?::(\d+))?$/
 
 /**
@@ -88,13 +88,30 @@ const fileRefInlineRule = (state: any, silent: boolean): boolean => {
   return true
 }
 
+/** The markup wrapped around one file reference's label. */
+export interface FileRefChip {
+  open: string
+  close: string
+}
+
+export interface FileRefOptions {
+  /**
+   * Markup for a reference in place of chat's `.chat-file-ref` badge, for a
+   * surface that draws its own chip (Familiar's object references). The opening
+   * tag must keep `class="chat-file-ref"` and `data-path` / `data-line`, which
+   * `useFileRefPreview` reads on click.
+   */
+  chip?: (path: string, line: string | undefined, env: Record<string, unknown>) => FileRefChip
+}
+
 /**
  * Markdown-it plugin that:
  * 1. Adds an inline rule to detect bare file paths in prose.
  * 2. Overrides the `code_inline` renderer so backtick-wrapped paths
  *    (`src/foo.ts:42`) also get the `chat-file-ref` treatment.
  */
-export function fileRefPlugin(md: MarkdownIt): void {
+export function fileRefPlugin(md: MarkdownIt, opts: FileRefOptions = {}): void {
+  const { chip } = opts
   // Allow file:// URLs in markdown-it link validation (blocked by default in browser environments)
   const originalValidateLink = md.validateLink.bind(md)
   md.validateLink = (url: string) => /^file:\/\//i.test(url) || originalValidateLink(url)
@@ -114,6 +131,10 @@ export function fileRefPlugin(md: MarkdownIt): void {
 
     const path = token.attrGet('data-path') ?? ''
     const line = token.attrGet('data-line')
+    if (chip) {
+      const { open, close } = chip(path, line ?? undefined, env ?? {})
+      return `${open}${content}${close}`
+    }
     const lineAttr = line ? ` data-line="${line}"` : ''
     const title = `Open ${md.utils.escapeHtml(path)}${line ? `:${line}` : ''}`
     return `<span class="chat-file-ref" data-path="${md.utils.escapeHtml(path)}"${lineAttr} tabindex="0" role="button" data-tooltip="${title}" aria-description="${title}">${content}</span>`
@@ -131,6 +152,10 @@ export function fileRefPlugin(md: MarkdownIt): void {
     if (m && !((env as any)?._fileRefLinkDepth > 0)) {
       const filePath = m[1]
       const lineNum = m[2]
+      if (chip) {
+        const { open, close } = chip(filePath, lineNum, env ?? {})
+        return `${open}${md.utils.escapeHtml(code)}${close}`
+      }
 
       const lineAttr = lineNum ? ` data-line="${lineNum}"` : ''
       const title = `Open ${md.utils.escapeHtml(filePath)}${lineNum ? `:${lineNum}` : ''}`
@@ -225,10 +250,12 @@ export function fileRefPlugin(md: MarkdownIt): void {
       const lineNum = lineMatch ? (lineMatch[1] ?? lineMatch[2]) : undefined
       const lineAttr = lineNum ? ` data-line="${lineNum}"` : ''
       const title = `Open ${md.utils.escapeHtml(cleaned)}${lineNum ? `:${lineNum}` : ''}`
-      token.meta = { ...(token.meta || {}), isFileRef: true }
+      const custom = chip?.(cleaned, lineNum, env)
+      token.meta = { ...(token.meta || {}), isFileRef: true, close: custom?.close }
       // Mark that we're inside a file-ref link so the inner file_ref / code_inline
       // renderers don't emit a second nested badge for the label content.
       env._fileRefLinkDepth = (env._fileRefLinkDepth ?? 0) + 1
+      if (custom) return custom.open
       return `<span class="chat-file-ref" data-path="${md.utils.escapeHtml(cleaned)}"${lineAttr} tabindex="0" role="button" data-tooltip="${title}" aria-description="${title}">`
     }
 
@@ -248,10 +275,10 @@ export function fileRefPlugin(md: MarkdownIt): void {
     // Read the marker off the token itself, not a doc-level index set: markdown-it
     // parses each block with its own token array whose indices restart at 0, so
     // indices collide across blocks and a web link could close with </span>.
-    const openMeta = tokens[openIdx]?.meta as { isFileRef?: boolean } | undefined
+    const openMeta = tokens[openIdx]?.meta as { isFileRef?: boolean; close?: string } | undefined
     if (openIdx >= 0 && openMeta?.isFileRef) {
       env._fileRefLinkDepth = Math.max(0, (env._fileRefLinkDepth ?? 1) - 1)
-      return '</span>'
+      return openMeta.close ?? '</span>'
     }
     if (originalLinkClose) return originalLinkClose(tokens, idx, options, env, self)
     return self.renderToken(tokens, idx, options)

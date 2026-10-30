@@ -504,7 +504,7 @@
  * Left ~75% of the element opens the file in the editor.
  * Right ~25% (cursor: pointer cue) triggers the preview overlay.
  */
-.chat-markdown .chat-file-ref {
+.chat-markdown .chat-file-ref:not(.familiar-ref) {
   display: inline-flex;
   align-items: center;
   gap: 0.2em;
@@ -527,12 +527,12 @@
   background-image: none;
 }
 
-.chat-markdown .chat-file-ref:hover {
+.chat-markdown .chat-file-ref:not(.familiar-ref):hover {
   background: color-mix(in oklab, var(--ui-primary) 18%, var(--ui-bg));
   border-color: color-mix(in oklab, var(--ui-primary) 40%, transparent);
 }
 
-.chat-markdown .chat-file-ref:focus-visible {
+.chat-markdown .chat-file-ref:not(.familiar-ref):focus-visible {
   outline: 2px solid var(--ui-primary);
   outline-offset: 2px;
 }

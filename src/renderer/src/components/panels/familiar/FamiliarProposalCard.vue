@@ -11,11 +11,10 @@
   >
     <!-- What it changes: in view while it waits on you, under Details once decided -->
     <template #[changesSlot]>
-      <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-      <div
+      <FamiliarMarkdown
         v-if="why && changesSlot === 'details'"
+        :text="why"
         class="chat-markdown text-sm text-default break-words"
-        v-html="renderMarkdownPlain(why)"
       />
 
       <!-- Value changes, in KleronSettingsWidget's row pattern -->
@@ -72,10 +71,9 @@
             :ui="COLLAPSE_BUTTON_UI"
           />
           <template #content>
-            <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-            <div
+            <FamiliarMarkdown
+              :text="proposal.before.instructions || '_None._'"
               class="chat-markdown max-h-64 overflow-auto rounded-md bg-elevated p-2 text-sm text-muted break-words"
-              v-html="renderMarkdownPlain(proposal.before.instructions || '_None._')"
             />
           </template>
         </UCollapsible>
@@ -94,10 +92,9 @@
       v-if="pending && why"
       #details
     >
-      <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-      <div
+      <FamiliarMarkdown
+        :text="why"
         class="chat-markdown text-sm text-default break-words"
-        v-html="renderMarkdownPlain(why)"
       />
     </template>
 
@@ -139,12 +136,12 @@ import type { ActionClass, FamiliarFeedCard, FamiliarProposal } from '@shared/fa
 import { proposalRows } from '@shared/familiar/proposals'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
-import { renderMarkdownPlain } from '@renderer/utils/markdown'
 import ChatPlanCard from '@renderer/components/chat/ChatPlanCard.vue'
 import FamiliarMessage from './FamiliarMessage.vue'
 import { proposalVoice } from './familiarVoice'
 import { ACTION_CLASS_META, plainPreview, REPLY_BUTTON } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
+import FamiliarMarkdown from './FamiliarMarkdown.vue'
 
 const props = defineProps<{
   card: FamiliarFeedCard & { proposal: FamiliarProposal }

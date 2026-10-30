@@ -3,6 +3,7 @@
     :id="card.id"
     v-model:open="detailsOpen"
     :text="voice.text"
+    :run-id="card.runId ?? undefined"
     :note="embed ? '' : voice.note"
     :at="latest.at"
     :ask="voice.ask"
@@ -369,11 +370,11 @@
         }}{{ latest.summarized ? ` (summarized by ${latest.summarized.model})` : '' }}
       </p>
       <p class="type-item-title text-highlighted break-words">{{ latest.headline }}</p>
-      <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-      <div
+      <FamiliarMarkdown
         v-if="latest.body"
+        :text="latest.body"
+        :run-id="card.runId ?? undefined"
         class="chat-markdown text-sm break-words"
-        v-html="renderMarkdownPlain(latest.body)"
       />
       <p
         v-if="latest.next"
@@ -423,10 +424,10 @@
           class="type-supporting flex items-baseline gap-2 text-muted"
         >
           <span class="shrink-0 text-dimmed tabular-nums">{{ timeAgo(line.at) }}</span>
-          <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-          <span
+          <FamiliarMarkdown
+            :text="line.text"
+            :run-id="line.runId ?? undefined"
             class="chat-markdown min-w-0 flex-1 break-words [&_p]:inline"
-            v-html="renderMarkdownPlain(line.text)"
           />
           <UButton
             v-if="line.runId"
@@ -468,7 +469,6 @@ import { familiarRunBadge } from '@renderer/composables/useCardWorktree'
 import { formatCostCompact } from '@renderer/components/agents/runFormat'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import { notifyError } from '@renderer/utils/notifyError'
-import { renderMarkdownPlain } from '@renderer/utils/markdown'
 import FamiliarAttachments from './FamiliarAttachments.vue'
 import FamiliarEmbed from './FamiliarEmbed.vue'
 import FamiliarMessage from './FamiliarMessage.vue'
@@ -482,6 +482,7 @@ import {
 } from './familiarFormat'
 import { approvalVoice, cardVoice } from './familiarVoice'
 import { useFamiliarLabels } from './useFamiliarLabels'
+import FamiliarMarkdown from './FamiliarMarkdown.vue'
 
 const props = withDefaults(
   defineProps<{

@@ -145,6 +145,7 @@ import {
   type RunState
 } from '@shared/familiar/types'
 import { swallowTransient } from '@shared/errorStrategy'
+import { notifyError } from '@renderer/utils/notifyError'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
 import FamiliarApprovalCard from './FamiliarApprovalCard.vue'
@@ -479,6 +480,27 @@ function observeUnread(): void {
     ?.querySelectorAll<HTMLElement>('[data-card-id][data-unread]')
     .forEach((el) => observer!.observe(el))
 }
+
+/** A chip asked for one card (`kleron://request/<id>`): scroll to it once it's in the list. */
+watch(
+  [() => familiar.revealCardId, listEl],
+  async ([id, el]) => {
+    if (!id || !el) return
+    await nextTick()
+    familiar.revealCardId = null
+    const card = el.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(id)}"]`)
+    if (card) {
+      stickToBottom = false
+      card.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      return
+    }
+    notifyError({
+      title: "Couldn't find that request",
+      description: "It isn't in the feed any more. Look for it in the Runs tab."
+    })
+  },
+  { immediate: true }
+)
 
 onMounted(() => {
   observer = new IntersectionObserver(onSeen, { threshold: [0.1, 0.5, 1] })

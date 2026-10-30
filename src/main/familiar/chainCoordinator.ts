@@ -10,7 +10,13 @@ import type {
   ChainLandingFailure,
   ChainStep
 } from '../../shared/familiar/types'
-import { FAILURE_WORDS, fenceCard, fenceUntrusted, markdownFence } from './prompt'
+import {
+  FAILURE_WORDS,
+  fenceCard,
+  fenceUntrusted,
+  markdownFence,
+  referencesSection
+} from './prompt'
 import { oneLine } from './supervisor'
 
 /** The failure output a coordinator reads, clipped further than the step keeps it. */
@@ -190,6 +196,7 @@ export function buildCoordinatorPrompt(input: CoordinatorPromptInput): string {
       `most ${input.turn.max} this chain.`,
     chainSection(input),
     ...(e.cause === 'step' ? stepSections(e) : landingSections(e, input)),
+    referencesSection(),
     [
       '## Rules',
       '- Call exactly one of your tools, once. Ending without one parks the chain for the owner.',

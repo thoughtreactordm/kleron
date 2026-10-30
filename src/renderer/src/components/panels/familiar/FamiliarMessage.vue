@@ -43,10 +43,10 @@
           </UTooltip>
         </p>
 
-        <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-        <div
+        <FamiliarMarkdown
+          :text="text"
+          :run-id="runId"
           :class="quiet ? 'text-sm text-muted' : 'type-voice'"
-          v-html="html"
         />
         <p
           v-if="note && !open"
@@ -106,9 +106,8 @@
 import { computed } from 'vue'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
-import { renderMarkdownPlain } from '@renderer/utils/markdown'
-import { currentTheme } from '@renderer/utils/shiki'
 import FamiliarAvatar from './avatar/FamiliarAvatar.vue'
+import FamiliarMarkdown from './FamiliarMarkdown.vue'
 import { lookAccent } from './avatar/accent'
 import type { FamiliarExpression } from './avatar/kit'
 
@@ -128,8 +127,10 @@ const props = withDefaults(
     lead?: boolean
     /** Already settled: said quietly. */
     quiet?: boolean
+    /** The run it's about, for the text's delegate job chips. */
+    runId?: string
   }>(),
-  { expression: 'idle', note: '' }
+  { expression: 'idle', note: '', runId: undefined }
 )
 
 const familiar = useFamiliarStore()
@@ -137,14 +138,6 @@ const entranceClass = useMountEntrance()
 /** Details open: the toolbar's Details button toggles it from the card. */
 const open = defineModel<boolean>('open', { default: false })
 const nameColor = computed(() => lookAccent(familiar.look))
-/**
- * Rendered once per text, not on every re-render. The theme is a dependency
- * so a switch re-highlights code blocks, as chat's `useMessageSegments` does.
- */
-const html = computed(() => {
-  void currentTheme.value
-  return renderMarkdownPlain(props.text)
-})
 
 const clockTime = computed(() =>
   new Date(props.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })

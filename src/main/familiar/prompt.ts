@@ -282,6 +282,27 @@ export function delegateSection(readOnly = false): string {
   ].join('\n')
 }
 
+/**
+ * How to name things so the feed shows them as chips you can open
+ * (spec-familiar-sidekick §4.7): the forms the renderer detects, and
+ * `kleron://` links for the rest.
+ */
+export function referencesSection(): string {
+  return [
+    '## Naming things',
+    "What you write shows in the owner's feed, where the things you name become chips they " +
+      'can open. Name them in these forms:',
+    '- Files by workspace-relative path (`src/main/app.ts`, `src/main/app.ts:42`): never ' +
+      'absolute paths or file:// links.',
+    '- Wiki docs as [[doc-name]], board cards by static id (WS31-12), artifacts and delegate ' +
+      'jobs by id (dlg-3), and tools by full name (kleron_…, mcp__<server>__<tool>, `Read`).',
+    '- For anything else, or a name that could be read two ways, use a link: ' +
+      '[label](kleron://file/<path>), kleron://doc/<name>, kleron://card/<id>, ' +
+      'kleron://artifact/<id>, kleron://delegate/<jobId>, kleron://run/<id> or ' +
+      'kleron://request/<id>.'
+  ].join('\n')
+}
+
 function memorySection(notes: FamiliarNote[]): string {
   const recent = notes.slice(-PROMPT_NOTES_MAX).reverse()
   return [
@@ -493,6 +514,7 @@ export function buildRunPrompt(input: RunPromptInput): string {
       '- Commit as you go, with Conventional Commit messages.'
     ].join('\n'),
     policySection(work, input.runTiers),
+    referencesSection(),
     delegateSection(),
     memorySection(input.notes),
     ...(chain ? chainSections(chain, card) : []),
@@ -573,6 +595,7 @@ export function buildSidekickRunPrompt(input: SidekickRunPromptInput): string {
     directiveSection(work.directive),
     where.join('\n'),
     policySection(work, input.runTiers),
+    referencesSection(),
     delegateSection(!worktree),
     memorySection(input.notes),
     [
@@ -647,6 +670,7 @@ export function buildLandPrompt(input: LandRunPromptInput): string {
       `- Never touch the project's main checkout at ${work.access.projectRoot}.`
     ].join('\n'),
     policySection(work, input.runTiers),
+    referencesSection(),
     ...(input.granted?.length
       ? [
           [
@@ -921,6 +945,7 @@ export function buildSupervisorPrompt(input: SupervisorPromptInput): string {
         'more than one does and the prompt can’t tell which, act on none and say so.',
       ...(input.filing ? [input.filing] : [])
     ].join('\n'),
+    referencesSection(),
     delegateSection(true),
     ...(input.directive?.body.trim() ? [directiveSection(input.directive)] : []),
     [

@@ -139,6 +139,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const tellScope = ref<TellScope | null>(null)
   /** Set to focus the bar; the bar clears it once focused, so a later mount still sees it. */
   const tellFocusRequested = ref(false)
+  /** A feed card to scroll to; the Inbox clears it once shown, so a later mount still sees it. */
+  const revealCardId = ref<string | null>(null)
 
   let unsubscribe: (() => void) | null = null
 
@@ -353,6 +355,12 @@ export const useFamiliarStore = defineStore('familiar', () => {
     tab.value = 'runs'
   }
 
+  /** Show one request (or any feed card) in the Inbox, scrolled into view. */
+  function showRequest(cardId: string): void {
+    revealCardId.value = cardId
+    tab.value = 'inbox'
+  }
+
   /** Show the Inbox with the Tell Familiar… bar focused, pinned to `scope` when given. */
   function tellFamiliar(scope?: TellScope): void {
     if (scope) tellScope.value = scope
@@ -510,6 +518,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
     exportBrief,
     showBrief,
     showRun,
+    showRequest,
+    revealCardId,
     tellScope,
     tellFocusRequested,
     tellFamiliar,

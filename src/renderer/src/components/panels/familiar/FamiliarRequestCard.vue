@@ -86,10 +86,9 @@
           <p class="type-supporting text-dimmed">
             {{ entry.who }} · <span class="tabular-nums">{{ clockTime(entry.at) }}</span>
           </p>
-          <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-          <div
+          <FamiliarMarkdown
+            :text="entry.text"
             class="chat-markdown text-sm break-words"
-            v-html="renderMarkdownPlain(entry.text)"
           />
           <!-- The context you pinned to the ask -->
           <div
@@ -134,10 +133,10 @@
             name="i-lucide-corner-down-right"
             class="size-3.5 shrink-0 self-center text-dimmed"
           />
-          <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-          <span
+          <FamiliarMarkdown
+            :text="cardVoice(run, { goalLabel }).text"
+            :run-id="run.id"
             class="chat-markdown min-w-0 flex-1 break-words [&_p]:inline"
-            v-html="renderMarkdownPlain(cardVoice(run, { goalLabel }).text)"
           />
           <UButton
             v-if="run.runId"
@@ -287,7 +286,6 @@ import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { notifyError } from '@renderer/utils/notifyError'
-import { renderMarkdownPlain } from '@renderer/utils/markdown'
 import { CONTEXT_CARD_ICONS, CONTEXT_CARD_LABELS } from '@renderer/utils/contextCardDisplay'
 import FamiliarAttachments from './FamiliarAttachments.vue'
 import FamiliarFilingBadge from './FamiliarFilingBadge.vue'
@@ -297,6 +295,7 @@ import { cardExpression } from './avatar/expression'
 import { cardVoice } from './familiarVoice'
 import { requestAskText } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
+import FamiliarMarkdown from './FamiliarMarkdown.vue'
 
 const props = withDefaults(
   defineProps<{
