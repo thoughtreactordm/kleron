@@ -29,7 +29,8 @@ describe('normalizeRoutingProfile', () => {
       preferLocal: true,
       peerCap: true,
       escalateOnFailure: true,
-      familiarLocal: false
+      familiarLocal: false,
+      minTier: 'local'
     })
   })
 

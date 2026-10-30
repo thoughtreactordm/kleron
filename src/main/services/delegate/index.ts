@@ -494,7 +494,8 @@ function routerSettings(profile?: string): (RouterConfig & { escalateOnFailure: 
     confidenceThreshold: p.confidenceThreshold,
     preferLocal: p.preferLocal,
     peerCap: p.peerCap,
-    escalateOnFailure: p.escalateOnFailure
+    escalateOnFailure: p.escalateOnFailure,
+    minTier: p.minTier
   }
 }
 

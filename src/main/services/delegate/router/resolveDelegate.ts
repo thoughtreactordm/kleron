@@ -11,7 +11,7 @@
 // by `delegate/index.ts`, so every branch is unit-testable.
 
 import type { RouteDecision, RouteHints, Tier } from '../../../../shared/delegate/route'
-import { TIERS } from '../../../../shared/delegate/route'
+import { belowFloor, ladderTierOf } from '../../../../shared/delegate/route'
 import { pickDelegateId } from '../delegateId'
 import { routeDelegate, RouteError } from './route'
 import type { PreloadManifest, RouteDeps, RouterConfig } from './types'
@@ -56,7 +56,22 @@ export interface ResolveDelegateEnv {
 }
 
 function tierOf(id: string, config: RouterConfig): Tier | undefined {
-  return TIERS.find((t) => config.ladder[t]?.includes(id))
+  return ladderTierOf(config.ladder, id)
+}
+
+/**
+ * The router found nothing, and the profile's floor (SK8) rules out the
+ * default delegate: one off the ladder, or on it below the floor.
+ */
+export class DelegateFloorError extends Error {
+  constructor(profile: string | undefined, floor: Tier) {
+    super(
+      `The ${profile ? `"${profile}" ` : ''}routing profile has a ${floor} floor, and no model ` +
+        `at or above it could take this call. Add a runnable ${floor} or stronger model to its ` +
+        'ladder, or retry later.'
+    )
+    this.name = 'DelegateFloorError'
+  }
 }
 
 /**
@@ -103,6 +118,11 @@ export async function resolveDelegate(
   }
 
   const id = pickDelegateId(undefined, env.defaultDelegate)
+  const floor = env.router?.minTier ?? 'local'
+  if (id && env.router && floor !== 'local') {
+    const tier = tierOf(id, env.router)
+    if (!tier || belowFloor(tier, floor)) throw new DelegateFloorError(env.router.profile, floor)
+  }
   return id ? { id, source: 'default' } : null
 }
 
@@ -126,12 +146,18 @@ export async function previewRoute(
   env: ResolveDelegateEnv
 ): Promise<RoutePreview> {
   let failed: string[] = []
-  const res = await resolveDelegate(req, {
-    ...env,
-    onRouteFailed: (reasons) => {
-      failed = reasons
-    }
-  })
+  let res: DelegateResolution | null
+  try {
+    res = await resolveDelegate(req, {
+      ...env,
+      onRouteFailed: (reasons) => {
+        failed = reasons
+      }
+    })
+  } catch (err) {
+    if (!(err instanceof DelegateFloorError)) throw err
+    return { routed: false, reasons: [...failed, err.message], fallback: null }
+  }
   if (res?.route) {
     return { routed: true, confidence: res.route.profile?.confidence, ...res.route }
   }
