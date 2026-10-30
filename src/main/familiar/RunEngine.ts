@@ -58,6 +58,7 @@ import {
   isSupervisorRun,
   requestCardId,
   runCardId,
+  cardAttachments,
   uniqueAttachments,
   untrustedRequest,
   type ActionClass,
@@ -104,6 +105,7 @@ import {
   type RunOverrides,
   type RunPullRequest,
   type RunRoute,
+  type ChatRequestResult,
   type RunState,
   type RunSteerEvent,
   type RunSteerResult,
@@ -217,6 +219,7 @@ import {
   supervisorSnapshot
 } from './supervisor'
 import type {
+  ChatHandoffInput,
   FamiliarReport,
   FamiliarToolBridge,
   SidekickStartInput,
@@ -3077,7 +3080,10 @@ export class RunEngine implements FamiliarToolBridge {
         source,
         filing,
         pins: cleanPins(input.pins),
-        ...(contextPins.length > 0 && { context: contextPins })
+        ...(contextPins.length > 0 && { context: contextPins }),
+        ...(source === 'chat' &&
+          typeof input.conversationId === 'string' &&
+          input.conversationId && { conversationId: input.conversationId })
       },
       createdAt: run.createdAt,
       update: ownerUpdate(text, run.createdAt)
@@ -3496,6 +3502,104 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('runs')
     void this.pump()
     return run
+  }
+
+  // ── Chat bridge (spec-familiar-sidekick §4.8) ──────────────────────────────
+
+  /**
+   * `kleron_familiar_handoff`: a chat agent opens a request under the chat
+   * project's access. The text is the agent's, not the owner's, so the
+   * request is untrusted (§4.4): its turn reads the text as data, and a named
+   * directive must be one an untrusted request may be filed under.
+   */
+  chatHandoff(conversationId: string, input: ChatHandoffInput): { requestId: string } {
+    if (isFamiliarConversationId(conversationId)) {
+      throw new Error('Hand-offs come from chats. A Familiar run reports on its own card.')
+    }
+    const access = input.projectRoot ? this.accessFor(input.projectRoot) : null
+    if (!access) {
+      throw new Error(
+        `This chat's project has no ${this.displayName()} mandate. Tell the owner to add one ` +
+          `under ${this.displayName()} → Mandates, then hand it off again.`
+      )
+    }
+    let directiveId: string | undefined
+    const wanted = input.directive?.trim().toLowerCase()
+    if (wanted) {
+      const directives = this.store.listDirectives(access.id)
+      const named = directives.find(
+        (d) => d.id.toLowerCase() === wanted || d.name.toLowerCase() === wanted
+      )
+      const allowed = filingCandidates(access, directives, directiveOf(this.store, access.id), true)
+      if (!named || !allowed.some((d) => d.id === named.id)) {
+        const names = allowed.map((d) => `"${d.name}"`).join(', ')
+        throw new Error(
+          `${named ? `A chat can't hand work to "${named.name}".` : `No mandate "${input.directive}".`} ` +
+            `Pick one of ${names}, or leave directive out.`
+        )
+      }
+      directiveId = named.id
+    }
+    const pins = (input.pins ?? []).slice(0, REQUEST_PINS_MAX)
+    const context = pins
+      .map((p) => `- ${p.kind}: ${p.ref}${p.note?.trim() ? ` (${oneLine(p.note, 200)})` : ''}`)
+      .join('\n')
+    const run = this.supervise({
+      text: input.text,
+      scope: { mandateId: access.id },
+      ...(directiveId && { directiveId }),
+      origin: 'chat',
+      conversationId,
+      ...(context && { context }),
+      contextPins: pins.map((p) => ({
+        type: p.kind === 'card' ? 'kanban-card' : 'file',
+        title: p.kind === 'card' ? p.ref : path.basename(p.ref),
+        ...(p.kind === 'file' && { path: p.ref }),
+        ...(p.note?.trim() && { summary: p.note })
+      }))
+    })
+    return { requestId: run.requestId! }
+  }
+
+  /** `kleron_familiar_result`: a request this chat handed off, as it stands now. */
+  chatResult(conversationId: string, requestId: string): ChatRequestResult {
+    const id = requestId.startsWith('request:') ? requestId : requestCardId(requestId)
+    const card = this.store.getCard(id)
+    if (card?.kind !== 'request' || card.request?.conversationId !== conversationId) {
+      throw new Error(
+        `No hand-off ${requestId} from this chat. Use the requestId the hand-off returned.`
+      )
+    }
+    const runs = this.store.listRuns({ requestId: id })
+    const started = runs.filter((r) => !isSupervisorRun(r))
+    const has = (...states: RunState[]): boolean => runs.some((r) => states.includes(r.state))
+    const state: ChatRequestResult['state'] = has('queued', 'running')
+      ? 'working'
+      : has('waiting-approval')
+        ? 'waiting-approval'
+        : has('parked')
+          ? 'parked'
+          : ((runs.find(isSupervisorRun)?.state as ChatRequestResult['state'] | undefined) ??
+            'done')
+    const said = card.updates.findLast((u) => u.author !== 'owner')
+    const root = this.store.getAccess(card.mandateId ?? '')?.projectRoot ?? null
+    const runCards = started.flatMap((r) => this.store.getCard(runCardId(r.id)) ?? [])
+    return {
+      requestId: id,
+      state,
+      headline: said?.headline ?? 'Not answered yet',
+      ...(said?.body && { body: said.body }),
+      runs: started.map((r) => {
+        const latest = this.store.getCard(runCardId(r.id))?.updates.at(-1)
+        return {
+          runId: r.id,
+          title: this.goalTitle(r, root),
+          state: r.state,
+          ...(latest && { headline: latest.headline })
+        }
+      }),
+      attachments: uniqueAttachments([card, ...runCards].flatMap((c) => cardAttachments(c)))
+    }
   }
 
   /**
@@ -4938,10 +5042,14 @@ export class RunEngine implements FamiliarToolBridge {
     const scope = supervise.scope && this.describeScope(supervise.scope)
     const identity = this.deps.identity()
     const filing = supervise.follows ? undefined : this.supervisorFilingNote(run)
+    const card = run.requestId ? this.store.getCard(run.requestId) : null
+    // A chat's hand-off (§4.8): its first turn reads the agent's text as data; replies are the owner's.
+    const fromChat = card?.request?.source === 'chat'
     const full = (thread?: string): string =>
       buildSupervisorPrompt({
         identity,
         text: supervise.text,
+        ...(fromChat && !supervise.follows && { handoff: true }),
         ...(scope && { scope }),
         ...(supervise.context && { context: supervise.context }),
         ...(supervise.mode && { mode: supervise.mode }),
@@ -4954,11 +5062,14 @@ export class RunEngine implements FamiliarToolBridge {
     const follows = supervise.follows
     if (!follows) return full()
     // The thread before this reply, which is the card's latest owner update.
-    const updates = (run.requestId && this.store.getCard(run.requestId)?.updates) || []
-    const before = updates.slice(
-      0,
-      updates.findLastIndex((u) => u.author === 'owner')
-    )
+    const updates = card?.updates ?? []
+    const before = updates
+      .slice(
+        0,
+        updates.findLastIndex((u) => u.author === 'owner')
+      )
+      // A chat's hand-off opened the thread; the chat agent wrote it, not the owner.
+      .map((u, i) => (fromChat && i === 0 ? { ...u, author: 'chat' } : u))
     const fallback = full(requestThread(identity.name.trim() || 'Familiar', before))
     // Only Claude's sessions are resumed here (FAMILIAR_VERIFIED_BRANDS).
     if (!follows.cliSessionId || a.brand !== 'claude') return fallback

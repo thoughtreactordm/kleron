@@ -73,7 +73,9 @@ import {
   familiarRuns,
   familiarSteer,
   familiarStart,
-  familiarFile
+  familiarFile,
+  familiarHandoff,
+  familiarResult
 } from './familiar'
 
 export type { KleronTool, KleronToolContext } from './core'
@@ -159,6 +161,9 @@ export const KLERON_TOOLS: KleronTool[] = [
   familiarReport,
   // Every Familiar session but a coordinator's.
   familiarBrief,
+  // Chats only, while Familiar is on (sidekick §4.8).
+  familiarHandoff,
+  familiarResult,
   // Supervisor turns only (the supervisor tool profile).
   familiarRuns,
   familiarSteer,

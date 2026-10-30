@@ -441,6 +441,21 @@ export interface RequestCardFields {
   pins: RequestPin[]
   /** The context cards sent with the ask, shown on its "you" bubble. */
   context?: RequestContextPin[]
+  /** Source `chat`: the chat whose agent handed it over (§4.8), for its "from" link. */
+  conversationId?: string
+}
+
+/** What `kleron_familiar_result` tells a chat agent about its hand-off (§4.8). */
+export interface ChatRequestResult {
+  requestId: string
+  /** `working` while any run under it is queued or running; else its latest turn's state. */
+  state: 'working' | Exclude<RunState, 'queued' | 'running'>
+  /** Familiar's latest words on the request; "Not answered yet" before its first turn. */
+  headline: string
+  body?: string
+  /** The runs it started, with each one's latest headline. */
+  runs: { runId: string; title: string | null; state: RunState; headline?: string }[]
+  attachments: FamiliarAttachment[]
 }
 
 /** What a directive's match rules file to it (§4.4). */
@@ -718,6 +733,8 @@ export interface SuperviseInput {
   workstream?: string
   /** Hand to Familiar…'s Ask / Run choice (§4.5); unset leaves it to the supervisor. */
   mode?: SuperviseMode
+  /** Origin `chat`: the conversation whose agent handed it over (§4.8). */
+  conversationId?: string
 }
 
 /**

@@ -5,6 +5,7 @@
 
 import type { KanbanPriority } from '../../shared/kanban'
 import type {
+  ChatRequestResult,
   ChainControlAction,
   ChainCoordinatorDecision,
   FamiliarCardUpdate,
@@ -94,6 +95,36 @@ export interface FamiliarToolBridge {
    * refuses (a skip with dependents, a resolve that left the merge undone).
    */
   chainDecide(conversationId: string, decision: ChainCoordinatorDecision): Promise<string>
+  // A chat agent's bridge to Familiar (spec-familiar-sidekick §4.8). The chat
+  // isn't a Familiar session: `conversationId` is the chat's own.
+  /**
+   * Open a request from a chat (`kleron_familiar_handoff`): source `chat`,
+   * under the chat project's access, back-linked to the conversation. Throws
+   * when that project has no access, or the directive is one an untrusted
+   * request can't be filed under.
+   */
+  chatHandoff(conversationId: string, input: ChatHandoffInput): { requestId: string }
+  /** A request this chat handed off, as it stands (`kleron_familiar_result`). Throws for any other. */
+  chatResult(conversationId: string, requestId: string): ChatRequestResult
+}
+
+/** `kleron_familiar_handoff`'s input, with the chat's project. */
+export interface ChatHandoffInput {
+  text: string
+  /** A directive id or name under the project's access; unset files it by the usual rules. */
+  directive?: string
+  /** Files (workspace-relative) and board cards the request is about. */
+  pins?: ChatHandoffPin[]
+  /** The chat's PM root; null when no project is open. */
+  projectRoot: string | null
+}
+
+export interface ChatHandoffPin {
+  kind: 'file' | 'card'
+  /** A workspace-relative path, or a card's task id. */
+  ref: string
+  /** One line: why it matters. */
+  note?: string
 }
 
 /** An agent's report: its words, and the links and images it found. */

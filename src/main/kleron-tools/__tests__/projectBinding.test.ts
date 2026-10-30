@@ -389,6 +389,18 @@ describe('tool profiles', () => {
     ).toBe(false)
   })
 
+  it('gives chats the hand-off tools only while Familiar is on, and Familiar sessions never', () => {
+    const bridge = ['kleron_familiar_handoff', 'kleron_familiar_result']
+    const on = { ...base, familiarEnabled: true }
+    const has = (g: KleronToolGateInput): string[] => bridge.filter((n) => exposed(g).has(n))
+
+    expect(has(base)).toEqual([])
+    expect(has(on)).toEqual(bridge)
+    for (const profile of ['familiar', 'personal', 'supervisor', 'coordinator'] as const) {
+      expect(has({ ...on, ...toolProfileGate(profile) })).toEqual([])
+    }
+  })
+
   it('gives a familiar session nothing before a mode is picked', () => {
     expect(exposed({ ...base, modeSelected: false, familiar: true }).size).toBe(0)
     expect(exposed({ ...base, modeSelected: false })).toEqual(
