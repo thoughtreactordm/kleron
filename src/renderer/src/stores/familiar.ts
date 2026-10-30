@@ -26,6 +26,7 @@ import type {
   FamiliarAvatar,
   FamiliarBrief,
   FamiliarCard,
+  McpTrustLevel,
   FamiliarFeedCard,
   FamiliarStatus,
   FamiliarTopic,
@@ -297,6 +298,12 @@ export const useFamiliarStore = defineStore('familiar', () => {
   /** Approve (apply) or reject a pending proposal card. */
   const decideProposal = (cardId: string, decision: 'approve' | 'reject'): Promise<FamiliarCard> =>
     window.api.familiarDecideProposal(cardId, decision)
+  /** File a pending proposal trusting the MCP server an approval's tool is on. */
+  const trustMcp = (approvalId: string, level: McpTrustLevel): Promise<FamiliarCard> =>
+    window.api.familiarTrustMcp(approvalId, level)
+  /** MCP server names Kleron knows for a project, for the trusted servers picker. */
+  const mcpServers = (projectRoot: string | null, accessId?: string): Promise<string[]> =>
+    window.api.familiarMcpServers(projectRoot, accessId)
   /** A run's timeline oldest first; `afterSeq` reads only what is newer. */
   const runEvents = (runId: string, query?: RunEventQuery): Promise<RunEvent[]> =>
     window.api.familiarRunEvents(runId, query)
@@ -479,6 +486,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
     saveAvatar,
     markCardRead,
     decideProposal,
+    trustMcp,
+    mcpServers,
     runEvents,
     eventSeqs,
     runWorkspace,

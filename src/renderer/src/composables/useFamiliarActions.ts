@@ -26,6 +26,7 @@ import {
   type FamiliarCard,
   type FamiliarFeedCard,
   type InboxItem,
+  type McpTrustLevel,
   type ProjectAccess,
   type Run,
   type SuperviseInput,
@@ -93,6 +94,7 @@ export function useFamiliarActions(): {
   setDefaultDirective: (directive: Directive) => Promise<void>
   deleteDirective: (directive: Directive) => Promise<void>
   decideProposal: (card: FamiliarCard, decision: 'approve' | 'reject') => Promise<void>
+  trustMcp: (approval: Approval, server: string, level: McpTrustLevel) => Promise<void>
 } {
   const familiar = useFamiliarStore()
   const labels = useFamiliarLabels()
@@ -681,9 +683,26 @@ export function useFamiliarActions(): {
     }
   }
 
+  async function trustMcp(approval: Approval, server: string, level: McpTrustLevel): Promise<void> {
+    const ok = await act(
+      `approval:${approval.id}`,
+      `Couldn't propose trusting ${server}`,
+      'Nothing was changed. Add it under Trusted MCP servers in the project access instead.',
+      () => familiar.trustMcp(approval.id, level)
+    )
+    if (ok) {
+      toast.add({
+        title: 'Trust proposed',
+        description: `Approve the proposal in the feed to trust ${server}.`,
+        color: 'neutral'
+      })
+    }
+  }
+
   return {
     isBusy,
     decideProposal,
+    trustMcp,
     approve,
     deny,
     resumeRun,

@@ -18,6 +18,7 @@ import {
   type FamiliarCard,
   type GitGrantAction,
   type GrantSpec,
+  type McpTrustLevel,
   type AccessAllowance,
   type Run,
   type RunBilling,
@@ -106,7 +107,10 @@ export const TIERS = Object.keys(TIER_META) as PolicyTier[]
 /** The §6 table's rows: what each class covers. */
 export const ACTION_CLASS_META: Readonly<Record<ActionClass, { label: string; examples: string }>> =
   {
-    read: { label: 'Read', examples: 'Files, git log and diff, tickets, PRs, connector reads' },
+    read: {
+      label: 'Read',
+      examples: 'Files, git log and diff, tickets, PRs, connector reads, MCP read verbs'
+    },
     'worktree-write': {
       label: 'Worktree write',
       examples: 'Edit and commit in the Familiar worktree'
@@ -140,8 +144,23 @@ export const ACTION_CLASS_META: Readonly<Record<ActionClass, { label: string; ex
     'card-done': { label: 'Card done', examples: 'Mark a card Done' },
     config: { label: 'Config', examples: 'Change settings, raise a permission mode, read secrets' },
     money: { label: 'Money', examples: 'Payments, purchases, transfers' },
+    'mcp-trusted': {
+      label: 'Trusted MCP',
+      examples: 'Any tool on an MCP server trusted for all tools'
+    },
     unknown: { label: 'Unknown tool', examples: 'A tool the classifier cannot name' }
   }
+
+/** The trusted MCP server levels (§6, amended 2026-10-30), one line each. */
+export const MCP_TRUST_META: Readonly<
+  Record<McpTrustLevel, { label: string; description: string }>
+> = {
+  read: { label: 'Reads', description: 'Every tool on it counts as a read and runs unasked.' },
+  all: {
+    label: 'All tools',
+    description: 'Every tool on it runs unasked, and you see it in the feed.'
+  }
+}
 
 const GIT_GRANT_VERB: Readonly<Record<GitGrantAction, string>> = {
   push: 'Push {target} to {remote}',

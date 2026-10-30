@@ -261,28 +261,88 @@
         </UFormField>
       </div>
 
-      <UFormField
+      <div
         v-else
-        name="tierOverrides"
-        description="Loosen or tighten the global policy for this project. Its directives can only tighten these further. Money and config always stay Never."
+        class="flex flex-col gap-5"
       >
-        <div class="mt-1 grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2">
-          <template
-            v-for="cls in OVERRIDABLE"
-            :key="cls"
-          >
-            <UTooltip :text="ACTION_CLASS_META[cls].examples">
-              <span class="truncate text-sm text-default">{{ ACTION_CLASS_META[cls].label }}</span>
-            </UTooltip>
-            <USelect
-              v-model="state.overrides[cls]"
-              :items="tierItems(cls)"
+        <UFormField
+          name="tierOverrides"
+          description="Loosen or tighten the global policy for this project. Its directives can only tighten these further. Money and config always stay Never."
+        >
+          <div class="mt-1 grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2">
+            <template
+              v-for="cls in OVERRIDABLE"
+              :key="cls"
+            >
+              <UTooltip :text="ACTION_CLASS_META[cls].examples">
+                <span class="truncate text-sm text-default">{{
+                  ACTION_CLASS_META[cls].label
+                }}</span>
+              </UTooltip>
+              <USelect
+                v-model="state.overrides[cls]"
+                :items="tierItems(cls)"
+                size="sm"
+                class="w-44"
+              />
+            </template>
+          </div>
+        </UFormField>
+
+        <UFormField
+          label="Trusted MCP servers"
+          name="trustedMcp"
+          :description="`MCP tools whose names start with a read verb (${readVerbs}) never ask. Trust a server to cover the rest of its tools: Reads treats them all as reads, All tools runs them unasked and tells you in the feed. ${familiar.name}'s own tools and claude.ai connectors keep their own rules.`"
+        >
+          <div class="mt-1 flex flex-col gap-2">
+            <div
+              v-for="(trust, index) in state.trustedMcp"
+              :key="index"
+              class="flex items-center gap-1"
+            >
+              <USelectMenu
+                v-model="trust.server"
+                :items="serverItems"
+                create-item
+                placeholder="Pick or type a server"
+                :search-input="{ placeholder: 'Server name…' }"
+                aria-label="MCP server"
+                class="flex-1"
+                @create="(name: string) => (trust.server = name.trim())"
+              />
+              <USelect
+                v-model="trust.level"
+                :items="TRUST_ITEMS"
+                aria-label="Trust level"
+                class="w-32"
+              />
+              <UButton
+                icon="i-lucide-x"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                aria-label="Remove server"
+                @click="state.trustedMcp.splice(index, 1)"
+              />
+            </div>
+            <p
+              v-if="!state.trustedMcp.length"
+              class="text-sm text-muted"
+            >
+              No trusted servers. Other MCP tools ask for your approval.
+            </p>
+            <UButton
+              label="Add server"
+              icon="i-lucide-plus"
+              color="neutral"
+              variant="soft"
               size="sm"
-              class="w-44"
+              class="self-start"
+              @click="state.trustedMcp.push({ server: '', level: 'read' })"
             />
-          </template>
-        </div>
-      </UFormField>
+          </div>
+        </UFormField>
+      </div>
 
       <template #footer>
         <UButton
@@ -333,6 +393,7 @@ import type { FormError, FormErrorEvent } from '@nuxt/ui'
 import type {
   ActionClass,
   ClaudeBilling,
+  McpTrust,
   PolicyTier,
   ProjectAccess,
   ProjectAccessInput
@@ -344,7 +405,7 @@ import {
   claudeBillingOf
 } from '@shared/familiar/types'
 import { agentBrandLabel } from '@shared/agentBrands'
-import { DEFAULT_TIERS, isOverridable } from '@shared/familiar/tiers'
+import { DEFAULT_TIERS, MCP_READ_VERBS, isOverridable, mcpServerKey } from '@shared/familiar/tiers'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
@@ -353,7 +414,13 @@ import StepperModal, {
   type StepperModalStep,
   type StepperModalStepState
 } from '@renderer/components/shared/StepperModal.vue'
-import { ACTION_CLASS_META, CLAUDE_BILLING_META, TIER_META, TIERS } from './familiarFormat'
+import {
+  ACTION_CLASS_META,
+  CLAUDE_BILLING_META,
+  MCP_TRUST_META,
+  TIER_META,
+  TIERS
+} from './familiarFormat'
 import { DEFAULT_PROFILE, useRoutingProfiles } from './useRoutingProfiles'
 import { agentFields, fromAgentFields, useFamiliarAgents } from './useFamiliarAgents'
 
@@ -362,6 +429,14 @@ const INHERIT = 'default'
 type OverrideChoice = PolicyTier | typeof INHERIT
 
 const OVERRIDABLE = (Object.keys(DEFAULT_TIERS) as ActionClass[]).filter(isOverridable)
+
+/** The trust levels, reads first. */
+const TRUST_ITEMS = (['read', 'all'] as const).map((value) => ({
+  value,
+  ...MCP_TRUST_META[value]
+}))
+
+const readVerbs = MCP_READ_VERBS.join(', ')
 
 /** One line per Claude billing mode (WS31-25), the default first. */
 const BILLING_ITEMS = (['overflow', 'subscription', 'api'] as const).map((value) => ({
@@ -412,7 +487,7 @@ const STEPS: AccessStep[] = [
     title: 'Tier overrides',
     description: 'What it may do unasked',
     icon: 'i-lucide-shield-check',
-    fields: ['tierOverrides']
+    fields: ['tierOverrides', 'trustedMcp']
   }
 ]
 
@@ -452,8 +527,31 @@ const state = reactive({
   routingProfile: DEFAULT_PROFILE,
   overrides: {} as Record<ActionClass, OverrideChoice>,
   checks: [] as string[],
-  humanLabels: [] as string[]
+  humanLabels: [] as string[],
+  trustedMcp: [] as McpTrust[]
 })
+
+/** Server names Kleron knows for the project (its configs and past runs), for the picker. */
+const knownServers = ref<string[]>([])
+
+const serverItems = computed(() => {
+  const names = [...knownServers.value, ...state.trustedMcp.map((t) => t.server)]
+  return [...new Set(names.filter(Boolean))].sort((a, b) => a.localeCompare(b))
+})
+
+watch(
+  () => (open.value ? state.projectRoot.trim() : null),
+  async (root) => {
+    if (root === null) return
+    try {
+      knownServers.value = await familiar.mcpServers(root || null, editing.value?.id)
+    } catch {
+      // Suggestions only: the picker still takes a typed name.
+      knownServers.value = []
+    }
+  },
+  { immediate: true }
+)
 
 /** You edited the checks, so a new access's project no longer refills them. */
 const checksTouched = ref(false)
@@ -520,6 +618,7 @@ watch(
         a?.projectRoot ?? workspace.folders.find((f) => f.id === workspace.pmRootId)?.path ?? '',
       checks: [...(a?.checks ?? [])],
       humanLabels: [...(a?.humanLabels ?? [])],
+      trustedMcp: (a?.trustedMcp ?? []).map((t) => ({ ...t })),
       runsPerDay: a?.allowance.runsPerDay ?? 0,
       runTimeoutMinutes: a?.allowance.runTimeoutMinutes ?? 0,
       dailyCapUsd: a?.allowance.dailyCapUsd ?? 0,
@@ -577,6 +676,10 @@ function validate(s: Partial<typeof state>): FormError[] {
   const checks = (s.checks ?? []).map((c) => c.trim()).filter(Boolean)
   const repeated = checks.find((c, i) => checks.indexOf(c) !== i)
   if (repeated) errors.push({ name: 'checks', message: `"${repeated}" is in the list twice` })
+  const servers = (s.trustedMcp ?? []).map((t) => mcpServerKey(t.server)).filter(Boolean)
+  if (servers.some((k, i) => servers.indexOf(k) !== i)) {
+    errors.push({ name: 'trustedMcp', message: 'A server is in the list twice' })
+  }
   for (const key of ['runsPerDay', 'runTimeoutMinutes', 'dailyCapUsd'] as const) {
     const n = s[key]
     if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) {
@@ -604,7 +707,10 @@ async function submit(): Promise<void> {
       Object.entries(state.overrides).filter(([, tier]) => tier !== INHERIT)
     ),
     checks: state.checks.map((c) => c.trim()).filter(Boolean),
-    humanLabels: [...state.humanLabels]
+    humanLabels: [...state.humanLabels],
+    trustedMcp: state.trustedMcp
+      .map((t) => ({ server: t.server.trim(), level: t.level }))
+      .filter((t) => t.server)
   }
   saving.value = true
   try {
