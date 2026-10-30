@@ -57,7 +57,10 @@ export function requestTranscript(
 ): string {
   const pins = card.request?.pins ?? []
   const lines = card.updates.map((u, index) => {
-    if (index === 0) return `**You:** ${requestAskText(card)}`
+    if (index === 0) {
+      const who = card.request?.source === 'chat' ? 'Handed over from a chat' : 'You'
+      return `**${who}:** ${requestAskText(card)}`
+    }
     if (u.author === 'owner') return `**You:** ${u.body ?? u.headline}`
     const who = u.author === 'host' ? 'Kleron' : name
     const did = (u.actions ?? []).map(

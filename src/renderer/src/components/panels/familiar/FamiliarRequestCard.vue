@@ -10,7 +10,8 @@
     <!-- Collapsed: what you asked, and what the latest turn did -->
     <template v-if="!open">
       <p class="mt-0.5 line-clamp-1 text-sm text-muted">
-        <span class="text-dimmed">You asked:</span> {{ askText }}
+        <span class="text-dimmed">{{ fromChat ? 'Handed over:' : 'You asked:' }}</span>
+        {{ askText }}
       </p>
       <FamiliarSupervisorActions
         v-if="latestActions.length"
@@ -21,9 +22,25 @@
 
     <!-- Where it was filed, what it was pinned to when you asked; open, its context shows on your bubble -->
     <div
-      v-if="filing || pins.length || (!open && contextPins.length)"
+      v-if="fromChat || filing || pins.length || (!open && contextPins.length)"
       class="mt-1.5 flex flex-wrap gap-1.5"
     >
+      <!-- A chat's hand-off (§4.8): back to the chat that sent it -->
+      <UTooltip
+        v-if="fromChat"
+        text="Show the chat"
+      >
+        <UButton
+          :label="`from ${fromChat.title}`"
+          icon="i-lucide-messages-square"
+          color="neutral"
+          variant="soft"
+          size="xs"
+          class="max-w-56"
+          :ui="{ label: 'truncate' }"
+          @click="showChat(fromChat.id)"
+        />
+      </UTooltip>
       <FamiliarFilingBadge
         v-if="filing"
         :card="card"
@@ -264,8 +281,12 @@ import {
   type RequestPin,
   type SupervisorAction
 } from '@shared/familiar/types'
+import { errorMessage } from '@shared/errorStrategy'
+import { useChatStore } from '@renderer/stores/chat'
 import { useFamiliarStore } from '@renderer/stores/familiar'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
+import { notifyError } from '@renderer/utils/notifyError'
 import { renderMarkdownPlain } from '@renderer/utils/markdown'
 import { CONTEXT_CARD_ICONS, CONTEXT_CARD_LABELS } from '@renderer/utils/contextCardDisplay'
 import FamiliarAttachments from './FamiliarAttachments.vue'
@@ -301,6 +322,7 @@ const PROMPT_UI = {
 }
 
 const familiar = useFamiliarStore()
+const chat = useChatStore()
 const actions = useFamiliarActions()
 const { goalLabel } = useFamiliarLabels()
 
@@ -319,6 +341,26 @@ const filing = computed(() =>
 )
 const contextPins = computed<RequestContextPin[]>(() => props.card.request?.context ?? [])
 const askText = computed(() => requestAskText(props.card))
+
+/** The chat a hand-off came from (§4.8), titled from the chat list. */
+const fromChat = computed(() => {
+  const request = props.card.request
+  if (request?.source !== 'chat' || !request.conversationId) return null
+  const id = request.conversationId
+  return { id, title: chat.conversations.find((c) => c.id === id)?.title || 'a chat' }
+})
+
+async function showChat(conversationId: string): Promise<void> {
+  try {
+    await useLayoutStore().openConversationPanel(conversationId)
+  } catch (error) {
+    notifyError({
+      title: "Couldn't show the chat",
+      error,
+      description: `${errorMessage(error)} It may have been deleted; find it in the chat list.`
+    })
+  }
+}
 /** Everything the thread carries (SK9), shown collapsed; open, each bubble shows its own. */
 const attachments = computed(() => cardAttachments(props.card))
 
@@ -362,7 +404,15 @@ interface ThreadEntry {
 /** Who said it: you, Familiar, or Kleron noting something. A legacy card's first line is your ask. */
 function entryOf(u: FamiliarCardUpdate, index: number): ThreadEntry {
   const mine = u.author === 'owner' || (index === 0 && u.author === 'host')
-  const who = mine ? 'You' : u.author === 'host' ? 'Kleron' : familiar.name
+  // A chat's hand-off opens the thread in its agent's words, not yours.
+  const handedOver = index === 0 && !!fromChat.value
+  const who = handedOver
+    ? fromChat.value!.title
+    : mine
+      ? 'You'
+      : u.author === 'host'
+        ? 'Kleron'
+        : familiar.name
   const text = index === 0 ? askText.value : (u.body ?? u.headline)
   return {
     key: `${props.card.id}:${index}`,

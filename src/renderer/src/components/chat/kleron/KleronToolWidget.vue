@@ -39,6 +39,10 @@
     v-else-if="spec.kind === 'settings'"
     :spec="spec"
   />
+  <KleronFamiliarRequestWidget
+    v-else-if="spec.kind === 'familiar-request'"
+    :spec="spec"
+  />
   <!-- A progress note only needs its full text; the header has its opening. -->
   <p
     v-else-if="spec.kind === 'progress'"
@@ -64,6 +68,7 @@ import KleronNetworkWidget from './KleronNetworkWidget.vue'
 import KleronChatHitsWidget from './KleronChatHitsWidget.vue'
 import KleronWorkspaceWidget from './KleronWorkspaceWidget.vue'
 import KleronSettingsWidget from './KleronSettingsWidget.vue'
+import KleronFamiliarRequestWidget from './KleronFamiliarRequestWidget.vue'
 
 defineProps<{
   spec: WidgetSpec

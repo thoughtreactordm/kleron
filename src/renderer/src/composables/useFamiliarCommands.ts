@@ -7,6 +7,7 @@
 // board's commands (useKanbanCommands).
 // ---------------------------------------------------------------------------
 
+import { nextTick } from 'vue'
 import { errorMessage } from '@shared/errorStrategy'
 import { useAppStore } from '@renderer/stores/app'
 import { useFamiliarStore, type FamiliarTab } from '@renderer/stores/familiar'
@@ -47,6 +48,18 @@ export function openFamiliar(tab: FamiliarTab): boolean {
   familiar.tab = tab
   useLayoutStore().ensurePanel('familiar')
   return true
+}
+
+/** Show one feed card in the Inbox, scrolled into view once the panel has drawn it. */
+export function openFamiliarCard(cardId: string): void {
+  if (!openFamiliar('inbox')) return
+  void nextTick(() =>
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(`[data-card-id="${CSS.escape(cardId)}"]`)
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    )
+  )
 }
 
 /** The "open the inbox" shortcut and palette entry. */
