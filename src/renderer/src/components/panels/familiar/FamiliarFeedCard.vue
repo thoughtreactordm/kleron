@@ -53,6 +53,11 @@
           >
         </p>
       </div>
+      <!-- The brief: its narrative, then the Details -->
+      <FamiliarBriefBody
+        v-if="digestBrief"
+        :brief="digestBrief"
+      />
       <p
         v-if="embed.summary"
         class="line-clamp-3 text-muted"
@@ -470,12 +475,14 @@ import { formatCostCompact } from '@renderer/components/agents/runFormat'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import { notifyError } from '@renderer/utils/notifyError'
 import FamiliarAttachments from './FamiliarAttachments.vue'
+import FamiliarBriefBody from './FamiliarBriefBody.vue'
 import FamiliarEmbed from './FamiliarEmbed.vue'
 import FamiliarMessage from './FamiliarMessage.vue'
 import { cardExpression } from './avatar/expression'
 import {
   chainBadge,
   chainSpend,
+  COLLAPSE_BUTTON_UI,
   isSteerable,
   REPLY_BUTTON,
   type BadgeColor
@@ -497,10 +504,6 @@ const props = withDefaults(
   { approvals: () => [], settledSteps: () => [] }
 )
 
-const COLLAPSE_BUTTON_UI = {
-  trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform duration-200'
-}
-
 /** Whose words Details shows. */
 const AUTHOR_SAYS: Readonly<Record<FamiliarCardAuthor, string>> = {
   agent: 'The agent reported',
@@ -515,6 +518,11 @@ const actions = useFamiliarActions()
 const { goalLabel, accessName } = useFamiliarLabels()
 
 const item = computed(() => props.card.item)
+
+/** Today's brief, on its digest card. */
+const digestBrief = computed(() =>
+  props.card.kind === 'digest' && item.value?.kind === 'brief' ? item.value.brief : null
+)
 /** A chain card's landing (spec-familiar-chains §4.8). */
 const feedChain = computed(() => props.card.chain)
 const isLiveChain = computed(() => {
@@ -560,7 +568,7 @@ const embed = computed((): Embed | null => {
   }
   if (card.kind === 'digest') {
     const day = i?.kind === 'brief' ? i.brief.day : card.id.replace(/^brief:/, '')
-    return { title: `Brief for ${day}`, summary: voice.value.note }
+    return { title: `Brief for ${day}`, summary: digestBrief.value ? undefined : voice.value.note }
   }
   const run = card.run
   if (!run) return null

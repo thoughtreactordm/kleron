@@ -4922,6 +4922,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     for (const day of ['2026-10-24', '2026-10-25']) {
       h.store.saveBrief({
         day,
+        narrative: '',
         markdown: `# Brief for ${day}\n\nAll quiet.`,
         sources: [],
         createdAt: 1

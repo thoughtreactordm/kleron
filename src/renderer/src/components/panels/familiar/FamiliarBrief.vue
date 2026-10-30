@@ -56,10 +56,7 @@
           />
         </div>
       </template>
-      <FamiliarMarkdown
-        :text="brief?.markdown ?? ''"
-        class="chat-markdown text-sm leading-relaxed"
-      />
+      <FamiliarBriefBody :brief="brief" />
     </UCard>
 
     <div
@@ -85,9 +82,10 @@
 
 <script setup lang="ts">
 /**
- * The Brief tab (spec-familiar D17, §5.10): today's brief, the ones before it,
- * Generate now, and Export, which writes the brief into a project you pick as
- * a markdown artifact. Nothing reaches a repo any other way.
+ * The Brief tab (spec-familiar D17, §5.10): today's brief (its narrative, then
+ * the Details), the ones before it, Generate now, and Export, which writes the
+ * brief into a project you pick as a markdown artifact. Nothing reaches a repo
+ * any other way.
  */
 import { computed, ref } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
@@ -96,7 +94,7 @@ import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { notifyError } from '@renderer/utils/notifyError'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
-import FamiliarMarkdown from './FamiliarMarkdown.vue'
+import FamiliarBriefBody from './FamiliarBriefBody.vue'
 
 const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-3 sm:p-3' }
 

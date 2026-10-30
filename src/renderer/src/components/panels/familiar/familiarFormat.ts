@@ -35,6 +35,11 @@ export type BadgeColor = 'neutral' | 'primary' | 'success' | 'info' | 'warning' 
 /** A reply to Familiar's ask, in a message's embed. Colour and variant say which reply it is. */
 export const REPLY_BUTTON = { size: 'sm' } as const
 
+/** A disclosure's link button: its chevron turns as the content opens. */
+export const COLLAPSE_BUTTON_UI = {
+  trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform duration-200'
+} as const
+
 /**
  * What you asked on a request card, in full: its first owner update, or on a
  * card from before requests (a host line, "You told …") the turn's own text.

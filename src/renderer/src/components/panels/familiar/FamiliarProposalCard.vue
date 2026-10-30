@@ -139,7 +139,7 @@ import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import ChatPlanCard from '@renderer/components/chat/ChatPlanCard.vue'
 import FamiliarMessage from './FamiliarMessage.vue'
 import { proposalVoice } from './familiarVoice'
-import { ACTION_CLASS_META, plainPreview, REPLY_BUTTON } from './familiarFormat'
+import { ACTION_CLASS_META, COLLAPSE_BUTTON_UI, plainPreview, REPLY_BUTTON } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 import FamiliarMarkdown from './FamiliarMarkdown.vue'
 
@@ -148,10 +148,6 @@ const props = defineProps<{
   /** First of a run of Familiar's messages. */
   lead?: boolean
 }>()
-
-const COLLAPSE_BUTTON_UI = {
-  trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform duration-200'
-}
 
 const PLAN_STATUS: Record<FamiliarProposal['status'], 'pending' | 'approved' | 'rejected'> = {
   pending: 'pending',
