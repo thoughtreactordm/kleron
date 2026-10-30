@@ -1,7 +1,7 @@
 ---
 taskId: 01M64RR0J1G1X48ASN16KW1KQJ
 title: 'Card attachments: artifacts, images, links, cards and docs on Familiar''s cards'
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -11,9 +11,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-54
 effort: high
-order: 18
+order: 40
 created: '2026-10-29T21:23:36.638Z'
-updated: '2026-10-29T23:17:41.590Z'
+updated: '2026-10-30T00:53:32.235Z'
 ---
 Spec: [[spec-familiar-sidekick]] SK9, SK11, §4.7, §5.
 

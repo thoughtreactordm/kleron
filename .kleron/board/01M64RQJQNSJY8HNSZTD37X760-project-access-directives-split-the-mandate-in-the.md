@@ -1,7 +1,7 @@
 ---
 taskId: 01M64RQJQNSJY8HNSZTD37X760
 title: 'Project access + directives: split the mandate in the data model and engine'
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -13,9 +13,9 @@ dependsOn:
   - 01M61AC7G24J3YP53NHR8EK0GK
   - 01M5ZS80WVFEWGBB85ETZY277T
 effort: high
-order: 16
+order: 36
 created: '2026-10-29T21:23:22.482Z'
-updated: '2026-10-29T21:46:19.013Z'
+updated: '2026-10-30T00:53:32.121Z'
 ---
 Spec: [[spec-familiar-sidekick]] SK5, SK6, §4.3, §5.
 

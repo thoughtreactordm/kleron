@@ -3,7 +3,7 @@ taskId: 01M64RSPKR8AGDZ80BCDGCH1PC
 title: >-
   Hand to Familiar…: entry points on kanban cards, files, selections, chat
   messages and the avatar
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -16,9 +16,9 @@ dependsOn:
   - 01M64RQS92J7DV458R3SCZAM5V
   - 01M64RRNHX2KJ0RPNVGAK41PFF
 effort: medium
-order: 24
+order: 42
 created: '2026-10-29T21:24:31.989Z'
-updated: '2026-10-29T23:40:18.843Z'
+updated: '2026-10-30T00:53:32.273Z'
 ---
 Spec: [[spec-familiar-sidekick]] §4.2.
 

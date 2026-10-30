@@ -1,7 +1,7 @@
 ---
 taskId: 01M64RQS92J7DV458R3SCZAM5V
 title: 'Shared pin trays: context cards keyed by tray, pins in Tell Familiar…'
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -11,9 +11,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-53
 effort: medium
-order: 17
+order: 39
 created: '2026-10-29T21:23:29.184Z'
-updated: '2026-10-29T23:03:53.880Z'
+updated: '2026-10-30T00:53:32.217Z'
 ---
 Spec: [[spec-familiar-sidekick]] SK10, §4.6.
 

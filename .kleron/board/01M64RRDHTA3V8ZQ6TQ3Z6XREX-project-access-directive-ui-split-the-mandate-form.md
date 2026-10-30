@@ -3,7 +3,7 @@ taskId: 01M64RRDHTA3V8ZQ6TQ3Z6XREX
 title: >-
   Project access + directive UI: split the mandate form, seed Sidekick,
   @directive scoping
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-55
 dependsOn:
   - 01M64RQJQNSJY8HNSZTD37X760
 effort: high
-order: 19
+order: 37
 created: '2026-10-29T21:23:49.942Z'
-updated: '2026-10-29T22:35:30.008Z'
+updated: '2026-10-30T00:53:32.178Z'
 ---
 Spec: [[spec-familiar-sidekick]] SK5, SK6, §4.3. Open question 6 (naming): the UI keeps **Mandates** for directives and calls the ceiling **Project access** unless the review decides otherwise.
 
