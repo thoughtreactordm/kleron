@@ -177,6 +177,12 @@ function fakeGit(): {
     async discard(root, worktree, branch) {
       calls.push(`discard ${root} ${worktree} ${branch}`)
     },
+    async resetChanges(worktree, branch) {
+      if (state.branch !== branch)
+        throw new Error(`The Familiar worktree isn't on ${branch} anymore`)
+      calls.push(`reset ${worktree} ${branch}`)
+      state.dirtyFiles = []
+    },
     async release(worktree, branch) {
       if (state.branch !== branch || state.dirtyFiles.length) return
       calls.push(`release ${worktree} ${branch}`)
@@ -310,6 +316,8 @@ interface Harness {
   audit: AuditEntry[]
   /** The engine's clock; tests move it to expire approvals. */
   clock: { now: number }
+  /** Quit and start again: a fresh engine over the same store, git and executor. */
+  restart(): RunEngine
   close(): void
 }
 
@@ -329,7 +337,7 @@ function harness(over: Partial<RunEngineDeps> = {}): Harness {
   const audit: AuditEntry[] = []
   const clock = { now: 1000 }
   let id = 0
-  const engine = new RunEngine({
+  const deps: RunEngineDeps = {
     store,
     executors: { resolve: () => executor },
     git: git.git,
@@ -377,7 +385,8 @@ function harness(over: Partial<RunEngineDeps> = {}): Harness {
     today: () => '2026-10-25',
     mintId: () => `id${String(++id).padStart(3, '0')}`,
     ...over
-  })
+  }
+  const engine = new RunEngine(deps)
   const h: Harness = {
     engine,
     store,
@@ -392,8 +401,13 @@ function harness(over: Partial<RunEngineDeps> = {}): Harness {
     alerts,
     audit,
     clock,
+    restart: () => {
+      h.engine.stop()
+      h.engine = new RunEngine(deps)
+      return h.engine
+    },
     close: () => {
-      engine.stop()
+      h.engine.stop()
       db.close()
     }
   }
@@ -3247,6 +3261,122 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       })
       expect(chainOf(h, o).steps[0].failure).toBeUndefined()
       expect(() => h.engine.retryStep(chain.id)).toThrow(/This chain is landed, not parked/)
+    })
+
+    /** A chain whose first step is cut off by a quit, with `dirtyFiles` in its worktree, then restarted. */
+    async function restartMidStep(dirtyFiles: string[]): Promise<{
+      h: Harness
+      o: WorkstreamOwnership
+      first: string
+    }> {
+      const { h, cards } = chainHarness()
+      cards.push(wsCard(1))
+      const hang = gate()
+      h.executor.script = async () => {
+        if (h.executor.requests.length === 1) await hang.wait
+        // The retry commits whatever it was told to keep.
+        h.git.state.dirtyFiles = []
+        return { status: 'done', summary: 'ok' }
+      }
+      const o = own(h)
+      await vi.waitFor(() => expect(h.executor.requests).toHaveLength(1))
+      const first = chainOf(h, o).steps[0].runIds[0]
+      await vi.waitFor(() => expect(h.store.getRun(first)!.state).toBe('running'))
+      h.git.state.dirtyFiles = dirtyFiles
+      const engine = h.restart()
+      await engine.recover()
+      await engine.advanceChains()
+      await engine.idle()
+      return { h, o, first }
+    }
+
+    it('retries a step Kleron restarted on a clean tree, on its own', async () => {
+      const { h, o, first } = await restartMidStep([])
+      expect(h.store.getRun(first)).toMatchObject({
+        state: 'interrupted',
+        recovery: { commits: ['c1'], dirtyFiles: [] }
+      })
+      expect(goals(h)).toEqual(['T1', 'T1'])
+      const prompt = prompts(h)[1]
+      expect(prompt).toContain(
+        'The last attempt at this card failed: Kleron stopped (a quit or crash) partway through it.'
+      )
+      expect(prompt).toContain(
+        'Kleron restarted mid-step. The commits it made are still on the branch'
+      )
+      expect(chainOf(h, o)).toMatchObject({
+        status: 'landed',
+        steps: [{ outcome: 'merged', retries: 1 }]
+      })
+      // The cut-off run's own inbox item went with the retry.
+      expect(inbox(h).filter((i) => i.kind === 'run' || i.kind === 'chain')).toEqual([])
+    })
+
+    it('parks a step Kleron restarted with uncommitted changes, and Retry keeps them', async () => {
+      const { h, o, first } = await restartMidStep(['src/half.ts', 'src/new.ts'])
+      // Nothing runs on its own.
+      expect(h.executor.requests).toHaveLength(1)
+      const chain = chainOf(h, o)
+      expect(chain).toMatchObject({
+        status: 'parked',
+        waitReason: 'Kleron stopped while WS31-1 had uncommitted changes',
+        steps: [{ outcome: 'failed', failure: { kind: 'restart' } }]
+      })
+      expect(chain.steps[0].failure!.output).toContain('- src/half.ts\n- src/new.ts')
+      // One chain item, in place of the interrupted run's.
+      expect(inbox(h).map((i) => i.kind)).toEqual(['chain'])
+      expect(chainItem(h)).toMatchObject({
+        run: { id: first },
+        actions: ['retry', 'discard-retry', 'skip-card', 'continue', 'stop-chain', 'open']
+      })
+      expect(h.alerts.at(-1)).toMatchObject({
+        kind: 'blocked',
+        body: 'Kleron stopped while WS31-1 had uncommitted changes. Retry it with them, or discard them and retry.',
+        itemId: `chain:${chain.id}`
+      })
+
+      h.engine.retryStep(chain.id)
+      await h.engine.idle()
+      expect(h.git.calls.some((c) => c.startsWith('reset '))).toBe(false)
+      expect(prompts(h)[1]).toContain('which are still in the worktree')
+      expect(prompts(h)[1]).toContain('- src/half.ts')
+      expect(chainOf(h, o)).toMatchObject({ status: 'landed', steps: [{ outcome: 'merged' }] })
+    })
+
+    it('Discard changes and retry resets the worktree first, keeping the branch', async () => {
+      const { h, o } = await restartMidStep(['src/half.ts'])
+      const chain = chainOf(h, o)
+      // The retry finds the tree clean; it doesn't commit anything left over.
+      h.executor.script = () => ({ status: 'done', summary: 'ok' })
+      const run = await h.engine.discardAndRetryStep(chain.id, 'Start the parser over.')
+      expect(h.git.calls).toContain('reset /projA/.claude/worktrees/familiar wt/familiar-t1')
+      expect(run.recovery?.previousAttempt).toMatchObject({
+        kind: 'restart',
+        output: expect.stringMatching(/The owner discarded them/),
+        note: 'Start the parser over.'
+      })
+      await h.engine.idle()
+      expect(chainOf(h, o)).toMatchObject({ status: 'landed', steps: [{ outcome: 'merged' }] })
+      await expect(h.engine.discardAndRetryStep(chain.id)).rejects.toThrow(/not parked/)
+    })
+
+    it('keeps the ordinary retry for an interrupted step that timed out', async () => {
+      const { h, cards } = chainHarness()
+      cards.push(wsCard(1))
+      h.executor.script = () => {
+        if (h.executor.requests.length === 1) {
+          h.git.state.dirtyFiles = ['src/half.ts']
+          return { status: 'cancelled', error: 'Timed out after 10 minutes' }
+        }
+        h.git.state.dirtyFiles = []
+        return { status: 'done', summary: 'ok' }
+      }
+      const o = own(h)
+      await h.engine.idle()
+      expect(goals(h)).toEqual(['T1', 'T1'])
+      expect(
+        h.store.getRun(chainOf(h, o).steps[0].runIds[1])!.recovery?.previousAttempt
+      ).toMatchObject({ kind: 'run' })
     })
 
     it('refuses Skip card while a chain card depends on it, and moves the chain on once none do', async () => {

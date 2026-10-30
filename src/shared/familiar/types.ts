@@ -1150,12 +1150,14 @@ export interface StepChecks {
 /**
  * Why a chain step's run failed (spec-familiar-chains §4.7): the checks added
  * failures, the run stopped (`failed`, `interrupted`, `parked`), it called
- * `kleron_task_blocked`, it made no commits, it left uncommitted changes, or
- * its branch can't be merged (gone, or behind the phase branch).
+ * `kleron_task_blocked`, it made no commits, it left uncommitted changes, its
+ * branch can't be merged (gone, or behind the phase branch), or Kleron stopped
+ * mid-step (`restart`: a clean tree retries, a dirty one parks, D20).
  */
 export type ChainFailureKind =
   | 'checks'
   | 'run'
+  | 'restart'
   | 'blocked'
   | 'no-commits'
   | 'uncommitted'
@@ -1382,6 +1384,8 @@ export type InboxAction =
   | 'run-now'
   | 'skip'
   | 'retry'
+  /** A chain step Kleron stopped with uncommitted changes: reset them, then retry. */
+  | 'discard-retry'
   | 'skip-card'
   | 'stop-chain'
   | 'mark-done'
@@ -1934,7 +1938,10 @@ export const FAMILIAR_IPC = {
   resumeChain: 'familiar:chains:resume',
   /** invoke(chainId) → Chain: end the chain, keeping its phase branch. */
   stopChain: 'familiar:chains:stop',
-  /** invoke(chainId, note?) → Run: one more attempt at the step a chain parked on, with your note. */
+  /**
+   * invoke(chainId, note?, discardChanges?) → Run: one more attempt at the step a chain parked
+   * on, with your note; `discardChanges` first resets what a restart left uncommitted (D20).
+   */
   retryChainStep: 'familiar:chains:retry',
   /** invoke(chainId) → Chain: land a chain that parked while landing again, from the base merge. */
   retryLanding: 'familiar:chains:retryLanding',

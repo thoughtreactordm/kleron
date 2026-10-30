@@ -819,8 +819,8 @@ const api = {
     ipcRenderer.invoke('familiar:chains:stop', chainId) as Promise<
       import('@shared/familiar/types').Chain
     >,
-  familiarRetryChainStep: (chainId: string, note?: string) =>
-    ipcRenderer.invoke('familiar:chains:retry', chainId, note) as Promise<
+  familiarRetryChainStep: (chainId: string, note?: string, discardChanges?: boolean) =>
+    ipcRenderer.invoke('familiar:chains:retry', chainId, note, discardChanges) as Promise<
       import('@shared/familiar/types').Run
     >,
   familiarSkipChainStep: (chainId: string) =>

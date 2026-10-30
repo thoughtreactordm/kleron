@@ -385,6 +385,7 @@ function chainSections(chain: ChainPromptContext, card: KanbanCard): string[] {
 export const FAILURE_WORDS: Record<ChainFailureKind, string> = {
   checks: 'the host checks found new failures',
   run: 'the run stopped before it finished',
+  restart: 'Kleron stopped (a quit or crash) partway through it',
   blocked: 'it ended blocked, with kleron_task_blocked',
   'no-commits': 'it made no commits',
   uncommitted: 'it left uncommitted changes, which are still in the worktree',

@@ -38,6 +38,7 @@ export const SHOWN_ACTIONS: ReadonlySet<InboxAction> = new Set([
   'run-now',
   'skip',
   'retry',
+  'discard-retry',
   'skip-card',
   'stop-chain',
   'mark-done'
@@ -46,6 +47,7 @@ export const SHOWN_ACTIONS: ReadonlySet<InboxAction> = new Set([
 const CHAIN_FAILURE_PHRASE: Readonly<Record<ChainFailureKind, string>> = {
   checks: 'hit new check failures',
   run: 'stopped before it finished',
+  restart: 'was cut off when Kleron stopped',
   blocked: 'is blocked',
   'no-commits': 'finished without committing anything',
   uncommitted: 'left uncommitted changes',
@@ -214,13 +216,19 @@ function chainVoice(card: FamiliarFeedCard): Pick<Voice, 'text'> {
   const step = current ? `${current.ref ?? current.title}` : 'the current card'
   const item = card.item
   if (item?.kind === 'chain' && item.step.failure) {
+    // Kleron stopped mid-step with uncommitted changes: keep them or drop them.
+    const dirty = item.actions.includes('discard-retry')
     const choices = [
-      item.actions.includes('retry') && 'retry it',
+      item.actions.includes('retry') && (dirty ? 'retry it with them' : 'retry it'),
+      dirty && 'discard them and retry',
       item.actions.includes('skip-card') && 'skip it',
       item.actions.includes('continue') && 'take it over in chat'
     ].filter(Boolean)
+    const phrase = dirty
+      ? 'had uncommitted changes when Kleron stopped'
+      : CHAIN_FAILURE_PHRASE[item.step.failure.kind]
     return {
-      text: `**${item.card?.ref ?? step}** ${CHAIN_FAILURE_PHRASE[item.step.failure.kind]}, so I parked ${ws}.${
+      text: `**${item.card?.ref ?? step}** ${phrase}, so I parked ${ws}.${
         choices.length ? ` Should I ${joinOr(choices as string[])}?` : ''
       }`
     }

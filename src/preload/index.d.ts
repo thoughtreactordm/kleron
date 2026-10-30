@@ -458,7 +458,8 @@ declare global {
       familiarStopChain: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
       familiarRetryChainStep: (
         chainId: string,
-        note?: string
+        note?: string,
+        discardChanges?: boolean
       ) => Promise<import('@shared/familiar/types').Run>
       familiarSkipChainStep: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
       familiarRetryLanding: (chainId: string) => Promise<import('@shared/familiar/types').Chain>

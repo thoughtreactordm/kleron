@@ -255,6 +255,7 @@ export function chainBadge(chain: Chain): { label: string; color: BadgeColor; ic
 export const CHAIN_FAILURE_LABEL: Readonly<Record<ChainFailureKind, string>> = {
   checks: 'New check failures',
   run: 'Run stopped',
+  restart: 'Kleron restarted',
   blocked: 'Blocked',
   'no-commits': 'No commits',
   uncommitted: 'Uncommitted changes',

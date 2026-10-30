@@ -1649,7 +1649,12 @@ export class FamiliarStore {
       const run = step?.outcome === 'failed' ? this.getRun(step.runIds.at(-1) ?? '') : null
       if (!step || !run) continue
       stepRuns.add(run.id)
-      const actions: InboxAction[] = ['retry', 'skip-card']
+      const actions: InboxAction[] = ['retry']
+      // Kleron stopped mid-step with uncommitted changes (D20): Retry keeps them, this drops them.
+      if (step.failure?.kind === 'restart' && run.recovery?.dirtyFiles?.length) {
+        actions.push('discard-retry')
+      }
+      actions.push('skip-card')
       if (run.recovery?.branch && !run.recovery.resolution) actions.push('continue')
       items.push({
         kind: 'chain',

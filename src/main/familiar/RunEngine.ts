@@ -264,6 +264,11 @@ export interface FamiliarGit {
   /** Drop the branch's work: reset the worktree off it and delete it. */
   discard(projectRoot: string, worktree: string, branch: string): Promise<void>
   /**
+   * Drop the worktree's uncommitted changes, keeping `branch` and its commits.
+   * Throws when the worktree isn't on `branch`.
+   */
+  resetChanges(worktree: string, branch: string): Promise<void>
+  /**
    * Detach a clean worktree from `branch` so you can check the branch out
    * elsewhere. A dirty worktree keeps it, for the inbox's Resume.
    */
@@ -535,6 +540,23 @@ const CHAT_HOLDS_REASON =
 
 const RESTART_REASON =
   'Kleron stopped while this run was going. Resume, discard or open it from the inbox.'
+/** A chain step's retry after a restart on a clean tree (D20). */
+const RESTART_CLEAN_OUTPUT =
+  'Kleron restarted mid-step. The commits it made are still on the branch, and it left ' +
+  'nothing uncommitted.'
+/** A chain step's retry after you chose Discard changes and retry (D20). */
+const RESTART_DISCARDED_OUTPUT =
+  'Kleron restarted mid-step with uncommitted changes in the worktree. The owner discarded ' +
+  'them, so start from the commits on the branch.'
+
+/** A chain step Kleron stopped with uncommitted changes, as the retry that keeps them hears it. */
+function restartDirtyOutput(files: string[]): string {
+  return [
+    'Kleron restarted mid-step. These files had uncommitted changes, which are still in the ' +
+      'worktree. Review them, keep what is right, and commit:',
+    ...files.map((f) => `- ${f}`)
+  ].join('\n')
+}
 const CLAIM_REASON =
   'Another Kleron instance has this project open, so Familiar left it alone. ' +
   'Resume the run once that instance closes the project.'
@@ -1439,6 +1461,7 @@ export class RunEngine implements FamiliarToolBridge {
       return
     }
     if (settled?.kind === 'failed') return this.retryOrPark(chain, settled.retry)
+    if (settled?.kind === 'restart-dirty') return this.parkOnRestart(chain)
     if (settled?.kind === 'wait') return this.holdChain(chain, settled.reason)
     if (chain.pausedAt) return this.holdChain(chain, PAUSED_REASON)
     if (scopeStatus(work) !== 'active')
@@ -1813,7 +1836,8 @@ export class RunEngine implements FamiliarToolBridge {
   ):
     | { kind: 'in-flight' | 'next' }
     | { kind: 'wait'; reason: string }
-    | { kind: 'failed'; retry: boolean } {
+    | { kind: 'failed'; retry: boolean }
+    | { kind: 'restart-dirty' } {
     const runId = step.runIds.at(-1)
     const run = runId ? this.store.getRun(runId) : null
     if (run && (run.state === 'queued' || run.state === 'running' || this.active.has(run.id))) {
@@ -1854,6 +1878,23 @@ export class RunEngine implements FamiliarToolBridge {
         ...ended
       })
       return { kind: 'next' }
+    }
+    if (run?.state === 'interrupted' && rec?.stopReason === RESTART_REASON) {
+      // D20: a clean tree retries on its own; uncommitted work waits for you.
+      const dirty = rec.dirtyFiles ?? []
+      if (dirty.length) {
+        const reason = `Kleron stopped while ${name} had uncommitted changes`
+        this.recordFailure(chain.id, step.taskId, reason, {
+          kind: 'restart',
+          output: restartDirtyOutput(dirty)
+        })
+        return { kind: 'restart-dirty' }
+      }
+      this.recordFailure(chain.id, step.taskId, 'interrupted: Kleron restarted mid-step', {
+        kind: 'restart',
+        output: RESTART_CLEAN_OUTPUT
+      })
+      return { kind: 'failed', retry: true }
     }
     const reason = `${run ? run.state : 'lost its run'}: ${rec?.stopReason ?? 'no reason given'}`
     this.recordFailure(chain.id, step.taskId, reason, { kind: 'run', output: reason })
@@ -1939,6 +1980,24 @@ export class RunEngine implements FamiliarToolBridge {
       kind: 'blocked',
       title,
       body: `${name} failed${tries > 1 ? ` ${tries} times` : ''}: ${step.reason ?? 'no reason given'}${and}`,
+      itemId: `chain:${chain.id}`
+    })
+  }
+
+  /**
+   * Kleron stopped while a step had uncommitted changes (D20): park for you,
+   * with no retry and no coordinator turn, since only you know whether the
+   * half-done work is worth keeping.
+   */
+  private parkOnRestart(chain: Chain): void {
+    const step = chain.steps.at(-1)!
+    const reason = step.reason ?? `Kleron stopped while ${this.cardName(chain, step.taskId)} ran`
+    this.parkChain(chain, reason)
+    const workstream = this.store.getOwnership(chain.ownershipId)?.workstream
+    this.alert({
+      kind: 'blocked',
+      title: `${this.displayName()} parked ${workstream ? `the ${workstream} chain` : 'a chain'}`,
+      body: `${reason}. Retry it with them, or discard them and retry.`,
       itemId: `chain:${chain.id}`
     })
   }
@@ -2289,6 +2348,26 @@ export class RunEngine implements FamiliarToolBridge {
     const { chain, step, run } = this.parkedStep(chainId)
     const said = note?.trim()
     return this.retryRun(chain, step, run, said ? { note: said } : {})
+  }
+
+  /**
+   * The inbox's Discard changes and retry on a chain Kleron's restart parked
+   * with uncommitted changes (D20): reset them, keeping the branch's commits,
+   * then retry as Retry does.
+   */
+  async discardAndRetryStep(chainId: string, note?: string): Promise<Run> {
+    const { step, run } = this.parkedStep(chainId)
+    const branch = run.recovery?.branch
+    if (step.failure?.kind !== 'restart' || !run.recovery?.dirtyFiles?.length) {
+      throw new Error('This card has no uncommitted changes from a restart. Retry it instead.')
+    }
+    if (!run.worktree || !branch) throw new Error("This card's run has no worktree to reset.")
+    await this.deps.git.resetChanges(run.worktree, branch)
+    this.store.updateRun(run.id, { recovery: { ...run.recovery, dirtyFiles: [] } })
+    this.store.updateChainStep(chainId, step.taskId, {
+      failure: { kind: 'restart', output: RESTART_DISCARDED_OUTPUT }
+    })
+    return this.retryStep(chainId, note)
   }
 
   /**

@@ -385,9 +385,12 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const releaseWorkstream = (ownershipId: string): Promise<WorkstreamOwnership> =>
     window.api.familiarReleaseWorkstream(ownershipId)
 
-  /** One more attempt at the card a parked chain stopped on, with your note in its prompt. */
-  const retryChainStep = (chainId: string, note?: string): Promise<Run> =>
-    window.api.familiarRetryChainStep(chainId, note)
+  /**
+   * One more attempt at the card a parked chain stopped on, with your note in its prompt;
+   * `discardChanges` first resets what a restart left uncommitted.
+   */
+  const retryChainStep = (chainId: string, note?: string, discardChanges?: boolean): Promise<Run> =>
+    window.api.familiarRetryChainStep(chainId, note, discardChanges)
 
   /** Skip the card a parked chain stopped on; rejects while a chain card depends on it. */
   const skipChainStep = (chainId: string): Promise<Chain> =>

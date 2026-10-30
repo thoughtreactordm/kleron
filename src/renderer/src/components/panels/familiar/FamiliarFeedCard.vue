@@ -121,6 +121,16 @@
             @click="actions.retryChainStep(item)"
           />
           <UButton
+            v-if="item.actions.includes('discard-retry')"
+            label="Discard changes and retry"
+            icon="i-lucide-eraser"
+            color="error"
+            variant="outline"
+            v-bind="REPLY_BUTTON"
+            :disabled="actions.isBusy(item.id)"
+            @click="actions.retryChainStep(item, { discardChanges: true })"
+          />
+          <UButton
             v-if="item.actions.includes('continue')"
             label="Continue in chat"
             icon="i-lucide-messages-square"

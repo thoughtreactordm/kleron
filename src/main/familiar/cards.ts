@@ -146,6 +146,9 @@ function briefExcerpt(markdown: string): string | undefined {
 /** What a stopped run's inbox actions ask of you, in words. */
 function nextFor(item: InboxItem): string | undefined {
   const a = new Set(item.actions)
+  if (a.has('discard-retry')) {
+    return 'Retry it with the changes, discard them and retry, skip the card or continue it in chat.'
+  }
   if (a.has('retry') && a.has('skip-card')) return 'Retry it, skip the card or continue it in chat.'
   if (a.has('mark-done')) return 'Mark the landed cards Done.'
   if (a.has('retry')) return 'Retry the landing or stop the chain.'

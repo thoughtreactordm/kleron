@@ -76,7 +76,7 @@ export function useFamiliarActions(): {
   refileRequest: (card: FamiliarCard, directiveId: string) => Promise<boolean>
   continueInChat: (run: Run) => Promise<void>
   continueRequestInChat: (card: FamiliarFeedCard) => Promise<void>
-  retryChainStep: (item: ChainInboxItem) => Promise<void>
+  retryChainStep: (item: ChainInboxItem, opts?: { discardChanges?: boolean }) => Promise<void>
   skipChainStep: (item: ChainInboxItem) => Promise<void>
   stopChain: (target: ChainTarget) => Promise<void>
   pauseChain: (chain: Chain) => Promise<void>
@@ -154,19 +154,25 @@ export function useFamiliarActions(): {
   }
 
   /** One more attempt at the card a parked chain stopped on, with an optional note for it. */
-  async function retryChainStep(item: ChainInboxItem): Promise<void> {
+  async function retryChainStep(
+    item: ChainInboxItem,
+    opts: { discardChanges?: boolean } = {}
+  ): Promise<void> {
+    const discard = !!opts.discardChanges
     const note = await overlay
       .create(FamiliarChainRetryModal, {
         destroyOnClose: true,
-        props: { card: item.card?.ref ?? item.step.taskId }
+        props: { card: item.card?.ref ?? item.step.taskId, discard }
       })
       .open()
     if (typeof note !== 'string') return
     const ok = await act(
       item.id,
-      "Couldn't retry the card",
-      'Refresh the inbox; if the chain moved on, check it in the Runs tab.',
-      () => familiar.retryChainStep(item.chain.id, note)
+      discard ? "Couldn't discard the changes and retry" : "Couldn't retry the card",
+      discard
+        ? 'Check the Familiar worktree is still on the card branch, or Retry with the changes.'
+        : 'Refresh the inbox; if the chain moved on, check it in the Runs tab.',
+      () => familiar.retryChainStep(item.chain.id, note, discard)
     )
     if (ok) toast.add({ title: 'Retry queued', color: 'success', icon: 'i-lucide-rotate-ccw' })
   }
