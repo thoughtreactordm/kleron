@@ -132,7 +132,7 @@ export function resolveRunAgent(input: RunAgentInput): PickedAgent {
   const fixed: AgentChoice = routed || !agent ? { id: FAMILIAR_DEFAULT_AGENT_ID } : agent
 
   const job = run.job && work.directive.schedule?.jobs.find((j) => j.id === run.job!.jobId)
-  if (job?.agent) {
+  if (job?.kind === 'upkeep' && job.agent) {
     if (isRouted(job.agent)) {
       return {
         ok: true,

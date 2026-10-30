@@ -4,7 +4,7 @@ import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { KanbanCardCreate, TaskWorktreeBinding } from '../../../../shared/kanban'
-import type { RunJob, ScheduledJob, UpkeepFinding } from '../../../../shared/familiar/types'
+import type { RunJob, UpkeepFinding, UpkeepJob } from '../../../../shared/familiar/types'
 import { UPKEEP_RUN_TIERS, tierFor } from '../../../../shared/familiar/tiers'
 import { PolicyGate } from '../../policy/gate'
 import type { ScheduleSource } from '../../scheduler'
@@ -52,7 +52,7 @@ function projectAccess(over: Partial<AccessFixture> = {}): AccessFixture {
   }
 }
 
-function job(over: Partial<ScheduledJob> = {}): ScheduledJob {
+function job(over: Partial<UpkeepJob> = {}): UpkeepJob {
   return {
     id: 'j1',
     kind: 'upkeep',

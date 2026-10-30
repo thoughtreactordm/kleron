@@ -397,6 +397,9 @@ declare global {
         cardId: string,
         decision: 'approve' | 'reject'
       ) => Promise<import('@shared/familiar/types').FamiliarCard>
+      familiarCancelScheduled: (
+        requestId: string
+      ) => Promise<import('@shared/familiar/types').FamiliarCard>
       familiarTrustMcp: (
         approvalId: string,
         level: import('@shared/familiar/types').McpTrustLevel

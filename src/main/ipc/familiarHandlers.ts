@@ -55,6 +55,9 @@ export function registerFamiliarHandlers(): void {
     (_e, cardId: string, decision: 'approve' | 'reject') =>
       runningHost('decide proposals').engine.decideProposal(cardId, decision)
   )
+  ipcMain.handle(FAMILIAR_IPC.cancelScheduled, (_e, requestId: string) =>
+    runningHost('cancel scheduled requests').engine.cancelScheduled(requestId)
+  )
   ipcMain.handle(FAMILIAR_IPC.refreshCatalog, () =>
     runningHost('refresh the model catalog').refreshCatalogNow()
   )

@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
+  describeCadence,
   describeSpan,
   inWallWindow,
   nextWallSlot,
   parseWallTime,
+  wallClockLine,
+  wallDateTimeToInstant,
   type WallSlotRule
 } from '../familiar/wallClock'
+import { scheduleLoosens, type DirectiveSchedule, type ScheduledJob } from '../familiar/types'
 
 const at = (iso: string): number => Date.parse(iso)
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString())
@@ -185,5 +189,108 @@ describe('describeSpan', () => {
     expect(
       span('2026-10-29T20:00:00Z', '2026-10-30T02:00:00Z', { timeZone: 'UTC', locale: 'en-US' })
     ).toBe('yesterday 8:00 PM – today 2:00 AM')
+  })
+})
+
+describe('wallDateTimeToInstant (P3)', () => {
+  it('reads a local date and time on the zone’s clock', () => {
+    expect(iso(wallDateTimeToInstant('2026-10-30T23:00', 'Europe/Berlin'))).toBe(
+      '2026-10-30T22:00:00.000Z'
+    )
+    expect(iso(wallDateTimeToInstant('2026-07-01 08:30', 'Europe/Berlin'))).toBe(
+      '2026-07-01T06:30:00.000Z'
+    )
+  })
+
+  it('moves a time a spring-forward gap skips to after the gap', () => {
+    expect(iso(wallDateTimeToInstant('2026-03-29T02:30', 'Europe/Berlin'))).toBe(
+      '2026-03-29T01:00:00.000Z'
+    )
+  })
+
+  it('refuses what isn’t a date and time, an impossible day or an unknown zone', () => {
+    expect(wallDateTimeToInstant('tonight', 'UTC')).toBeNull()
+    expect(wallDateTimeToInstant('2026-02-30T08:00', 'UTC')).toBeNull()
+    expect(wallDateTimeToInstant('2026-10-30T08:00', 'Mars/Olympus')).toBeNull()
+  })
+})
+
+describe('describeCadence and wallClockLine', () => {
+  it('names the common cadences, Monday first', () => {
+    expect(describeCadence([1, 2, 3, 4, 5], ['08:00'])).toBe('Every weekday at 08:00')
+    expect(describeCadence([0, 1, 2, 3, 4, 5, 6], ['17:00', '08:00'])).toBe(
+      'Every day at 08:00 and 17:00'
+    )
+    expect(describeCadence([6, 0], ['10:00'])).toBe('Every weekend at 10:00')
+    expect(describeCadence([4, 0, 1], ['09:30'])).toBe('Every Mon, Thu, Sun at 09:30')
+  })
+
+  it('reads the zone’s clock with the weekday, for a model to count from', () => {
+    expect(wallClockLine(at('2026-10-30T12:05:00Z'), 'Europe/Berlin')).toBe(
+      'Friday 2026-10-30 13:05 (Europe/Berlin)'
+    )
+  })
+})
+
+describe('scheduleLoosens (P4)', () => {
+  const request = (over: Partial<ScheduledJob> = {}): ScheduledJob =>
+    ({
+      id: 'rj1',
+      kind: 'request',
+      text: 'Check open PRs.',
+      pins: [],
+      weekdays: [1, 2, 3, 4, 5],
+      times: ['08:00'],
+      enabled: true,
+      ...over
+    }) as ScheduledJob
+  const schedule = (...jobs: ScheduledJob[]): DirectiveSchedule => ({
+    timezone: 'UTC',
+    workingHours: null,
+    quietPeriods: [],
+    offerCatchUp: false,
+    jobs
+  })
+
+  it('loosens with a new job, more fires, or a job switched on', () => {
+    expect(scheduleLoosens(null, schedule(request()))).toBe(true)
+    expect(scheduleLoosens(schedule(), schedule(request()))).toBe(true)
+    expect(
+      scheduleLoosens(schedule(request()), schedule(request({ times: ['08:00', '17:00'] })))
+    ).toBe(true)
+    expect(scheduleLoosens(schedule(request()), schedule(request({ weekdays: [1, 6] })))).toBe(true)
+    expect(scheduleLoosens(schedule(request({ enabled: false })), schedule(request()))).toBe(true)
+    expect(
+      scheduleLoosens(schedule(request()), { ...schedule(request()), timezone: 'Europe/Berlin' })
+    ).toBe(true)
+  })
+
+  it('only tightens with new words, fewer fires, a job off or removed', () => {
+    expect(scheduleLoosens(schedule(request()), schedule(request({ text: 'Check PRs.' })))).toBe(
+      false
+    )
+    expect(scheduleLoosens(schedule(request()), schedule(request({ weekdays: [1] })))).toBe(false)
+    expect(scheduleLoosens(schedule(request()), schedule(request({ enabled: false })))).toBe(false)
+    expect(scheduleLoosens(schedule(request(), request({ id: 'rj2' })), schedule(request()))).toBe(
+      false
+    )
+    expect(scheduleLoosens(schedule(request()), schedule())).toBe(false)
+  })
+
+  it('loosens with any other change to an upkeep check', () => {
+    const upkeep = (over: Partial<ScheduledJob> = {}): ScheduledJob =>
+      ({
+        id: 'u1',
+        kind: 'upkeep',
+        templateId: 'doc-drift',
+        weekdays: [5],
+        times: ['16:00'],
+        enabled: true,
+        ...over
+      }) as ScheduledJob
+    expect(scheduleLoosens(schedule(upkeep()), schedule(upkeep({ options: { days: 9 } })))).toBe(
+      true
+    )
+    expect(scheduleLoosens(schedule(upkeep()), schedule(upkeep({ times: [] })))).toBe(false)
   })
 })

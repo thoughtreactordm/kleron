@@ -11,8 +11,10 @@ import {
   DEFAULT_CLAUDE_BILLING,
   FAMILIAR_DEFAULT_AGENT_ID,
   FAMILIAR_ROUTED_AGENT_ID,
+  REQUEST_JOB_TEXT_MAX,
   SIDEKICK_DIRECTIVE_NAME,
   claudeBillingOf,
+  directiveChangedAsk,
   directiveNeedsApproval,
   type ClaudeBilling,
   type Directive,
@@ -27,6 +29,8 @@ import {
   type PolicyTier,
   type ProjectAccess,
   type ProjectAccessInput,
+  type RequestContextPin,
+  type RequestJob,
   type RequestSource,
   type RunScope,
   type ScheduledJob,
@@ -45,6 +49,7 @@ import {
 import { isTimeZone, parseWallTime } from '../../shared/familiar/wallClock'
 import { FAMILIAR_EFFORTS, checkAgent } from './runAgent'
 import { defaultDirectiveId, type FamiliarStore } from './store'
+import { oneLine } from './supervisor'
 
 export interface AccessClock {
   now: number
@@ -238,8 +243,9 @@ const SOURCES: ReadonlySet<RequestSource> = new Set(['tell', 'ui', 'chat', 'sche
 /**
  * Create a directive under an access, or edit one (SK6). Its tiers and budget
  * may only narrow the access's, and a looser one is refused. It is live at
- * once unless it schedules or swaps the agent; changing either sends it back
- * to draft for approval. The access's first directive becomes its default.
+ * once unless it schedules or swaps the agent; a new agent, or a schedule edit
+ * that loosens (`scheduleLoosens`), sends it back to draft for approval. The
+ * access's first directive becomes its default.
  */
 export function saveDirective(
   store: FamiliarStore,
@@ -288,11 +294,8 @@ export function saveDirective(
     ...(match && Object.keys(match).length > 0 && { match })
   }
   const asks = directiveNeedsApproval(fields)
-  const changedAsk =
-    !!prior &&
-    (JSON.stringify(prior.schedule ?? null) !== JSON.stringify(fields.schedule) ||
-      JSON.stringify(prior.agent ?? null) !== JSON.stringify(fields.agent ?? null))
-  const approvedAt = asks && (!prior || changedAsk) ? null : (prior?.approvedAt ?? null)
+  // A schedule edit that only tightens (a removed or narrower job) keeps the approval (P4).
+  const approvedAt = asks && directiveChangedAsk(prior, fields) ? null : (prior?.approvedAt ?? null)
   const status =
     asks && approvedAt === null ? 'draft' : prior?.status === 'paused' ? 'paused' : 'live'
   const next: Directive = {
@@ -541,9 +544,10 @@ function checkWindow(w: WallTimeWindow, what: string): WallTimeWindow {
   return { start: w.start, end: w.end }
 }
 
-function checkJob(job: ScheduledJob): ScheduledJob {
-  if (!job.id || !job.templateId) throw new Error('A scheduled job needs an id and a template.')
-  if (job.kind !== 'upkeep') throw new Error(`Unknown scheduled job kind "${job.kind}".`)
+/** A job's cadence, deduped and sorted; throws on a bad day or time. */
+export function checkCadence(
+  job: Pick<ScheduledJob, 'weekdays' | 'times'>
+): Pick<ScheduledJob, 'weekdays' | 'times'> {
   const weekdays = [...new Set(job.weekdays)].sort()
   if (weekdays.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) {
     throw new Error('Weekdays run from 0 (Sunday) to 6 (Saturday).')
@@ -552,6 +556,16 @@ function checkJob(job: ScheduledJob): ScheduledJob {
   if (times.some((t) => parseWallTime(t) === null)) {
     throw new Error('Job times must be HH:MM, 24-hour.')
   }
+  return { weekdays: weekdays as Weekday[], times }
+}
+
+function checkJob(job: ScheduledJob): ScheduledJob {
+  if (job.kind === 'request') return checkRequestJob(job)
+  if (!job.id || !job.templateId) throw new Error('A scheduled job needs an id and a template.')
+  if (job.kind !== 'upkeep') {
+    throw new Error(`Unknown scheduled job kind "${(job as { kind: unknown }).kind}".`)
+  }
+  const { weekdays, times } = checkCadence(job)
   const agent = job.agent ? checkAgentChoice(job.agent, 'The job') : null
   const options = Object.entries(job.options ?? {}).filter(
     ([key, n]) => key && typeof n === 'number' && Number.isFinite(n)
@@ -560,11 +574,46 @@ function checkJob(job: ScheduledJob): ScheduledJob {
     id: job.id,
     kind: job.kind,
     templateId: job.templateId,
-    weekdays: weekdays as Weekday[],
+    weekdays,
     times,
     enabled: job.enabled !== false,
     ...(options.length > 0 && { options: Object.fromEntries(options) }),
     ...(agent && { agent })
+  }
+}
+
+/** Pins a request card keeps, and how long each chip's label may be. */
+export const REQUEST_PINS_MAX = 12
+export const PIN_LABEL_MAX = 120
+
+/** The renderer's context-card snapshot (SK10): display fields only, bounded. */
+export function cleanContextPins(pins: RequestContextPin[] | undefined): RequestContextPin[] {
+  return (Array.isArray(pins) ? pins : [])
+    .filter((p) => p && typeof p.type === 'string' && typeof p.title === 'string')
+    .slice(0, REQUEST_PINS_MAX)
+    .map((p) => ({
+      type: p.type,
+      title: oneLine(p.title, PIN_LABEL_MAX),
+      ...(typeof p.summary === 'string' && p.summary && { summary: oneLine(p.summary, 200) }),
+      ...(typeof p.path === 'string' && p.path && { path: p.path })
+    }))
+}
+
+/** A recurring request (P3): its words, a context snapshot and a cadence. */
+export function checkRequestJob(job: RequestJob): RequestJob {
+  if (!job.id) throw new Error('A scheduled request needs an id.')
+  const text = typeof job.text === 'string' ? job.text.trim() : ''
+  if (!text) throw new Error('A scheduled request needs words: say what it asks.')
+  if (text.length > REQUEST_JOB_TEXT_MAX) {
+    throw new Error(`Keep a scheduled request under ${REQUEST_JOB_TEXT_MAX} characters.`)
+  }
+  return {
+    id: job.id,
+    kind: 'request',
+    text,
+    pins: cleanContextPins(job.pins),
+    ...checkCadence(job),
+    enabled: job.enabled !== false
   }
 }
 

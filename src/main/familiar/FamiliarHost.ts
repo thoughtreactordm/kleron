@@ -77,6 +77,7 @@ import type { TriageBoard } from './upkeep/findings'
 import { builtinUpkeepTemplates } from './upkeep/registry'
 import type { UpkeepTemplate } from './upkeep/types'
 import { Upkeep } from './upkeep/upkeep'
+import { ScheduledRequests } from './scheduledRequests'
 
 /** How often queued runs are re-checked (a new day, a quota window reset). */
 const PUMP_INTERVAL_MS = 60_000
@@ -225,6 +226,8 @@ export class FamiliarHost {
   readonly briefContributors = new BriefContributors()
   /** Upkeep jobs: one schedule source each, findings to triage cards (WS31-20). */
   readonly upkeep: Upkeep
+  /** Recurring and deferred requests: one schedule source each (spec-familiar-p3 §4.2). */
+  readonly requests: ScheduledRequests
   /** Cards and approval whys a cheap model writes when a run's agent stays quiet (S6). */
   readonly summaries: HostSummaries
   private readonly handle: FamiliarStoreHandle
@@ -300,6 +303,7 @@ export class FamiliarHost {
       ...(deps.activeRepos && { activeRepos: deps.activeRepos }),
       ...(deps.mediaDir && { attachments: createAttachmentHooks(deps.mediaDir) }),
       accessesChanged: () => this.syncAccesses(),
+      schedulesChanged: () => this.requests.sync(),
       upkeep: {
         prompt: (input) => this.upkeep.prompt(input),
         report: (run, work, findings) => this.upkeep.report(run, work, findings),
@@ -328,6 +332,11 @@ export class FamiliarHost {
       board: deps.board ?? NO_BOARD,
       notify: (topic) => this.notify(topic),
       mintId: ulid
+    })
+    this.requests = new ScheduledRequests({
+      store: this.store,
+      scheduler: this.scheduler,
+      engine: this.engine
     })
     this.summaries = new HostSummaries({
       store: this.store,
@@ -376,6 +385,7 @@ export class FamiliarHost {
       })
     )
     this.upkeep.sync()
+    this.requests.sync()
     this.offUpkeepBrief = this.briefContributors.register(this.upkeep.briefContributor())
     this.offChainBrief = this.briefContributors.register(
       chainBriefContributor({
@@ -743,6 +753,7 @@ export class FamiliarHost {
 
   private syncAccesses(): void {
     this.upkeep.sync()
+    this.requests.sync()
     this.notify('accesses')
     void this.engine.pump()
   }
@@ -776,6 +787,7 @@ export class FamiliarHost {
     this.offChainBrief?.()
     for (const off of this.offCatalog) off()
     this.upkeep.dispose()
+    this.requests.dispose()
     this.store.onRunEvent = null
     this.events.dispose()
     this.scheduler.dispose(reason === 'disabled' ? 'off' : 'quit')

@@ -6,8 +6,9 @@
 // and result while Familiar is on (spec-familiar-sidekick §4.8). A supervisor turn (Tell Familiar…,
 // §4.5) gets the run tools instead: runs, steer, start (a one-off run for its
 // request, spec-familiar-sidekick §4.5), run_control, run_budget,
-// override, and propose, a lasting edit that tightens at once or waits for
-// Approve (S11), and the chain tools a Tell Familiar… turn steers a chain with
+// override, propose, a lasting edit that tightens at once or waits for
+// Approve (S11), schedule, a deferred or recurring request (spec-familiar-p3
+// §4.2), and the chain tools a Tell Familiar… turn steers a chain with
 // (spec-familiar-chains §4.8): chain_control, chain_skip_card,
 // chain_reprioritize and chain_note. A chain coordinator turn (spec-familiar-chains CH7) gets only
 // the chain tools: retry, skip, rescope, resolve and park, one decision a turn.
@@ -17,6 +18,7 @@ import { KANBAN_PRIORITY_RANK, type KanbanPriority } from '../../shared/kanban'
 import {
   CHAIN_CONTROL_ACTIONS,
   FAMILIAR_REQUEST_ACTIONS,
+  REQUEST_JOB_TEXT_MAX,
   RUN_CONTROL_ACTIONS,
   SIDEKICK_BRIEF_MAX,
   SIDEKICK_TITLE_MAX,
@@ -27,7 +29,11 @@ import {
 import { WHY_REQUIRED } from '../familiar/approvals'
 import type { ChainCoordinatorDecision } from '../../shared/familiar/types'
 import type { ProposalChange } from '../familiar/proposals'
-import { familiarToolBridge, type FamiliarToolBridge } from '../familiar/toolBridge'
+import {
+  familiarToolBridge,
+  type FamiliarToolBridge,
+  type SupervisorScheduleInput
+} from '../familiar/toolBridge'
 import { slog, textResult, errMessage, defineTool, toolRoot } from './core'
 import {
   gateChatFamiliar,
@@ -231,6 +237,13 @@ const NO_FAMILIAR =
   'Familiar is not running, so nothing can be handed off. Tell the owner to turn it on in ' +
   'Settings → Familiar.'
 
+/** A file or board card a request is about (a hand-off's, a scheduled request's). */
+const HANDOFF_PIN = z.object({
+  kind: z.enum(['file', 'card']),
+  ref: z.string().min(1).max(500).describe('A workspace-relative path, or a card taskId'),
+  note: z.string().max(200).optional().describe('One line: why it matters')
+})
+
 export const familiarHandoff = defineTool({
   name: 'kleron_familiar_handoff',
   description:
@@ -252,13 +265,7 @@ export const familiarHandoff = defineTool({
       .optional()
       .describe("A directive's name or id to file it under; omit to let Familiar file it"),
     pins: z
-      .array(
-        z.object({
-          kind: z.enum(['file', 'card']),
-          ref: z.string().min(1).max(500).describe('A workspace-relative path, or a card taskId'),
-          note: z.string().max(200).optional().describe('One line: why it matters')
-        })
-      )
+      .array(HANDOFF_PIN)
       .max(12)
       .optional()
       .describe('Files and board cards the request is about')
@@ -690,6 +697,69 @@ export const familiarPropose = defineTool({
         change: change as ProposalChange,
         ...(why && { why })
       })
+    )
+  }
+})
+
+const ZONE = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    "IANA zone of the times (e.g. Europe/Berlin); omit for the directive's, else this machine's"
+  )
+
+export const familiarSchedule = defineTool({
+  name: 'kleron_familiar_schedule',
+  description:
+    'Schedule a request for later or on a cadence, in wall-clock time: no cron. once: a ' +
+    'request that starts at a local date and time ("tonight at 11", "3pm tomorrow"); it is ' +
+    'scheduled at once and shows in the feed with a Cancel button. recurring: weekdays and ' +
+    'times ("every weekday at 8"); it spends without asking, so it waits as a proposal for ' +
+    "the owner's Approve. Each fire opens a request on text under the directive, with this " +
+    "request's context cards. Say the schedule back to the owner in your answer.",
+  inputSchema: {
+    text: z
+      .string()
+      .min(1)
+      .max(REQUEST_JOB_TEXT_MAX)
+      .describe('What each fire asks, standing on its own: the request its turn reads'),
+    when: z
+      .discriminatedUnion('kind', [
+        z.object({
+          kind: z.literal('once'),
+          at: z
+            .string()
+            .describe('Local date and time it starts, YYYY-MM-DDTHH:MM (24-hour) in zone'),
+          zone: ZONE
+        }),
+        z.object({
+          kind: z.literal('recurring'),
+          weekdays: z
+            .array(z.number().int().min(0).max(6))
+            .min(1)
+            .describe('Days it fires, 0 = Sunday … 6 = Saturday; weekdays are 1–5'),
+          times: z.array(z.string()).min(1).describe('Wall times it fires, HH:MM 24-hour'),
+          zone: ZONE
+        })
+      ])
+      .describe('When it fires'),
+    directiveId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("The directive id, from the snapshot; omit for this request's own"),
+    pins: z
+      .array(HANDOFF_PIN)
+      .max(12)
+      .optional()
+      .describe("Files and board cards each fire is about, beside this request's own")
+  },
+  gate: gateSupervisor,
+  async handler(args, ctx) {
+    // The zod schema bounds weekdays to 0–6; the engine checks the times and the zone.
+    return viaBridge((b) =>
+      b.supervisorSchedule(ctx.conversationId, args as SupervisorScheduleInput)
     )
   }
 })

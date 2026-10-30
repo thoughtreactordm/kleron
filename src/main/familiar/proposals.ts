@@ -23,6 +23,7 @@ import {
   mcpServerKey,
   mcpTrustOf
 } from '../../shared/familiar/tiers'
+import { defaultDirectiveSchedule } from '../../shared/familiar/wallClock'
 import type { ScopeRevision } from './access'
 import { scopeStatus } from './store'
 
@@ -67,7 +68,8 @@ type Target = FamiliarProposal['target']
 export function targetScope(target: Target, scopes: RunScope[]): RunScope {
   if (target.kind === 'upkeep') {
     const owner = scopes.find((s) => s.directive.schedule?.jobs.some((j) => j.id === target.id))
-    if (!owner) throw new Error(`No upkeep job ${target.id}. The directives list their jobs' ids.`)
+    if (!owner)
+      throw new Error(`No scheduled job ${target.id}. The directives list their jobs' ids.`)
     return owner
   }
   const work =
@@ -91,7 +93,7 @@ export function currentSide(
 ): ProposalSide {
   const side: ProposalSide = {}
   const job = target.kind === 'upkeep' ? jobOf(work, target.id) : undefined
-  if (target.kind === 'upkeep' && !job) throw new Error(`Upkeep job ${target.id} is gone.`)
+  if (target.kind === 'upkeep' && !job) throw new Error(`Scheduled job ${target.id} is gone.`)
   for (const key of keys) {
     switch (key) {
       case 'instructions':
@@ -124,6 +126,8 @@ export function currentSide(
         break
       case 'tiers':
       case 'trust':
+      case 'job':
+      case 'zone':
         break
     }
   }
@@ -264,7 +268,8 @@ const subset = <T>(xs: T[], of: T[]): boolean => xs.every((x) => of.includes(x))
  * Tighten or loosen (S11). Tighten: a lower cap or limit, a stricter tier,
  * less MCP trust, a paused access, a paused or removed job, a narrower
  * cadence. Instruction
- * text always loosens (spec open question 2), and so does a mix.
+ * text and a new recurring request always loosen (spec open question 2, P4),
+ * and so does a mix.
  */
 export function classifyProposal(
   before: ProposalSide,
@@ -272,6 +277,8 @@ export function classifyProposal(
 ): FamiliarProposal['effect'] {
   const tightens: boolean[] = []
   if (after.instructions !== undefined) tightens.push(false)
+  // A new recurring request spends unasked (P4).
+  if (after.job) tightens.push(false)
   for (const key of ['dailyCapUsd', 'runsPerDay', 'runTimeoutMinutes'] as const) {
     if (after[key] !== undefined) tightens.push(after[key] < (before[key] ?? Infinity))
   }
@@ -305,7 +312,16 @@ export function proposalRevision(
   }
   if (Object.keys(allowance).length) revision.allowance = allowance
   const schedule = work.directive.schedule
-  if (target.kind === 'upkeep' && schedule) {
+  if (after.job) {
+    if (schedule && after.zone && schedule.timezone !== after.zone) {
+      throw new Error(
+        `"${work.directive.name}" now runs in ${schedule.timezone}, not ${after.zone}, so the ` +
+          'times on this card would be wrong. Reject it and ask Familiar again.'
+      )
+    }
+    const base = schedule ?? defaultDirectiveSchedule(after.zone)
+    revision.schedule = { ...base, jobs: [...base.jobs, after.job] }
+  } else if (target.kind === 'upkeep' && schedule) {
     const jobs = after.removed
       ? schedule.jobs.filter((j) => j.id !== target.id)
       : schedule.jobs.map((j) =>

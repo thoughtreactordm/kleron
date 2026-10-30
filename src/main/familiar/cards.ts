@@ -48,7 +48,8 @@ type Words = Omit<FamiliarCardUpdate, 'at' | 'author'>
 type CardStore = Pick<
   FamiliarStore,
   'getRun' | 'getApproval' | 'getCard' | 'listRuns' | 'listCards' | 'upsertCard'
->
+> &
+  Partial<Pick<FamiliarStore, 'getDeferredForRequest'>>
 
 /** What the host knows about a chain that its record doesn't say: the board and its notes. */
 export interface ChainCardSource {
@@ -376,12 +377,19 @@ export function syncCards(deps: CardSyncDeps, limit = FEED_CARD_LIMIT): Familiar
         run: card.runId ? lookupRun(card.runId) : null,
         chain: feeds.get(card.id) ?? null,
         ...(card.kind === 'request' && {
-          refilable: requestRefilable(store.listRuns({ requestId: card.id }))
+          refilable: requestRefilable(store.listRuns({ requestId: card.id })),
+          ...scheduledAt(store, card.id)
         })
       }
     })
   // Stable: the pinned digest rises, everything else keeps its order.
   return [...cards.filter((c) => c.pinned), ...cards.filter((c) => !c.pinned)]
+}
+
+/** A deferred request still waiting for its start (spec-familiar-p3 §4.2): its `scheduled` state. */
+function scheduledAt(store: CardStore, requestId: string): { scheduledAt?: number } {
+  const d = store.getDeferredForRequest?.(requestId)
+  return d && d.firedAt === null ? { scheduledAt: d.at } : {}
 }
 
 // ── Chain cards (spec-familiar-chains §4.8) ─────────────────────────────────

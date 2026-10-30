@@ -45,6 +45,7 @@ import {
   FAMILIAR_VERIFIED_BRANDS,
   SIDEKICK_BRIEF_MAX,
   SIDEKICK_TITLE_MAX,
+  REQUEST_JOB_TEXT_MAX,
   STEER_MAX_CHARS,
   SUPERVISE_CONTEXT_MAX_CHARS,
   SUPERVISE_MODES,
@@ -95,6 +96,7 @@ import {
   type LedgerEntry,
   type ProjectAccess,
   type RecoveryRecord,
+  type RequestCardFields,
   type RequestContextPin,
   type RequestFiling,
   type RequestOrigin,
@@ -202,8 +204,24 @@ import { runStateAt, runWords, type ChainCardSource } from './cards'
 import { briefDocument } from './brief'
 import { collectFromToolResult, type AttachmentHooks, type ReportedAttachment } from './attachments'
 import { scopeProfile, scopeStatus, scopeTiers, scopeTrustedMcp, type FamiliarStore } from './store'
-import { describeProposal } from '../../shared/familiar/proposals'
-import { directiveOf, pauseAccesses, resumeAccesses, reviseScope } from './access'
+import { describeProposal, describeRequestJob } from '../../shared/familiar/proposals'
+import {
+  describeSlot,
+  isTimeZone,
+  systemTimeZone,
+  wallClockLine,
+  wallDateTimeToInstant
+} from '../../shared/familiar/wallClock'
+import {
+  PIN_LABEL_MAX,
+  REQUEST_PINS_MAX,
+  checkRequestJob,
+  cleanContextPins,
+  directiveOf,
+  pauseAccesses,
+  resumeAccesses,
+  reviseScope
+} from './access'
 import { filingCandidates, requestRefilable, ruleMatch, ruleReason } from './filing'
 import { fileByJev } from './directiveQuestions'
 import type { DecisionRequest, DecisionResult } from '../../shared/decision/types'
@@ -227,11 +245,13 @@ import {
 } from './supervisor'
 import type {
   ChatHandoffInput,
+  ChatHandoffPin,
   FamiliarReport,
   FamiliarToolBridge,
   SidekickStartInput,
   SupervisorChainInput,
-  SupervisorRunsQuery
+  SupervisorRunsQuery,
+  SupervisorScheduleInput
 } from './toolBridge'
 
 // ── Deps ─────────────────────────────────────────────────────────────────────
@@ -369,9 +389,13 @@ export interface OpenRequestInput {
   /** Unset: where an unscoped Tell goes, the personal access's default directive. */
   directiveId?: string
   pins?: RequestPin[]
+  /** Context cards it was scheduled with (a request job's snapshot): shown on the card, listed to its turn. */
+  context?: RequestContextPin[]
   origin: RequestOrigin
   /** The host's first update. */
   update?: Omit<FamiliarCardUpdate, 'at' | 'author'>
+  /** Queue the first turn on `text` even with an `update` (a deferred request's start). */
+  turn?: boolean
   /** The brief's request (P2): pinned in the feed until read. */
   digest?: { day: string }
   /** A stable id (`briefRequestId`): opening it again adds `update` to the same thread. */
@@ -460,6 +484,8 @@ export interface RunEngineDeps {
   attachments?: AttachmentHooks
   /** A proposal changed an access or directive: re-sync upkeep sources and tell the renderer. */
   accessesChanged?(): void
+  /** A deferred request was added, fired or cancelled: re-sync its scheduler source. */
+  schedulesChanged?(): void
   /**
    * Jev (`DecisionService.decide`), which files a request no rule did (§4.4
    * step 4). Absent, such a request goes to the access's default.
@@ -542,6 +568,9 @@ const OVERRIDABLE: ReadonlySet<RunState> = new Set<RunState>([
 
 /** The longest wall-clock limit an override may give one run. */
 const OVERRIDE_TIMEOUT_MAX_MINUTES = 24 * 60
+
+/** How far ahead a deferred request may start (P3). */
+const DEFERRED_MAX_MS = 60 * 24 * 60 * 60_000
 
 const RESUMABLE: ReadonlySet<RunState> = new Set<RunState>([
   'interrupted',
@@ -673,9 +702,6 @@ function clip(text: string, max = EVENT_TEXT_MAX): string {
   return text.length > max ? `${text.slice(0, max)}…` : text
 }
 
-/** Pins a request card keeps, and how long each chip's label may be. */
-const REQUEST_PINS_MAX = 12
-const PIN_LABEL_MAX = 120
 const PIN_KINDS: ReadonlySet<RequestPin['kind']> = new Set(['run', 'chain', 'directive', 'access'])
 
 /** The renderer's pin snapshot, bounded and with unknown kinds dropped. */
@@ -686,17 +712,29 @@ function cleanPins(pins: RequestPin[] | undefined): RequestPin[] {
     .map((p) => ({ kind: p.kind, id: p.id, label: oneLine(p.label, PIN_LABEL_MAX) }))
 }
 
-/** The renderer's context-card snapshot (SK10): display fields only, bounded. */
-function cleanContextPins(pins: RequestContextPin[] | undefined): RequestContextPin[] {
-  return (Array.isArray(pins) ? pins : [])
-    .filter((p) => p && typeof p.type === 'string' && typeof p.title === 'string')
-    .slice(0, REQUEST_PINS_MAX)
-    .map((p) => ({
-      type: p.type,
-      title: oneLine(p.title, PIN_LABEL_MAX),
-      ...(typeof p.summary === 'string' && p.summary && { summary: oneLine(p.summary, 200) }),
-      ...(typeof p.path === 'string' && p.path && { path: p.path })
-    }))
+/** A chat agent's or the supervisor's file and card pins, as a request's context cards. */
+function handoffContextPins(pins: ChatHandoffPin[]): RequestContextPin[] {
+  return pins.slice(0, REQUEST_PINS_MAX).map((p) => ({
+    type: p.kind === 'card' ? 'kanban-card' : 'file',
+    title: p.kind === 'card' ? p.ref : path.basename(p.ref),
+    ...(p.kind === 'file' && { path: p.ref }),
+    ...(p.note?.trim() && { summary: p.note })
+  }))
+}
+
+/**
+ * A scheduled request's context cards for its turn: one line each, naming the
+ * file to read, since the snapshot keeps no contents. Empty when it has none.
+ */
+function pinsContext(pins: RequestContextPin[]): string {
+  return pins
+    .map((p) => {
+      const what = p.path
+        ? `${p.path}${p.title !== path.basename(p.path) ? ` (${p.title})` : ''}`
+        : p.title
+      return `- ${p.type}: ${what}${p.summary ? ` — ${oneLine(p.summary, 200)}` : ''}`
+    })
+    .join('\n')
 }
 
 /** The owner's words on a request card: the first line as its headline, all of it as its body. */
@@ -3262,11 +3300,14 @@ export class RunEngine implements FamiliarToolBridge {
     const words = input.update ?? { headline: oneLine(text, 120) }
     // A slot fired late, once, for the ones missed (§4.1): its headline says so.
     const headline = input.origin.schedule?.catchUp ? `Catch-up: ${words.headline}` : words.headline
-    const run = input.update
-      ? null
-      : this.newRun(runIds(work), 'steer', null, {
-          supervise: { text, directiveId: directive.id }
-        })
+    const contextPins = cleanContextPins(input.context)
+    const context = pinsContext(contextPins)
+    const run =
+      input.update && !input.turn
+        ? null
+        : this.newRun(runIds(work), 'steer', null, {
+            supervise: { text, directiveId: directive.id, ...(context && { context }) }
+          })
     const requestId = input.id ?? requestCardId(run?.id ?? this.mint())
     const existing = this.store.getCard(requestId)
     if (run) {
@@ -3282,6 +3323,7 @@ export class RunEngine implements FamiliarToolBridge {
         source: input.source,
         filing,
         pins: cleanPins(input.pins),
+        ...(contextPins.length > 0 && { context: contextPins }),
         origin: input.origin,
         ...(input.digest && { digest: input.digest })
       },
@@ -3796,12 +3838,7 @@ export class RunEngine implements FamiliarToolBridge {
       origin: 'chat',
       conversationId,
       ...(context && { context }),
-      contextPins: pins.map((p) => ({
-        type: p.kind === 'card' ? 'kanban-card' : 'file',
-        title: p.kind === 'card' ? p.ref : path.basename(p.ref),
-        ...(p.kind === 'file' && { path: p.ref }),
-        ...(p.note?.trim() && { summary: p.note })
-      }))
+      contextPins: handoffContextPins(pins)
     })
     return { requestId: run.requestId! }
   }
@@ -5382,6 +5419,7 @@ export class RunEngine implements FamiliarToolBridge {
     const card = run.requestId ? this.store.getCard(run.requestId) : null
     // A chat's hand-off (§4.8): its first turn reads the agent's text as data; replies are the owner's.
     const fromChat = card?.request?.source === 'chat'
+    const clock = wallClockLine(this.now(), a.work.directive.schedule?.timezone ?? systemTimeZone())
     const full = (thread?: string): string =>
       buildSupervisorPrompt({
         identity,
@@ -5392,6 +5430,7 @@ export class RunEngine implements FamiliarToolBridge {
         ...(supervise.context && card?.request?.origin && { hostContext: true }),
         ...(supervise.mode && { mode: supervise.mode }),
         ...(filing && { filing }),
+        clock,
         snapshot,
         directive: a.work.directive,
         ...(a.work.access.projectRoot && { projectRoot: a.work.access.projectRoot }),
@@ -5414,7 +5453,12 @@ export class RunEngine implements FamiliarToolBridge {
     // Only Claude's sessions are resumed here (FAMILIAR_VERIFIED_BRANDS).
     if (!follows.cliSessionId || a.brand !== 'claude') return fallback
     a.resume = { sessionId: follows.cliSessionId, fallbackPrompt: fallback }
-    return buildSupervisorReplyPrompt({ text: supervise.text, ...(scope && { scope }), snapshot })
+    return buildSupervisorReplyPrompt({
+      text: supervise.text,
+      ...(scope && { scope }),
+      snapshot,
+      clock
+    })
   }
 
   /**
@@ -6638,6 +6682,193 @@ export class RunEngine implements FamiliarToolBridge {
       `This loosens Familiar's limits, so it waits as proposal card ${card.id} for the ` +
       "owner's Approve. Nothing changed yet. Say so in your closing message."
     )
+  }
+
+  /**
+   * `kleron_familiar_schedule` (spec-familiar-p3 P3, P4, §4.2): `once` opens a
+   * scheduled request now, which starts at its time with no approval, since
+   * the owner asked for it; `recurring` spends unasked, so it waits as a
+   * proposal adding a request job to the directive's schedule. Each fire keeps
+   * this request's context cards and any `pins` given.
+   */
+  supervisorSchedule(conversationId: string, input: SupervisorScheduleInput): string {
+    const a = this.supervisorFor(conversationId)
+    const text = input.text.trim()
+    if (!text) throw new Error('Say what the scheduled request asks.')
+    if (text.length > REQUEST_JOB_TEXT_MAX) {
+      throw new Error(`Keep a scheduled request under ${REQUEST_JOB_TEXT_MAX} characters.`)
+    }
+    const work = this.startScope(a, input.directiveId?.trim() || undefined)
+    const request = a.run.requestId ? this.store.getCard(a.run.requestId)?.request : undefined
+    const pins = cleanContextPins([
+      ...(request?.context ?? []),
+      ...handoffContextPins(input.pins ?? [])
+    ])
+    const zone = input.when.zone?.trim() || work.directive.schedule?.timezone || systemTimeZone()
+    if (!isTimeZone(zone)) throw new Error(`"${zone}" isn't a time zone Kleron knows.`)
+    if (input.when.kind === 'once') {
+      if (request && untrustedRequest(request)) {
+        throw new Error(
+          "A chat agent handed this request over, so it can't schedule work on its own. " +
+            'Tell the owner what you would schedule; they can ask for it themselves.'
+        )
+      }
+      return this.deferRequest(a, work, { text, pins, at: input.when.at, zone, request })
+    }
+    const job = checkRequestJob({
+      id: this.mint(),
+      kind: 'request',
+      text,
+      pins,
+      weekdays: input.when.weekdays,
+      times: input.when.times,
+      enabled: true
+    })
+    if (!job.weekdays.length || !job.times.length) {
+      throw new Error('A recurring request needs at least one weekday and one time.')
+    }
+    const schedule = work.directive.schedule
+    if (schedule && schedule.timezone !== zone) {
+      throw new Error(
+        `"${work.directive.name}" schedules in ${schedule.timezone}. Give the times in that zone.`
+      )
+    }
+    const proposal: FamiliarProposal = {
+      target: { kind: 'directive', id: work.directive.id },
+      before: {},
+      after: { job, zone },
+      effect: 'loosen',
+      status: 'pending'
+    }
+    const card = this.fileProposal(
+      work,
+      proposal,
+      'supervisor',
+      `Every fire opens a request under ${work.directive.name} and charges its budget.`,
+      a.run.id
+    )
+    const words = describeRequestJob(job)
+    this.noteAction(a, {
+      tool: 'schedule',
+      summary: `Proposed for ${work.directive.name}: ${words}. It waits for your Approve on its card.`
+    })
+    return (
+      `Recurring requests spend without asking, so this waits as proposal card ${card.id} for ` +
+      `the owner's Approve: "${words}" (${zone}), under ${work.directive.name}. Nothing is ` +
+      'scheduled yet. Say the schedule back in your closing message.'
+    )
+  }
+
+  /** A deferred request (`once`): its card waits as `scheduled` until `at`, when its first turn opens. */
+  private deferRequest(
+    a: ActiveRun,
+    work: RunScope,
+    input: {
+      text: string
+      pins: RequestContextPin[]
+      at: string
+      zone: string
+      request: RequestCardFields | undefined
+    }
+  ): string {
+    const at = wallDateTimeToInstant(input.at, input.zone)
+    if (at === null) {
+      throw new Error(`Give "at" as a local date and time, YYYY-MM-DDTHH:MM, in ${input.zone}.`)
+    }
+    const now = this.now()
+    if (at <= now) {
+      throw new Error(`${input.at} in ${input.zone} has passed. Pick a later time, or do it now.`)
+    }
+    if (at > now + DEFERRED_MAX_MS) {
+      throw new Error('A deferred request starts within 60 days. Pick a sooner time.')
+    }
+    const id = this.mint()
+    const requestId = requestCardId(id)
+    const directiveId = work.directive.id
+    this.store.upsertCard({
+      id: requestId,
+      kind: 'request',
+      runId: null,
+      accessId: work.access.id,
+      request: {
+        source: input.request?.source === 'ui' ? 'ui' : 'tell',
+        filing: { by: 'explicit', directiveId },
+        pins: [],
+        ...(input.pins.length > 0 && { context: input.pins })
+      },
+      createdAt: now,
+      update: ownerUpdate(input.text, now)
+    })
+    this.store.insertDeferred({
+      id,
+      requestId,
+      accessId: work.access.id,
+      directiveId,
+      text: input.text,
+      at,
+      firedAt: null,
+      createdAt: now
+    })
+    this.store.logFiling({ requestId, from: null, to: directiveId, by: 'explicit', at: now })
+    this.notify('cards')
+    this.deps.schedulesChanged?.()
+    const when = describeSlot(at, now)
+    this.noteAction(a, {
+      tool: 'schedule',
+      summary: `Scheduled for ${when} under ${work.directive.name}: “${oneLine(input.text, 100)}”.`
+    })
+    return (
+      `Scheduled request ${requestId} starts ${when} (${input.at} ${input.zone}) under ` +
+      `${work.directive.name}, with no approval needed. It shows in the feed with a Cancel ` +
+      'button until then. Say the time back in your closing message.'
+    )
+  }
+
+  /**
+   * A deferred request's slot came (`ScheduledRequests`): open its first turn
+   * on the card it waited on. Throws when it was cancelled or started already.
+   */
+  fireDeferred(id: string, slot: { sourceId: string; slotAt: number; catchUp: boolean }): void {
+    const d = this.store.getDeferred(id)
+    if (!d || d.firedAt !== null)
+      throw new Error('That scheduled request was cancelled or started.')
+    this.store.markDeferredFired(id, this.now())
+    this.openRequest({
+      id: d.requestId,
+      source: 'schedule',
+      text: d.text,
+      directiveId: d.directiveId,
+      context: this.store.getCard(d.requestId)?.request?.context,
+      origin: {
+        schedule: {
+          sourceId: slot.sourceId,
+          slotAt: slot.slotAt,
+          ...(slot.catchUp && { catchUp: true })
+        }
+      },
+      update: { headline: 'Starting now, as scheduled' },
+      turn: true
+    })
+  }
+
+  /** The feed's Cancel on a scheduled request: it never starts, and its card says so. */
+  cancelScheduled(requestId: string): FamiliarCard {
+    const d = this.store.getDeferredForRequest(requestId)
+    const card = this.store.getCard(requestId)
+    if (!d || !card) throw new Error('That request isn’t scheduled.')
+    if (d.firedAt !== null) throw new Error('That request has started already.')
+    this.store.deleteDeferred(d.id)
+    const { card: next } = this.store.upsertCard({
+      id: card.id,
+      kind: 'request',
+      runId: card.runId,
+      accessId: card.accessId,
+      createdAt: card.createdAt,
+      update: { at: this.now(), author: 'host', headline: 'Cancelled: it won’t start' }
+    })
+    this.notify('cards')
+    this.deps.schedulesChanged?.()
+    return next
   }
 
   /** A loosen's pending proposal card, waiting for your Approve. */

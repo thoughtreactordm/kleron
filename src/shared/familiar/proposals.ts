@@ -3,7 +3,8 @@
 // one line main puts in the card's headline and the supervisor's action. Shared
 // so both say a change the same way.
 
-import type { ActionClass, ProposalSide, Weekday } from './types'
+import type { ActionClass, ProposalSide, RequestJob, Weekday } from './types'
+import { describeCadence } from './wallClock'
 
 /** One changed value: what it is, and how it reads before and after. */
 export interface ProposalRow {
@@ -21,7 +22,12 @@ const days = (d: Weekday[] | undefined): string =>
 
 const onOff = (on: boolean | undefined): string => (on ? 'On' : 'Off')
 
-/** The value rows, instructions left out: the card shows those as text. */
+/** A new recurring request in words: `Every weekday at 08:00: check open PRs`. */
+export function describeRequestJob(job: Pick<RequestJob, 'weekdays' | 'times' | 'text'>): string {
+  return `${describeCadence(job.weekdays, job.times)}: ${job.text}`
+}
+
+/** The value rows, instructions and a new request job left out: the card says those in words. */
 export function proposalRows(before: ProposalSide, after: ProposalSide): ProposalRow[] {
   const rows: ProposalRow[] = []
   const row = (key: string, label: string, read: (s: ProposalSide) => string): void => {
@@ -56,5 +62,6 @@ export function proposalRows(before: ProposalSide, after: ProposalSide): Proposa
 export function describeProposal(before: ProposalSide, after: ProposalSide): string {
   const parts = proposalRows(before, after).map((r) => `${r.label} ${r.before} → ${r.after}`)
   if (after.instructions !== undefined) parts.unshift('new instructions')
+  if (after.job) parts.unshift(describeRequestJob(after.job))
   return parts.join(', ')
 }

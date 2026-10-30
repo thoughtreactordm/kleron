@@ -100,7 +100,7 @@ function directiveLine(d: Directive): string {
   const flags = [...(d.isDefault ? ['default'] : []), d.status]
   const jobs = (d.schedule?.jobs ?? []).map(
     (j) =>
-      `    - job ${j.id} ${j.templateId} (${j.enabled ? 'on' : 'off'}) days ${j.weekdays.join(',') || 'none'} at ${j.times.join(',') || 'none'}`
+      `    - job ${j.id} ${j.kind === 'upkeep' ? j.templateId : `request “${oneLine(j.text, 80)}”`} (${j.enabled ? 'on' : 'off'}) days ${j.weekdays.join(',') || 'none'} at ${j.times.join(',') || 'none'}`
   )
   return [
     `  - directive ${d.id} ${oneLine(d.name, 60)} (${flags.join(', ')})${d.purpose ? `: ${oneLine(d.purpose, 100)}` : ''}`,

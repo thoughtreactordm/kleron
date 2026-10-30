@@ -150,7 +150,7 @@ describe('proposalSides', () => {
   it('finds the directive a job belongs to', () => {
     const other = scope({ id: 'mB', schedule: null })
     expect(targetScope(UPKEEP, [other, scope()]).access.id).toBe('mA')
-    expect(() => targetScope({ kind: 'upkeep', id: 'gone' }, [other])).toThrow(/No upkeep job/)
+    expect(() => targetScope({ kind: 'upkeep', id: 'gone' }, [other])).toThrow(/No scheduled job/)
   })
 
   it('knows when the target has moved on since', () => {

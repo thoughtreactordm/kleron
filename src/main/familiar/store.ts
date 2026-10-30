@@ -18,6 +18,7 @@ import type {
   ChainStatus,
   ChainStep,
   ChannelDelivery,
+  DeferredRequest,
   Directive,
   DirectiveStatus,
   FamiliarChainQuery,
@@ -352,6 +353,19 @@ function toScheduleState(r: Row): ScheduleState {
     lastResult: str(r.last_result),
     offerSlotAt: num(r.offer_slot_at),
     offeredAt: num(r.offered_at)
+  }
+}
+
+function toDeferred(r: Row): DeferredRequest {
+  return {
+    id: String(r.id),
+    requestId: String(r.request_id),
+    accessId: String(r.access_id),
+    directiveId: String(r.directive_id),
+    text: String(r.text),
+    at: Number(r.at),
+    firedAt: num(r.fired_at),
+    createdAt: Number(r.created_at)
   }
 }
 
@@ -1528,6 +1542,48 @@ export class FamiliarStore {
       slotAt: Number(r.offer_slot_at),
       offeredAt: Number(r.offered_at ?? r.offer_slot_at)
     }))
+  }
+
+  // ── deferred_requests ──────────────────────────────────────────────────────
+
+  insertDeferred(d: DeferredRequest): void {
+    this.db
+      .prepare(
+        `INSERT INTO deferred_requests (
+          id, request_id, access_id, directive_id, text, at, fired_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(d.id, d.requestId, d.accessId, d.directiveId, d.text, d.at, d.firedAt, d.createdAt)
+  }
+
+  getDeferred(id: string): DeferredRequest | null {
+    const r = this.db.prepare('SELECT * FROM deferred_requests WHERE id = ?').get(id) as
+      | Row
+      | undefined
+    return r ? toDeferred(r) : null
+  }
+
+  getDeferredForRequest(requestId: string): DeferredRequest | null {
+    const r = this.db
+      .prepare('SELECT * FROM deferred_requests WHERE request_id = ?')
+      .get(requestId) as Row | undefined
+    return r ? toDeferred(r) : null
+  }
+
+  /** Deferred requests still waiting for their start, soonest first. */
+  listPendingDeferred(): DeferredRequest[] {
+    const rows = this.db
+      .prepare('SELECT * FROM deferred_requests WHERE fired_at IS NULL ORDER BY at, id')
+      .all() as Row[]
+    return rows.map(toDeferred)
+  }
+
+  markDeferredFired(id: string, at: number): void {
+    this.db.prepare('UPDATE deferred_requests SET fired_at = ? WHERE id = ?').run(at, id)
+  }
+
+  deleteDeferred(id: string): void {
+    this.db.prepare('DELETE FROM deferred_requests WHERE id = ?').run(id)
   }
 
   // ── upkeep_findings ────────────────────────────────────────────────────────

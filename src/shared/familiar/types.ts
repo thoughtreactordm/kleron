@@ -151,8 +151,11 @@ export interface WallTimeWindow {
 /** 0 = Sunday … 6 = Saturday, as `Date#getDay`. */
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
 
-/** One recurring job on a directive's schedule. WS31-20 edits and runs them. */
-export interface ScheduledJob {
+/** One recurring job on a directive's schedule: an upkeep check, or a request (spec-familiar-p3 §4.2). */
+export type ScheduledJob = UpkeepJob | RequestJob
+
+/** An upkeep template on a cadence. WS31-20 edits and runs them. */
+export interface UpkeepJob {
   id: string
   kind: 'upkeep'
   templateId: string
@@ -164,6 +167,85 @@ export interface ScheduledJob {
   options?: Record<string, number>
   /** Overrides the directive's agent for this job's runs (WS31-26). Collect templates ignore it. */
   agent?: AgentChoice
+}
+
+/**
+ * A recurring request (P3, P4): each slot opens a request on `text` under the
+ * directive, with the context cards it was asked with. Adding one is a loosen
+ * proposal; the scheduler fires it like an upkeep job.
+ */
+export interface RequestJob {
+  id: string
+  kind: 'request'
+  /** What each fire asks the supervisor, in words. */
+  text: string
+  /** The context cards it was scheduled with, as a snapshot. */
+  pins: RequestContextPin[]
+  weekdays: Weekday[]
+  times: string[]
+  enabled: boolean
+}
+
+/** The most a scheduled request's text holds. */
+export const REQUEST_JOB_TEXT_MAX = 2_000
+
+/**
+ * When a scheduled request fires (P3): once at an instant, or on a wall-clock
+ * cadence in an IANA zone. No cron syntax anywhere.
+ */
+export type RequestWhen =
+  | { kind: 'once'; at: number }
+  | { kind: 'recurring'; weekdays: Weekday[]; times: string[]; zone: string }
+
+/** Whether a job's fires are a subset of another's: every day and time it has, the other has too. */
+function firesWithin(
+  job: Pick<ScheduledJob, 'weekdays' | 'times' | 'enabled'>,
+  of: Pick<ScheduledJob, 'weekdays' | 'times' | 'enabled'>
+): boolean {
+  if (!job.enabled) return true
+  return (
+    of.enabled &&
+    job.weekdays.every((d) => of.weekdays.includes(d)) &&
+    job.times.every((t) => of.times.includes(t))
+  )
+}
+
+/**
+ * Whether a schedule edit spends more unasked (SK6, P4), so it needs your
+ * Approve again: a new job, more fires on one, a changed upkeep check, or a
+ * changed zone, hours or catch-up rule. A removed, disabled or narrower job
+ * only tightens, and a request job's new words or pins don't add fires.
+ */
+export function scheduleLoosens(
+  prior: DirectiveSchedule | null | undefined,
+  next: DirectiveSchedule | null | undefined
+): boolean {
+  if (!next?.jobs.length) return false
+  if (!prior) return true
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+  if (
+    prior.timezone !== next.timezone ||
+    !same(prior.workingHours, next.workingHours) ||
+    !same(prior.quietPeriods, next.quietPeriods) ||
+    prior.offerCatchUp !== next.offerCatchUp
+  ) {
+    return true
+  }
+  return next.jobs.some((job) => {
+    const was = prior.jobs.find((j) => j.id === job.id)
+    if (!was || was.kind !== job.kind) return job.enabled
+    if (
+      job.enabled &&
+      job.kind === 'upkeep' &&
+      was.kind === 'upkeep' &&
+      (job.templateId !== was.templateId ||
+        !same(job.options ?? {}, was.options ?? {}) ||
+        !same(job.agent ?? null, was.agent ?? null))
+    ) {
+      return true
+    }
+    return !firesWithin(job, was)
+  })
 }
 
 // ── Upkeep (D4, §12 P2) ──────────────────────────────────────────────────────
@@ -461,6 +543,26 @@ export interface RequestOrigin {
   schedule?: { sourceId: string; slotAt: number; catchUp?: boolean }
 }
 
+/**
+ * A deferred request (P3): one the owner asked for at a later time, which
+ * waits as a `scheduled` request card until `at`, then opens its first turn.
+ */
+export interface DeferredRequest {
+  id: string
+  requestId: string
+  accessId: string
+  directiveId: string
+  text: string
+  at: number
+  firedAt: number | null
+  createdAt: number
+}
+
+/** A deferred request's scheduler source id; `Scheduler.nextByAccess` reads the access back out. */
+export function deferredSourceId(d: Pick<DeferredRequest, 'accessId' | 'id'>): string {
+  return `access:${d.accessId}:deferred:${d.id}`
+}
+
 /** What a `request` card holds beyond its thread (§4.1, §5). */
 export interface RequestCardFields {
   source: RequestSource
@@ -559,6 +661,21 @@ export function directiveNeedsApproval(
   d: Pick<Directive, 'agent'> & { schedule?: DirectiveSchedule | null }
 ): boolean {
   return !!d.agent || !!d.schedule?.jobs.length
+}
+
+/**
+ * Whether saving `next` over `prior` sends a directive that asks (SK6) back for
+ * your Approve: a new one, a swapped agent, or a schedule that loosens.
+ */
+export function directiveChangedAsk(
+  prior: Pick<Directive, 'agent' | 'schedule'> | null,
+  next: Pick<Directive, 'agent'> & { schedule?: DirectiveSchedule | null }
+): boolean {
+  if (!prior) return true
+  return (
+    JSON.stringify(prior.agent ?? null) !== JSON.stringify(next.agent ?? null) ||
+    scheduleLoosens(prior.schedule, next.schedule)
+  )
 }
 
 /**
@@ -1705,6 +1822,10 @@ export interface ProposalSide {
   tiers?: Partial<Record<ActionClass, PolicyTier>>
   /** A policy's trust per MCP server; `none` is untrusted. */
   trust?: Record<string, McpTrustLevel | 'none'>
+  /** A directive's new recurring request (P4), on `after` only: Approve adds it to the schedule. */
+  job?: RequestJob
+  /** The zone `job`'s times are in; a directive with no schedule yet gets one in it. */
+  zone?: string
 }
 
 /**
@@ -1755,6 +1876,8 @@ export interface FamiliarFeedCard extends FamiliarCard {
   run: Run | null
   /** Kind `request`: no run it started has begun yet, so it can be re-filed (§4.4). */
   refilable?: boolean
+  /** Kind `request`, state `scheduled` (P3): when its deferred first turn starts; unset once it has. */
+  scheduledAt?: number
   /** Kind `chain`: the landing as it is now, and its progress through the plan. */
   chain: FeedChain | null
 }
@@ -2003,6 +2126,11 @@ export const FAMILIAR_IPC = {
    * pending proposal card; Approve applies it (spec-familiar-summary S11).
    */
   decideProposal: 'familiar:proposals:decide',
+  /**
+   * invoke(requestId) → FamiliarCard: cancel a scheduled (deferred) request
+   * before it starts (spec-familiar-p3 §4.2).
+   */
+  cancelScheduled: 'familiar:requests:cancel-scheduled',
   /**
    * invoke(approvalId, level: McpTrustLevel) → FamiliarCard: file a pending
    * policy proposal trusting the MCP server an `unknown` approval's tool is on.

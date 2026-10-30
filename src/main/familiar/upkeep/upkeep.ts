@@ -19,7 +19,7 @@ import {
   type Run,
   type RunScope,
   type RunJob,
-  type ScheduledJob,
+  type UpkeepJob,
   type UpkeepFinding,
   type UpkeepTemplateInfo
 } from '../../../shared/familiar/types'
@@ -62,7 +62,7 @@ export function upkeepSourceId(accessId: string, jobId: string): string {
 /** The template's options with the job's values, clamped to each option's range. */
 export function jobOptions(
   template: Pick<UpkeepTemplate, 'options'>,
-  job: ScheduledJob
+  job: UpkeepJob
 ): Record<string, number> {
   const out: Record<string, number> = {}
   for (const o of template.options) {
@@ -148,6 +148,8 @@ export class Upkeep implements UpkeepHooks {
       if (!access.projectRoot || !schedule) continue
       const scope: JobScope = { accessId: access.id, directiveId: directive.id }
       for (const job of schedule.jobs) {
+        // Request jobs are `ScheduledRequests`' sources.
+        if (job.kind !== 'upkeep') continue
         const template = this.templates.get(job.templateId)
         if (!template) continue
         const id = upkeepSourceId(access.id, job.id)
@@ -174,9 +176,11 @@ export class Upkeep implements UpkeepHooks {
   private live(
     scope: JobScope,
     jobId: string
-  ): { work: RunScope; job: ScheduledJob; template: UpkeepTemplate } | null {
+  ): { work: RunScope; job: UpkeepJob; template: UpkeepTemplate } | null {
     const work = this.deps.store.getScope(scope.accessId, scope.directiveId)
-    const job = work?.directive.schedule?.jobs.find((j) => j.id === jobId)
+    const job = work?.directive.schedule?.jobs.find(
+      (j): j is UpkeepJob => j.id === jobId && j.kind === 'upkeep'
+    )
     const template = job && this.templates.get(job.templateId)
     return work && job && template ? { work, job, template } : null
   }
@@ -273,7 +277,7 @@ export class Upkeep implements UpkeepHooks {
   /** Run a collect template in the host, recorded as a `schedule` run under the request it opens. */
   private async collect(
     work: RunScope,
-    job: ScheduledJob,
+    job: UpkeepJob,
     template: UpkeepTemplate,
     runJob: RunJob,
     scan: Scan
@@ -374,7 +378,7 @@ export class Upkeep implements UpkeepHooks {
 
   private context(
     work: RunScope,
-    job: ScheduledJob,
+    job: UpkeepJob,
     template: UpkeepTemplate,
     runJob: RunJob,
     notes: string[]
@@ -405,7 +409,9 @@ export class Upkeep implements UpkeepHooks {
 
   async prompt(input: UpkeepPromptInput): Promise<string | null> {
     const { run, work } = input
-    const job = work.directive.schedule?.jobs.find((j) => j.id === run.job.jobId)
+    const job = work.directive.schedule?.jobs.find(
+      (j): j is UpkeepJob => j.id === run.job.jobId && j.kind === 'upkeep'
+    )
     const template = this.templates.get(run.job.templateId)
     if (!template?.prompt) {
       throw new Error(`The upkeep template "${run.job.templateId}" is no longer available.`)

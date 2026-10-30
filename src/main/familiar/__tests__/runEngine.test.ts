@@ -17,6 +17,7 @@ import {
   type Approval,
   type Chain,
   type DirectiveMatch,
+  type RequestContextPin,
   type RequestFiling,
   type ClaudeBilling,
   type FamiliarCard,
@@ -49,6 +50,7 @@ import type { SupervisorChainInput } from '../toolBridge'
 import type { AttachmentHooks } from '../attachments'
 import type { FamiliarRouteRequest, FamiliarRouteResult } from '../runRoute'
 import type { FamiliarStore } from '../store'
+import { syncCards } from '../cards'
 import type { Tier } from '../../../shared/delegate/route'
 import { createFamiliarGit } from '../worktree'
 import { openStore, seedAccess, type AccessFixture } from './storeHarness'
@@ -5801,6 +5803,152 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       expect((reply as Error).message).toMatch(/outside what the owner pinned/)
       expect(h.store.getAccess('mB')!.allowance.dailyCapUsd).toBe(1)
     })
+  })
+})
+
+describe('RunEngine: recurring and deferred requests (WS31-74, spec-familiar-p3 §4.2)', () => {
+  /** 2026-10-30 12:00 UTC: a Thursday. */
+  const NOON = Date.UTC(2026, 9, 30, 12)
+
+  /** One supervisor turn on mA that makes `calls`, keeping their replies. */
+  async function scheduleTurn(
+    h: Harness,
+    calls: Parameters<RunEngine['supervisorSchedule']>[1][],
+    contextPins?: RequestContextPin[]
+  ): Promise<(string | Error)[]> {
+    const replies: (string | Error)[] = []
+    h.executor.script = ({ req, conversationId }) => {
+      if (isSupervisorTurn(req)) {
+        for (const call of calls) {
+          try {
+            replies.push(h.engine.supervisorSchedule(conversationId, call))
+          } catch (err) {
+            replies.push(err as Error)
+          }
+        }
+      }
+      return { status: 'done' }
+    }
+    h.engine.supervise({
+      text: 'Do this later',
+      scope: { accessId: 'mA' },
+      ...(contextPins && { contextPins })
+    })
+    await h.engine.idle()
+    return replies
+  }
+
+  it('defers a once from the owner as a scheduled request; its slot opens the first turn', async () => {
+    let synced = 0
+    const h = harness({ schedulesChanged: () => synced++ })
+    h.clock.now = NOON
+    seedAccess(h.store, projectAccess('mA', '/projA'))
+    const replies = await scheduleTurn(
+      h,
+      [
+        {
+          text: 'Run the doc-drift check.',
+          when: { kind: 'once', at: '2026-10-30T23:00', zone: 'UTC' }
+        }
+      ],
+      [{ type: 'file', title: 'drift.md', path: 'docs/drift.md' }]
+    )
+    expect(replies[0]).toMatch(/starts .* \(2026-10-30T23:00 UTC\)/)
+    expect(synced).toBe(1)
+    const [d] = h.store.listPendingDeferred()
+    expect(d).toMatchObject({ at: Date.UTC(2026, 9, 30, 23), text: 'Run the doc-drift check.' })
+    const feed = syncCards({ store: h.store, inbox: [] }).find((c) => c.id === d.requestId)!
+    expect(feed).toMatchObject({
+      kind: 'request',
+      scheduledAt: d.at,
+      request: {
+        source: 'tell',
+        filing: { by: 'explicit', directiveId: 'dir_mA' },
+        context: [{ type: 'file', title: 'drift.md', path: 'docs/drift.md' }]
+      }
+    })
+    // No approval, and no turn until its time.
+    expect(h.store.listCards(-1, 'proposal')).toEqual([])
+    expect(h.store.listRuns({ requestId: d.requestId })).toEqual([])
+
+    h.clock.now = d.at
+    h.engine.fireDeferred(d.id, { sourceId: 'access:mA:deferred:x', slotAt: d.at, catchUp: false })
+    expect(() =>
+      h.engine.fireDeferred(d.id, { sourceId: 'x', slotAt: d.at, catchUp: false })
+    ).toThrow(/cancelled or started/)
+    await h.engine.idle()
+    const [turn] = h.store.listRuns({ requestId: d.requestId })
+    expect(turn).toMatchObject({ state: 'done', trigger: 'steer', directiveId: 'dir_mA' })
+    expect(turn.recovery?.supervise?.context).toBe('- file: docs/drift.md')
+    expect(
+      syncCards({ store: h.store, inbox: [] }).find((c) => c.id === d.requestId)!.scheduledAt
+    ).toBeUndefined()
+    expect(h.store.getCard(d.requestId)!.updates.map((u) => [u.author, u.headline])).toEqual([
+      ['owner', 'Run the doc-drift check.'],
+      ['host', 'Starting now, as scheduled'],
+      ['supervisor', expect.any(String)]
+    ])
+  })
+
+  it('cancels a scheduled request before it starts, and refuses a time that has passed', async () => {
+    const h = harness()
+    h.clock.now = NOON
+    seedAccess(h.store, projectAccess('mA', '/projA'))
+    const replies = await scheduleTurn(h, [
+      { text: 'Too late.', when: { kind: 'once', at: '2026-10-30T11:00', zone: 'UTC' } },
+      { text: 'Not a date.', when: { kind: 'once', at: 'tonight', zone: 'UTC' } },
+      { text: 'Later.', when: { kind: 'once', at: '2026-10-31T09:00', zone: 'UTC' } }
+    ])
+    expect((replies[0] as Error).message).toMatch(/has passed/)
+    expect((replies[1] as Error).message).toMatch(/YYYY-MM-DDTHH:MM/)
+    const [d] = h.store.listPendingDeferred()
+    const card = h.engine.cancelScheduled(d.requestId)
+    expect(card.updates.at(-1)).toMatchObject({
+      author: 'host',
+      headline: 'Cancelled: it won’t start'
+    })
+    expect(h.store.listPendingDeferred()).toEqual([])
+    expect(() => h.engine.cancelScheduled(d.requestId)).toThrow(/isn’t scheduled/)
+  })
+
+  it('files a recurring request as a loosen proposal; Approve adds a request job', async () => {
+    let synced = 0
+    const h = harness({ accessesChanged: () => synced++ })
+    h.clock.now = NOON
+    seedAccess(h.store, projectAccess('mA', '/projA'))
+    const replies = await scheduleTurn(h, [
+      {
+        text: 'Check open PRs and summarize.',
+        when: {
+          kind: 'recurring',
+          weekdays: [5, 1, 2, 3, 4],
+          times: ['08:00'],
+          zone: 'Europe/Berlin'
+        }
+      }
+    ])
+    expect(replies[0]).toMatch(/waits as proposal card proposal:.*Every weekday at 08:00/)
+    expect(h.store.defaultDirective('mA')!.schedule ?? null).toBeNull()
+    const [card] = h.store.listCards(-1, 'proposal')
+    expect(card.proposal).toMatchObject({
+      target: { kind: 'directive', id: 'dir_mA' },
+      effect: 'loosen',
+      before: {},
+      after: {
+        zone: 'Europe/Berlin',
+        job: { kind: 'request', text: 'Check open PRs and summarize.', weekdays: [1, 2, 3, 4, 5] }
+      }
+    })
+    expect(card.updates[0].headline).toBe(
+      'Proposed for Project mA: Every weekday at 08:00: Check open PRs and summarize.'
+    )
+    h.engine.decideProposal(card.id, 'approve')
+    expect(synced).toBe(1)
+    const directive = h.store.defaultDirective('mA')!
+    expect(directive).toMatchObject({ status: 'live', schedule: { timezone: 'Europe/Berlin' } })
+    expect(directive.schedule!.jobs).toMatchObject([
+      { kind: 'request', times: ['08:00'], enabled: true, pins: [] }
+    ])
   })
 })
 

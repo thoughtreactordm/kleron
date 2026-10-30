@@ -3,6 +3,7 @@ import type {
   AgentChoice,
   Directive,
   DirectiveSchedule,
+  UpkeepJob,
   ProjectAccess,
   RunScope
 } from '../../../shared/familiar/types'
@@ -175,7 +176,7 @@ describe('resolveRunAgent: route through the profile (WS31-27)', () => {
   it("routes a job set to route, falling back to the directive's fixed agent", () => {
     const routedJobs: DirectiveSchedule = {
       ...schedule,
-      jobs: [{ ...schedule.jobs[0], agent: { id: 'route' } }]
+      jobs: [{ ...(schedule.jobs[0] as UpkeepJob), agent: { id: 'route' } }]
     }
     const run = { trigger: 'schedule' as const, goalRef: null, recovery: null, job: job('j1') }
     expect(pick({ run, work: scope(OPUS, routedJobs) })).toEqual({

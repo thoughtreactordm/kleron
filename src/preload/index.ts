@@ -720,6 +720,10 @@ const api = {
     ipcRenderer.invoke('familiar:proposals:decide', cardId, decision) as Promise<
       import('@shared/familiar/types').FamiliarCard
     >,
+  familiarCancelScheduled: (requestId: string) =>
+    ipcRenderer.invoke('familiar:requests:cancel-scheduled', requestId) as Promise<
+      import('@shared/familiar/types').FamiliarCard
+    >,
   familiarTrustMcp: (approvalId: string, level: 'read' | 'all') =>
     ipcRenderer.invoke('familiar:approvals:trustMcp', approvalId, level) as Promise<
       import('@shared/familiar/types').FamiliarCard

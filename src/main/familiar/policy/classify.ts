@@ -149,6 +149,9 @@ const KLERON_READ = new Set([
   'kleron_familiar_run_budget',
   'kleron_familiar_override',
   'kleron_familiar_propose',
+  // Schedules a request: a deferred one the owner asked for, or a recurring
+  // one as a proposal for their Approve (spec-familiar-p3 P4).
+  'kleron_familiar_schedule',
   // A supervisor's chain lifecycle tools (spec-familiar-chains §4.8): the Chains
   // section's Pause, Resume, Stop and Skip card. Release stays a button.
   'kleron_familiar_chain_control',

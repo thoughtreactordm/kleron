@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type {
   DirectiveInput,
   DirectiveSchedule,
-  ProjectAccessInput
+  ProjectAccessInput,
+  UpkeepJob,
+  Weekday
 } from '../../../shared/familiar/types'
 import {
   approveDirective,
@@ -219,7 +221,7 @@ describe('project access lifecycle (spec-familiar §7)', () => {
       offerCatchUp: false,
       jobs: [{ ...job, agent: sonnet }]
     }
-    expect(scheduleJobs(schedule).schedule?.jobs[0].agent).toEqual(sonnet)
+    expect((scheduleJobs(schedule).schedule?.jobs[0] as UpkeepJob).agent).toEqual(sonnet)
   })
 
   it('refuses an agent on an unverified brand, an unknown id or a bad effort, at save', () => {
@@ -470,6 +472,47 @@ describe('directives (spec-familiar-sidekick SK5, SK6)', () => {
       approvedAt: null
     })
     expect(directive({ agent: { id: 'claude', effort: 'high' } }).status).toBe('draft')
+  })
+
+  it('re-approves a request job only when it fires more, and checks its words (WS31-74)', () => {
+    const { store, directive } = withAccess()
+    const job = {
+      id: 'rj1',
+      kind: 'request' as const,
+      text: ' Check open PRs. ',
+      pins: [{ type: 'file' as const, title: 'prs.md', path: 'docs/prs.md' }],
+      weekdays: [5, 1] as Weekday[],
+      times: ['08:00'],
+      enabled: true
+    }
+    const schedule = {
+      timezone: 'UTC',
+      workingHours: null,
+      quietPeriods: [],
+      offerCatchUp: false,
+      jobs: [job]
+    }
+    const scheduled = directive({ schedule })
+    expect(scheduled.schedule!.jobs[0]).toEqual({
+      ...job,
+      text: 'Check open PRs.',
+      weekdays: [1, 5]
+    })
+    approveDirective(store, scheduled.id, 50)
+    const edit = (jobs: (typeof job)[]): ReturnType<typeof directive> =>
+      directive({ id: scheduled.id, name: 'Research', body: '', schedule: { ...schedule, jobs } })
+
+    // New words, fewer days, off, then gone: each only tightens, so it stays live.
+    expect(edit([{ ...job, text: 'Check PRs.' }])).toMatchObject({ status: 'live', approvedAt: 50 })
+    expect(edit([{ ...job, weekdays: [1] }])).toMatchObject({ status: 'live', approvedAt: 50 })
+    expect(edit([{ ...job, weekdays: [1], enabled: false }]).status).toBe('live')
+    expect(edit([]).status).toBe('live')
+    // Another time fires more: back for Approve.
+    expect(edit([{ ...job, times: ['08:00', '17:00'] }])).toMatchObject({
+      status: 'draft',
+      approvedAt: null
+    })
+    expect(() => edit([{ ...job, text: '  ' }])).toThrow(/needs words/)
   })
 
   it("revises the targeted directive's brief and the access's caps", () => {
