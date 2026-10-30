@@ -1,12 +1,12 @@
 ---
 title: 'Spec: Familiar summary feed, live timeline and steering'
 created: '2026-10-27T22:48:32.426Z'
-updated: '2026-10-27T22:48:32.426Z'
+updated: '2026-10-30T17:30:00.000Z'
 ---
 # Spec: Familiar summary feed, live timeline and steering
 
-Workstream: **WS31 Familiar**. Extends [[spec-familiar]] with a new phase, **P2.5**, ahead of P3 ("events, channels, rules").
-Status: **design scoped 2026-10-27** in a Q&A. Cards cut the same day as WS31-28..38 (§6).
+Workstream: **WS31 Familiar**. Extends [[spec-familiar]] with a new phase, **P2.5**, ahead of P3 ([[spec-familiar-p3]]).
+Status: **design scoped 2026-10-27** in a Q&A. Cards cut the same day as WS31-28..38 (§6), all done. Since P2.7 ([[spec-familiar-sidekick]]), owner asks are **requests** rather than one-shot `steer` cards, "mandate" reads as project access + directive, and `@mandate` scoping is `@directive`. The brief's digest card becomes prose with details (WS31-70) and, in P3, a request you can reply to.
 
 ## 1. Why
 

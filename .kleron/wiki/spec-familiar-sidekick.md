@@ -1,14 +1,14 @@
 ---
 title: 'Spec: Familiar sidekick (requests, directives, rich results)'
 created: '2026-10-29T20:56:10.948Z'
-updated: '2026-10-29T22:10:00.000Z'
+updated: '2026-10-30T17:30:00.000Z'
 ---
 # Spec: Familiar sidekick (requests, directives, rich results)
 
-Workstream: **WS31 Familiar**. Proposes a new phase, **P2.7 Sidekick** (label `p2.7`), after P2.6 and ahead of P3 ("events, channels, rules").
-Status: **design scoped 2026-10-29** in a Q&A. Not yet reviewed. Cards cut 2026-10-29 as WS31-52..62 (§6). The open questions (§7) are noted on the cards they affect.
+Workstream: **WS31 Familiar**. Phase **P2.7 Sidekick** (label `p2.7`), after P2.6. Followed by P2.8 polish (WS31-63..72) and P3 ([[spec-familiar-p3]]).
+Status: **reviewed 2026-10-30; this is Familiar's product direction.** Designed 2026-10-29 in a Q&A; cards WS31-52..61 are done and WS31-62 (acceptance) is open. Open questions 3, 4 and 6 were answered at the 2026-10-30 review (§7).
 
-This spec changes parts of [[spec-familiar]] (§7 Mandates) and [[spec-familiar-summary]] (§4.3 Summary feed, §4.5 Tell Familiar…). Where they disagree, this spec wins once it is reviewed. [[spec-familiar-chains]] is unchanged apart from the directive reference in §4.3.
+This spec changes parts of [[spec-familiar]] (§7 Mandates) and [[spec-familiar-summary]] (§4.3 Summary feed, §4.5 Tell Familiar…). Where they disagree, this spec wins; [[spec-familiar]] was amended to match on 2026-10-30. [[spec-familiar-chains]] is unchanged apart from the directive reference in §4.3.
 
 ## 1. Why
 
@@ -101,7 +101,7 @@ Project access (one per project root, or the personal one)
 
 **Filing badge.** It shows the directive, how it was filed (`explicit | supervisor | rule | jev | default`), plus Jev's confidence and transport. It is a `UBadge` + `UPopover`, the same pattern as `DelegateRouteBadge.vue`. **Re-file** is offered while the request has no started run. Corrections are logged (`filing_log`: request, from, to, by) to tune purposes later. No learning is built.
 
-**Untrusted sources.** A card body or an agent's hand-off can try to steer filing. A misfile can't gain permissions, because every directive sits under the project ceiling (SK6). On top of that, requests whose source is `chat` or `ui` with untrusted content can only be auto-filed into directives whose tiers are no broader than Sidekick's (open question 4).
+**Untrusted sources.** A card body or an agent's hand-off can try to steer filing. A misfile can't gain permissions, because every directive sits under the project ceiling (SK6). On top of that, requests whose source is `chat` or `ui` with untrusted content can only be auto-filed into directives whose tiers are no broader than Sidekick's (open question 4). *Amended 2026-10-30 (WS31-66):* only `chat` (a chat agent's hand-off) and, from P3, `event` are untrusted for filing. Requests you start (`tell`, `ui`, with or without pins) file freely. Pinned content is still fenced as data.
 
 ### 4.5 Sidekick work (SK1, SK8, SK11)
 
@@ -222,7 +222,7 @@ type FamiliarAttachment =
 
 ## 6. Cards (cut 2026-10-29)
 
-All are in To Do, labelled `p2.7`. Run WS31-47 and WS31-38 (the P2.4 and P2.5 acceptance passes) before WS31-52, so the split starts from a verified baseline. WS31-53 and WS31-54 have no dependencies and can start right away.
+All are labelled `p2.7`. WS31-52..61 are done; WS31-62 is open. Run WS31-47 and WS31-38 (the P2.4 and P2.5 acceptance passes) before WS31-52, so the split starts from a verified baseline. WS31-53 and WS31-54 have no dependencies and can start right away.
 
 | Card | Scope | Depends on |
 |---|---|---|
@@ -244,8 +244,8 @@ Outside this phase, the read-only-by-default delegate fix is **WS23-13**. SK8 an
 
 1. **Thread layout at wide widths:** expand inline everywhere, or a list plus reading pane when the panel is wide? Leaning toward inline in the dock and a reading pane at wide widths.
 2. **Web video:** link out only (current proposal), or a sandboxed embed? Embedding needs a WebContentsView surface like artifacts, and D19 treats web content as untrusted.
-3. **Requests with no project in scope:** run against the active repo (leaning this way, matching the terminal and Preview), or always ask?
-4. **Hand-offs from agents:** is the "no broader than Sidekick" auto-filing limit for untrusted sources enough, or should agent hand-offs always go to Sidekick?
-5. **Supervisor agent:** should project access carry its own `supervisorAgent`, so a directive that swaps in a small model doesn't also get a weak supervisor?
-6. **Naming:** keep "Mandates" in the UI for directives and call the ceiling "Project access", or rename both? The data model uses `ProjectAccess` / `Directive` either way.
+3. ~~**Requests with no project in scope:** run against the active repo, or always ask?~~ **Answered 2026-10-30:** the active repo's project access, bound when the request opens and kept if you switch repos ([[spec-familiar]] D16 amendment).
+4. ~~**Hand-offs from agents:** is the "no broader than Sidekick" limit enough, or should agent hand-offs always go to Sidekick?~~ **Answered 2026-10-30:** the limit is enough, and it applies only to chat-agent hand-offs (and P3 events). Your own requests are trusted (WS31-66).
+5. **Supervisor agent:** should project access carry its own `supervisorAgent`, so a directive that swaps in a small model doesn't also get a weak supervisor? *Still open; not built.*
+6. ~~**Naming:** keep "Mandates" in the UI for directives, or rename both?~~ **Answered 2026-10-30:** rename all the way through. The UI says Project access and Directives, and the code, store and IPC drop "mandate" (WS31-63).
 7. **Directive sub-budgets:** are they worth having at v1, or is the project cap enough?

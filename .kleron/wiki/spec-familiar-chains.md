@@ -1,12 +1,12 @@
 ---
 title: 'Spec: Familiar chains (Familiar owns a workstream, serially)'
 created: '2026-10-28T12:57:35.749Z'
-updated: '2026-10-28T22:00:00.000Z'
+updated: '2026-10-30T17:30:00.000Z'
 ---
 # Spec: Familiar chains (Familiar owns a workstream, serially)
 
 Workstream: **WS31 Familiar**. Extends [[spec-familiar]]. The chain core is phase **P2.4**: it lands *before* P2.5 ([[spec-familiar-summary]]) so that Familiar can build P2.5 itself. Coordinator turns and the feed and steering hooks follow once WS31-35, 31 and 37 land.
-Status: **design scoped 2026-10-28** in a Q&A. Cards cut the same day as WS31-39..49 (§6).
+Status: **design scoped 2026-10-28** in a Q&A. Cards cut the same day as WS31-39..49 (§6), all done. **Amended 2026-10-30** (see "Amendments" after §3): episodes, the run window, the restart rule and the chain cap. Since P2.7 a chain's ownership points at a project access and names the directive it works under; read "mandate" below in that light.
 
 ## 1. Why
 
@@ -47,6 +47,19 @@ Parallelism is deliberately out of scope. Conflicts between parallel cards, and 
 | CH10 | **Cards move like they do today.** A card goes to in-progress when its step starts and to in-review when it merges into the phase branch. You mark cards Done after the PR lands (`card-done` stays never). A bulk "Mark episode Done" action is offered after landing. |
 | CH11 | **Episodes are sequential.** After landing, the next episode starts only once the landed phase tip is an ancestor of the local base branch. That is, once you have merged it locally or pulled it, so the next episode always builds on the last. |
 | CH12 | **Budgets pause the chain, they don't fail it.** The mandate's daily cap, runs per day and quota reserve apply to each step. An optional cap per chain is added. A waiting chain resumes on the existing re-check timer. |
+
+### Amendments (2026-10-30)
+
+Decided at the direction review. Until the cards land, the text below still describes the old behaviour.
+
+| # | Amendment | Card |
+|---|---|---|
+| CH-A1 | **"Episode" is retired.** The owner doesn't want the concept, and the numbering confused: the UI counted per ownership while the phase branch counted per workstream, so a re-assigned WS31 showed "Episode 1" on `familiar/ws31-2`. The lifecycle stays exactly as designed (one phase branch, one baseline, one landing and PR, then the CH11 gate before the next), but it is shown as a chain's **landing**, identified by its branch. No ordinal appears in the UI, feed, brief, notices or PR title. Read "episode" in this doc as "landing". | WS31-64 |
+| CH-A2 | **The chain cap is per landing** (CH12). It always compared one landing's spend; now the form and the hold message say "per landing (PR)" instead of "this workstream's budget". | WS31-64 |
+| CH-A3 | **No run window.** `ChainRunWindow` (`any`, `working-hours`, `outside-working-hours`) is removed with its column and form control. Chains run whenever eligible; caps, quota, the access's quiet periods and Pause still hold them. This also restores [[spec-familiar]] §5.4's rule that working hours limit only scheduled runs. | WS31-64 |
+| CH-A4 | **Restart rule** (amends CH7's `run` failure kind, [[spec-familiar]] D20). A step whose run was cut off by a Kleron restart retries on its own only when its worktree is clean. With uncommitted changes, the chain parks with Retry (keep the changes), Discard changes and retry, Skip card, Continue in chat and Stop chain. | WS31-65 |
+
+Familiar works P2.8 itself: it owns WS31 filtered to the label `p2.8`, and WS31-72 (`verification`) is the human stop.
 
 ## 4. Design
 

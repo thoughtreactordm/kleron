@@ -1,11 +1,11 @@
 ---
 title: 'Spec: Familiar avatar'
 created: '2026-10-27T17:23:21.576Z'
-updated: '2026-10-29T12:45:00.000Z'
+updated: '2026-10-30T17:30:00.000Z'
 ---
 # Spec: Familiar avatar
 
-Workstream: **WS31 Familiar** (not yet carded). Status: **in progress 2026-10-29**. The design was explored in four throwaway prototypes and the direction below was settled with the user. The renderer (`avatar/kit.ts`, `renderAvatar.ts`, `avatar.css`, `FamiliarAvatar.vue`, `useFamiliarExpression`) is built under `src/renderer/src/components/panels/familiar/avatar/`, with a parity test against the prototype; it shows in the FamiliarPanel header and the Summary feed. The look is fixed to `DEFAULT_LOOK` (midnight cat, amber eyes) until the `familiar.avatar.*` settings (§9) exist. Parent spec: [[spec-familiar]].
+Workstream: **WS31 Familiar**, cards WS31-50 (picker) and WS31-51 (kanban chip), both done. Status: **built 2026-10-29**; the paragraph below records how it got there. The design was explored in four throwaway prototypes and the direction below was settled with the user. The renderer (`avatar/kit.ts`, `renderAvatar.ts`, `avatar.css`, `FamiliarAvatar.vue`, `useFamiliarExpression`) is built under `src/renderer/src/components/panels/familiar/avatar/`, with a parity test against the prototype; it shows in the FamiliarPanel header and the Summary feed. The look is fixed to `DEFAULT_LOOK` (midnight cat, amber eyes) until the `familiar.avatar.*` settings (§9) exist. Parent spec: [[spec-familiar]].
 
 ## 1. Premise
 
@@ -211,7 +211,7 @@ As built:
 - **`useFamiliarExpression()`** derives the base expression from the familiar store (§4 precedence) and layers reactions from inbox and run events.
 - **Surfaces:**
   - FamiliarPanel header (the cat icon there today)
-  - kanban assignee chip and the compact card title icon (`KanbanCard.vue`): *not yet; carded separately after WS31-50*
+  - kanban assignee chip and the compact card title icon (`KanbanCard.vue`): *done in WS31-51*
   - inbox notices and toasts
   - brief header
   - **Later:** tray badge and OS notifications. They need PNGs rendered on the main side, one per state.
@@ -238,7 +238,7 @@ The prototypes are local and gitignored, under `.claude/prototypes/`, and were v
 
 ## 13. Open questions
 
-1. Amend spec-familiar D1 (A10)?
+1. ~~Amend spec-familiar D1 (A10)?~~ Done 2026-10-30.
 2. Fix for the 16px dark-fur weak spot (§6.3).
 3. Does the user draw the final art, or is the placeholder geometry polished?
 4. Add more animals (rat, hare)? The picker takes any species added to `FAMILIAR_SPECIES_IDS` and `SPECIES`.

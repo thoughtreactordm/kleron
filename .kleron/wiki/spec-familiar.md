@@ -1,11 +1,24 @@
 ---
 title: 'Spec: Familiar (an always-on agent on your own machine)'
 created: '2026-10-24T15:33:41.304Z'
-updated: '2026-10-24T15:33:41.304Z'
+updated: '2026-10-30T17:30:00.000Z'
 ---
 # Spec: Familiar (an always-on agent on your own machine)
 
-Workstream: **WS31 Familiar**. Status: P0 reviewed 2026-10-25. The user settled the scope in three rounds of questions on 2026-10-24. P0 (WS31-1..4) is done, and its findings and the defaults below were reviewed on 2026-10-25, so P1 cards can be cut. Supersedes [[spec-krew]]. Target version: **0.27.0**, on the integration branch `0-27-0/integration`.
+Workstream: **WS31 Familiar**. Supersedes [[spec-krew]]. Target version: **0.27.0**, on the integration branch `0-27-0/integration`.
+
+Status: **core runtime doc, revised 2026-10-30.** The scope was settled on 2026-10-24 and P0 was reviewed on 2026-10-25. On 2026-10-30 a direction review reconciled this doc with what was built since. Read it with its companions:
+
+| Doc | Owns |
+|---|---|
+| this doc | the runtime: host seam, project binding, store, scheduler, RunEngine, PolicyGate and grants, uptime, recovery, security, probe findings |
+| [[spec-familiar-sidekick]] | **the product direction**: Familiar as a general-purpose sidekick, requests and threads, project access + directives, filing, attachments, chat ↔ Familiar |
+| [[spec-familiar-summary]] | the feed, live timeline, Tell Familiar…, steering, proposals |
+| [[spec-familiar-chains]] | Familiar owning a workstream serially |
+| [[spec-familiar-avatar]] | Familiar's face and voice |
+| [[spec-familiar-p3]] | requests from everywhere: schedules, events, push relay, more brands |
+
+**Reading §5–§11.** Much of the as-built text below predates P2.7 and says "mandate". Since P2.7 a mandate is two things: a **project access** (the ceiling: approval, allowance, outward tiers, default agent, routing profile, checks, channels) and the **directive** a run works under (scope: purpose, body, match rules, narrowing overrides, schedule). WS31-63 renames the code. Where a section below disagrees with a companion doc, the companion wins; the conflicts found on 2026-10-30 are amended in place, marked *Amended 2026-10-30*.
 
 ## 1. Premise
 
@@ -13,12 +26,12 @@ Claude Duet (2026-10-21), Meta Muse (2026-09-08) and xAI Grok Bot (beta, 2026-08
 
 Familiar is that shape built the Kleron way:
 
-- **Your machine is the agent's computer.** It runs in Kleron on hardware you own, and later as a headless host on a box on your tailnet. There is no Kleron cloud service (golden rule 3).
+- **Your machine is the agent's computer.** It runs in Kleron on hardware you own. There is no Kleron cloud service (golden rule 3).
 - **Bring your own models.** Each step is routed across the CLI agents (Claude, Codex, Cursor), ACP (Kiro) and HTTP providers (Ollama, OpenRouter, Vercel). It keeps a reserve on the subscriptions you pay for and prefers local models for cheap steps.
 - **Legible by default.** Goals are cards, project knowledge is the wiki, reports are artifacts, code changes live in worktrees, and approvals sit in an inbox. Every run is recorded and can be inspected.
 - **Enforced, not just requested.** What it may do without asking is a policy table, enforced at the point where tool calls happen rather than written into the prompt.
 
-It is Kleron's agent, not a general life assistant. Stewardship of your projects comes first, and personal ops ride on the connectors your CLIs already have.
+~~It is Kleron's agent, not a general life assistant. Stewardship of your projects comes first.~~ *Amended 2026-10-29 ([[spec-familiar-sidekick]] SK1):* Familiar is Kleron's **sidekick**. It does almost anything you can do in Kleron (one-off tasks, research, plans, cutting cards, delegate orchestration, owning a workstream, upkeep and the brief) out of sight, and reports through the feed as readable results with the transcript one click away. Chats stay the place for deep back-and-forth, and the two hand work to each other. Personal ops ride on the connectors your CLIs already have.
 
 Alternatives considered:
 
@@ -26,7 +39,7 @@ Alternatives considered:
 |---|---|
 | Integrate a vendor agent (Duet, Grok Bot) | Locked to one vendor's model and cloud, and it can't see Kleron's board, wiki, worktrees or other brands. |
 | Hosted Kleron agent service | Puts a cloud service in the core shell, against golden rule 3. |
-| Build Krew's multi-agent crew first | Builds peer review, ownership and crews before a single agent can run unattended reliably. The roster becomes a later phase on the same runtime (§12). |
+| Build Krew's multi-agent crew first | Builds peer review, ownership and crews before a single agent can run unattended reliably. *2026-10-30:* the roster is dropped, not deferred; one Familiar works serially with cheap delegates ([[spec-familiar-chains]]). |
 | Background `claude --bg` sessions per task | Claude-only. Rows auto-clean about 5 minutes after exit, and `blocked` maps to `running` forever ([[executors-remote-cli]]). Usable as an executor, not as the host. |
 | **Familiar: one user-level agent, main-process runtime, in-app first** | **Chosen.** |
 
@@ -36,13 +49,13 @@ Source column: "user" means the user chose it on 2026-10-24. "user (P0 review)" 
 
 | # | Decision | Choice | Source |
 |---|---|---|---|
-| D1 | Name | The feature is **Familiar**. You name your own Familiar at setup. It gets a name and a role only, no persona (carries Krew D15). The name Krew is retired because AWS ships an AI product called Krew. | user |
-| D2 | Host | **In-app first, then headless.** v1 runs inside the Kleron app. All Familiar code lives in `src/main/familiar/` and never imports the renderer, so P5 can run the same host without a window. | user |
-| D3 | Scope | **One Familiar per user.** It holds a **mandate** per project plus one **personal mandate**. State lives in a user-level store, not in any repo. | user |
-| D4 | Jobs | Project stewardship, daily brief, recurring upkeep, personal ops. | user |
-| D5 | Triggers | Goals you hand it, schedules, repo/CI events, linked ticket changes. **No inbox or calendar polling:** email and calendar are read only when a scheduled run or a goal calls for it. | user |
+| D1 | Name | The feature is **Familiar**. You name your own Familiar at setup. It gets a name and a role only, no persona (carries Krew D15). The name Krew is retired because AWS ships an AI product called Krew. *Amended 2026-10-30 ([[spec-familiar-avatar]] A10):* "no persona" no longer holds. Familiar has a chosen animal face and speaks in the first person in the feed, reacting to what you tell it. It is never gendered. | user |
+| D2 | Host | **In-app first, then headless.** v1 runs inside the Kleron app. All Familiar code lives in `src/main/familiar/` and never imports the renderer, so P5 can run the same host without a window. *Amended 2026-10-30:* the headless host (P5) is dropped; Sidekick's surfaces (pins, chat hand-offs, drag-in) are tied to the window. The renderer-free rule stays, because it keeps the runtime testable and its state in main. | user |
+| D3 | Scope | **One Familiar per user.** It holds a **mandate** per project plus one **personal mandate**. State lives in a user-level store, not in any repo. *Amended 2026-10-29 ([[spec-familiar-sidekick]] SK5, SK6):* the mandate is split into one **project access** per project (the approved ceiling) plus the personal access, and many live **directives** under each (scope, which can only narrow the ceiling). Every run carries a `directiveId`. | user |
+| D4 | Jobs | Project stewardship, daily brief, recurring upkeep, personal ops. *Amended 2026-10-29 (SK1):* plus one-off tasks, research, plans, card cutting, delegate orchestration and owning workstreams. | user |
+| D5 | Triggers | Goals you hand it, schedules, repo/CI events, linked ticket changes. **No inbox or calendar polling:** email and calendar are read only when a scheduled run or a goal calls for it. *Amended 2026-10-30 ([[spec-familiar-p3]] P1):* every source (the Tell bar, UI hand-offs, chats, schedules, events) opens a **request**, and runs start under requests. P3's first events are CI failures on Familiar's PRs, board triggers, new GitHub issues and PRs, and new releases or tags. Linked ticket changes wait for WS30. | user |
 | D6 | Autonomy | **Act locally, gate outward**, through an editable **policy tier list** (§6). Carries Krew D12. | user |
-| D7 | Channels | Desktop inbox, push relay (ntfy-compatible), email. Each is configurable; only the desktop inbox is on by default. Kleron Remote is out of scope (§11). | user |
+| D7 | Channels | Desktop inbox, push relay (ntfy-compatible), email. Each is configurable; only the desktop inbox is on by default. Kleron Remote is out of scope (§11). *Amended 2026-10-30:* the desktop feed plus the ntfy push relay ([[spec-familiar-p3]] P9). Email is dropped. | user |
 | D8 | Connectors | Personal ops use **each CLI's own connectors** (claude.ai Gmail, Calendar, Drive, Notion). No Kleron MCP registry and no native OAuth. | user |
 | D9 | Models | **Smart router, subscription-aware.** Krew's quota rules D25–D29 carry over, plus a daily $ cap per mandate for paid HTTP. **Claude billing per mandate** (decided 2026-10-27, WS31-25): Familiar stays on the Claude Code CLI, and each mandate picks what its Claude runs bill: the subscription, API credits (an Anthropic API key from a Claude Console org), or the subscription then credits once a quota window passes the reserve. New mandates default to subscription-then-credits; older ones read as subscription. Only Familiar runs get the key, never chats. API-billed runs answer to the daily $ cap. **Model per mandate** (decided 2026-10-27, WS31-26): a mandate picks the agent and effort its runs use, and an upkeep job can override it, since Opus is more than most work outside codegen and deep research needs. Ids are brand-neutral `<brand>:<model>`, but only brands that have passed a full live Familiar run are offered (Claude so far). Changing either needs re-approval. **Routing per mandate** (decided 2026-10-27, WS31-27): the mandate's routing profile governs its runs two ways. Its delegate calls are pinned to that profile by the host, not the prompt: an omitted `profile` uses it, and another profile, or a `model` off its ladder, is refused, so spend stays on the approved ladder. And the agent picker's "Route through the profile" lets the same router pick each run's model from a hint for the run kind, taking only verified brands that call tools, with the local tier off unless the profile opts in. With nothing usable it falls back to the mandate's fixed agent or the Claude default and says why. A run that fails having only read may escalate once to the next model up; one that wrote never does. | user |
 | D10 | Uptime | Tray, close-to-tray, single instance and start at login (hidden). **Keep-awake instead of wake timers** (decided 2026-10-25 after WS31-3): while Familiar is on and the machine is plugged in, block idle sleep. On battery, hold it only while a run is active or due within minutes. A sleep the user asks for (lid, Sleep menu) is respected, and missed runs catch up on `resume`. OS wake timers are deferred. | user |
@@ -50,28 +63,35 @@ Source column: "user" means the user chose it on 2026-10-24. "user (P0 review)" 
 | D12 | Experience mode | Advanced only, and off by default: `familiar.enabled` with `tier: { min: 'advanced' }` (carries Krew D61). | user (P0 review) |
 | D13 | Outward git/GitHub actions | **The agent performs them, but only under a one-shot grant you approved** (revised at the P0 review; the draft had the host do them). The agent asks through `kleron_familiar_request` (§5.6). Once you approve, it runs the command itself. The grant names the action, the branch or PR number, and the remote, and it passes **once**. Without a grant, the gate denies `git push`, `gh pr create`, `gh pr merge` and any other git command that changes a remote. Even with one, it denies force flags (`-f`, `--force`, `--force-with-lease`), `--delete`, `--mirror`, `--all`, pushes to other refs, and `gh pr merge --admin`. Merge uses the same grant model. Read-only `gh` falls under `read`. | user (P0 review) |
 | D14 | Approvals are asynchronous | An `ask` never blocks a tool call while it waits for you, because MCP calls die at 60 s ([[mcp-tool-calls-die-at-60s]]) and a hook that times out fails open (§14.1). The call is denied with a pointer to the queued approval, and the run parks or carries on. Approval resumes the run, or starts a short resume run, holding a one-shot grant for exactly that action (D13). | user (P0 review) |
-| D15 | Where code work happens | Always in a per-project Familiar worktree (`TaskWorktreeService`), reused across runs with a fresh branch per card. Never in the main checkout, and never in a worktree you're using. One writer per project (Krew D47's writer lease). | user (P0 review) |
-| D16 | Project binding | Every Familiar session is bound to its mandate's project, not to the project open in the window. It carries two roots: `projectRoot` (the PM root) and `cwd` (its worktree). Bound sessions use explicit per-project service instances; AsyncLocalStorage is rejected. A run never claims a project, and it parks if another live instance holds one (§5.2, §14.4). | user (P0 review) |
+| D15 | Where code work happens | Always in a per-project Familiar worktree (`TaskWorktreeService`), reused across runs with a fresh branch per card. Never in the main checkout, and never in a worktree you're using. One writer per project (Krew D47's writer lease). *Amended 2026-10-29 (sidekick §4.5):* a run that only touches the board or wiki (`kleron_familiar_start({ worktree: false })`) runs without a worktree, since those tools write through the bound project's services. Code work still always uses the worktree. | user (P0 review) |
+| D16 | Project binding | Every Familiar session is bound to its mandate's project, not to the project open in the window. It carries two roots: `projectRoot` (the PM root) and `cwd` (its worktree). Bound sessions use explicit per-project service instances; AsyncLocalStorage is rejected. A run never claims a project, and it parks if another live instance holds one (§5.2, §14.4). *Amended 2026-10-30 (sidekick open question 3):* a request with no project in scope binds to the **active repo's** project access at the moment it opens, matching the terminal and Preview, and stays bound to it even if you switch repos later. The binding is per request, so D16 still holds. | user (P0 review) |
 | D17 | Brief storage | The brief is stored in the Familiar store and shown in the panel. Exporting it to an artifact in a chosen project is an explicit action. Personal content never lands in a repo. | user (P0 review) |
 | D18 | Unattended permission prompts | Never auto-allowed. Familiar doesn't use `LocalAgentExecutor`'s default of `bypassPermissions` with every prompt auto-allowed; it injects the PolicyGate as the permission handler. A permission mode is never raised silently (carries Krew D54). | user (P0 review) |
-| D19 | Untrusted input | Content that arrives with a trigger (PR comments, ticket text, emails, web pages) is data. It can't change tiers, mandates or budgets, and nothing in it counts as an instruction from you. It reaches the model fenced in a labelled untrusted block. Enforcement is the gate, which never reads it. There is no Jev screen: Jev is a model too, so it can be injected, and it can be unavailable. | user (P0 review) |
-| D20 | Restart | Schedules resume on their own after login (reverses Krew D20). A run that was interrupted mid-write resumes only after you confirm it from the inbox. | user (P0 review) |
+| D19 | Untrusted input | Content that arrives with a trigger (PR comments, ticket text, emails, web pages) is data. It can't change tiers, mandates or budgets, and nothing in it counts as an instruction from you. It reaches the model fenced in a labelled untrusted block. Enforcement is the gate, which never reads it. There is no Jev screen: Jev is a model too, so it can be injected, and it can be unavailable. *Amended 2026-10-30 (sidekick SK7, §4.4):* filing a request picks its directive, and so its tiers. Requests **you** start (Tell, UI hand-offs, pins) are trusted and file freely. Requests from **chat agents** and **events** are untrusted: they can be auto-filed (supervisor, rules, Jev) only into directives no broader than Sidekick, so a misfile can only narrow. Jev never sees content, only titles and types (WS31-66, [[spec-familiar-p3]] P7). | user (P0 review) |
+| D20 | Restart | Schedules resume on their own after login (reverses Krew D20). A run that was interrupted mid-write resumes only after you confirm it from the inbox. *Amended 2026-10-30 (chains):* a chain step cut off by a restart retries on its own only if its worktree is clean (it stopped between commits). With uncommitted changes the chain parks until you choose (WS31-65). | user (P0 review) |
 | D21 | Desktop notifications | When the window is hidden, an approval request or a run that ends `blocked` (connector auth, a claim conflict, a budget hit) raises an OS notification and a tray badge. `auto + report` notices only update the badge. Both can be turned off (reverses part of Krew D60). On macOS the tray is the menu bar item (Q4). | user (P0 review) |
 | D22 | Brands at launch | **Claude, Codex, Cursor, Kiro and the HTTP brands.** All five passed the WS31-1 gate probe (§14.1). Antigravity is excluded: it gates shell and MCP calls, but file writes anywhere under home land without a prompt, so the gate can't keep it out of the main checkout. *WS31-26:* passing the gate probe isn't enough to be picked as a mandate's model. A brand joins `FAMILIAR_VERIFIED_BRANDS` only once a live Familiar run on it has passed gate denials, the `kleron_familiar_*` tools, findings, and cost and quota accounting. Only Claude is in the list so far. | user (P0 review) |
 
 ## 3. Vocabulary
 
-- **Familiar:** the one agent. It has a name you choose and a one-line role.
-- **Mandate:** an approved scope, either for one project or the personal one. It holds goals, exclusions, schedule, allowance, models, policy overrides and acceptance criteria. It is drafted in chat, and you approve it before it runs (Krew D23).
-- **Goal:** a unit of work under a mandate. Project goals are kanban cards assigned to Familiar; personal goals live in the store.
-- **Trigger:** what starts a run: `goal`, `schedule`, `repo-event`, `ticket-event`, or `resume` (after an approval or a restart).
-- **Run:** one wake, going from trigger to plan to steps to outcome. Each run has a recovery record, as in Krew: stage, executor/session, notes, worktree, commits, dirty files, stop reason.
-- **Step:** one executor dispatch inside a run, either an agent turn or a delegate job.
+*Revised 2026-10-30 to the current model.*
+
+- **Familiar:** the one agent. It has a name you choose, a one-line role, and an animal avatar ([[spec-familiar-avatar]]).
+- **Project access:** the approved ceiling for one project, or the personal one: allowance, outward tiers, default agent and effort, routing profile, checks, channels, trusted MCP servers. One per project. (Before P2.7, half of a "mandate".)
+- **Directive:** a live scope under a project access: name, one-line purpose, body, match rules, and optional narrowing overrides (tiers, agent, routing, sub-budget, schedule). Many per access, all live at once; the seeded **Sidekick** directive is the default and can't be deleted. Directives can only narrow their access (SK6). The UI calls them Directives (WS31-63).
+- **Request:** the one building block for work you (or a chat, a schedule, an event) ask for. A request is a threaded feed card: you can reply to it, it can start zero or more runs, and it can continue in chat. Its `source` is `tell | ui | chat | schedule | event`, and it is **filed** to a directive (explicit, supervisor, match rules, Jev, or the Sidekick default).
+- **Goal:** a unit of code work. A kanban card assigned to Familiar, a card a chain works, or a `goalRef: null` run started from a request.
+- **Chain:** Familiar owning a workstream: it works the cards serially in dependency order on a local phase branch and comes back with one PR per **landing** ([[spec-familiar-chains]]). The word "episode" is retired (WS31-64).
+- **Trigger:** what starts a run: `goal`, `schedule`, `steer` (a supervisor turn for a request, a steer, or a chain coordinator), `resume`, and from P3 the event sources. `repo-event` and `ticket-event` exist in the type but nothing produces them yet.
+- **Run:** one wake, going from trigger to plan to steps to outcome. Each run has a recovery record, as in Krew: stage, executor/session, notes, worktree, commits, dirty files, stop reason. It carries its `directiveId` and, when it belongs to one, its `requestId`.
+- **Step:** one executor dispatch inside a run, either an agent turn or a delegate job. (A *chain step* is different: one card in a chain, which may take several runs.)
 - **Action class:** a category of tool call that the gate recognizes (§6).
 - **Tier:** what the gate does with an action class: `auto`, `auto + report`, `ask`, or `never`.
-- **Approval:** an inbox item for an `ask`, holding the exact action and payload. It ends as approved (with a one-shot grant), denied, or expired.
-- **Allowance:** a mandate's recurring finite budget, renewed daily or weekly (Krew D48). It covers runs, wall-clock time and $ for paid HTTP, plus the quota reserve.
-- **Brief:** the scheduled digest across all mandates.
+- **Approval:** a feed card for an `ask`, holding the exact action, payload and the agent's `why`. It ends as approved (with a one-shot grant), denied, or expired.
+- **Proposal:** a feed card for a persistent edit Familiar suggests (a looser tier, a new schedule, a trusted server). Tightening applies at once; loosening waits on Approve (summary S11).
+- **Allowance:** a project access's recurring finite budget, renewed daily (Krew D48): runs, wall-clock time, $ for paid HTTP and API-billed Claude, plus the quota reserve. A directive can carry a tighter sub-budget, and a chain an optional cap per landing.
+- **Brief:** the scheduled digest across all project accesses, written as prose with details behind a disclosure (WS31-70). From P3 it opens as a request you can reply to.
+- **Feed:** the panel's main tab (it was the Inbox): requests, run cards, approvals, proposals, chain cards and the digest, newest at the bottom, in Familiar's voice.
 
 ## 4. What exists and what doesn't
 
@@ -132,6 +152,7 @@ Missing:
 - Add `projectRoot?: string` to `IssueSessionOpts`. Tool handlers resolve `session.projectRoot ?? getCurrentProjectPath()`. `LocalAgentExecutor`'s cwd and `ExecutionRequest` get the same treatment.
 - WS31-4 audits every `getCurrentProjectPath()` call a Familiar session can reach and lists the ones that must take the bound root. That covers the kanban, wiki, artifact, chat, conversation and workspace tools, `TaskWorktreeService`, and the `KanbanService` resolver. The results are in §14.4. A session carries two roots: `projectRoot`, the PM root that owns `.kleron/` and `chat.db`, and `cwd`, its Familiar worktree. Bound sessions get root-bound service instances and a `familiar` tool-gate profile.
 - The personal mandate is bound to a scratch directory, `userData/familiar/personal/`, and the project tools (kanban, wiki, artifacts) aren't available to it.
+- *Amended 2026-10-30:* the personal access keeps the scratch folder. A request with no project in scope binds to the active repo's project access when it opens (D16 amendment), so it gets that project's tools.
 
 ### 5.3 Store
 
@@ -210,6 +231,8 @@ Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload h
 
 ### 5.5 Watchers
 
+> **Superseded 2026-10-30 by [[spec-familiar-p3]] §4.4 (event sources).** Events open requests instead of runs, the first sources are `ci`, `board`, `gh-inbound` and `release`, and filing replaces Jev triage. The original design is kept below for reference.
+
 - **Repo & CI:** per project mandate. `git fetch` on an interval, plus the GitHub REST API with ETags for PRs, CI runs and review requests. The token lives in `SecretsService`, and only GitHub is supported at launch. The interval defaults to 10 minutes and backs off when idle. Watchers stop during quiet periods unless the mandate allows otherwise.
 - **Tickets:** use the WS30 adapters once they're built, with the same normalized model, detecting changes by `updated_at`.
 - **Triage:** watchers only turn changes into trigger records. Jev triage (Krew D38) decides whether to ignore the change, note it for the brief, or start a run. Rules come first, then asking you (Krew D39). No speculative agent turns.
@@ -220,8 +243,8 @@ Outward actions are logged to `userData/familiar/audit.jsonl`: action, payload h
 2. **Assemble the prompt** from:
    - Familiar's role and the mandate brief.
    - The trigger payload, wrapped and labelled as untrusted data (D19).
-   - Relevant notes, ranked by Jev.
-   - This mandate's tier table, in plain words.
+   - Relevant notes, ranked by Jev. *As built:* the 20 newest notes (`PROMPT_NOTES_MAX`); Jev ranking was never built and is dropped (2026-10-30).
+   - This mandate's tier table, in plain words. *Since P2.7:* the directive's body and the effective tiers (access ceiling narrowed by the directive).
 
    The prompt ends on an explicit ask ([[opus-55-continues-unfinished-user-turn]]).
 3. **Prepare the Familiar worktree** for code work (D15).
@@ -301,8 +324,9 @@ Connector sends, such as Gmail `send_message`, are recognized by MCP tool name. 
 
 - **Inbox items:** approvals, notices (`auto + report` actions, run results, failures) and the brief.
 - **Desktop** (on by default): the FamiliarPanel Inbox tab and a tray badge. A toast appears when the window is visible, and an OS notification when it's hidden (D21).
-- **Push relay** (off by default): an HTTP POST to any ntfy-compatible service, with the server URL, topic and optional token kept in `SecretsService`. It sends titles and counts only, never content, and a deep link opens Kleron. Approving still happens in Kleron.
-- **Email** (off by default): the brief and approval digests, sent only to you by a short Claude run using the Gmail connector. Sending to yourself is `auto + report`.
+- *Amended 2026-10-30:* the Inbox is now the **feed** ([[spec-familiar-summary]] S4, [[spec-familiar-sidekick]] §4.1).
+- **Push relay** (off by default): an HTTP POST to any ntfy-compatible service, with the server URL, topic and optional token kept in `SecretsService`. It sends titles and counts only, never content, and a deep link opens Kleron. Approving still happens in Kleron. *Carded in P3 as WS31-80 ([[spec-familiar-p3]] §4.5).*
+- ~~**Email** (off by default): the brief and approval digests, sent only to you by a short Claude run using the Gmail connector.~~ *Dropped 2026-10-30.*
 - **Filters:** each channel has event filters (approval needed, run failed, brief ready) and quiet periods.
 - *As built (WS31-11):*
   - A new approval or a parked run sends a `FamiliarNotice`. While the window is visible, the renderer toasts it (`familiar:notice`).
@@ -330,7 +354,8 @@ Connector sends, such as Gmail `send_message`, are recognized by MCP tool name. 
 - **FamiliarPanel** (Advanced, docked right): tabs for Inbox, Brief, Runs, Mandates and Policy. Nuxt UI throughout (`UTabs`, `UTable`, `UCard`, `UBadge`, `UModal`, `USelect`, `UForm`), with no scoped CSS ([[nuxt-ui-no-scoped-css]]).
 - **Settings tab** in `src/renderer/src/components/settings/` for `familiar.*`: enabled, name, uptime options, channels, default tier table, concurrency, poll intervals, and the default daily cap.
 - **Command palette:** Familiar: Open inbox, Run now…, Pause all, Resume, New mandate. **Shortcut:** open the inbox.
-- **Chat:** "Draft a mandate" starts a chat that produces a mandate draft for you to approve (Krew D23). The Runs tab offers "Continue in chat" for brands that can resume a session (P2).
+- **Chat:** ~~"Draft a mandate" starts a chat that produces a mandate draft for you to approve (Krew D23).~~ *Dropped 2026-10-30, never built:* directives are small forms, and a Tell can propose one. The Runs tab offers "Continue in chat" for brands that can resume a session (P2); requests offer it too (P2.7).
+- *Amended 2026-10-30:* the tabs are now the feed (was Inbox), Brief, Runs (with Chains, and from P3 Schedules), Directives (was Mandates, WS31-63) and Policy. The Mandates as-built notes below describe P1; the approval rules are superseded by SK6 (tightening applies at once, loosening needs Approve).
 - **Tier metadata:** `familiar.enabled` gets `{ min: 'advanced' }`; sub-settings are `'ungated'` with reason comments. Record these calls in the tier table in [[spec-experience-modes]].
 - *As built (WS31-13):*
   - The panel's `featureKey` is `familiar.enabled` (`minTier: 'advanced'`), so it exists only while Familiar is on. It shows Inbox, Runs, Mandates and Policy. There's no Brief tab: today's brief is an inbox item. (WS31-19 added the Brief tab.)
@@ -385,9 +410,13 @@ Rules:
 - A mandate can override any tier except the hard-coded `never` set (`money`, `config`).
 - Content that arrives with a trigger never changes a tier (D19).
 - *As built (WS31-20):* a run can carry its own tier layer, checked after the hard-coded `never` set and before the mandate's overrides (`tierFor(cls, overrides, runTiers)`). Upkeep runs get `UPKEEP_RUN_TIERS`: `worktree-write`, `push`, `open-pr`, `merge`, `comment` and `send` are `never`, so upkeep only reports. The run's prompt states the same tiers.
-- Conditional rules come in P3, such as "auto-merge dependency bumps when CI is green" or "auto-push to `familiar/*` branches". They are `{ class, when, tier }` rows checked before the table.
+- Conditional rules come in P3, such as "auto-merge dependency bumps when CI is green" or "auto-push to `familiar/*` branches". They are `{ class, when, tier }` rows checked before the table. *2026-10-30:* not carded in P3; open question 4 in [[spec-familiar-p3]].
+- *Since P2.7:* the order is the hard-coded `never` set, then the run's own tier layer, then the directive's narrowing overrides, then the project access's overrides, then the global table. A directive can only tighten (SK6).
+- *Amended 2026-10-30 (WS31-67), MCP tools:* an MCP tool that no table classifies is `read` (auto) when its name starts with a read verb (`get`, `list`, `search`, `read`, `fetch`, `query`, `describe`, `find`, `lookup`, `show`, `view`); otherwise it stays `unknown` (ask). A project access can also **trust** a server: `read` makes all of its tools `read`, `all` makes them `auto + report`. Trust never reaches the outward classes or the claude.ai connector table, and directives can only narrow it. Before this, every non-connector MCP call asked, and one-shot grants on the exact input made a docs server ask once per lookup.
 
 ## 7. Mandates
+
+> **Superseded 2026-10-29 by [[spec-familiar-sidekick]] §4.3 and §5 (project access + directives), renamed through the code by WS31-63.** In short: the ceiling fields below (allowance, Claude billing, agent and effort, routing profile, tier overrides, channels, checks) belong to the **project access**; the scope fields (name, goals, exclusions, acceptance criteria as the body, schedule) belong to a **directive**. Approval follows SK6: a directive that only narrows is live at once; one that schedules, swaps the agent or otherwise loosens needs Approve, and from steering it arrives as a proposal. The P1 text is kept below for reference.
 
 A mandate has these fields:
 
@@ -411,7 +440,7 @@ Rules:
 
 ## 8. Lifecycle and recovery
 
-- **Enable:** the first run asks for your Familiar's name and role, then offers to draft a first mandate.
+- **Enable:** the first run asks for your Familiar's name and role, then offers to draft a first mandate. *2026-10-30:* there is still no first-run step; name, role and avatar are set in Settings → Familiar, and saving a project access seeds its Sidekick directive. A first-run step, when built, reuses `FamiliarAvatarPicker.vue`.
 - **Close and quit:** see §5.9.
 - **Restart and login:** schedules resume (D20). On startup:
   - Runs still marked `running` become `interrupted`. The host inspects the worktree and git state, writes a recovery record, and files an inbox item with Resume, Discard and Open.
@@ -419,7 +448,7 @@ Rules:
   - *As built (WS31-10):* Resume queues a new `resume` run on the same branch and base. Discard resets the worktree off the branch, deletes it, unbinds the card and expires the run's pending approvals. Either one sets `recovery.resolution`, which takes the stopped run out of the inbox.
   - Outward actions aren't guaranteed to happen exactly once, but the audit log and payload hash make duplicates detectable.
 - **Window state:** which project the window has open has no effect on any mandate. Closing all windows doesn't stop Familiar while it's enabled.
-- **Disable:** stops the scheduler and watchers, parks running runs, and keeps the store.
+- **Disable:** stops the scheduler and watchers, parks running runs, and keeps the store. Chain ownerships stay assigned and resume picking cards on enable; open requests stay in the feed. What happens to deferred requests that fall due while Familiar is off is [[spec-familiar-p3]] open question 5.
 
 ## 9. Security
 
@@ -443,9 +472,9 @@ Rules:
 | D19: wake-ups | Adapted into the D5 triggers. Peer help and review wake-ups are dropped until the roster phase. |
 | D20: no background daemon | **Reversed** (D2, D10, D20). |
 | D21–D22: close and quit prompts | Kept for quit. Closing the window goes to the tray while Familiar is enabled. |
-| D23: chat-drafted mandate | Kept (§7). |
+| D23: chat-drafted mandate | Kept (§7). *Dropped 2026-10-30, never built:* directives are small forms, and a Tell can propose one. |
 | D25–D29: capacity and quota | Kept (D9, §5.6). |
-| D38–D39: Jev consumers; rules first, then ask | Adapted: Jev handles trigger triage and note relevance (§5.5). |
+| D38–D39: Jev consumers; rules first, then ask | Adapted: Jev handles trigger triage and note relevance (§5.5). *As built:* Jev files requests (rules first, then Jev, then the Sidekick default instead of asking, SK7). Note ranking was never built. |
 | D45: only the human marks Done | Kept: `card-done` is `never`. |
 | D47: one active assignment, writer lease | Adapted: one writer per project, plus a global run cap. |
 | D48: recurring finite allowance | Kept (§7). |
@@ -455,11 +484,11 @@ Rules:
 | D60: no desktop notifications | **Reversed in part** (D21). |
 | D61: Advanced only | Kept (D12). |
 | D62: leaving a repo pauses work | **Dropped.** Mandates don't depend on what the window has open. |
-| Crews, peer review, domains, rooms (D4–D11, D14, D30–D35, and related) | Deferred to the roster phase (§12). |
+| Crews, peer review, domains, rooms (D4–D11, D14, D30–D35, and related) | Deferred to the roster phase (§12). *Dropped 2026-10-30* with the roster. |
 
 ## 11. Related work
 
-- [[spec-kleron-remote]] stays separate and unchanged. Once the headless host lands (P5), Remote's gateway can attach to it instead of the window, which removes Remote's "chat intents need the window" limit.
+- [[spec-kleron-remote]] stays separate and unchanged. ~~Once the headless host lands (P5), Remote's gateway can attach to it instead of the window.~~ The headless host is dropped (2026-10-30), so Remote keeps its "needs the window" limit for Familiar too.
 - Ticket triggers depend on the adapters in WS30 [[spec-kanban-upgrades]] Part B.
 - WS23 [[jev-decision-model-integration]] and [[routing-profiles]] supply routing, budgets and Jev.
 - The tray, login item and keep-awake should land in WS22 Cross-Platform's platform layer.
@@ -524,17 +553,57 @@ Decided while cutting P2 (2026-10-26):
 - **The brief is host-level:** one brief across all mandates on its own schedule (`familiar.brief.*`), not a per-mandate job.
 - **Scheduled stewardship is not in P2.** Schedules start upkeep, the brief and catalog refresh. Project goal runs still start from a card you assign.
 
-**P3: events, channels, rules.** Repo/CI watcher, ticket triggers (after WS30-8..17), push relay, email channel, and conditional policy rules.
+**P2.4–P2.7 (done, see the companion specs).**
 
-**P4: personal mandate.** Connector-routed runs, drafts first, and a calendar and email digest in the brief.
+| Phase | Label | Cards | Spec |
+|---|---|---|---|
+| P2.4 chains | `p2.4` | WS31-39..47 | [[spec-familiar-chains]] |
+| P2.5 summary feed and steering | `p2.5` | WS31-28..38 | [[spec-familiar-summary]] |
+| P2.6 chain coordinator, chain feed hooks | `p2.6` | WS31-48..49 | [[spec-familiar-chains]] |
+| — avatar | — | WS31-50..51 | [[spec-familiar-avatar]] |
+| P2.7 sidekick | `p2.7` | WS31-52..62 (62, the acceptance, is open) | [[spec-familiar-sidekick]] |
 
-**P5: headless host.** FamiliarHost runs without a window as a systemd or launchd user service. The app connects to it over a local socket, and Remote can attach.
+**P2.8: polish and reconciliation (cards cut 2026-10-30, label `p2.8`).** From the 2026-10-30 direction review and the owner's bug list. Familiar owns WS31 filtered to `p2.8` and works it as a chain; WS31-72 is the human stop.
 
-**Later: the roster.** More than one Familiar, with roles, peer review and ownership. This is the remaining Krew scope.
+| Card | Scope | Depends on |
+|---|---|---|
+| WS31-63 | Rename Mandate → Project access + Directives through types, store, IPC and UI | — |
+| WS31-64 | Chains: drop episodes for landings named by their branch, a per-landing cap, no run window | 63 |
+| WS31-65 | Restart rule for chain steps (D20 amendment) | 63 |
+| WS31-66 | Filing trust: your own requests are trusted; chat-agent hand-offs keep the cap (D19 amendment) | 63 |
+| WS31-67 | Fewer approvals: MCP read verbs, per-server trust list (§6 amendment) | 63 |
+| WS31-68 | Object references as icon chips; run summary renders markdown | 63 |
+| WS31-69 | Feed polish: working dots, spinners, chain icon inline | 63 |
+| WS31-70 | The brief as prose with Details, and a date-aware range | 63, 64 |
+| WS31-71 | Details typography | 63, 68 |
+| WS31-72 | P2.8 acceptance | all of the above |
+
+**P3: requests from everywhere (cards cut 2026-10-30, label `p3`).** WS31-73..84, [[spec-familiar-p3]]: scheduled work opens requests, recurring and deferred requests with one schedules list, event sources (CI failures on Familiar's PRs, board triggers, new GitHub issues and PRs, releases and tags), the ntfy push relay, and verification of Kiro, Cursor and the HTTP brands. *This replaces the old P3 line* ("repo/CI watcher, ticket triggers, push relay, email channel, conditional policy rules"): email is dropped, ticket triggers wait for WS30, and conditional rules are an open question.
+
+**Later: personal ops (folded into Sidekick).** Was P4. The personal access's directives get connector-backed work (Gmail, Calendar, Drive; drafts first, `send` at `ask`) and a calendar and email contributor in the brief. Not carded.
+
+**Dropped 2026-10-30:**
+- ~~**P5: headless host.**~~ Sidekick's surfaces are tied to the window (D2 amendment).
+- ~~**The roster.**~~ More than one Familiar cuts against serial work with cheap delegates ([[familiar-serial-over-parallel]]).
 
 ## 13. Open questions
 
-None are open. The user answered all six at the P0 review on 2026-10-25:
+None are open in this doc. Open questions now live in the companion specs.
+
+**Decided at the direction review, 2026-10-30:**
+
+1. The sidekick spec is reviewed and is the product direction; this doc is the core runtime doc.
+2. Rename all the way through: Project access + Directives in code, store, IPC and UI (WS31-63).
+3. Restart: a chain step retries on its own only with a clean worktree (D20, WS31-65).
+4. Filing: your own requests are trusted; chat-agent hand-offs and events are capped to Sidekick-or-narrower (D19, WS31-66).
+5. Chains: no run window; "episode" retired for landings named by their branch; the chain cap is per landing (WS31-64).
+6. Approvals: MCP read verbs auto, plus a per-server trust list (§6, WS31-67).
+7. P3 is "requests from everywhere" ([[spec-familiar-p3]]); email dropped; Kiro, Cursor and the HTTP brands get verified.
+8. Personal ops fold into Sidekick; the headless host and the roster are dropped.
+9. Requests with no project bind to the active repo's access when they open (D16).
+10. The brief is model-written prose with details behind a disclosure (WS31-70). References in Familiar's text become icon chips, auto-detected plus an explicit `kleron://` syntax (WS31-68).
+
+**Answered at the P0 review, 2026-10-25.** The user answered all six:
 
 1. **Allowance defaults: kept.** Paid HTTP is capped at $1.00 per day per mandate. At most 2 runs go at once across Familiar, and each run gets 10 minutes with one safe retry. Each mandate can raise these. Subscription brands follow Krew's quota-reserve rules (D25–D29) instead.
    - *As built (WS31-25):* `claudeBilling` lives in the mandate's allowance JSON, so no migration was needed. The cap also covers Claude runs billed to API credits. The brief's Spend line reads `N runs · subscription claude 12.3k · paid $0.25 of $1.00`, keeping subscription quota apart from dollars.
