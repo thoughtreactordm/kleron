@@ -201,7 +201,9 @@ const oldestFirst = (a: FeedCard, b: FeedCard): number => a.updatedAt - b.update
 
 /** Top-level cards, each with its run's approvals and its chain's or request's runs. */
 const feed = computed<FeedEntry[]>(() => {
-  const runCards = new Set(familiar.cards.flatMap((c) => (c.kind === 'run' ? [c.runId] : [])))
+  const runCardOf = new Map(
+    familiar.cards.flatMap((c) => (c.kind === 'run' && c.runId ? [[c.runId, c] as const] : []))
+  )
   const requests = new Set(familiar.cards.filter(isRequestCard).map((c) => c.id))
   // A run card under the chain card whose episode took it, or the request that started it.
   const parentOf = new Map<string, string>()
@@ -211,14 +213,11 @@ const feed = computed<FeedEntry[]>(() => {
     }
     if (card.kind !== 'chain' || !card.chain) continue
     for (const runId of chainRunIds(card.chain.chain)) {
-      if (runCards.has(runId)) parentOf.set(runId, card.id)
+      if (runCardOf.has(runId)) parentOf.set(runId, card.id)
     }
   }
   // A resumed run's card folds into the card of the run that took it over, so
   // a run stopped by approvals and resumed reads as one message.
-  const runCardOf = new Map(
-    familiar.cards.flatMap((c) => (c.kind === 'run' && c.runId ? [[c.runId, c] as const] : []))
-  )
   const takenOverBy = (card: FeedCard): FeedCard | undefined => {
     const rec = card.run?.recovery
     return rec?.resolution === 'resumed' && rec.resumedBy ? runCardOf.get(rec.resumedBy) : undefined
@@ -239,8 +238,12 @@ const feed = computed<FeedEntry[]>(() => {
   for (const card of familiar.cards) {
     const parentId = card.kind === 'run' && card.runId ? parentOf.get(card.runId) : undefined
     const latest = card.kind === 'run' ? latestOf(card) : card
-    if (card.kind === 'action' && card.approvalId && card.runId && runCards.has(card.runId)) {
-      nested.set(card.runId, [...(nested.get(card.runId) ?? []), card])
+    const runCard = card.kind === 'action' && card.approvalId && runCardOf.get(card.runId ?? '')
+    if (runCard) {
+      // An approval follows its run's card into the run that took it over, or
+      // it would fold away with it and leave its Allow nowhere.
+      const runId = latestOf(runCard).runId!
+      nested.set(runId, [...(nested.get(runId) ?? []), card])
     } else if (latest !== card) {
       earlier.set(latest.id, [...(earlier.get(latest.id) ?? []), card])
     } else if (parentId) {

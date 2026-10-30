@@ -245,6 +245,19 @@ describe('syncCards', () => {
     })
   })
 
+  it("moves a pending approval's card with it to the run that resumes its run", () => {
+    store.insertRun(run({ state: 'waiting-approval', startedAt: 20 }))
+    store.insertApproval(approval())
+    sync()
+    store.insertRun(run({ id: 'r2', trigger: 'resume', state: 'waiting-approval', createdAt: 40 }))
+    store.updateRun('r1', { recovery: { resolution: 'resumed', resumedBy: 'r2' } })
+    expect(store.moveApprovals('r1', 'r2')).toBe(1)
+    const cards = sync()
+    // The feed nests an approval under its card's run, so the card has to follow.
+    expect(cards.find((c) => c.id === 'approval:a1')).toMatchObject({ runId: 'r2' })
+    expect(cards.find((c) => c.id === 'approval:a1')?.item?.actions).toContain('approve')
+  })
+
   it('pins the digest until it is marked read', () => {
     store.insertRun(run({ state: 'running', startedAt: 90 }))
     store.saveBrief(brief())

@@ -985,8 +985,19 @@ export class FamiliarStore {
     return Number(result.changes) > 0
   }
 
-  /** Hand a run's pending approvals to the run that resumes it. Returns how many moved. */
+  /**
+   * Hand a run's pending approvals, and their cards, to the run that resumes it.
+   * The cards must move too: the feed nests an approval under its run's card, and
+   * a card is upserted with the run it was first written for. Returns how many moved.
+   */
   moveApprovals(fromRunId: string, toRunId: string): number {
+    this.db
+      .prepare(
+        `UPDATE familiar_cards SET run_id = ? WHERE kind = 'action' AND approval_id IN (
+           SELECT id FROM approvals WHERE run_id = ? AND status = 'pending'
+         )`
+      )
+      .run(toRunId, fromRunId)
     const result = this.db
       .prepare(`UPDATE approvals SET run_id = ? WHERE run_id = ? AND status = 'pending'`)
       .run(toRunId, fromRunId)
