@@ -3,7 +3,7 @@ taskId: 01M64RT0MFQFRN9FXP659Z25NC
 title: >-
   Chat bridge: kleron_familiar_handoff and kleron_familiar_result for chat
   agents
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -18,7 +18,7 @@ dependsOn:
 effort: medium
 order: 25
 created: '2026-10-29T21:24:42.253Z'
-updated: '2026-10-29T21:24:42.253Z'
+updated: '2026-10-30T00:31:32.746Z'
 ---
 Spec: [[spec-familiar-sidekick]] §4.8.
 

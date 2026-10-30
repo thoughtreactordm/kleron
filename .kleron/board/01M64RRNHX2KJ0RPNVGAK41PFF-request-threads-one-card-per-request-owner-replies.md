@@ -3,7 +3,7 @@ taskId: 01M64RRNHX2KJ0RPNVGAK41PFF
 title: >-
   Request threads: one card per request, owner replies that continue the
   session, Continue in chat
-status: in-progress
+status: in-review
 priority: high
 labels:
   - familiar
@@ -17,7 +17,7 @@ dependsOn:
 effort: high
 order: 20
 created: '2026-10-29T21:23:58.139Z'
-updated: '2026-10-29T22:35:30.035Z'
+updated: '2026-10-29T22:54:59.823Z'
 ---
 Spec: [[spec-familiar-sidekick]] SK2, SK3, SK4, §4.1, §5. Open question 1 (wide-width reading pane) can be decided during this card. Default to inline expansion.
 

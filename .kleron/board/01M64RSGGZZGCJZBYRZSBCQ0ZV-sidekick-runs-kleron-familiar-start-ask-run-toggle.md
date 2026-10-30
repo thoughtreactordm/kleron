@@ -3,7 +3,7 @@ taskId: 01M64RSGGZZGCJZBYRZSBCQ0ZV
 title: >-
   Sidekick runs: kleron_familiar_start, Ask / Run toggle, delegate verification
   and routing floors
-status: todo
+status: in-review
 priority: high
 labels:
   - familiar
@@ -19,7 +19,7 @@ dependsOn:
 effort: high
 order: 23
 created: '2026-10-29T21:24:25.756Z'
-updated: '2026-10-29T21:24:25.756Z'
+updated: '2026-10-30T00:20:22.935Z'
 ---
 Spec: [[spec-familiar-sidekick]] SK1, SK8, §4.5. Open questions 3 (requests with no project in scope: default to the active repo) and 5 (a separate supervisor agent on project access) should be settled during this card.
 

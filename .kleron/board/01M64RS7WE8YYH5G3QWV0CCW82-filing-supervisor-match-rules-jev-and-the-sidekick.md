@@ -3,7 +3,7 @@ taskId: 01M64RS7WE8YYH5G3QWV0CCW82
 title: >-
   Filing: supervisor, match rules, Jev and the Sidekick default, with a filing
   badge and re-file
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -18,7 +18,7 @@ dependsOn:
 effort: high
 order: 22
 created: '2026-10-29T21:24:16.907Z'
-updated: '2026-10-29T21:24:16.907Z'
+updated: '2026-10-29T23:30:17.166Z'
 ---
 Spec: [[spec-familiar-sidekick]] SK7, §4.4. Jev reference: [[jev-decision-model-integration]]. Open question 4 (trust for agent hand-offs) should be settled during this card.
 

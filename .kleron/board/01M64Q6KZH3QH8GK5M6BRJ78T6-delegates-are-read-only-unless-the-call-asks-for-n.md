@@ -1,16 +1,16 @@
 ---
 taskId: 01M64Q6KZH3QH8GK5M6BRJ78T6
 title: 'Delegates are read-only unless the call asks for needs: [''write'']'
-status: todo
+status: done
 priority: medium
 labels:
   - delegate
   - safety
 workstream: WS23
 workstreamId: WS23-13
-order: 15
+order: 35
 created: '2026-10-29T20:56:38.126Z'
-updated: '2026-10-29T20:56:38.126Z'
+updated: '2026-10-30T00:03:52.641Z'
 ---
 ## Why
 

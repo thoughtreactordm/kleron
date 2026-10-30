@@ -1,7 +1,7 @@
 ---
 taskId: 01M64RRV2NGRF93J3DNFDAEET3
 title: Link previews and video on Familiar's cards (opt-in)
-status: todo
+status: in-review
 priority: low
 labels:
   - familiar
@@ -14,7 +14,7 @@ dependsOn:
 effort: medium
 order: 21
 created: '2026-10-29T21:24:03.794Z'
-updated: '2026-10-29T21:24:03.794Z'
+updated: '2026-10-29T23:45:57.097Z'
 ---
 Spec: [[spec-familiar-sidekick]] SK9, §4.7. Open question 2 (link out vs sandboxed embed for web video) should be settled before starting. The default is link out only.
 
