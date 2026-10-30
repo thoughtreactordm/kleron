@@ -4,8 +4,14 @@
 
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
+import type {
+  Directive,
+  DirectiveSchedule,
+  ProjectAccess,
+  RunScope
+} from '../../../shared/familiar/types'
 import { applyMigrations } from '../../services/migrations/MigrationRunner'
-import { FamiliarStore, type FamiliarDb } from '../store'
+import { FamiliarStore, defaultDirectiveId, type FamiliarDb } from '../store'
 
 const familiarSql = import.meta.glob('../sql/*.sql', {
   query: '?raw',
@@ -47,4 +53,55 @@ export function openStore(file?: string): { db: DatabaseSync; store: FamiliarSto
   const db = open(file)
   migrate(db)
   return { db, store: new FamiliarStore(db as unknown as FamiliarDb) }
+}
+
+/**
+ * A project access as most tests seed one: the access, plus the brief and
+ * schedule of its default directive, which takes the access's name.
+ */
+export interface AccessFixture extends ProjectAccess {
+  body?: string
+  schedule?: DirectiveSchedule | null
+}
+
+/** The fixture as a run scope: the access, and a live default directive (`dir_<id>`) named as it. */
+export function toScope(fixture: AccessFixture): RunScope {
+  const { body = '', schedule = null, ...access } = fixture
+  return {
+    access,
+    directive: {
+      id: defaultDirectiveId(access.id),
+      accessId: access.id,
+      name: access.name,
+      purpose: '',
+      body,
+      status: 'live',
+      isDefault: true,
+      schedule,
+      approvedAt: access.approvedAt,
+      createdAt: access.createdAt,
+      updatedAt: access.updatedAt
+    }
+  }
+}
+
+/**
+ * Save the access and its default directive, keeping any fields the stored
+ * directive already has besides its name, brief and schedule.
+ */
+export function seedAccess(store: FamiliarStore, fixture: AccessFixture): RunScope {
+  const { access, directive } = toScope(fixture)
+  store.saveAccess(access)
+  const prior = store.defaultDirective(access.id)
+  const saved: Directive = prior
+    ? {
+        ...prior,
+        name: directive.name,
+        body: directive.body,
+        schedule: directive.schedule,
+        updatedAt: directive.updatedAt
+      }
+    : directive
+  store.saveDirective(saved)
+  return { access, directive: saved }
 }
