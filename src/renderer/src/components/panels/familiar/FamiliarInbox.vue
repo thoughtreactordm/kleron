@@ -88,7 +88,7 @@
                 v-for="delay in TYPING_DELAYS"
                 :key="delay"
                 :class="[
-                  'size-1 rounded-full bg-muted animate-bounce motion-reduce:animate-none',
+                  'size-1.5 rounded-full bg-(--ui-text-dimmed) animate-bounce motion-reduce:animate-none',
                   delay
                 ]"
               />

@@ -232,10 +232,16 @@ export const DIRECTIVE_STATUS_BADGE: Readonly<
   paused: { label: 'Paused', color: 'neutral', icon: 'i-lucide-circle-pause' }
 }
 
-export const CHAIN_STATUS_BADGE: Readonly<
-  Record<ChainStatus, { label: string; color: BadgeColor; icon: string }>
-> = {
-  running: { label: 'Running', color: 'primary', icon: 'i-lucide-loader-circle' },
+/** A status badge; `spin` marks a live loader icon. */
+export interface StatusBadge {
+  label: string
+  color: BadgeColor
+  icon: string
+  spin?: boolean
+}
+
+export const CHAIN_STATUS_BADGE: Readonly<Record<ChainStatus, StatusBadge>> = {
+  running: { label: 'Running', color: 'primary', icon: 'i-lucide-loader-circle', spin: true },
   waiting: { label: 'Waiting', color: 'neutral', icon: 'i-lucide-hourglass' },
   parked: { label: 'Parked', color: 'warning', icon: 'i-lucide-octagon-pause' },
   landing: { label: 'Landing', color: 'info', icon: 'i-lucide-git-merge' },
@@ -244,7 +250,7 @@ export const CHAIN_STATUS_BADGE: Readonly<
 }
 
 /** A chain's badge, with Paused over its status while you have it paused. */
-export function chainBadge(chain: Chain): { label: string; color: BadgeColor; icon: string } {
+export function chainBadge(chain: Chain): StatusBadge {
   if (chain.pausedAt && (chain.status === 'running' || chain.status === 'waiting')) {
     return { label: 'Paused', color: 'neutral', icon: 'i-lucide-circle-pause' }
   }

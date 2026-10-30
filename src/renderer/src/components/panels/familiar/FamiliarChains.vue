@@ -39,6 +39,7 @@
             :color="chainBadge(chain).color"
             variant="subtle"
             size="sm"
+            :ui="{ leadingIcon: chainBadge(chain).spin ? 'animate-spin' : '' }"
           />
           <UBadge
             v-if="ownership.status === 'released'"
@@ -99,7 +100,7 @@
           >
             <UIcon
               :name="STEP_META[row.kind].icon"
-              :class="['size-4 shrink-0', STEP_META[row.kind].color]"
+              :class="['size-4 shrink-0', STEP_META[row.kind].color, row.spin && 'animate-spin']"
             />
             <span
               v-if="row.ref"
@@ -259,6 +260,8 @@ interface StepRow {
   detail: string
   mono?: boolean
   runId?: string
+  /** The step's run is live: its loader spins. */
+  spin?: boolean
 }
 
 const familiar = useFamiliarStore()
@@ -369,6 +372,7 @@ function rowsFor(ownership: WorkstreamOwnership, chain: Chain | null): StepRow[]
     return {
       ...base,
       kind: 'current',
+      spin: chain?.status === 'running' && !chain.pausedAt,
       detail: chain?.pausedAt ? 'Finishing, then paused' : 'Current'
     }
   })

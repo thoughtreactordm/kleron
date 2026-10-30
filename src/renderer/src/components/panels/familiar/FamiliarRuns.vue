@@ -19,6 +19,7 @@
         :color="familiarRunBadge(selected).color"
         variant="subtle"
         size="sm"
+        :ui="{ leadingIcon: familiarRunBadge(selected).spin ? 'animate-spin' : '' }"
       />
       <span class="type-item-title text-highlighted truncate flex-1">
         {{ goalLabel(selected) }}
@@ -251,18 +252,22 @@
         >
           <UIcon
             :name="familiarRunBadge(row.original).icon"
-            :class="['size-4', BADGE_COLOR_CLASS[familiarRunBadge(row.original).color]]"
+            :class="[
+              'size-4',
+              BADGE_COLOR_CLASS[familiarRunBadge(row.original).color],
+              familiarRunBadge(row.original).spin && 'animate-spin'
+            ]"
           />
         </UTooltip>
       </template>
       <template #goal-cell="{ row }">
         <template v-if="chainOfRow(row)">
-          <p class="truncate text-default">
+          <p class="flex min-w-0 items-center gap-1 text-default">
             <UIcon
               name="i-lucide-link"
-              class="size-3.5 align-[-2px] text-muted"
+              class="size-3.5 shrink-0 text-muted"
             />
-            {{ chainLabel(row) }}
+            <span class="truncate">{{ chainLabel(row) }}</span>
           </p>
           <p class="truncate type-supporting text-muted">
             {{ chainDetail(row) }}

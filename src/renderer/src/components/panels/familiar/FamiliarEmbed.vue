@@ -25,7 +25,7 @@
         variant="subtle"
         size="sm"
         class="shrink-0 rounded-full"
-        :ui="{ leadingIcon: status.icon === SPINNER ? 'animate-spin' : '' }"
+        :ui="{ leadingIcon: status.spin ? 'animate-spin' : '' }"
       />
     </div>
     <div class="space-y-2 px-3 pt-1.5 pb-2.5 text-sm">
@@ -54,12 +54,10 @@ defineProps<{
   title: string
   /** A workstream tag (`WS31`), in its board colour. */
   tag?: string
-  status?: { label: string; color: BadgeColor; icon?: string }
+  status?: { label: string; color: BadgeColor; icon?: string; spin?: boolean }
   /** Waits on you. */
   ask?: boolean
 }>()
-
-const SPINNER = 'i-lucide-loader-circle'
 
 const kanban = useKanbanStore()
 </script>

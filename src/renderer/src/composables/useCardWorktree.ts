@@ -31,6 +31,8 @@ export interface CardBadge {
   label: string
   icon: string
   color: 'neutral' | 'primary' | 'success' | 'warning' | 'error'
+  /** The icon is a live spinner: render it with `animate-spin`. */
+  spin?: boolean
 }
 
 /** Text colour for a badge's icon shown on its own. */
@@ -150,7 +152,7 @@ export function useCardWorktree(taskId: Ref<string> | string): CardWorktree {
 export const FAMILIAR_RUN_BADGE: Record<RunState | 'none', CardBadge> = {
   none: { label: 'assigned', icon: 'i-lucide-cat', color: 'neutral' },
   queued: { label: 'queued', icon: 'i-lucide-clock', color: 'neutral' },
-  running: { label: 'running', icon: 'i-lucide-loader-circle', color: 'primary' },
+  running: { label: 'running', icon: 'i-lucide-loader-circle', color: 'primary', spin: true },
   'waiting-approval': {
     label: 'waiting approval',
     icon: 'i-lucide-shield-question',
