@@ -193,6 +193,8 @@ export interface RunPromptInput {
   card: KanbanCard
   worktree: string
   branch: string
+  /** The run's scratch folder, whose writes pass like the worktree's. */
+  scratch?: string
   notes: FamiliarNote[]
   /** The run's own tier layer (`runTiersFor`), so the policy reads as the gate decides. */
   runTiers?: TierOverrides
@@ -427,6 +429,16 @@ function resumingSections(
   ]
 }
 
+/** Where a run's logs and temp files go, so they don't queue an approval. */
+function scratchLines(scratch: string | undefined): string[] {
+  if (!scratch) return []
+  return [
+    `- Your scratch folder is ${scratch}. Put logs, check output and temp files there, ` +
+      'never elsewhere in /tmp: a write outside your worktree and this folder waits for ' +
+      "the owner's approval and stops your run."
+  ]
+}
+
 function approvedSections(granted: string[] | undefined): string[] {
   if (!granted?.length) return []
   return [
@@ -439,6 +451,15 @@ function approvedSections(granted: string[] | undefined): string[] {
   ]
 }
 
+/** A live run's next turn when the owner approves what it asked for while it works. */
+export function approvedTurn(granted: string[]): string {
+  return [
+    ...approvedSections(granted),
+    '',
+    "Don't ask for it again. Use it now if your task still needs it, then finish as your task asks."
+  ].join('\n')
+}
+
 export function buildRunPrompt(input: RunPromptInput): string {
   const { identity, mandate, card, worktree, branch, chain } = input
   const sections = [
@@ -448,6 +469,7 @@ export function buildRunPrompt(input: RunPromptInput): string {
       '## Where you work',
       `- Your worktree is ${worktree}, on branch \`${branch}\`. Make every edit and commit ` +
         `there, and never touch the project's main checkout at ${mandate.projectRoot}.`,
+      ...scratchLines(input.scratch),
       "- The Kleron tools act on the project itself. The worktree's own `.kleron/` copy is " +
         'stale, so never edit it by hand.',
       '- Commit as you go, with Conventional Commit messages.'
@@ -486,7 +508,7 @@ export function buildRunPrompt(input: RunPromptInput): string {
 
 export interface SidekickRunPromptInput extends Pick<
   RunPromptInput,
-  'identity' | 'mandate' | 'notes' | 'runTiers' | 'resumes' | 'granted'
+  'identity' | 'mandate' | 'scratch' | 'notes' | 'runTiers' | 'resumes' | 'granted'
 > {
   goal: SidekickGoal
   /** Unset on a PM-only run (`goal.worktree: false`). */
@@ -509,6 +531,7 @@ export function buildSidekickRunPrompt(input: SidekickRunPromptInput): string {
           '## Where you work',
           `- Your worktree is ${worktree}, on branch \`${branch}\`. Make every edit and commit ` +
             `there, and never touch the project's main checkout at ${mandate.projectRoot}.`,
+          ...scratchLines(input.scratch),
           "- The Kleron tools act on the project itself. The worktree's own `.kleron/` copy is " +
             'stale, so never edit it by hand.',
           '- Commit as you go, with Conventional Commit messages.'

@@ -16,6 +16,7 @@
 // Electron-free: everything with a side effect outside the store is a dep, so
 // vitest drives the whole lifecycle with a fake executor and fake git.
 
+import fs from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
 import { canForkSession, canSteerLive } from '../../shared/adapters'
@@ -162,6 +163,7 @@ import {
 import { landBody, landSummary, landTitle, type LandPrInput } from './chainLand'
 import {
   CHAIN_LOG_MAX,
+  approvedTurn,
   buildLandPrompt,
   buildRunPrompt,
   buildSidekickRunPrompt,
@@ -404,6 +406,13 @@ export interface RunEngineDeps {
    */
   personalRoot?: string
   /**
+   * Where a worktree run's scratch folder goes (`<scratchRoot>/<runId>`),
+   * shared with its resumes and swept once none can come back to it. Its
+   * writes count as the worktree's, so check logs don't queue approvals.
+   * Absent, a run has none. Everything in it belongs to the engine.
+   */
+  scratchRoot?: string
+  /**
    * The folders the window works in, the active repo first, then the PM root:
    * a run whose request has no project in scope starts on the first one with
    * a mandate (spec-familiar-sidekick OQ3). Absent or empty, such a start
@@ -536,12 +545,14 @@ export const API_KEY_MISSING_REASON =
 /** What admission decided for the run, as its recovery record keeps it. */
 function admittedOf(
   a: ActiveRun
-): Pick<RecoveryRecord, 'agentId' | 'effort' | 'billing' | 'route'> {
+): Pick<RecoveryRecord, 'agentId' | 'effort' | 'billing' | 'route' | 'scratch'> {
   return {
     agentId: a.agentId,
     ...(a.effort && { effort: a.effort }),
     ...(a.billing && { billing: a.billing }),
-    ...(a.route && { route: a.route })
+    ...(a.route && { route: a.route }),
+    // Not an admission choice, but every recovery write carries it the same way.
+    ...(a.scratch && { scratch: a.scratch })
   }
 }
 
@@ -822,6 +833,8 @@ interface ActiveRun {
   worktree?: string
   branch?: string
   base?: string
+  /** The run's scratch folder (`RunEngineDeps.scratchRoot`), once it has a worktree. */
+  scratch?: string
   /** An allowed call did more than read or run checks in this attempt. */
   wrote: boolean
   /** One did in any attempt: the run may no longer escalate. */
@@ -2906,6 +2919,8 @@ export class RunEngine implements FamiliarToolBridge {
       // A resume runs on what the stopped run ran on (WS31-26).
       ...(prior.recovery?.agentId && { agentId: prior.recovery.agentId }),
       ...(prior.recovery?.effort && { effort: prior.recovery.effort }),
+      // So are its logs: the resume reads what the stopped run wrote.
+      ...(prior.recovery?.scratch && { scratch: prior.recovery.scratch }),
       ...(opts.retry && { previousAttempt: opts.retry }),
       ...(prior.recovery?.land && { land: true as const }),
       ...(prior.recovery?.goal && { goal: prior.recovery.goal }),
@@ -4006,9 +4021,10 @@ export class RunEngine implements FamiliarToolBridge {
 
   /**
    * Approve a pending approval and hand its one-shot grant to the run: a live
-   * run's gate takes it at once, a queued run starts with it, and a stopped
-   * run gets a `resume` run holding it. The grant's id is the approval's, so
-   * the audit line of the call it passes names the approval.
+   * run's gate takes it at once and its session is told, a queued run starts
+   * with it, and a stopped run gets a `resume` run holding it once nothing
+   * else it asked for waits on you. The grant's id is the approval's, so the
+   * audit line of the call it passes names the approval.
    */
   approve(approvalId: string): Approval {
     const approval = this.pendingApproval(approvalId)
@@ -4028,30 +4044,71 @@ export class RunEngine implements FamiliarToolBridge {
       live.grants.set(grant.id, grant)
       live.policy?.addGrant(grant)
       live.lateGrants.add(grant.id)
+      // Told now, the session uses it in this run instead of a resume after it.
+      if (canSteerLive(live.brand)) {
+        this.deps.executors
+          .resolve(EXECUTOR_IDS.LOCAL_AGENT)
+          .steer?.(approval.runId, approvedTurn([this.describeGrant(grant)]))
+      }
     } else if (run!.state === 'queued') {
       this.startGrants.set(run!.id, [...(this.startGrants.get(run!.id) ?? []), grant])
     } else {
-      this.resume(run!.id, { grants: [grant] })
+      this.resumeWhenDecided(run!.id, grant)
     }
     return this.store.getApproval(approvalId)!
   }
 
-  /** Deny a pending approval. The run stays as it is: carrying on, or `waiting-approval`. */
+  /**
+   * Deny a pending approval. The run stays as it is: carrying on, or
+   * `waiting-approval`, unless a stopped run waited only on this with others
+   * approved; then it resumes with those.
+   */
   deny(approvalId: string): Approval {
-    this.settle(this.pendingApproval(approvalId), 'denied')
+    const approval = this.pendingApproval(approvalId)
+    this.settle(approval, 'denied')
+    this.resumeWhenDecided(approval.runId)
     return this.store.getApproval(approvalId)!
+  }
+
+  /**
+   * Resume a stopped run once nothing it asked for is pending, with every grant
+   * approved since it stopped, so approving several asks one by one makes one
+   * resume. Without a stop time only `approved`, the grant just given, can be
+   * known unused.
+   */
+  private resumeWhenDecided(runId: string, approved?: PolicyGrant): void {
+    const run = this.store.getRun(runId)
+    if (!run || this.active.has(runId) || !RESUMABLE.has(run.state) || run.recovery?.resolution) {
+      return
+    }
+    if (this.store.listApprovals({ runId, status: 'pending' }).length) return
+    const stoppedAt = run.finishedAt
+    const grants =
+      stoppedAt == null
+        ? approved
+          ? [approved]
+          : []
+        : this.store
+            .listApprovals({ runId, status: 'approved' })
+            .filter((a) => (a.decidedAt ?? 0) >= stoppedAt)
+            .map((a): PolicyGrant => ({ ...a.grant, id: a.id }))
+    if (grants.length) this.resume(runId, { grants })
   }
 
   /** Expire approvals older than `familiar.approvalExpiryHours`. Returns how many. */
   expireApprovals(): number {
     if (this.stopped) return 0
     const cutoff = this.now() - this.expiryMs()
+    const runs = new Set<string>()
     let n = 0
     for (const approval of this.store.listApprovals({ status: 'pending' })) {
       if (approval.createdAt > cutoff) continue
       this.settle(approval, 'expired')
+      runs.add(approval.runId)
       n++
     }
+    // One that expired may have been all a stopped run still waited on.
+    for (const runId of runs) this.resumeWhenDecided(runId)
     return n
   }
 
@@ -4554,6 +4611,9 @@ export class RunEngine implements FamiliarToolBridge {
       .finally(() => {
         this.active.delete(run.id)
         if (this.leases.get(root) === run.id) this.leases.delete(root)
+        void this.sweepScratch().catch((err) =>
+          console.warn('[familiar] could not sweep the scratch folders:', err)
+        )
         this.running.delete(done)
         if (this.stopped) return
         this.notify('status')
@@ -4715,6 +4775,7 @@ export class RunEngine implements FamiliarToolBridge {
       card,
       worktree: a.worktree,
       branch: a.branch,
+      ...(a.scratch && { scratch: a.scratch }),
       notes: notes.filter((n) => !n.handoff),
       runTiers: runTiersFor(run),
       resumes: this.resumedRun(run),
@@ -4763,6 +4824,7 @@ export class RunEngine implements FamiliarToolBridge {
       mandate,
       goal,
       ...(a.worktree && { worktree: a.worktree, branch: a.branch }),
+      ...(a.scratch && { scratch: a.scratch }),
       notes: this.store.listNotes(mandate.id).filter((n) => !n.handoff),
       runTiers: runTiersFor(run),
       resumes: this.resumedRun(run),
@@ -4988,10 +5050,14 @@ export class RunEngine implements FamiliarToolBridge {
     return prompt
   }
 
-  /** Put the worktree where the run needs it. False (the run parked) when another run left it dirty. */
+  /**
+   * Put the worktree where the run needs it, and give the run its scratch
+   * folder. False (the run parked) when another run left the worktree dirty.
+   */
   private async enterWorktree(a: ActiveRun, enter: () => Promise<void>): Promise<boolean> {
     try {
       await enter()
+      await this.openScratch(a)
       return true
     } catch (err) {
       if (!(err instanceof DirtyWorktreeError)) throw err
@@ -5001,6 +5067,46 @@ export class RunEngine implements FamiliarToolBridge {
       })
       return false
     }
+  }
+
+  /**
+   * Make the run's scratch folder, or the one the run it resumes had. Without
+   * one the run goes on, and its temp writes stay gated.
+   */
+  private async openScratch(a: ActiveRun): Promise<void> {
+    const root = this.deps.scratchRoot
+    if (!root || a.scratch) return
+    const carried = a.run.recovery?.scratch
+    const dir = carried && path.dirname(carried) === root ? carried : path.join(root, a.run.id)
+    try {
+      await fs.promises.mkdir(dir, { recursive: true })
+      a.scratch = dir
+    } catch (err) {
+      console.warn('[familiar] could not make the scratch folder:', err)
+    }
+  }
+
+  /**
+   * Remove the scratch folders no run can come back to. A queued or live run
+   * keeps its own, and so does a stopped one nothing has resolved, which a
+   * resume may still take over.
+   */
+  private async sweepScratch(): Promise<void> {
+    const root = this.deps.scratchRoot
+    if (!root) return
+    const kept = new Set<string>()
+    for (const a of this.active.values()) if (a.scratch) kept.add(a.scratch)
+    const states: RunState[] = ['queued', 'running', 'waiting-approval', 'parked', 'interrupted']
+    for (const run of this.store.listRuns({ states })) {
+      if (run.recovery?.scratch && !run.recovery.resolution) kept.add(run.recovery.scratch)
+    }
+    const names = await fs.promises.readdir(root).catch(() => [] as string[])
+    await Promise.all(
+      names
+        .map((name) => path.join(root, name))
+        .filter((dir) => !kept.has(dir))
+        .map((dir) => fs.promises.rm(dir, { recursive: true, force: true }))
+    )
   }
 
   /** The run's worktree as git sees it; null without one (a supervisor turn) or when git can't say. */
@@ -5438,6 +5544,7 @@ export class RunEngine implements FamiliarToolBridge {
       policy,
       // A supervisor turn has no worktree: its cwd stands in, and its tiers deny every file write.
       worktreeRoot: a.worktree ?? a.projectRoot,
+      ...(a.scratch && { scratchRoot: a.scratch }),
       mainRoot: a.projectRoot,
       worktreeBranch: a.branch,
       onDecision: (call, decision, toolUseId) => {

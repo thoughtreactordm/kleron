@@ -132,7 +132,11 @@ function runText(run: Run, goal: string, ask: boolean): string {
   const because = reason ? `: ${lowerFirst(reason)}` : ''
   switch (run.recovery?.resolution) {
     case 'resumed':
-      return `I picked ${name} back up in a new run${using}.`
+      // Said of an earlier attempt, so it says why that one stopped.
+      if (run.state === 'waiting-approval') {
+        return `I stopped ${name} for your OK, then picked it back up${using}.`
+      }
+      return `${name} stopped${because}, so I picked it back up${using}.`
     case 'discarded':
       return `I discarded ${name}.`
     case 'continued':

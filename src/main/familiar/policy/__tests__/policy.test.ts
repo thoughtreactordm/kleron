@@ -113,6 +113,19 @@ describe('classify — shell', () => {
     expect(strictest(bash(command, extra))).toBe(expected)
   })
 
+  it("counts a write in the run's scratch folder as the worktree's, and nowhere else in /tmp", () => {
+    const scratch = { scratchRoot: '/tmp/kleron-familiar/run1' }
+    const lint =
+      'npm run lint > /tmp/kleron-familiar/run1/lint.log 2>&1; tail -30 /tmp/kleron-familiar/run1/lint.log'
+    expect(strictest(bash(lint, scratch))).toBe('worktree-write')
+    expect(strictest(call('Write', { file_path: '/tmp/kleron-familiar/run1/a.ts' }, scratch))).toBe(
+      'worktree-write'
+    )
+    expect(strictest(bash('echo hi > /tmp/notes.txt', scratch))).toBe('merge')
+    expect(strictest(bash('echo hi > /tmp/kleron-familiar/run2/x.log', scratch))).toBe('merge')
+    expect(strictest(bash('echo hi > /tmp/kleron-familiar/run1/x.log'))).toBe('merge')
+  })
+
   it('classifies every segment of a chained command; the strictest wins', () => {
     const c = bash('npm run lint && git push origin familiar/x; ls | wc -l')
     expect(classes(c)).toEqual(['run-checks', 'push', 'read', 'read'])

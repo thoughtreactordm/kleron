@@ -4,8 +4,8 @@
 // and the strictest wins.
 //
 // Location rule (D15): a write inside the Familiar worktree is
-// `worktree-write`; a write anywhere else, the main checkout included, is
-// `merge`. Paths go through `isRealPathWithinRoot`, so a symlink inside the
+// `worktree-write`, and so is one in the run's scratch folder; a write
+// anywhere else, the main checkout included, is `merge`. Paths go through `isRealPathWithinRoot`, so a symlink inside the
 // worktree that points out of it counts as outside.
 
 import path from 'node:path'
@@ -532,11 +532,11 @@ function resolveDir(cwd: string | undefined, target: string | undefined): string
   return cwd === undefined ? undefined : path.resolve(cwd, target)
 }
 
-/** Where a local change lands: the worktree, or anywhere else (D15). */
+/** Where a local change lands: the worktree or the run's scratch folder, or anywhere else (D15). */
 function locationClass(dir: string | undefined, call: PolicyCall): ActionClass {
-  return dir !== undefined && isRealPathWithinRoot(call.worktreeRoot, dir)
-    ? 'worktree-write'
-    : 'merge'
+  if (dir === undefined) return 'merge'
+  const inScratch = !!call.scratchRoot && isRealPathWithinRoot(call.scratchRoot, dir)
+  return inScratch || isRealPathWithinRoot(call.worktreeRoot, dir) ? 'worktree-write' : 'merge'
 }
 
 /** A write to `target`, relative to `cwd`. */

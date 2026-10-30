@@ -127,7 +127,8 @@
  * said in Familiar's voice. A run's pending approvals, a chain's open step
  * runs (spec-familiar-chains §4.8) and the open runs a request started
  * (spec-familiar-sidekick §4.1) follow their card as messages of their own;
- * decided approvals and settled runs fold into the card. Each Tell
+ * decided approvals and settled runs fold into the card, and so does every
+ * run a resume took over, into the run that took it over. Each Tell
  * Familiar… ask is one request card, its thread inside it. Messages close
  * together share one face; a day starts a new section, a New line marks
  * where you stopped reading, and a typing line says what it's working on
@@ -137,6 +138,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   chainRunIds,
+  isSettledRun,
   isSupervisorRun,
   type FamiliarFeedCard as FeedCard,
   type FamiliarProposal,
@@ -159,6 +161,8 @@ interface FeedEntry {
   approvals: FeedCard[]
   /** A chain card's step runs, or the runs a request card started. */
   steps: FeedEntry[]
+  /** Runs a resume took over, which fold into the run that took them over. */
+  earlier: FeedCard[]
 }
 
 type CardRow = {
@@ -210,13 +214,35 @@ const feed = computed<FeedEntry[]>(() => {
       if (runCards.has(runId)) parentOf.set(runId, card.id)
     }
   }
+  // A resumed run's card folds into the card of the run that took it over, so
+  // a run stopped by approvals and resumed reads as one message.
+  const runCardOf = new Map(
+    familiar.cards.flatMap((c) => (c.kind === 'run' && c.runId ? [[c.runId, c] as const] : []))
+  )
+  const takenOverBy = (card: FeedCard): FeedCard | undefined => {
+    const rec = card.run?.recovery
+    return rec?.resolution === 'resumed' && rec.resumedBy ? runCardOf.get(rec.resumedBy) : undefined
+  }
+  const latestOf = (card: FeedCard): FeedCard => {
+    const seen = new Set([card])
+    let at = card
+    for (let next = takenOverBy(at); next && !seen.has(next); next = takenOverBy(at)) {
+      seen.add(next)
+      at = next
+    }
+    return at
+  }
   const nested = new Map<string, FeedCard[]>()
   const steps = new Map<string, FeedCard[]>()
+  const earlier = new Map<string, FeedCard[]>()
   const top: FeedCard[] = []
   for (const card of familiar.cards) {
     const parentId = card.kind === 'run' && card.runId ? parentOf.get(card.runId) : undefined
+    const latest = card.kind === 'run' ? latestOf(card) : card
     if (card.kind === 'action' && card.approvalId && card.runId && runCards.has(card.runId)) {
       nested.set(card.runId, [...(nested.get(card.runId) ?? []), card])
+    } else if (latest !== card) {
+      earlier.set(latest.id, [...(earlier.get(latest.id) ?? []), card])
     } else if (parentId) {
       steps.set(parentId, [...(steps.get(parentId) ?? []), card])
     } else top.push(card)
@@ -226,7 +252,8 @@ const feed = computed<FeedEntry[]>(() => {
     approvals: (card.kind === 'run' && card.runId ? (nested.get(card.runId) ?? []) : []).sort(
       oldestFirst
     ),
-    steps: (steps.get(card.id) ?? []).sort(oldestFirst).map(entry)
+    steps: (steps.get(card.id) ?? []).sort(oldestFirst).map(entry),
+    earlier: (earlier.get(card.id) ?? []).sort(oldestFirst)
   })
   return top.map(entry)
 })
@@ -241,7 +268,7 @@ function isOpenStep({ card, approvals }: FeedEntry): boolean {
   return (
     card.item != null ||
     approvals.some((a) => a.item) ||
-    (card.run != null && LIVE_STATES.has(card.run.state))
+    (card.run != null && !isSettledRun(card.run) && LIVE_STATES.has(card.run.state))
   )
 }
 
@@ -305,13 +332,18 @@ const thread = computed<ThreadItem[]>(() => {
     say(
       entry.card,
       entry.approvals.filter((a) => !isPending(a)),
-      entry.steps.filter((s) => !isOpenStep(s)).map((s) => s.card)
+      [
+        ...entry.earlier,
+        // A settled step brings the runs its resumes took over along with it.
+        ...entry.steps.filter((s) => !isOpenStep(s)).flatMap((s) => [...s.earlier, s.card])
+      ]
     )
     for (const approval of entry.approvals.filter(isPending)) say(approval)
     for (const step of entry.steps.filter(isOpenStep)) {
       say(
         step.card,
-        step.approvals.filter((a) => !isPending(a))
+        step.approvals.filter((a) => !isPending(a)),
+        step.earlier
       )
       for (const approval of step.approvals.filter(isPending)) say(approval)
     }

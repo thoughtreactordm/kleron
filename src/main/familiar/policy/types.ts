@@ -34,6 +34,8 @@ export interface PolicyCall {
   cwd: string
   /** Root of the Familiar worktree for this run. */
   worktreeRoot: string
+  /** The run's own scratch folder under the system temp dir; a write there counts as the worktree's. */
+  scratchRoot?: string
   /** Root of the project's main checkout. */
   mainRoot: string
   /** Branch checked out in the worktree, so `gh pr create` without `--head` can be matched. */

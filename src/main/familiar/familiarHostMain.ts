@@ -5,6 +5,7 @@
 import { app, powerMonitor } from 'electron'
 import { createRequire } from 'module'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import type Database from 'better-sqlite3'
 import { holdAwake } from '../platform'
@@ -212,6 +213,11 @@ const controller = new FamiliarHostController(
           (p, i, all): p is string => !!p && all.indexOf(p) === i
         ),
       mediaDir: path.join(familiarDir(), 'media'),
+      // Named for this app's data folder: the engine sweeps the root, so dev and a packaged build each need their own.
+      scratchRoot: path.join(
+        os.tmpdir(),
+        `kleron-familiar-${path.basename(app.getPath('userData')).toLowerCase()}`
+      ),
       ghAuthStatus,
       route: routeFamiliarRun,
       decide: (req) => getDecisionService().decide(req),

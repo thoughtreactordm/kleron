@@ -50,11 +50,18 @@ describe('cardVoice', () => {
     })
   })
 
-  it('says a resumed run by what became of it, whatever state it stopped in', () => {
-    const resumed = card({
-      run: run({ state: 'interrupted', recovery: { resolution: 'resumed' } })
-    })
-    expect(cardVoice(resumed, labels).text).toBe('I picked **Fix lint** back up in a new run.')
+  it('says a resumed run by why it stopped and what became of it', () => {
+    const resumed = (state: Run['state'], stopReason?: string): string =>
+      cardVoice(
+        card({ run: run({ state, recovery: { resolution: 'resumed', stopReason } }) }),
+        labels
+      ).text
+    expect(resumed('interrupted', 'Kleron quit')).toBe(
+      '**Fix lint** stopped: kleron quit, so I picked it back up.'
+    )
+    expect(resumed('waiting-approval')).toBe(
+      'I stopped **Fix lint** for your OK, then picked it back up.'
+    )
   })
 
   it('names the model plainly, without its effort', () => {

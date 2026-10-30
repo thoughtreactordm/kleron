@@ -159,6 +159,14 @@ describe('buildRunPrompt: chain step (WS31-43)', () => {
     expect(prompt).toMatch(/ask with kleron_familiar_request to push `wt\/familiar-01card`/)
     expect(prompt).toMatch(/^- Needs the owner's approval .*push a branch; open a pull request/m)
   })
+
+  it('points logs at the scratch folder when the run has one', () => {
+    expect(buildRunPrompt(input())).not.toContain('scratch folder')
+    const prompt = buildRunPrompt(input({ scratch: '/tmp/kleron-familiar/01run' }))
+    expect(prompt).toMatch(
+      /^- Your scratch folder is \/tmp\/kleron-familiar\/01run\. .*never elsewhere in \/tmp/m
+    )
+  })
 })
 
 describe('sidekick prompts (spec-familiar-sidekick §4.5)', () => {

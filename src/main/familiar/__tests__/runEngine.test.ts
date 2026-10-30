@@ -13,6 +13,7 @@ import {
 import {
   requestCardId,
   runCardId,
+  type Approval,
   type Chain,
   type DirectiveMatch,
   type RequestFiling,
@@ -1364,6 +1365,9 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
 
     expect(h.store.getRun(run.id)!.state).toBe('done')
     expect(h.store.listRuns()).toHaveLength(1)
+    // Its session was told, so it doesn't ask again.
+    expect(h.executor.steers).toHaveLength(1)
+    expect(h.executor.steers[0].text).toMatch(/^## Approved\n[\s\S]*Don't ask for it again/)
     // No tool result came back for t2 before the run ended.
     expect(h.audit.map((e) => e.result)).toEqual(['queued', 'allowed'])
   })
@@ -1392,7 +1396,13 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     expect(h.store.getRun(resumed.id)!.state).toBe('done')
   })
 
-  it('gives a queued resume run every grant approved before it starts', async () => {
+  /** A run that asks to push and to open a PR, then stops waiting on both. */
+  async function stoppedOnTwoAsks(): Promise<{
+    h: Harness
+    run: Run
+    first: Approval
+    second: Approval
+  }> {
     const h = harness()
     h.store.saveMandate(mandate('mA', '/projA'))
     h.executor.script = ({ conversationId }) => {
@@ -1414,11 +1424,18 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
     await h.engine.idle()
     const [first, second] = h.store.listApprovals({ runId: run.id }).reverse()
+    return { h, run, first, second }
+  }
+
+  it('resumes a stopped run once, with every grant, when the last of its asks is decided', async () => {
+    const { h, run, first, second } = await stoppedOnTwoAsks()
 
     h.engine.approve(first.id)
-    // The resume run took over the run's other pending approval.
-    expect(h.store.getApproval(second.id)!.runId).not.toBe(run.id)
+    // Nothing resumes while the run still waits on its other ask.
+    expect(h.store.getApproval(second.id)!.runId).toBe(run.id)
+    expect(h.store.getRun(run.id)!.recovery?.resolution).toBeUndefined()
     h.engine.approve(second.id)
+    expect(h.store.getRun(run.id)!.recovery?.resolution).toBe('resumed')
     h.executor.script = ({ req }) => {
       expect(req.prompt).toContain('Push the fix')
       expect(req.prompt).toContain(`\`gh pr create --head ${branch}\`: Open the PR`)
@@ -1432,6 +1449,60 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     await h.engine.idle()
     expect(h.store.listRuns({ states: ['done'] })).toHaveLength(1)
     expect(h.executor.requests).toHaveLength(2)
+  })
+
+  it('gives a run a scratch folder its resume shares, and sweeps it once neither can come back', async () => {
+    const scratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'familiar-scratch-'))
+    try {
+      const h = harness({ scratchRoot })
+      h.store.saveMandate(mandate('mA', '/projA'))
+      const prompts: string[] = []
+      let dir = ''
+      h.executor.script = ({ req }) => {
+        prompts.push(req.prompt)
+        dir = h.store.getRun(req.runId)!.recovery!.scratch!
+        const log = { command: `npm run lint > ${dir}/lint.log 2>&1` }
+        expect(req.toolGate!.decide({ tool: 'Bash', input: log }).allow).toBe(true)
+        if (prompts.length === 1) req.toolGate!.decide({ tool: 'Bash', input: { command: push } })
+        return { status: 'done' }
+      }
+      const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+      await h.engine.idle()
+      expect(dir).toBe(path.join(scratchRoot, run.id))
+      // Stopped on its ask, it keeps the folder for its resume.
+      expect(fs.existsSync(dir)).toBe(true)
+
+      h.engine.approve(h.store.listApprovals({ runId: run.id })[0].id)
+      await h.engine.idle()
+      expect(prompts).toHaveLength(2)
+      expect(prompts[1]).toContain(`Your scratch folder is ${path.join(scratchRoot, run.id)}.`)
+      await vi.waitFor(() => expect(fs.readdirSync(scratchRoot)).toEqual([]))
+    } finally {
+      fs.rmSync(scratchRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('resumes with what was approved when the last ask is denied, and not at all when none was', async () => {
+    const { h, run, first, second } = await stoppedOnTwoAsks()
+    h.engine.approve(first.id)
+    h.executor.script = ({ req }) => {
+      expect(req.toolGate!.decide({ tool: 'Bash', input: { command: push } }).allow).toBe(true)
+      expect(
+        req.toolGate!.decide({ tool: 'Bash', input: { command: `gh pr create --head ${branch}` } })
+          .allow
+      ).toBe(false)
+      return { status: 'done' }
+    }
+    h.engine.deny(second.id)
+    await h.engine.idle()
+    expect(h.store.getRun(run.id)!.recovery?.resolution).toBe('resumed')
+    expect(h.executor.requests).toHaveLength(2)
+
+    const other = await stoppedOnTwoAsks()
+    other.h.engine.deny(other.first.id)
+    other.h.engine.deny(other.second.id)
+    expect(other.h.store.getRun(other.run.id)!.state).toBe('waiting-approval')
+    expect(other.h.store.getRun(other.run.id)!.recovery?.resolution).toBeUndefined()
   })
 
   it('denies and expires approvals: the run stays waiting-approval and its approvals leave the inbox', async () => {

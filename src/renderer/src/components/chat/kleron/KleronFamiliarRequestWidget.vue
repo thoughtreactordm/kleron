@@ -35,7 +35,7 @@
  * (still loading, or older than its window), it shows what was handed over.
  */
 import { computed } from 'vue'
-import { isSupervisorRun } from '@shared/familiar/types'
+import { isSettledRun, isSupervisorRun } from '@shared/familiar/types'
 import type { WidgetSpec } from '@renderer/utils/kleronToolWidget'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { openFamiliarCard } from '@renderer/composables/useFamiliarCommands'
@@ -63,15 +63,17 @@ const line = computed(() => {
 /** Working while any run under the request is; then how its latest turn ended. */
 const state = computed(
   (): { label: string; color: 'neutral' | 'success' | 'warning' | 'error' } | null => {
-    const runs = familiar.runs.filter((r) => r.requestId === props.spec.requestId)
-    if (!runs.length) return null
+    const all = familiar.runs.filter((r) => r.requestId === props.spec.requestId)
+    if (!all.length) return null
+    // A resumed run keeps the state it stopped in; the run that took it over speaks for it.
+    const runs = all.filter((r) => !isSettledRun(r))
     if (runs.some((r) => r.state === 'queued' || r.state === 'running')) {
       return { label: 'Working', color: 'neutral' }
     }
     if (runs.some((r) => r.state === 'waiting-approval' || r.state === 'parked')) {
       return { label: 'Needs you', color: 'warning' }
     }
-    const last = runs.find(isSupervisorRun)?.state
+    const last = all.find(isSupervisorRun)?.state
     if (last === 'failed') return { label: 'Failed', color: 'error' }
     if (last === 'interrupted') return { label: 'Stopped', color: 'neutral' }
     return { label: 'Done', color: 'success' }

@@ -633,6 +633,8 @@ export interface RecoveryRecord {
   sessionId?: string
   /** The agent the run dispatched to (`claude`, `claude:<model>`, …); a resume keeps it. */
   agentId?: string
+  /** The run's scratch folder for logs and temp files; a resume keeps it. */
+  scratch?: string
   /** The effort it asked for (WS31-26); unset is the CLI's default. */
   effort?: FamiliarEffort
   /** The agent CLI's own session id, when the brand reports one; Continue in chat forks it. */
@@ -761,6 +763,14 @@ export type ChainControlAction = (typeof CHAIN_CONTROL_ACTIONS)[number]
 /** Whether a run is a supervisor turn Tell Familiar… started, whatever its trigger reads. */
 export function isSupervisorRun(run: Pick<Run, 'recovery'>): boolean {
   return !!run.recovery?.supervise
+}
+
+/**
+ * Whether a run is still the one to watch: a resume, discard or skip settles it
+ * whatever state it stopped in, since a resumed run keeps that state for its history.
+ */
+export function isSettledRun(run: Pick<Run, 'recovery'>): boolean {
+  return !!run.recovery?.resolution
 }
 
 /** A chain coordinator turn's exception; null for every other run (spec-familiar-chains CH7). */

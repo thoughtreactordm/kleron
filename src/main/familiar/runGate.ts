@@ -18,6 +18,8 @@ export interface FamiliarRunGateOptions {
   policy: PolicyGate
   /** Root of the run's Familiar worktree; also the cwd of a call that reports none. */
   worktreeRoot: string
+  /** The run's scratch folder: its writes count as the worktree's. */
+  scratchRoot?: string
   /** Root of the project's main checkout. */
   mainRoot: string
   worktreeBranch?: string
@@ -38,6 +40,7 @@ export function toPolicyCall(call: ToolGateCall, opts: FamiliarRunGateOptions): 
     ...(call.mcp && { mcp: call.mcp }),
     cwd: call.cwd || opts.worktreeRoot,
     worktreeRoot: opts.worktreeRoot,
+    ...(opts.scratchRoot && { scratchRoot: opts.scratchRoot }),
     mainRoot: opts.mainRoot,
     ...(opts.worktreeBranch && { worktreeBranch: opts.worktreeBranch })
   }

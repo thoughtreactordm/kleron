@@ -142,6 +142,8 @@ export interface FamiliarHostDeps {
    * cards carry no images and a long answer stays clipped.
    */
   mediaDir?: string
+  /** Where runs' scratch folders go (`RunEngineDeps.scratchRoot`). */
+  scratchRoot?: string
   /** `gh auth status` for the preflight (`github.ts`). */
   ghAuthStatus?: RunEngineDeps['ghAuthStatus']
   /** The routing profile's pick for a routed run (WS31-27). */
@@ -279,6 +281,7 @@ export class FamiliarHost {
       }),
       ...(deps.today && { today: deps.today }),
       ...(deps.personalRoot && { personalRoot: deps.personalRoot }),
+      ...(deps.scratchRoot && { scratchRoot: deps.scratchRoot }),
       ...(deps.activeRepos && { activeRepos: deps.activeRepos }),
       ...(deps.mediaDir && { attachments: createAttachmentHooks(deps.mediaDir) }),
       mandatesChanged: () => this.syncMandates(),
