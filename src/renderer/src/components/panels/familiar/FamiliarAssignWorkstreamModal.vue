@@ -1,6 +1,6 @@
 <template>
   <!-- The form wraps the whole modal so every step shares one state and one set
-       of errors, as the mandate form does; the Assign button reaches it through
+       of errors, as the directive form does; the Assign button reaches it through
        its `form` attribute. -->
   <UForm
     id="familiar-assign-workstream"
@@ -66,15 +66,15 @@
           />
         </UFormField>
         <UFormField
-          label="Mandate"
-          name="mandateId"
-          description="Its schedule, allowance, policy and checks apply to every step."
+          label="Project access"
+          name="accessId"
+          description="Its allowance, policy and checks, and its default directive's schedule, apply to every step."
           required
         >
           <USelect
-            v-model="state.mandateId"
-            :items="mandateItems"
-            placeholder="Pick a mandate"
+            v-model="state.accessId"
+            :items="accessItems"
+            placeholder="Pick a project access"
             class="w-full"
           />
         </UFormField>
@@ -133,11 +133,11 @@
             </span>
           </div>
           <p
-            v-if="!state.workstream || !state.mandateId"
+            v-if="!state.workstream || !state.accessId"
             class="type-supporting text-dimmed"
           >
-            Pick a workstream and a mandate to see the cards in the order {{ familiar.name }} takes
-            them.
+            Pick a workstream and a project access to see the cards in the order
+            {{ familiar.name }} takes them.
           </p>
           <p
             v-else-if="planError"
@@ -226,7 +226,7 @@
         <UFormField
           label="Chain cap"
           name="capUsd"
-          description="Optional. Paid spend this workstream may draw before it waits for you. The mandate's daily cap and quota reserve apply as well."
+          description="Optional. Paid spend this workstream may draw before it waits for you. The project access's daily cap and quota reserve apply as well."
         >
           <UInput
             v-model="state.capUsd"
@@ -248,21 +248,21 @@
         class="flex flex-col gap-5"
       >
         <p
-          v-if="!mandate"
+          v-if="!access"
           class="text-sm text-muted"
         >
-          Pick a mandate first: its checks verify each step.
+          Pick a project access first: its checks verify each step.
         </p>
         <UFormField
-          v-else-if="!mandate.checks.length"
+          v-else-if="!access.checks.length"
           name="withoutChecks"
         >
           <UAlert
             color="warning"
             variant="subtle"
             icon="i-lucide-triangle-alert"
-            :title="`${mandate.name} has no checks`"
-            description="Nothing would verify a step before it merges into the phase branch. Add checks to the mandate on the Mandates tab, or run without them."
+            :title="`${access.name} has no checks`"
+            description="Nothing would verify a step before it merges into the phase branch. Add checks to the project access on the Directives tab, or run without them."
           />
           <UCheckbox
             v-model="state.withoutChecks"
@@ -277,7 +277,7 @@
           </p>
           <ul class="space-y-1">
             <li
-              v-for="check in mandate.checks"
+              v-for="check in access.checks"
               :key="check"
               class="flex items-center gap-2 text-sm"
             >
@@ -331,7 +331,7 @@
 <script setup lang="ts">
 /**
  * Assign a workstream to Familiar (spec-familiar-chains CH1, §4.8), on the
- * mandate form's StepperModal shell and opened through `useOverlay` from the
+ * directive form's StepperModal shell and opened through `useOverlay` from the
  * board, a card or the palette. The order preview is main's `chainSelect` on
  * the board now, so it's the order the chain runs. Closes with the new
  * ownership; a refusal is reported and the form stays open.
@@ -354,7 +354,6 @@ import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { notifyError } from '@renderer/utils/notifyError'
 import { CHAIN_RUN_WINDOW_LABEL } from './familiarFormat'
-import { useFamiliarLabels } from './useFamiliarLabels'
 
 const props = defineProps<{
   /** Set by `useOverlay`. */
@@ -378,10 +377,10 @@ const STEPS: AssignStep[] = [
   {
     key: 'workstream',
     label: 'Workstream',
-    title: 'Workstream and mandate',
+    title: 'Workstream and project access',
     description: 'What it owns',
     icon: 'i-lucide-layers',
-    fields: ['workstream', 'mandateId']
+    fields: ['workstream', 'accessId']
   },
   {
     key: 'cards',
@@ -403,7 +402,7 @@ const STEPS: AssignStep[] = [
     key: 'checks',
     label: 'Checks',
     title: 'How each step is verified',
-    description: "The mandate's checks",
+    description: "The project access's checks",
     icon: 'i-lucide-shield-check',
     fields: ['withoutChecks']
   }
@@ -414,22 +413,20 @@ const RUN_WINDOW_ITEMS = CHAIN_RUN_WINDOWS.map((value) => ({
   value
 }))
 
-/** Active project mandates on the board's project. */
-const { mandateName } = useFamiliarLabels()
-
-const mandates = computed(() => {
+/** Active project accesses on the board's project. */
+const accesses = computed(() => {
   const root = familiar.pmRoot?.replace(/[\\/]+$/, '')
-  return familiar.mandates.filter(
-    (m) =>
-      m.kind === 'project' &&
-      m.status === 'active' &&
-      m.projectRoot?.replace(/[\\/]+$/, '') === root
+  return familiar.accesses.filter(
+    (a) =>
+      a.kind === 'project' &&
+      a.status === 'active' &&
+      a.projectRoot?.replace(/[\\/]+$/, '') === root
   )
 })
 
 const state = reactive({
   workstream: props.workstream,
-  mandateId: mandates.value[0]?.id,
+  accessId: accesses.value[0]?.id,
   labels: [] as string[],
   excludeLabels: [] as string[],
   runWindow: 'any' as ChainRunWindow,
@@ -437,12 +434,14 @@ const state = reactive({
   withoutChecks: false
 })
 
-const mandate = computed(() => mandates.value.find((m) => m.id === state.mandateId))
+const access = computed(() => accesses.value.find((a) => a.id === state.accessId))
 
-// A mandate view carries its default directive's name; the picker names the project.
-const mandateItems = computed(() =>
-  mandates.value.map((m) => ({ label: mandateName(m.id), value: m.id }))
+/** The access's default directive: a chain works under it, so its schedule sets the hours. */
+const defaultDirective = computed(() =>
+  familiar.directives.find((d) => d.accessId === state.accessId && d.isDefault)
 )
+
+const accessItems = computed(() => accesses.value.map((a) => ({ label: a.name, value: a.id })))
 
 /** Every workstream; ones Familiar already owns here can't be picked twice. */
 const workstreamItems = computed(() =>
@@ -466,11 +465,13 @@ const labelOptions = computed(() => {
 
 const windowHint = computed(() => {
   if (state.runWindow === 'any') return 'When a step may start. A running step always finishes.'
-  const hours = mandate.value?.schedule?.workingHours
-  if (mandate.value && !hours) {
-    return 'The mandate has no working hours, so the chain waits until you set them in its schedule.'
+  const hours = defaultDirective.value?.schedule?.workingHours
+  if (access.value && !hours) {
+    return 'Its default directive has no working hours, so the chain waits until you set them in its schedule.'
   }
-  return hours ? `Working hours are ${hours.start}–${hours.end}, from the mandate's schedule.` : ''
+  return hours
+    ? `Working hours are ${hours.start}–${hours.end}, from the default directive's schedule.`
+    : ''
 })
 
 /** The cap as a number; empty means no cap. */
@@ -479,12 +480,12 @@ const capValue = computed(() => (String(state.capUsd).trim() ? Number(state.capU
 function validate(s: Partial<typeof state>): FormError[] {
   const errors: FormError[] = []
   if (!s.workstream) errors.push({ name: 'workstream', message: 'Pick a workstream' })
-  if (!s.mandateId) errors.push({ name: 'mandateId', message: 'Pick a mandate' })
+  if (!s.accessId) errors.push({ name: 'accessId', message: 'Pick a project access' })
   const cap = capValue.value
   if (cap !== undefined && !(Number.isFinite(cap) && cap > 0)) {
     errors.push({ name: 'capUsd', message: 'Enter a positive amount, or leave it empty' })
   }
-  if (mandate.value && !mandate.value.checks.length && !s.withoutChecks) {
+  if (access.value && !access.value.checks.length && !s.withoutChecks) {
     errors.push({ name: 'withoutChecks', message: 'Confirm running without checks' })
   }
   return errors
@@ -541,7 +542,7 @@ const previewRows = computed<PreviewRow[]>(() => {
 
 async function loadPlan(): Promise<void> {
   const seq = ++planSeq
-  if (!state.workstream || !state.mandateId) {
+  if (!state.workstream || !state.accessId) {
     plan.value = null
     planLoading.value = false
     return
@@ -549,7 +550,7 @@ async function loadPlan(): Promise<void> {
   planLoading.value = true
   try {
     const next = await familiar.planChain({
-      mandateId: state.mandateId,
+      accessId: state.accessId,
       workstream: state.workstream,
       filter: { labels: [...state.labels], excludeLabels: [...state.excludeLabels] }
     })
@@ -566,7 +567,7 @@ async function loadPlan(): Promise<void> {
 }
 
 watch(
-  () => [state.workstream, state.mandateId, [...state.labels], [...state.excludeLabels]],
+  () => [state.workstream, state.accessId, [...state.labels], [...state.excludeLabels]],
   () => {
     if (planTimer) clearTimeout(planTimer)
     planTimer = setTimeout(() => void loadPlan(), 150)
@@ -583,11 +584,11 @@ onBeforeUnmount(() => {
 const saving = ref(false)
 
 async function submit(): Promise<void> {
-  if (saving.value || !state.workstream || !state.mandateId) return
+  if (saving.value || !state.workstream || !state.accessId) return
   saving.value = true
   try {
     const ownership = await familiar.ownWorkstream({
-      mandateId: state.mandateId,
+      accessId: state.accessId,
       workstream: state.workstream,
       filter: { labels: [...state.labels], excludeLabels: [...state.excludeLabels] },
       runWindow: state.runWindow,

@@ -441,7 +441,7 @@ onMounted(async () => {
   // toast main attaches (e.g. a discard that left a card's status as-is). The
   // board itself reconciles separately via the kanban watcher.
   taskBindingsStore.init()
-  // Familiar status, mandates, runs and inbox, for the board and the FamiliarPanel.
+  // Familiar status, project access, directives, runs and inbox, for the board and the FamiliarPanel.
   familiarStore.init()
 
   // Forced isolation (WS24-12): offer `git init` when a non-git project opens

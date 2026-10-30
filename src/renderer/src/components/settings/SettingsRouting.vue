@@ -164,7 +164,7 @@
         </UFormField>
         <UFormField
           label="Local Models for Familiar Runs"
-          description="Let a Familiar mandate that routes through this profile run on a local-tier model. Off, its runs skip the local tier, since a small local model rarely holds a whole agent run."
+          description="Let a Familiar directive that routes through this profile run on a local-tier model. Off, its runs skip the local tier, since a small local model rarely holds a whole agent run."
         >
           <USwitch
             :model-value="current.profile.familiarLocal"
@@ -173,7 +173,7 @@
         </UFormField>
         <UFormField
           label="Delegate Floor"
-          description="The cheapest tier a delegate routed through this profile may use. A Familiar mandate on this profile is held to it too. Above Local, a call never falls back to a default delegate below it."
+          description="The cheapest tier a delegate routed through this profile may use. A Familiar directive on this profile is held to it too. Above Local, a call never falls back to a default delegate below it."
         >
           <USelect
             :model-value="current.profile.minTier"

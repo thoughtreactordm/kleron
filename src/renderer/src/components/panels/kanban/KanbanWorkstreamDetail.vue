@@ -287,11 +287,12 @@ const ownership = computed(() => (props.tag ? ownershipOf(props.tag) : undefined
 const ownershipLine = computed(() => {
   const owned = ownership.value
   if (!owned) return ''
-  const mandate = familiar.accesses.find((a) => a.id === owned.mandateId)?.name ?? 'its mandate'
+  const access =
+    familiar.accesses.find((a) => a.id === owned.accessId)?.name ?? 'its project access'
   const chain = familiar.chains.find((c) => c.ownershipId === owned.id)
-  if (!chain) return `Under ${mandate}. No episode has started yet.`
+  if (!chain) return `Under ${access}. No episode has started yet.`
   const state = chainBadge(chain).label
-  return `Under ${mandate} · episode ${episodeNumber(chain, familiar.chains)}, ${state.toLowerCase()}.`
+  return `Under ${access} · episode ${episodeNumber(chain, familiar.chains)}, ${state.toLowerCase()}.`
 })
 
 watch(

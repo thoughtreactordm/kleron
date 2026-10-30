@@ -4,7 +4,7 @@
       <UFormField
         v-show="vis('familiar.enabled')"
         :label="label('familiar.enabled')"
-        description="Run Familiar, the always-on agent that works your mandates in the background, inside its own worktrees, and asks before any outward action. Turning it off parks running runs and keeps everything it has stored."
+        description="Run Familiar, the always-on agent that works your directives in the background, inside its own worktrees, and asks before any outward action. Turning it off parks running runs and keeps everything it has stored."
       >
         <template #hint>
           <SettingTierBadge setting-key="familiar.enabled" />
@@ -45,7 +45,7 @@
       <UFormField
         v-show="vis('familiar.role')"
         :label="label('familiar.role')"
-        description="One line on what your Familiar is for. It opens every run prompt, ahead of the mandate brief."
+        description="One line on what your Familiar is for. It opens every run prompt, ahead of the directive's brief."
       >
         <UInput
           :model-value="familiarRole"
@@ -69,7 +69,7 @@
       <UFormField
         v-show="vis('familiar.maxConcurrentRuns')"
         :label="label('familiar.maxConcurrentRuns')"
-        description="The most runs Familiar works at once across all mandates. A project still gets one writer at a time. Default: 2"
+        description="The most runs Familiar works at once across all project accesses. A project still gets one writer at a time. Default: 2"
       >
         <UInput
           :model-value="maxConcurrentRuns"
@@ -85,7 +85,7 @@
       <UFormField
         v-show="vis('familiar.defaultDailyCapUsd')"
         :label="label('familiar.defaultDailyCapUsd')"
-        description="Paid HTTP spend each mandate may draw per day unless its allowance says otherwise. Going over asks you first. Subscription brands follow their quota reserve instead. Default: $1.00"
+        description="Paid HTTP spend each project access may draw per day unless its allowance says otherwise. Going over asks you first. Subscription brands follow their quota reserve instead. Default: $1.00"
       >
         <UInput
           :model-value="defaultDailyCapUsd"
@@ -105,7 +105,7 @@
       <UFormField
         v-show="vis('familiar.runTimeoutMinutes')"
         :label="label('familiar.runTimeoutMinutes')"
-        description="Wall-clock limit for one run unless its mandate says otherwise. A run that hits it gets one safe retry. Default: 10"
+        description="Wall-clock limit for one run unless its project access says otherwise. A run that hits it gets one safe retry. Default: 10"
       >
         <UInput
           :model-value="runTimeoutMinutes"
@@ -229,7 +229,7 @@
       <UFormField
         v-show="vis('familiar.catalogRefresh.enabled')"
         :label="label('familiar.catalogRefresh.enabled')"
-        description="Each Monday at 07:30, re-read the OpenRouter, Vercel AI Gateway, Ollama and Kiro model lists and put new, retired and repriced models in the brief. A notice says when a model your routing profiles, mandates or cards use is retired or moves 20% or more in price. It never changes your settings: the fix stays yours. A missed refresh runs once when the machine is back."
+        description="Each Monday at 07:30, re-read the OpenRouter, Vercel AI Gateway, Ollama and Kiro model lists and put new, retired and repriced models in the brief. A notice says when a model your routing profiles, directives or cards use is retired or moves 20% or more in price. It never changes your settings: the fix stays yours. A missed refresh runs once when the machine is back."
       >
         <USwitch v-model="catalogRefresh" />
       </UFormField>
@@ -278,7 +278,7 @@
       <UFormField
         v-show="vis('familiar.filing.timeoutMs')"
         :label="label('familiar.filing.timeoutMs')"
-        description="A request you don't pin to a mandate is filed by Familiar's supervisor, your mandates' match rules, or Jev. This is how long it waits for Jev's pick, in milliseconds, before the default mandate takes the request. Without Jev keys the default takes it at once. Default: 8000"
+        description="A request you don't pin to a directive is filed by Familiar's supervisor, your directives' match rules, or Jev. This is how long it waits for Jev's pick, in milliseconds, before the default directive takes the request. Without Jev keys the default takes it at once. Default: 8000"
       >
         <UInput
           :model-value="filingTimeoutMs"
@@ -308,7 +308,7 @@
         <UFormField
           v-show="vis('familiar.chain.checkTimeoutMinutes')"
           :label="label('familiar.chain.checkTimeoutMinutes')"
-          description="How long each of a mandate's checks may run when Familiar verifies a workstream step. A check that runs longer is stopped and fails the step. Default: 15"
+          description="How long each of a project access's checks may run when Familiar verifies a workstream step. A check that runs longer is stopped and fails the step. Default: 15"
         >
           <UInput
             :model-value="checkTimeoutMinutes"

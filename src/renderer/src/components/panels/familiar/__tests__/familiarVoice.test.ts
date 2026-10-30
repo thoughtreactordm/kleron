@@ -8,7 +8,7 @@ const labels = { goalLabel: (run: Run) => run.goalRef ?? 'No goal' }
 function run(over: Partial<Run> = {}): Run {
   return {
     id: 'r1',
-    mandateId: 'm1',
+    accessId: 'm1',
     trigger: 'goal',
     goalRef: 'Fix lint',
     state: 'running',
@@ -28,7 +28,7 @@ function card(over: Partial<FamiliarFeedCard> = {}): FamiliarFeedCard {
     id: 'run:r1',
     kind: 'run',
     runId: 'r1',
-    mandateId: 'm1',
+    accessId: 'm1',
     updates: [{ at: 1, author: 'host', headline: 'Started' }],
     readAt: null,
     createdAt: 0,
@@ -153,7 +153,7 @@ describe('requestTranscript', () => {
       request: {
         source: 'tell',
         filing: { by: 'explicit', directiveId: 'd1' },
-        pins: [{ kind: 'directive', id: 'd1', label: '@mandate Sidekick' }]
+        pins: [{ kind: 'directive', id: 'd1', label: '@directive Sidekick' }]
       },
       updates: [
         { at: 1, author: 'owner', headline: 'Redo 01CARD' },
@@ -168,7 +168,7 @@ describe('requestTranscript', () => {
     })
     expect(requestTranscript(request, 'Pip', ['Fix lint: queued (run r9)'])).toBe(
       [
-        'Pinned to: @mandate Sidekick',
+        'Pinned to: @directive Sidekick',
         '**You:** Redo 01CARD',
         '**Pip:** Requeued it.\n- Requeue: queued run r9 (run r9)',
         'Runs it started:\n- Fix lint: queued (run r9)'

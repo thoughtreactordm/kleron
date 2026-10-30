@@ -3,7 +3,7 @@
     <template #body>
       <div class="space-y-2 text-sm text-default">
         <p>
-          This deletes the mandate's brief, schedule and overrides. Its finished runs stay in the
+          This deletes the directive's brief, schedule and overrides. Its finished runs stay in the
           Runs tab.
         </p>
         <p class="text-muted">This can't be undone.</p>
@@ -28,7 +28,7 @@
 </template>
 
 <script setup lang="ts">
-/** Delete confirm for a Familiar directive (a mandate in the UI), opened through `useOverlay`. */
+/** Delete confirm for a Familiar directive, opened through `useOverlay`. */
 defineProps<{
   name: string
 }>()

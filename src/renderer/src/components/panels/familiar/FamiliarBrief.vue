@@ -118,7 +118,7 @@ const html = computed(() => (brief.value ? renderMarkdownPlain(brief.value.markd
 const trimSlash = (p: string): string => p.replace(/[\\/]+$/, '')
 const baseName = (p: string): string => trimSlash(p).split(/[\\/]/).pop() || p
 
-/** Where a brief can go: the open project (the PM root) and every mandate's project. */
+/** Where a brief can go: the open project (the PM root) and every project access's project. */
 const projects = computed(() => {
   const out = new Map<string, string>()
   const pmRoot = workspace.folders.find((f) => f.id === workspace.pmRootId)

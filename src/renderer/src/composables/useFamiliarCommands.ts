@@ -1,8 +1,8 @@
 // ---------------------------------------------------------------------------
 // Familiar palette commands (spec-familiar §5.10, WS31-13): open the inbox,
 // focus Tell Familiar… (spec-familiar-summary S8), hand the selection to
-// Familiar (spec-familiar-sidekick §4.2), write the brief now (WS31-19), pause or resume every mandate, draft a new
-// one, assign a workstream and show the chains (spec-familiar-chains §4.8).
+// Familiar (spec-familiar-sidekick §4.2), write the brief now (WS31-19), pause or resume every project access, draft
+// a new directive, assign a workstream and show the chains (spec-familiar-chains §4.8).
 // "Run now…" and "Assign card…" pick a board card, so they live with the
 // board's commands (useKanbanCommands).
 // ---------------------------------------------------------------------------
@@ -25,7 +25,7 @@ export function openFamiliar(tab: FamiliarTab): boolean {
   if (!useSettingsStore().get('familiar.enabled')) {
     notifyError({
       title: `${familiar.name} is off`,
-      description: 'Turn Familiar on in Settings to see its inbox, runs and mandates.',
+      description: 'Turn Familiar on in Settings to see its inbox, runs and directives.',
       icon: 'i-lucide-cat',
       actions: [
         {
@@ -134,18 +134,18 @@ export function useFamiliarCommands(): void {
     }
   })
 
-  // A new mandate (directive) goes under the open project's access, else the personal one.
-  registerAction('familiar:new-mandate', () => {
-    if (!openFamiliar('mandates')) return
+  // A new directive goes under the open project's access, else the personal one.
+  registerAction('familiar:new-directive', () => {
+    if (!openFamiliar('directives')) return
     const access =
-      familiar.activeMandateFor(familiar.pmRoot) ??
+      familiar.activeAccessFor(familiar.pmRoot) ??
       familiar.accesses.find((a) => a.kind === 'personal')
     if (access) familiar.editDirective(access.id)
     else familiar.editAccess('new')
   })
 
   registerAction('familiar:edit-project-access', () => {
-    if (!openFamiliar('mandates')) return
+    if (!openFamiliar('directives')) return
     const root = familiar.pmRoot?.replace(/[\\/]+$/, '')
     const access = familiar.accesses.find(
       (a) => a.kind === 'project' && a.projectRoot?.replace(/[\\/]+$/, '') === root
@@ -174,11 +174,11 @@ export function useFamiliarCommands(): void {
   // §7: pausing stops new runs; a run already going finishes or parks.
   registerAction('familiar:pause-all', async () => {
     try {
-      const paused = await familiar.pauseMandates()
+      const paused = await familiar.pauseAccesses()
       toast.add({
         title: paused.length
-          ? `Paused ${paused.length} ${paused.length === 1 ? 'mandate' : 'mandates'}`
-          : 'No active mandates to pause',
+          ? `Paused ${paused.length} ${paused.length === 1 ? 'project' : 'projects'}`
+          : 'Nothing active to pause',
         description: paused.length
           ? 'Nothing new starts. A run already going finishes or parks.'
           : undefined,
@@ -187,9 +187,9 @@ export function useFamiliarCommands(): void {
       })
     } catch (error) {
       notifyError({
-        title: `Couldn't pause ${familiar.name}'s mandates`,
+        title: `Couldn't pause ${familiar.name}`,
         error,
-        description: `${errorMessage(error)} Pause them one by one on the Mandates tab.`
+        description: `${errorMessage(error)} Pause each project access on the Directives tab.`
       })
     }
   })
@@ -197,26 +197,26 @@ export function useFamiliarCommands(): void {
   registerAction('familiar:resume-all', async () => {
     const wasPaused = familiar.accesses.filter((a) => a.status === 'paused').length
     try {
-      const resumed = await familiar.resumeMandates()
+      const resumed = await familiar.resumeAccesses()
       const skipped = wasPaused - resumed.length
       toast.add({
         title: resumed.length
-          ? `Resumed ${resumed.length} ${resumed.length === 1 ? 'mandate' : 'mandates'}`
-          : 'No mandates resumed',
+          ? `Resumed ${resumed.length} ${resumed.length === 1 ? 'project' : 'projects'}`
+          : 'Nothing resumed',
         description:
           skipped > 0
-            ? `${skipped} stayed paused: another mandate is already active for that project.`
+            ? `${skipped} stayed paused: another access is already active for that project.`
             : resumed.length
               ? undefined
-              : 'No mandate is paused.',
+              : 'No project access is paused.',
         color: resumed.length ? 'success' : 'neutral',
         icon: 'i-lucide-circle-play'
       })
     } catch (error) {
       notifyError({
-        title: `Couldn't resume ${familiar.name}'s mandates`,
+        title: `Couldn't resume ${familiar.name}`,
         error,
-        description: `${errorMessage(error)} Resume them one by one on the Mandates tab.`
+        description: `${errorMessage(error)} Resume each project access on the Directives tab.`
       })
     }
   })

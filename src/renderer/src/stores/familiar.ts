@@ -1,7 +1,8 @@
 // ---------------------------------------------------------------------------
 // Familiar renderer store (spec-familiar §5.10)
 // ---------------------------------------------------------------------------
-// A reactive mirror of the Familiar host's status, mandates, runs, inbox and
+// A reactive mirror of the Familiar host's status, project accesses and
+// directives, runs, inbox and
 // Summary feed cards.
 // Main owns all of it; every change arrives as a `familiar:changed` topic, and
 // this store re-reads just that topic. The board reads it to gate "Assign to
@@ -29,7 +30,6 @@ import type {
   FamiliarStatus,
   FamiliarTopic,
   InboxItem,
-  Mandate,
   ProjectAccess,
   ProjectAccessInput,
   RequestFiling,
@@ -85,7 +85,7 @@ export function keepUnchanged(
   return same ? prev : merged
 }
 
-export type FamiliarTab = 'inbox' | 'brief' | 'runs' | 'mandates' | 'policy'
+export type FamiliarTab = 'inbox' | 'brief' | 'runs' | 'directives' | 'policy'
 
 /** What the Tell Familiar… bar is pinned to: a supervise scope, or one directive (SK5). */
 export type TellScope = SuperviseScope | { directiveId: string }
@@ -98,11 +98,9 @@ export interface DirectiveEditor {
 
 export const useFamiliarStore = defineStore('familiar', () => {
   const status = ref<FamiliarStatus | null>(null)
-  /** Each access through its default directive: what runs and labels still read. */
-  const mandates = ref<Mandate[]>([])
   /** Each project's ceiling, and the personal one (SK5). */
   const accesses = ref<ProjectAccess[]>([])
-  /** Every access's directives, each default first; the UI calls them mandates. */
+  /** Every access's directives, each default first. */
   const directives = ref<Directive[]>([])
   // Lists main replaces whole are shallow: no deep proxies over every run and card.
   const runs = shallowRef<Run[]>([])
@@ -118,7 +116,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
   )
   /** Each run's newest timeline seq, from the `events` topic; a timeline reads what is past its own. */
   const eventSeqs = ref<Record<string, number>>({})
-  /** The upkeep templates the mandate form offers; fixed while the host runs. */
+  /** The upkeep templates the directive form offers; fixed while the host runs. */
   const upkeepTemplates = ref<UpkeepTemplateInfo[]>([])
   /** Workstreams Familiar owns or owned, newest first. Read with `chains`. */
   const ownerships = ref<WorkstreamOwnership[]>([])
@@ -153,18 +151,21 @@ export const useFamiliarStore = defineStore('familiar', () => {
   /** The look every avatar wears: the saved one, or the default. */
   const look = computed((): FamiliarAvatar => status.value?.avatar ?? DEFAULT_FAMILIAR_AVATAR)
 
-  /** The active project mandate covering `projectRoot`, or undefined. */
-  const activeMandateFor = computed(() => (projectRoot: string | null): Mandate | undefined => {
-    if (!projectRoot) return undefined
-    const root = trimSlash(projectRoot)
-    return mandates.value.find(
-      (m) =>
-        m.kind === 'project' &&
-        m.status === 'active' &&
-        m.projectRoot != null &&
-        trimSlash(m.projectRoot) === root
-    )
-  })
+  /** The active project access covering `projectRoot`, or undefined. */
+  const activeAccessFor = computed(
+    () =>
+      (projectRoot: string | null): ProjectAccess | undefined => {
+        if (!projectRoot) return undefined
+        const root = trimSlash(projectRoot)
+        return accesses.value.find(
+          (a) =>
+            a.kind === 'project' &&
+            a.status === 'active' &&
+            a.projectRoot != null &&
+            trimSlash(a.projectRoot) === root
+        )
+      }
+  )
 
   /** The workspace's PM root: the project whose board the kanban panel shows. */
   const pmRoot = computed(
@@ -173,7 +174,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
 
   /**
    * Why board cards can't be assigned to Familiar right now, or null when they
-   * can: the host must be up and the open project needs an active mandate.
+   * can: the host must be up and the open project needs an active access.
    */
   const assignBlock = computed<string | null>(() => {
     if (!running.value) {
@@ -181,8 +182,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
         ? `${name.value} failed to start: ${status.value.error}`
         : `${name.value} is off. Turn it on in Settings.`
     }
-    if (!activeMandateFor.value(pmRoot.value)) {
-      return `No active ${name.value} mandate covers this project. Approve one first.`
+    if (!activeAccessFor.value(pmRoot.value)) {
+      return `No active ${name.value} project access covers this project. Approve one first.`
     }
     return null
   })
@@ -209,13 +210,11 @@ export const useFamiliarStore = defineStore('familiar', () => {
   async function load(topic: FamiliarTopic): Promise<void> {
     try {
       if (topic === 'status') status.value = await window.api.familiarStatus()
-      else if (topic === 'mandates') {
-        const [views, ceilings, scopes] = await Promise.all([
-          window.api.familiarMandates(),
+      else if (topic === 'accesses') {
+        const [ceilings, scopes] = await Promise.all([
           window.api.familiarAccesses(),
           window.api.familiarDirectives()
         ])
-        mandates.value = views
         accesses.value = ceilings
         directives.value = scopes
       } else if (topic === 'runs') runs.value = await window.api.familiarRuns({ limit: RUN_LIMIT })
@@ -233,8 +232,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
         chains.value = episodes
       }
     } catch {
-      if (topic === 'mandates') {
-        mandates.value = []
+      if (topic === 'accesses') {
         accesses.value = []
         directives.value = []
       } else if (topic === 'runs') runs.value = []
@@ -259,7 +257,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
   function loadAll(): Promise<void> {
     return Promise.all([
       load('status'),
-      load('mandates'),
+      load('accesses'),
       load('runs'),
       load('inbox'),
       load('briefs'),
@@ -285,7 +283,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
   /** Reply on a request card: its next supervisor turn resumes the thread (SK4). */
   const replyToRequest = (cardId: string, text: string): Promise<Run> =>
     window.api.familiarReplyToRequest(cardId, text)
-  /** File a request under another mandate while none of its runs has begun (§4.4). */
+  /** File a request under another directive while none of its runs has begun (§4.4). */
   const refileRequest = (cardId: string, directiveId: string): Promise<RequestFiling> =>
     window.api.familiarRefileRequest(cardId, directiveId)
   const runCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpRun(sourceId)
@@ -320,14 +318,14 @@ export const useFamiliarStore = defineStore('familiar', () => {
     window.api.familiarSetDefaultDirective(directiveId)
   const deleteDirective = (directiveId: string): Promise<Directive> =>
     window.api.familiarDeleteDirective(directiveId)
-  const approveMandate = (mandateId: string): Promise<Mandate> =>
-    window.api.familiarApproveMandate(mandateId)
-  /** Pause these mandates, or every active one. */
-  const pauseMandates = (mandateIds?: string[]): Promise<Mandate[]> =>
-    window.api.familiarPauseMandates(mandateIds)
-  /** Resume these mandates, or every paused one. */
-  const resumeMandates = (mandateIds?: string[]): Promise<Mandate[]> =>
-    window.api.familiarResumeMandates(mandateIds)
+  const approveAccess = (accessId: string): Promise<ProjectAccess> =>
+    window.api.familiarApproveAccess(accessId)
+  /** Pause these accesses, or every active one. */
+  const pauseAccesses = (accessIds?: string[]): Promise<ProjectAccess[]> =>
+    window.api.familiarPauseAccesses(accessIds)
+  /** Resume these accesses, or every paused one. */
+  const resumeAccesses = (accessIds?: string[]): Promise<ProjectAccess[]> =>
+    window.api.familiarResumeAccesses(accessIds)
   /** Write today's brief now; it replaces an earlier one for the day. */
   const generateBrief = (): Promise<FamiliarBrief> => window.api.familiarGenerateBrief()
   /** Re-read Kleron's model catalogs now; what changed lands in the next brief. */
@@ -355,15 +353,15 @@ export const useFamiliarStore = defineStore('familiar', () => {
     tellFocusRequested.value = true
   }
 
-  /** Open the Project access form on the Mandates tab, for a new draft or an edit. */
+  /** Open the Project access form on the Directives tab, for a new draft or an edit. */
   function editAccess(access: ProjectAccess | 'new'): void {
-    tab.value = 'mandates'
+    tab.value = 'directives'
     accessEditor.value = access
   }
 
-  /** Open the directive form on the Mandates tab: an edit, or a new one under `accessId`. */
+  /** Open the directive form on the Directives tab: an edit, or a new one under `accessId`. */
   function editDirective(accessId: string, directive: Directive | null = null): void {
-    tab.value = 'mandates'
+    tab.value = 'directives'
     directiveEditor.value = { accessId, directive }
   }
 
@@ -372,7 +370,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     return window.api.familiarAssign(taskId)
   }
 
-  /** Hand a workstream to Familiar under a project mandate; rejects with why. */
+  /** Hand a workstream to Familiar under a project directive; rejects with why. */
   const ownWorkstream = (input: WorkstreamOwnershipInput): Promise<WorkstreamOwnership> =>
     window.api.familiarOwnWorkstream(input)
 
@@ -433,7 +431,6 @@ export const useFamiliarStore = defineStore('familiar', () => {
 
   return {
     status,
-    mandates,
     accesses,
     directives,
     runs,
@@ -452,7 +449,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     running,
     name,
     look,
-    activeMandateFor,
+    activeAccessFor,
     pmRoot,
     assignBlock,
     ownershipFor,
@@ -493,9 +490,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
     approveDirective,
     setDefaultDirective,
     deleteDirective,
-    approveMandate,
-    pauseMandates,
-    resumeMandates,
+    approveAccess,
+    pauseAccesses,
+    resumeAccesses,
     generateBrief,
     refreshCatalog,
     exportBrief,

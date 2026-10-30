@@ -46,7 +46,7 @@
         :description="
           familiar.status?.error
             ? `${familiar.status.error}. Turn it off and on again in Settings to retry.`
-            : 'Turn it on in Settings to see its inbox, runs and mandates.'
+            : 'Turn it on in Settings to see its inbox, runs and directives.'
         "
       >
         <template #action>
@@ -72,7 +72,7 @@
       >
         <FamiliarBrief v-if="familiar.tab === 'brief'" />
         <FamiliarRuns v-else-if="familiar.tab === 'runs'" />
-        <FamiliarMandates v-else-if="familiar.tab === 'mandates'" />
+        <FamiliarDirectives v-else-if="familiar.tab === 'directives'" />
         <FamiliarPolicy v-else />
       </div>
 
@@ -85,7 +85,7 @@
 <script setup lang="ts">
 /**
  * FamiliarPanel (spec-familiar §5.10): approve requests, read the brief, watch
- * runs, manage mandates and read the policy. Tell Familiar… sits under the
+ * runs, manage directives and project access, and read the policy. Tell Familiar… sits under the
  * Inbox's thread. It only shows main's state and sends decisions (§5.1); the
  * store follows `familiar:changed` for it.
  */
@@ -99,7 +99,7 @@ import PanelEmpty from './_shared/PanelEmpty.vue'
 import FamiliarInbox from './familiar/FamiliarInbox.vue'
 import FamiliarBrief from './familiar/FamiliarBrief.vue'
 import FamiliarRuns from './familiar/FamiliarRuns.vue'
-import FamiliarMandates from './familiar/FamiliarMandates.vue'
+import FamiliarDirectives from './familiar/FamiliarDirectives.vue'
 import FamiliarPolicy from './familiar/FamiliarPolicy.vue'
 import FamiliarAccessForm from './familiar/FamiliarAccessForm.vue'
 import FamiliarDirectiveForm from './familiar/FamiliarDirectiveForm.vue'
@@ -128,7 +128,7 @@ const tabs = computed<TabsItem[]>(() => [
   },
   { label: 'Brief', value: 'brief', icon: 'i-lucide-newspaper' },
   { label: 'Runs', value: 'runs', icon: 'i-lucide-activity' },
-  { label: 'Mandates', value: 'mandates', icon: 'i-lucide-scroll-text' },
+  { label: 'Directives', value: 'directives', icon: 'i-lucide-scroll-text' },
   { label: 'Policy', value: 'policy', icon: 'i-lucide-shield' }
 ])
 </script>

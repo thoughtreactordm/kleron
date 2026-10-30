@@ -1,6 +1,6 @@
-// The mandate form's agent and effort pickers (WS31-26): the chat's agent
+// The access and directive forms' agent and effort pickers (WS31-26): the chat's agent
 // catalog cut to FAMILIAR_VERIFIED_BRANDS, keyed by the `<brand>:<model>` ids
-// a mandate stores. The "default" choice and effort use the card editor's
+// an access or directive stores. The "default" choice and effort use the card editor's
 // sentinels, since reka-ui reserves `''`.
 
 import { computed, onMounted } from 'vue'
@@ -13,7 +13,7 @@ import {
   agentIdBrand,
   runAgentLabel,
   type FamiliarEffort,
-  type MandateAgent
+  type AgentChoice
 } from '@shared/familiar/types'
 import type { AgentConfig } from '@renderer/types'
 import { ensureLazyCatalogsLoaded, useAgentConfig } from '@renderer/composables/useAgentConfig'
@@ -33,13 +33,13 @@ export interface AgentFields {
   effort: FamiliarEffort | typeof NO_EFFORT
 }
 
-/** A catalog agent as a mandate stores it; null when it names no CLI model. */
+/** A catalog agent as an access or directive stores it; null when it names no CLI model. */
 function familiarAgentId(agent: AgentConfig): string | null {
   return agent.brand && agent.model ? `${agent.brand}:${agent.model}` : null
 }
 
 /** The picker fields for a stored agent. The bare default id reads as "default". */
-export function agentFields(agent: MandateAgent | null | undefined): AgentFields {
+export function agentFields(agent: AgentChoice | null | undefined): AgentFields {
   return {
     agent: !agent || agent.id === FAMILIAR_DEFAULT_AGENT_ID ? NO_AGENT : agent.id,
     effort: agent?.effort ?? NO_EFFORT
@@ -47,7 +47,7 @@ export function agentFields(agent: MandateAgent | null | undefined): AgentFields
 }
 
 /** The agent to save; null when both fields are on their default. */
-export function fromAgentFields(fields: AgentFields): MandateAgent | null {
+export function fromAgentFields(fields: AgentFields): AgentChoice | null {
   const effort = fields.effort === NO_EFFORT ? undefined : fields.effort
   if (fields.agent === NO_AGENT && !effort) return null
   return {

@@ -165,7 +165,7 @@ const PLAN_STATUS: Record<FamiliarProposal['status'], 'pending' | 'approved' | '
 
 const familiar = useFamiliarStore()
 const actions = useFamiliarActions()
-const { mandateName } = useFamiliarLabels()
+const { accessName } = useFamiliarLabels()
 
 const proposal = computed(() => props.card.proposal)
 const pending = computed(() => proposal.value.status === 'pending')
@@ -185,13 +185,16 @@ const rows = computed(() =>
 
 const targetLabel = computed(() => {
   const { target } = proposal.value
-  const mandate = props.card.mandateId ? mandateName(props.card.mandateId) : target.id
-  if (target.kind === 'policy') return `${mandate} · policy`
-  if (target.kind === 'mandate') return mandate
-  const job = familiar.mandates
-    .find((m) => m.id === props.card.mandateId)
-    ?.schedule?.jobs.find((j) => j.id === target.id)
-  return `${mandate} · upkeep ${job?.templateId ?? target.id}`
+  const access = props.card.accessId ? accessName(props.card.accessId) : target.id
+  if (target.kind === 'policy') return `${access} · policy`
+  if (target.kind === 'directive') {
+    return familiar.directives.find((d) => d.id === target.id)?.name ?? access
+  }
+  const job = familiar.directives
+    .filter((d) => d.accessId === props.card.accessId)
+    .flatMap((d) => d.schedule?.jobs ?? [])
+    .find((j) => j.id === target.id)
+  return `${access} · upkeep ${job?.templateId ?? target.id}`
 })
 
 function decide(decision: 'approve' | 'reject'): void {

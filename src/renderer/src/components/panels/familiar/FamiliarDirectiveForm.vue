@@ -15,7 +15,7 @@
       :steps="STEPS"
       :step="stepIndex"
       :step-state="(index) => stepState(index, errors)"
-      close-label="Close mandate editor"
+      close-label="Close directive editor"
       @select="goTo"
     >
       <template #brand>
@@ -31,7 +31,7 @@
               {{ familiar.name }}
             </span>
             <span class="type-micro leading-none tracking-widest text-muted uppercase">
-              {{ editing ? 'Edit mandate' : 'New mandate' }}
+              {{ editing ? 'Edit directive' : 'New directive' }}
               <template v-if="access"> · {{ access.name }}</template>
             </span>
           </div>
@@ -67,7 +67,7 @@
         <UFormField
           label="Purpose"
           name="purpose"
-          description="One line on what it's for. Filing reads it to pick a mandate for a request."
+          description="One line on what it's for. Filing reads it to pick a directive for a request."
         >
           <UInput
             v-model="state.purpose"
@@ -350,7 +350,7 @@
                   <USelectMenu
                     v-model="state.upkeep[template.id].agent.agent"
                     :items="
-                      agentItems('The mandate\'s agent', state.upkeep[template.id].agent.agent)
+                      agentItems('The directive\'s agent', state.upkeep[template.id].agent.agent)
                     "
                     value-key="value"
                     :search-input="{ placeholder: 'Search agents…' }"
@@ -384,7 +384,7 @@
         <UFormField
           label="Agent"
           name="agent"
-          :description="`Swaps the project's agent for this mandate's runs, unless a card or an upkeep job names its own. A swap waits for your Approve.`"
+          :description="`Swaps the project's agent for this directive's runs, unless a card or an upkeep job names its own. A swap waits for your Approve.`"
         >
           <div class="grid grid-cols-[1fr_9rem] gap-2">
             <USelectMenu
@@ -455,7 +455,7 @@
         <UFormField
           name="tierOverrides"
           label="Permissions"
-          description="Tighten the project's tiers for this mandate. It can't loosen them: change the project access for that."
+          description="Tighten the project's tiers for this directive. It can't loosen them: change the project access for that."
         >
           <div class="mt-1 grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2">
             <template
@@ -517,9 +517,8 @@
 
 <script setup lang="ts">
 /**
- * The directive form (spec-familiar-sidekick SK5, SK6), which the UI calls a
- * mandate: one scope of work under a project access. Its tiers and budget can
- * only narrow the access. It goes live on save unless it schedules jobs or
+ * The directive form (spec-familiar-sidekick SK5, SK6): one scope of work
+ * under a project access. Its tiers and budget can only narrow the access. It goes live on save unless it schedules jobs or
  * swaps the agent, which wait for Approve; the sidebar says which applies.
  */
 import { computed, reactive, ref, watch } from 'vue'
@@ -528,7 +527,7 @@ import type {
   ActionClass,
   Directive,
   DirectiveInput,
-  MandateSchedule,
+  DirectiveSchedule,
   PolicyTier,
   RequestSource,
   ScheduledJob,
@@ -539,8 +538,8 @@ import type {
 import { errorMessage } from '@shared/errorStrategy'
 import { BRIEF_WEEKDAYS, directiveNeedsApproval, runAgentLabel } from '@shared/familiar/types'
 import { DEFAULT_TIERS, isOverridable, stricter } from '@shared/familiar/tiers'
-import { composeMandateBody, parseMandateBody } from '@shared/familiar/mandateBody'
-import { defaultMandateSchedule, parseWallTime, systemTimeZone } from '@shared/familiar/wallClock'
+import { composeDirectiveBody, parseDirectiveBody } from '@shared/familiar/directiveBody'
+import { defaultDirectiveSchedule, parseWallTime, systemTimeZone } from '@shared/familiar/wallClock'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { notifyError } from '@renderer/utils/notifyError'
 import StepperModal, {
@@ -631,7 +630,7 @@ interface UpkeepJobState {
   weekdays: string[]
   times: string[]
   options: Record<string, number>
-  /** The job's agent override; "default" is the mandate's. */
+  /** The job's agent override; "default" is the directive's. */
   agent: AgentFields
 }
 
@@ -644,8 +643,8 @@ function suggestion(template: UpkeepTemplateInfo): string {
   const hint = template.suggestedAgent
   const label = hint && runAgentLabel({ agentId: hint.id, effort: hint.effort })
   return label
-    ? `Overrides the mandate's agent for this check. Suggested: ${label}.`
-    : "Overrides the mandate's agent for this check."
+    ? `Overrides the directive's agent for this check. Suggested: ${label}.`
+    : "Overrides the directive's agent for this check."
 }
 
 const editing = computed<Directive | null>(() => familiar.directiveEditor?.directive ?? null)
@@ -713,7 +712,7 @@ const budgetHints = computed(() => {
   }
 })
 
-/** The project's tier for a class: the most a mandate may allow. */
+/** The project's tier for a class: the most a directive may allow. */
 function ceiling(cls: ActionClass): PolicyTier {
   return access.value?.tierOverrides[cls] ?? DEFAULT_TIERS[cls]
 }
@@ -782,7 +781,7 @@ function formJobs(): ScheduledJob[] {
 /** The schedule as the form opened, so an untouched one isn't sent (and doesn't need re-approval). */
 let openedSchedule = ''
 
-function formSchedule(): MandateSchedule {
+function formSchedule(): DirectiveSchedule {
   return {
     timezone: state.timezone,
     workingHours: state.useWorkingHours ? { start: state.workStart, end: state.workEnd } : null,
@@ -793,7 +792,7 @@ function formSchedule(): MandateSchedule {
 }
 
 /** The schedule a save sends: the form's when you changed it, else undefined (kept). */
-function changedSchedule(): MandateSchedule | undefined {
+function changedSchedule(): DirectiveSchedule | undefined {
   const schedule = formSchedule()
   return JSON.stringify(schedule) !== openedSchedule ? schedule : undefined
 }
@@ -870,7 +869,7 @@ watch(
       matchLabels: [...(d?.match?.labels ?? [])],
       matchWorkstreams: [...(d?.match?.workstreams ?? [])],
       matchSources: [...(d?.match?.sources ?? [])],
-      ...parseMandateBody(d?.body ?? ''),
+      ...parseDirectiveBody(d?.body ?? ''),
       agent: agentFields(d?.agent),
       routingProfile: d?.routingProfile || DEFAULT_PROFILE,
       budgetRuns: d?.budget?.runsPerDay ?? 0,
@@ -883,7 +882,7 @@ watch(
         })
       ) as Record<ActionClass, OverrideChoice>
     })
-    const schedule = d?.schedule ?? defaultMandateSchedule()
+    const schedule = d?.schedule ?? defaultDirectiveSchedule()
     jobs = schedule.jobs
     Object.assign(state, {
       timezone: schedule.timezone,
@@ -909,7 +908,7 @@ watch(
 
 function validate(s: Partial<typeof state>): FormError[] {
   const errors: FormError[] = []
-  if (!s.name?.trim()) errors.push({ name: 'name', message: 'Give the mandate a name' })
+  if (!s.name?.trim()) errors.push({ name: 'name', message: 'Give the directive a name' })
   const badWindow = (w: WallTimeWindow): string | null => {
     const start = parseWallTime(w.start)
     const end = parseWallTime(w.end)
@@ -966,7 +965,7 @@ async function submit(): Promise<void> {
     accessId: editor.accessId,
     name: state.name.trim(),
     purpose: state.purpose,
-    body: composeMandateBody(state),
+    body: composeDirectiveBody(state),
     match: Object.keys(match).length ? match : null,
     agent: fromAgentFields(state.agent),
     routingProfile: state.routingProfile === DEFAULT_PROFILE ? null : state.routingProfile,
@@ -982,17 +981,17 @@ async function submit(): Promise<void> {
     const saved = await familiar.saveDirective(input)
     familiar.directiveEditor = null
     useToast().add({
-      title: prior ? 'Mandate saved' : 'Mandate added',
+      title: prior ? 'Directive saved' : 'Directive added',
       description:
         saved.status === 'draft'
-          ? `Approve ${saved.name} on the Mandates tab to let ${familiar.name} run it.`
+          ? `Approve ${saved.name} on the Directives tab to let ${familiar.name} run it.`
           : `${saved.name} is live.`,
       color: saved.status === 'draft' ? 'warning' : 'success',
       icon: 'i-lucide-scroll-text'
     })
   } catch (error) {
     notifyError({
-      title: "Couldn't save the mandate",
+      title: "Couldn't save the directive",
       error,
       description: `${errorMessage(error)} Fix it and save again; the form keeps your changes.`
     })

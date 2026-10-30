@@ -5,7 +5,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 /** USelect stand-in for "no profile": Reka selects can't hold an empty value. */
 export const DEFAULT_PROFILE = '__default__'
 
-/** Routing profile names and select items for a mandate's `routingProfile`. */
+/** Routing profile names and select items for an access's or directive's `routingProfile`. */
 export function useRoutingProfiles(): {
   profileName: (id: string | null) => string
   profileItems: (current: string | null) => { label: string; value: string }[]

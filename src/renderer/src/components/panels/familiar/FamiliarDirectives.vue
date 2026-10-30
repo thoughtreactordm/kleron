@@ -3,7 +3,7 @@
     v-if="!familiar.accesses.length"
     icon="i-lucide-scroll-text"
     title="No project access yet"
-    :description="`A project access says which project ${familiar.name} may work and how much it may spend there. Its mandates say what to work on.`"
+    :description="`A project access says which project ${familiar.name} may work and how much it may spend there. Its directives say what to work on.`"
   >
     <template #action>
       <UButton
@@ -21,7 +21,7 @@
   >
     <div class="flex items-center gap-2">
       <p class="type-supporting text-muted flex-1">
-        A project access is the ceiling. Its mandates can only narrow it, and all of them are live
+        A project access is the ceiling. Its directives can only narrow it, and all of them are live
         at once.
       </p>
       <UButton
@@ -46,9 +46,9 @@
           />
           <p class="type-item-title text-highlighted truncate flex-1">{{ access.name }}</p>
           <UBadge
-            :icon="MANDATE_STATUS_BADGE[access.status].icon"
-            :label="MANDATE_STATUS_BADGE[access.status].label"
-            :color="MANDATE_STATUS_BADGE[access.status].color"
+            :icon="ACCESS_STATUS_BADGE[access.status].icon"
+            :label="ACCESS_STATUS_BADGE[access.status].label"
+            :color="ACCESS_STATUS_BADGE[access.status].color"
             variant="subtle"
             size="sm"
           />
@@ -92,7 +92,7 @@
       </dl>
 
       <USeparator
-        label="Mandates"
+        label="Directives"
         class="my-3"
         :ui="{ label: 'type-micro uppercase tracking-widest text-muted' }"
       />
@@ -162,7 +162,7 @@
       <template #footer>
         <div class="flex flex-wrap items-center justify-end gap-2">
           <UButton
-            label="New mandate"
+            label="New directive"
             icon="i-lucide-plus"
             color="neutral"
             variant="ghost"
@@ -185,24 +185,24 @@
             color="neutral"
             variant="outline"
             size="xs"
-            :loading="actions.isBusy(`mandate:${access.id}`)"
-            @click="actions.pauseMandate(access)"
+            :loading="actions.isBusy(`access:${access.id}`)"
+            @click="actions.pauseAccess(access)"
           />
           <UButton
             v-else-if="access.status === 'paused'"
             label="Resume"
             icon="i-lucide-play"
             size="xs"
-            :loading="actions.isBusy(`mandate:${access.id}`)"
-            @click="actions.resumeMandate(access)"
+            :loading="actions.isBusy(`access:${access.id}`)"
+            @click="actions.resumeAccess(access)"
           />
           <UButton
             v-else
             label="Approve"
             icon="i-lucide-check"
             size="xs"
-            :loading="actions.isBusy(`mandate:${access.id}`)"
-            @click="actions.approveMandate(access)"
+            :loading="actions.isBusy(`access:${access.id}`)"
+            @click="actions.approveAccess(access)"
           />
         </div>
       </template>
@@ -212,9 +212,9 @@
 
 <script setup lang="ts">
 /**
- * The Mandates tab (spec-familiar-sidekick SK5, open question 6): each project
- * access, the ceiling, with the mandates (directives) live under it. The
- * default mandate takes what filing sends nowhere else; it can't be deleted.
+ * The Directives tab (spec-familiar-sidekick SK5, open question 6): each
+ * project access, the ceiling, with its directives live under it. The default
+ * directive takes what filing sends nowhere else; it can't be deleted.
  */
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { ActionClass, Directive, PolicyTier, TierOverrides } from '@shared/familiar/types'
@@ -228,7 +228,7 @@ import {
   DIRECTIVE_STATUS_BADGE,
   describeAllowance,
   describeSchedule,
-  MANDATE_STATUS_BADGE,
+  ACCESS_STATUS_BADGE,
   TIER_META
 } from './familiarFormat'
 import { useRoutingProfiles } from './useRoutingProfiles'
@@ -244,7 +244,7 @@ const actions = useFamiliarActions()
 const { profileName } = useRoutingProfiles()
 
 function nextRun(accessId: string): string {
-  const next = familiar.status?.nextByMandate[accessId]
+  const next = familiar.status?.nextByAccess[accessId]
   return next ? `${describeSlot(next.at)} · ${next.label}` : 'None scheduled'
 }
 

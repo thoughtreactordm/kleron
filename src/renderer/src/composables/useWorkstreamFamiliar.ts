@@ -4,7 +4,7 @@
 // items the Streams view's header menu, Manage Workstreams and a card's menu
 // (for the card's own workstream) share. Hidden
 // while `familiar.enabled` is off; Assign is disabled, with why, until the
-// host is up and the board's project has an active mandate.
+// host is up and the board's project has an active project access.
 // ---------------------------------------------------------------------------
 
 import { computed, type ComputedRef } from 'vue'

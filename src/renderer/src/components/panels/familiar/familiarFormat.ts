@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // Presentation helpers for the FamiliarPanel (spec-familiar §5.10, §6, §7):
-// labels and badge colours for tiers, action classes, triggers, mandate and
+// labels and badge colours for tiers, action classes, triggers, access and
 // chain states, and a one-line reading of a stored run event. Pure, so the
 // copy lives in one place and the tabs stay templates.
 // ---------------------------------------------------------------------------
@@ -18,12 +18,12 @@ import {
   type FamiliarCard,
   type GitGrantAction,
   type GrantSpec,
-  type MandateAllowance,
+  type AccessAllowance,
   type Run,
   type RunBilling,
-  type MandateSchedule,
+  type DirectiveSchedule,
   type DirectiveStatus,
-  type MandateStatus,
+  type AccessStatus,
   type PolicyTier,
   type RunActivityEvent,
   type RunTrigger
@@ -172,7 +172,7 @@ export const TRIGGER_LABEL: Readonly<Record<RunTrigger, string>> = {
   steer: 'Steer'
 }
 
-/** The mandate form's Claude billing choices (WS31-25), one line each. */
+/** The Project access form's Claude billing choices (WS31-25), one line each. */
 export const CLAUDE_BILLING_META: Readonly<
   Record<ClaudeBilling, { label: string; description: string }>
 > = {
@@ -197,15 +197,15 @@ export const RUN_BILLING_LABEL: Readonly<Record<RunBilling, string>> = {
   api: 'API credits'
 }
 
-export const MANDATE_STATUS_BADGE: Readonly<
-  Record<MandateStatus, { label: string; color: BadgeColor; icon: string }>
+export const ACCESS_STATUS_BADGE: Readonly<
+  Record<AccessStatus, { label: string; color: BadgeColor; icon: string }>
 > = {
   draft: { label: 'Needs approval', color: 'warning', icon: 'i-lucide-file-pen-line' },
   active: { label: 'Active', color: 'success', icon: 'i-lucide-circle-play' },
   paused: { label: 'Paused', color: 'neutral', icon: 'i-lucide-circle-pause' }
 }
 
-/** A directive's state, as the Mandates tab shows it (SK6). */
+/** A directive's state, as the Directives tab shows it (SK6). */
 export const DIRECTIVE_STATUS_BADGE: Readonly<
   Record<DirectiveStatus, { label: string; color: BadgeColor; icon: string }>
 > = {
@@ -276,7 +276,7 @@ export function episodeNumber(chain: Chain, chains: readonly Chain[]): number {
 }
 
 /** "3 runs/day · 10 min · $1.00/day · API credits", with 0 read as the default or no limit. */
-export function describeAllowance(a: MandateAllowance): string {
+export function describeAllowance(a: AccessAllowance): string {
   return [
     a.runsPerDay > 0 ? `${a.runsPerDay} runs/day` : 'Unlimited runs',
     a.runTimeoutMinutes > 0 ? `${a.runTimeoutMinutes} min/run` : 'Default run limit',
@@ -285,8 +285,8 @@ export function describeAllowance(a: MandateAllowance): string {
   ].join(' · ')
 }
 
-/** One line for a mandate's schedule: its zone, hours and catch-up choice. */
-export function describeSchedule(s: MandateSchedule | null): string {
+/** One line for a directive's schedule: its zone, hours and catch-up choice. */
+export function describeSchedule(s: DirectiveSchedule | null): string {
   if (!s) return 'Not set'
   const quiet = s.quietPeriods.length
   return [
