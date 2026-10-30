@@ -264,7 +264,7 @@
  * One request in the Summary feed (spec-familiar-sidekick SK2–SK4): your ask
  * and everything said about it since, as one message from Familiar that grows
  * in place. Collapsed, it wears the latest turn's face and words, what you
- * asked, its pins, the reply count and an unread dot. Expanded, the thread
+ * asked, its pins, how many messages it hides and an unread dot. Expanded, the thread
  * reads as chat bubbles (yours on the right), with the runs it started, an
  * inline reply box that continues the same session, Continue in chat and the
  * timeline. Runs it started that need you follow as their own messages
@@ -369,10 +369,11 @@ const latestActions = computed<SupervisorAction[]>(() =>
   latest.value.author === 'supervisor' ? (latest.value.actions ?? []) : []
 )
 
+/** Collapsed, the card shows your ask and the latest turn: count only what's between them. */
 const replyLabel = computed(() => {
-  const n = props.card.updates.length - 1
+  const n = props.card.updates.length - 2
   if (n <= 0) return 'Reply'
-  return `${n} ${n === 1 ? 'reply' : 'replies'}`
+  return `${n} more ${n === 1 ? 'message' : 'messages'}`
 })
 
 /** A turn is still on it: a reply waits until it answers. */
