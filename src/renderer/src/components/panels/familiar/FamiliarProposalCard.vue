@@ -14,7 +14,7 @@
       <FamiliarMarkdown
         v-if="why && changesSlot === 'details'"
         :text="why"
-        class="chat-markdown text-sm text-default break-words"
+        class="chat-markdown chat-markdown-compact break-words"
       />
 
       <!-- Value changes, in KleronSettingsWidget's row pattern -->
@@ -94,7 +94,7 @@
     >
       <FamiliarMarkdown
         :text="why"
-        class="chat-markdown text-sm text-default break-words"
+        class="chat-markdown chat-markdown-compact break-words"
       />
     </template>
 

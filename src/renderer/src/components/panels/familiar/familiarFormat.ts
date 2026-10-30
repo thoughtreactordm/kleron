@@ -35,6 +35,13 @@ export type BadgeColor = 'neutral' | 'primary' | 'success' | 'info' | 'warning' 
 /** A reply to Familiar's ask, in a message's embed. Colour and variant say which reply it is. */
 export const REPLY_BUTTON = { size: 'sm' } as const
 
+/** One label / value row of a Details panel (FamiliarFacts). Mono for branches, paths and refs. */
+export interface FamiliarFact {
+  label: string
+  value: string
+  mono?: boolean
+}
+
 /** A disclosure's link button: its chevron turns as the content opens. */
 export const COLLAPSE_BUTTON_UI = {
   trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform duration-200'

@@ -10,7 +10,7 @@
     <!-- Collapsed: what you asked, and what the latest turn did -->
     <template v-if="!open">
       <p class="mt-0.5 line-clamp-1 text-sm text-muted">
-        <span class="text-dimmed">{{ fromChat ? 'Handed over:' : 'You asked:' }}</span>
+        <span class="font-medium">{{ fromChat ? 'Handed over:' : 'You asked:' }}</span>
         {{ askText }}
       </p>
       <FamiliarSupervisorActions
@@ -83,7 +83,7 @@
         :variant="entry.mine ? 'soft' : 'naked'"
       >
         <template #content>
-          <p class="type-supporting text-dimmed">
+          <p class="type-supporting text-muted">
             {{ entry.who }} · <span class="tabular-nums">{{ clockTime(entry.at) }}</span>
           </p>
           <FamiliarMarkdown
@@ -118,38 +118,6 @@
           <FamiliarAttachments :attachments="entry.attachments" />
         </template>
       </UChatMessage>
-
-      <!-- Runs this request started that need nothing now; live ones follow as their own messages -->
-      <ul
-        v-if="runs.length"
-        class="space-y-1"
-      >
-        <li
-          v-for="run in runs"
-          :key="run.id"
-          class="type-supporting flex items-baseline gap-2 text-muted"
-        >
-          <UIcon
-            name="i-lucide-corner-down-right"
-            class="size-3.5 shrink-0 self-center text-dimmed"
-          />
-          <FamiliarMarkdown
-            :text="cardVoice(run, { goalLabel }).text"
-            :run-id="run.id"
-            class="chat-markdown min-w-0 flex-1 break-words [&_p]:inline"
-          />
-          <UButton
-            v-if="run.runId"
-            label="Run"
-            trailing-icon="i-lucide-arrow-up-right"
-            color="neutral"
-            variant="link"
-            size="xs"
-            class="shrink-0 p-0"
-            @click="familiar.showRun(run.runId)"
-          />
-        </li>
-      </ul>
 
       <UChatPrompt
         ref="promptRef"
@@ -205,17 +173,27 @@
           :disabled="actions.isBusy(card.id)"
           @click="actions.continueRequestInChat(card)"
         />
-        <UButton
-          v-if="card.runId"
-          label="Details"
-          icon="i-lucide-activity"
-          color="neutral"
-          variant="link"
-          size="xs"
-          class="p-0"
-          @click="familiar.showRun(card.runId)"
-        />
       </template>
+    </template>
+
+    <!-- Details, as every card's: where it came from, and the runs it started that need nothing now
+         (live ones follow as their own messages) -->
+    <template #details>
+      <FamiliarFacts :facts="facts" />
+      <FamiliarDetailsSection
+        v-if="runs.length"
+        label="Runs it started"
+      >
+        <ul class="space-y-1">
+          <FamiliarHistoryLine
+            v-for="run in runs"
+            :key="run.id"
+            :at="run.updatedAt"
+            :text="cardVoice(run, { goalLabel }).text"
+            :run-id="run.runId"
+          />
+        </ul>
+      </FamiliarDetailsSection>
     </template>
 
     <!-- The quieter controls, on hover -->
@@ -288,12 +266,15 @@ import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { notifyError } from '@renderer/utils/notifyError'
 import { CONTEXT_CARD_ICONS, CONTEXT_CARD_LABELS } from '@renderer/utils/contextCardDisplay'
 import FamiliarAttachments from './FamiliarAttachments.vue'
+import FamiliarDetailsSection from './FamiliarDetailsSection.vue'
+import FamiliarFacts from './FamiliarFacts.vue'
 import FamiliarFilingBadge from './FamiliarFilingBadge.vue'
+import FamiliarHistoryLine from './FamiliarHistoryLine.vue'
 import FamiliarMessage from './FamiliarMessage.vue'
 import FamiliarSupervisorActions from './FamiliarSupervisorActions.vue'
 import { cardExpression } from './avatar/expression'
 import { cardVoice } from './familiarVoice'
-import { requestAskText } from './familiarFormat'
+import { requestAskText, type FamiliarFact } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 import FamiliarMarkdown from './FamiliarMarkdown.vue'
 
@@ -323,7 +304,7 @@ const PROMPT_UI = {
 const familiar = useFamiliarStore()
 const chat = useChatStore()
 const actions = useFamiliarActions()
-const { goalLabel } = useFamiliarLabels()
+const { goalLabel, accessName } = useFamiliarLabels()
 
 /** Inline expansion at every width (the spec's open question 1). */
 const open = ref(false)
@@ -427,6 +408,25 @@ function entryOf(u: FamiliarCardUpdate, index: number): ThreadEntry {
 }
 
 const thread = computed(() => props.card.updates.map(entryOf))
+
+/** Where the request came from, when, and how far the thread has gone. */
+const facts = computed((): FamiliarFact[] => {
+  const first = props.card.updates[0]
+  const out: FamiliarFact[] = [
+    { label: 'From', value: fromChat.value ? `A chat agent, in ${fromChat.value.title}` : 'You' },
+    {
+      label: 'Asked',
+      value: new Date(first.at).toLocaleString(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      })
+    },
+    { label: 'Messages', value: String(props.card.updates.length) }
+  ]
+  const accessId = props.card.run?.accessId ?? props.card.accessId
+  if (accessId) out.push({ label: 'Access', value: accessName(accessId) })
+  return out
+})
 
 function clockTime(at: number): string {
   return new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })

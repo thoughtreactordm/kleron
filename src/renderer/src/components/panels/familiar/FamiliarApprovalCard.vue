@@ -98,13 +98,17 @@
       v-if="approval"
       #details
     >
-      <FamiliarMarkdown
-        :text="describeGrant(approval.grant)"
-        class="chat-markdown text-sm"
-      />
-      <div class="max-h-64 overflow-auto rounded-md bg-default/60 px-2 py-1.5">
-        <ToolResultJsonTree :value="approval.payload" />
-      </div>
+      <FamiliarDetailsSection label="The grant">
+        <FamiliarMarkdown
+          :text="describeGrant(approval.grant)"
+          class="chat-markdown chat-markdown-compact"
+        />
+      </FamiliarDetailsSection>
+      <FamiliarDetailsSection label="Payload">
+        <div class="max-h-64 overflow-auto rounded-md bg-default/60 px-2 py-1.5">
+          <ToolResultJsonTree :value="approval.payload" />
+        </div>
+      </FamiliarDetailsSection>
     </template>
 
     <template
@@ -141,6 +145,7 @@ import { trustableMcpServer } from '@shared/familiar/tiers'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import ToolResultJsonTree from '@renderer/components/chat/ToolResultJsonTree.vue'
+import FamiliarDetailsSection from './FamiliarDetailsSection.vue'
 import FamiliarEmbed from './FamiliarEmbed.vue'
 import FamiliarMessage from './FamiliarMessage.vue'
 import { approvalVoice } from './familiarVoice'

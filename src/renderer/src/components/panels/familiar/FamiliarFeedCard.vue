@@ -370,32 +370,17 @@
 
     <!-- Details: the update in full and what's behind it -->
     <template #details>
-      <p class="type-supporting text-dimmed">
-        {{ AUTHOR_SAYS[latest.author]
-        }}{{ latest.summarized ? ` (summarized by ${latest.summarized.model})` : '' }}
-      </p>
-      <p class="type-item-title text-highlighted break-words">{{ latest.headline }}</p>
-      <FamiliarMarkdown
-        v-if="latest.body"
-        :text="latest.body"
-        :run-id="card.runId ?? undefined"
-        class="chat-markdown text-sm break-words"
-      />
-      <p
-        v-if="latest.next"
-        class="type-supporting text-muted"
-      >
-        <span class="text-dimmed">Next:</span> {{ latest.next }}
-      </p>
+      <FamiliarDetailsSection :label="authorLabel">
+        <p class="font-medium text-highlighted break-words">{{ latest.headline }}</p>
+        <FamiliarMarkdown
+          v-if="latest.body"
+          :text="latest.body"
+          :run-id="card.runId ?? undefined"
+          class="chat-markdown chat-markdown-compact break-words"
+        />
+      </FamiliarDetailsSection>
 
-      <p
-        v-for="fact in facts"
-        :key="fact.text"
-        class="type-supporting break-words text-muted"
-        :class="fact.mono && 'font-mono'"
-      >
-        {{ fact.text }}
-      </p>
+      <FamiliarFacts :facts="facts" />
 
       <UCollapsible
         v-if="fullOutput"
@@ -407,45 +392,32 @@
           variant="link"
           size="xs"
           trailing-icon="i-lucide-chevron-down"
-          class="group px-0"
+          class="group px-0 text-muted hover:text-default"
           :ui="COLLAPSE_BUTTON_UI"
         />
         <template #content>
           <pre
-            class="max-h-64 overflow-auto rounded-md bg-default p-2 font-mono text-xs whitespace-pre-wrap break-all"
+            class="max-h-64 overflow-auto rounded-md bg-default p-2 font-mono text-xs text-default whitespace-pre-wrap break-all"
             >{{ fullOutput }}</pre
           >
         </template>
       </UCollapsible>
 
       <!-- Earlier updates, approvals already decided and settled step runs: one line each -->
-      <ul
+      <FamiliarDetailsSection
         v-if="history.length"
-        class="space-y-1"
+        label="Earlier"
       >
-        <li
-          v-for="line in history"
-          :key="line.key"
-          class="type-supporting flex items-baseline gap-2 text-muted"
-        >
-          <span class="shrink-0 text-dimmed tabular-nums">{{ timeAgo(line.at) }}</span>
-          <FamiliarMarkdown
+        <ul class="space-y-1">
+          <FamiliarHistoryLine
+            v-for="line in history"
+            :key="line.key"
+            :at="line.at"
             :text="line.text"
-            :run-id="line.runId ?? undefined"
-            class="chat-markdown min-w-0 flex-1 break-words [&_p]:inline"
+            :run-id="line.runId"
           />
-          <UButton
-            v-if="line.runId"
-            label="Run"
-            trailing-icon="i-lucide-arrow-up-right"
-            color="neutral"
-            variant="link"
-            size="xs"
-            class="shrink-0 p-0"
-            @click="familiar.showRun(line.runId)"
-          />
-        </li>
-      </ul>
+        </ul>
+      </FamiliarDetailsSection>
     </template>
   </FamiliarMessage>
 </template>
@@ -472,11 +444,13 @@ import { chainKey, useFamiliarActions } from '@renderer/composables/useFamiliarA
 import { openFamiliarChains } from '@renderer/composables/useFamiliarCommands'
 import { familiarRunBadge } from '@renderer/composables/useCardWorktree'
 import { formatCostCompact } from '@renderer/components/agents/runFormat'
-import { timeAgo } from '@renderer/utils/timeAgo'
 import { notifyError } from '@renderer/utils/notifyError'
 import FamiliarAttachments from './FamiliarAttachments.vue'
 import FamiliarBriefBody from './FamiliarBriefBody.vue'
+import FamiliarDetailsSection from './FamiliarDetailsSection.vue'
 import FamiliarEmbed from './FamiliarEmbed.vue'
+import FamiliarFacts from './FamiliarFacts.vue'
+import FamiliarHistoryLine from './FamiliarHistoryLine.vue'
 import FamiliarMessage from './FamiliarMessage.vue'
 import { cardExpression } from './avatar/expression'
 import {
@@ -485,7 +459,8 @@ import {
   COLLAPSE_BUTTON_UI,
   isSteerable,
   REPLY_BUTTON,
-  type BadgeColor
+  type BadgeColor,
+  type FamiliarFact
 } from './familiarFormat'
 import { approvalVoice, cardVoice } from './familiarVoice'
 import { useFamiliarLabels } from './useFamiliarLabels'
@@ -504,11 +479,11 @@ const props = withDefaults(
   { approvals: () => [], settledSteps: () => [] }
 )
 
-/** Whose words Details shows. */
+/** Whose words Details shows, as its first section's label. */
 const AUTHOR_SAYS: Readonly<Record<FamiliarCardAuthor, string>> = {
-  agent: 'The agent reported',
-  host: 'Kleron noted',
-  supervisor: 'I noted',
+  agent: "The agent's report",
+  host: "Kleron's note",
+  supervisor: 'My note',
   owner: 'You said'
 }
 
@@ -659,21 +634,29 @@ const fullOutput = computed(() => {
   return null
 })
 
-/** What the card stands for that the update doesn't say. */
-const facts = computed((): { text: string; mono?: boolean }[] => {
-  const out: { text: string; mono?: boolean }[] = []
+/** Whose words Details opens with. */
+const authorLabel = computed(() => AUTHOR_SAYS[latest.value.author])
+
+/** What's next, and what the card stands for that the update doesn't say. */
+const facts = computed((): FamiliarFact[] => {
+  const out: FamiliarFact[] = []
   const i = item.value
+  if (latest.value.next) out.push({ label: 'Next', value: latest.value.next })
   const stage = props.card.run?.recovery?.stage
-  if (stage) out.push({ text: `Stopped at ${stage}.` })
+  if (stage) out.push({ label: 'Stopped at', value: stage })
   if (i?.kind === 'chain' && i.dependents.length) {
-    out.push({ text: skipBlockedReason.value })
+    out.push({ label: 'Depended on by', value: i.dependents.join(', '), mono: true })
   } else if (i?.kind === 'episode' && i.cards.length) {
     out.push({
-      text: `${i.cards.map((c) => c.ref).join(', ')} ${i.cards.length === 1 ? 'is' : 'are'} merged and not Done yet.`
+      label: 'Not Done yet',
+      value: i.cards.map((c) => c.ref).join(', '),
+      mono: true
     })
   }
   const accessId = props.card.run?.accessId ?? props.card.accessId
-  if (accessId) out.push({ text: `For ${accessName(accessId)}.` })
+  if (accessId) out.push({ label: 'Access', value: accessName(accessId) })
+  const summarized = latest.value.summarized
+  if (summarized) out.push({ label: 'Summarized by', value: summarized.model, mono: true })
   return out
 })
 

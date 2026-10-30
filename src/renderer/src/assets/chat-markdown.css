@@ -16,6 +16,30 @@
   color: var(--ui-text-muted);
 }
 
+/*
+ * Compact: markdown read as a value among others (Familiar's Details), at the
+ * values' size and colour. A utility class can't do it: these rules are
+ * unlayered, so they beat Tailwind's text-sm / text-default.
+ */
+.chat-markdown.chat-markdown-compact {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--ui-text);
+}
+
+.chat-markdown.chat-markdown-compact p,
+.chat-markdown.chat-markdown-compact li {
+  color: inherit;
+}
+
+.chat-markdown.chat-markdown-compact p {
+  margin: 0;
+}
+
+.chat-markdown.chat-markdown-compact > * + * {
+  margin-top: 0.5em;
+}
+
 .chat-markdown > :first-child {
   margin-top: 0;
 }

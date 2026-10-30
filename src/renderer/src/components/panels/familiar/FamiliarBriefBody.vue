@@ -23,13 +23,13 @@
         variant="link"
         size="xs"
         trailing-icon="i-lucide-chevron-down"
-        class="group px-0"
+        class="group px-0 text-muted hover:text-default"
         :ui="COLLAPSE_BUTTON_UI"
       />
       <template #content>
         <FamiliarMarkdown
           :text="brief.markdown"
-          class="chat-markdown text-sm leading-relaxed"
+          class="chat-markdown chat-markdown-compact"
         />
       </template>
     </UCollapsible>

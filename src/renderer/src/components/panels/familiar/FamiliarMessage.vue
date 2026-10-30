@@ -64,23 +64,31 @@
           <slot name="actions" />
         </div>
 
-        <!-- The deep dive, opened from the toolbar or the link -->
-        <div
-          v-if="open && $slots.details"
-          class="mt-2 max-w-xl space-y-2 rounded-lg bg-elevated/50 px-3 py-2.5 text-sm"
-        >
-          <slot name="details" />
-        </div>
-        <UButton
+        <!-- The deep dive, opened from the toolbar or the link. One rhythm for
+             every card: FamiliarFacts / FamiliarDetailsSection labels, text-sm
+             text-default values, chat-markdown-compact bodies. -->
+        <UCollapsible
           v-if="$slots.details"
-          :label="open ? 'Hide details' : 'Details'"
-          color="neutral"
-          variant="link"
-          size="xs"
-          class="mt-0.5 p-0 text-dimmed hover:text-default"
-          :aria-expanded="open"
-          @click="open = !open"
-        />
+          v-model:open="open"
+          class="mt-0.5"
+        >
+          <UButton
+            :label="open ? 'Hide details' : 'Details'"
+            color="neutral"
+            variant="link"
+            size="xs"
+            trailing-icon="i-lucide-chevron-down"
+            class="group p-0 text-muted hover:text-default"
+            :ui="COLLAPSE_BUTTON_UI"
+          />
+          <template #content>
+            <div
+              class="mt-1.5 max-w-xl space-y-3 rounded-lg bg-elevated/50 px-3 py-2.5 text-sm text-default"
+            >
+              <slot name="details" />
+            </div>
+          </template>
+        </UCollapsible>
       </div>
     </div>
 
@@ -109,6 +117,7 @@ import { useMountEntrance } from '@renderer/composables/useMountEntrance'
 import FamiliarAvatar from './avatar/FamiliarAvatar.vue'
 import FamiliarMarkdown from './FamiliarMarkdown.vue'
 import { lookAccent } from './avatar/accent'
+import { COLLAPSE_BUTTON_UI } from './familiarFormat'
 import type { FamiliarExpression } from './avatar/kit'
 
 const props = withDefaults(
