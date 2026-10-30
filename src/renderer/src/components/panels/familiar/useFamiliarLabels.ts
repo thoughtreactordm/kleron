@@ -21,6 +21,7 @@ export function useFamiliarLabels(): {
     goalLabel: (run) => {
       if (run.job) return `Upkeep: ${run.job.title}`
       if (run.recovery?.land) return 'Land the episode: push and open the PR'
+      if (run.recovery?.goal) return run.recovery.goal.title
       return run.goalRef ? (cardTitles.value.get(run.goalRef) ?? run.goalRef) : 'No goal'
     },
     mandateName: (id) => mandateNames.value.get(id) ?? 'Unknown mandate'

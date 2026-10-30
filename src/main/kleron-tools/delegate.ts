@@ -112,6 +112,15 @@ export const delegate = defineTool({
   async handler(args, ctx) {
     const pin = pinnedProfile(ctx, args)
     if ('refused' in pin) return textResult(pin.refused, true)
+    // A Familiar session that may write no files runs its delegates with no tools (§4.5).
+    const readOnly = familiarToolBridge()?.delegateReadOnly(ctx.conversationId) ?? false
+    if (readOnly && args.needs?.includes('write')) {
+      return textResult(
+        "This Familiar session can't write files, so its delegates are read-only: they read " +
+          'only what you preload. Drop needs write, and write the result yourself.',
+        true
+      )
+    }
     let resolved: DelegateResolution | null
     try {
       resolved = await resolveDelegateModel({
@@ -152,7 +161,8 @@ export const delegate = defineTool({
       source: resolved.source,
       ...delegateRoots(ctx),
       ...(resolved.route && { route: resolved.route }),
-      ...(resolved.escalation && { escalation: resolved.escalation })
+      ...(resolved.escalation && { escalation: resolved.escalation }),
+      ...(readOnly && { toolless: true })
     })
     return textResult(JSON.stringify({ jobId, model, status: 'started' }))
   }

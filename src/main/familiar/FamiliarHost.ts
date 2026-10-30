@@ -135,6 +135,8 @@ export interface FamiliarHostDeps {
   auditFile: string
   /** The personal mandate's folder, where its supervisor turns run. */
   personalRoot?: string
+  /** Where a run with no project in scope starts (`RunEngineDeps.activeRepos`, OQ3). */
+  activeRepos?: RunEngineDeps['activeRepos']
   /**
    * `userData/familiar/media`: local copies of card images (SK9). Without it
    * cards carry no images and a long answer stays clipped.
@@ -277,6 +279,7 @@ export class FamiliarHost {
       }),
       ...(deps.today && { today: deps.today }),
       ...(deps.personalRoot && { personalRoot: deps.personalRoot }),
+      ...(deps.activeRepos && { activeRepos: deps.activeRepos }),
       ...(deps.mediaDir && { attachments: createAttachmentHooks(deps.mediaDir) }),
       mandatesChanged: () => this.syncMandates(),
       upkeep: {
@@ -494,6 +497,7 @@ export class FamiliarHost {
     run: Run,
     root = this.store.getMandate(run.mandateId)?.projectRoot
   ): string | null {
+    if (run.recovery?.goal) return run.recovery.goal.title
     return root && run.goalRef ? (this.deps.readCard(root, run.goalRef)?.title ?? null) : null
   }
 

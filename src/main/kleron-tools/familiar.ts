@@ -3,7 +3,8 @@
 // run's report (WS31-20, §12 P2), and report, the run's own words on its feed
 // card (spec-familiar-summary S6, §4.4). Every session but a coordinator's
 // reads the daily brief (brief). A supervisor turn (Tell Familiar…,
-// §4.5) gets the run tools instead: runs, steer, run_control, run_budget,
+// §4.5) gets the run tools instead: runs, steer, start (a one-off run for its
+// request, spec-familiar-sidekick §4.5), run_control, run_budget,
 // override, and propose, a lasting edit that tightens at once or waits for
 // Approve (S11), and the chain tools a Tell Familiar… turn steers a chain with
 // (spec-familiar-chains §4.8): chain_control, chain_skip_card,
@@ -16,6 +17,8 @@ import {
   CHAIN_CONTROL_ACTIONS,
   FAMILIAR_REQUEST_ACTIONS,
   RUN_CONTROL_ACTIONS,
+  SIDEKICK_BRIEF_MAX,
+  SIDEKICK_TITLE_MAX,
   STEER_MAX_CHARS,
   type PolicyTier,
   type RunState
@@ -299,6 +302,36 @@ export const familiarSteer = defineTool({
   gate: gateSupervisor,
   async handler(args, ctx) {
     return viaBridge((b) => b.supervisorSteer(ctx.conversationId, args))
+  }
+})
+
+export const familiarStart = defineTool({
+  name: 'kleron_familiar_start',
+  description:
+    "Start a one-off run for the owner's request: a goal run with no card, nested under the " +
+    'request, that reports on its own card. It runs in a worktree for code changes; pass ' +
+    'worktree: false for board, wiki and artifact work alone. Its brief is all it sees of ' +
+    'this turn, so make it stand on its own.',
+  inputSchema: {
+    title: z.string().min(1).max(SIDEKICK_TITLE_MAX).describe('A short name for the run'),
+    brief: z
+      .string()
+      .min(1)
+      .max(SIDEKICK_BRIEF_MAX)
+      .describe('What to do and what done looks like, with the files, docs or cards it needs'),
+    directiveId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("The mandate's directive id, from the snapshot; omit for this request's own"),
+    worktree: z
+      .boolean()
+      .optional()
+      .describe('False for PM-only work with no worktree (default true)')
+  },
+  gate: gateSupervisor,
+  async handler(args, ctx) {
+    return viaBridge((b) => b.supervisorStart(ctx.conversationId, args))
   }
 })
 

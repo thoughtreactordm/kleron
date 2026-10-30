@@ -43,6 +43,8 @@ import {
   FAMILIAR_BRANCH_PREFIX,
   FAMILIAR_DEFAULT_AGENT_ID,
   FAMILIAR_VERIFIED_BRANDS,
+  SIDEKICK_BRIEF_MAX,
+  SIDEKICK_TITLE_MAX,
   STEER_MAX_CHARS,
   SUPERVISE_CONTEXT_MAX_CHARS,
   SUPERVISE_MODES,
@@ -94,6 +96,7 @@ import {
   type RequestFiling,
   type RequestPin,
   type Run,
+  type SidekickGoal,
   type RunActivityEvent,
   type RunBilling,
   type RunControlAction,
@@ -132,6 +135,7 @@ import {
   CHAIN_STEP_RUN_TIERS,
   COORDINATOR_LAND_RUN_TIERS,
   COORDINATOR_RUN_TIERS,
+  PM_RUN_TIERS,
   SUPERVISOR_RUN_TIERS,
   UPKEEP_RUN_TIERS,
   tierFor
@@ -158,6 +162,7 @@ import {
   CHAIN_LOG_MAX,
   buildLandPrompt,
   buildRunPrompt,
+  buildSidekickRunPrompt,
   buildSupervisorPrompt,
   buildSupervisorReplyPrompt,
   filingNote,
@@ -214,6 +219,7 @@ import {
 import type {
   FamiliarReport,
   FamiliarToolBridge,
+  SidekickStartInput,
   SupervisorChainInput,
   SupervisorRunsQuery
 } from './toolBridge'
@@ -394,6 +400,13 @@ export interface RunEngineDeps {
    * supervisor turn on it runs there. Absent, only project mandates supervise.
    */
   personalRoot?: string
+  /**
+   * The folders the window works in, the active repo first, then the PM root:
+   * a run whose request has no project in scope starts on the first one with
+   * a mandate (spec-familiar-sidekick OQ3). Absent or empty, such a start
+   * needs a directiveId.
+   */
+  activeRepos?(): string[]
   /**
    * Card media and long answers (SK9, SK11, `attachments.ts`). Absent, a
    * screenshot or reported image is left off the card and a long answer stays clipped.
@@ -759,7 +772,22 @@ export function runTiersFor(run: Pick<Run, 'job' | 'recovery'>): TierOverrides {
   if (run.recovery?.supervise) return SUPERVISOR_RUN_TIERS
   if (run.job) return UPKEEP_RUN_TIERS
   if (run.recovery?.land) return CHAIN_LAND_RUN_TIERS
+  if (run.recovery?.goal?.worktree === false) return PM_RUN_TIERS
   return run.recovery?.chain ? CHAIN_STEP_RUN_TIERS : {}
+}
+
+/**
+ * A session that may write no files runs its delegates with no tools, and
+ * their calls classify as `read` (spec-familiar-sidekick §4.5): a supervisor
+ * turn, a PM-only run, or a mandate that denies worktree writes.
+ */
+export function delegatesReadOnly(mandate: Pick<Mandate, 'tierOverrides'>, run: Run): boolean {
+  return tierFor('worktree-write', mandate.tierOverrides, runTiersFor(run)) === 'never'
+}
+
+/** A run that works a worktree: every one but a PM-only sidekick run. */
+function usesWorktree(run: Pick<Run, 'recovery'>): boolean {
+  return run.recovery?.goal?.worktree !== false
 }
 
 /**
@@ -2877,6 +2905,7 @@ export class RunEngine implements FamiliarToolBridge {
       ...(prior.recovery?.effort && { effort: prior.recovery.effort }),
       ...(opts.retry && { previousAttempt: opts.retry }),
       ...(prior.recovery?.land && { land: true as const }),
+      ...(prior.recovery?.goal && { goal: prior.recovery.goal }),
       ...(steers.length > 0 && { steers }),
       notes: [
         opts.retry
@@ -2897,6 +2926,8 @@ export class RunEngine implements FamiliarToolBridge {
     )
     // A run's overrides last as long as its resume chain (S10).
     if (prior.overrides) run.overrides = prior.overrides
+    // A resume stays under the request its run was started for (§4.1).
+    if (prior.requestId) run.requestId = prior.requestId
     this.store.insertRun(run)
     if (chain && carried.land) this.attachLandRun(chain, run)
     else if (chain) this.attachResume(chain, prior, run, !!opts.retry)
@@ -3304,6 +3335,118 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
+   * Start a one-off run for the turn's request (`kleron_familiar_start`,
+   * spec-familiar-sidekick §4.5): a `goal` run with no card, nested under the
+   * request. It works under `directiveId`, else the request's own mandate;
+   * a turn with no project in scope starts it on the active repo (OQ3). The
+   * call itself is `start-run` (auto + report); the target mandate's tier is
+   * checked here too, so a directive that asks first refuses it.
+   */
+  supervisorStart(conversationId: string, input: SidekickStartInput): string {
+    const a = this.supervisorFor(conversationId)
+    const title = oneLine(input.title, SIDEKICK_TITLE_MAX)
+    const brief = input.brief.trim()
+    if (!title || !brief) throw new Error('Give the run a title and a brief.')
+    if (brief.length > SIDEKICK_BRIEF_MAX) {
+      throw new Error(`Keep the brief under ${SIDEKICK_BRIEF_MAX} characters.`)
+    }
+    const mandate = this.startMandate(a, input.directiveId?.trim() || undefined)
+    if (mandate.kind !== 'project' || !mandate.projectRoot) {
+      throw new Error(
+        'Only a project mandate runs work. Pass the directiveId of a project mandate.'
+      )
+    }
+    if (mandate.status !== 'active') {
+      throw new Error(`The "${mandate.name}" mandate isn't active, so it can't start a run.`)
+    }
+    const tier = tierFor('start-run', mandate.tierOverrides)
+    if (tier === 'ask' || tier === 'never') {
+      throw new Error(
+        `The "${mandate.name}" mandate ${tier === 'ask' ? 'asks the owner before' : 'never allows'} ` +
+          'starting a run, so none was started. Say so in your closing message.'
+      )
+    }
+    const run = this.queueSidekick(
+      mandate,
+      { title, brief, worktree: input.worktree !== false },
+      a.run.requestId
+    )
+    return this.noteAction(a, {
+      tool: 'start',
+      runId: run.id,
+      summary:
+        `Started run ${run.id} under the ${mandate.name} mandate` +
+        `${input.worktree === false ? ', with no worktree' : ''}: ${title}.`
+    })
+  }
+
+  /** Queue a sidekick run (`supervisorStart`, a requeue of one) under `requestId`. */
+  private queueSidekick(
+    scope: Pick<Mandate, 'id' | 'directiveId'>,
+    goal: SidekickGoal,
+    requestId: string | undefined
+  ): Run {
+    const run = this.newRun(scope, 'goal', null, { goal })
+    if (requestId) run.requestId = requestId
+    this.store.insertRun(run)
+    this.notify('runs')
+    if (requestId) this.notify('cards')
+    void this.pump()
+    return run
+  }
+
+  /**
+   * The mandate a turn's run starts under: `directiveId`'s, in the turn's
+   * scope; else the request's mandate, as filed now; else, with no project in
+   * scope, the active repo's access (OQ3). A request carrying content its
+   * owner didn't write only starts runs under mandates no broader than its
+   * access's default, as filing allows (§4.4).
+   */
+  private startMandate(a: ActiveRun, directiveId: string | undefined): Mandate {
+    const cardId = a.run.requestId
+    const request = cardId ? this.store.getCard(cardId)?.request : undefined
+    const id = directiveId ?? request?.filing.directiveId ?? a.mandate.directiveId
+    const directive = id ? this.store.getDirective(id) : null
+    const access = directive ? this.store.getAccess(directive.accessId) : null
+    if (directive && access && (directiveId || access.kind === 'project')) {
+      const scoped = a.supervisor?.scope && this.scopeMandate(a.supervisor.scope)
+      if (scoped && scoped !== access.id) {
+        throw new Error(
+          `Mandate ${directive.id} is outside what the owner pinned this to. Leave it alone.`
+        )
+      }
+      const untrusted = request ? untrustedRequest(request) : false
+      if (untrusted && directive.id !== request?.filing.directiveId) {
+        const allowed = filingCandidates(
+          access,
+          this.store.listDirectives(access.id),
+          directiveOf(this.store, access.id),
+          true
+        )
+        if (!allowed.some((d) => d.id === directive.id)) {
+          throw new Error(
+            `This request carries content its owner didn't write, so it can't start a run under "${directive.name}".`
+          )
+        }
+      }
+      return this.scopeOf(access, directive.id)
+    }
+    if (directiveId) {
+      throw new Error(`No Familiar mandate ${directiveId}. Use a directive id from the snapshot.`)
+    }
+    // No project in scope (OQ3): the active repo, under its access's default mandate.
+    const active =
+      (this.deps.activeRepos?.() ?? []).map((root) => this.accessFor(root)).find(Boolean) ?? null
+    if (!active) {
+      throw new Error(
+        'No project is in scope, and the repo open in Kleron has no Familiar mandate. Pass the ' +
+          'directiveId of a project mandate from the snapshot.'
+      )
+    }
+    return this.scopeOf(active)
+  }
+
+  /**
    * Reply on a request card (SK4): the reply joins its thread as yours, and
    * the request's next supervisor turn acts on it. That turn resumes the last
    * turn's CLI session, so it has the context of the thread so far; a session
@@ -3513,6 +3656,12 @@ export class RunEngine implements FamiliarToolBridge {
         directiveId: run.directiveId,
         job: run.job
       })
+    } else if (run.recovery?.goal) {
+      next = this.queueSidekick(
+        { id: run.mandateId, directiveId: run.directiveId },
+        run.recovery.goal,
+        run.requestId
+      )
     } else {
       const root = this.store.getAccess(run.mandateId)?.projectRoot
       if (!root || !run.goalRef) throw new Error(`Run ${run.id} has no card or job to run again.`)
@@ -3993,7 +4142,10 @@ export class RunEngine implements FamiliarToolBridge {
       }
       if (this.chatHoldsWorktree(root)) return { kind: 'wait', reason: CHAT_HOLDS_REASON }
     }
-    const picked = this.pickAgent(mandate, run, null)
+    // OQ5: the turn runs on its access's agent, so a directive that picks a small model
+    // for its runs doesn't also get a weak supervisor.
+    const access = this.store.getAccess(mandate.id)
+    const picked = this.pickAgent(access ? { ...mandate, agent: access.agent } : mandate, run, null)
     if (!picked.ok) return { kind: 'park', reason: agentReason(picked.reason) }
     // A routed mandate's turn runs on its fixed agent: it is short, and the router reads cards.
     const choice = 'route' in picked ? checkAgent(picked.route.fallback, this.verified) : picked
@@ -4010,10 +4162,13 @@ export class RunEngine implements FamiliarToolBridge {
     if (mandate.kind !== 'project' || !root) {
       return { kind: 'park', reason: 'Only project mandates run cards' }
     }
-    if (this.leases.has(root)) {
-      return { kind: 'wait', reason: 'Waiting for the project writer lease' }
+    // A PM-only run touches no worktree, so it needs no writer lease (§4.5).
+    if (usesWorktree(run)) {
+      if (this.leases.has(root)) {
+        return { kind: 'wait', reason: 'Waiting for the project writer lease' }
+      }
+      if (this.chatHoldsWorktree(root)) return { kind: 'wait', reason: CHAT_HOLDS_REASON }
     }
-    if (this.chatHoldsWorktree(root)) return { kind: 'wait', reason: CHAT_HOLDS_REASON }
     const runsHold = this.runsUsedUp(mandate)
     if (runsHold) return { kind: 'wait', reason: runsHold }
     const chainHold = this.chainHold(mandate, run)
@@ -4115,7 +4270,9 @@ export class RunEngine implements FamiliarToolBridge {
         ? 'Push a branch and open a pull request with a prepared title and body; change nothing.'
         : card
           ? `${card.title}\n\n${card.body}`
-          : `Goal ${run.goalRef ?? run.id}`
+          : run.recovery?.goal
+            ? `${run.recovery.goal.title}\n\n${run.recovery.goal.brief}`
+            : `Goal ${run.goalRef ?? run.id}`
     let result: FamiliarRouteResult | null = null
     if (this.deps.route) {
       try {
@@ -4284,7 +4441,9 @@ export class RunEngine implements FamiliarToolBridge {
     }
     this.active.set(run.id, a)
     // A landing coordinator resolves in the Familiar worktree, so it holds the writer lease.
-    if (!supervise || supervise.coordinate?.cause === 'landing') this.leases.set(root, run.id)
+    if (supervise ? supervise.coordinate?.cause === 'landing' : usesWorktree(run)) {
+      this.leases.set(root, run.id)
+    }
     const done = this.execute(a)
       .catch((err) => this.finish(a, 'failed', { stopReason: errorText(err) }))
       .catch((err) => console.error('[familiar] run bookkeeping failed:', err))
@@ -4404,6 +4563,7 @@ export class RunEngine implements FamiliarToolBridge {
     const { stopReason: _waited, ...carried } = run.recovery ?? {}
     void _waited
     const taskId = run.goalRef
+    if (!taskId && carried.goal) return this.prepareSidekick(a, carried.goal)
     const card = taskId ? this.deps.readCard(projectRoot, taskId) : null
     if (!taskId || !card) {
       await this.finish(a, 'failed', { stopReason: `Card ${taskId ?? '(none)'} was not found` })
@@ -4464,6 +4624,45 @@ export class RunEngine implements FamiliarToolBridge {
           run.recovery?.previousAttempt
         )
       })
+    })
+  }
+
+  /**
+   * A sidekick run (spec-familiar-sidekick §4.5): a goal with no card. A code
+   * run gets a branch of its own in the Familiar worktree; a PM-only run gets
+   * no worktree and starts in the main checkout, which its tiers keep it from
+   * changing. Null when the run already ended.
+   */
+  private async prepareSidekick(a: ActiveRun, goal: SidekickGoal): Promise<string | null> {
+    const { run, mandate, projectRoot } = a
+    const { stopReason: _waited, ...carried } = run.recovery ?? {}
+    void _waited
+    if (goal.worktree) {
+      a.worktree = await this.deps.git.ensureWorktree(projectRoot)
+      a.branch = carried.branch ?? familiarBranch(run.id)
+      a.base = carried.base ?? (await this.deps.git.head(projectRoot))
+      const enter = (): Promise<void> => this.deps.git.checkout(a.worktree!, a.branch!, a.base!)
+      if (!(await this.enterWorktree(a, enter))) return null
+    }
+    this.store.updateRun(run.id, {
+      ...(a.worktree && { worktree: a.worktree }),
+      recovery: {
+        ...carried,
+        ...admittedOf(a),
+        stage: 'running',
+        executor: EXECUTOR_IDS.LOCAL_AGENT,
+        ...(a.worktree && { worktree: a.worktree, branch: a.branch, base: a.base })
+      }
+    })
+    return buildSidekickRunPrompt({
+      identity: this.deps.identity(),
+      mandate,
+      goal,
+      ...(a.worktree && { worktree: a.worktree, branch: a.branch }),
+      notes: this.store.listNotes(mandate.id).filter((n) => !n.handoff),
+      runTiers: runTiersFor(run),
+      resumes: this.resumedRun(run),
+      granted: [...a.grants.values()].map((g) => this.describeGrant(g))
     })
   }
 
@@ -4870,6 +5069,7 @@ export class RunEngine implements FamiliarToolBridge {
 
   /** A goal run's card title, read from its project's board; null when it has none. */
   private goalTitle(run: Run, root: string | null): string | null {
+    if (run.recovery?.goal) return run.recovery.goal.title
     if (!root || !run.goalRef || run.job) return null
     try {
       return this.deps.readCard(root, run.goalRef)?.title ?? null
@@ -5117,7 +5317,8 @@ export class RunEngine implements FamiliarToolBridge {
   private gateFor(a: ActiveRun): ExecutionRequest['toolGate'] {
     const policy = new PolicyGate({
       overrides: a.mandate.tierOverrides,
-      runTiers: runTiersFor(a.run)
+      runTiers: runTiersFor(a.run),
+      readOnlyDelegates: delegatesReadOnly(a.mandate, a.run)
     })
     for (const grant of a.grants.values()) policy.addGrant(grant)
     a.policy = policy
@@ -5659,6 +5860,11 @@ export class RunEngine implements FamiliarToolBridge {
   delegateProfile(conversationId: string): string | null | undefined {
     const a = this.liveRun(conversationId)
     return a ? a.mandate.routingProfile : undefined
+  }
+
+  delegateReadOnly(conversationId: string): boolean {
+    const a = this.liveRun(conversationId)
+    return !!a && delegatesReadOnly(a.mandate, a.run)
   }
 
   brief(conversationId: string, query: { day?: string }): string {

@@ -81,6 +81,25 @@
       </template>
       <template #trailing>
         <div class="flex items-center gap-1.5">
+          <UFieldGroup size="xs">
+            <UTooltip
+              v-for="item in MODE_ITEMS"
+              :key="item.value"
+              :text="
+                mode === item.value
+                  ? `${item.tooltip} Click again to let ${familiar.name} decide.`
+                  : item.tooltip
+              "
+            >
+              <UButton
+                :label="item.label"
+                :color="mode === item.value ? 'primary' : 'neutral'"
+                :variant="mode === item.value ? 'soft' : 'ghost'"
+                :aria-pressed="mode === item.value"
+                @click="toggleMode(item.value)"
+              />
+            </UTooltip>
+          </UFieldGroup>
           <UTooltip text="Attach files">
             <UButton
               icon="i-lucide-paperclip"
@@ -124,14 +143,16 @@
  * SK5): the turn is scoped to its project and works under it, so `@Research do
  * X` runs under Research. Sending opens a request (spec-familiar-sidekick SK2):
  * a supervisor turn whose card in the feed is the thread you reply on, so the
- * bar is free at once.
+ * bar is free at once. Ask / Run (§4.5) tells the turn to do the work itself
+ * or to start a run for it; with neither, the turn decides.
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import {
   isSupervisorRun,
   STEER_MAX_CHARS,
   type RequestPin,
-  type SuperviseInput
+  type SuperviseInput,
+  type SuperviseMode
 } from '@shared/familiar/types'
 import type { ContextCard } from '@shared/contextCards'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
@@ -168,9 +189,15 @@ const DIRECTIVE_ICON = 'i-lucide-scroll-text'
 const ACCESS_ICON = 'i-lucide-shield-half'
 const PROMPT_UI = {
   root: 'gap-1.5 rounded-2xl px-3.5 py-1.5',
-  base: 'pe-28 text-sm',
+  base: 'pe-48 text-sm',
   trailing: 'items-center'
 }
+
+/** Ask / Run (spec-familiar-sidekick §4.5); neither leaves it to the supervisor. */
+const MODE_ITEMS: { label: string; value: SuperviseMode; tooltip: string }[] = [
+  { label: 'Ask', value: 'ask', tooltip: 'Ask: it answers or does it in the request turn.' },
+  { label: 'Run', value: 'run', tooltip: 'Run: it starts a run to do the work.' }
+]
 
 const emit = defineEmits<{ sent: [] }>()
 
@@ -194,6 +221,11 @@ const { goalLabel, mandateName } = useFamiliarLabels()
 
 const promptRef = ref<{ textareaRef: HTMLTextAreaElement | null } | null>(null)
 const text = ref('')
+const mode = ref<SuperviseMode | null>(null)
+
+function toggleMode(value: SuperviseMode): void {
+  mode.value = mode.value === value ? null : value
+}
 
 const options = computed<ScopeOption[]>(() => [
   ...familiar.runs
@@ -378,10 +410,12 @@ async function send(): Promise<void> {
   try {
     const run = await actions.tell({
       ...superviseInput(text.value.trim(), familiar.tellScope),
+      ...(mode.value && { mode: mode.value }),
       ...(await pinnedContext())
     })
     if (!run) return
     text.value = ''
+    mode.value = null
     if (settings.get('contextCards.autoDismissOnSend')) contextCards.clearAll(TRAY)
     watchedRunId.value = run.id
     emit('sent')

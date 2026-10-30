@@ -117,6 +117,10 @@ export const ACTION_CLASS_META: Readonly<Record<ActionClass, { label: string; ex
       label: 'PM write',
       examples: 'Triage cards, assign cards to Familiar, update wiki docs, write artifacts'
     },
+    'start-run': {
+      label: 'Start run',
+      examples: 'A Tell Familiar… turn starts a one-off run for a request'
+    },
     draft: { label: 'Draft', examples: 'Email drafts, proposed calendar events' },
     push: { label: 'Push', examples: 'Push a branch, under a one-shot grant' },
     'open-pr': { label: 'Open PR', examples: 'Open a PR, under a one-shot grant' },

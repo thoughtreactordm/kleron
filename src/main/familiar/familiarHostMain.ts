@@ -19,6 +19,7 @@ import { broadcast, onBroadcast } from '../services/windowBroadcast'
 import { kanbanServiceFor } from '../services/KanbanService'
 import { workstreamService } from '../services/WorkstreamService'
 import { isClaimedByOther } from '../services/ProjectClaimRegistry'
+import { getActiveRepoPath, getPmRoot } from '../services/projectState'
 import {
   bindTaskWorktree,
   handleWorktreeDiscarded,
@@ -206,6 +207,10 @@ const controller = new FamiliarHostController(
       openStore: openFamiliarStore,
       auditFile: path.join(familiarDir(), 'audit.jsonl'),
       personalRoot: personalDir(),
+      activeRepos: () =>
+        [getActiveRepoPath(), getPmRoot()].filter(
+          (p, i, all): p is string => !!p && all.indexOf(p) === i
+        ),
       mediaDir: path.join(familiarDir(), 'media'),
       ghAuthStatus,
       route: routeFamiliarRun,

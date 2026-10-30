@@ -74,7 +74,9 @@ export function goalOf(run: Run, title?: string | null): string {
   if (run.recovery?.supervise?.coordinate) return 'the chain coordinator'
   const told = run.recovery?.supervise?.text.replace(/\s+/g, ' ').trim()
   if (told) return `“${told.length > 80 ? `${told.slice(0, 79)}…` : told}”`
-  return title ?? run.job?.title ?? run.goalRef ?? `a ${run.trigger} run`
+  return (
+    title ?? run.recovery?.goal?.title ?? run.job?.title ?? run.goalRef ?? `a ${run.trigger} run`
+  )
 }
 
 /** What the host can say about a run from its row alone. */

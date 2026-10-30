@@ -42,6 +42,12 @@ export interface FamiliarToolBridge {
    */
   delegateProfile(conversationId: string): string | null | undefined
   /**
+   * Whether a live run's delegates run with no tools (`delegatesReadOnly`): a
+   * supervisor turn or a PM-only run, which may write no files. False for any
+   * session that isn't a live run.
+   */
+  delegateReadOnly(conversationId: string): boolean
+  /**
    * The latest brief, or `day`'s, with the other days that have one, in words
    * for the model. Throws when no live Familiar run owns the session.
    */
@@ -56,6 +62,8 @@ export interface FamiliarToolBridge {
     conversationId: string,
     input: { runId: string; message: string; interrupt?: boolean }
   ): string
+  /** Start a one-off run for the turn's request (`RunEngine.supervisorStart`, sidekick §4.5). */
+  supervisorStart(conversationId: string, input: SidekickStartInput): string
   /** File the turn's request under a directive (`RunEngine.supervisorFile`, §4.4). */
   supervisorFile(conversationId: string, input: { directiveId: string; reason?: string }): string
   /** Pause, stop, resume, requeue or prioritize a run (`RunEngine.controlRun`). */
@@ -103,6 +111,16 @@ export type SupervisorChainInput =
       cards: { taskId: string; priority: KanbanPriority }[]
     }
   | { chainId: string; action: 'note'; taskId: string; note: string }
+
+/** `kleron_familiar_start`'s input (spec-familiar-sidekick §4.5). */
+export interface SidekickStartInput {
+  title: string
+  brief: string
+  /** The mandate it works under; unset is the request's own. */
+  directiveId?: string
+  /** False for PM-only work (board, wiki, artifacts), with no worktree. Default true. */
+  worktree?: boolean
+}
 
 export interface SupervisorRunsQuery {
   /** One run in full, with its recent events. */

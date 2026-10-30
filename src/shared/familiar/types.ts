@@ -22,6 +22,7 @@ export type ActionClass =
   | 'run-checks'
   | 'shell-other'
   | 'pm-write'
+  | 'start-run'
   | 'draft'
   | 'push'
   | 'open-pr'
@@ -670,11 +671,29 @@ export interface RecoveryRecord {
     /** A reply on a request: the turn before it, and the CLI session it resumes (SK4). */
     follows?: { runId: string; cliSessionId?: string }
   }
+  /**
+   * Set on a goal run a supervisor turn started (`kleron_familiar_start`,
+   * spec-familiar-sidekick §4.5): it has no card (`goalRef: null`), so this is
+   * its goal. `worktree: false` is PM-only work on the project's board, wiki
+   * and artifacts, which runs from the main checkout and changes no files.
+   */
+  goal?: SidekickGoal
   /** A queued run the owner paused: admission skips it until it is resumed. */
   held?: true
   /** When the owner moved a queued run to the front; the newest goes first. */
   priority?: number
 }
+
+/** A card-less goal run's goal (`RecoveryRecord.goal`). */
+export interface SidekickGoal {
+  title: string
+  brief: string
+  worktree: boolean
+}
+
+/** How long a `kleron_familiar_start` title and brief may be. */
+export const SIDEKICK_TITLE_MAX = 120
+export const SIDEKICK_BRIEF_MAX = 8_000
 
 /** What a Tell Familiar… prompt is pinned to (S8): one run, one mandate, one chain, or none. */
 export type SuperviseScope = { runId: string } | { mandateId: string } | { chainId: string }

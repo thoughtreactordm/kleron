@@ -72,6 +72,7 @@ import {
   familiarRunControl,
   familiarRuns,
   familiarSteer,
+  familiarStart,
   familiarFile
 } from './familiar'
 
@@ -161,6 +162,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   // Supervisor turns only (the supervisor tool profile).
   familiarRuns,
   familiarSteer,
+  familiarStart,
   familiarFile,
   familiarRunControl,
   familiarRunBudget,

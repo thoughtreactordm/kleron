@@ -29,7 +29,7 @@ import {
   type WorkstreamOwnershipInput
 } from '../../../shared/familiar/types'
 import type { FamiliarRequestInput } from '../approvals'
-import { directiveOf, saveDirective } from '../mandates'
+import { approveDirective, directiveOf, saveDirective } from '../mandates'
 import type { DecisionRequest } from '../../../shared/decision/types'
 import { DecisionUnavailableError } from '../../services/decision/types'
 import type { StreamEvent } from '../../../shared/streamEvents'
@@ -5995,5 +5995,199 @@ describe('RunEngine: card attachments (SK9, SK11)', () => {
     expect(last.attachments).toEqual([
       expect.objectContaining({ kind: 'artifact', artifactId: '01abc-x', artifactType: 'html' })
     ])
+  })
+})
+
+describe('RunEngine: sidekick runs (WS31-59, spec-familiar-sidekick §4.5)', () => {
+  /** Start one run from a supervisor turn on `text`; the tool's words or its error. */
+  async function startFrom(
+    h: Harness,
+    input: Parameters<RunEngine['supervisorStart']>[1],
+    tell: Parameters<RunEngine['supervise']>[0] = { text: 'Fix the flaky sync test' }
+  ): Promise<{ said: string; turn: Run; started: Run | undefined }> {
+    let said = ''
+    h.executor.script = ({ req, conversationId }) => {
+      if (isSupervisorTurn(req)) {
+        try {
+          said = h.engine.supervisorStart(conversationId, input)
+        } catch (err) {
+          said = (err as Error).message
+        }
+      }
+      return { status: 'done', summary: 'Done.' }
+    }
+    const turn = h.engine.supervise(tell)
+    await h.engine.idle()
+    const started = h.store.listRuns().find((r) => r.id !== turn.id && !r.recovery?.supervise)
+    return { said, turn, started }
+  }
+
+  it('starts a worktree goal run with no card, nested under the request', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const { said, turn, started } = await startFrom(h, {
+      title: 'Fix the flaky sync test',
+      brief: 'sync.test.ts fails one run in ten. Find the race and fix it.'
+    })
+    expect(said).toMatch(
+      /^Started run \S+ under the Mandate mA mandate: Fix the flaky sync test\.$/
+    )
+    expect(started).toMatchObject({
+      trigger: 'goal',
+      goalRef: null,
+      mandateId: 'mA',
+      requestId: requestCardId(turn.id),
+      state: 'done',
+      recovery: expect.objectContaining({
+        goal: {
+          title: 'Fix the flaky sync test',
+          brief: 'sync.test.ts fails one run in ten. Find the race and fix it.',
+          worktree: true
+        },
+        branch: familiarBranch(started!.id)
+      })
+    })
+    const req = h.executor.requests.find((r) => r.runId === started!.id)!
+    expect(req.toolProfile).toBe('familiar')
+    expect(req.context?.cwd).toBe('/projA/.claude/worktrees/familiar')
+    expect(req.prompt).toContain('## The goal: Fix the flaky sync test')
+    expect(req.prompt).toContain('<goal-brief>')
+    expect(req.prompt).toContain(`push \`${familiarBranch(started!.id)}\``)
+    // No card, so nothing is bound and the binding store is untouched.
+    expect(h.bound).toEqual([])
+    expect(h.git.calls).toContain(
+      `checkout /projA/.claude/worktrees/familiar ${familiarBranch(started!.id)} base0`
+    )
+  })
+
+  it('runs PM-only work in the main checkout with no lease, worktree or file writes', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    let wiki: boolean | undefined
+    let write: boolean | undefined
+    let delegate: boolean | undefined
+    const { started } = await startFrom(h, {
+      title: 'Plan the sync rewrite',
+      brief: 'Write a plan doc in the wiki.',
+      worktree: false
+    })
+    expect(started!.recovery).toMatchObject({ goal: { worktree: false } })
+    expect(started!.recovery?.branch).toBeUndefined()
+    expect(started!.worktree).toBeNull()
+
+    // Run it again, this time looking at what its gate allows.
+    h.executor.script = ({ req, conversationId }) => {
+      if (isSupervisorTurn(req)) return { status: 'done', summary: 'Done.' }
+      wiki = req.toolGate!.decide({
+        tool: 'mcp__kleron__kleron_wiki_create',
+        input: { name: 'plan-sync' },
+        toolUseId: 'w'
+      }).allow
+      write = req.toolGate!.decide({
+        tool: 'Write',
+        input: { file_path: '/projA/src/a.ts', content: 'x' },
+        toolUseId: 'f'
+      }).allow
+      delegate = req.toolGate!.decide({
+        tool: 'mcp__kleron__kleron_delegate',
+        input: { prompt: 'Summarize sync.md' },
+        toolUseId: 'd'
+      }).allow
+      expect(h.engine.delegateReadOnly(conversationId)).toBe(true)
+      return { status: 'done', summary: 'Wrote the plan.' }
+    }
+    const again = h.engine.controlRun(started!.id, 'requeue')
+    await h.engine.idle()
+    const rerun = h.store.getRun(again.runId)!
+    expect(rerun).toMatchObject({ goalRef: null, requestId: started!.requestId, state: 'done' })
+    const req = h.executor.requests.find((r) => r.runId === rerun.id)!
+    expect(req.context?.cwd).toBe('/projA')
+    expect(req.prompt).toContain('This run has no worktree')
+    expect(req.prompt).toContain('Here a delegate has no tools')
+    expect([wiki, write, delegate]).toEqual([true, false, true])
+    expect(h.git.calls.filter((c) => c.startsWith('checkout'))).toEqual([])
+  })
+
+  it('refuses a mandate whose tiers ask before a run starts, and one outside the scope', async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA', { tierOverrides: { 'start-run': 'ask' } }))
+    h.store.saveMandate(mandate('mB', '/projB'))
+    const asked = await startFrom(
+      h,
+      { title: 'Fix it', brief: 'Fix it.' },
+      {
+        text: 'Fix it',
+        scope: { mandateId: 'mA' }
+      }
+    )
+    expect(asked.said).toBe(
+      'The "Mandate mA" mandate asks the owner before starting a run, so none was started. Say so in your closing message.'
+    )
+    expect(asked.started).toBeUndefined()
+
+    const other = directiveOf(h.store, 'mB').id
+    const outside = await startFrom(
+      h,
+      { title: 'Fix it', brief: 'Fix it.', directiveId: other },
+      {
+        text: 'Fix it',
+        scope: { mandateId: 'mA' }
+      }
+    )
+    expect(outside.said).toBe(
+      `Mandate ${other} is outside what the owner pinned this to. Leave it alone.`
+    )
+  })
+
+  it('starts on the active repo when the request has no project in scope (OQ3)', async () => {
+    const h = harness({ personalRoot: '/personal', activeRepos: () => ['/projB/wt', '/projB'] })
+    h.store.saveMandate(mandate('mP', '', { kind: 'personal', projectRoot: null }))
+    h.store.saveMandate(mandate('mB', '/projB'))
+    const { said, started, turn } = await startFrom(h, { title: 'Fix it', brief: 'Fix it.' })
+    expect(h.store.getRun(turn.id)!.mandateId).toBe('mP')
+    expect(said).toMatch(/^Started run \S+ under the Mandate mB mandate: Fix it\.$/)
+    expect(started).toMatchObject({ mandateId: 'mB', requestId: requestCardId(turn.id) })
+
+    const none = harness({ personalRoot: '/personal' })
+    none.store.saveMandate(mandate('mP', '', { kind: 'personal', projectRoot: null }))
+    const refused = await startFrom(none, { title: 'Fix it', brief: 'Fix it.' })
+    expect(refused.said).toMatch(/^No project is in scope/)
+  })
+
+  it("runs a supervisor turn on its access's agent, not a directive's (OQ5)", async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA', { agent: { id: 'claude:opus' } }))
+    const small = saveDirective(
+      h.store,
+      { accessId: 'mA', name: 'Chores', body: '', agent: { id: 'claude:haiku' } },
+      { now: 2, mintId: () => 'dChores' }
+    ).id
+    approveDirective(h.store, small, 3)
+    h.engine.supervise({ text: 'Tidy the board', directiveId: small })
+    await h.engine.idle()
+    expect(h.executor.requests[0].agentId).toBe('claude:opus')
+  })
+
+  it("lets a supervisor turn delegate, read-only, but never a run's file writes", async () => {
+    const h = harness()
+    h.store.saveMandate(mandate('mA', '/projA'))
+    const seen: Array<boolean | string> = []
+    h.executor.script = ({ req, conversationId }) => {
+      seen.push(
+        h.engine.delegateReadOnly(conversationId),
+        req.toolGate!.decide({
+          tool: 'mcp__kleron__kleron_delegate',
+          input: { prompt: 'Summarize the spec' },
+          toolUseId: 'd'
+        }).allow
+      )
+      return { status: 'done', summary: 'Done.' }
+    }
+    h.engine.supervise({ text: 'Research CRDTs' })
+    h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+    // The turn's delegates run toolless and are allowed; a goal run's write in its worktree.
+    expect(seen).toEqual([true, true, false, true])
+    expect(h.engine.delegateReadOnly('some-chat')).toBe(false)
   })
 })

@@ -96,7 +96,7 @@ const AUTO_FILE = '__auto__'
 
 const MODE_ITEMS: RadioGroupItem[] = [
   { label: 'Ask', value: 'ask', description: 'It answers or does it in the request turn.' },
-  { label: 'Run', value: 'run', description: 'It sets the work up as a run.' }
+  { label: 'Run', value: 'run', description: 'It starts a run to do the work.' }
 ]
 
 const familiar = useFamiliarStore()

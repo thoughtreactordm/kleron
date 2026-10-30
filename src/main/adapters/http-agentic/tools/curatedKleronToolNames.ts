@@ -55,6 +55,7 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   // Supervisor turns only (gated by the supervisor tool profile).
   'kleron_familiar_runs',
   'kleron_familiar_steer',
+  'kleron_familiar_start',
   'kleron_familiar_file',
   'kleron_familiar_run_control',
   'kleron_familiar_run_budget',

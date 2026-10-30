@@ -22,6 +22,12 @@ import type { ActionClass, ClassifiedPart, PolicyCall } from './types'
 export interface ClassifyOptions {
   /** Commands that count as `run-checks`. Defaults to the delegate allowlist. */
   allowlist?: readonly string[]
+  /**
+   * The session's delegates run with no tools (`delegateReadOnly`): a
+   * supervisor turn or a PM-only run, which may not write files. A
+   * `kleron_delegate` call then only reads, so it is `read`.
+   */
+  readOnlyDelegates?: boolean
 }
 
 export interface Classification {
@@ -281,7 +287,7 @@ export function classify(call: PolicyCall, opts: ClassifyOptions = {}): Classifi
   if (connector) return one(classifyConnector(connector.server, connector.tool))
 
   const kleron = kleronTool(call)
-  if (kleron) return one(classifyKleron(kleron, call))
+  if (kleron) return one(classifyKleron(kleron, call, opts))
   if (call.mcp || MCP_NAME.test(call.tool)) return one('unknown')
 
   const name = call.tool.toLowerCase()
@@ -318,14 +324,18 @@ export function kleronTool(call: Pick<PolicyCall, 'tool' | 'mcp'>): string | nul
   return call.tool.startsWith('kleron_') ? call.tool : null
 }
 
-function classifyKleron(tool: string, call: PolicyCall): ActionClass {
+function classifyKleron(tool: string, call: PolicyCall, opts: ClassifyOptions): ActionClass {
   if (tool === 'kleron_change_settings') return 'config'
+  // A supervisor turn starting a run (spec-familiar-sidekick §4.5).
+  if (tool === 'kleron_familiar_start') return 'start-run'
   if (KANBAN_STATUS_TOOLS.has(tool)) {
     const status = field(call.input, 'status')
     if (typeof status === 'string' && status.toLowerCase() === 'done') return 'card-done'
   }
-  // A delegate writes files in the session's directory.
-  if (tool === 'kleron_delegate') return locationClass(call.cwd, call)
+  // A delegate writes files in the session's directory, unless the session's run toolless.
+  if (tool === 'kleron_delegate') {
+    return opts.readOnlyDelegates ? 'read' : locationClass(call.cwd, call)
+  }
   if (KLERON_READ.has(tool)) return 'read'
   if (KLERON_PM_WRITE.has(tool)) return 'pm-write'
   return 'unknown'
