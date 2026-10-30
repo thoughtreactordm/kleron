@@ -19,6 +19,7 @@ import {
 import { ARTIFACT_OPEN_CHANNEL } from '@shared/artifacts'
 import { KLERON_DIR } from '@shared/kanban'
 import { writeMarkdownArtifact } from '../familiar/attachments'
+import { briefDocument } from '../familiar/brief'
 import type { FamiliarHost } from '../familiar/FamiliarHost'
 import { familiarStatus, getFamiliarHost } from '../familiar/familiarHostMain'
 import { familiarLoginItem } from '../familiar/uptime'
@@ -231,7 +232,7 @@ function exportBrief(day: string, projectRoot: string): BriefExportResult {
   const existing = new ArtifactStoreService(() => root)
     .list()
     .find((m) => m.type === 'markdown' && m.title === title)
-  const result = writeMarkdownArtifact(root, title, brief.markdown, existing?.id)
+  const result = writeMarkdownArtifact(root, title, briefDocument(brief), existing?.id)
   // The window shows artifacts of the open project only.
   if (root === getCurrentProjectPath()) {
     broadcast(ARTIFACT_OPEN_CHANNEL, {

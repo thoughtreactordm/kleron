@@ -315,6 +315,7 @@ function toCard(r: Row): FamiliarCard {
 function toBrief(r: Row): FamiliarBrief {
   return {
     day: String(r.day),
+    narrative: String(r.narrative ?? ''),
     markdown: String(r.markdown),
     sources: parse<unknown[]>(r.sources, []),
     createdAt: Number(r.created_at)
@@ -1295,11 +1296,12 @@ export class FamiliarStore {
   saveBrief(brief: FamiliarBrief): void {
     this.db
       .prepare(
-        `INSERT INTO briefs (day, markdown, sources, created_at) VALUES (?, ?, ?, ?)
+        `INSERT INTO briefs (day, narrative, markdown, sources, created_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (day) DO UPDATE SET
-           markdown = excluded.markdown, sources = excluded.sources, created_at = excluded.created_at`
+           narrative = excluded.narrative, markdown = excluded.markdown,
+           sources = excluded.sources, created_at = excluded.created_at`
       )
-      .run(brief.day, brief.markdown, json(brief.sources), brief.createdAt)
+      .run(brief.day, brief.narrative, brief.markdown, json(brief.sources), brief.createdAt)
   }
 
   getBrief(day: string): FamiliarBrief | null {

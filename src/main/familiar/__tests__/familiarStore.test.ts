@@ -324,9 +324,17 @@ describe('FamiliarStore', () => {
   })
 
   it('lists briefs newest day first, and finds the one before a day', () => {
-    store.saveBrief({ day: '2026-10-24', markdown: 'a', sources: [], createdAt: 1 })
-    store.saveBrief({ day: '2026-10-26', markdown: 'c', sources: [], createdAt: 3 })
-    store.saveBrief({ day: '2026-10-25', markdown: 'b', sources: [], createdAt: 2 })
+    store.saveBrief({ day: '2026-10-24', narrative: '', markdown: 'a', sources: [], createdAt: 1 })
+    store.saveBrief({ day: '2026-10-26', narrative: '', markdown: 'c', sources: [], createdAt: 3 })
+    store.saveBrief({ day: '2026-10-25', narrative: '', markdown: 'b', sources: [], createdAt: 2 })
+    store.saveBrief({
+      day: '2026-10-25',
+      narrative: 'Prose',
+      markdown: 'b',
+      sources: [],
+      createdAt: 2
+    })
+    expect(store.getBrief('2026-10-25')).toMatchObject({ narrative: 'Prose', markdown: 'b' })
     expect(store.listBriefs().map((b) => b.day)).toEqual(['2026-10-26', '2026-10-25', '2026-10-24'])
     expect(store.listBriefs(1).map((b) => b.day)).toEqual(['2026-10-26'])
     expect(store.getBriefBefore('2026-10-26')?.day).toBe('2026-10-25')
@@ -350,8 +358,20 @@ describe('FamiliarStore', () => {
     store.insertRun(run({ id: 'r2', state: 'interrupted', createdAt: 15 }))
     store.insertRun(run({ id: 'r3', state: 'done', createdAt: 16 }))
     store.insertApproval(approval())
-    store.saveBrief({ day: '2026-10-25', markdown: '# Today', sources: [], createdAt: 30 })
-    store.saveBrief({ day: '2026-10-24', markdown: '# Yesterday', sources: [], createdAt: 5 })
+    store.saveBrief({
+      day: '2026-10-25',
+      narrative: '',
+      markdown: '# Today',
+      sources: [],
+      createdAt: 30
+    })
+    store.saveBrief({
+      day: '2026-10-24',
+      narrative: '',
+      markdown: '# Yesterday',
+      sources: [],
+      createdAt: 5
+    })
 
     const inbox = store.listInbox('2026-10-25')
     expect(inbox.map((i) => i.id)).toEqual(['brief:2026-10-25', 'approval:a1', 'run:r2'])

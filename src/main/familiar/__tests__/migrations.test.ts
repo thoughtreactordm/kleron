@@ -290,3 +290,20 @@ describe('023_drop_run_window migration', () => {
     expect(ownership).not.toHaveProperty('runWindow')
   })
 })
+
+describe('024_brief_narrative migration', () => {
+  it('keeps an older brief whole, with an empty narrative', () => {
+    const db = openDb()
+    migrate(db, '023_drop_run_window.sql')
+    db.exec(`
+      INSERT INTO briefs (day, markdown, sources, created_at)
+      VALUES ('2026-10-29', '# Brief for 2026-10-29', '[]', 1);
+    `)
+    migrate(db)
+
+    expect(storeOf(db).getBrief('2026-10-29')).toMatchObject({
+      narrative: '',
+      markdown: '# Brief for 2026-10-29'
+    })
+  })
+})

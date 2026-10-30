@@ -67,6 +67,7 @@ function approval(over: Partial<Approval> = {}): Approval {
 
 const brief = (over: Partial<FamiliarBrief> = {}): FamiliarBrief => ({
   day: TODAY,
+  narrative: '',
   markdown: '# Brief\n\nTwo runs landed while you were away.\n\n## Runs\n- r1',
   sources: [],
   createdAt: 40,
@@ -278,6 +279,13 @@ describe('syncCards', () => {
       ['run:r1', false],
       [`brief:${TODAY}`, false]
     ])
+  })
+
+  it("quotes the narrative's opening paragraph when the brief has one", () => {
+    store.saveBrief(
+      brief({ narrative: 'I fixed the tray badge for you.\n\nOne approval waits on you.' })
+    )
+    expect(sync()[0].updates.at(-1)).toMatchObject({ body: 'I fixed the tray badge for you.' })
   })
 
   it('lists a live card however old it is', () => {

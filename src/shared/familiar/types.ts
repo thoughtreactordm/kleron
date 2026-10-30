@@ -1342,6 +1342,13 @@ export interface LedgerEntry {
 export interface FamiliarBrief {
   /** Local day, `YYYY-MM-DD`. */
   day: string
+  /**
+   * The account in prose (WS31-70): a model's, or template sentences when no
+   * model wrote one. Empty on a brief written before it, whose `markdown` is
+   * the whole page.
+   */
+  narrative: string
+  /** The Details: one deterministic section per access and contributor. */
   markdown: string
   sources: unknown[]
   createdAt: number
@@ -1350,7 +1357,7 @@ export interface FamiliarBrief {
 /**
  * What a brief was built from (`FamiliarBrief.sources`): the window it covers,
  * the accesses and runs it reports, the contributors that added a section, and
- * the summary call, when one ran.
+ * the narrative call, when a model wrote it.
  */
 export type BriefSource =
   | { kind: 'window'; since: number; until: number; trigger: 'schedule' | 'manual' }
@@ -1358,6 +1365,12 @@ export type BriefSource =
   | { kind: 'run'; id: string; state: RunState }
   | { kind: 'contributor'; id: string }
   | { kind: 'summary'; model: string; costUsd: number | null }
+
+/** When a brief's window starts, from its `window` source; null when it has none. */
+export function briefSince(brief: Pick<FamiliarBrief, 'sources'>): number | null {
+  const window = (brief.sources as BriefSource[]).find((s) => s?.kind === 'window')
+  return window?.kind === 'window' ? window.since : null
+}
 
 /** The weekday names `familiar.brief.weekdays` holds, indexed by `Weekday`. */
 export const BRIEF_WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const

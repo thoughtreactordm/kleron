@@ -168,3 +168,43 @@ export function describeSlot(at: number, now = Date.now()): string {
   }
   return `${when.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`
 }
+
+/** How `describeSpan` reads the clock; both default to this machine's. */
+export interface SpanFormat {
+  timeZone?: string
+  locale?: string
+}
+
+/**
+ * The span a brief covers, read from its end (spec-familiar §5.10): time-only
+ * on one calendar day (`9:00 AM – 3:00 PM`), `yesterday 9:00 AM – today 7:00
+ * AM` across one midnight, and a day on both ends past that (`Tue 28 Oct, 9:00
+ * AM – Thu 30 Oct, 7:00 AM`). Days are counted on the zone's wall clock, so a
+ * DST change never shifts one.
+ */
+export function describeSpan(since: number, until: number, format: SpanFormat = {}): string {
+  const timeZone = format.timeZone ?? systemTimeZone()
+  const clean = (s: string): string => s.replace(/\s+/g, ' ').trim()
+  const timeOf = new Intl.DateTimeFormat(format.locale, {
+    timeZone,
+    hour: 'numeric',
+    minute: '2-digit'
+  })
+  const dateOf = new Intl.DateTimeFormat(format.locale, {
+    timeZone,
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short'
+  })
+  const time = (at: number): string => clean(timeOf.format(at))
+  const date = (at: number): string => {
+    const p: Record<string, string> = {}
+    for (const part of dateOf.formatToParts(at)) p[part.type] = part.value
+    return `${p.weekday} ${p.day} ${p.month}`
+  }
+  const dayOf = (at: number): number => Math.floor(wallStamp(at, timeZone) / DAY)
+  const days = dayOf(until) - dayOf(since)
+  if (days === 0) return `${time(since)} – ${time(until)}`
+  if (days === 1) return `yesterday ${time(since)} – today ${time(until)}`
+  return `${date(since)}, ${time(since)} – ${date(until)}, ${time(until)}`
+}

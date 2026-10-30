@@ -12,6 +12,7 @@ import type {
   Approval,
   Chain,
   ChainLandingFailure,
+  FamiliarBrief,
   FamiliarCard,
   FamiliarCardUpdate,
   FamiliarFeedCard,
@@ -134,9 +135,9 @@ export function approvalWords(approval: Approval): Words {
   return { headline: `${DECIDED[approval.status]}: ${approval.summary}` }
 }
 
-/** The brief's first paragraph that isn't a heading, as the digest card's body. */
-function briefExcerpt(markdown: string): string | undefined {
-  const para = markdown
+/** The narrative's first paragraph (an older brief's first that isn't a heading), as the digest card's body. */
+function briefExcerpt(brief: FamiliarBrief): string | undefined {
+  const para = (brief.narrative.trim() || brief.markdown)
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .find((p) => p && !p.startsWith('#'))
@@ -255,7 +256,7 @@ export function deriveCards(
         })
         break
       case 'brief': {
-        const body = briefExcerpt(item.brief.markdown)
+        const body = briefExcerpt(item.brief)
         put({
           draft: {
             id: item.id,

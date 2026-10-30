@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { inWallWindow, nextWallSlot, parseWallTime, type WallSlotRule } from '../familiar/wallClock'
+import {
+  describeSpan,
+  inWallWindow,
+  nextWallSlot,
+  parseWallTime,
+  type WallSlotRule
+} from '../familiar/wallClock'
 
 const at = (iso: string): number => Date.parse(iso)
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString())
@@ -136,5 +142,48 @@ describe('wall-clock slots (spec-familiar §5.4)', () => {
         '2026-03-30T07:00:00.000Z'
       ])
     })
+  })
+})
+
+describe('describeSpan', () => {
+  const NY = { timeZone: 'America/New_York', locale: 'en-US' }
+  const span = (since: string, until: string, format = NY): string =>
+    describeSpan(at(since), at(until), format)
+
+  it('reads time-only on both ends within one day', () => {
+    expect(span('2026-10-30T13:00:00Z', '2026-10-30T19:00:00Z')).toBe('9:00 AM – 3:00 PM')
+  })
+
+  it('reads yesterday and today across one midnight', () => {
+    expect(span('2026-10-29T13:00:00Z', '2026-10-30T11:00:00Z')).toBe(
+      'yesterday 9:00 AM – today 7:00 AM'
+    )
+    // Only an hour long, but it crosses midnight on the zone's clock.
+    expect(span('2026-10-30T03:30:00Z', '2026-10-30T04:30:00Z')).toBe(
+      'yesterday 11:30 PM – today 12:30 AM'
+    )
+  })
+
+  it('puts the day on both ends past one midnight', () => {
+    expect(span('2026-10-28T13:00:00Z', '2026-10-30T11:00:00Z')).toBe(
+      'Wed 28 Oct, 9:00 AM – Fri 30 Oct, 7:00 AM'
+    )
+  })
+
+  it('counts days on the wall clock across a DST change', () => {
+    // New York falls back at 2:00 on 1 Nov 2026: a 23-hour night still reads as one midnight…
+    expect(span('2026-10-31T13:00:00Z', '2026-11-01T12:00:00Z')).toBe(
+      'yesterday 9:00 AM – today 7:00 AM'
+    )
+    // …and the 25-hour day itself is still one day.
+    expect(span('2026-11-01T04:30:00Z', '2026-11-02T04:30:00Z')).toBe('12:30 AM – 11:30 PM')
+  })
+
+  it('reads the days in the zone it is given', () => {
+    // Midnight UTC falls between the ends, but not midnight in New York.
+    expect(span('2026-10-29T20:00:00Z', '2026-10-30T02:00:00Z')).toBe('4:00 PM – 10:00 PM')
+    expect(
+      span('2026-10-29T20:00:00Z', '2026-10-30T02:00:00Z', { timeZone: 'UTC', locale: 'en-US' })
+    ).toBe('yesterday 8:00 PM – today 2:00 AM')
   })
 })
