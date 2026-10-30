@@ -91,13 +91,26 @@ describe('filing: match rules (§4.4 step 3)', () => {
 })
 
 describe('filing: untrusted requests (§4.4, open question 4)', () => {
-  it('treats chat and UI hand-offs, and pinned context, as untrusted', () => {
-    expect(untrustedRequest({ source: 'tell' })).toBe(false)
+  it('treats only a chat agent’s hand-off as untrusted, whatever yours pin', () => {
     expect(untrustedRequest({ source: 'chat' })).toBe(true)
-    expect(untrustedRequest({ source: 'ui' })).toBe(true)
-    expect(untrustedRequest({ source: 'tell', context: [{ type: 'file', title: 'a.md' }] })).toBe(
-      true
-    )
+    expect(untrustedRequest({ source: 'tell' })).toBe(false)
+    expect(untrustedRequest({ source: 'ui' })).toBe(false)
+    expect(untrustedRequest({ source: 'schedule' })).toBe(false)
+    const pinned = { context: [{ type: 'file' as const, title: 'a.md' }] }
+    expect(untrustedRequest({ source: 'tell', ...pinned })).toBe(false)
+    expect(untrustedRequest({ source: 'ui', ...pinned })).toBe(false)
+  })
+
+  it('files a pinned Tell by rule into a broader directive, but caps a chat hand-off', () => {
+    // A workstream owner with worktree writes: broader than Sidekick.
+    const owner = directive('dOwner', { name: 'WS31 owner', match: { workstreams: ['WS31'] } })
+    const all = [sidekick, owner, triage]
+    const facts = { workstream: 'WS31' }
+    const tell = filingCandidates(access, all, sidekick, untrustedRequest({ source: 'tell' }))
+    expect(ruleMatch(tell, { source: 'tell', ...facts })?.id).toBe('dOwner')
+    const chat = filingCandidates(access, all, sidekick, untrustedRequest({ source: 'chat' }))
+    expect(chat.map((d) => d.id)).not.toContain('dOwner')
+    expect(ruleMatch(chat, { source: 'chat', ...facts })).toBeNull()
   })
 
   it('auto-files an untrusted request only into directives no broader than the default', () => {

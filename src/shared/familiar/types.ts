@@ -425,12 +425,14 @@ export interface RequestFiling {
 export const FILING_CONFIDENCE_MIN = 0.6
 
 /**
- * Whether a request carries content its owner didn't write (§4.4, open
- * question 4): a chat or UI hand-off, or pinned context such as a card body.
- * Such a request is auto-filed only into directives no broader than the default.
+ * Whether a request was opened by something other than its owner (§4.4, open
+ * question 4, resolved 2026-10-30): a chat agent's hand-off. Your own Tell and
+ * UI hand-offs are trusted whatever they pin; pinned content is still fenced
+ * as data in the prompt (D19). An untrusted request is auto-filed only into
+ * directives no broader than the default.
  */
-export function untrustedRequest(fields: Pick<RequestCardFields, 'source' | 'context'>): boolean {
-  return fields.source === 'chat' || fields.source === 'ui' || !!fields.context?.length
+export function untrustedRequest(fields: Pick<RequestCardFields, 'source'>): boolean {
+  return fields.source === 'chat'
 }
 
 /** One thing a request was pinned to when it was opened, as its chip read. */

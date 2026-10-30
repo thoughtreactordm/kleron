@@ -3155,7 +3155,7 @@ export class RunEngine implements FamiliarToolBridge {
     const opened = this.openFiling(
       this.superviseScope(scope, input.directiveId),
       input,
-      untrustedRequest({ source, context: contextPins })
+      untrustedRequest({ source })
     )
     const { work, filing } = opened
     const run = this.newRun(runIds(work), 'steer', null, {
@@ -3424,7 +3424,7 @@ export class RunEngine implements FamiliarToolBridge {
       throw new Error(
         directive.status !== 'live'
           ? `"${directive.name}" isn't live, so it can't take requests.`
-          : `This request carries content its owner didn't write, so it can only go to a directive no broader than "${fallback.name}".`
+          : `A chat agent handed this request over, so it can only go to a directive no broader than "${fallback.name}".`
       )
     }
     const reason = input.reason?.trim()
@@ -3505,9 +3505,9 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * The directive a turn's run starts under: `directiveId`'s, in the turn's
    * scope; else the request's directive, as filed now; else, with no project in
-   * scope, the active repo's access (OQ3). A request carrying content its
-   * owner didn't write only starts runs under directives no broader than its
-   * access's default, as filing allows (§4.4).
+   * scope, the active repo's access (OQ3). A chat agent's hand-off only
+   * starts runs under directives no broader than its access's default, as
+   * filing allows (§4.4).
    */
   private startScope(a: ActiveRun, directiveId: string | undefined): RunScope {
     const cardId = a.run.requestId
@@ -3532,7 +3532,7 @@ export class RunEngine implements FamiliarToolBridge {
         )
         if (!allowed.some((d) => d.id === directive.id)) {
           throw new Error(
-            `This request carries content its owner didn't write, so it can't start a run under "${directive.name}".`
+            `A chat agent handed this request over, so it can't start a run under "${directive.name}".`
           )
         }
       }

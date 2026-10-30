@@ -775,7 +775,7 @@ export function filingNote(input: {
   return (
     `- This request is filed under the “${input.current}” directive (${input.by}). If another ` +
     'fits it better, file it there with kleron_familiar_file before you act: its later turns ' +
-    `work under it. ${input.untrusted ? 'It carries content the owner didn’t write, so only these can take it' : 'It can go to'}: ${options}.`
+    `work under it. ${input.untrusted ? 'A chat agent handed it over, so only these can take it' : 'It can go to'}: ${options}.`
   )
 }
 

@@ -38,6 +38,10 @@
             <dt class="text-muted">Why</dt>
             <dd class="text-default">{{ filing.reason }}</dd>
           </template>
+          <template v-if="capped">
+            <dt class="text-muted">Cap</dt>
+            <dd class="text-default">Capped: from a chat agent, so no broader than the default</dd>
+          </template>
         </dl>
 
         <UFormField
@@ -66,11 +70,13 @@
 /**
  * Where a request was filed (spec-familiar-sidekick SK7, §4.4): its directive
  * on a badge, and in the popover how it got there (you, the supervisor, a
- * match rule, Jev with its confidence, or the default) and Re-file, while no
- * run it started has begun. The DelegateRouteBadge pattern.
+ * match rule, Jev with its confidence, or the default), whether the chat-agent
+ * cap applied, and Re-file, while no run it started has begun. The
+ * DelegateRouteBadge pattern.
  */
 import { computed } from 'vue'
 import type { FamiliarFeedCard, RequestFiling } from '@shared/familiar/types'
+import { untrustedRequest } from '@shared/familiar/types'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 
@@ -99,6 +105,12 @@ const actions = useFamiliarActions()
 
 const name = computed(
   () => familiar.directives.find((d) => d.id === props.filing.directiveId)?.name ?? 'A directive'
+)
+
+/** A chat agent's hand-off is auto-filed no broader than the default; yours aren't capped. */
+const capped = computed(
+  () =>
+    !!props.card.request && untrustedRequest(props.card.request) && props.filing.by !== 'explicit'
 )
 
 /** The live directives under the request's project. */
