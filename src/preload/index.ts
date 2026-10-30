@@ -754,6 +754,19 @@ const api = {
     ipcRenderer.invoke('familiar:supervise', input) as Promise<
       import('@shared/familiar/types').Run
     >,
+  familiarReplyToRequest: (cardId: string, text: string) =>
+    ipcRenderer.invoke('familiar:requests:reply', cardId, text) as Promise<
+      import('@shared/familiar/types').Run
+    >,
+  familiarRefileRequest: (cardId: string, directiveId: string) =>
+    ipcRenderer.invoke('familiar:requests:refile', cardId, directiveId) as Promise<
+      import('@shared/familiar/types').RequestFiling
+    >,
+  familiarMedia: (path: string) => ipcRenderer.invoke('familiar:media', path) as Promise<string>,
+  familiarLinkPreview: (url: string) =>
+    ipcRenderer.invoke('familiar:link-preview', url) as Promise<
+      import('@shared/familiar/types').LinkPreview | null
+    >,
   familiarCatchUpRun: (sourceId: string) =>
     ipcRenderer.invoke('familiar:catchUpRun', sourceId) as Promise<void>,
   familiarCatchUpSkip: (sourceId: string) =>
@@ -822,9 +835,33 @@ const api = {
     ipcRenderer.invoke('familiar:exportBrief', day, projectRoot) as Promise<
       import('@shared/familiar/types').BriefExportResult
     >,
-  familiarSaveMandate: (input: import('@shared/familiar/types').MandateInput) =>
-    ipcRenderer.invoke('familiar:saveMandate', input) as Promise<
-      import('@shared/familiar/types').Mandate
+  familiarAccesses: () =>
+    ipcRenderer.invoke('familiar:accesses') as Promise<
+      import('@shared/familiar/types').ProjectAccess[]
+    >,
+  familiarSaveAccess: (input: import('@shared/familiar/types').ProjectAccessInput) =>
+    ipcRenderer.invoke('familiar:accesses:save', input) as Promise<
+      import('@shared/familiar/types').ProjectAccess
+    >,
+  familiarDirectives: () =>
+    ipcRenderer.invoke('familiar:directives') as Promise<
+      import('@shared/familiar/types').Directive[]
+    >,
+  familiarSaveDirective: (input: import('@shared/familiar/types').DirectiveInput) =>
+    ipcRenderer.invoke('familiar:directives:save', input) as Promise<
+      import('@shared/familiar/types').Directive
+    >,
+  familiarApproveDirective: (directiveId: string) =>
+    ipcRenderer.invoke('familiar:directives:approve', directiveId) as Promise<
+      import('@shared/familiar/types').Directive
+    >,
+  familiarSetDefaultDirective: (directiveId: string) =>
+    ipcRenderer.invoke('familiar:directives:setDefault', directiveId) as Promise<
+      import('@shared/familiar/types').Directive
+    >,
+  familiarDeleteDirective: (directiveId: string) =>
+    ipcRenderer.invoke('familiar:directives:delete', directiveId) as Promise<
+      import('@shared/familiar/types').Directive
     >,
   familiarApproveMandate: (mandateId: string) =>
     ipcRenderer.invoke('familiar:approveMandate', mandateId) as Promise<

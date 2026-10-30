@@ -12,12 +12,14 @@ import { applyMigrations } from '../services/migrations/MigrationRunner'
 import { getExecutorRegistry } from '../services/executors/registryHost'
 import { delegateJobService, resolveDelegateModel, routeFamiliarRun } from '../services/delegate'
 import { getProviderUsageService } from '../services/usage/providerUsageHost'
+import { getDecisionService } from '../services/decision'
 import { getSecretsService } from '../services/secretsHost'
 import { settingsService } from '../services/SettingsService'
 import { broadcast, onBroadcast } from '../services/windowBroadcast'
 import { kanbanServiceFor } from '../services/KanbanService'
 import { workstreamService } from '../services/WorkstreamService'
 import { isClaimedByOther } from '../services/ProjectClaimRegistry'
+import { getActiveRepoPath, getPmRoot } from '../services/projectState'
 import {
   bindTaskWorktree,
   handleWorktreeDiscarded,
@@ -91,8 +93,10 @@ const readSettings = (): FamiliarSettings => ({
   'familiar.brief.time': settingsService.get('familiar.brief.time'),
   'familiar.brief.weekdays': settingsService.get('familiar.brief.weekdays'),
   'familiar.catalogRefresh.enabled': settingsService.get('familiar.catalogRefresh.enabled'),
+  'familiar.linkPreviews.enabled': settingsService.get('familiar.linkPreviews.enabled'),
   'familiar.summary.hostFallback': settingsService.get('familiar.summary.hostFallback'),
-  'familiar.summary.quietMinutes': settingsService.get('familiar.summary.quietMinutes')
+  'familiar.summary.quietMinutes': settingsService.get('familiar.summary.quietMinutes'),
+  'familiar.filing.timeoutMs': settingsService.get('familiar.filing.timeoutMs')
 })
 
 /** The delegate jobs the host's summaries run under: no chat owns them. */
@@ -203,8 +207,14 @@ const controller = new FamiliarHostController(
       openStore: openFamiliarStore,
       auditFile: path.join(familiarDir(), 'audit.jsonl'),
       personalRoot: personalDir(),
+      activeRepos: () =>
+        [getActiveRepoPath(), getPmRoot()].filter(
+          (p, i, all): p is string => !!p && all.indexOf(p) === i
+        ),
+      mediaDir: path.join(familiarDir(), 'media'),
       ghAuthStatus,
       route: routeFamiliarRun,
+      decide: (req) => getDecisionService().decide(req),
       runChecks,
       // A gh error throws, so landing waits and asks again rather than reading "no PR".
       findPullRequest: async (root, branch) => {

@@ -223,12 +223,14 @@ export const COMMAND_SETTING_GATES: Readonly<
   'familiar:assign-card': 'familiar.enabled',
   'familiar:open-inbox': 'familiar.enabled',
   'familiar:tell': 'familiar.enabled',
+  'familiar:hand-selection': 'familiar.enabled',
   'familiar:generate-brief': 'familiar.enabled',
   'familiar:refresh-catalog': 'familiar.enabled',
   'familiar:run-now': 'familiar.enabled',
   'familiar:pause-all': 'familiar.enabled',
   'familiar:resume-all': 'familiar.enabled',
   'familiar:new-mandate': 'familiar.enabled',
+  'familiar:edit-project-access': 'familiar.enabled',
   'familiar:assign-workstream': 'familiar.enabled',
   'familiar:show-chains': 'familiar.enabled',
   'familiar:change-avatar': 'familiar.enabled',
@@ -865,6 +867,13 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-message-square-share'
   },
   {
+    // spec-familiar-sidekick §4.2: the focused editor's or terminal's selection, into the composer.
+    id: 'familiar:hand-selection',
+    label: 'Familiar: Hand selection to Familiar…',
+    category: 'Agent',
+    icon: 'i-lucide-cat'
+  },
+  {
     // WS31-19: write today's brief now, replacing an earlier one for the day.
     id: 'familiar:generate-brief',
     label: 'Familiar: Generate brief now',
@@ -898,10 +907,18 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-circle-play'
   },
   {
+    // spec-familiar-sidekick SK5: a directive under the open project's access, else the personal one.
     id: 'familiar:new-mandate',
     label: 'Familiar: New mandate',
     category: 'Agent',
     icon: 'i-lucide-file-plus'
+  },
+  {
+    // SK5: the open project's ceiling, or a new access for it.
+    id: 'familiar:edit-project-access',
+    label: 'Familiar: Project access…',
+    category: 'Agent',
+    icon: 'i-lucide-shield-half'
   },
   {
     // spec-familiar-chains CH1: pick a workstream in the form, then a mandate, filter and window.
@@ -1363,6 +1380,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Familiar
   'familiar:open-inbox': 'familiar.openInbox',
   'familiar:tell': 'familiar.tell',
+  'familiar:hand-selection': 'familiar.handSelection',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',

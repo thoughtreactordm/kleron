@@ -1,22 +1,23 @@
 import { ipcMain } from 'electron'
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
 import {
   FAMILIAR_IPC,
   type BriefExportResult,
   type ChainPlanQuery,
+  type DirectiveInput,
   type FamiliarAvatar,
   type FamiliarChainQuery,
   type FamiliarOwnershipQuery,
   type FamiliarRunQuery,
   type RunEventQuery,
+  type ProjectAccessInput,
   type SuperviseInput,
-  type MandateInput,
   type WorkstreamOwnershipInput
 } from '@shared/familiar/types'
 import { ARTIFACT_OPEN_CHANNEL } from '@shared/artifacts'
 import { KLERON_DIR } from '@shared/kanban'
+import { writeMarkdownArtifact } from '../familiar/attachments'
 import type { FamiliarHost } from '../familiar/FamiliarHost'
 import { familiarStatus, getFamiliarHost } from '../familiar/familiarHostMain'
 import { familiarLoginItem } from '../familiar/uptime'
@@ -81,8 +82,35 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.supervise, (_e, input: SuperviseInput) =>
     runningHost('tell Familiar').engine.supervise(input)
   )
-  ipcMain.handle(FAMILIAR_IPC.saveMandate, (_e, input: MandateInput) =>
-    runningHost('edit mandates').saveMandate(input)
+  ipcMain.handle(FAMILIAR_IPC.replyToRequest, (_e, cardId: string, text: string) =>
+    runningHost('reply to Familiar').engine.replyToRequest(cardId, text)
+  )
+  ipcMain.handle(FAMILIAR_IPC.refileRequest, (_e, cardId: string, directiveId: string) =>
+    runningHost('re-file the request').engine.refileRequest(cardId, directiveId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.media, (_e, file: string) =>
+    runningHost("show Familiar's images").readMedia(file)
+  )
+  ipcMain.handle(
+    FAMILIAR_IPC.linkPreview,
+    (_e, url: string) => getFamiliarHost()?.linkPreview(url) ?? null
+  )
+  ipcMain.handle(FAMILIAR_IPC.accesses, () => getFamiliarHost()?.store.listAccesses() ?? [])
+  ipcMain.handle(FAMILIAR_IPC.saveAccess, (_e, input: ProjectAccessInput) =>
+    runningHost('edit project access').saveAccess(input)
+  )
+  ipcMain.handle(FAMILIAR_IPC.directives, () => getFamiliarHost()?.store.listDirectives() ?? [])
+  ipcMain.handle(FAMILIAR_IPC.saveDirective, (_e, input: DirectiveInput) =>
+    runningHost('edit mandates').saveDirective(input)
+  )
+  ipcMain.handle(FAMILIAR_IPC.approveDirective, (_e, directiveId: string) =>
+    runningHost('approve mandates').approveDirective(directiveId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.setDefaultDirective, (_e, directiveId: string) =>
+    runningHost('change the default mandate').setDefaultDirective(directiveId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.deleteDirective, (_e, directiveId: string) =>
+    runningHost('delete mandates').deleteDirective(directiveId)
   )
   ipcMain.handle(FAMILIAR_IPC.approveMandate, (_e, mandateId: string) =>
     runningHost('approve mandates').approveMandate(mandateId)
@@ -182,33 +210,27 @@ function exportBrief(day: string, projectRoot: string): BriefExportResult {
       `${root} has no .kleron folder, so it can't hold artifacts. Pick another project.`
     )
   }
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-brief-'))
-  try {
-    const source = path.join(dir, `brief-${day}.md`)
-    fs.writeFileSync(source, brief.markdown, 'utf8')
-    const title = `Brief for ${day}`
-    const artifacts = new ArtifactStoreService(() => root)
-    // Exporting the day again adds a version (or nothing, when it's unchanged).
-    const existing = artifacts.list().find((m) => m.type === 'markdown' && m.title === title)
-    const result = artifacts.ingest({ id: existing?.id, type: 'markdown', title, path: source })
-    // The window shows artifacts of the open project only.
-    if (root === getCurrentProjectPath()) {
-      broadcast(ARTIFACT_OPEN_CHANNEL, {
-        id: result.id,
-        type: result.meta.type,
-        title: result.meta.title,
-        version: result.version
-      })
-    }
-    return {
-      projectRoot: root,
+  const title = `Brief for ${day}`
+  // Exporting the day again adds a version (or nothing, when it's unchanged).
+  const existing = new ArtifactStoreService(() => root)
+    .list()
+    .find((m) => m.type === 'markdown' && m.title === title)
+  const result = writeMarkdownArtifact(root, title, brief.markdown, existing?.id)
+  // The window shows artifacts of the open project only.
+  if (root === getCurrentProjectPath()) {
+    broadcast(ARTIFACT_OPEN_CHANNEL, {
       id: result.id,
-      version: result.version,
-      title,
-      changed: result.changed
-    }
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true })
+      type: result.meta.type,
+      title: result.meta.title,
+      version: result.version
+    })
+  }
+  return {
+    projectRoot: root,
+    id: result.id,
+    version: result.version,
+    title,
+    changed: result.changed
   }
 }
 

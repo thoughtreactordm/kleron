@@ -52,9 +52,14 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_familiar_report',
   // Every Familiar session but a coordinator's.
   'kleron_familiar_brief',
+  // Chats only, while Familiar is on: hand work to Familiar and read it back.
+  'kleron_familiar_handoff',
+  'kleron_familiar_result',
   // Supervisor turns only (gated by the supervisor tool profile).
   'kleron_familiar_runs',
   'kleron_familiar_steer',
+  'kleron_familiar_start',
+  'kleron_familiar_file',
   'kleron_familiar_run_control',
   'kleron_familiar_run_budget',
   'kleron_familiar_override',

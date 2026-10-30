@@ -417,6 +417,20 @@ declare global {
       familiarSupervise: (
         input: import('@shared/familiar/types').SuperviseInput
       ) => Promise<import('@shared/familiar/types').Run>
+      familiarReplyToRequest: (
+        cardId: string,
+        text: string
+      ) => Promise<import('@shared/familiar/types').Run>
+      familiarRefileRequest: (
+        cardId: string,
+        directiveId: string
+      ) => Promise<import('@shared/familiar/types').RequestFiling>
+      /** A card image's data URI, read from Familiar's media folder (SK9). */
+      familiarMedia: (path: string) => Promise<string>
+      /** A link's title and thumbnail, or null while link previews are off (SK9). */
+      familiarLinkPreview: (
+        url: string
+      ) => Promise<import('@shared/familiar/types').LinkPreview | null>
       familiarCatchUpRun: (sourceId: string) => Promise<void>
       familiarCatchUpSkip: (sourceId: string) => Promise<void>
       familiarBriefs: (limit?: number) => Promise<import('@shared/familiar/types').FamiliarBrief[]>
@@ -451,9 +465,23 @@ declare global {
         day: string,
         projectRoot: string
       ) => Promise<import('@shared/familiar/types').BriefExportResult>
-      familiarSaveMandate: (
-        input: import('@shared/familiar/types').MandateInput
-      ) => Promise<import('@shared/familiar/types').Mandate>
+      familiarAccesses: () => Promise<import('@shared/familiar/types').ProjectAccess[]>
+      familiarSaveAccess: (
+        input: import('@shared/familiar/types').ProjectAccessInput
+      ) => Promise<import('@shared/familiar/types').ProjectAccess>
+      familiarDirectives: () => Promise<import('@shared/familiar/types').Directive[]>
+      familiarSaveDirective: (
+        input: import('@shared/familiar/types').DirectiveInput
+      ) => Promise<import('@shared/familiar/types').Directive>
+      familiarApproveDirective: (
+        directiveId: string
+      ) => Promise<import('@shared/familiar/types').Directive>
+      familiarSetDefaultDirective: (
+        directiveId: string
+      ) => Promise<import('@shared/familiar/types').Directive>
+      familiarDeleteDirective: (
+        directiveId: string
+      ) => Promise<import('@shared/familiar/types').Directive>
       familiarApproveMandate: (
         mandateId: string
       ) => Promise<import('@shared/familiar/types').Mandate>

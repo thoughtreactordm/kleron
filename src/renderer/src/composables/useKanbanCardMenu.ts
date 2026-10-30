@@ -21,6 +21,8 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useWorkstreamFamiliar } from '@renderer/composables/useWorkstreamFamiliar'
+import { useHandToFamiliar } from '@renderer/composables/useHandToFamiliar'
+import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
 import { kanbanPriorityIcon, kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 
 /**
@@ -73,6 +75,9 @@ export interface KanbanCardMenu {
   familiarAssign: ComputedRef<FamiliarAssignAvailability>
   assignToFamiliar: (card: KanbanCard) => Promise<boolean>
   unassignFromFamiliar: (card: KanbanCard) => Promise<boolean>
+  /** Hand to Familiar… (spec-familiar-sidekick §4.2); hidden while Familiar is disabled. */
+  handAvailable: ComputedRef<boolean>
+  handToFamiliar: (card: KanbanCard) => Promise<boolean>
   preview: (card: KanbanCard) => Promise<void>
   merge: (card: KanbanCard) => void
   deleteWorktree: (card: KanbanCard) => void
@@ -131,6 +136,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
   const bindings = useTaskBindingsStore()
   const familiar = useFamiliarStore()
   const streamFamiliar = useWorkstreamFamiliar()
+  const hand = useHandToFamiliar()
   const settingsStore = useSettingsStore()
   const { agents, availableAgents } = useAgentConfig()
   const { kickoffCard } = useKickoff()
@@ -415,6 +421,11 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     }
   }
 
+  /** The card as pinning would build it, in Familiar's composer. */
+  function handToFamiliar(card: KanbanCard): Promise<boolean> {
+    return hand.handToFamiliar(buildKanbanContextCard(card, kanban.columnTitle(card.status)))
+  }
+
   async function preview(card: KanbanCard): Promise<void> {
     const { worktree } = cardWorktreeSnapshot(card.taskId)
     const root = resolvePreviewRoot()
@@ -649,6 +660,9 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         }
       })
     }
+    items.push(
+      ...hand.menuItem(() => buildKanbanContextCard(card, kanban.columnTitle(card.status)))
+    )
     // The card's workstream, handed to Familiar as a chain (spec-familiar-chains CH1).
     const streamItem = workstreamsEnabled.value ? streamFamiliar.cardItem(card.workstream) : null
     if (streamItem) items.push(streamItem)
@@ -747,6 +761,8 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     familiarAssign,
     assignToFamiliar,
     unassignFromFamiliar,
+    handAvailable: hand.available,
+    handToFamiliar,
     preview,
     merge,
     deleteWorktree,

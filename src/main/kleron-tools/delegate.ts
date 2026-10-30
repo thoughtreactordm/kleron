@@ -47,12 +47,13 @@ export const delegate = defineTool({
     'spawning your own subagent for read-and-digest work: point it at large files or wiki docs ' +
     'and ask for a summary or extraction — the cheaper model does the reading, so the raw content ' +
     'never enters your context and it costs a fraction of reading it yourself or launching a ' +
-    'full-price subagent. It can also AUTHOR files for you: its tools are read file, grep, list ' +
-    'dir, wiki read/search, write file and edit file, all confined to the project directory ' +
-    '(paths outside it are rejected). Shell commands are refused unless the user enabled ' +
+    'full-price subagent. By default it is read-only: read file, grep, list dir, and wiki ' +
+    'read/search, all confined to the project directory (paths outside it are rejected). ' +
+    "Pass needs: ['write'] when the delegate should author files — that adds write file and " +
+    'edit file, still confined to the project directory. Shell commands are refused unless the user enabled ' +
     'Settings → Delegator → Allow Shell Commands, so do not rely on builds or tests running. ' +
-    'Give it a precise, self-contained brief — a cheap model will not infer intent — and say ' +
-    'which file to write when you want output on disk. Start several jobs and await each to run ' +
+    'Give it a precise, self-contained brief — a cheap model will not infer intent — and, when ' +
+    'it should author a file, say which file to write. Start several jobs and await each to run ' +
     'them in parallel. Preload files/wikiDocs to seed its context. When smart routing is on, ' +
     'omit `model` and Kleron picks a model sized to the task (retrying once on a stronger one ' +
     'if it fails); steer it with taskClass, minTier/maxTier and needs instead, and pass ' +
@@ -92,7 +93,9 @@ export const delegate = defineTool({
     needs: z
       .array(z.enum(['write', 'vision', 'long-context']))
       .optional()
-      .describe('Routing hint: hard capability requirements. Ignored when model is set'),
+      .describe(
+        "Hard requirements. 'write' grants file-authoring tools on this call (without it the delegate is read-only), even when model is set. 'vision' and 'long-context' are routing hints and are ignored when model is set"
+      ),
     files: z
       .array(z.string())
       .optional()
@@ -112,6 +115,15 @@ export const delegate = defineTool({
   async handler(args, ctx) {
     const pin = pinnedProfile(ctx, args)
     if ('refused' in pin) return textResult(pin.refused, true)
+    // A Familiar session that may write no files runs its delegates with no tools (§4.5).
+    const readOnly = familiarToolBridge()?.delegateReadOnly(ctx.conversationId) ?? false
+    if (readOnly && args.needs?.includes('write')) {
+      return textResult(
+        "This Familiar session can't write files, so its delegates are read-only: they read " +
+          'only what you preload. Drop needs write, and write the result yourself.',
+        true
+      )
+    }
     let resolved: DelegateResolution | null
     try {
       resolved = await resolveDelegateModel({
@@ -141,6 +153,7 @@ export const delegate = defineTool({
       )
     }
     const model = resolved.id
+    const writable = args.needs?.includes('write') === true
     const jobId = delegateJobService.start({
       conversationId: ctx.conversationId,
       emit: ctx.emit,
@@ -151,8 +164,10 @@ export const delegate = defineTool({
       timeoutSeconds: args.timeoutSeconds,
       source: resolved.source,
       ...delegateRoots(ctx),
+      ...(writable && { writable: true }),
       ...(resolved.route && { route: resolved.route }),
-      ...(resolved.escalation && { escalation: resolved.escalation })
+      ...(resolved.escalation && { escalation: resolved.escalation }),
+      ...(readOnly && { toolless: true })
     })
     return textResult(JSON.stringify({ jobId, model, status: 'started' }))
   }
@@ -231,7 +246,9 @@ export const delegateRoute = defineTool({
     needs: z
       .array(z.enum(['write', 'vision', 'long-context']))
       .optional()
-      .describe('Routing hint: hard capability requirements'),
+      .describe(
+        "Same hints as kleron_delegate. 'write' is what grants file-authoring tools on a real call; without it that call is read-only"
+      ),
     files: z
       .array(z.string())
       .optional()

@@ -115,6 +115,8 @@ Open via `addInstancePanel('artifact', { extraParams: { artifactId }, referenceI
 **Iteration:** WS14-8 version switcher + Monaco diff · WS14-9 agent self-review loop (screenshot + console back to agent)
 **Model reach:** WS14-10 writeable delegate + `agents.delegator.allowBash` · WS14-11 "Refine with…" cross-model regeneration
 
+**Writes are opt-in per call (WS23-13).** A delegate's `write_file`/`edit_file` are available only when that call passes `needs: ['write']`. Without the hint the delegate is read-only: read, grep, list, wiki read/search, and `bash` only when `agents.delegator.allowBash` is on. Artifact Refine passes the grant; Prose inline AI does not, because the editor applies the returned text itself.
+
 ### Parallelization
 
 Serialize on file overlap per CLAUDE.md: **WS14-5 / WS14-6** both own `ArtifactPanel.vue`; **WS14-2 / WS14-10** both touch tool catalogs. Critical path is WS14-1 → WS14-2 → WS14-3. WS14-4 runs parallel to WS14-2/3. WS14-7 and WS14-10 are independent once WS14-3 lands. Rebase each worktree on main before dispatch — settings-schema and tool-catalog collisions are the expected conflict class.
@@ -127,7 +129,7 @@ Serialize on file overlap per CLAUDE.md: **WS14-5 / WS14-6** both own `ArtifactP
 - **Persistence:** create, restart, confirm the chat card still opens it.
 - **Versioning:** update by `id` twice → v1/v2/v3 on disk, switcher works, diff renders.
 - **Self-review:** agent creates an HTML artifact, screenshots it, corrects a visual defect in v2.
-- **Delegate:** `write_file`/`edit_file` work; `bash` refused until `agents.delegator.allowBash` is on.
+- **Delegate:** `write_file`/`edit_file` work only when the call passes `needs: ['write']`; otherwise the delegate is read-only. `bash` is refused until `agents.delegator.allowBash` is on.
 - **Idempotency:** re-run an unchanged artifact write; `git status` stays clean.
 - **Refine:** hand an artifact to a different brand than the one that authored it — v2 lands and renders, the v1↔v2 diff shows the change, cancelling mid-run leaves v1 intact with no partial `vN` and no leftover `.kleron/tmp/` file, and a failing executor says so in the panel.
 

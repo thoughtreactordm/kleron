@@ -15,12 +15,14 @@ import {
   type ChainRunWindow,
   type ChainStatus,
   type ClaudeBilling,
+  type FamiliarCard,
   type GitGrantAction,
   type GrantSpec,
   type MandateAllowance,
   type Run,
   type RunBilling,
   type MandateSchedule,
+  type DirectiveStatus,
   type MandateStatus,
   type PolicyTier,
   type RunActivityEvent,
@@ -32,6 +34,46 @@ export type BadgeColor = 'neutral' | 'primary' | 'success' | 'info' | 'warning' 
 
 /** A reply to Familiar's ask, in a message's embed. Colour and variant say which reply it is. */
 export const REPLY_BUTTON = { size: 'sm' } as const
+
+/**
+ * What you asked on a request card, in full: its first owner update, or on a
+ * card from before requests (a host line, "You told …") the turn's own text.
+ */
+export function requestAskText(card: FamiliarCard & { run?: Run | null }): string {
+  const first = card.updates[0]
+  if (!first) return ''
+  if (first.author === 'owner') return first.body ?? first.headline
+  return card.run?.recovery?.supervise?.text ?? first.headline
+}
+
+/**
+ * A request's thread as plain markdown, oldest first: who said what, what each
+ * turn did, and what it was pinned to. Continue in chat pins it to the chat.
+ */
+export function requestTranscript(
+  card: FamiliarCard & { run?: Run | null },
+  name: string,
+  runs: string[] = []
+): string {
+  const pins = card.request?.pins ?? []
+  const lines = card.updates.map((u, index) => {
+    if (index === 0) {
+      const who = card.request?.source === 'chat' ? 'Handed over from a chat' : 'You'
+      return `**${who}:** ${requestAskText(card)}`
+    }
+    if (u.author === 'owner') return `**You:** ${u.body ?? u.headline}`
+    const who = u.author === 'host' ? 'Kleron' : name
+    const did = (u.actions ?? []).map(
+      (a) => `\n- ${a.summary}${a.runId ? ` (run ${a.runId})` : ''}`
+    )
+    return `**${who}:** ${u.body ?? u.headline}${did.join('')}`
+  })
+  return [
+    ...(pins.length ? [`Pinned to: ${pins.map((p) => p.label).join(', ')}`] : []),
+    ...lines,
+    ...(runs.length ? [`Runs it started:\n${runs.map((r) => `- ${r}`).join('\n')}`] : [])
+  ].join('\n\n')
+}
 
 /** Short markdown as one plain line, for a feed message's preview. */
 export function plainPreview(markdown: string | undefined): string {
@@ -77,6 +119,10 @@ export const ACTION_CLASS_META: Readonly<Record<ActionClass, { label: string; ex
     'pm-write': {
       label: 'PM write',
       examples: 'Triage cards, assign cards to Familiar, update wiki docs, write artifacts'
+    },
+    'start-run': {
+      label: 'Start run',
+      examples: 'A Tell Familiar… turn starts a one-off run for a request'
     },
     draft: { label: 'Draft', examples: 'Email drafts, proposed calendar events' },
     push: { label: 'Push', examples: 'Push a branch, under a one-shot grant' },
@@ -156,6 +202,15 @@ export const MANDATE_STATUS_BADGE: Readonly<
 > = {
   draft: { label: 'Needs approval', color: 'warning', icon: 'i-lucide-file-pen-line' },
   active: { label: 'Active', color: 'success', icon: 'i-lucide-circle-play' },
+  paused: { label: 'Paused', color: 'neutral', icon: 'i-lucide-circle-pause' }
+}
+
+/** A directive's state, as the Mandates tab shows it (SK6). */
+export const DIRECTIVE_STATUS_BADGE: Readonly<
+  Record<DirectiveStatus, { label: string; color: BadgeColor; icon: string }>
+> = {
+  draft: { label: 'Needs approval', color: 'warning', icon: 'i-lucide-file-pen-line' },
+  live: { label: 'Live', color: 'success', icon: 'i-lucide-circle-play' },
   paused: { label: 'Paused', color: 'neutral', icon: 'i-lucide-circle-pause' }
 }
 

@@ -377,7 +377,10 @@ describe('002_schedule_state migration', () => {
         offerCatchUp: false
       })
     )
-    db.exec(sql('002_schedule_state.sql'))
+    // Through the rest, so the store reads it from the directive 018 moved it to.
+    for (const name of fs.readdirSync(path.join(__dirname, '../sql')).sort().slice(1)) {
+      db.exec(sql(name))
+    }
     expect(new FamiliarStore(db as unknown as FamiliarDb).getMandate('m1')?.schedule).toEqual({
       timezone: 'Europe/Berlin',
       workingHours: null,

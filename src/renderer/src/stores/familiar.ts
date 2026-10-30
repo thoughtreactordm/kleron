@@ -20,6 +20,8 @@ import type {
   ChainPlan,
   ChainPlanQuery,
   ContinueInChatPlan,
+  Directive,
+  DirectiveInput,
   FamiliarAvatar,
   FamiliarBrief,
   FamiliarCard,
@@ -28,7 +30,9 @@ import type {
   FamiliarTopic,
   InboxItem,
   Mandate,
-  MandateInput,
+  ProjectAccess,
+  ProjectAccessInput,
+  RequestFiling,
   Run,
   RunEvent,
   RunEventQuery,
@@ -83,9 +87,23 @@ export function keepUnchanged(
 
 export type FamiliarTab = 'inbox' | 'brief' | 'runs' | 'mandates' | 'policy'
 
+/** What the Tell Familiar… bar is pinned to: a supervise scope, or one directive (SK5). */
+export type TellScope = SuperviseScope | { directiveId: string }
+
+/** The directive form: a directive to edit, or a new one under `accessId`. */
+export interface DirectiveEditor {
+  accessId: string
+  directive: Directive | null
+}
+
 export const useFamiliarStore = defineStore('familiar', () => {
   const status = ref<FamiliarStatus | null>(null)
+  /** Each access through its default directive: what runs and labels still read. */
   const mandates = ref<Mandate[]>([])
+  /** Each project's ceiling, and the personal one (SK5). */
+  const accesses = ref<ProjectAccess[]>([])
+  /** Every access's directives, each default first; the UI calls them mandates. */
+  const directives = ref<Directive[]>([])
   // Lists main replaces whole are shallow: no deep proxies over every run and card.
   const runs = shallowRef<Run[]>([])
   const inbox = ref<InboxItem[]>([])
@@ -112,12 +130,14 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const tab = ref<FamiliarTab>('inbox')
   /** The run the Runs tab shows in detail. */
   const selectedRunId = ref<string | null>(null)
-  /** The mandate form: a mandate to edit, `'new'` for a draft, or closed. */
-  const mandateEditor = ref<Mandate | 'new' | null>(null)
+  /** The Project access form: an access to edit, `'new'` for a draft, or closed. */
+  const accessEditor = ref<ProjectAccess | 'new' | null>(null)
+  /** The directive form, or closed. */
+  const directiveEditor = ref<DirectiveEditor | null>(null)
   /** The brief the Brief tab shows; null shows the newest. */
   const selectedBriefDay = ref<string | null>(null)
-  /** The Tell Familiar… bar's scope chip (S8): one run, one mandate, or none. */
-  const tellScope = ref<SuperviseScope | null>(null)
+  /** The Tell Familiar… bar's scope chip (S8): one run, chain, access or directive, or none. */
+  const tellScope = ref<TellScope | null>(null)
   /** Set to focus the bar; the bar clears it once focused, so a later mount still sees it. */
   const tellFocusRequested = ref(false)
 
@@ -189,8 +209,16 @@ export const useFamiliarStore = defineStore('familiar', () => {
   async function load(topic: FamiliarTopic): Promise<void> {
     try {
       if (topic === 'status') status.value = await window.api.familiarStatus()
-      else if (topic === 'mandates') mandates.value = await window.api.familiarMandates()
-      else if (topic === 'runs') runs.value = await window.api.familiarRuns({ limit: RUN_LIMIT })
+      else if (topic === 'mandates') {
+        const [views, ceilings, scopes] = await Promise.all([
+          window.api.familiarMandates(),
+          window.api.familiarAccesses(),
+          window.api.familiarDirectives()
+        ])
+        mandates.value = views
+        accesses.value = ceilings
+        directives.value = scopes
+      } else if (topic === 'runs') runs.value = await window.api.familiarRuns({ limit: RUN_LIMIT })
       else if (topic === 'inbox') inbox.value = await window.api.familiarInbox()
       else if (topic === 'briefs') briefs.value = await window.api.familiarBriefs(BRIEF_LIMIT)
       else if (topic === 'cards') {
@@ -205,8 +233,11 @@ export const useFamiliarStore = defineStore('familiar', () => {
         chains.value = episodes
       }
     } catch {
-      if (topic === 'mandates') mandates.value = []
-      else if (topic === 'runs') runs.value = []
+      if (topic === 'mandates') {
+        mandates.value = []
+        accesses.value = []
+        directives.value = []
+      } else if (topic === 'runs') runs.value = []
       else if (topic === 'inbox') inbox.value = []
       else if (topic === 'briefs') briefs.value = []
       else if (topic === 'cards') cards.value = []
@@ -251,6 +282,12 @@ export const useFamiliarStore = defineStore('familiar', () => {
   ): Promise<RunSteerResult> => window.api.familiarSteer(runId, text, opts)
   /** Tell Familiar…: queue a supervisor turn on the owner's prompt; its steer card reports. */
   const supervise = (input: SuperviseInput): Promise<Run> => window.api.familiarSupervise(input)
+  /** Reply on a request card: its next supervisor turn resumes the thread (SK4). */
+  const replyToRequest = (cardId: string, text: string): Promise<Run> =>
+    window.api.familiarReplyToRequest(cardId, text)
+  /** File a request under another mandate while none of its runs has begun (§4.4). */
+  const refileRequest = (cardId: string, directiveId: string): Promise<RequestFiling> =>
+    window.api.familiarRefileRequest(cardId, directiveId)
   const runCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpRun(sourceId)
   const skipCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpSkip(sourceId)
   /** Save the look (null resets it); the `status` topic carries it back to every avatar. */
@@ -273,8 +310,16 @@ export const useFamiliarStore = defineStore('familiar', () => {
   /** Hand a stopped run to the chat `conversationId` (Q6); main binds the card to it. */
   const continueInChat = (runId: string, conversationId: string): Promise<ContinueInChatPlan> =>
     window.api.familiarContinueInChat(runId, conversationId)
-  const saveMandate = (input: MandateInput): Promise<Mandate> =>
-    window.api.familiarSaveMandate(input)
+  const saveAccess = (input: ProjectAccessInput): Promise<ProjectAccess> =>
+    window.api.familiarSaveAccess(input)
+  const saveDirective = (input: DirectiveInput): Promise<Directive> =>
+    window.api.familiarSaveDirective(input)
+  const approveDirective = (directiveId: string): Promise<Directive> =>
+    window.api.familiarApproveDirective(directiveId)
+  const setDefaultDirective = (directiveId: string): Promise<Directive> =>
+    window.api.familiarSetDefaultDirective(directiveId)
+  const deleteDirective = (directiveId: string): Promise<Directive> =>
+    window.api.familiarDeleteDirective(directiveId)
   const approveMandate = (mandateId: string): Promise<Mandate> =>
     window.api.familiarApproveMandate(mandateId)
   /** Pause these mandates, or every active one. */
@@ -304,16 +349,22 @@ export const useFamiliarStore = defineStore('familiar', () => {
   }
 
   /** Show the Inbox with the Tell Familiar… bar focused, pinned to `scope` when given. */
-  function tellFamiliar(scope?: SuperviseScope): void {
+  function tellFamiliar(scope?: TellScope): void {
     if (scope) tellScope.value = scope
     tab.value = 'inbox'
     tellFocusRequested.value = true
   }
 
-  /** Open the mandate form on the Mandates tab, for a new draft or an edit. */
-  function editMandate(mandate: Mandate | 'new'): void {
+  /** Open the Project access form on the Mandates tab, for a new draft or an edit. */
+  function editAccess(access: ProjectAccess | 'new'): void {
     tab.value = 'mandates'
-    mandateEditor.value = mandate
+    accessEditor.value = access
+  }
+
+  /** Open the directive form on the Mandates tab: an edit, or a new one under `accessId`. */
+  function editDirective(accessId: string, directive: Directive | null = null): void {
+    tab.value = 'mandates'
+    directiveEditor.value = { accessId, directive }
   }
 
   /** Hand a card to Familiar. Main binds it and queues its run; rejects with why. */
@@ -383,6 +434,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
   return {
     status,
     mandates,
+    accesses,
+    directives,
     runs,
     inbox,
     briefs,
@@ -393,7 +446,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
     chains,
     tab,
     selectedRunId,
-    mandateEditor,
+    accessEditor,
+    directiveEditor,
     selectedBriefDay,
     running,
     name,
@@ -420,6 +474,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
     resumeRun,
     discardRun,
     steerRun,
+    replyToRequest,
+    refileRequest,
     supervise,
     runCatchUp,
     skipCatchUp,
@@ -432,7 +488,11 @@ export const useFamiliarStore = defineStore('familiar', () => {
     runDiff,
     checkoutRunBranch,
     continueInChat,
-    saveMandate,
+    saveAccess,
+    saveDirective,
+    approveDirective,
+    setDefaultDirective,
+    deleteDirective,
     approveMandate,
     pauseMandates,
     resumeMandates,
@@ -444,7 +504,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
     tellScope,
     tellFocusRequested,
     tellFamiliar,
-    editMandate,
+    editAccess,
+    editDirective,
     init,
     teardown
   }

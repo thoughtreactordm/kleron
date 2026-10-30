@@ -45,6 +45,8 @@ export interface KleronToolGateInput {
   previewAllowEvaluate: boolean
   /** Let agents drive input in the preview (kleron_preview_click/type/press/hover/scroll). */
   previewAllowInput: boolean
+  /** Familiar is on (`familiar.enabled`): chats get the hand-off tools (sidekick §4.8). */
+  familiarEnabled?: boolean
   /**
    * Familiar tool profile (WS31-5): a background session with no window. Drops
    * the preview, everything that reveals in or re-points the window, and settings.
@@ -107,7 +109,8 @@ export function kleronToolGateInput(opts: {
     previewEnabled: safeBool('panels.enabled.preview', true),
     previewControlEnabled: safeBool('agents.preview.control', true),
     previewAllowEvaluate: safeBool('agents.preview.allowEvaluate', false),
-    previewAllowInput: safeBool('agents.preview.allowInput', false)
+    previewAllowInput: safeBool('agents.preview.allowInput', false),
+    familiarEnabled: safeBool('familiar.enabled', false)
   }
 }
 
@@ -187,6 +190,9 @@ export const gateFamiliarState = (g: KleronToolGateInput): boolean =>
   isFamiliar(g) && !g.coordinator
 /** Tools that need, reveal in, or re-point the window, or change settings: off for Familiar. */
 export const gateWindow = (g: KleronToolGateInput): boolean => !isFamiliar(g)
+/** A chat's bridge to Familiar (`kleron_familiar_handoff`, `_result`): chats only, while it's on. */
+export const gateChatFamiliar = (g: KleronToolGateInput): boolean =>
+  gateWindow(g) && !!g.familiarEnabled
 /** Project tools (board, wiki, workstreams, artifacts, chat history): off for the personal mandate. */
 export const gateProject = (g: KleronToolGateInput): boolean => !g.personal
 export const gateKanban = (g: KleronToolGateInput): boolean => gateProject(g) && g.kanbanEnabled

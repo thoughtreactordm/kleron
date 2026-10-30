@@ -21,6 +21,7 @@ import type {
 } from '../../shared/familiar/types'
 import { chainCardId, isSupervisorRun, runCardId } from '../../shared/familiar/types'
 import { CARD_UPDATE_CAP, type CardDraft, type FamiliarStore } from './store'
+import { requestRefilable } from './filing'
 
 /** Cards the feed lists. */
 export const FEED_CARD_LIMIT = 100
@@ -73,7 +74,9 @@ export function goalOf(run: Run, title?: string | null): string {
   if (run.recovery?.supervise?.coordinate) return 'the chain coordinator'
   const told = run.recovery?.supervise?.text.replace(/\s+/g, ' ').trim()
   if (told) return `“${told.length > 80 ? `${told.slice(0, 79)}…` : told}”`
-  return title ?? run.job?.title ?? run.goalRef ?? `a ${run.trigger} run`
+  return (
+    title ?? run.recovery?.goal?.title ?? run.job?.title ?? run.goalRef ?? `a ${run.trigger} run`
+  )
 }
 
 /** What the host can say about a run from its row alone. */
@@ -349,7 +352,10 @@ export function syncCards(deps: CardSyncDeps, limit = FEED_CARD_LIMIT): Familiar
         pinned: card.kind === 'digest' && card.readAt == null && item != null,
         item,
         run: card.runId ? lookupRun(card.runId) : null,
-        chain: feeds.get(card.id) ?? null
+        chain: feeds.get(card.id) ?? null,
+        ...(card.kind === 'request' && {
+          refilable: requestRefilable(store.listRuns({ requestId: card.id }))
+        })
       }
     })
   // Stable: the pinned digest rises, everything else keeps its order.

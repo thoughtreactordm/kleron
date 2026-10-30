@@ -13,6 +13,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useUsageStore } from '@renderer/stores/usage'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type {
@@ -313,8 +314,6 @@ export const useChatStore = defineStore('chat', () => {
     promptHistoryIndex: number
     /** Composer text stashed when prompt-history navigation began. */
     promptHistoryDraft: string
-    /** Pinned context cards for this conversation's composer. */
-    pinnedCards: ContextCard[]
     /**
      * Windowed rendering (WS20-9). Persisted `sortOrder` of the oldest message
      * currently loaded into `messages`. Two jobs: (1) the offset that keeps
@@ -424,7 +423,6 @@ export const useChatStore = defineStore('chat', () => {
       promptHistory: [],
       promptHistoryIndex: -1,
       promptHistoryDraft: '',
-      pinnedCards: [],
       windowBaseSortOrder: 0,
       hasMoreOlder: false,
       loadingOlder: false
@@ -490,8 +488,15 @@ export const useChatStore = defineStore('chat', () => {
   function setPendingGagGifFor(convId: string | null, gif: ChatGagGif | null): void {
     ensureViewState(convId).pendingGagGif = gif
   }
+  /** This conversation's composer pins; they live in its contextCards tray (SK10). */
   function pinnedCardsFor(convId: string | null): ContextCard[] {
-    return ensureViewState(convId).pinnedCards
+    return useContextCardsStore().cardsFor(convId)
+  }
+
+  /** A blank composer for a conversation (null for the draft), pins included. */
+  function resetViewState(convId: string | null): void {
+    convStates.set(keyFor(convId), newConversationState())
+    useContextCardsStore().dropTray(convId)
   }
 
   /** Resolve focus key (null focus → the draft thread). */
@@ -2367,12 +2372,12 @@ export const useChatStore = defineStore('chat', () => {
       // Reset the live state in place (rather than delete) so a bound panel that
       // renders this conversation immediately shows an empty transcript instead
       // of falling through to the shared draft state.
-      convStates.set(id, newConversationState())
+      resetViewState(id)
     }
     // Only the focused draft panel returns to a blank draft; clearing a bound
     // background conversation must not steal global focus from another panel.
     if (id === _currentConvId.value) {
-      convStates.set(DRAFT_KEY, newConversationState())
+      resetViewState(null)
       _currentConvId.value = null
     }
   }
@@ -2604,6 +2609,7 @@ export const useChatStore = defineStore('chat', () => {
       if (state.messageQueue.length > 0) continue
       if ((pendingPermissions.get(key)?.length ?? 0) > 0) continue
       convStates.delete(key)
+      useContextCardsStore().dropTray(key)
       agentActivity.delete(key)
       conversationTasks.delete(key)
       skillSuggestionsByConv.delete(key)
@@ -2653,6 +2659,7 @@ export const useChatStore = defineStore('chat', () => {
     draft.hydrated = true
     convStates.set(id, draft)
     convStates.set(DRAFT_KEY, newConversationState())
+    useContextCardsStore().moveTray(null, id)
     for (const [term, key] of terminalOwner) {
       if (key === DRAFT_KEY) terminalOwner.set(term, id)
     }
@@ -2911,6 +2918,7 @@ export const useChatStore = defineStore('chat', () => {
       if (key === conversationId) terminalOwner.delete(term)
     }
     convStates.delete(conversationId)
+    useContextCardsStore().dropTray(conversationId)
     sessionEndStates.delete(conversationId)
     agentActivity.delete(conversationId)
     conversationTasks.delete(conversationId)
@@ -2933,7 +2941,7 @@ export const useChatStore = defineStore('chat', () => {
     })
 
     if (conversationId === _currentConvId.value) {
-      convStates.set(DRAFT_KEY, newConversationState())
+      resetViewState(null)
       _currentConvId.value = null
       window.api.storeSet('chat.lastConversationId', null).catch(() => {})
     }
@@ -3187,7 +3195,7 @@ export const useChatStore = defineStore('chat', () => {
   function startNewChat(): void {
     // Focus a fresh draft. Background conversations keep their live state (and
     // any in-flight stream) in `convStates` — Fresh is pure focus change.
-    convStates.set(DRAFT_KEY, newConversationState())
+    resetViewState(null)
     _currentConvId.value = null
     window.api.storeSet('chat.lastConversationId', null).catch(() => {})
   }

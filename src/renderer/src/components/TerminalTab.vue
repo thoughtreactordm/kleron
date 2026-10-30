@@ -98,6 +98,7 @@ import {
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { useHandToFamiliar } from '@renderer/composables/useHandToFamiliar'
 import { copyToClipboard, readFromClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
 import type { ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
@@ -113,6 +114,7 @@ const settingsStore = useSettingsStore()
 const appStore = useAppStore()
 const workspaceStore = useWorkspaceStore()
 const contextCardsStore = useContextCardsStore()
+const hand = useHandToFamiliar()
 const containerRef = ref<HTMLElement | null>(null)
 const hasSelection = ref(false)
 
@@ -493,16 +495,16 @@ onUnmounted(() => {
 
 defineExpose({ focus: () => term?.focus() })
 
-function pinSelectionToChat(): void {
-  if (!term) return
-  const selectedText = term.getSelection()
-  if (!selectedText) return
+/** The selected output as a context card; null with nothing selected. */
+function selectionCard(): ContextCard | null {
+  const selectedText = term?.getSelection()
+  if (!selectedText) return null
 
   const tab = terminalStore.allTabs.find((t) => t.id === props.tabId)
   const title = tab?.title || 'Terminal'
   const summary = selectedText.length > 80 ? selectedText.slice(0, 80) + '...' : selectedText
 
-  const card: ContextCard = {
+  return {
     id: crypto.randomUUID(),
     type: 'terminal-output',
     title,
@@ -515,7 +517,11 @@ function pinSelectionToChat(): void {
     pinned: true,
     createdAt: Date.now()
   }
-  contextCardsStore.add(card)
+}
+
+function pinSelectionToChat(): void {
+  const card = selectionCard()
+  if (card) contextCardsStore.add(card)
 }
 
 // Settings → Terminal → Right-Click Paste: right-click pastes instead of opening
@@ -542,6 +548,7 @@ const terminalContextItems = computed<ContextMenuItem[][]>(() => {
         icon: 'i-lucide-pin',
         onSelect: pinSelectionToChat
       },
+      ...hand.menuItem(selectionCard),
       {
         label: 'Copy',
         icon: 'i-lucide-copy',
@@ -563,30 +570,12 @@ const terminalContextItems = computed<ContextMenuItem[][]>(() => {
 })
 
 function onDragStart(e: DragEvent): void {
-  if (!term || !e.dataTransfer) return
-  const selectedText = term.getSelection()
-  if (!selectedText) return
-
-  const tab = terminalStore.allTabs.find((t) => t.id === props.tabId)
-  const title = tab?.title || 'Terminal'
-  const summary = selectedText.length > 80 ? selectedText.slice(0, 80) + '...' : selectedText
-
-  const card: ContextCard = {
-    id: crypto.randomUUID(),
-    type: 'terminal-output',
-    title,
-    summary,
-    content: selectedText,
-    source: {
-      panelId: 'terminal',
-      metadata: { tabId: props.tabId }
-    },
-    pinned: true,
-    createdAt: Date.now()
-  }
+  if (!e.dataTransfer) return
+  const card = selectionCard()
+  if (!card) return
 
   e.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
-  e.dataTransfer.setData('text/plain', selectedText)
+  e.dataTransfer.setData('text/plain', card.content as string)
   e.dataTransfer.effectAllowed = 'copy'
 }
 </script>

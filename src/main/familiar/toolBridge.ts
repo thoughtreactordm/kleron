@@ -5,6 +5,7 @@
 
 import type { KanbanPriority } from '../../shared/kanban'
 import type {
+  ChatRequestResult,
   ChainControlAction,
   ChainCoordinatorDecision,
   FamiliarCardUpdate,
@@ -15,6 +16,7 @@ import type {
   UpkeepFinding
 } from '../../shared/familiar/types'
 import type { FamiliarRequestInput } from './approvals'
+import type { ReportedAttachment } from './attachments'
 import type { ProposalChange } from './proposals'
 
 export interface FamiliarToolBridge {
@@ -26,11 +28,12 @@ export interface FamiliarToolBridge {
    * from a chain step.
    */
   remember(conversationId: string, body: string, opts?: { handoff?: boolean }): { noteId: string }
-  /** Add the agent's update to that run's feed card. Throws when no live run owns the session. */
-  report(
-    conversationId: string,
-    words: Pick<FamiliarCardUpdate, 'headline' | 'body' | 'next'>
-  ): { cardId: string }
+  /**
+   * Add the agent's update to that run's feed card, with what its tools made
+   * since its last report and the links and images it found (SK9). Rejects
+   * when no live run owns the session.
+   */
+  report(conversationId: string, words: FamiliarReport): Promise<{ cardId: string }>
   /** File an upkeep run's findings as deduped triage cards. Throws for any other run. */
   findings(conversationId: string, findings: UpkeepFinding[]): { filed: number; known: number }
   /**
@@ -39,6 +42,12 @@ export interface FamiliarToolBridge {
    * no live run owns `conversationId`, so the call routes as usual.
    */
   delegateProfile(conversationId: string): string | null | undefined
+  /**
+   * Whether a live run's delegates run with no tools (`delegatesReadOnly`): a
+   * supervisor turn or a PM-only run, which may write no files. False for any
+   * session that isn't a live run.
+   */
+  delegateReadOnly(conversationId: string): boolean
   /**
    * The latest brief, or `day`'s, with the other days that have one, in words
    * for the model. Throws when no live Familiar run owns the session.
@@ -54,6 +63,10 @@ export interface FamiliarToolBridge {
     conversationId: string,
     input: { runId: string; message: string; interrupt?: boolean }
   ): string
+  /** Start a one-off run for the turn's request (`RunEngine.supervisorStart`, sidekick §4.5). */
+  supervisorStart(conversationId: string, input: SidekickStartInput): string
+  /** File the turn's request under a directive (`RunEngine.supervisorFile`, §4.4). */
+  supervisorFile(conversationId: string, input: { directiveId: string; reason?: string }): string
   /** Pause, stop, resume, requeue or prioritize a run (`RunEngine.controlRun`). */
   supervisorControl(
     conversationId: string,
@@ -82,6 +95,41 @@ export interface FamiliarToolBridge {
    * refuses (a skip with dependents, a resolve that left the merge undone).
    */
   chainDecide(conversationId: string, decision: ChainCoordinatorDecision): Promise<string>
+  // A chat agent's bridge to Familiar (spec-familiar-sidekick §4.8). The chat
+  // isn't a Familiar session: `conversationId` is the chat's own.
+  /**
+   * Open a request from a chat (`kleron_familiar_handoff`): source `chat`,
+   * under the chat project's access, back-linked to the conversation. Throws
+   * when that project has no access, or the directive is one an untrusted
+   * request can't be filed under.
+   */
+  chatHandoff(conversationId: string, input: ChatHandoffInput): { requestId: string }
+  /** A request this chat handed off, as it stands (`kleron_familiar_result`). Throws for any other. */
+  chatResult(conversationId: string, requestId: string): ChatRequestResult
+}
+
+/** `kleron_familiar_handoff`'s input, with the chat's project. */
+export interface ChatHandoffInput {
+  text: string
+  /** A directive id or name under the project's access; unset files it by the usual rules. */
+  directive?: string
+  /** Files (workspace-relative) and board cards the request is about. */
+  pins?: ChatHandoffPin[]
+  /** The chat's PM root; null when no project is open. */
+  projectRoot: string | null
+}
+
+export interface ChatHandoffPin {
+  kind: 'file' | 'card'
+  /** A workspace-relative path, or a card's task id. */
+  ref: string
+  /** One line: why it matters. */
+  note?: string
+}
+
+/** An agent's report: its words, and the links and images it found. */
+export interface FamiliarReport extends Pick<FamiliarCardUpdate, 'headline' | 'body' | 'next'> {
+  attachments?: ReportedAttachment[]
 }
 
 /** One chain action from a supervisor turn; `chainId` also takes the workstream tag. */
@@ -94,6 +142,16 @@ export type SupervisorChainInput =
       cards: { taskId: string; priority: KanbanPriority }[]
     }
   | { chainId: string; action: 'note'; taskId: string; note: string }
+
+/** `kleron_familiar_start`'s input (spec-familiar-sidekick §4.5). */
+export interface SidekickStartInput {
+  title: string
+  brief: string
+  /** The mandate it works under; unset is the request's own. */
+  directiveId?: string
+  /** False for PM-only work (board, wiki, artifacts), with no worktree. Default true. */
+  worktree?: boolean
+}
 
 export interface SupervisorRunsQuery {
   /** One run in full, with its recent events. */

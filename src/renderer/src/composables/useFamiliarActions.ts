@@ -4,7 +4,8 @@
 // skip the card a parked chain stopped on, or pause, resume or stop the chain
 // (CH7), retry a landing or mark a landed episode's cards Done
 // (spec-familiar-chains §4.6), assign or release a workstream (CH1), run or
-// skip a catch-up (Q2), approve, pause and resume a mandate, and steer a run
+// skip a catch-up (Q2), approve, pause and resume a project access, approve,
+// make default or delete one of its mandates (directives, SK5), and steer a run
 // with an owner instruction (spec-familiar-summary §4.5), and approve or reject
 // a steering proposal (S11). Each one runs once
 // at a time, reports a failure with what to do next, and confirms the outcome.
@@ -15,22 +16,31 @@
 import { ref } from 'vue'
 import { errorMessage } from '@shared/errorStrategy'
 import type { ContextCard } from '@shared/contextCards'
-import type {
-  Approval,
-  CatchUpOffer,
-  Chain,
-  ContinueInChatPlan,
-  FamiliarCard,
-  InboxItem,
-  Mandate,
-  Run,
-  SuperviseInput,
-  WorkstreamOwnership
+import {
+  isSupervisorRun,
+  type Approval,
+  type CatchUpOffer,
+  type Chain,
+  type ContinueInChatPlan,
+  type Directive,
+  type FamiliarCard,
+  type FamiliarFeedCard,
+  type InboxItem,
+  type ProjectAccess,
+  type Run,
+  type SuperviseInput,
+  type WorkstreamOwnership
 } from '@shared/familiar/types'
+import {
+  requestAskText,
+  requestTranscript
+} from '@renderer/components/panels/familiar/familiarFormat'
+import { useFamiliarLabels } from '@renderer/components/panels/familiar/useFamiliarLabels'
 import FamiliarAssignWorkstreamModal from '@renderer/components/panels/familiar/FamiliarAssignWorkstreamModal.vue'
 import FamiliarChainRetryModal from '@renderer/components/panels/familiar/FamiliarChainRetryModal.vue'
 import FamiliarContinueModal from '@renderer/components/panels/familiar/FamiliarContinueModal.vue'
 import FamiliarDiscardModal from '@renderer/components/panels/familiar/FamiliarDiscardModal.vue'
+import FamiliarDeleteDirectiveModal from '@renderer/components/panels/familiar/FamiliarDeleteDirectiveModal.vue'
 import { forkMarkerKey } from '@renderer/composables/useAgentConfig'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
@@ -61,7 +71,10 @@ export function useFamiliarActions(): {
   resumeRun: (run: Run) => Promise<void>
   discardRun: (run: Run) => Promise<void>
   tell: (input: SuperviseInput) => Promise<Run | null>
+  replyToRequest: (card: FamiliarCard, text: string) => Promise<boolean>
+  refileRequest: (card: FamiliarCard, directiveId: string) => Promise<boolean>
   continueInChat: (run: Run) => Promise<void>
+  continueRequestInChat: (card: FamiliarFeedCard) => Promise<void>
   retryChainStep: (item: ChainInboxItem) => Promise<void>
   skipChainStep: (item: ChainInboxItem) => Promise<void>
   stopChain: (target: ChainTarget) => Promise<void>
@@ -73,12 +86,16 @@ export function useFamiliarActions(): {
   markEpisodeDone: (item: EpisodeInboxItem) => Promise<void>
   runCatchUp: (offer: CatchUpOffer) => Promise<void>
   skipCatchUp: (offer: CatchUpOffer) => Promise<void>
-  approveMandate: (mandate: Mandate) => Promise<void>
-  pauseMandate: (mandate: Mandate) => Promise<void>
-  resumeMandate: (mandate: Mandate) => Promise<void>
+  approveMandate: (access: ProjectAccess) => Promise<void>
+  pauseMandate: (access: ProjectAccess) => Promise<void>
+  resumeMandate: (access: ProjectAccess) => Promise<void>
+  approveDirective: (directive: Directive) => Promise<void>
+  setDefaultDirective: (directive: Directive) => Promise<void>
+  deleteDirective: (directive: Directive) => Promise<void>
   decideProposal: (card: FamiliarCard, decision: 'approve' | 'reject') => Promise<void>
 } {
   const familiar = useFamiliarStore()
+  const labels = useFamiliarLabels()
   const toast = useToast()
   const overlay = useOverlay()
 
@@ -340,26 +357,104 @@ export function useFamiliarActions(): {
     })
     if (!ok || !run) return null
     const sent: Run = run
-    // A paused mandate still hears you (S9), but what it starts stays held.
-    const mandate = familiar.mandates.find((m) => m.id === sent.mandateId)
-    if (mandate?.status === 'paused') {
+    // A paused access still hears you (S9), but what it starts stays held.
+    const access = familiar.accesses.find((a) => a.id === sent.mandateId)
+    if (access?.status === 'paused') {
       toast.add({
-        title: `"${mandate.name}" is paused`,
-        description: `${familiar.name} acts on what you said, but no new run starts until you resume the mandate.`,
+        title: `"${access.name}" is paused`,
+        description: `${familiar.name} acts on what you said, but no new run starts until you resume its project access.`,
         color: 'warning',
         icon: 'i-lucide-pause',
         actions: [
-          { label: 'Resume', icon: 'i-lucide-play', onClick: () => void resumeMandate(mandate) }
+          { label: 'Resume', icon: 'i-lucide-play', onClick: () => void resumeMandate(access) }
         ]
       })
     }
     return sent
   }
 
+  /**
+   * Reply on a request card (SK4): its next turn picks the thread up. The card
+   * shows the reply and then the answer, so success needs no toast.
+   */
+  async function replyToRequest(card: FamiliarCard, text: string): Promise<boolean> {
+    return act(
+      card.id,
+      `Couldn't reply to ${familiar.name}`,
+      familiar.running
+        ? 'Wait for the answer to your last message, then reply again.'
+        : 'Turn Familiar on in Settings, then reply again.',
+      () => familiar.replyToRequest(card.id, text)
+    )
+  }
+
+  /**
+   * File a request under another mandate (§4.4). The badge shows where it
+   * went, so success needs no toast.
+   */
+  async function refileRequest(card: FamiliarCard, directiveId: string): Promise<boolean> {
+    return act(
+      card.id,
+      "Couldn't re-file the request",
+      'Pick a live mandate under its project, or tell Familiar again.',
+      () => familiar.refileRequest(card.id, directiveId)
+    )
+  }
+
+  /**
+   * Take a request to a new chat (SK4): the thread, its pins and the runs it
+   * started are pinned to the chat as context, in its project when it has one.
+   * The first message is yours.
+   */
+  async function continueRequestInChat(card: FamiliarFeedCard): Promise<void> {
+    const { goalLabel } = labels
+    const ok = await act(
+      card.id,
+      "Couldn't continue the request in chat",
+      'Try again, or copy what you need from the card.',
+      async () => {
+        const chat = useChatStore()
+        const runs = familiar.runs
+          .filter((r) => r.requestId === card.id && !isSupervisorRun(r))
+          .map((r) => `${goalLabel(r)}: ${r.state} (run ${r.id})`)
+        const root = familiar.accesses.find((a) => a.id === card.mandateId)?.projectRoot
+        const ask = requestAskText(card).replace(/\s+/g, ' ').trim()
+        const convId = await chat.createConversation(
+          `Continue: ${ask.length > 60 ? `${ask.slice(0, 59)}…` : ask}`,
+          root ? { cwd: root } : {}
+        )
+        useContextCardsStore().add(
+          {
+            id: `familiar-request-${card.id}`,
+            type: 'pasted-text',
+            title: `Your request to ${familiar.name}`,
+            summary: `${card.updates.length} ${card.updates.length === 1 ? 'message' : 'messages'}`,
+            content: requestTranscript(card, familiar.name, runs),
+            source: { panelId: 'familiar', metadata: { cardId: card.id } },
+            pinned: true,
+            createdAt: Date.now()
+          },
+          convId
+        )
+        await useLayoutStore().openConversationPanel(convId)
+      }
+    )
+    if (ok) {
+      toast.add({
+        title: 'Continued in chat',
+        description: 'The request thread is pinned to the chat.',
+        color: 'success',
+        icon: 'i-lucide-messages-square'
+      })
+    }
+  }
+
   /** What to do when a prompt is refused: main says why, this says what's next. */
   function tellRemedy(input: SuperviseInput): string {
     if (!familiar.running) return 'Turn Familiar on in Settings, then send it again.'
-    if (!input.scope) return 'Type @ to pin it to one run or mandate, then send it again.'
+    if (!input.scope && !input.directiveId) {
+      return 'Type @ to pin it to one run or mandate, then send it again.'
+    }
     return 'Remove the scope chip or pick another with @, then send it again.'
   }
 
@@ -494,32 +589,77 @@ export function useFamiliarActions(): {
     return cards
   }
 
-  async function approveMandate(mandate: Mandate): Promise<void> {
+  async function approveMandate(access: ProjectAccess): Promise<void> {
     const ok = await act(
-      `mandate:${mandate.id}`,
-      `Couldn't approve "${mandate.name}"`,
-      'Fix the mandate and approve it again.',
-      () => familiar.approveMandate(mandate.id)
+      `mandate:${access.id}`,
+      `Couldn't approve "${access.name}"`,
+      'Fix the project access and approve it again.',
+      () => familiar.approveMandate(access.id)
     )
-    if (ok) toast.add({ title: 'Mandate approved', description: mandate.name, color: 'success' })
+    if (ok) {
+      toast.add({ title: 'Project access approved', description: access.name, color: 'success' })
+    }
   }
 
-  async function pauseMandate(mandate: Mandate): Promise<void> {
+  async function pauseMandate(access: ProjectAccess): Promise<void> {
     await act(
-      `mandate:${mandate.id}`,
-      `Couldn't pause "${mandate.name}"`,
+      `mandate:${access.id}`,
+      `Couldn't pause "${access.name}"`,
       'Refresh the Mandates tab and try again.',
-      () => familiar.pauseMandates([mandate.id])
+      () => familiar.pauseMandates([access.id])
     )
   }
 
-  async function resumeMandate(mandate: Mandate): Promise<void> {
+  async function resumeMandate(access: ProjectAccess): Promise<void> {
     await act(
-      `mandate:${mandate.id}`,
-      `Couldn't resume "${mandate.name}"`,
-      'Pause the other mandate first, or approve this one again.',
-      () => familiar.resumeMandates([mandate.id])
+      `mandate:${access.id}`,
+      `Couldn't resume "${access.name}"`,
+      "Pause the project's other access first, or approve this one again.",
+      () => familiar.resumeMandates([access.id])
     )
+  }
+
+  async function approveDirective(directive: Directive): Promise<void> {
+    const ok = await act(
+      `directive:${directive.id}`,
+      `Couldn't approve "${directive.name}"`,
+      'Edit the mandate and approve it again.',
+      () => familiar.approveDirective(directive.id)
+    )
+    if (ok) toast.add({ title: 'Mandate approved', description: directive.name, color: 'success' })
+  }
+
+  async function setDefaultDirective(directive: Directive): Promise<void> {
+    const ok = await act(
+      `directive:${directive.id}`,
+      `Couldn't make "${directive.name}" the default`,
+      'Approve it first, then make it the default again.',
+      () => familiar.setDefaultDirective(directive.id)
+    )
+    if (ok) {
+      toast.add({
+        title: 'Default mandate changed',
+        description: `Requests nothing else files go to ${directive.name}.`,
+        color: 'success'
+      })
+    }
+  }
+
+  async function deleteDirective(directive: Directive): Promise<void> {
+    const confirmed = await overlay
+      .create(FamiliarDeleteDirectiveModal, {
+        destroyOnClose: true,
+        props: { name: directive.name }
+      })
+      .open()
+    if (confirmed !== true) return
+    const ok = await act(
+      `directive:${directive.id}`,
+      `Couldn't delete "${directive.name}"`,
+      'Release its workstream or let its runs finish, then delete it again.',
+      () => familiar.deleteDirective(directive.id)
+    )
+    if (ok) toast.add({ title: 'Mandate deleted', description: directive.name, color: 'neutral' })
   }
 
   async function decideProposal(card: FamiliarCard, decision: 'approve' | 'reject'): Promise<void> {
@@ -548,7 +688,10 @@ export function useFamiliarActions(): {
     resumeRun,
     discardRun,
     tell,
+    replyToRequest,
+    refileRequest,
     continueInChat,
+    continueRequestInChat,
     retryChainStep,
     skipChainStep,
     stopChain,
@@ -562,6 +705,9 @@ export function useFamiliarActions(): {
     skipCatchUp,
     approveMandate,
     pauseMandate,
-    resumeMandate
+    resumeMandate,
+    approveDirective,
+    setDefaultDirective,
+    deleteDirective
   }
 }

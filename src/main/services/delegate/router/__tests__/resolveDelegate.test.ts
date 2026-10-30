@@ -210,3 +210,48 @@ describe('previewRoute', () => {
     expect(prepare).not.toHaveBeenCalled()
   })
 })
+
+describe('profile floor (spec-familiar-sidekick SK8)', () => {
+  const FLOORED = { ...ROUTER, profile: 'Research', minTier: 'standard' as const }
+
+  it('never routes below the floor, whatever the task or the budget', async () => {
+    const got = await resolveDelegate(
+      { prompt: SUMMARIZE, orchestrator: 'claude:opus' },
+      env({ router: FLOORED })
+    )
+    expect(got).toMatchObject({ source: 'router', id: 'claude:sonnet' })
+    expect(got?.route?.reasons).toContain('profile floor standard')
+    // A hint can't lower it.
+    const hinted = await resolveDelegate(
+      { prompt: SUMMARIZE, hints: { maxTier: 'local' } },
+      env({ router: FLOORED })
+    )
+    expect(hinted?.route?.tier).toBe('standard')
+    // Over budget the ceiling drops to cheap, under the floor: nothing routes, and the
+    // cheap default is below the floor too.
+    await expect(
+      resolveDelegate({ prompt: SUMMARIZE, overBudget: 'daily' }, env({ router: FLOORED }))
+    ).rejects.toThrow(/"Research" routing profile has a standard floor/)
+  })
+
+  it('falls back to the default only when it sits on the ladder at or above the floor', async () => {
+    const onlyLocal = env({
+      router: FLOORED,
+      prepare: async () => ({
+        preload: { files: [], wikiDocs: [] },
+        deps: deps((id) => id.startsWith('ollama:'))
+      })
+    })
+    await expect(resolveDelegate({ prompt: SUMMARIZE }, onlyLocal)).rejects.toThrow(
+      /standard floor/
+    )
+    expect(
+      await resolveDelegate({ prompt: SUMMARIZE }, { ...onlyLocal, defaultDelegate: 'claude:opus' })
+    ).toEqual({ id: 'claude:opus', source: 'default' })
+    expect(await previewRoute({ prompt: SUMMARIZE }, onlyLocal)).toMatchObject({
+      routed: false,
+      fallback: null,
+      reasons: expect.arrayContaining([expect.stringMatching(/standard floor/)])
+    })
+  })
+})

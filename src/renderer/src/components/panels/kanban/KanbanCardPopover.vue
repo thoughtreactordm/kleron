@@ -200,6 +200,19 @@
             </div>
           </UTooltip>
 
+          <!-- Hand to Familiar… (spec-familiar-sidekick §4.2): a request about the card -->
+          <UButton
+            v-if="actions.handAvailable.value"
+            block
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-cat"
+            :label="`Hand to ${familiar.name}…`"
+            class="justify-start"
+            @click="onHandToFamiliar"
+          />
+
           <!-- The card's workstream as a Familiar chain: assign it, or show and release it -->
           <template v-if="streamItem">
             <UDropdownMenu
@@ -524,6 +537,11 @@ async function onUnassign(): Promise<void> {
 
 async function onAssignToFamiliar(): Promise<void> {
   if (await props.actions.assignToFamiliar(props.card)) closePopover()
+}
+
+function onHandToFamiliar(): void {
+  closePopover()
+  void props.actions.handToFamiliar(props.card)
 }
 
 function onAssignWorkstream(): void {

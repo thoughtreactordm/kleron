@@ -4,6 +4,8 @@
 // panel cards can build against them in parallel.
 
 import type { AgentBrand } from '../adapters/types'
+import type { ArtifactType } from '../artifacts'
+import type { ContextCardType } from '../contextCards'
 import { agentBrandLabel } from '../agentBrands'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { RouteDecision, Tier } from '../delegate/route'
@@ -20,6 +22,7 @@ export type ActionClass =
   | 'run-checks'
   | 'shell-other'
   | 'pm-write'
+  | 'start-run'
   | 'draft'
   | 'push'
   | 'open-pr'
@@ -339,23 +342,26 @@ export function runRouteLabel(r: Pick<RecoveryRecord, 'agentId' | 'route'>): str
   return `Routed: ${name}${tier}${route.escalatedFrom ? ', escalated' : ''}`
 }
 
-/** An approved scope: one project, or the personal mandate. */
-export interface Mandate {
+/**
+ * Project access (spec-familiar-sidekick SK5, §5): the ceiling for one
+ * project, or the personal one. It holds what Familiar may spend and do there;
+ * its directives scope the work under it. Stored in the `mandates` table, so
+ * its id is the id runs, the ledger and ownerships call `mandateId`.
+ */
+export interface ProjectAccess {
   id: string
+  /** The project's display name. */
   name: string
   kind: MandateKind
-  /** The project's main checkout; null for the personal mandate (bound to `userData/familiar/personal/`). */
+  /** The project's main checkout; null for the personal access (bound to `userData/familiar/personal/`). */
   projectRoot: string | null
   status: MandateStatus
-  /** The markdown brief: goals (card filter or cards), exclusions, acceptance criteria. */
-  body: string
-  /** Null until the mandate is scheduled; manual goals still run. */
-  schedule: MandateSchedule | null
   allowance: MandateAllowance
-  /** The agent its runs use unless a job or the card picks one; null is the Claude default. */
+  /** The agent its runs use unless a directive, a job or the card picks one; null is the Claude default. */
   agent: MandateAgent | null
   /** Routing profile id for delegate steps; null uses the default profile. */
   routingProfile: string | null
+  /** The ceiling: no directive may loosen past these (SK6). */
   tierOverrides: TierOverrides
   channels: FamiliarChannel[]
   /**
@@ -365,10 +371,182 @@ export interface Mandate {
   checks: string[]
   /** Card labels, besides `verification`, that keep a card for a human (CH1). */
   humanLabels?: string[]
-  /** When you last approved it. Changes to schedule, allowance or tiers clear it (§7). */
+  /** When you last approved it. Changes to allowance, agent or tiers clear it (§7). */
   approvedAt: number | null
   createdAt: number
   updatedAt: number
+}
+
+/** A directive's state. `draft` waits for an approval it needs (SK6). */
+export type DirectiveStatus = 'live' | 'draft' | 'paused'
+
+/** Where a request came from (spec-familiar-sidekick §4.1). */
+export type RequestSource = 'tell' | 'ui' | 'chat' | 'schedule'
+
+/** Who filed a request, in the §4.4 order: the first that applies wins. */
+export type FilingBy = 'explicit' | 'supervisor' | 'rule' | 'jev' | 'default'
+
+/**
+ * How a request was filed to its directive (SK7, §4.4): `explicit` (an @ pin,
+ * a scope, a re-file), the `supervisor` turn's own call, one directive's match
+ * `rule`, `jev`'s choice, or the access's `default` (Sidekick).
+ */
+export interface RequestFiling {
+  by: FilingBy
+  directiveId: string
+  /** Jev's confidence in its pick, 0–1. */
+  confidence?: number
+  /** The decision transport Jev answered over. */
+  transport?: string
+  /** One line: why it landed here (the rule that matched, why Jev was passed over). */
+  reason?: string
+  /** Jev is still deciding: its turn waits, and the default stands in. */
+  pending?: true
+}
+
+/** Jev's pick files a request only at or above this confidence (§4.4). */
+export const FILING_CONFIDENCE_MIN = 0.6
+
+/**
+ * Whether a request carries content its owner didn't write (§4.4, open
+ * question 4): a chat or UI hand-off, or pinned context such as a card body.
+ * Such a request is auto-filed only into directives no broader than the default.
+ */
+export function untrustedRequest(fields: Pick<RequestCardFields, 'source' | 'context'>): boolean {
+  return fields.source === 'chat' || fields.source === 'ui' || !!fields.context?.length
+}
+
+/** One thing a request was pinned to when it was opened, as its chip read. */
+export interface RequestPin {
+  kind: 'run' | 'chain' | 'directive' | 'access'
+  id: string
+  label: string
+}
+
+/**
+ * A context card the owner pinned in Tell Familiar…, as the request keeps it
+ * for display (SK10, §4.6): an image keeps its attachment path, never its data.
+ */
+export interface RequestContextPin {
+  type: ContextCardType
+  title: string
+  summary?: string
+  path?: string
+}
+
+/** What a `request` card holds beyond its thread (§4.1, §5). */
+export interface RequestCardFields {
+  source: RequestSource
+  filing: RequestFiling
+  pins: RequestPin[]
+  /** The context cards sent with the ask, shown on its "you" bubble. */
+  context?: RequestContextPin[]
+  /** Source `chat`: the chat whose agent handed it over (§4.8), for its "from" link. */
+  conversationId?: string
+}
+
+/** What `kleron_familiar_result` tells a chat agent about its hand-off (§4.8). */
+export interface ChatRequestResult {
+  requestId: string
+  /** `working` while any run under it is queued or running; else its latest turn's state. */
+  state: 'working' | Exclude<RunState, 'queued' | 'running'>
+  /** Familiar's latest words on the request; "Not answered yet" before its first turn. */
+  headline: string
+  body?: string
+  /** The runs it started, with each one's latest headline. */
+  runs: { runId: string; title: string | null; state: RunState; headline?: string }[]
+  attachments: FamiliarAttachment[]
+}
+
+/** What a directive's match rules file to it (§4.4). */
+export interface DirectiveMatch {
+  labels?: string[]
+  workstreams?: string[]
+  sources?: RequestSource[]
+}
+
+/** A directive's own caps, charged alongside its access's (SK6). Unset is no cap of its own. */
+export interface DirectiveBudget {
+  dailyCapUsd?: number
+  runsPerDay?: number
+}
+
+/** The seeded default directive's name. */
+export const SIDEKICK_DIRECTIVE_NAME = 'Sidekick'
+
+/**
+ * A directive (SK5, §5): one scope of work under a project access. Many are
+ * live at once, and every run carries the one it works under. It can only
+ * narrow its access (SK6). The UI calls these mandates.
+ */
+export interface Directive {
+  id: string
+  accessId: string
+  name: string
+  /** One line; Jev's option criterion and the supervisor snapshot's label. */
+  purpose: string
+  /** The markdown brief: goals (card filter or cards), exclusions, acceptance criteria. */
+  body: string
+  status: DirectiveStatus
+  /** The access's fallback directive until filing (§4.4) picks one. One per access. */
+  isDefault: boolean
+  match?: DirectiveMatch
+  /** Swaps the access's agent for this directive's runs; needs approval. */
+  agent?: MandateAgent
+  routingProfile?: string
+  /** Tighten-only, checked against the access ceiling. */
+  tierOverrides?: TierOverrides
+  budget?: DirectiveBudget
+  /** Null until it is scheduled; scheduling needs approval. */
+  schedule?: MandateSchedule | null
+  /** Needed only when it schedules or overrides the agent (SK6). */
+  approvedAt: number | null
+  createdAt: number
+  updatedAt: number
+}
+
+/**
+ * SK6: a directive needs approval only when it spends unasked (a scheduled
+ * job) or swaps the agent. Anything else only narrows, so it is live on save.
+ */
+export function directiveNeedsApproval(
+  d: Pick<Directive, 'agent'> & { schedule?: MandateSchedule | null }
+): boolean {
+  return !!d.agent || !!d.schedule?.jobs.length
+}
+
+/**
+ * What a directive form saves. Omit `id` to create one under `accessId`; it is
+ * live at once unless it schedules or swaps the agent (SK6). Omitted fields
+ * keep the directive's on an edit; null clears them.
+ */
+export interface DirectiveInput {
+  id?: string
+  accessId: string
+  name: string
+  purpose?: string
+  body: string
+  match?: DirectiveMatch | null
+  agent?: MandateAgent | null
+  routingProfile?: string | null
+  tierOverrides?: TierOverrides
+  budget?: DirectiveBudget | null
+  schedule?: MandateSchedule | null
+}
+
+/**
+ * An access seen through one directive: what a run runs under. The access
+ * gives the ceiling, the directive the name, brief, schedule and any agent or
+ * profile override, and each tier is the stricter of the two. The mandate IPC
+ * reads and writes the access through its default directive until the
+ * directive UI replaces it. `directiveId` is unset only on a hand-built value.
+ */
+export interface Mandate extends ProjectAccess {
+  directiveId?: string
+  /** The directive's brief. */
+  body: string
+  /** The directive's schedule; null runs manual goals only. */
+  schedule: MandateSchedule | null
 }
 
 /**
@@ -391,6 +569,27 @@ export interface MandateInput {
   schedule?: MandateSchedule | null
   /** Omitted keeps the mandate's checks (a new mandate has none). */
   checks?: string[]
+}
+
+/**
+ * What the Project access form saves (SK5): the ceiling alone. Omit `id` to
+ * create one as a draft, with Sidekick seeded as its default directive.
+ * Changing the project, allowance, agent, tiers or checks sends it back for
+ * re-approval (§7).
+ */
+export interface ProjectAccessInput {
+  id?: string
+  name: string
+  projectRoot: string
+  allowance: MandateAllowance
+  /** Omitted keeps the access's agent; null is the Claude default. */
+  agent?: MandateAgent | null
+  routingProfile: string | null
+  tierOverrides: TierOverrides
+  /** Omitted keeps the access's checks (a new access has none). */
+  checks?: string[]
+  /** Omitted keeps the access's human labels. */
+  humanLabels?: string[]
 }
 
 /** A personal goal. Project goals are kanban cards, referenced by ULID. */
@@ -481,12 +680,35 @@ export interface RecoveryRecord {
    * scope. A chain coordinator turn is one with source `chain`: the host
    * started it on `coordinate`, and `text` is the host's line, not the owner's.
    */
-  supervise?: SuperviseInput & { source?: 'chain'; coordinate?: ChainCoordinate }
+  supervise?: SuperviseInput & {
+    source?: 'chain'
+    coordinate?: ChainCoordinate
+    /** A reply on a request: the turn before it, and the CLI session it resumes (SK4). */
+    follows?: { runId: string; cliSessionId?: string }
+  }
+  /**
+   * Set on a goal run a supervisor turn started (`kleron_familiar_start`,
+   * spec-familiar-sidekick §4.5): it has no card (`goalRef: null`), so this is
+   * its goal. `worktree: false` is PM-only work on the project's board, wiki
+   * and artifacts, which runs from the main checkout and changes no files.
+   */
+  goal?: SidekickGoal
   /** A queued run the owner paused: admission skips it until it is resumed. */
   held?: true
   /** When the owner moved a queued run to the front; the newest goes first. */
   priority?: number
 }
+
+/** A card-less goal run's goal (`RecoveryRecord.goal`). */
+export interface SidekickGoal {
+  title: string
+  brief: string
+  worktree: boolean
+}
+
+/** How long a `kleron_familiar_start` title and brief may be. */
+export const SIDEKICK_TITLE_MAX = 120
+export const SIDEKICK_BRIEF_MAX = 8_000
 
 /** What a Tell Familiar… prompt is pinned to (S8): one run, one mandate, one chain, or none. */
 export type SuperviseScope = { runId: string } | { mandateId: string } | { chainId: string }
@@ -495,7 +717,36 @@ export type SuperviseScope = { runId: string } | { mandateId: string } | { chain
 export interface SuperviseInput {
   text: string
   scope?: SuperviseScope
+  /** The directive the turn works under (SK5); its access's default when omitted. */
+  directiveId?: string
+  /** Where the ask came from, its request card's `source`; `tell` when omitted. */
+  origin?: RequestSource
+  /** What it was pinned to, as the owner saw it, for the request card. */
+  pins?: RequestPin[]
+  /** The pinned context cards, serialized; the prompt fences it as data (D19). */
+  context?: string
+  /** Those cards as the request card shows them. */
+  contextPins?: RequestContextPin[]
+  /** Labels of what it was handed over with (a kanban card's), for the match rules (§4.4). */
+  labels?: string[]
+  /** Its workstream tag (`WS31`), for the match rules. */
+  workstream?: string
+  /** Hand to Familiar…'s Ask / Run choice (§4.5); unset leaves it to the supervisor. */
+  mode?: SuperviseMode
+  /** Origin `chat`: the conversation whose agent handed it over (§4.8). */
+  conversationId?: string
 }
+
+/**
+ * Ask: the supervisor turn does the work itself. Run: the owner wants it
+ * carried out as a run (spec-familiar-sidekick §4.5).
+ */
+export const SUPERVISE_MODES = ['ask', 'run'] as const
+
+export type SuperviseMode = (typeof SUPERVISE_MODES)[number]
+
+/** How much serialized context one supervisor turn takes. */
+export const SUPERVISE_CONTEXT_MAX_CHARS = 200_000
 
 /** What `kleron_familiar_run_control` does to a run. */
 export const RUN_CONTROL_ACTIONS = ['pause', 'stop', 'resume', 'requeue', 'prioritize'] as const
@@ -529,7 +780,10 @@ export function chainRunIds(chain: Chain): string[] {
 /** One wake, from trigger to outcome. */
 export interface Run {
   id: string
+  /** The project access it bills to. */
   mandateId: string
+  /** The directive it works under (SK5); the engine always sets it. */
+  directiveId?: string
   trigger: RunTrigger
   /** The goal it works: a card ULID or a personal goal id. */
   goalRef: string | null
@@ -546,6 +800,11 @@ export interface Run {
   job?: RunJob
   /** A supervisor turn's run-scoped overrides; its resume runs copy them, nothing else does. */
   overrides?: RunOverrides
+  /**
+   * The request card it belongs to (spec-familiar-sidekick §4.1): each of the
+   * request's supervisor turns, and every run one of them started.
+   */
+  requestId?: string
 }
 
 /**
@@ -819,7 +1078,10 @@ export type ChainStatus = 'running' | 'waiting' | 'parked' | 'landing' | 'landed
  */
 export interface WorkstreamOwnership {
   id: string
+  /** The project access it bills to. */
   mandateId: string
+  /** The directive its chains work under (SK5); the access's default when unset. */
+  directiveId?: string
   /** The mandate's project root when it was assigned. */
   projectRoot: string
   /** The workstream tag, e.g. `WS31`. */
@@ -834,6 +1096,8 @@ export interface WorkstreamOwnership {
 /** What the panel's Assign workstream sends (`familiar:ownerships:own`). */
 export interface WorkstreamOwnershipInput {
   mandateId: string
+  /** The directive its chains work under; the access's default when omitted. */
+  directiveId?: string
   workstream: string
   filter?: WorkstreamOwnership['filter']
   /** Defaults to `any`. */
@@ -1185,14 +1449,27 @@ export type InboxItem =
 /**
  * `run`: one living card per run (S5). `action`: something waiting on you, an
  * approval nested under its run card, a catch-up offer or an episode's landing.
- * `digest`: the brief, pinned until read (S7). `steer` and `proposal` come from
- * Tell Familiar… (S9, S11). `chain`: one living card per chain episode
- * (spec-familiar-chains §4.8), its step runs nested under it.
+ * `digest`: the brief, pinned until read (S7). `request`: one owner ask as a
+ * thread you can reply to (spec-familiar-sidekick SK2–SK4), the runs it
+ * started nested under it; `steer` is the kind's legacy name, which migration
+ * 019 renamed. `proposal` comes from a supervisor turn (S11). `chain`: one
+ * living card per chain episode (spec-familiar-chains §4.8), its step runs
+ * nested under it.
  */
-export type FamiliarCardKind = 'run' | 'action' | 'digest' | 'steer' | 'proposal' | 'chain'
+export type FamiliarCardKind =
+  | 'run'
+  | 'action'
+  | 'digest'
+  | 'request'
+  | 'steer'
+  | 'proposal'
+  | 'chain'
 
-/** Who wrote an update: the run's agent, the host from what it knows, or a supervisor turn. */
-export type FamiliarCardAuthor = 'agent' | 'host' | 'supervisor'
+/**
+ * Who wrote an update: the run's agent, the host from what it knows, a
+ * supervisor turn, or the owner (a request's ask and replies).
+ */
+export type FamiliarCardAuthor = 'agent' | 'host' | 'supervisor' | 'owner'
 
 export interface FamiliarCardUpdate {
   at: number
@@ -1208,6 +1485,123 @@ export interface FamiliarCardUpdate {
   summarized?: HostSummaryMark
   /** A chain card's event (`merged:<taskId>`, …), so re-deriving its history adds each once. */
   key?: string
+  /**
+   * What the update carries besides words (spec-familiar-sidekick SK9, §4.7):
+   * what the run's session made, collected by the host, and the links and
+   * images its agent reported.
+   */
+  attachments?: FamiliarAttachment[]
+}
+
+/**
+ * One thing on a card (spec-familiar-sidekick §5). Images live as local
+ * copies under `userData/familiar/media/<cardId>/`, never as data in the
+ * card's JSON. `path` on an artifact is its version file, for dragging it into
+ * a chat.
+ */
+export type FamiliarAttachment =
+  | {
+      kind: 'artifact'
+      artifactId: string
+      artifactType: ArtifactType
+      title: string
+      version: number
+      path?: string
+    }
+  | { kind: 'image'; path: string; caption?: string; sourceUrl?: string }
+  | { kind: 'link'; url: string; title?: string; note?: string; thumbPath?: string }
+  | { kind: 'file'; path: string; title?: string }
+  | { kind: 'card'; taskId: string; title: string }
+  | { kind: 'doc'; name: string; title: string }
+  | { kind: 'video'; url?: string; path?: string; title?: string; thumbPath?: string }
+
+/** What makes two attachments the same thing: an artifact's version, a card, a URL, a file. */
+export function attachmentKey(a: FamiliarAttachment): string {
+  switch (a.kind) {
+    case 'artifact':
+      return `artifact:${a.artifactId}:${a.version}`
+    case 'image':
+    case 'file':
+      return `${a.kind}:${a.path}`
+    case 'link':
+      return `link:${a.url}`
+    case 'card':
+      return `card:${a.taskId}`
+    case 'doc':
+      return `doc:${a.name}`
+    case 'video':
+      return `video:${a.url ?? a.path ?? ''}`
+  }
+}
+
+/** Attachments with each thing once, first first. */
+export function uniqueAttachments(list: readonly FamiliarAttachment[]): FamiliarAttachment[] {
+  const seen = new Set<string>()
+  return list.filter((a) => {
+    const key = attachmentKey(a)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+/** Everything a card's updates carry, each thing once, oldest first. */
+export function cardAttachments(card: Pick<FamiliarCard, 'updates'>): FamiliarAttachment[] {
+  return uniqueAttachments(card.updates.flatMap((u) => u.attachments ?? []))
+}
+
+/**
+ * A link's preview, fetched by the host while `familiar.linkPreviews.enabled`
+ * is on (SK9, §4.7). The title is the page's own text: untrusted, shown on the
+ * card and never put into a prompt or a dragged context card (D19).
+ */
+export interface LinkPreview {
+  title?: string
+  /** The page's `og:image`, copied under `userData/familiar/media/`. */
+  thumbPath?: string
+}
+
+/** Hosts whose pages are a video: shown as a video row that opens out, never embedded (OQ2). */
+const WEB_VIDEO_HOSTS = [
+  'youtube.com',
+  'youtu.be',
+  'vimeo.com',
+  'loom.com',
+  'dailymotion.com',
+  'twitch.tv',
+  'tiktok.com'
+]
+
+/** The YouTube video id in a watch, short, shorts or embed link. */
+function youTubeId(url: URL): string | null {
+  const host = url.hostname.replace(/^(www|m)\./, '')
+  const id =
+    host === 'youtu.be'
+      ? url.pathname.slice(1).split('/')[0]
+      : host === 'youtube.com'
+        ? (url.searchParams.get('v') ??
+          url.pathname.match(/^\/(?:shorts|embed|live)\/([^/?#]+)/)?.[1] ??
+          null)
+        : null
+  return id && /^[\w-]{6,20}$/.test(id) ? id : null
+}
+
+/**
+ * Whether `url` is a web video (YouTube, Vimeo and the like), and the
+ * thumbnail it has without reading the page (YouTube's). Null for any other link.
+ */
+export function webVideoOf(url: string): { thumbUrl?: string } | null {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null
+  const host = parsed.hostname.toLowerCase()
+  if (!WEB_VIDEO_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return null
+  const id = youTubeId(parsed)
+  return id ? { thumbUrl: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` } : {}
 }
 
 /** Which model summarized a run, and the last run event it read. */
@@ -1292,6 +1686,8 @@ export interface FamiliarCard {
   approvalId?: string
   /** Kind `proposal`. */
   proposal?: FamiliarProposal
+  /** Kind `request`: where it came from, how it was filed, and its pins. */
+  request?: RequestCardFields
   /** Newest last; the card shows the latest. */
   updates: FamiliarCardUpdate[]
   readAt: number | null
@@ -1307,6 +1703,8 @@ export interface FamiliarFeedCard extends FamiliarCard {
   item: InboxItem | null
   /** The run it belongs to, for its state and cost; null on cards with no run. */
   run: Run | null
+  /** Kind `request`: no run it started has begun yet, so it can be re-filed (§4.4). */
+  refilable?: boolean
   /** Kind `chain`: the episode as it is now, and its progress through the plan. */
   chain: FeedChain | null
 }
@@ -1331,6 +1729,11 @@ export interface FeedChain {
 /** The id of a run's living card. */
 export function runCardId(runId: string): string {
   return `run:${runId}`
+}
+
+/** The id of a request's card, which is also the request's id (`Run.requestId`). */
+export function requestCardId(id: string): string {
+  return `request:${id}`
 }
 
 /** The id of a chain episode's living card; the inbox's parked-chain item has the same one. */
@@ -1377,6 +1780,8 @@ export interface FamiliarLoginItem {
 
 export interface FamiliarRunQuery {
   mandateId?: string
+  /** The runs of one request card: its supervisor turns and what they started. */
+  requestId?: string
   states?: RunState[]
   limit?: number
 }
@@ -1443,14 +1848,47 @@ export const FAMILIAR_IPC = {
    * prompt (Tell Familiar…, spec-familiar-summary S9). Its steer card reports.
    */
   supervise: 'familiar:supervise',
-  /** invoke(input: MandateInput) → Mandate: create a draft, or edit a mandate. */
-  saveMandate: 'familiar:saveMandate',
+  /**
+   * invoke(cardId, text) → Run: reply on a request card (SK4). It queues the
+   * request's next supervisor turn, which resumes the last turn's session.
+   */
+  replyToRequest: 'familiar:requests:reply',
+  /**
+   * invoke(cardId, directiveId) → RequestFiling: file a request under another
+   * live directive of its access, while no run it started has begun (§4.4).
+   */
+  refileRequest: 'familiar:requests:refile',
+  /**
+   * invoke(path) → string: a data URI of a card's image, read from
+   * `userData/familiar/media/` (SK9); a path outside it is refused.
+   */
+  media: 'familiar:media',
+  /**
+   * invoke(url) → LinkPreview | null: a link's title and thumbnail, fetched
+   * once per URL; null while `familiar.linkPreviews.enabled` is off or the
+   * fetch failed (SK9).
+   */
+  linkPreview: 'familiar:link-preview',
   /** invoke(mandateId) → Mandate: approve it, making it active. */
   approveMandate: 'familiar:approveMandate',
   /** invoke(mandateIds?: string[]) → Mandate[]: pause these active mandates, or all of them. */
   pauseMandates: 'familiar:pauseMandates',
   /** invoke(mandateIds?: string[]) → Mandate[]: resume these paused mandates, or all of them. */
   resumeMandates: 'familiar:resumeMandates',
+  /** invoke() → ProjectAccess[], oldest first: each project's ceiling, and the personal one. */
+  accesses: 'familiar:accesses',
+  /** invoke(input: ProjectAccessInput) → ProjectAccess: create a draft access, or edit one. */
+  saveAccess: 'familiar:accesses:save',
+  /** invoke() → Directive[]: every access's directives, each default first. */
+  directives: 'familiar:directives',
+  /** invoke(input: DirectiveInput) → Directive: create or edit one (SK6 decides if it waits for Approve). */
+  saveDirective: 'familiar:directives:save',
+  /** invoke(directiveId) → Directive: approve a draft's schedule or agent swap, making it live. */
+  approveDirective: 'familiar:directives:approve',
+  /** invoke(directiveId) → Directive: make a live directive its access's default. */
+  setDefaultDirective: 'familiar:directives:setDefault',
+  /** invoke(directiveId) → Directive: delete it; the default, or one still working, can't go. */
+  deleteDirective: 'familiar:directives:delete',
   /** invoke(runId) → RunWorkspace: the run's branch, changed files, worktree state and PR. */
   runWorkspace: 'familiar:runWorkspace',
   /** invoke(runId) → RunFileDiff[]: each changed file's base and branch content. */

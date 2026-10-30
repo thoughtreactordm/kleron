@@ -75,3 +75,40 @@ describe('pinDelegateProfile (WS31-27)', () => {
     expect(r).toEqual({ refused: expect.stringMatching(/routing profile is gone/) })
   })
 })
+
+describe('pinDelegateProfile: a floored profile (spec-familiar-sidekick SK8)', () => {
+  const floored: RoutingProfiles = {
+    default: newRoutingProfile('Default'),
+    research: {
+      ...newRoutingProfile('Research'),
+      minTier: 'standard',
+      ladder: {
+        local: ['ollama:qwen3:8b'],
+        cheap: ['claude:haiku'],
+        standard: ['claude:sonnet'],
+        strong: ['claude:opus']
+      }
+    }
+  }
+  const on = (routerOn = true): Parameters<typeof pinDelegateProfile>[2] => ({
+    resolve: (requested) => selectRoutingProfile(floored, 'default', requested ?? undefined),
+    routerOn: () => routerOn
+  })
+
+  it('refuses an explicit model below the floor, and keeps one at or above it', () => {
+    expect(pinDelegateProfile('research', { model: 'claude:sonnet' }, on())).toEqual({
+      profile: 'research'
+    })
+    expect(pinDelegateProfile('research', { model: 'ollama:qwen3:8b' }, on())).toEqual({
+      refused: expect.stringMatching(
+        /"ollama:qwen3:8b" is a local model, below the standard floor.*claude:sonnet, claude:opus\.$/
+      )
+    })
+  })
+
+  it('refuses to delegate while routing is off, since only the router holds the floor', () => {
+    expect(pinDelegateProfile('research', {}, on(false))).toEqual({
+      refused: expect.stringMatching(/standard floor, which only smart routing can hold/)
+    })
+  })
+})

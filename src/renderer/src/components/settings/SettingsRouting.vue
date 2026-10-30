@@ -171,6 +171,18 @@
             @update:model-value="(v) => update({ familiarLocal: v })"
           />
         </UFormField>
+        <UFormField
+          label="Delegate Floor"
+          description="The cheapest tier a delegate routed through this profile may use. A Familiar mandate on this profile is held to it too. Above Local, a call never falls back to a default delegate below it."
+        >
+          <USelect
+            :model-value="current.profile.minTier"
+            :items="floorItems"
+            value-key="value"
+            class="w-48"
+            @update:model-value="(v) => update({ minTier: v as Tier })"
+          />
+        </UFormField>
 
         <div class="space-y-3">
           <div class="flex items-start justify-between gap-4">
@@ -538,6 +550,11 @@ const activeProfile = computed({
 const profileItems = computed(() =>
   profiles.value.map((e) => ({ label: e.profile.name, value: e.id }))
 )
+
+const floorItems = TIERS.map((t) => ({
+  label: t === 'local' ? 'Local (no floor)' : TIER_LABEL[t],
+  value: t
+}))
 
 const profileTabs = computed(() =>
   profiles.value.map((e) => ({

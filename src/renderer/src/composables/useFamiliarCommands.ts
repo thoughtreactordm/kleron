@@ -1,11 +1,13 @@
 // ---------------------------------------------------------------------------
 // Familiar palette commands (spec-familiar §5.10, WS31-13): open the inbox,
-// focus Tell Familiar… (spec-familiar-summary S8), write the brief now (WS31-19), pause or resume every mandate, draft a new
+// focus Tell Familiar… (spec-familiar-summary S8), hand the selection to
+// Familiar (spec-familiar-sidekick §4.2), write the brief now (WS31-19), pause or resume every mandate, draft a new
 // one, assign a workstream and show the chains (spec-familiar-chains §4.8).
 // "Run now…" and "Assign card…" pick a board card, so they live with the
 // board's commands (useKanbanCommands).
 // ---------------------------------------------------------------------------
 
+import { nextTick } from 'vue'
 import { errorMessage } from '@shared/errorStrategy'
 import { useAppStore } from '@renderer/stores/app'
 import { useFamiliarStore, type FamiliarTab } from '@renderer/stores/familiar'
@@ -14,6 +16,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useCommandRegistry } from './useCommandRegistry'
 import { useFamiliarActions } from './useFamiliarActions'
+import { useHandToFamiliar } from './useHandToFamiliar'
 import { openSettingsAt } from './usePanelCommands'
 
 /** Show the FamiliarPanel on `tab`. False (and says why) when it can't open. */
@@ -47,6 +50,18 @@ export function openFamiliar(tab: FamiliarTab): boolean {
   return true
 }
 
+/** Show one feed card in the Inbox, scrolled into view once the panel has drawn it. */
+export function openFamiliarCard(cardId: string): void {
+  if (!openFamiliar('inbox')) return
+  void nextTick(() =>
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(`[data-card-id="${CSS.escape(cardId)}"]`)
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    )
+  )
+}
+
 /** The "open the inbox" shortcut and palette entry. */
 export function openFamiliarInbox(): void {
   openFamiliar('inbox')
@@ -71,10 +86,12 @@ export function useFamiliarCommands(): void {
   const { registerAction } = useCommandRegistry()
   const familiar = useFamiliarStore()
   const actions = useFamiliarActions()
+  const hand = useHandToFamiliar()
   const toast = useToast()
 
   registerAction('familiar:open-inbox', openFamiliarInbox)
   registerAction('familiar:tell', openTellFamiliar)
+  registerAction('familiar:hand-selection', () => void hand.handSelection())
 
   registerAction('familiar:generate-brief', async () => {
     if (!openFamiliar('brief')) return
@@ -117,8 +134,23 @@ export function useFamiliarCommands(): void {
     }
   })
 
+  // A new mandate (directive) goes under the open project's access, else the personal one.
   registerAction('familiar:new-mandate', () => {
-    if (openFamiliar('mandates')) familiar.editMandate('new')
+    if (!openFamiliar('mandates')) return
+    const access =
+      familiar.activeMandateFor(familiar.pmRoot) ??
+      familiar.accesses.find((a) => a.kind === 'personal')
+    if (access) familiar.editDirective(access.id)
+    else familiar.editAccess('new')
+  })
+
+  registerAction('familiar:edit-project-access', () => {
+    if (!openFamiliar('mandates')) return
+    const root = familiar.pmRoot?.replace(/[\\/]+$/, '')
+    const access = familiar.accesses.find(
+      (a) => a.kind === 'project' && a.projectRoot?.replace(/[\\/]+$/, '') === root
+    )
+    familiar.editAccess(access ?? 'new')
   })
 
   // The form's first field picks the workstream; the board's menus preselect it.
@@ -163,7 +195,7 @@ export function useFamiliarCommands(): void {
   })
 
   registerAction('familiar:resume-all', async () => {
-    const wasPaused = familiar.mandates.filter((m) => m.status === 'paused').length
+    const wasPaused = familiar.accesses.filter((a) => a.status === 'paused').length
     try {
       const resumed = await familiar.resumeMandates()
       const skipped = wasPaused - resumed.length

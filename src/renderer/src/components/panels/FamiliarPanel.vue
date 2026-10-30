@@ -10,12 +10,19 @@
           size="xs"
         />
         <span class="flex-1" />
-        <!-- Familiar's face: what it's doing right now -->
+        <!-- Familiar's face: what it's doing right now. Drop a pin on it to hand it over. -->
         <UTooltip
           v-if="familiar.running && familiar.status"
-          :text="familiar.status.role"
+          :text="drop.isOver.value ? `Hand to ${familiar.name}…` : familiar.status.role"
         >
-          <span class="flex min-w-0 items-center gap-1.5">
+          <span
+            class="flex min-w-0 items-center gap-1.5 rounded-full pe-1.5 transition-shadow"
+            :class="drop.isOver.value && 'ring-2 ring-primary/50 bg-primary/10'"
+            @dragenter="drop.onDragenter"
+            @dragover="drop.onDragover"
+            @dragleave="drop.onDragleave"
+            @drop="drop.onDrop"
+          >
             <FamiliarAvatar
               :expression="expression"
               :size="22"
@@ -69,7 +76,8 @@
         <FamiliarPolicy v-else />
       </div>
 
-      <FamiliarMandateForm />
+      <FamiliarAccessForm />
+      <FamiliarDirectiveForm />
     </div>
   </DockviewProviders>
 </template>
@@ -85,6 +93,7 @@ import { computed } from 'vue'
 import type { TabsItem } from '@nuxt/ui'
 import { useFamiliarStore, type FamiliarTab } from '@renderer/stores/familiar'
 import { openSettingsAt } from '@renderer/composables/usePanelCommands'
+import { useHandToFamiliar } from '@renderer/composables/useHandToFamiliar'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import FamiliarInbox from './familiar/FamiliarInbox.vue'
@@ -92,12 +101,14 @@ import FamiliarBrief from './familiar/FamiliarBrief.vue'
 import FamiliarRuns from './familiar/FamiliarRuns.vue'
 import FamiliarMandates from './familiar/FamiliarMandates.vue'
 import FamiliarPolicy from './familiar/FamiliarPolicy.vue'
-import FamiliarMandateForm from './familiar/FamiliarMandateForm.vue'
+import FamiliarAccessForm from './familiar/FamiliarAccessForm.vue'
+import FamiliarDirectiveForm from './familiar/FamiliarDirectiveForm.vue'
 import FamiliarAvatar from './familiar/avatar/FamiliarAvatar.vue'
 import { useFamiliarExpression } from './familiar/avatar/expression'
 
 const familiar = useFamiliarStore()
 const expression = useFamiliarExpression()
+const drop = useHandToFamiliar().dropTarget()
 
 const tab = computed({
   get: () => familiar.tab,

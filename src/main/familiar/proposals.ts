@@ -47,14 +47,19 @@ const TIER_RANK: Record<PolicyTier, number> = { auto: 0, 'auto-report': 1, ask: 
 
 type Target = FamiliarProposal['target']
 
-/** The mandate a target edits: the mandate itself, or the one whose schedule holds the job. */
+/**
+ * The mandate a target edits: the one whose schedule holds the job, else the
+ * directive by its id (its brief is what an instruction edit rewrites), else
+ * the access by its id through the first of its directives listed (the default).
+ */
 export function targetMandate(target: Target, mandates: Mandate[]): Mandate {
   if (target.kind === 'upkeep') {
     const owner = mandates.find((m) => m.schedule?.jobs.some((j) => j.id === target.id))
     if (!owner) throw new Error(`No upkeep job ${target.id}. The mandates list their jobs' ids.`)
     return owner
   }
-  const mandate = mandates.find((m) => m.id === target.id)
+  const mandate =
+    mandates.find((m) => m.directiveId === target.id) ?? mandates.find((m) => m.id === target.id)
   if (!mandate) throw new Error(`No Familiar mandate ${target.id}.`)
   return mandate
 }

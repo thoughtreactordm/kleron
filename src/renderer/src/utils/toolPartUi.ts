@@ -130,6 +130,7 @@ export function toolIcon(toolName: string): string {
     if (op.startsWith('task_')) return 'i-lucide-circle-dot'
     if (op.startsWith('workstream_')) return 'i-lucide-git-branch'
     if (op === 'report_progress') return 'i-lucide-megaphone'
+    if (op === 'familiar_handoff' || op === 'familiar_result') return 'i-lucide-cat'
   }
   return CATEGORY_ICON[toolCategory(toolName)]
 }

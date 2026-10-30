@@ -6,12 +6,13 @@
 // the wiring: it reads the settings gate and executes the wiki tools against
 // `wikiService`.
 //
-// Policy (spec-artifacts §10): a delegate reads, writes and edits inside the
-// project root unconditionally — `write_file`/`edit_file` are confined by
-// `resolveInCwd`, so the blast radius is the project. `bash` is the one core tool
-// held behind an off-by-default setting, because a shell escapes that confinement.
-// Any OTHER mutating core tool added later still stays out until it is listed in
-// `DELEGATE_WRITE_TOOLS` on purpose.
+// Policy (spec-artifacts §10, WS23-13): a delegate is read-only unless the call
+// passes `needs: ['write']`. Read tools (and wiki read/search) are always
+// available. `write_file`/`edit_file` are granted only for that call, and even
+// then confined by `resolveInCwd`, so the blast radius is the project. `bash`
+// stays behind its own off-by-default setting, because a shell escapes that
+// confinement. Any OTHER mutating core tool added later still stays out until
+// it is listed in `DELEGATE_WRITE_TOOLS` on purpose.
 //
 // Turning that setting on does NOT grant a general shell: the command must also
 // clear `./commandPolicy`, which is deny-by-default. This module decides whether
@@ -31,8 +32,9 @@ export const WIKI_SEARCH = 'wiki_search'
 export const BASH_TOOL = 'bash'
 
 /**
- * Mutating core tools a delegate gets unconditionally. Both resolve their path
- * through `resolveInCwd`, so they cannot touch anything outside the project root.
+ * Mutating core tools a delegate may use when the call passes `needs: ['write']`.
+ * Both resolve their path through `resolveInCwd`, so they cannot touch anything
+ * outside the project root. Without that hint they are withheld and refused.
  */
 export const DELEGATE_WRITE_TOOLS: ReadonlySet<string> = new Set(['write_file', 'edit_file'])
 
@@ -40,6 +42,14 @@ export const DELEGATE_WRITE_TOOLS: ReadonlySet<string> = new Set(['write_file', 
 export const BASH_REFUSAL =
   "Tool 'bash' is disabled for delegates. Enable Settings → Delegation → " +
   '"Allow Shell Commands" to let delegates run allowlisted commands.'
+
+/** The refusal a read-only delegate sees when it calls `write_file` or `edit_file`. */
+export function writeToolRefusal(name: string): string {
+  return (
+    `Tool '${name}' is refused: this delegate is read-only. ` +
+    "The caller must pass needs: ['write'] to author files."
+  )
+}
 
 /**
  * The delegate-facing `bash` description. The setting grants a *governed* shell,
@@ -54,22 +64,29 @@ function delegateBashDescription(allowlist: readonly string[]): string {
 }
 
 /** Whether the delegate's catalog includes a given core tool. */
-function isDelegateTool(name: string, mutating: boolean, allowBash: boolean): boolean {
+function isDelegateTool(
+  name: string,
+  mutating: boolean,
+  allowBash: boolean,
+  writable: boolean
+): boolean {
   if (name === BASH_TOOL) return allowBash
-  return !mutating || DELEGATE_WRITE_TOOLS.has(name)
+  if (DELEGATE_WRITE_TOOLS.has(name)) return writable
+  return !mutating
 }
 
 /**
  * The tool catalog advertised to a KRA delegate: the read tools (read_file,
- * list_dir, grep), the confined write tools, `bash` when explicitly allowed, plus
- * wiki read/search.
+ * list_dir, grep), the confined write tools when the call asked for them,
+ * `bash` when explicitly allowed, plus wiki read/search.
  */
 export function buildDelegateTools(
   allowBash: boolean,
-  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST
+  allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
+  writable = false
 ): ToolDefinition[] {
   const tools: ToolDefinition[] = CORE_TOOLS.filter((t) =>
-    isDelegateTool(t.name, t.mutating, allowBash)
+    isDelegateTool(t.name, t.mutating, allowBash, writable)
   ).map((t) => ({
     type: 'function',
     function: {
@@ -119,10 +136,15 @@ export function buildDelegateTools(
  * still name `bash` from its priors even though it was never advertised), or null
  * when the call is allowed through.
  */
-export function refuseDelegateTool(name: string, allowBash: boolean): string | null {
+export function refuseDelegateTool(
+  name: string,
+  allowBash: boolean,
+  writable = false
+): string | null {
   if (name === BASH_TOOL && !allowBash) return BASH_REFUSAL
+  if (DELEGATE_WRITE_TOOLS.has(name) && !writable) return writeToolRefusal(name)
   const core = CORE_TOOLS.find((t) => t.name === name)
-  if (core && !isDelegateTool(core.name, core.mutating, allowBash)) {
+  if (core && !isDelegateTool(core.name, core.mutating, allowBash, writable)) {
     return `Tool '${name}' is not available to delegates.`
   }
   return null
@@ -139,8 +161,10 @@ export function delegateMarkerTool(verb: MarkerVerb): string | null {
   return CORE_TOOLS.some((t) => t.name === name) ? name : null
 }
 
-/** Claude CLI tool names pre-approved for a delegate one-shot (the KRA policy, CLI-side). */
-const CLAUDE_ALLOWED_TOOLS = ['Read', 'Glob', 'Grep', 'Write', 'Edit']
+/** Claude CLI tool names a delegate may always use (the KRA read catalog, CLI-side). */
+const CLAUDE_READ_TOOLS = ['Read', 'Glob', 'Grep']
+/** Claude CLI file tools, granted only when the call passes `needs: ['write']`. */
+const CLAUDE_WRITE_TOOLS = ['Write', 'Edit']
 /**
  * The Claude CLI's shell tools: `Bash` everywhere, plus `PowerShell` on
  * Windows. Both follow the shell setting, and both are gated by the hook.
@@ -151,13 +175,15 @@ const SHELL_TOOLS_CLI = ['Bash', 'PowerShell']
  * Permission flags for the Claude one-shot runner — the same policy the KRA
  * catalog advertises, expressed in CLI tool names.
  *
- * `--allowedTools` pre-approves the writes (the CLI's default headless
- * permissions decline them, so without it a "writeable delegate" cannot write).
- * It is additive, NOT exclusive — smoke-tested: a one-shot with `Bash` absent
- * from the allowlist still ran `echo hi`, because the user's own settings
- * allowlist still applies. So withholding the shell needs the deny side:
- * `--disallowedTools Bash,PowerShell` removes the tools outright. Denying only
- * `Bash` left Windows' `PowerShell` tool usable with the setting off.
+ * `--allowedTools` pre-approves the writes when the call passed
+ * `needs: ['write']` (the CLI's default headless permissions decline them, so
+ * without it a writable delegate cannot write). It is additive, NOT exclusive —
+ * smoke-tested: a one-shot with `Bash` absent from the allowlist still ran
+ * `echo hi`, because the user's own settings allowlist still applies. So
+ * withholding the shell, and withholding writes, needs the deny side:
+ * `--disallowedTools` removes the tools outright. Denying only `Bash` left
+ * Windows' `PowerShell` tool usable with the setting off; denying only `Write`
+ * would leave `Edit`.
  *
  * That same additivity is why the command policy is NOT expressed as scoped
  * `Bash(npm run lint:*)` patterns here: they would not subtract anything the
@@ -165,10 +191,15 @@ const SHELL_TOOLS_CLI = ['Bash', 'PowerShell']
  * pre-approved and each command is instead gated by the `PreToolUse` hook from
  * `CLAUDE_ADAPTER.shellGate` (see `./shellGate`), whose deny beats any allow.
  */
-export function claudeDelegatePermissionArgs(allowBash: boolean): string[] {
-  const allowed = allowBash ? [...CLAUDE_ALLOWED_TOOLS, ...SHELL_TOOLS_CLI] : CLAUDE_ALLOWED_TOOLS
+export function claudeDelegatePermissionArgs(allowBash: boolean, writable = false): string[] {
+  const allowed = [
+    ...CLAUDE_READ_TOOLS,
+    ...(writable ? CLAUDE_WRITE_TOOLS : []),
+    ...(allowBash ? SHELL_TOOLS_CLI : [])
+  ]
+  const denied = [...(writable ? [] : CLAUDE_WRITE_TOOLS), ...(allowBash ? [] : SHELL_TOOLS_CLI)]
   const args = ['--allowedTools', allowed.join(',')]
-  if (!allowBash) args.push('--disallowedTools', SHELL_TOOLS_CLI.join(','))
+  if (denied.length > 0) args.push('--disallowedTools', denied.join(','))
   return args
 }
 
@@ -187,14 +218,16 @@ export function claudeDelegatePermissionArgs(allowBash: boolean): string[] {
  * - Web search and image generation are off; the delegate catalog has neither.
  * - `--ephemeral` keeps one-shots out of the user's Codex session history.
  * - The prompt (preload included) comes in on stdin (`-`).
- * - `toolless` swaps the sandbox for `read-only`, so `apply_patch` is refused too.
+ * - `toolless`, or a call that did not pass `needs: ['write']`, swaps the
+ *   sandbox for `read-only`, so `apply_patch` is refused too.
  */
 export function codexDelegateArgs(
   model: string,
   allowBash: boolean,
   cwd?: string,
   hookArgs: readonly string[] = [],
-  toolless = false
+  toolless = false,
+  writable = false
 ): string[] {
   const args = [
     'exec',
@@ -202,7 +235,7 @@ export function codexDelegateArgs(
     '--ephemeral',
     '--skip-git-repo-check',
     '--sandbox',
-    toolless ? 'read-only' : 'workspace-write',
+    toolless || !writable ? 'read-only' : 'workspace-write',
     '-c',
     'approval_policy="never"',
     '-c',
@@ -259,13 +292,20 @@ export function cursorDelegateArgs(model: string, cwd?: string): string[] {
  * trusted to gate the shell: its allowlist (e.g. `Shell(ls)`) still applies in
  * `-p` mode. So `allowBash: false` denies `Shell(*)` outright
  * ("Command blocked by permissions configuration" in testing), and
- * `allowBash: true` allows it under the sandbox. Auth is not stored here, so a
- * fresh dir stays logged in.
+ * `allowBash: true` allows it under the sandbox. A call that did not pass
+ * `needs: ['write']` denies `Write(**)`, which covers creates, edits and
+ * deletes. Auth is not stored here, so a fresh dir stays logged in.
  */
-export function cursorDelegateConfig(allowBash: boolean): Record<string, unknown> {
+export function cursorDelegateConfig(
+  allowBash: boolean,
+  writable = false
+): Record<string, unknown> {
   return {
     version: 1,
-    permissions: allowBash ? { allow: ['Shell(*)'], deny: [] } : { allow: [], deny: ['Shell(*)'] },
+    permissions: {
+      allow: allowBash ? ['Shell(*)'] : [],
+      deny: [...(allowBash ? [] : ['Shell(*)']), ...(writable ? [] : ['Write(**)'])]
+    },
     approvalMode: 'allowlist'
   }
 }

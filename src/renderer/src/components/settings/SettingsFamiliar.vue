@@ -235,6 +235,14 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.linkPreviews.enabled')"
+        :label="label('familiar.linkPreviews.enabled')"
+        description="Show the title and thumbnail of each link on Familiar's cards. Kleron fetches the page once per link and keeps the thumbnail with Familiar's card images. The page's text is only shown to you, never given to an agent. Off, links stay plain rows and nothing is fetched."
+      >
+        <USwitch v-model="linkPreviews" />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.timeline.liveDefault')"
         :label="label('familiar.timeline.liveDefault')"
         description="While a run is working, its timeline in the Runs tab adds new events as they arrive. Off starts each timeline paused: new events are counted, and you show them with a click. The Live switch on the timeline changes it for that run."
@@ -264,6 +272,22 @@
           :disabled="!hostFallback"
           class="w-32"
           @update:model-value="setNumber('familiar.summary.quietMinutes', $event, 5, 240, true)"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.filing.timeoutMs')"
+        :label="label('familiar.filing.timeoutMs')"
+        description="A request you don't pin to a mandate is filed by Familiar's supervisor, your mandates' match rules, or Jev. This is how long it waits for Jev's pick, in milliseconds, before the default mandate takes the request. Without Jev keys the default takes it at once. Default: 8000"
+      >
+        <UInput
+          :model-value="filingTimeoutMs"
+          type="number"
+          :min="1000"
+          :max="30000"
+          :step="500"
+          class="w-32"
+          @update:model-value="setNumber('familiar.filing.timeoutMs', $event, 1000, 30000, true)"
         />
       </UFormField>
 
@@ -427,6 +451,7 @@ type FamiliarNumberKey =
   | 'familiar.chain.retries'
   | 'familiar.chain.maxCoordinatorTurns'
   | 'familiar.summary.quietMinutes'
+  | 'familiar.filing.timeoutMs'
 
 /** The Chains group's rows, so its heading hides with them under a search. */
 const CHAIN_KEYS = [
@@ -490,6 +515,8 @@ const hostFallback = computed({
 
 const quietMinutes = computed(() => settingsStore.get('familiar.summary.quietMinutes') as number)
 
+const filingTimeoutMs = computed(() => settingsStore.get('familiar.filing.timeoutMs') as number)
+
 const timelineLive = computed({
   get: () => settingsStore.get('familiar.timeline.liveDefault') as boolean,
   set: (on: boolean) => {
@@ -533,6 +560,13 @@ const catalogRefresh = computed({
   get: () => settingsStore.get('familiar.catalogRefresh.enabled') as boolean,
   set: (on: boolean) => {
     save('familiar.catalogRefresh.enabled', on).catch(() => {})
+  }
+})
+
+const linkPreviews = computed({
+  get: () => settingsStore.get('familiar.linkPreviews.enabled') as boolean,
+  set: (on: boolean) => {
+    save('familiar.linkPreviews.enabled', on).catch(() => {})
   }
 })
 

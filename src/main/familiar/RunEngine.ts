@@ -43,7 +43,11 @@ import {
   FAMILIAR_BRANCH_PREFIX,
   FAMILIAR_DEFAULT_AGENT_ID,
   FAMILIAR_VERIFIED_BRANDS,
+  SIDEKICK_BRIEF_MAX,
+  SIDEKICK_TITLE_MAX,
   STEER_MAX_CHARS,
+  SUPERVISE_CONTEXT_MAX_CHARS,
+  SUPERVISE_MODES,
   claudeBillingOf,
   familiarConversationId,
   familiarWorktreeId,
@@ -52,7 +56,11 @@ import {
   chainRunIds,
   coordinateOf,
   isSupervisorRun,
+  requestCardId,
   runCardId,
+  cardAttachments,
+  uniqueAttachments,
+  untrustedRequest,
   type ActionClass,
   type Approval,
   type ApprovalStatus,
@@ -71,6 +79,7 @@ import {
   type CheckResult,
   type ContinueInChatPlan,
   type FamiliarCard,
+  type FamiliarAttachment,
   type FamiliarCardUpdate,
   type FamiliarEffort,
   type FamiliarNote,
@@ -79,9 +88,16 @@ import {
   type FamiliarTopic,
   type InboxItem,
   type KleronToolProfile,
+  type Directive,
+  type LedgerEntry,
   type Mandate,
+  type ProjectAccess,
   type RecoveryRecord,
+  type RequestContextPin,
+  type RequestFiling,
+  type RequestPin,
   type Run,
+  type SidekickGoal,
   type RunActivityEvent,
   type RunBilling,
   type RunControlAction,
@@ -89,6 +105,7 @@ import {
   type RunOverrides,
   type RunPullRequest,
   type RunRoute,
+  type ChatRequestResult,
   type RunState,
   type RunSteerEvent,
   type RunSteerResult,
@@ -120,6 +137,7 @@ import {
   CHAIN_STEP_RUN_TIERS,
   COORDINATOR_LAND_RUN_TIERS,
   COORDINATOR_RUN_TIERS,
+  PM_RUN_TIERS,
   SUPERVISOR_RUN_TIERS,
   UPKEEP_RUN_TIERS,
   tierFor
@@ -146,9 +164,13 @@ import {
   CHAIN_LOG_MAX,
   buildLandPrompt,
   buildRunPrompt,
+  buildSidekickRunPrompt,
   buildSupervisorPrompt,
+  buildSupervisorReplyPrompt,
+  filingNote,
   ownerInstructionTurn,
   ownerInstructionsSection,
+  requestThread,
   runOverridesSection,
   type ChainPromptContext
 } from './prompt'
@@ -170,10 +192,14 @@ import {
 } from './runRoute'
 import type { RouteHints } from '../../shared/delegate/route'
 import { familiarToolGate } from './runGate'
-import type { ChainCardSource } from './cards'
-import type { FamiliarStore } from './store'
+import { runStateAt, runWords, type ChainCardSource } from './cards'
+import { collectFromToolResult, type AttachmentHooks, type ReportedAttachment } from './attachments'
+import { mandateView, type FamiliarStore } from './store'
 import { describeProposal } from '../../shared/familiar/proposals'
-import { pauseMandates, resumeMandates, reviseMandate } from './mandates'
+import { directiveOf, pauseMandates, resumeMandates, reviseMandate } from './mandates'
+import { filingCandidates, requestRefilable, ruleMatch, ruleReason } from './filing'
+import { fileByJev } from './directiveQuestions'
+import type { DecisionRequest, DecisionResult } from '../../shared/decision/types'
 import {
   classifyProposal,
   isCurrent,
@@ -192,7 +218,14 @@ import {
   steerCardWords,
   supervisorSnapshot
 } from './supervisor'
-import type { FamiliarToolBridge, SupervisorChainInput, SupervisorRunsQuery } from './toolBridge'
+import type {
+  ChatHandoffInput,
+  FamiliarReport,
+  FamiliarToolBridge,
+  SidekickStartInput,
+  SupervisorChainInput,
+  SupervisorRunsQuery
+} from './toolBridge'
 
 // ── Deps ─────────────────────────────────────────────────────────────────────
 
@@ -370,8 +403,25 @@ export interface RunEngineDeps {
    * supervisor turn on it runs there. Absent, only project mandates supervise.
    */
   personalRoot?: string
+  /**
+   * The folders the window works in, the active repo first, then the PM root:
+   * a run whose request has no project in scope starts on the first one with
+   * a mandate (spec-familiar-sidekick OQ3). Absent or empty, such a start
+   * needs a directiveId.
+   */
+  activeRepos?(): string[]
+  /**
+   * Card media and long answers (SK9, SK11, `attachments.ts`). Absent, a
+   * screenshot or reported image is left off the card and a long answer stays clipped.
+   */
+  attachments?: AttachmentHooks
   /** A proposal changed a mandate: re-sync upkeep sources and tell the renderer. */
   mandatesChanged?(): void
+  /**
+   * Jev (`DecisionService.decide`), which files a request no rule did (§4.4
+   * step 4). Absent, such a request goes to the access's default.
+   */
+  decide?(req: DecisionRequest): Promise<DecisionResult>
   now?(): number
   /** Local day for the ledger, `YYYY-MM-DD`. */
   today?(): string
@@ -379,6 +429,15 @@ export interface RunEngineDeps {
 }
 
 // ── Constants and helpers ────────────────────────────────────────────────────
+
+/** How a request was filed, as the supervisor prompt says it. */
+const FILING_BY_WORDS: Readonly<Record<RequestFiling['by'], string>> = {
+  explicit: 'by the owner',
+  supervisor: 'by an earlier turn',
+  rule: 'by its match rules',
+  jev: 'by the Jev classifier',
+  default: 'by default'
+}
 
 /** Krew D27: a subscription window at or past this share holds new runs. */
 export const QUOTA_RESERVE_PERCENT = 80
@@ -527,6 +586,10 @@ const EVENT_TEXT_MAX = 400
 const ACTIVITY_TEXT_MAX = 200
 /** A run's last message, kept whole: its summary, and a steer card's answer to the owner. */
 const SAID_MAX = 2_000
+/** A supervisor's answer kept whole: past `SAID_MAX` it becomes a markdown artifact (SK11). */
+const ANSWER_MAX = 100_000
+/** Links and images one report may carry. */
+const REPORT_ATTACHMENTS_MAX = 10
 /** Other days a brief read lists. */
 const BRIEF_LIST_MAX = 14
 /** A tool result kept on its row: room for a Kleron tool's JSON to reach its widget. */
@@ -546,6 +609,38 @@ const ACTIVITY_SKIP: ReadonlySet<string> = new Set(['agent:thinking', 'agent:tas
 
 function clip(text: string, max = EVENT_TEXT_MAX): string {
   return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+/** Pins a request card keeps, and how long each chip's label may be. */
+const REQUEST_PINS_MAX = 12
+const PIN_LABEL_MAX = 120
+const PIN_KINDS: ReadonlySet<RequestPin['kind']> = new Set(['run', 'chain', 'directive', 'access'])
+
+/** The renderer's pin snapshot, bounded and with unknown kinds dropped. */
+function cleanPins(pins: RequestPin[] | undefined): RequestPin[] {
+  return (pins ?? [])
+    .filter((p) => PIN_KINDS.has(p.kind) && typeof p.id === 'string' && typeof p.label === 'string')
+    .slice(0, REQUEST_PINS_MAX)
+    .map((p) => ({ kind: p.kind, id: p.id, label: oneLine(p.label, PIN_LABEL_MAX) }))
+}
+
+/** The renderer's context-card snapshot (SK10): display fields only, bounded. */
+function cleanContextPins(pins: RequestContextPin[] | undefined): RequestContextPin[] {
+  return (Array.isArray(pins) ? pins : [])
+    .filter((p) => p && typeof p.type === 'string' && typeof p.title === 'string')
+    .slice(0, REQUEST_PINS_MAX)
+    .map((p) => ({
+      type: p.type,
+      title: oneLine(p.title, PIN_LABEL_MAX),
+      ...(typeof p.summary === 'string' && p.summary && { summary: oneLine(p.summary, 200) }),
+      ...(typeof p.path === 'string' && p.path && { path: p.path })
+    }))
+}
+
+/** The owner's words on a request card: the first line as its headline, all of it as its body. */
+function ownerUpdate(text: string, at: number): FamiliarCardUpdate {
+  const headline = oneLine(text, 120)
+  return { at, author: 'owner', headline, ...(headline !== text && { body: text }) }
 }
 
 /** A tool input with its strings clipped and its depth and arrays bounded. */
@@ -680,7 +775,22 @@ export function runTiersFor(run: Pick<Run, 'job' | 'recovery'>): TierOverrides {
   if (run.recovery?.supervise) return SUPERVISOR_RUN_TIERS
   if (run.job) return UPKEEP_RUN_TIERS
   if (run.recovery?.land) return CHAIN_LAND_RUN_TIERS
+  if (run.recovery?.goal?.worktree === false) return PM_RUN_TIERS
   return run.recovery?.chain ? CHAIN_STEP_RUN_TIERS : {}
+}
+
+/**
+ * A session that may write no files runs its delegates with no tools, and
+ * their calls classify as `read` (spec-familiar-sidekick §4.5): a supervisor
+ * turn, a PM-only run, or a mandate that denies worktree writes.
+ */
+export function delegatesReadOnly(mandate: Pick<Mandate, 'tierOverrides'>, run: Run): boolean {
+  return tierFor('worktree-write', mandate.tierOverrides, runTiersFor(run)) === 'never'
+}
+
+/** A run that works a worktree: every one but a PM-only sidekick run. */
+function usesWorktree(run: Pick<Run, 'recovery'>): boolean {
+  return run.recovery?.goal?.worktree !== false
 }
 
 /**
@@ -730,6 +840,10 @@ interface ActiveRun {
   text: { at: number; body: string } | null
   /** The last finished assistant message, up to `SAID_MAX`. */
   said: string | null
+  /** The same message up to `ANSWER_MAX`: a supervisor's long answer (SK11). */
+  answer: string | null
+  /** What its tool calls made, waiting for the run's next card update (SK9). */
+  attachments: FamiliarAttachment[]
   /** Finding keys an upkeep run reported. */
   findingKeys: Set<string>
   /** The owner's instructions (`steer`), oldest first; every dispatch gets them ahead of its prompt. */
@@ -743,6 +857,11 @@ interface ActiveRun {
    * took, for its steer card. Its `projectRoot` is only its cwd: it holds no lease.
    */
   supervisor?: { scope?: SuperviseScope; actions: SupervisorAction[] }
+  /**
+   * A request reply's turn that resumes the last turn's session (SK4), with
+   * the prompt a fresh session gets when that one can't come back.
+   */
+  resume?: { sessionId: string; fallbackPrompt: string }
   /** Set on a chain coordinator turn (CH7): the exception it decides. */
   coordinate?: ChainCoordinate
 }
@@ -752,6 +871,9 @@ type ChainException = { step: ChainStep } | { landing: ChainLandingFailure }
 
 /** A goal run as a chain step: its chain, and the phase tip its branch is cut from. */
 type GoalOptions = { chain?: { chainId: string }; base?: string }
+
+/** A card for Familiar: its project, and the directive to work it under (the default when omitted). */
+type GoalInput = { projectRoot: string; taskId: string; directiveId?: string }
 
 type Hold = { kind: 'wait'; reason: string } | { kind: 'park'; reason: string; stage?: string }
 
@@ -768,6 +890,8 @@ export class RunEngine implements FamiliarToolBridge {
   private readonly running = new Set<Promise<void>>()
   /** Grants a resume run starts with, until it starts (the approvals layer feeds them). */
   private readonly startGrants = new Map<string, PolicyGrant[]>()
+  /** Supervisor turns waiting on Jev to file their request (§4.4); admission skips them. */
+  private readonly filings = new Map<string, { abort: AbortController; done: Promise<void> }>()
   private pumping: Promise<void> | null = null
   private pumpAgain = false
   /** The chain re-check in flight (`advanceChains`), and whether another was asked for. */
@@ -810,11 +934,12 @@ export class RunEngine implements FamiliarToolBridge {
    * `chain` makes the run a step of that chain (spec-familiar-chains §4.3),
    * and `base` the commit its branch is cut from.
    */
-  submitGoal(input: { projectRoot: string; taskId: string }, opts: GoalOptions = {}): Run {
-    const mandate = this.mandateFor(input.projectRoot)
-    if (!mandate) {
+  submitGoal(input: GoalInput, opts: GoalOptions = {}): Run {
+    const access = this.accessFor(input.projectRoot)
+    if (!access) {
       throw new Error(`No Familiar mandate covers ${input.projectRoot}. Add one first.`)
     }
+    const mandate = this.scopeOf(access, input.directiveId)
     const open = this.store
       .listRuns({ mandateId: mandate.id, states: ['queued', 'running'] })
       .find((r) => r.goalRef === input.taskId)
@@ -824,7 +949,7 @@ export class RunEngine implements FamiliarToolBridge {
       ...(opts.base && { base: opts.base })
     }
     const run = this.newRun(
-      mandate.id,
+      mandate,
       'goal',
       input.taskId,
       Object.keys(recovery).length ? recovery : null
@@ -839,14 +964,15 @@ export class RunEngine implements FamiliarToolBridge {
    * An upkeep job's agent template came due: queue a `schedule` run under the
    * mandate. A job that already has a queued or running run gets that one back.
    */
-  submitUpkeep(input: { mandateId: string; job: RunJob }): Run {
-    const mandate = this.store.getMandate(input.mandateId)
-    if (!mandate) throw new Error(`No Familiar mandate ${input.mandateId}.`)
+  submitUpkeep(input: { mandateId: string; directiveId?: string; job: RunJob }): Run {
+    const access = this.store.getAccess(input.mandateId)
+    if (!access) throw new Error(`No Familiar mandate ${input.mandateId}.`)
+    const mandate = this.scopeOf(access, input.directiveId)
     const open = this.store
       .listRuns({ mandateId: mandate.id, states: ['queued', 'running'] })
       .find((r) => r.job?.jobId === input.job.jobId)
     if (open) return open
-    const run = this.newRun(mandate.id, 'schedule', null, null, input.job)
+    const run = this.newRun(mandate, 'schedule', null, null, input.job)
     this.store.insertRun(run)
     this.notify('runs')
     void this.pump()
@@ -858,9 +984,9 @@ export class RunEngine implements FamiliarToolBridge {
    * way a chat holds one, then queue its goal run. Needs an active mandate for
    * the project, and refuses a card a chat holds.
    */
-  assign(input: { projectRoot: string; taskId: string }, opts: GoalOptions = {}): Run {
+  assign(input: GoalInput, opts: GoalOptions = {}): Run {
     const { projectRoot, taskId } = input
-    if (this.mandateFor(projectRoot)?.status !== 'active') {
+    if (this.accessFor(projectRoot)?.status !== 'active') {
       throw new Error(`No active Familiar mandate covers ${projectRoot}. Approve one first.`)
     }
     const held = this.deps.bindings.get(projectRoot, taskId)
@@ -924,8 +1050,9 @@ export class RunEngine implements FamiliarToolBridge {
    * active ownership may hold it there. The scheduler starts the chain.
    */
   ownWorkstream(input: WorkstreamOwnershipInput): WorkstreamOwnership {
-    const mandate = this.store.getMandate(input.mandateId)
-    if (!mandate) throw new Error(`No Familiar mandate ${input.mandateId}.`)
+    const access = this.store.getAccess(input.mandateId)
+    if (!access) throw new Error(`No Familiar mandate ${input.mandateId}.`)
+    const mandate = this.scopeOf(access, input.directiveId)
     if (mandate.kind !== 'project' || !mandate.projectRoot) {
       throw new Error('Only a project mandate can own a workstream.')
     }
@@ -948,7 +1075,8 @@ export class RunEngine implements FamiliarToolBridge {
       .listOwnerships({ status: 'active' })
       .find((o) => o.workstream === workstream && samePath(o.projectRoot, projectRoot))
     if (holder) {
-      const by = this.store.getMandate(holder.mandateId)?.name ?? holder.mandateId
+      const by =
+        this.store.getMandate(holder.mandateId, holder.directiveId)?.name ?? holder.mandateId
       throw new Error(`${workstream} is already owned under "${by}". Release it there first.`)
     }
     const runWindow = input.runWindow ?? 'any'
@@ -963,6 +1091,7 @@ export class RunEngine implements FamiliarToolBridge {
     const ownership: WorkstreamOwnership = {
       id: this.mint(),
       mandateId: mandate.id,
+      ...(mandate.directiveId && { directiveId: mandate.directiveId }),
       projectRoot,
       workstream,
       ...((labels || excludeLabels) && {
@@ -1010,7 +1139,7 @@ export class RunEngine implements FamiliarToolBridge {
       if (!ownership) throw new Error(`No Familiar workstream ownership ${query.ownershipId}.`)
       ;[latest] = this.store.listChains({ ownershipId: ownership.id, limit: 1 })
     } else {
-      const root = this.store.getMandate(query.mandateId)?.projectRoot
+      const root = this.store.getAccess(query.mandateId)?.projectRoot
       ownership = root
         ? {
             id: '',
@@ -1027,7 +1156,7 @@ export class RunEngine implements FamiliarToolBridge {
           }
         : null
     }
-    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    const mandate = ownership && this.store.getMandate(ownership.mandateId, ownership.directiveId)
     if (!ownership || !mandate?.projectRoot) {
       throw new Error('Only a project mandate can own a workstream.')
     }
@@ -1161,7 +1290,7 @@ export class RunEngine implements FamiliarToolBridge {
    * landed into, at that branch's tip (CH11).
    */
   private async startEpisode(ownership: WorkstreamOwnership, after?: Chain): Promise<void> {
-    const mandate = this.store.getMandate(ownership.mandateId)
+    const mandate = this.store.getMandate(ownership.mandateId, ownership.directiveId)
     if (mandate?.status !== 'active' || !mandate.projectRoot) return
     if (this.selectFor(ownership, mandate, null).kind !== 'next') return
     const root = mandate.projectRoot
@@ -1209,7 +1338,7 @@ export class RunEngine implements FamiliarToolBridge {
    * it builds on it. Until then the landed chain says what it waits for.
    */
   private async nextEpisode(ownership: WorkstreamOwnership, landed: Chain): Promise<void> {
-    const mandate = this.store.getMandate(ownership.mandateId)
+    const mandate = this.store.getMandate(ownership.mandateId, ownership.directiveId)
     if (mandate?.status !== 'active' || !mandate.projectRoot) return
     const ready = this.selectFor(ownership, mandate, null).kind === 'next'
     const tip = landed.landing?.tip ?? this.phaseTip(landed)
@@ -1286,7 +1415,7 @@ export class RunEngine implements FamiliarToolBridge {
     }
     if (chain.status === 'landing') return this.advanceLanding(chain)
     const ownership = this.store.getOwnership(chain.ownershipId)
-    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    const mandate = ownership && this.store.getMandate(ownership.mandateId, ownership.directiveId)
     const step = chain.steps.at(-1)
     let settled: ReturnType<RunEngine['settleStep']> | null = null
     if (step?.outcome === 'pending') {
@@ -1335,7 +1464,7 @@ export class RunEngine implements FamiliarToolBridge {
    */
   private advanceLanding(chain: Chain): void {
     const ownership = this.store.getOwnership(chain.ownershipId)
-    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    const mandate = ownership && this.store.getMandate(ownership.mandateId, ownership.directiveId)
     const root = mandate?.projectRoot
     const landing = chain.landing
     const run = landing ? this.store.getRun(landing.runIds.at(-1) ?? '') : null
@@ -1524,7 +1653,7 @@ export class RunEngine implements FamiliarToolBridge {
    */
   private queueLandRun(chain: Chain, mandate: Mandate): void {
     const landing = chain.landing!
-    const run = this.newRun(mandate.id, 'goal', null, {
+    const run = this.newRun(mandate, 'goal', null, {
       chain: { chainId: chain.id },
       land: true,
       branch: chain.phaseBranch,
@@ -1563,7 +1692,7 @@ export class RunEngine implements FamiliarToolBridge {
         ? `The land run was ${LEFT_WORDS[rec.resolution] ?? rec.resolution}`
         : 'The land run finished without opening a PR'
       const said = rec?.resolution ? '' : (run.summary?.trim().split('\n')[0] ?? '')
-      const mandate = this.store.getMandate(run.mandateId)!
+      const mandate = this.store.getMandate(run.mandateId, run.directiveId)!
       return this.landingFailed(chainId, mandate, null, {
         kind: 'no-pr',
         output: said ? `${how}: ${said}` : `${how}.`
@@ -1822,7 +1951,7 @@ export class RunEngine implements FamiliarToolBridge {
       return false
     }
     const ownership = this.store.getOwnership(chain.ownershipId)
-    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    const mandate = ownership && this.store.getMandate(ownership.mandateId, ownership.directiveId)
     if (ownership?.status !== 'active' || !mandate?.projectRoot) return false
     const coordinate: ChainCoordinate =
       'step' in cause
@@ -1834,7 +1963,7 @@ export class RunEngine implements FamiliarToolBridge {
         : landingReason(chain, cause.landing),
       300
     )
-    const run = this.newRun(mandate.id, 'steer', null, {
+    const run = this.newRun(mandate, 'steer', null, {
       supervise: {
         text: `Decide what the ${ownership.workstream} chain does next: ${failure}`,
         source: 'chain',
@@ -2271,7 +2400,7 @@ export class RunEngine implements FamiliarToolBridge {
   /** Cards left in the chain that depend on `taskId`, by ref. */
   private dependentsOf(chain: Chain, taskId: string): string[] {
     const ownership = this.store.getOwnership(chain.ownershipId)
-    const mandate = ownership && this.store.getMandate(ownership.mandateId)
+    const mandate = ownership && this.store.getMandate(ownership.mandateId, ownership.directiveId)
     const input = ownership && mandate?.projectRoot && this.selectInput(ownership, mandate, chain)
     return input ? chainDependents(input, taskId) : []
   }
@@ -2521,7 +2650,7 @@ export class RunEngine implements FamiliarToolBridge {
     let run: Run
     try {
       run = this.assign(
-        { projectRoot: mandate.projectRoot!, taskId },
+        { projectRoot: mandate.projectRoot!, taskId, directiveId: mandate.directiveId },
         { chain: { chainId: chain.id }, base: this.phaseTip(chain) }
       )
     } catch (err) {
@@ -2548,7 +2677,7 @@ export class RunEngine implements FamiliarToolBridge {
     const step = chain.steps.at(-1)
     if (step?.outcome !== 'pending' || step.runIds.length !== 1) return chain
     const run = this.store.getRun(step.runIds[0])
-    const root = run && this.store.getMandate(run.mandateId)?.projectRoot
+    const root = run && this.store.getAccess(run.mandateId)?.projectRoot
     if (!run || !root || run.state !== 'queued' || this.active.has(run.id)) return chain
     this.store.updateChain(chain.id, { steps: chain.steps.slice(0, -1) })
     try {
@@ -2761,7 +2890,14 @@ export class RunEngine implements FamiliarToolBridge {
       throw new Error('An upkeep check runs again at its next slot; it has nothing to resume.')
     }
     if (isSupervisorRun(prior)) {
-      throw new Error('A Tell Familiar… turn is not resumed. Tell Familiar again instead.')
+      // A request's turn goes on as the request's next turn (SK4); any other isn't resumed.
+      if (!prior.requestId || coordinateOf(prior)) {
+        throw new Error('A Tell Familiar… turn is not resumed. Tell Familiar again instead.')
+      }
+      return this.replyToRequest(
+        prior.requestId,
+        opts.steers?.join('\n\n') || 'Carry on where you stopped.'
+      )
     }
     const steers = [...(prior.recovery?.steers ?? []), ...(opts.steers ?? [])]
     const carried: RecoveryRecord = {
@@ -2772,6 +2908,7 @@ export class RunEngine implements FamiliarToolBridge {
       ...(prior.recovery?.effort && { effort: prior.recovery.effort }),
       ...(opts.retry && { previousAttempt: opts.retry }),
       ...(prior.recovery?.land && { land: true as const }),
+      ...(prior.recovery?.goal && { goal: prior.recovery.goal }),
       ...(steers.length > 0 && { steers }),
       notes: [
         opts.retry
@@ -2783,9 +2920,17 @@ export class RunEngine implements FamiliarToolBridge {
     const stepChain = this.stepChain(prior)
     const chain = stepChain && RESUMABLE_CHAIN.includes(stepChain.status) ? stepChain : null
     if (chain) carried.chain = { chainId: chain.id }
-    const run = this.newRun(prior.mandateId, 'resume', prior.goalRef, carried, prior.job)
+    const run = this.newRun(
+      { id: prior.mandateId, directiveId: prior.directiveId },
+      'resume',
+      prior.goalRef,
+      carried,
+      prior.job
+    )
     // A run's overrides last as long as its resume chain (S10).
     if (prior.overrides) run.overrides = prior.overrides
+    // A resume stays under the request its run was started for (§4.1).
+    if (prior.requestId) run.requestId = prior.requestId
     this.store.insertRun(run)
     if (chain && carried.land) this.attachLandRun(chain, run)
     else if (chain) this.attachResume(chain, prior, run, !!opts.retry)
@@ -2899,60 +3044,600 @@ export class RunEngine implements FamiliarToolBridge {
     if (text.length > STEER_MAX_CHARS) {
       throw new Error(`Keep it under ${STEER_MAX_CHARS} characters.`)
     }
+    const context = typeof input.context === 'string' ? input.context.trim() : ''
+    if (context.length > SUPERVISE_CONTEXT_MAX_CHARS) {
+      throw new Error(
+        'The pinned context is too long: unpin a large file or paste, then send again.'
+      )
+    }
     const scope = input.scope
-    const mandate = this.superviseMandate(scope)
-    const run = this.newRun(mandate.id, 'steer', null, {
-      supervise: { text, ...(scope && { scope }) }
-    })
-    this.store.insertRun(run)
-    const { changed } = this.store.upsertCard({
-      id: runCardId(run.id),
-      kind: 'steer',
-      runId: run.id,
-      mandateId: mandate.id,
-      createdAt: run.createdAt,
-      update: {
-        at: run.createdAt,
-        author: 'host',
-        headline: `You told ${this.displayName()}: “${oneLine(text, 120)}”`,
-        next: 'It acts on it in a moment, and says here what it did.'
+    const source = input.origin ?? 'tell'
+    const contextPins = cleanContextPins(input.contextPins)
+    const opened = this.openFiling(
+      this.superviseMandate(scope, input.directiveId),
+      input,
+      untrustedRequest({ source, context: contextPins })
+    )
+    const { mandate, filing } = opened
+    const run = this.newRun(mandate, 'steer', null, {
+      supervise: {
+        text,
+        ...(scope && { scope }),
+        ...(input.directiveId && { directiveId: input.directiveId }),
+        ...(context && { context }),
+        ...(input.mode && SUPERVISE_MODES.includes(input.mode) && { mode: input.mode })
       }
     })
+    // The ask opens a request (SK2): its card is the thread, and its id the request's.
+    run.requestId = requestCardId(run.id)
+    this.store.insertRun(run)
+    const { changed } = this.store.upsertCard({
+      id: run.requestId,
+      kind: 'request',
+      runId: run.id,
+      mandateId: mandate.id,
+      request: {
+        source,
+        filing,
+        pins: cleanPins(input.pins),
+        ...(contextPins.length > 0 && { context: contextPins }),
+        ...(source === 'chat' &&
+          typeof input.conversationId === 'string' &&
+          input.conversationId && { conversationId: input.conversationId })
+      },
+      createdAt: run.createdAt,
+      update: ownerUpdate(text, run.createdAt)
+    })
+    this.store.logFiling({
+      requestId: run.requestId,
+      from: null,
+      to: filing.directiveId,
+      by: filing.by,
+      at: run.createdAt
+    })
+    if (opened.jev) this.fileWithJev(run, text, contextPins, opened.jev)
     if (changed) this.notify('cards')
     this.notify('runs')
     void this.pump()
     return run
   }
 
+  // ── Filing (spec-familiar-sidekick SK7, §4.4) ──────────────────────────────
+
+  /**
+   * File a new request: an explicit directive (an @ pin, a run or chain scope)
+   * stands; otherwise one match rule, else Jev (`jev`: the candidates to ask
+   * over, while the default stands in), else the default. The supervisor turn
+   * may file it again (`supervisorFile`). An untrusted request is only
+   * auto-filed into directives no broader than the default.
+   */
+  private openFiling(
+    resolved: Mandate,
+    input: SuperviseInput,
+    untrusted: boolean
+  ): { mandate: Mandate; filing: RequestFiling; jev?: Directive[] } {
+    const scope = input.scope
+    const explicit = !!input.directiveId || (!!scope && !('mandateId' in scope))
+    const access = this.store.getAccess(resolved.id)
+    if (explicit || !access) {
+      return {
+        mandate: resolved,
+        filing: { by: explicit ? 'explicit' : 'default', directiveId: resolved.directiveId ?? '' }
+      }
+    }
+    const fallback = directiveOf(this.store, access.id)
+    const candidates = filingCandidates(
+      access,
+      this.store.listDirectives(access.id),
+      fallback,
+      untrusted
+    )
+    const facts = {
+      source: input.origin ?? 'tell',
+      ...(input.labels?.length && { labels: input.labels }),
+      ...(input.workstream && { workstream: input.workstream })
+    }
+    const rule = ruleMatch(candidates, facts)
+    if (rule) {
+      return {
+        mandate: this.scopeOf(access, rule.id),
+        filing: { by: 'rule', directiveId: rule.id, reason: ruleReason(rule.match, facts) }
+      }
+    }
+    const mandate = this.scopeOf(access, fallback.id)
+    if (candidates.length < 2) {
+      return { mandate, filing: { by: 'default', directiveId: fallback.id } }
+    }
+    if (!this.deps.decide) {
+      return {
+        mandate,
+        filing: { by: 'default', directiveId: fallback.id, reason: 'Jev is unavailable' }
+      }
+    }
+    return {
+      mandate,
+      filing: { by: 'default', directiveId: fallback.id, pending: true },
+      jev: candidates
+    }
+  }
+
+  /**
+   * Ask Jev to file the request `run` opened, holding the turn until it
+   * answers or `familiar.filing.timeoutMs` passes. Its pick stands only while
+   * nobody filed the request meanwhile; a miss leaves the default.
+   */
+  private fileWithJev(
+    run: Run,
+    text: string,
+    pins: RequestContextPin[],
+    candidates: Directive[]
+  ): void {
+    const cardId = run.requestId!
+    const abort = new AbortController()
+    const timeoutMs = Math.max(1000, this.deps.settings()['familiar.filing.timeoutMs'] ?? 8000)
+    const timer = setTimeout(() => abort.abort(), timeoutMs)
+    const done = fileByJev(this.deps.decide!, {
+      text,
+      pins: pins.map((p) => ({ type: p.type, title: p.title })),
+      candidates,
+      timeoutMs,
+      signal: abort.signal
+    })
+      .then((picked) => {
+        if (this.stopped) return
+        const current = this.store.getCard(cardId)?.request?.filing
+        if (!current?.pending) return
+        this.fileRequest(
+          cardId,
+          'directiveId' in picked
+            ? {
+                by: 'jev',
+                directiveId: picked.directiveId,
+                confidence: picked.confidence,
+                transport: picked.transport
+              }
+            : {
+                by: 'default',
+                directiveId: current.directiveId,
+                reason: picked.reason,
+                ...(picked.confidence !== undefined && { confidence: picked.confidence }),
+                ...(picked.transport && { transport: picked.transport })
+              }
+        )
+      })
+      .catch((err) => {
+        console.warn('[familiar] filing failed:', err)
+      })
+      .finally(() => {
+        clearTimeout(timer)
+        this.filings.delete(run.id)
+        void this.pump()
+      })
+    this.filings.set(run.id, { abort, done })
+  }
+
+  /**
+   * Set a request's filing: its supervisor turns still queued move to the new
+   * directive, and later replies run under it. Runs it started keep theirs.
+   * A move is logged in `filing_log`, and Jev stops deciding.
+   */
+  private fileRequest(cardId: string, next: RequestFiling): RequestFiling {
+    const prior = this.store.getCard(cardId)?.request?.filing
+    if (!prior) throw new Error(`No Familiar request ${cardId}.`)
+    this.store.setRequestFiling(cardId, next)
+    for (const r of this.store.listRuns({ requestId: cardId, states: ['queued'] })) {
+      if (!isSupervisorRun(r)) continue
+      this.filings.get(r.id)?.abort.abort()
+      if (r.directiveId !== next.directiveId) {
+        this.store.updateRun(r.id, { directiveId: next.directiveId })
+      }
+    }
+    if (prior.directiveId !== next.directiveId || prior.by !== next.by) {
+      this.store.logFiling({
+        requestId: cardId,
+        from: prior.directiveId || null,
+        to: next.directiveId,
+        by: next.by,
+        at: this.now()
+      })
+    }
+    this.notify('cards')
+    this.notify('runs')
+    return next
+  }
+
+  /** The supervisor prompt's filing line for `run`'s request; null when it is yours or nothing else fits. */
+  private supervisorFilingNote(run: Run): string | null {
+    const request = run.requestId ? this.store.getCard(run.requestId)?.request : undefined
+    const access = this.store.getAccess(run.mandateId)
+    if (!request || !access || request.filing.by === 'explicit') return null
+    const untrusted = untrustedRequest(request)
+    const fallback = directiveOf(this.store, access.id)
+    const options = filingCandidates(
+      access,
+      this.store.listDirectives(access.id),
+      fallback,
+      untrusted
+    )
+    if (options.length < 2) return null
+    const current = this.store.getDirective(request.filing.directiveId) ?? fallback
+    return filingNote({
+      current: current.name,
+      by: FILING_BY_WORDS[request.filing.by],
+      options,
+      untrusted
+    })
+  }
+
+  /**
+   * Re-file a request under another live directive of its access (§4.4): your
+   * choice, so it files as explicit and no rule, Jev or supervisor moves it
+   * again. Refused once a run it started has begun.
+   */
+  refileRequest(cardId: string, directiveId: string): RequestFiling {
+    const card = this.store.getCard(cardId)
+    const prior = card?.kind === 'request' ? card.request?.filing : undefined
+    if (!card || !prior) throw new Error(`No Familiar request ${cardId}.`)
+    if (!requestRefilable(this.store.listRuns({ requestId: cardId }))) {
+      throw new Error(
+        'A run this request started has already begun, so it stays where it is. Tell Familiar again to file it elsewhere.'
+      )
+    }
+    const directive = this.store.getDirective(directiveId)
+    if (!directive || directive.accessId !== card.mandateId) {
+      throw new Error("That mandate isn't under this request's project. Pick one of its own.")
+    }
+    if (directive.status !== 'live') {
+      throw new Error(`"${directive.name}" isn't live. Approve or resume it first.`)
+    }
+    if (prior.by === 'explicit' && prior.directiveId === directiveId) return prior
+    return this.fileRequest(cardId, { by: 'explicit', directiveId, reason: 'Re-filed by you' })
+  }
+
+  /**
+   * A supervisor turn files its request (§4.4 step 2): over any rule, Jev or
+   * default filing, never over yours. An untrusted request only goes to a
+   * directive no broader than the default.
+   */
+  supervisorFile(conversationId: string, input: { directiveId: string; reason?: string }): string {
+    const a = this.supervisorFor(conversationId)
+    const cardId = a.run.requestId
+    const request = cardId ? this.store.getCard(cardId)?.request : undefined
+    const access = request && this.store.getAccess(a.run.mandateId)
+    if (!cardId || !request || !access) throw new Error('This turn has no request to file.')
+    if (request.filing.by === 'explicit') {
+      throw new Error('The owner filed this request themselves. Leave it where it is.')
+    }
+    const directive = this.store.getDirective(input.directiveId)
+    if (!directive || directive.accessId !== access.id) {
+      throw new Error(
+        `No mandate ${input.directiveId} under this request's project. Use a directive id from the snapshot.`
+      )
+    }
+    const fallback = directiveOf(this.store, access.id)
+    const allowed = filingCandidates(
+      access,
+      this.store.listDirectives(access.id),
+      fallback,
+      untrustedRequest(request)
+    )
+    if (!allowed.some((d) => d.id === directive.id)) {
+      throw new Error(
+        directive.status !== 'live'
+          ? `"${directive.name}" isn't live, so it can't take requests.`
+          : `This request carries content its owner didn't write, so it can only go to a mandate no broader than "${fallback.name}".`
+      )
+    }
+    const reason = input.reason?.trim()
+    this.fileRequest(cardId, {
+      by: 'supervisor',
+      directiveId: directive.id,
+      ...(reason && { reason: oneLine(reason, 160) })
+    })
+    return this.noteAction(a, {
+      tool: 'file',
+      summary: `Filed it under the ${directive.name} mandate.`
+    })
+  }
+
+  /**
+   * Start a one-off run for the turn's request (`kleron_familiar_start`,
+   * spec-familiar-sidekick §4.5): a `goal` run with no card, nested under the
+   * request. It works under `directiveId`, else the request's own mandate;
+   * a turn with no project in scope starts it on the active repo (OQ3). The
+   * call itself is `start-run` (auto + report); the target mandate's tier is
+   * checked here too, so a directive that asks first refuses it.
+   */
+  supervisorStart(conversationId: string, input: SidekickStartInput): string {
+    const a = this.supervisorFor(conversationId)
+    const title = oneLine(input.title, SIDEKICK_TITLE_MAX)
+    const brief = input.brief.trim()
+    if (!title || !brief) throw new Error('Give the run a title and a brief.')
+    if (brief.length > SIDEKICK_BRIEF_MAX) {
+      throw new Error(`Keep the brief under ${SIDEKICK_BRIEF_MAX} characters.`)
+    }
+    const mandate = this.startMandate(a, input.directiveId?.trim() || undefined)
+    if (mandate.kind !== 'project' || !mandate.projectRoot) {
+      throw new Error(
+        'Only a project mandate runs work. Pass the directiveId of a project mandate.'
+      )
+    }
+    if (mandate.status !== 'active') {
+      throw new Error(`The "${mandate.name}" mandate isn't active, so it can't start a run.`)
+    }
+    const tier = tierFor('start-run', mandate.tierOverrides)
+    if (tier === 'ask' || tier === 'never') {
+      throw new Error(
+        `The "${mandate.name}" mandate ${tier === 'ask' ? 'asks the owner before' : 'never allows'} ` +
+          'starting a run, so none was started. Say so in your closing message.'
+      )
+    }
+    const run = this.queueSidekick(
+      mandate,
+      { title, brief, worktree: input.worktree !== false },
+      a.run.requestId
+    )
+    return this.noteAction(a, {
+      tool: 'start',
+      runId: run.id,
+      summary:
+        `Started run ${run.id} under the ${mandate.name} mandate` +
+        `${input.worktree === false ? ', with no worktree' : ''}: ${title}.`
+    })
+  }
+
+  /** Queue a sidekick run (`supervisorStart`, a requeue of one) under `requestId`. */
+  private queueSidekick(
+    scope: Pick<Mandate, 'id' | 'directiveId'>,
+    goal: SidekickGoal,
+    requestId: string | undefined
+  ): Run {
+    const run = this.newRun(scope, 'goal', null, { goal })
+    if (requestId) run.requestId = requestId
+    this.store.insertRun(run)
+    this.notify('runs')
+    if (requestId) this.notify('cards')
+    void this.pump()
+    return run
+  }
+
+  /**
+   * The mandate a turn's run starts under: `directiveId`'s, in the turn's
+   * scope; else the request's mandate, as filed now; else, with no project in
+   * scope, the active repo's access (OQ3). A request carrying content its
+   * owner didn't write only starts runs under mandates no broader than its
+   * access's default, as filing allows (§4.4).
+   */
+  private startMandate(a: ActiveRun, directiveId: string | undefined): Mandate {
+    const cardId = a.run.requestId
+    const request = cardId ? this.store.getCard(cardId)?.request : undefined
+    const id = directiveId ?? request?.filing.directiveId ?? a.mandate.directiveId
+    const directive = id ? this.store.getDirective(id) : null
+    const access = directive ? this.store.getAccess(directive.accessId) : null
+    if (directive && access && (directiveId || access.kind === 'project')) {
+      const scoped = a.supervisor?.scope && this.scopeMandate(a.supervisor.scope)
+      if (scoped && scoped !== access.id) {
+        throw new Error(
+          `Mandate ${directive.id} is outside what the owner pinned this to. Leave it alone.`
+        )
+      }
+      const untrusted = request ? untrustedRequest(request) : false
+      if (untrusted && directive.id !== request?.filing.directiveId) {
+        const allowed = filingCandidates(
+          access,
+          this.store.listDirectives(access.id),
+          directiveOf(this.store, access.id),
+          true
+        )
+        if (!allowed.some((d) => d.id === directive.id)) {
+          throw new Error(
+            `This request carries content its owner didn't write, so it can't start a run under "${directive.name}".`
+          )
+        }
+      }
+      return this.scopeOf(access, directive.id)
+    }
+    if (directiveId) {
+      throw new Error(`No Familiar mandate ${directiveId}. Use a directive id from the snapshot.`)
+    }
+    // No project in scope (OQ3): the active repo, under its access's default mandate.
+    const active =
+      (this.deps.activeRepos?.() ?? []).map((root) => this.accessFor(root)).find(Boolean) ?? null
+    if (!active) {
+      throw new Error(
+        'No project is in scope, and the repo open in Kleron has no Familiar mandate. Pass the ' +
+          'directiveId of a project mandate from the snapshot.'
+      )
+    }
+    return this.scopeOf(active)
+  }
+
+  /**
+   * Reply on a request card (SK4): the reply joins its thread as yours, and
+   * the request's next supervisor turn acts on it. That turn resumes the last
+   * turn's CLI session, so it has the context of the thread so far; a session
+   * that can't come back gets the thread in its prompt instead. One turn at a
+   * time: while one is still answering, the reply waits for it.
+   */
+  replyToRequest(cardId: string, text: string): Run {
+    const message = text.trim()
+    if (!message) throw new Error('The reply is empty: say what Familiar should do next.')
+    if (message.length > STEER_MAX_CHARS) {
+      throw new Error(`Keep it under ${STEER_MAX_CHARS} characters.`)
+    }
+    const card = this.store.getCard(cardId)
+    if (card?.kind !== 'request') throw new Error(`No Familiar request ${cardId}.`)
+    const last = this.store.listRuns({ requestId: cardId }).find(isSupervisorRun)
+    const told = last?.recovery?.supervise
+    if (!last || !told) {
+      throw new Error('This request has no turn to continue. Tell Familiar again instead.')
+    }
+    if (last.state === 'queued' || last.state === 'running' || last.state === 'waiting-approval') {
+      throw new Error(`${this.displayName()} is still on your last message. Reply once it answers.`)
+    }
+    // A request re-filed since its last turn answers under where it is filed now.
+    const filed = card.request?.filing.directiveId || last.directiveId
+    const mandate = this.store.getMandate(last.mandateId, filed)
+    if (!mandate) throw new Error("This request's mandate is gone. Tell Familiar again instead.")
+    const cliSessionId = last.recovery?.cliSessionId
+    const run = this.newRun(mandate, 'steer', null, {
+      supervise: {
+        text: message,
+        ...(told.scope && { scope: told.scope }),
+        ...(told.directiveId && { directiveId: told.directiveId }),
+        follows: { runId: last.id, ...(cliSessionId && { cliSessionId }) }
+      }
+    })
+    run.requestId = cardId
+    this.store.insertRun(run)
+    this.store.upsertCard({
+      id: cardId,
+      kind: 'request',
+      runId: run.id,
+      mandateId: mandate.id,
+      createdAt: card.createdAt,
+      update: ownerUpdate(message, run.createdAt)
+    })
+    this.notify('cards')
+    this.notify('runs')
+    void this.pump()
+    return run
+  }
+
+  // ── Chat bridge (spec-familiar-sidekick §4.8) ──────────────────────────────
+
+  /**
+   * `kleron_familiar_handoff`: a chat agent opens a request under the chat
+   * project's access. The text is the agent's, not the owner's, so the
+   * request is untrusted (§4.4): its turn reads the text as data, and a named
+   * directive must be one an untrusted request may be filed under.
+   */
+  chatHandoff(conversationId: string, input: ChatHandoffInput): { requestId: string } {
+    if (isFamiliarConversationId(conversationId)) {
+      throw new Error('Hand-offs come from chats. A Familiar run reports on its own card.')
+    }
+    const access = input.projectRoot ? this.accessFor(input.projectRoot) : null
+    if (!access) {
+      throw new Error(
+        `This chat's project has no ${this.displayName()} mandate. Tell the owner to add one ` +
+          `under ${this.displayName()} → Mandates, then hand it off again.`
+      )
+    }
+    let directiveId: string | undefined
+    const wanted = input.directive?.trim().toLowerCase()
+    if (wanted) {
+      const directives = this.store.listDirectives(access.id)
+      const named = directives.find(
+        (d) => d.id.toLowerCase() === wanted || d.name.toLowerCase() === wanted
+      )
+      const allowed = filingCandidates(access, directives, directiveOf(this.store, access.id), true)
+      if (!named || !allowed.some((d) => d.id === named.id)) {
+        const names = allowed.map((d) => `"${d.name}"`).join(', ')
+        throw new Error(
+          `${named ? `A chat can't hand work to "${named.name}".` : `No mandate "${input.directive}".`} ` +
+            `Pick one of ${names}, or leave directive out.`
+        )
+      }
+      directiveId = named.id
+    }
+    const pins = (input.pins ?? []).slice(0, REQUEST_PINS_MAX)
+    const context = pins
+      .map((p) => `- ${p.kind}: ${p.ref}${p.note?.trim() ? ` (${oneLine(p.note, 200)})` : ''}`)
+      .join('\n')
+    const run = this.supervise({
+      text: input.text,
+      scope: { mandateId: access.id },
+      ...(directiveId && { directiveId }),
+      origin: 'chat',
+      conversationId,
+      ...(context && { context }),
+      contextPins: pins.map((p) => ({
+        type: p.kind === 'card' ? 'kanban-card' : 'file',
+        title: p.kind === 'card' ? p.ref : path.basename(p.ref),
+        ...(p.kind === 'file' && { path: p.ref }),
+        ...(p.note?.trim() && { summary: p.note })
+      }))
+    })
+    return { requestId: run.requestId! }
+  }
+
+  /** `kleron_familiar_result`: a request this chat handed off, as it stands now. */
+  chatResult(conversationId: string, requestId: string): ChatRequestResult {
+    const id = requestId.startsWith('request:') ? requestId : requestCardId(requestId)
+    const card = this.store.getCard(id)
+    if (card?.kind !== 'request' || card.request?.conversationId !== conversationId) {
+      throw new Error(
+        `No hand-off ${requestId} from this chat. Use the requestId the hand-off returned.`
+      )
+    }
+    const runs = this.store.listRuns({ requestId: id })
+    const started = runs.filter((r) => !isSupervisorRun(r))
+    const has = (...states: RunState[]): boolean => runs.some((r) => states.includes(r.state))
+    const state: ChatRequestResult['state'] = has('queued', 'running')
+      ? 'working'
+      : has('waiting-approval')
+        ? 'waiting-approval'
+        : has('parked')
+          ? 'parked'
+          : ((runs.find(isSupervisorRun)?.state as ChatRequestResult['state'] | undefined) ??
+            'done')
+    const said = card.updates.findLast((u) => u.author !== 'owner')
+    const root = this.store.getAccess(card.mandateId ?? '')?.projectRoot ?? null
+    const runCards = started.flatMap((r) => this.store.getCard(runCardId(r.id)) ?? [])
+    return {
+      requestId: id,
+      state,
+      headline: said?.headline ?? 'Not answered yet',
+      ...(said?.body && { body: said.body }),
+      runs: started.map((r) => {
+        const latest = this.store.getCard(runCardId(r.id))?.updates.at(-1)
+        return {
+          runId: r.id,
+          title: this.goalTitle(r, root),
+          state: r.state,
+          ...(latest && { headline: latest.headline })
+        }
+      }),
+      attachments: uniqueAttachments([card, ...runCards].flatMap((c) => cardAttachments(c)))
+    }
+  }
+
   /**
    * The mandate a supervisor turn runs and bills under: the scoped run's or
    * mandate's, else the personal mandate. Without one, the only active
-   * project mandate stands in; with several, the owner has to pick.
+   * project mandate stands in; with several, the owner has to pick. A run or
+   * chain scope keeps its own directive; otherwise `directiveId` picks one,
+   * and the access's default stands in until filing lands.
    */
-  private superviseMandate(scope: SuperviseScope | undefined): Mandate {
+  private superviseMandate(scope: SuperviseScope | undefined, directiveId?: string): Mandate {
     if (scope && 'runId' in scope) {
       const run = this.store.getRun(scope.runId)
       if (!run) throw new Error(`No Familiar run ${scope.runId}.`)
       if (isSupervisorRun(run)) throw new Error(SUPERVISOR_TARGET_REASON)
-      const mandate = this.store.getMandate(run.mandateId)
+      const mandate = this.store.getMandate(run.mandateId, run.directiveId)
       if (!mandate) throw new Error(`Run ${run.id}'s mandate is gone.`)
       return mandate
     }
     if (scope && 'chainId' in scope) {
       const ownership = this.store.getOwnership(this.chainOrThrow(scope.chainId).ownershipId)
-      const mandate = ownership && this.store.getMandate(ownership.mandateId)
+      const mandate = ownership && this.store.getMandate(ownership.mandateId, ownership.directiveId)
       if (!mandate) throw new Error(`Chain ${scope.chainId}'s mandate is gone.`)
       return mandate
     }
     if (scope) {
-      const mandate = this.store.getMandate(scope.mandateId)
-      if (!mandate) throw new Error(`No Familiar mandate ${scope.mandateId}.`)
-      return mandate
+      const access = this.store.getAccess(scope.mandateId)
+      if (!access) throw new Error(`No Familiar mandate ${scope.mandateId}.`)
+      return this.scopeOf(access, directiveId)
     }
-    const personal = this.store.listMandates({ kind: 'personal' })[0]
-    if (personal) return personal
-    const active = this.store.listMandates({ kind: 'project', status: 'active' })
-    if (active.length === 1) return active[0]
+    if (directiveId) {
+      const access = this.store.getAccess(this.store.getDirective(directiveId)?.accessId ?? '')
+      if (!access) throw new Error(`No Familiar directive ${directiveId}.`)
+      return this.scopeOf(access, directiveId)
+    }
+    const personal = this.store.listAccesses({ kind: 'personal' })[0]
+    if (personal) return this.scopeOf(personal)
+    const active = this.store.listAccesses({ kind: 'project', status: 'active' })
+    if (active.length === 1) return this.scopeOf(active[0])
     throw new Error(
       active.length
         ? 'Several mandates could take this. Pin it to one with @mandate or @run.'
@@ -3070,11 +3755,25 @@ export class RunEngine implements FamiliarToolBridge {
     }
     let next: Run
     if (run.job) {
-      next = this.submitUpkeep({ mandateId: run.mandateId, job: run.job })
+      next = this.submitUpkeep({
+        mandateId: run.mandateId,
+        directiveId: run.directiveId,
+        job: run.job
+      })
+    } else if (run.recovery?.goal) {
+      next = this.queueSidekick(
+        { id: run.mandateId, directiveId: run.directiveId },
+        run.recovery.goal,
+        run.requestId
+      )
     } else {
-      const root = this.store.getMandate(run.mandateId)?.projectRoot
+      const root = this.store.getAccess(run.mandateId)?.projectRoot
       if (!root || !run.goalRef) throw new Error(`Run ${run.id} has no card or job to run again.`)
-      next = this.submitGoal({ projectRoot: root, taskId: run.goalRef })
+      next = this.submitGoal({
+        projectRoot: root,
+        taskId: run.goalRef,
+        directiveId: run.directiveId
+      })
     }
     return { runId: next.id, summary: `Queued run ${next.id} to do it again.` }
   }
@@ -3156,7 +3855,7 @@ export class RunEngine implements FamiliarToolBridge {
     if (!DISCARDABLE.has(run.state) || run.recovery?.resolution) {
       throw new Error(`Run ${runId} is ${run.state} and can't be discarded.`)
     }
-    const root = this.store.getMandate(run.mandateId)?.projectRoot ?? null
+    const root = this.store.getAccess(run.mandateId)?.projectRoot ?? null
     if (root && this.leases.has(root)) {
       throw new Error('A Familiar run is using the worktree right now. Try again when it finishes.')
     }
@@ -3201,7 +3900,7 @@ export class RunEngine implements FamiliarToolBridge {
     if (run.recovery?.resolution === 'resumed') {
       throw new Error('A resume run took this one over. Continue that run instead.')
     }
-    const root = this.store.getMandate(run.mandateId)?.projectRoot ?? null
+    const root = this.store.getAccess(run.mandateId)?.projectRoot ?? null
     if (!root) throw new Error("This run's mandate has no project.")
     // A chat lives in its project's chat.db, next to the card binding.
     if (input.openProject !== root) {
@@ -3487,12 +4186,14 @@ export class RunEngine implements FamiliarToolBridge {
         this.noteWaiting(run, HELD_REASON)
         continue
       }
+      // Jev is still filing its request; it starts once it knows its directive.
+      if (this.filings.has(run.id)) continue
       // A supervisor turn takes no run slot: it is short, and holds no lease.
       if (!isSupervisorRun(run) && this.workerSlotsFull()) {
         this.noteWaiting(run, 'Waiting for a free run slot')
         continue
       }
-      const mandate = this.store.getMandate(run.mandateId)
+      const mandate = this.store.getMandate(run.mandateId, run.directiveId)
       if (!mandate) continue
       const verdict = await this.admit(mandate, run)
       if (this.stopped) return
@@ -3545,7 +4246,10 @@ export class RunEngine implements FamiliarToolBridge {
       }
       if (this.chatHoldsWorktree(root)) return { kind: 'wait', reason: CHAT_HOLDS_REASON }
     }
-    const picked = this.pickAgent(mandate, run, null)
+    // OQ5: the turn runs on its access's agent, so a directive that picks a small model
+    // for its runs doesn't also get a weak supervisor.
+    const access = this.store.getAccess(mandate.id)
+    const picked = this.pickAgent(access ? { ...mandate, agent: access.agent } : mandate, run, null)
     if (!picked.ok) return { kind: 'park', reason: agentReason(picked.reason) }
     // A routed mandate's turn runs on its fixed agent: it is short, and the router reads cards.
     const choice = 'route' in picked ? checkAgent(picked.route.fallback, this.verified) : picked
@@ -3562,15 +4266,15 @@ export class RunEngine implements FamiliarToolBridge {
     if (mandate.kind !== 'project' || !root) {
       return { kind: 'park', reason: 'Only project mandates run cards' }
     }
-    if (this.leases.has(root)) {
-      return { kind: 'wait', reason: 'Waiting for the project writer lease' }
+    // A PM-only run touches no worktree, so it needs no writer lease (§4.5).
+    if (usesWorktree(run)) {
+      if (this.leases.has(root)) {
+        return { kind: 'wait', reason: 'Waiting for the project writer lease' }
+      }
+      if (this.chatHoldsWorktree(root)) return { kind: 'wait', reason: CHAT_HOLDS_REASON }
     }
-    if (this.chatHoldsWorktree(root)) return { kind: 'wait', reason: CHAT_HOLDS_REASON }
-    const allowance = this.allowanceFor(mandate)
-    const ledger = this.store.getLedger(mandate.id, this.today())
-    if (allowance.runsPerDay > 0 && ledger.runs >= allowance.runsPerDay) {
-      return { kind: 'wait', reason: `Today's ${allowance.runsPerDay} runs are used up` }
-    }
+    const runsHold = this.runsUsedUp(mandate)
+    if (runsHold) return { kind: 'wait', reason: runsHold }
     const chainHold = this.chainHold(mandate, run)
     if (chainHold) return { kind: 'wait', reason: chainHold }
     // The run's own brand drives the quota, billing and gate checks below.
@@ -3606,14 +4310,46 @@ export class RunEngine implements FamiliarToolBridge {
 
   /**
    * Why the mandate's paid budget holds new paid work today, or null. A run's
-   * `capUsd` override stands in for the mandate's daily cap (S10).
+   * `capUsd` override stands in for the mandate's daily cap (S10). A
+   * directive's own cap holds its runs too, whichever is reached first (SK6).
    */
   private capSpent(mandate: Mandate, run?: Pick<Run, 'overrides'>): string | null {
     const cap = run?.overrides?.capUsd ?? this.allowanceFor(mandate).dailyCapUsd
     const ledger = this.store.getLedger(mandate.id, this.today())
-    return cap > 0 && ledger.spendUsd >= cap
-      ? `Today's $${cap.toFixed(2)} paid budget is spent`
-      : null
+    if (cap > 0 && ledger.spendUsd >= cap) return `Today's $${cap.toFixed(2)} paid budget is spent`
+    const own = this.directiveBudget(mandate)
+    const ownCap = own?.budget.dailyCapUsd
+    if (own && ownCap !== undefined && own.ledger.spendUsd >= ownCap) {
+      return `${own.name}'s $${ownCap.toFixed(2)} paid budget for today is spent`
+    }
+    return null
+  }
+
+  /** Why today's runs are used up for the mandate, or its directive's own runs (SK6); null if not. */
+  private runsUsedUp(mandate: Mandate): string | null {
+    const { runsPerDay } = this.allowanceFor(mandate)
+    if (runsPerDay > 0 && this.store.getLedger(mandate.id, this.today()).runs >= runsPerDay) {
+      return `Today's ${runsPerDay} runs are used up`
+    }
+    const own = this.directiveBudget(mandate)
+    const ownRuns = own?.budget.runsPerDay
+    if (own && ownRuns !== undefined && own.ledger.runs >= ownRuns) {
+      return `${own.name}'s ${ownRuns} runs for today are used up`
+    }
+    return null
+  }
+
+  /** The mandate's directive's sub-budget and today's draw on it; null when it has none. */
+  private directiveBudget(
+    mandate: Mandate
+  ): { name: string; budget: NonNullable<Directive['budget']>; ledger: LedgerEntry } | null {
+    const directive = mandate.directiveId ? this.store.getDirective(mandate.directiveId) : null
+    if (!directive?.budget) return null
+    return {
+      name: `"${directive.name}"`,
+      budget: directive.budget,
+      ledger: this.store.getLedger(directive.id, this.today())
+    }
   }
 
   /**
@@ -3638,7 +4374,9 @@ export class RunEngine implements FamiliarToolBridge {
         ? 'Push a branch and open a pull request with a prepared title and body; change nothing.'
         : card
           ? `${card.title}\n\n${card.body}`
-          : `Goal ${run.goalRef ?? run.id}`
+          : run.recovery?.goal
+            ? `${run.recovery.goal.title}\n\n${run.recovery.goal.brief}`
+            : `Goal ${run.goalRef ?? run.id}`
     let result: FamiliarRouteResult | null = null
     if (this.deps.route) {
       try {
@@ -3795,6 +4533,8 @@ export class RunEngine implements FamiliarToolBridge {
       calls: new Map(),
       text: null,
       said: null,
+      answer: null,
+      attachments: [],
       findingKeys: new Set(),
       steers: [...steers],
       unsent: [...steers],
@@ -3805,7 +4545,9 @@ export class RunEngine implements FamiliarToolBridge {
     }
     this.active.set(run.id, a)
     // A landing coordinator resolves in the Familiar worktree, so it holds the writer lease.
-    if (!supervise || supervise.coordinate?.cause === 'landing') this.leases.set(root, run.id)
+    if (supervise ? supervise.coordinate?.cause === 'landing' : usesWorktree(run)) {
+      this.leases.set(root, run.id)
+    }
     const done = this.execute(a)
       .catch((err) => this.finish(a, 'failed', { stopReason: errorText(err) }))
       .catch((err) => console.error('[familiar] run bookkeeping failed:', err))
@@ -3833,7 +4575,7 @@ export class RunEngine implements FamiliarToolBridge {
       recovery: { ...carried, stage: 'starting', ...admittedOf(a) }
     })
     // The owner's own turn doesn't use up one of the day's runs; its spend still counts.
-    if (!a.supervisor) this.store.addToLedger(mandate.id, this.today(), { runs: 1 })
+    if (!a.supervisor) this.charge(mandate, { runs: 1 })
     this.notify('runs')
     this.notify('status')
     const chain = this.stepChain(run)
@@ -3925,6 +4667,7 @@ export class RunEngine implements FamiliarToolBridge {
     const { stopReason: _waited, ...carried } = run.recovery ?? {}
     void _waited
     const taskId = run.goalRef
+    if (!taskId && carried.goal) return this.prepareSidekick(a, carried.goal)
     const card = taskId ? this.deps.readCard(projectRoot, taskId) : null
     if (!taskId || !card) {
       await this.finish(a, 'failed', { stopReason: `Card ${taskId ?? '(none)'} was not found` })
@@ -3985,6 +4728,45 @@ export class RunEngine implements FamiliarToolBridge {
           run.recovery?.previousAttempt
         )
       })
+    })
+  }
+
+  /**
+   * A sidekick run (spec-familiar-sidekick §4.5): a goal with no card. A code
+   * run gets a branch of its own in the Familiar worktree; a PM-only run gets
+   * no worktree and starts in the main checkout, which its tiers keep it from
+   * changing. Null when the run already ended.
+   */
+  private async prepareSidekick(a: ActiveRun, goal: SidekickGoal): Promise<string | null> {
+    const { run, mandate, projectRoot } = a
+    const { stopReason: _waited, ...carried } = run.recovery ?? {}
+    void _waited
+    if (goal.worktree) {
+      a.worktree = await this.deps.git.ensureWorktree(projectRoot)
+      a.branch = carried.branch ?? familiarBranch(run.id)
+      a.base = carried.base ?? (await this.deps.git.head(projectRoot))
+      const enter = (): Promise<void> => this.deps.git.checkout(a.worktree!, a.branch!, a.base!)
+      if (!(await this.enterWorktree(a, enter))) return null
+    }
+    this.store.updateRun(run.id, {
+      ...(a.worktree && { worktree: a.worktree }),
+      recovery: {
+        ...carried,
+        ...admittedOf(a),
+        stage: 'running',
+        executor: EXECUTOR_IDS.LOCAL_AGENT,
+        ...(a.worktree && { worktree: a.worktree, branch: a.branch, base: a.base })
+      }
+    })
+    return buildSidekickRunPrompt({
+      identity: this.deps.identity(),
+      mandate,
+      goal,
+      ...(a.worktree && { worktree: a.worktree, branch: a.branch }),
+      notes: this.store.listNotes(mandate.id).filter((n) => !n.handoff),
+      runTiers: runTiersFor(run),
+      resumes: this.resumedRun(run),
+      granted: [...a.grants.values()].map((g) => this.describeGrant(g))
     })
   }
 
@@ -4247,6 +5029,7 @@ export class RunEngine implements FamiliarToolBridge {
     const roots = new Map(mandates.map((m) => [m.id, m.projectRoot]))
     const snapshot = supervisorSnapshot({
       mandates,
+      directives: this.store.listDirectives(),
       runs: this.store.listRuns({ limit: 200 }),
       pendingApprovals: this.store.listApprovals({ status: 'pending' }),
       cards: this.store.listCards(20),
@@ -4256,13 +5039,42 @@ export class RunEngine implements FamiliarToolBridge {
         .flatMap((c) => this.chainSnapshot(c) ?? [])
     })
     const supervise = run.recovery!.supervise!
-    return buildSupervisorPrompt({
-      identity: this.deps.identity(),
-      text: supervise.text,
-      ...(supervise.scope && { scope: this.describeScope(supervise.scope) }),
-      snapshot,
-      ...(a.mandate.projectRoot && { projectRoot: a.mandate.projectRoot })
-    })
+    const scope = supervise.scope && this.describeScope(supervise.scope)
+    const identity = this.deps.identity()
+    const filing = supervise.follows ? undefined : this.supervisorFilingNote(run)
+    const card = run.requestId ? this.store.getCard(run.requestId) : null
+    // A chat's hand-off (§4.8): its first turn reads the agent's text as data; replies are the owner's.
+    const fromChat = card?.request?.source === 'chat'
+    const full = (thread?: string): string =>
+      buildSupervisorPrompt({
+        identity,
+        text: supervise.text,
+        ...(fromChat && !supervise.follows && { handoff: true }),
+        ...(scope && { scope }),
+        ...(supervise.context && { context: supervise.context }),
+        ...(supervise.mode && { mode: supervise.mode }),
+        ...(filing && { filing }),
+        snapshot,
+        mandate: a.mandate,
+        ...(a.mandate.projectRoot && { projectRoot: a.mandate.projectRoot }),
+        ...(thread && { thread })
+      })
+    const follows = supervise.follows
+    if (!follows) return full()
+    // The thread before this reply, which is the card's latest owner update.
+    const updates = card?.updates ?? []
+    const before = updates
+      .slice(
+        0,
+        updates.findLastIndex((u) => u.author === 'owner')
+      )
+      // A chat's hand-off opened the thread; the chat agent wrote it, not the owner.
+      .map((u, i) => (fromChat && i === 0 ? { ...u, author: 'chat' } : u))
+    const fallback = full(requestThread(identity.name.trim() || 'Familiar', before))
+    // Only Claude's sessions are resumed here (FAMILIAR_VERIFIED_BRANDS).
+    if (!follows.cliSessionId || a.brand !== 'claude') return fallback
+    a.resume = { sessionId: follows.cliSessionId, fallbackPrompt: fallback }
+    return buildSupervisorReplyPrompt({ text: supervise.text, ...(scope && { scope }), snapshot })
   }
 
   /**
@@ -4368,6 +5180,7 @@ export class RunEngine implements FamiliarToolBridge {
 
   /** A goal run's card title, read from its project's board; null when it has none. */
   private goalTitle(run: Run, root: string | null): string | null {
+    if (run.recovery?.goal) return run.recovery.goal.title
     if (!root || !run.goalRef || run.job) return null
     try {
       return this.deps.readCard(root, run.goalRef)?.title ?? null
@@ -4405,21 +5218,53 @@ export class RunEngine implements FamiliarToolBridge {
     if (a.coordinate) return this.leaveCoordinatorWorktree(a)
     // What the agent said last is its answer. The executor's `summary` is the
     // turn's timing line, and its `output` carries thinking too.
-    const closing = a.said ?? clip(status.summary?.trim() || status.output?.trim() || '', 2_000)
+    const answer = a.answer ?? clip(status.summary?.trim() || status.output?.trim() || '', SAID_MAX)
+    const long = ok ? this.longAnswer(a, answer) : null
     const words = steerCardWords(
       this.displayName(),
       a.supervisor!.actions,
-      ok ? closing : `It stopped before it finished: ${reason}`
+      ok ? (long?.summary ?? clip(answer, SAID_MAX)) : `It stopped before it finished: ${reason}`
     )
+    const attachments = uniqueAttachments([
+      ...this.takeAttachments(a),
+      ...(long ? [long.attachment] : [])
+    ])
     const { changed } = this.store.upsertCard({
-      id: runCardId(a.run.id),
-      kind: 'steer',
+      id: this.cardIdOf(a),
+      kind: 'request',
       runId: a.run.id,
       mandateId: a.mandate.id,
       createdAt: a.run.createdAt,
-      update: { at: this.now(), author: 'supervisor', ...words }
+      update: {
+        at: this.now(),
+        author: 'supervisor',
+        ...words,
+        ...(attachments.length && { attachments })
+      }
     })
     if (changed) this.notify('cards')
+  }
+
+  /**
+   * An answer past `SAID_MAX` (SK11): written whole as a markdown artifact in
+   * the turn's project, with its clipped start as the card's body. Null when it
+   * fits, or can't be written (the card then carries it clipped).
+   */
+  private longAnswer(
+    a: ActiveRun,
+    answer: string
+  ): { summary: string; attachment: FamiliarAttachment } | null {
+    if (answer.length <= SAID_MAX || !this.deps.attachments) return null
+    const ask = a.run.recovery?.supervise?.text
+    const title = `${this.displayName()}'s answer${ask ? `: ${oneLine(ask, 60)}` : ''}`
+    try {
+      const attachment = this.deps.attachments.writeAnswer(a.projectRoot, title, answer)
+      const summary = `${clip(answer, SAID_MAX - 80).trimEnd()}\n\n*The full answer is in the attached artifact.*`
+      return { summary, attachment }
+    } catch (err) {
+      console.warn('[familiar] could not write a long answer as an artifact:', err)
+      return null
+    }
   }
 
   private completeUpkeep(a: ActiveRun): void {
@@ -4460,13 +5305,21 @@ export class RunEngine implements FamiliarToolBridge {
         a.unsent = []
         // Overrides set while it ran apply from this attempt on.
         const overrides = runOverridesSection(this.store.getRun(a.run.id)?.overrides)
-        const request: ExecutionRequest = {
-          runId: a.run.id,
-          prompt: [
+        const withPreamble = (body: string): string =>
+          [
             ...(overrides ? [overrides] : []),
             ...(a.steers.length ? [ownerInstructionsSection(a.steers)] : []),
-            prompt
-          ].join('\n\n'),
+            body
+          ].join('\n\n')
+        const request: ExecutionRequest = {
+          runId: a.run.id,
+          prompt: withPreamble(prompt),
+          ...(a.resume && {
+            resume: {
+              sessionId: a.resume.sessionId,
+              fallbackPrompt: withPreamble(a.resume.fallbackPrompt)
+            }
+          }),
           projectRoot: a.projectRoot,
           context: { cwd: a.worktree ?? a.projectRoot },
           agentId: a.agentId,
@@ -4575,7 +5428,8 @@ export class RunEngine implements FamiliarToolBridge {
   private gateFor(a: ActiveRun): ExecutionRequest['toolGate'] {
     const policy = new PolicyGate({
       overrides: a.mandate.tierOverrides,
-      runTiers: runTiersFor(a.run)
+      runTiers: runTiersFor(a.run),
+      readOnlyDelegates: delegatesReadOnly(a.mandate, a.run)
     })
     for (const grant of a.grants.values()) policy.addGrant(grant)
     a.policy = policy
@@ -4762,7 +5616,7 @@ export class RunEngine implements FamiliarToolBridge {
       // Deltas on some brands, whole blocks on others: either way only the start is kept.
       const chunk = event.content ?? event.message ?? ''
       a.text ??= { at, body: '' }
-      if (a.text.body.length <= SAID_MAX) a.text.body += chunk
+      if (a.text.body.length <= ANSWER_MAX) a.text.body += chunk
       return
     }
     // Anything else ends the message being written.
@@ -4779,6 +5633,7 @@ export class RunEngine implements FamiliarToolBridge {
       if (!call) return
       a.calls.delete(event.callId!)
       this.store.updateRunEvent(a.run.id, call.seq, withToolResult(call.row, event))
+      if (!event.isError) this.collectAttachment(a, call.row.toolName ?? '', event)
       return
     }
     this.store.appendRunEvent(a.run.id, compactEvent(event), at)
@@ -4790,9 +5645,118 @@ export class RunEngine implements FamiliarToolBridge {
     a.text = null
     const body = text?.body.replace(/\s+/g, ' ').trim()
     if (!text || !body) return
-    a.said = clip(text.body.trim(), SAID_MAX)
+    a.answer = clip(text.body.trim(), ANSWER_MAX)
+    a.said = clip(a.answer, SAID_MAX)
     const row: RunActivityEvent = { kind: 'activity', text: clip(body, ACTIVITY_TEXT_MAX) }
     this.store.appendRunEvent(a.run.id, row, text.at)
+  }
+
+  /** The card a run's updates land on: a supervisor turn's request, or the run's own. */
+  private cardIdOf(a: ActiveRun): string {
+    return a.supervisor ? (a.run.requestId ?? requestCardId(a.run.id)) : runCardId(a.run.id)
+  }
+
+  /**
+   * Keep what a finished Kleron tool call made for the run's next card update
+   * (SK9, §4.7): an artifact, a card or a doc as is, and a screenshot as a
+   * local copy. It doesn't wait for the agent to report it.
+   */
+  private collectAttachment(a: ActiveRun, toolName: string, event: StreamEvent): void {
+    const found = collectFromToolResult(
+      toolName,
+      event.content ?? event.message ?? '',
+      a.projectRoot
+    )
+    if (!found) return
+    if ('attachment' in found) {
+      a.attachments = uniqueAttachments([...a.attachments, found.attachment])
+      return
+    }
+    if (!this.deps.attachments) return
+    try {
+      const copy = this.deps.attachments.copyImage(this.cardIdOf(a), found.screenshot.path)
+      a.attachments = uniqueAttachments([
+        ...a.attachments,
+        { kind: 'image', path: copy, caption: found.screenshot.caption }
+      ])
+    } catch (err) {
+      console.warn('[familiar] could not keep a screenshot for the card:', err)
+    }
+  }
+
+  /** The run's collected attachments, handed to the update that carries them. */
+  private takeAttachments(a: ActiveRun): FamiliarAttachment[] {
+    const taken = a.attachments
+    a.attachments = []
+    return taken
+  }
+
+  /**
+   * A finished run whose agent never reported what its tools made: the host
+   * puts them on its card, with the words the feed would derive anyway. A
+   * supervisor's go on its request card instead, and a coordinator's nowhere.
+   */
+  private flushAttachments(a: ActiveRun): void {
+    if (a.supervisor || !a.attachments.length) return
+    const run = this.store.getRun(a.run.id)
+    if (!run) return
+    const words = runWords(run, this.goalTitle(run, a.projectRoot))
+    const { changed } = this.store.upsertCard({
+      id: runCardId(run.id),
+      kind: 'run',
+      runId: run.id,
+      mandateId: a.mandate.id,
+      createdAt: run.createdAt,
+      update: {
+        at: runStateAt(run),
+        author: 'host',
+        ...words,
+        attachments: this.takeAttachments(a)
+      }
+    })
+    if (changed) this.notify('cards')
+  }
+
+  /**
+   * A reported link, image or video as an attachment: an image is copied or
+   * fetched into the card's media folder first. Null when it can't be kept.
+   */
+  private async reportedAttachment(
+    a: ActiveRun,
+    reported: ReportedAttachment
+  ): Promise<FamiliarAttachment | null> {
+    if (reported.kind === 'link') {
+      const title = reported.title?.trim()
+      const note = reported.note?.trim()
+      return { kind: 'link', url: reported.url, ...(title && { title }), ...(note && { note }) }
+    }
+    if (reported.kind === 'video') {
+      // Kept where it is, not copied: a web video opens out (OQ2), a local one in MediaPanel.
+      const title = reported.title?.trim()
+      const where = reported.url
+        ? { url: reported.url }
+        : reported.path
+          ? { path: path.resolve(a.worktree ?? a.projectRoot, reported.path) }
+          : null
+      return where && { kind: 'video', ...where, ...(title && { title }) }
+    }
+    const hooks = this.deps.attachments
+    if (!hooks) return null
+    const caption = reported.caption?.trim()
+    try {
+      const cardId = this.cardIdOf(a)
+      if (reported.url) {
+        const copy = await hooks.fetchImage(cardId, reported.url)
+        return { kind: 'image', path: copy, sourceUrl: reported.url, ...(caption && { caption }) }
+      }
+      if (reported.path) {
+        const source = path.resolve(a.worktree ?? a.projectRoot, reported.path)
+        return { kind: 'image', path: hooks.copyImage(cardId, source), ...(caption && { caption }) }
+      }
+    } catch (err) {
+      console.warn('[familiar] could not keep a reported image:', err)
+    }
+    return null
   }
 
   private addCost(a: ActiveRun, status: ExecStatus): void {
@@ -4803,11 +5767,16 @@ export class RunEngine implements FamiliarToolBridge {
     this.store.updateRun(a.run.id, { costUsd: current + cost })
     // Dollars from an API key count against the cap; a subscription's tokens are quota.
     const paid = PAID_HTTP_BRANDS.has(a.brand) || a.billing === 'api'
-    this.store.addToLedger(
-      a.mandate.id,
-      this.today(),
-      paid ? { spendUsd: cost } : { quotaDraw: { [a.brand]: tokens } }
-    )
+    this.charge(a.mandate, paid ? { spendUsd: cost } : { quotaDraw: { [a.brand]: tokens } })
+  }
+
+  /**
+   * Charge the day's ledger: the access's, and the directive's alongside it
+   * (SK6), which the ledger keys by the directive's id.
+   */
+  private charge(mandate: Mandate, delta: Parameters<FamiliarStore['addToLedger']>[2]): void {
+    this.store.addToLedger(mandate.id, this.today(), delta)
+    if (mandate.directiveId) this.store.addToLedger(mandate.directiveId, this.today(), delta)
   }
 
   /** Write the run's end state and recovery record. */
@@ -4843,6 +5812,7 @@ export class RunEngine implements FamiliarToolBridge {
       recovery,
       ...(summary && { summary })
     })
+    if (!a.coordinate) this.flushAttachments(a)
     // A failed run can't be resumed, so nothing it asked for can be granted.
     if (state === 'failed') {
       for (const approval of this.store.listApprovals({ runId: a.run.id, status: 'pending' })) {
@@ -4921,15 +5891,22 @@ export class RunEngine implements FamiliarToolBridge {
     return { approvalId: approval.id }
   }
 
-  report(
-    conversationId: string,
-    words: Pick<FamiliarCardUpdate, 'headline' | 'body' | 'next'>
-  ): { cardId: string } {
+  async report(conversationId: string, words: FamiliarReport): Promise<{ cardId: string }> {
     const a = this.activeFor(conversationId)
     const headline = words.headline.trim()
     if (!headline) throw new Error('The headline is empty: say in one line what is happening.')
     const body = words.body?.trim()
     const next = words.next?.trim()
+    const reported = await Promise.all(
+      (words.attachments ?? [])
+        .slice(0, REPORT_ATTACHMENTS_MAX)
+        .map((r) => this.reportedAttachment(a, r))
+    )
+    // Whatever its tools made since its last report rides along (SK9).
+    const attachments = uniqueAttachments([
+      ...this.takeAttachments(a),
+      ...reported.filter((r): r is FamiliarAttachment => r !== null)
+    ])
     const { card, changed } = this.store.upsertCard({
       id: runCardId(a.run.id),
       kind: 'run',
@@ -4941,7 +5918,8 @@ export class RunEngine implements FamiliarToolBridge {
         author: 'agent',
         headline,
         ...(body && { body }),
-        ...(next && { next })
+        ...(next && { next }),
+        ...(attachments.length && { attachments })
       }
     })
     if (changed) this.notify('cards')
@@ -4995,6 +5973,11 @@ export class RunEngine implements FamiliarToolBridge {
     return a ? a.mandate.routingProfile : undefined
   }
 
+  delegateReadOnly(conversationId: string): boolean {
+    const a = this.liveRun(conversationId)
+    return !!a && delegatesReadOnly(a.mandate, a.run)
+  }
+
   brief(conversationId: string, query: { day?: string }): string {
     this.activeFor(conversationId)
     const recent = this.store.listBriefs(BRIEF_LIST_MAX + 1)
@@ -5042,8 +6025,9 @@ export class RunEngine implements FamiliarToolBridge {
     this.targetRun(a, input.runId)
     const result = this.steer(input.runId, input.message, {
       ...(input.interrupt && { interrupt: true }),
-      cardId: runCardId(a.run.id)
+      cardId: a.run.requestId ?? runCardId(a.run.id)
     })
+    if (result.runId !== input.runId) this.joinRequest(a, result.runId)
     const summary = {
       live: input.interrupt
         ? 'Interrupted it with your instruction.'
@@ -5065,6 +6049,7 @@ export class RunEngine implements FamiliarToolBridge {
     const a = this.supervisorFor(conversationId)
     this.targetRun(a, input.runId)
     const result = this.controlRun(input.runId, input.action)
+    if (result.runId !== input.runId) this.joinRequest(a, result.runId)
     this.audit({
       action: 'run-control',
       tool: `familiar:${input.action}`,
@@ -5243,7 +6228,7 @@ export class RunEngine implements FamiliarToolBridge {
     const a = this.supervisorFor(conversationId)
     const { runId, ...patch } = input
     const run = this.targetRun(a, runId)
-    const merged = this.setRunOverrides(runId, patch, runCardId(a.run.id))
+    const merged = this.setRunOverrides(runId, patch, a.run.requestId ?? runCardId(a.run.id))
     const parts = [
       ...(patch.capUsd !== undefined ? [`cap $${merged.capUsd!.toFixed(2)} a day`] : []),
       ...(patch.agentId !== undefined ? [`agent ${merged.agentId}`] : []),
@@ -5277,7 +6262,7 @@ export class RunEngine implements FamiliarToolBridge {
     input: { target: FamiliarProposal['target']; change: ProposalChange; why?: string }
   ): string {
     const a = this.supervisorFor(conversationId)
-    const mandate = targetMandate(input.target, this.store.listMandates())
+    const mandate = this.proposalTarget(input.target)
     const scope = a.supervisor!.scope
     const pinned = scope && this.scopeMandate(scope)
     if (pinned && pinned !== mandate.id) {
@@ -5342,7 +6327,7 @@ export class RunEngine implements FamiliarToolBridge {
       throw new Error('That proposal expired before it was decided. Ask Familiar again.')
     }
     if (decision === 'approve') {
-      const mandate = targetMandate(proposal.target, this.store.listMandates())
+      const mandate = this.proposalTarget(proposal.target)
       if (!isCurrent(proposal.target, mandate, proposal.before)) {
         throw new Error(
           `"${mandate.name}" changed since this was proposed, so it would no longer do what the ` +
@@ -5367,13 +6352,25 @@ export class RunEngine implements FamiliarToolBridge {
     return n
   }
 
+  /**
+   * What a proposal edits: a directive, or an access through its default
+   * (`targetMandate`). A policy edit reads the access's own tiers, so it never
+   * writes a directive's tightened view back into the ceiling.
+   */
+  private proposalTarget(target: FamiliarProposal['target']): Mandate {
+    const mandate = targetMandate(target, this.store.listScopes())
+    const access = target.kind === 'policy' ? this.store.getAccess(mandate.id) : null
+    return access ? { ...mandate, tierOverrides: access.tierOverrides } : mandate
+  }
+
   /** Write the proposal's mandate edit and status change through the mandate writers. */
   private applyProposal(proposal: FamiliarProposal, mandate: Mandate): void {
     const { revision, status } = proposalRevision(proposal.target, mandate, proposal.after)
     const now = this.now()
     // A resume can refuse (another mandate is active), so it goes first and a refusal changes nothing.
     if (status === 'active') resumeMandates(this.store, [mandate.id], now)
-    if (revision) reviseMandate(this.store, mandate.id, revision, now)
+    // The brief and schedule land on the directive targeted; caps and tiers on the access.
+    if (revision) reviseMandate(this.store, mandate.id, revision, now, mandate.directiveId)
     if (status === 'paused') pauseMandates(this.store, [mandate.id], now)
     this.deps.mandatesChanged?.()
   }
@@ -5504,6 +6501,15 @@ export class RunEngine implements FamiliarToolBridge {
     return chain
   }
 
+  /** A run a request's turn started nests under the request's card (§4.1). */
+  private joinRequest(a: ActiveRun, runId: string): void {
+    const requestId = a.run.requestId
+    const run = requestId ? this.store.getRun(runId) : null
+    if (!run || run.requestId || isSupervisorRun(run)) return
+    this.store.updateRun(runId, { requestId })
+    this.notify('cards')
+  }
+
   /** Keep what the turn did for its card and timeline, and say it to the model. */
   private noteAction(a: ActiveRun, action: SupervisorAction): string {
     a.supervisor!.actions.push(action)
@@ -5539,8 +6545,13 @@ export class RunEngine implements FamiliarToolBridge {
 
   /** Resolves once no run is in flight and nothing is pumping (tests, quit). */
   async idle(): Promise<void> {
-    while (this.running.size || this.pumping || this.chaining) {
-      await Promise.all([...this.running, this.pumping, this.chaining])
+    while (this.running.size || this.pumping || this.chaining || this.filings.size) {
+      await Promise.all([
+        ...this.running,
+        this.pumping,
+        this.chaining,
+        ...[...this.filings.values()].map((f) => f.done)
+      ])
     }
   }
 
@@ -5566,13 +6577,15 @@ export class RunEngine implements FamiliarToolBridge {
     if (this.stopped) return
     this.stopped = true
     for (const a of this.active.values()) a.abort.abort()
+    for (const f of this.filings.values()) f.abort.abort()
     this.checksAbort.abort()
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
+  /** A queued run under `scope`: its access, and the directive it works under (SK5). */
   private newRun(
-    mandateId: string,
+    scope: Pick<Mandate, 'id' | 'directiveId'>,
     trigger: Run['trigger'],
     goalRef: string | null,
     recovery: RecoveryRecord | null,
@@ -5580,7 +6593,8 @@ export class RunEngine implements FamiliarToolBridge {
   ): Run {
     return {
       id: this.mint(),
-      mandateId,
+      mandateId: scope.id,
+      ...(scope.directiveId && { directiveId: scope.directiveId }),
       trigger,
       goalRef,
       state: 'queued',
@@ -5595,19 +6609,28 @@ export class RunEngine implements FamiliarToolBridge {
     }
   }
 
-  /** The project mandate for `projectRoot`, preferring an active one. */
-  private mandateFor(projectRoot: string): Mandate | null {
+  /** The project access for `projectRoot`, preferring an active one. */
+  private accessFor(projectRoot: string): ProjectAccess | null {
     const matches = this.store
-      .listMandates({ kind: 'project' })
-      .filter((m) => m.projectRoot && samePath(m.projectRoot, projectRoot))
-    return matches.find((m) => m.status === 'active') ?? matches[0] ?? null
+      .listAccesses({ kind: 'project' })
+      .filter((a) => a.projectRoot && samePath(a.projectRoot, projectRoot))
+    return matches.find((a) => a.status === 'active') ?? matches[0] ?? null
+  }
+
+  /**
+   * The access seen through `directiveId`, or through its default until
+   * filing (spec-familiar-sidekick §4.4) picks one. A directive from another
+   * access is refused.
+   */
+  private scopeOf(access: ProjectAccess, directiveId?: string): Mandate {
+    return mandateView(access, directiveOf(this.store, access.id, directiveId))
   }
 
   /** Runs on `taskId` under any of `projectRoot`'s mandates. */
   private cardRuns(projectRoot: string, taskId: string, states: RunState[]): Run[] {
     return this.store.listRuns({ states }).filter((r) => {
       if (r.goalRef !== taskId) return false
-      const root = this.store.getMandate(r.mandateId)?.projectRoot
+      const root = this.store.getAccess(r.mandateId)?.projectRoot
       return !!root && samePath(root, projectRoot)
     })
   }

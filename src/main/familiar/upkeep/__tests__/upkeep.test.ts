@@ -392,6 +392,7 @@ describe('Upkeep jobs', () => {
     expect(queued).toEqual([
       {
         mandateId: 'mA',
+        directiveId: 'dir_mA',
         job: {
           jobId: 'j2',
           templateId: 'agent',

@@ -746,12 +746,15 @@ export interface SettingsSchema {
   /** Days the brief is written: `mon` … `sun` */
   'familiar.brief.weekdays': string[]
   'familiar.catalogRefresh.enabled': boolean
+  'familiar.linkPreviews.enabled': boolean
   /** A running run's timeline follows new events (Live) when opened */
   'familiar.timeline.liveDefault': boolean
   /** A cheap model writes a run's card, or an approval's why, when the agent stays quiet */
   'familiar.summary.hostFallback': boolean
   /** Minutes a running run may go without a report before the host fallback summarizes it */
   'familiar.summary.quietMinutes': number
+  /** Milliseconds filing waits for Jev to pick a request's directive before the default takes it */
+  'familiar.filing.timeoutMs': number
   /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
   'familiar.githubToken': string
 }

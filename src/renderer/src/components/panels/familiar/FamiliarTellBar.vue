@@ -1,118 +1,182 @@
 <template>
-  <UChatPrompt
-    ref="promptRef"
-    v-model="text"
-    :rows="1"
-    :maxrows="6"
-    autoresize
-    :submit-on-enter="!menu.isOpen.value"
-    :placeholder="placeholder"
-    variant="outline"
-    color="neutral"
-    :ui="PROMPT_UI"
-    @submit="send"
-    @keydown="onKeydown"
+  <div
+    class="rounded-2xl transition-shadow"
+    :class="isFileDragOver && 'ring-2 ring-primary/50'"
+    @dragenter="onFileDragEnter"
+    @dragover="onFileDragOver"
+    @dragleave="onFileDragLeave"
+    @drop="onFileDrop"
+    @paste="onPaste"
   >
-    <template
-      v-if="menu.isOpen.value || scopeLabel"
-      #header
+    <ContextCardStrip
+      :conversation-id="TRAY"
+      @action="onCardAction"
+    />
+    <UChatPrompt
+      ref="promptRef"
+      v-model="text"
+      :rows="1"
+      :maxrows="6"
+      autoresize
+      :submit-on-enter="!menu.isOpen.value"
+      :placeholder="placeholder"
+      variant="outline"
+      color="neutral"
+      :ui="PROMPT_UI"
+      @submit="send"
+      @keydown="onKeydown"
     >
-      <!-- @ suggestions: runs, then mandates -->
-      <div
-        v-if="menu.isOpen.value"
-        class="flex w-full max-h-48 flex-col overflow-y-auto"
-        role="listbox"
-        aria-label="Pin to a run, chain or mandate"
+      <template
+        v-if="menu.isOpen.value || scopeLabel"
+        #header
       >
-        <UButton
-          v-for="(option, index) in menu.filtered.value"
-          :key="option.key"
-          :icon="option.icon"
-          :label="option.label"
-          color="neutral"
-          :variant="index === menu.selectedIndex.value ? 'soft' : 'ghost'"
-          size="xs"
-          block
-          class="justify-start"
-          role="option"
-          :aria-selected="index === menu.selectedIndex.value"
-          @mousedown.prevent="menu.select(index)"
-          @mouseenter="menu.selectedIndex.value = index"
+        <!-- @ suggestions: runs, chains, mandates, then project access -->
+        <div
+          v-if="menu.isOpen.value"
+          class="flex w-full max-h-48 flex-col overflow-y-auto"
+          role="listbox"
+          aria-label="Pin to a run, chain, mandate or project"
         >
-          <template #trailing>
-            <span class="ms-auto type-supporting text-muted truncate">{{ option.detail }}</span>
-          </template>
-        </UButton>
-        <p
-          v-if="!menu.filtered.value.length"
-          class="px-2 py-1 type-supporting text-muted"
-        >
-          No run, chain or mandate matches.
-        </p>
-      </div>
-      <UTooltip
-        v-else
-        text="Remove the scope: it then acts across every run, chain and mandate"
-      >
-        <UButton
-          :icon="scopeIcon"
-          :label="scopeLabel"
-          trailing-icon="i-lucide-x"
-          color="primary"
-          variant="soft"
-          size="xs"
-          class="max-w-full"
-          @click="familiar.tellScope = null"
-        />
-      </UTooltip>
-    </template>
-    <template #trailing>
-      <div class="flex items-center gap-1.5">
+          <UButton
+            v-for="(option, index) in menu.filtered.value"
+            :key="option.key"
+            :icon="option.icon"
+            :label="option.label"
+            color="neutral"
+            :variant="index === menu.selectedIndex.value ? 'soft' : 'ghost'"
+            size="xs"
+            block
+            class="justify-start"
+            role="option"
+            :aria-selected="index === menu.selectedIndex.value"
+            @mousedown.prevent="menu.select(index)"
+            @mouseenter="menu.selectedIndex.value = index"
+          >
+            <template #trailing>
+              <span class="ms-auto type-supporting text-muted truncate">{{ option.detail }}</span>
+            </template>
+          </UButton>
+          <p
+            v-if="!menu.filtered.value.length"
+            class="px-2 py-1 type-supporting text-muted"
+          >
+            No run, chain, mandate or project matches.
+          </p>
+        </div>
         <UTooltip
-          v-if="!text && !scopeLabel"
-          text="Type @ to pin a run, chain or mandate"
+          v-else
+          text="Remove the scope: it then acts across every run, chain, mandate and project"
         >
-          <UKbd
-            value="@"
-            size="md"
+          <UButton
+            :icon="scopeIcon"
+            :label="scopeLabel"
+            trailing-icon="i-lucide-x"
+            color="primary"
+            variant="soft"
+            size="xs"
+            class="max-w-full"
+            @click="familiar.tellScope = null"
           />
         </UTooltip>
-        <UTooltip :text="`Send to ${familiar.name}`">
-          <UChatPromptSubmit
-            :disabled="!canSend"
-            :variant="canSend ? 'solid' : 'ghost'"
-            :color="canSend ? 'primary' : 'neutral'"
-            size="sm"
-            :aria-label="`Send to ${familiar.name}`"
-          />
-        </UTooltip>
-      </div>
-    </template>
-  </UChatPrompt>
+      </template>
+      <template #trailing>
+        <div class="flex items-center gap-1.5">
+          <UFieldGroup size="xs">
+            <UTooltip
+              v-for="item in MODE_ITEMS"
+              :key="item.value"
+              :text="
+                mode === item.value
+                  ? `${item.tooltip} Click again to let ${familiar.name} decide.`
+                  : item.tooltip
+              "
+            >
+              <UButton
+                :label="item.label"
+                :color="mode === item.value ? 'primary' : 'neutral'"
+                :variant="mode === item.value ? 'soft' : 'ghost'"
+                :aria-pressed="mode === item.value"
+                @click="toggleMode(item.value)"
+              />
+            </UTooltip>
+          </UFieldGroup>
+          <UTooltip text="Attach files">
+            <UButton
+              icon="i-lucide-paperclip"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              aria-label="Attach files"
+              @click="openFilePicker"
+            />
+          </UTooltip>
+          <UTooltip
+            v-if="!text && !scopeLabel"
+            text="Type @ to pin a run, chain, mandate or project"
+          >
+            <UKbd
+              value="@"
+              size="md"
+            />
+          </UTooltip>
+          <UTooltip :text="`Send to ${familiar.name}`">
+            <UChatPromptSubmit
+              :disabled="!canSend"
+              :variant="canSend ? 'solid' : 'ghost'"
+              :color="canSend ? 'primary' : 'neutral'"
+              size="sm"
+              :aria-label="`Send to ${familiar.name}`"
+            />
+          </UTooltip>
+        </div>
+      </template>
+    </UChatPrompt>
+  </div>
 </template>
 
 <script setup lang="ts">
 /**
  * Tell Familiar… (spec-familiar-summary S8, §4.5): one prompt under the
  * feed's thread. With no scope it acts across every run, chain and mandate; `@` pins it
- * to one run, chain (spec-familiar-chains §4.8) or mandate, shown as a
- * removable chip. Sending queues a supervisor turn,
- * whose steer card in the feed shows its progress, so the bar is free at once.
+ * to one run, chain (spec-familiar-chains §4.8), mandate or project access,
+ * shown as a removable chip. A mandate is a directive (spec-familiar-sidekick
+ * SK5): the turn is scoped to its project and works under it, so `@Research do
+ * X` runs under Research. Sending opens a request (spec-familiar-sidekick SK2):
+ * a supervisor turn whose card in the feed is the thread you reply on, so the
+ * bar is free at once. Ask / Run (§4.5) tells the turn to do the work itself
+ * or to start a run for it; with neither, the turn decides.
  */
 import { computed, nextTick, ref, watch } from 'vue'
-import { isSupervisorRun, STEER_MAX_CHARS, type SuperviseScope } from '@shared/familiar/types'
+import {
+  isSupervisorRun,
+  STEER_MAX_CHARS,
+  type RequestPin,
+  type SuperviseInput,
+  type SuperviseMode
+} from '@shared/familiar/types'
+import type { ContextCard } from '@shared/contextCards'
+import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
 import { familiarRunBadge } from '@renderer/composables/useCardWorktree'
+import { useFileDrop } from '@renderer/composables/useFileDrop'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import { useTypeaheadMenu } from '@renderer/composables/useTypeaheadMenu'
 import { openSettingsAt } from '@renderer/composables/usePanelCommands'
-import { useFamiliarStore } from '@renderer/stores/familiar'
+import { familiarTrayKey, useContextCardsStore } from '@renderer/stores/contextCards'
+import { useFamiliarStore, type TellScope } from '@renderer/stores/familiar'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { contextCardSnapshot } from '@renderer/utils/contextCardDisplay'
 import { notifyError } from '@renderer/utils/notifyError'
-import { chainBadge, episodeNumber, MANDATE_STATUS_BADGE } from './familiarFormat'
+import {
+  chainBadge,
+  DIRECTIVE_STATUS_BADGE,
+  episodeNumber,
+  MANDATE_STATUS_BADGE
+} from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 
 interface ScopeOption {
   key: string
-  scope: SuperviseScope
+  scope: TellScope
   label: string
   detail: string
   icon: string
@@ -121,20 +185,47 @@ interface ScopeOption {
 /** Recent runs the `@` menu offers; older ones are on the Runs tab. */
 const RUN_OPTIONS = 30
 const CHAIN_ICON = 'i-lucide-link'
+const DIRECTIVE_ICON = 'i-lucide-scroll-text'
+const ACCESS_ICON = 'i-lucide-shield-half'
 const PROMPT_UI = {
   root: 'gap-1.5 rounded-2xl px-3.5 py-1.5',
-  base: 'pe-20 text-sm',
+  base: 'pe-48 text-sm',
   trailing: 'items-center'
 }
 
+/** Ask / Run (spec-familiar-sidekick §4.5); neither leaves it to the supervisor. */
+const MODE_ITEMS: { label: string; value: SuperviseMode; tooltip: string }[] = [
+  { label: 'Ask', value: 'ask', tooltip: 'Ask: it answers or does it in the request turn.' },
+  { label: 'Run', value: 'run', tooltip: 'Run: it starts a run to do the work.' }
+]
+
 const emit = defineEmits<{ sent: [] }>()
+
+/** The bar's pin tray (SK10); a reply on a request would get `familiar:<requestId>`. */
+const TRAY = familiarTrayKey()
 
 const familiar = useFamiliarStore()
 const actions = useFamiliarActions()
+const contextCards = useContextCardsStore()
+const settings = useSettingsStore()
+const {
+  isFileDragOver,
+  onFileDragEnter,
+  onFileDragOver,
+  onFileDragLeave,
+  onFileDrop,
+  onPaste,
+  openFilePicker
+} = useFileDrop({ conversationId: () => TRAY })
 const { goalLabel, mandateName } = useFamiliarLabels()
 
 const promptRef = ref<{ textareaRef: HTMLTextAreaElement | null } | null>(null)
 const text = ref('')
+const mode = ref<SuperviseMode | null>(null)
+
+function toggleMode(value: SuperviseMode): void {
+  mode.value = mode.value === value ? null : value
+}
 
 const options = computed<ScopeOption[]>(() => [
   ...familiar.runs
@@ -161,14 +252,26 @@ const options = computed<ScopeOption[]>(() => [
       detail: `Episode ${episodeNumber(chain, familiar.chains)} · ${chainBadge(chain).label}`,
       icon: CHAIN_ICON
     })),
-  ...familiar.mandates
-    .filter((m) => m.status !== 'draft')
-    .map((m) => ({
-      key: `mandate:${m.id}`,
-      scope: { mandateId: m.id },
-      label: m.name,
-      detail: `${m.kind} mandate · ${MANDATE_STATUS_BADGE[m.status].label}`,
-      icon: 'i-lucide-scroll-text'
+  // Mandates are directives; a draft one can't run yet.
+  ...familiar.directives
+    .filter((d) => d.status !== 'draft')
+    .map((d) => ({
+      key: `directive:${d.id}`,
+      scope: { directiveId: d.id },
+      label: d.name,
+      detail: `Mandate · ${mandateName(d.accessId)}${
+        d.status === 'live' ? '' : ` · ${DIRECTIVE_STATUS_BADGE[d.status].label}`
+      }`,
+      icon: DIRECTIVE_ICON
+    })),
+  ...familiar.accesses
+    .filter((a) => a.status !== 'draft')
+    .map((a) => ({
+      key: `access:${a.id}`,
+      scope: { mandateId: a.id },
+      label: a.name,
+      detail: `Project access · ${MANDATE_STATUS_BADGE[a.status].label}`,
+      icon: ACCESS_ICON
     }))
 ])
 
@@ -193,7 +296,11 @@ function chainWorkstream(ownershipId: string): string {
 const scopeLabel = computed(() => {
   const scope = familiar.tellScope
   if (!scope) return ''
-  if ('mandateId' in scope) return `@mandate ${mandateName(scope.mandateId)}`
+  if ('directiveId' in scope) {
+    const name = familiar.directives.find((d) => d.id === scope.directiveId)?.name
+    return `@mandate ${name ?? scope.directiveId}`
+  }
+  if ('mandateId' in scope) return `@project ${mandateName(scope.mandateId)}`
   if ('chainId' in scope) {
     const chain = familiar.chains.find((c) => c.id === scope.chainId)
     return `@chain ${chain ? chainWorkstream(chain.ownershipId) : scope.chainId}`
@@ -206,7 +313,8 @@ const scopeIcon = computed(() => {
   const scope = familiar.tellScope
   if (scope && 'runId' in scope) return 'i-lucide-activity'
   if (scope && 'chainId' in scope) return CHAIN_ICON
-  return 'i-lucide-scroll-text'
+  if (scope && 'mandateId' in scope) return ACCESS_ICON
+  return DIRECTIVE_ICON
 })
 
 const placeholder = computed(() =>
@@ -232,6 +340,55 @@ function onKeydown(e: KeyboardEvent): void {
   }
 }
 
+/** The scope chip as the request card keeps it. */
+function pinOf(scope: TellScope): RequestPin {
+  const label = scopeLabel.value
+  if ('directiveId' in scope) return { kind: 'directive', id: scope.directiveId, label }
+  if ('mandateId' in scope) return { kind: 'access', id: scope.mandateId, label }
+  if ('chainId' in scope) return { kind: 'chain', id: scope.chainId, label }
+  return { kind: 'run', id: scope.runId, label }
+}
+
+/**
+ * What the turn sends: the ask opens a request card, which keeps the chip. A
+ * mandate pin scopes it to its project access and names the directive
+ * explicitly, so it works under that mandate.
+ */
+function superviseInput(prompt: string, scope: TellScope | null): SuperviseInput {
+  if (!scope) return { text: prompt, origin: 'tell' }
+  const pins = [pinOf(scope)]
+  if (!('directiveId' in scope)) return { text: prompt, scope, origin: 'tell', pins }
+  const accessId = familiar.directives.find((d) => d.id === scope.directiveId)?.accessId
+  return {
+    text: prompt,
+    directiveId: scope.directiveId,
+    ...(accessId && { scope: { mandateId: accessId } }),
+    origin: 'tell',
+    pins
+  }
+}
+
+/**
+ * The tray's pins, for the turn (SK10): serialized with images as files every
+ * brand can Read, and snapshotted for the request card's "you" bubble.
+ */
+async function pinnedContext(): Promise<Pick<SuperviseInput, 'context' | 'contextPins'>> {
+  const cards = contextCards.pinnedCardsFor(TRAY)
+  if (!cards.length) return {}
+  const imagePaths = await contextCards.imagePathsFor(TRAY)
+  return {
+    context: contextCards.serialize({ imageMode: 'file', imagePaths }, TRAY),
+    contextPins: cards.map((c) => contextCardSnapshot(c, imagePaths[c.id]))
+  }
+}
+
+/** A chip's quick action: say it in the prompt, about that pin. */
+async function onCardAction(action: string, card: ContextCard): Promise<void> {
+  text.value = `${action} the pinned ${card.title}`
+  await nextTick()
+  promptRef.value?.textareaRef?.focus()
+}
+
 async function send(): Promise<void> {
   if (!canSend.value) return
   if (!familiar.running) {
@@ -251,10 +408,15 @@ async function send(): Promise<void> {
   }
   sending.value = true
   try {
-    const scope = familiar.tellScope
-    const run = await actions.tell({ text: text.value.trim(), ...(scope && { scope }) })
+    const run = await actions.tell({
+      ...superviseInput(text.value.trim(), familiar.tellScope),
+      ...(mode.value && { mode: mode.value }),
+      ...(await pinnedContext())
+    })
     if (!run) return
     text.value = ''
+    mode.value = null
+    if (settings.get('contextCards.autoDismissOnSend')) contextCards.clearAll(TRAY)
     watchedRunId.value = run.id
     emit('sent')
   } finally {
@@ -275,21 +437,24 @@ watch(watchedRun, (run) => {
   if (!held && run.state === 'queued') return
   watchedRunId.value = null
   if (!held) return
-  const mandate = familiar.mandates.find((m) => m.id === run.mandateId)
+  const access = familiar.accesses.find((a) => a.id === run.mandateId)
   notifyError({
     title: `${familiar.name} can't act on that yet`,
     description: `${reason ?? 'The turn is parked'}. ${
       run.state === 'parked'
         ? 'Fix it on the Mandates tab, then send it again.'
-        : "It starts once that clears. If it's today's budget, raise the mandate's daily cap."
+        : "It starts once that clears. If it's today's budget, raise the project access's daily cap."
     }`,
     icon: 'i-lucide-circle-pause',
-    actions: mandate
+    actions: access
       ? [
           {
-            label: 'Open mandate',
-            icon: 'i-lucide-scroll-text',
-            onClick: () => familiar.editMandate(mandate)
+            label: access.kind === 'project' ? 'Open project access' : 'Open mandates',
+            icon: ACCESS_ICON,
+            onClick: () => {
+              if (access.kind === 'project') familiar.editAccess(access)
+              else familiar.tab = 'mandates'
+            }
           }
         ]
       : []

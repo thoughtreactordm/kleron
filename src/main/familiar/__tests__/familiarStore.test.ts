@@ -172,7 +172,7 @@ describe('FamiliarStore', () => {
   it('round-trips mandates, JSON columns included', () => {
     const m = mandate()
     store.saveMandate(m)
-    expect(store.getMandate('m1')).toEqual(m)
+    expect(store.getMandate('m1')).toEqual({ ...m, directiveId: 'dir_m1' })
 
     store.saveMandate({ ...m, status: 'paused', approvedAt: null, updatedAt: 2 })
     expect(store.getMandate('m1')?.status).toBe('paused')
@@ -432,8 +432,10 @@ describe('FamiliarHostController', () => {
       'familiar.brief.time': '08:00',
       'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
       'familiar.catalogRefresh.enabled': true,
+      'familiar.linkPreviews.enabled': false,
       'familiar.summary.hostFallback': false,
-      'familiar.summary.quietMinutes': 15
+      'familiar.summary.quietMinutes': 15,
+      'familiar.filing.timeoutMs': 8000
     }
     opened = 0
     closed = 0
@@ -630,8 +632,10 @@ describe('FamiliarHost: the brief', () => {
       'familiar.brief.time': '08:00',
       'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
       'familiar.catalogRefresh.enabled': true,
+      'familiar.linkPreviews.enabled': false,
       'familiar.summary.hostFallback': false,
-      'familiar.summary.quietMinutes': 15
+      'familiar.summary.quietMinutes': 15,
+      'familiar.filing.timeoutMs': 8000
     }
     const h = new FamiliarHost({
       executors: {} as never,

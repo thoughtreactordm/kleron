@@ -123,9 +123,9 @@ const projects = computed(() => {
   const out = new Map<string, string>()
   const pmRoot = workspace.folders.find((f) => f.id === workspace.pmRootId)
   if (pmRoot) out.set(trimSlash(pmRoot.path), pmRoot.name)
-  for (const m of familiar.mandates) {
-    if (m.kind !== 'project' || !m.projectRoot) continue
-    const root = trimSlash(m.projectRoot)
+  for (const a of familiar.accesses) {
+    if (a.kind !== 'project' || !a.projectRoot) continue
+    const root = trimSlash(a.projectRoot)
     if (!out.has(root)) out.set(root, baseName(root))
   }
   return [...out].map(([path, name]) => ({ path, name }))

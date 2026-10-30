@@ -20,13 +20,19 @@ import {
   type FamiliarTopic,
   type InboxItem,
   type CatalogRefreshSummary,
+  type Directive,
+  type DirectiveInput,
+  type LinkPreview,
   type Mandate,
-  type MandateInput,
+  type ProjectAccess,
+  type ProjectAccessInput,
   type Run,
   type UpkeepTemplateInfo
 } from '../../shared/familiar/types'
 import { parseFamiliarAvatar } from '../../shared/familiar/avatar'
 import { localDay } from '../../shared/familiar/wallClock'
+import { createAttachmentHooks, readMediaDataUri } from './attachments'
+import { createLinkPreviews } from './linkPreviews'
 import { FamiliarAuditLog } from './audit'
 import { BriefContributors, briefScheduleSource, produceBrief, type BriefSummarizer } from './brief'
 import type { KanbanPriority } from '../../shared/kanban'
@@ -43,7 +49,16 @@ import {
   type CatalogRefreshRecord,
   type ModelUsage
 } from './catalogRefresh/refresh'
-import { approveMandate, pauseMandates, resumeMandates, saveMandate } from './mandates'
+import {
+  approveDirective,
+  approveMandate,
+  deleteDirective,
+  pauseMandates,
+  resumeMandates,
+  saveDirective,
+  saveProjectAccess,
+  setDefaultDirective
+} from './mandates'
 import { RunEngine, type RunEngineDeps } from './RunEngine'
 import { Scheduler } from './scheduler'
 import type { FamiliarStore } from './store'
@@ -83,8 +98,10 @@ export type FamiliarSettings = Pick<
   | 'familiar.brief.time'
   | 'familiar.brief.weekdays'
   | 'familiar.catalogRefresh.enabled'
+  | 'familiar.linkPreviews.enabled'
   | 'familiar.summary.hostFallback'
   | 'familiar.summary.quietMinutes'
+  | 'familiar.filing.timeoutMs'
 >
 
 /** The OS power seam (D10, §14.3), electron-bound in `familiarHostMain.ts`. */
@@ -118,10 +135,19 @@ export interface FamiliarHostDeps {
   auditFile: string
   /** The personal mandate's folder, where its supervisor turns run. */
   personalRoot?: string
+  /** Where a run with no project in scope starts (`RunEngineDeps.activeRepos`, OQ3). */
+  activeRepos?: RunEngineDeps['activeRepos']
+  /**
+   * `userData/familiar/media`: local copies of card images (SK9). Without it
+   * cards carry no images and a long answer stays clipped.
+   */
+  mediaDir?: string
   /** `gh auth status` for the preflight (`github.ts`). */
   ghAuthStatus?: RunEngineDeps['ghAuthStatus']
   /** The routing profile's pick for a routed run (WS31-27). */
   route?: RunEngineDeps['route']
+  /** Jev, which files a request no rule did (§4.4, `DecisionService.decide`). */
+  decide?: RunEngineDeps['decide']
   /** A chain's host checks (`chainChecks.runChecks`, WS31-41). */
   runChecks?: RunEngineDeps['runChecks']
   /** The PR a chain's phase branch heads (`github.findPullRequest`, WS31-45). */
@@ -200,9 +226,17 @@ export class FamiliarHost {
   private refreshing: Promise<CatalogRefreshRecord> | null = null
   /** The brief being written, so a second request joins it. */
   private briefing: Promise<FamiliarBrief> | null = null
+  /** Link titles and thumbnails, fetched once per URL while the setting is on (SK9). */
+  private readonly linkPreviews: ReturnType<typeof createLinkPreviews> | null
 
   constructor(readonly deps: FamiliarHostDeps) {
     this.handle = deps.openStore()
+    this.linkPreviews = deps.mediaDir
+      ? createLinkPreviews({
+          mediaDir: deps.mediaDir,
+          enabled: () => deps.settings()['familiar.linkPreviews.enabled']
+        })
+      : null
     this.store = this.handle.store
     this.events = eventsTopic((runId, seq) =>
       deps.broadcast(FAMILIAR_IPC.changed, { topic: 'events', runId, seq })
@@ -232,6 +266,7 @@ export class FamiliarHost {
       ...(deps.alert && { alert: deps.alert }),
       ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
       ...(deps.route && { route: deps.route }),
+      ...(deps.decide && { decide: deps.decide }),
       ...(deps.runChecks && { runChecks: deps.runChecks }),
       ...(deps.findPullRequest && { findPullRequest: deps.findPullRequest }),
       ...(deps.board && {
@@ -244,6 +279,8 @@ export class FamiliarHost {
       }),
       ...(deps.today && { today: deps.today }),
       ...(deps.personalRoot && { personalRoot: deps.personalRoot }),
+      ...(deps.activeRepos && { activeRepos: deps.activeRepos }),
+      ...(deps.mediaDir && { attachments: createAttachmentHooks(deps.mediaDir) }),
       mandatesChanged: () => this.syncMandates(),
       upkeep: {
         prompt: (input) => this.upkeep.prompt(input),
@@ -345,7 +382,7 @@ export class FamiliarHost {
         this.briefContributors.register(
           catalogBriefContributor({
             store: this.store,
-            usage: () => catalog.usage(this.store.listMandates())
+            usage: () => catalog.usage(this.store.listScopes())
           })
         )
       ]
@@ -460,6 +497,7 @@ export class FamiliarHost {
     run: Run,
     root = this.store.getMandate(run.mandateId)?.projectRoot
   ): string | null {
+    if (run.recovery?.goal) return run.recovery.goal.title
     return root && run.goalRef ? (this.deps.readCard(root, run.goalRef)?.title ?? null) : null
   }
 
@@ -468,6 +506,17 @@ export class FamiliarHost {
     const card = this.store.markCardRead(cardId)
     this.notify('cards')
     return card
+  }
+
+  /** A card image as a data URI (SK9); only Familiar's own media folder is read. */
+  readMedia(file: string): string {
+    if (!this.deps.mediaDir) throw new Error('Familiar keeps no card images here.')
+    return readMediaDataUri(this.deps.mediaDir, file)
+  }
+
+  /** A link's title and thumbnail for its card (SK9); null while previews are off. */
+  linkPreview(url: string): Promise<LinkPreview | null> {
+    return this.linkPreviews?.preview(url) ?? Promise.resolve(null)
   }
 
   // ── The brief (D4, D17, §5.10) ─────────────────────────────────────────────
@@ -525,7 +574,7 @@ export class FamiliarHost {
     this.refreshing ??= refreshCatalogs({
       store: this.store,
       read: () => catalog.read(),
-      usage: () => catalog.usage(this.store.listMandates()),
+      usage: () => catalog.usage(this.store.listScopes()),
       alert: (notice) => {
         if (!this.disposed) this.deps.alert?.(notice)
       }
@@ -541,7 +590,7 @@ export class FamiliarHost {
     const catalog = this.deps.catalog!
     return {
       changes: record.report.changes.length + record.report.newGaps.length,
-      inUse: usedChanges(record.report.changes, catalog.usage(this.store.listMandates())).length,
+      inUse: usedChanges(record.report.changes, catalog.usage(this.store.listScopes())).length,
       failed: record.report.errors.map((e) => e.source)
     }
   }
@@ -563,10 +612,6 @@ export class FamiliarHost {
 
   // ── Mandates (§7) ──────────────────────────────────────────────────────────
 
-  saveMandate(input: MandateInput): Mandate {
-    return this.mandatesChanged(saveMandate(this.store, input, { now: Date.now(), mintId: ulid }))
-  }
-
   approveMandate(id: string): Mandate {
     return this.mandatesChanged(approveMandate(this.store, id, Date.now()))
   }
@@ -579,6 +624,30 @@ export class FamiliarHost {
     return this.mandatesChanged(resumeMandates(this.store, ids, Date.now()))
   }
 
+  // ── Project access and directives (SK5, SK6) ───────────────────────────────
+
+  saveAccess(input: ProjectAccessInput): ProjectAccess {
+    return this.mandatesChanged(
+      saveProjectAccess(this.store, input, { now: Date.now(), mintId: ulid })
+    )
+  }
+
+  saveDirective(input: DirectiveInput): Directive {
+    return this.mandatesChanged(saveDirective(this.store, input, { now: Date.now(), mintId: ulid }))
+  }
+
+  approveDirective(id: string): Directive {
+    return this.mandatesChanged(approveDirective(this.store, id, Date.now()))
+  }
+
+  setDefaultDirective(id: string): Directive {
+    return this.mandatesChanged(setDefaultDirective(this.store, id, Date.now()))
+  }
+
+  deleteDirective(id: string): Directive {
+    return this.mandatesChanged(deleteDirective(this.store, id))
+  }
+
   /** The templates the mandate form's Upkeep step offers. */
   upkeepTemplates(): UpkeepTemplateInfo[] {
     return this.upkeep.infos()
@@ -588,7 +657,7 @@ export class FamiliarHost {
    * Tell the renderer, re-sync upkeep sources (a job added or removed), and
    * re-check queued runs: an active mandate may admit them.
    */
-  private mandatesChanged<T extends Mandate | Mandate[]>(result: T): T {
+  private mandatesChanged<T>(result: T): T {
     this.syncMandates()
     return result
   }

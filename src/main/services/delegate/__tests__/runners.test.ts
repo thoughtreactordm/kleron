@@ -224,11 +224,18 @@ describe('runKraDelegate', () => {
 })
 
 describe('delegateSystemPrompt', () => {
-  it('tells the delegate it may write inside the project, and never claims read-only', () => {
+  it("is read-only unless writable, and says the caller must pass needs: ['write']", () => {
     const prompt = delegateSystemPrompt(false)
-    expect(prompt).toMatch(/read, create and edit files/)
-    expect(prompt).not.toMatch(/read-only/)
+    expect(prompt).toMatch(/read-only/)
+    expect(prompt).toMatch(/needs: \['write'\]/)
+    expect(prompt).not.toMatch(/create and edit files/)
     expect(prompt).toMatch(/cannot run shell commands/)
+  })
+
+  it('tells a writable delegate it may write inside the project', () => {
+    const prompt = delegateSystemPrompt(false, false, undefined, true)
+    expect(prompt).toMatch(/read, create and edit files/)
+    expect(prompt).not.toMatch(/You are read-only/)
   })
 
   it('grants shell commands when allowBash is on', () => {
@@ -251,9 +258,13 @@ describe('delegateSystemPrompt', () => {
     }
   })
 
-  it('still teaches the marker grammar when useMarkers is on, with allowBash either way', () => {
+  it('still teaches the marker grammar when useMarkers is on, omitting write verbs unless writable', () => {
     expect(delegateSystemPrompt(true, true)).toContain('⟦KLERON:<verb>')
     expect(delegateSystemPrompt(false, true)).toContain('⟦KLERON:<verb>')
+    expect(delegateSystemPrompt(false, true)).not.toContain('write_file')
+    expect(delegateSystemPrompt(false, true)).not.toContain('edit_file')
+    expect(delegateSystemPrompt(false, true, undefined, true)).toContain('write_file')
+    expect(delegateSystemPrompt(false, true, undefined, true)).toContain('edit_file')
   })
 })
 

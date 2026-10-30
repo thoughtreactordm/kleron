@@ -362,8 +362,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.brief.time': '08:00',
   'familiar.brief.weekdays': ['mon', 'tue', 'wed', 'thu', 'fri'],
   'familiar.catalogRefresh.enabled': true,
+  'familiar.linkPreviews.enabled': false,
   'familiar.timeline.liveDefault': true,
   'familiar.summary.hostFallback': true,
   'familiar.summary.quietMinutes': 15,
+  'familiar.filing.timeoutMs': 8000,
   'familiar.githubToken': ''
 }

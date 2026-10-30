@@ -12,6 +12,8 @@ export const DEFAULT_TIERS: Readonly<Record<ActionClass, PolicyTier>> = {
   'run-checks': 'auto',
   'shell-other': 'ask',
   'pm-write': 'auto-report',
+  // A supervisor turn starting a run (spec-familiar-sidekick §4.5): local work.
+  'start-run': 'auto-report',
   draft: 'auto-report',
   push: 'ask',
   'open-pr': 'ask',
@@ -106,7 +108,23 @@ export const SUPERVISOR_RUN_TIERS: Readonly<TierOverrides> = {
  */
 export const COORDINATOR_RUN_TIERS: Readonly<TierOverrides> = {
   ...SUPERVISOR_RUN_TIERS,
-  'pm-write': 'never'
+  'pm-write': 'never',
+  'start-run': 'never'
+}
+
+/**
+ * The run-level layer a PM-only sidekick run gets (`kleron_familiar_start`
+ * with `worktree: false`, spec-familiar-sidekick §4.5): it has no worktree,
+ * so it works through the board, wiki and artifact tools and changes no
+ * files, runs no commands and has no branch to push.
+ */
+export const PM_RUN_TIERS: Readonly<TierOverrides> = {
+  'worktree-write': 'never',
+  'run-checks': 'never',
+  'shell-other': 'never',
+  push: 'never',
+  'open-pr': 'never',
+  merge: 'never'
 }
 
 /**

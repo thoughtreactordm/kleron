@@ -6,6 +6,7 @@
       entranceClass
     ]"
     :data-ask="ask || undefined"
+    :data-card-id="id"
   >
     <!-- Off screen, the browser skips this message's style, layout and paint, as
          chat does (.chat-msg-root in chat-markdown.css). Contained here and not on

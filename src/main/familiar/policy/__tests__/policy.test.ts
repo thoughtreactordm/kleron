@@ -207,11 +207,18 @@ describe('classify — tools', () => {
     ['kleron_kanban_update_card', { taskId: 'A', status: 'done' }, 'card-done'],
     ['kleron_change_settings', { key: 'x' }, 'config'],
     ['kleron_delegate', { prompt: 'x' }, 'worktree-write'],
+    ['kleron_familiar_start', { title: 'x', brief: 'y' }, 'start-run'],
     ['kleron_kanban_delete_card', { taskId: 'A' }, 'unknown']
   ])('Kleron %s %j → %s', (tool, input, expected) => {
     expect(strictest(call(`mcp__kleron__${tool}`, input))).toBe(expected)
     // HTTP brands call Kleron tools by bare name.
     expect(strictest(call(tool, input, { brand: 'openrouter' }))).toBe(expected)
+  })
+
+  it("classes a read-only session's delegate as read (spec-familiar-sidekick §4.5)", () => {
+    const c = call('mcp__kleron__kleron_delegate', { prompt: 'x' })
+    expect(evaluate(c, [], { readOnlyDelegates: true }).actionClass).toBe('read')
+    expect(evaluate(c, [], {}).actionClass).toBe('worktree-write')
   })
 
   it.each<[string, ActionClass]>([

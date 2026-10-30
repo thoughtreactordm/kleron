@@ -41,6 +41,8 @@ export type DelegateRunner = (opts: {
   onStep?: (step: SubagentStep) => void
   /** A plain completion with no tools (`RunDelegateOptions.toolless`). */
   toolless?: boolean
+  /** File writes granted (`needs: ['write']`). Off → the delegate is read-only. */
+  writable?: boolean
 }) => Promise<DelegateRunResult>
 
 export type DelegateJobStatus = 'queued' | 'running' | 'done' | 'failed'
@@ -66,6 +68,8 @@ export interface DelegateJobParams {
   source?: 'explicit' | 'default' | 'router'
   /** A plain completion with no tools (`RunDelegateOptions.toolless`). */
   toolless?: boolean
+  /** File writes granted (`needs: ['write']`). Off → the delegate is read-only. */
+  writable?: boolean
 }
 
 /** One runner call: the first attempt, then any escalation. */
@@ -366,6 +370,7 @@ export class DelegateJobService {
         cwd: job.params.cwd,
         projectRoot: job.params.projectRoot,
         ...(job.params.toolless && { toolless: true }),
+        ...(job.params.writable && { writable: true }),
         signal: job.controller.signal,
         // The delegate's activity rides the same rail Claude-native and
         // Antigravity children use: `agent:task-updated` + `subagentStep`,

@@ -91,9 +91,10 @@ describe('chains migration', () => {
   it('round-trips a mandate’s checks and human labels', () => {
     const store = fresh()
     store.saveMandate(mandate({ checks: ['npm run lint'], humanLabels: ['design'] }))
-    expect(store.getMandate('m1')).toEqual(
-      mandate({ checks: ['npm run lint'], humanLabels: ['design'] })
-    )
+    expect(store.getMandate('m1')).toEqual({
+      ...mandate({ checks: ['npm run lint'], humanLabels: ['design'] }),
+      directiveId: 'dir_m1'
+    })
   })
 })
 

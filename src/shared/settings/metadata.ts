@@ -2504,6 +2504,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.linkPreviews.enabled',
+    label: 'Link Previews',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Fetch the title and thumbnail of the links on Familiar's cards, once per link. Off, a link stays a plain row and nothing is fetched.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
     key: 'familiar.timeline.liveDefault',
     label: 'Live Run Timeline',
     valueType: 'boolean',
@@ -2533,6 +2543,19 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 5,
     description:
       'Minutes a working run may go without a report before a fallback summary is written for it.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.filing.timeoutMs',
+    label: 'Filing Wait',
+    valueType: 'number',
+    default: 8000,
+    min: 1000,
+    max: 30000,
+    step: 500,
+    description:
+      'Milliseconds Familiar waits for Jev to file a request under one of your mandates before the default mandate takes it.',
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
