@@ -3,7 +3,7 @@ taskId: 01M61AC7G24J3YP53NHR8EK0GK
 title: >-
   P2.4 acceptance: Familiar owns a fixture workstream and lands one PR, then
   owns WS31 filtered to p2.5
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -21,9 +21,9 @@ dependsOn:
   - 01M61ABEBZD5J4KPZ7ZMBJP717
   - 01M61ABV25FQV35SVMSXQMV9Z0
 effort: medium
-order: 14
+order: 1
 created: '2026-10-28T13:14:47.168Z'
-updated: '2026-10-28T14:02:08.172Z'
+updated: '2026-10-29T21:29:07.082Z'
 ---
 **Goal:** Prove the chain end to end, then use it for real. Spec: [[spec-familiar-chains]].
 

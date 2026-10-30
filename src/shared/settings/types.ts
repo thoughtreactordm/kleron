@@ -250,6 +250,8 @@ export interface SettingsSchema {
   'terminal.shiftEnterNewline': boolean
   /** Padding in pixels around the terminal content */
   'terminal.padding': number
+  /** Draw the terminal with the WebGL renderer */
+  'terminal.gpuAcceleration': boolean
   /** Working directory a new terminal opens in (the active repo, or the PM root) */
   'terminal.defaultCwd': WorkingDirScope
 

@@ -115,6 +115,11 @@ export interface RunDelegateOptions {
    * lose the shell, so pass a scratch `cwd` alongside it.
    */
   toolless?: boolean
+  /**
+   * File writes granted. Set from `kleron_delegate`'s `needs: ['write']`.
+   * Without it every runner is read-only.
+   */
+  writable?: boolean
 }
 
 // ── Tool wiring (the seam) ───────────────────────────────────────────────────
@@ -169,11 +174,12 @@ export function makeRunTool(
   allowBash: boolean,
   brand: DelegateBrand,
   allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
-  wiki: Pick<WikiService, 'read' | 'search'> = wikiService
+  wiki: Pick<WikiService, 'read' | 'search'> = wikiService,
+  writable = false
 ): (call: ToolCall) => Promise<ToolResult> {
   return async (call) => {
     const name = call.function.name
-    const refusal = refuseDelegateTool(name, allowBash)
+    const refusal = refuseDelegateTool(name, allowBash, writable)
     if (refusal) return { content: refusal, isError: true }
     let input: Record<string, unknown>
     try {
@@ -348,6 +354,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   const preload = await buildPreload(cwd, opts.files, opts.wikiDocs, wiki)
   const toolless = opts.toolless === true
   const allowBash = !toolless && delegateAllowBash()
+  const writable = !toolless && opts.writable === true
   const commandAllowlist = delegateCommandAllowlist()
 
   const oneShot = {
@@ -355,6 +362,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     prompt: opts.prompt,
     preload,
     allowBash,
+    writable,
     cwd,
     timeoutMs,
     idleTimeoutMs,
@@ -397,6 +405,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
         prompt: opts.prompt,
         preload,
         allowBash,
+        writable,
         commandAllowlist,
         cwd,
         timeoutMs,
@@ -425,7 +434,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       model: target.model,
       prompt: opts.prompt,
       preload,
-      tools: toolless ? [] : buildDelegateTools(allowBash, commandAllowlist),
+      tools: toolless ? [] : buildDelegateTools(allowBash, commandAllowlist, writable),
       toolless,
       useMarkers: capabilities.usesMarkerFallback,
       runTool: toolless
@@ -433,8 +442,17 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
             content: `Tool '${call.function.name}' is not available: this job has no tools.`,
             isError: true
           })
-        : makeRunTool(cwd, controller.signal, allowBash, target.brand, commandAllowlist, wiki),
+        : makeRunTool(
+            cwd,
+            controller.signal,
+            allowBash,
+            target.brand,
+            commandAllowlist,
+            wiki,
+            writable
+          ),
       allowBash,
+      writable,
       commandAllowlist,
       numCtx: target.brand === 'ollama' ? delegateNumCtx() : undefined,
       timeoutMs,

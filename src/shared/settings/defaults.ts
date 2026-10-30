@@ -102,6 +102,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'terminal.rightClickPaste': false,
   'terminal.shiftEnterNewline': true,
   'terminal.padding': 4,
+  'terminal.gpuAcceleration': false,
   'terminal.defaultCwd': 'activeRepo',
 
   // Appearance

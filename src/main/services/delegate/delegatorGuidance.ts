@@ -95,6 +95,9 @@ const ROUTER_GUIDANCE =
   '`minTier`/`maxTier` (local | cheap | standard | strong) and `needs` (write | vision | ' +
   'long-context). Pass `model` only when the user asked for a specific one.'
 
+const WRITE_OPT_IN =
+  "Pass needs: ['write'] when the delegate should author files; without it the delegate is read-only."
+
 /** Lists the routing profiles an agent can pick from with `profile`. */
 function routingProfilesGuidance(profiles: RoutingProfileSummary[]): string {
   const lines = profiles.map((p) => {
@@ -123,9 +126,11 @@ export function delegatorGuidance(
         : opts.disabledNativeSubagentTool
           ? forceGuidanceDisabled(opts.disabledNativeSubagentTool)
           : FORCE_GUIDANCE_AVAILABLE
-  if (!opts.routerEnabled) return base
+  if (!opts.routerEnabled) return `${base} ${WRITE_OPT_IN}`
   const profiles = opts.routingProfiles ?? []
-  return profiles.length > 1
-    ? `${base} ${ROUTER_GUIDANCE} ${routingProfilesGuidance(profiles)}`
-    : `${base} ${ROUTER_GUIDANCE}`
+  const steered =
+    profiles.length > 1
+      ? `${base} ${ROUTER_GUIDANCE} ${routingProfilesGuidance(profiles)}`
+      : `${base} ${ROUTER_GUIDANCE}`
+  return `${steered} ${WRITE_OPT_IN}`
 }

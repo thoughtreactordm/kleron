@@ -2,6 +2,9 @@
 import { describe, expect, it } from 'vitest'
 import { delegatorGuidance } from '../delegatorGuidance'
 
+const WRITE_OPT_IN =
+  "Pass needs: ['write'] when the delegate should author files; without it the delegate is read-only."
+
 // The exact strings ClaudeStreamSession.ts's DELEGATOR_GUIDANCE map carried
 // before this module existed — pasted verbatim, not reformatted, so a future
 // edit to delegatorGuidance.ts can't silently change what ships to Claude.
@@ -32,17 +35,19 @@ const CLAUDE_FORCE =
   'content yourself — it wastes your context and costs far more. Reserve your own reading ONLY ' +
   'for work that genuinely needs your full capability (reasoning, writing code, multi-step judgment).'
 
-describe('delegatorGuidance — Claude output stays byte-identical to the pre-move text', () => {
+describe('delegatorGuidance — Claude output keeps the pre-move text and names the write grant', () => {
   it('encourage', () => {
-    expect(delegatorGuidance('encourage')).toBe(CLAUDE_ENCOURAGE)
+    expect(delegatorGuidance('encourage')).toBe(`${CLAUDE_ENCOURAGE} ${WRITE_OPT_IN}`)
   })
 
   it('insist', () => {
-    expect(delegatorGuidance('insist')).toBe(CLAUDE_INSIST)
+    expect(delegatorGuidance('insist')).toBe(`${CLAUDE_INSIST} ${WRITE_OPT_IN}`)
   })
 
   it('force, with Task passed as the disabled native subagent tool', () => {
-    expect(delegatorGuidance('force', { disabledNativeSubagentTool: 'Task' })).toBe(CLAUDE_FORCE)
+    expect(delegatorGuidance('force', { disabledNativeSubagentTool: 'Task' })).toBe(
+      `${CLAUDE_FORCE} ${WRITE_OPT_IN}`
+    )
   })
 })
 
@@ -82,12 +87,17 @@ describe('delegatorGuidance — force without a disabled native tool (Antigravit
 })
 
 describe('delegatorGuidance — router-aware variant (WS23-8)', () => {
-  it('router off (or unset) leaves every level byte-identical', () => {
-    expect(delegatorGuidance('encourage', { routerEnabled: false })).toBe(CLAUDE_ENCOURAGE)
-    expect(delegatorGuidance('insist', { routerEnabled: false })).toBe(CLAUDE_INSIST)
+  it('router off (or unset) adds the write grant and no router steer', () => {
+    expect(delegatorGuidance('encourage', { routerEnabled: false })).toBe(
+      `${CLAUDE_ENCOURAGE} ${WRITE_OPT_IN}`
+    )
+    expect(delegatorGuidance('insist', { routerEnabled: false })).toBe(
+      `${CLAUDE_INSIST} ${WRITE_OPT_IN}`
+    )
     expect(
       delegatorGuidance('force', { disabledNativeSubagentTool: 'Task', routerEnabled: false })
-    ).toBe(CLAUDE_FORCE)
+    ).toBe(`${CLAUDE_FORCE} ${WRITE_OPT_IN}`)
+    expect(delegatorGuidance('insist', { routerEnabled: false })).not.toContain('Smart routing')
   })
 
   it('router on appends the omit-model steer to the level text', () => {
@@ -124,7 +134,10 @@ describe('delegatorGuidance — routing profiles', () => {
         { name: 'Offline', description: 'Local models only. ', isDefault: false }
       ]
     })
-    expect(text.startsWith(routed + ' ')).toBe(true)
+    expect(text.startsWith(`${CLAUDE_INSIST} `)).toBe(true)
+    expect(text).toContain('Smart routing is ON')
+    expect(text.indexOf('Routing profiles')).toBeGreaterThan(text.indexOf('Smart routing is ON'))
+    expect(text.endsWith(WRITE_OPT_IN)).toBe(true)
     expect(text).toContain('"Default" (the default)')
     expect(text).toContain('"Offline": Local models only.')
   })
@@ -138,6 +151,6 @@ describe('delegatorGuidance — routing profiles', () => {
           { name: 'B', description: '', isDefault: false }
         ]
       })
-    ).toBe(CLAUDE_INSIST)
+    ).toBe(`${CLAUDE_INSIST} ${WRITE_OPT_IN}`)
   })
 })
