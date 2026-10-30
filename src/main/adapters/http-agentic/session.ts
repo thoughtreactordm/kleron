@@ -19,6 +19,7 @@ import { resolveAgentCwd } from '../../util/resolveCwd'
 import { broadcast } from '../../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../../services/KleronMcpInteractionBroker'
 import {
+  gatedRunDecision,
   requestKleronDecision,
   type KleronDecisionRequest
 } from '../../services/requestKleronDecision'
@@ -625,7 +626,8 @@ export class HttpAgenticSession {
       projectRoot: entry.projectRoot,
       cwd: entry.cwd,
       emit: (partial) => this.emit(entry, partial),
-      requestDecision: (req) => this.requestDecision(entry, req)
+      // A gated run's tool gate already decided the call (`runTool`).
+      requestDecision: entry.toolGate ? gatedRunDecision : (req) => this.requestDecision(entry, req)
     }
   }
 

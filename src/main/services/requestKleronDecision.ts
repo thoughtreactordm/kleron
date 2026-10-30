@@ -44,6 +44,16 @@ function interactionAckSeconds(): number {
 }
 
 /**
+ * A gated run's answer to a Kleron tool's own permission card: allow. The
+ * run's policy gate decided the call before the tool ran, Kleron's own tools
+ * included, and no card may override it. A run has no window either: the card
+ * went to a conversation nothing renders, and the call waited on it for good.
+ */
+export async function gatedRunDecision(): Promise<PermissionDecision> {
+  return { requestId: 'gated-run', behavior: 'allow' }
+}
+
+/**
  * Emit a blocking permission/interaction card and await the user's decision.
  * Throws InteractionBusyError (no card) when the conversation already has a
  * live interaction. Throws on timeout/cancellation after broadcasting the

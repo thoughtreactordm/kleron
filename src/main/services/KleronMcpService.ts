@@ -24,7 +24,7 @@ import { getAdapter } from '../../shared/adapters'
 import type { StreamEvent } from '../../shared/streamEvents'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
-import { requestKleronDecision } from './requestKleronDecision'
+import { gatedRunDecision, requestKleronDecision } from './requestKleronDecision'
 import { GATE_WIRE_HEADER } from './delegate/shellGate'
 import {
   KLERON_TOOLS,
@@ -504,15 +504,18 @@ export class KleronMcpService {
       projectRoot: binding.projectRoot,
       cwd: binding.cwd,
       emit: (partial) => this.emit(binding, partial),
+      // A tool profile is a Familiar run's, and every one is gated (spec-familiar D18).
       // Detachable: the agent's MCP client abandons a tool call at ~60s.
-      requestDecision: (request) =>
-        requestKleronDecision({
-          conversationId: binding.conversationId,
-          sessionToken: binding.sessionToken,
-          emit: (partial) => this.emit(binding, partial),
-          request,
-          detachable: true
-        })
+      requestDecision: binding.toolProfile
+        ? gatedRunDecision
+        : (request) =>
+            requestKleronDecision({
+              conversationId: binding.conversationId,
+              sessionToken: binding.sessionToken,
+              emit: (partial) => this.emit(binding, partial),
+              request,
+              detachable: true
+            })
     }
   }
 }
