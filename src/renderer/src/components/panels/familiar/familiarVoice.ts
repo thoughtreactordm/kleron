@@ -14,7 +14,7 @@ import type {
   Run
 } from '@shared/familiar/types'
 import { runAgentLabel } from '@shared/familiar/types'
-import { describeSlot } from '@shared/familiar/wallClock'
+import { describeCadence, describeSlot } from '@shared/familiar/wallClock'
 import { describeGrant, plainPreview } from './familiarFormat'
 
 export interface Voice {
@@ -120,6 +120,11 @@ export function cardVoice(card: FamiliarFeedCard, labels: VoiceLabels): Voice {
   }
 
   if (card.chain) return { ...chainVoice(card), ask, note }
+
+  // A deferred request waits for its start (spec-familiar-p3 §4.2).
+  if (card.scheduledAt != null) {
+    return { text: `I'll start this ${slotPhrase(card.scheduledAt)}.`, ask }
+  }
 
   const run = card.run
   if (!run) return { text: latest.headline, ask, note }
@@ -284,6 +289,21 @@ export function proposalVoice(proposal: FamiliarProposal, target: string): strin
   const name = `**${target}**`
   const loosen = proposal.effect === 'loosen'
   const change = proposal.after.instructions !== undefined ? 'instructions' : 'limits'
+  const job = proposal.after.job
+  if (job) {
+    // A recurring request (spec-familiar-p3 P4): its cadence, then what it asks.
+    const when = lowerFirst(describeCadence(job.weekdays, job.times))
+    switch (proposal.status) {
+      case 'pending':
+        return `I'd like to schedule this under ${name}, ${when}. OK?`
+      case 'applied':
+        return `I scheduled it under ${name}, ${when}.`
+      case 'rejected':
+        return `Okay, I didn't schedule it under ${name}.`
+      default:
+        return `My schedule for ${name} expired before you got to it.`
+    }
+  }
   switch (proposal.status) {
     case 'pending':
       return change === 'instructions'
@@ -298,6 +318,13 @@ export function proposalVoice(proposal: FamiliarProposal, target: string): strin
     default:
       return `My suggestion for ${name} expired before you got to it.`
   }
+}
+
+/** A slot after a verb: `at 23:00` today, `tomorrow 08:00`, `Tue 08:00`, `on 27 Oct 08:00`. */
+export function slotPhrase(at: number): string {
+  const slot = describeSlot(at)
+  if (/^\d{1,2}:\d{2}/.test(slot)) return `at ${slot}`
+  return /^\d/.test(slot) ? `on ${slot}` : slot
 }
 
 function lowerFirst(text: string): string {

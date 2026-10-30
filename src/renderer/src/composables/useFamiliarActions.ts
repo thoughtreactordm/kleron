@@ -94,6 +94,7 @@ export function useFamiliarActions(): {
   setDefaultDirective: (directive: Directive) => Promise<void>
   deleteDirective: (directive: Directive) => Promise<void>
   decideProposal: (card: FamiliarCard, decision: 'approve' | 'reject') => Promise<void>
+  cancelScheduled: (card: FamiliarCard) => Promise<void>
   trustMcp: (approval: Approval, server: string, level: McpTrustLevel) => Promise<void>
 } {
   const familiar = useFamiliarStore()
@@ -689,6 +690,16 @@ export function useFamiliarActions(): {
     }
   }
 
+  async function cancelScheduled(card: FamiliarCard): Promise<void> {
+    const ok = await act(
+      card.id,
+      "Couldn't cancel the scheduled request",
+      'It may have started already. Refresh the feed, and stop its run if it has.',
+      () => familiar.cancelScheduled(card.id)
+    )
+    if (ok) toast.add({ title: 'Scheduled request cancelled', color: 'neutral' })
+  }
+
   async function trustMcp(approval: Approval, server: string, level: McpTrustLevel): Promise<void> {
     const ok = await act(
       `approval:${approval.id}`,
@@ -708,6 +719,7 @@ export function useFamiliarActions(): {
   return {
     isBusy,
     decideProposal,
+    cancelScheduled,
     trustMcp,
     approve,
     deny,

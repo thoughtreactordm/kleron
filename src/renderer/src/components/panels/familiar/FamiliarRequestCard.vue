@@ -30,9 +30,18 @@
 
     <!-- Where it was filed, what it was pinned to when you asked; open, its context shows on your bubble -->
     <div
-      v-if="fromChat || filing || pins.length || (!open && contextPins.length)"
+      v-if="scheduledAt || fromChat || filing || pins.length || (!open && contextPins.length)"
       class="mt-1.5 flex flex-wrap gap-1.5"
     >
+      <!-- A deferred request (spec-familiar-p3 §4.2): when its first turn starts -->
+      <UBadge
+        v-if="scheduledAt"
+        icon="i-lucide-alarm-clock"
+        :label="`Starts ${describeSlot(scheduledAt)}`"
+        color="info"
+        variant="subtle"
+        size="sm"
+      />
       <!-- A chat's hand-off (§4.8): back to the chat that sent it -->
       <UTooltip
         v-if="fromChat"
@@ -169,6 +178,17 @@
         :aria-expanded="open"
         @click="toggle"
       />
+      <UButton
+        v-if="scheduledAt"
+        label="Cancel"
+        icon="i-lucide-calendar-x"
+        color="neutral"
+        variant="link"
+        size="xs"
+        class="p-0"
+        :loading="actions.isBusy(card.id)"
+        @click="actions.cancelScheduled(card)"
+      />
       <!-- The brief's request: the Brief tab, and Mark read to unpin it -->
       <template v-if="digestDay">
         <UButton
@@ -283,7 +303,8 @@
  * (FamiliarInbox nests them the way it nests a chain's step runs). A request
  * Kleron opened for a schedule (spec-familiar-p3 P1) starts with Kleron's
  * message, not yours; the brief's request shows the brief and stays pinned
- * until you mark it read.
+ * until you mark it read. A deferred request (spec-familiar-p3 §4.2) shows
+ * when it starts, with Cancel, until it does.
  */
 import { computed, nextTick, ref } from 'vue'
 import {
@@ -298,6 +319,7 @@ import {
   type SupervisorAction
 } from '@shared/familiar/types'
 import { errorMessage } from '@shared/errorStrategy'
+import { describeSlot } from '@shared/familiar/wallClock'
 import { useChatStore } from '@renderer/stores/chat'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useLayoutStore } from '@renderer/stores/layout'
@@ -361,6 +383,9 @@ const filing = computed(() =>
 )
 const contextPins = computed<RequestContextPin[]>(() => props.card.request?.context ?? [])
 const askText = computed(() => requestAskText(props.card))
+
+/** A deferred request still waiting for its start (§4.2): Cancel stops it starting. */
+const scheduledAt = computed(() => props.card.scheduledAt ?? null)
 
 /** Kleron opened it for a schedule (P1): the thread starts with Kleron's message. */
 const opened = computed(() => !!props.card.request?.origin)
@@ -504,6 +529,15 @@ const facts = computed((): FamiliarFact[] => {
     },
     { label: 'Messages', value: String(props.card.updates.length) }
   ]
+  if (scheduledAt.value) {
+    out.splice(2, 0, {
+      label: 'Starts',
+      value: new Date(scheduledAt.value).toLocaleString(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      })
+    })
+  }
   const accessId = props.card.run?.accessId ?? props.card.accessId
   if (accessId) out.push({ label: 'Access', value: accessName(accessId) })
   return out

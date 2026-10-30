@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Approval, FamiliarFeedCard, Run } from '@shared/familiar/types'
-import { approvalVoice, cardVoice, needsYou } from '../familiarVoice'
+import { approvalVoice, cardVoice, needsYou, proposalVoice } from '../familiarVoice'
 import { requestAskText, requestTranscript } from '../familiarFormat'
 
 const labels = { goalLabel: (run: Run) => run.goalRef ?? 'No goal' }
@@ -180,6 +180,48 @@ describe('a request Kleron opened (spec-familiar-p3 P1, P2)', () => {
   it("opens the transcript with Kleron's message", () => {
     expect(requestTranscript(scheduled(), 'Pip')).toBe(
       '**Kleron:** Brief for 2026-10-20\n\nQuiet day.'
+    )
+  })
+})
+
+describe('recurring and deferred requests (spec-familiar-p3 §4.2)', () => {
+  it('says when a scheduled request starts, until it does', () => {
+    const at = new Date()
+    at.setHours(23, 0, 0, 0)
+    const time = at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+    const scheduled = card({
+      id: 'request:d1',
+      kind: 'request',
+      runId: null,
+      run: null,
+      scheduledAt: at.getTime(),
+      updates: [{ at: 1, author: 'owner', headline: 'Run the doc-drift check.' }]
+    })
+    expect(cardVoice(scheduled, labels).text).toBe(`I'll start this at ${time}.`)
+  })
+
+  it('asks to schedule a recurring request by its cadence', () => {
+    const job = {
+      id: 'rj1',
+      kind: 'request' as const,
+      text: 'Check open PRs and summarize.',
+      pins: [],
+      weekdays: [1, 2, 3, 4, 5] as const,
+      times: ['08:00'],
+      enabled: true
+    }
+    const proposal = {
+      target: { kind: 'directive' as const, id: 'd1' },
+      before: {},
+      after: { job: { ...job, weekdays: [...job.weekdays] }, zone: 'UTC' },
+      effect: 'loosen' as const,
+      status: 'pending' as const
+    }
+    expect(proposalVoice(proposal, 'Research')).toBe(
+      "I'd like to schedule this under **Research**, every weekday at 08:00. OK?"
+    )
+    expect(proposalVoice({ ...proposal, status: 'applied' }, 'Research')).toBe(
+      'I scheduled it under **Research**, every weekday at 08:00.'
     )
   })
 })

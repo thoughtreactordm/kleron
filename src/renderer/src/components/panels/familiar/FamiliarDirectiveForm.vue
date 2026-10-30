@@ -263,6 +263,61 @@
             description="When jobs were missed while the machine slept or Kleron was closed, put one catch-up in the inbox to run or skip. Off: it runs once on its own."
           />
         </UFormField>
+
+        <!-- Recurring requests (spec-familiar-p3 §4.2): added by asking Familiar, edited here -->
+        <UFormField
+          label="Scheduled requests"
+          name="requests"
+          :description="`Each opens a request at its times, in this zone. Ask ${familiar.name} to add one (“every weekday at 8, summarize open PRs”). More days or times wait for your Approve again.`"
+        >
+          <p
+            v-if="!state.requests.length"
+            class="mt-1 text-sm text-muted"
+          >
+            None yet.
+          </p>
+          <div
+            v-else
+            class="mt-1 flex flex-col gap-3"
+          >
+            <UCard
+              v-for="(job, index) in state.requests"
+              :key="job.id"
+              variant="outline"
+              :ui="{ body: 'p-3 sm:p-3 flex flex-col gap-3' }"
+            >
+              <div class="flex items-start gap-2">
+                <USwitch
+                  v-model="job.enabled"
+                  aria-label="Scheduled request on"
+                  class="mt-1.5"
+                />
+                <UTextarea
+                  v-model="job.text"
+                  :rows="1"
+                  autoresize
+                  :maxlength="REQUEST_JOB_TEXT_MAX"
+                  aria-label="What it asks"
+                  class="flex-1"
+                />
+                <UButton
+                  icon="i-lucide-trash-2"
+                  color="neutral"
+                  variant="ghost"
+                  size="sm"
+                  aria-label="Delete scheduled request"
+                  @click="state.requests.splice(index, 1)"
+                />
+              </div>
+              <FamiliarCadenceFields
+                v-if="job.enabled"
+                v-model:weekdays="job.weekdays"
+                v-model:times="job.times"
+                label="Scheduled request"
+              />
+            </UCard>
+          </div>
+        </UFormField>
       </div>
 
       <UFormField
@@ -289,43 +344,11 @@
               :description="template.description"
             />
             <template v-if="state.upkeep[template.id].enabled">
-              <UCheckboxGroup
-                v-model="state.upkeep[template.id].weekdays"
-                :items="WEEKDAY_ITEMS"
-                orientation="horizontal"
-                :aria-label="`${template.title} days`"
+              <FamiliarCadenceFields
+                v-model:weekdays="state.upkeep[template.id].weekdays"
+                v-model:times="state.upkeep[template.id].times"
+                :label="template.title"
               />
-              <div class="flex flex-wrap items-center gap-2">
-                <div
-                  v-for="(_, index) in state.upkeep[template.id].times"
-                  :key="index"
-                  class="flex items-center gap-1"
-                >
-                  <UInput
-                    v-model="state.upkeep[template.id].times[index]"
-                    type="time"
-                    :aria-label="`${template.title} time`"
-                    class="w-32"
-                  />
-                  <UButton
-                    v-if="state.upkeep[template.id].times.length > 1"
-                    icon="i-lucide-x"
-                    color="neutral"
-                    variant="ghost"
-                    size="sm"
-                    aria-label="Remove time"
-                    @click="state.upkeep[template.id].times.splice(index, 1)"
-                  />
-                </div>
-                <UButton
-                  label="Add time"
-                  icon="i-lucide-plus"
-                  color="neutral"
-                  variant="soft"
-                  size="sm"
-                  @click="state.upkeep[template.id].times.push('12:00')"
-                />
-              </div>
               <UFormField
                 v-for="option in template.options"
                 :key="option.key"
@@ -529,14 +552,21 @@ import type {
   DirectiveInput,
   DirectiveSchedule,
   PolicyTier,
+  RequestJob,
   RequestSource,
   ScheduledJob,
+  UpkeepJob,
   UpkeepTemplateInfo,
   WallTimeWindow,
   Weekday
 } from '@shared/familiar/types'
 import { errorMessage } from '@shared/errorStrategy'
-import { BRIEF_WEEKDAYS, directiveNeedsApproval, runAgentLabel } from '@shared/familiar/types'
+import {
+  REQUEST_JOB_TEXT_MAX,
+  directiveChangedAsk,
+  directiveNeedsApproval,
+  runAgentLabel
+} from '@shared/familiar/types'
 import { DEFAULT_TIERS, isOverridable, stricter } from '@shared/familiar/tiers'
 import { composeDirectiveBody, parseDirectiveBody } from '@shared/familiar/directiveBody'
 import { defaultDirectiveSchedule, parseWallTime, systemTimeZone } from '@shared/familiar/wallClock'
@@ -547,6 +577,7 @@ import StepperModal, {
   type StepperModalStepState
 } from '@renderer/components/shared/StepperModal.vue'
 import { ACTION_CLASS_META, TIER_META, TIERS } from './familiarFormat'
+import FamiliarCadenceFields from './FamiliarCadenceFields.vue'
 import { DEFAULT_PROFILE, useRoutingProfiles } from './useRoutingProfiles'
 import {
   agentFields,
@@ -595,9 +626,9 @@ const STEPS: DirectiveStep[] = [
     key: 'schedule',
     label: 'Schedule',
     title: 'When it may run',
-    description: 'Hours and catch-ups',
+    description: 'Hours, catch-ups and requests',
     icon: 'i-lucide-calendar-clock',
-    fields: ['timezone', 'workingHours', 'quietPeriods', 'offerCatchUp']
+    fields: ['timezone', 'workingHours', 'quietPeriods', 'offerCatchUp', 'requests']
   },
   {
     key: 'upkeep',
@@ -617,11 +648,16 @@ const STEPS: DirectiveStep[] = [
   }
 ]
 
-/** Monday first, as a week reads. Checkbox values are strings, so each day is its number as text. */
-const WEEKDAY_ITEMS = [1, 2, 3, 4, 5, 6, 0].map((day) => {
-  const name = BRIEF_WEEKDAYS[day]
-  return { label: name.charAt(0).toUpperCase() + name.slice(1), value: String(day) }
-})
+/** A recurring request as the Schedule step edits it; its pins ride along untouched. */
+interface RequestJobState {
+  id: string
+  text: string
+  /** `Weekday` numbers as text, for the checkbox group. */
+  weekdays: string[]
+  times: string[]
+  enabled: boolean
+  pins: RequestJob['pins']
+}
 
 /** One template's job as the Upkeep step edits it. */
 interface UpkeepJobState {
@@ -683,7 +719,8 @@ const state = reactive({
   quietPeriods: [] as WallTimeWindow[],
   offerCatchUp: false,
   /** Keyed by template id: each template is at most one job, whose id is the template's. */
-  upkeep: {} as Record<string, UpkeepJobState>
+  upkeep: {} as Record<string, UpkeepJobState>,
+  requests: [] as RequestJobState[]
 })
 
 /** Every IANA zone, plus the current one if the engine leaves it out (`UTC`). */
@@ -732,7 +769,18 @@ function tierItems(cls: ActionClass): { label: string; value: OverrideChoice }[]
 /** The jobs as the form opened. Ones with no template here are carried through untouched. */
 let jobs: ScheduledJob[] = []
 
-function jobState(template: UpkeepTemplateInfo, job: ScheduledJob | undefined): UpkeepJobState {
+function requestState(job: RequestJob): RequestJobState {
+  return {
+    id: job.id,
+    text: job.text,
+    weekdays: job.weekdays.map(String),
+    times: [...job.times],
+    enabled: job.enabled,
+    pins: job.pins
+  }
+}
+
+function jobState(template: UpkeepTemplateInfo, job: UpkeepJob | undefined): UpkeepJobState {
   return {
     enabled: job?.enabled ?? false,
     weekdays: (job?.weekdays ?? template.defaultCadence.weekdays).map(String),
@@ -745,13 +793,14 @@ function jobState(template: UpkeepTemplateInfo, job: ScheduledJob | undefined): 
 }
 
 /**
- * The jobs to save: each existing one in its place, updated from the Upkeep
- * step, then a job for each template switched on for the first time. A job
- * switched off stays, disabled, so its schedule keeps its place.
+ * The jobs to save: each existing upkeep job in its place, updated from the
+ * Upkeep step, then a job for each template switched on for the first time,
+ * then the scheduled requests the Schedule step kept. An upkeep job switched
+ * off stays, disabled, so its schedule keeps its place; a deleted request goes.
  */
 function formJobs(): ScheduledJob[] {
   const known = new Map(familiar.upkeepTemplates.map((t) => [t.id, t]))
-  const fromState = (templateId: string, id: string): ScheduledJob => {
+  const fromState = (templateId: string, id: string): UpkeepJob => {
     const s = state.upkeep[templateId]
     const weekdays = [...new Set(s.weekdays.map(Number) as Weekday[])].sort()
     // Collect templates run without an agent, so only an agent template keeps one.
@@ -767,13 +816,25 @@ function formJobs(): ScheduledJob[] {
       ...(agent && { agent })
     }
   }
-  const out = jobs.map((job) =>
+  const upkeep = jobs.filter((j): j is UpkeepJob => j.kind === 'upkeep')
+  const out: ScheduledJob[] = upkeep.map((job) =>
     known.has(job.templateId) ? fromState(job.templateId, job.id) : job
   )
   for (const template of familiar.upkeepTemplates) {
-    if (state.upkeep[template.id].enabled && !jobs.some((j) => j.templateId === template.id)) {
+    if (state.upkeep[template.id].enabled && !upkeep.some((j) => j.templateId === template.id)) {
       out.push(fromState(template.id, template.id))
     }
+  }
+  for (const r of state.requests) {
+    out.push({
+      id: r.id,
+      kind: 'request',
+      text: r.text.trim(),
+      pins: r.pins,
+      weekdays: [...new Set(r.weekdays.map(Number) as Weekday[])].sort(),
+      times: [...new Set(r.times)].sort(),
+      enabled: r.enabled
+    })
   }
   return out
 }
@@ -806,12 +867,10 @@ const approvalRule = computed(() => {
   const prior = editing.value
   const agent = fromAgentFields(state.agent)
   const schedule = changedSchedule() ?? prior?.schedule ?? null
-  const asks = directiveNeedsApproval({ agent: agent ?? undefined, schedule })
-  const changed =
-    !prior ||
-    JSON.stringify(prior.schedule ?? null) !== JSON.stringify(schedule) ||
-    JSON.stringify(prior.agent ?? null) !== JSON.stringify(agent)
-  const waits = asks && (changed || prior?.approvedAt == null)
+  const next = { agent: agent ?? undefined, schedule }
+  const asks = directiveNeedsApproval(next)
+  // Only a loosening schedule edit goes back for Approve (P4).
+  const waits = asks && (directiveChangedAsk(prior, next) || prior?.approvedAt == null)
   if (waits) {
     return {
       waits,
@@ -896,10 +955,11 @@ watch(
           t.id,
           jobState(
             t,
-            jobs.find((j) => j.templateId === t.id)
+            jobs.find((j): j is UpkeepJob => j.kind === 'upkeep' && j.templateId === t.id)
           )
         ])
-      )
+      ),
+      requests: jobs.filter((j): j is RequestJob => j.kind === 'request').map(requestState)
     })
     openedSchedule = JSON.stringify(formSchedule())
   },
@@ -929,6 +989,18 @@ function validate(s: Partial<typeof state>): FormError[] {
       errors.push({ name: 'upkeep', message: `Pick at least one day for ${template.title}` })
     } else if (!job.times.length || job.times.some((t) => parseWallTime(t) === null)) {
       errors.push({ name: 'upkeep', message: `Enter the times ${template.title} runs at` })
+    }
+  }
+  for (const job of s.requests ?? []) {
+    if (!job.text.trim()) {
+      errors.push({ name: 'requests', message: 'Say what each scheduled request asks' })
+    } else if (job.enabled && !job.weekdays.length) {
+      errors.push({ name: 'requests', message: 'Pick at least one day for each scheduled request' })
+    } else if (
+      job.enabled &&
+      (!job.times.length || job.times.some((t) => parseWallTime(t) === null))
+    ) {
+      errors.push({ name: 'requests', message: 'Enter the times each scheduled request runs at' })
     }
   }
   // SK6: a sub-budget stays inside the project's caps; 0 on the project is its default cap.

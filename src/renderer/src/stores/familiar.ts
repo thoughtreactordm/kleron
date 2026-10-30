@@ -300,6 +300,9 @@ export const useFamiliarStore = defineStore('familiar', () => {
   /** Approve (apply) or reject a pending proposal card. */
   const decideProposal = (cardId: string, decision: 'approve' | 'reject'): Promise<FamiliarCard> =>
     window.api.familiarDecideProposal(cardId, decision)
+  /** Cancel a scheduled (deferred) request before it starts. */
+  const cancelScheduled = (requestId: string): Promise<FamiliarCard> =>
+    window.api.familiarCancelScheduled(requestId)
   /** File a pending proposal trusting the MCP server an approval's tool is on. */
   const trustMcp = (approvalId: string, level: McpTrustLevel): Promise<FamiliarCard> =>
     window.api.familiarTrustMcp(approvalId, level)
@@ -497,6 +500,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     saveAvatar,
     markCardRead,
     decideProposal,
+    cancelScheduled,
     trustMcp,
     mcpServers,
     runEvents,
