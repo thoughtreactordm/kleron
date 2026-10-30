@@ -328,7 +328,7 @@ describe('tool profiles', () => {
     ]
 
     expect([...familiar].filter((n) => !all.has(n)).sort()).toEqual(own)
-    // Upkeep findings are project work, so the personal mandate doesn't get them (WS31-20).
+    // Upkeep findings are project work, so the personal access doesn't get them (WS31-20).
     expect(own.filter((n) => personal.has(n))).toEqual(
       own.filter((n) => n !== 'kleron_familiar_findings')
     )
@@ -357,7 +357,7 @@ describe('tool profiles', () => {
 
     const runOwn = ['kleron_familiar_remember', 'kleron_familiar_report', 'kleron_familiar_request']
 
-    // On a project mandate: the familiar set, project tools included, with the
+    // On a project access: the familiar set, project tools included, with the
     // run tools in place of a run's own and of the tools for a run's own card.
     expect([...supervisor].filter((n) => !familiar.has(n)).sort()).toEqual(runTools)
     expect([...familiar].filter((n) => !supervisor.has(n)).sort()).toEqual(
@@ -377,7 +377,7 @@ describe('tool profiles', () => {
     expect(supervisor.has('kleron_open_card')).toBe(false)
     expect(supervisor.has('kleron_preview_navigate')).toBe(false)
 
-    // On the personal mandate, which has no project: the personal set the same way.
+    // On the personal access, which has no project: the personal set the same way.
     expect([...personalSupervisor].filter((n) => !personal.has(n)).sort()).toEqual(runTools)
     expect([...personal].filter((n) => !personalSupervisor.has(n)).sort()).toEqual(runOwn)
     expect(personalSupervisor.has('kleron_kanban_move_card')).toBe(false)

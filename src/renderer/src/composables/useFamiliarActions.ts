@@ -5,7 +5,7 @@
 // (CH7), retry a landing or mark a landed episode's cards Done
 // (spec-familiar-chains §4.6), assign or release a workstream (CH1), run or
 // skip a catch-up (Q2), approve, pause and resume a project access, approve,
-// make default or delete one of its mandates (directives, SK5), and steer a run
+// make default or delete one of its directives (SK5), and steer a run
 // with an owner instruction (spec-familiar-summary §4.5), and approve or reject
 // a steering proposal (S11). Each one runs once
 // at a time, reports a failure with what to do next, and confirms the outcome.
@@ -86,9 +86,9 @@ export function useFamiliarActions(): {
   markEpisodeDone: (item: EpisodeInboxItem) => Promise<void>
   runCatchUp: (offer: CatchUpOffer) => Promise<void>
   skipCatchUp: (offer: CatchUpOffer) => Promise<void>
-  approveMandate: (access: ProjectAccess) => Promise<void>
-  pauseMandate: (access: ProjectAccess) => Promise<void>
-  resumeMandate: (access: ProjectAccess) => Promise<void>
+  approveAccess: (access: ProjectAccess) => Promise<void>
+  pauseAccess: (access: ProjectAccess) => Promise<void>
+  resumeAccess: (access: ProjectAccess) => Promise<void>
   approveDirective: (directive: Directive) => Promise<void>
   setDefaultDirective: (directive: Directive) => Promise<void>
   deleteDirective: (directive: Directive) => Promise<void>
@@ -267,7 +267,7 @@ export function useFamiliarActions(): {
   }
 
   /**
-   * Hand a workstream to Familiar (CH1): the form picks the mandate, filter,
+   * Hand a workstream to Familiar (CH1): the form picks the directive, filter,
    * run window and cap, with the order the chain will take. The palette opens
    * it with no workstream picked.
    */
@@ -358,7 +358,7 @@ export function useFamiliarActions(): {
     if (!ok || !run) return null
     const sent: Run = run
     // A paused access still hears you (S9), but what it starts stays held.
-    const access = familiar.accesses.find((a) => a.id === sent.mandateId)
+    const access = familiar.accesses.find((a) => a.id === sent.accessId)
     if (access?.status === 'paused') {
       toast.add({
         title: `"${access.name}" is paused`,
@@ -366,7 +366,7 @@ export function useFamiliarActions(): {
         color: 'warning',
         icon: 'i-lucide-pause',
         actions: [
-          { label: 'Resume', icon: 'i-lucide-play', onClick: () => void resumeMandate(access) }
+          { label: 'Resume', icon: 'i-lucide-play', onClick: () => void resumeAccess(access) }
         ]
       })
     }
@@ -389,14 +389,14 @@ export function useFamiliarActions(): {
   }
 
   /**
-   * File a request under another mandate (§4.4). The badge shows where it
+   * File a request under another directive (§4.4). The badge shows where it
    * went, so success needs no toast.
    */
   async function refileRequest(card: FamiliarCard, directiveId: string): Promise<boolean> {
     return act(
       card.id,
       "Couldn't re-file the request",
-      'Pick a live mandate under its project, or tell Familiar again.',
+      'Pick a live directive under its project, or tell Familiar again.',
       () => familiar.refileRequest(card.id, directiveId)
     )
   }
@@ -417,7 +417,7 @@ export function useFamiliarActions(): {
         const runs = familiar.runs
           .filter((r) => r.requestId === card.id && !isSupervisorRun(r))
           .map((r) => `${goalLabel(r)}: ${r.state} (run ${r.id})`)
-        const root = familiar.accesses.find((a) => a.id === card.mandateId)?.projectRoot
+        const root = familiar.accesses.find((a) => a.id === card.accessId)?.projectRoot
         const ask = requestAskText(card).replace(/\s+/g, ' ').trim()
         const convId = await chat.createConversation(
           `Continue: ${ask.length > 60 ? `${ask.slice(0, 59)}…` : ask}`,
@@ -453,7 +453,7 @@ export function useFamiliarActions(): {
   function tellRemedy(input: SuperviseInput): string {
     if (!familiar.running) return 'Turn Familiar on in Settings, then send it again.'
     if (!input.scope && !input.directiveId) {
-      return 'Type @ to pin it to one run or mandate, then send it again.'
+      return 'Type @ to pin it to one run, directive or project, then send it again.'
     }
     return 'Remove the scope chip or pick another with @, then send it again.'
   }
@@ -589,33 +589,33 @@ export function useFamiliarActions(): {
     return cards
   }
 
-  async function approveMandate(access: ProjectAccess): Promise<void> {
+  async function approveAccess(access: ProjectAccess): Promise<void> {
     const ok = await act(
-      `mandate:${access.id}`,
+      `access:${access.id}`,
       `Couldn't approve "${access.name}"`,
       'Fix the project access and approve it again.',
-      () => familiar.approveMandate(access.id)
+      () => familiar.approveAccess(access.id)
     )
     if (ok) {
       toast.add({ title: 'Project access approved', description: access.name, color: 'success' })
     }
   }
 
-  async function pauseMandate(access: ProjectAccess): Promise<void> {
+  async function pauseAccess(access: ProjectAccess): Promise<void> {
     await act(
-      `mandate:${access.id}`,
+      `access:${access.id}`,
       `Couldn't pause "${access.name}"`,
-      'Refresh the Mandates tab and try again.',
-      () => familiar.pauseMandates([access.id])
+      'Refresh the Directives tab and try again.',
+      () => familiar.pauseAccesses([access.id])
     )
   }
 
-  async function resumeMandate(access: ProjectAccess): Promise<void> {
+  async function resumeAccess(access: ProjectAccess): Promise<void> {
     await act(
-      `mandate:${access.id}`,
+      `access:${access.id}`,
       `Couldn't resume "${access.name}"`,
       "Pause the project's other access first, or approve this one again.",
-      () => familiar.resumeMandates([access.id])
+      () => familiar.resumeAccesses([access.id])
     )
   }
 
@@ -623,10 +623,11 @@ export function useFamiliarActions(): {
     const ok = await act(
       `directive:${directive.id}`,
       `Couldn't approve "${directive.name}"`,
-      'Edit the mandate and approve it again.',
+      'Edit the directive and approve it again.',
       () => familiar.approveDirective(directive.id)
     )
-    if (ok) toast.add({ title: 'Mandate approved', description: directive.name, color: 'success' })
+    if (ok)
+      toast.add({ title: 'Directive approved', description: directive.name, color: 'success' })
   }
 
   async function setDefaultDirective(directive: Directive): Promise<void> {
@@ -638,7 +639,7 @@ export function useFamiliarActions(): {
     )
     if (ok) {
       toast.add({
-        title: 'Default mandate changed',
+        title: 'Default directive changed',
         description: `Requests nothing else files go to ${directive.name}.`,
         color: 'success'
       })
@@ -659,7 +660,7 @@ export function useFamiliarActions(): {
       'Release its workstream or let its runs finish, then delete it again.',
       () => familiar.deleteDirective(directive.id)
     )
-    if (ok) toast.add({ title: 'Mandate deleted', description: directive.name, color: 'neutral' })
+    if (ok) toast.add({ title: 'Directive deleted', description: directive.name, color: 'neutral' })
   }
 
   async function decideProposal(card: FamiliarCard, decision: 'approve' | 'reject'): Promise<void> {
@@ -668,7 +669,7 @@ export function useFamiliarActions(): {
       card.id,
       approving ? "Couldn't apply the proposal" : "Couldn't reject the proposal",
       approving
-        ? 'Nothing was changed. Reject it and ask Familiar again, or edit the mandate yourself.'
+        ? 'Nothing was changed. Reject it and ask Familiar again, or edit the directive yourself.'
         : 'Refresh the feed and try again.',
       () => familiar.decideProposal(card.id, decision)
     )
@@ -703,9 +704,9 @@ export function useFamiliarActions(): {
     markEpisodeDone,
     runCatchUp,
     skipCatchUp,
-    approveMandate,
-    pauseMandate,
-    resumeMandate,
+    approveAccess,
+    pauseAccess,
+    resumeAccess,
     approveDirective,
     setDefaultDirective,
     deleteDirective

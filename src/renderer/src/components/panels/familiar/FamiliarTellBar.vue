@@ -30,12 +30,12 @@
         v-if="menu.isOpen.value || scopeLabel"
         #header
       >
-        <!-- @ suggestions: runs, chains, mandates, then project access -->
+        <!-- @ suggestions: runs, chains, directives, then project access -->
         <div
           v-if="menu.isOpen.value"
           class="flex w-full max-h-48 flex-col overflow-y-auto"
           role="listbox"
-          aria-label="Pin to a run, chain, mandate or project"
+          aria-label="Pin to a run, chain, directive or project access"
         >
           <UButton
             v-for="(option, index) in menu.filtered.value"
@@ -60,12 +60,12 @@
             v-if="!menu.filtered.value.length"
             class="px-2 py-1 type-supporting text-muted"
           >
-            No run, chain, mandate or project matches.
+            No run, chain, directive or project access matches.
           </p>
         </div>
         <UTooltip
           v-else
-          text="Remove the scope: it then acts across every run, chain, mandate and project"
+          text="Remove the scope: it then acts across every run, chain, directive and project"
         >
           <UButton
             :icon="scopeIcon"
@@ -112,7 +112,7 @@
           </UTooltip>
           <UTooltip
             v-if="!text && !scopeLabel"
-            text="Type @ to pin a run, chain, mandate or project"
+            text="Type @ to pin a run, chain, directive or project access"
           >
             <UKbd
               value="@"
@@ -137,9 +137,9 @@
 <script setup lang="ts">
 /**
  * Tell Familiar… (spec-familiar-summary S8, §4.5): one prompt under the
- * feed's thread. With no scope it acts across every run, chain and mandate; `@` pins it
- * to one run, chain (spec-familiar-chains §4.8), mandate or project access,
- * shown as a removable chip. A mandate is a directive (spec-familiar-sidekick
+ * feed's thread. With no scope it acts across every run, chain and directive; `@` pins it
+ * to one run, chain (spec-familiar-chains §4.8), directive or project access,
+ * shown as a removable chip. A directive (spec-familiar-sidekick
  * SK5): the turn is scoped to its project and works under it, so `@Research do
  * X` runs under Research. Sending opens a request (spec-familiar-sidekick SK2):
  * a supervisor turn whose card in the feed is the thread you reply on, so the
@@ -170,7 +170,7 @@ import {
   chainBadge,
   DIRECTIVE_STATUS_BADGE,
   episodeNumber,
-  MANDATE_STATUS_BADGE
+  ACCESS_STATUS_BADGE
 } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 
@@ -217,7 +217,7 @@ const {
   onPaste,
   openFilePicker
 } = useFileDrop({ conversationId: () => TRAY })
-const { goalLabel, mandateName } = useFamiliarLabels()
+const { goalLabel, accessName } = useFamiliarLabels()
 
 const promptRef = ref<{ textareaRef: HTMLTextAreaElement | null } | null>(null)
 const text = ref('')
@@ -238,7 +238,7 @@ const options = computed<ScopeOption[]>(() => [
         key: `run:${run.id}`,
         scope: { runId: run.id },
         label: goalLabel(run),
-        detail: `${badge.label} · ${mandateName(run.mandateId)}`,
+        detail: `${badge.label} · ${accessName(run.accessId)}`,
         icon: badge.icon
       }
     }),
@@ -252,14 +252,14 @@ const options = computed<ScopeOption[]>(() => [
       detail: `Episode ${episodeNumber(chain, familiar.chains)} · ${chainBadge(chain).label}`,
       icon: CHAIN_ICON
     })),
-  // Mandates are directives; a draft one can't run yet.
+  // A draft directive can't run yet.
   ...familiar.directives
     .filter((d) => d.status !== 'draft')
     .map((d) => ({
       key: `directive:${d.id}`,
       scope: { directiveId: d.id },
       label: d.name,
-      detail: `Mandate · ${mandateName(d.accessId)}${
+      detail: `Directive · ${accessName(d.accessId)}${
         d.status === 'live' ? '' : ` · ${DIRECTIVE_STATUS_BADGE[d.status].label}`
       }`,
       icon: DIRECTIVE_ICON
@@ -268,9 +268,9 @@ const options = computed<ScopeOption[]>(() => [
     .filter((a) => a.status !== 'draft')
     .map((a) => ({
       key: `access:${a.id}`,
-      scope: { mandateId: a.id },
+      scope: { accessId: a.id },
       label: a.name,
-      detail: `Project access · ${MANDATE_STATUS_BADGE[a.status].label}`,
+      detail: `Project access · ${ACCESS_STATUS_BADGE[a.status].label}`,
       icon: ACCESS_ICON
     }))
 ])
@@ -298,9 +298,9 @@ const scopeLabel = computed(() => {
   if (!scope) return ''
   if ('directiveId' in scope) {
     const name = familiar.directives.find((d) => d.id === scope.directiveId)?.name
-    return `@mandate ${name ?? scope.directiveId}`
+    return `@directive ${name ?? scope.directiveId}`
   }
-  if ('mandateId' in scope) return `@project ${mandateName(scope.mandateId)}`
+  if ('accessId' in scope) return `@access ${accessName(scope.accessId)}`
   if ('chainId' in scope) {
     const chain = familiar.chains.find((c) => c.id === scope.chainId)
     return `@chain ${chain ? chainWorkstream(chain.ownershipId) : scope.chainId}`
@@ -313,7 +313,7 @@ const scopeIcon = computed(() => {
   const scope = familiar.tellScope
   if (scope && 'runId' in scope) return 'i-lucide-activity'
   if (scope && 'chainId' in scope) return CHAIN_ICON
-  if (scope && 'mandateId' in scope) return ACCESS_ICON
+  if (scope && 'accessId' in scope) return ACCESS_ICON
   return DIRECTIVE_ICON
 })
 
@@ -344,15 +344,15 @@ function onKeydown(e: KeyboardEvent): void {
 function pinOf(scope: TellScope): RequestPin {
   const label = scopeLabel.value
   if ('directiveId' in scope) return { kind: 'directive', id: scope.directiveId, label }
-  if ('mandateId' in scope) return { kind: 'access', id: scope.mandateId, label }
+  if ('accessId' in scope) return { kind: 'access', id: scope.accessId, label }
   if ('chainId' in scope) return { kind: 'chain', id: scope.chainId, label }
   return { kind: 'run', id: scope.runId, label }
 }
 
 /**
  * What the turn sends: the ask opens a request card, which keeps the chip. A
- * mandate pin scopes it to its project access and names the directive
- * explicitly, so it works under that mandate.
+ * directive pin scopes it to its project access and names the directive
+ * explicitly, so it works under that directive.
  */
 function superviseInput(prompt: string, scope: TellScope | null): SuperviseInput {
   if (!scope) return { text: prompt, origin: 'tell' }
@@ -362,7 +362,7 @@ function superviseInput(prompt: string, scope: TellScope | null): SuperviseInput
   return {
     text: prompt,
     directiveId: scope.directiveId,
-    ...(accessId && { scope: { mandateId: accessId } }),
+    ...(accessId && { scope: { accessId: accessId } }),
     origin: 'tell',
     pins
   }
@@ -425,7 +425,7 @@ async function send(): Promise<void> {
 }
 
 // ── The sent turn's admission ───────────────────────────────────────────────
-// A turn that can't start (spent cap, draft mandate, no agent) says why once.
+// A turn that can't start (spent cap, draft directive, no agent) says why once.
 
 const watchedRunId = ref<string | null>(null)
 const watchedRun = computed(() => familiar.runs.find((r) => r.id === watchedRunId.value))
@@ -437,23 +437,23 @@ watch(watchedRun, (run) => {
   if (!held && run.state === 'queued') return
   watchedRunId.value = null
   if (!held) return
-  const access = familiar.accesses.find((a) => a.id === run.mandateId)
+  const access = familiar.accesses.find((a) => a.id === run.accessId)
   notifyError({
     title: `${familiar.name} can't act on that yet`,
     description: `${reason ?? 'The turn is parked'}. ${
       run.state === 'parked'
-        ? 'Fix it on the Mandates tab, then send it again.'
+        ? 'Fix it on the Directives tab, then send it again.'
         : "It starts once that clears. If it's today's budget, raise the project access's daily cap."
     }`,
     icon: 'i-lucide-circle-pause',
     actions: access
       ? [
           {
-            label: access.kind === 'project' ? 'Open project access' : 'Open mandates',
+            label: access.kind === 'project' ? 'Open project access' : 'Open directives',
             icon: ACCESS_ICON,
             onClick: () => {
               if (access.kind === 'project') familiar.editAccess(access)
-              else familiar.tab = 'mandates'
+              else familiar.tab = 'directives'
             }
           }
         ]

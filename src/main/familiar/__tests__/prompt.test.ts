@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import type { KanbanCard } from '../../../shared/kanban'
-import type { Mandate } from '../../../shared/familiar/types'
 import { CHAIN_STEP_RUN_TIERS, PM_RUN_TIERS } from '../../../shared/familiar/tiers'
 import {
   CHAIN_AFTER_MAX,
@@ -12,6 +11,7 @@ import {
   type ChainPromptContext,
   type RunPromptInput
 } from '../prompt'
+import { toScope } from './storeHarness'
 
 const card: KanbanCard = {
   taskId: '01CARD',
@@ -27,7 +27,7 @@ const card: KanbanCard = {
   extra: {}
 }
 
-const mandate: Mandate = {
+const work = toScope({
   id: 'mA',
   name: 'Kleron',
   kind: 'project',
@@ -44,7 +44,7 @@ const mandate: Mandate = {
   approvedAt: 1,
   createdAt: 1,
   updatedAt: 1
-}
+})
 
 function chain(over: Partial<ChainPromptContext> = {}): ChainPromptContext {
   return {
@@ -63,14 +63,14 @@ function chain(over: Partial<ChainPromptContext> = {}): ChainPromptContext {
     position: { index: 3, total: 4 },
     after: ['Landing'],
     handoffs: [{ ref: 'WS31-28', body: 'Built the timeline.\nKeep events compact.' }],
-    checks: mandate.checks,
+    checks: work.access.checks,
     ...over
   }
 }
 
 const input = (over: Partial<RunPromptInput> = {}): RunPromptInput => ({
   identity: { name: 'Pip', role: '' },
-  mandate,
+  work,
   card,
   worktree: '/projA/.claude/worktrees/familiar',
   branch: 'wt/familiar-01card',
@@ -180,7 +180,7 @@ describe('sidekick prompts (spec-familiar-sidekick §4.5)', () => {
   it('fences a PM-only run’s brief, keeps it off files and makes its delegates read-only', () => {
     const prompt = buildSidekickRunPrompt({
       identity,
-      mandate,
+      work,
       goal,
       notes: [],
       runTiers: PM_RUN_TIERS
@@ -198,7 +198,7 @@ describe('sidekick prompts (spec-familiar-sidekick §4.5)', () => {
   it('gives a code run its branch and the push ask', () => {
     const prompt = buildSidekickRunPrompt({
       identity,
-      mandate,
+      work,
       goal: { ...goal, worktree: true },
       worktree: '/projA/.claude/worktrees/familiar',
       branch: 'wt/familiar-01run',

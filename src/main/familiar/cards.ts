@@ -44,7 +44,7 @@ type CardStore = Pick<
 
 /** What the host knows about a chain episode that its record doesn't say: the board and its notes. */
 export interface ChainCardSource {
-  mandateId: string
+  accessId: string
   feed: FeedChain
   events: Omit<ChainEventDeps, 'now'>
 }
@@ -162,7 +162,7 @@ function runDraft(run: Run, words: Words, at: number): CardDraft {
     id: runCardId(run.id),
     kind: 'run',
     runId: run.id,
-    mandateId: run.mandateId,
+    accessId: run.accessId,
     createdAt: run.createdAt,
     update: { at, author: 'host', ...words }
   }
@@ -220,7 +220,7 @@ export function deriveCards(
             id: item.id,
             kind: 'action',
             runId: approval.runId,
-            mandateId: run?.mandateId ?? null,
+            accessId: run?.accessId ?? null,
             approvalId: approval.id,
             createdAt: approval.createdAt,
             update: { at: approval.createdAt, author: 'host', ...approvalWords(approval) }
@@ -239,7 +239,7 @@ export function deriveCards(
             id: item.id,
             kind: 'action',
             runId: null,
-            mandateId: null,
+            accessId: null,
             createdAt: item.offer.offeredAt,
             update: {
               at: item.offer.offeredAt,
@@ -258,7 +258,7 @@ export function deriveCards(
             id: item.id,
             kind: 'digest',
             runId: null,
-            mandateId: null,
+            accessId: null,
             createdAt: item.brief.createdAt,
             update: {
               at: item.brief.createdAt,
@@ -299,7 +299,7 @@ function settleDraft(
       id: card.id,
       kind: 'action',
       runId: card.runId,
-      mandateId: card.mandateId,
+      accessId: card.accessId,
       approvalId: approval.id,
       createdAt: card.createdAt,
       update: {
@@ -575,7 +575,7 @@ function syncChainCards(
         id,
         kind: 'chain',
         runId: null,
-        mandateId: source.mandateId,
+        accessId: source.accessId,
         createdAt: chain.createdAt,
         update: { ...event, author: 'host' }
       }).card

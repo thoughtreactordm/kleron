@@ -12,7 +12,7 @@ function card(id: string, headline = `Card ${id}`): FamiliarFeedCard {
     id,
     kind: 'run',
     runId: `run-${id}`,
-    mandateId: 'm1',
+    accessId: 'm1',
     updates: [{ at: 1, author: 'host', headline }],
     readAt: null,
     createdAt: 1,

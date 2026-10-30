@@ -28,7 +28,7 @@ export function proposalRows(before: ProposalSide, after: ProposalSide): Proposa
     rows.push({ key, label, before: read(before), after: read(after) })
   }
   if (after.status !== undefined)
-    row('status', 'Mandate', (s) => (s.status === 'paused' ? 'Paused' : 'Active'))
+    row('status', 'Project access', (s) => (s.status === 'paused' ? 'Paused' : 'Active'))
   if (after.dailyCapUsd !== undefined) {
     row('dailyCapUsd', 'Daily paid cap', (s) => `$${(s.dailyCapUsd ?? 0).toFixed(2)}`)
   }

@@ -1,30 +1,32 @@
 // familiar/proposals.ts — lasting edits a supervisor turn proposes
 // (spec-familiar-summary S11, §4.5): what a change touches, before and after,
-// whether it tightens or loosens Familiar's limits, and the mandate write that
-// applies it. A tighten applies at once; a loosen waits for your Approve. The
-// engine owns the cards and the audit. Pure and Electron-free.
+// whether it tightens or loosens Familiar's limits, and the access or
+// directive write that applies it. A tighten applies at once; a loosen waits
+// for your Approve. The engine owns the cards and the audit. Pure and
+// Electron-free.
 
 import type {
   ActionClass,
   FamiliarProposal,
-  Mandate,
   PolicyTier,
   ProposalSide,
   ProposalTargetKind,
+  RunScope,
   ScheduledJob,
   Weekday
 } from '../../shared/familiar/types'
 import { DEFAULT_TIERS, isOverridable } from '../../shared/familiar/tiers'
-import type { MandateRevision } from './mandates'
+import type { ScopeRevision } from './access'
+import { scopeStatus } from './store'
 
 /** What `kleron_familiar_propose` may change; each field fits one target kind. */
 export interface ProposalChange {
-  /** Mandate: its brief, replaced whole. */
+  /** Directive: its brief, replaced whole. */
   instructions?: string
   dailyCapUsd?: number
   runsPerDay?: number
   runTimeoutMinutes?: number
-  /** Mandate: pause it (true) or resume it (false). */
+  /** Directive: pause its project access (true) or resume it (false). */
   paused?: boolean
   /** Upkeep job: turn it on or off. */
   enabled?: boolean
@@ -37,7 +39,7 @@ export interface ProposalChange {
 }
 
 const FIELDS: Record<ProposalTargetKind, readonly (keyof ProposalChange)[]> = {
-  mandate: ['instructions', 'dailyCapUsd', 'runsPerDay', 'runTimeoutMinutes', 'paused'],
+  directive: ['instructions', 'dailyCapUsd', 'runsPerDay', 'runTimeoutMinutes', 'paused'],
   upkeep: ['enabled', 'remove', 'weekdays', 'times'],
   policy: ['tiers']
 }
@@ -48,24 +50,26 @@ const TIER_RANK: Record<PolicyTier, number> = { auto: 0, 'auto-report': 1, ask: 
 type Target = FamiliarProposal['target']
 
 /**
- * The mandate a target edits: the one whose schedule holds the job, else the
- * directive by its id (its brief is what an instruction edit rewrites), else
- * the access by its id through the first of its directives listed (the default).
+ * The scope a target edits: the directive whose schedule holds the job, else
+ * the directive by its id (its brief is what an instruction edit rewrites),
+ * else the access by its id through the first of its directives listed (the
+ * default). Caps, status and tiers are always the access's own.
  */
-export function targetMandate(target: Target, mandates: Mandate[]): Mandate {
+export function targetScope(target: Target, scopes: RunScope[]): RunScope {
   if (target.kind === 'upkeep') {
-    const owner = mandates.find((m) => m.schedule?.jobs.some((j) => j.id === target.id))
-    if (!owner) throw new Error(`No upkeep job ${target.id}. The mandates list their jobs' ids.`)
+    const owner = scopes.find((s) => s.directive.schedule?.jobs.some((j) => j.id === target.id))
+    if (!owner) throw new Error(`No upkeep job ${target.id}. The directives list their jobs' ids.`)
     return owner
   }
-  const mandate =
-    mandates.find((m) => m.directiveId === target.id) ?? mandates.find((m) => m.id === target.id)
-  if (!mandate) throw new Error(`No Familiar mandate ${target.id}.`)
-  return mandate
+  const work =
+    scopes.find((s) => s.directive.id === target.id) ??
+    scopes.find((s) => s.access.id === target.id)
+  if (!work) throw new Error(`No Familiar directive or project access ${target.id}.`)
+  return work
 }
 
-function jobOf(mandate: Mandate, jobId: string): ScheduledJob | undefined {
-  return mandate.schedule?.jobs.find((j) => j.id === jobId)
+function jobOf(work: RunScope, jobId: string): ScheduledJob | undefined {
+  return work.directive.schedule?.jobs.find((j) => j.id === jobId)
 }
 
 const sortedUnique = <T extends string | number>(xs: T[]): T[] => [...new Set(xs)].sort()
@@ -73,28 +77,30 @@ const sortedUnique = <T extends string | number>(xs: T[]): T[] => [...new Set(xs
 /** The target's current values for `keys`, as a proposal side. */
 export function currentSide(
   target: Target,
-  mandate: Mandate,
+  work: RunScope,
   keys: readonly (keyof ProposalSide)[]
 ): ProposalSide {
   const side: ProposalSide = {}
-  const job = target.kind === 'upkeep' ? jobOf(mandate, target.id) : undefined
+  const job = target.kind === 'upkeep' ? jobOf(work, target.id) : undefined
   if (target.kind === 'upkeep' && !job) throw new Error(`Upkeep job ${target.id} is gone.`)
   for (const key of keys) {
     switch (key) {
       case 'instructions':
-        side.instructions = mandate.body
+        side.instructions = work.directive.body
         break
       case 'dailyCapUsd':
       case 'runsPerDay':
       case 'runTimeoutMinutes':
-        side[key] = mandate.allowance[key]
+        side[key] = work.access.allowance[key]
         break
-      case 'status':
-        if (mandate.status === 'draft') {
-          throw new Error(`"${mandate.name}" is a draft. Approve it in the mandate form first.`)
+      case 'status': {
+        const status = scopeStatus(work)
+        if (status === 'draft') {
+          throw new Error(`"${work.directive.name}" is a draft. Approve it first.`)
         }
-        side.status = mandate.status
+        side.status = status
         break
+      }
       case 'enabled':
         side.enabled = job!.enabled
         break
@@ -114,10 +120,13 @@ export function currentSide(
   return side
 }
 
-/** The effective tier per class, as `tiers` reads it. */
-function currentTiers(mandate: Mandate, classes: ActionClass[]): ProposalSide['tiers'] {
+/**
+ * The access's own tier per class, as `tiers` reads it: a policy edit never
+ * writes a directive's tightened view back into the ceiling.
+ */
+function currentTiers(work: RunScope, classes: ActionClass[]): ProposalSide['tiers'] {
   return Object.fromEntries(
-    classes.map((cls) => [cls, mandate.tierOverrides[cls] ?? DEFAULT_TIERS[cls]])
+    classes.map((cls) => [cls, work.access.tierOverrides[cls] ?? DEFAULT_TIERS[cls]])
   )
 }
 
@@ -128,7 +137,7 @@ function currentTiers(mandate: Mandate, classes: ActionClass[]): ProposalSide['t
 export function proposalSides(
   target: Target,
   change: ProposalChange,
-  mandate: Mandate
+  work: RunScope
 ): { before: ProposalSide; after: ProposalSide } {
   const given = (Object.keys(change) as (keyof ProposalChange)[]).filter(
     (k) => change[k] !== undefined
@@ -173,9 +182,9 @@ export function proposalSides(
     if (tiers.length) after.tiers = Object.fromEntries(tiers)
   }
 
-  const before = currentSide(target, mandate, Object.keys(after) as (keyof ProposalSide)[])
+  const before = currentSide(target, work, Object.keys(after) as (keyof ProposalSide)[])
   if (after.tiers) {
-    before.tiers = currentTiers(mandate, Object.keys(after.tiers) as ActionClass[])
+    before.tiers = currentTiers(work, Object.keys(after.tiers) as ActionClass[])
     for (const cls of Object.keys(after.tiers) as ActionClass[]) {
       if (before.tiers![cls] === after.tiers[cls]) {
         delete before.tiers![cls]
@@ -202,10 +211,10 @@ function sameValue(a: unknown, b: unknown): boolean {
 }
 
 /** Whether the target still reads as `before`, so applying `after` does what the card says. */
-export function isCurrent(target: Target, mandate: Mandate, before: ProposalSide): boolean {
+export function isCurrent(target: Target, work: RunScope, before: ProposalSide): boolean {
   const keys = (Object.keys(before) as (keyof ProposalSide)[]).filter((k) => k !== 'tiers')
-  const now = currentSide(target, mandate, keys)
-  if (before.tiers) now.tiers = currentTiers(mandate, Object.keys(before.tiers) as ActionClass[])
+  const now = currentSide(target, work, keys)
+  if (before.tiers) now.tiers = currentTiers(work, Object.keys(before.tiers) as ActionClass[])
   return sameValue(now, before)
 }
 
@@ -213,7 +222,7 @@ const subset = <T>(xs: T[], of: T[]): boolean => xs.every((x) => of.includes(x))
 
 /**
  * Tighten or loosen (S11). Tighten: a lower cap or limit, a stricter tier, a
- * paused mandate, a paused or removed job, a narrower cadence. Instruction
+ * paused access, a paused or removed job, a narrower cadence. Instruction
  * text always loosens (spec open question 2), and so does a mix.
  */
 export function classifyProposal(
@@ -237,13 +246,13 @@ export function classifyProposal(
   return tightens.length > 0 && tightens.every(Boolean) ? 'tighten' : 'loosen'
 }
 
-/** The mandate write `after` makes, and the status change it asks for, if any. */
+/** The scope write `after` makes, and the status change it asks for, if any. */
 export function proposalRevision(
   target: Target,
-  mandate: Mandate,
+  work: RunScope,
   after: ProposalSide
-): { revision: MandateRevision | null; status: 'active' | 'paused' | null } {
-  const revision: MandateRevision = {}
+): { revision: ScopeRevision | null; status: 'active' | 'paused' | null } {
+  const revision: ScopeRevision = {}
   if (after.instructions !== undefined) revision.body = after.instructions
   const allowance = {
     ...(after.dailyCapUsd !== undefined && { dailyCapUsd: after.dailyCapUsd }),
@@ -251,10 +260,11 @@ export function proposalRevision(
     ...(after.runTimeoutMinutes !== undefined && { runTimeoutMinutes: after.runTimeoutMinutes })
   }
   if (Object.keys(allowance).length) revision.allowance = allowance
-  if (target.kind === 'upkeep' && mandate.schedule) {
+  const schedule = work.directive.schedule
+  if (target.kind === 'upkeep' && schedule) {
     const jobs = after.removed
-      ? mandate.schedule.jobs.filter((j) => j.id !== target.id)
-      : mandate.schedule.jobs.map((j) =>
+      ? schedule.jobs.filter((j) => j.id !== target.id)
+      : schedule.jobs.map((j) =>
           j.id !== target.id
             ? j
             : {
@@ -264,9 +274,9 @@ export function proposalRevision(
                 ...(after.times && { times: after.times })
               }
         )
-    revision.schedule = { ...mandate.schedule, jobs }
+    revision.schedule = { ...schedule, jobs }
   }
-  if (after.tiers) revision.tierOverrides = { ...mandate.tierOverrides, ...after.tiers }
+  if (after.tiers) revision.tierOverrides = { ...work.access.tierOverrides, ...after.tiers }
   return {
     revision: Object.keys(revision).length ? revision : null,
     status: after.status ?? null

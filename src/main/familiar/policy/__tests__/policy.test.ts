@@ -269,7 +269,7 @@ describe('tiers', () => {
     expect(evaluate(call('kleron_change_settings', {}), []).kind).toBe('deny')
   })
 
-  it('applies mandate overrides, but never to the hard-coded never set', () => {
+  it('applies access overrides, but never to the hard-coded never set', () => {
     expect(tierFor('push', { push: 'auto' })).toBe('auto')
     expect(tierFor('card-done', { 'card-done': 'auto' })).toBe('auto')
     expect(tierFor('money', { money: 'auto' })).toBe('never')
@@ -283,7 +283,7 @@ describe('tiers', () => {
     )
   })
 
-  it('denies forbidden git flags even when a mandate makes push auto', () => {
+  it('denies forbidden git flags even when an access makes push auto', () => {
     const d = evaluate(bash('git push --force origin familiar/x'), [], {
       overrides: { push: 'auto' }
     })
@@ -303,11 +303,11 @@ describe('tiers', () => {
     expect(d.reason).toMatch(/queued/)
   })
 
-  it("lets a supervisor turn edit the board under the mandate's tier, and a coordinator never", () => {
+  it("lets a supervisor turn edit the board under the access's tier, and a coordinator never", () => {
     const edit = call('kleron_kanban_update_card', { taskId: '01CARD', title: 'Sharper' })
     const supervisor = { runTiers: SUPERVISOR_RUN_TIERS }
     expect(evaluate(edit, [], supervisor).kind).toBe('allow-report')
-    // A mandate that asks first still asks; the engine refuses it rather than queue (S12).
+    // An access that asks first still asks; the engine refuses it rather than queue (S12).
     const asks = { ...supervisor, overrides: { 'pm-write': 'ask' as const } }
     expect(evaluate(edit, [], asks).kind).toBe('deny-queue')
     const done = call('kleron_kanban_move_card', { taskId: '01CARD', status: 'done' })

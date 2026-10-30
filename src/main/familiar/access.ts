@@ -1,11 +1,10 @@
-// familiar/mandates.ts — the mandate lifecycle (spec-familiar §7): drafts from
-// the panel's form, approval, pause and resume. Changing what a mandate may do
-// (its project, schedule, allowance, agent or tiers) clears its approval and
-// sends it back to draft. A project has at most one active access. The Project
-// access form edits the ceiling alone (`saveProjectAccess`); the mandate calls
-// edit it through its default directive. Directives (spec-familiar-sidekick
-// SK5, SK6) only narrow their access: a looser tier or a bigger budget is
-// refused, and only a schedule or an agent swap needs approval. Electron-free.
+// familiar/access.ts — the project access lifecycle (spec-familiar §7): drafts
+// from the panel's Project access form, approval, pause and resume. Changing
+// what an access may do (its project, allowance, agent, tiers or checks)
+// clears its approval and sends it back to draft. A project has at most one
+// active access. Directives (spec-familiar-sidekick SK5, SK6) only narrow
+// their access: a looser tier or a bigger budget is refused, and only a
+// schedule or an agent swap needs approval. Electron-free.
 
 import path from 'path'
 import {
@@ -20,15 +19,14 @@ import {
   type DirectiveBudget,
   type DirectiveInput,
   type DirectiveMatch,
-  type Mandate,
-  type MandateAllowance,
-  type MandateAgent,
-  type MandateInput,
-  type MandateSchedule,
+  type AccessAllowance,
+  type AgentChoice,
+  type DirectiveSchedule,
   type PolicyTier,
   type ProjectAccess,
   type ProjectAccessInput,
   type RequestSource,
+  type RunScope,
   type ScheduledJob,
   type TierOverrides,
   type WallTimeWindow,
@@ -39,7 +37,7 @@ import { isTimeZone, parseWallTime } from '../../shared/familiar/wallClock'
 import { FAMILIAR_EFFORTS, checkAgent } from './runAgent'
 import { defaultDirectiveId, type FamiliarStore } from './store'
 
-export interface MandateClock {
+export interface AccessClock {
   now: number
   mintId: () => string
 }
@@ -50,64 +48,6 @@ const BILLINGS: ReadonlySet<ClaudeBilling> = new Set(['subscription', 'api', 'ov
 
 const samePath = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b)
 
-/** Create a draft project mandate, or edit one. */
-export function saveMandate(
-  store: FamiliarStore,
-  input: MandateInput,
-  clock: MandateClock
-): Mandate {
-  const name = input.name.trim()
-  if (!name) throw new Error('Give the mandate a name.')
-  if (!input.projectRoot.trim() || !path.isAbsolute(input.projectRoot)) {
-    throw new Error("The project root must be the absolute path of the project's main checkout.")
-  }
-  // An edit that leaves billing out keeps the mandate's; a new mandate overflows.
-  const prior = input.id ? getMandate(store, input.id) : null
-  const access = prior && store.getAccess(prior.id)
-  const billing = prior ? claudeBillingOf(prior.allowance) : DEFAULT_CLAUDE_BILLING
-  const fields = {
-    name,
-    projectRoot: path.resolve(input.projectRoot),
-    body: input.body.trim(),
-    allowance: checkAllowance(input.allowance, billing),
-    agent:
-      input.agent === undefined
-        ? (access?.agent ?? null)
-        : input.agent && checkMandateAgent(input.agent, 'The mandate'),
-    routingProfile: input.routingProfile || null,
-    tierOverrides: checkOverrides(input.tierOverrides),
-    ...(input.schedule !== undefined && { schedule: checkSchedule(input.schedule) }),
-    ...(input.checks !== undefined && { checks: checkChecks(input.checks) })
-  }
-
-  if (!prior) {
-    const mandate: Mandate = {
-      id: clock.mintId(),
-      kind: 'project',
-      status: 'draft',
-      schedule: null,
-      channels: ['desktop'],
-      checks: [],
-      approvedAt: null,
-      createdAt: clock.now,
-      updatedAt: clock.now,
-      ...fields
-    }
-    store.saveMandate(mandate)
-    return getMandate(store, mandate.id)
-  }
-
-  if (prior.kind !== 'project') throw new Error(`"${prior.name}" isn't a project mandate.`)
-  // The ceiling's own tiers and agent, not the default directive's merged ones.
-  const next: Mandate = { ...prior, ...fields, updatedAt: clock.now }
-  if (needsReapproval(prior, next)) {
-    next.status = 'draft'
-    next.approvedAt = null
-  }
-  store.saveMandate(next)
-  return getMandate(store, next.id)
-}
-
 /**
  * Create a draft project access, or edit one (SK5): the ceiling alone, so the
  * directives under it keep their briefs and schedules. A new one gets Sidekick
@@ -117,7 +57,7 @@ export function saveMandate(
 export function saveProjectAccess(
   store: FamiliarStore,
   input: ProjectAccessInput,
-  clock: MandateClock
+  clock: AccessClock
 ): ProjectAccess {
   const name = input.name.trim()
   if (!name) throw new Error('Give the project access a name.')
@@ -136,7 +76,7 @@ export function saveProjectAccess(
     agent:
       input.agent === undefined
         ? (prior?.agent ?? null)
-        : input.agent && checkMandateAgent(input.agent, 'The project access'),
+        : input.agent && checkAgentChoice(input.agent, 'The project access'),
     routingProfile: input.routingProfile || null,
     tierOverrides: checkOverrides(input.tierOverrides),
     ...(input.checks !== undefined && { checks: checkChecks(input.checks) }),
@@ -169,24 +109,25 @@ export function saveProjectAccess(
   return next
 }
 
-/** Approve a draft (or re-approve an edited mandate), making it active. */
-export function approveMandate(store: FamiliarStore, id: string, now: number): Mandate {
+/** Approve a draft (or re-approve an edited access), making it active. */
+export function approveAccess(store: FamiliarStore, id: string, now: number): ProjectAccess {
   const access = getAccess(store, id)
-  if (access.status === 'active') return getMandate(store, id)
+  if (access.status === 'active') return access
   assertNoOtherActive(store, access)
-  store.saveAccess({ ...access, status: 'active', approvedAt: now, updatedAt: now })
-  return getMandate(store, id)
+  const next: ProjectAccess = { ...access, status: 'active', approvedAt: now, updatedAt: now }
+  store.saveAccess(next)
+  return next
 }
 
 /**
- * Pause active mandates: no new runs start, and the current one finishes or
- * parks (§7). `ids` omitted pauses every active mandate. Returns the paused.
+ * Pause active accesses: no new runs start, and the current one finishes or
+ * parks (§7). `ids` omitted pauses every active access. Returns the paused.
  */
-export function pauseMandates(
+export function pauseAccesses(
   store: FamiliarStore,
   ids: string[] | undefined,
   now: number
-): Mandate[] {
+): ProjectAccess[] {
   const targets = ids
     ? ids.map((id) => getAccess(store, id))
     : store.listAccesses({ status: 'active' })
@@ -195,24 +136,25 @@ export function pauseMandates(
     if (idle) throw new Error(`"${idle.name}" is ${idle.status}, not active.`)
   }
   return targets.map((a) => {
-    store.saveAccess({ ...a, status: 'paused', updatedAt: now })
-    return getMandate(store, a.id)
+    const next: ProjectAccess = { ...a, status: 'paused', updatedAt: now }
+    store.saveAccess(next)
+    return next
   })
 }
 
 /**
- * Resume paused mandates. `ids` omitted resumes every paused one, skipping any
- * whose project already has an active mandate. Returns the resumed.
+ * Resume paused accesses. `ids` omitted resumes every paused one, skipping any
+ * whose project already has an active access. Returns the resumed.
  */
-export function resumeMandates(
+export function resumeAccesses(
   store: FamiliarStore,
   ids: string[] | undefined,
   now: number
-): Mandate[] {
+): ProjectAccess[] {
   const targets = ids
     ? ids.map((id) => getAccess(store, id))
     : store.listAccesses({ status: 'paused' })
-  const resumed: Mandate[] = []
+  const resumed: ProjectAccess[] = []
   for (const a of targets) {
     if (a.status !== 'paused') {
       if (ids) throw new Error(`"${a.name}" is ${a.status}, not paused.`)
@@ -220,17 +162,18 @@ export function resumeMandates(
     }
     if (!ids && otherActive(store, a)) continue
     assertNoOtherActive(store, a)
-    store.saveAccess({ ...a, status: 'active', updatedAt: now })
-    resumed.push(getMandate(store, a.id))
+    const next: ProjectAccess = { ...a, status: 'active', updatedAt: now }
+    store.saveAccess(next)
+    resumed.push(next)
   }
   return resumed
 }
 
-/** What a confirmed proposal writes; omitted fields keep the mandate's. */
-export interface MandateRevision {
+/** What a confirmed proposal writes; omitted fields keep the scope's. */
+export interface ScopeRevision {
   body?: string
-  allowance?: Partial<Omit<MandateAllowance, 'claudeBilling'>>
-  schedule?: MandateSchedule | null
+  allowance?: Partial<Omit<AccessAllowance, 'claudeBilling'>>
+  schedule?: DirectiveSchedule | null
   tierOverrides?: TierOverrides
 }
 
@@ -241,13 +184,13 @@ export interface MandateRevision {
  * brief and schedule are the directive's (`directiveId`, else the default);
  * the allowance and tiers are the access's.
  */
-export function reviseMandate(
+export function reviseScope(
   store: FamiliarStore,
   id: string,
-  revision: MandateRevision,
+  revision: ScopeRevision,
   now: number,
   directiveId?: string
-): Mandate {
+): RunScope {
   const access = getAccess(store, id)
   if (revision.allowance || revision.tierOverrides) {
     store.saveAccess({
@@ -271,7 +214,7 @@ export function reviseMandate(
       updatedAt: now
     })
   }
-  return getMandate(store, id, directiveId)
+  return { access: getAccess(store, id), directive: directiveOf(store, id, directiveId) }
 }
 
 // ── Directives (SK5, SK6) ────────────────────────────────────────────────────
@@ -287,7 +230,7 @@ const SOURCES: ReadonlySet<RequestSource> = new Set(['tell', 'ui', 'chat', 'sche
 export function saveDirective(
   store: FamiliarStore,
   input: DirectiveInput,
-  clock: MandateClock
+  clock: AccessClock
 ): Directive {
   const access = getAccess(store, input.accessId)
   const prior = input.id ? store.getDirective(input.id) : null
@@ -300,7 +243,7 @@ export function saveDirective(
   const agent =
     input.agent === undefined
       ? prior?.agent
-      : (input.agent && checkMandateAgent(input.agent, 'The directive')) || undefined
+      : (input.agent && checkAgentChoice(input.agent, 'The directive')) || undefined
   const schedule =
     input.schedule === undefined ? (prior?.schedule ?? null) : checkSchedule(input.schedule)
   const tierOverrides =
@@ -380,7 +323,7 @@ export function deleteDirective(store: FamiliarStore, id: string): Directive {
     throw new Error(`"${directive.name}" is the default. Make another one the default first.`)
   }
   const owned = store
-    .listOwnerships({ mandateId: directive.accessId, status: 'active' })
+    .listOwnerships({ accessId: directive.accessId, status: 'active' })
     .find((o) => o.directiveId === id)
   if (owned) {
     throw new Error(
@@ -389,7 +332,7 @@ export function deleteDirective(store: FamiliarStore, id: string): Directive {
   }
   const busy = store
     .listRuns({
-      mandateId: directive.accessId,
+      accessId: directive.accessId,
       states: ['queued', 'running', 'waiting-approval']
     })
     .some((r) => r.directiveId === id)
@@ -507,14 +450,8 @@ function nonNegative(n: number, what: string): number {
 
 function getAccess(store: FamiliarStore, id: string): ProjectAccess {
   const access = store.getAccess(id)
-  if (!access) throw new Error(`No Familiar mandate ${id}.`)
+  if (!access) throw new Error(`No Familiar project access ${id}.`)
   return access
-}
-
-function getMandate(store: FamiliarStore, id: string, directiveId?: string): Mandate {
-  const mandate = store.getMandate(id, directiveId)
-  if (!mandate) throw new Error(`No Familiar mandate ${id}.`)
-  return mandate
 }
 
 function otherActive(store: FamiliarStore, access: ProjectAccess): ProjectAccess | undefined {
@@ -531,16 +468,6 @@ function assertNoOtherActive(store: FamiliarStore, access: ProjectAccess): void 
   if (other) {
     throw new Error(`"${other.name}" is already active for this project. Pause it first.`)
   }
-}
-
-/**
- * §7: changes to the schedule (a job's agent included) need re-approval, and so
- * does any change `accessChanged` finds.
- */
-function needsReapproval(prior: Mandate, next: Mandate): boolean {
-  return (
-    accessChanged(prior, next) || JSON.stringify(prior.schedule) !== JSON.stringify(next.schedule)
-  )
 }
 
 /**
@@ -585,7 +512,7 @@ function checkJob(job: ScheduledJob): ScheduledJob {
   if (times.some((t) => parseWallTime(t) === null)) {
     throw new Error('Job times must be HH:MM, 24-hour.')
   }
-  const agent = job.agent ? checkMandateAgent(job.agent, 'The job') : null
+  const agent = job.agent ? checkAgentChoice(job.agent, 'The job') : null
   const options = Object.entries(job.options ?? {}).filter(
     ([key, n]) => key && typeof n === 'number' && Number.isFinite(n)
   )
@@ -601,7 +528,7 @@ function checkJob(job: ScheduledJob): ScheduledJob {
   }
 }
 
-function checkSchedule(s: MandateSchedule | null): MandateSchedule | null {
+function checkSchedule(s: DirectiveSchedule | null): DirectiveSchedule | null {
   if (!s) return null
   if (!isTimeZone(s.timezone)) throw new Error(`"${s.timezone}" isn't a time zone Kleron knows.`)
   return {
@@ -613,7 +540,7 @@ function checkSchedule(s: MandateSchedule | null): MandateSchedule | null {
   }
 }
 
-function checkAllowance(a: MandateAllowance, billing: ClaudeBilling): MandateAllowance {
+function checkAllowance(a: AccessAllowance, billing: ClaudeBilling): AccessAllowance {
   const count = (n: number, what: string): number => {
     if (!Number.isFinite(n) || n < 0) throw new Error(`${what} can't be negative.`)
     return n
@@ -631,7 +558,7 @@ function checkAllowance(a: MandateAllowance, billing: ClaudeBilling): MandateAll
  * form's own `<brand>:<model>`, so it reads back into the picker. The bare
  * default with no effort is no choice at all.
  */
-function checkMandateAgent(agent: MandateAgent, what: string): MandateAgent | null {
+function checkAgentChoice(agent: AgentChoice, what: string): AgentChoice | null {
   // Routed (WS31-27): the router picks the model, so only the effort is checked here.
   if (agent.id.trim() === FAMILIAR_ROUTED_AGENT_ID) {
     if (agent.effort && !FAMILIAR_EFFORTS.has(agent.effort)) {

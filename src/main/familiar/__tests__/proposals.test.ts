@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import type { FamiliarProposal, Mandate } from '../../../shared/familiar/types'
+import type { FamiliarProposal } from '../../../shared/familiar/types'
 import { describeProposal, proposalRows } from '../../../shared/familiar/proposals'
 import {
   classifyProposal,
   isCurrent,
   proposalRevision,
   proposalSides,
-  targetMandate,
+  targetScope,
   type ProposalChange
 } from '../proposals'
+import { toScope, type AccessFixture } from './storeHarness'
+import type { RunScope } from '../../../shared/familiar/types'
 
 const JOB = {
   id: 'job1',
@@ -19,7 +21,7 @@ const JOB = {
   enabled: true
 }
 
-function mandate(over: Partial<Mandate> = {}): Mandate {
+function fixture(over: Partial<AccessFixture> = {}): AccessFixture {
   return {
     id: 'mA',
     name: 'Kleron',
@@ -47,32 +49,35 @@ function mandate(over: Partial<Mandate> = {}): Mandate {
   }
 }
 
-const MANDATE = { kind: 'mandate', id: 'mA' } as const
+/** The fixture as a run scope: the access and its default directive. */
+const scope = (over: Partial<AccessFixture> = {}): RunScope => toScope(fixture(over))
+
+const DIRECTIVE = { kind: 'directive', id: 'mA' } as const
 const UPKEEP = { kind: 'upkeep', id: 'job1' } as const
 const POLICY = { kind: 'policy', id: 'mA' } as const
 
 function effect(
-  target: typeof MANDATE | typeof UPKEEP | typeof POLICY,
+  target: typeof DIRECTIVE | typeof UPKEEP | typeof POLICY,
   change: ProposalChange
 ): FamiliarProposal['effect'] {
-  const { before, after } = proposalSides(target, change, mandate())
+  const { before, after } = proposalSides(target, change, scope())
   return classifyProposal(before, after)
 }
 
 describe('classifyProposal', () => {
-  it('mandate: lower limits and a pause tighten; higher limits and a resume loosen', () => {
-    expect(effect(MANDATE, { dailyCapUsd: 1 })).toBe('tighten')
-    expect(effect(MANDATE, { runsPerDay: 2, runTimeoutMinutes: 10 })).toBe('tighten')
-    expect(effect(MANDATE, { paused: true })).toBe('tighten')
-    expect(effect(MANDATE, { dailyCapUsd: 5 })).toBe('loosen')
-    expect(effect(MANDATE, { runTimeoutMinutes: 60 })).toBe('loosen')
-    const paused = proposalSides(MANDATE, { paused: false }, mandate({ status: 'paused' }))
+  it('directive: lower limits and a pause tighten; higher limits and a resume loosen', () => {
+    expect(effect(DIRECTIVE, { dailyCapUsd: 1 })).toBe('tighten')
+    expect(effect(DIRECTIVE, { runsPerDay: 2, runTimeoutMinutes: 10 })).toBe('tighten')
+    expect(effect(DIRECTIVE, { paused: true })).toBe('tighten')
+    expect(effect(DIRECTIVE, { dailyCapUsd: 5 })).toBe('loosen')
+    expect(effect(DIRECTIVE, { runTimeoutMinutes: 60 })).toBe('loosen')
+    const paused = proposalSides(DIRECTIVE, { paused: false }, scope({ status: 'paused' }))
     expect(classifyProposal(paused.before, paused.after)).toBe('loosen')
   })
 
-  it('mandate: instruction text always loosens, however small', () => {
-    expect(effect(MANDATE, { instructions: 'Keep CI green!' })).toBe('loosen')
-    expect(effect(MANDATE, { instructions: '' })).toBe('loosen')
+  it('directive: instruction text always loosens, however small', () => {
+    expect(effect(DIRECTIVE, { instructions: 'Keep CI green!' })).toBe('loosen')
+    expect(effect(DIRECTIVE, { instructions: '' })).toBe('loosen')
   })
 
   it('upkeep: pausing, removing and narrowing tighten; the reverse loosens', () => {
@@ -83,8 +88,8 @@ describe('classifyProposal', () => {
     expect(effect(UPKEEP, { weekdays: [1, 2, 3, 5] })).toBe('loosen')
     // Moving a slot isn't narrower, so it waits.
     expect(effect(UPKEEP, { times: ['10:00', '17:00'] })).toBe('loosen')
-    const off = mandate({
-      schedule: { ...mandate().schedule!, jobs: [{ ...JOB, enabled: false }] }
+    const off = scope({
+      schedule: { ...fixture().schedule!, jobs: [{ ...JOB, enabled: false }] }
     })
     const on = proposalSides(UPKEEP, { enabled: true }, off)
     expect(classifyProposal(on.before, on.after)).toBe('loosen')
@@ -98,8 +103,8 @@ describe('classifyProposal', () => {
   })
 
   it('a mix of tighten and loosen counts as loosen', () => {
-    expect(effect(MANDATE, { dailyCapUsd: 1, runsPerDay: 10 })).toBe('loosen')
-    expect(effect(MANDATE, { dailyCapUsd: 1, instructions: 'Only docs.' })).toBe('loosen')
+    expect(effect(DIRECTIVE, { dailyCapUsd: 1, runsPerDay: 10 })).toBe('loosen')
+    expect(effect(DIRECTIVE, { dailyCapUsd: 1, instructions: 'Only docs.' })).toBe('loosen')
     expect(effect(UPKEEP, { enabled: false, weekdays: [0, 1, 2, 3, 4, 5, 6] })).toBe('loosen')
     expect(effect(POLICY, { tiers: { push: 'never', comment: 'auto' } })).toBe('loosen')
   })
@@ -107,52 +112,52 @@ describe('classifyProposal', () => {
 
 describe('proposalSides', () => {
   it('keeps only what changes, before and after', () => {
-    expect(proposalSides(MANDATE, { dailyCapUsd: 1, runsPerDay: 5 }, mandate())).toEqual({
+    expect(proposalSides(DIRECTIVE, { dailyCapUsd: 1, runsPerDay: 5 }, scope())).toEqual({
       before: { dailyCapUsd: 2 },
       after: { dailyCapUsd: 1 }
     })
-    expect(proposalSides(POLICY, { tiers: { push: 'auto', merge: 'never' } }, mandate())).toEqual({
+    expect(proposalSides(POLICY, { tiers: { push: 'auto', merge: 'never' } }, scope())).toEqual({
       before: { tiers: { merge: 'ask' } },
       after: { tiers: { merge: 'never' } }
     })
   })
 
   it('refuses fields the target does not take, fixed tiers, and no-ops', () => {
-    expect(() => proposalSides(UPKEEP, { dailyCapUsd: 1 }, mandate())).toThrow(
+    expect(() => proposalSides(UPKEEP, { dailyCapUsd: 1 }, scope())).toThrow(
       /upkeep proposal can't change dailyCapUsd/
     )
-    expect(() => proposalSides(POLICY, { tiers: { money: 'auto' } }, mandate())).toThrow(/fixed/)
-    expect(() => proposalSides(MANDATE, { dailyCapUsd: 2 }, mandate())).toThrow(/changes nothing/)
-    expect(() => proposalSides(UPKEEP, { times: ['9am'] }, mandate())).toThrow(/HH:MM/)
-    expect(() => proposalSides(MANDATE, { paused: true }, mandate({ status: 'draft' }))).toThrow(
+    expect(() => proposalSides(POLICY, { tiers: { money: 'auto' } }, scope())).toThrow(/fixed/)
+    expect(() => proposalSides(DIRECTIVE, { dailyCapUsd: 2 }, scope())).toThrow(/changes nothing/)
+    expect(() => proposalSides(UPKEEP, { times: ['9am'] }, scope())).toThrow(/HH:MM/)
+    expect(() => proposalSides(DIRECTIVE, { paused: true }, scope({ status: 'draft' }))).toThrow(
       /draft/
     )
   })
 
-  it('finds the mandate a job belongs to', () => {
-    const other = mandate({ id: 'mB', schedule: null })
-    expect(targetMandate(UPKEEP, [other, mandate()]).id).toBe('mA')
-    expect(() => targetMandate({ kind: 'upkeep', id: 'gone' }, [other])).toThrow(/No upkeep job/)
+  it('finds the directive a job belongs to', () => {
+    const other = scope({ id: 'mB', schedule: null })
+    expect(targetScope(UPKEEP, [other, scope()]).access.id).toBe('mA')
+    expect(() => targetScope({ kind: 'upkeep', id: 'gone' }, [other])).toThrow(/No upkeep job/)
   })
 
   it('knows when the target has moved on since', () => {
-    const { before } = proposalSides(MANDATE, { dailyCapUsd: 5 }, mandate())
-    expect(isCurrent(MANDATE, mandate(), before)).toBe(true)
-    const raised = mandate({ allowance: { ...mandate().allowance, dailyCapUsd: 3 } })
-    expect(isCurrent(MANDATE, raised, before)).toBe(false)
+    const { before } = proposalSides(DIRECTIVE, { dailyCapUsd: 5 }, scope())
+    expect(isCurrent(DIRECTIVE, scope(), before)).toBe(true)
+    const raised = scope({ allowance: { ...fixture().allowance, dailyCapUsd: 3 } })
+    expect(isCurrent(DIRECTIVE, raised, before)).toBe(false)
   })
 })
 
 describe('proposalRevision', () => {
   it('writes a job edit or removal into the schedule, and tiers over the overrides', () => {
-    const m = mandate()
+    const m = scope()
     const narrowed = proposalRevision(UPKEEP, m, { weekdays: [1], enabled: false })
     expect(narrowed.revision!.schedule!.jobs[0]).toMatchObject({ weekdays: [1], enabled: false })
     expect(proposalRevision(UPKEEP, m, { removed: true }).revision!.schedule!.jobs).toEqual([])
     expect(proposalRevision(POLICY, m, { tiers: { merge: 'never' } }).revision).toEqual({
       tierOverrides: { push: 'auto', merge: 'never' }
     })
-    expect(proposalRevision(MANDATE, m, { status: 'paused' })).toEqual({
+    expect(proposalRevision(DIRECTIVE, m, { status: 'paused' })).toEqual({
       revision: null,
       status: 'paused'
     })

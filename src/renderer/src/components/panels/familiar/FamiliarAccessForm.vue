@@ -41,8 +41,8 @@
         <p class="type-supporting text-muted">
           {{
             editing && editing.status !== 'draft'
-              ? `Changing the project, allowance, agent, checks or tiers sends this access back for approval. Its mandates' runs wait until you approve it again.`
-              : `Saved as a draft with Sidekick as its default mandate. ${familiar.name} works it only after you approve it.`
+              ? `Changing the project, allowance, agent, checks or tiers sends this access back for approval. Its directives' runs wait until you approve it again.`
+              : `Saved as a draft with Sidekick as its default directive. ${familiar.name} works it only after you approve it.`
           }}
         </p>
       </template>
@@ -127,7 +127,7 @@
         <UFormField
           label="Default agent"
           name="agent"
-          :description="`What its mandates' runs use, unless a mandate, a card or an upkeep job names its own. Opus 5.5 suits goal runs; most upkeep needs less. Route through the profile lets the routing profile pick each run's model, falling back to Claude default. Only ${verifiedBrandNames} for now: other agents join once a live ${familiar.name} run has proved them.`"
+          :description="`What its directives' runs use, unless a directive, a card or an upkeep job names its own. Opus 5.5 suits goal runs; most upkeep needs less. Route through the profile lets the routing profile pick each run's model, falling back to Claude default. Only ${verifiedBrandNames} for now: other agents join once a live ${familiar.name} run has proved them.`"
         >
           <div class="grid grid-cols-[1fr_9rem] gap-2">
             <USelectMenu
@@ -264,7 +264,7 @@
       <UFormField
         v-else
         name="tierOverrides"
-        description="Loosen or tighten the global policy for this project. Its mandates can only tighten these further. Money and config always stay Never."
+        description="Loosen or tighten the global policy for this project. Its directives can only tighten these further. Money and config always stay Never."
       >
         <div class="mt-1 grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2">
           <template
@@ -324,7 +324,7 @@
 <script setup lang="ts">
 /**
  * The Project access form (spec-familiar-sidekick SK5): one project's ceiling,
- * meaning what Familiar may spend and do there. Its mandates (directives) are
+ * meaning what Familiar may spend and do there. Its directives are
  * edited in `FamiliarDirectiveForm` and can only narrow it. A change to what it
  * may spend or do sends it back for approval (§7).
  */
@@ -617,8 +617,8 @@ async function submit(): Promise<void> {
         saved.status !== 'draft'
           ? saved.name
           : reapprove
-            ? `${saved.name} needs your approval again before its mandates run.`
-            : `Approve ${saved.name} on the Mandates tab to let ${familiar.name} work there.`,
+            ? `${saved.name} needs your approval again before its directives run.`
+            : `Approve ${saved.name} on the Directives tab to let ${familiar.name} work there.`,
       color: saved.status === 'draft' ? 'warning' : 'success',
       icon: 'i-lucide-shield-half'
     })

@@ -2,8 +2,8 @@
   <div class="p-3 space-y-3">
     <p class="type-supporting text-muted">
       What {{ familiar.name }} may do on its own. A project access can override any tier except
-      Money and Config, which are always Never, and its mandates can only tighten it. Unknown tools
-      always ask.
+      Money and Config, which are always Never, and its directives can only tighten it. Unknown
+      tools always ask.
     </p>
     <div class="flex flex-wrap gap-1.5">
       <UTooltip
@@ -80,7 +80,7 @@
       class="type-supporting text-dimmed"
     >
       A project column shows only its overrides; — means it follows the default. Edit them from the
-      Mandates tab.
+      Directives tab.
     </p>
   </div>
 </template>

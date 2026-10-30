@@ -54,7 +54,7 @@ describe('the land PR, built with no model (WS31-45)', () => {
       - WS31-49 · Acceptance
 
       ## Checks
-      The host ran the mandate's checks on \`9f00ba1\`:
+      The host ran the project access's checks on \`9f00ba1\`:
 
       - \`npm run lint\`: passed
       - \`npm run typecheck\`: no new failures (exit 2, as on the base)
@@ -68,7 +68,7 @@ describe('the land PR, built with no model (WS31-45)', () => {
     )
   })
 
-  it('says so when the mandate runs no checks, and leaves out empty sections', () => {
+  it('says so when the access runs no checks, and leaves out empty sections', () => {
     const bare = {
       ...input,
       workstream: { tag: 'WS7', name: 'WS7' },
@@ -80,7 +80,7 @@ describe('the land PR, built with no model (WS31-45)', () => {
     }
     expect(landTitle(bare)).toBe('WS7: episode 2')
     const body = landBody(bare)
-    expect(body).toContain('## Checks\nThe mandate runs no host checks.')
+    expect(body).toContain('## Checks\nThe project access runs no host checks.')
     expect(body).not.toMatch(/## Skipped|## Left for you|moved during the episode/)
     expect(landSummary(bare)).toBe(
       'Land WS7 episode 2 into 0-27-0/integration: 2 merged (WS31-40, WS31-41), no host checks.'

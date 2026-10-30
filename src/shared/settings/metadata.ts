@@ -2310,7 +2310,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Run Familiar, the always-on agent that works your mandates in the background, inside its own worktrees, and asks before any outward action. Turning it off parks running runs and keeps its store.',
+      'Run Familiar, the always-on agent that works your directives in the background, inside its own worktrees, and asks before any outward action. Turning it off parks running runs and keeps its store.',
     group: 'familiar',
     tier: { min: 'advanced' } // spec-familiar D12: Advanced only, off by default
   },
@@ -2329,7 +2329,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description:
-      'One line on what your Familiar is for. It opens every run prompt, ahead of the mandate brief.',
+      "One line on what your Familiar is for. It opens every run prompt, ahead of the directive's brief.",
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2342,7 +2342,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 8,
     step: 1,
     description:
-      'The most runs Familiar works at once across all mandates. A project still gets one writer at a time.',
+      'The most runs Familiar works at once across all project accesses. A project still gets one writer at a time.',
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2355,7 +2355,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 100,
     step: 0.5,
     description:
-      'Paid HTTP spend each mandate may draw per day unless its allowance says otherwise. Going over asks you first.',
+      'Paid HTTP spend each project access may draw per day unless its allowance says otherwise. Going over asks you first.',
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2368,7 +2368,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 120,
     step: 1,
     description:
-      'Wall-clock limit for one run unless its mandate says otherwise. A run that hits it gets one safe retry.',
+      'Wall-clock limit for one run unless its project access says otherwise. A run that hits it gets one safe retry.',
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2394,7 +2394,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 120,
     step: 1,
     description:
-      "How long each of a mandate's checks may run when Familiar verifies a workstream step. A check that runs longer is stopped and fails the step.",
+      "How long each of a project access's checks may run when Familiar verifies a workstream step. A check that runs longer is stopped and fails the step.",
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2499,7 +2499,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      "Each Monday morning, re-read Kleron's model catalogs and put what changed in the brief. A notice says when a model your routing profiles, mandates or cards use is retired or its price moves 20% or more. It never changes your settings.",
+      "Each Monday morning, re-read Kleron's model catalogs and put what changed in the brief. A notice says when a model your routing profiles, directives or cards use is retired or its price moves 20% or more. It never changes your settings.",
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2555,7 +2555,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 30000,
     step: 500,
     description:
-      'Milliseconds Familiar waits for Jev to file a request under one of your mandates before the default mandate takes it.',
+      'Milliseconds Familiar waits for Jev to file a request under one of your directives before the default directive takes it.',
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },

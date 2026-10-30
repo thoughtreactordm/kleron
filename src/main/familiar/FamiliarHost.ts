@@ -23,10 +23,10 @@ import {
   type Directive,
   type DirectiveInput,
   type LinkPreview,
-  type Mandate,
   type ProjectAccess,
   type ProjectAccessInput,
   type Run,
+  type RunScope,
   type UpkeepTemplateInfo
 } from '../../shared/familiar/types'
 import { parseFamiliarAvatar } from '../../shared/familiar/avatar'
@@ -51,14 +51,14 @@ import {
 } from './catalogRefresh/refresh'
 import {
   approveDirective,
-  approveMandate,
+  approveAccess,
   deleteDirective,
-  pauseMandates,
-  resumeMandates,
+  pauseAccesses,
+  resumeAccesses,
   saveDirective,
   saveProjectAccess,
   setDefaultDirective
-} from './mandates'
+} from './access'
 import { RunEngine, type RunEngineDeps } from './RunEngine'
 import { Scheduler } from './scheduler'
 import type { FamiliarStore } from './store'
@@ -118,7 +118,7 @@ export interface FamiliarHostDeps {
   executors: ExecutorRegistry
   usage: ProviderUsageService
   secrets: SecretsService
-  /** Git against the mandate's project (`worktree.ts`). */
+  /** Git against the access's project (`worktree.ts`). */
   git: RunEngineDeps['git']
   /** The card↔worktree binding (TaskWorktreeService). */
   bindings: RunEngineDeps['bindings']
@@ -133,7 +133,7 @@ export interface FamiliarHostDeps {
   /** Open (and migrate) the store. Called once, by the constructor. */
   openStore: () => FamiliarStoreHandle
   auditFile: string
-  /** The personal mandate's folder, where its supervisor turns run. */
+  /** The personal access's folder, where its supervisor turns run. */
   personalRoot?: string
   /** Where a run with no project in scope starts (`RunEngineDeps.activeRepos`, OQ3). */
   activeRepos?: RunEngineDeps['activeRepos']
@@ -173,7 +173,7 @@ export interface FamiliarHostDeps {
   /** Kleron's model catalogs and where models are used (WS31-22); without it no refresh is scheduled. */
   catalog?: {
     read(): Promise<CatalogSnapshot>
-    usage(mandates: Mandate[]): ModelUsage[]
+    usage(scopes: RunScope[]): ModelUsage[]
   }
 }
 
@@ -284,11 +284,11 @@ export class FamiliarHost {
       ...(deps.scratchRoot && { scratchRoot: deps.scratchRoot }),
       ...(deps.activeRepos && { activeRepos: deps.activeRepos }),
       ...(deps.mediaDir && { attachments: createAttachmentHooks(deps.mediaDir) }),
-      mandatesChanged: () => this.syncMandates(),
+      accessesChanged: () => this.syncAccesses(),
       upkeep: {
         prompt: (input) => this.upkeep.prompt(input),
-        report: (run, mandate, findings) => this.upkeep.report(run, mandate, findings),
-        complete: (run, mandate, keys) => this.upkeep.complete(run, mandate, keys),
+        report: (run, work, findings) => this.upkeep.report(run, work, findings),
+        complete: (run, work, keys) => this.upkeep.complete(run, work, keys),
         routeHints: (templateId) => this.upkeep.routeHints(templateId)
       }
     })
@@ -462,7 +462,7 @@ export class FamiliarHost {
       activeRuns: this.store.countRuns('running'),
       pendingApprovals: this.store.listApprovals({ status: 'pending' }).length,
       nextScheduled: this.scheduler.nextScheduled(),
-      nextByMandate: this.scheduler.nextByMandate(),
+      nextByAccess: this.scheduler.nextByAccess(),
       error: null
     }
   }
@@ -482,12 +482,12 @@ export class FamiliarHost {
    * recent chain episodes first, so the inbox and the feed never disagree.
    */
   cards(limit?: number): FamiliarFeedCard[] {
-    const roots = new Map(this.store.listMandates().map((m) => [m.id, m.projectRoot]))
+    const roots = new Map(this.store.listAccesses().map((a) => [a.id, a.projectRoot]))
     return syncCards(
       {
         store: this.store,
         inbox: this.inbox(),
-        goalTitle: (run) => this.goalTitle(run, roots.get(run.mandateId)),
+        goalTitle: (run) => this.goalTitle(run, roots.get(run.accessId)),
         chains: this.store.listChains({ limit: CHAIN_CARD_SCAN }),
         describeChain: (chain) => this.engine.describeChainCard(chain)
       },
@@ -498,7 +498,7 @@ export class FamiliarHost {
   /** A run's goal card's title, or null without one. */
   private goalTitle(
     run: Run,
-    root = this.store.getMandate(run.mandateId)?.projectRoot
+    root = this.store.getAccess(run.accessId)?.projectRoot
   ): string | null {
     if (run.recovery?.goal) return run.recovery.goal.title
     return root && run.goalRef ? (this.deps.readCard(root, run.goalRef)?.title ?? null) : null
@@ -613,61 +613,61 @@ export class FamiliarHost {
     this.scheduler.skipCatchUp(sourceId)
   }
 
-  // ── Mandates (§7) ──────────────────────────────────────────────────────────
+  // ── Project access and directives (§7) ────────────────────────────────────
 
-  approveMandate(id: string): Mandate {
-    return this.mandatesChanged(approveMandate(this.store, id, Date.now()))
+  approveAccess(id: string): ProjectAccess {
+    return this.accessesChanged(approveAccess(this.store, id, Date.now()))
   }
 
-  pauseMandates(ids?: string[]): Mandate[] {
-    return this.mandatesChanged(pauseMandates(this.store, ids, Date.now()))
+  pauseAccesses(ids?: string[]): ProjectAccess[] {
+    return this.accessesChanged(pauseAccesses(this.store, ids, Date.now()))
   }
 
-  resumeMandates(ids?: string[]): Mandate[] {
-    return this.mandatesChanged(resumeMandates(this.store, ids, Date.now()))
+  resumeAccesses(ids?: string[]): ProjectAccess[] {
+    return this.accessesChanged(resumeAccesses(this.store, ids, Date.now()))
   }
 
   // ── Project access and directives (SK5, SK6) ───────────────────────────────
 
   saveAccess(input: ProjectAccessInput): ProjectAccess {
-    return this.mandatesChanged(
+    return this.accessesChanged(
       saveProjectAccess(this.store, input, { now: Date.now(), mintId: ulid })
     )
   }
 
   saveDirective(input: DirectiveInput): Directive {
-    return this.mandatesChanged(saveDirective(this.store, input, { now: Date.now(), mintId: ulid }))
+    return this.accessesChanged(saveDirective(this.store, input, { now: Date.now(), mintId: ulid }))
   }
 
   approveDirective(id: string): Directive {
-    return this.mandatesChanged(approveDirective(this.store, id, Date.now()))
+    return this.accessesChanged(approveDirective(this.store, id, Date.now()))
   }
 
   setDefaultDirective(id: string): Directive {
-    return this.mandatesChanged(setDefaultDirective(this.store, id, Date.now()))
+    return this.accessesChanged(setDefaultDirective(this.store, id, Date.now()))
   }
 
   deleteDirective(id: string): Directive {
-    return this.mandatesChanged(deleteDirective(this.store, id))
+    return this.accessesChanged(deleteDirective(this.store, id))
   }
 
-  /** The templates the mandate form's Upkeep step offers. */
+  /** The templates the directive form's Upkeep step offers. */
   upkeepTemplates(): UpkeepTemplateInfo[] {
     return this.upkeep.infos()
   }
 
   /**
    * Tell the renderer, re-sync upkeep sources (a job added or removed), and
-   * re-check queued runs: an active mandate may admit them.
+   * re-check queued runs: an active access may admit them.
    */
-  private mandatesChanged<T>(result: T): T {
-    this.syncMandates()
+  private accessesChanged<T>(result: T): T {
+    this.syncAccesses()
     return result
   }
 
-  private syncMandates(): void {
+  private syncAccesses(): void {
     this.upkeep.sync()
-    this.notify('mandates')
+    this.notify('accesses')
     void this.engine.pump()
   }
 
@@ -781,7 +781,7 @@ export class FamiliarHostController {
       activeRuns: 0,
       pendingApprovals: 0,
       nextScheduled: null,
-      nextByMandate: {},
+      nextByAccess: {},
       error: this.lastError
     }
   }

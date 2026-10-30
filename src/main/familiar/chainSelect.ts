@@ -11,7 +11,7 @@ import {
 import type {
   ChainRunWindow,
   ChainStep,
-  MandateSchedule,
+  DirectiveSchedule,
   WorkstreamOwnership
 } from '../../shared/familiar/types'
 import { inWallWindow, wallMinute } from '../../shared/familiar/wallClock'
@@ -36,7 +36,7 @@ export interface ChainSelectInput {
    * outside this chain. They are left alone like human-only cards.
    */
   held: ReadonlySet<string>
-  /** The mandate's human labels, besides `verification`. */
+  /** The access's human labels, besides `verification`. */
   humanLabels?: string[]
 }
 
@@ -238,12 +238,12 @@ function findCycle(
 
 /**
  * Why the ownership's run window holds a step's start right now, or null.
- * Working hours come from the mandate's schedule; a window that needs them
+ * Working hours come from the directive's schedule; a window that needs them
  * waits until they're set.
  */
 export function runWindowHold(
   window: ChainRunWindow,
-  schedule: MandateSchedule | null,
+  schedule: DirectiveSchedule | null,
   now: number
 ): string | null {
   if (window === 'any') return null
@@ -251,7 +251,7 @@ export function runWindowHold(
   if (!schedule || !hours) {
     return (
       `This workstream runs ${window === 'working-hours' ? 'in' : 'outside'} working hours, ` +
-      "and the mandate has none. Set them in the mandate's schedule."
+      "and the directive has none. Set them in the directive's schedule."
     )
   }
   const inside = inWallWindow(wallMinute(now, schedule.timezone), hours)

@@ -203,7 +203,7 @@
 /**
  * A Familiar run's branch (WS31-15): what it changed, its PR, and where it is
  * checked out, with Review, Open PR, Terminal and Check out. Main reads it all
- * from git in the mandate's project, because the shared Familiar worktree may
+ * from git in the access's project, because the shared Familiar worktree may
  * be on another card's branch, or detached, by now.
  */
 import { computed, ref, watch } from 'vue'

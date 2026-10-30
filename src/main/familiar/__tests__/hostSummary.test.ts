@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Approval, FamiliarCardUpdate, Mandate, Run } from '../../../shared/familiar/types'
+import type { Approval, FamiliarCardUpdate, Run } from '../../../shared/familiar/types'
 import type { BriefSummarizer } from '../brief'
 import { syncCards } from '../cards'
 import {
@@ -10,13 +10,13 @@ import {
   type HostSummarySettings
 } from '../hostSummary'
 import type { FamiliarStore } from '../store'
-import { openStore } from './storeHarness'
+import { openStore, seedAccess, type AccessFixture } from './storeHarness'
 
 const TODAY = '2026-10-28'
 const MINUTE = 60_000
 const T0 = 1_000_000_000
 
-function mandate(): Mandate {
+function projectAccess(): AccessFixture {
   return {
     id: 'm1',
     name: 'Kleron',
@@ -40,7 +40,7 @@ function mandate(): Mandate {
 function run(over: Partial<Run> = {}): Run {
   return {
     id: 'r1',
-    mandateId: 'm1',
+    accessId: 'm1',
     trigger: 'goal',
     goalRef: '01CARD',
     state: 'running',
@@ -91,7 +91,7 @@ describe('HostSummaries', () => {
 
   beforeEach(() => {
     store = openStore().store
-    store.saveMandate(mandate())
+    seedAccess(store, projectAccess())
     now = T0 + 2 * MINUTE
     settings = { enabled: true, quietMinutes: 15, capUsd: 0 }
     summarize = vi.fn<BriefSummarizer>(async () => ({
@@ -141,7 +141,7 @@ describe('HostSummaries', () => {
         id: 'run:r1',
         kind: 'run',
         runId: 'r1',
-        mandateId: 'm1',
+        accessId: 'm1',
         createdAt: T0,
         update: { at: T0 + MINUTE - 5_000, author: 'agent', headline: 'Shipped the fix' }
       })
@@ -212,7 +212,7 @@ describe('HostSummaries', () => {
         id: 'run:r1',
         kind: 'run',
         runId: 'r1',
-        mandateId: 'm1',
+        accessId: 'm1',
         createdAt: T0,
         update: { at: T0 + 10 * MINUTE, author: 'agent', headline: 'Halfway there' }
       })

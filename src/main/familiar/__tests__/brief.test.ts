@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { Approval, Mandate, Run } from '../../../shared/familiar/types'
+import type { Approval, Run } from '../../../shared/familiar/types'
 import {
   BRIEF_LEDGER_KEY,
   BriefContributors,
@@ -13,12 +13,12 @@ import {
 } from '../brief'
 import { Scheduler } from '../scheduler'
 import type { FamiliarStore } from '../store'
-import { openStore } from './storeHarness'
+import { openStore, seedAccess, type AccessFixture } from './storeHarness'
 
 const HOUR = 3_600_000
 const NOW = Date.parse('2026-10-26T08:00:00Z')
 
-function mandate(over: Partial<Mandate> = {}): Mandate {
+function projectAccess(over: Partial<AccessFixture> = {}): AccessFixture {
   return {
     id: 'm1',
     name: 'Kleron',
@@ -42,7 +42,7 @@ function mandate(over: Partial<Mandate> = {}): Mandate {
 
 function run(over: Partial<Run> & { id: string }): Run {
   return {
-    mandateId: 'm1',
+    accessId: 'm1',
     trigger: 'goal',
     goalRef: null,
     state: 'done',
@@ -81,12 +81,15 @@ const CARDS: Record<string, { title: string; status: string }> = {
   C4: { title: 'Old card', status: 'done' }
 }
 
-/** A store with one active project mandate's worth of history. */
+/** A store with one active project access's worth of history. */
 function fixture(): FamiliarStore {
   const { store } = openStore()
-  store.saveMandate(mandate())
-  store.saveMandate(mandate({ id: 'm2', name: 'Paused one', status: 'paused' }))
-  store.saveMandate(mandate({ id: 'm3', name: 'Personal', kind: 'personal', projectRoot: null }))
+  seedAccess(store, projectAccess())
+  seedAccess(store, projectAccess({ id: 'm2', name: 'Paused one', status: 'paused' }))
+  seedAccess(
+    store,
+    projectAccess({ id: 'm3', name: 'Personal', kind: 'personal', projectRoot: null })
+  )
   store.insertRun(
     run({
       id: 'done1',
@@ -128,7 +131,7 @@ function deps(store: FamiliarStore, over: Partial<BriefDeps> = {}): BriefDeps {
 }
 
 describe('produceBrief: the deterministic brief', () => {
-  it('reports one section per active project mandate, by end state', async () => {
+  it('reports one section per active project access, by end state', async () => {
     const brief = await produceBrief(deps(fixture()), 'schedule')
     const md = brief.markdown
 
@@ -136,7 +139,7 @@ describe('produceBrief: the deterministic brief', () => {
     expect(brief.createdAt).toBe(NOW)
     expect(md).toMatch(/^# Brief for 2026-10-26\n/)
     expect(md).toContain('## Kleron')
-    // Paused and personal mandates get no section.
+    // Paused and personal accesses get no section.
     expect(md).not.toContain('Paused one')
     expect(md).not.toContain('## Personal')
     // No summarizer: no summary line.
@@ -163,7 +166,7 @@ describe('produceBrief: the deterministic brief', () => {
       until: NOW,
       trigger: 'manual'
     })
-    expect(brief.sources).toContainEqual({ kind: 'mandate', id: 'm1' })
+    expect(brief.sources).toContainEqual({ kind: 'access', id: 'm1' })
     expect(brief.sources).toContainEqual({ kind: 'run', id: 'done1', state: 'done' })
     expect(brief.sources).not.toContainEqual(expect.objectContaining({ id: 'm2' }))
   })
@@ -182,10 +185,10 @@ describe('produceBrief: the deterministic brief', () => {
     expect(brief.markdown).toContain('**Parked**')
   })
 
-  it('says so when no project mandate is active', async () => {
+  it('says so when no project access is active', async () => {
     const { store } = openStore()
     const brief = await produceBrief(deps(store), 'schedule')
-    expect(brief.markdown).toContain('## Mandates\n\nNo project mandate is active.')
+    expect(brief.markdown).toContain('## Projects\n\nNo project access is active.')
   })
 
   it('still ships when a card can not be read', async () => {

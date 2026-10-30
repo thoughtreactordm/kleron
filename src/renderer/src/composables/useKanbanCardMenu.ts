@@ -387,7 +387,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
   /**
    * Whether "Assign to Familiar" shows, and why it's disabled (§13 Q5). Hidden
    * while `familiar.enabled` is off; disabled until the host is up and the open
-   * project has an active mandate.
+   * project has an active project access.
    */
   const familiarAssign = computed<FamiliarAssignAvailability>(() =>
     settingsStore.get('familiar.enabled')

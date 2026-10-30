@@ -15,7 +15,7 @@ const WINDOW: BriefWindow = { since: 100, until: 200, day: '2026-10-28' }
 function ownership(over: Partial<WorkstreamOwnership> = {}): WorkstreamOwnership {
   return {
     id: 'o1',
-    mandateId: 'm1',
+    accessId: 'm1',
     projectRoot: '/repo',
     workstream: 'WS31',
     runWindow: 'any',

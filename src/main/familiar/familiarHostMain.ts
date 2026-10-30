@@ -54,7 +54,7 @@ const familiarSqlModules = import.meta.glob('./sql/*.sql', {
 
 const familiarDir = (): string => path.join(app.getPath('userData'), 'familiar')
 
-/** The personal mandate's folder (spec-familiar §3): a supervisor turn on it runs here. */
+/** The personal access's folder (spec-familiar §3): a supervisor turn on it runs here. */
 function personalDir(): string {
   const dir = path.join(familiarDir(), 'personal')
   fs.mkdirSync(dir, { recursive: true })

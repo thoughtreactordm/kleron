@@ -147,8 +147,8 @@ export const SETTINGS_SECTIONS = [
     icon: 'i-lucide-cat',
     category: 'Agents',
     description:
-      'The always-on agent that works your mandates in the background: its name, role and default limits.',
-    keywords: 'familiar autonomous background agent mandate runs inbox'
+      'The always-on agent that works your directives in the background: its name, role and default limits.',
+    keywords: 'familiar autonomous background agent directive access runs inbox'
   },
 
   // ── Models & Providers ───────────────────────────────────────────────────

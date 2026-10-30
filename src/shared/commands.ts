@@ -229,7 +229,7 @@ export const COMMAND_SETTING_GATES: Readonly<
   'familiar:run-now': 'familiar.enabled',
   'familiar:pause-all': 'familiar.enabled',
   'familiar:resume-all': 'familiar.enabled',
-  'familiar:new-mandate': 'familiar.enabled',
+  'familiar:new-directive': 'familiar.enabled',
   'familiar:edit-project-access': 'familiar.enabled',
   'familiar:assign-workstream': 'familiar.enabled',
   'familiar:show-chains': 'familiar.enabled',
@@ -896,20 +896,20 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
   },
   {
     id: 'familiar:pause-all',
-    label: 'Familiar: Pause all mandates',
+    label: 'Familiar: Pause all',
     category: 'Agent',
     icon: 'i-lucide-pause'
   },
   {
     id: 'familiar:resume-all',
-    label: 'Familiar: Resume all mandates',
+    label: 'Familiar: Resume all',
     category: 'Agent',
     icon: 'i-lucide-circle-play'
   },
   {
     // spec-familiar-sidekick SK5: a directive under the open project's access, else the personal one.
-    id: 'familiar:new-mandate',
-    label: 'Familiar: New mandate',
+    id: 'familiar:new-directive',
+    label: 'Familiar: New directive',
     category: 'Agent',
     icon: 'i-lucide-file-plus'
   },
@@ -921,7 +921,7 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-shield-half'
   },
   {
-    // spec-familiar-chains CH1: pick a workstream in the form, then a mandate, filter and window.
+    // spec-familiar-chains CH1: pick a workstream in the form, then a directive, filter and window.
     id: 'familiar:assign-workstream',
     label: 'Familiar: Assign workstream…',
     category: 'Agent',

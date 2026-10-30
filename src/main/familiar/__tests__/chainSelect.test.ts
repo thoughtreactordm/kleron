@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_KANBAN_COLUMNS, type KanbanCard } from '../../../shared/kanban'
-import type { ChainStep, MandateSchedule } from '../../../shared/familiar/types'
+import type { ChainStep, DirectiveSchedule } from '../../../shared/familiar/types'
 import { chainPlan, chainSelect, runWindowHold, type ChainSelectInput } from '../chainSelect'
 
 function card(n: number, over: Partial<KanbanCard> = {}): KanbanCard {
@@ -179,7 +179,7 @@ describe('chainSelect: stop points', () => {
 })
 
 describe('runWindowHold', () => {
-  const schedule: MandateSchedule = {
+  const schedule: DirectiveSchedule = {
     timezone: 'UTC',
     workingHours: { start: '09:00', end: '17:00' },
     quietPeriods: [],
@@ -201,7 +201,7 @@ describe('runWindowHold', () => {
   })
 
   it('waits for working hours to be set when a window needs them', () => {
-    expect(runWindowHold('working-hours', null, at('10:00'))).toMatch(/mandate has none/)
+    expect(runWindowHold('working-hours', null, at('10:00'))).toMatch(/directive has none/)
     expect(
       runWindowHold('outside-working-hours', { ...schedule, workingHours: null }, at('10:00'))
     ).toMatch(/runs outside working hours/)

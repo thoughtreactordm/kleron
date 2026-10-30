@@ -1,6 +1,7 @@
 // shared/familiar/tiers.ts — the §6 tier table and its lookup order: the
 // hard-coded `never` set first, then the run's own layer (upkeep is
-// report-only), then the mandate's override, then the default. Shared so the
+// report-only), then the access's override as its directive tightens it,
+// then the default. Shared so the
 // PolicyGate and the FamiliarPanel's Policy tab read one table.
 
 import type { ActionClass, PolicyTier, TierOverrides } from './types'
@@ -30,20 +31,20 @@ export const DEFAULT_TIERS: Readonly<Record<ActionClass, PolicyTier>> = {
   unknown: 'ask'
 }
 
-/** Classes no mandate can loosen (§6: "hard-coded, not editable"). */
+/** Classes no project access can loosen (§6: "hard-coded, not editable"). */
 export const HARD_NEVER: ReadonlySet<ActionClass> = new Set<ActionClass>(['money', 'config'])
 
-/** `unknown` stays `ask`: a mandate overrides named classes, not the fallback. */
+/** `unknown` stays `ask`: an access overrides named classes, not the fallback. */
 const NOT_OVERRIDABLE: ReadonlySet<ActionClass> = new Set<ActionClass>([...HARD_NEVER, 'unknown'])
 
-/** Whether a mandate may override this class's tier. */
+/** Whether an access or directive may override this class's tier. */
 export function isOverridable(actionClass: ActionClass): boolean {
   return !NOT_OVERRIDABLE.has(actionClass)
 }
 
 /**
  * The run-level layer an upkeep run gets (§12 P2): it reports and never
- * changes anything, whatever the mandate overrides. `read`, `run-checks` and
+ * changes anything, whatever the access or directive overrides. `read`, `run-checks` and
  * `pm-write` keep their tiers.
  */
 export const UPKEEP_RUN_TIERS: Readonly<TierOverrides> = {
@@ -68,7 +69,7 @@ export const CHAIN_STEP_RUN_TIERS: Readonly<TierOverrides> = {
 /**
  * The run-level layer a chain's land run gets (spec-familiar-chains §4.6): it
  * changes nothing, and asks only to push the phase branch and open its PR,
- * which keep the mandate's tiers (one approval each, D13).
+ * which keep the run scope's tiers (one approval each, D13).
  */
 export const CHAIN_LAND_RUN_TIERS: Readonly<TierOverrides> = {
   'worktree-write': 'never',
@@ -83,8 +84,8 @@ export const CHAIN_LAND_RUN_TIERS: Readonly<TierOverrides> = {
  * The run-level layer a supervisor turn gets (spec-familiar-summary §4.5): it
  * reads, acts through its own `kleron_familiar_*` tools, which classify as
  * `read`, and edits the board, wiki and workstreams (`pm-write`) under the
- * mandate's tier. Everything else is denied, and so is a `pm-write` the
- * mandate asks for: the turn never queues an approval.
+ * run scope's tier. Everything else is denied, and so is a `pm-write` the
+ * scope asks for: the turn never queues an approval.
  */
 export const SUPERVISOR_RUN_TIERS: Readonly<TierOverrides> = {
   'worktree-write': 'never',
@@ -130,7 +131,7 @@ export const PM_RUN_TIERS: Readonly<TierOverrides> = {
 /**
  * The run-level layer a chain coordinator turn on a landing failure gets
  * (spec-familiar-chains §4.7): a coordinator turn's, except that it may write
- * and run the checks in the Familiar worktree, under the mandate's tiers, to
+ * and run the checks in the Familiar worktree, under the run scope's tiers, to
  * resolve the base merge on the phase branch. It still can't push, open a PR,
  * merge, or write outside the worktree (S12).
  */
@@ -142,7 +143,7 @@ export const COORDINATOR_LAND_RUN_TIERS: Readonly<TierOverrides> = Object.fromEn
 
 /**
  * A class's tier. `runTiers` is a run's own layer, checked before the
- * mandate's override, so a mandate can't lift it.
+ * run scope's override, so neither an access nor a directive can lift it.
  */
 export function tierFor(
   actionClass: ActionClass,

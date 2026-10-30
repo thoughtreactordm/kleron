@@ -12,7 +12,8 @@ import { detectCapabilities } from '../../services/CapabilityService'
 import { kanbanServiceFor } from '../../services/KanbanService'
 import { settingsService } from '../../services/SettingsService'
 import { TIERS, listRoutingProfiles } from '../../../shared/delegate/route'
-import type { Mandate } from '../../../shared/familiar/types'
+import type { RunScope } from '../../../shared/familiar/types'
+import { scopeProfile } from '../store'
 import type { CatalogSnapshot, SnapshotModel, SourceSnapshot } from './diff'
 import type { ModelUsage } from './refresh'
 
@@ -76,10 +77,11 @@ export async function readCatalogs(now = Date.now()): Promise<CatalogSnapshot> {
 
 /**
  * Where models are in use: each routing profile's ladder, each project
- * mandate's profile (the active one when it names none), and the preferred
- * agent of every card on those mandates' boards. Ids are `<brand>:<model>`.
+ * directive's profile (the active one when neither it nor its access names
+ * one), and the preferred agent of every card on those projects' boards. Ids
+ * are `<brand>:<model>`.
  */
-export function modelUsage(mandates: Mandate[]): ModelUsage[] {
+export function modelUsage(scopes: RunScope[]): ModelUsage[] {
   const raw = settingsService.get('agents.delegator.router.profiles')
   const activeId = settingsService.get('agents.delegator.router.activeProfile')
   const profiles = listRoutingProfiles(raw)
@@ -93,20 +95,23 @@ export function modelUsage(mandates: Mandate[]): ModelUsage[] {
       usage.push({ id: model, where: `routing profile "${profile.name}"` })
     }
   }
-  for (const m of mandates) {
-    if (m.kind !== 'project') continue
-    for (const model of ladderIds(m.routingProfile ?? activeId)) {
-      usage.push({ id: model, where: `mandate "${m.name}"` })
+  const boards = new Set<string>()
+  for (const scope of scopes) {
+    const { access, directive } = scope
+    if (access.kind !== 'project') continue
+    for (const model of ladderIds(scopeProfile(scope) ?? activeId)) {
+      usage.push({ id: model, where: `directive "${directive.name}"` })
     }
-    if (!m.projectRoot) continue
+    if (!access.projectRoot || boards.has(access.projectRoot)) continue
+    boards.add(access.projectRoot)
     try {
-      for (const card of kanbanServiceFor(m.projectRoot).listCards()) {
+      for (const card of kanbanServiceFor(access.projectRoot).listCards()) {
         if (card.agent?.includes(':')) {
           usage.push({ id: card.agent, where: `card "${card.title}"` })
         }
       }
     } catch (err) {
-      console.warn(`[familiar] couldn't read the board at ${m.projectRoot}:`, err)
+      console.warn(`[familiar] couldn't read the board at ${access.projectRoot}:`, err)
     }
   }
   return usage

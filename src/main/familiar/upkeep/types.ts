@@ -5,7 +5,7 @@
 // upkeep run can't write, push, open PRs, merge, comment or send. Electron-free.
 
 import type {
-  Mandate,
+  RunScope,
   ScheduledJob,
   UpkeepFinding,
   UpkeepTemplateInfo
@@ -17,7 +17,8 @@ export type { UpkeepFinding, UpkeepSeverity } from '../../../shared/familiar/typ
 
 /** What a template's `collect` or `prompt` gets. */
 export interface UpkeepContext {
-  mandate: Mandate
+  /** The access and the directive whose schedule holds the job. */
+  work: RunScope
   /** The project's main checkout. Read it; never write it. */
   projectRoot: string
   job: ScheduledJob
@@ -43,7 +44,7 @@ export interface UpkeepContext {
 
 export interface UpkeepTemplate extends Omit<UpkeepTemplateInfo, 'kind'> {
   /**
-   * What kind of run an agent template is, for a mandate whose agent is
+   * What kind of run an agent template is, for a directive whose agent is
    * "Route through the profile" (WS31-27). Unset reads as report-only review.
    */
   routeHints?: RouteHints

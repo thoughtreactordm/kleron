@@ -274,7 +274,7 @@
         >
           <p class="truncate text-default">{{ goalLabel(row.original) }}</p>
           <p class="truncate type-supporting text-muted">
-            {{ mandateName(row.original.mandateId) }} · {{ TRIGGER_LABEL[row.original.trigger] }}
+            {{ accessName(row.original.accessId) }} · {{ TRIGGER_LABEL[row.original.trigger] }}
             <template v-if="row.original.recovery && runRouteLabel(row.original.recovery)">
               · {{ runRouteLabel(row.original.recovery) }}
             </template>
@@ -341,7 +341,7 @@ const familiar = useFamiliarStore()
 const settingsStore = useSettingsStore()
 const actions = useFamiliarActions()
 const { openInBoard } = useKanbanCardActions()
-const { goalLabel, mandateName } = useFamiliarLabels()
+const { goalLabel, accessName } = useFamiliarLabels()
 
 /** A step or land run groups under its chain; any other run is a group of one, keyed by itself. */
 const groupKey = (run: Run): string => run.recovery?.chain?.chainId ?? run.id
@@ -379,7 +379,7 @@ const detailRows = computed(() => {
   const run = selected.value
   if (!run) return []
   return [
-    { label: 'Mandate', value: mandateName(run.mandateId) },
+    { label: 'Project access', value: accessName(run.accessId) },
     { label: 'Trigger', value: TRIGGER_LABEL[run.trigger] },
     ...(run.job
       ? [

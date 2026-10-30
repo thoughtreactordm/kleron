@@ -98,9 +98,9 @@
               class="underline underline-offset-2"
               @click.prevent="openKeysPage('https://console.anthropic.com/settings/keys')"
               >console.anthropic.com</a
-            >. Only Familiar runs set to API credits use it, up to each mandate's daily cap (the
-            default cap is $1.00 a day). Chats keep your Claude subscription. Never shown back after
-            save.
+            >. Only Familiar runs set to API credits use it, up to each project access's daily cap
+            (the default cap is $1.00 a day). Chats keep your Claude subscription. Never shown back
+            after save.
           </p>
         </UCard>
       </div>

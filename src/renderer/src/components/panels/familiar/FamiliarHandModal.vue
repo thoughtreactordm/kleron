@@ -23,8 +23,8 @@
           />
         </UFormField>
         <UFormField
-          label="Mandate"
-          description="Leave it to filing, or pick the mandate it works under."
+          label="Directive"
+          description="Leave it to filing, or pick the directive it works under."
         >
           <USelect
             v-model="directiveChoice"
@@ -66,7 +66,7 @@
 /**
  * Hand to Familiar…'s composer (spec-familiar-sidekick §4.2), opened through
  * `useHandToFamiliar` with what was handed over already pinned in its tray.
- * Sending opens a request with `source: 'ui'`, filed under the picked mandate
+ * Sending opens a request with `source: 'ui'`, filed under the picked directive
  * or by the usual filing inside the open project's access. Closes true once
  * the request went out.
  */
@@ -114,9 +114,9 @@ const placeholder = computed(
 )
 
 /** The open project's access, else none: the request then goes to the personal one. */
-const projectAccessId = computed(() => familiar.activeMandateFor(familiar.pmRoot)?.id ?? null)
+const projectAccessId = computed(() => familiar.activeAccessFor(familiar.pmRoot)?.id ?? null)
 
-/** Mandates (directives) it may go under: the open project's, then personal ones. */
+/** Directives it may go under: the open project's, then personal ones. */
 const directiveItems = computed(() => {
   const personal = familiar.accesses.find((a) => a.kind === 'personal')?.id
   const accessIds = [projectAccessId.value, personal].filter(Boolean)
@@ -133,17 +133,17 @@ const canSend = computed(
   () => !sending.value && pinned.value.length > 0 && text.value.length <= STEER_MAX_CHARS
 )
 
-/** Where it goes: the picked mandate, else filing inside the project's access. */
+/** Where it goes: the picked directive, else filing inside the project's access. */
 function filingInput(): Pick<SuperviseInput, 'directiveId' | 'scope' | 'pins'> {
   const directive = familiar.directives.find((d) => d.id === directiveChoice.value)
   if (directive) {
     return {
       directiveId: directive.id,
-      scope: { mandateId: directive.accessId },
-      pins: [{ kind: 'directive', id: directive.id, label: `@mandate ${directive.name}` }]
+      scope: { accessId: directive.accessId },
+      pins: [{ kind: 'directive', id: directive.id, label: `@directive ${directive.name}` }]
     }
   }
-  return projectAccessId.value ? { scope: { mandateId: projectAccessId.value } } : {}
+  return projectAccessId.value ? { scope: { accessId: projectAccessId.value } } : {}
 }
 
 async function send(): Promise<void> {

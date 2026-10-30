@@ -2,7 +2,7 @@
 // (WS31-15). Familiar shares one worktree per project and detaches it between
 // runs (D15), so what a run changed is read from git (`base..branch`), not from
 // the worktree folder; only a worktree still holding the branch adds its
-// uncommitted files. Everything runs against the mandate's project, never the
+// uncommitted files. Everything runs against the access's project, never the
 // window's active repo. Electron-free.
 
 import fs from 'fs'

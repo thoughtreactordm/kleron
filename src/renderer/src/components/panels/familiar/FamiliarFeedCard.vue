@@ -501,7 +501,7 @@ const AUTHOR_SAYS: Readonly<Record<FamiliarCardAuthor, string>> = {
 const familiar = useFamiliarStore()
 const kanban = useKanbanStore()
 const actions = useFamiliarActions()
-const { goalLabel, mandateName } = useFamiliarLabels()
+const { goalLabel, accessName } = useFamiliarLabels()
 
 const item = computed(() => props.card.item)
 /** A chain card's episode (spec-familiar-chains §4.8). */
@@ -653,8 +653,8 @@ const facts = computed((): { text: string; mono?: boolean }[] => {
       text: `${i.cards.map((c) => c.ref).join(', ')} ${i.cards.length === 1 ? 'is' : 'are'} merged and not Done yet.`
     })
   }
-  const mandateId = props.card.run?.mandateId ?? props.card.mandateId
-  if (mandateId) out.push({ text: `For ${mandateName(mandateId)}.` })
+  const accessId = props.card.run?.accessId ?? props.card.accessId
+  if (accessId) out.push({ text: `For ${accessName(accessId)}.` })
   return out
 })
 

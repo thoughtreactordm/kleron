@@ -37,9 +37,9 @@ import type {
   InboxAction,
   InboxItem,
   LedgerEntry,
-  Mandate,
-  MandateKind,
-  MandateStatus,
+  AccessKind,
+  AgentChoice,
+  AccessStatus,
   PolicyTier,
   ProjectAccess,
   RecoveryRecord,
@@ -47,6 +47,7 @@ import type {
   RequestFiling,
   Run,
   RunEvent,
+  RunScope,
   RunEventBody,
   RunEventQuery,
   RunJob,
@@ -105,9 +106,9 @@ function toAccess(r: Row): ProjectAccess {
   return {
     id: String(r.id),
     name: String(r.name),
-    kind: r.kind as MandateKind,
+    kind: r.kind as AccessKind,
     projectRoot: str(r.project_root),
-    status: r.status as MandateStatus,
+    status: r.status as AccessStatus,
     allowance: parse(r.allowance, { runsPerDay: 0, runTimeoutMinutes: 0, dailyCapUsd: 0 }),
     agent: parse(r.agent, null),
     routingProfile: str(r.routing_profile),
@@ -158,38 +159,30 @@ export function tighterTiers(ceiling: TierOverrides, directive: TierOverrides = 
   return out
 }
 
-/**
- * An access seen through one of its directives (`Mandate`): the directive's
- * name, brief and schedule, its agent and profile over the access's, and each
- * tier at the stricter of the two. It is active only while both are.
- */
-export function mandateView(access: ProjectAccess, directive: Directive | null): Mandate {
-  if (!directive) return { ...access, body: '', schedule: null }
-  const status: MandateStatus =
-    access.status !== 'active'
-      ? access.status
-      : directive.status === 'live'
-        ? 'active'
-        : directive.status
-  return {
-    ...access,
-    directiveId: directive.id,
-    name: directive.name,
-    status,
-    body: directive.body,
-    schedule: directive.schedule ?? null,
-    agent: directive.agent ?? access.agent,
-    routingProfile: directive.routingProfile ?? access.routingProfile,
-    tierOverrides: tighterTiers(access.tierOverrides, directive.tierOverrides)
-  }
+/** A run scope's status: its access's, until the access is active; then its directive's, `live` reading as active. */
+export function scopeStatus({ access, directive }: RunScope): AccessStatus {
+  if (access.status !== 'active') return access.status
+  return directive.status === 'live' ? 'active' : directive.status
 }
+
+/** A run scope's tiers: each class at the stricter of the access's and the directive's (SK6). */
+export const scopeTiers = ({ access, directive }: RunScope): TierOverrides =>
+  tighterTiers(access.tierOverrides, directive.tierOverrides)
+
+/** A run scope's agent: the directive's swap, else the access's. */
+export const scopeAgent = ({ access, directive }: RunScope): AgentChoice | null =>
+  directive.agent ?? access.agent
+
+/** A run scope's routing profile: the directive's, else the access's. */
+export const scopeProfile = ({ access, directive }: RunScope): string | null =>
+  directive.routingProfile ?? access.routingProfile
 
 function toRun(r: Row): Run {
   const job = parse<RunJob | null>(r.job, null)
   const overrides = parse<RunOverrides | null>(r.overrides, null)
   return {
     id: String(r.id),
-    mandateId: String(r.mandate_id),
+    accessId: String(r.access_id),
     ...(r.directive_id != null && { directiveId: String(r.directive_id) }),
     trigger: r.run_trigger as RunTrigger,
     goalRef: str(r.goal_ref),
@@ -236,7 +229,7 @@ function toApproval(r: Row): Approval {
 function toGoal(r: Row): FamiliarGoal {
   return {
     id: String(r.id),
-    mandateId: String(r.mandate_id),
+    accessId: String(r.access_id),
     title: String(r.title),
     body: String(r.body),
     status: r.status as FamiliarGoal['status'],
@@ -248,7 +241,7 @@ function toGoal(r: Row): FamiliarGoal {
 function toNote(r: Row): FamiliarNote {
   return {
     id: String(r.id),
-    mandateId: String(r.mandate_id),
+    accessId: String(r.access_id),
     body: String(r.body),
     createdAt: Number(r.created_at),
     ...(r.chain_id != null && { chainId: String(r.chain_id) }),
@@ -261,7 +254,7 @@ function toOwnership(r: Row): WorkstreamOwnership {
   const filter = parse<WorkstreamOwnership['filter'] | null>(r.filter, null)
   return {
     id: String(r.id),
-    mandateId: String(r.mandate_id),
+    accessId: String(r.access_id),
     ...(r.directive_id != null && { directiveId: String(r.directive_id) }),
     projectRoot: String(r.project_root),
     workstream: String(r.workstream),
@@ -303,7 +296,7 @@ function toCard(r: Row): FamiliarCard {
     id: String(r.id),
     kind: r.kind as FamiliarCardKind,
     runId: str(r.run_id),
-    mandateId: str(r.mandate_id),
+    accessId: str(r.access_id),
     ...(r.approval_id != null && { approvalId: String(r.approval_id) }),
     ...(proposal && { proposal }),
     ...(request && { request }),
@@ -356,9 +349,9 @@ function toScheduleState(r: Row): ScheduleState {
   }
 }
 
-/** One finding an upkeep template reported for a mandate (`upkeep_findings`, 004_upkeep.sql). */
+/** One finding an upkeep template reported for a project access (`upkeep_findings`, 004_upkeep.sql). */
 export interface UpkeepFindingRow {
-  mandateId: string
+  accessId: string
   templateId: string
   key: string
   severity: UpkeepSeverity
@@ -382,7 +375,7 @@ function toCatalogRefresh(r: Row): CatalogRefreshRecord {
 
 function toUpkeepFinding(r: Row): UpkeepFindingRow {
   return {
-    mandateId: String(r.mandate_id),
+    accessId: String(r.access_id),
     templateId: String(r.template_id),
     key: String(r.key),
     severity: r.severity as UpkeepSeverity,
@@ -457,7 +450,7 @@ export interface CardDraft {
   id: string
   kind: FamiliarCardKind
   runId: string | null
-  mandateId: string | null
+  accessId: string | null
   approvalId?: string
   proposal?: FamiliarProposal
   /** Kind `request`: set when it is opened; later drafts leave it as it is. */
@@ -521,13 +514,13 @@ export class FamiliarStore {
       .run(name, role, now)
   }
 
-  // ── project access (the `mandates` table) ─────────────────────────────────
+  // ── project access (the `project_access` table) ───────────────────────────
 
   /** Insert or replace a project access by id. The legacy `body` and `schedule` columns stay as they are. */
   saveAccess(a: ProjectAccess): void {
     this.db
       .prepare(
-        `INSERT INTO mandates (
+        `INSERT INTO project_access (
           id, name, kind, project_root, status, allowance, agent,
           routing_profile, policy_overrides, channels, checks, human_labels,
           approved_at, created_at, updated_at
@@ -564,14 +557,16 @@ export class FamiliarStore {
   }
 
   getAccess(id: string): ProjectAccess | null {
-    const r = this.db.prepare('SELECT * FROM mandates WHERE id = ?').get(id) as Row | undefined
+    const r = this.db.prepare('SELECT * FROM project_access WHERE id = ?').get(id) as
+      | Row
+      | undefined
     return r ? toAccess(r) : null
   }
 
-  listAccesses(filter: { status?: MandateStatus; kind?: MandateKind } = {}): ProjectAccess[] {
+  listAccesses(filter: { status?: AccessStatus; kind?: AccessKind } = {}): ProjectAccess[] {
     const rows = this.db
       .prepare(
-        `SELECT * FROM mandates
+        `SELECT * FROM project_access
          WHERE (@status IS NULL OR status = @status) AND (@kind IS NULL OR kind = @kind)
          ORDER BY created_at`
       )
@@ -671,95 +666,46 @@ export class FamiliarStore {
     )
   }
 
-  // ── mandates (an access through a directive) ───────────────────────────────
+  // ── run scopes (an access through a directive) ─────────────────────────────
 
   /**
-   * Write a mandate through its directive (`directiveId`, else the default,
-   * seeded when the access has none): the directive takes its name, brief and
-   * schedule. Through the default it writes the access's fields too; through
-   * any other directive, whose view merges that directive's overrides, only
-   * the directive's three. The compat path for the mandate form and fixtures.
+   * The access seen through `directiveId`, or through its default directive
+   * when that is omitted, gone, or not one of the access's. Null when the
+   * access is gone or has no directive.
    */
-  saveMandate(m: Mandate): void {
-    const directive =
-      (m.directiveId ? this.getDirective(m.directiveId) : this.defaultDirective(m.id)) ?? null
-    if (!directive || directive.isDefault) {
-      this.saveAccess({
-        id: m.id,
-        name: m.name,
-        kind: m.kind,
-        projectRoot: m.projectRoot,
-        status: m.status,
-        allowance: m.allowance,
-        agent: m.agent,
-        routingProfile: m.routingProfile,
-        tierOverrides: m.tierOverrides,
-        channels: m.channels,
-        checks: m.checks,
-        ...(m.humanLabels && { humanLabels: m.humanLabels }),
-        approvedAt: m.approvedAt,
-        createdAt: m.createdAt,
-        updatedAt: m.updatedAt
-      })
-    }
-    this.saveDirective({
-      ...(directive ?? {
-        id: m.directiveId ?? defaultDirectiveId(m.id),
-        accessId: m.id,
-        purpose: '',
-        status: 'live',
-        isDefault: true,
-        approvedAt: m.approvedAt,
-        createdAt: m.createdAt
-      }),
-      name: m.name,
-      body: m.body,
-      schedule: m.schedule,
-      updatedAt: m.updatedAt
-    })
-  }
-
-  /**
-   * The access seen through `directiveId`, or its default directive when that
-   * is omitted or isn't one of the access's.
-   */
-  getMandate(id: string, directiveId?: string): Mandate | null {
-    const access = this.getAccess(id)
+  getScope(accessId: string, directiveId?: string): RunScope | null {
+    const access = this.getAccess(accessId)
     if (!access) return null
     const picked = directiveId ? this.getDirective(directiveId) : null
-    const directive = picked?.accessId === id ? picked : this.defaultDirective(id)
-    return mandateView(access, directive)
+    const directive = picked?.accessId === accessId ? picked : this.defaultDirective(accessId)
+    return directive ? { access, directive } : null
   }
 
-  /** Each access through its default directive. */
-  listMandates(filter: { status?: MandateStatus; kind?: MandateKind } = {}): Mandate[] {
-    return this.listAccesses({ kind: filter.kind })
-      .map((a) => mandateView(a, this.defaultDirective(a.id)))
-      .filter((m) => !filter.status || m.status === filter.status)
-  }
-
-  /** Each access through every one of its directives, the default first. */
-  listScopes(filter: { status?: MandateStatus; kind?: MandateKind } = {}): Mandate[] {
+  /**
+   * Each access through every one of its directives, the default first, or
+   * through its default alone (`defaultsOnly`). `status` filters on `scopeStatus`.
+   */
+  listScopes(
+    filter: { status?: AccessStatus; kind?: AccessKind; defaultsOnly?: boolean } = {}
+  ): RunScope[] {
     const byAccess = new Map<string, Directive[]>()
     for (const d of this.listDirectives()) {
+      if (filter.defaultsOnly && !d.isDefault) continue
       byAccess.set(d.accessId, [...(byAccess.get(d.accessId) ?? []), d])
     }
     return this.listAccesses({ kind: filter.kind })
-      .flatMap((a) => {
-        const directives = byAccess.get(a.id)
-        return directives?.length
-          ? directives.map((d) => mandateView(a, d))
-          : [mandateView(a, null)]
-      })
-      .filter((m) => !filter.status || m.status === filter.status)
+      .flatMap((access) =>
+        (byAccess.get(access.id) ?? []).map((directive) => ({ access, directive }))
+      )
+      .filter((scope) => !filter.status || scopeStatus(scope) === filter.status)
   }
 
   /**
-   * Delete a mandate and, by cascade, its goals, runs, approvals, notes,
-   * ledger, ownerships and their chains.
+   * Delete a project access and, by cascade, its directives, goals, runs,
+   * approvals, notes, ledger, ownerships and their chains.
    */
-  deleteMandate(id: string): boolean {
-    return Number(this.db.prepare('DELETE FROM mandates WHERE id = ?').run(id).changes) > 0
+  deleteAccess(id: string): boolean {
+    return Number(this.db.prepare('DELETE FROM project_access WHERE id = ?').run(id).changes) > 0
   }
 
   // ── goals ──────────────────────────────────────────────────────────────────
@@ -767,15 +713,15 @@ export class FamiliarStore {
   saveGoal(g: FamiliarGoal): void {
     this.db
       .prepare(
-        `INSERT INTO goals (id, mandate_id, title, body, status, created_at, updated_at)
-         VALUES (@id, @mandate_id, @title, @body, @status, @created_at, @updated_at)
+        `INSERT INTO goals (id, access_id, title, body, status, created_at, updated_at)
+         VALUES (@id, @access_id, @title, @body, @status, @created_at, @updated_at)
          ON CONFLICT (id) DO UPDATE SET
            title = excluded.title, body = excluded.body, status = excluded.status,
            updated_at = excluded.updated_at`
       )
       .run({
         id: g.id,
-        mandate_id: g.mandateId,
+        access_id: g.accessId,
         title: g.title,
         body: g.body,
         status: g.status,
@@ -784,10 +730,10 @@ export class FamiliarStore {
       })
   }
 
-  listGoals(mandateId: string): FamiliarGoal[] {
+  listGoals(accessId: string): FamiliarGoal[] {
     const rows = this.db
-      .prepare('SELECT * FROM goals WHERE mandate_id = ? ORDER BY created_at')
-      .all(mandateId) as Row[]
+      .prepare('SELECT * FROM goals WHERE access_id = ? ORDER BY created_at')
+      .all(accessId) as Row[]
     return rows.map(toGoal)
   }
 
@@ -797,16 +743,16 @@ export class FamiliarStore {
     this.db
       .prepare(
         `INSERT INTO runs (
-          id, mandate_id, directive_id, run_trigger, goal_ref, state, worktree, recovery,
+          id, access_id, directive_id, run_trigger, goal_ref, state, worktree, recovery,
           cost_usd, summary, created_at, started_at, finished_at, job, overrides, request_id
         ) VALUES (
-          @id, @mandate_id, @directive_id, @run_trigger, @goal_ref, @state, @worktree, @recovery,
+          @id, @access_id, @directive_id, @run_trigger, @goal_ref, @state, @worktree, @recovery,
           @cost_usd, @summary, @created_at, @started_at, @finished_at, @job, @overrides, @request_id
         )`
       )
       .run({
         id: run.id,
-        mandate_id: run.mandateId,
+        access_id: run.accessId,
         directive_id: run.directiveId ?? null,
         run_trigger: run.trigger,
         goal_ref: run.goalRef,
@@ -847,14 +793,14 @@ export class FamiliarStore {
     const rows = this.db
       .prepare(
         `SELECT * FROM runs
-         WHERE (@mandate_id IS NULL OR mandate_id = @mandate_id)
+         WHERE (@access_id IS NULL OR access_id = @access_id)
            AND (@request_id IS NULL OR request_id = @request_id)
            AND (@states IS NULL OR state IN (SELECT value FROM json_each(@states)))
          ORDER BY created_at DESC, rowid DESC
          LIMIT @limit`
       )
       .all({
-        mandate_id: query.mandateId ?? null,
+        access_id: query.accessId ?? null,
         request_id: query.requestId ?? null,
         states,
         limit: query.limit ?? -1
@@ -1060,12 +1006,12 @@ export class FamiliarStore {
   addNote(note: FamiliarNote): void {
     this.db
       .prepare(
-        `INSERT INTO notes (id, mandate_id, body, created_at, chain_id, task_id, handoff)
+        `INSERT INTO notes (id, access_id, body, created_at, chain_id, task_id, handoff)
          VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         note.id,
-        note.mandateId,
+        note.accessId,
         note.body,
         note.createdAt,
         note.chainId ?? null,
@@ -1075,17 +1021,17 @@ export class FamiliarStore {
   }
 
   /**
-   * A mandate's notes for a run's prompt, oldest first. Handoff notes belong to
+   * A project access's notes for a run's prompt, oldest first. Handoff notes belong to
    * their chain, so they come back only with that chain's `chainId`.
    */
-  listNotes(mandateId: string, opts: { chainId?: string } = {}): FamiliarNote[] {
+  listNotes(accessId: string, opts: { chainId?: string } = {}): FamiliarNote[] {
     const rows = this.db
       .prepare(
         `SELECT * FROM notes
-         WHERE mandate_id = @mandate_id AND (handoff = 0 OR chain_id = @chain_id)
+         WHERE access_id = @access_id AND (handoff = 0 OR chain_id = @chain_id)
          ORDER BY created_at, rowid`
       )
-      .all({ mandate_id: mandateId, chain_id: opts.chainId ?? null }) as Row[]
+      .all({ access_id: accessId, chain_id: opts.chainId ?? null }) as Row[]
     return rows.map(toNote)
   }
 
@@ -1095,16 +1041,16 @@ export class FamiliarStore {
     this.db
       .prepare(
         `INSERT INTO ownerships (
-          id, mandate_id, directive_id, project_root, workstream, filter, run_window, cap_usd,
+          id, access_id, directive_id, project_root, workstream, filter, run_window, cap_usd,
           status, created_at
         ) VALUES (
-          @id, @mandate_id, @directive_id, @project_root, @workstream, @filter, @run_window,
+          @id, @access_id, @directive_id, @project_root, @workstream, @filter, @run_window,
           @cap_usd, @status, @created_at
         )`
       )
       .run({
         id: o.id,
-        mandate_id: o.mandateId,
+        access_id: o.accessId,
         directive_id: o.directiveId ?? null,
         project_root: o.projectRoot,
         workstream: o.workstream,
@@ -1126,11 +1072,11 @@ export class FamiliarStore {
     const rows = this.db
       .prepare(
         `SELECT * FROM ownerships
-         WHERE (@mandate_id IS NULL OR mandate_id = @mandate_id)
+         WHERE (@access_id IS NULL OR access_id = @access_id)
            AND (@status IS NULL OR status = @status)
          ORDER BY created_at DESC, rowid DESC`
       )
-      .all({ mandate_id: query.mandateId ?? null, status: query.status ?? null }) as Row[]
+      .all({ access_id: query.accessId ?? null, status: query.status ?? null }) as Row[]
     return rows.map(toOwnership)
   }
 
@@ -1265,12 +1211,12 @@ export class FamiliarStore {
 
   // ── ledger ─────────────────────────────────────────────────────────────────
 
-  getLedger(mandateId: string, day: string): LedgerEntry {
+  getLedger(accessId: string, day: string): LedgerEntry {
     const r = this.db
-      .prepare('SELECT * FROM ledger WHERE mandate_id = ? AND day = ?')
-      .get(mandateId, day) as Row | undefined
+      .prepare('SELECT * FROM ledger WHERE access_id = ? AND day = ?')
+      .get(accessId, day) as Row | undefined
     return {
-      mandateId,
+      accessId,
       day,
       runs: r ? Number(r.runs) : 0,
       spendUsd: r ? Number(r.spend_usd) : 0,
@@ -1278,19 +1224,19 @@ export class FamiliarStore {
     }
   }
 
-  /** Add to a mandate's day: run count, spend, and quota draw per brand. */
+  /** Add to an access's (or a directive's, or a host key's) day: run count, spend, and quota draw per brand. */
   addToLedger(
-    mandateId: string,
+    accessId: string,
     day: string,
     delta: { runs?: number; spendUsd?: number; quotaDraw?: Partial<Record<AgentBrand, number>> }
   ): LedgerEntry {
-    const current = this.getLedger(mandateId, day)
+    const current = this.getLedger(accessId, day)
     const quotaDraw = { ...current.quotaDraw }
     for (const [brand, n] of Object.entries(delta.quotaDraw ?? {}) as [AgentBrand, number][]) {
       quotaDraw[brand] = (quotaDraw[brand] ?? 0) + n
     }
     const next: LedgerEntry = {
-      mandateId,
+      accessId,
       day,
       runs: current.runs + (delta.runs ?? 0),
       spendUsd: current.spendUsd + (delta.spendUsd ?? 0),
@@ -1298,11 +1244,11 @@ export class FamiliarStore {
     }
     this.db
       .prepare(
-        `INSERT INTO ledger (mandate_id, day, runs, spend_usd, quota_draw) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (mandate_id, day) DO UPDATE SET
+        `INSERT INTO ledger (access_id, day, runs, spend_usd, quota_draw) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (access_id, day) DO UPDATE SET
            runs = excluded.runs, spend_usd = excluded.spend_usd, quota_draw = excluded.quota_draw`
       )
-      .run(mandateId, day, next.runs, next.spendUsd, json(next.quotaDraw))
+      .run(accessId, day, next.runs, next.spendUsd, json(next.quotaDraw))
     return next
   }
 
@@ -1372,7 +1318,7 @@ export class FamiliarStore {
       this.db
         .prepare(
           `INSERT INTO familiar_cards (
-            id, kind, run_id, mandate_id, approval_id, proposal, request, updates,
+            id, kind, run_id, access_id, approval_id, proposal, request, updates,
             read_at, created_at, updated_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
         )
@@ -1380,7 +1326,7 @@ export class FamiliarStore {
           draft.id,
           draft.kind,
           draft.runId,
-          draft.mandateId,
+          draft.accessId,
           draft.approvalId ?? null,
           draft.proposal ? json(draft.proposal) : null,
           draft.request ? json(draft.request) : null,
@@ -1417,7 +1363,7 @@ export class FamiliarStore {
     this.db
       .prepare(
         `UPDATE familiar_cards SET updates = ?, proposal = ?, updated_at = ?,
-           mandate_id = COALESCE(mandate_id, ?), run_id = ?,
+           access_id = COALESCE(access_id, ?), run_id = ?,
            read_at = CASE WHEN ? THEN NULL ELSE read_at END
          WHERE id = ?`
       )
@@ -1425,7 +1371,7 @@ export class FamiliarStore {
         json(updates),
         draft.proposal ? json(draft.proposal) : existing.proposal ? json(existing.proposal) : null,
         Math.max(existing.updatedAt, updates.at(-1)?.at ?? 0),
-        draft.mandateId,
+        draft.accessId,
         request ? (draft.runId ?? existing.runId) : existing.runId,
         request && updateChanged && draft.update.author !== 'owner' ? 1 : 0,
         existing.id
@@ -1546,10 +1492,10 @@ export class FamiliarStore {
 
   // ── upkeep_findings ────────────────────────────────────────────────────────
 
-  getUpkeepFinding(mandateId: string, templateId: string, key: string): UpkeepFindingRow | null {
+  getUpkeepFinding(accessId: string, templateId: string, key: string): UpkeepFindingRow | null {
     const r = this.db
-      .prepare('SELECT * FROM upkeep_findings WHERE mandate_id = ? AND template_id = ? AND key = ?')
-      .get(mandateId, templateId, key) as Row | undefined
+      .prepare('SELECT * FROM upkeep_findings WHERE access_id = ? AND template_id = ? AND key = ?')
+      .get(accessId, templateId, key) as Row | undefined
     return r ? toUpkeepFinding(r) : null
   }
 
@@ -1558,19 +1504,19 @@ export class FamiliarStore {
     this.db
       .prepare(
         `INSERT INTO upkeep_findings (
-          mandate_id, template_id, key, severity, title, card_task_id,
+          access_id, template_id, key, severity, title, card_task_id,
           first_seen, last_seen, resolved_at
         ) VALUES (
-          @mandate_id, @template_id, @key, @severity, @title, @card_task_id,
+          @access_id, @template_id, @key, @severity, @title, @card_task_id,
           @first_seen, @last_seen, @resolved_at
         )
-        ON CONFLICT (mandate_id, template_id, key) DO UPDATE SET
+        ON CONFLICT (access_id, template_id, key) DO UPDATE SET
           severity = excluded.severity, title = excluded.title,
           card_task_id = excluded.card_task_id, first_seen = excluded.first_seen,
           last_seen = excluded.last_seen, resolved_at = excluded.resolved_at`
       )
       .run({
-        mandate_id: f.mandateId,
+        access_id: f.accessId,
         template_id: f.templateId,
         key: f.key,
         severity: f.severity,
@@ -1582,14 +1528,14 @@ export class FamiliarStore {
       })
   }
 
-  /** A template's open findings for a mandate. */
-  listOpenUpkeepFindings(mandateId: string, templateId: string): UpkeepFindingRow[] {
+  /** A template's open findings for a project access. */
+  listOpenUpkeepFindings(accessId: string, templateId: string): UpkeepFindingRow[] {
     const rows = this.db
       .prepare(
         `SELECT * FROM upkeep_findings
-         WHERE mandate_id = ? AND template_id = ? AND resolved_at IS NULL ORDER BY key`
+         WHERE access_id = ? AND template_id = ? AND resolved_at IS NULL ORDER BY key`
       )
-      .all(mandateId, templateId) as Row[]
+      .all(accessId, templateId) as Row[]
     return rows.map(toUpkeepFinding)
   }
 
@@ -1600,7 +1546,7 @@ export class FamiliarStore {
         `SELECT * FROM upkeep_findings
          WHERE (first_seen > @since AND first_seen <= @until)
             OR (resolved_at > @since AND resolved_at <= @until)
-         ORDER BY mandate_id, template_id, first_seen, key`
+         ORDER BY access_id, template_id, first_seen, key`
       )
       .all({ since, until }) as Row[]
     return rows.map(toUpkeepFinding)

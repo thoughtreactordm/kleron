@@ -1,4 +1,4 @@
-// delegatePin.ts — a Familiar run's delegate calls stay on its mandate's
+// delegatePin.ts — a Familiar run's delegate calls stay on its directive's
 // routing profile (spec-familiar D9, WS31-27). Electron-free: the profile
 // lookup is injected, so vitest drives it without the settings service.
 
@@ -10,7 +10,7 @@ const errText = (err: unknown): string => (err instanceof Error ? err.message : 
 
 /**
  * The routing profile a `kleron_delegate` call routes through. `pinned` is
- * the session's mandate profile from the Familiar tool bridge: undefined for
+ * the session's directive profile from the Familiar tool bridge: undefined for
  * any session that isn't a live run, which passes `args.profile` through;
  * null for the default profile. A pinned call that omits `profile` uses the
  * pin; one naming another profile, or a `model` off the pinned ladder (or
@@ -35,7 +35,7 @@ export function pinDelegateProfile(
     return {
       refused:
         `This Familiar run's routing profile is gone (${errText(err)}), so it can't delegate. ` +
-        'Finish without delegating; the owner can pick a profile in the mandate form.'
+        'Finish without delegating; the owner can pick a profile in the directive form.'
     }
   }
   const asked = args.profile?.trim()
@@ -49,7 +49,7 @@ export function pinDelegateProfile(
     if (other.id !== own.id) {
       return {
         refused:
-          `This Familiar run delegates through its mandate's "${own.profile.name}" routing ` +
+          `This Familiar run delegates through its directive's "${own.profile.name}" routing ` +
           `profile only, so "${other.profile.name}" was refused. Omit profile.`
       }
     }

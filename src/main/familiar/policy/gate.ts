@@ -22,7 +22,7 @@ import type {
 } from './types'
 
 export interface PolicyGateOptions extends ClassifyOptions {
-  /** The mandate's tier overrides. The hard-coded `never` set ignores them. */
+  /** The run scope's tier overrides. The hard-coded `never` set ignores them. */
   overrides?: TierOverrides
   /** The run's own tier layer (`UPKEEP_RUN_TIERS`), ahead of `overrides`. */
   runTiers?: TierOverrides

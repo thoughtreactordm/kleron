@@ -72,7 +72,7 @@
           <template v-if="chain">
             <span class="font-mono">{{ chain.phaseBranch }} → {{ chain.base.branch }}</span> ·
           </template>
-          {{ mandateName(ownership.mandateId) }}
+          {{ accessName(ownership.accessId) }}
           <template v-if="ownership.runWindow !== 'any'">
             · {{ CHAIN_RUN_WINDOW_LABEL[ownership.runWindow] }}
           </template>
@@ -280,7 +280,7 @@ const familiar = useFamiliarStore()
 const kanban = useKanbanStore()
 const actions = useFamiliarActions()
 const { openInBoard } = useKanbanCardActions()
-const { mandateName } = useFamiliarLabels()
+const { accessName } = useFamiliarLabels()
 
 const isLive = (chain: Chain): boolean => LIVE.includes(chain.status)
 

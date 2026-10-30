@@ -383,7 +383,6 @@ declare global {
       familiarSaveAvatar: (
         avatar: import('@shared/familiar/types').FamiliarAvatar | null
       ) => Promise<import('@shared/familiar/types').FamiliarAvatar | null>
-      familiarMandates: () => Promise<import('@shared/familiar/types').Mandate[]>
       familiarRuns: (
         query?: import('@shared/familiar/types').FamiliarRunQuery
       ) => Promise<import('@shared/familiar/types').Run[]>
@@ -482,15 +481,15 @@ declare global {
       familiarDeleteDirective: (
         directiveId: string
       ) => Promise<import('@shared/familiar/types').Directive>
-      familiarApproveMandate: (
-        mandateId: string
-      ) => Promise<import('@shared/familiar/types').Mandate>
-      familiarPauseMandates: (
-        mandateIds?: string[]
-      ) => Promise<import('@shared/familiar/types').Mandate[]>
-      familiarResumeMandates: (
-        mandateIds?: string[]
-      ) => Promise<import('@shared/familiar/types').Mandate[]>
+      familiarApproveAccess: (
+        accessId: string
+      ) => Promise<import('@shared/familiar/types').ProjectAccess>
+      familiarPauseAccesses: (
+        accessIds?: string[]
+      ) => Promise<import('@shared/familiar/types').ProjectAccess[]>
+      familiarResumeAccesses: (
+        accessIds?: string[]
+      ) => Promise<import('@shared/familiar/types').ProjectAccess[]>
       familiarRunWorkspace: (
         runId: string
       ) => Promise<import('@shared/familiar/types').RunWorkspace>

@@ -639,7 +639,7 @@ function resolveEnv(
 // ── Familiar runs (WS31-27) ──────────────────────────────────────────────────
 
 /**
- * The model a routed Familiar run runs on: the mandate's profile ladder,
+ * The model a routed Familiar run runs on: the directive's profile ladder,
  * walked by the same router a delegate job uses. The ladder is cut to what
  * `req.refuse` lets run, the local tier is dropped unless the profile opts in
  * (`familiarLocal`), and no peer cap applies, since no agent calls it. Never

@@ -4,8 +4,8 @@
 // catalogs Kleron already fetches (the reader is electron-bound and injected),
 // diffs them against the last stored snapshot (`diff.ts`), flags OpenAI models
 // a provider lists that `modelCapabilities.ts` lacks, and tells you when a
-// model a routing profile, mandate or card relies on is retired or repriced by
-// 20% or more. It never edits settings, profiles or mandates (`config` is
+// model a routing profile, directive or card relies on is retired or repriced by
+// 20% or more. It never edits settings, profiles, accesses or directives (`config` is
 // `never`). Electron-free.
 
 import { getOpenAIModelCapability } from '../../../shared/modelCapabilities'
@@ -73,7 +73,7 @@ export interface CatalogRefreshDeps {
   store: Pick<FamiliarStore, 'getLatestCatalogRefresh' | 'saveCatalogRefresh'>
   /** Read every catalog fresh. A source with no key or CLI is left out, not failed. */
   read(): Promise<CatalogSnapshot>
-  /** Where models are used now: routing profiles, mandates' profiles, cards' preferred agents. */
+  /** Where models are used now: routing profiles, directives' profiles, cards' preferred agents. */
   usage(): ModelUsage[]
   alert?(notice: FamiliarNotice): void
   now?(): number

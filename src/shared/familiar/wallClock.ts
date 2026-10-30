@@ -3,7 +3,7 @@
 // no date library. A wall time a spring-forward gap skips fires at the next
 // valid minute; one a fall-back repeats fires once, at its first occurrence.
 
-import type { MandateSchedule, WallTimeWindow, Weekday } from './types'
+import type { DirectiveSchedule, WallTimeWindow, Weekday } from './types'
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
@@ -48,8 +48,8 @@ export function isTimeZone(zone: string): boolean {
   }
 }
 
-/** A new mandate's schedule: the system zone, no hours, no jobs. */
-export function defaultMandateSchedule(timezone = systemTimeZone()): MandateSchedule {
+/** A new directive's schedule: the system zone, no hours, no jobs. */
+export function defaultDirectiveSchedule(timezone = systemTimeZone()): DirectiveSchedule {
   return { timezone, workingHours: null, quietPeriods: [], offerCatchUp: false, jobs: [] }
 }
 

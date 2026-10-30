@@ -43,7 +43,7 @@ export function directiveQuestion(candidates: Directive[]): {
       directive: {
         type: 'choice',
         instructions:
-          'An owner asked their assistant for the request below. Which of its mandates ' +
+          'An owner asked their assistant for the request below. Which of its directives ' +
           'should take it?',
         criteria
       }
@@ -107,7 +107,7 @@ export async function fileByJev(
       ...(input.signal && { signal: input.signal })
     })
     const picked = directiveFromAnswers(result.answers, keys)
-    if (!picked) return { reason: "Jev's answer named no mandate", transport: result.transport }
+    if (!picked) return { reason: "Jev's answer named no directive", transport: result.transport }
     if (picked.confidence < FILING_CONFIDENCE_MIN) {
       return {
         reason: `Jev wasn't sure (${picked.confidence.toFixed(2)})`,

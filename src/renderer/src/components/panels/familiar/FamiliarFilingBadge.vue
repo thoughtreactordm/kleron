@@ -64,7 +64,7 @@
 
 <script setup lang="ts">
 /**
- * Where a request was filed (spec-familiar-sidekick SK7, §4.4): its mandate
+ * Where a request was filed (spec-familiar-sidekick SK7, §4.4): its directive
  * on a badge, and in the popover how it got there (you, the supervisor, a
  * match rule, Jev with its confidence, or the default) and Re-file, while no
  * run it started has begun. The DelegateRouteBadge pattern.
@@ -91,22 +91,22 @@ const BY_LABEL: Readonly<Record<RequestFiling['by'], string>> = {
   supervisor: 'Familiar’s supervisor filed it',
   rule: 'Its match rules',
   jev: 'Jev picked it',
-  default: 'The default mandate'
+  default: 'The default directive'
 }
 
 const familiar = useFamiliarStore()
 const actions = useFamiliarActions()
 
 const name = computed(
-  () => familiar.directives.find((d) => d.id === props.filing.directiveId)?.name ?? 'A mandate'
+  () => familiar.directives.find((d) => d.id === props.filing.directiveId)?.name ?? 'A directive'
 )
 
-/** The live mandates under the request's project. */
+/** The live directives under the request's project. */
 const options = computed(() =>
   familiar.directives
     .filter(
       (d) =>
-        d.accessId === props.card.mandateId &&
+        d.accessId === props.card.accessId &&
         (d.status === 'live' || d.id === props.filing.directiveId)
     )
     .map((d) => ({ label: d.name, value: d.id }))
