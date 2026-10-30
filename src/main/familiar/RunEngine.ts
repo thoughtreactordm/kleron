@@ -6833,22 +6833,44 @@ export class RunEngine implements FamiliarToolBridge {
     if (!d || d.firedAt !== null)
       throw new Error('That scheduled request was cancelled or started.')
     this.store.markDeferredFired(id, this.now())
-    this.openRequest({
-      id: d.requestId,
-      source: 'schedule',
-      text: d.text,
-      directiveId: d.directiveId,
-      context: this.store.getCard(d.requestId)?.request?.context,
-      origin: {
-        schedule: {
-          sourceId: slot.sourceId,
-          slotAt: slot.slotAt,
-          ...(slot.catchUp && { catchUp: true })
-        }
-      },
-      update: { headline: 'Starting now, as scheduled' },
-      turn: true
-    })
+    const card = this.store.getCard(d.requestId)
+    try {
+      this.openRequest({
+        id: d.requestId,
+        source: 'schedule',
+        text: d.text,
+        directiveId: d.directiveId,
+        context: card?.request?.context,
+        origin: {
+          schedule: {
+            sourceId: slot.sourceId,
+            slotAt: slot.slotAt,
+            ...(slot.catchUp && { catchUp: true })
+          }
+        },
+        update: { headline: 'Starting now, as scheduled' },
+        turn: true
+      })
+    } catch (err) {
+      // Its directive went, say: the card stops waiting and says why.
+      if (card) {
+        this.store.upsertCard({
+          id: card.id,
+          kind: 'request',
+          runId: card.runId,
+          accessId: card.accessId,
+          createdAt: card.createdAt,
+          update: {
+            at: this.now(),
+            author: 'host',
+            headline: `Couldn't start: ${errorText(err)}`,
+            next: 'Reply to start it now, or ask Familiar to schedule it again.'
+          }
+        })
+        this.notify('cards')
+      }
+      throw err
+    }
   }
 
   /** The feed's Cancel on a scheduled request: it never starts, and its card says so. */

@@ -5911,6 +5911,31 @@ describe('RunEngine: recurring and deferred requests (WS31-74, spec-familiar-p3 
     expect(() => h.engine.cancelScheduled(d.requestId)).toThrow(/isn’t scheduled/)
   })
 
+  it("says on the card when a scheduled request can't start, its directive gone", async () => {
+    const h = harness()
+    h.clock.now = NOON
+    seedAccess(h.store, projectAccess('mA', '/projA'))
+    await scheduleTurn(h, [
+      { text: 'Later.', when: { kind: 'once', at: '2026-10-31T09:00', zone: 'UTC' } }
+    ])
+    const [d] = h.store.listPendingDeferred()
+    h.store.insertDeferred({ ...d, id: 'd2', requestId: 'request:d2', directiveId: 'gone' })
+    h.store.upsertCard({
+      id: 'request:d2',
+      kind: 'request',
+      runId: null,
+      accessId: 'mA',
+      request: { source: 'tell', filing: { by: 'explicit', directiveId: 'gone' }, pins: [] },
+      createdAt: NOON,
+      update: { at: NOON, author: 'owner', headline: 'Later.' }
+    })
+    expect(() =>
+      h.engine.fireDeferred('d2', { sourceId: 'x', slotAt: d.at, catchUp: false })
+    ).toThrow(/No Familiar directive gone/)
+    expect(h.store.getCard('request:d2')!.updates.at(-1)!.headline).toMatch(/^Couldn't start: /)
+    expect(h.store.getDeferred('d2')!.firedAt).not.toBeNull()
+  })
+
   it('files a recurring request as a loosen proposal; Approve adds a request job', async () => {
     let synced = 0
     const h = harness({ accessesChanged: () => synced++ })

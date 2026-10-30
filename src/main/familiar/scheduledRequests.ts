@@ -198,10 +198,8 @@ export class ScheduledRequests {
       id,
       label: oneLine(d.text, 60),
       nextDue: (after) => (after.getTime() < d.at ? new Date(d.at) : null),
-      active: () => {
-        const work = store.getScope(d.accessId, d.directiveId)
-        return !!work && store.getDeferred(d.id)?.firedAt == null
-      },
+      // Always fires, even with its directive gone, so its card says what became of it.
+      active: () => store.getDeferred(d.id)?.firedAt == null,
       fire: async (slot, { catchUp }) => {
         this.deps.engine.fireDeferred(d.id, { slotAt: slot.getTime(), sourceId: id, catchUp })
         this.sync()
