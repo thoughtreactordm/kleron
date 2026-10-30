@@ -102,7 +102,7 @@ export function docDriftTemplate(): UpkeepTemplate {
         ctx.note('No README, docs/ or spec docs to check.')
         return null
       }
-      // The host pins the run's delegate calls to the mandate's profile (WS31-27).
+      // The host pins the run's delegate calls to the directive's profile (WS31-27).
       const delegate =
         'Hand the reading to kleron_delegate when it is available, marked small and low-risk: ' +
         "taskClass 'read-digest', maxTier 'cheap'. Keep the judgment of what contradicts what " +

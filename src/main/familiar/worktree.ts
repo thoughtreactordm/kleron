@@ -2,7 +2,7 @@
 // long-lived worktree per project at `.claude/worktrees/familiar`, a fresh
 // `wt/familiar-<card>` branch per card. The `wt/` prefix keeps the branch in
 // `listWorktrees`, so card bindings survive the project-open prune and the
-// merge/discard handlers find them. Every command runs against the mandate's
+// merge/discard handlers find them. Every command runs against the access's
 // project, never the window's active repo.
 
 import fs from 'fs'

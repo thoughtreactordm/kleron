@@ -241,7 +241,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     minTier: 'advanced',
     title: 'Familiar',
     icon: 'i-lucide-cat',
-    keywords: ['inbox', 'approvals', 'mandates', 'runs', 'policy', 'autonomous'],
+    keywords: ['inbox', 'approvals', 'directives', 'access', 'runs', 'policy', 'autonomous'],
     defaultSlot: 'right',
     minWidth: 340
   },

@@ -21,7 +21,6 @@ import {
   type FamiliarCard,
   type FamiliarNotice,
   type InboxItem,
-  type Mandate,
   type SuperviseScope,
   type Run,
   type RunPullRequest,
@@ -30,7 +29,7 @@ import {
   type WorkstreamOwnershipInput
 } from '../../../shared/familiar/types'
 import type { FamiliarRequestInput } from '../approvals'
-import { approveDirective, directiveOf, saveDirective } from '../mandates'
+import { approveDirective, directiveOf, saveDirective } from '../access'
 import type { DecisionRequest } from '../../../shared/decision/types'
 import { DecisionUnavailableError } from '../../services/decision/types'
 import type { StreamEvent } from '../../../shared/streamEvents'
@@ -51,13 +50,13 @@ import type { FamiliarRouteRequest, FamiliarRouteResult } from '../runRoute'
 import type { FamiliarStore } from '../store'
 import type { Tier } from '../../../shared/delegate/route'
 import { createFamiliarGit } from '../worktree'
-import { openStore } from './storeHarness'
+import { openStore, seedAccess, type AccessFixture } from './storeHarness'
 
 // ── Fakes ────────────────────────────────────────────────────────────────────
 
 type Listener = (channel: string, args: unknown[]) => void
 
-/** A Tell Familiar… turn, on a project mandate or the personal one. */
+/** A Tell Familiar… turn, on a project access or the personal one. */
 const isSupervisorTurn = (req: ExecutionRequest): boolean =>
   req.toolProfile === 'supervisor' || req.toolProfile === 'personal-supervisor'
 
@@ -245,10 +244,14 @@ function card(taskId: string): KanbanCard {
   }
 }
 
-function mandate(id: string, projectRoot: string, over: Partial<Mandate> = {}): Mandate {
+function projectAccess(
+  id: string,
+  projectRoot: string,
+  over: Partial<AccessFixture> = {}
+): AccessFixture {
   return {
     id,
-    name: `Mandate ${id}`,
+    name: `Project ${id}`,
     kind: 'project',
     projectRoot,
     status: 'active',
@@ -415,7 +418,7 @@ afterEach(() => {
 describe('RunEngine: a goal run end to end', () => {
   it('runs an assigned card queued → running → done, bound to its own project', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.script = ({ emit, conversationId }) => {
       emit([
         { type: 'turn:start' },
@@ -500,7 +503,7 @@ describe('RunEngine: a goal run end to end', () => {
 
   it("summarizes a run by what the agent said last, not the executor's timing line", async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const answer = `Fixed the flaky test.\n\n${'The retry was racing the timer. '.repeat(10).trim()}`
     h.executor.script = ({ emit }) => {
       emit([
@@ -523,7 +526,7 @@ describe('RunEngine: a goal run end to end', () => {
 
   it('condenses tool calls and finished text into activity rows, filling results in place', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const writes: number[] = []
     h.store.onRunEvent = (_runId, seq) => writes.push(seq)
     const long = 'x'.repeat(5_000)
@@ -590,7 +593,7 @@ describe('RunEngine: a goal run end to end', () => {
 
   it('releases the card branch when a run ends clean, and keeps it when the worktree is dirty', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const wt = '/projA/.claude/worktrees/familiar'
 
     h.executor.script = () => ({ status: 'done', summary: 'ok', costUsd: 0, tokensUsed: 0 })
@@ -611,7 +614,7 @@ describe('RunEngine: a goal run end to end', () => {
 
   it('ends waiting-approval when the run queued an approval, by request or by the gate', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.script = ({ req, conversationId }) => {
       const { approvalId } = h.engine.request(conversationId, {
         action: 'open_pr',
@@ -676,7 +679,7 @@ describe('RunEngine: a goal run end to end', () => {
 
   it("adds a report to the calling run's card, by the agent", async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.script = async ({ conversationId }) => {
       await h.engine.report(conversationId, {
         headline: 'Started',
@@ -692,7 +695,7 @@ describe('RunEngine: a goal run end to end', () => {
     await h.engine.idle()
 
     const card = h.store.getRunCard(run.id)!
-    expect(card).toMatchObject({ id: runCardId(run.id), kind: 'run', mandateId: 'mA' })
+    expect(card).toMatchObject({ id: runCardId(run.id), kind: 'run', accessId: 'mA' })
     expect(card.updates.map((u) => [u.author, u.headline, u.body, u.next])).toEqual([
       ['agent', 'Started', undefined, 'Fix the test'],
       ['agent', 'Done: the test is fixed', undefined, undefined]
@@ -703,7 +706,7 @@ describe('RunEngine: a goal run end to end', () => {
 
   it('rejects a request without a why, saying what to include', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.script = ({ conversationId }) => {
       const ask = { action: 'open_pr', target: familiarBranch('01CARD'), summary: 'PR' } as const
       expect(() => h.engine.request(conversationId, { ...ask, why: '  ' })).toThrow(
@@ -721,7 +724,7 @@ describe('RunEngine: a goal run end to end', () => {
 
   it("explains a gate-raised approval with the later request's why, without queueing twice", async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const branch = familiarBranch('01CARD')
     let queued = ''
     h.executor.script = ({ req, conversationId }) => {
@@ -760,7 +763,7 @@ describe('RunEngine: a goal run end to end', () => {
 describe('RunEngine: allowance, lease and claims', () => {
   it('queues a third run past the concurrency cap, and starts it when a slot frees', async () => {
     const h = harness()
-    for (const p of ['A', 'B', 'C']) h.store.saveMandate(mandate(`m${p}`, `/proj${p}`))
+    for (const p of ['A', 'B', 'C']) seedAccess(h.store, projectAccess(`m${p}`, `/proj${p}`))
     const holds = new Map<string, ReturnType<typeof gate>>()
     h.executor.script = async ({ req }) => {
       const g = gate()
@@ -794,7 +797,7 @@ describe('RunEngine: allowance, lease and claims', () => {
 
   it('drains for "Finish current runs, then quit": no new run starts, idle waits for the last', async () => {
     const h = harness()
-    for (const p of ['A', 'B']) h.store.saveMandate(mandate(`m${p}`, `/proj${p}`))
+    for (const p of ['A', 'B']) seedAccess(h.store, projectAccess(`m${p}`, `/proj${p}`))
     const held = gate()
     h.executor.script = async ({ req }) => {
       if (req.projectRoot === '/projA') await held.wait
@@ -829,7 +832,7 @@ describe('RunEngine: allowance, lease and claims', () => {
 
   it('makes a second run on the same project wait for the writer lease', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const first = gate()
     h.executor.script = async ({ req }) => {
       if (h.executor.requests.length === 1) await first.wait
@@ -855,8 +858,9 @@ describe('RunEngine: allowance, lease and claims', () => {
   it('holds runs past the day allowance, the paid cap and the quota reserve', async () => {
     const usage = { get: vi.fn() }
     const h = harness({ usage })
-    h.store.saveMandate(
-      mandate('mA', '/projA', {
+    seedAccess(
+      h.store,
+      projectAccess('mA', '/projA', {
         allowance: { runsPerDay: 1, runTimeoutMinutes: 10, dailyCapUsd: 1 }
       })
     )
@@ -865,13 +869,14 @@ describe('RunEngine: allowance, lease and claims', () => {
     await h.engine.idle()
     expect(h.store.getRun(run.id)!.recovery?.stopReason).toBe("Today's 1 runs are used up")
 
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.store.addToLedger('mA', '2026-10-25', { spendUsd: 1 })
     await h.engine.pump()
     expect(h.store.getRun(run.id)!.recovery?.stopReason).toBe("Today's $1.00 paid budget is spent")
 
-    h.store.saveMandate(
-      mandate('mA', '/projA', {
+    seedAccess(
+      h.store,
+      projectAccess('mA', '/projA', {
         allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 5 }
       })
     )
@@ -888,21 +893,21 @@ describe('RunEngine: allowance, lease and claims', () => {
     expect(h.store.getRun(run.id)!.state).toBe('done')
   })
 
-  it('waits while the mandate is paused', async () => {
+  it('waits while the access is paused', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA', { status: 'paused' }))
+    seedAccess(h.store, projectAccess('mA', '/projA', { status: 'paused' }))
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
     await h.engine.idle()
     expect(h.store.getRun(run.id)).toMatchObject({
       state: 'queued',
-      recovery: { stopReason: 'The mandate is not active' }
+      recovery: { stopReason: 'The directive or its project access is not active' }
     })
   })
 
   it('parks a run whose project another live instance holds, with one inbox item', async () => {
     const claimed = vi.fn(() => true)
     const h = harness({ isClaimedByOther: claimed })
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
     await h.engine.idle()
 
@@ -916,7 +921,7 @@ describe('RunEngine: allowance, lease and claims', () => {
   })
 })
 
-describe('RunEngine: Claude billing per mandate (WS31-25)', () => {
+describe('RunEngine: Claude billing per access (WS31-25)', () => {
   type Outcome = 'subscription' | 'api' | 'wait-quota' | 'wait-cap' | 'wait-both' | 'park'
 
   /** What admission does, by mode × key set × quota past the reserve × cap spent. */
@@ -940,8 +945,9 @@ describe('RunEngine: Claude billing per mandate (WS31-25)', () => {
       const usage = { get: vi.fn().mockResolvedValue({ windows: [] }) }
       if (hot) usage.get.mockResolvedValue({ windows: [{ label: 'Session', percentUsed: 85 }] })
       const h = harness({ usage, anthropicKeySet: () => key })
-      h.store.saveMandate(
-        mandate('mA', '/projA', {
+      seedAccess(
+        h.store,
+        projectAccess('mA', '/projA', {
           allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: mode }
         })
       )
@@ -984,9 +990,9 @@ describe('RunEngine: Claude billing per mandate (WS31-25)', () => {
     }
   )
 
-  it('reads a mandate saved before billing existed as the subscription', async () => {
+  it('reads an access saved before billing existed as the subscription', async () => {
     const h = harness({ anthropicKeySet: () => true })
-    h.store.saveMandate(mandate('mA', '/projA')) // no claudeBilling
+    seedAccess(h.store, projectAccess('mA', '/projA')) // no claudeBilling
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
     await h.engine.idle()
     expect(h.store.getRun(run.id)!.recovery?.billing).toBe('subscription')
@@ -995,8 +1001,9 @@ describe('RunEngine: Claude billing per mandate (WS31-25)', () => {
 
   it('leaves billing off runs of a brand other than Claude', async () => {
     const h = harness({ verifiedBrands: ['claude', 'openai'], anthropicKeySet: () => true })
-    h.store.saveMandate(
-      mandate('mA', '/projA', {
+    seedAccess(
+      h.store,
+      projectAccess('mA', '/projA', {
         allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: 'api' },
         agent: { id: 'openai' }
       })
@@ -1010,8 +1017,9 @@ describe('RunEngine: Claude billing per mandate (WS31-25)', () => {
 
   it('charges API cost to paid spend, which stops the next run at the cap', async () => {
     const h = harness({ anthropicKeySet: () => true })
-    h.store.saveMandate(
-      mandate('mA', '/projA', {
+    seedAccess(
+      h.store,
+      projectAccess('mA', '/projA', {
         allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: 'api' }
       })
     )
@@ -1032,7 +1040,7 @@ describe('RunEngine: Claude billing per mandate (WS31-25)', () => {
 
   it('charges a subscription run to quota draw, not dollars', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.script = () => ({ status: 'done', costUsd: 0.5, tokensUsed: 40_000 })
     h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
     await h.engine.idle()
@@ -1044,8 +1052,9 @@ describe('RunEngine: Claude billing per mandate (WS31-25)', () => {
 
   it('fails an API run whose session started on the subscription', async () => {
     const h = harness({ anthropicKeySet: () => true })
-    h.store.saveMandate(
-      mandate('mA', '/projA', {
+    seedAccess(
+      h.store,
+      projectAccess('mA', '/projA', {
         allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: 'api' }
       })
     )
@@ -1067,8 +1076,9 @@ describe('RunEngine: timeouts, restart, resume and discard', () => {
   it('retries a timed-out run once when it only read, and interrupts one that wrote', async () => {
     vi.useFakeTimers()
     const h = harness()
-    h.store.saveMandate(
-      mandate('mA', '/projA', {
+    seedAccess(
+      h.store,
+      projectAccess('mA', '/projA', {
         allowance: { runsPerDay: 0, runTimeoutMinutes: 1, dailyCapUsd: 1 }
       })
     )
@@ -1107,10 +1117,10 @@ describe('RunEngine: timeouts, restart, resume and discard', () => {
 
   it('turns a running row into interrupted on restart, with a recovery record and an inbox item', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.store.insertRun({
       id: 'r-old',
-      mandateId: 'mA',
+      accessId: 'mA',
       trigger: 'goal',
       goalRef: '01CARD',
       state: 'running',
@@ -1151,10 +1161,10 @@ describe('RunEngine: timeouts, restart, resume and discard', () => {
 
   it('resumes a stopped run on its branch, and leaves the inbox', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.store.insertRun({
       id: 'r-old',
-      mandateId: 'mA',
+      accessId: 'mA',
       trigger: 'goal',
       goalRef: '01CARD',
       state: 'interrupted',
@@ -1188,10 +1198,10 @@ describe('RunEngine: timeouts, restart, resume and discard', () => {
 
   it('reports a granted merge to TaskWorktreeService with the bound project', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.store.insertRun({
       id: 'r-wait',
-      mandateId: 'mA',
+      accessId: 'mA',
       trigger: 'goal',
       goalRef: '01CARD',
       state: 'waiting-approval',
@@ -1222,10 +1232,10 @@ describe('RunEngine: timeouts, restart, resume and discard', () => {
 
   it('discards a stopped run: branch dropped, card unbound, approvals expired', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.store.insertRun({
       id: 'r-old',
-      mandateId: 'mA',
+      accessId: 'mA',
       trigger: 'goal',
       goalRef: '01CARD',
       state: 'parked',
@@ -1265,7 +1275,7 @@ describe('RunEngine: timeouts, restart, resume and discard', () => {
 
   it('stops writing once stopped, leaving a running row for the next start', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.script = ({ req }) =>
       new Promise((resolve) =>
         req.signal!.addEventListener('abort', () => resolve({ status: 'cancelled' }))
@@ -1284,7 +1294,7 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
 
   it('denies and queues a push, then lets the approved push pass exactly once', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     let reason = ''
     h.executor.script = ({ req }) => {
       const verdict = req.toolGate!.decide({
@@ -1344,7 +1354,7 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
 
   it('hands a grant approved mid-run to the live gate', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const hold = gate()
     h.executor.script = async ({ req }) => {
       const gateFn = req.toolGate!
@@ -1374,7 +1384,7 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
 
   it('resumes the run when a grant approved mid-run went unused', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const hold = gate()
     h.executor.script = async ({ req }) => {
       req.toolGate!.decide({ tool: 'Bash', input: { command: push }, toolUseId: 't1' })
@@ -1404,7 +1414,7 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     second: Approval
   }> {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.script = ({ conversationId }) => {
       h.engine.request(conversationId, {
         action: 'push',
@@ -1455,7 +1465,7 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     const scratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'familiar-scratch-'))
     try {
       const h = harness({ scratchRoot })
-      h.store.saveMandate(mandate('mA', '/projA'))
+      seedAccess(h.store, projectAccess('mA', '/projA'))
       const prompts: string[] = []
       let dir = ''
       h.executor.script = ({ req }) => {
@@ -1507,7 +1517,7 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
 
   it('denies and expires approvals: the run stays waiting-approval and its approvals leave the inbox', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.script = ({ conversationId }) => {
       h.engine.request(conversationId, {
         action: 'push',
@@ -1552,7 +1562,7 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
 
   it('expires a stale approval when you try to approve it, and one whose run failed', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.script = ({ conversationId }) => {
       h.engine.request(conversationId, {
         action: 'push',
@@ -1588,7 +1598,7 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
   it('blocks a run that may push when gh auth status fails, with a notice', async () => {
     const ghAuthStatus = vi.fn(async () => ({ ok: false as const, error: 'not logged in' }))
     const h = harness({ ghAuthStatus })
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
     await h.engine.idle()
 
@@ -1605,11 +1615,12 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     expect(h.store.listInbox('2026-10-25').map((i) => i.id)).toEqual([`run:${run.id}`])
   })
 
-  it('skips the gh preflight when the mandate never pushes, opens PRs or merges', async () => {
+  it('skips the gh preflight when the access never pushes, opens PRs or merges', async () => {
     const ghAuthStatus = vi.fn(async () => ({ ok: false as const, error: 'not logged in' }))
     const h = harness({ ghAuthStatus })
-    h.store.saveMandate(
-      mandate('mA', '/projA', {
+    seedAccess(
+      h.store,
+      projectAccess('mA', '/projA', {
         tierOverrides: { push: 'never', 'open-pr': 'never', merge: 'never' }
       })
     )
@@ -1623,7 +1634,7 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
 describe('RunEngine: board assignment (WS31-12)', () => {
   it('binds the card to Familiar, queues its run, and the run moves it onto the worktree', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const run = h.engine.assign({ projectRoot: '/projA', taskId: '01CARD' })
     expect(run).toMatchObject({ state: 'queued', trigger: 'goal', goalRef: '01CARD' })
     expect(h.bound[0]).toEqual({
@@ -1638,13 +1649,13 @@ describe('RunEngine: board assignment (WS31-12)', () => {
     })
   })
 
-  it('refuses without an active mandate, and refuses a card a chat holds', () => {
+  it('refuses without an active access, and refuses a card a chat holds', () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA', { status: 'draft' }))
+    seedAccess(h.store, projectAccess('mA', '/projA', { status: 'draft' }))
     expect(() => h.engine.assign({ projectRoot: '/projA', taskId: '01CARD' })).toThrow(
-      /No active Familiar mandate/
+      /No active Familiar project access/
     )
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.held.set('/projA 01CARD', {
       taskId: '01CARD',
       worktreeId: null,
@@ -1663,8 +1674,9 @@ describe('RunEngine: board assignment (WS31-12)', () => {
 
   it('unassigning withdraws a queued run and drops the binding, out of the inbox', async () => {
     const h = harness()
-    h.store.saveMandate(
-      mandate('mA', '/projA', {
+    seedAccess(
+      h.store,
+      projectAccess('mA', '/projA', {
         allowance: { runsPerDay: 1, runTimeoutMinutes: 10, dailyCapUsd: 1 }
       })
     )
@@ -1686,7 +1698,7 @@ describe('RunEngine: board assignment (WS31-12)', () => {
 
   it('refuses to unassign while a run works the card', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const turn = gate()
     const started = gate()
     h.executor.script = async () => {
@@ -1711,7 +1723,7 @@ describe('RunEngine: board assignment (WS31-12)', () => {
         return { ok: true as const }
       }
     })
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const run = h.engine.assign({ projectRoot: '/projA', taskId: '01CARD' })
     const pumping = h.engine.pump()
     h.engine.unassign({ projectRoot: '/projA', taskId: '01CARD' })
@@ -1728,10 +1740,10 @@ describe('RunEngine: continue in chat (WS31-23)', () => {
   const wt = '/projA/.claude/worktrees/familiar'
 
   function stopped(h: Harness, over: Partial<Run> = {}): void {
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.store.insertRun({
       id: 'r-old',
-      mandateId: 'mA',
+      accessId: 'mA',
       trigger: 'goal',
       goalRef: '01CARD',
       state: 'waiting-approval',
@@ -1761,7 +1773,7 @@ describe('RunEngine: continue in chat (WS31-23)', () => {
 
   it('records the agent and its CLI session id on every run', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.script = () => ({ status: 'done', summary: 'ok', sessionId: 'cli-xyz' })
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
     await h.engine.idle()
@@ -1925,10 +1937,10 @@ describe('RunEngine: upkeep runs (WS31-20)', () => {
 
   it('runs detached at the default branch, with no card and no branch', async () => {
     const h = upkeepHarness()
-    h.store.saveMandate(mandate('mA', '/projA'))
-    const run = h.engine.submitUpkeep({ mandateId: 'mA', job })
+    seedAccess(h.store, projectAccess('mA', '/projA'))
+    const run = h.engine.submitUpkeep({ accessId: 'mA', job })
     // A second fire while it's queued gets the same run back.
-    expect(h.engine.submitUpkeep({ mandateId: 'mA', job }).id).toBe(run.id)
+    expect(h.engine.submitUpkeep({ accessId: 'mA', job }).id).toBe(run.id)
     await h.engine.idle()
 
     const done = h.store.getRun(run.id)!
@@ -1944,10 +1956,11 @@ describe('RunEngine: upkeep runs (WS31-20)', () => {
     expect(h.completed).toEqual([[]])
   })
 
-  it("forces the report-only tiers, whatever the mandate's overrides", async () => {
+  it("forces the report-only tiers, whatever the access's overrides", async () => {
     const h = upkeepHarness()
-    h.store.saveMandate(
-      mandate('mA', '/projA', {
+    seedAccess(
+      h.store,
+      projectAccess('mA', '/projA', {
         tierOverrides: { 'worktree-write': 'auto', push: 'auto', 'pm-write': 'auto' }
       })
     )
@@ -1965,14 +1978,14 @@ describe('RunEngine: upkeep runs (WS31-20)', () => {
       verdicts.card = decide('mcp__kleron__kleron_kanban_create_card', { title: 'x' })
       return { status: 'done', summary: 'Checked.' }
     }
-    h.engine.submitUpkeep({ mandateId: 'mA', job })
+    h.engine.submitUpkeep({ accessId: 'mA', job })
     await h.engine.idle()
     expect(verdicts).toEqual({ edit: false, push: false, read: true, card: true })
   })
 
   it('takes findings from its own run only, and resolves what a finished run left out', async () => {
     const h = upkeepHarness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.script = ({ conversationId }) => {
       const finding = {
         key: 'doc:README#install',
@@ -1983,7 +1996,7 @@ describe('RunEngine: upkeep runs (WS31-20)', () => {
       expect(h.engine.findings(conversationId, [finding])).toEqual({ filed: 1, known: 0 })
       return { status: 'done', summary: 'Found one.' }
     }
-    h.engine.submitUpkeep({ mandateId: 'mA', job })
+    h.engine.submitUpkeep({ accessId: 'mA', job })
     await h.engine.idle()
     expect(h.reported).toEqual(['doc:README#install'])
     expect(h.completed).toEqual([['doc:README#install']])
@@ -1999,8 +2012,8 @@ describe('RunEngine: upkeep runs (WS31-20)', () => {
 
   it('ends done without an agent when the template has nothing to check', async () => {
     const h = upkeepHarness()
-    h.store.saveMandate(mandate('mA', '/projA'))
-    const run = h.engine.submitUpkeep({ mandateId: 'mA', job: { ...job, catchUp: true } })
+    seedAccess(h.store, projectAccess('mA', '/projA'))
+    const run = h.engine.submitUpkeep({ accessId: 'mA', job: { ...job, catchUp: true } })
     await h.engine.idle()
     expect(h.store.getRun(run.id)).toMatchObject({
       state: 'done',
@@ -2012,19 +2025,19 @@ describe('RunEngine: upkeep runs (WS31-20)', () => {
 
   it("doesn't resolve findings when the run fails", async () => {
     const h = upkeepHarness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.script = () => ({ status: 'failed', error: 'boom' })
-    h.engine.submitUpkeep({ mandateId: 'mA', job })
+    h.engine.submitUpkeep({ accessId: 'mA', job })
     await h.engine.idle()
     expect(h.completed).toEqual([])
   })
 
   it('fails a host check cut off by a quit instead of offering to resume it', async () => {
     const h = upkeepHarness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.store.insertRun({
       id: 'r1',
-      mandateId: 'mA',
+      accessId: 'mA',
       trigger: 'schedule',
       goalRef: null,
       state: 'running',
@@ -2046,9 +2059,9 @@ describe('RunEngine: upkeep runs (WS31-20)', () => {
 describe('RunEngine: the run picks its agent (WS31-26)', () => {
   const SONNET = { id: 'claude:claude-sonnet-5-5', effort: 'medium' as const }
 
-  it("dispatches on the mandate's agent and effort, and records them", async () => {
+  it("dispatches on the access's agent and effort, and records them", async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA', { agent: SONNET }))
+    seedAccess(h.store, projectAccess('mA', '/projA', { agent: SONNET }))
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
     await h.engine.idle()
     expect(h.executor.requests[0]).toMatchObject({ agentId: SONNET.id, effort: 'medium' })
@@ -2064,7 +2077,7 @@ describe('RunEngine: the run picks its agent (WS31-26)', () => {
       '01B': { agent: 'mystery-model' }
     }
     const h = harness({ readCard: (_root, taskId) => ({ ...card(taskId), ...cards[taskId] }) })
-    h.store.saveMandate(mandate('mA', '/projA', { agent: SONNET }))
+    seedAccess(h.store, projectAccess('mA', '/projA', { agent: SONNET }))
     const a = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
     await h.engine.idle()
     const b = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01B' })
@@ -2079,7 +2092,7 @@ describe('RunEngine: the run picks its agent (WS31-26)', () => {
     ])
   })
 
-  it("runs an upkeep job on its override, else the mandate's", async () => {
+  it("runs an upkeep job on its override, else the access's", async () => {
     const h = harness({
       upkeep: {
         prompt: async () => 'Find drift. Report it now.',
@@ -2094,8 +2107,9 @@ describe('RunEngine: the run picks its agent (WS31-26)', () => {
       times: ['16:00'],
       enabled: true
     }
-    h.store.saveMandate(
-      mandate('mA', '/projA', {
+    seedAccess(
+      h.store,
+      projectAccess('mA', '/projA', {
         agent: { id: 'claude:claude-opus-5-5' },
         schedule: {
           timezone: 'Europe/Berlin',
@@ -2116,9 +2130,9 @@ describe('RunEngine: the run picks its agent (WS31-26)', () => {
       catchUp: false,
       previousRunAt: null
     })
-    h.engine.submitUpkeep({ mandateId: 'mA', job: runJob('j1') })
+    h.engine.submitUpkeep({ accessId: 'mA', job: runJob('j1') })
     await h.engine.idle()
-    h.engine.submitUpkeep({ mandateId: 'mA', job: runJob('j2') })
+    h.engine.submitUpkeep({ accessId: 'mA', job: runJob('j2') })
     await h.engine.idle()
     expect(h.executor.requests.map((r) => r.agentId)).toEqual([SONNET.id, 'claude:claude-opus-5-5'])
     expect(h.executor.requests[1]).not.toHaveProperty('effort')
@@ -2127,7 +2141,7 @@ describe('RunEngine: the run picks its agent (WS31-26)', () => {
   it('parks a run whose agent is on a brand Familiar has not verified', async () => {
     const h = harness()
     // Saved past the form's check (or verified once, and dropped since).
-    h.store.saveMandate(mandate('mA', '/projA', { agent: { id: 'openai:gpt-5.6' } }))
+    seedAccess(h.store, projectAccess('mA', '/projA', { agent: { id: 'openai:gpt-5.6' } }))
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
     await h.engine.idle()
     expect(h.executor.requests).toHaveLength(0)
@@ -2141,7 +2155,7 @@ describe('RunEngine: the run picks its agent (WS31-26)', () => {
     const usage = { get: vi.fn().mockResolvedValue({ windows: [] }) }
     const h = harness({ usage, verifiedBrands: ['claude', 'openai', 'openrouter'] })
     h.executor.script = () => ({ status: 'done', costUsd: 0.4, tokensUsed: 1_000 })
-    h.store.saveMandate(mandate('mA', '/projA', { agent: { id: 'openai:gpt-5.6' } }))
+    seedAccess(h.store, projectAccess('mA', '/projA', { agent: { id: 'openai:gpt-5.6' } }))
     h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
     await h.engine.idle()
     expect(usage.get).toHaveBeenCalledWith('openai')
@@ -2152,7 +2166,7 @@ describe('RunEngine: the run picks its agent (WS31-26)', () => {
 
     // A paid HTTP brand skips the reserve and spends dollars.
     usage.get.mockClear()
-    h.store.saveMandate(mandate('mA', '/projA', { agent: { id: 'openrouter:z-ai/glm-5' } }))
+    seedAccess(h.store, projectAccess('mA', '/projA', { agent: { id: 'openrouter:z-ai/glm-5' } }))
     h.engine.submitGoal({ projectRoot: '/projA', taskId: '01B' })
     await h.engine.idle()
     expect(usage.get).not.toHaveBeenCalled()
@@ -2162,15 +2176,15 @@ describe('RunEngine: the run picks its agent (WS31-26)', () => {
     })
   })
 
-  it('keeps the agent and effort through a resume, whatever the mandate says now', async () => {
+  it('keeps the agent and effort through a resume, whatever the access says now', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA', { agent: SONNET }))
+    seedAccess(h.store, projectAccess('mA', '/projA', { agent: SONNET }))
     h.executor.script = () => ({ status: 'cancelled', error: 'Stopped' })
     const first = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
     await h.engine.idle()
     expect(h.store.getRun(first.id)!.state).toBe('interrupted')
 
-    h.store.saveMandate(mandate('mA', '/projA', { agent: { id: 'claude:claude-opus-5-5' } }))
+    seedAccess(h.store, projectAccess('mA', '/projA', { agent: { id: 'claude:claude-opus-5-5' } }))
     h.executor.script = () => ({ status: 'done', summary: 'Done.' })
     const resumed = h.engine.resume(first.id)
     await h.engine.idle()
@@ -2246,10 +2260,10 @@ describe('RunEngine: route through the profile (WS31-27)', () => {
     const h = routedHarness((req) =>
       req.hints.taskClass === 'review' ? picked('claude:haiku', 'cheap') : picked('claude:sonnet')
     )
-    h.store.saveMandate(mandate('mA', '/projA', { agent: ROUTED, routingProfile: 'cheap' }))
+    seedAccess(h.store, projectAccess('mA', '/projA', { agent: ROUTED, routingProfile: 'cheap' }))
     const goal = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X' })
     await h.engine.idle()
-    const drift = h.engine.submitUpkeep({ mandateId: 'mA', job: upkeepJob })
+    const drift = h.engine.submitUpkeep({ accessId: 'mA', job: upkeepJob })
     await h.engine.idle()
 
     expect(h.asked.map((r) => [r.profile, r.hints])).toEqual([
@@ -2269,7 +2283,7 @@ describe('RunEngine: route through the profile (WS31-27)', () => {
     )
   })
 
-  it("falls back to the mandate's fixed agent when the pick is unverified or the router has nothing", async () => {
+  it("falls back to the access's fixed agent when the pick is unverified or the router has nothing", async () => {
     const h = routedHarness(() => picked('codex:gpt-5.6'))
     const job = {
       id: 'j1',
@@ -2280,8 +2294,9 @@ describe('RunEngine: route through the profile (WS31-27)', () => {
       enabled: true,
       agent: ROUTED
     }
-    h.store.saveMandate(
-      mandate('mA', '/projA', {
+    seedAccess(
+      h.store,
+      projectAccess('mA', '/projA', {
         agent: { id: 'claude:claude-opus-5-5' },
         schedule: {
           timezone: 'Europe/Berlin',
@@ -2292,7 +2307,7 @@ describe('RunEngine: route through the profile (WS31-27)', () => {
         }
       })
     )
-    const run = h.engine.submitUpkeep({ mandateId: 'mA', job: upkeepJob })
+    const run = h.engine.submitUpkeep({ accessId: 'mA', job: upkeepJob })
     await h.engine.idle()
     expect(h.executor.requests[0].agentId).toBe('claude:claude-opus-5-5')
     const recovery = h.store.getRun(run.id)!.recovery!
@@ -2303,7 +2318,7 @@ describe('RunEngine: route through the profile (WS31-27)', () => {
 
     // No router at all: the Claude default.
     const bare = harness()
-    bare.store.saveMandate(mandate('mB', '/projB', { agent: ROUTED }))
+    seedAccess(bare.store, projectAccess('mB', '/projB', { agent: ROUTED }))
     const goal = bare.engine.submitGoal({ projectRoot: '/projB', taskId: '01Y' })
     await bare.engine.idle()
     expect(bare.executor.requests[0].agentId).toBe('claude')
@@ -2317,7 +2332,7 @@ describe('RunEngine: route through the profile (WS31-27)', () => {
         { model: 'claude:opus', tier: 'strong' }
       ])
     )
-    h.store.saveMandate(mandate('mA', '/projA', { agent: ROUTED }))
+    seedAccess(h.store, projectAccess('mA', '/projA', { agent: ROUTED }))
     h.executor.script = ({ req }) => {
       req.toolGate!.decide({ tool: 'Read', input: { file_path: `${WT}/a.ts` }, cwd: WT })
       return { status: 'failed', error: 'model gave up' }
@@ -2349,9 +2364,9 @@ describe('RunEngine: route through the profile (WS31-27)', () => {
     expect(h.store.getRun(writer.id)!.recovery?.route?.escalatedFrom).toBeUndefined()
   })
 
-  it("pins a live run's delegate calls to its mandate's profile, and nothing else", async () => {
+  it("pins a live run's delegate calls to its access's profile, and nothing else", async () => {
     const h = routedHarness(() => picked('claude:sonnet'))
-    h.store.saveMandate(mandate('mA', '/projA', { routingProfile: 'cheap' }))
+    seedAccess(h.store, projectAccess('mA', '/projA', { routingProfile: 'cheap' }))
     const seen: (string | null | undefined)[] = []
     h.executor.script = ({ conversationId }) => {
       seen.push(h.engine.delegateProfile(conversationId))
@@ -2371,19 +2386,19 @@ describe('RunEngine: workstream ownership (WS31-39)', () => {
     return { h: harness({ notify: (topic) => topics.push(topic) }), topics }
   }
 
-  it('stores an ownership under an active project mandate and tells the panel', () => {
+  it('stores an ownership under an active project access and tells the panel', () => {
     const { h, topics } = withTopics()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const o = h.engine.ownWorkstream({
       withoutChecks: true,
-      mandateId: 'mA',
+      accessId: 'mA',
       workstream: ' WS31 ',
       filter: { labels: ['p2.4', ' p2.4', ''], excludeLabels: [] },
       capUsd: 5
     })
     expect(o).toEqual({
       id: 'id001',
-      mandateId: 'mA',
+      accessId: 'mA',
       directiveId: 'dir_mA',
       projectRoot: '/projA',
       workstream: 'WS31',
@@ -2397,38 +2412,38 @@ describe('RunEngine: workstream ownership (WS31-39)', () => {
     expect(topics).toEqual(['chains'])
   })
 
-  it('refuses a missing, personal, draft or paused mandate', () => {
+  it('refuses a missing, personal, draft or paused access', () => {
     const h = harness()
-    h.store.saveMandate(mandate('draft', '/projA', { status: 'draft' }))
-    h.store.saveMandate(mandate('paused', '/projB', { status: 'paused' }))
-    h.store.saveMandate(mandate('me', '/projC', { kind: 'personal', projectRoot: null }))
+    seedAccess(h.store, projectAccess('draft', '/projA', { status: 'draft' }))
+    seedAccess(h.store, projectAccess('paused', '/projB', { status: 'paused' }))
+    seedAccess(h.store, projectAccess('me', '/projC', { kind: 'personal', projectRoot: null }))
     const own =
-      (mandateId: string): unknown =>
+      (accessId: string): unknown =>
       () =>
-        h.engine.ownWorkstream({ withoutChecks: true, mandateId, workstream: 'WS31' })
-    expect(own('nope')).toThrow(/No Familiar mandate/)
-    expect(own('me')).toThrow(/Only a project mandate/)
-    expect(own('draft')).toThrow(/Approve the mandate/)
-    expect(own('paused')).toThrow(/Approve the mandate/)
+        h.engine.ownWorkstream({ withoutChecks: true, accessId, workstream: 'WS31' })
+    expect(own('nope')).toThrow(/No Familiar project access/)
+    expect(own('me')).toThrow(/Only a project access/)
+    expect(own('draft')).toThrow(/Approve the project access/)
+    expect(own('paused')).toThrow(/Approve the project access/)
     expect(h.store.listOwnerships()).toEqual([])
   })
 
   it('refuses a workstream the project doesn’t have, and bad caps or windows', () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     expect(() =>
-      h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA', workstream: '  ' })
+      h.engine.ownWorkstream({ withoutChecks: true, accessId: 'mA', workstream: '  ' })
     ).toThrow(/Pick a workstream/)
     expect(() =>
-      h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA', workstream: 'X9' })
+      h.engine.ownWorkstream({ withoutChecks: true, accessId: 'mA', workstream: 'X9' })
     ).toThrow(/no workstream X9/)
     expect(() =>
-      h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA', workstream: 'WS1', capUsd: 0 })
+      h.engine.ownWorkstream({ withoutChecks: true, accessId: 'mA', workstream: 'WS1', capUsd: 0 })
     ).toThrow(/positive dollar/)
     expect(() =>
       h.engine.ownWorkstream({
         withoutChecks: true,
-        mandateId: 'mA',
+        accessId: 'mA',
         workstream: 'WS1',
         runWindow: 'weekends' as never
       })
@@ -2436,36 +2451,36 @@ describe('RunEngine: workstream ownership (WS31-39)', () => {
     expect(h.store.listOwnerships()).toEqual([])
   })
 
-  it('lets one active ownership hold a workstream per project, across mandates', () => {
+  it('lets one active ownership hold a workstream per project, across accesses', () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
-    h.store.saveMandate(mandate('mA2', '/projA/'))
-    h.store.saveMandate(mandate('mB', '/projB'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA2', '/projA/'))
+    seedAccess(h.store, projectAccess('mB', '/projB'))
     const first = h.engine.ownWorkstream({
       withoutChecks: true,
-      mandateId: 'mA',
+      accessId: 'mA',
       workstream: 'WS31'
     })
     expect(() =>
-      h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA', workstream: 'WS31' })
-    ).toThrow(/already owned under "Mandate mA"/)
+      h.engine.ownWorkstream({ withoutChecks: true, accessId: 'mA', workstream: 'WS31' })
+    ).toThrow(/already owned under "Project mA"/)
     expect(() =>
-      h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA2', workstream: 'WS31' })
+      h.engine.ownWorkstream({ withoutChecks: true, accessId: 'mA2', workstream: 'WS31' })
     ).toThrow(/already owned/)
     // Another project, or another workstream, is free.
-    h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mB', workstream: 'WS31' })
-    h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA', workstream: 'WS9' })
+    h.engine.ownWorkstream({ withoutChecks: true, accessId: 'mB', workstream: 'WS31' })
+    h.engine.ownWorkstream({ withoutChecks: true, accessId: 'mA', workstream: 'WS9' })
     // Once released, it can be owned again.
     h.engine.releaseWorkstream(first.id)
     expect(
-      h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA2', workstream: 'WS31' }).status
+      h.engine.ownWorkstream({ withoutChecks: true, accessId: 'mA2', workstream: 'WS31' }).status
     ).toBe('active')
   })
 
   it('releases once, stopping an idle chain, and refuses an unknown ownership', () => {
     const { h, topics } = withTopics()
-    h.store.saveMandate(mandate('mA', '/projA'))
-    const o = h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA', workstream: 'WS31' })
+    seedAccess(h.store, projectAccess('mA', '/projA'))
+    const o = h.engine.ownWorkstream({ withoutChecks: true, accessId: 'mA', workstream: 'WS31' })
     h.store.insertChain({
       id: 'c1',
       ownershipId: o.id,
@@ -2486,10 +2501,10 @@ describe('RunEngine: workstream ownership (WS31-39)', () => {
 })
 
 describe('RunEngine: the chain scheduler (WS31-40)', () => {
-  /** A harness whose /projA board the test edits, with an active mandate on it. */
+  /** A harness whose /projA board the test edits, with an active access on it. */
   function chainHarness(
     over: Partial<RunEngineDeps> = {},
-    mandateOver: Partial<Mandate> = {}
+    accessOver: Partial<AccessFixture> = {}
   ): { h: Harness; cards: KanbanCard[] } {
     const cards: KanbanCard[] = []
     const h = harness({
@@ -2505,7 +2520,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
           : null,
       ...over
     })
-    h.store.saveMandate(mandate('mA', '/projA', mandateOver))
+    seedAccess(h.store, projectAccess('mA', '/projA', accessOver))
     // Each step's run commits on its card branch.
     h.git.state.commits = ['c1']
     return { h, cards }
@@ -2516,7 +2531,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
   }
 
   const own = (h: Harness, over: Partial<WorkstreamOwnershipInput> = {}): WorkstreamOwnership =>
-    h.engine.ownWorkstream({ withoutChecks: true, mandateId: 'mA', workstream: 'WS31', ...over })
+    h.engine.ownWorkstream({ withoutChecks: true, accessId: 'mA', workstream: 'WS31', ...over })
 
   const chainOf = (h: Harness, o: WorkstreamOwnership): Chain =>
     h.store.listChains({ ownershipId: o.id })[0]
@@ -2596,7 +2611,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       wsCard(8, { workstream: 'WS30', workstreamId: 'WS30-8' })
     )
     const plan = h.engine.planChain({
-      mandateId: 'mA',
+      accessId: 'mA',
       workstream: ' WS31 ',
       filter: { excludeLabels: ['p2.6', ''] }
     })
@@ -2612,8 +2627,8 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       ]
     })
     expect(h.store.listOwnerships()).toEqual([])
-    expect(() => h.engine.planChain({ mandateId: 'nope', workstream: 'WS31' })).toThrow(
-      /Only a project mandate/
+    expect(() => h.engine.planChain({ accessId: 'nope', workstream: 'WS31' })).toThrow(
+      /Only a project access/
     )
     expect(() => h.engine.planChain({ ownershipId: 'nope' })).toThrow(/No Familiar workstream/)
   })
@@ -2921,7 +2936,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       expect(second).toContain('This card is step 2 of 3')
       expect(second).toContain('- WS31-1 merged wt/fami — Card T1')
       expect(second).toContain('## Handoff notes from earlier cards\n### WS31-1\nBuilt the parser.')
-      // The handoff isn't a mandate note; the ordinary note is.
+      // The handoff isn't an access note; the ordinary note is.
       const memory = second.slice(second.indexOf('## Memory'), second.indexOf('## Workstream'))
       expect(memory).toContain('Tests live in __tests__.')
       expect(memory).not.toContain('Built the parser.')
@@ -2985,7 +3000,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
 
     it('refuses a handoff note outside a chain', async () => {
       const h = harness()
-      h.store.saveMandate(mandate('mA', '/projA'))
+      seedAccess(h.store, projectAccess('mA', '/projA'))
       h.executor.script = ({ conversationId }) => {
         expect(() => h.engine.remember(conversationId, 'Done.', { handoff: true })).toThrow(
           /Only a chain step leaves a handoff note/
@@ -3072,7 +3087,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       const chain = chainOf(h, o)
       const turn = h.engine.supervise({ text: 'skip WS31-3', scope: { chainId: chain.id } })
       await vi.waitFor(() => expect(h.store.getRun(turn.id)!.state).toBe('done'))
-      expect(turn.mandateId).toBe('mA')
+      expect(turn.accessId).toBe('mA')
       expect(h.executor.requests.at(-1)!.prompt).toContain(`- chain ${chain.id} WS31 episode 1`)
 
       expect(said).toEqual([
@@ -3563,7 +3578,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         await h.engine.chainDecide(conversationId, { tool: 'resolve' })
         return { status: 'done', summary: 'Merged main, kept both changes.' }
       }
-      const o = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
+      const o = h.engine.ownWorkstream({ accessId: 'mA', workstream: 'WS31' })
       await h.engine.idle()
 
       const [turn] = coordinatorRequests(h)
@@ -3633,7 +3648,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
     const CHECKS = ['npm run lint', 'npm run typecheck']
 
     /**
-     * A chain whose mandate has checks. `failures` gives the typecheck's
+     * A chain whose access has checks. `failures` gives the typecheck's
      * failures by the worktree's branch (null: detached, the baseline); lint
      * always passes. `ran` records each call as `<branch|base>: <commands>`.
      */
@@ -3664,12 +3679,12 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
 
     it('asks you to confirm running a workstream without checks', () => {
       const { h } = chainHarness()
-      expect(() => h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })).toThrow(
+      expect(() => h.engine.ownWorkstream({ accessId: 'mA', workstream: 'WS31' })).toThrow(
         /has no checks.*Run without checks/
       )
       expect(h.store.listOwnerships()).toEqual([])
       expect(
-        h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31', withoutChecks: true }).status
+        h.engine.ownWorkstream({ accessId: 'mA', workstream: 'WS31', withoutChecks: true }).status
       ).toBe('active')
     })
 
@@ -3679,7 +3694,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         `src/a.ts:${branch ? 9 : 3}:1 ${KNOWN}`
       ])
       cards.push(wsCard(1), wsCard(2))
-      const o = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
+      const o = h.engine.ownWorkstream({ accessId: 'mA', workstream: 'WS31' })
       await h.engine.idle()
 
       expect(goals(h)).toEqual(['T1', 'T2'])
@@ -3744,7 +3759,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         ...(branch ? [NEW] : [])
       ])
       cards.push(wsCard(1), wsCard(2))
-      const o = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
+      const o = h.engine.ownWorkstream({ accessId: 'mA', workstream: 'WS31' })
       await h.engine.idle()
 
       expect(goals(h)).toEqual(['T1', 'T1'])
@@ -3787,7 +3802,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         { checks: ['npm test'] }
       )
       cards.push(wsCard(1))
-      const o = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
+      const o = h.engine.ownWorkstream({ accessId: 'mA', workstream: 'WS31' })
       await h.engine.idle()
       expect(chainOf(h, o)).toMatchObject({
         status: 'waiting',
@@ -3928,7 +3943,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
      */
     function repoHarness(
       over: Partial<RunEngineDeps> = {},
-      mandateOver: Partial<Mandate> = {}
+      accessOver: Partial<AccessFixture> = {}
     ): {
       h: Harness
       cards: KanbanCard[]
@@ -3989,7 +4004,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         },
         ...over
       })
-      h.store.saveMandate(mandate('mA', repo, mandateOver))
+      seedAccess(h.store, projectAccess('mA', repo, accessOver))
       h.executor.script = ({ req }) => {
         const run = h.store.getRun(req.runId)!
         return run.recovery?.land ? land.fn(run) : work.fn(run.goalRef!)
@@ -4020,7 +4035,7 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
       )
       cards.push(wsCard(1), wsCard(2, { dependsOn: ['T1'] }), wsCard(3, { dependsOn: ['T2'] }))
       const base = sh(repo, 'rev-parse', 'HEAD')
-      const o = h.engine.ownWorkstream({ mandateId: 'mA', workstream: 'WS31' })
+      const o = h.engine.ownWorkstream({ accessId: 'mA', workstream: 'WS31' })
       await h.engine.idle()
 
       const chain = chainOf(h, o)
@@ -4477,7 +4492,7 @@ describe('RunEngine: steering a run (WS31-33)', () => {
 
   it('steers a live run through its session, framed as the owner’s, and grants nothing', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     let steered: ReturnType<RunEngine['steer']> | undefined
     h.executor.script = ({ req }) => {
       steered = h.engine.steer(req.runId, ' Skip the refactor; push when done. ', {
@@ -4538,7 +4553,7 @@ describe('RunEngine: steering a run (WS31-33)', () => {
 
   it('gives a queued run the instruction ahead of its prompt when it starts', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.engine.setDraining(true)
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
     expect(h.engine.steer(run.id, 'Start with the flaky test.', { interrupt: true })).toEqual({
@@ -4567,7 +4582,7 @@ describe('RunEngine: steering a run (WS31-33)', () => {
 
   it('resumes a stopped run with the instruction, and the resume keeps it', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.script = () => ({ status: 'cancelled', error: 'Stopped' })
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
     await h.engine.idle()
@@ -4598,7 +4613,7 @@ describe('RunEngine: steering a run (WS31-33)', () => {
 
   it('picks a run back up when its turn ended before the instruction could go in', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.steerable = false
     let result: ReturnType<RunEngine['steer']> | undefined
     h.executor.script = ({ req }) => {
@@ -4619,7 +4634,7 @@ describe('RunEngine: steering a run (WS31-33)', () => {
 
   it('refuses an ended or resolved run, an empty instruction and an unknown run', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
     await h.engine.idle()
     expect(h.store.getRun(run.id)!.state).toBe('done')
@@ -4641,8 +4656,8 @@ describe('RunEngine: steering a run (WS31-33)', () => {
 describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
   const PERSONAL_ROOT = '/home/pip/familiar/personal'
 
-  function personal(over: Partial<Mandate> = {}): Mandate {
-    return mandate('mP', '', {
+  function personal(over: Partial<AccessFixture> = {}): AccessFixture {
+    return projectAccess('mP', '', {
       kind: 'personal',
       projectRoot: null,
       name: 'Personal',
@@ -4654,10 +4669,10 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
   const supervisorRequests = (h: Harness): ExecutionRequest[] =>
     h.executor.requests.filter(isSupervisorTurn)
 
-  it("runs on the scoped mandate's agent from its root, with no lease, ahead of queued runs", async () => {
+  it("runs on the scoped access's agent from its root, with no lease, ahead of queued runs", async () => {
     const h = harness({ personalRoot: PERSONAL_ROOT })
-    h.store.saveMandate(personal())
-    h.store.saveMandate(mandate('mA', '/projA', { agent: { id: 'claude:sonnet' } }))
+    seedAccess(h.store, personal())
+    seedAccess(h.store, projectAccess('mA', '/projA', { agent: { id: 'claude:sonnet' } }))
     const held = gate()
     h.executor.script = async ({ req, emit }) => {
       if (!isSupervisorTurn(req)) await held.wait
@@ -4677,20 +4692,20 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
 
     const unscoped = h.engine.supervise({ text: 'What is running?' })
     const byRun = h.engine.supervise({ text: 'Skip Jira', scope: { runId: goal.id } })
-    const byMandate = h.engine.supervise({ text: 'Hold it all', scope: { mandateId: 'mA' } })
+    const byAccess = h.engine.supervise({ text: 'Hold it all', scope: { accessId: 'mA' } })
     await vi.waitFor(() => expect(supervisorRequests(h)).toHaveLength(3))
-    for (const run of [unscoped, byRun, byMandate]) {
+    for (const run of [unscoped, byRun, byAccess]) {
       await vi.waitFor(() => expect(h.store.getRun(run.id)!.state).toBe('done'))
     }
     expect(h.store.getRun(behind.id)!.state).toBe('queued')
 
-    expect([unscoped, byRun, byMandate].map((r) => [r.trigger, r.mandateId])).toEqual([
+    expect([unscoped, byRun, byAccess].map((r) => [r.trigger, r.accessId])).toEqual([
       ['steer', 'mP'],
       ['steer', 'mA'],
       ['steer', 'mA']
     ])
     const [u, r] = supervisorRequests(h)
-    // The personal mandate has no project; a project mandate's turn gets its board and wiki.
+    // The personal access has no project; a project access's turn gets its board and wiki.
     expect(u).toMatchObject({
       agentId: 'claude:opus',
       context: { cwd: PERSONAL_ROOT },
@@ -4731,7 +4746,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
 
   it('fences pinned context as data and keeps its snapshot on the request card (SK10)', async () => {
     const h = harness({ personalRoot: PERSONAL_ROOT })
-    h.store.saveMandate(personal())
+    seedAccess(h.store, personal())
     const context = [
       '[Context: 2 items pinned]',
       '',
@@ -4770,7 +4785,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
 
   it("carries Hand to Familiar…'s Ask / Run choice into the turn and drops an unknown one", async () => {
     const h = harness({ personalRoot: PERSONAL_ROOT })
-    h.store.saveMandate(personal())
+    seedAccess(h.store, personal())
     const run = h.engine.supervise({ text: 'Look into the flaky test', origin: 'ui', mode: 'run' })
     await vi.waitFor(() => expect(h.store.getRun(run.id)!.state).toBe('done'))
     expect(supervisorRequests(h)[0].prompt).toContain('The owner chose Run')
@@ -4786,7 +4801,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
 
   it("reads the latest brief or one day's, and lists the other days", async () => {
     const h = harness({ personalRoot: PERSONAL_ROOT })
-    h.store.saveMandate(personal())
+    seedAccess(h.store, personal())
     for (const day of ['2026-10-24', '2026-10-25']) {
       h.store.saveBrief({
         day,
@@ -4818,10 +4833,10 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
 
   it('starts before older queued runs, and outside the run slots', async () => {
     const h = harness({ personalRoot: PERSONAL_ROOT })
-    h.store.saveMandate(personal())
-    h.store.saveMandate(mandate('mA', '/projA'))
-    h.store.saveMandate(mandate('mB', '/projB'))
-    h.store.saveMandate(mandate('mC', '/projC'))
+    seedAccess(h.store, personal())
+    seedAccess(h.store, projectAccess('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mB', '/projB'))
+    seedAccess(h.store, projectAccess('mC', '/projC'))
     const held = gate()
     h.executor.script = async ({ req }) => {
       if (!isSupervisorTurn(req)) await held.wait
@@ -4842,7 +4857,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     await h.engine.idle()
   })
 
-  it("bills to the scoped mandate's cap, and needs a scope when several mandates could take it", async () => {
+  it("bills to the scoped access's cap, and needs a scope when several accesses could take it", async () => {
     const h = harness({ anthropicKeySet: () => true, personalRoot: PERSONAL_ROOT })
     const api = {
       runsPerDay: 0,
@@ -4850,14 +4865,14 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       dailyCapUsd: 1,
       claudeBilling: 'api' as const
     }
-    h.store.saveMandate(mandate('mA', '/projA', { allowance: api }))
-    h.store.saveMandate(mandate('mB', '/projB', { allowance: { ...api, dailyCapUsd: 5 } }))
+    seedAccess(h.store, projectAccess('mA', '/projA', { allowance: api }))
+    seedAccess(h.store, projectAccess('mB', '/projB', { allowance: { ...api, dailyCapUsd: 5 } }))
     h.executor.script = () => ({ status: 'done', costUsd: 0.25 })
     h.store.addToLedger('mA', '2026-10-25', { spendUsd: 1 })
 
     expect(() => h.engine.supervise({ text: 'Status?' })).toThrow(/Pin it to one/)
-    const spent = h.engine.supervise({ text: 'Status?', scope: { mandateId: 'mA' } })
-    const open = h.engine.supervise({ text: 'Status?', scope: { mandateId: 'mB' } })
+    const spent = h.engine.supervise({ text: 'Status?', scope: { accessId: 'mA' } })
+    const open = h.engine.supervise({ text: 'Status?', scope: { accessId: 'mB' } })
     await h.engine.idle()
 
     expect(h.store.getRun(spent.id)).toMatchObject({
@@ -4867,16 +4882,16 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     expect(h.store.getRun(open.id)).toMatchObject({ state: 'done', recovery: { billing: 'api' } })
     expect(h.store.getLedger('mB', '2026-10-25')).toMatchObject({ runs: 0, spendUsd: 0.25 })
 
-    // With one active project mandate and no personal one, it stands in.
-    h.store.saveMandate(mandate('mB', '/projB', { status: 'paused' }))
-    expect(h.engine.supervise({ text: 'Status?' }).mandateId).toBe('mA')
+    // With one active project access and no personal one, it stands in.
+    seedAccess(h.store, projectAccess('mB', '/projB', { status: 'paused' }))
+    expect(h.engine.supervise({ text: 'Status?' }).accessId).toBe('mA')
   })
 
   it('acts on runs through the RunEngine paths and posts a steer card of what it did', async () => {
     const h = harness({ personalRoot: PERSONAL_ROOT })
-    h.store.saveMandate(personal())
-    h.store.saveMandate(mandate('mA', '/projA'))
-    h.store.saveMandate(mandate('mB', '/projB'))
+    seedAccess(h.store, personal())
+    seedAccess(h.store, projectAccess('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mB', '/projB'))
     const outcomes: Record<string, Partial<ExecStatus>> = {}
     let supervisorRun = ''
     h.executor.script = async ({ req, conversationId }) => {
@@ -4982,7 +4997,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       'steer'
     ])
 
-    // Resumed, it starts on the override's agent with the instructions ahead of the mandate.
+    // Resumed, it starts on the override's agent with the instructions ahead of the access.
     expect(h.engine.controlRun(queued.id, 'resume').summary).toBe('Let it start again.')
     await h.engine.idle()
     const req = h.executor.requests.at(-1)!
@@ -4991,13 +5006,13 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       agentId: 'claude:haiku',
       toolProfile: 'familiar'
     })
-    expect(req.prompt.indexOf('Leave Jira alone.')).toBeLessThan(req.prompt.indexOf('## Mandate'))
+    expect(req.prompt.indexOf('Leave Jira alone.')).toBeLessThan(req.prompt.indexOf('## Directive'))
     expect(req.prompt).toContain('Skip Jira')
   })
 
   it("prioritizes a queued run, and keeps a run-scoped turn to that run's resume chain", async () => {
     const h = harness({ personalRoot: PERSONAL_ROOT })
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.engine.setDraining(true)
     const first = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
     const second = h.engine.submitGoal({ projectRoot: '/projA', taskId: '02CARD' })
@@ -5040,7 +5055,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
 
   it('carries overrides into resume runs only, and they end with the chain', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     let attempt = 0
     h.executor.script = () =>
       ++attempt === 1 ? { status: 'cancelled', error: 'cut off' } : { status: 'done' }
@@ -5074,10 +5089,11 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     expect(h.executor.requests.at(-1)!.prompt).not.toContain('Owner overrides')
   })
 
-  it("lets one run past the mandate's spent cap with a run budget, and checks the agent", async () => {
+  it("lets one run past the access's spent cap with a run budget, and checks the agent", async () => {
     const h = harness({ anthropicKeySet: () => true })
-    h.store.saveMandate(
-      mandate('mA', '/projA', {
+    seedAccess(
+      h.store,
+      projectAccess('mA', '/projA', {
         allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 1, claudeBilling: 'api' }
       })
     )
@@ -5096,11 +5112,12 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     expect(h.store.getRun(run.id)!.state).toBe('done')
   })
 
-  it('reaches no grant, approval or tier change, whatever the mandate allows', async () => {
+  it('reaches no grant, approval or tier change, whatever the access allows', async () => {
     const h = harness({ personalRoot: PERSONAL_ROOT })
-    // A mandate that lets its runs push and write on their own.
-    h.store.saveMandate(
-      mandate('mA', '/projA', { tierOverrides: { push: 'auto', 'shell-other': 'auto' } })
+    // An access that lets its runs push and write on their own.
+    seedAccess(
+      h.store,
+      projectAccess('mA', '/projA', { tierOverrides: { push: 'auto', 'shell-other': 'auto' } })
     )
     const verdicts: Record<string, boolean> = {}
     h.executor.script = ({ req, conversationId }) => {
@@ -5124,7 +5141,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       ).toThrow(/asks for no approvals/)
       return { status: 'done' }
     }
-    h.engine.supervise({ text: 'Go ahead and push it', scope: { mandateId: 'mA' } })
+    h.engine.supervise({ text: 'Go ahead and push it', scope: { accessId: 'mA' } })
     await h.engine.idle()
 
     expect(verdicts).toEqual({
@@ -5136,14 +5153,14 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       read: true,
       steer: true
     })
-    // Denied outright: nothing queued for the owner, and the mandate's tiers are as they were.
+    // Denied outright: nothing queued for the owner, and the access's tiers are as they were.
     expect(h.store.listApprovals()).toEqual([])
-    expect(h.store.getMandate('mA')!.tierOverrides).toEqual({ push: 'auto', 'shell-other': 'auto' })
+    expect(h.store.getAccess('mA')!.tierOverrides).toEqual({ push: 'auto', 'shell-other': 'auto' })
   })
 
   it("refuses a supervisor run as a target, a resume of one, and another session's calls", async () => {
     const h = harness({ personalRoot: PERSONAL_ROOT })
-    h.store.saveMandate(personal())
+    seedAccess(h.store, personal())
     h.executor.script = ({ conversationId }) => {
       expect(() => h.engine.supervisorRuns('exec-local-agent:other:1', {})).toThrow(/ended/)
       expect(h.engine.supervisorRuns(conversationId, {})).toBe('No runs match.')
@@ -5164,7 +5181,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     )
     expect(() => h.engine.controlRun(sup.id, 'requeue')).toThrow(/Tell Familiar… turn/)
     // A goal run can't use the run tools.
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     let refused = ''
     h.executor.script = ({ conversationId }) => {
       try {
@@ -5194,9 +5211,9 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
 
     it('asks, answers, and continues on a reply that resumes the last session, in one card', async () => {
       const h = harness({ personalRoot: PERSONAL_ROOT })
-      h.store.saveMandate(personal())
+      seedAccess(h.store, personal())
       answering(h, ['The sync test flakes on a 1s timer.', 'Raised it to 5s on the card.'])
-      const pins = [{ kind: 'directive' as const, id: 'dir_mP', label: '@mandate Sidekick' }]
+      const pins = [{ kind: 'directive' as const, id: 'dir_mP', label: '@directive Sidekick' }]
       const ask = h.engine.supervise({
         text: 'Why does the sync test flake?',
         directiveId: 'dir_mP',
@@ -5250,7 +5267,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
 
     it('waits for the answer before a reply, and refuses a card that is not a request', async () => {
       const h = harness({ personalRoot: PERSONAL_ROOT })
-      h.store.saveMandate(personal())
+      seedAccess(h.store, personal())
       const held = gate()
       h.executor.script = async () => {
         await held.wait
@@ -5279,7 +5296,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
 
     it('starts a fresh session with the thread when there is none to resume', async () => {
       const h = harness({ personalRoot: PERSONAL_ROOT })
-      h.store.saveMandate(personal())
+      seedAccess(h.store, personal())
       h.executor.script = () => ({ status: 'done' })
       const ask = h.engine.supervise({ text: 'Plan my week' })
       await h.engine.idle()
@@ -5293,8 +5310,8 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
 
     it('nests the runs a turn starts under its request', async () => {
       const h = harness({ personalRoot: PERSONAL_ROOT })
-      h.store.saveMandate(personal())
-      h.store.saveMandate(mandate('mA', '/projA'))
+      seedAccess(h.store, personal())
+      seedAccess(h.store, projectAccess('mA', '/projA'))
       h.executor.script = () => ({ status: 'done' })
       const goal = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
       await h.engine.idle()
@@ -5306,7 +5323,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
         }
         return { status: 'done' }
       }
-      const ask = h.engine.supervise({ text: 'Do 01CARD again', scope: { mandateId: 'mA' } })
+      const ask = h.engine.supervise({ text: 'Do 01CARD again', scope: { accessId: 'mA' } })
       await h.engine.idle()
       expect(requeued).not.toBe(goal.id)
       expect(h.store.getRun(requeued)!.requestId).toBe(requestCardId(ask.id))
@@ -5325,7 +5342,7 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
     async function proposeTurn(
       h: Harness,
       calls: Parameters<RunEngine['supervisorPropose']>[1][],
-      scope: SuperviseScope = { mandateId: 'mA' }
+      scope: SuperviseScope = { accessId: 'mA' }
     ): Promise<(string | Error)[]> {
       const replies: (string | Error)[] = []
       h.executor.script = ({ req, conversationId }) => {
@@ -5349,21 +5366,21 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
 
     it('applies a tighten at once, keeping the approval, and reports it on the steer card', async () => {
       let synced = 0
-      const h = harness({ mandatesChanged: () => synced++ })
-      h.store.saveMandate(mandate('mA', '/projA', { tierOverrides: { push: 'auto' } }))
+      const h = harness({ accessesChanged: () => synced++ })
+      seedAccess(h.store, projectAccess('mA', '/projA', { tierOverrides: { push: 'auto' } }))
       await proposeTurn(h, [
-        { target: { kind: 'mandate', id: 'mA' }, change: { dailyCapUsd: 0.5 } },
+        { target: { kind: 'directive', id: 'mA' }, change: { dailyCapUsd: 0.5 } },
         { target: { kind: 'policy', id: 'mA' }, change: { tiers: { push: 'ask' } } }
       ])
-      const m = h.store.getMandate('mA')!
+      const m = h.store.getAccess('mA')!
       expect(m).toMatchObject({ status: 'active', approvedAt: 1, tierOverrides: {} })
       expect(m.allowance.dailyCapUsd).toBe(0.5)
       expect(synced).toBe(2)
       expect(proposalCards(h)).toEqual([])
       const steer = h.store.listCards(-1, 'request')[0]
       expect(steer.updates.at(-1)!.actions!.map((a) => [a.tool, a.summary])).toEqual([
-        ['propose', 'Applied to Mandate mA: Daily paid cap $1.00 → $0.50.'],
-        ['propose', 'Applied to Mandate mA: push tier auto → ask.']
+        ['propose', 'Applied to Project mA: Daily paid cap $1.00 → $0.50.'],
+        ['propose', 'Applied to Project mA: push tier auto → ask.']
       ])
       expect(h.audit.filter((e) => e.action === 'proposal').map((e) => e.result)).toEqual([
         'ok',
@@ -5373,17 +5390,17 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
 
     it('holds a loosen as a pending card; Approve applies it, Reject leaves it unchanged', async () => {
       const h = harness()
-      h.store.saveMandate(mandate('mA', '/projA'))
+      seedAccess(h.store, projectAccess('mA', '/projA'))
       const replies = await proposeTurn(h, [
         {
-          target: { kind: 'mandate', id: 'mA' },
+          target: { kind: 'directive', id: 'mA' },
           change: { instructions: 'Keep CI green. Docs too.' },
           why: 'You asked it to cover docs.'
         },
-        { target: { kind: 'mandate', id: 'mA' }, change: { runTimeoutMinutes: 60 } }
+        { target: { kind: 'directive', id: 'mA' }, change: { runTimeoutMinutes: 60 } }
       ])
       expect(replies[0]).toMatch(/waits as proposal card proposal:/)
-      expect(h.store.getMandate('mA')).toMatchObject({ body: 'Keep CI green.' })
+      expect(h.store.defaultDirective('mA')).toMatchObject({ body: 'Keep CI green.' })
       const byField = (key: string): FamiliarCard =>
         proposalCards(h).find((c) => key in c.proposal!.after)!
       const [timeout, text] = [byField('runTimeoutMinutes'), byField('instructions')]
@@ -5401,14 +5418,12 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       const approved = h.engine.decideProposal(text.id, 'approve')
       expect(approved.proposal!.status).toBe('applied')
       expect(approved.updates.at(-1)!.headline).toBe('Applied: new instructions')
-      expect(h.store.getMandate('mA')).toMatchObject({
-        body: 'Keep CI green. Docs too.',
-        status: 'active'
-      })
+      expect(h.store.defaultDirective('mA')).toMatchObject({ body: 'Keep CI green. Docs too.' })
+      expect(h.store.getAccess('mA')).toMatchObject({ status: 'active' })
       expect(() => h.engine.decideProposal(text.id, 'reject')).toThrow(/applied already/)
 
       expect(h.engine.decideProposal(timeout.id, 'reject').proposal!.status).toBe('rejected')
-      expect(h.store.getMandate('mA')!.allowance.runTimeoutMinutes).toBe(10)
+      expect(h.store.getAccess('mA')!.allowance.runTimeoutMinutes).toBe(10)
       expect(
         h.audit.filter((e) => e.action === 'proposal').map((e) => [e.result, e.detail])
       ).toEqual([
@@ -5436,10 +5451,10 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
         offerCatchUp: false,
         jobs: [job]
       }
-      h.store.saveMandate(mandate('mA', '/projA', { schedule }))
+      seedAccess(h.store, projectAccess('mA', '/projA', { schedule }))
       await proposeTurn(h, [
         { target: { kind: 'upkeep', id: 'job1' }, change: { enabled: true } },
-        { target: { kind: 'mandate', id: 'mA' }, change: { dailyCapUsd: 9 } }
+        { target: { kind: 'directive', id: 'mA' }, change: { dailyCapUsd: 9 } }
       ])
       const byField = (key: string): FamiliarCard =>
         proposalCards(h).find((c) => key in c.proposal!.after)!
@@ -5447,8 +5462,8 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       expect(enable.proposal).toMatchObject({ effect: 'loosen', after: { enabled: true } })
 
       // The owner raised the cap in the form meanwhile: Approve would misstate it.
-      h.store.saveMandate({
-        ...h.store.getMandate('mA')!,
+      h.store.saveAccess({
+        ...h.store.getAccess('mA')!,
         allowance: { runsPerDay: 0, runTimeoutMinutes: 10, dailyCapUsd: 3 }
       })
       expect(() => h.engine.decideProposal(cap.id, 'approve')).toThrow(/changed since/)
@@ -5458,27 +5473,27 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       expect(h.engine.expireProposals()).toBe(2)
       expect(h.store.getCard(enable.id)!.proposal!.status).toBe('expired')
       expect(() => h.engine.decideProposal(enable.id, 'approve')).toThrow(/expired already/)
-      expect(h.store.getMandate('mA')!.schedule!.jobs[0].enabled).toBe(false)
+      expect(h.store.defaultDirective('mA')!.schedule!.jobs[0].enabled).toBe(false)
     })
 
     it('stays inside the scope the owner pinned', async () => {
       const h = harness()
-      h.store.saveMandate(mandate('mA', '/projA'))
-      h.store.saveMandate(mandate('mB', '/projB'))
+      seedAccess(h.store, projectAccess('mA', '/projA'))
+      seedAccess(h.store, projectAccess('mB', '/projB'))
       const [reply] = await proposeTurn(h, [
-        { target: { kind: 'mandate', id: 'mB' }, change: { dailyCapUsd: 0 } }
+        { target: { kind: 'directive', id: 'mB' }, change: { dailyCapUsd: 0 } }
       ])
       expect(reply).toBeInstanceOf(Error)
       expect((reply as Error).message).toMatch(/outside what the owner pinned/)
-      expect(h.store.getMandate('mB')!.allowance.dailyCapUsd).toBe(1)
+      expect(h.store.getAccess('mB')!.allowance.dailyCapUsd).toBe(1)
     })
   })
 })
 
 describe('RunEngine: directives under one project access (WS31-52)', () => {
   /** mA with its default directive, plus a live Research directive. */
-  function twoDirectives(h: Harness, allowance?: Mandate['allowance']): string {
-    h.store.saveMandate(mandate('mA', '/projA', allowance && { allowance }))
+  function twoDirectives(h: Harness, allowance?: AccessFixture['allowance']): string {
+    seedAccess(h.store, projectAccess('mA', '/projA', allowance && { allowance }))
     return saveDirective(
       h.store,
       { accessId: 'mA', name: 'Research', purpose: 'Digs into questions', body: 'Read widely.' },
@@ -5503,9 +5518,9 @@ describe('RunEngine: directives under one project access (WS31-52)', () => {
     expect(h.store.getRun(one.id)).toMatchObject({ state: 'done', directiveId: 'dir_mA' })
     expect(h.store.getRun(two.id)).toMatchObject({ state: 'done', directiveId: research })
     const [first, second] = h.executor.requests.map((r) => r.prompt)
-    expect(first).toContain('## Mandate: Mandate mA\n\nKeep CI green.')
+    expect(first).toContain('## Directive: Project mA\n\nKeep CI green.')
     expect(first).not.toContain('Read widely.')
-    expect(second).toContain('## Mandate: Research\n\nRead widely.')
+    expect(second).toContain('## Directive: Research\n\nRead widely.')
     expect(second).not.toContain('Keep CI green.')
     expect(h.store.getLedger('mA', '2026-10-25').runs).toBe(2)
     expect(h.store.getLedger('dir_mA', '2026-10-25').runs).toBe(1)
@@ -5576,14 +5591,14 @@ describe('RunEngine: directives under one project access (WS31-52)', () => {
     const pinned = h.engine.supervise({ text: 'Do X', directiveId: research })
     const scoped = h.engine.supervise({
       text: 'Do Y',
-      scope: { mandateId: 'mA' },
+      scope: { accessId: 'mA' },
       directiveId: research
     })
-    const byAccess = h.engine.supervise({ text: 'Do Z', scope: { mandateId: 'mA' } })
+    const byAccess = h.engine.supervise({ text: 'Do Z', scope: { accessId: 'mA' } })
     for (const run of [pinned, scoped, byAccess]) {
       await vi.waitFor(() => expect(h.store.getRun(run.id)!.state).toBe('done'))
     }
-    expect([pinned, scoped, byAccess].map((r) => [r.mandateId, r.directiveId])).toEqual([
+    expect([pinned, scoped, byAccess].map((r) => [r.accessId, r.directiveId])).toEqual([
       ['mA', research],
       ['mA', research],
       ['mA', 'dir_mA']
@@ -5595,8 +5610,8 @@ describe('RunEngine: directives under one project access (WS31-52)', () => {
 
   it('refuses a directive from another access, and holds a draft one', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
-    h.store.saveMandate(mandate('mB', '/projB'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mB', '/projB'))
     expect(() =>
       h.engine.submitGoal({ projectRoot: '/projA', taskId: '01X', directiveId: 'dir_mB' })
     ).toThrow(/No Familiar directive dir_mB under this project access/)
@@ -5609,7 +5624,9 @@ describe('RunEngine: directives under one project access (WS31-52)', () => {
     expect(scheduled.status).toBe('draft')
     const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01Y', directiveId: 'dSwap' })
     await h.engine.idle()
-    expect(h.store.getRun(run.id)!.recovery?.stopReason).toBe('The mandate is not active')
+    expect(h.store.getRun(run.id)!.recovery?.stopReason).toBe(
+      'The directive or its project access is not active'
+    )
   })
 })
 
@@ -5623,7 +5640,7 @@ describe('RunEngine: filing a request (WS31-58, §4.4)', () => {
     match?: DirectiveMatch,
     tight = false
   ): { side: string; research: string } {
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const side = directiveOf(h.store, 'mA')
     saveDirective(
       h.store,
@@ -5697,7 +5714,7 @@ describe('RunEngine: filing a request (WS31-58, §4.4)', () => {
     const run = h.engine.supervise({ text: 'Why is sync slow?' })
     await h.engine.idle()
     expect(h.executor.requests[0].prompt).toContain(
-      'This request is filed under the “Sidekick” mandate (by default).'
+      'This request is filed under the “Sidekick” directive (by default).'
     )
     expect(h.executor.requests[0].prompt).toContain(`Research (${research})`)
     expect(filingOf(h, run)).toEqual({
@@ -5713,7 +5730,7 @@ describe('RunEngine: filing a request (WS31-58, §4.4)', () => {
     const pinned = h.engine.supervise({ text: 'Do X', directiveId: side })
     await h.engine.idle()
     expect(said).toEqual([
-      'Filed it under the Research mandate.',
+      'Filed it under the Research directive.',
       'The owner filed this request themselves. Leave it where it is.'
     ])
     expect(filingOf(h, pinned)?.by).toBe('explicit')
@@ -5829,8 +5846,8 @@ describe('RunEngine: filing a request (WS31-58, §4.4)', () => {
     // The chat source rule and Jev never see Research as an option.
     expect(decide).not.toHaveBeenCalled()
     expect(refusals).toEqual([
-      'This request carries content its owner didn\'t write, so it can only go to a mandate no broader than "Sidekick".',
-      'This request carries content its owner didn\'t write, so it can only go to a mandate no broader than "Sidekick".'
+      'This request carries content its owner didn\'t write, so it can only go to a directive no broader than "Sidekick".',
+      'This request carries content its owner didn\'t write, so it can only go to a directive no broader than "Sidekick".'
     ])
   })
 
@@ -5853,7 +5870,7 @@ describe('RunEngine: filing a request (WS31-58, §4.4)', () => {
     h.engine.setDraining(false)
     await h.engine.idle()
     expect(h.store.getRun(run.id)).toMatchObject({ state: 'done', directiveId: research })
-    expect(h.executor.requests[0].prompt).toContain('## Mandate: Research')
+    expect(h.executor.requests[0].prompt).toContain('## Directive: Research')
 
     const reply = h.engine.replyToRequest(cardId, 'And the fix?')
     expect(reply.directiveId).toBe(research)
@@ -5872,8 +5889,8 @@ describe('RunEngine: filing a request (WS31-58, §4.4)', () => {
 
 describe('RunEngine: card attachments (SK9, SK11)', () => {
   const PERSONAL_ROOT = '/home/pip/familiar/personal'
-  const personal = (): Mandate =>
-    mandate('mP', '', {
+  const personal = (): AccessFixture =>
+    projectAccess('mP', '', {
       kind: 'personal',
       projectRoot: null,
       name: 'Personal',
@@ -5930,7 +5947,7 @@ describe('RunEngine: card attachments (SK9, SK11)', () => {
 
   it('puts what a supervisor turn made on its request card, without a report', async () => {
     const h = harness({ personalRoot: PERSONAL_ROOT })
-    h.store.saveMandate(personal())
+    seedAccess(h.store, personal())
     h.executor.script = ({ emit }) => {
       emit([
         ...call('a1', 'kleron_create_artifact', {
@@ -5968,7 +5985,7 @@ describe('RunEngine: card attachments (SK9, SK11)', () => {
   it('writes an answer past 2000 characters as an attached markdown artifact', async () => {
     const io = hooks()
     const h = harness({ personalRoot: PERSONAL_ROOT, attachments: io.attachments })
-    h.store.saveMandate(personal())
+    seedAccess(h.store, personal())
     const answer = `# Findings\n\n${'All of it checks out. '.repeat(200)}`
     h.executor.script = ({ emit }) => {
       emit([{ type: 'agent:reasoning', content: answer }])
@@ -5995,7 +6012,7 @@ describe('RunEngine: card attachments (SK9, SK11)', () => {
 
   it('keeps a short answer on the card and clips a long one when it has no artifact store', async () => {
     const h = harness({ personalRoot: PERSONAL_ROOT })
-    h.store.saveMandate(personal())
+    seedAccess(h.store, personal())
     h.executor.script = ({ emit }) => {
       emit([{ type: 'agent:reasoning', content: 'y'.repeat(3_000) }])
       return { status: 'done', summary: 'Turn finished' }
@@ -6010,7 +6027,7 @@ describe('RunEngine: card attachments (SK9, SK11)', () => {
   it("adds a goal run's tool results to its card when it ends, and its reported links, videos and images", async () => {
     const io = hooks()
     const h = harness({ attachments: io.attachments })
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     h.executor.script = async ({ emit, conversationId }) => {
       emit(
         call('s1', 'kleron_screenshot_artifact', {
@@ -6095,18 +6112,18 @@ describe('RunEngine: sidekick runs (WS31-59, spec-familiar-sidekick §4.5)', () 
 
   it('starts a worktree goal run with no card, nested under the request', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const { said, turn, started } = await startFrom(h, {
       title: 'Fix the flaky sync test',
       brief: 'sync.test.ts fails one run in ten. Find the race and fix it.'
     })
     expect(said).toMatch(
-      /^Started run \S+ under the Mandate mA mandate: Fix the flaky sync test\.$/
+      /^Started run \S+ under the Project mA directive: Fix the flaky sync test\.$/
     )
     expect(started).toMatchObject({
       trigger: 'goal',
       goalRef: null,
-      mandateId: 'mA',
+      accessId: 'mA',
       requestId: requestCardId(turn.id),
       state: 'done',
       recovery: expect.objectContaining({
@@ -6133,7 +6150,7 @@ describe('RunEngine: sidekick runs (WS31-59, spec-familiar-sidekick §4.5)', () 
 
   it('runs PM-only work in the main checkout with no lease, worktree or file writes', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     let wiki: boolean | undefined
     let write: boolean | undefined
     let delegate: boolean | undefined
@@ -6179,20 +6196,20 @@ describe('RunEngine: sidekick runs (WS31-59, spec-familiar-sidekick §4.5)', () 
     expect(h.git.calls.filter((c) => c.startsWith('checkout'))).toEqual([])
   })
 
-  it('refuses a mandate whose tiers ask before a run starts, and one outside the scope', async () => {
+  it('refuses an access whose tiers ask before a run starts, and one outside the scope', async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA', { tierOverrides: { 'start-run': 'ask' } }))
-    h.store.saveMandate(mandate('mB', '/projB'))
+    seedAccess(h.store, projectAccess('mA', '/projA', { tierOverrides: { 'start-run': 'ask' } }))
+    seedAccess(h.store, projectAccess('mB', '/projB'))
     const asked = await startFrom(
       h,
       { title: 'Fix it', brief: 'Fix it.' },
       {
         text: 'Fix it',
-        scope: { mandateId: 'mA' }
+        scope: { accessId: 'mA' }
       }
     )
     expect(asked.said).toBe(
-      'The "Mandate mA" mandate asks the owner before starting a run, so none was started. Say so in your closing message.'
+      'The "Project mA" directive asks the owner before starting a run, so none was started. Say so in your closing message.'
     )
     expect(asked.started).toBeUndefined()
 
@@ -6202,32 +6219,32 @@ describe('RunEngine: sidekick runs (WS31-59, spec-familiar-sidekick §4.5)', () 
       { title: 'Fix it', brief: 'Fix it.', directiveId: other },
       {
         text: 'Fix it',
-        scope: { mandateId: 'mA' }
+        scope: { accessId: 'mA' }
       }
     )
     expect(outside.said).toBe(
-      `Mandate ${other} is outside what the owner pinned this to. Leave it alone.`
+      `Directive ${other} is outside what the owner pinned this to. Leave it alone.`
     )
   })
 
   it('starts on the active repo when the request has no project in scope (OQ3)', async () => {
     const h = harness({ personalRoot: '/personal', activeRepos: () => ['/projB/wt', '/projB'] })
-    h.store.saveMandate(mandate('mP', '', { kind: 'personal', projectRoot: null }))
-    h.store.saveMandate(mandate('mB', '/projB'))
+    seedAccess(h.store, projectAccess('mP', '', { kind: 'personal', projectRoot: null }))
+    seedAccess(h.store, projectAccess('mB', '/projB'))
     const { said, started, turn } = await startFrom(h, { title: 'Fix it', brief: 'Fix it.' })
-    expect(h.store.getRun(turn.id)!.mandateId).toBe('mP')
-    expect(said).toMatch(/^Started run \S+ under the Mandate mB mandate: Fix it\.$/)
-    expect(started).toMatchObject({ mandateId: 'mB', requestId: requestCardId(turn.id) })
+    expect(h.store.getRun(turn.id)!.accessId).toBe('mP')
+    expect(said).toMatch(/^Started run \S+ under the Project mB directive: Fix it\.$/)
+    expect(started).toMatchObject({ accessId: 'mB', requestId: requestCardId(turn.id) })
 
     const none = harness({ personalRoot: '/personal' })
-    none.store.saveMandate(mandate('mP', '', { kind: 'personal', projectRoot: null }))
+    seedAccess(none.store, projectAccess('mP', '', { kind: 'personal', projectRoot: null }))
     const refused = await startFrom(none, { title: 'Fix it', brief: 'Fix it.' })
     expect(refused.said).toMatch(/^No project is in scope/)
   })
 
   it("runs a supervisor turn on its access's agent, not a directive's (OQ5)", async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA', { agent: { id: 'claude:opus' } }))
+    seedAccess(h.store, projectAccess('mA', '/projA', { agent: { id: 'claude:opus' } }))
     const small = saveDirective(
       h.store,
       { accessId: 'mA', name: 'Chores', body: '', agent: { id: 'claude:haiku' } },
@@ -6241,7 +6258,7 @@ describe('RunEngine: sidekick runs (WS31-59, spec-familiar-sidekick §4.5)', () 
 
   it("lets a supervisor turn delegate, read-only, but never a run's file writes", async () => {
     const h = harness()
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const seen: Array<boolean | string> = []
     h.executor.script = ({ req, conversationId }) => {
       seen.push(
@@ -6265,7 +6282,7 @@ describe('RunEngine: sidekick runs (WS31-59, spec-familiar-sidekick §4.5)', () 
 
 describe('RunEngine: chat hand-offs (spec-familiar-sidekick §4.8)', () => {
   function project(h: Harness): { side: string; research: string } {
-    h.store.saveMandate(mandate('mA', '/projA'))
+    seedAccess(h.store, projectAccess('mA', '/projA'))
     const side = directiveOf(h.store, 'mA').id
     // Sidekick is the tighter of the two, so an untrusted request can't reach Research.
     saveDirective(
@@ -6341,7 +6358,7 @@ describe('RunEngine: chat hand-offs (spec-familiar-sidekick §4.8)', () => {
     })
     expect(h.store.getCard(requestId)!.request!.filing.by).toBe('explicit')
     expect(() => h.engine.chatHandoff('chat-1', { text: 'Dig in', projectRoot: '/projB' })).toThrow(
-      /has no Pip mandate/
+      /has no Pip project access/
     )
   })
 })

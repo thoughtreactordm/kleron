@@ -28,7 +28,7 @@ describe('pinDelegateProfile (WS31-27)', () => {
     expect(pinDelegateProfile(undefined, {}, deps())).toEqual({ profile: undefined })
   })
 
-  it("defaults a Familiar run's call to its mandate's profile, or the default one", () => {
+  it("defaults a Familiar run's call to its access's profile, or the default one", () => {
     expect(pinDelegateProfile('cheap', {}, deps())).toEqual({ profile: 'cheap' })
     expect(pinDelegateProfile(null, {}, deps())).toEqual({ profile: 'default' })
     // Naming its own profile, by name or id, is fine.

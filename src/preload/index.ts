@@ -704,8 +704,6 @@ const api = {
     ipcRenderer.invoke('familiar:saveAvatar', avatar) as Promise<
       import('@shared/familiar/types').FamiliarAvatar | null
     >,
-  familiarMandates: () =>
-    ipcRenderer.invoke('familiar:mandates') as Promise<import('@shared/familiar/types').Mandate[]>,
   familiarRuns: (query?: import('@shared/familiar/types').FamiliarRunQuery) =>
     ipcRenderer.invoke('familiar:runs', query) as Promise<import('@shared/familiar/types').Run[]>,
   familiarInbox: () =>
@@ -863,17 +861,17 @@ const api = {
     ipcRenderer.invoke('familiar:directives:delete', directiveId) as Promise<
       import('@shared/familiar/types').Directive
     >,
-  familiarApproveMandate: (mandateId: string) =>
-    ipcRenderer.invoke('familiar:approveMandate', mandateId) as Promise<
-      import('@shared/familiar/types').Mandate
+  familiarApproveAccess: (accessId: string) =>
+    ipcRenderer.invoke('familiar:accesses:approve', accessId) as Promise<
+      import('@shared/familiar/types').ProjectAccess
     >,
-  familiarPauseMandates: (mandateIds?: string[]) =>
-    ipcRenderer.invoke('familiar:pauseMandates', mandateIds) as Promise<
-      import('@shared/familiar/types').Mandate[]
+  familiarPauseAccesses: (accessIds?: string[]) =>
+    ipcRenderer.invoke('familiar:accesses:pause', accessIds) as Promise<
+      import('@shared/familiar/types').ProjectAccess[]
     >,
-  familiarResumeMandates: (mandateIds?: string[]) =>
-    ipcRenderer.invoke('familiar:resumeMandates', mandateIds) as Promise<
-      import('@shared/familiar/types').Mandate[]
+  familiarResumeAccesses: (accessIds?: string[]) =>
+    ipcRenderer.invoke('familiar:accesses:resume', accessIds) as Promise<
+      import('@shared/familiar/types').ProjectAccess[]
     >,
   familiarRunWorkspace: (runId: string) =>
     ipcRenderer.invoke('familiar:runWorkspace', runId) as Promise<

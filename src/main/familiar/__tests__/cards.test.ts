@@ -1,20 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import type {
-  Approval,
-  Chain,
-  FamiliarBrief,
-  InboxItem,
-  Mandate,
-  Run
-} from '../../../shared/familiar/types'
+import type { Approval, Chain, FamiliarBrief, InboxItem, Run } from '../../../shared/familiar/types'
 import { cardAttachments } from '../../../shared/familiar/types'
 import { deriveCards, syncCards } from '../cards'
 import type { FamiliarStore } from '../store'
-import { openStore } from './storeHarness'
+import { openStore, seedAccess, type AccessFixture } from './storeHarness'
 
 const TODAY = '2026-10-28'
 
-function mandate(): Mandate {
+function projectAccess(): AccessFixture {
   return {
     id: 'm1',
     name: 'Kleron',
@@ -38,7 +31,7 @@ function mandate(): Mandate {
 function run(over: Partial<Run> = {}): Run {
   return {
     id: 'r1',
-    mandateId: 'm1',
+    accessId: 'm1',
     trigger: 'goal',
     goalRef: '01CARD',
     state: 'queued',
@@ -102,7 +95,7 @@ describe('syncCards', () => {
 
   beforeEach(() => {
     store = openStore().store
-    store.saveMandate(mandate())
+    seedAccess(store, projectAccess())
   })
 
   it('keeps one card per run across state changes', () => {
@@ -155,7 +148,7 @@ describe('syncCards', () => {
       id: 'run:r1',
       kind: 'steer',
       runId: 'r1',
-      mandateId: 'm1',
+      accessId: 'm1',
       createdAt: 10,
       update: { at: 10, author: 'host', headline: 'You told Pip: “Stop the docs upkeep”' }
     })
@@ -166,7 +159,7 @@ describe('syncCards', () => {
       id: 'run:r1',
       kind: 'steer',
       runId: 'r1',
-      mandateId: 'm1',
+      accessId: 'm1',
       createdAt: 10,
       update: { at: 30, author: 'supervisor', headline: 'Pip did one thing' }
     })
@@ -185,7 +178,7 @@ describe('syncCards', () => {
       id: 'some-ulid',
       kind: 'run',
       runId: 'r1',
-      mandateId: 'm1',
+      accessId: 'm1',
       createdAt: 10,
       update: { at: 15, author: 'agent', headline: 'Reading the spec' }
     })
@@ -210,7 +203,7 @@ describe('syncCards', () => {
       id: 'run:r1',
       kind: 'run',
       runId: 'r1',
-      mandateId: 'm1',
+      accessId: 'm1',
       createdAt: 10,
       update: { at: 30, author: 'host', ...done, ...(attachments && { attachments }) }
     })
@@ -234,7 +227,7 @@ describe('syncCards', () => {
       ['run:r1', 'run']
     ])
     const action = cards[0]
-    expect(action).toMatchObject({ runId: 'r1', approvalId: 'a1', mandateId: 'm1' })
+    expect(action).toMatchObject({ runId: 'r1', approvalId: 'a1', accessId: 'm1' })
     expect(action.updates.at(-1)).toMatchObject({
       author: 'host',
       headline: 'Push familiar/ws31-1 to origin',
@@ -281,7 +274,7 @@ describe('syncCards', () => {
         id: `steer:${i}`,
         kind: 'steer',
         runId: null,
-        mandateId: null,
+        accessId: null,
         createdAt: 100 + i,
         update: { at: 100 + i, author: 'supervisor', headline: `Steered ${i}` }
       })
@@ -307,7 +300,7 @@ describe('chain cards (spec-familiar-chains §4.8)', () => {
       inbox: store.listInbox(TODAY),
       chains: store.listChains(),
       describeChain: (c) => ({
-        mandateId: 'm1',
+        accessId: 'm1',
         feed: { chain: c, ...feed },
         events: {
           cardName: (id) => names[id] ?? id,
@@ -322,10 +315,10 @@ describe('chain cards (spec-familiar-chains §4.8)', () => {
 
   beforeEach(() => {
     store = openStore().store
-    store.saveMandate(mandate())
+    seedAccess(store, projectAccess())
     store.insertOwnership({
       id: 'o1',
-      mandateId: 'm1',
+      accessId: 'm1',
       projectRoot: '/repo',
       workstream: 'WS31',
       runWindow: 'any',

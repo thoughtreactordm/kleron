@@ -155,7 +155,7 @@ export const familiarReport = defineTool({
 export const familiarRemember = defineTool({
   name: 'kleron_familiar_remember',
   description:
-    'Keep a short private note for future runs under this mandate: a decision, a gotcha, ' +
+    'Keep a short private note for future runs under this project access: a decision, a gotcha, ' +
     'where something lives. Notes come back in your next run. Never store secrets. In a ' +
     'chain step, set handoff to leave the next cards your handoff note instead.',
   inputSchema: {
@@ -237,7 +237,7 @@ export const familiarHandoff = defineTool({
     "Hand work to the owner's Familiar, their background agent: research, a plan, card " +
     'cutting or a longer task to carry on while this chat moves on. It opens a request in ' +
     "the owner's Familiar feed, linked back to this chat, and returns its requestId at once. " +
-    'Familiar works it under the project mandate, so write a request that stands on its own. ' +
+    'Familiar works it under one of the project’s directives, so write a request that stands on its own. ' +
     'Fetch what it found later with kleron_familiar_result. It is not an approval ask and ' +
     'grants nothing.',
   inputSchema: {
@@ -250,7 +250,7 @@ export const familiarHandoff = defineTool({
       .string()
       .min(1)
       .optional()
-      .describe("A mandate's name or id to file it under; omit to let Familiar file it"),
+      .describe("A directive's name or id to file it under; omit to let Familiar file it"),
     pins: z
       .array(
         z.object({
@@ -315,7 +315,7 @@ export const familiarBrief = defineTool({
   name: 'kleron_familiar_brief',
   description:
     "Read Familiar's daily brief: the latest one, or one day's. It covers every project " +
-    'mandate since the brief before it: runs done, failed and stopped, approvals waiting, ' +
+    'access since the brief before it: runs done, failed and stopped, approvals waiting, ' +
     'cards in review and spend. Also lists the other days that have a brief.',
   inputSchema: {
     day: z
@@ -361,7 +361,7 @@ export const familiarRuns = defineTool({
   inputSchema: {
     runId: z.string().optional().describe('Read this run in full, with its recent events'),
     states: z.array(z.enum(RUN_STATES)).optional().describe('Only runs in these states'),
-    mandateId: z.string().optional().describe("Only this mandate's runs"),
+    accessId: z.string().optional().describe("Only this project access's runs"),
     limit: z.number().int().min(1).max(50).optional().describe('At most this many (default 20)')
   },
   gate: gateSupervisor,
@@ -409,7 +409,7 @@ export const familiarStart = defineTool({
       .string()
       .min(1)
       .optional()
-      .describe("The mandate's directive id, from the snapshot; omit for this request's own"),
+      .describe("The directive id, from the snapshot; omit for this request's own"),
     worktree: z
       .boolean()
       .optional()
@@ -424,11 +424,11 @@ export const familiarStart = defineTool({
 export const familiarFile = defineTool({
   name: 'kleron_familiar_file',
   description:
-    "File the owner's request under the mandate that fits it best: its later turns, and the " +
-    'runs it starts, work under that mandate. Pick a directive id from the snapshot. You ' +
+    "File the owner's request under the directive that fits it best: its later turns, and " +
+    'the runs it starts, work under that directive. Pick a directive id from the snapshot. You ' +
     "can't move a request the owner filed themselves.",
   inputSchema: {
-    directiveId: z.string().min(1).describe("The mandate's directive id, from the snapshot"),
+    directiveId: z.string().min(1).describe('The directive id, from the snapshot'),
     reason: z.string().max(300).optional().describe('One line: why it fits there')
   },
   gate: gateSupervisor,
@@ -457,7 +457,7 @@ export const familiarRunControl = defineTool({
 export const familiarRunBudget = defineTool({
   name: 'kleron_familiar_run_budget',
   description:
-    "Change one run's budget or agent. capUsd replaces its mandate's daily paid cap for this " +
+    "Change one run's budget or agent. capUsd replaces its access's daily paid cap for this " +
     'run; agentId switches its model (e.g. "claude:sonnet") from its next start. Both last ' +
     'only as long as this run and its resumes.',
   inputSchema: {
@@ -480,7 +480,7 @@ export const familiarRunBudget = defineTool({
 export const familiarOverride = defineTool({
   name: 'kleron_familiar_override',
   description:
-    "Override the mandate for one run: instructions its prompt reads ahead of the mandate's " +
+    "Override the directive for one run: instructions its prompt reads ahead of the directive's " +
     'brief, and limits (a daily paid cap, a time limit). They apply from its next start and ' +
     'end with the run and its resumes. An empty instructions string clears earlier ones.',
   inputSchema: {
@@ -489,7 +489,7 @@ export const familiarOverride = defineTool({
       .string()
       .max(STEER_MAX_CHARS)
       .optional()
-      .describe('What the run should do differently from its mandate'),
+      .describe('What the run should do differently from its directive'),
     limits: z
       .object({
         capUsd: z.number().positive().optional().describe("The run's daily paid cap, in dollars"),
@@ -607,17 +607,22 @@ const TIERS: [PolicyTier, ...PolicyTier[]] = ['auto', 'auto-report', 'ask', 'nev
 export const familiarPropose = defineTool({
   name: 'kleron_familiar_propose',
   description:
-    'Make a lasting change to a mandate, one of its upkeep jobs or its policy tiers. Changes ' +
-    'that tighten Familiar (a lower cap or limit, a stricter tier, a paused mandate or job, a ' +
-    'removed job, fewer weekdays or times) apply at once. Anything that loosens, any edit to ' +
-    "a mandate's instructions, and any mix wait as a proposal card for the owner's Approve. " +
-    'Give only the fields the target takes: mandate: instructions, dailyCapUsd, runsPerDay, ' +
+    'Make a lasting change to a directive, one of its upkeep jobs, or its project access’s ' +
+    'limits or policy tiers. Changes that tighten Familiar (a lower cap or limit, a stricter ' +
+    'tier, a paused access or job, a removed job, fewer weekdays or times) apply at once. ' +
+    "Anything that loosens, any edit to a directive's instructions, and any mix wait as a " +
+    "proposal card for the owner's Approve. Give only the fields the target takes: " +
+    'directive: instructions (its brief), and its access’s dailyCapUsd, runsPerDay, ' +
     'runTimeoutMinutes, paused. upkeep: enabled, remove, weekdays, times. policy: tiers.',
   inputSchema: {
     target: z
       .object({
-        kind: z.enum(['mandate', 'upkeep', 'policy']),
-        id: z.string().describe('The mandate id (mandate, policy), or the upkeep job id')
+        kind: z.enum(['directive', 'upkeep', 'policy']),
+        id: z
+          .string()
+          .describe(
+            'The directive id (directive), the project access id (policy), or the upkeep job id'
+          )
       })
       .describe('What to change'),
     change: z
@@ -626,11 +631,28 @@ export const familiarPropose = defineTool({
           .string()
           .max(20_000)
           .optional()
-          .describe("Mandate: its whole new brief, replacing today's"),
-        dailyCapUsd: z.number().min(0).optional().describe('Mandate: daily paid cap, in dollars'),
-        runsPerDay: z.number().int().min(0).optional().describe('Mandate: runs a day'),
-        runTimeoutMinutes: z.number().int().min(1).optional().describe('Mandate: per-run limit'),
-        paused: z.boolean().optional().describe('Mandate: pause it (true) or resume it (false)'),
+          .describe("Directive: its whole new brief, replacing today's"),
+        dailyCapUsd: z
+          .number()
+          .min(0)
+          .optional()
+          .describe('Directive: its access’s daily paid cap, in dollars'),
+        runsPerDay: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe('Directive: its access’s runs a day'),
+        runTimeoutMinutes: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe('Directive: its access’s per-run limit'),
+        paused: z
+          .boolean()
+          .optional()
+          .describe('Directive: pause its access (true) or resume it (false)'),
         enabled: z.boolean().optional().describe('Upkeep: turn the job on or off'),
         remove: z.literal(true).optional().describe('Upkeep: take the job off the schedule'),
         weekdays: z

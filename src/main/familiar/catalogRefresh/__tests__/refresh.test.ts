@@ -153,7 +153,7 @@ describe('model catalog refresh', () => {
   it('raises a notice when a model a routing profile uses is retired or repriced 20%+', async () => {
     const usage: ModelUsage[] = [
       { id: 'openrouter:qwen/qwen3-coder', where: 'routing profile "Default"' },
-      { id: 'openrouter:qwen/qwen3-coder', where: 'mandate "Kleron"' },
+      { id: 'openrouter:qwen/qwen3-coder', where: 'directive "Kleron"' },
       { id: 'openrouter:anthropic/claude-haiku-5.5', where: 'card "Fix flake"' },
       { id: 'openrouter:openai/gpt-5.6-sol', where: 'routing profile "Default"' }
     ]
@@ -164,7 +164,7 @@ describe('model catalog refresh', () => {
     expect(alerts[0].kind).toBe('report')
     expect(alerts[0].title).toBe('2 models you use changed')
     expect(alerts[0].body).toContain(
-      'openrouter:qwen/qwen3-coder was retired (routing profile "Default", mandate "Kleron")'
+      'openrouter:qwen/qwen3-coder was retired (routing profile "Default", directive "Kleron")'
     )
     expect(alerts[0].body).toContain('openrouter:anthropic/claude-haiku-5.5 moved price up 25%')
     expect(alerts[0].body).toContain('Nothing was changed for you')

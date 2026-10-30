@@ -1,9 +1,9 @@
 // familiar/runRoute.ts — a routed run's model (spec-familiar D9, WS31-27). With
-// the agent set to "Route through the profile", admission asks the mandate's
+// the agent set to "Route through the profile", admission asks the directive's
 // routing profile for the run's model, as a `kleron_delegate` job does: the
 // same router, with hints that say what kind of run it is. Only a model on a
 // verified brand that can run agentically is taken; with none, the run falls
-// back to the mandate's fixed agent, or the Claude default, and says why.
+// back to the directive's fixed agent, or the Claude default, and says why.
 // Electron-free: the router itself is a RunEngine dep.
 
 import type { AgentBrand } from '../../shared/adapters/types'
@@ -124,7 +124,7 @@ export function refuseRouteCandidate(
 
 /** What admission asks the router (`RunEngineDeps.route`). */
 export interface FamiliarRouteRequest {
-  /** The mandate's routing profile id; null is the default profile. */
+  /** The directive's routing profile id; null is the default profile. */
   profile: string | null
   /** What the run is about, for the router's task profile. */
   prompt: string

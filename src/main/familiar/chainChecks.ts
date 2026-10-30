@@ -1,5 +1,5 @@
 // familiar/chainChecks.ts — the host's checks on a chain step
-// (spec-familiar-chains CH6, §4.4). The mandate's commands run in the Familiar
+// (spec-familiar-chains CH6, §4.4). The access's commands run in the Familiar
 // worktree with the login shell's PATH, no model involved. Their output is
 // normalized to failure lines (`path:line:col message`, relative to the
 // worktree), so a step is judged only on failures the episode's baseline

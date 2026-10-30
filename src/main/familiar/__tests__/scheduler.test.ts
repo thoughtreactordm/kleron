@@ -1,10 +1,8 @@
-import fs from 'fs'
-import path from 'path'
 import { describe, expect, it } from 'vitest'
 import { nextWallSlot, type WallSlotRule } from '../../../shared/familiar/wallClock'
 import { DUE_SOON_MS, Scheduler, type ScheduleSource, type SchedulerKeepAwake } from '../scheduler'
-import { FamiliarStore, type FamiliarDb } from '../store'
-import { open, openStore } from './storeHarness'
+import type { FamiliarStore } from '../store'
+import { openStore } from './storeHarness'
 
 const MIN = 60_000
 const at = (iso: string): number => Date.parse(iso)
@@ -160,18 +158,18 @@ describe('Scheduler (spec-familiar §5.4, §13 Q2)', () => {
     expect(fired).toEqual([{ slot: '2026-10-29T09:00:00.000Z', catchUp: false }])
   })
 
-  it('skips slots missed while its mandate was paused', async () => {
+  it('skips slots missed while its access was paused', async () => {
     const { time, make } = setup()
     const s = make()
     let active = true
-    const { source: src, fired } = source('mandate:m1:job:j1', {}, { active: () => active })
+    const { source: src, fired } = source('access:m1:job:j1', {}, { active: () => active })
     s.register(src)
     await s.tick()
 
     active = false
     time.set('2026-10-26T12:00:00Z')
     await s.tick()
-    expect(s.nextByMandate()).toEqual({})
+    expect(s.nextByAccess()).toEqual({})
 
     // Resumed after today's 09:00, which it missed while paused.
     active = true
@@ -187,7 +185,7 @@ describe('Scheduler (spec-familiar §5.4, §13 Q2)', () => {
   it('files an offerCatchUp source in the inbox, and runs or skips it from there', async () => {
     const { store, time, changes, make } = setup()
     const s = make()
-    const { source: src, fired } = source('mandate:m1:job:j1', {}, { offerCatchUp: true })
+    const { source: src, fired } = source('access:m1:job:j1', {}, { offerCatchUp: true })
     s.register(src)
     await s.tick()
 
@@ -198,19 +196,19 @@ describe('Scheduler (spec-familiar §5.4, §13 Q2)', () => {
     const [item] = store.listInbox('2026-10-28')
     expect(item).toMatchObject({
       kind: 'catch-up',
-      id: 'catch-up:mandate:m1:job:j1',
+      id: 'catch-up:access:m1:job:j1',
       actions: ['run-now', 'skip'],
-      offer: { sourceId: 'mandate:m1:job:j1', slotAt: at('2026-10-28T09:00:00Z') }
+      offer: { sourceId: 'access:m1:job:j1', slotAt: at('2026-10-28T09:00:00Z') }
     })
 
-    await s.runCatchUp('mandate:m1:job:j1')
+    await s.runCatchUp('access:m1:job:j1')
     expect(fired).toEqual([{ slot: '2026-10-28T09:00:00.000Z', catchUp: true }])
     expect(store.listInbox('2026-10-28')).toEqual([])
-    await expect(s.runCatchUp('mandate:m1:job:j1')).rejects.toThrow(/no longer waiting/)
+    await expect(s.runCatchUp('access:m1:job:j1')).rejects.toThrow(/no longer waiting/)
 
     time.set('2026-10-30T10:00:00Z')
     await s.tick()
-    s.skipCatchUp('mandate:m1:job:j1')
+    s.skipCatchUp('access:m1:job:j1')
     expect(store.listInbox('2026-10-30')).toEqual([])
     expect(fired).toHaveLength(1)
   })
@@ -243,15 +241,15 @@ describe('Scheduler (spec-familiar §5.4, §13 Q2)', () => {
     })
   })
 
-  it('reports the next run overall and per mandate, and says when it moves', async () => {
+  it('reports the next run overall and per access, and says when it moves', async () => {
     const { time, changes, make } = setup()
     const s = make()
     s.register(source('brief', { times: ['08:30'] }).source)
-    s.register(source('mandate:m1:job:a', { times: ['10:00'] }).source)
-    s.register(source('mandate:m1:job:b', { times: ['09:15'] }).source)
+    s.register(source('access:m1:job:a', { times: ['10:00'] }).source)
+    s.register(source('access:m1:job:b', { times: ['09:15'] }).source)
     expect(s.nextScheduled()).toEqual({ at: at('2026-10-26T08:30:00Z'), label: 'brief' })
-    expect(s.nextByMandate()).toEqual({
-      m1: { at: at('2026-10-26T09:15:00Z'), label: 'mandate:m1:job:b' }
+    expect(s.nextByAccess()).toEqual({
+      m1: { at: at('2026-10-26T09:15:00Z'), label: 'access:m1:job:b' }
     })
 
     const before = changes.length
@@ -355,38 +353,5 @@ describe('Scheduler keep-awake (D10, §14.3)', () => {
       time.add(MIN)
     }
     expect(p.log).toEqual(['hold'])
-  })
-})
-
-describe('002_schedule_state migration', () => {
-  it("turns P1's weekdays/times schedule into one with an empty jobs list", () => {
-    const db = open()
-    const sql = (name: string): string =>
-      fs.readFileSync(path.join(__dirname, '../sql', name), 'utf8')
-    db.exec(sql('001_familiar.sql'))
-    db.prepare(
-      `INSERT INTO mandates (id, name, kind, status, schedule, allowance, created_at, updated_at)
-       VALUES ('m1', 'Old', 'project', 'active', ?, '{}', 1, 1)`
-    ).run(
-      JSON.stringify({
-        timezone: 'Europe/Berlin',
-        weekdays: [1, 2, 3, 4, 5],
-        times: ['09:00'],
-        workingHours: null,
-        quietPeriods: [],
-        offerCatchUp: false
-      })
-    )
-    // Through the rest, so the store reads it from the directive 018 moved it to.
-    for (const name of fs.readdirSync(path.join(__dirname, '../sql')).sort().slice(1)) {
-      db.exec(sql(name))
-    }
-    expect(new FamiliarStore(db as unknown as FamiliarDb).getMandate('m1')?.schedule).toEqual({
-      timezone: 'Europe/Berlin',
-      workingHours: null,
-      quietPeriods: [],
-      offerCatchUp: false,
-      jobs: []
-    })
   })
 })

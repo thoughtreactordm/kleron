@@ -1,5 +1,5 @@
 // familiar/brief.ts — the daily brief (spec-familiar D4, D17, D21, §5.3, §5.4,
-// §5.8, §5.10). One page across every active project mandate, covering the
+// §5.8, §5.10). One page across every active project access, covering the
 // time since the previous brief: deterministic markdown built from the store,
 // sections other cards contribute (upkeep findings, catalog changes), and an
 // optional one-line summary from a tool-less model call. A host-level schedule
@@ -14,7 +14,7 @@ import {
   type BriefSource,
   type FamiliarBrief,
   type Directive,
-  type Mandate,
+  type ProjectAccess,
   type Run,
   type RunState,
   type Weekday
@@ -125,7 +125,7 @@ export type BriefSummarizer = (prompt: string, hints?: SummaryHints) => Promise<
 export interface BriefDeps {
   store: Pick<
     FamiliarStore,
-    | 'listMandates'
+    | 'listAccesses'
     | 'listDirectives'
     | 'listRuns'
     | 'getRun'
@@ -139,7 +139,7 @@ export interface BriefDeps {
   readCard?: (projectRoot: string, taskId: string) => Pick<KanbanCard, 'title' | 'status'> | null
   summarize?: BriefSummarizer
   /**
-   * `familiar.defaultDailyCapUsd`: a mandate's cap when its allowance has
+   * `familiar.defaultDailyCapUsd`: an access's cap when its allowance has
    * none, and the day's cap on the summary call's own spend. 0 means no cap.
    */
   defaultCapUsd: () => number
@@ -161,7 +161,7 @@ export async function produceBrief(
   const window: BriefWindow = { since, until, day }
   const sources: BriefSource[] = [{ kind: 'window', since, until, trigger }]
 
-  const sections = mandateSections(deps, window, sources)
+  const sections = accessSections(deps, window, sources)
   for (const contributor of deps.contributors()) {
     try {
       const added = (await contributor.sections(window)).filter((s) => s.markdown.trim())
@@ -188,16 +188,16 @@ export async function produceBrief(
   return { day, markdown: `${markdown}\n`, sources, createdAt: until }
 }
 
-/** One section per active project mandate. */
-function mandateSections(
+/** One section per active project access. */
+function accessSections(
   deps: BriefDeps,
   window: BriefWindow,
   sources: BriefSource[]
 ): BriefSection[] {
   const { store } = deps
-  const mandates = store.listMandates({ status: 'active', kind: 'project' })
-  if (!mandates.length) {
-    return [{ title: 'Mandates', markdown: 'No project mandate is active.' }]
+  const accesses = store.listAccesses({ status: 'active', kind: 'project' })
+  if (!accesses.length) {
+    return [{ title: 'Projects', markdown: 'No project access is active.' }]
   }
   const inWindow = store
     .listRuns({ limit: RUN_SCAN_LIMIT })
@@ -212,9 +212,9 @@ function mandateSections(
   const awaitingApproval = new Set(pending.map((a) => a.runId))
   const cards = cardReader(deps)
 
-  return mandates.map((mandate) => {
-    sources.push({ kind: 'mandate', id: mandate.id })
-    const mine = (r: Run): boolean => r.mandateId === mandate.id
+  return accesses.map((access) => {
+    sources.push({ kind: 'access', id: access.id })
+    const mine = (r: Run): boolean => r.accessId === access.id
     const runs = {
       done: inWindow.filter((r) => mine(r) && r.state === 'done'),
       failed: inWindow.filter((r) => mine(r) && r.state === 'failed'),
@@ -228,7 +228,7 @@ function mandateSections(
     for (const r of [...runs.done, ...runs.failed, ...runs.parked, ...runs.interrupted]) {
       sources.push({ kind: 'run', id: r.id, state: r.state })
     }
-    const goal = (r: Run): string => withModel(goalLabel(r, mandate, cards), r)
+    const goal = (r: Run): string => withModel(goalLabel(r, access, cards), r)
     const blocks = [
       list('Done', runs.done, (r) => doneLine(deps, r, goal(r))),
       list('Failed', runs.failed, (r) => withDetail(goal(r), r.recovery?.stopReason ?? r.summary)),
@@ -236,13 +236,13 @@ function mandateSections(
       list('Interrupted, waiting on you', runs.interrupted, (r) =>
         withDetail(goal(r), r.recovery?.stopReason ?? 'Resume, discard or continue it in chat.')
       ),
-      directivesBlock(store.listDirectives(mandate.id), [...runs.done, ...runs.failed]),
-      approvalsLine(pending, mandate, store, window.until),
-      inReviewBlock(deps, mandate, cards),
-      spendBlock(deps, mandate, window)
+      directivesBlock(store.listDirectives(access.id), [...runs.done, ...runs.failed]),
+      approvalsLine(pending, access, store, window.until),
+      inReviewBlock(deps, access, cards),
+      spendBlock(deps, access, window)
     ].filter((b): b is string => b !== null)
     return {
-      title: mandate.name,
+      title: access.name,
       markdown: blocks.length ? blocks.join('\n\n') : 'Nothing to report.'
     }
   })
@@ -271,10 +271,10 @@ function cardReader(deps: BriefDeps): CardReader {
   }
 }
 
-function goalLabel(run: Run, mandate: Mandate, cards: CardReader): string {
+function goalLabel(run: Run, access: ProjectAccess, cards: CardReader): string {
   if (run.job) return run.job.title
   if (!run.goalRef) return `Run ${run.id}`
-  const card = mandate.projectRoot ? cards(mandate.projectRoot, run.goalRef) : null
+  const card = access.projectRoot ? cards(access.projectRoot, run.goalRef) : null
   return card ? oneLine(card.title) : `\`${run.goalRef}\``
 }
 
@@ -328,24 +328,24 @@ function pullRequestOf(deps: BriefDeps, run: Run): { number: string; url: string
 
 function approvalsLine(
   pending: Approval[],
-  mandate: Mandate,
+  access: ProjectAccess,
   store: BriefDeps['store'],
   now: number
 ): string | null {
-  const mine = pending.filter((a) => store.getRun(a.runId)?.mandateId === mandate.id)
+  const mine = pending.filter((a) => store.getRun(a.runId)?.accessId === access.id)
   if (!mine.length) return null
   const oldest = Math.min(...mine.map((a) => a.createdAt))
   const count = mine.length === 1 ? '1 pending' : `${mine.length} pending`
   return `**Approvals:** ${count}, the oldest ${age(now - oldest)} old.`
 }
 
-/** The cards Familiar worked for this mandate that sit in review now. */
-function inReviewBlock(deps: BriefDeps, mandate: Mandate, cards: CardReader): string | null {
-  const root = mandate.projectRoot
+/** The cards Familiar worked for this access that sit in review now. */
+function inReviewBlock(deps: BriefDeps, access: ProjectAccess, cards: CardReader): string | null {
+  const root = access.projectRoot
   if (!root || !deps.readCard) return null
   const seen = new Set<string>()
   const lines: string[] = []
-  for (const run of deps.store.listRuns({ mandateId: mandate.id, limit: RUN_SCAN_LIMIT })) {
+  for (const run of deps.store.listRuns({ accessId: access.id, limit: RUN_SCAN_LIMIT })) {
     if (!run.goalRef || seen.has(run.goalRef)) continue
     seen.add(run.goalRef)
     const card = cards(root, run.goalRef)
@@ -373,12 +373,11 @@ function directivesBlock(directives: Directive[], finished: Run[]): string | nul
  * Per local day in the window: subscription quota drawn, apart from paid
  * dollars (API-billed Claude runs and the paid HTTP brands) against the cap.
  */
-function spendBlock(deps: BriefDeps, mandate: Mandate, window: BriefWindow): string | null {
-  const cap =
-    mandate.allowance.dailyCapUsd > 0 ? mandate.allowance.dailyCapUsd : deps.defaultCapUsd()
+function spendBlock(deps: BriefDeps, access: ProjectAccess, window: BriefWindow): string | null {
+  const cap = access.allowance.dailyCapUsd > 0 ? access.allowance.dailyCapUsd : deps.defaultCapUsd()
   const lines: string[] = []
   for (const day of windowDays(window)) {
-    const entry = deps.store.getLedger(mandate.id, day)
+    const entry = deps.store.getLedger(access.id, day)
     const quota = Object.entries(entry.quotaDraw)
       .filter(([, n]) => (n ?? 0) > 0)
       .map(([brand, n]) => `${brand} ${compact(n ?? 0)}`)
@@ -482,7 +481,7 @@ export function briefWeekdays(names: readonly string[]): Weekday[] {
 }
 
 /**
- * The brief as a host-level schedule source (not per mandate). Settings are
+ * The brief as a host-level schedule source (not per access). Settings are
  * read on every check, so a change applies at the next tick. Turning the brief
  * off skips the slots it misses; a quit or a sleep catches up once (§13 Q2).
  * `fire` starts the brief and returns: the summary call can take a while, and

@@ -10,7 +10,7 @@ import type { FamiliarNextRun, FamiliarTopic } from '../../shared/familiar/types
 import type { FamiliarStore } from './store'
 
 export interface ScheduleSource {
-  /** `brief`, `mandate:<id>:job:<jobId>`, `catalog`. */
+  /** `brief`, `access:<id>:job:<jobId>`, `catalog`. */
   id: string
   /** For the tray and panel ("Brief", "Stale branches · kleron"). */
   label: string
@@ -20,7 +20,7 @@ export interface ScheduleSource {
   fire(slot: Date, opts: { catchUp: boolean }): Promise<void>
   /** File a catch-up in the inbox (Run now / Skip) instead of running it. */
   offerCatchUp?: boolean
-  /** False while the source's mandate is paused; the slots it misses then are skipped. */
+  /** False while the source's access or directive is paused; the slots it misses then are skipped. */
   active?(): boolean
 }
 
@@ -140,11 +140,11 @@ export class Scheduler {
     return first ? { at: first.at, label: first.label } : null
   }
 
-  /** The soonest slot per mandate, from `mandate:<id>:…` source ids. */
-  nextByMandate(): Record<string, FamiliarNextRun> {
+  /** The soonest slot per project access, from `access:<id>:…` source ids. */
+  nextByAccess(): Record<string, FamiliarNextRun> {
     const out: Record<string, FamiliarNextRun> = {}
     for (const u of this.upcoming) {
-      const id = /^mandate:([^:]+):/.exec(u.sourceId)?.[1]
+      const id = /^access:([^:]+):/.exec(u.sourceId)?.[1]
       if (id && !out[id]) out[id] = { at: u.at, label: u.label }
     }
     return out

@@ -23,7 +23,7 @@ export interface FamiliarToolBridge {
   /** Queue an approval for the run that owns `conversationId`. Throws with what to fix. */
   request(conversationId: string, req: FamiliarRequestInput): { approvalId: string }
   /**
-   * Keep a note for that run's mandate; `handoff` keeps it for the run's chain
+   * Keep a note for that run's project access; `handoff` keeps it for the run's chain
    * and card instead. Throws when no run owns the session, or a handoff isn't
    * from a chain step.
    */
@@ -38,7 +38,7 @@ export interface FamiliarToolBridge {
   findings(conversationId: string, findings: UpkeepFinding[]): { filed: number; known: number }
   /**
    * The routing profile a live run's delegate calls are pinned to (WS31-27):
-   * its mandate's profile id, or null for the default profile. Undefined when
+   * its directive's profile id, or null for the default profile. Undefined when
    * no live run owns `conversationId`, so the call routes as usual.
    */
   delegateProfile(conversationId: string): string | null | undefined
@@ -147,7 +147,7 @@ export type SupervisorChainInput =
 export interface SidekickStartInput {
   title: string
   brief: string
-  /** The mandate it works under; unset is the request's own. */
+  /** The directive it works under; unset is the request's own. */
   directiveId?: string
   /** False for PM-only work (board, wiki, artifacts), with no worktree. Default true. */
   worktree?: boolean
@@ -157,7 +157,7 @@ export interface SupervisorRunsQuery {
   /** One run in full, with its recent events. */
   runId?: string
   states?: RunState[]
-  mandateId?: string
+  accessId?: string
   limit?: number
 }
 

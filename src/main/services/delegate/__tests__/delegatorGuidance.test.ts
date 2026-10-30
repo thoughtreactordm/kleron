@@ -72,7 +72,7 @@ describe('delegatorGuidance — force without a disabled native tool (Antigravit
     expect(text).not.toBe(CLAUDE_FORCE)
   })
 
-  it('still cites the delegate tools and mandates routing through them', () => {
+  it('still cites the delegate tools and requires routing through them', () => {
     const text = delegatorGuidance('force')
     expect(text).toContain('kleron_delegate')
     expect(text).toContain('kleron_delegate_await')

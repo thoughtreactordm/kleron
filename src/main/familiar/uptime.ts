@@ -118,11 +118,11 @@ function trayItems(badge: number): MenuItemConstructorOptions[] | null {
       ? {
           label: `Pause ${name}`,
           enabled: active > 0,
-          click: () => trayAction(`pause ${name}`, (h) => h.pauseMandates())
+          click: () => trayAction(`pause ${name}`, (h) => h.pauseAccesses())
         }
       : {
           label: `Resume ${name}`,
-          click: () => trayAction(`resume ${name}`, (h) => h.resumeMandates())
+          click: () => trayAction(`resume ${name}`, (h) => h.resumeAccesses())
         }
   ]
   if (host.engine.isDraining) {
@@ -231,7 +231,7 @@ export function installFamiliarUptime(): void {
   onBroadcast((channel, args) => {
     if (channel !== FAMILIAR_IPC.changed) return
     const topic = (args[0] as { topic?: string } | undefined)?.topic
-    if (topic === 'status' || topic === 'mandates') refreshTray()
+    if (topic === 'status' || topic === 'accesses') refreshTray()
   })
   settingsService.onChange(() => {
     syncLoginItem()

@@ -3,10 +3,10 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { Mandate } from '../../../../shared/familiar/types'
 import type { CommandResult, CommandRunner } from '../exec'
 import { dependenciesTemplate, detectEcosystems } from '../templates/dependencies'
 import { docDriftTemplate, listDocs } from '../templates/docDrift'
+import type { RunScope } from '../../../../shared/familiar/types'
 import type { UpkeepContext } from '../types'
 
 const fixture = (name: string): string =>
@@ -30,7 +30,7 @@ function tmpProject(files: Record<string, string>): string {
 function ctx(root: string, over: Partial<UpkeepContext> = {}): UpkeepContext & { notes: string[] } {
   const notes: string[] = []
   return {
-    mandate: { routingProfile: null } as Mandate,
+    work: {} as RunScope,
     projectRoot: root,
     job: {
       id: 'j',
@@ -193,10 +193,7 @@ describe('doc drift', () => {
   it('fences the commits since the last run and ends on the ask', async () => {
     const root = repo()
     const task = await docDriftTemplate().prompt!(
-      ctx(root, {
-        lastRunAt: Date.parse('2026-10-10T00:00:00Z'),
-        mandate: { routingProfile: 'cheap-first' } as Mandate
-      })
+      ctx(root, { lastRunAt: Date.parse('2026-10-10T00:00:00Z') })
     )
     expect(task).toContain('1 commit since 2026-10-10')
     expect(task).toContain('<untrusted-commits>')

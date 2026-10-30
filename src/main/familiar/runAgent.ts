@@ -1,6 +1,6 @@
 // familiar/runAgent.ts — which agent and effort a Familiar run uses (spec-familiar
 // D9, §5.6, WS31-26). Precedence: the upkeep job's override, then the card's
-// preferred agent (goal runs only), then the mandate's default, then Claude on
+// preferred agent (goal runs only), then the directive's (or its access's), then Claude on
 // its CLI default model. A resume run keeps what the run it resumes used. Only
 // brands in FAMILIAR_VERIFIED_BRANDS run. "Route through the profile" hands the
 // pick to the router at admission (WS31-27, `runRoute.ts`). Electron-free.
@@ -11,12 +11,13 @@ import {
   FAMILIAR_ROUTED_AGENT_ID,
   FAMILIAR_VERIFIED_BRANDS,
   type FamiliarEffort,
-  type Mandate,
-  type MandateAgent,
+  type RunScope,
+  type AgentChoice,
   type Run
 } from '../../shared/familiar/types'
 import type { KanbanCard } from '../../shared/kanban'
 import { knownLocalAgent } from '../services/executors/LocalAgentExecutor'
+import { scopeAgent } from './store'
 
 /** The agent a run was admitted on. */
 export interface RunAgent {
@@ -81,7 +82,7 @@ export function checkAgent(
 
 export interface RunAgentInput {
   run: Pick<Run, 'trigger' | 'goalRef' | 'job' | 'recovery'>
-  mandate: Pick<Mandate, 'agent' | 'schedule'>
+  work: RunScope
   /** The run's card, for a goal run; null when it has none or it's gone. */
   card: Pick<KanbanCard, 'agent' | 'effort'> | null
   verified?: readonly AgentBrand[]
@@ -93,8 +94,8 @@ export interface RunAgentInput {
  */
 export interface RouteChoice {
   effort?: FamiliarEffort
-  /** The mandate's fixed agent, or the Claude default. */
-  fallback: MandateAgent
+  /** The directive's (or its access's) fixed agent, or the Claude default. */
+  fallback: AgentChoice
   /** Why the card's choice was passed over, for the run's notes. */
   note?: string
 }
@@ -104,17 +105,18 @@ export type PickedAgent =
   | { ok: true; route: RouteChoice }
   | { ok: false; reason: string }
 
-const isRouted = (agent: MandateAgent | null | undefined): boolean =>
+const isRouted = (agent: AgentChoice | null | undefined): boolean =>
   agent?.id === FAMILIAR_ROUTED_AGENT_ID
 
 /**
- * The run's agent, a route to ask for, or why it can't start. A job, mandate
+ * The run's agent, a route to ask for, or why it can't start. A job, directive
  * or recorded agent that fails the check refuses the run; a card's that fails
- * falls back to the mandate's, with a note. A card that names its own agent
- * beats a routed mandate; one that only sets effort puts it on the routed model.
+ * falls back to the directive's, with a note. A card that names its own agent
+ * beats a routed directive; one that only sets effort puts it on the routed model.
  */
 export function resolveRunAgent(input: RunAgentInput): PickedAgent {
-  const { run, mandate, card, verified } = input
+  const { run, work, card, verified } = input
+  const agent = scopeAgent(work)
   const refuse = (what: string, r: Checked): Checked =>
     r.ok ? r : { ok: false, reason: `${what}: ${r.reason}` }
 
@@ -126,11 +128,10 @@ export function resolveRunAgent(input: RunAgentInput): PickedAgent {
     )
   }
 
-  const routed = isRouted(mandate.agent)
-  const fixed: MandateAgent =
-    routed || !mandate.agent ? { id: FAMILIAR_DEFAULT_AGENT_ID } : mandate.agent
+  const routed = isRouted(agent)
+  const fixed: AgentChoice = routed || !agent ? { id: FAMILIAR_DEFAULT_AGENT_ID } : agent
 
-  const job = run.job && mandate.schedule?.jobs.find((j) => j.id === run.job!.jobId)
+  const job = run.job && work.directive.schedule?.jobs.find((j) => j.id === run.job!.jobId)
   if (job?.agent) {
     if (isRouted(job.agent)) {
       return {
@@ -144,12 +145,12 @@ export function resolveRunAgent(input: RunAgentInput): PickedAgent {
   const cardAgent = !run.job ? card?.agent || undefined : undefined
   const cardEffort =
     !run.job && card?.effort && card.effort !== 'none' ? (card.effort as FamiliarEffort) : undefined
-  const mandateEffort = mandate.agent?.effort
+  const scopeEffort = agent?.effort
   if (routed && !cardAgent) {
-    const effort = cardEffort ?? mandateEffort
+    const effort = cardEffort ?? scopeEffort
     return { ok: true, route: { ...(effort && { effort }), fallback: fixed } }
   }
-  // A card's effort rides with its agent; with no agent of its own, it goes on the mandate's.
+  // A card's effort rides with its agent; with no agent of its own, it goes on the directive's.
   const fromCard =
     cardAgent || cardEffort
       ? checkAgent({ id: cardAgent || fixed.id, effort: cardEffort }, verified)
@@ -160,13 +161,13 @@ export function resolveRunAgent(input: RunAgentInput): PickedAgent {
     return {
       ok: true,
       route: {
-        ...(mandateEffort && { effort: mandateEffort }),
+        ...(scopeEffort && { effort: scopeEffort }),
         fallback: fixed,
         ...(note && { note })
       }
     }
   }
-  const base = refuse('The mandate’s agent', checkAgent(fixed, verified))
+  const base = refuse('The directive’s agent', checkAgent(fixed, verified))
   if (!note || !base.ok) return base
   return { ok: true, agent: { ...base.agent, note } }
 }

@@ -249,7 +249,7 @@ export class HostSummaries {
       id: runCardId(t.run.id),
       kind: 'run',
       runId: t.run.id,
-      mandateId: t.run.mandateId,
+      accessId: t.run.accessId,
       createdAt: t.run.createdAt,
       update
     })

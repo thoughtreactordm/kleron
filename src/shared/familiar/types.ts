@@ -38,7 +38,7 @@ export type ActionClass =
 /** §6 tiers. `auto-report` is the spec's `auto + report`. */
 export type PolicyTier = 'auto' | 'auto-report' | 'ask' | 'never'
 
-/** A mandate's per-class tier override. The hard-coded `never` set ignores it. */
+/** A per-class tier override. The hard-coded `never` set ignores it. */
 export type TierOverrides = Partial<Record<ActionClass, PolicyTier>>
 
 /** Outward git/GitHub actions that grants match on target and remote (D13). */
@@ -119,12 +119,12 @@ export interface FamiliarAvatar {
   tone: FamiliarTone
 }
 
-// ── Mandates (§7) ────────────────────────────────────────────────────────────
+// ── Project access and directives (§7) ─────────────────────────────────────────────────────────
 
-export type MandateKind = 'project' | 'personal'
-export type MandateStatus = 'draft' | 'active' | 'paused'
+export type AccessKind = 'project' | 'personal'
+export type AccessStatus = 'draft' | 'active' | 'paused'
 
-/** Where a mandate reports (D7, §5.8). Only `desktop` is on by default. */
+/** Where a project access reports (D7, §5.8). Only `desktop` is on by default. */
 export type FamiliarChannel = 'desktop' | 'push' | 'email'
 
 /** A local wall-clock window, `HH:MM` 24h, in the schedule's zone. */
@@ -136,7 +136,7 @@ export interface WallTimeWindow {
 /** 0 = Sunday … 6 = Saturday, as `Date#getDay`. */
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
 
-/** One recurring job on a mandate's schedule. WS31-20 edits and runs them. */
+/** One recurring job on a directive's schedule. WS31-20 edits and runs them. */
 export interface ScheduledJob {
   id: string
   kind: 'upkeep'
@@ -147,8 +147,8 @@ export interface ScheduledJob {
   enabled: boolean
   /** The template's numeric options (`staleDays`); a missing key uses the template default. */
   options?: Record<string, number>
-  /** Overrides the mandate's agent for this job's runs (WS31-26). Collect templates ignore it. */
-  agent?: MandateAgent
+  /** Overrides the directive's agent for this job's runs (WS31-26). Collect templates ignore it. */
+  agent?: AgentChoice
 }
 
 // ── Upkeep (D4, §12 P2) ──────────────────────────────────────────────────────
@@ -167,7 +167,7 @@ export interface UpkeepFinding {
   body: string
 }
 
-/** A numeric template option the mandate form edits per job. */
+/** A numeric template option the directive form edits per job. */
 export interface UpkeepOptionSpec {
   key: string
   label: string
@@ -177,7 +177,7 @@ export interface UpkeepOptionSpec {
   max?: number
 }
 
-/** What the renderer knows about a template (the mandate form's Upkeep step). */
+/** What the renderer knows about a template (the directive form's Upkeep step). */
 export interface UpkeepTemplateInfo {
   id: string
   title: string
@@ -187,7 +187,7 @@ export interface UpkeepTemplateInfo {
   defaultCadence: { weekdays: Weekday[]; times: string[] }
   options: UpkeepOptionSpec[]
   /** The agent the form suggests for the job (a hint, never applied on its own). */
-  suggestedAgent?: MandateAgent
+  suggestedAgent?: AgentChoice
 }
 
 /** What a manual model catalog refresh found (WS31-22), for its toast. */
@@ -211,8 +211,8 @@ export interface RunJob {
   previousRunAt: number | null
 }
 
-/** Per-mandate schedule (§5.4): local wall time plus an IANA zone. */
-export interface MandateSchedule {
+/** A directive's schedule (§5.4): local wall time plus an IANA zone. */
+export interface DirectiveSchedule {
   /** IANA zone the wall times are in (`Europe/Berlin`). */
   timezone: string
   /** Scheduled runs only start inside these hours (Krew D51). */
@@ -224,7 +224,7 @@ export interface MandateSchedule {
 }
 
 /**
- * How a mandate's Claude runs are billed (D9, WS31-25). `subscription` waits
+ * How a project access's Claude runs are billed (D9, WS31-25). `subscription` waits
  * past the quota reserve, `api` bills the Anthropic API key in Settings →
  * Providers & Keys, and `overflow` uses the subscription until a window passes
  * the reserve, then the key.
@@ -234,22 +234,22 @@ export type ClaudeBilling = 'subscription' | 'api' | 'overflow'
 /** What one run was billed to; `overflow` resolves to one of these at admission. */
 export type RunBilling = 'subscription' | 'api'
 
-/** A new mandate's Claude billing. */
+/** A new project access's Claude billing. */
 export const DEFAULT_CLAUDE_BILLING: ClaudeBilling = 'overflow'
 
-/** A mandate's daily allowance (§7). Defaults come from `familiar.*` settings. */
-export interface MandateAllowance {
+/** A project access's daily allowance (§7). Defaults come from `familiar.*` settings. */
+export interface AccessAllowance {
   runsPerDay: number
   /** Wall-clock limit per run, with one safe retry. */
   runTimeoutMinutes: number
   /** Cap on paid spend per day: the HTTP brands and API-billed Claude runs. */
   dailyCapUsd: number
-  /** Unset on mandates saved before WS31-25, which read as `subscription`. */
+  /** Unset on accesses saved before WS31-25, which read as `subscription`. */
   claudeBilling?: ClaudeBilling
 }
 
-/** The allowance's Claude billing, with old mandates on the subscription. */
-export function claudeBillingOf(allowance: MandateAllowance): ClaudeBilling {
+/** The allowance's Claude billing, with old accesses on the subscription. */
+export function claudeBillingOf(allowance: AccessAllowance): ClaudeBilling {
   return allowance.claudeBilling ?? 'subscription'
 }
 
@@ -257,11 +257,11 @@ export function claudeBillingOf(allowance: MandateAllowance): ClaudeBilling {
 export type FamiliarEffort = Exclude<ReasoningEffort, 'none'>
 
 /**
- * The agent a mandate's (or a job's) runs dispatch to (D9, WS31-26). `id` is
+ * The agent a project access's, a directive's or a job's runs dispatch to (D9, WS31-26). `id` is
  * `<brand>:<model>` as `resolveLocalAgent` reads it, or a bare brand for the
  * brand's CLI default. Unset effort is the CLI's default.
  */
-export interface MandateAgent {
+export interface AgentChoice {
   id: string
   effort?: FamiliarEffort
 }
@@ -271,13 +271,13 @@ export const FAMILIAR_DEFAULT_AGENT_ID = 'claude'
 
 /**
  * The agent picker's "Route through the profile" choice (WS31-27): admission
- * asks the mandate's routing profile for the run's model. Its effort, when
+ * asks the directive's routing profile for the run's model. Its effort, when
  * set, goes on whatever model the router picks.
  */
 export const FAMILIAR_ROUTED_AGENT_ID = 'route'
 
 /**
- * How the mandate's routing profile picked a routed run's model (WS31-27).
+ * How the directive's routing profile picked a routed run's model (WS31-27).
  * `model` and `tier` are what the run ran on last: after an escalation they
  * are the next model up, and `escalatedFrom` is the one that failed.
  */
@@ -299,7 +299,7 @@ export interface RunRoute {
 }
 
 /**
- * Brands a mandate, job or resumed run may pick (WS31-26). A brand joins once
+ * Brands an access, directive, job or resumed run may pick (WS31-26). A brand joins once
  * a live Familiar run on it has passed gate denials, the `kleron_familiar_*`
  * tools, findings, and cost and quota accounting; note the check on WS31-26.
  * Codex, Cursor, Kiro and the HTTP brands passed the WS31-1 gate probe only.
@@ -345,20 +345,20 @@ export function runRouteLabel(r: Pick<RecoveryRecord, 'agentId' | 'route'>): str
 /**
  * Project access (spec-familiar-sidekick SK5, §5): the ceiling for one
  * project, or the personal one. It holds what Familiar may spend and do there;
- * its directives scope the work under it. Stored in the `mandates` table, so
- * its id is the id runs, the ledger and ownerships call `mandateId`.
+ * its directives scope the work under it. Stored in the `project_access`
+ * table; runs, the ledger and ownerships carry its id as `accessId`.
  */
 export interface ProjectAccess {
   id: string
   /** The project's display name. */
   name: string
-  kind: MandateKind
+  kind: AccessKind
   /** The project's main checkout; null for the personal access (bound to `userData/familiar/personal/`). */
   projectRoot: string | null
-  status: MandateStatus
-  allowance: MandateAllowance
+  status: AccessStatus
+  allowance: AccessAllowance
   /** The agent its runs use unless a directive, a job or the card picks one; null is the Claude default. */
-  agent: MandateAgent | null
+  agent: AgentChoice | null
   /** Routing profile id for delegate steps; null uses the default profile. */
   routingProfile: string | null
   /** The ceiling: no directive may loosen past these (SK6). */
@@ -477,7 +477,7 @@ export const SIDEKICK_DIRECTIVE_NAME = 'Sidekick'
 /**
  * A directive (SK5, §5): one scope of work under a project access. Many are
  * live at once, and every run carries the one it works under. It can only
- * narrow its access (SK6). The UI calls these mandates.
+ * narrow its access (SK6).
  */
 export interface Directive {
   id: string
@@ -492,13 +492,13 @@ export interface Directive {
   isDefault: boolean
   match?: DirectiveMatch
   /** Swaps the access's agent for this directive's runs; needs approval. */
-  agent?: MandateAgent
+  agent?: AgentChoice
   routingProfile?: string
   /** Tighten-only, checked against the access ceiling. */
   tierOverrides?: TierOverrides
   budget?: DirectiveBudget
   /** Null until it is scheduled; scheduling needs approval. */
-  schedule?: MandateSchedule | null
+  schedule?: DirectiveSchedule | null
   /** Needed only when it schedules or overrides the agent (SK6). */
   approvedAt: number | null
   createdAt: number
@@ -510,7 +510,7 @@ export interface Directive {
  * job) or swaps the agent. Anything else only narrows, so it is live on save.
  */
 export function directiveNeedsApproval(
-  d: Pick<Directive, 'agent'> & { schedule?: MandateSchedule | null }
+  d: Pick<Directive, 'agent'> & { schedule?: DirectiveSchedule | null }
 ): boolean {
   return !!d.agent || !!d.schedule?.jobs.length
 }
@@ -527,48 +527,22 @@ export interface DirectiveInput {
   purpose?: string
   body: string
   match?: DirectiveMatch | null
-  agent?: MandateAgent | null
+  agent?: AgentChoice | null
   routingProfile?: string | null
   tierOverrides?: TierOverrides
   budget?: DirectiveBudget | null
-  schedule?: MandateSchedule | null
+  schedule?: DirectiveSchedule | null
 }
 
 /**
- * An access seen through one directive: what a run runs under. The access
- * gives the ceiling, the directive the name, brief, schedule and any agent or
- * profile override, and each tier is the stricter of the two. The mandate IPC
- * reads and writes the access through its default directive until the
- * directive UI replaces it. `directiveId` is unset only on a hand-built value.
+ * What a run works under (SK5): its project access, the ceiling, and the
+ * directive it was filed to, which gives the name, brief and schedule. Any
+ * agent or profile on the directive wins, and each tier is the stricter of
+ * the two (`scopeAgent`, `scopeTiers` and friends in the main store).
  */
-export interface Mandate extends ProjectAccess {
-  directiveId?: string
-  /** The directive's brief. */
-  body: string
-  /** The directive's schedule; null runs manual goals only. */
-  schedule: MandateSchedule | null
-}
-
-/**
- * What the panel's mandate form saves (§7, §5.10). Omit `id` to create a
- * project mandate as a draft. An edit keeps the channels, and the schedule
- * when `schedule` is omitted. Changing the project, schedule, allowance,
- * agent or tiers sends it back for re-approval.
- */
-export interface MandateInput {
-  id?: string
-  name: string
-  projectRoot: string
-  body: string
-  allowance: MandateAllowance
-  /** Omitted keeps the mandate's agent; null is the Claude default. */
-  agent?: MandateAgent | null
-  routingProfile: string | null
-  tierOverrides: TierOverrides
-  /** Omitted keeps the mandate's schedule; null clears it. */
-  schedule?: MandateSchedule | null
-  /** Omitted keeps the mandate's checks (a new mandate has none). */
-  checks?: string[]
+export interface RunScope {
+  access: ProjectAccess
+  directive: Directive
 }
 
 /**
@@ -581,9 +555,9 @@ export interface ProjectAccessInput {
   id?: string
   name: string
   projectRoot: string
-  allowance: MandateAllowance
+  allowance: AccessAllowance
   /** Omitted keeps the access's agent; null is the Claude default. */
-  agent?: MandateAgent | null
+  agent?: AgentChoice | null
   routingProfile: string | null
   tierOverrides: TierOverrides
   /** Omitted keeps the access's checks (a new access has none). */
@@ -595,7 +569,7 @@ export interface ProjectAccessInput {
 /** A personal goal. Project goals are kanban cards, referenced by ULID. */
 export interface FamiliarGoal {
   id: string
-  mandateId: string
+  accessId: string
   title: string
   body: string
   status: 'open' | 'done' | 'dropped'
@@ -712,8 +686,8 @@ export interface SidekickGoal {
 export const SIDEKICK_TITLE_MAX = 120
 export const SIDEKICK_BRIEF_MAX = 8_000
 
-/** What a Tell Familiar… prompt is pinned to (S8): one run, one mandate, one chain, or none. */
-export type SuperviseScope = { runId: string } | { mandateId: string } | { chainId: string }
+/** What a Tell Familiar… prompt is pinned to (S8): one run, one project access, one chain, or none. */
+export type SuperviseScope = { runId: string } | { accessId: string } | { chainId: string }
 
 /** One owner prompt for a supervisor turn (spec-familiar-summary S9, §4.5). */
 export interface SuperviseInput {
@@ -791,7 +765,7 @@ export function chainRunIds(chain: Chain): string[] {
 export interface Run {
   id: string
   /** The project access it bills to. */
-  mandateId: string
+  accessId: string
   /** The directive it works under (SK5); the engine always sets it. */
   directiveId?: string
   trigger: RunTrigger
@@ -853,10 +827,10 @@ export function isFamiliarWorktreeId(id: string | null | undefined): boolean {
 /**
  * The Kleron tool set a Familiar session gets (§14.4): `familiar` drops the
  * window and settings tools and adds `kleron_familiar_*`; `personal` also drops
- * the project tools. `supervisor` is a Tell Familiar… turn on a project mandate:
+ * the project tools. `supervisor` is a Tell Familiar… turn on a project access:
  * the familiar set, bound to that project, with the run tools
  * (`kleron_familiar_runs`, `_steer`, …) in place of the run's own.
- * `personal-supervisor` is one on the personal mandate, which has no project:
+ * `personal-supervisor` is one on the personal access, which has no project:
  * the personal set with the run tools. `coordinator` is a chain coordinator
  * turn: the personal set with only the chain tools (`kleron_familiar_chain_retry`, `_skip`, …).
  */
@@ -1055,13 +1029,13 @@ export interface Approval extends ApprovalRequest {
 // ── Memory, ledger, brief (§5.3) ─────────────────────────────────────────────
 
 /**
- * A private memory note for one mandate (`kleron_familiar_remember`). A chain
+ * A private memory note for one project access (`kleron_familiar_remember`). A chain
  * run's note names its chain and card; a `handoff` note is scoped to the chain
  * and only reaches that chain's later steps (spec-familiar-chains §4.1).
  */
 export interface FamiliarNote {
   id: string
-  mandateId: string
+  accessId: string
   body: string
   createdAt: number
   chainId?: string
@@ -1083,16 +1057,16 @@ export const CHAIN_RUN_WINDOWS: readonly ChainRunWindow[] = [
 export type ChainStatus = 'running' | 'waiting' | 'parked' | 'landing' | 'landed' | 'stopped'
 
 /**
- * Familiar owning one workstream in a project mandate (CH1). Its chain works
+ * Familiar owning one workstream in a project access (CH1). Its chain works
  * the workstream's open cards until you release it.
  */
 export interface WorkstreamOwnership {
   id: string
   /** The project access it bills to. */
-  mandateId: string
+  accessId: string
   /** The directive its chains work under (SK5); the access's default when unset. */
   directiveId?: string
-  /** The mandate's project root when it was assigned. */
+  /** The access's project root when it was assigned. */
   projectRoot: string
   /** The workstream tag, e.g. `WS31`. */
   workstream: string
@@ -1105,7 +1079,7 @@ export interface WorkstreamOwnership {
 
 /** What the panel's Assign workstream sends (`familiar:ownerships:own`). */
 export interface WorkstreamOwnershipInput {
-  mandateId: string
+  accessId: string
   /** The directive its chains work under; the access's default when omitted. */
   directiveId?: string
   workstream: string
@@ -1113,12 +1087,12 @@ export interface WorkstreamOwnershipInput {
   /** Defaults to `any`. */
   runWindow?: ChainRunWindow
   capUsd?: number
-  /** You confirmed "Run without checks": required when the mandate has none (CH6). */
+  /** You confirmed "Run without checks": required when the access has none (CH6). */
   withoutChecks?: boolean
 }
 
 /**
- * One mandate check as the host ran it (CH6). `failures` are normalized lines:
+ * One access check as the host ran it (CH6). `failures` are normalized lines:
  * `path:line:col message` with the path relative to the worktree, or the bare
  * output line when the tool's format isn't one Kleron reads.
  */
@@ -1131,7 +1105,7 @@ export interface CheckResult {
   timedOut?: boolean
 }
 
-/** The mandate's checks on the phase branch's base, so a step is judged on what it broke. */
+/** The access's checks on the phase branch's base, so a step is judged on what it broke. */
 export interface CheckBaseline {
   takenAt: number
   sha: string
@@ -1224,7 +1198,7 @@ export interface ChainStep {
   mergedSha?: string
   /** Why it failed or was skipped: "made no commits", "continued in chat". */
   reason?: string
-  /** The host checks of its latest run (WS31-41); absent when the mandate has none. */
+  /** The host checks of its latest run (WS31-41); absent when the access has none. */
   checks?: StepChecks
   /** Set while it's failed: what went wrong with its latest run (CH7). */
   failure?: ChainFailure
@@ -1295,7 +1269,7 @@ export interface Chain {
 }
 
 export interface FamiliarOwnershipQuery {
-  mandateId?: string
+  accessId?: string
   status?: WorkstreamOwnership['status']
 }
 
@@ -1323,7 +1297,7 @@ export interface ChainPlan {
   order: ChainPlanCard[]
   /** Matching cards it can't reach yet: they wait on a blocker outside the plan. */
   blocked: ChainPlanCard[]
-  /** Open cards only you take: labelled `verification` or one of the mandate's human labels. */
+  /** Open cards only you take: labelled `verification` or one of the access's human labels. */
   humanOnly: ChainPlanCard[]
   /** Why no card can start now, when none can. */
   waitReason?: string
@@ -1332,11 +1306,11 @@ export interface ChainPlan {
 /** Plan an ownership's chain, or the Assign form's choices before there is one. */
 export type ChainPlanQuery =
   | { ownershipId: string }
-  | Pick<WorkstreamOwnershipInput, 'mandateId' | 'workstream' | 'filter'>
+  | Pick<WorkstreamOwnershipInput, 'accessId' | 'workstream' | 'filter'>
 
-/** Spend and quota draw for one mandate on one local day. */
+/** Spend and quota draw for one project access (or directive, or host key) on one local day. */
 export interface LedgerEntry {
-  mandateId: string
+  accessId: string
   /** Local day, `YYYY-MM-DD`. */
   day: string
   runs: number
@@ -1345,7 +1319,7 @@ export interface LedgerEntry {
   quotaDraw: Partial<Record<AgentBrand, number>>
 }
 
-/** The rendered daily digest across all mandates (D17). */
+/** The rendered daily digest across all project accesses (D17). */
 export interface FamiliarBrief {
   /** Local day, `YYYY-MM-DD`. */
   day: string
@@ -1356,12 +1330,12 @@ export interface FamiliarBrief {
 
 /**
  * What a brief was built from (`FamiliarBrief.sources`): the window it covers,
- * the mandates and runs it reports, the contributors that added a section, and
+ * the accesses and runs it reports, the contributors that added a section, and
  * the summary call, when one ran.
  */
 export type BriefSource =
   | { kind: 'window'; since: number; until: number; trigger: 'schedule' | 'manual' }
-  | { kind: 'mandate'; id: string }
+  | { kind: 'access'; id: string }
   | { kind: 'run'; id: string; state: RunState }
   | { kind: 'contributor'; id: string }
   | { kind: 'summary'; model: string; costUsd: number | null }
@@ -1637,7 +1611,7 @@ export interface SupervisorAction {
  * `familiar.approvalExpiryHours` like an approval.
  */
 export interface FamiliarProposal {
-  /** A mandate or a policy (both by mandate id), or an upkeep job by its id. */
+  /** A directive (by its id, or its access's for the default) or a policy (by access id), or an upkeep job by its id. */
   target: { kind: ProposalTargetKind; id: string }
   /** The touched fields as they were. */
   before: ProposalSide
@@ -1647,10 +1621,10 @@ export interface FamiliarProposal {
   status: 'pending' | 'applied' | 'rejected' | 'expired'
 }
 
-export type ProposalTargetKind = 'mandate' | 'upkeep' | 'policy'
+export type ProposalTargetKind = 'directive' | 'upkeep' | 'policy'
 
 /**
- * One side of a proposal: only the fields it changes. A mandate's
+ * One side of a proposal: only the fields it changes. A directive's
  * `instructions` (its brief), caps and status; an upkeep job's `enabled`,
  * `removed` and cadence; a policy's effective tiers per class.
  */
@@ -1669,8 +1643,8 @@ export interface ProposalSide {
 
 /**
  * One run's overrides from a steering card; they never outlive the run. The
- * run's prompt reads `instructions` ahead of the mandate's brief; `capUsd`
- * replaces the mandate's daily $ cap for it, `timeoutMinutes` its wall-clock
+ * run's prompt reads `instructions` ahead of the directive's brief; `capUsd`
+ * replaces the access's daily $ cap for it, `timeoutMinutes` its wall-clock
  * limit, and `agentId` its agent from its next start.
  */
 export interface RunOverrides {
@@ -1691,7 +1665,7 @@ export interface FamiliarCard {
   id: string
   kind: FamiliarCardKind
   runId: string | null
-  mandateId: string | null
+  accessId: string | null
   /** Kind `action` on an approval: the approval it decides. */
   approvalId?: string
   /** Kind `proposal`. */
@@ -1767,8 +1741,8 @@ export interface FamiliarStatus {
   pendingApprovals: number
   /** The soonest scheduled slot across every source, for the tray's "Next run". */
   nextScheduled: FamiliarNextRun | null
-  /** The soonest slot per mandate, keyed by mandate id; mandates with none are absent. */
-  nextByMandate: Record<string, FamiliarNextRun>
+  /** The soonest slot per project access, keyed by access id; accesses with none are absent. */
+  nextByAccess: Record<string, FamiliarNextRun>
   /** Why the host failed to start, when enabled but not running. */
   error: string | null
 }
@@ -1789,7 +1763,7 @@ export interface FamiliarLoginItem {
 }
 
 export interface FamiliarRunQuery {
-  mandateId?: string
+  accessId?: string
   /** The runs of one request card: its supervisor turns and what they started. */
   requestId?: string
   states?: RunState[]
@@ -1797,7 +1771,7 @@ export interface FamiliarRunQuery {
 }
 
 /** Which read a `changed` broadcast invalidates. */
-export type FamiliarTopic = 'status' | 'mandates' | 'runs' | 'inbox' | 'briefs' | 'chains' | 'cards'
+export type FamiliarTopic = 'status' | 'accesses' | 'runs' | 'inbox' | 'briefs' | 'chains' | 'cards'
 
 /**
  * A stale read, or new lines on one run's timeline (`events`, carrying its
@@ -1832,8 +1806,6 @@ export interface FamiliarNotice {
 export const FAMILIAR_IPC = {
   /** invoke() → FamiliarStatus. */
   status: 'familiar:status',
-  /** invoke() → Mandate[]. */
-  mandates: 'familiar:mandates',
   /** invoke(query?: FamiliarRunQuery) → Run[], newest first. */
   runs: 'familiar:runs',
   /** invoke() → InboxItem[], newest first. */
@@ -1879,16 +1851,16 @@ export const FAMILIAR_IPC = {
    * fetch failed (SK9).
    */
   linkPreview: 'familiar:link-preview',
-  /** invoke(mandateId) → Mandate: approve it, making it active. */
-  approveMandate: 'familiar:approveMandate',
-  /** invoke(mandateIds?: string[]) → Mandate[]: pause these active mandates, or all of them. */
-  pauseMandates: 'familiar:pauseMandates',
-  /** invoke(mandateIds?: string[]) → Mandate[]: resume these paused mandates, or all of them. */
-  resumeMandates: 'familiar:resumeMandates',
   /** invoke() → ProjectAccess[], oldest first: each project's ceiling, and the personal one. */
   accesses: 'familiar:accesses',
   /** invoke(input: ProjectAccessInput) → ProjectAccess: create a draft access, or edit one. */
   saveAccess: 'familiar:accesses:save',
+  /** invoke(accessId) → ProjectAccess: approve a draft access, making it active. */
+  approveAccess: 'familiar:accesses:approve',
+  /** invoke(accessIds?: string[]) → ProjectAccess[]: pause these active accesses, or all of them. */
+  pauseAccesses: 'familiar:accesses:pause',
+  /** invoke(accessIds?: string[]) → ProjectAccess[]: resume these paused accesses, or all of them. */
+  resumeAccesses: 'familiar:accesses:resume',
   /** invoke() → Directive[]: every access's directives, each default first. */
   directives: 'familiar:directives',
   /** invoke(input: DirectiveInput) → Directive: create or edit one (SK6 decides if it waits for Approve). */
@@ -1931,7 +1903,7 @@ export const FAMILIAR_IPC = {
   exportBrief: 'familiar:exportBrief',
   /** invoke() → CatalogRefreshSummary: re-read Kleron's model catalogs now (WS31-22). */
   refreshCatalog: 'familiar:refreshCatalog',
-  /** invoke() → UpkeepTemplateInfo[]: the templates the mandate form's Upkeep step offers. */
+  /** invoke() → UpkeepTemplateInfo[]: the templates the directive form's Upkeep step offers. */
   upkeepTemplates: 'familiar:upkeepTemplates',
   /** invoke(query?: FamiliarOwnershipQuery) → WorkstreamOwnership[], newest first. */
   ownerships: 'familiar:ownerships:list',

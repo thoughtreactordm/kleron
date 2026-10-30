@@ -52,13 +52,13 @@ export interface KleronToolGateInput {
    * the preview, everything that reveals in or re-points the window, and settings.
    */
   familiar?: boolean
-  /** The personal mandate: the familiar profile minus the project tools. Implies `familiar`. */
+  /** The personal access: the familiar profile minus the project tools. Implies `familiar`. */
   personal?: boolean
   /**
    * A supervisor turn (Tell Familiar…): the familiar profile with the run
    * tools in place of a run's own `kleron_familiar_*` tools, and none of the
    * tools for a run's own card. Implies `familiar`; `personal` comes with it on
-   * the personal mandate, which has no project.
+   * the personal access, which has no project.
    */
   supervisor?: boolean
   /**
@@ -174,7 +174,7 @@ export function exposesKleronTool(
   return gateWindow(g) && PRE_MODE_TOOL_NAMES.has(tool.name)
 }
 
-/** The familiar profile is on (the personal mandate implies it). */
+/** The familiar profile is on (the personal access implies it). */
 const isFamiliar = (g: KleronToolGateInput): boolean => !!(g.familiar || g.personal)
 
 // Gate predicates (named for readability at the registration sites).
@@ -193,7 +193,7 @@ export const gateWindow = (g: KleronToolGateInput): boolean => !isFamiliar(g)
 /** A chat's bridge to Familiar (`kleron_familiar_handoff`, `_result`): chats only, while it's on. */
 export const gateChatFamiliar = (g: KleronToolGateInput): boolean =>
   gateWindow(g) && !!g.familiarEnabled
-/** Project tools (board, wiki, workstreams, artifacts, chat history): off for the personal mandate. */
+/** Project tools (board, wiki, workstreams, artifacts, chat history): off for the personal access. */
 export const gateProject = (g: KleronToolGateInput): boolean => !g.personal
 export const gateKanban = (g: KleronToolGateInput): boolean => gateProject(g) && g.kanbanEnabled
 /** The session's own card (`kleron_task_status`, …): a supervisor turn has none. */

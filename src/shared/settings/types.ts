@@ -717,9 +717,9 @@ export interface SettingsSchema {
   'familiar.name': string
   /** Its one-line role */
   'familiar.role': string
-  /** Most runs at once across all mandates */
+  /** Most runs at once across all project accesses */
   'familiar.maxConcurrentRuns': number
-  /** Default per-mandate daily cap on paid HTTP spend, in USD */
+  /** Default per-access daily cap on paid HTTP spend, in USD */
   'familiar.defaultDailyCapUsd': number
   /** Default wall-clock limit per run, in minutes */
   'familiar.runTimeoutMinutes': number

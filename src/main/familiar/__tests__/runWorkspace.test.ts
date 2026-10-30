@@ -20,7 +20,7 @@ describe('a Familiar run branch, read from git (WS31-15)', () => {
   function run(over: Partial<Run> = {}): Run {
     return {
       id: 'r1',
-      mandateId: 'm1',
+      accessId: 'm1',
       trigger: 'goal',
       goalRef: '01CARD',
       state: 'done',

@@ -10,7 +10,7 @@ import type {
   Directive,
   FamiliarCard,
   FamiliarCardUpdate,
-  Mandate,
+  ProjectAccess,
   Run,
   RunEvent,
   SupervisorAction
@@ -35,8 +35,8 @@ export function oneLine(text: string, max = 160): string {
 }
 
 export interface SnapshotInput {
-  mandates: Mandate[]
-  /** Every directive; each is listed under its access, which a proposal can target by id. */
+  accesses: ProjectAccess[]
+  /** Every directive; each is listed under its access, and a proposal can target it by id. */
   directives?: Directive[]
   /** Newest first, as the store lists them. */
   runs: Run[]
@@ -80,8 +80,8 @@ export function runGoal(run: Run, title: string | null): string {
   return oneLine(title ?? run.job?.title ?? run.goalRef ?? `a ${run.trigger} run`, 100)
 }
 
-/** One line per run: id, state, goal, mandate and spend. */
-export function runLine(run: Run, goal: string, mandateName: string): string {
+/** One line per run: id, state, goal, project access and spend. */
+export function runLine(run: Run, goal: string, accessName: string): string {
   const flags = [
     run.state,
     ...(run.recovery?.held ? ['paused'] : []),
@@ -90,51 +90,56 @@ export function runLine(run: Run, goal: string, mandateName: string): string {
     ...(run.recovery?.chain ? ['chain step'] : [])
   ]
   const cost = run.costUsd > 0 ? ` · $${run.costUsd.toFixed(2)}` : ''
-  return `- ${run.id} [${flags.join(', ')}] ${goal} · ${mandateName}${cost}`
-}
-
-/** A directive under its access: id, name, whether it is the default, status and purpose. */
-function directiveLine(d: Directive): string {
-  const flags = [...(d.isDefault ? ['default'] : []), d.status]
-  return `  - directive ${d.id} ${oneLine(d.name, 60)} (${flags.join(', ')})${d.purpose ? `: ${oneLine(d.purpose, 100)}` : ''}`
+  return `- ${run.id} [${flags.join(', ')}] ${goal} · ${accessName}${cost}`
 }
 
 /**
- * A mandate with what a proposal can change: its limits, its tier overrides,
- * its jobs' ids and its directives.
+ * A directive under its access: id, name, whether it is the default, status
+ * and purpose, then its jobs' ids.
  */
-function mandateLine(m: Mandate, directives: Directive[]): string {
-  const where = m.kind === 'personal' ? 'personal' : `project ${m.projectRoot ?? '?'}`
-  const a = m.allowance
-  const limits = `${a.runsPerDay} runs/day, ${a.runTimeoutMinutes} min/run, $${a.dailyCapUsd.toFixed(2)}/day paid`
-  const tiers = Object.entries(m.tierOverrides).map(([cls, tier]) => `${cls}=${tier}`)
-  const jobs = (m.schedule?.jobs ?? []).map(
+function directiveLine(d: Directive): string {
+  const flags = [...(d.isDefault ? ['default'] : []), d.status]
+  const jobs = (d.schedule?.jobs ?? []).map(
     (j) =>
-      `  - job ${j.id} ${j.templateId} (${j.enabled ? 'on' : 'off'}) days ${j.weekdays.join(',') || 'none'} at ${j.times.join(',') || 'none'}`
+      `    - job ${j.id} ${j.templateId} (${j.enabled ? 'on' : 'off'}) days ${j.weekdays.join(',') || 'none'} at ${j.times.join(',') || 'none'}`
   )
   return [
-    `- ${m.id} ${oneLine(m.name, 80)} (${where}, ${m.status}) · ${limits}` +
-      (tiers.length ? ` · tiers ${tiers.join(', ')}` : ''),
-    ...jobs,
-    ...directives.filter((d) => d.accessId === m.id).map(directiveLine)
+    `  - directive ${d.id} ${oneLine(d.name, 60)} (${flags.join(', ')})${d.purpose ? `: ${oneLine(d.purpose, 100)}` : ''}`,
+    ...jobs
   ].join('\n')
 }
 
 /**
- * Familiar's state for a supervisor's prompt (S9): mandates, live runs and
- * the latest others, live chains, pending approvals and recent card headlines. Supervisor
- * turns are left out; it can't act on them.
+ * A project access with what a proposal can change: its limits, its tier
+ * overrides, and its directives with their jobs' ids.
+ */
+function accessLine(access: ProjectAccess, directives: Directive[]): string {
+  const where = access.kind === 'personal' ? 'personal' : `project ${access.projectRoot ?? '?'}`
+  const a = access.allowance
+  const limits = `${a.runsPerDay} runs/day, ${a.runTimeoutMinutes} min/run, $${a.dailyCapUsd.toFixed(2)}/day paid`
+  const tiers = Object.entries(access.tierOverrides).map(([cls, tier]) => `${cls}=${tier}`)
+  return [
+    `- ${access.id} ${oneLine(access.name, 80)} (${where}, ${access.status}) · ${limits}` +
+      (tiers.length ? ` · tiers ${tiers.join(', ')}` : ''),
+    ...directives.filter((d) => d.accessId === access.id).map(directiveLine)
+  ].join('\n')
+}
+
+/**
+ * Familiar's state for a supervisor's prompt (S9): project accesses and their
+ * directives, live runs and the latest others, live chains, pending approvals
+ * and recent card headlines. Supervisor turns are left out; it can't act on them.
  */
 export function supervisorSnapshot(input: SnapshotInput): string {
-  const names = new Map(input.mandates.map((m) => [m.id, m.name]))
-  const mandateName = (id: string): string => oneLine(names.get(id) ?? id, 60)
+  const names = new Map(input.accesses.map((a) => [a.id, a.name]))
+  const accessName = (id: string): string => oneLine(names.get(id) ?? id, 60)
   const runs = input.runs.filter((r) => !isSupervisorRun(r))
   const live = runs.filter((r) => LIVE_STATES.has(r.state))
   const rest = runs
     .filter((r) => !LIVE_STATES.has(r.state))
     .slice(0, Math.max(0, SNAPSHOT_RUNS_MAX - live.length))
   const runLines = [...live, ...rest].map((r) =>
-    runLine(r, runGoal(r, input.goalTitle(r)), mandateName(r.mandateId))
+    runLine(r, runGoal(r, input.goalTitle(r)), accessName(r.accessId))
   )
   const approvals = input.pendingApprovals.map(
     (a) => `- ${a.id} for run ${a.runId}: ${oneLine(a.summary, 120)}`
@@ -147,8 +152,8 @@ export function supervisorSnapshot(input: SnapshotInput): string {
     [`### ${title}`, lines.length ? lines.join('\n') : '(None.)'].join('\n')
   return [
     section(
-      'Mandates',
-      input.mandates.map((m) => mandateLine(m, input.directives ?? []))
+      'Project access and directives',
+      input.accesses.map((a) => accessLine(a, input.directives ?? []))
     ),
     section('Runs (live first, then the latest)', runLines),
     section('Chains', input.chains ?? []),
@@ -169,10 +174,10 @@ function eventLine(e: RunEvent): string {
 }
 
 /** One run in full for `kleron_familiar_runs`: its record, overrides and recent events. */
-export function runDetail(run: Run, goal: string, mandateName: string, events: RunEvent[]): string {
+export function runDetail(run: Run, goal: string, accessName: string, events: RunEvent[]): string {
   const rec = run.recovery ?? {}
   const facts = [
-    runLine(run, goal, mandateName),
+    runLine(run, goal, accessName),
     `trigger: ${run.trigger}`,
     ...(rec.agentId ? [`agent: ${rec.agentId}`] : []),
     ...(rec.stopReason ? [`stop reason: ${oneLine(rec.stopReason, 300)}`] : []),

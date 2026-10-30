@@ -17,9 +17,9 @@ export interface LandPrInput {
   /** Merged steps, in order, with the handoff note each card left. */
   merged: { ref: string; title: string; sha: string; handoff?: string }[]
   skipped: { ref: string; title: string; reason: string }[]
-  /** Workstream cards the chain never takes (`verification`, the mandate's human labels). */
+  /** Workstream cards the chain never takes (`verification`, the access's human labels). */
   humanOnly: { ref: string; title: string }[]
-  /** The mandate's checks; empty when it runs none. */
+  /** The access's checks; empty when it runs none. */
   commands: string[]
   /** The latest checks on the phase tip: after the base merge, else the last merged step's. */
   checks?: StepChecks
@@ -44,14 +44,14 @@ function checkLine(r: StepChecks['results'][number]): string {
 }
 
 function checksSection(input: LandPrInput): string[] {
-  if (!input.commands.length) return ['## Checks', 'The mandate runs no host checks.']
+  if (!input.commands.length) return ['## Checks', 'The project access runs no host checks.']
   const results = input.checks?.results ?? []
   const lines = input.commands.map((command) => {
     const r = results.find((x) => x.command === command)
     return `- ${r ? checkLine(r) : `\`${command}\`: not run`}`
   })
   const on = input.checks ? ` on \`${short(input.checks.sha)}\`` : ''
-  return ['## Checks', `The host ran the mandate's checks${on}:`, '', ...lines]
+  return ['## Checks', `The host ran the project access's checks${on}:`, '', ...lines]
 }
 
 export function landBody(input: LandPrInput): string {

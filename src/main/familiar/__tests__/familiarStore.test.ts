@@ -3,7 +3,7 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RUN_ACTIVITY_CAP, type FamiliarStore } from '../store'
-import { migrate, openStore } from './storeHarness'
+import { migrate, openStore, seedAccess, type AccessFixture } from './storeHarness'
 import { FamiliarAuditLog } from '../audit'
 import {
   FamiliarHost,
@@ -16,13 +16,13 @@ import {
   FAMILIAR_IPC,
   type Approval,
   type FamiliarNotice,
-  type Mandate,
-  type Run
+  type Run,
+  type RunScope
 } from '../../../shared/familiar/types'
 
 const TABLES = [
   'familiar',
-  'mandates',
+  'project_access',
   'goals',
   'runs',
   'run_events',
@@ -32,7 +32,7 @@ const TABLES = [
   'briefs'
 ]
 
-function mandate(over: Partial<Mandate> = {}): Mandate {
+function projectAccess(over: Partial<AccessFixture> = {}): AccessFixture {
   return {
     id: 'm1',
     name: 'Kleron upkeep',
@@ -72,7 +72,7 @@ function mandate(over: Partial<Mandate> = {}): Mandate {
 function run(over: Partial<Run> = {}): Run {
   return {
     id: 'r1',
-    mandateId: 'm1',
+    accessId: 'm1',
     trigger: 'goal',
     goalRef: '01ABC',
     state: 'queued',
@@ -117,12 +117,12 @@ describe('familiar migrations', () => {
 
   it('is a no-op when run again', () => {
     const { db, store } = openStore()
-    store.saveMandate(mandate())
+    seedAccess(store, projectAccess())
     const before = db.prepare('SELECT COUNT(*) AS n FROM _migrations').get() as { n: number }
     migrate(db)
     const after = db.prepare('SELECT COUNT(*) AS n FROM _migrations').get() as { n: number }
     expect(after.n).toBe(before.n)
-    expect(store.getMandate('m1')).not.toBeNull()
+    expect(store.getScope('m1')).not.toBeNull()
   })
 })
 
@@ -169,30 +169,34 @@ describe('FamiliarStore', () => {
     expect(store.getIdentity()?.avatar).toBeNull()
   })
 
-  it('round-trips mandates, JSON columns included', () => {
-    const m = mandate()
-    store.saveMandate(m)
-    expect(store.getMandate('m1')).toEqual({ ...m, directiveId: 'dir_m1' })
+  it('round-trips project access and its default directive, JSON columns included', () => {
+    const m = projectAccess()
+    const seeded = seedAccess(store, m)
+    expect(store.getScope('m1')).toEqual(seeded)
 
-    store.saveMandate({ ...m, status: 'paused', approvedAt: null, updatedAt: 2 })
-    expect(store.getMandate('m1')?.status).toBe('paused')
-    expect(store.getMandate('m1')?.approvedAt).toBeNull()
+    seedAccess(store, { ...m, status: 'paused', approvedAt: null, updatedAt: 2 })
+    expect(store.getAccess('m1')?.status).toBe('paused')
+    expect(store.getAccess('m1')?.approvedAt).toBeNull()
 
-    store.saveMandate(mandate({ id: 'm2', kind: 'personal', projectRoot: null, schedule: null }))
-    expect(store.listMandates().map((x) => x.id)).toEqual(['m1', 'm2'])
-    expect(store.listMandates({ kind: 'personal' }).map((x) => x.id)).toEqual(['m2'])
-    expect(store.listMandates({ status: 'paused' }).map((x) => x.id)).toEqual(['m1'])
+    seedAccess(
+      store,
+      projectAccess({ id: 'm2', kind: 'personal', projectRoot: null, schedule: null })
+    )
+    const ids = (scopes: RunScope[]): string[] => scopes.map((x) => x.access.id)
+    expect(ids(store.listScopes())).toEqual(['m1', 'm2'])
+    expect(ids(store.listScopes({ kind: 'personal' }))).toEqual(['m2'])
+    expect(ids(store.listScopes({ status: 'paused' }))).toEqual(['m1'])
   })
 
-  it('allows one personal mandate', () => {
-    store.saveMandate(mandate({ id: 'p1', kind: 'personal', projectRoot: null }))
+  it('allows one personal access', () => {
+    seedAccess(store, projectAccess({ id: 'p1', kind: 'personal', projectRoot: null }))
     expect(() =>
-      store.saveMandate(mandate({ id: 'p2', kind: 'personal', projectRoot: null }))
+      seedAccess(store, projectAccess({ id: 'p2', kind: 'personal', projectRoot: null }))
     ).toThrow()
   })
 
   it('round-trips runs and applies patches', () => {
-    store.saveMandate(mandate())
+    seedAccess(store, projectAccess())
     const r = run()
     store.insertRun(r)
     expect(store.getRun('r1')).toEqual(r)
@@ -210,7 +214,7 @@ describe('FamiliarStore', () => {
   })
 
   it('parks running runs with a stop reason, keeping their recovery record', () => {
-    store.saveMandate(mandate())
+    seedAccess(store, projectAccess())
     store.insertRun(run({ state: 'running', recovery: { stage: 'edit' } }))
     store.insertRun(run({ id: 'r2', state: 'queued' }))
     expect(store.parkRunning('Familiar was turned off')).toBe(1)
@@ -222,7 +226,7 @@ describe('FamiliarStore', () => {
   })
 
   it('caps activity rows per run and never drops other events', () => {
-    store.saveMandate(mandate())
+    seedAccess(store, projectAccess())
     store.insertRun(run())
     store.appendRunEvent('r1', { type: 'familiar:policy', decision: 'ask' }, 0)
     for (let i = 0; i < RUN_ACTIVITY_CAP + 5; i++) {
@@ -238,7 +242,7 @@ describe('FamiliarStore', () => {
   })
 
   it('updates a row in place under a newer rev, and an incremental read sees it', () => {
-    store.saveMandate(mandate())
+    seedAccess(store, projectAccess())
     store.insertRun(run())
     const told: number[] = []
     store.onRunEvent = (_runId, seq) => told.push(seq)
@@ -262,7 +266,7 @@ describe('FamiliarStore', () => {
   })
 
   it('returns each appended seq, tells the listener, and reads only what is newer', () => {
-    store.saveMandate(mandate())
+    seedAccess(store, projectAccess())
     store.insertRun(run())
     const told: [string, number][] = []
     store.onRunEvent = (runId, seq) => told.push([runId, seq])
@@ -279,7 +283,7 @@ describe('FamiliarStore', () => {
   })
 
   it('round-trips approvals and settles a pending one once', () => {
-    store.saveMandate(mandate())
+    seedAccess(store, projectAccess())
     store.insertRun(run())
     const a = approval()
     store.insertApproval(a)
@@ -294,12 +298,12 @@ describe('FamiliarStore', () => {
     expect(store.listApprovals({ status: 'pending' })).toEqual([])
   })
 
-  it('adds to the ledger per mandate per day', () => {
-    store.saveMandate(mandate())
+  it('adds to the ledger per access per day', () => {
+    seedAccess(store, projectAccess())
     store.addToLedger('m1', '2026-10-25', { runs: 1, spendUsd: 0.25, quotaDraw: { claude: 3 } })
     const entry = store.addToLedger('m1', '2026-10-25', { spendUsd: 0.5, quotaDraw: { claude: 2 } })
     expect(entry).toEqual({
-      mandateId: 'm1',
+      accessId: 'm1',
       day: '2026-10-25',
       runs: 1,
       spendUsd: 0.75,
@@ -308,13 +312,13 @@ describe('FamiliarStore', () => {
     expect(store.getLedger('m1', '2026-10-26').spendUsd).toBe(0)
   })
 
-  it('keeps host spend in the ledger under a key no mandate backs', () => {
-    store.saveMandate(mandate())
+  it('keeps host spend in the ledger under a key no access backs', () => {
+    seedAccess(store, projectAccess())
     store.addToLedger('m1', '2026-10-25', { runs: 1 })
     store.addToLedger('host:brief', '2026-10-25', { runs: 1, spendUsd: 0.01 })
     expect(store.getLedger('host:brief', '2026-10-25').spendUsd).toBe(0.01)
-    // Deleting the mandate still clears its rows, and only its rows.
-    store.deleteMandate('m1')
+    // Deleting the access still clears its rows, and only its rows.
+    store.deleteAccess('m1')
     expect(store.getLedger('m1', '2026-10-25').runs).toBe(0)
     expect(store.getLedger('host:brief', '2026-10-25').runs).toBe(1)
   })
@@ -329,19 +333,19 @@ describe('FamiliarStore', () => {
     expect(store.getBriefBefore('2026-10-24')).toBeNull()
   })
 
-  it('cascades a mandate delete to its runs and approvals', () => {
-    store.saveMandate(mandate())
+  it('cascades an access delete to its runs and approvals', () => {
+    seedAccess(store, projectAccess())
     store.insertRun(run())
     store.insertApproval(approval())
-    store.addNote({ id: 'n1', mandateId: 'm1', body: 'CI flakes on Mondays', createdAt: 1 })
-    expect(store.deleteMandate('m1')).toBe(true)
+    store.addNote({ id: 'n1', accessId: 'm1', body: 'CI flakes on Mondays', createdAt: 1 })
+    expect(store.deleteAccess('m1')).toBe(true)
     expect(store.getRun('r1')).toBeNull()
     expect(store.getApproval('a1')).toBeNull()
     expect(store.listNotes('m1')).toEqual([])
   })
 
   it('builds the inbox from pending approvals, stopped runs and today’s brief', () => {
-    store.saveMandate(mandate())
+    seedAccess(store, projectAccess())
     store.insertRun(run({ state: 'waiting-approval' }))
     store.insertRun(run({ id: 'r2', state: 'interrupted', createdAt: 15 }))
     store.insertRun(run({ id: 'r3', state: 'done', createdAt: 16 }))
@@ -507,7 +511,7 @@ describe('FamiliarHostController', () => {
     await Promise.resolve()
     expect(sent).toContainEqual([FAMILIAR_IPC.changed, { topic: 'status' }])
 
-    host!.store.saveMandate(mandate())
+    seedAccess(host!.store, projectAccess())
     host!.store.insertRun(run({ state: 'running' }))
 
     // Another settings change while on reuses the host.
@@ -547,7 +551,7 @@ describe('FamiliarHostController', () => {
     const c = controller()
     settings['familiar.enabled'] = true
     c.apply()
-    c.host!.store.saveMandate(mandate())
+    seedAccess(c.host!.store, projectAccess())
     c.host!.store.insertRun(run({ state: 'running' }))
     c.stop('quit')
 
@@ -560,7 +564,7 @@ describe('FamiliarHostController', () => {
     const c = controller()
     settings['familiar.enabled'] = true
     c.apply()
-    c.host!.store.saveMandate(mandate())
+    seedAccess(c.host!.store, projectAccess())
     c.host!.store.insertRun(run({ state: 'running' }))
     c.stop('pause-quit')
 
@@ -680,7 +684,7 @@ describe('FamiliarHost: the brief', () => {
 
   it('writes the brief now, stores it and tells the panel, without a notice', async () => {
     const { host: h, sent, notices } = host()
-    h.store.saveMandate(mandate({ status: 'active' }))
+    seedAccess(h.store, projectAccess({ status: 'active' }))
     const brief = await h.generateBrief('manual')
     expect(brief.day).toBe('2026-10-26')
     expect(h.store.getBrief('2026-10-26')?.markdown).toBe(brief.markdown)
@@ -715,7 +719,7 @@ describe('FamiliarHost: the brief', () => {
         })
     )
     const { host: h } = host({ summarize })
-    h.store.saveMandate(mandate({ status: 'active' }))
+    seedAccess(h.store, projectAccess({ status: 'active' }))
     const first = h.generateBrief('manual')
     const second = h.generateBrief('manual')
     await vi.waitFor(() => expect(summarize).toHaveBeenCalledTimes(1))
