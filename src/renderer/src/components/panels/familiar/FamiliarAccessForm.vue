@@ -41,7 +41,7 @@
         <p class="type-supporting text-muted">
           {{
             editing && editing.status !== 'draft'
-              ? `Changing the project, allowance, agent, checks or tiers sends this access back for approval. Its directives' runs wait until you approve it again.`
+              ? `Changing the project, allowance, agent, checks or tiers, or switching on an event source, sends this access back for approval. Its directives' runs wait until you approve it again.`
               : `Saved as a draft with Sidekick as its default directive. ${familiar.name} works it only after you approve it.`
           }}
         </p>
@@ -262,6 +262,27 @@
       </div>
 
       <div
+        v-else-if="current.key === 'events'"
+        class="flex flex-col gap-5"
+      >
+        <UFormField
+          name="eventSources"
+          :description="`Each source opens a request when it sees something, and ${familiar.name} diagnoses it in Ask mode. Event content comes from outside, so it files only into directives no broader than the default. All off until you switch them on; switching one on sends the access back for approval. At most ${eventsDailyCap} requests per source a day.`"
+        >
+          <div class="mt-1 flex flex-col gap-3">
+            <USwitch
+              v-for="item in EVENT_SOURCE_ITEMS"
+              :key="item.value"
+              :model-value="state.eventSources.includes(item.value)"
+              :label="item.label"
+              :description="item.description"
+              @update:model-value="(on: boolean) => toggleEventSource(item.value, on)"
+            />
+          </div>
+        </UFormField>
+      </div>
+
+      <div
         v-else
         class="flex flex-col gap-5"
       >
@@ -393,6 +414,7 @@ import type { FormError, FormErrorEvent } from '@nuxt/ui'
 import type {
   ActionClass,
   ClaudeBilling,
+  EventSourceId,
   McpTrust,
   PolicyTier,
   ProjectAccess,
@@ -401,6 +423,7 @@ import type {
 import { errorMessage } from '@shared/errorStrategy'
 import {
   DEFAULT_CLAUDE_BILLING,
+  EVENT_SOURCE_IDS,
   FAMILIAR_VERIFIED_BRANDS,
   claudeBillingOf
 } from '@shared/familiar/types'
@@ -417,6 +440,7 @@ import StepperModal, {
 import {
   ACTION_CLASS_META,
   CLAUDE_BILLING_META,
+  EVENT_SOURCE_META,
   MCP_TRUST_META,
   TIER_META,
   TIERS
@@ -437,6 +461,9 @@ const TRUST_ITEMS = (['read', 'all'] as const).map((value) => ({
 }))
 
 const readVerbs = MCP_READ_VERBS.join(', ')
+
+/** One switch per event source (spec-familiar-p3 §4.4), in the registry's order. */
+const EVENT_SOURCE_ITEMS = EVENT_SOURCE_IDS.map((value) => ({ value, ...EVENT_SOURCE_META[value] }))
 
 /** One line per Claude billing mode (WS31-25), the default first. */
 const BILLING_ITEMS = (['overflow', 'subscription', 'api'] as const).map((value) => ({
@@ -488,6 +515,14 @@ const STEPS: AccessStep[] = [
     description: 'What it may do unasked',
     icon: 'i-lucide-shield-check',
     fields: ['tierOverrides', 'trustedMcp']
+  },
+  {
+    key: 'events',
+    label: 'Events',
+    title: 'Event sources',
+    description: 'What opens a request',
+    icon: 'i-lucide-radio-tower',
+    fields: ['eventSources']
   }
 ]
 
@@ -501,6 +536,7 @@ const verifiedBrandNames = FAMILIAR_VERIFIED_BRANDS.map(agentBrandLabel).join(',
 
 const settingTimeout = computed(() => `${settings.get('familiar.runTimeoutMinutes')} min`)
 const settingCap = computed(() => settings.get('familiar.defaultDailyCapUsd') as number)
+const eventsDailyCap = computed(() => settings.get('familiar.events.dailyCap') as number)
 const settingCheckTimeout = computed(
   () => `${settings.get('familiar.chain.checkTimeoutMinutes')} min`
 )
@@ -528,8 +564,14 @@ const state = reactive({
   overrides: {} as Record<ActionClass, OverrideChoice>,
   checks: [] as string[],
   humanLabels: [] as string[],
-  trustedMcp: [] as McpTrust[]
+  trustedMcp: [] as McpTrust[],
+  eventSources: [] as EventSourceId[]
 })
+
+function toggleEventSource(id: EventSourceId, on: boolean): void {
+  const rest = state.eventSources.filter((s) => s !== id)
+  state.eventSources = on ? EVENT_SOURCE_IDS.filter((s) => s === id || rest.includes(s)) : rest
+}
 
 /** Server names Kleron knows for the project (its configs and past runs), for the picker. */
 const knownServers = ref<string[]>([])
@@ -619,6 +661,7 @@ watch(
       checks: [...(a?.checks ?? [])],
       humanLabels: [...(a?.humanLabels ?? [])],
       trustedMcp: (a?.trustedMcp ?? []).map((t) => ({ ...t })),
+      eventSources: [...(a?.eventSources ?? [])],
       runsPerDay: a?.allowance.runsPerDay ?? 0,
       runTimeoutMinutes: a?.allowance.runTimeoutMinutes ?? 0,
       dailyCapUsd: a?.allowance.dailyCapUsd ?? 0,
@@ -710,7 +753,8 @@ async function submit(): Promise<void> {
     humanLabels: [...state.humanLabels],
     trustedMcp: state.trustedMcp
       .map((t) => ({ server: t.server.trim(), level: t.level }))
-      .filter((t) => t.server)
+      .filter((t) => t.server),
+    eventSources: [...state.eventSources]
   }
   saving.value = true
   try {

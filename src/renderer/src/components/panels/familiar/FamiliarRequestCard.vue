@@ -236,6 +236,25 @@
     <template #details>
       <FamiliarFacts :facts="facts" />
       <FamiliarDetailsSection
+        v-if="event?.payload"
+        label="Event"
+      >
+        <pre
+          class="max-h-64 overflow-auto rounded-md bg-default p-2 font-mono text-xs text-default whitespace-pre-wrap break-all"
+          >{{ event.payload }}</pre
+        >
+        <UButton
+          v-if="event.url"
+          label="Open on GitHub"
+          trailing-icon="i-lucide-external-link"
+          color="neutral"
+          variant="link"
+          size="xs"
+          class="p-0"
+          @click="openEventUrl(event.url)"
+        />
+      </FamiliarDetailsSection>
+      <FamiliarDetailsSection
         v-if="runs.length"
         label="Runs it started"
       >
@@ -336,7 +355,7 @@ import FamiliarMessage from './FamiliarMessage.vue'
 import FamiliarSupervisorActions from './FamiliarSupervisorActions.vue'
 import { cardExpression } from './avatar/expression'
 import { cardVoice } from './familiarVoice'
-import { requestAskText, type FamiliarFact } from './familiarFormat'
+import { EVENT_SOURCE_META, requestAskText, type FamiliarFact } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 import FamiliarMarkdown from './FamiliarMarkdown.vue'
 
@@ -506,6 +525,19 @@ function entryOf(u: FamiliarCardUpdate, index: number): ThreadEntry {
 const thread = computed(() => props.card.updates.map(entryOf))
 
 /** Where the request came from, when, and how far the thread has gone. */
+/** The event that opened it (spec-familiar-p3 §4.4); its payload shows behind Details. */
+const event = computed(() => props.card.request?.origin?.event ?? null)
+
+function openEventUrl(url: string): void {
+  window.api.openExternal(url).catch((error) => {
+    notifyError({
+      title: "Couldn't open the event's page",
+      error,
+      description: `${errorMessage(error)} Copy the link from the request's first message instead.`
+    })
+  })
+}
+
 const facts = computed((): FamiliarFact[] => {
   const first = props.card.updates[0]
   const schedule = props.card.request?.origin?.schedule
@@ -513,11 +545,13 @@ const facts = computed((): FamiliarFact[] => {
     ? `A chat agent, in ${fromChat.value.title}`
     : !opened.value
       ? 'You'
-      : schedule?.catchUp
-        ? 'A schedule, caught up after a missed slot'
-        : schedule
-          ? 'A schedule'
-          : 'Kleron'
+      : event.value
+        ? `An event: ${EVENT_SOURCE_META[event.value.source]?.label ?? event.value.source}`
+        : schedule?.catchUp
+          ? 'A schedule, caught up after a missed slot'
+          : schedule
+            ? 'A schedule'
+            : 'Kleron'
   const out: FamiliarFact[] = [
     { label: 'From', value: from },
     {
@@ -529,6 +563,14 @@ const facts = computed((): FamiliarFact[] => {
     },
     { label: 'Messages', value: String(props.card.updates.length) }
   ]
+  if (event.value) {
+    const count = event.value.count
+    out.splice(1, 0, {
+      label: 'Event',
+      value: count && count > 1 ? `${count} events folded` : event.value.kind,
+      mono: !count || count < 2
+    })
+  }
   if (scheduledAt.value) {
     out.splice(2, 0, {
       label: 'Starts',

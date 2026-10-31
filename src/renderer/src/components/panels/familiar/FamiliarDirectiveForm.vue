@@ -115,6 +115,20 @@
             orientation="horizontal"
           />
         </UFormField>
+
+        <UFormField
+          label="Event kinds"
+          name="matchEvents"
+          description="Event requests of these kinds file here, if this directive is no broader than the default: event content comes from outside."
+        >
+          <UInputTags
+            v-model="state.matchEvents"
+            placeholder="check-failed"
+            icon="i-lucide-radio-tower"
+            add-on-blur
+            class="w-full"
+          />
+        </UFormField>
       </div>
 
       <div
@@ -597,7 +611,8 @@ const SOURCE_ITEMS: { label: string; value: RequestSource }[] = [
   { label: 'Tell Familiar…', value: 'tell' },
   { label: 'Hand to Familiar…', value: 'ui' },
   { label: 'Chat hand-offs', value: 'chat' },
-  { label: 'Schedules', value: 'schedule' }
+  { label: 'Schedules', value: 'schedule' },
+  { label: 'Events', value: 'event' }
 ]
 
 interface DirectiveStep extends StepperModalStep {
@@ -612,7 +627,7 @@ const STEPS: DirectiveStep[] = [
     title: 'Name and filing',
     description: 'What it is for',
     icon: 'i-lucide-signpost',
-    fields: ['name', 'purpose', 'matchLabels', 'matchWorkstreams', 'matchSources']
+    fields: ['name', 'purpose', 'matchLabels', 'matchWorkstreams', 'matchSources', 'matchEvents']
   },
   {
     key: 'brief',
@@ -703,6 +718,7 @@ const state = reactive({
   matchLabels: [] as string[],
   matchWorkstreams: [] as string[],
   matchSources: [] as RequestSource[],
+  matchEvents: [] as string[],
   goals: '',
   exclusions: '',
   acceptance: '',
@@ -928,6 +944,7 @@ watch(
       matchLabels: [...(d?.match?.labels ?? [])],
       matchWorkstreams: [...(d?.match?.workstreams ?? [])],
       matchSources: [...(d?.match?.sources ?? [])],
+      matchEvents: [...(d?.match?.events ?? [])],
       ...parseDirectiveBody(d?.body ?? ''),
       agent: agentFields(d?.agent),
       routingProfile: d?.routingProfile || DEFAULT_PROFILE,
@@ -1026,7 +1043,8 @@ async function submit(): Promise<void> {
   const match = {
     ...(state.matchLabels.length && { labels: [...state.matchLabels] }),
     ...(state.matchWorkstreams.length && { workstreams: [...state.matchWorkstreams] }),
-    ...(state.matchSources.length && { sources: [...state.matchSources] })
+    ...(state.matchSources.length && { sources: [...state.matchSources] }),
+    ...(state.matchEvents.length && { events: [...state.matchEvents] })
   }
   const budget = {
     ...(state.budgetRuns > 0 && { runsPerDay: state.budgetRuns }),

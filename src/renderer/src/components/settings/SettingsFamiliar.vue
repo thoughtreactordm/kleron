@@ -292,6 +292,22 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.events.dailyCap')"
+        :label="label('familiar.events.dailyCap')"
+        description='Event sources, such as CI failures on Familiar&apos;s PRs, are switched on per project access. Each may open this many requests a day per access; past it, the rest fold into one "N more" request for the day. Default: 10'
+      >
+        <UInput
+          :model-value="eventsDailyCap"
+          type="number"
+          :min="1"
+          :max="100"
+          :step="1"
+          class="w-32"
+          @update:model-value="setNumber('familiar.events.dailyCap', $event, 1, 100, true)"
+        />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.githubToken')"
         :label="label('familiar.githubToken')"
         description="Used by Familiar's own GitHub checks when `gh auth token` has none. It's never given to the agent: approved pushes and PRs use your own git and gh sign-in, and a run that may push is blocked until `gh auth status` passes. Never shown back after save."
@@ -452,6 +468,7 @@ type FamiliarNumberKey =
   | 'familiar.chain.maxCoordinatorTurns'
   | 'familiar.summary.quietMinutes'
   | 'familiar.filing.timeoutMs'
+  | 'familiar.events.dailyCap'
 
 /** The Chains group's rows, so its heading hides with them under a search. */
 const CHAIN_KEYS = [
@@ -516,6 +533,8 @@ const hostFallback = computed({
 const quietMinutes = computed(() => settingsStore.get('familiar.summary.quietMinutes') as number)
 
 const filingTimeoutMs = computed(() => settingsStore.get('familiar.filing.timeoutMs') as number)
+
+const eventsDailyCap = computed(() => settingsStore.get('familiar.events.dailyCap') as number)
 
 const timelineLive = computed({
   get: () => settingsStore.get('familiar.timeline.liveDefault') as boolean,

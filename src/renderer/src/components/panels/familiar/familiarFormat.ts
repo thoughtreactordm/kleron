@@ -14,6 +14,7 @@ import {
   type ChainFailureKind,
   type ChainStatus,
   type ClaudeBilling,
+  type EventSourceId,
   type FamiliarCard,
   type GitGrantAction,
   type GrantSpec,
@@ -206,6 +207,17 @@ export const TRIGGER_LABEL: Readonly<Record<RunTrigger, string>> = {
   'ticket-event': 'Ticket event',
   resume: 'Resume',
   steer: 'Steer'
+}
+
+/** The Project access form's event source switches (spec-familiar-p3 §4.4), one line each. */
+export const EVENT_SOURCE_META: Readonly<
+  Record<EventSourceId, { label: string; description: string }>
+> = {
+  ci: {
+    label: 'CI failures',
+    description:
+      "A GitHub Actions run failing on a branch Familiar pushed or opened a PR for opens a request with the failed log's tail. A re-run that passes updates it. Needs gh signed in."
+  }
 }
 
 /** The Project access form's Claude billing choices (WS31-25), one line each. */
