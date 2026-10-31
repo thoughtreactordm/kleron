@@ -301,7 +301,7 @@ export class FamiliarHost {
       },
       notify: (topic) => this.notify(topic),
       audit: this.audit,
-      ...(deps.alert && { alert: deps.alert }),
+      ...(deps.alert && { alert: (notice: FamiliarNotice) => this.alert(notice) }),
       ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
       ...(deps.route && { route: deps.route }),
       ...(deps.decide && { decide: deps.decide }),
@@ -379,7 +379,7 @@ export class FamiliarHost {
       settings: () => ({ dailyCap: deps.settings()['familiar.events.dailyCap'] }),
       ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
       alert: (notice) => {
-        if (!this.disposed) deps.alert?.(notice)
+        if (!this.disposed) this.alert(notice)
       },
       name: () => this.displayName()
     })
@@ -534,6 +534,29 @@ export class FamiliarHost {
     return parsed
   }
 
+  /**
+   * Hand a notice on (D21). A push notice about a project access whose
+   * `channels` leave out `push` stays off push (spec-familiar-p3 §4.5); one
+   * that goes carries what waits on you, for its count line.
+   */
+  private alert(notice: FamiliarNotice): void {
+    if (!this.deps.alert) return
+    if (!notice.push) return this.deps.alert(notice)
+    const access = notice.accessId ? this.store.getAccess(notice.accessId) : null
+    if (access && !access.channels.includes('push')) {
+      const { push: _push, ...rest } = notice
+      void _push
+      return this.deps.alert(rest)
+    }
+    this.deps.alert({
+      ...notice,
+      waiting: {
+        approvals: this.store.listApprovals({ status: 'pending' }).length,
+        parked: this.store.countRuns('parked')
+      }
+    })
+  }
+
   status(): FamiliarStatus {
     const s = this.deps.settings()
     return {
@@ -643,9 +666,10 @@ export class FamiliarHost {
     this.notify('briefs')
     this.notify('inbox')
     if (trigger === 'schedule') {
-      this.deps.alert?.({
+      this.alert({
         kind: 'report',
         toast: true,
+        push: 'brief',
         title: `${this.displayName()}: brief ready`,
         body: `The brief for ${brief.day} is in the Brief tab.`,
         itemId: `brief:${brief.day}`
@@ -667,7 +691,7 @@ export class FamiliarHost {
       read: () => catalog.read(),
       usage: () => catalog.usage(this.store.listScopes()),
       alert: (notice) => {
-        if (!this.disposed) this.deps.alert?.(notice)
+        if (!this.disposed) this.alert(notice)
       }
     }).finally(() => {
       this.refreshing = null

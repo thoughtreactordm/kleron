@@ -759,6 +759,22 @@ export interface SettingsSchema {
   'familiar.events.dailyCap': number
   /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
   'familiar.githubToken': string
+  /** Send Familiar's notices to an ntfy-compatible push relay: titles and counts only */
+  'familiar.push.enabled': boolean
+  /** Push when Familiar needs an approval */
+  'familiar.push.approval': boolean
+  /** Push when a run or chain parks, or a run fails */
+  'familiar.push.parked': boolean
+  /** Push when a request's runs have all finished */
+  'familiar.push.finished': boolean
+  /** Push when the scheduled brief is ready */
+  'familiar.push.brief': boolean
+  /** The push relay's server URL; empty is https://ntfy.sh (secret) */
+  'familiar.push.server': string
+  /** The ntfy topic to publish to (secret) */
+  'familiar.push.topic': string
+  /** Optional access token for the push relay (secret) */
+  'familiar.push.token': string
 }
 
 // ── Setting groups ─────────────────────────────────────────────────────────

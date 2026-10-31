@@ -49,6 +49,7 @@ import {
   listWorkflowRuns
 } from './github'
 import { createFamiliarNotifier } from './notifier'
+import { sendTestPush, type PushConfig } from './push'
 import { FamiliarStore } from './store'
 import { createFamiliarGit } from './worktree'
 
@@ -174,9 +175,32 @@ const power: FamiliarPower = {
   }
 }
 
+/** The push relay's settings and secrets, read per push so an edit applies at once. */
+function readPushConfig(): PushConfig {
+  const secrets = getSecretsService()
+  return {
+    enabled: settingsService.get('familiar.push.enabled'),
+    server: secrets.get('familiar.push.server'),
+    topic: secrets.get('familiar.push.topic'),
+    token: secrets.get('familiar.push.token'),
+    events: {
+      approval: settingsService.get('familiar.push.approval'),
+      parked: settingsService.get('familiar.push.parked'),
+      finished: settingsService.get('familiar.push.finished'),
+      brief: settingsService.get('familiar.push.brief')
+    }
+  }
+}
+
 const notifier = createFamiliarNotifier({
-  enabled: () => readSettings()['familiar.desktopNotifications']
+  enabled: () => readSettings()['familiar.desktopNotifications'],
+  push: readPushConfig
 })
+
+/** Settings → Familiar → Send test: one push with the saved server and topic. */
+export function familiarPushTest(): Promise<void> {
+  return sendTestPush(readPushConfig(), settingsService.get('familiar.name').trim() || 'Familiar')
+}
 
 const controller = new FamiliarHostController(
   () =>

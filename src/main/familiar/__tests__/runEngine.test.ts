@@ -1332,7 +1332,12 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     expect(approval).toMatchObject({ status: 'pending', action: 'push' })
     expect(reason).toContain(`approval #${approval.id}`)
     expect(h.alerts).toEqual([
-      expect.objectContaining({ kind: 'approval', itemId: `approval:${approval.id}` })
+      expect.objectContaining({
+        kind: 'approval',
+        itemId: `approval:${approval.id}`,
+        push: 'approval',
+        accessId: 'mA'
+      })
     ])
 
     h.executor.script = ({ req, emit }) => {
@@ -1611,6 +1616,13 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     await h.engine.idle()
     expect(h.store.getRun(failed.id)!.state).toBe('failed')
     expect(h.store.listApprovals({ runId: failed.id }).map((a) => a.status)).toEqual(['expired'])
+    // A failed run is push-only word: a report, under the `parked` push event.
+    expect(h.alerts.at(-1)).toMatchObject({
+      kind: 'report',
+      itemId: `run:${failed.id}`,
+      push: 'parked',
+      accessId: 'mA'
+    })
   })
 
   it('blocks a run that may push when gh auth status fails, with a notice', async () => {
@@ -3200,7 +3212,9 @@ describe('RunEngine: the chain scheduler (WS31-40)', () => {
         kind: 'blocked',
         title: 'Pip parked the WS31 chain',
         body: 'WS31-1 failed 2 times: interrupted: Timed out after 10 minutes',
-        itemId: `chain:${chain.id}`
+        itemId: `chain:${chain.id}`,
+        push: 'parked',
+        accessId: 'mA'
       })
     })
 
@@ -5345,6 +5359,10 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
       const cardId = requestCardId(ask.id)
       expect(h.store.getRun(ask.id)).toMatchObject({ requestId: cardId, state: 'done' })
       expect(h.store.getRun(ask.id)!.recovery?.cliSessionId).toBe('cli-1')
+      // Its only run is done, so the request finished: one push-only report.
+      expect(h.alerts.filter((n) => n.push === 'finished')).toEqual([
+        expect.objectContaining({ kind: 'report', itemId: cardId, accessId: 'mP' })
+      ])
       h.store.markCardRead(cardId, 1)
 
       const reply = h.engine.replyToRequest(cardId, 'Then raise it to 5s.')

@@ -2582,5 +2582,84 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'familiar',
     secret: true,
     tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.enabled',
+    label: 'Push Notifications',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Send Familiar's notices to your phone through an ntfy-compatible push relay, whether or not the window is visible. Titles and counts only, never bodies or file names.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.approval',
+    label: 'Push: Approval Needed',
+    valueType: 'boolean',
+    default: true,
+    description: 'Push when Familiar needs your approval. Sent at high priority.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.parked',
+    label: 'Push: Run Parked or Failed',
+    valueType: 'boolean',
+    default: true,
+    description: 'Push when a run or a chain parks, or a run fails.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.finished',
+    label: 'Push: Request Finished',
+    valueType: 'boolean',
+    default: true,
+    description: 'Push when every run under a request has finished.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.brief',
+    label: 'Push: Brief Ready',
+    valueType: 'boolean',
+    default: true,
+    description: 'Push when the scheduled brief is written.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.server',
+    label: 'Push Server',
+    valueType: 'string',
+    default: '',
+    description:
+      'The push relay to publish to. Empty uses https://ntfy.sh. Stored encrypted via the OS keyring when available.',
+    group: 'familiar',
+    secret: true,
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.topic',
+    label: 'Push Topic',
+    valueType: 'string',
+    default: '',
+    description:
+      "The ntfy topic your phone subscribes to. Anyone who knows it can read it, so pick one that's hard to guess. Stored encrypted via the OS keyring when available.",
+    group: 'familiar',
+    secret: true,
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.token',
+    label: 'Push Access Token',
+    valueType: 'string',
+    default: '',
+    description:
+      'Optional bearer token for a relay that needs one. Stored encrypted via the OS keyring when available.',
+    group: 'familiar',
+    secret: true,
+    tier: 'ungated' // sub-setting of familiar.enabled
   }
 ] as const

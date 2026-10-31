@@ -139,7 +139,7 @@ export interface FamiliarAvatar {
 export type AccessKind = 'project' | 'personal'
 export type AccessStatus = 'draft' | 'active' | 'paused'
 
-/** Where a project access reports (D7, §5.8). Only `desktop` is on by default. */
+/** Where a project access reports (D7, §5.8). `desktop` always; `push` unless switched off (P9). */
 export type FamiliarChannel = 'desktop' | 'push' | 'email'
 
 /** A local wall-clock window, `HH:MM` 24h, in the schedule's zone. */
@@ -798,6 +798,8 @@ export interface ProjectAccessInput {
   trustedMcp?: McpTrust[]
   /** Omitted keeps the access's event sources. */
   eventSources?: EventSourceId[]
+  /** Omitted keeps the access's channels. */
+  channels?: FamiliarChannel[]
 }
 
 /** A personal goal. Project goals are kanban cards, referenced by ULID. */
@@ -2109,7 +2111,18 @@ export interface FamiliarNotice {
   itemId?: string
   /** A `report` that still toasts while the window is visible ("brief ready"). */
   toast?: boolean
+  /** The push event it is (spec-familiar-p3 §4.5); unset never goes to push. */
+  push?: FamiliarPushEvent
+  /** The project access it's about: its `channels` decide whether it goes to push. */
+  accessId?: string
+  /** What waits on you as it's raised, for the push's count line; the host sets it. */
+  waiting?: { approvals: number; parked: number }
 }
+
+/** What reaches your phone through the push relay, each with its own switch (spec-familiar-p3 P9). */
+export const FAMILIAR_PUSH_EVENTS = ['approval', 'parked', 'finished', 'brief'] as const
+
+export type FamiliarPushEvent = (typeof FAMILIAR_PUSH_EVENTS)[number]
 
 /** IPC channel names shared by main handlers, preload, and the renderer. */
 export const FAMILIAR_IPC = {
@@ -2198,6 +2211,8 @@ export const FAMILIAR_IPC = {
   unassign: 'familiar:unassign',
   /** invoke() → FamiliarLoginItem. */
   loginItem: 'familiar:loginItem',
+  /** invoke() → void: send a test push with the saved server and topic; throws why it failed. */
+  pushTest: 'familiar:pushTest',
   /** invoke(sourceId) → void: run a catch-up offer now (the inbox's Run now). */
   catchUpRun: 'familiar:catchUpRun',
   /** invoke(sourceId) → void: drop a catch-up offer (the inbox's Skip). */

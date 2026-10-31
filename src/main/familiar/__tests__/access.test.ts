@@ -63,7 +63,7 @@ describe('project access lifecycle (spec-familiar §7)', () => {
       kind: 'project',
       status: 'draft',
       approvedAt: null,
-      channels: ['desktop']
+      channels: ['desktop', 'push']
     })
     expect(store.getAccess('m1')).toEqual(m)
   })

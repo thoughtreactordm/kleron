@@ -4,11 +4,13 @@
 // tray badge counts them; `report` notices only count. A `report` marked
 // `toast` ("brief ready") also toasts while the window is visible. Showing the
 // window clears the count. `familiar.desktopNotifications` turns off the
-// hidden-window half.
+// hidden-window half. A notice with a `push` event also goes to the push
+// relay (push.ts) whatever the window shows, since it's for when you're away.
 
 import { BrowserWindow, Notification } from 'electron'
 import { FAMILIAR_IPC, type FamiliarNotice } from '../../shared/familiar/types'
 import { broadcast } from '../services/windowBroadcast'
+import { deliverPush, type PushConfig } from './push'
 import { getMainWindow, setTrayBadge, showMainWindow } from '../window/WindowManager'
 
 export interface FamiliarNotifier {
@@ -16,7 +18,11 @@ export interface FamiliarNotifier {
   dispose(): void
 }
 
-export function createFamiliarNotifier(opts: { enabled: () => boolean }): FamiliarNotifier {
+export function createFamiliarNotifier(opts: {
+  enabled: () => boolean
+  /** Read when a push notice is raised, so a saved topic applies at once. */
+  push: () => PushConfig
+}): FamiliarNotifier {
   let unseen = 0
   const watched = new WeakSet<BrowserWindow>()
   // Held until closed: a collected Notification drops its click handler.
@@ -42,6 +48,13 @@ export function createFamiliarNotifier(opts: { enabled: () => boolean }): Famili
 
   return {
     alert(notice) {
+      if (notice.push) {
+        try {
+          void deliverPush(notice, opts.push())
+        } catch (err) {
+          console.warn('[familiar] push settings unreadable:', err)
+        }
+      }
       if (visibleWindow()) {
         if (notice.kind !== 'report' || notice.toast) broadcast(FAMILIAR_IPC.notice, notice)
         return

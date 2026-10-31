@@ -368,5 +368,13 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.summary.quietMinutes': 15,
   'familiar.filing.timeoutMs': 8000,
   'familiar.events.dailyCap': 10,
-  'familiar.githubToken': ''
+  'familiar.githubToken': '',
+  'familiar.push.enabled': false,
+  'familiar.push.approval': true,
+  'familiar.push.parked': true,
+  'familiar.push.finished': true,
+  'familiar.push.brief': true,
+  'familiar.push.server': '',
+  'familiar.push.topic': '',
+  'familiar.push.token': ''
 }

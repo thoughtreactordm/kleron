@@ -26,6 +26,7 @@ import {
   type DirectiveSchedule,
   EVENT_SOURCE_IDS,
   type EventSourceId,
+  type FamiliarChannel,
   type McpTrust,
   type McpTrustLevel,
   type PolicyTier,
@@ -102,7 +103,8 @@ export function saveProjectAccess(
     ...(input.trustedMcp !== undefined && { trustedMcp: checkTrust(input.trustedMcp) }),
     ...(input.eventSources !== undefined && {
       eventSources: checkEventSources(input.eventSources)
-    })
+    }),
+    ...(input.channels !== undefined && { channels: checkChannels(input.channels) })
   }
 
   if (!prior) {
@@ -110,7 +112,7 @@ export function saveProjectAccess(
       id: clock.mintId(),
       kind: 'project',
       status: 'draft',
-      channels: ['desktop'],
+      channels: ['desktop', 'push'],
       checks: [],
       approvedAt: null,
       createdAt: clock.now,
@@ -252,6 +254,11 @@ function checkEventSources(ids: EventSourceId[]): EventSourceId[] {
   const unknown = ids.find((id) => !EVENT_SOURCES.has(id))
   if (unknown) throw new Error(`Event sources are ${EVENT_SOURCE_IDS.join(', ')}, not ${unknown}.`)
   return EVENT_SOURCE_IDS.filter((id) => ids.includes(id))
+}
+
+/** Desktop always; `push` is the only one you switch (email was dropped, spec-familiar-p3 P9). */
+function checkChannels(channels: FamiliarChannel[]): FamiliarChannel[] {
+  return channels.includes('push') ? ['desktop', 'push'] : ['desktop']
 }
 
 /**

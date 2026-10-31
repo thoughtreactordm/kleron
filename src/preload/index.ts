@@ -746,6 +746,7 @@ const api = {
     ipcRenderer.invoke('familiar:loginItem') as Promise<
       import('@shared/familiar/types').FamiliarLoginItem
     >,
+  familiarPushTest: () => ipcRenderer.invoke('familiar:pushTest') as Promise<void>,
   familiarRunEvents: (runId: string, query?: import('@shared/familiar/types').RunEventQuery) =>
     ipcRenderer.invoke('familiar:runEvents', runId, query) as Promise<
       import('@shared/familiar/types').RunEvent[]

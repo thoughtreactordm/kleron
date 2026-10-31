@@ -813,9 +813,38 @@ describe('FamiliarHost: the brief', () => {
         toast: true,
         title: 'Pip: brief ready',
         body: 'The brief for 2026-10-26 is in the Brief tab.',
-        itemId: 'brief:2026-10-26'
+        itemId: 'brief:2026-10-26',
+        push: 'brief',
+        waiting: { approvals: 0, parked: 0 }
       }
     ])
+    h.dispose('quit')
+  })
+
+  it("keeps a notice off push when its access's channels leave push out", () => {
+    const { host: h, notices } = host()
+    seedAccess(h.store, projectAccess({ id: 'mA', status: 'active', channels: ['desktop'] }))
+    seedAccess(
+      h.store,
+      projectAccess({
+        id: 'mB',
+        projectRoot: '/projB',
+        status: 'active',
+        channels: ['desktop', 'push']
+      })
+    )
+    const raise = (accessId: string): void =>
+      (h as unknown as { alert(n: FamiliarNotice): void }).alert({
+        kind: 'approval',
+        title: 'Pip needs your approval',
+        body: 'Push',
+        push: 'approval',
+        accessId
+      })
+    raise('mA')
+    raise('mB')
+    expect(notices[0]).not.toHaveProperty('push')
+    expect(notices[1]).toMatchObject({ push: 'approval', waiting: { approvals: 0, parked: 0 } })
     h.dispose('quit')
   })
 

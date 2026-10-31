@@ -2061,10 +2061,11 @@ export class RunEngine implements FamiliarToolBridge {
     const workstream = this.store.getOwnership(chain.ownershipId)?.workstream
     const title = `${this.displayName()} parked ${workstream ? `the ${workstream} chain` : 'a chain'}`
     const and = why ? `. ${why}` : ''
+    const push = this.chainPush(chain)
     if ('landing' in cause) {
       const reason = `${landingReason(chain, cause.landing)}${and}`
       this.parkChain(chain, reason)
-      this.alert({ kind: 'blocked', title, body: reason, itemId: `episode:${chain.id}` })
+      this.alert({ kind: 'blocked', title, body: reason, itemId: `episode:${chain.id}`, ...push })
       return
     }
     const { step } = cause
@@ -2077,7 +2078,8 @@ export class RunEngine implements FamiliarToolBridge {
       kind: 'blocked',
       title,
       body: `${name} failed${tries > 1 ? ` ${tries} times` : ''}: ${step.reason ?? 'no reason given'}${and}`,
-      itemId: `chain:${chain.id}`
+      itemId: `chain:${chain.id}`,
+      ...push
     })
   }
 
@@ -2095,8 +2097,15 @@ export class RunEngine implements FamiliarToolBridge {
       kind: 'blocked',
       title: `${this.displayName()} parked ${workstream ? `the ${workstream} chain` : 'a chain'}`,
       body: `${reason}. Retry it with them, or discard them and retry.`,
-      itemId: `chain:${chain.id}`
+      itemId: `chain:${chain.id}`,
+      ...this.chainPush(chain)
     })
+  }
+
+  /** A parked chain's push fields: the `parked` event, under its ownership's access. */
+  private chainPush(chain: Chain): Pick<FamiliarNotice, 'push' | 'accessId'> {
+    const accessId = this.store.getOwnership(chain.ownershipId)?.accessId
+    return { push: 'parked', ...(accessId && { accessId }) }
   }
 
   // ── Chain coordinator (spec-familiar-chains CH7, §4.7) ───────────────────────
@@ -4552,7 +4561,9 @@ export class RunEngine implements FamiliarToolBridge {
       kind: 'approval',
       title: `${this.displayName()} needs your approval`,
       body: approval.summary,
-      itemId: `approval:${approval.id}`
+      itemId: `approval:${approval.id}`,
+      push: 'approval',
+      ...this.runAccess(approval.runId)
     })
   }
 
@@ -4949,7 +4960,48 @@ export class RunEngine implements FamiliarToolBridge {
       kind: 'blocked',
       title: `${this.displayName()} is blocked`,
       body: reason,
-      itemId: `run:${runId}`
+      itemId: `run:${runId}`,
+      push: 'parked',
+      ...this.runAccess(runId)
+    })
+  }
+
+  /** The access a run bills to, as a notice's `accessId`, so its channels decide push. */
+  private runAccess(runId: string): Pick<FamiliarNotice, 'accessId'> {
+    const accessId = this.store.getRun(runId)?.accessId
+    return accessId ? { accessId } : {}
+  }
+
+  /**
+   * Push-only word on how a run ended (spec-familiar-p3 §4.5): a run that
+   * failed, unless it's a chain step (its chain parks and says so), and a
+   * request whose runs have all finished. A `report`, so the desktop only
+   * counts it.
+   */
+  private announceEnd(run: Run, state: RunState, reason?: string): void {
+    if (state === 'failed' && !run.recovery?.chain) {
+      this.alert({
+        kind: 'report',
+        title: `${this.displayName()}: a run failed`,
+        body: reason ?? 'It stopped without finishing.',
+        itemId: `run:${run.id}`,
+        push: 'parked',
+        accessId: run.accessId
+      })
+      return
+    }
+    if (state !== 'done' || !run.requestId) return
+    const open = this.store
+      .listRuns({ requestId: run.requestId })
+      .some((r) => r.id !== run.id && r.state !== 'done' && r.state !== 'failed')
+    if (open) return
+    this.alert({
+      kind: 'report',
+      title: `${this.displayName()} finished a request`,
+      body: 'Its runs have all finished. Read the reply on its card.',
+      itemId: run.requestId,
+      push: 'finished',
+      accessId: run.accessId
     })
   }
 
@@ -6345,6 +6397,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('runs')
     this.notify('inbox')
     if (state === 'parked') this.announceBlocked(a.run.id, opts.stopReason ?? 'The run is parked')
+    else this.announceEnd(a.run, state, opts.stopReason)
   }
 
   /**
