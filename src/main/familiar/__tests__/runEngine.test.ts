@@ -6856,6 +6856,66 @@ describe('RunEngine: chat hand-offs (spec-familiar-sidekick §4.8)', () => {
       /has no Pip project access/
     )
   })
+
+  it("files a chat agent's once as a proposal; Approve opens it as the chat's scheduled request", () => {
+    const h = harness()
+    h.clock.now = Date.UTC(2026, 9, 30, 12)
+    const { side } = project(h)
+    const reply = h.engine.chatSchedule('chat-1', {
+      text: 'Re-run the audit.',
+      pins: [{ kind: 'file', ref: 'docs/audit.md' }],
+      projectRoot: '/projA',
+      when: { kind: 'once', at: '2026-10-31T09:00', zone: 'UTC' }
+    })
+    expect(reply).toMatchObject({ schedule: 'Once, Sat 31 Oct 09:00 (UTC): Re-run the audit.' })
+    // Nothing is scheduled until the owner approves.
+    expect(h.store.listPendingDeferred()).toEqual([])
+    const card = h.store.getCard(reply.proposalId)!
+    expect(card.proposal).toMatchObject({
+      target: { kind: 'directive', id: side },
+      effect: 'loosen',
+      after: { deferred: { at: Date.UTC(2026, 9, 31, 9), conversationId: 'chat-1' } }
+    })
+
+    h.engine.decideProposal(card.id, 'approve')
+    const [d] = h.store.listPendingDeferred()
+    expect(d).toMatchObject({ directiveId: side, text: 'Re-run the audit.' })
+    expect(h.store.getCard(d.requestId)!.request).toMatchObject({
+      source: 'chat',
+      conversationId: 'chat-1',
+      context: [{ type: 'file', path: 'docs/audit.md' }]
+    })
+    expect(h.engine.chatResult('chat-1', d.requestId).headline).toBe('Not answered yet')
+
+    // The Schedules list's Edit moves it; a time that has passed is refused.
+    h.engine.moveScheduled(d.requestId, Date.UTC(2026, 10, 1, 9))
+    expect(h.store.getDeferred(d.id)!.at).toBe(Date.UTC(2026, 10, 1, 9))
+    expect(() => h.engine.moveScheduled(d.requestId, Date.UTC(2026, 9, 30))).toThrow(/has passed/)
+  })
+
+  it("files a chat agent's recurring request as a proposal; Approve adds the job", () => {
+    const h = harness()
+    h.clock.now = Date.UTC(2026, 9, 30, 12)
+    const { side } = project(h)
+    const reply = h.engine.chatSchedule('chat-1', {
+      text: 'Re-run this every Monday.',
+      projectRoot: '/projA',
+      when: { kind: 'recurring', weekdays: [1], times: ['09:00'], zone: 'UTC' }
+    })
+    expect(reply.schedule).toMatch(/09:00: Re-run this every Monday\./)
+    expect(h.store.getDirective(side)!.schedule ?? null).toBeNull()
+    h.engine.decideProposal(reply.proposalId, 'approve')
+    expect(h.store.getDirective(side)!.schedule!.jobs).toMatchObject([
+      { kind: 'request', text: 'Re-run this every Monday.', weekdays: [1], times: ['09:00'] }
+    ])
+    expect(() =>
+      h.engine.chatSchedule('chat-1', {
+        text: 'Too late.',
+        projectRoot: '/projA',
+        when: { kind: 'once', at: '2026-10-30T11:00', zone: 'UTC' }
+      })
+    ).toThrow(/has passed/)
+  })
 })
 
 describe('RunEngine: event requests (spec-familiar-p3 P7, P8)', () => {

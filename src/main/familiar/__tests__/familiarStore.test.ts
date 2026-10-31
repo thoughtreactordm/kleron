@@ -689,7 +689,7 @@ describe('FamiliarHost: the brief', () => {
     return { host: h, sent, notices }
   }
 
-  it('sends each changed topic once per tick, with cards once for all its sources', async () => {
+  it('sends each changed topic once per tick, with cards and schedules once for their sources', async () => {
     const { host: h, sent } = host()
     await Promise.resolve()
     sent.length = 0
@@ -700,9 +700,95 @@ describe('FamiliarHost: the brief', () => {
     await Promise.resolve()
     expect(sent).toEqual([{ topic: 'runs' }, { topic: 'cards' }, { topic: 'inbox' }])
     h.notify('status')
+    h.notify('accesses')
     await Promise.resolve()
-    expect(sent.slice(3)).toEqual([{ topic: 'status' }])
+    expect(sent.slice(3)).toEqual([
+      { topic: 'status' },
+      { topic: 'schedules' },
+      { topic: 'accesses' }
+    ])
     h.dispose('quit')
+  })
+
+  it('lists every schedule source, pauses one, and deletes a recurring and a deferred request', () => {
+    const { host: h } = host()
+    const base = projectAccess()
+    seedAccess(
+      h.store,
+      projectAccess({
+        schedule: {
+          ...base.schedule!,
+          jobs: [
+            ...base.schedule!.jobs,
+            {
+              id: 'j2',
+              kind: 'request',
+              text: 'Check open PRs',
+              pins: [],
+              weekdays: [1],
+              times: ['10:00'],
+              enabled: true
+            }
+          ]
+        }
+      })
+    )
+    const directiveId = h.store.defaultDirective('m1')!.id
+    h.store.upsertCard({
+      id: 'request:d1',
+      kind: 'request',
+      runId: null,
+      accessId: 'm1',
+      request: { source: 'tell', filing: { by: 'explicit', directiveId }, pins: [] },
+      createdAt: 1,
+      update: { at: 1, author: 'owner', headline: 'Later.' }
+    })
+    const at = Date.now() + 60 * 60_000
+    h.store.insertDeferred({
+      id: 'd1',
+      requestId: 'request:d1',
+      accessId: 'm1',
+      directiveId,
+      text: 'Later.',
+      at,
+      firedAt: null,
+      createdAt: 1
+    })
+    h.start()
+    try {
+      const rows = h.schedules()
+      expect(Object.fromEntries(rows.map((r) => [r.kind, r.sourceId]))).toEqual({
+        brief: 'brief',
+        upkeep: 'access:m1:job:j1',
+        request: 'access:m1:job:j2',
+        deferred: 'access:m1:deferred:d1'
+      })
+      expect(rows.find((r) => r.kind === 'deferred')).toMatchObject({
+        nextAt: at,
+        owner: { kind: 'directive', accessId: 'm1', directiveId, requestId: 'request:d1' }
+      })
+      expect(rows.find((r) => r.kind === 'request')!.nextAt).toBeGreaterThan(Date.now())
+
+      h.pauseSchedule('brief')
+      expect(h.schedules().find((r) => r.kind === 'brief')!.paused).toBe(true)
+      h.resumeSchedule('brief')
+      expect(h.schedules().find((r) => r.kind === 'brief')!.paused).toBe(false)
+
+      expect(() => h.deleteSchedule('brief')).toThrow(/Settings → Familiar/)
+      expect(() => h.deleteSchedule('access:m1:job:j1')).toThrow(/Upkeep step/)
+      h.deleteSchedule('access:m1:job:j2')
+      expect(h.store.defaultDirective('m1')!.schedule!.jobs.map((j) => j.id)).toEqual(['j1'])
+      h.deleteSchedule('access:m1:deferred:d1')
+      expect(h.store.listPendingDeferred()).toEqual([])
+      expect(
+        h
+          .schedules()
+          .map((r) => r.kind)
+          .sort()
+      ).toEqual(['brief', 'upkeep'])
+    } finally {
+      h.dispose('quit')
+    }
   })
 
   it('writes the brief now, stores it and tells the panel, without a notice', async () => {

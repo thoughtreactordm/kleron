@@ -187,6 +187,7 @@ export function catalogScheduleSource(opts: {
   return {
     id: CATALOG_SOURCE_ID,
     label: 'Model catalog refresh',
+    kind: 'catalog',
     nextDue(after) {
       const at = nextWallSlot(
         { timezone: (opts.timezone ?? systemTimeZone)(), ...CADENCE },

@@ -127,6 +127,8 @@ export class ScheduledRequests {
     return {
       id,
       label,
+      kind: 'request',
+      owner: { kind: 'directive', ...scope, jobId },
       offerCatchUp,
       nextDue: (after) => {
         const live = this.live(scope, jobId)
@@ -183,23 +185,33 @@ export class ScheduledRequests {
 
   private deferredSource(id: string, d: DeferredRequest): ScheduleSource {
     const { store } = this.deps
+    const label = oneLine(d.text, 60)
     // Its slot counts from when it was asked for, not from when this source
     // first registered, and one that came due while Familiar was off still
     // fires once, as a catch-up, when it's back (open question 5).
-    const state = store.getScheduleState(id)
-    if (state?.lastSlotAt == null || SKIPPED.has(state.lastResult ?? '')) {
+    const rebase = (): void =>
       store.saveScheduleState(id, {
-        label: oneLine(d.text, 60),
+        label,
         lastSlotAt: Math.min(d.createdAt, d.at - 1),
         lastResult: 'registered'
       })
-    }
+    const state = store.getScheduleState(id)
+    if (state?.lastSlotAt == null || SKIPPED.has(state.lastResult ?? '')) rebase()
     return {
       id,
-      label: oneLine(d.text, 60),
+      label,
+      kind: 'deferred',
+      owner: {
+        kind: 'directive',
+        accessId: d.accessId,
+        directiveId: d.directiveId,
+        requestId: d.requestId
+      },
       nextDue: (after) => (after.getTime() < d.at ? new Date(d.at) : null),
       // Always fires, even with its directive gone, so its card says what became of it.
       active: () => store.getDeferred(d.id)?.firedAt == null,
+      // Resumed after its time, it starts at once rather than never.
+      onResume: rebase,
       fire: async (slot, { catchUp }) => {
         this.deps.engine.fireDeferred(d.id, { slotAt: slot.getTime(), sourceId: id, catchUp })
         this.sync()

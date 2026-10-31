@@ -779,6 +779,20 @@ const api = {
     ipcRenderer.invoke('familiar:catchUpRun', sourceId) as Promise<void>,
   familiarCatchUpSkip: (sourceId: string) =>
     ipcRenderer.invoke('familiar:catchUpSkip', sourceId) as Promise<void>,
+  familiarSchedules: () =>
+    ipcRenderer.invoke('familiar:schedules') as Promise<
+      import('../shared/familiar/types').FamiliarSchedule[]
+    >,
+  familiarSchedulePause: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:schedulePause', sourceId) as Promise<void>,
+  familiarScheduleResume: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:scheduleResume', sourceId) as Promise<void>,
+  familiarScheduleRunNow: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:scheduleRunNow', sourceId) as Promise<void>,
+  familiarScheduleDelete: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:scheduleDelete', sourceId) as Promise<void>,
+  familiarScheduleMove: (requestId: string, at: number) =>
+    ipcRenderer.invoke('familiar:scheduleMove', requestId, at) as Promise<void>,
   familiarBriefs: (limit?: number) =>
     ipcRenderer.invoke('familiar:briefs', limit) as Promise<
       import('@shared/familiar/types').FamiliarBrief[]

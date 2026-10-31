@@ -1874,6 +1874,20 @@ export interface ProposalSide {
   job?: RequestJob
   /** The zone `job`'s times are in; a directive with no schedule yet gets one in it. */
   zone?: string
+  /** A chat agent's one-off request for later (P4), on `after` only: Approve schedules it. */
+  deferred?: ProposedDeferred
+}
+
+/** A deferred request a chat agent asked for, waiting on a proposal card (P4, §4.2 "From chat"). */
+export interface ProposedDeferred {
+  text: string
+  /** When it starts, epoch ms. */
+  at: number
+  /** The zone the agent gave the time in, for the card's words. */
+  zone: string
+  pins: RequestContextPin[]
+  /** The chat that asked, so kleron_familiar_result can read the request once it exists. */
+  conversationId: string
 }
 
 /**
@@ -1988,6 +2002,39 @@ export interface FamiliarNextRun {
   label: string
 }
 
+/** What a schedule source is (spec-familiar-p3 §4.3). */
+export type FamiliarScheduleKind = 'brief' | 'catalog' | 'upkeep' | 'request' | 'deferred'
+
+/** Who a source belongs to: the host's own (brief, catalog), or a directive's. */
+export type FamiliarScheduleOwner =
+  | { kind: 'host' }
+  | {
+      kind: 'directive'
+      accessId: string
+      directiveId: string
+      /** The job on the directive's schedule; unset for a deferred request. */
+      jobId?: string
+      /** A deferred request's card. */
+      requestId?: string
+    }
+
+/** One row of the Schedules list (`familiar:schedules`, P5, §4.3). */
+export interface FamiliarSchedule {
+  sourceId: string
+  label: string
+  kind: FamiliarScheduleKind
+  owner: FamiliarScheduleOwner
+  /** The next slot it would fire at, paused or not; null when it has none. */
+  nextAt: number | null
+  lastFiredAt: number | null
+  /** The newest request a fire opened. */
+  lastRequestId: string | null
+  /** Paused from this list: no slot fires until Resume. */
+  paused: boolean
+  /** False while its setting, job, directive or access is off, apart from `paused`. */
+  active: boolean
+}
+
 /** Whether Kleron starts at login, as the OS has it (D10). */
 export interface FamiliarLoginItem {
   enabled: boolean
@@ -2006,7 +2053,15 @@ export interface FamiliarRunQuery {
 }
 
 /** Which read a `changed` broadcast invalidates. */
-export type FamiliarTopic = 'status' | 'accesses' | 'runs' | 'inbox' | 'briefs' | 'chains' | 'cards'
+export type FamiliarTopic =
+  | 'status'
+  | 'accesses'
+  | 'runs'
+  | 'inbox'
+  | 'briefs'
+  | 'chains'
+  | 'cards'
+  | 'schedules'
 
 /**
  * A stale read, or new lines on one run's timeline (`events`, carrying its
@@ -2128,6 +2183,18 @@ export const FAMILIAR_IPC = {
   catchUpRun: 'familiar:catchUpRun',
   /** invoke(sourceId) → void: drop a catch-up offer (the inbox's Skip). */
   catchUpSkip: 'familiar:catchUpSkip',
+  /** invoke() → FamiliarSchedule[]: every schedule source, soonest first (spec-familiar-p3 §4.3). */
+  schedules: 'familiar:schedules',
+  /** invoke(sourceId) → void: stop a source firing until Resume; the slots it misses are skipped. */
+  schedulePause: 'familiar:schedulePause',
+  /** invoke(sourceId) → void: let a paused source fire again from its next slot. */
+  scheduleResume: 'familiar:scheduleResume',
+  /** invoke(sourceId) → void: fire a source now, outside its cadence. */
+  scheduleRunNow: 'familiar:scheduleRunNow',
+  /** invoke(sourceId) → void: remove a recurring request job, or cancel a deferred request. */
+  scheduleDelete: 'familiar:scheduleDelete',
+  /** invoke(requestId, at: number) → void: move a deferred request's start. */
+  scheduleMove: 'familiar:scheduleMove',
   /** invoke(avatar: FamiliarAvatar | null) → FamiliarAvatar | null: save the look (null resets it). */
   saveAvatar: 'familiar:saveAvatar',
   /** invoke(limit?: number) → FamiliarBrief[], newest day first: the Brief tab's history. */

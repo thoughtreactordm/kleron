@@ -247,12 +247,15 @@ import {
 import type {
   ChatHandoffInput,
   ChatHandoffPin,
+  ChatScheduleInput,
+  ChatScheduleResult,
   FamiliarReport,
   FamiliarToolBridge,
   SidekickStartInput,
   SupervisorChainInput,
   SupervisorRunsQuery,
-  SupervisorScheduleInput
+  SupervisorScheduleInput,
+  SupervisorWhen
 } from './toolBridge'
 
 // ── Deps ─────────────────────────────────────────────────────────────────────
@@ -3861,6 +3864,28 @@ export class RunEngine implements FamiliarToolBridge {
    * directive must be one an untrusted request may be filed under.
    */
   chatHandoff(conversationId: string, input: ChatHandoffInput): { requestId: string } {
+    const { access, directiveId } = this.handoffTarget(conversationId, input)
+    const pins = (input.pins ?? []).slice(0, REQUEST_PINS_MAX)
+    const context = pins
+      .map((p) => `- ${p.kind}: ${p.ref}${p.note?.trim() ? ` (${oneLine(p.note, 200)})` : ''}`)
+      .join('\n')
+    const run = this.supervise({
+      text: input.text,
+      scope: { accessId: access.id },
+      ...(directiveId && { directiveId }),
+      origin: 'chat',
+      conversationId,
+      ...(context && { context }),
+      contextPins: handoffContextPins(pins)
+    })
+    return { requestId: run.requestId! }
+  }
+
+  /** The access a chat's hand-off goes under, and the directive it named, checked for a chat. */
+  private handoffTarget(
+    conversationId: string,
+    input: Pick<ChatHandoffInput, 'directive' | 'projectRoot'>
+  ): { access: ProjectAccess; directiveId: string | undefined } {
     if (isFamiliarConversationId(conversationId)) {
       throw new Error('Hand-offs come from chats. A Familiar run reports on its own card.')
     }
@@ -3888,20 +3913,60 @@ export class RunEngine implements FamiliarToolBridge {
       }
       directiveId = named.id
     }
-    const pins = (input.pins ?? []).slice(0, REQUEST_PINS_MAX)
-    const context = pins
-      .map((p) => `- ${p.kind}: ${p.ref}${p.note?.trim() ? ` (${oneLine(p.note, 200)})` : ''}`)
-      .join('\n')
-    const run = this.supervise({
-      text: input.text,
-      scope: { accessId: access.id },
-      ...(directiveId && { directiveId }),
-      origin: 'chat',
-      conversationId,
-      ...(context && { context }),
-      contextPins: handoffContextPins(pins)
-    })
-    return { requestId: run.requestId! }
+    return { access, directiveId }
+  }
+
+  /**
+   * A hand-off with a `when` (spec-familiar-p3 P4, §4.2 "From chat"): a chat
+   * agent can't spend unasked, so `once` and `recurring` both file a proposal
+   * card under the directive, and nothing is scheduled until your Approve. A
+   * `once` approved opens its request then, as this chat's hand-off.
+   */
+  chatSchedule(conversationId: string, input: ChatScheduleInput): ChatScheduleResult {
+    const { access, directiveId } = this.handoffTarget(conversationId, input)
+    const { when } = input
+    const text = input.text.trim()
+    if (!text) throw new Error('Say what the scheduled request asks.')
+    if (text.length > REQUEST_JOB_TEXT_MAX) {
+      throw new Error(`Keep a scheduled request under ${REQUEST_JOB_TEXT_MAX} characters.`)
+    }
+    const work = this.scopeOf(access, directiveId)
+    const pins = handoffContextPins((input.pins ?? []).slice(0, REQUEST_PINS_MAX))
+    const zone = when.zone?.trim() || work.directive.schedule?.timezone || systemTimeZone()
+    if (!isTimeZone(zone)) throw new Error(`"${zone}" isn't a time zone Kleron knows.`)
+    let proposal: FamiliarProposal
+    if (when.kind === 'once') {
+      const at = wallDateTimeToInstant(when.at, zone)
+      if (at === null) {
+        throw new Error(`Give "at" as a local date and time, YYYY-MM-DDTHH:MM, in ${zone}.`)
+      }
+      this.checkDeferredAt(at, `${when.at} in ${zone}`)
+      proposal = {
+        target: { kind: 'directive', id: work.directive.id },
+        before: {},
+        after: { deferred: { text, at, zone, pins, conversationId } },
+        effect: 'loosen',
+        status: 'pending'
+      }
+    } else {
+      proposal = this.requestJobProposal(work, text, pins, when, zone)
+    }
+    const card = this.fileProposal(
+      work,
+      proposal,
+      'host',
+      `A chat agent asked for this, so it waits for your Approve. ${
+        when.kind === 'once'
+          ? 'Approve opens the request at that time'
+          : 'Every fire opens a request'
+      } under ${work.directive.name} and charges its budget.`,
+      null
+    )
+    return {
+      proposalId: card.id,
+      schedule: describeProposal(proposal.before, proposal.after),
+      directive: work.directive.name
+    }
   }
 
   /** `kleron_familiar_result`: a request this chat handed off, as it stands now. */
@@ -6777,13 +6842,41 @@ export class RunEngine implements FamiliarToolBridge {
       }
       return this.deferRequest(a, work, { text, pins, at: input.when.at, zone, request })
     }
+    const proposal = this.requestJobProposal(work, text, pins, input.when, zone)
+    const card = this.fileProposal(
+      work,
+      proposal,
+      'supervisor',
+      `Every fire opens a request under ${work.directive.name} and charges its budget.`,
+      a.run.id
+    )
+    const words = describeRequestJob(proposal.after.job!)
+    this.noteAction(a, {
+      tool: 'schedule',
+      summary: `Proposed for ${work.directive.name}: ${words}. It waits for your Approve on its card.`
+    })
+    return (
+      `Recurring requests spend without asking, so this waits as proposal card ${card.id} for ` +
+      `the owner's Approve: "${words}" (${zone}), under ${work.directive.name}. Nothing is ` +
+      'scheduled yet. Say the schedule back in your closing message.'
+    )
+  }
+
+  /** A recurring request job, checked, as the loosen proposal adding it to the directive's schedule (P4). */
+  private requestJobProposal(
+    work: RunScope,
+    text: string,
+    pins: RequestContextPin[],
+    when: Extract<SupervisorWhen, { kind: 'recurring' }>,
+    zone: string
+  ): FamiliarProposal {
     const job = checkRequestJob({
       id: this.mint(),
       kind: 'request',
       text,
       pins,
-      weekdays: input.when.weekdays,
-      times: input.when.times,
+      weekdays: when.weekdays,
+      times: when.times,
       enabled: true
     })
     if (!job.weekdays.length || !job.times.length) {
@@ -6795,30 +6888,13 @@ export class RunEngine implements FamiliarToolBridge {
         `"${work.directive.name}" schedules in ${schedule.timezone}. Give the times in that zone.`
       )
     }
-    const proposal: FamiliarProposal = {
+    return {
       target: { kind: 'directive', id: work.directive.id },
       before: {},
       after: { job, zone },
       effect: 'loosen',
       status: 'pending'
     }
-    const card = this.fileProposal(
-      work,
-      proposal,
-      'supervisor',
-      `Every fire opens a request under ${work.directive.name} and charges its budget.`,
-      a.run.id
-    )
-    const words = describeRequestJob(job)
-    this.noteAction(a, {
-      tool: 'schedule',
-      summary: `Proposed for ${work.directive.name}: ${words}. It waits for your Approve on its card.`
-    })
-    return (
-      `Recurring requests spend without asking, so this waits as proposal card ${card.id} for ` +
-      `the owner's Approve: "${words}" (${zone}), under ${work.directive.name}. Nothing is ` +
-      'scheduled yet. Say the schedule back in your closing message.'
-    )
   }
 
   /** A deferred request (`once`): its card waits as `scheduled` until `at`, when its first turn opens. */
@@ -6837,43 +6913,14 @@ export class RunEngine implements FamiliarToolBridge {
     if (at === null) {
       throw new Error(`Give "at" as a local date and time, YYYY-MM-DDTHH:MM, in ${input.zone}.`)
     }
+    this.checkDeferredAt(at, `${input.at} in ${input.zone}`)
     const now = this.now()
-    if (at <= now) {
-      throw new Error(`${input.at} in ${input.zone} has passed. Pick a later time, or do it now.`)
-    }
-    if (at > now + DEFERRED_MAX_MS) {
-      throw new Error('A deferred request starts within 60 days. Pick a sooner time.')
-    }
-    const id = this.mint()
-    const requestId = requestCardId(id)
-    const directiveId = work.directive.id
-    this.store.upsertCard({
-      id: requestId,
-      kind: 'request',
-      runId: null,
-      accessId: work.access.id,
-      request: {
-        source: input.request?.source === 'ui' ? 'ui' : 'tell',
-        filing: { by: 'explicit', directiveId },
-        pins: [],
-        ...(input.pins.length > 0 && { context: input.pins })
-      },
-      createdAt: now,
-      update: ownerUpdate(input.text, now)
-    })
-    this.store.insertDeferred({
-      id,
-      requestId,
-      accessId: work.access.id,
-      directiveId,
+    const requestId = this.createDeferred(work, {
       text: input.text,
+      pins: input.pins,
       at,
-      firedAt: null,
-      createdAt: now
+      source: input.request?.source === 'ui' ? 'ui' : 'tell'
     })
-    this.store.logFiling({ requestId, from: null, to: directiveId, by: 'explicit', at: now })
-    this.notify('cards')
-    this.deps.schedulesChanged?.()
     const when = describeSlot(at, now)
     this.noteAction(a, {
       tool: 'schedule',
@@ -6884,6 +6931,89 @@ export class RunEngine implements FamiliarToolBridge {
       `${work.directive.name}, with no approval needed. It shows in the feed with a Cancel ` +
       'button until then. Say the time back in your closing message.'
     )
+  }
+
+  /** Refuse a deferred start that has passed or is past the 60-day window. `said` is the time as given. */
+  private checkDeferredAt(at: number, said: string): void {
+    const now = this.now()
+    if (at <= now) throw new Error(`${said} has passed. Pick a later time, or do it now.`)
+    if (at > now + DEFERRED_MAX_MS) {
+      throw new Error('A deferred request starts within 60 days. Pick a sooner time.')
+    }
+  }
+
+  /**
+   * Write a deferred request: its request card, which waits as `scheduled`,
+   * and the row its scheduler source reads. Returns the card's id.
+   */
+  private createDeferred(
+    work: RunScope,
+    input: {
+      text: string
+      pins: RequestContextPin[]
+      at: number
+      source: RequestSource
+      conversationId?: string
+    }
+  ): string {
+    const now = this.now()
+    const id = this.mint()
+    const requestId = requestCardId(id)
+    const directiveId = work.directive.id
+    this.store.upsertCard({
+      id: requestId,
+      kind: 'request',
+      runId: null,
+      accessId: work.access.id,
+      request: {
+        source: input.source,
+        filing: { by: 'explicit', directiveId },
+        pins: [],
+        ...(input.pins.length > 0 && { context: input.pins }),
+        ...(input.conversationId && { conversationId: input.conversationId })
+      },
+      createdAt: now,
+      update: ownerUpdate(input.text, now)
+    })
+    this.store.insertDeferred({
+      id,
+      requestId,
+      accessId: work.access.id,
+      directiveId,
+      text: input.text,
+      at: input.at,
+      firedAt: null,
+      createdAt: now
+    })
+    this.store.logFiling({ requestId, from: null, to: directiveId, by: 'explicit', at: now })
+    this.notify('cards')
+    this.deps.schedulesChanged?.()
+    return requestId
+  }
+
+  /** The Schedules list's new time for a deferred request that hasn't started. */
+  moveScheduled(requestId: string, at: number): FamiliarCard {
+    const d = this.store.getDeferredForRequest(requestId)
+    const card = this.store.getCard(requestId)
+    if (!d || !card) throw new Error('That request isn’t scheduled.')
+    if (d.firedAt !== null) throw new Error('That request has started already.')
+    this.checkDeferredAt(at, 'That time')
+    this.store.moveDeferred(d.id, at)
+    const { card: next } = this.store.upsertCard({
+      id: card.id,
+      kind: 'request',
+      runId: card.runId,
+      accessId: card.accessId,
+      createdAt: card.createdAt,
+      update: {
+        at: this.now(),
+        author: 'host',
+        headline: `Moved: it starts ${describeSlot(at, this.now())}`
+      }
+    })
+    this.notify('cards')
+    this.deps.schedulesChanged?.()
+    return next
   }
 
   /**
@@ -7070,6 +7200,11 @@ export class RunEngine implements FamiliarToolBridge {
     // The brief and schedule land on the directive targeted; caps and tiers on the access.
     if (revision) reviseScope(this.store, work.access.id, revision, now, work.directive.id)
     if (status === 'paused') pauseAccesses(this.store, [work.access.id], now)
+    const deferred = proposal.after.deferred
+    if (deferred) {
+      this.checkDeferredAt(deferred.at, 'The time on this card')
+      this.createDeferred(work, { ...deferred, source: 'chat' })
+    }
     this.deps.accessesChanged?.()
   }
 

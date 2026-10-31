@@ -337,6 +337,8 @@ export interface ScheduleState {
   lastResult: string | null
   offerSlotAt: number | null
   offeredAt: number | null
+  /** Paused from the Schedules list (027_schedule_pause.sql). */
+  paused: boolean
 }
 
 const emptyScheduleState = (sourceId: string): ScheduleState => ({
@@ -346,7 +348,8 @@ const emptyScheduleState = (sourceId: string): ScheduleState => ({
   lastFiredAt: null,
   lastResult: null,
   offerSlotAt: null,
-  offeredAt: null
+  offeredAt: null,
+  paused: false
 })
 
 function toScheduleState(r: Row): ScheduleState {
@@ -357,7 +360,8 @@ function toScheduleState(r: Row): ScheduleState {
     lastFiredAt: num(r.last_fired_at),
     lastResult: str(r.last_result),
     offerSlotAt: num(r.offer_slot_at),
-    offeredAt: num(r.offered_at)
+    offeredAt: num(r.offered_at),
+    paused: Number(r.paused ?? 0) === 1
   }
 }
 
@@ -1545,14 +1549,17 @@ export class FamiliarStore {
     this.db
       .prepare(
         `INSERT INTO schedule_state (
-          source_id, label, last_slot_at, last_fired_at, last_result, offer_slot_at, offered_at
+          source_id, label, last_slot_at, last_fired_at, last_result, offer_slot_at, offered_at,
+          paused
         ) VALUES (
-          @source_id, @label, @last_slot_at, @last_fired_at, @last_result, @offer_slot_at, @offered_at
+          @source_id, @label, @last_slot_at, @last_fired_at, @last_result, @offer_slot_at, @offered_at,
+          @paused
         )
         ON CONFLICT (source_id) DO UPDATE SET
           label = excluded.label, last_slot_at = excluded.last_slot_at,
           last_fired_at = excluded.last_fired_at, last_result = excluded.last_result,
-          offer_slot_at = excluded.offer_slot_at, offered_at = excluded.offered_at`
+          offer_slot_at = excluded.offer_slot_at, offered_at = excluded.offered_at,
+          paused = excluded.paused`
       )
       .run({
         source_id: sourceId,
@@ -1561,7 +1568,8 @@ export class FamiliarStore {
         last_fired_at: next.lastFiredAt,
         last_result: next.lastResult,
         offer_slot_at: next.offerSlotAt,
-        offered_at: next.offeredAt
+        offered_at: next.offeredAt,
+        paused: next.paused ? 1 : 0
       })
   }
 
@@ -1628,6 +1636,30 @@ export class FamiliarStore {
 
   deleteDeferred(id: string): void {
     this.db.prepare('DELETE FROM deferred_requests WHERE id = ?').run(id)
+  }
+
+  /** Move a waiting deferred request to a new start. */
+  moveDeferred(id: string, at: number): void {
+    this.db.prepare('UPDATE deferred_requests SET at = ? WHERE id = ?').run(at, id)
+  }
+
+  /** The newest request card each schedule source opened, by source id (`origin.schedule`). */
+  latestScheduledRequests(): Map<string, string> {
+    const rows = this.db
+      .prepare(
+        `SELECT id, json_extract(request, '$.origin.schedule.sourceId') AS source
+         FROM familiar_cards
+         WHERE kind = 'request' AND json_valid(request)
+           AND json_extract(request, '$.origin.schedule.sourceId') IS NOT NULL
+         ORDER BY created_at DESC, id DESC`
+      )
+      .all() as Row[]
+    const out = new Map<string, string>()
+    for (const r of rows) {
+      const source = String(r.source)
+      if (!out.has(source)) out.set(source, String(r.id))
+    }
+    return out
   }
 
   // ── event_state, event_seen ────────────────────────────────────────────────

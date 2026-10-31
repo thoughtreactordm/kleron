@@ -277,8 +277,8 @@ export function classifyProposal(
 ): FamiliarProposal['effect'] {
   const tightens: boolean[] = []
   if (after.instructions !== undefined) tightens.push(false)
-  // A new recurring request spends unasked (P4).
-  if (after.job) tightens.push(false)
+  // A new recurring request spends unasked (P4), and so does a chat agent's one-off.
+  if (after.job || after.deferred) tightens.push(false)
   for (const key of ['dailyCapUsd', 'runsPerDay', 'runTimeoutMinutes'] as const) {
     if (after[key] !== undefined) tightens.push(after[key] < (before[key] ?? Infinity))
   }

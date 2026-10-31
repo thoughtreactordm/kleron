@@ -35,6 +35,7 @@ function source(
     source: {
       id,
       label: id,
+      kind: 'upkeep',
       nextDue: (after) => {
         const next = nextWallSlot(full, after.getTime())
         return next === null ? null : new Date(next)
@@ -353,5 +354,74 @@ describe('Scheduler keep-awake (D10, §14.3)', () => {
       time.add(MIN)
     }
     expect(p.log).toEqual(['hold'])
+  })
+})
+
+describe('Scheduler: the Schedules list (spec-familiar-p3 P5, §4.3)', () => {
+  it('lists each source with its kind, owner, next and last fire, soonest first', async () => {
+    const { time, make } = setup()
+    const s = make()
+    s.register(source('brief', { times: ['13:00'] }, { kind: 'brief' }).source)
+    const owner = { kind: 'directive' as const, accessId: 'mA', directiveId: 'd1', jobId: 'j1' }
+    s.register(source('access:mA:job:j1', {}, { kind: 'request', owner }).source)
+    await s.tick()
+    time.set('2026-10-26T09:00:10Z')
+    await s.tick()
+
+    const rows = s.list((id) => (id === 'access:mA:job:j1' ? 'request:r1' : null))
+    expect(rows.map((r) => [r.sourceId, r.kind, r.owner.kind])).toEqual([
+      ['brief', 'brief', 'host'],
+      ['access:mA:job:j1', 'request', 'directive']
+    ])
+    expect(rows[0]).toMatchObject({ nextAt: at('2026-10-26T13:00:00Z'), lastFiredAt: null })
+    expect(rows[1]).toMatchObject({
+      nextAt: at('2026-10-27T09:00:00Z'),
+      lastFiredAt: at('2026-10-26T09:00:10Z'),
+      lastRequestId: 'request:r1',
+      paused: false,
+      active: true,
+      owner
+    })
+  })
+
+  it('skips the slots a paused source misses, and fires again from the next one on Resume', async () => {
+    const { time, make, changes } = setup()
+    const s = make()
+    const { source: src, fired } = source('job')
+    s.register(src)
+    await s.tick()
+
+    s.pause('job')
+    expect(changes).toContain('schedules')
+    expect(s.nextScheduled()).toBeNull()
+    expect(s.list()[0]).toMatchObject({ paused: true, nextAt: at('2026-10-26T09:00:00Z') })
+    time.set('2026-10-26T09:00:30Z')
+    await s.tick()
+    expect(fired).toEqual([])
+
+    time.set('2026-10-26T10:00:00Z')
+    s.resume('job')
+    await s.tick()
+    expect(fired).toEqual([])
+    time.set('2026-10-27T09:00:10Z')
+    await s.tick()
+    expect(fired).toEqual([{ slot: '2026-10-27T09:00:00.000Z', catchUp: false }])
+  })
+
+  it('runs a source now, paused or not, and rebases a one-slot source on Resume', async () => {
+    const { time, make } = setup()
+    const s = make()
+    let rebased = 0
+    const { source: src, fired } = source('job', {}, { onResume: () => rebased++ })
+    s.register(src)
+    await s.tick()
+    s.pause('job')
+    await s.runNow('job')
+    expect(fired).toEqual([{ slot: '2026-10-26T08:00:00.000Z', catchUp: false }])
+    s.resume('job')
+    expect(rebased).toBe(1)
+    time.add(MIN)
+    expect(() => s.pause('gone')).toThrow(/That schedule is gone/)
+    await expect(s.runNow('gone')).rejects.toThrow(/That schedule is gone/)
   })
 })

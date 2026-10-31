@@ -32,7 +32,8 @@ import type { ProposalChange } from '../familiar/proposals'
 import {
   familiarToolBridge,
   type FamiliarToolBridge,
-  type SupervisorScheduleInput
+  type SupervisorScheduleInput,
+  type SupervisorWhen
 } from '../familiar/toolBridge'
 import { slog, textResult, errMessage, defineTool, toolRoot } from './core'
 import {
@@ -244,6 +245,32 @@ const HANDOFF_PIN = z.object({
   note: z.string().max(200).optional().describe('One line: why it matters')
 })
 
+const ZONE = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    "IANA zone of the times (e.g. Europe/Berlin); omit for the directive's, else this machine's"
+  )
+
+/** A scheduled request's `when` (spec-familiar-p3 §4.2): a local date and time, or weekdays and times. */
+const WHEN = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('once'),
+    at: z.string().describe('Local date and time it starts, YYYY-MM-DDTHH:MM (24-hour) in zone'),
+    zone: ZONE
+  }),
+  z.object({
+    kind: z.literal('recurring'),
+    weekdays: z
+      .array(z.number().int().min(0).max(6))
+      .min(1)
+      .describe('Days it fires, 0 = Sunday … 6 = Saturday; weekdays are 1–5'),
+    times: z.array(z.string()).min(1).describe('Wall times it fires, HH:MM 24-hour'),
+    zone: ZONE
+  })
+])
+
 export const familiarHandoff = defineTool({
   name: 'kleron_familiar_handoff',
   description:
@@ -252,7 +279,9 @@ export const familiarHandoff = defineTool({
     "the owner's Familiar feed, linked back to this chat, and returns its requestId at once. " +
     'Familiar works it under one of the project’s directives, so write a request that stands on its own. ' +
     'Fetch what it found later with kleron_familiar_result. It is not an approval ask and ' +
-    'grants nothing.',
+    'grants nothing. With when (once: "tomorrow at 9"; recurring: "every Monday at 8"), ' +
+    "nothing runs now and nothing is scheduled yet: it files a proposal in the owner's feed, " +
+    'and the schedule exists only once they approve it. Tell the user that.',
   inputSchema: {
     text: z
       .string()
@@ -268,19 +297,39 @@ export const familiarHandoff = defineTool({
       .array(HANDOFF_PIN)
       .max(12)
       .optional()
-      .describe('Files and board cards the request is about')
+      .describe('Files and board cards the request is about'),
+    when: WHEN.optional().describe(
+      "Run it later or on a cadence instead of now; it waits as a proposal for the owner's Approve"
+    )
   },
   gate: gateChatFamiliar,
-  async handler({ text, directive, pins }, ctx) {
+  async handler({ text, directive, pins, when }, ctx) {
     const bridge = familiarToolBridge()
     if (!bridge) return textResult(NO_FAMILIAR, true)
     try {
-      const { requestId } = bridge.chatHandoff(ctx.conversationId, {
+      const input = {
         text,
         ...(directive && { directive }),
         ...(pins && { pins }),
         projectRoot: toolRoot(ctx)
-      })
+      }
+      if (when) {
+        // The zod schema bounds weekdays to 0–6; the engine checks the times and the zone.
+        const proposal = bridge.chatSchedule(ctx.conversationId, {
+          ...input,
+          when: when as SupervisorWhen
+        })
+        slog('familiar-handoff', { proposalId: proposal.proposalId })
+        return textResult(
+          JSON.stringify({
+            ...proposal,
+            note:
+              "Nothing is scheduled yet: it waits as a proposal in the owner's Familiar feed " +
+              'until they approve it. Tell the user so.'
+          })
+        )
+      }
+      const { requestId } = bridge.chatHandoff(ctx.conversationId, input)
       slog('familiar-handoff', { requestId })
       return textResult(
         JSON.stringify({
@@ -701,14 +750,6 @@ export const familiarPropose = defineTool({
   }
 })
 
-const ZONE = z
-  .string()
-  .min(1)
-  .optional()
-  .describe(
-    "IANA zone of the times (e.g. Europe/Berlin); omit for the directive's, else this machine's"
-  )
-
 export const familiarSchedule = defineTool({
   name: 'kleron_familiar_schedule',
   description:
@@ -724,26 +765,7 @@ export const familiarSchedule = defineTool({
       .min(1)
       .max(REQUEST_JOB_TEXT_MAX)
       .describe('What each fire asks, standing on its own: the request its turn reads'),
-    when: z
-      .discriminatedUnion('kind', [
-        z.object({
-          kind: z.literal('once'),
-          at: z
-            .string()
-            .describe('Local date and time it starts, YYYY-MM-DDTHH:MM (24-hour) in zone'),
-          zone: ZONE
-        }),
-        z.object({
-          kind: z.literal('recurring'),
-          weekdays: z
-            .array(z.number().int().min(0).max(6))
-            .min(1)
-            .describe('Days it fires, 0 = Sunday … 6 = Saturday; weekdays are 1–5'),
-          times: z.array(z.string()).min(1).describe('Wall times it fires, HH:MM 24-hour'),
-          zone: ZONE
-        })
-      ])
-      .describe('When it fires'),
+    when: WHEN.describe('When it fires'),
     directiveId: z
       .string()
       .min(1)

@@ -110,6 +110,12 @@ export interface FamiliarToolBridge {
    * request can't be filed under.
    */
   chatHandoff(conversationId: string, input: ChatHandoffInput): { requestId: string }
+  /**
+   * A hand-off with a `when` (`kleron_familiar_handoff`, spec-familiar-p3 P4):
+   * `once` and `recurring` both file a proposal, and nothing is scheduled
+   * until the owner approves it. Throws like `chatHandoff`.
+   */
+  chatSchedule(conversationId: string, input: ChatScheduleInput): ChatScheduleResult
   /** A request this chat handed off, as it stands (`kleron_familiar_result`). Throws for any other. */
   chatResult(conversationId: string, requestId: string): ChatRequestResult
 }
@@ -123,6 +129,19 @@ export interface ChatHandoffInput {
   pins?: ChatHandoffPin[]
   /** The chat's PM root; null when no project is open. */
   projectRoot: string | null
+}
+
+/** A hand-off with a `when`: later or on a cadence. */
+export interface ChatScheduleInput extends ChatHandoffInput {
+  when: SupervisorWhen
+}
+
+/** The proposal a scheduled hand-off filed, and the schedule in words for the agent to say back. */
+export interface ChatScheduleResult {
+  proposalId: string
+  schedule: string
+  /** The directive it would run under. */
+  directive: string
 }
 
 export interface ChatHandoffPin {

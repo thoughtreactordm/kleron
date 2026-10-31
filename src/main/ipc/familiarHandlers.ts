@@ -158,6 +158,22 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.catchUpSkip, (_e, sourceId: string) => {
     runningHost('skip catch-ups').skipCatchUp(sourceId)
   })
+  ipcMain.handle(FAMILIAR_IPC.schedules, () => getFamiliarHost()?.schedules() ?? [])
+  ipcMain.handle(FAMILIAR_IPC.schedulePause, (_e, sourceId: string) => {
+    runningHost('pause schedules').pauseSchedule(sourceId)
+  })
+  ipcMain.handle(FAMILIAR_IPC.scheduleResume, (_e, sourceId: string) => {
+    runningHost('resume schedules').resumeSchedule(sourceId)
+  })
+  ipcMain.handle(FAMILIAR_IPC.scheduleRunNow, (_e, sourceId: string) =>
+    runningHost('run schedules now').runScheduleNow(sourceId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.scheduleDelete, (_e, sourceId: string) => {
+    runningHost('delete schedules').deleteSchedule(sourceId)
+  })
+  ipcMain.handle(FAMILIAR_IPC.scheduleMove, (_e, requestId: string, at: number) => {
+    runningHost('move scheduled requests').moveSchedule(requestId, at)
+  })
   ipcMain.handle(FAMILIAR_IPC.saveAvatar, (_e, avatar: FamiliarAvatar | null) =>
     runningHost('change its avatar').saveAvatar(avatar)
   )

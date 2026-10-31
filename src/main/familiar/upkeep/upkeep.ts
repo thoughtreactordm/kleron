@@ -195,6 +195,8 @@ export class Upkeep implements UpkeepHooks {
     return {
       id,
       label,
+      kind: 'upkeep',
+      owner: { kind: 'directive', ...scope, jobId },
       offerCatchUp,
       nextDue: (after) => {
         const live = this.live(scope, jobId)

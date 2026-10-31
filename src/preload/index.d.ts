@@ -440,6 +440,12 @@ declare global {
       ) => Promise<import('@shared/familiar/types').LinkPreview | null>
       familiarCatchUpRun: (sourceId: string) => Promise<void>
       familiarCatchUpSkip: (sourceId: string) => Promise<void>
+      familiarSchedules: () => Promise<import('@shared/familiar/types').FamiliarSchedule[]>
+      familiarSchedulePause: (sourceId: string) => Promise<void>
+      familiarScheduleResume: (sourceId: string) => Promise<void>
+      familiarScheduleRunNow: (sourceId: string) => Promise<void>
+      familiarScheduleDelete: (sourceId: string) => Promise<void>
+      familiarScheduleMove: (requestId: string, at: number) => Promise<void>
       familiarBriefs: (limit?: number) => Promise<import('@shared/familiar/types').FamiliarBrief[]>
       familiarGenerateBrief: () => Promise<import('@shared/familiar/types').FamiliarBrief>
       familiarRefreshCatalog: () => Promise<import('@shared/familiar/types').CatalogRefreshSummary>

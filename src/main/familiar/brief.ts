@@ -698,6 +698,7 @@ export function briefScheduleSource(opts: {
   return {
     id: BRIEF_SOURCE_ID,
     label: 'Brief',
+    kind: 'brief',
     nextDue(after) {
       const s = opts.settings()
       const at = nextWallSlot(

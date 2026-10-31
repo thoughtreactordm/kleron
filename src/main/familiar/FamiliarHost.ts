@@ -17,6 +17,7 @@ import {
   type FamiliarCard,
   type FamiliarFeedCard,
   type FamiliarNotice,
+  type FamiliarSchedule,
   type FamiliarStatus,
   type FamiliarTopic,
   type InboxItem,
@@ -65,6 +66,7 @@ import {
   deleteDirective,
   pauseAccesses,
   resumeAccesses,
+  reviseScope,
   saveDirective,
   saveProjectAccess,
   setDefaultDirective
@@ -201,6 +203,9 @@ export function scheduleOrigin(sourceId: string, slot: Date, catchUp: boolean): 
 
 const CARD_SOURCES: ReadonlySet<FamiliarTopic> = new Set(['runs', 'inbox', 'briefs', 'chains'])
 
+/** Topics that can move a row of the Schedules list, so they also invalidate `schedules`. */
+const SCHEDULE_SOURCES: ReadonlySet<FamiliarTopic> = new Set(['status', 'accesses'])
+
 const NO_BOARD: TriageBoard = {
   create: () => {
     throw new Error('No board is wired up')
@@ -310,7 +315,10 @@ export class FamiliarHost {
       ...(deps.activeRepos && { activeRepos: deps.activeRepos }),
       ...(deps.mediaDir && { attachments: createAttachmentHooks(deps.mediaDir) }),
       accessesChanged: () => this.syncAccesses(),
-      schedulesChanged: () => this.requests.sync(),
+      schedulesChanged: () => {
+        this.requests.sync()
+        this.notify('schedules')
+      },
       upkeep: {
         prompt: (input) => this.upkeep.prompt(input),
         report: (run, work, findings) => this.upkeep.report(run, work, findings),
@@ -722,6 +730,68 @@ export class FamiliarHost {
     this.scheduler.skipCatchUp(sourceId)
   }
 
+  // ── The Schedules list (spec-familiar-p3 P5, §4.3) ────────────────────────
+
+  /** Every schedule source, soonest first, with the newest request each one opened. */
+  schedules(): FamiliarSchedule[] {
+    const latest = this.store.latestScheduledRequests()
+    return this.scheduler.list((sourceId) => latest.get(sourceId) ?? null)
+  }
+
+  pauseSchedule(sourceId: string): void {
+    this.scheduler.pause(sourceId)
+  }
+
+  resumeSchedule(sourceId: string): void {
+    this.scheduler.resume(sourceId)
+  }
+
+  /** Fire a source now, outside its cadence, and start what it queued. */
+  async runScheduleNow(sourceId: string): Promise<void> {
+    await this.scheduler.runNow(sourceId)
+    void this.engine.pump()
+  }
+
+  /**
+   * Remove a recurring request from its directive's schedule (a tighten, so no
+   * approval), or cancel a deferred request. The brief, catalog refresh and
+   * upkeep checks are switched off where they're set up instead.
+   */
+  deleteSchedule(sourceId: string): void {
+    const row = this.schedules().find((s) => s.sourceId === sourceId)
+    if (!row) throw new Error('That schedule is gone. Reopen the Schedules list.')
+    const { owner } = row
+    if (row.kind === 'deferred' && owner.kind === 'directive' && owner.requestId) {
+      this.engine.cancelScheduled(owner.requestId)
+      return
+    }
+    if (row.kind !== 'request' || owner.kind !== 'directive' || !owner.jobId) {
+      throw new Error(
+        row.kind === 'upkeep'
+          ? "Upkeep checks are switched off in the directive's Upkeep step."
+          : `Switch the ${row.label.toLowerCase()} off in Settings → Familiar.`
+      )
+    }
+    const work = this.store.getScope(owner.accessId, owner.directiveId)
+    const schedule = work?.directive.schedule
+    if (!work || !schedule) throw new Error("That recurring request's directive is gone.")
+    const jobs = schedule.jobs.filter((j) => j.id !== owner.jobId)
+    this.accessesChanged(
+      reviseScope(
+        this.store,
+        owner.accessId,
+        { schedule: { ...schedule, jobs } },
+        Date.now(),
+        owner.directiveId
+      )
+    )
+  }
+
+  /** The Schedules list's Edit on a deferred request: a new start time. */
+  moveSchedule(requestId: string, at: number): void {
+    this.engine.moveScheduled(requestId, at)
+  }
+
   // ── Project access and directives (§7) ────────────────────────────────────
 
   approveAccess(id: string): ProjectAccess {
@@ -791,6 +861,7 @@ export class FamiliarHost {
     const pending = (this.pendingTopics ??= new Set())
     pending.add(topic)
     if (CARD_SOURCES.has(topic)) pending.add('cards')
+    if (SCHEDULE_SOURCES.has(topic)) pending.add('schedules')
     if (!flush) return
     queueMicrotask(() => {
       this.pendingTopics = null

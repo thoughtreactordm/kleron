@@ -233,6 +233,7 @@ export const COMMAND_SETTING_GATES: Readonly<
   'familiar:edit-project-access': 'familiar.enabled',
   'familiar:assign-workstream': 'familiar.enabled',
   'familiar:show-chains': 'familiar.enabled',
+  'familiar:show-schedules': 'familiar.enabled',
   'familiar:change-avatar': 'familiar.enabled',
   'chat:toggle-fafo': 'chat.allowFafo',
   'chat:effort-increase': 'chat.showEffortPicker',
@@ -932,6 +933,13 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
     label: 'Familiar: Show chains',
     category: 'Agent',
     icon: 'i-lucide-link'
+  },
+  {
+    // spec-familiar-p3 §4.3: the brief, catalog refresh, upkeep jobs and scheduled requests.
+    id: 'familiar:show-schedules',
+    label: 'Familiar: Schedules',
+    category: 'Agent',
+    icon: 'i-lucide-calendar-clock'
   },
   {
     // spec-familiar-avatar §9: Settings → Familiar, scrolled to the Avatar group.
