@@ -64,6 +64,8 @@ interface AgentSessionImpl {
   stop(conversationId: string): void
   isAlive(conversationId: string): boolean
   getSessionId(conversationId: string): string | undefined
+  /** Asked to resume a session its CLI no longer has, so it started empty. */
+  lostResume?(conversationId: string): boolean
   stopAll(): void
 }
 
@@ -159,6 +161,10 @@ export class AgentSessionService {
 
   getSessionId(conversationId: string): string | undefined {
     return this.resolve(conversationId).getSessionId(conversationId)
+  }
+
+  lostResume(conversationId: string): boolean {
+    return this.resolve(conversationId).lostResume?.(conversationId) ?? false
   }
 
   /** The brand and model a conversation's session was started with, if any. */

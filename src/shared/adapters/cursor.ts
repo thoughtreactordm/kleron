@@ -24,7 +24,12 @@ export const CURSOR_ADAPTER: KleronAgentAdapter = {
     multiTurn: 'resume-exec',
     permissionModes: ['auto', 'plan'],
     taskSource: 'mcp',
-    usesMarkerFallback: false
+    usesMarkerFallback: false,
+    // `agent --resume <id>` in a new process (verified on 2026.10.22).
+    sessionResume: true,
+    // No process between turns, so a steer is the next `--resume` turn, and
+    // an interrupt ends the live turn's process first.
+    liveSteer: true
   },
   mcpInjection: {
     kind: 'cursor-mcp-json',

@@ -18,7 +18,9 @@
 // removes the entry while it is still its own.
 
 import { writeFile, readFile, rm, mkdir } from 'fs/promises'
-import { readFileSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, writeFileSync } from 'fs'
+import { createHash } from 'crypto'
+import { homedir } from 'os'
 import { join } from 'path'
 import type { KleronMcpEndpoint } from '../../../shared/adapters/types'
 import { PerTurnCliSession, type PerTurnSessionEntry } from '../perTurnCliSession'
@@ -99,6 +101,21 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
     args.push(...entry.mcpArgs, ...entry.gateArgs)
     args.push(prompt)
     return args
+  }
+
+  /**
+   * `--resume` of an id the CLI doesn't have opens an empty chat under that id,
+   * with no error (2026.10.22), so check its chat store first: chats live in
+   * `<config>/chats/<md5 of cwd>/<id>/`. A store this can't find says nothing.
+   */
+  protected hasSession(cwd: string, id: string): boolean | undefined {
+    const root = join(
+      process.env.CURSOR_CONFIG_DIR || join(homedir(), '.config', 'cursor'),
+      'chats'
+    )
+    if (!existsSync(root)) return undefined
+    const project = createHash('md5').update(cwd).digest('hex')
+    return existsSync(join(root, project, id))
   }
 
   protected resumeIdFrom(obj: Record<string, unknown>): string | undefined {
