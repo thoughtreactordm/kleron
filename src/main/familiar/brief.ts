@@ -7,6 +7,7 @@
 // source writes it; it's stored in the Familiar store and never in a repo
 // unless you export it (D17). Electron-free.
 
+import type { AgentBrand } from '../../shared/adapters/types'
 import type { KanbanCard } from '../../shared/kanban'
 import {
   BRIEF_WEEKDAYS,
@@ -154,6 +155,8 @@ export interface BriefDeps {
    * none, and the day's cap on the narrative call's own spend. 0 means no cap.
    */
   defaultCapUsd: () => number
+  /** Whether a usage fetcher reads the brand's quota; absent → every brand's is. */
+  metered?: (brand: AgentBrand) => boolean
   displayName: () => string
   now?: () => number
   today?: () => string
@@ -425,9 +428,14 @@ function spendBlock(deps: BriefDeps, access: ProjectAccess, window: BriefWindow)
   const lines: string[] = []
   for (const day of windowDays(window)) {
     const entry = deps.store.getLedger(access.id, day)
-    const quota = Object.entries(entry.quotaDraw)
-      .filter(([, n]) => (n ?? 0) > 0)
-      .map(([brand, n]) => `${brand} ${compact(n ?? 0)}${brand === 'kiro' ? ' credits' : ''}`)
+    const quota = Object.entries(entry.quotaDraw).flatMap(([brand, n]) => {
+      const drawn = n ?? 0
+      // D28: nothing reads this brand's quota, so say so rather than show zero.
+      if (deps.metered && !deps.metered(brand as AgentBrand)) {
+        return [`${brand} ${drawn > 0 ? `${compact(drawn)} tokens, ` : ''}no quota meter`]
+      }
+      return drawn > 0 ? [`${brand} ${compact(drawn)}${brand === 'kiro' ? ' credits' : ''}`] : []
+    })
     if (!entry.runs && !entry.spendUsd && !quota.length) continue
     const parts = [`${entry.runs} ${entry.runs === 1 ? 'run' : 'runs'}`]
     if (quota.length) parts.push(`subscription ${quota.join(', ')}`)

@@ -164,6 +164,27 @@ describe('produceBrief: the deterministic brief', () => {
     )
   })
 
+  it('says a brand has no quota meter rather than show it at zero (D28, WS31-82)', async () => {
+    const store = fixture()
+    // Cursor reported tokens one day; another day a run's tokens never came.
+    store.addToLedger('m1', '2026-10-26', { quotaDraw: { cursor: 11_660 } })
+    store.addToLedger('m1', '2026-10-27', { runs: 1, quotaDraw: { cursor: 0 } })
+    const md = (
+      await produceBrief(
+        deps(store, {
+          metered: (brand) => brand !== 'cursor',
+          now: () => NOW + 24 * HOUR,
+          today: () => '2026-10-27'
+        }),
+        'schedule'
+      )
+    ).markdown
+    expect(md).toContain(
+      'subscription claude 12.3k, kiro 0.26 credits, cursor 11.7k tokens, no quota meter'
+    )
+    expect(md).toContain('- 2026-10-27: 1 run · subscription cursor no quota meter')
+  })
+
   it('records what it was built from', async () => {
     const brief = await produceBrief(deps(fixture()), 'manual')
     expect(brief.sources).toContainEqual({

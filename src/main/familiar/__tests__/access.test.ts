@@ -243,7 +243,7 @@ describe('project access lifecycle (spec-familiar §7)', () => {
           weekdays: [5] as 5[],
           times: ['16:00'],
           enabled: true,
-          agent: { id: 'cursor:composer-2' }
+          agent: { id: 'openai:gpt-5.6' }
         }
       ]
     }

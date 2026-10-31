@@ -655,6 +655,7 @@ export class FamiliarHost {
         readCard: this.deps.readCard,
         ...(this.deps.summarize && { summarize: this.deps.summarize }),
         defaultCapUsd: () => this.deps.settings()['familiar.defaultDailyCapUsd'],
+        metered: (brand) => this.deps.usage.brands().includes(brand),
         displayName: () => this.displayName(),
         ...(this.deps.today && { today: this.deps.today })
       },

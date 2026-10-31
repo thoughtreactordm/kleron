@@ -432,8 +432,14 @@ export interface RunEngineDeps {
   readWorkstream(projectRoot: string, tag: string): Workstream | null
   /** `ProjectClaimRegistry.isClaimedByOther`. */
   isClaimedByOther(projectRoot: string): boolean
-  /** Subscription quota readings; absent → no reserve check. */
-  usage?: { get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> }
+  /**
+   * Subscription quota readings; absent → no reserve check. `brands` lists the
+   * brands with a meter (a usage fetcher); absent → every brand has one.
+   */
+  usage?: {
+    get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null>
+    brands?(): AgentBrand[]
+  }
   /** Whether Settings → Providers & Keys holds an Anthropic API key; absent → none. */
   anthropicKeySet?(): boolean
   /** The main-process broadcast tap (`windowBroadcast.onBroadcast`). */
@@ -5091,7 +5097,13 @@ export class RunEngine implements FamiliarToolBridge {
       recovery: { ...carried, stage: 'starting', ...admittedOf(a) }
     })
     // The owner's own turn doesn't use up one of the day's runs; its spend still counts.
-    if (!a.supervisor) this.charge(work, { runs: 1 })
+    // A brand with no quota meter (Cursor) runs without the reserve check (D28):
+    // its zero draw puts it in the ledger, so the brief says so even when it
+    // reports no tokens.
+    if (!a.supervisor) {
+      const unread = !this.paidRun(a) && this.unmetered(a.brand)
+      this.charge(work, { runs: 1, ...(unread && { quotaDraw: { [a.brand]: 0 } }) })
+    }
     this.notify('runs')
     this.notify('status')
     const chain = this.stepChain(run)
@@ -6344,8 +6356,18 @@ export class RunEngine implements FamiliarToolBridge {
     const current = this.store.getRun(a.run.id)?.costUsd ?? 0
     this.store.updateRun(a.run.id, { costUsd: current + cost })
     // Dollars from an API key count against the cap; a subscription's draw is quota.
-    const paid = PAID_HTTP_BRANDS.has(a.brand) || a.billing === 'api'
-    this.charge(a.work, paid ? { spendUsd: cost } : { quotaDraw: { [a.brand]: drawn } })
+    this.charge(a.work, this.paidRun(a) ? { spendUsd: cost } : { quotaDraw: { [a.brand]: drawn } })
+  }
+
+  /** The run bills dollars (an API key or a paid HTTP brand), not subscription quota. */
+  private paidRun(a: ActiveRun): boolean {
+    return PAID_HTTP_BRANDS.has(a.brand) || a.billing === 'api'
+  }
+
+  /** No usage fetcher reads this brand's quota. */
+  private unmetered(brand: AgentBrand): boolean {
+    const metered = this.deps.usage?.brands?.()
+    return !!metered && !metered.includes(brand)
   }
 
   /**

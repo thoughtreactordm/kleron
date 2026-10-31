@@ -120,14 +120,18 @@ describe('resolveRunAgent (WS31-26)', () => {
   })
 
   it('refuses a directive, job or recorded agent outside the verified brands', () => {
-    expect(pick({ work: scope({ id: 'cursor:auto' }, null) })).toMatchObject({
+    expect(pick({ work: scope({ id: 'ollama:qwen3:8b' }, null) })).toMatchObject({
       ok: false,
-      reason: expect.stringMatching(/^The directive’s agent: cursor hasn't passed/)
+      reason: expect.stringMatching(/^The directive’s agent: ollama hasn't passed/)
     })
-    // Kiro passed its live run (WS31-81).
+    // Kiro and Cursor passed their live runs (WS31-81, WS31-82).
     expect(pick({ work: scope({ id: 'kiro:auto' }, null) })).toMatchObject({
       ok: true,
       agent: { id: 'kiro:auto', brand: 'kiro' }
+    })
+    expect(pick({ work: scope({ id: 'cursor:auto' }, null) })).toMatchObject({
+      ok: true,
+      agent: { id: 'cursor:auto', brand: 'cursor' }
     })
     const resumed = {
       trigger: 'resume' as const,

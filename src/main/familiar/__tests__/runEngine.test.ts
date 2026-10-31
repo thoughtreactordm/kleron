@@ -3,6 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AgentBrand } from '../../../shared/adapters/types'
 import type { ExecHandle, ExecStatus, ExecutionRequest, Executor } from '../../../shared/executors'
 import {
   DEFAULT_KANBAN_COLUMNS,
@@ -2218,6 +2219,29 @@ describe('RunEngine: the run picks its agent (WS31-26)', () => {
       spendUsd: 0,
       quotaDraw: { kiro: 0.25 }
     })
+  })
+
+  it('puts Cursor in the ledger with no quota meter, even with no tokens (D28, WS31-82)', async () => {
+    const usage = {
+      get: vi.fn().mockResolvedValue({ windows: [], unmetered: true }),
+      brands: () => ['claude', 'kiro'] as AgentBrand[]
+    }
+    const h = harness({ usage })
+    // An interrupted Cursor turn reports no usage.
+    h.executor.script = () => ({ status: 'done' })
+    seedAccess(h.store, projectAccess('mA', '/projA', { agent: { id: 'cursor:composer-2.5' } }))
+    h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
+    await h.engine.idle()
+    expect(h.executor.requests).toHaveLength(1)
+    expect(h.store.getLedger('mA', '2026-10-25')).toMatchObject({
+      runs: 1,
+      quotaDraw: { cursor: 0 }
+    })
+
+    h.executor.script = () => ({ status: 'done', tokensUsed: 11_660 })
+    h.engine.submitGoal({ projectRoot: '/projA', taskId: '01B' })
+    await h.engine.idle()
+    expect(h.store.getLedger('mA', '2026-10-25').quotaDraw).toEqual({ cursor: 11_660 })
   })
 
   it('keeps the agent and effort through a resume, whatever the access says now', async () => {
