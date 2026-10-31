@@ -3,7 +3,7 @@ taskId: 01M66WP4JEV2Q7ACMX73T8Y474
 title: >-
   Scheduled work opens requests: the brief, upkeep and catalog changes report as
   reply-able threads
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-73
 dependsOn:
   - 01M66WNVCMVXE97YNE9Y4V1J85
 effort: high
-order: 37
+order: 46
 created: '2026-10-30T17:10:58.379Z'
-updated: '2026-10-30T23:33:04.288Z'
+updated: '2026-10-31T02:49:15.841Z'
 ---
 Spec: [[spec-familiar-p3]] P1, P2, §4.1.
 

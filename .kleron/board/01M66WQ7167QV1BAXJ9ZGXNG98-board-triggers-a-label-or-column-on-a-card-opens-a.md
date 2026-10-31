@@ -3,7 +3,7 @@ taskId: 01M66WQ7167QV1BAXJ9ZGXNG98
 title: >-
   Board triggers: a label or column on a card opens a request under the matching
   directive
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-77
 dependsOn:
   - 01M66WPYQBWHT04VZ3YDZX5VF6
 effort: medium
-order: 41
+order: 50
 created: '2026-10-30T17:11:33.667Z'
-updated: '2026-10-31T00:43:17.307Z'
+updated: '2026-10-31T02:49:15.913Z'
 ---
 Spec: [[spec-familiar-p3]] §4.4 (`board`). Open question 1 (trust of board triggers) is settled on this card; default is untrusted.
 

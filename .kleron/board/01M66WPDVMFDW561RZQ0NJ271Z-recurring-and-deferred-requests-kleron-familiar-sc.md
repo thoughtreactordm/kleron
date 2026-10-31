@@ -3,7 +3,7 @@ taskId: 01M66WPDVMFDW561RZQ0NJ271Z
 title: >-
   Recurring and deferred requests: kleron_familiar_schedule, request jobs on
   directives, and the recurring proposal
-status: in-review
+status: done
 priority: high
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-74
 dependsOn:
   - 01M66WP4JEV2Q7ACMX73T8Y474
 effort: high
-order: 38
+order: 47
 created: '2026-10-30T17:11:07.889Z'
-updated: '2026-10-30T23:59:20.036Z'
+updated: '2026-10-31T02:49:15.866Z'
 ---
 Spec: [[spec-familiar-p3]] P3, P4, §4.2, §5.
 

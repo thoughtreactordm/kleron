@@ -3,7 +3,7 @@ taskId: 01M66WRBFK1Z0PY8RZ9KEYPTXY
 title: >-
   Verify the HTTP brands for Familiar (Ollama, OpenRouter): live run, steering
   and request replies
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-83
 dependsOn:
   - 01M66WNVCMVXE97YNE9Y4V1J85
 effort: high
-order: 47
+order: 55
 created: '2026-10-30T17:12:10.992Z'
-updated: '2026-10-31T02:12:40.817Z'
+updated: '2026-10-31T02:49:15.990Z'
 ---
 Spec: [[spec-familiar-p3]] P10, §4.6; [[spec-familiar]] D22. Harness: `.claude/ws31-live` ([[live-gate-harness]]). Field notes: [[ollama-v1-ignores-num-ctx]], [[catalog-tools-flag-unreliable]], [[delegate-routing-field-lessons]].
 

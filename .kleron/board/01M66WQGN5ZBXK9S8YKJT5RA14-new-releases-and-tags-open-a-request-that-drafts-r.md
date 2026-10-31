@@ -1,7 +1,7 @@
 ---
 taskId: 01M66WQGN5ZBXK9S8YKJT5RA14
 title: New releases and tags open a request that drafts release notes as an artifact
-status: in-review
+status: done
 priority: low
 labels:
   - familiar
@@ -11,9 +11,9 @@ workstreamId: WS31-79
 dependsOn:
   - 01M66WPYQBWHT04VZ3YDZX5VF6
 effort: medium
-order: 43
+order: 56
 created: '2026-10-30T17:11:43.522Z'
-updated: '2026-10-31T02:17:08.445Z'
+updated: '2026-10-31T02:49:16.013Z'
 ---
 Spec: [[spec-familiar-p3]] §4.4 (`release`).
 

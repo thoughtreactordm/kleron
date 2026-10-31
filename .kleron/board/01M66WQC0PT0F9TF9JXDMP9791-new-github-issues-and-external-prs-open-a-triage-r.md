@@ -1,7 +1,7 @@
 ---
 taskId: 01M66WQC0PT0F9TF9JXDMP9791
 title: New GitHub issues and external PRs open a triage request
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -11,9 +11,9 @@ workstreamId: WS31-78
 dependsOn:
   - 01M66WPYQBWHT04VZ3YDZX5VF6
 effort: medium
-order: 42
+order: 51
 created: '2026-10-30T17:11:38.771Z'
-updated: '2026-10-31T00:49:29.293Z'
+updated: '2026-10-31T02:49:15.929Z'
 ---
 Spec: [[spec-familiar-p3]] §4.4 (`gh-inbound`).
 

@@ -3,7 +3,7 @@ taskId: 01M66WR4SH9MBPB4JFXKADCMTC
 title: >-
   Verify Cursor for Familiar: live run, steering and request replies, then join
   the verified brands
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-82
 dependsOn:
   - 01M66WNVCMVXE97YNE9Y4V1J85
 effort: high
-order: 46
+order: 54
 created: '2026-10-30T17:12:04.142Z'
-updated: '2026-10-31T01:55:30.342Z'
+updated: '2026-10-31T02:49:15.974Z'
 ---
 Spec: [[spec-familiar-p3]] P10, §4.6; [[spec-familiar]] D22, §14.1; [[cli-per-run-shell-hooks]]. Harness: `.claude/ws31-live` ([[live-gate-harness]]).
 
