@@ -21,20 +21,23 @@ export interface FilingFacts {
   source: RequestSource
   labels?: string[]
   workstream?: string
+  /** An event request's kind (`check-failed`). */
+  event?: string
 }
 
 const norm = (s: string): string => s.trim().toLowerCase()
 
 /**
  * Whether a directive's match rules take the request: each rule it sets must
- * hold (a shared label, its workstream, its source). One that sets none
- * matches nothing, so the default never wins by rule.
+ * hold (a shared label, its workstream, its source, its event kind). One that
+ * sets none matches nothing, so the default never wins by rule.
  */
 export function matchesRules(match: DirectiveMatch | undefined, facts: FilingFacts): boolean {
   const labels = match?.labels?.filter((l) => l.trim()) ?? []
   const workstreams = match?.workstreams?.filter((w) => w.trim()) ?? []
   const sources = match?.sources ?? []
-  if (!labels.length && !workstreams.length && !sources.length) return false
+  const events = match?.events?.filter((e) => e.trim()) ?? []
+  if (!labels.length && !workstreams.length && !sources.length && !events.length) return false
   if (labels.length) {
     const have = new Set((facts.labels ?? []).map(norm))
     if (!labels.some((l) => have.has(norm(l)))) return false
@@ -44,6 +47,10 @@ export function matchesRules(match: DirectiveMatch | undefined, facts: FilingFac
     if (!ws || !workstreams.some((w) => norm(w) === ws)) return false
   }
   if (sources.length && !sources.includes(facts.source)) return false
+  if (events.length) {
+    const kind = facts.event ? norm(facts.event) : ''
+    if (!kind || !events.some((e) => norm(e) === kind)) return false
+  }
   return true
 }
 
@@ -61,6 +68,7 @@ export function ruleReason(match: DirectiveMatch | undefined, facts: FilingFacts
   if (label) parts.push(`label ${label}`)
   if (match?.workstreams?.length && facts.workstream) parts.push(`workstream ${facts.workstream}`)
   if (match?.sources?.length) parts.push(`source ${facts.source}`)
+  if (match?.events?.length && facts.event) parts.push(`event ${facts.event}`)
   return `Matched ${parts.join(', ')}`
 }
 

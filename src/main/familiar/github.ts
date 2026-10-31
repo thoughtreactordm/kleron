@@ -13,7 +13,11 @@ const GH_TIMEOUT_MS = 15_000
 
 export type GhAuthResult = { ok: true } | { ok: false; error: string }
 
-function gh(args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
+function gh(
+  args: string[],
+  cwd: string,
+  maxBuffer = 1024 * 1024
+): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     execFile(
       'gh',
@@ -21,11 +25,12 @@ function gh(args: string[], cwd: string): Promise<{ stdout: string; stderr: stri
       {
         cwd,
         timeout: GH_TIMEOUT_MS,
+        maxBuffer,
         windowsHide: true,
         env: { ...process.env, GH_PROMPT_DISABLED: '1' }
       },
       (err, stdout, stderr) => {
-        if (err) reject(Object.assign(err, { stderr: String(stderr) }))
+        if (err) reject(Object.assign(err, { stdout: String(stdout), stderr: String(stderr) }))
         else resolve({ stdout: String(stdout), stderr: String(stderr) })
       }
     )
@@ -94,4 +99,119 @@ export async function resolveGitHubToken(
     // Fall through to the stored token.
   }
   return secrets.get('familiar.githubToken').trim() || null
+}
+
+// ── The `ci` event source (spec-familiar-p3 §4.4) ────────────────────────────
+
+/** One GitHub Actions workflow run, as the `ci` source reads it. */
+export interface WorkflowRun {
+  id: number
+  name: string
+  workflowId: number
+  headBranch: string
+  headSha: string
+  /** `queued`, `in_progress`, `completed`. */
+  status: string
+  /** Set once completed: `success`, `failure`, `timed_out`, `cancelled`, … */
+  conclusion: string | null
+  url: string
+  attempt: number
+  updatedAt: number
+  pullRequests: number[]
+}
+
+/** A conditional read: `notModified` when the ETag still matched, which costs no rate limit. */
+export type WorkflowRunsResult =
+  | { ok: true; notModified: true }
+  | { ok: true; notModified: false; etag: string | null; runs: WorkflowRun[] }
+  | { ok: false; error: string }
+
+const RUNS_PER_POLL = 50
+
+/** A failed log longer than this is cut off by gh's buffer; the source keeps only its tail anyway. */
+const FAILED_LOG_MAX_BYTES = 32 * 1024 * 1024
+
+/** Split `gh api --include` output into its status, headers and body. */
+export function parseGhInclude(out: string): {
+  status: number
+  headers: Record<string, string>
+  body: string
+} {
+  const text = out.replace(/\r\n/g, '\n')
+  const split = text.indexOf('\n\n')
+  const head = split < 0 ? text : text.slice(0, split)
+  const body = split < 0 ? '' : text.slice(split + 2)
+  const [statusLine = '', ...lines] = head.split('\n')
+  const status = Number(/^HTTP\/[\d.]+\s+(\d{3})/.exec(statusLine)?.[1] ?? 0)
+  const headers: Record<string, string> = {}
+  for (const line of lines) {
+    const colon = line.indexOf(':')
+    if (colon > 0) headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim()
+  }
+  return { status, headers, body }
+}
+
+function toWorkflowRun(r: Record<string, unknown>): WorkflowRun {
+  const prs = Array.isArray(r.pull_requests) ? (r.pull_requests as { number?: unknown }[]) : []
+  return {
+    id: Number(r.id),
+    name: String(r.name ?? r.display_title ?? 'workflow'),
+    workflowId: Number(r.workflow_id),
+    headBranch: String(r.head_branch ?? ''),
+    headSha: String(r.head_sha ?? ''),
+    status: String(r.status ?? ''),
+    conclusion: r.conclusion == null ? null : String(r.conclusion),
+    url: String(r.html_url ?? ''),
+    attempt: Number(r.run_attempt ?? 1),
+    updatedAt: Date.parse(String(r.updated_at ?? '')) || 0,
+    pullRequests: prs.map((p) => Number(p.number)).filter((n) => Number.isFinite(n))
+  }
+}
+
+/**
+ * The repo's newest workflow runs, with `If-None-Match` so an unchanged list
+ * comes back as `notModified`. Runs in the project so `{owner}/{repo}` is its remote.
+ */
+export async function listWorkflowRuns(
+  projectRoot: string,
+  etag: string | null
+): Promise<WorkflowRunsResult> {
+  const args = [
+    'api',
+    '--include',
+    ...(etag ? ['-H', `If-None-Match: ${etag}`] : []),
+    `repos/{owner}/{repo}/actions/runs?per_page=${RUNS_PER_POLL}`
+  ]
+  let out: string
+  try {
+    out = (await gh(args, projectRoot)).stdout
+  } catch (err) {
+    // gh may exit non-zero on a 304; its output still says so.
+    const stdout = String((err as { stdout?: unknown }).stdout ?? '')
+    if (parseGhInclude(stdout).status === 304) return { ok: true, notModified: true }
+    return { ok: false, error: ghError(err) }
+  }
+  const res = parseGhInclude(out)
+  if (res.status === 304) return { ok: true, notModified: true }
+  try {
+    const parsed = JSON.parse(res.body || '{}') as { workflow_runs?: Record<string, unknown>[] }
+    return {
+      ok: true,
+      notModified: false,
+      etag: res.headers.etag ?? null,
+      runs: (parsed.workflow_runs ?? []).map(toWorkflowRun)
+    }
+  } catch {
+    return { ok: false, error: 'GitHub sent workflow runs gh could not read' }
+  }
+}
+
+/** The failed steps' log of a workflow run (`gh run view --log-failed`); '' when gh has none. */
+export async function failedRunLog(projectRoot: string, runId: number): Promise<string> {
+  try {
+    const args = ['run', 'view', String(runId), '--log-failed']
+    return (await gh(args, projectRoot, FAILED_LOG_MAX_BYTES)).stdout
+  } catch (err) {
+    return `(The log could not be read: ${ghError(err)}.)`
+  }
 }

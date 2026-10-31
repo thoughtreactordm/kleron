@@ -462,6 +462,8 @@ export interface ProjectAccess {
   tierOverrides: TierOverrides
   /** MCP servers whose tools need no approval; absent trusts none. */
   trustedMcp?: McpTrust[]
+  /** Event sources switched on for this project (spec-familiar-p3 §4.4); absent is none, the default. */
+  eventSources?: EventSourceId[]
   channels: FamiliarChannel[]
   /**
    * Commands a chain runs in the worktree root to check each step
@@ -479,8 +481,8 @@ export interface ProjectAccess {
 /** A directive's state. `draft` waits for an approval it needs (SK6). */
 export type DirectiveStatus = 'live' | 'draft' | 'paused'
 
-/** Where a request came from (spec-familiar-sidekick §4.1). */
-export type RequestSource = 'tell' | 'ui' | 'chat' | 'schedule'
+/** Where a request came from (spec-familiar-sidekick §4.1, spec-familiar-p3 §4.4). */
+export type RequestSource = 'tell' | 'ui' | 'chat' | 'schedule' | 'event'
 
 /** Who filed a request, in the §4.4 order: the first that applies wins. */
 export type FilingBy = 'explicit' | 'supervisor' | 'rule' | 'jev' | 'default'
@@ -508,13 +510,14 @@ export const FILING_CONFIDENCE_MIN = 0.6
 
 /**
  * Whether a request was opened by something other than its owner (§4.4, open
- * question 4, resolved 2026-10-30): a chat agent's hand-off. Your own Tell and
- * UI hand-offs are trusted whatever they pin; pinned content is still fenced
- * as data in the prompt (D19). An untrusted request is auto-filed only into
+ * question 4, resolved 2026-10-30): a chat agent's hand-off, or an event whose
+ * content came from outside (spec-familiar-p3 P7). Your own Tell and UI
+ * hand-offs are trusted whatever they pin; pinned content is still fenced as
+ * data in the prompt (D19). An untrusted request is auto-filed only into
  * directives no broader than the default.
  */
 export function untrustedRequest(fields: Pick<RequestCardFields, 'source'>): boolean {
-  return fields.source === 'chat'
+  return fields.source === 'chat' || fields.source === 'event'
 }
 
 /** One thing a request was pinned to when it was opened, as its chip read. */
@@ -537,10 +540,51 @@ export interface RequestContextPin {
 
 /**
  * What opened a request the owner didn't ask for in words (spec-familiar-p3
- * §4.1, §5): a schedule's slot, which the scheduler fired or caught up.
+ * §4.1, §5): a schedule's slot, which the scheduler fired or caught up, or an
+ * event a source saw.
  */
 export interface RequestOrigin {
   schedule?: { sourceId: string; slotAt: number; catchUp?: boolean }
+  event?: RequestEventOrigin
+}
+
+// ── Event sources (spec-familiar-p3 P6–P8, §4.4) ─────────────────────────────
+
+/** The event sources. Only `ci` is built so far; the rest are later P3 cards. */
+export const EVENT_SOURCE_IDS = ['ci'] as const
+
+export type EventSourceId = (typeof EVENT_SOURCE_IDS)[number]
+
+/** One thing an event source saw, as the host words it. */
+export interface FamiliarEvent {
+  source: EventSourceId
+  /** `check-failed`, `check-passed`, …: what a directive's `match.events` names. */
+  kind: string
+  /** Dedupe key, unique per source and project: a second poll that sees it again opens nothing. */
+  key: string
+  /** A short headline the host wrote, never the event's own text. */
+  title: string
+  url?: string
+  /** What the event says (a log tail, a title): untrusted, fenced in the prompt (D19). */
+  payload: string
+  /**
+   * Set on an event that settles earlier ones (a re-run that passed): the
+   * `key` prefix of the events it settles. Their requests get `title` as an
+   * update, and no request opens for it.
+   */
+  settles?: string
+}
+
+/** A request's event origin: which event opened it, with its payload for the card's Details. */
+export interface RequestEventOrigin {
+  source: EventSourceId
+  kind: string
+  key: string
+  url?: string
+  /** The payload as fenced to the turn, clipped; shown behind Details. */
+  payload?: string
+  /** Several events folded into this one request (a quiet period, the daily cap). */
+  count?: number
 }
 
 /**
@@ -606,6 +650,8 @@ export interface DirectiveMatch {
   labels?: string[]
   workstreams?: string[]
   sources?: RequestSource[]
+  /** Event kinds (`check-failed`) an event request must be (spec-familiar-p3 §4.4). */
+  events?: string[]
 }
 
 /** A directive's own caps, charged alongside its access's (SK6). Unset is no cap of its own. */
@@ -731,6 +777,8 @@ export interface ProjectAccessInput {
   humanLabels?: string[]
   /** Omitted keeps the access's trusted MCP servers. */
   trustedMcp?: McpTrust[]
+  /** Omitted keeps the access's event sources. */
+  eventSources?: EventSourceId[]
 }
 
 /** A personal goal. Project goals are kanban cards, referenced by ULID. */

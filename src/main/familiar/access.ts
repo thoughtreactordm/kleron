@@ -24,6 +24,8 @@ import {
   type AccessAllowance,
   type AgentChoice,
   type DirectiveSchedule,
+  EVENT_SOURCE_IDS,
+  type EventSourceId,
   type McpTrust,
   type McpTrustLevel,
   type PolicyTier,
@@ -97,7 +99,10 @@ export function saveProjectAccess(
     tierOverrides: checkOverrides(input.tierOverrides),
     ...(input.checks !== undefined && { checks: checkChecks(input.checks) }),
     ...(input.humanLabels !== undefined && { humanLabels: checkLabels(input.humanLabels) }),
-    ...(input.trustedMcp !== undefined && { trustedMcp: checkTrust(input.trustedMcp) })
+    ...(input.trustedMcp !== undefined && { trustedMcp: checkTrust(input.trustedMcp) }),
+    ...(input.eventSources !== undefined && {
+      eventSources: checkEventSources(input.eventSources)
+    })
   }
 
   if (!prior) {
@@ -238,7 +243,16 @@ export function reviseScope(
 
 // ── Directives (SK5, SK6) ────────────────────────────────────────────────────
 
-const SOURCES: ReadonlySet<RequestSource> = new Set(['tell', 'ui', 'chat', 'schedule'])
+const SOURCES: ReadonlySet<RequestSource> = new Set(['tell', 'ui', 'chat', 'schedule', 'event'])
+
+const EVENT_SOURCES: ReadonlySet<string> = new Set(EVENT_SOURCE_IDS)
+
+/** The switched-on event sources, each known and once, in the registry's order. */
+function checkEventSources(ids: EventSourceId[]): EventSourceId[] {
+  const unknown = ids.find((id) => !EVENT_SOURCES.has(id))
+  if (unknown) throw new Error(`Event sources are ${EVENT_SOURCE_IDS.join(', ')}, not ${unknown}.`)
+  return EVENT_SOURCE_IDS.filter((id) => ids.includes(id))
+}
 
 /**
  * Create a directive under an access, or edit one (SK6). Its tiers and budget
@@ -478,9 +492,11 @@ function checkMatch(match: DirectiveMatch): DirectiveMatch {
   }
   const labels = words(match.labels)
   const workstreams = words(match.workstreams)
+  const events = words(match.events)
   return {
     ...(labels && { labels }),
     ...(workstreams && { workstreams }),
+    ...(events && { events }),
     ...(sources?.length && { sources: [...new Set(sources)] })
   }
 }
@@ -527,7 +543,9 @@ function accessChanged(prior: ProjectAccess, next: ProjectAccess): boolean {
     claudeBillingOf(prior.allowance) !== claudeBillingOf(next.allowance) ||
     JSON.stringify(prior.agent) !== JSON.stringify(next.agent) ||
     !sameOverrides(prior.tierOverrides, next.tierOverrides) ||
-    JSON.stringify(prior.trustedMcp ?? []) !== JSON.stringify(next.trustedMcp ?? [])
+    JSON.stringify(prior.trustedMcp ?? []) !== JSON.stringify(next.trustedMcp ?? []) ||
+    // A source switched on opens requests unasked; one switched off only narrows.
+    (next.eventSources ?? []).some((id) => !(prior.eventSources ?? []).includes(id))
   )
 }
 

@@ -2560,6 +2560,19 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.events.dailyCap',
+    label: 'Event Requests Per Day',
+    valueType: 'number',
+    default: 10,
+    min: 1,
+    max: 100,
+    step: 1,
+    description:
+      'Requests one event source (such as CI failures) may open per project access per day. Past it, the rest fold into one "N more" request.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled; each source is also off per access
+  },
+  {
     key: 'familiar.githubToken',
     label: 'GitHub Token',
     valueType: 'string',

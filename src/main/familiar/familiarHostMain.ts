@@ -39,7 +39,7 @@ import {
   type FamiliarPower,
   type FamiliarSettings
 } from './FamiliarHost'
-import { findPullRequest, ghAuthStatus } from './github'
+import { failedRunLog, findPullRequest, ghAuthStatus, listWorkflowRuns } from './github'
 import { createFamiliarNotifier } from './notifier'
 import { FamiliarStore } from './store'
 import { createFamiliarGit } from './worktree'
@@ -97,7 +97,8 @@ const readSettings = (): FamiliarSettings => ({
   'familiar.linkPreviews.enabled': settingsService.get('familiar.linkPreviews.enabled'),
   'familiar.summary.hostFallback': settingsService.get('familiar.summary.hostFallback'),
   'familiar.summary.quietMinutes': settingsService.get('familiar.summary.quietMinutes'),
-  'familiar.filing.timeoutMs': settingsService.get('familiar.filing.timeoutMs')
+  'familiar.filing.timeoutMs': settingsService.get('familiar.filing.timeoutMs'),
+  'familiar.events.dailyCap': settingsService.get('familiar.events.dailyCap')
 })
 
 /** The delegate jobs the host's summaries run under: no chat owns them. */
@@ -228,6 +229,7 @@ const controller = new FamiliarHostController(
         if (found.error) throw new Error(found.error)
         return found.pr
       },
+      ci: { listRuns: listWorkflowRuns, failedLog: failedRunLog },
       alert: (notice) => notifier.alert(notice),
       settings: readSettings,
       power,

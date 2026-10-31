@@ -460,7 +460,8 @@ describe('FamiliarHostController', () => {
       'familiar.linkPreviews.enabled': false,
       'familiar.summary.hostFallback': false,
       'familiar.summary.quietMinutes': 15,
-      'familiar.filing.timeoutMs': 8000
+      'familiar.filing.timeoutMs': 8000,
+      'familiar.events.dailyCap': 10
     }
     opened = 0
     closed = 0
@@ -660,7 +661,8 @@ describe('FamiliarHost: the brief', () => {
       'familiar.linkPreviews.enabled': false,
       'familiar.summary.hostFallback': false,
       'familiar.summary.quietMinutes': 15,
-      'familiar.filing.timeoutMs': 8000
+      'familiar.filing.timeoutMs': 8000,
+      'familiar.events.dailyCap': 10
     }
     const h = new FamiliarHost({
       executors: {} as never,

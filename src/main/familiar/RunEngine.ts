@@ -118,6 +118,7 @@ import {
   type RunSteerResult,
   type StepChecks,
   type SuperviseInput,
+  type SuperviseMode,
   type SuperviseScope,
   type SupervisorAction,
   type TierOverrides,
@@ -375,19 +376,30 @@ export interface UpkeepHooks {
 export { HOST_EXECUTOR }
 
 /**
- * A request the host opens for a schedule (spec-familiar-p3 P1, §4.1): filed
- * to `directiveId` as explicit, like an @ pin. With `update`, the host has
- * already said its piece (the brief, an upkeep scan's findings, a catalog
- * diff), so no turn is queued and your first reply starts one with the thread
- * in its prompt. Without it, `text` is a supervisor turn's ask, queued like a Tell.
+ * A request the host opens for a schedule or an event (spec-familiar-p3 P1,
+ * §4.1, §4.4): a schedule's is filed to `directiveId` as explicit, like an @
+ * pin; an event's (`accessId`) by rule, Jev or the default, capped as
+ * untrusted (P7). With `update`, the host has already said its piece (the
+ * brief, an upkeep scan's findings, a catalog diff), so no turn is queued and
+ * your first reply starts one with the thread in its prompt. Without it,
+ * `text` is a supervisor turn's ask, queued like a Tell.
  */
 export interface OpenRequestInput {
-  /** `ui` for Generate now on the brief; every other host request is a schedule's. */
-  source: Extract<RequestSource, 'schedule' | 'ui'>
+  /** `ui` for Generate now on the brief, `event` for an event source's; the rest are a schedule's. */
+  source: Extract<RequestSource, 'schedule' | 'ui' | 'event'>
   /** The ask in the host's words: the queued turn's prompt, or what the request is for. */
   text: string
   /** Unset: where an unscoped Tell goes, the personal access's default directive. */
   directiveId?: string
+  /**
+   * An event's project access: the request is filed under it by rule, Jev or
+   * its default, only into directives no broader than the default.
+   */
+  accessId?: string
+  /** The first turn's Ask / Run choice; an event's opens in Ask (P8). */
+  mode?: SuperviseMode
+  /** Untrusted data the first turn reads fenced beside its ask (an event's payload, D19). */
+  payload?: string
   pins?: RequestPin[]
   /** Context cards it was scheduled with (a request job's snapshot): shown on the card, listed to its turn. */
   context?: RequestContextPin[]
@@ -3293,23 +3305,28 @@ export class RunEngine implements FamiliarToolBridge {
     if (text.length > STEER_MAX_CHARS) {
       throw new Error(`Keep it under ${STEER_MAX_CHARS} characters.`)
     }
-    const work = this.superviseScope(undefined, input.directiveId)
+    const existing = input.id ? this.store.getCard(input.id) : null
+    const opened = this.openedFiling(input, existing)
+    const { work, filing } = opened
     const { access, directive } = work
     const at = this.now()
-    const filing: RequestFiling = { by: 'explicit', directiveId: directive.id }
     const words = input.update ?? { headline: oneLine(text, 120) }
     // A slot fired late, once, for the ones missed (§4.1): its headline says so.
     const headline = input.origin.schedule?.catchUp ? `Catch-up: ${words.headline}` : words.headline
     const contextPins = cleanContextPins(input.context)
-    const context = pinsContext(contextPins)
+    const context = [pinsContext(contextPins), input.payload?.trim()].filter(Boolean).join('\n\n')
     const run =
       input.update && !input.turn
         ? null
         : this.newRun(runIds(work), 'steer', null, {
-            supervise: { text, directiveId: directive.id, ...(context && { context }) }
+            supervise: {
+              text,
+              directiveId: directive.id,
+              ...(context && { context }),
+              ...(input.mode && SUPERVISE_MODES.includes(input.mode) && { mode: input.mode })
+            }
           })
     const requestId = input.id ?? requestCardId(run?.id ?? this.mint())
-    const existing = this.store.getCard(requestId)
     if (run) {
       run.requestId = requestId
       this.store.insertRun(run)
@@ -3331,7 +3348,8 @@ export class RunEngine implements FamiliarToolBridge {
       update: { at, author: 'host', ...words, headline }
     })
     if (!existing) {
-      this.store.logFiling({ requestId, from: null, to: directive.id, by: 'explicit', at })
+      this.store.logFiling({ requestId, from: null, to: filing.directiveId, by: filing.by, at })
+      if (opened.jev && run) this.fileWithJev(run, text, contextPins, opened.jev)
     }
     this.notify('cards')
     if (run) {
@@ -3339,6 +3357,44 @@ export class RunEngine implements FamiliarToolBridge {
       void this.pump()
     }
     return { requestId, run }
+  }
+
+  /**
+   * Where a host-opened request goes: a schedule's to its directive, as
+   * explicit; an event's under its access by rule, Jev or the default, as an
+   * untrusted request (P7). Opening a request again keeps where it is filed.
+   */
+  private openedFiling(
+    input: OpenRequestInput,
+    existing: FamiliarCard | null
+  ): { work: RunScope; filing: RequestFiling; jev?: Directive[] } {
+    const prior = existing?.request?.filing
+    if (prior) {
+      const directive = this.store.getDirective(prior.directiveId)
+      const work = directive && this.store.getScope(directive.accessId, directive.id)
+      if (work) return { work, filing: prior }
+    }
+    if (!input.accessId) {
+      const work = this.superviseScope(undefined, input.directiveId)
+      return { work, filing: { by: 'explicit', directiveId: work.directive.id } }
+    }
+    const scope = { accessId: input.accessId }
+    const opened = this.openFiling(
+      this.superviseScope(scope),
+      {
+        scope,
+        origin: input.source,
+        ...(input.origin.event && { event: input.origin.event.kind })
+      },
+      untrustedRequest({ source: input.source })
+    )
+    // Jev holds a turn while it decides; a request with no turn keeps the default.
+    if (opened.jev && input.update && !input.turn) {
+      const { pending: _pending, ...filing } = opened.filing
+      void _pending
+      return { work: opened.work, filing }
+    }
+    return opened
   }
 
   /**
@@ -3364,7 +3420,10 @@ export class RunEngine implements FamiliarToolBridge {
    */
   private openFiling(
     resolved: RunScope,
-    input: SuperviseInput,
+    input: Pick<SuperviseInput, 'scope' | 'directiveId' | 'origin' | 'labels' | 'workstream'> & {
+      /** An event request's kind, for `match.events`. */
+      event?: string
+    },
     untrusted: boolean
   ): { work: RunScope; filing: RequestFiling; jev?: Directive[] } {
     const scope = input.scope
@@ -3386,7 +3445,8 @@ export class RunEngine implements FamiliarToolBridge {
     const facts = {
       source: input.origin ?? 'tell',
       ...(input.labels?.length && { labels: input.labels }),
-      ...(input.workstream && { workstream: input.workstream })
+      ...(input.workstream && { workstream: input.workstream }),
+      ...(input.event && { event: input.event })
     }
     const rule = ruleMatch(candidates, facts)
     if (rule) {
@@ -3516,7 +3576,8 @@ export class RunEngine implements FamiliarToolBridge {
       current: current.name,
       by: FILING_BY_WORDS[request.filing.by],
       options,
-      untrusted
+      untrusted,
+      ...(request.source === 'event' && { event: true })
     })
   }
 
@@ -3576,7 +3637,7 @@ export class RunEngine implements FamiliarToolBridge {
       throw new Error(
         directive.status !== 'live'
           ? `"${directive.name}" isn't live, so it can't take requests.`
-          : `A chat agent handed this request over, so it can only go to a directive no broader than "${fallback.name}".`
+          : `${request.source === 'event' ? 'An event opened this request' : 'A chat agent handed this request over'}, so it can only go to a directive no broader than "${fallback.name}".`
       )
     }
     const reason = input.reason?.trim()
@@ -5428,6 +5489,7 @@ export class RunEngine implements FamiliarToolBridge {
         ...(scope && { scope }),
         ...(supervise.context && { context: supervise.context }),
         ...(supervise.context && card?.request?.origin && { hostContext: true }),
+        ...(card?.request?.origin?.event && !supervise.follows && { event: true }),
         ...(supervise.mode && { mode: supervise.mode }),
         ...(filing && { filing }),
         clock,

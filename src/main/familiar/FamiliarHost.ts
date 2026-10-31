@@ -78,6 +78,8 @@ import { builtinUpkeepTemplates } from './upkeep/registry'
 import type { UpkeepTemplate } from './upkeep/types'
 import { Upkeep } from './upkeep/upkeep'
 import { ScheduledRequests } from './scheduledRequests'
+import { ciSourceKind, type CiDeps } from './events/ci'
+import { EventSources, type EventSourceKind } from './events/eventSources'
 
 /** How often queued runs are re-checked (a new day, a quota window reset). */
 const PUMP_INTERVAL_MS = 60_000
@@ -113,6 +115,7 @@ export type FamiliarSettings = Pick<
   | 'familiar.summary.hostFallback'
   | 'familiar.summary.quietMinutes'
   | 'familiar.filing.timeoutMs'
+  | 'familiar.events.dailyCap'
 >
 
 /** The OS power seam (D10, §14.3), electron-bound in `familiarHostMain.ts`. */
@@ -165,6 +168,8 @@ export interface FamiliarHostDeps {
   runChecks?: RunEngineDeps['runChecks']
   /** The PR a chain's phase branch heads (`github.findPullRequest`, WS31-45). */
   findPullRequest?: RunEngineDeps['findPullRequest']
+  /** GitHub Actions reads for the `ci` event source (`github.ts`); without them it isn't offered. */
+  ci?: Pick<CiDeps, 'listRuns' | 'failedLog'>
   /** Toast, OS notification or tray badge, by window state (D21). */
   alert?: (notice: FamiliarNotice) => void
   settings: () => FamiliarSettings
@@ -228,6 +233,8 @@ export class FamiliarHost {
   readonly upkeep: Upkeep
   /** Recurring and deferred requests: one schedule source each (spec-familiar-p3 §4.2). */
   readonly requests: ScheduledRequests
+  /** Event sources each project access switched on, polled on the pump (spec-familiar-p3 §4.4). */
+  readonly eventSources: EventSources
   /** Cards and approval whys a cheap model writes when a run's agent stays quiet (S6). */
   readonly summaries: HostSummaries
   private readonly handle: FamiliarStoreHandle
@@ -338,6 +345,20 @@ export class FamiliarHost {
       scheduler: this.scheduler,
       engine: this.engine
     })
+    const kinds: EventSourceKind[] = deps.ci
+      ? [ciSourceKind({ store: this.store, ...deps.ci })]
+      : []
+    this.eventSources = new EventSources({
+      store: this.store,
+      engine: this.engine,
+      kinds,
+      settings: () => ({ dailyCap: deps.settings()['familiar.events.dailyCap'] }),
+      ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
+      alert: (notice) => {
+        if (!this.disposed) deps.alert?.(notice)
+      },
+      name: () => this.displayName()
+    })
     this.summaries = new HostSummaries({
       store: this.store,
       ...(deps.summarize && { summarize: deps.summarize }),
@@ -444,6 +465,8 @@ export class FamiliarHost {
       console.error('[familiar] approval expiry failed:', err)
     }
     this.summaries.check().catch((err) => console.error('[familiar] host summaries failed:', err))
+    // Polls run beside the tick: a slow gh call never holds up the queue.
+    this.eventSources.tick().catch((err) => console.error('[familiar] event sources failed:', err))
     await this.scheduler.tick()
     await this.engine.advanceChains()
     return this.engine.pump()
@@ -788,6 +811,7 @@ export class FamiliarHost {
     for (const off of this.offCatalog) off()
     this.upkeep.dispose()
     this.requests.dispose()
+    this.eventSources.dispose()
     this.store.onRunEvent = null
     this.events.dispose()
     this.scheduler.dispose(reason === 'disabled' ? 'off' : 'quit')

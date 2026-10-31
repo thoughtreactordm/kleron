@@ -755,6 +755,8 @@ export interface SettingsSchema {
   'familiar.summary.quietMinutes': number
   /** Milliseconds filing waits for Jev to pick a request's directive before the default takes it */
   'familiar.filing.timeoutMs': number
+  /** Requests one event source may open per project access per day; past it they fold into one "N more" request */
+  'familiar.events.dailyCap': number
   /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
   'familiar.githubToken': string
 }
