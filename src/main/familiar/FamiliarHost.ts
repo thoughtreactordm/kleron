@@ -83,6 +83,7 @@ import { ScheduledRequests } from './scheduledRequests'
 import { boardSourceKind } from './events/board'
 import { ciSourceKind, type CiDeps } from './events/ci'
 import { ghInboundSourceKind, type GhInboundDeps } from './events/ghInbound'
+import { releaseSourceKind, type ReleaseDeps } from './events/release'
 import { EventSources, type EventSourceKind } from './events/eventSources'
 
 /** How often queued runs are re-checked (a new day, a quota window reset). */
@@ -176,6 +177,8 @@ export interface FamiliarHostDeps {
   ci?: Pick<CiDeps, 'listRuns' | 'failedLog'>
   /** Issue and PR reads for the `gh-inbound` event source (`github.ts`); without them it isn't offered. */
   ghInbound?: Pick<GhInboundDeps, 'listItems' | 'viewer'>
+  /** Tag, release and commit reads for the `release` event source; without them it isn't offered. */
+  release?: Pick<ReleaseDeps, 'listTags' | 'listReleases' | 'readTagLog'>
   /** Watches a project's `.kleron/` for the `board` event source; without it that source isn't offered. */
   watchBoard?: (projectRoot: string, changed: () => void) => () => void
   /** Toast, OS notification or tray badge, by window state (D21). */
@@ -362,6 +365,7 @@ export class FamiliarHost {
     const kinds: EventSourceKind[] = []
     if (deps.ci) kinds.push(ciSourceKind({ store: this.store, ...deps.ci }))
     if (deps.ghInbound) kinds.push(ghInboundSourceKind(deps.ghInbound))
+    if (deps.release) kinds.push(releaseSourceKind(deps.release))
     if (deps.watchBoard) {
       kinds.push(
         boardSourceKind({

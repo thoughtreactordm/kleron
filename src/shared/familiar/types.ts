@@ -561,8 +561,8 @@ export interface RequestOrigin {
 
 // ── Event sources (spec-familiar-p3 P6–P8, §4.4) ─────────────────────────────
 
-/** The event sources built so far; `release` is a later P3 card. */
-export const EVENT_SOURCE_IDS = ['ci', 'board', 'gh-inbound'] as const
+/** The event sources (spec-familiar-p3 §4.4). */
+export const EVENT_SOURCE_IDS = ['ci', 'board', 'gh-inbound', 'release'] as const
 
 export type EventSourceId = (typeof EVENT_SOURCE_IDS)[number]
 

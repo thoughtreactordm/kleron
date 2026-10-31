@@ -297,6 +297,64 @@ export async function ghViewer(projectRoot: string): Promise<string> {
   throw new Error('gh returned no signed-in user')
 }
 
+// ── The `release` event source (spec-familiar-p3 §4.4) ───────────────────────
+
+/** One published GitHub release, as the `release` source reads it. */
+export interface PublishedRelease {
+  tag: string
+  name: string
+  url: string
+  publishedAt: number
+}
+
+const RELEASES_PER_POLL = 20
+
+/**
+ * The repo's newest published releases (drafts skipped). Empty when the
+ * project isn't on GitHub or gh can't read it: tags still work without it.
+ */
+export async function listReleases(projectRoot: string): Promise<PublishedRelease[]> {
+  let out: string
+  try {
+    out = (
+      await gh(
+        [
+          'release',
+          'list',
+          '--limit',
+          String(RELEASES_PER_POLL),
+          '--json',
+          'tagName,name,isDraft,publishedAt'
+        ],
+        projectRoot
+      )
+    ).stdout
+  } catch {
+    return []
+  }
+  try {
+    const parsed = JSON.parse(out || '[]') as Record<string, unknown>[]
+    const published = (Array.isArray(parsed) ? parsed : []).filter((r) => !r.isDraft && r.tagName)
+    if (!published.length) return []
+    const slug = (
+      await gh(['repo', 'view', '--json', 'url', '--jq', '.url'], projectRoot).catch(() => ({
+        stdout: ''
+      }))
+    ).stdout.trim()
+    return published.map((r) => {
+      const tag = String(r.tagName)
+      return {
+        tag,
+        name: String(r.name ?? ''),
+        url: slug ? `${slug}/releases/tag/${encodeURIComponent(tag)}` : '',
+        publishedAt: Date.parse(String(r.publishedAt ?? '')) || 0
+      }
+    })
+  } catch {
+    return []
+  }
+}
+
 /** The failed steps' log of a workflow run (`gh run view --log-failed`); '' when gh has none. */
 export async function failedRunLog(projectRoot: string, runId: number): Promise<string> {
   try {

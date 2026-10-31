@@ -46,11 +46,13 @@ import {
   ghAuthStatus,
   ghViewer,
   listInboundItems,
+  listReleases,
   listWorkflowRuns
 } from './github'
 import { createFamiliarNotifier } from './notifier'
 import { sendTestPush, type PushConfig } from './push'
 import { FamiliarStore } from './store'
+import { listProjectTags, readTagLog } from './tags'
 import { createFamiliarGit } from './worktree'
 
 const nodeRequire = createRequire(__filename)
@@ -263,6 +265,7 @@ const controller = new FamiliarHostController(
       },
       ci: { listRuns: listWorkflowRuns, failedLog: failedRunLog },
       ghInbound: { listItems: listInboundItems, viewer: ghViewer },
+      release: { listTags: listProjectTags, listReleases, readTagLog },
       watchBoard: (projectRoot, changed) => {
         const watcher = new KanbanWatcher({ broadcast: false })
         const off = watcher.onChanged(changed)
