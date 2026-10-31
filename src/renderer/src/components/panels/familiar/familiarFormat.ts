@@ -223,6 +223,11 @@ export const EVENT_SOURCE_META: Readonly<
     label: 'Board triggers',
     description:
       "A card that gains a label or enters a column a directive's Board triggers name opens a request under it, with the card pinned. Undo it before the request starts and it's withdrawn."
+  },
+  'gh-inbound': {
+    label: 'New issues and PRs',
+    description:
+      'A new issue or PR on the GitHub repo, from anyone but you, opens a triage request: a summary, suggested labels and cards. Anything posted to GitHub waits for your approval. Needs gh signed in.'
   }
 }
 
