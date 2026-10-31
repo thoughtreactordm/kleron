@@ -3,7 +3,7 @@ taskId: 01M66WN8SZECZVH93CYXJSF9Y7
 title: >-
   The brief as prose: a model-written narrative, technical details behind a
   disclosure, and a date-aware time range
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -16,9 +16,9 @@ dependsOn:
   - 01M66WHQ3DV7S84B04WV4CQ3K3
   - 01M66WJ54NADD7875KZ6BQHXD1
 effort: high
-order: 34
+order: 7
 created: '2026-10-30T17:10:29.948Z'
-updated: '2026-10-30T17:10:29.948Z'
+updated: '2026-10-30T22:48:48.927Z'
 ---
 Spec: [[spec-familiar]] §5.10 "As built (WS31-19)" (amended 2026-10-30). Decided at the 2026-10-30 review: model prose plus Details.
 

@@ -3,7 +3,7 @@ taskId: 01M66WJPFY52Y5PE1TN0CNK2VF
 title: >-
   Filing trust: requests you start are trusted; only chat-agent hand-offs keep
   the Sidekick cap
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-66
 dependsOn:
   - 01M66WHQ3DV7S84B04WV4CQ3K3
 effort: medium
-order: 30
+order: 3
 created: '2026-10-30T17:09:05.659Z'
-updated: '2026-10-30T17:09:05.659Z'
+updated: '2026-10-30T22:48:48.562Z'
 ---
 Spec: [[spec-familiar]] D19 (amended 2026-10-30), [[spec-familiar-sidekick]] §4.4 and open question 4 (resolved 2026-10-30).
 

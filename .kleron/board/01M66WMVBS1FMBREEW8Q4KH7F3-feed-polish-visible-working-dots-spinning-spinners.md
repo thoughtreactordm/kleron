@@ -3,7 +3,7 @@ taskId: 01M66WMVBS1FMBREEW8Q4KH7F3
 title: >-
   Feed polish: visible working dots, spinning spinners, chain icon inline with
   the run title
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-69
 dependsOn:
   - 01M66WHQ3DV7S84B04WV4CQ3K3
 effort: low
-order: 33
+order: 6
 created: '2026-10-30T17:10:16.182Z'
-updated: '2026-10-30T17:10:16.182Z'
+updated: '2026-10-30T22:48:48.832Z'
 ---
 Owner bug reports from the 2026-10-30 review. Check each in the rendered DOM before changing markup (AGENTS.md Debugging Approach).
 

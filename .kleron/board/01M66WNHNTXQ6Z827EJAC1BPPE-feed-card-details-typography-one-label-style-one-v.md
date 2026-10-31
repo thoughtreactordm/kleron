@@ -3,7 +3,7 @@ taskId: 01M66WNHNTXQ6Z827EJAC1BPPE
 title: >-
   Feed card Details typography: one label style, one value size, readable
   colours
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -15,9 +15,9 @@ dependsOn:
   - 01M66WHQ3DV7S84B04WV4CQ3K3
   - 01M66WMHA2HFK7SK01QRZEE148
 effort: medium
-order: 35
+order: 8
 created: '2026-10-30T17:10:39.030Z'
-updated: '2026-10-30T17:10:39.030Z'
+updated: '2026-10-30T22:48:49.038Z'
 ---
 Owner bug report from the 2026-10-30 review: the Details section of feed cards has discordant sizes and label colours and is hard to read.
 

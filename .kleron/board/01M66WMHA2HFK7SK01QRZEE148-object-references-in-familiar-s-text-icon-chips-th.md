@@ -3,7 +3,7 @@ taskId: 01M66WMHA2HFK7SK01QRZEE148
 title: >-
   Object references in Familiar's text: icon chips that open files, tools, wiki
   docs, cards, artifacts and delegate jobs
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-68
 dependsOn:
   - 01M66WHQ3DV7S84B04WV4CQ3K3
 effort: high
-order: 32
+order: 5
 created: '2026-10-30T17:10:05.887Z'
-updated: '2026-10-30T17:10:05.887Z'
+updated: '2026-10-30T22:48:48.734Z'
 ---
 Spec: [[spec-familiar-sidekick]] §4.7 (rendering). Decided at the 2026-10-30 review: auto-detect common forms, plus an explicit link syntax for anything ambiguous.
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M66WQC0PT0F9TF9JXDMP9791
 title: New GitHub issues and external PRs open a triage request
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -13,7 +13,7 @@ dependsOn:
 effort: medium
 order: 42
 created: '2026-10-30T17:11:38.771Z'
-updated: '2026-10-30T17:11:38.771Z'
+updated: '2026-10-31T00:49:29.293Z'
 ---
 Spec: [[spec-familiar-p3]] §4.4 (`gh-inbound`).
 

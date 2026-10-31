@@ -3,7 +3,7 @@ taskId: 01M66WQZKR5BNMGDNC30Y9RT3Y
 title: >-
   Verify Kiro for Familiar: live run, steering and request replies, then join
   the verified brands
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -16,7 +16,7 @@ dependsOn:
 effort: high
 order: 45
 created: '2026-10-30T17:11:58.836Z'
-updated: '2026-10-30T17:12:23.189Z'
+updated: '2026-10-31T01:13:37.293Z'
 ---
 Spec: [[spec-familiar-p3]] P10, §4.6; [[spec-familiar]] D22; [[ws28-4-kiro-acp-session]], [[ws28-8-kiro-mcp-attachment]]. Harness: `.claude/ws31-live` ([[live-gate-harness]]).
 

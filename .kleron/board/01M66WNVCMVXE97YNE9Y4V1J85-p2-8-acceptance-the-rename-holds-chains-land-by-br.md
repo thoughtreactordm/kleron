@@ -3,7 +3,7 @@ taskId: 01M66WNVCMVXE97YNE9Y4V1J85
 title: >-
   P2.8 acceptance: the rename holds, chains land by branch, fewer approvals, and
   the feed reads cleanly
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -22,9 +22,9 @@ dependsOn:
   - 01M66WN8SZECZVH93CYXJSF9Y7
   - 01M66WNHNTXQ6Z827EJAC1BPPE
 effort: medium
-order: 36
+order: 1
 created: '2026-10-30T17:10:48.977Z'
-updated: '2026-10-30T17:10:48.977Z'
+updated: '2026-10-30T23:16:34.800Z'
 ---
 Human verification for P2.8 (label `verification`, so a chain stops here). Run it in the real app from the main checkout after the P2.8 landing is merged. The P2.7 acceptance (WS31-62) should pass first or alongside.
 

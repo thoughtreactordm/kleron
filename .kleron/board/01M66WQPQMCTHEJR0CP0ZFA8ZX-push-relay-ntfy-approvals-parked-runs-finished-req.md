@@ -3,7 +3,7 @@ taskId: 01M66WQPQMCTHEJR0CP0ZFA8ZX
 title: >-
   Push relay (ntfy): approvals, parked runs, finished requests and the brief
   reach your phone
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -15,7 +15,7 @@ dependsOn:
 effort: medium
 order: 44
 created: '2026-10-30T17:11:49.745Z'
-updated: '2026-10-30T17:11:49.745Z'
+updated: '2026-10-31T01:00:55.013Z'
 ---
 Spec: [[spec-familiar-p3]] P9, §4.5; [[spec-familiar]] §9 (titles and counts only). Open question 3 (deep links) is settled on this card; default is no click target until a `kleron://` handler exists.
 

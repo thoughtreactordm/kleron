@@ -3,7 +3,7 @@ taskId: 01M64RTCXCCWAGHTW2Q6BBWJAS
 title: >-
   P2.7 acceptance: two live directives, a filed and threaded request with rich
   results, a hand-off from chat
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -23,9 +23,9 @@ dependsOn:
   - 01M64RT0MFQFRN9FXP659Z25NC
   - 01M64RRV2NGRF93J3DNFDAEET3
 effort: medium
-order: 26
+order: 1
 created: '2026-10-29T21:24:54.825Z'
-updated: '2026-10-29T21:24:54.825Z'
+updated: '2026-10-30T21:14:37.094Z'
 ---
 Spec: [[spec-familiar-sidekick]]. This is run by hand in the owner's dev instance (Kleron UI can't be driven by preview tools).
 

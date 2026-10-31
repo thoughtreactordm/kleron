@@ -3,7 +3,7 @@ taskId: 01M66WK2B4QH9QYEZY1FJSVHK9
 title: >-
   Fewer approvals: MCP read verbs are auto on any server, plus a per-server
   trust list on project access
-status: todo
+status: done
 priority: high
 labels:
   - familiar
@@ -15,9 +15,9 @@ workstreamId: WS31-67
 dependsOn:
   - 01M66WHQ3DV7S84B04WV4CQ3K3
 effort: high
-order: 31
+order: 4
 created: '2026-10-30T17:09:17.793Z'
-updated: '2026-10-30T17:09:33.635Z'
+updated: '2026-10-30T22:48:48.649Z'
 ---
 Spec: [[spec-familiar]] §6 (amended 2026-10-30).
 

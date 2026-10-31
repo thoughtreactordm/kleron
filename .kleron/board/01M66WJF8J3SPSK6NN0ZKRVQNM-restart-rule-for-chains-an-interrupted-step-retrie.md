@@ -3,7 +3,7 @@ taskId: 01M66WJF8J3SPSK6NN0ZKRVQNM
 title: >-
   Restart rule for chains: an interrupted step retries if its worktree is clean,
   else the chain parks
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -15,9 +15,9 @@ workstreamId: WS31-65
 dependsOn:
   - 01M66WHQ3DV7S84B04WV4CQ3K3
 effort: medium
-order: 29
+order: 2
 created: '2026-10-30T17:08:58.255Z'
-updated: '2026-10-30T17:09:25.896Z'
+updated: '2026-10-30T22:48:48.469Z'
 ---
 Spec: [[spec-familiar]] D20 (amended 2026-10-30), [[spec-familiar-chains]] "Amendments (2026-10-30)".
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M66WPYQBWHT04VZ3YDZX5VF6
 title: 'Event sources framework, and CI failures on Familiar''s PRs open a request'
-status: todo
+status: in-review
 priority: high
 labels:
   - familiar
@@ -15,7 +15,7 @@ dependsOn:
 effort: high
 order: 40
 created: '2026-10-30T17:11:25.159Z'
-updated: '2026-10-30T17:11:25.159Z'
+updated: '2026-10-31T00:16:18.111Z'
 ---
 Spec: [[spec-familiar-p3]] P6–P8, §4.4, §5. Replaces the old Watchers design ([[spec-familiar]] §5.5).
 

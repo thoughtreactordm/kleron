@@ -3,7 +3,7 @@ taskId: 01M66WPNPK1685QA1N1S9C9Z5Z
 title: >-
   Schedules list and scheduling from chat: every schedule in one place, and a
   `when` on chat hand-offs
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -17,7 +17,7 @@ dependsOn:
 effort: medium
 order: 39
 created: '2026-10-30T17:11:15.920Z'
-updated: '2026-10-30T17:11:15.920Z'
+updated: '2026-10-31T00:33:54.424Z'
 ---
 Spec: [[spec-familiar-p3]] P4, P5, §4.2 "From chat", §4.3. Open question 2 (section or tab) is settled on this card.
 

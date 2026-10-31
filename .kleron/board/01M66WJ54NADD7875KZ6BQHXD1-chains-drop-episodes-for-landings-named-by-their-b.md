@@ -3,7 +3,7 @@ taskId: 01M66WJ54NADD7875KZ6BQHXD1
 title: >-
   Chains: drop episodes for landings named by their branch, a per-landing cap,
   and no run window
-status: todo
+status: done
 priority: medium
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS31-64
 dependsOn:
   - 01M66WHQ3DV7S84B04WV4CQ3K3
 effort: high
-order: 28
+order: 1
 created: '2026-10-30T17:08:47.890Z'
-updated: '2026-10-30T17:08:47.890Z'
+updated: '2026-10-30T22:48:48.376Z'
 ---
 Spec: [[spec-familiar-chains]] "Amendments (2026-10-30)". Decided at the 2026-10-30 direction review.
 

@@ -168,7 +168,8 @@ async function send(): Promise<void> {
       ...filingInput(),
       context: contextCards.serialize({ imageMode: 'file', imagePaths }, FAMILIAR_HAND_TRAY),
       contextPins: cards.map((c) => contextCardSnapshot(c, imagePaths[c.id])),
-      ...(props.labels?.length && { labels: props.labels }),
+      // A plain copy: useOverlay keeps props reactive, and a proxy can't cross IPC.
+      ...(props.labels?.length && { labels: [...props.labels] }),
       ...(props.workstream && { workstream: props.workstream })
     })
     if (!run) return

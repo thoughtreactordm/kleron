@@ -3,7 +3,7 @@ taskId: 01M66WP4JEV2Q7ACMX73T8Y474
 title: >-
   Scheduled work opens requests: the brief, upkeep and catalog changes report as
   reply-able threads
-status: todo
+status: in-review
 priority: high
 labels:
   - familiar
@@ -16,7 +16,7 @@ dependsOn:
 effort: high
 order: 37
 created: '2026-10-30T17:10:58.379Z'
-updated: '2026-10-30T17:10:58.379Z'
+updated: '2026-10-30T23:33:04.288Z'
 ---
 Spec: [[spec-familiar-p3]] P1, P2, §4.1.
 

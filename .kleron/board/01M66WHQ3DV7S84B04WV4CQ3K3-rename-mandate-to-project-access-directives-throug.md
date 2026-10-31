@@ -1,7 +1,7 @@
 ---
 taskId: 01M66WHQ3DV7S84B04WV4CQ3K3
 title: 'Rename Mandate to Project access + Directives through types, store, IPC and UI'
-status: todo
+status: done
 priority: high
 labels:
   - familiar
@@ -10,9 +10,9 @@ labels:
 workstream: WS31
 workstreamId: WS31-63
 effort: high
-order: 27
+order: 1
 created: '2026-10-30T17:08:33.514Z'
-updated: '2026-10-30T17:08:33.514Z'
+updated: '2026-10-30T21:16:01.654Z'
 ---
 Spec: [[spec-familiar]] §3 and §7 (amended 2026-10-30), [[spec-familiar-sidekick]] §4.3, §5. Decided at the 2026-10-30 direction review: rename all the way through, and drop "Mandates" from the UI (sidekick open question 6).
 
