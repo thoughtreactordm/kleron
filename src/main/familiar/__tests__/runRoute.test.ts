@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { RouteDecision } from '../../../shared/delegate/route'
 import type { KanbanPriority } from '../../../shared/kanban'
+import { FAMILIAR_MIN_CONTEXT_TOKENS } from '../../../shared/familiar/types'
 import {
-  FAMILIAR_MIN_CONTEXT_TOKENS,
   agentIdOfDelegate,
   nextRouteModel,
   refuseRouteCandidate,
@@ -100,16 +100,15 @@ describe('refuseRouteCandidate', () => {
 
   it('refuses unverified brands, tool-less models and small contexts', () => {
     expect(refuseRouteCandidate('claude:sonnet', undefined)).toBeNull()
-    expect(refuseRouteCandidate('ollama:qwen3:8b', undefined)).toMatch(
+    expect(refuseRouteCandidate('codex:gpt-5.6', undefined)).toMatch(
       /hasn't passed a live Familiar run/
     )
     expect(refuseRouteCandidate('claude:x', { tools: false })).toMatch(/can't call tools/)
     expect(
       refuseRouteCandidate('claude:x', { contextLength: FAMILIAR_MIN_CONTEXT_TOKENS - 1 })
     ).toMatch(/too small/)
-    expect(
-      refuseRouteCandidate('openrouter:a/b', { tools: true }, ['claude', 'openrouter'])
-    ).toBeNull()
+    expect(refuseRouteCandidate('openrouter:a/b', { tools: true })).toBeNull()
+    expect(refuseRouteCandidate('ollama:qwen3:8b', { tools: true })).toBeNull()
   })
 })
 

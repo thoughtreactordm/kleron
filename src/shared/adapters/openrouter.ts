@@ -19,7 +19,12 @@ export const OPENROUTER_ADAPTER: KleronAgentAdapter = {
     multiTurn: 'prompt-replay',
     permissionModes: [],
     taskSource: 'none',
-    usesMarkerFallback: true
+    usesMarkerFallback: true,
+    // Verified for Familiar in WS31-83: a reply resumes the kept history, and a
+    // steer lands between tool calls.
+    sessionResume: true,
+    liveSteer: true,
+    steerBetweenTools: true
   },
   mcpInjection: NO_MCP_INJECTION,
   shellGate: IN_PROCESS_SHELL_GATE,

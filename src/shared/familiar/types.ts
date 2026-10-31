@@ -399,11 +399,21 @@ export interface RunRoute {
  * Brands an access, directive, job or resumed run may pick (WS31-26). A brand joins once
  * a live Familiar run on it has passed gate denials, the `kleron_familiar_*`
  * tools, findings, and cost and quota accounting; note the check on WS31-26.
- * Kiro joined in WS31-81, Cursor in WS31-82. Codex and the HTTP brands passed
- * the WS31-1 gate probe only. Antigravity never joins: no gate can hold its
- * writes (D22).
+ * Kiro joined in WS31-81, Cursor in WS31-82, Ollama and OpenRouter in WS31-83
+ * (per brand; each run's model must still call tools and hold
+ * FAMILIAR_MIN_CONTEXT_TOKENS). Codex, Vercel AI Gateway and Kimi passed the
+ * WS31-1 gate probe only. Antigravity never joins: no gate can hold its writes (D22).
  */
-export const FAMILIAR_VERIFIED_BRANDS: readonly AgentBrand[] = ['claude', 'kiro', 'cursor']
+export const FAMILIAR_VERIFIED_BRANDS: readonly AgentBrand[] = [
+  'claude',
+  'kiro',
+  'cursor',
+  'ollama',
+  'openrouter'
+]
+
+/** A run reads a repo and holds a long turn: a model with a known smaller window can't. */
+export const FAMILIAR_MIN_CONTEXT_TOKENS = 64_000
 
 /** The brand part of a `<brand>:<model>` id; the whole id when it is a bare brand. */
 export function agentIdBrand(id: string): string {

@@ -67,8 +67,8 @@ export class OllamaProvider implements HttpProvider {
    */
   async probeModel(model: string): Promise<ModelCapabilities> {
     const { ollamaService } = await import('../../../services/OllamaService')
-    const { tools, vision } = await ollamaService.probeModel(model)
-    return { tools, vision }
+    const { tools, vision, contextLength } = await ollamaService.probeModel(model)
+    return { tools, vision, contextLength }
   }
 
   async listModels(): Promise<ModelInfo[]> {

@@ -55,6 +55,11 @@ export function canSteerLive(brand: AgentBrand | undefined): boolean {
   return !!brand && ADAPTERS[brand]?.capabilities.liveSteer === true
 }
 
+/** Whether a running session takes an owner instruction between tool calls (see `steerBetweenTools`). */
+export function canSteerBetweenTools(brand: AgentBrand | undefined): boolean {
+  return !!brand && ADAPTERS[brand]?.capabilities.steerBetweenTools === true
+}
+
 /**
  * Brands served by the in-process HTTP-agentic runtime (no CLI process) — they
  * share the `HttpAgenticSession` transport and route through `streamSessionKickoff`.

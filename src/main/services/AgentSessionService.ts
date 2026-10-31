@@ -66,6 +66,8 @@ interface AgentSessionImpl {
   getSessionId(conversationId: string): string | undefined
   /** Asked to resume a session its CLI no longer has, so it started empty. */
   lostResume?(conversationId: string): boolean
+  /** Hand the turn in flight an owner instruction (`steerBetweenTools`); false when it can't. */
+  steer?(conversationId: string, text: string): boolean
   stopAll(): void
 }
 
@@ -165,6 +167,10 @@ export class AgentSessionService {
 
   lostResume(conversationId: string): boolean {
     return this.resolve(conversationId).lostResume?.(conversationId) ?? false
+  }
+
+  steer(conversationId: string, text: string): boolean {
+    return this.resolve(conversationId).steer?.(conversationId, text) ?? false
   }
 
   /** The brand and model a conversation's session was started with, if any. */

@@ -47,6 +47,25 @@ describe('accumulateUsage', () => {
     expect(totals.costUsd).toBeUndefined()
   })
 
+  it("sums a turn's tool rounds into the turn fields", () => {
+    const totals: UsageTotals = { inputTokens: 0, outputTokens: 0 }
+    const turn: UsageTotals = { inputTokens: 0, outputTokens: 0 }
+    accumulateUsage(totals, { inputTokens: 100, outputTokens: 10, costUsd: 0.001 }, turn)
+    const second = accumulateUsage(
+      totals,
+      { inputTokens: 150, outputTokens: 20, costUsd: 0.002 },
+      turn
+    )
+    expect(second).toMatchObject({ turnInputTokens: 250, turnOutputTokens: 30 })
+    expect(second.turnCostUsd).toBeCloseTo(0.003)
+
+    const next: UsageTotals = { inputTokens: 0, outputTokens: 0 }
+    const third = accumulateUsage(totals, { inputTokens: 40, outputTokens: 4 }, next)
+    expect(third).toMatchObject({ turnInputTokens: 40, inputTokens: 290 })
+    expect(third).not.toHaveProperty('turnCostUsd')
+    expect(third.costUsd).toBeCloseTo(0.003)
+  })
+
   it('keeps the running cost on a later call that reports none', () => {
     const totals: UsageTotals = { inputTokens: 0, outputTokens: 0 }
     accumulateUsage(totals, { inputTokens: 1, outputTokens: 1, costUsd: 0.01 })

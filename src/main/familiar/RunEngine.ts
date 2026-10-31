@@ -19,7 +19,12 @@
 import fs from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
-import { canForkSession, canResumeSession, canSteerLive } from '../../shared/adapters'
+import {
+  canForkSession,
+  canResumeSession,
+  canSteerBetweenTools,
+  canSteerLive
+} from '../../shared/adapters'
 import type { AgentBrand } from '../../shared/adapters/types'
 import {
   EXECUTOR_IDS,
@@ -563,8 +568,9 @@ const OUTWARD: ReadonlySet<ActionClass> = new Set<ActionClass>([
 const GITHUB_CLASSES = ['push', 'open-pr', 'merge'] as const
 
 /** What a steered run's card says happens next, by where the instruction went. */
-const STEER_NEXT: Record<RunSteerResult['delivery'] | 'interrupted', string> = {
+const STEER_NEXT: Record<RunSteerResult['delivery'] | 'interrupted' | 'between', string> = {
   live: 'It takes your instruction when its current turn ends.',
+  between: 'It takes your instruction after its current tool call.',
   interrupted: 'It stopped its turn to take your instruction.',
   queued: 'It gets your instruction when its turn starts.',
   resumed: 'A resume run picks the work up with your instruction.'
@@ -3179,6 +3185,7 @@ export class RunEngine implements FamiliarToolBridge {
     const a = this.active.get(runId)
     let result: RunSteerResult
     let interrupted = false
+    let between = false
     if (a) {
       if (!canSteerLive(a.brand)) {
         throw new Error(
@@ -3192,6 +3199,7 @@ export class RunEngine implements FamiliarToolBridge {
       const live = executor.steer?.(runId, ownerInstructionTurn(message), { interrupt }) ?? false
       if (!live) a.unsent.push(message)
       interrupted = live && interrupt
+      between = live && !interrupt && canSteerBetweenTools(a.brand)
       result = { runId, delivery: live ? 'live' : 'queued' }
     } else if (run.state === 'queued') {
       const steers = [...(run.recovery?.steers ?? []), message]
@@ -3232,7 +3240,7 @@ export class RunEngine implements FamiliarToolBridge {
         author: 'host',
         headline: 'You steered this run',
         body: clip(message),
-        next: STEER_NEXT[interrupted ? 'interrupted' : result.delivery]
+        next: STEER_NEXT[interrupted ? 'interrupted' : between ? 'between' : result.delivery]
       }
     })
     if (changed) this.notify('cards')
@@ -5651,7 +5659,7 @@ export class RunEngine implements FamiliarToolBridge {
     // A first turn has no thread, unless the host opened the request and spoke first (P1).
     if (!follows) return full(before.length ? thread() : undefined)
     const fallback = full(thread())
-    // A session resumes only on the brand that wrote it, and one that can (Claude, Kiro).
+    // A session resumes only on the brand that wrote it, and one that can (`sessionResume`).
     const followedId = this.store.getRun(follows.runId)?.recovery?.agentId
     const sameBrand = !!followedId && resolveLocalAgent(followedId).brand === a.brand
     if (!follows.cliSessionId || !sameBrand || !canResumeSession(a.brand)) return fallback

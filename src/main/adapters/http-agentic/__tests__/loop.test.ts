@@ -61,6 +61,99 @@ describe('runLoop', () => {
     expect(messages[3]).toMatchObject({ role: 'assistant', content: 'done' })
   })
 
+  it('gives calls a provider numbered per response ids no earlier call has', async () => {
+    // No ids on the wire (Ollama): each response numbers its calls from call_0.
+    const noIdTurn =
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"bash","arguments":"{}"}}]}}]}\n' +
+      'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n'
+    stubFetchSequence([noIdTurn, noIdTurn, 'data: {"choices":[{"delta":{"content":"ok"}}]}\n'])
+    const ids: string[] = []
+    const messages: ChatMessage[] = [{ role: 'user', content: 'go' }]
+    await runLoop({
+      provider,
+      model: 'm',
+      messages,
+      tools: [],
+      signal: new AbortController().signal,
+      emit: sink,
+      runTool: async (call) => {
+        ids.push(call.id)
+        return { content: '', isError: false }
+      }
+    })
+    expect(new Set(ids).size).toBe(2)
+    expect(messages.filter((m) => m.role === 'tool').map((m) => m.tool_call_id)).toEqual(ids)
+  })
+
+  describe('owner steers', () => {
+    const toolTurn =
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"read_file","arguments":"{}"}}]}}]}\n' +
+      'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n'
+    const textTurn = (t: string): string =>
+      `data: {"choices":[{"delta":{"content":"${t}"}}]}\ndata: [DONE]\n`
+
+    it('puts a steer that came in during a tool call before the next provider call', async () => {
+      stubFetchSequence([toolTurn, textTurn('done')])
+      const steers: string[] = []
+      const messages: ChatMessage[] = [{ role: 'user', content: 'go' }]
+      await runLoop({
+        provider,
+        model: 'm',
+        messages,
+        tools: [],
+        signal: new AbortController().signal,
+        emit: sink,
+        runTool: async () => {
+          steers.push('use b instead')
+          return { content: 'a', isError: false }
+        },
+        takeSteer: () => steers.splice(0).join('\n\n') || undefined
+      })
+      expect(messages.map((m) => m.role)).toEqual([
+        'user',
+        'assistant',
+        'tool',
+        'user',
+        'assistant'
+      ])
+      expect(messages[3].content).toBe('use b instead')
+    })
+
+    it('gives an answer that beat the steer another round in the same turn', async () => {
+      stubFetchSequence([textTurn('first'), textTurn('second')])
+      // The steer arrives while the first answer streams, after the loop's first look.
+      let pending: string | undefined
+      let sent = false
+      const messages: ChatMessage[] = [{ role: 'user', content: 'go' }]
+      await runLoop({
+        provider,
+        model: 'm',
+        messages,
+        tools: [],
+        signal: new AbortController().signal,
+        emit: {
+          ...sink,
+          text: () => {
+            if (!sent) pending = 'and also c'
+            sent = true
+          }
+        },
+        runTool: async () => ({ content: '', isError: false }),
+        takeSteer: () => {
+          const s = pending
+          pending = undefined
+          return s
+        }
+      })
+      expect(messages.map((m) => [m.role, m.content])).toEqual([
+        ['user', 'go'],
+        ['assistant', 'first'],
+        ['user', 'and also c'],
+        ['assistant', 'second']
+      ])
+    })
+  })
+
   describe('tool-result images', () => {
     const shotTurn = (id: string): string =>
       `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"${id}","type":"function","function":{"name":"kleron_preview_screenshot","arguments":"{}"}}]}}]}\n` +

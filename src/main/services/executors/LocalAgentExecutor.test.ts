@@ -317,6 +317,38 @@ describe('LocalAgentExecutor', () => {
     expect(session.interrupted).toEqual([])
   })
 
+  it('hands a steer to a session that takes it between tool calls, so the turn runs on', async () => {
+    const bus = streamBus()
+    const sends: string[] = []
+    const inTurn: string[] = []
+    let agentId = ''
+    const session = makeSession({
+      onSend(conversationId, text) {
+        agentId = `stream:${conversationId}`
+        sends.push(text)
+      }
+    })
+    session.steer = (_conversationId, text) => {
+      inTurn.push(text)
+      return true
+    }
+    const executor = createLocalAgentExecutor({
+      sessions: session,
+      onStreamEvents: bus.onStreamEvents,
+      resolveCwd: () => '/tmp/project'
+    })
+    const done = executor.dispatch({ runId: 'run-h', prompt: 'p', agentId: 'ollama:qwen3:8b' })
+    await vi.waitFor(() => expect(sends).toHaveLength(1))
+
+    expect(executor.steer('run-h', 'Use b instead.')).toBe(true)
+    expect(inTurn).toEqual(['Use b instead.'])
+    // The one turn ends having taken it: no second turn.
+    bus.emit([ev('turn:end', agentId)])
+    expect((await executor.poll(await done)).status).toBe('done')
+    expect(sends).toEqual(['p'])
+    expect(session.interrupted).toEqual([])
+  })
+
   it("won't steer a brand whose session can't take a live instruction", async () => {
     const bus = streamBus()
     const session = makeSession()

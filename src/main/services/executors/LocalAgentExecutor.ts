@@ -37,6 +37,8 @@ export interface LocalAgentSession {
   respondToPermission?(conversationId: string, decision: PermissionDecision): boolean
   /** The session couldn't resume the one asked for and started empty (Cursor). */
   lostResume?(conversationId: string): boolean
+  /** Hand the turn in flight an instruction between tool calls; false when it can't (HTTP brands). */
+  steer?(conversationId: string, text: string): boolean
 }
 
 export type StreamEventListener = (events: StreamEvent[]) => void
@@ -313,13 +315,16 @@ export class LocalAgentExecutor implements Executor {
     }
 
     // Owner instructions for the next turn. They go in when a turn ends, never
-    // into a turn in flight (as chat's queue), so one turn:end is one turn.
-    // Before the prompt is sent there is no turn to interrupt: they go with it.
+    // into a turn in flight (as chat's queue), so one turn:end is one turn. A
+    // brand whose loop takes one between tool calls (HTTP) gets it in the turn
+    // itself, and the turn runs on with it. Before the prompt is sent there is
+    // no turn to interrupt: they go with it.
     const steers: string[] = []
     let prompted = false
     if (canSteerLive(agent.brand)) {
       job.steer = (text, interrupt) => {
         if (terminalKind) return false
+        if (!interrupt && prompted && this.sessions.steer?.(conversationId, text)) return true
         steers.push(text)
         if (interrupt && prompted) this.sessions.interrupt(conversationId)
         return true

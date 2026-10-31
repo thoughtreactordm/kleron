@@ -120,11 +120,15 @@ describe('resolveRunAgent (WS31-26)', () => {
   })
 
   it('refuses a directive, job or recorded agent outside the verified brands', () => {
-    expect(pick({ work: scope({ id: 'ollama:qwen3:8b' }, null) })).toMatchObject({
+    expect(pick({ work: scope({ id: 'kimi:kimi-k2' }, null) })).toMatchObject({
       ok: false,
-      reason: expect.stringMatching(/^The directive’s agent: ollama hasn't passed/)
+      reason: expect.stringMatching(/^The directive’s agent: kimi hasn't passed/)
     })
-    // Kiro and Cursor passed their live runs (WS31-81, WS31-82).
+    // Kiro, Cursor, Ollama and OpenRouter passed their live runs (WS31-81..83).
+    expect(pick({ work: scope({ id: 'ollama:qwen3:8b' }, null) })).toMatchObject({
+      ok: true,
+      agent: { id: 'ollama:qwen3:8b', brand: 'ollama' }
+    })
     expect(pick({ work: scope({ id: 'kiro:auto' }, null) })).toMatchObject({
       ok: true,
       agent: { id: 'kiro:auto', brand: 'kiro' }

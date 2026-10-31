@@ -82,17 +82,24 @@ export interface AdapterCapabilities {
   /**
    * A new process can continue a finished session by its id, so a reply to a
    * Familiar request resumes the supervisor's session: Claude `--resume <id>`,
-   * Kiro ACP `session/load`.
+   * Kiro ACP `session/load`, the HTTP loop's kept history (in memory, so not
+   * across an app restart).
    */
   sessionResume?: boolean
   /**
    * A live session takes another user turn in the same process, including
    * right after an interrupt, so an owner instruction can steer a running
-   * Familiar run (spec-familiar-summary §4.5). Neither brand injects into a
-   * turn in flight: the instruction is the next turn, and `interrupt` ends the
-   * live one first. Claude's stream-json session, Kiro's ACP session.
+   * Familiar run (spec-familiar-summary §4.5). Unless the brand also has
+   * `steerBetweenTools`, the instruction is the next turn, and `interrupt`
+   * ends the live one first. Claude's stream-json session, Kiro's ACP session,
+   * Cursor's resumed turns, the HTTP loop.
    */
   liveSteer?: boolean
+  /**
+   * The session takes an owner instruction into the turn in flight, before
+   * its next model call: the in-process HTTP loop, between tool calls.
+   */
+  steerBetweenTools?: boolean
   /**
    * The selected model accepts image input, so tool-result images (screenshots)
    * can be fed back to it. Set per model by the http-agentic probe; absent on

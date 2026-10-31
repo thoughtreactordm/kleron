@@ -15,6 +15,7 @@ import {
   type Tier
 } from '../../shared/delegate/route'
 import {
+  FAMILIAR_MIN_CONTEXT_TOKENS,
   FAMILIAR_VERIFIED_BRANDS,
   type FamiliarEffort,
   type Run,
@@ -23,9 +24,6 @@ import {
 import type { KanbanCard } from '../../shared/kanban'
 import type { ModelCapabilities } from '../services/delegate/router/types'
 import { checkAgent, type RouteChoice, type RunAgent } from './runAgent'
-
-/** A run reads a repo and holds a long turn: a model with a known smaller window can't. */
-export const FAMILIAR_MIN_CONTEXT_TOKENS = 64_000
 
 /** Goal runs write code (WS31-27). */
 export const GOAL_ROUTE_HINTS: Readonly<RouteHints> = Object.freeze({
