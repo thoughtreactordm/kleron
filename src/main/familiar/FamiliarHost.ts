@@ -82,6 +82,7 @@ import { Upkeep } from './upkeep/upkeep'
 import { ScheduledRequests } from './scheduledRequests'
 import { boardSourceKind } from './events/board'
 import { ciSourceKind, type CiDeps } from './events/ci'
+import { ghInboundSourceKind, type GhInboundDeps } from './events/ghInbound'
 import { EventSources, type EventSourceKind } from './events/eventSources'
 
 /** How often queued runs are re-checked (a new day, a quota window reset). */
@@ -173,6 +174,8 @@ export interface FamiliarHostDeps {
   findPullRequest?: RunEngineDeps['findPullRequest']
   /** GitHub Actions reads for the `ci` event source (`github.ts`); without them it isn't offered. */
   ci?: Pick<CiDeps, 'listRuns' | 'failedLog'>
+  /** Issue and PR reads for the `gh-inbound` event source (`github.ts`); without them it isn't offered. */
+  ghInbound?: Pick<GhInboundDeps, 'listItems' | 'viewer'>
   /** Watches a project's `.kleron/` for the `board` event source; without it that source isn't offered. */
   watchBoard?: (projectRoot: string, changed: () => void) => () => void
   /** Toast, OS notification or tray badge, by window state (D21). */
@@ -358,6 +361,7 @@ export class FamiliarHost {
     })
     const kinds: EventSourceKind[] = []
     if (deps.ci) kinds.push(ciSourceKind({ store: this.store, ...deps.ci }))
+    if (deps.ghInbound) kinds.push(ghInboundSourceKind(deps.ghInbound))
     if (deps.watchBoard) {
       kinds.push(
         boardSourceKind({

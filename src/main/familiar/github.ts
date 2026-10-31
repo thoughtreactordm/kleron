@@ -206,6 +206,97 @@ export async function listWorkflowRuns(
   }
 }
 
+// ── The `gh-inbound` event source (spec-familiar-p3 §4.4) ────────────────────
+
+/** One issue or PR on the repo, as the `gh-inbound` source reads it. */
+export interface InboundItem {
+  /** `owner/repo`, from the item's own repository URL. */
+  repo: string
+  number: number
+  kind: 'issue' | 'pr'
+  title: string
+  author: string
+  /** `OWNER`, `MEMBER`, `CONTRIBUTOR`, `NONE`, … */
+  association: string
+  labels: string[]
+  body: string
+  url: string
+  createdAt: number
+}
+
+export type InboundItemsResult =
+  | { ok: true; notModified: true }
+  | { ok: true; notModified: false; etag: string | null; items: InboundItem[] }
+  | { ok: false; error: string }
+
+const INBOUND_PER_POLL = 30
+
+export function toInboundItem(r: Record<string, unknown>): InboundItem {
+  const repoUrl = String(r.repository_url ?? '')
+  const labels = Array.isArray(r.labels) ? (r.labels as ({ name?: unknown } | string)[]) : []
+  const user = (r.user ?? {}) as { login?: unknown }
+  return {
+    repo: /\/repos\/([^/]+\/[^/]+)$/.exec(repoUrl)?.[1] ?? '',
+    number: Number(r.number),
+    kind: r.pull_request ? 'pr' : 'issue',
+    title: String(r.title ?? ''),
+    author: String(user.login ?? ''),
+    association: String(r.author_association ?? 'NONE'),
+    labels: labels.map((l) => (typeof l === 'string' ? l : String(l.name ?? ''))).filter(Boolean),
+    body: String(r.body ?? ''),
+    url: String(r.html_url ?? ''),
+    createdAt: Date.parse(String(r.created_at ?? '')) || 0
+  }
+}
+
+/**
+ * The repo's newest issues and PRs, newest first (the issues endpoint lists
+ * both), with `If-None-Match` so an unchanged list comes back as `notModified`.
+ */
+export async function listInboundItems(
+  projectRoot: string,
+  etag: string | null
+): Promise<InboundItemsResult> {
+  const args = [
+    'api',
+    '--include',
+    ...(etag ? ['-H', `If-None-Match: ${etag}`] : []),
+    `repos/{owner}/{repo}/issues?state=all&sort=created&direction=desc&per_page=${INBOUND_PER_POLL}`
+  ]
+  let out: string
+  try {
+    out = (await gh(args, projectRoot)).stdout
+  } catch (err) {
+    const stdout = String((err as { stdout?: unknown }).stdout ?? '')
+    if (parseGhInclude(stdout).status === 304) return { ok: true, notModified: true }
+    return { ok: false, error: ghError(err) }
+  }
+  const res = parseGhInclude(out)
+  if (res.status === 304) return { ok: true, notModified: true }
+  try {
+    const parsed = JSON.parse(res.body || '[]') as Record<string, unknown>[]
+    return {
+      ok: true,
+      notModified: false,
+      etag: res.headers.etag ?? null,
+      items: (Array.isArray(parsed) ? parsed : []).map(toInboundItem)
+    }
+  } catch {
+    return { ok: false, error: 'GitHub sent issues gh could not read' }
+  }
+}
+
+/** The signed-in gh user's login, which Familiar's own PRs and your issues carry. */
+export async function ghViewer(projectRoot: string): Promise<string> {
+  try {
+    const login = (await gh(['api', 'user', '--jq', '.login'], projectRoot)).stdout.trim()
+    if (login) return login
+  } catch (err) {
+    throw new Error(ghError(err))
+  }
+  throw new Error('gh returned no signed-in user')
+}
+
 /** The failed steps' log of a workflow run (`gh run view --log-failed`); '' when gh has none. */
 export async function failedRunLog(projectRoot: string, runId: number): Promise<string> {
   try {

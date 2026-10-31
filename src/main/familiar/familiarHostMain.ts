@@ -40,7 +40,14 @@ import {
   type FamiliarPower,
   type FamiliarSettings
 } from './FamiliarHost'
-import { failedRunLog, findPullRequest, ghAuthStatus, listWorkflowRuns } from './github'
+import {
+  failedRunLog,
+  findPullRequest,
+  ghAuthStatus,
+  ghViewer,
+  listInboundItems,
+  listWorkflowRuns
+} from './github'
 import { createFamiliarNotifier } from './notifier'
 import { FamiliarStore } from './store'
 import { createFamiliarGit } from './worktree'
@@ -231,6 +238,7 @@ const controller = new FamiliarHostController(
         return found.pr
       },
       ci: { listRuns: listWorkflowRuns, failedLog: failedRunLog },
+      ghInbound: { listItems: listInboundItems, viewer: ghViewer },
       watchBoard: (projectRoot, changed) => {
         const watcher = new KanbanWatcher({ broadcast: false })
         const off = watcher.onChanged(changed)

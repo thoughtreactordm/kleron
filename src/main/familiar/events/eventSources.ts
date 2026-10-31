@@ -59,6 +59,8 @@ export interface EventSource {
   id: EventSourceId
   projectRoot: string
   intervalMs: number
+  /** More new events than this in one poll open one folded request, not one each. */
+  foldOver?: number
   poll(state: EventPollState): Promise<EventPoll>
 }
 
@@ -254,7 +256,17 @@ export class EventSources {
     if (this.disposed) return
     const quiet = this.quiet(access)
     let opened = 0
-    for (const event of poll.events) {
+    let events = poll.events
+    if (!quiet && source.foldOver !== undefined) {
+      const fresh = events.filter(
+        (e) => e.settles === undefined && !store.getEventSeen(kind.id, root, e.key)
+      )
+      if (fresh.length > source.foldOver) {
+        if (this.open(access, kind, fresh, 'poll')) opened++
+        events = events.filter((e) => !fresh.includes(e))
+      }
+    }
+    for (const event of events) {
       if (this.disposed) return
       if (this.receive(access, kind, event, quiet)) opened++
     }
@@ -361,20 +373,21 @@ export class EventSources {
       access,
       kind,
       held.flatMap((h: EventSeen) => (h.event ? [h.event] : [])),
-      true
+      'held'
     )
   }
 
   /**
    * Open a request for `events`: one for a single event, one folded for
-   * several (a quiet period's), or past the daily cap the day's "N more"
-   * request. Events already held are pointed at it. True when it opened.
+   * several (a quiet period's, or a poll's past the source's `foldOver`), or
+   * past the daily cap the day's "N more" request. Events already held are
+   * pointed at it. True when it opened.
    */
   private open(
     access: Polled,
     kind: EventSourceKind,
     events: FamiliarEvent[],
-    held = false
+    fold?: 'held' | 'poll'
   ): boolean {
     if (!events.length) return false
     const { store } = this.deps
@@ -390,11 +403,11 @@ export class EventSources {
       : this.openOrWarn(
           events.length === 1
             ? this.single(access, kind, events[0])
-            : this.folded(access, kind, events)
+            : this.folded(access, kind, events, fold ?? 'held')
         )
     if (!requestId) return false
     const keys = events.map((e) => e.key)
-    if (held) store.setEventRequest(kind.id, root, keys, requestId)
+    if (fold === 'held') store.setEventRequest(kind.id, root, keys, requestId)
     else {
       for (const key of keys) {
         store.markEventSeen({ source: kind.id, projectRoot: root, key, at: now, requestId })
@@ -437,13 +450,15 @@ export class EventSources {
     }
   }
 
-  /** Several events a quiet period held, as one request with one turn. */
+  /** Several events a quiet period held, or one poll brought, as one request with one turn. */
   private folded(
     access: Polled,
     kind: EventSourceKind,
-    events: FamiliarEvent[]
+    events: FamiliarEvent[],
+    fold: 'held' | 'poll'
   ): Parameters<RunEngine['openRequest']>[0] {
     const n = events.length
+    const when = fold === 'held' ? 'during a quiet period' : 'at once'
     const each = Math.floor(EVENT_PAYLOAD_MAX_CHARS / n)
     const payload = events
       .map((e, i) => `### Event ${i + 1}: ${e.title}\n${clipTail(e.payload, each)}`)
@@ -452,14 +467,17 @@ export class EventSources {
       source: 'event',
       accessId: access.id,
       text:
-        `${n} ${kind.label} events came in during a quiet period. Take each in turn:\n\n` +
+        `${n} ${kind.label} events came in ${when}. Take each in turn:\n\n` +
         events.map((e, i) => `${i + 1}. ${kind.ask(e)}`).join('\n'),
       mode: 'ask',
       turn: true,
       payload,
       origin: { event: { ...this.origin(events[0], n), payload: clipTail(payload) } },
       update: {
-        headline: `${n} ${kind.label} events while it was quiet`,
+        headline:
+          fold === 'held'
+            ? `${n} ${kind.label} events while it was quiet`
+            : `${n} new ${kind.label} events`,
         body: events.map((e) => `- ${markdownLink(oneLine(e.title, 120), e.url)}`).join('\n')
       }
     }
