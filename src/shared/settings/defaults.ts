@@ -351,6 +351,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.defaultDailyCapUsd': 1,
   'familiar.runTimeoutMinutes': 10,
   'familiar.approvalExpiryHours': 48,
+  'familiar.maxApprovalResumes': 3,
   'familiar.chain.checkTimeoutMinutes': 15,
   'familiar.chain.retries': 1,
   'familiar.chain.maxCoordinatorTurns': 3,

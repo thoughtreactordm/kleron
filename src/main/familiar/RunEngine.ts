@@ -206,6 +206,7 @@ import {
   type RoutedAgent
 } from './runRoute'
 import type { RouteHints } from '../../shared/delegate/route'
+import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../../shared/delegate/commandAllowlist'
 import { familiarToolGate } from './runGate'
 import { runStateAt, runWords, type ChainCardSource } from './cards'
 import { briefDocument } from './brief'
@@ -579,6 +580,8 @@ const STEER_NEXT: Record<RunSteerResult['delivery'] | 'interrupted' | 'between',
 /** Stopped runs the inbox can resume, and the ones it can discard. */
 /** Why a queued run the owner paused waits. */
 const HELD_REASON = 'Paused by you. Resume it to let it start.'
+/** Longest approved input a grant line repeats verbatim (a Bash command fits; a Write's body doesn't). */
+const GRANT_INPUT_MAX = 4000
 
 /** Why a run the owner stopped stopped. */
 const STOPPED_REASON = 'Stopped by your instruction'
@@ -3093,6 +3096,8 @@ export class RunEngine implements FamiliarToolBridge {
       retry?: RecoveryRecord['previousAttempt']
       /** Owner instructions it starts with, after the ones the stopped run had. */
       steers?: string[]
+      /** An approval resumed it on its own, not you: it counts toward the loop cap. */
+      approval?: boolean
     } = {}
   ): Run {
     const prior = this.store.getRun(runId)
@@ -3127,6 +3132,7 @@ export class RunEngine implements FamiliarToolBridge {
       ...(prior.recovery?.land && { land: true as const }),
       ...(prior.recovery?.goal && { goal: prior.recovery.goal }),
       ...(steers.length > 0 && { steers }),
+      ...(opts.approval && { approvalResumes: (prior.recovery?.approvalResumes ?? 0) + 1 }),
       notes: [
         opts.retry
           ? `Retries run ${prior.id}, which failed (${opts.retry.kind})`
@@ -3155,7 +3161,9 @@ export class RunEngine implements FamiliarToolBridge {
       recovery: { ...prior.recovery, resolution: 'resumed', resumedBy: run.id }
     })
     this.store.moveApprovals(prior.id, run.id)
-    if (opts.grants?.length) this.startGrants.set(run.id, opts.grants)
+    // A run the loop cap parked kept what you approved for your Resume.
+    const grants = opts.grants ?? prior.recovery?.heldGrants
+    if (grants?.length) this.startGrants.set(run.id, grants)
     this.notify('runs')
     this.notify('inbox')
     void this.pump()
@@ -4518,7 +4526,31 @@ export class RunEngine implements FamiliarToolBridge {
             .listApprovals({ runId, status: 'approved' })
             .filter((a) => (a.decidedAt ?? 0) >= stoppedAt)
             .map((a): PolicyGrant => ({ ...a.grant, id: a.id }))
-    if (grants.length) this.resume(runId, { grants })
+    if (grants.length) this.resumeOnApproval(run, grants)
+  }
+
+  /**
+   * Resume a run that approvals let go, unless approvals have already
+   * resumed it `familiar.maxApprovalResumes` times in a row. Then it parks
+   * for you, holding the grants, so a run that asks again on every resume
+   * (a check command it rewrites each time) can't go round on its own.
+   */
+  private resumeOnApproval(run: Run, grants: PolicyGrant[]): void {
+    const max = Math.max(1, Math.floor(this.deps.settings()['familiar.maxApprovalResumes'] ?? 3))
+    const count = run.recovery?.approvalResumes ?? 0
+    if (count < max) {
+      this.resume(run.id, { grants, approval: true })
+      return
+    }
+    const reason =
+      `Approvals resumed it ${count} times in a row and it asked again each time, ` +
+      'so it stopped instead of going round. See what it keeps asking for, then ' +
+      'resume it (it keeps what you approved) or discard it'
+    this.park(
+      { ...run, recovery: { ...run.recovery, heldGrants: grants } },
+      reason,
+      'approval-loop'
+    )
   }
 
   /** Expire approvals older than `familiar.approvalExpiryHours`. Returns how many. */
@@ -5170,7 +5202,7 @@ export class RunEngine implements FamiliarToolBridge {
       const grants = unused()
       if (grants.length && !this.stopped) {
         if (!waiting) this.store.updateRun(run.id, { state: 'waiting-approval' })
-        this.resume(run.id, { grants })
+        this.resumeOnApproval(this.store.getRun(run.id)!, grants)
       } else if (a.unsent.length && !this.stopped) {
         // A steer that came as the turn ended: the run picks up again to take it.
         if (!waiting) {
@@ -6025,7 +6057,9 @@ export class RunEngine implements FamiliarToolBridge {
       overrides: scopeTiers(a.work),
       trustedMcp: scopeTrustedMcp(a.work),
       runTiers: runTiersFor(a.run),
-      readOnlyDelegates: delegatesReadOnly(a.work, a.run)
+      readOnlyDelegates: delegatesReadOnly(a.work, a.run),
+      // The directive's own checks are checks: the run must pass them without asking.
+      allowlist: [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST, ...a.work.access.checks]
     })
     for (const grant of a.grants.values()) policy.addGrant(grant)
     a.policy = policy
@@ -7615,9 +7649,18 @@ export class RunEngine implements FamiliarToolBridge {
 
   /** One prompt line for a grant the run holds: what it covers, in the approval's words. */
   private describeGrant(grant: PolicyGrant): string {
-    const summary = this.store.getApproval(grant.id)?.summary
+    const approval = this.store.getApproval(grant.id)
+    const summary = approval?.summary
     let scope: string
     if (grant.kind === 'payload') {
+      // The grant matches the input's hash, and a resumed session can't see the
+      // call it asked with: it rewrites it (new log names) and asks again, so
+      // show the exact input to repeat. Past a size (a Write's body), say so only.
+      const input = (approval?.payload as { input?: unknown } | undefined)?.input
+      const exact = input === undefined ? '' : JSON.stringify(input)
+      if (exact && exact.length <= GRANT_INPUT_MAX) {
+        return `one \`${grant.tool}\` call with exactly this input, unchanged: ${exact}`
+      }
       scope = `one \`${grant.tool}\` call with exactly the input you asked for`
     } else {
       // A git grant's remote is the push remote, or gh's `--repo`.

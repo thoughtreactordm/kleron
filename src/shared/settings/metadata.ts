@@ -2386,6 +2386,19 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.maxApprovalResumes',
+    label: 'Approval Resumes in a Row',
+    valueType: 'number',
+    default: 3,
+    min: 1,
+    max: 20,
+    step: 1,
+    description:
+      'How many times in a row approving a run may resume it on its own. A run that asks for approval again on every resume parks after this, keeping what you approved, until you resume it.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
     key: 'familiar.chain.checkTimeoutMinutes',
     label: 'Check Time Limit (minutes)',
     valueType: 'number',

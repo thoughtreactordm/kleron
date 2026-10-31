@@ -96,6 +96,7 @@ const readSettings = (): FamiliarSettings => ({
   'familiar.defaultDailyCapUsd': settingsService.get('familiar.defaultDailyCapUsd'),
   'familiar.runTimeoutMinutes': settingsService.get('familiar.runTimeoutMinutes'),
   'familiar.approvalExpiryHours': settingsService.get('familiar.approvalExpiryHours'),
+  'familiar.maxApprovalResumes': settingsService.get('familiar.maxApprovalResumes'),
   'familiar.chain.checkTimeoutMinutes': settingsService.get('familiar.chain.checkTimeoutMinutes'),
   'familiar.chain.retries': settingsService.get('familiar.chain.retries'),
   'familiar.chain.maxCoordinatorTurns': settingsService.get('familiar.chain.maxCoordinatorTurns'),

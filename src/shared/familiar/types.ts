@@ -880,6 +880,13 @@ export interface RecoveryRecord {
   resolution?: 'resumed' | 'discarded' | 'continued' | 'skipped'
   /** The `resume` run that picked this one up. */
   resumedBy?: string
+  /**
+   * Resumes in a row that approvals started on their own to reach this run
+   * (`familiar.maxApprovalResumes`). Your own Resume starts it over.
+   */
+  approvalResumes?: number
+  /** Grants a run parked by that cap still holds; your Resume starts with them. */
+  heldGrants?: (GrantSpec & { id: string })[]
   /** The chat you continued this run in (§13 Q6). */
   continuedIn?: string
   /** Set on a run that is one step of a chain (spec-familiar-chains §5). */

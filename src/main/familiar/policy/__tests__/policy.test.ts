@@ -132,6 +132,54 @@ describe('classify — shell', () => {
     expect(strictest(bash('echo hi > /tmp/kleron-familiar/run1/x.log'))).toBe('merge')
   })
 
+  it('follows a variable the command set when it writes through it', () => {
+    const scratch = { scratchRoot: '/tmp/kleron-familiar/run1' }
+    // The Oscine loop: every check run queued as `merge` over `> $S/lint.log`.
+    const gate =
+      `cd "${WT}" && S=/tmp/kleron-familiar/run1; (npm run lint > $S/lint.log 2>&1; echo lint $?); ` +
+      'npm test > "${S}/test.log" 2>&1; tail -6 $S/test.log'
+    const checks = { allowlist: ['npm run lint', 'npm run test'] }
+    expect(evaluate(bash(gate, scratch), [], checks).actionClass).toBe('worktree-write')
+    expect(strictest(bash('S=/tmp/kleron-familiar/run1; tee $S/x.log', scratch))).toBe(
+      'worktree-write'
+    )
+    // `export` still asks (it reaches child processes), but its variable is followed.
+    expect(classes(bash('export S=/tmp/kleron-familiar/run1; echo > $S/x', scratch))).toEqual([
+      'shell-other',
+      'worktree-write',
+      'read'
+    ])
+    expect(strictest(bash('W=src; rm -rf $W/build'))).toBe('worktree-write')
+    expect(strictest(bash(`R=${MAIN}; cd $R && git commit -m x`))).toBe('merge')
+    // Unset, set elsewhere, not a literal, or set for one command only: unknown.
+    expect(strictest(bash('echo hi > $S/x.log', scratch))).toBe('merge')
+    expect(strictest(bash('S=/tmp/kleron-familiar/run1 echo hi > $S/x.log', scratch))).toBe('merge')
+    expect(strictest(bash('S=$HOME; echo hi > $S/x.log', scratch))).toBe('merge')
+    expect(strictest(bash('S=~/x; echo hi > $S/y.log', scratch))).toBe('merge')
+    expect(strictest(bash(`S=/tmp/kleron-familiar/run1; S=$(pwd); echo > $S/x`, scratch))).toBe(
+      'merge'
+    )
+    // Set in a subshell, it doesn't outlive it.
+    expect(strictest(bash('(S=/tmp/kleron-familiar/run1); echo hi > $S/x.log', scratch))).toBe(
+      'merge'
+    )
+    // Pointing outside the worktree and scratch is still a write there.
+    expect(strictest(bash(`S=${MAIN}; echo hi > $S/notes.txt`))).toBe('merge')
+  })
+
+  it("counts the directive's own checks as run-checks, `npm test` included", () => {
+    const allowlist = ['npm run lint', 'npm run test', 'npm run format:check']
+    const run = (command: string): ActionClass =>
+      evaluate(bash(command), [], { allowlist }).actionClass
+    expect(run('npm run test')).toBe('run-checks')
+    expect(run('npm test')).toBe('run-checks')
+    expect(run('npm t -- --run src/a.test.ts')).toBe('run-checks')
+    expect(run('npm run format:check')).toBe('run-checks')
+    expect(run('npm run build')).toBe('shell-other')
+    // Without them, only the delegate list counts.
+    expect(strictest(bash('npm test'))).toBe('shell-other')
+  })
+
   it('classifies every segment of a chained command; the strictest wins', () => {
     const c = bash('npm run lint && git push origin familiar/x; ls | wc -l')
     expect(classes(c)).toEqual(['run-checks', 'push', 'read', 'read'])

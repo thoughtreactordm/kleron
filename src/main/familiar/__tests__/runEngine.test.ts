@@ -288,6 +288,7 @@ const settings: FamiliarSettings = {
   'familiar.defaultDailyCapUsd': 1,
   'familiar.runTimeoutMinutes': 10,
   'familiar.approvalExpiryHours': 48,
+  'familiar.maxApprovalResumes': 3,
   'familiar.chain.checkTimeoutMinutes': 15,
   'familiar.chain.retries': 1,
   'familiar.chain.maxCoordinatorTurns': 0,
@@ -1428,6 +1429,55 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     expect(h.store.getRun(run.id)!.state).toBe('waiting-approval')
     const resumed = h.store.listRuns().find((r) => r.trigger === 'resume')!
     expect(h.store.getRun(resumed.id)!.state).toBe('done')
+  })
+
+  it('parks a run that asks again on every approval resume, holding its grants for your Resume', async () => {
+    const h = harness({
+      settings: () => ({ ...settings, 'familiar.maxApprovalResumes': 2 })
+    })
+    seedAccess(h.store, projectAccess('mA', '/projA'))
+    // The Oscine loop: each start rewrites its gated command, so no grant matches.
+    let starts = 0
+    h.executor.script = ({ req }) => {
+      const n = ++starts
+      req.toolGate!.decide({ tool: 'Bash', input: { command: `curl https://example.com/${n}` } })
+      return { status: 'done' }
+    }
+    const first = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+    const approveLatest = async (): Promise<Run> => {
+      const latest = h.store
+        .listRuns({ states: ['waiting-approval'] })
+        .find((r) => !r.recovery?.resolution)!
+      h.engine.approve(h.store.listApprovals({ runId: latest.id, status: 'pending' })[0].id)
+      await h.engine.idle()
+      return h.store.getRun(latest.id)!
+    }
+    expect((await approveLatest()).recovery?.resolution).toBe('resumed')
+    expect((await approveLatest()).recovery?.resolution).toBe('resumed')
+    expect(starts).toBe(3)
+
+    // The third approval would be a third resume in a row: it parks instead.
+    const capped = await approveLatest()
+    expect(starts).toBe(3)
+    expect(capped.state).toBe('parked')
+    expect(capped.recovery?.stopReason).toContain('2 times in a row')
+    expect(capped.recovery?.heldGrants).toHaveLength(1)
+    expect(h.alerts.some((a) => a.kind === 'blocked' && a.itemId === `run:${capped.id}`)).toBe(true)
+    expect(h.store.listRuns().filter((r) => r.trigger === 'resume')).toHaveLength(2)
+
+    // Your Resume goes on with what you approved, and starts the count over.
+    h.executor.script = ({ req }) => {
+      expect(req.prompt).toContain('curl https://example.com/3')
+      const held = { tool: 'Bash', input: { command: 'curl https://example.com/3' } }
+      expect(req.toolGate!.decide(held).allow).toBe(true)
+      return { status: 'done' }
+    }
+    const { runId } = h.engine.controlRun(capped.id, 'resume')
+    await h.engine.idle()
+    expect(h.store.getRun(runId)!.state).toBe('done')
+    expect(h.store.getRun(runId)!.recovery?.approvalResumes).toBeUndefined()
+    expect(first.id).not.toBe(runId)
   })
 
   /** A run that asks to push and to open a PR, then stops waiting on both. */

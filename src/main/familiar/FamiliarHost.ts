@@ -107,6 +107,7 @@ export type FamiliarSettings = Pick<
   | 'familiar.defaultDailyCapUsd'
   | 'familiar.runTimeoutMinutes'
   | 'familiar.approvalExpiryHours'
+  | 'familiar.maxApprovalResumes'
   | 'familiar.chain.checkTimeoutMinutes'
   | 'familiar.chain.retries'
   | 'familiar.chain.maxCoordinatorTurns'

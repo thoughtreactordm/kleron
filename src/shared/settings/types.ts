@@ -725,6 +725,8 @@ export interface SettingsSchema {
   'familiar.runTimeoutMinutes': number
   /** Hours a pending approval waits before it expires */
   'familiar.approvalExpiryHours': number
+  /** Resumes in a row approvals may start on their own before the run parks for you */
+  'familiar.maxApprovalResumes': number
   /** Minutes each chain check command may run before the host kills it (spec-familiar-chains CH6) */
   'familiar.chain.checkTimeoutMinutes': number
   /** Fresh retries a failed chain step gets before the chain parks (spec-familiar-chains CH7) */

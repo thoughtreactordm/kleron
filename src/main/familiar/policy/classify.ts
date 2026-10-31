@@ -429,22 +429,64 @@ function classifyCommand(
     return [{ class: 'shell-other', detail: `${clip(command)} (unreadable: ${parsed.opaque})` }]
   }
   if (!parsed.segments.length) return [{ class: 'read', detail: clip(command) }]
-  // Working directory per subshell depth, so `cd` inside `( … )` stays there.
+  // Working directory and shell variables per subshell depth, so a `cd` or
+  // `S=…` inside `( … )` stays there. Like `cd`, an assignment is taken to run.
   const cwds: (string | undefined)[] = [cwd]
+  const scopes: ShellVars[] = [new Map()]
   const parts: ClassifiedPart[] = []
   for (const seg of parsed.segments) {
     cwds.length = Math.min(cwds.length, seg.depth + 1)
+    scopes.length = Math.min(scopes.length, seg.depth + 1)
     while (cwds.length < seg.depth + 1) cwds.push(cwds[cwds.length - 1])
-    const result = classifySegment(seg, cwds[seg.depth], call, allowlist, nesting)
+    while (scopes.length < seg.depth + 1) scopes.push(new Map(scopes[scopes.length - 1]))
+    const vars = scopes[seg.depth]
+    const result = classifySegment(seg, cwds[seg.depth], vars, call, allowlist, nesting)
     if ('cd' in result) cwds[seg.depth] = result.cd
+    for (const [name, value] of assignmentsOf(seg.words) ?? []) {
+      if (value === undefined) vars.delete(name)
+      else vars.set(name, value)
+    }
     parts.push(...result.parts)
   }
   return parts
 }
 
+/** Shell variables a command set to a literal earlier on, by name. */
+type ShellVars = Map<string, string>
+
+/**
+ * The variables a segment of bare assignments (`S=/tmp/x`, `export S=/tmp/x`)
+ * sets, or null for any other segment: `S=x cmd` sets S for cmd alone. A value
+ * that isn't a literal path (`$HOME/x`, `$(…)`, `~/x`) leaves its name unknown.
+ */
+function assignmentsOf(words: readonly string[]): [string, string | undefined][] | null {
+  const rest = words[0] === 'export' ? words.slice(1) : words
+  if (!rest.length || !rest.every((w) => ASSIGNMENT.test(w))) return null
+  return rest.map((w) => {
+    const eq = w.indexOf('=')
+    const value = w.slice(eq + 1)
+    return [w.slice(0, eq), /[$`]/.test(value) || value.startsWith('~') ? undefined : value]
+  })
+}
+
+/** `$NAME` and `${NAME}` references. */
+const VAR_REF = /\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g
+
+/** `word` with the command's own variables filled in; undefined while any `$` stays unknown. */
+function expandVars(word: string, vars: ShellVars): string | undefined {
+  let known = true
+  const out = word.replace(VAR_REF, (_, braced?: string, bare?: string) => {
+    const value = vars.get((braced ?? bare)!)
+    if (value === undefined) known = false
+    return value ?? ''
+  })
+  return known && !out.includes('$') ? out : undefined
+}
+
 function classifySegment(
   seg: ShellSegment,
   cwd: string | undefined,
+  vars: ShellVars,
   call: PolicyCall,
   allowlist: readonly string[],
   nesting: number
@@ -453,7 +495,7 @@ function classifySegment(
   const parts: ClassifiedPart[] = seg.redirects
     .filter((target) => !isDevice(target))
     .map((target) => ({
-      class: writeClass(target, cwd, call),
+      class: writeClass(target, cwd, call, vars),
       detail: `${detail} (writes ${target})`
     }))
   const words = stripPrefixes(seg.words)
@@ -472,7 +514,8 @@ function classifySegment(
     case 'cd':
     case 'pushd': {
       const target = args.find((a) => !a.startsWith('-') || a === '-')
-      return { ...add('read'), cd: resolveDir(cwd, target) }
+      const dir = target?.includes('$') ? expandVars(target, vars) : target
+      return { ...add('read'), cd: resolveDir(cwd, dir) }
     }
     case 'popd':
       return { ...add('read'), cd: undefined }
@@ -509,17 +552,24 @@ function classifySegment(
     let targets = args.filter((a) => !a.startsWith('-'))
     if (program === 'chmod') targets = targets.slice(1)
     if (!targets.length) return add('read')
-    const classes = targets.map((t) => writeClass(t, cwd, call))
+    const classes = targets.map((t) => writeClass(t, cwd, call, vars))
     return add(classes.includes('merge') ? 'merge' : 'worktree-write')
   }
   if (
     cwd !== undefined &&
     isRealPathWithinRoot(call.worktreeRoot, cwd) &&
-    decideDelegateCommand(words.join(' '), allowlist).allow
+    decideDelegateCommand(npmRunForm(words).join(' '), allowlist).allow
   ) {
     return add('run-checks')
   }
   return add('shell-other')
+}
+
+/** `npm test` and `npm t` are `npm run test`, as a directive's checks spell it. */
+function npmRunForm(words: readonly string[]): readonly string[] {
+  return programName(words[0]) === 'npm' && (words[1] === 'test' || words[1] === 't')
+    ? ['npm', 'run', 'test', ...words.slice(2)]
+    : words
 }
 
 function gitPart(
@@ -578,15 +628,27 @@ function locationClass(dir: string | undefined, call: PolicyCall): ActionClass {
   return inScratch || isRealPathWithinRoot(call.worktreeRoot, dir) ? 'worktree-write' : 'merge'
 }
 
-/** A write to `target`, relative to `cwd`. */
-function writeClass(target: string, cwd: string | undefined, call: PolicyCall): ActionClass {
-  if (target.startsWith('~') || target.includes('$')) return 'merge'
-  const abs = path.isAbsolute(target)
-    ? target
-    : cwd === undefined
-      ? undefined
-      : path.resolve(cwd, target)
-  return locationClass(abs, call)
+/**
+ * A write to `target`, relative to `cwd`. A `$S/x` the command set S for
+ * (`S=/tmp/…; npm run lint > $S/lint.log`) lands where S points. Quote
+ * removal hides whether `$S` was single-quoted, so the literal path must pass too.
+ */
+function writeClass(
+  target: string,
+  cwd: string | undefined,
+  call: PolicyCall,
+  vars: ShellVars = new Map()
+): ActionClass {
+  if (target.startsWith('~')) return 'merge'
+  const at = (p: string): ActionClass =>
+    locationClass(
+      path.isAbsolute(p) ? p : cwd === undefined ? undefined : path.resolve(cwd, p),
+      call
+    )
+  if (!target.includes('$')) return at(target)
+  const expanded = expandVars(target, vars)
+  if (expanded === undefined || expanded.startsWith('~')) return 'merge'
+  return at(expanded) === 'merge' || at(target) === 'merge' ? 'merge' : 'worktree-write'
 }
 
 function isDevice(target: string): boolean {

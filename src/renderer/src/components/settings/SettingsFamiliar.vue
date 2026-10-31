@@ -135,6 +135,22 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.maxApprovalResumes')"
+        :label="label('familiar.maxApprovalResumes')"
+        description="How many times in a row approving a run may resume it on its own. A run that asks for approval again on every resume parks after this, keeping what you approved, until you resume it. Default: 3"
+      >
+        <UInput
+          :model-value="maxApprovalResumes"
+          type="number"
+          :min="1"
+          :max="20"
+          :step="1"
+          class="w-32"
+          @update:model-value="setNumber('familiar.maxApprovalResumes', $event, 1, 20, true)"
+        />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.desktopNotifications')"
         :label="label('familiar.desktopNotifications')"
         description="While the window is hidden, raise an OS notification and the tray badge when Familiar needs an approval or a run is blocked. While it's visible, these show as toasts either way."
@@ -548,6 +564,7 @@ type FamiliarNumberKey =
   | 'familiar.defaultDailyCapUsd'
   | 'familiar.runTimeoutMinutes'
   | 'familiar.approvalExpiryHours'
+  | 'familiar.maxApprovalResumes'
   | 'familiar.chain.checkTimeoutMinutes'
   | 'familiar.chain.retries'
   | 'familiar.chain.maxCoordinatorTurns'
@@ -603,6 +620,9 @@ const defaultDailyCapUsd = computed(
 const runTimeoutMinutes = computed(() => settingsStore.get('familiar.runTimeoutMinutes') as number)
 const approvalExpiryHours = computed(
   () => settingsStore.get('familiar.approvalExpiryHours') as number
+)
+const maxApprovalResumes = computed(
+  () => settingsStore.get('familiar.maxApprovalResumes') as number
 )
 const checkTimeoutMinutes = computed(
   () => settingsStore.get('familiar.chain.checkTimeoutMinutes') as number
