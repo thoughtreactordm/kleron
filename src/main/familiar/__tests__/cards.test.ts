@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Approval, Chain, FamiliarBrief, InboxItem, Run } from '../../../shared/familiar/types'
-import { cardAttachments } from '../../../shared/familiar/types'
+import { HOST_EXECUTOR, briefRequestId, cardAttachments } from '../../../shared/familiar/types'
 import { deriveCards, syncCards } from '../cards'
 import type { FamiliarStore } from '../store'
 import { openStore, seedAccess, type AccessFixture } from './storeHarness'
@@ -67,6 +67,7 @@ function approval(over: Partial<Approval> = {}): Approval {
 
 const brief = (over: Partial<FamiliarBrief> = {}): FamiliarBrief => ({
   day: TODAY,
+  narrative: '',
   markdown: '# Brief\n\nTwo runs landed while you were away.\n\n## Runs\n- r1',
   sources: [],
   createdAt: 40,
@@ -280,6 +281,55 @@ describe('syncCards', () => {
     ])
   })
 
+  it("quotes the narrative's opening paragraph when the brief has one", () => {
+    store.saveBrief(
+      brief({ narrative: 'I fixed the tray badge for you.\n\nOne approval waits on you.' })
+    )
+    expect(sync()[0].updates.at(-1)).toMatchObject({ body: 'I fixed the tray badge for you.' })
+  })
+
+  it('puts the brief on its request, pinned until read, and never derives a digest for it (P2)', () => {
+    store.insertRun(run({ state: 'running', startedAt: 90 }))
+    store.saveBrief(brief({ narrative: 'Two runs landed.' }))
+    const id = briefRequestId(TODAY)
+    store.upsertCard({
+      id,
+      kind: 'request',
+      runId: null,
+      accessId: 'm1',
+      request: {
+        source: 'schedule',
+        filing: { by: 'explicit', directiveId: 'dir_m1' },
+        pins: [],
+        origin: { schedule: { sourceId: 'brief', slotAt: 40 } },
+        digest: { day: TODAY }
+      },
+      createdAt: 40,
+      update: { at: 40, author: 'host', headline: `Brief for ${TODAY}`, body: 'Two runs landed.' }
+    })
+    let cards = sync()
+    expect(cards.map((c) => [c.id, c.kind, c.pinned, c.item?.kind ?? null])).toEqual([
+      [id, 'request', true, 'brief'],
+      ['run:r1', 'run', false, null]
+    ])
+    expect(store.getCard(`brief:${TODAY}`)).toBeNull()
+
+    store.markCardRead(id, 100)
+    cards = sync()
+    expect(cards.map((c) => [c.id, c.pinned])).toEqual([
+      ['run:r1', false],
+      [id, false]
+    ])
+  })
+
+  it('gives a host run (an upkeep scan) no card of its own: its request says what it found', () => {
+    const recovery = { stage: 'collecting', executor: HOST_EXECUTOR }
+    store.insertRun(run({ trigger: 'schedule', goalRef: null, state: 'running', recovery }))
+    expect(sync()).toEqual([])
+    store.updateRun('r1', { state: 'done', finishedAt: 20 })
+    expect(sync()).toEqual([])
+  })
+
   it('lists a live card however old it is', () => {
     store.insertRun(run({ id: 'old', createdAt: 1 }))
     for (let i = 0; i < 3; i++) {
@@ -301,7 +351,6 @@ describe('chain cards (spec-familiar-chains §4.8)', () => {
   let store: FamiliarStore
   const feed = {
     workstream: 'WS31',
-    episode: 1,
     merged: 0,
     total: 3,
     current: null
@@ -334,13 +383,12 @@ describe('chain cards (spec-familiar-chains §4.8)', () => {
       accessId: 'm1',
       projectRoot: '/repo',
       workstream: 'WS31',
-      runWindow: 'any',
       status: 'active',
       createdAt: 1
     })
   })
 
-  it('keeps one card per episode, adding each step as it merges with its handoff note', () => {
+  it('keeps one card per chain, adding each step as it merges with its handoff note', () => {
     store.insertRun(
       run({ id: 's1', state: 'running', startedAt: 20, recovery: { chain: { chainId: 'c1' } } })
     )
@@ -354,7 +402,7 @@ describe('chain cards (spec-familiar-chains §4.8)', () => {
     expect(card.id).toBe('chain:c1')
     expect(card.chain?.workstream).toBe('WS31')
     expect(card.updates.map((u) => u.headline)).toEqual([
-      'Episode 1 started on familiar/ws31-1',
+      'Started familiar/ws31-1',
       'Working on WS31-1'
     ])
 
@@ -363,7 +411,7 @@ describe('chain cards (spec-familiar-chains §4.8)', () => {
     sync()
     card = chainCard(sync())
     expect(card.updates.map((u) => u.headline)).toEqual([
-      'Episode 1 started on familiar/ws31-1',
+      'Started familiar/ws31-1',
       'Working on WS31-1',
       'Merged WS31-1'
     ])
@@ -415,7 +463,7 @@ describe('chain cards (spec-familiar-chains §4.8)', () => {
     expect(chainCard(sync(3_000)).updates.at(-1)?.at).toBe(2_000)
   })
 
-  it('leaves an old stopped episode without a card alone', () => {
+  it('leaves an old stopped chain without a card alone', () => {
     store.insertChain(chain({ status: 'stopped' }))
     expect(sync().some((c) => c.kind === 'chain')).toBe(false)
   })
@@ -477,7 +525,6 @@ describe('deriveCards', () => {
           }
         }),
         projectRoot: '/repo',
-        episode: 1,
         cards: [],
         actions: ['retry', 'stop-chain', 'open']
       },
@@ -510,7 +557,7 @@ describe('deriveCards', () => {
       next: 'Resume or discard it.'
     })
     // A chain parked on a failed step derives its step run's card; the park's
-    // actions and the episode's landing ride on the chain's card (syncCards).
+    // actions and the chain's landing ride on the chain's card (syncCards).
     expect(byId['run:r3'].item).toBeNull()
     expect(byId['run:r3'].draft.update).toMatchObject({
       headline: 'Failed: Agent-authored cards',

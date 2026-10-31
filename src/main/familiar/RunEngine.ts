@@ -19,7 +19,12 @@
 import fs from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
-import { canForkSession, canSteerLive } from '../../shared/adapters'
+import {
+  canForkSession,
+  canResumeSession,
+  canSteerBetweenTools,
+  canSteerLive
+} from '../../shared/adapters'
 import type { AgentBrand } from '../../shared/adapters/types'
 import {
   EXECUTOR_IDS,
@@ -39,13 +44,13 @@ import type { ProviderUsageSnapshot } from '../../shared/providerUsage'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '../../shared/streamEvents'
 import {
   CHAIN_FAILURE_OUTPUT_MAX,
-  CHAIN_RUN_WINDOWS,
   CONTINUE_DIFF_MAX_CHARS,
   FAMILIAR_BRANCH_PREFIX,
   FAMILIAR_DEFAULT_AGENT_ID,
   FAMILIAR_VERIFIED_BRANDS,
   SIDEKICK_BRIEF_MAX,
   SIDEKICK_TITLE_MAX,
+  REQUEST_JOB_TEXT_MAX,
   STEER_MAX_CHARS,
   SUPERVISE_CONTEXT_MAX_CHARS,
   SUPERVISE_MODES,
@@ -57,6 +62,7 @@ import {
   chainRunIds,
   coordinateOf,
   isSupervisorRun,
+  HOST_EXECUTOR,
   requestCardId,
   runCardId,
   cardAttachments,
@@ -88,15 +94,20 @@ import {
   type FamiliarNotice,
   type FamiliarProposal,
   type FamiliarTopic,
+  type McpTrustLevel,
   type InboxItem,
   type KleronToolProfile,
+  type BoardTrigger,
   type Directive,
   type LedgerEntry,
   type ProjectAccess,
   type RecoveryRecord,
+  type RequestCardFields,
   type RequestContextPin,
   type RequestFiling,
+  type RequestOrigin,
   type RequestPin,
+  type RequestSource,
   type Run,
   type RunScope,
   type SidekickGoal,
@@ -113,6 +124,7 @@ import {
   type RunSteerResult,
   type StepChecks,
   type SuperviseInput,
+  type SuperviseMode,
   type SuperviseScope,
   type SupervisorAction,
   type TierOverrides,
@@ -142,7 +154,8 @@ import {
   PM_RUN_TIERS,
   SUPERVISOR_RUN_TIERS,
   UPKEEP_RUN_TIERS,
-  tierFor
+  tierFor,
+  trustableMcpServer
 } from '../../shared/familiar/tiers'
 import type { PolicyCall, PolicyDecision, PolicyGrant } from './policy/types'
 import {
@@ -150,7 +163,6 @@ import {
   chainPlan,
   chainSelect,
   humanOnlyCards,
-  runWindowHold,
   type ChainSelectInput
 } from './chainSelect'
 import { compareChecks } from './chainChecks'
@@ -196,10 +208,27 @@ import {
 import type { RouteHints } from '../../shared/delegate/route'
 import { familiarToolGate } from './runGate'
 import { runStateAt, runWords, type ChainCardSource } from './cards'
+import { briefDocument } from './brief'
 import { collectFromToolResult, type AttachmentHooks, type ReportedAttachment } from './attachments'
-import { scopeProfile, scopeStatus, scopeTiers, type FamiliarStore } from './store'
-import { describeProposal } from '../../shared/familiar/proposals'
-import { directiveOf, pauseAccesses, resumeAccesses, reviseScope } from './access'
+import { scopeProfile, scopeStatus, scopeTiers, scopeTrustedMcp, type FamiliarStore } from './store'
+import { describeProposal, describeRequestJob } from '../../shared/familiar/proposals'
+import {
+  describeSlot,
+  isTimeZone,
+  systemTimeZone,
+  wallClockLine,
+  wallDateTimeToInstant
+} from '../../shared/familiar/wallClock'
+import {
+  PIN_LABEL_MAX,
+  REQUEST_PINS_MAX,
+  checkRequestJob,
+  cleanContextPins,
+  directiveOf,
+  pauseAccesses,
+  resumeAccesses,
+  reviseScope
+} from './access'
 import { filingCandidates, requestRefilable, ruleMatch, ruleReason } from './filing'
 import { fileByJev } from './directiveQuestions'
 import type { DecisionRequest, DecisionResult } from '../../shared/decision/types'
@@ -223,11 +252,16 @@ import {
 } from './supervisor'
 import type {
   ChatHandoffInput,
+  ChatHandoffPin,
+  ChatScheduleInput,
+  ChatScheduleResult,
   FamiliarReport,
   FamiliarToolBridge,
   SidekickStartInput,
   SupervisorChainInput,
-  SupervisorRunsQuery
+  SupervisorRunsQuery,
+  SupervisorScheduleInput,
+  SupervisorWhen
 } from './toolBridge'
 
 // ── Deps ─────────────────────────────────────────────────────────────────────
@@ -263,6 +297,11 @@ export interface FamiliarGit {
   inspect(worktree: string, base: string | undefined): Promise<WorktreeState>
   /** Drop the branch's work: reset the worktree off it and delete it. */
   discard(projectRoot: string, worktree: string, branch: string): Promise<void>
+  /**
+   * Drop the worktree's uncommitted changes, keeping `branch` and its commits.
+   * Throws when the worktree isn't on `branch`.
+   */
+  resetChanges(worktree: string, branch: string): Promise<void>
   /**
    * Detach a clean worktree from `branch` so you can check the branch out
    * elsewhere. A dirty worktree keeps it, for the inbox's Resume.
@@ -343,7 +382,48 @@ export interface UpkeepHooks {
 }
 
 /** `RecoveryRecord.executor` of an upkeep `collect` run, which the host runs itself. */
-export const HOST_EXECUTOR = 'host'
+export { HOST_EXECUTOR }
+
+/**
+ * A request the host opens for a schedule or an event (spec-familiar-p3 P1,
+ * §4.1, §4.4): a schedule's is filed to `directiveId` as explicit, like an @
+ * pin; an event's (`accessId`) by rule, Jev or the default, capped as
+ * untrusted (P7). With `update`, the host has already said its piece (the
+ * brief, an upkeep scan's findings, a catalog diff), so no turn is queued and
+ * your first reply starts one with the thread in its prompt. Without it,
+ * `text` is a supervisor turn's ask, queued like a Tell.
+ */
+export interface OpenRequestInput {
+  /** `ui` for Generate now on the brief, `event` for an event source's; the rest are a schedule's. */
+  source: Extract<RequestSource, 'schedule' | 'ui' | 'event'>
+  /** The ask in the host's words: the queued turn's prompt, or what the request is for. */
+  text: string
+  /** Unset: where an unscoped Tell goes, the personal access's default directive. */
+  directiveId?: string
+  /**
+   * An event's project access: the request is filed under it by rule, Jev or
+   * its default, only into directives no broader than the default.
+   */
+  accessId?: string
+  /** A board event's trigger: filing reads it against `match.board` when no directive is given. */
+  board?: BoardTrigger
+  /** The first turn's Ask / Run choice; an event's opens in Ask (P8). */
+  mode?: SuperviseMode
+  /** Untrusted data the first turn reads fenced beside its ask (an event's payload, D19). */
+  payload?: string
+  pins?: RequestPin[]
+  /** Context cards it was scheduled with (a request job's snapshot): shown on the card, listed to its turn. */
+  context?: RequestContextPin[]
+  origin: RequestOrigin
+  /** The host's first update. */
+  update?: Omit<FamiliarCardUpdate, 'at' | 'author'>
+  /** Queue the first turn on `text` even with an `update` (a deferred request's start). */
+  turn?: boolean
+  /** The brief's request (P2): pinned in the feed until read. */
+  digest?: { day: string }
+  /** A stable id (`briefRequestId`): opening it again adds `update` to the same thread. */
+  id?: string
+}
 
 export interface RunEngineDeps {
   store: FamiliarStore
@@ -357,8 +437,14 @@ export interface RunEngineDeps {
   readWorkstream(projectRoot: string, tag: string): Workstream | null
   /** `ProjectClaimRegistry.isClaimedByOther`. */
   isClaimedByOther(projectRoot: string): boolean
-  /** Subscription quota readings; absent → no reserve check. */
-  usage?: { get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> }
+  /**
+   * Subscription quota readings; absent → no reserve check. `brands` lists the
+   * brands with a meter (a usage fetcher); absent → every brand has one.
+   */
+  usage?: {
+    get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null>
+    brands?(): AgentBrand[]
+  }
   /** Whether Settings → Providers & Keys holds an Anthropic API key; absent → none. */
   anthropicKeySet?(): boolean
   /** The main-process broadcast tap (`windowBroadcast.onBroadcast`). */
@@ -427,6 +513,8 @@ export interface RunEngineDeps {
   attachments?: AttachmentHooks
   /** A proposal changed an access or directive: re-sync upkeep sources and tell the renderer. */
   accessesChanged?(): void
+  /** A deferred request was added, fired or cancelled: re-sync its scheduler source. */
+  schedulesChanged?(): void
   /**
    * Jev (`DecisionService.decide`), which files a request no rule did (§4.4
    * step 4). Absent, such a request goes to the access's default.
@@ -480,8 +568,9 @@ const OUTWARD: ReadonlySet<ActionClass> = new Set<ActionClass>([
 const GITHUB_CLASSES = ['push', 'open-pr', 'merge'] as const
 
 /** What a steered run's card says happens next, by where the instruction went. */
-const STEER_NEXT: Record<RunSteerResult['delivery'] | 'interrupted', string> = {
+const STEER_NEXT: Record<RunSteerResult['delivery'] | 'interrupted' | 'between', string> = {
   live: 'It takes your instruction when its current turn ends.',
+  between: 'It takes your instruction after its current tool call.',
   interrupted: 'It stopped its turn to take your instruction.',
   queued: 'It gets your instruction when its turn starts.',
   resumed: 'A resume run picks the work up with your instruction.'
@@ -510,6 +599,9 @@ const OVERRIDABLE: ReadonlySet<RunState> = new Set<RunState>([
 /** The longest wall-clock limit an override may give one run. */
 const OVERRIDE_TIMEOUT_MAX_MINUTES = 24 * 60
 
+/** How far ahead a deferred request may start (P3). */
+const DEFERRED_MAX_MS = 60 * 24 * 60 * 60_000
+
 const RESUMABLE: ReadonlySet<RunState> = new Set<RunState>([
   'interrupted',
   'parked',
@@ -535,6 +627,23 @@ const CHAT_HOLDS_REASON =
 
 const RESTART_REASON =
   'Kleron stopped while this run was going. Resume, discard or open it from the inbox.'
+/** A chain step's retry after a restart on a clean tree (D20). */
+const RESTART_CLEAN_OUTPUT =
+  'Kleron restarted mid-step. The commits it made are still on the branch, and it left ' +
+  'nothing uncommitted.'
+/** A chain step's retry after you chose Discard changes and retry (D20). */
+const RESTART_DISCARDED_OUTPUT =
+  'Kleron restarted mid-step with uncommitted changes in the worktree. The owner discarded ' +
+  'them, so start from the commits on the branch.'
+
+/** A chain step Kleron stopped with uncommitted changes, as the retry that keeps them hears it. */
+function restartDirtyOutput(files: string[]): string {
+  return [
+    'Kleron restarted mid-step. These files had uncommitted changes, which are still in the ' +
+      'worktree. Review them, keep what is right, and commit:',
+    ...files.map((f) => `- ${f}`)
+  ].join('\n')
+}
 const CLAIM_REASON =
   'Another Kleron instance has this project open, so Familiar left it alone. ' +
   'Resume the run once that instance closes the project.'
@@ -623,9 +732,6 @@ function clip(text: string, max = EVENT_TEXT_MAX): string {
   return text.length > max ? `${text.slice(0, max)}…` : text
 }
 
-/** Pins a request card keeps, and how long each chip's label may be. */
-const REQUEST_PINS_MAX = 12
-const PIN_LABEL_MAX = 120
 const PIN_KINDS: ReadonlySet<RequestPin['kind']> = new Set(['run', 'chain', 'directive', 'access'])
 
 /** The renderer's pin snapshot, bounded and with unknown kinds dropped. */
@@ -636,17 +742,29 @@ function cleanPins(pins: RequestPin[] | undefined): RequestPin[] {
     .map((p) => ({ kind: p.kind, id: p.id, label: oneLine(p.label, PIN_LABEL_MAX) }))
 }
 
-/** The renderer's context-card snapshot (SK10): display fields only, bounded. */
-function cleanContextPins(pins: RequestContextPin[] | undefined): RequestContextPin[] {
-  return (Array.isArray(pins) ? pins : [])
-    .filter((p) => p && typeof p.type === 'string' && typeof p.title === 'string')
-    .slice(0, REQUEST_PINS_MAX)
-    .map((p) => ({
-      type: p.type,
-      title: oneLine(p.title, PIN_LABEL_MAX),
-      ...(typeof p.summary === 'string' && p.summary && { summary: oneLine(p.summary, 200) }),
-      ...(typeof p.path === 'string' && p.path && { path: p.path })
-    }))
+/** A chat agent's or the supervisor's file and card pins, as a request's context cards. */
+function handoffContextPins(pins: ChatHandoffPin[]): RequestContextPin[] {
+  return pins.slice(0, REQUEST_PINS_MAX).map((p) => ({
+    type: p.kind === 'card' ? 'kanban-card' : 'file',
+    title: p.kind === 'card' ? p.ref : path.basename(p.ref),
+    ...(p.kind === 'file' && { path: p.ref }),
+    ...(p.note?.trim() && { summary: p.note })
+  }))
+}
+
+/**
+ * A scheduled request's context cards for its turn: one line each, naming the
+ * file to read, since the snapshot keeps no contents. Empty when it has none.
+ */
+function pinsContext(pins: RequestContextPin[]): string {
+  return pins
+    .map((p) => {
+      const what = p.path
+        ? `${p.path}${p.title !== path.basename(p.path) ? ` (${p.title})` : ''}`
+        : p.title
+      return `- ${p.type}: ${what}${p.summary ? ` — ${oneLine(p.summary, 200)}` : ''}`
+    })
+    .join('\n')
 }
 
 /** The owner's words on a request card: the first line as its headline, all of it as its body. */
@@ -916,8 +1034,8 @@ export class RunEngine implements FamiliarToolBridge {
   /** The chain re-check in flight (`advanceChains`), and whether another was asked for. */
   private chaining: Promise<void> | null = null
   private chainAgain = false
-  /** Why an ownership's next episode can't start, so the minute re-check warns once. */
-  private readonly episodeHolds = new Map<string, string>()
+  /** Why an ownership's next landing can't start, so the minute re-check warns once. */
+  private readonly landingHolds = new Map<string, string>()
   /** The land run outcome each landing chain last looked for a PR on, so the re-check asks gh once. */
   private readonly landSeen = new Map<string, string>()
   /** Host checks in flight per chain (CH6); each holds its project's writer lease. */
@@ -982,8 +1100,15 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * An upkeep job's agent template came due: queue a `schedule` run under the
    * directive. A job that already has a queued or running run gets that one back.
+   * With `request`, the run nests under a request opened for it (P2): the
+   * host's update says what it is checking, and the run reports beneath it.
    */
-  submitUpkeep(input: { accessId: string; directiveId?: string; job: RunJob }): Run {
+  submitUpkeep(input: {
+    accessId: string
+    directiveId?: string
+    job: RunJob
+    request?: Omit<OpenRequestInput, 'directiveId'> & Pick<Required<OpenRequestInput>, 'update'>
+  }): Run {
     const access = this.store.getAccess(input.accessId)
     if (!access) throw new Error(`No Familiar project access ${input.accessId}.`)
     const work = this.scopeOf(access, input.directiveId)
@@ -992,6 +1117,12 @@ export class RunEngine implements FamiliarToolBridge {
       .find((r) => r.job?.jobId === input.job.jobId)
     if (open) return open
     const run = this.newRun(runIds(work), 'schedule', null, null, input.job)
+    if (input.request) {
+      run.requestId = this.openRequest({
+        ...input.request,
+        directiveId: work.directive.id
+      }).requestId
+    }
     this.store.insertRun(run)
     this.notify('runs')
     void this.pump()
@@ -1100,10 +1231,6 @@ export class RunEngine implements FamiliarToolBridge {
         this.store.getScope(holder.accessId, holder.directiveId)?.directive.name ?? holder.accessId
       throw new Error(`${workstream} is already owned under "${by}". Release it there first.`)
     }
-    const runWindow = input.runWindow ?? 'any'
-    if (!CHAIN_RUN_WINDOWS.includes(runWindow)) {
-      throw new Error(`Unknown run window "${runWindow}".`)
-    }
     if (input.capUsd !== undefined && !(Number.isFinite(input.capUsd) && input.capUsd > 0)) {
       throw new Error('The workstream cap must be a positive dollar amount.')
     }
@@ -1118,7 +1245,6 @@ export class RunEngine implements FamiliarToolBridge {
       ...((labels || excludeLabels) && {
         filter: { ...(labels && { labels }), ...(excludeLabels && { excludeLabels }) }
       }),
-      runWindow,
       ...(input.capUsd !== undefined && { capUsd: input.capUsd }),
       status: 'active',
       createdAt: this.now()
@@ -1148,9 +1274,9 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * The cards an ownership's chain would work, from the board now (§4.2,
    * §4.8): Assign's preview before there is one, and the Chains section's
-   * pending and human-only cards. An episode that hasn't landed plans on from
+   * pending and human-only cards. A chain that hasn't landed plans on from
    * its steps, with the step it's on as if merged, so the cards waiting on it
-   * count as after it. A landed or stopped one plans the next episode.
+   * count as after it. A landed or stopped one plans the next landing.
    */
   planChain(query: ChainPlanQuery): ChainPlan {
     let ownership: WorkstreamOwnership | null
@@ -1171,7 +1297,6 @@ export class RunEngine implements FamiliarToolBridge {
               labels: cleanLabels(query.filter?.labels),
               excludeLabels: cleanLabels(query.filter?.excludeLabels)
             },
-            runWindow: 'any',
             status: 'active',
             createdAt: this.now()
           }
@@ -1247,9 +1372,9 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
-   * End a chain's episode (Stop), keeping its phase branch. A step still
+   * End a chain (Stop), keeping its phase branch. A step still
    * queued is withdrawn; one already running finishes and records its outcome.
-   * The ownership stays: its next episode is the landing gate's call.
+   * The ownership stays: its next landing is the gate's call.
    */
   stopChain(chainId: string): Chain {
     const chain = this.chainOrThrow(chainId)
@@ -1267,7 +1392,7 @@ export class RunEngine implements FamiliarToolBridge {
 
   /**
    * Re-check every owned workstream: settle and advance live chains, and start
-   * episode 1 where an ownership has none yet. Safe to call any time; calls
+   * the first chain where an ownership has none yet. Safe to call any time; calls
    * made while one is in flight run once more after it.
    */
   advanceChains(): Promise<void> {
@@ -1299,18 +1424,18 @@ export class RunEngine implements FamiliarToolBridge {
     for (const ownership of this.store.listOwnerships({ status: 'active' })) {
       if (this.stopped) return
       const [latest] = this.store.listChains({ ownershipId: ownership.id, limit: 1 })
-      if (!latest) await this.startEpisode(ownership)
-      else if (latest.status === 'landed') await this.nextEpisode(ownership, latest)
+      if (!latest) await this.startLanding(ownership)
+      else if (latest.status === 'landed') await this.nextLanding(ownership, latest)
     }
   }
 
   /**
-   * Start an ownership's episode when a card is ready (§4.1): a new chain
+   * Start an ownership's next landing when a card is ready (§4.1): a new chain
    * based on the branch the main checkout has out, at its HEAD, with the phase
-   * branch cut there (CH4). A later episode stays on the base its last one
+   * branch cut there (CH4). A later landing stays on the base its last one
    * landed into, at that branch's tip (CH11).
    */
-  private async startEpisode(ownership: WorkstreamOwnership, after?: Chain): Promise<void> {
+  private async startLanding(ownership: WorkstreamOwnership, after?: Chain): Promise<void> {
     const work = this.store.getScope(ownership.accessId, ownership.directiveId)
     if (!work || scopeStatus(work) !== 'active' || !work.access.projectRoot) return
     if (this.selectFor(ownership, work, null).kind !== 'next') return
@@ -1320,7 +1445,7 @@ export class RunEngine implements FamiliarToolBridge {
       : await Promise.all([this.deps.git.checkedOutBranch(root), this.deps.git.head(root)])
     if (this.stopped) return
     if (!branch || !sha) {
-      return this.holdEpisode(
+      return this.holdLanding(
         ownership,
         branch
           ? `${branch} is gone, so ${ownership.workstream} has no base branch.`
@@ -1334,9 +1459,9 @@ export class RunEngine implements FamiliarToolBridge {
     try {
       await this.deps.git.cutBranch(root, phaseBranch, sha)
     } catch (err) {
-      return this.holdEpisode(ownership, `Couldn't cut ${phaseBranch}: ${errorText(err)}`)
+      return this.holdLanding(ownership, `Couldn't cut ${phaseBranch}: ${errorText(err)}`)
     }
-    this.episodeHolds.delete(ownership.id)
+    this.landingHolds.delete(ownership.id)
     const chain: Chain = {
       id: this.mint(),
       ownershipId: ownership.id,
@@ -1354,11 +1479,11 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
-   * The next-episode gate (CH11): while cards are ready, the ownership's next
-   * episode starts once the last one's landed tip is in its base branch, so
+   * The next-landing gate (CH11): while cards are ready, the ownership's next
+   * landing starts once the last one's landed tip is in its base branch, so
    * it builds on it. Until then the landed chain says what it waits for.
    */
-  private async nextEpisode(ownership: WorkstreamOwnership, landed: Chain): Promise<void> {
+  private async nextLanding(ownership: WorkstreamOwnership, landed: Chain): Promise<void> {
     const work = this.store.getScope(ownership.accessId, ownership.directiveId)
     if (!work || scopeStatus(work) !== 'active' || !work.access.projectRoot) return
     const ready = this.selectFor(ownership, work, null).kind === 'next'
@@ -1369,9 +1494,9 @@ export class RunEngine implements FamiliarToolBridge {
         .isAncestor(work.access.projectRoot, tip, landed.base.branch)
         .catch(() => false))
     if (this.stopped) return
-    if (merged) return this.startEpisode(ownership, landed)
+    if (merged) return this.startLanding(ownership, landed)
     const reason = ready
-      ? `Merge or pull episode ${this.episodeNumber(landed)} into ${landed.base.branch} to continue`
+      ? `Merge or pull ${landed.phaseBranch} into ${landed.base.branch} to continue`
       : null
     if ((landed.waitReason ?? null) === reason) return
     this.store.updateChain(landed.id, { waitReason: reason })
@@ -1379,20 +1504,14 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('inbox')
   }
 
-  /** A chain's episode number within its ownership, from 1. */
-  private episodeNumber(chain: Chain): number {
-    const episodes = this.store.listChains({ ownershipId: chain.ownershipId })
-    return episodes.length - episodes.findIndex((c) => c.id === chain.id)
-  }
-
-  /** Why an ownership's episode can't start, warned once until it changes. */
-  private holdEpisode(ownership: WorkstreamOwnership, reason: string): void {
-    if (this.episodeHolds.get(ownership.id) !== reason) console.warn(`[familiar] ${reason}`)
-    this.episodeHolds.set(ownership.id, reason)
+  /** Why an ownership's next landing can't start, warned once until it changes. */
+  private holdLanding(ownership: WorkstreamOwnership, reason: string): void {
+    if (this.landingHolds.get(ownership.id) !== reason) console.warn(`[familiar] ${reason}`)
+    this.landingHolds.set(ownership.id, reason)
   }
 
   /**
-   * `familiar/<workstream>-<n>`, numbered past every episode the workstream
+   * `familiar/<workstream>-<n>`, numbered past every chain the workstream
    * had here and past any branch of that name left in the repo.
    */
   private async phaseBranchFor(ownership: WorkstreamOwnership, root: string): Promise<string> {
@@ -1451,13 +1570,14 @@ export class RunEngine implements FamiliarToolBridge {
       return
     }
     if (settled?.kind === 'failed') return this.retryOrPark(chain, settled.retry)
+    if (settled?.kind === 'restart-dirty') return this.parkOnRestart(chain)
     if (settled?.kind === 'wait') return this.holdChain(chain, settled.reason)
     if (chain.pausedAt) return this.holdChain(chain, PAUSED_REASON)
     if (scopeStatus(work) !== 'active')
       return this.holdChain(chain, 'The directive or its project access is not active')
     const decision = this.selectFor(ownership, work, chain)
     if (decision.kind === 'next') {
-      // The baseline is taken on the base before the episode's first step (CH6).
+      // The baseline is taken on the base before the chain's first step (CH6).
       if (this.missingBaseline(chain, work).length) {
         const hold = this.startHostJob(
           chain,
@@ -1503,7 +1623,7 @@ export class RunEngine implements FamiliarToolBridge {
         run.recovery?.resolution === 'resumed')
     if (inFlight || !work || !root) return
     if (!landing) {
-      // Released before landing began: the episode stays unlanded, its branch kept.
+      // Released before landing began: the chain stays unlanded, its branch kept.
       if (ownership?.status !== 'active') {
         this.store.updateChain(chain.id, { status: 'stopped', waitReason: 'Released' })
         this.notify('chains')
@@ -1632,7 +1752,6 @@ export class RunEngine implements FamiliarToolBridge {
     const merged = chain.steps.filter((s) => s.outcome === 'merged')
     const input: LandPrInput = {
       workstream: { tag, name: this.deps.readWorkstream(root, tag)?.name ?? tag },
-      episode: this.episodeNumber(chain),
       base: chain.base.branch,
       phaseBranch: chain.phaseBranch,
       merged: merged.map((s) => {
@@ -1698,7 +1817,7 @@ export class RunEngine implements FamiliarToolBridge {
 
   /**
    * A land run ended (§4.6 step 4): an open or merged PR on the phase branch
-   * lands the episode. A run that finished, or that you discarded, without
+   * lands the chain. A run that finished, or that you discarded, without
    * one parks the chain; one that stopped short waits for you in the inbox.
    */
   private async settleLanding(chainId: string, runId: string, seen: string): Promise<void> {
@@ -1733,7 +1852,7 @@ export class RunEngine implements FamiliarToolBridge {
     )
   }
 
-  /** The PR opened (§4.6 step 4): the episode is landed, and the next-episode gate takes over. */
+  /** The PR opened (§4.6 step 4): the chain is landed, and the next-landing gate takes over. */
   private markLanded(chain: Chain, pr: RunPullRequest): void {
     const landing = chain.landing!
     this.store.updateChain(chain.id, {
@@ -1795,8 +1914,8 @@ export class RunEngine implements FamiliarToolBridge {
     return this.store.getChain(chainId)!
   }
 
-  /** An `episode` inbox item with what only the board knows: the merged cards not yet Done. */
-  describeEpisodeItem(item: Extract<InboxItem, { kind: 'episode' }>): InboxItem | null {
+  /** A landing (`episode`) inbox item with what only the board knows: the merged cards not yet Done. */
+  describeLandingItem(item: Extract<InboxItem, { kind: 'episode' }>): InboxItem | null {
     const cards = item.chain.steps
       .filter((s) => s.outcome === 'merged')
       .flatMap((s) => {
@@ -1805,7 +1924,7 @@ export class RunEngine implements FamiliarToolBridge {
           ? [{ taskId: s.taskId, ref: c.workstreamId ?? `"${c.title}"`, title: c.title }]
           : []
       })
-    // A landed episode with every card Done and no gate to explain has nothing left to say.
+    // A landed chain with every card Done and no gate to explain has nothing left to say.
     if (item.chain.status === 'landed' && !cards.length && !item.chain.waitReason) return null
     return {
       ...item,
@@ -1826,7 +1945,8 @@ export class RunEngine implements FamiliarToolBridge {
   ):
     | { kind: 'in-flight' | 'next' }
     | { kind: 'wait'; reason: string }
-    | { kind: 'failed'; retry: boolean } {
+    | { kind: 'failed'; retry: boolean }
+    | { kind: 'restart-dirty' } {
     const runId = step.runIds.at(-1)
     const run = runId ? this.store.getRun(runId) : null
     if (run && (run.state === 'queued' || run.state === 'running' || this.active.has(run.id))) {
@@ -1867,6 +1987,23 @@ export class RunEngine implements FamiliarToolBridge {
         ...ended
       })
       return { kind: 'next' }
+    }
+    if (run?.state === 'interrupted' && rec?.stopReason === RESTART_REASON) {
+      // D20: a clean tree retries on its own; uncommitted work waits for you.
+      const dirty = rec.dirtyFiles ?? []
+      if (dirty.length) {
+        const reason = `Kleron stopped while ${name} had uncommitted changes`
+        this.recordFailure(chain.id, step.taskId, reason, {
+          kind: 'restart',
+          output: restartDirtyOutput(dirty)
+        })
+        return { kind: 'restart-dirty' }
+      }
+      this.recordFailure(chain.id, step.taskId, 'interrupted: Kleron restarted mid-step', {
+        kind: 'restart',
+        output: RESTART_CLEAN_OUTPUT
+      })
+      return { kind: 'failed', retry: true }
     }
     const reason = `${run ? run.state : 'lost its run'}: ${rec?.stopReason ?? 'no reason given'}`
     this.recordFailure(chain.id, step.taskId, reason, { kind: 'run', output: reason })
@@ -1920,7 +2057,7 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * The one place a failed step with no retry left, or a landing conflict or
    * failed recheck, goes (§4.7). A chain coordinator turn decides while the
-   * episode has turns left (`familiar.chain.maxCoordinatorTurns`); otherwise
+   * chain has turns left (`familiar.chain.maxCoordinatorTurns`); otherwise
    * the chain parks for you.
    */
   private retriesExhausted(chain: Chain, cause: ChainException): void {
@@ -1936,10 +2073,11 @@ export class RunEngine implements FamiliarToolBridge {
     const workstream = this.store.getOwnership(chain.ownershipId)?.workstream
     const title = `${this.displayName()} parked ${workstream ? `the ${workstream} chain` : 'a chain'}`
     const and = why ? `. ${why}` : ''
+    const push = this.chainPush(chain)
     if ('landing' in cause) {
       const reason = `${landingReason(chain, cause.landing)}${and}`
       this.parkChain(chain, reason)
-      this.alert({ kind: 'blocked', title, body: reason, itemId: `episode:${chain.id}` })
+      this.alert({ kind: 'blocked', title, body: reason, itemId: `episode:${chain.id}`, ...push })
       return
     }
     const { step } = cause
@@ -1952,8 +2090,34 @@ export class RunEngine implements FamiliarToolBridge {
       kind: 'blocked',
       title,
       body: `${name} failed${tries > 1 ? ` ${tries} times` : ''}: ${step.reason ?? 'no reason given'}${and}`,
-      itemId: `chain:${chain.id}`
+      itemId: `chain:${chain.id}`,
+      ...push
     })
+  }
+
+  /**
+   * Kleron stopped while a step had uncommitted changes (D20): park for you,
+   * with no retry and no coordinator turn, since only you know whether the
+   * half-done work is worth keeping.
+   */
+  private parkOnRestart(chain: Chain): void {
+    const step = chain.steps.at(-1)!
+    const reason = step.reason ?? `Kleron stopped while ${this.cardName(chain, step.taskId)} ran`
+    this.parkChain(chain, reason)
+    const workstream = this.store.getOwnership(chain.ownershipId)?.workstream
+    this.alert({
+      kind: 'blocked',
+      title: `${this.displayName()} parked ${workstream ? `the ${workstream} chain` : 'a chain'}`,
+      body: `${reason}. Retry it with them, or discard them and retry.`,
+      itemId: `chain:${chain.id}`,
+      ...this.chainPush(chain)
+    })
+  }
+
+  /** A parked chain's push fields: the `parked` event, under its ownership's access. */
+  private chainPush(chain: Chain): Pick<FamiliarNotice, 'push' | 'accessId'> {
+    const accessId = this.store.getOwnership(chain.ownershipId)?.accessId
+    return { push: 'parked', ...(accessId && { accessId }) }
   }
 
   // ── Chain coordinator (spec-familiar-chains CH7, §4.7) ───────────────────────
@@ -1961,7 +2125,7 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * Queue a coordinator turn on a chain's exception, instead of parking: a
    * supervisor run with source `chain` on the directive's agent (S9), one per
-   * exception, at most `familiar.chain.maxCoordinatorTurns` per episode. The
+   * exception, at most `familiar.chain.maxCoordinatorTurns` per chain. The
    * chain waits on it; its decision applies once the turn ends
    * (`settleCoordination`). False when it can't have one: no turns left, a
    * land run that opened no PR, or a parked run, which waits on something no
@@ -2305,6 +2469,26 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
+   * The inbox's Discard changes and retry on a chain Kleron's restart parked
+   * with uncommitted changes (D20): reset them, keeping the branch's commits,
+   * then retry as Retry does.
+   */
+  async discardAndRetryStep(chainId: string, note?: string): Promise<Run> {
+    const { step, run } = this.parkedStep(chainId)
+    const branch = run.recovery?.branch
+    if (step.failure?.kind !== 'restart' || !run.recovery?.dirtyFiles?.length) {
+      throw new Error('This card has no uncommitted changes from a restart. Retry it instead.')
+    }
+    if (!run.worktree || !branch) throw new Error("This card's run has no worktree to reset.")
+    await this.deps.git.resetChanges(run.worktree, branch)
+    this.store.updateRun(run.id, { recovery: { ...run.recovery, dirtyFiles: [] } })
+    this.store.updateChainStep(chainId, step.taskId, {
+      failure: { kind: 'restart', output: RESTART_DISCARDED_OUTPUT }
+    })
+    return this.retryStep(chainId, note)
+  }
+
+  /**
    * The inbox's Skip card on a parked chain: the chain goes on without the
    * card, which stays in its column with its branch, free for you or a chat.
    * Refused while a card left in the chain depends on it.
@@ -2366,7 +2550,7 @@ export class RunEngine implements FamiliarToolBridge {
 
   /**
    * What a chain's feed card needs beyond its record (spec-familiar-chains
-   * §4.8): its episode, how far through its cards it is, and how the board
+   * §4.8): its landing, how far through its cards it is, and how the board
    * and its handoff notes name each step. Null when its ownership is gone.
    */
   describeChainCard(chain: Chain): ChainCardSource | null {
@@ -2395,7 +2579,6 @@ export class RunEngine implements FamiliarToolBridge {
       feed: {
         chain,
         workstream: ownership.workstream,
-        episode: this.episodeNumber(chain),
         ...(ownership.capUsd && { capUsd: ownership.capUsd }),
         merged: chain.steps.filter((s) => s.outcome === 'merged').length,
         total: chain.steps.filter((s) => s.outcome !== 'skipped').length + pending,
@@ -2504,7 +2687,7 @@ export class RunEngine implements FamiliarToolBridge {
     return null
   }
 
-  /** Take the baseline on the episode's base for any check it lacks (CH6). */
+  /** Take the baseline on the chain's base for any check it lacks (CH6). */
   private async takeBaseline(chainId: string, work: RunScope, worktree: string): Promise<void> {
     const chain = this.store.getChain(chainId)!
     const missing = this.missingBaseline(chain, work)
@@ -2624,7 +2807,7 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
-   * Record the base branch moving past the episode's base, for landing. Steps
+   * Record the base branch moving past the chain's base, for landing. Steps
    * don't react to it (spec-familiar-chains open question 2).
    */
   private async noteDrift(chain: Chain, root: string): Promise<void> {
@@ -2785,20 +2968,20 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
-   * Why a chain step may not start yet (§4.3, CH12): the ownership's run
-   * window, or its cap on paid spend. The access's own limits are checked
-   * beside it.
+   * Why a chain step may not start yet (§4.3, CH12): the ownership's cap on
+   * paid spend per landing. The access's own limits are checked beside it.
    */
-  private chainHold(work: RunScope, run: Run): string | null {
-    // The window gates when a step starts; landing finishes what the steps did.
+  private chainHold(run: Run): string | null {
+    // The cap gates when a step starts; landing finishes what the steps did.
     if (run.recovery?.land) return null
     const chain = this.stepChain(run)
     const ownership = chain && this.store.getOwnership(chain.ownershipId)
     if (!chain || !ownership) return null
-    const window = runWindowHold(ownership.runWindow, work.directive.schedule ?? null, this.now())
-    if (window) return window
     if (ownership.capUsd && this.chainSpend(chain) >= ownership.capUsd) {
-      return `This workstream's $${ownership.capUsd.toFixed(2)} paid budget is spent`
+      return (
+        `This workstream may spend up to $${ownership.capUsd.toFixed(2)} per landing (PR), ` +
+        `and ${chain.phaseBranch} has spent it`
+      )
     }
     return null
   }
@@ -3002,6 +3185,7 @@ export class RunEngine implements FamiliarToolBridge {
     const a = this.active.get(runId)
     let result: RunSteerResult
     let interrupted = false
+    let between = false
     if (a) {
       if (!canSteerLive(a.brand)) {
         throw new Error(
@@ -3015,6 +3199,7 @@ export class RunEngine implements FamiliarToolBridge {
       const live = executor.steer?.(runId, ownerInstructionTurn(message), { interrupt }) ?? false
       if (!live) a.unsent.push(message)
       interrupted = live && interrupt
+      between = live && !interrupt && canSteerBetweenTools(a.brand)
       result = { runId, delivery: live ? 'live' : 'queued' }
     } else if (run.state === 'queued') {
       const steers = [...(run.recovery?.steers ?? []), message]
@@ -3055,7 +3240,7 @@ export class RunEngine implements FamiliarToolBridge {
         author: 'host',
         headline: 'You steered this run',
         body: clip(message),
-        next: STEER_NEXT[interrupted ? 'interrupted' : result.delivery]
+        next: STEER_NEXT[interrupted ? 'interrupted' : between ? 'between' : result.delivery]
       }
     })
     if (changed) this.notify('cards')
@@ -3090,7 +3275,7 @@ export class RunEngine implements FamiliarToolBridge {
     const opened = this.openFiling(
       this.superviseScope(scope, input.directiveId),
       input,
-      untrustedRequest({ source, context: contextPins })
+      untrustedRequest({ source })
     )
     const { work, filing } = opened
     const run = this.newRun(runIds(work), 'steer', null, {
@@ -3136,6 +3321,127 @@ export class RunEngine implements FamiliarToolBridge {
     return run
   }
 
+  /**
+   * Open a request for a schedule (spec-familiar-p3 P1, §4.1): the path
+   * `supervise` takes for a Tell, with the filing explicit (the job's own
+   * directive, or an unscoped Tell's) and the host's `update` as its first message. Without an
+   * update, its first supervisor turn is queued on `text`. Returns the request
+   * id and that turn, if one was queued.
+   */
+  openRequest(input: OpenRequestInput): { requestId: string; run: Run | null } {
+    const text = input.text.trim()
+    if (!text) throw new Error('A request needs words: say what it is for.')
+    if (text.length > STEER_MAX_CHARS) {
+      throw new Error(`Keep it under ${STEER_MAX_CHARS} characters.`)
+    }
+    const existing = input.id ? this.store.getCard(input.id) : null
+    const opened = this.openedFiling(input, existing)
+    const { work, filing } = opened
+    const { access, directive } = work
+    const at = this.now()
+    const words = input.update ?? { headline: oneLine(text, 120) }
+    // A slot fired late, once, for the ones missed (§4.1): its headline says so.
+    const headline = input.origin.schedule?.catchUp ? `Catch-up: ${words.headline}` : words.headline
+    const contextPins = cleanContextPins(input.context)
+    const context = [pinsContext(contextPins), input.payload?.trim()].filter(Boolean).join('\n\n')
+    const run =
+      input.update && !input.turn
+        ? null
+        : this.newRun(runIds(work), 'steer', null, {
+            supervise: {
+              text,
+              directiveId: directive.id,
+              ...(context && { context }),
+              ...(input.mode && SUPERVISE_MODES.includes(input.mode) && { mode: input.mode })
+            }
+          })
+    const requestId = input.id ?? requestCardId(run?.id ?? this.mint())
+    if (run) {
+      run.requestId = requestId
+      this.store.insertRun(run)
+    }
+    this.store.upsertCard({
+      id: requestId,
+      kind: 'request',
+      runId: run?.id ?? existing?.runId ?? null,
+      accessId: access.id,
+      request: {
+        source: input.source,
+        filing,
+        pins: cleanPins(input.pins),
+        ...(contextPins.length > 0 && { context: contextPins }),
+        origin: input.origin,
+        ...(input.digest && { digest: input.digest })
+      },
+      createdAt: existing?.createdAt ?? at,
+      update: { at, author: 'host', ...words, headline }
+    })
+    if (!existing) {
+      this.store.logFiling({ requestId, from: null, to: filing.directiveId, by: filing.by, at })
+      if (opened.jev && run) this.fileWithJev(run, text, contextPins, opened.jev)
+    }
+    this.notify('cards')
+    if (run) {
+      this.notify('runs')
+      void this.pump()
+    }
+    return { requestId, run }
+  }
+
+  /**
+   * Where a host-opened request goes: a schedule's to its directive, as
+   * explicit; an event's under its access by rule, Jev or the default, as an
+   * untrusted request (P7). Opening a request again keeps where it is filed.
+   */
+  private openedFiling(
+    input: OpenRequestInput,
+    existing: FamiliarCard | null
+  ): { work: RunScope; filing: RequestFiling; jev?: Directive[] } {
+    const prior = existing?.request?.filing
+    if (prior) {
+      const directive = this.store.getDirective(prior.directiveId)
+      const work = directive && this.store.getScope(directive.accessId, directive.id)
+      if (work) return { work, filing: prior }
+    }
+    if (!input.accessId || input.directiveId) {
+      const work = this.superviseScope(
+        input.accessId ? { accessId: input.accessId } : undefined,
+        input.directiveId
+      )
+      return { work, filing: { by: 'explicit', directiveId: work.directive.id } }
+    }
+    const scope = { accessId: input.accessId }
+    const opened = this.openFiling(
+      this.superviseScope(scope),
+      {
+        scope,
+        origin: input.source,
+        ...(input.origin.event && { event: input.origin.event.kind }),
+        ...(input.board && { board: input.board })
+      },
+      untrustedRequest({ source: input.source })
+    )
+    // Jev holds a turn while it decides; a request with no turn keeps the default.
+    if (opened.jev && input.update && !input.turn) {
+      const { pending: _pending, ...filing } = opened.filing
+      void _pending
+      return { work: opened.work, filing }
+    }
+    return opened
+  }
+
+  /**
+   * What a host-opened request's first turn reads as data beside its thread:
+   * the brief's whole page on the brief's request, since the card shows only
+   * its narrative. Nothing for other requests.
+   */
+  private openedContext(card: FamiliarCard): string | undefined {
+    const day = card.request?.digest?.day
+    const brief = day ? this.store.getBrief(day) : null
+    if (!brief) return undefined
+    return clip(briefDocument(brief), SUPERVISE_CONTEXT_MAX_CHARS)
+  }
+
   // ── Filing (spec-familiar-sidekick SK7, §4.4) ──────────────────────────────
 
   /**
@@ -3147,7 +3453,12 @@ export class RunEngine implements FamiliarToolBridge {
    */
   private openFiling(
     resolved: RunScope,
-    input: SuperviseInput,
+    input: Pick<SuperviseInput, 'scope' | 'directiveId' | 'origin' | 'labels' | 'workstream'> & {
+      /** An event request's kind, for `match.events`. */
+      event?: string
+      /** A board event's trigger, for `match.board`. */
+      board?: BoardTrigger
+    },
     untrusted: boolean
   ): { work: RunScope; filing: RequestFiling; jev?: Directive[] } {
     const scope = input.scope
@@ -3169,7 +3480,9 @@ export class RunEngine implements FamiliarToolBridge {
     const facts = {
       source: input.origin ?? 'tell',
       ...(input.labels?.length && { labels: input.labels }),
-      ...(input.workstream && { workstream: input.workstream })
+      ...(input.workstream && { workstream: input.workstream }),
+      ...(input.event && { event: input.event }),
+      ...(input.board && { board: input.board })
     }
     const rule = ruleMatch(candidates, facts)
     if (rule) {
@@ -3299,7 +3612,8 @@ export class RunEngine implements FamiliarToolBridge {
       current: current.name,
       by: FILING_BY_WORDS[request.filing.by],
       options,
-      untrusted
+      untrusted,
+      ...(request.source === 'event' && { event: true })
     })
   }
 
@@ -3359,7 +3673,7 @@ export class RunEngine implements FamiliarToolBridge {
       throw new Error(
         directive.status !== 'live'
           ? `"${directive.name}" isn't live, so it can't take requests.`
-          : `This request carries content its owner didn't write, so it can only go to a directive no broader than "${fallback.name}".`
+          : `${request.source === 'event' ? 'An event opened this request' : 'A chat agent handed this request over'}, so it can only go to a directive no broader than "${fallback.name}".`
       )
     }
     const reason = input.reason?.trim()
@@ -3440,9 +3754,9 @@ export class RunEngine implements FamiliarToolBridge {
   /**
    * The directive a turn's run starts under: `directiveId`'s, in the turn's
    * scope; else the request's directive, as filed now; else, with no project in
-   * scope, the active repo's access (OQ3). A request carrying content its
-   * owner didn't write only starts runs under directives no broader than its
-   * access's default, as filing allows (§4.4).
+   * scope, the active repo's access (OQ3). A chat agent's hand-off only
+   * starts runs under directives no broader than its access's default, as
+   * filing allows (§4.4).
    */
   private startScope(a: ActiveRun, directiveId: string | undefined): RunScope {
     const cardId = a.run.requestId
@@ -3467,7 +3781,7 @@ export class RunEngine implements FamiliarToolBridge {
         )
         if (!allowed.some((d) => d.id === directive.id)) {
           throw new Error(
-            `This request carries content its owner didn't write, so it can't start a run under "${directive.name}".`
+            `A chat agent handed this request over, so it can't start a run under "${directive.name}".`
           )
         }
       }
@@ -3505,6 +3819,8 @@ export class RunEngine implements FamiliarToolBridge {
     if (card?.kind !== 'request') throw new Error(`No Familiar request ${cardId}.`)
     const last = this.store.listRuns({ requestId: cardId }).find(isSupervisorRun)
     const told = last?.recovery?.supervise
+    // A request the host opened (P1) has no turn until you reply: this starts it.
+    if (!last && card.request?.origin) return this.firstReply(card, message)
     if (!last || !told) {
       throw new Error('This request has no turn to continue. Tell Familiar again instead.')
     }
@@ -3521,6 +3837,8 @@ export class RunEngine implements FamiliarToolBridge {
         text: message,
         ...(told.scope && { scope: told.scope }),
         ...(told.directiveId && { directiveId: told.directiveId }),
+        // The brief's page stays with a host-opened request, for a session that can't resume.
+        ...(card.request?.origin && told.context && { context: told.context }),
         follows: { runId: last.id, ...(cliSessionId && { cliSessionId }) }
       }
     })
@@ -3528,6 +3846,36 @@ export class RunEngine implements FamiliarToolBridge {
     this.store.insertRun(run)
     this.store.upsertCard({
       id: cardId,
+      kind: 'request',
+      runId: run.id,
+      accessId: work.access.id,
+      createdAt: card.createdAt,
+      update: ownerUpdate(message, run.createdAt)
+    })
+    this.notify('cards')
+    this.notify('runs')
+    void this.pump()
+    return run
+  }
+
+  /**
+   * The first turn on a request the host opened: your reply is its ask, the
+   * host's updates before it are its thread, and the brief's page (on the
+   * brief's request) rides along as data. It runs where the request is filed.
+   */
+  private firstReply(card: FamiliarCard, message: string): Run {
+    const directiveId = card.request!.filing.directiveId
+    const directive = this.store.getDirective(directiveId)
+    const work = directive && this.store.getScope(directive.accessId, directive.id)
+    if (!work) throw new Error("This request's directive is gone. Tell Familiar again instead.")
+    const context = this.openedContext(card)
+    const run = this.newRun(runIds(work), 'steer', null, {
+      supervise: { text: message, directiveId, ...(context && { context }) }
+    })
+    run.requestId = card.id
+    this.store.insertRun(run)
+    this.store.upsertCard({
+      id: card.id,
       kind: 'request',
       runId: run.id,
       accessId: work.access.id,
@@ -3549,6 +3897,28 @@ export class RunEngine implements FamiliarToolBridge {
    * directive must be one an untrusted request may be filed under.
    */
   chatHandoff(conversationId: string, input: ChatHandoffInput): { requestId: string } {
+    const { access, directiveId } = this.handoffTarget(conversationId, input)
+    const pins = (input.pins ?? []).slice(0, REQUEST_PINS_MAX)
+    const context = pins
+      .map((p) => `- ${p.kind}: ${p.ref}${p.note?.trim() ? ` (${oneLine(p.note, 200)})` : ''}`)
+      .join('\n')
+    const run = this.supervise({
+      text: input.text,
+      scope: { accessId: access.id },
+      ...(directiveId && { directiveId }),
+      origin: 'chat',
+      conversationId,
+      ...(context && { context }),
+      contextPins: handoffContextPins(pins)
+    })
+    return { requestId: run.requestId! }
+  }
+
+  /** The access a chat's hand-off goes under, and the directive it named, checked for a chat. */
+  private handoffTarget(
+    conversationId: string,
+    input: Pick<ChatHandoffInput, 'directive' | 'projectRoot'>
+  ): { access: ProjectAccess; directiveId: string | undefined } {
     if (isFamiliarConversationId(conversationId)) {
       throw new Error('Hand-offs come from chats. A Familiar run reports on its own card.')
     }
@@ -3576,25 +3946,60 @@ export class RunEngine implements FamiliarToolBridge {
       }
       directiveId = named.id
     }
-    const pins = (input.pins ?? []).slice(0, REQUEST_PINS_MAX)
-    const context = pins
-      .map((p) => `- ${p.kind}: ${p.ref}${p.note?.trim() ? ` (${oneLine(p.note, 200)})` : ''}`)
-      .join('\n')
-    const run = this.supervise({
-      text: input.text,
-      scope: { accessId: access.id },
-      ...(directiveId && { directiveId }),
-      origin: 'chat',
-      conversationId,
-      ...(context && { context }),
-      contextPins: pins.map((p) => ({
-        type: p.kind === 'card' ? 'kanban-card' : 'file',
-        title: p.kind === 'card' ? p.ref : path.basename(p.ref),
-        ...(p.kind === 'file' && { path: p.ref }),
-        ...(p.note?.trim() && { summary: p.note })
-      }))
-    })
-    return { requestId: run.requestId! }
+    return { access, directiveId }
+  }
+
+  /**
+   * A hand-off with a `when` (spec-familiar-p3 P4, §4.2 "From chat"): a chat
+   * agent can't spend unasked, so `once` and `recurring` both file a proposal
+   * card under the directive, and nothing is scheduled until your Approve. A
+   * `once` approved opens its request then, as this chat's hand-off.
+   */
+  chatSchedule(conversationId: string, input: ChatScheduleInput): ChatScheduleResult {
+    const { access, directiveId } = this.handoffTarget(conversationId, input)
+    const { when } = input
+    const text = input.text.trim()
+    if (!text) throw new Error('Say what the scheduled request asks.')
+    if (text.length > REQUEST_JOB_TEXT_MAX) {
+      throw new Error(`Keep a scheduled request under ${REQUEST_JOB_TEXT_MAX} characters.`)
+    }
+    const work = this.scopeOf(access, directiveId)
+    const pins = handoffContextPins((input.pins ?? []).slice(0, REQUEST_PINS_MAX))
+    const zone = when.zone?.trim() || work.directive.schedule?.timezone || systemTimeZone()
+    if (!isTimeZone(zone)) throw new Error(`"${zone}" isn't a time zone Kleron knows.`)
+    let proposal: FamiliarProposal
+    if (when.kind === 'once') {
+      const at = wallDateTimeToInstant(when.at, zone)
+      if (at === null) {
+        throw new Error(`Give "at" as a local date and time, YYYY-MM-DDTHH:MM, in ${zone}.`)
+      }
+      this.checkDeferredAt(at, `${when.at} in ${zone}`)
+      proposal = {
+        target: { kind: 'directive', id: work.directive.id },
+        before: {},
+        after: { deferred: { text, at, zone, pins, conversationId } },
+        effect: 'loosen',
+        status: 'pending'
+      }
+    } else {
+      proposal = this.requestJobProposal(work, text, pins, when, zone)
+    }
+    const card = this.fileProposal(
+      work,
+      proposal,
+      'host',
+      `A chat agent asked for this, so it waits for your Approve. ${
+        when.kind === 'once'
+          ? 'Approve opens the request at that time'
+          : 'Every fire opens a request'
+      } under ${work.directive.name} and charges its budget.`,
+      null
+    )
+    return {
+      proposalId: card.id,
+      schedule: describeProposal(proposal.before, proposal.after),
+      directive: work.directive.name
+    }
   }
 
   /** `kleron_familiar_result`: a request this chat handed off, as it stands now. */
@@ -3898,7 +4303,7 @@ export class RunEngine implements FamiliarToolBridge {
     if (root) this.leases.set(root, `discard:${runId}`)
     try {
       const branch = run.recovery?.branch
-      // A land run's branch is the phase branch, which holds the whole episode: keep it.
+      // A land run's branch is the phase branch, which holds the whole landing: keep it.
       if (root && branch && run.worktree && !run.recovery?.land) {
         await this.deps.git.discard(root, run.worktree, branch)
         this.deps.bindings.discarded(root, branch)
@@ -4170,7 +4575,9 @@ export class RunEngine implements FamiliarToolBridge {
       kind: 'approval',
       title: `${this.displayName()} needs your approval`,
       body: approval.summary,
-      itemId: `approval:${approval.id}`
+      itemId: `approval:${approval.id}`,
+      push: 'approval',
+      ...this.runAccess(approval.runId)
     })
   }
 
@@ -4354,7 +4761,7 @@ export class RunEngine implements FamiliarToolBridge {
     }
     const runsHold = this.runsUsedUp(work)
     if (runsHold) return { kind: 'wait', reason: runsHold }
-    const chainHold = this.chainHold(work, run)
+    const chainHold = this.chainHold(run)
     if (chainHold) return { kind: 'wait', reason: chainHold }
     // The run's own brand drives the quota, billing and gate checks below.
     const card = run.goalRef && !run.job ? this.deps.readCard(root, run.goalRef) : null
@@ -4567,7 +4974,48 @@ export class RunEngine implements FamiliarToolBridge {
       kind: 'blocked',
       title: `${this.displayName()} is blocked`,
       body: reason,
-      itemId: `run:${runId}`
+      itemId: `run:${runId}`,
+      push: 'parked',
+      ...this.runAccess(runId)
+    })
+  }
+
+  /** The access a run bills to, as a notice's `accessId`, so its channels decide push. */
+  private runAccess(runId: string): Pick<FamiliarNotice, 'accessId'> {
+    const accessId = this.store.getRun(runId)?.accessId
+    return accessId ? { accessId } : {}
+  }
+
+  /**
+   * Push-only word on how a run ended (spec-familiar-p3 §4.5): a run that
+   * failed, unless it's a chain step (its chain parks and says so), and a
+   * request whose runs have all finished. A `report`, so the desktop only
+   * counts it.
+   */
+  private announceEnd(run: Run, state: RunState, reason?: string): void {
+    if (state === 'failed' && !run.recovery?.chain) {
+      this.alert({
+        kind: 'report',
+        title: `${this.displayName()}: a run failed`,
+        body: reason ?? 'It stopped without finishing.',
+        itemId: `run:${run.id}`,
+        push: 'parked',
+        accessId: run.accessId
+      })
+      return
+    }
+    if (state !== 'done' || !run.requestId) return
+    const open = this.store
+      .listRuns({ requestId: run.requestId })
+      .some((r) => r.id !== run.id && r.state !== 'done' && r.state !== 'failed')
+    if (open) return
+    this.alert({
+      kind: 'report',
+      title: `${this.displayName()} finished a request`,
+      body: 'Its runs have all finished. Read the reply on its card.',
+      itemId: run.requestId,
+      push: 'finished',
+      accessId: run.accessId
     })
   }
 
@@ -4657,7 +5105,13 @@ export class RunEngine implements FamiliarToolBridge {
       recovery: { ...carried, stage: 'starting', ...admittedOf(a) }
     })
     // The owner's own turn doesn't use up one of the day's runs; its spend still counts.
-    if (!a.supervisor) this.charge(work, { runs: 1 })
+    // A brand with no quota meter (Cursor) runs without the reserve check (D28):
+    // its zero draw puts it in the ledger, so the brief says so even when it
+    // reports no tokens.
+    if (!a.supervisor) {
+      const unread = !this.paidRun(a) && this.unmetered(a.brand)
+      this.charge(work, { runs: 1, ...(unread && { quotaDraw: { [a.brand]: 0 } }) })
+    }
     this.notify('runs')
     this.notify('status')
     const chain = this.stepChain(run)
@@ -5173,6 +5627,7 @@ export class RunEngine implements FamiliarToolBridge {
     const card = run.requestId ? this.store.getCard(run.requestId) : null
     // A chat's hand-off (§4.8): its first turn reads the agent's text as data; replies are the owner's.
     const fromChat = card?.request?.source === 'chat'
+    const clock = wallClockLine(this.now(), a.work.directive.schedule?.timezone ?? systemTimeZone())
     const full = (thread?: string): string =>
       buildSupervisorPrompt({
         identity,
@@ -5180,15 +5635,17 @@ export class RunEngine implements FamiliarToolBridge {
         ...(fromChat && !supervise.follows && { handoff: true }),
         ...(scope && { scope }),
         ...(supervise.context && { context: supervise.context }),
+        ...(supervise.context && card?.request?.origin && { hostContext: true }),
+        ...(card?.request?.origin?.event && !supervise.follows && { event: true }),
         ...(supervise.mode && { mode: supervise.mode }),
         ...(filing && { filing }),
+        clock,
         snapshot,
         directive: a.work.directive,
         ...(a.work.access.projectRoot && { projectRoot: a.work.access.projectRoot }),
         ...(thread && { thread })
       })
     const follows = supervise.follows
-    if (!follows) return full()
     // The thread before this reply, which is the card's latest owner update.
     const updates = card?.updates ?? []
     const before = updates
@@ -5198,11 +5655,21 @@ export class RunEngine implements FamiliarToolBridge {
       )
       // A chat's hand-off opened the thread; the chat agent wrote it, not the owner.
       .map((u, i) => (fromChat && i === 0 ? { ...u, author: 'chat' } : u))
-    const fallback = full(requestThread(identity.name.trim() || 'Familiar', before))
-    // Only Claude's sessions are resumed here (FAMILIAR_VERIFIED_BRANDS).
-    if (!follows.cliSessionId || a.brand !== 'claude') return fallback
+    const thread = (): string => requestThread(identity.name.trim() || 'Familiar', before)
+    // A first turn has no thread, unless the host opened the request and spoke first (P1).
+    if (!follows) return full(before.length ? thread() : undefined)
+    const fallback = full(thread())
+    // A session resumes only on the brand that wrote it, and one that can (`sessionResume`).
+    const followedId = this.store.getRun(follows.runId)?.recovery?.agentId
+    const sameBrand = !!followedId && resolveLocalAgent(followedId).brand === a.brand
+    if (!follows.cliSessionId || !sameBrand || !canResumeSession(a.brand)) return fallback
     a.resume = { sessionId: follows.cliSessionId, fallbackPrompt: fallback }
-    return buildSupervisorReplyPrompt({ text: supervise.text, ...(scope && { scope }), snapshot })
+    return buildSupervisorReplyPrompt({
+      text: supervise.text,
+      ...(scope && { scope }),
+      snapshot,
+      clock
+    })
   }
 
   /**
@@ -5556,6 +6023,7 @@ export class RunEngine implements FamiliarToolBridge {
   private gateFor(a: ActiveRun): ExecutionRequest['toolGate'] {
     const policy = new PolicyGate({
       overrides: scopeTiers(a.work),
+      trustedMcp: scopeTrustedMcp(a.work),
       runTiers: runTiersFor(a.run),
       readOnlyDelegates: delegatesReadOnly(a.work, a.run)
     })
@@ -5890,13 +6358,24 @@ export class RunEngine implements FamiliarToolBridge {
 
   private addCost(a: ActiveRun, status: ExecStatus): void {
     const cost = status.costUsd ?? 0
-    const tokens = status.tokensUsed ?? 0
-    if (!cost && !tokens) return
+    // Quota in the brand's own unit: Kiro's credits, everyone else's tokens.
+    const drawn = status.creditsUsed ?? status.tokensUsed ?? 0
+    if (!cost && !drawn) return
     const current = this.store.getRun(a.run.id)?.costUsd ?? 0
     this.store.updateRun(a.run.id, { costUsd: current + cost })
-    // Dollars from an API key count against the cap; a subscription's tokens are quota.
-    const paid = PAID_HTTP_BRANDS.has(a.brand) || a.billing === 'api'
-    this.charge(a.work, paid ? { spendUsd: cost } : { quotaDraw: { [a.brand]: tokens } })
+    // Dollars from an API key count against the cap; a subscription's draw is quota.
+    this.charge(a.work, this.paidRun(a) ? { spendUsd: cost } : { quotaDraw: { [a.brand]: drawn } })
+  }
+
+  /** The run bills dollars (an API key or a paid HTTP brand), not subscription quota. */
+  private paidRun(a: ActiveRun): boolean {
+    return PAID_HTTP_BRANDS.has(a.brand) || a.billing === 'api'
+  }
+
+  /** No usage fetcher reads this brand's quota. */
+  private unmetered(brand: AgentBrand): boolean {
+    const metered = this.deps.usage?.brands?.()
+    return !!metered && !metered.includes(brand)
   }
 
   /**
@@ -5951,6 +6430,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.notify('runs')
     this.notify('inbox')
     if (state === 'parked') this.announceBlocked(a.run.id, opts.stopReason ?? 'The run is parked')
+    else this.announceEnd(a.run, state, opts.stopReason)
   }
 
   /**
@@ -6256,7 +6736,7 @@ export class RunEngine implements FamiliarToolBridge {
   }
 
   /**
-   * Leave a card out of the episode on the owner's word. A failed card the
+   * Leave a card out of the chain on the owner's word. A failed card the
    * chain parked on goes the inbox's Skip card path; one it hasn't reached
    * gets a skipped step, so the plan leaves it out. Refused while a card left
    * in the chain depends on it, and for the card being worked now.
@@ -6267,7 +6747,7 @@ export class RunEngine implements FamiliarToolBridge {
     const step = chain.steps.findLast((s) => s.taskId === taskId)
     const last = chain.steps.at(-1)
     if (step?.outcome === 'merged' || step?.outcome === 'skipped') {
-      throw new Error(`${name} is already ${step.outcome} in this episode.`)
+      throw new Error(`${name} is already ${step.outcome} in this chain.`)
     }
     if (step && step === last && step.outcome === 'failed' && chain.status === 'parked') {
       const run = this.store.getRun(step.runIds.at(-1) ?? '')
@@ -6306,7 +6786,7 @@ export class RunEngine implements FamiliarToolBridge {
     this.store.updateChain(chain.id, { steps })
     this.notify('chains')
     this.advanceChain(this.store.getChain(chain.id)!)
-    return `Skipped ${name}; the chain won't take it this episode.`
+    return `Skipped ${name}; the chain won't take it before it lands.`
   }
 
   /** Set the chain's cards' priorities on the board, so its next pick follows them (§4.2). */
@@ -6416,8 +6896,343 @@ export class RunEngine implements FamiliarToolBridge {
         summary: `Applied to ${work.directive.name}: ${words}.`
       })
     }
+    const card = this.fileProposal(work, proposal, 'supervisor', input.why, a.run.id)
+    this.noteAction(a, {
+      tool: 'propose',
+      summary: `Proposed for ${work.directive.name}: ${words}. It waits for your Approve on its card.`
+    })
+    return (
+      `This loosens Familiar's limits, so it waits as proposal card ${card.id} for the ` +
+      "owner's Approve. Nothing changed yet. Say so in your closing message."
+    )
+  }
+
+  /**
+   * `kleron_familiar_schedule` (spec-familiar-p3 P3, P4, §4.2): `once` opens a
+   * scheduled request now, which starts at its time with no approval, since
+   * the owner asked for it; `recurring` spends unasked, so it waits as a
+   * proposal adding a request job to the directive's schedule. Each fire keeps
+   * this request's context cards and any `pins` given.
+   */
+  supervisorSchedule(conversationId: string, input: SupervisorScheduleInput): string {
+    const a = this.supervisorFor(conversationId)
+    const text = input.text.trim()
+    if (!text) throw new Error('Say what the scheduled request asks.')
+    if (text.length > REQUEST_JOB_TEXT_MAX) {
+      throw new Error(`Keep a scheduled request under ${REQUEST_JOB_TEXT_MAX} characters.`)
+    }
+    const work = this.startScope(a, input.directiveId?.trim() || undefined)
+    const request = a.run.requestId ? this.store.getCard(a.run.requestId)?.request : undefined
+    const pins = cleanContextPins([
+      ...(request?.context ?? []),
+      ...handoffContextPins(input.pins ?? [])
+    ])
+    const zone = input.when.zone?.trim() || work.directive.schedule?.timezone || systemTimeZone()
+    if (!isTimeZone(zone)) throw new Error(`"${zone}" isn't a time zone Kleron knows.`)
+    if (input.when.kind === 'once') {
+      if (request && untrustedRequest(request)) {
+        throw new Error(
+          "A chat agent handed this request over, so it can't schedule work on its own. " +
+            'Tell the owner what you would schedule; they can ask for it themselves.'
+        )
+      }
+      return this.deferRequest(a, work, { text, pins, at: input.when.at, zone, request })
+    }
+    const proposal = this.requestJobProposal(work, text, pins, input.when, zone)
+    const card = this.fileProposal(
+      work,
+      proposal,
+      'supervisor',
+      `Every fire opens a request under ${work.directive.name} and charges its budget.`,
+      a.run.id
+    )
+    const words = describeRequestJob(proposal.after.job!)
+    this.noteAction(a, {
+      tool: 'schedule',
+      summary: `Proposed for ${work.directive.name}: ${words}. It waits for your Approve on its card.`
+    })
+    return (
+      `Recurring requests spend without asking, so this waits as proposal card ${card.id} for ` +
+      `the owner's Approve: "${words}" (${zone}), under ${work.directive.name}. Nothing is ` +
+      'scheduled yet. Say the schedule back in your closing message.'
+    )
+  }
+
+  /** A recurring request job, checked, as the loosen proposal adding it to the directive's schedule (P4). */
+  private requestJobProposal(
+    work: RunScope,
+    text: string,
+    pins: RequestContextPin[],
+    when: Extract<SupervisorWhen, { kind: 'recurring' }>,
+    zone: string
+  ): FamiliarProposal {
+    const job = checkRequestJob({
+      id: this.mint(),
+      kind: 'request',
+      text,
+      pins,
+      weekdays: when.weekdays,
+      times: when.times,
+      enabled: true
+    })
+    if (!job.weekdays.length || !job.times.length) {
+      throw new Error('A recurring request needs at least one weekday and one time.')
+    }
+    const schedule = work.directive.schedule
+    if (schedule && schedule.timezone !== zone) {
+      throw new Error(
+        `"${work.directive.name}" schedules in ${schedule.timezone}. Give the times in that zone.`
+      )
+    }
+    return {
+      target: { kind: 'directive', id: work.directive.id },
+      before: {},
+      after: { job, zone },
+      effect: 'loosen',
+      status: 'pending'
+    }
+  }
+
+  /** A deferred request (`once`): its card waits as `scheduled` until `at`, when its first turn opens. */
+  private deferRequest(
+    a: ActiveRun,
+    work: RunScope,
+    input: {
+      text: string
+      pins: RequestContextPin[]
+      at: string
+      zone: string
+      request: RequestCardFields | undefined
+    }
+  ): string {
+    const at = wallDateTimeToInstant(input.at, input.zone)
+    if (at === null) {
+      throw new Error(`Give "at" as a local date and time, YYYY-MM-DDTHH:MM, in ${input.zone}.`)
+    }
+    this.checkDeferredAt(at, `${input.at} in ${input.zone}`)
+    const now = this.now()
+    const requestId = this.createDeferred(work, {
+      text: input.text,
+      pins: input.pins,
+      at,
+      source: input.request?.source === 'ui' ? 'ui' : 'tell'
+    })
+    const when = describeSlot(at, now)
+    this.noteAction(a, {
+      tool: 'schedule',
+      summary: `Scheduled for ${when} under ${work.directive.name}: “${oneLine(input.text, 100)}”.`
+    })
+    return (
+      `Scheduled request ${requestId} starts ${when} (${input.at} ${input.zone}) under ` +
+      `${work.directive.name}, with no approval needed. It shows in the feed with a Cancel ` +
+      'button until then. Say the time back in your closing message.'
+    )
+  }
+
+  /** Refuse a deferred start that has passed or is past the 60-day window. `said` is the time as given. */
+  private checkDeferredAt(at: number, said: string): void {
+    const now = this.now()
+    if (at <= now) throw new Error(`${said} has passed. Pick a later time, or do it now.`)
+    if (at > now + DEFERRED_MAX_MS) {
+      throw new Error('A deferred request starts within 60 days. Pick a sooner time.')
+    }
+  }
+
+  /**
+   * Write a deferred request: its request card, which waits as `scheduled`,
+   * and the row its scheduler source reads. Returns the card's id.
+   */
+  private createDeferred(
+    work: RunScope,
+    input: {
+      text: string
+      pins: RequestContextPin[]
+      at: number
+      source: RequestSource
+      conversationId?: string
+    }
+  ): string {
+    const now = this.now()
+    const id = this.mint()
+    const requestId = requestCardId(id)
+    const directiveId = work.directive.id
+    this.store.upsertCard({
+      id: requestId,
+      kind: 'request',
+      runId: null,
+      accessId: work.access.id,
+      request: {
+        source: input.source,
+        filing: { by: 'explicit', directiveId },
+        pins: [],
+        ...(input.pins.length > 0 && { context: input.pins }),
+        ...(input.conversationId && { conversationId: input.conversationId })
+      },
+      createdAt: now,
+      update: ownerUpdate(input.text, now)
+    })
+    this.store.insertDeferred({
+      id,
+      requestId,
+      accessId: work.access.id,
+      directiveId,
+      text: input.text,
+      at: input.at,
+      firedAt: null,
+      createdAt: now
+    })
+    this.store.logFiling({ requestId, from: null, to: directiveId, by: 'explicit', at: now })
+    this.notify('cards')
+    this.deps.schedulesChanged?.()
+    return requestId
+  }
+
+  /** The Schedules list's new time for a deferred request that hasn't started. */
+  moveScheduled(requestId: string, at: number): FamiliarCard {
+    const d = this.store.getDeferredForRequest(requestId)
+    const card = this.store.getCard(requestId)
+    if (!d || !card) throw new Error('That request isn’t scheduled.')
+    if (d.firedAt !== null) throw new Error('That request has started already.')
+    this.checkDeferredAt(at, 'That time')
+    this.store.moveDeferred(d.id, at)
+    const { card: next } = this.store.upsertCard({
+      id: card.id,
+      kind: 'request',
+      runId: card.runId,
+      accessId: card.accessId,
+      createdAt: card.createdAt,
+      update: {
+        at: this.now(),
+        author: 'host',
+        headline: `Moved: it starts ${describeSlot(at, this.now())}`
+      }
+    })
+    this.notify('cards')
+    this.deps.schedulesChanged?.()
+    return next
+  }
+
+  /**
+   * A deferred request's slot came (`ScheduledRequests`): open its first turn
+   * on the card it waited on. Throws when it was cancelled or started already.
+   */
+  fireDeferred(id: string, slot: { sourceId: string; slotAt: number; catchUp: boolean }): void {
+    const d = this.store.getDeferred(id)
+    if (!d || d.firedAt !== null)
+      throw new Error('That scheduled request was cancelled or started.')
+    this.store.markDeferredFired(id, this.now())
+    const card = this.store.getCard(d.requestId)
+    try {
+      this.openRequest({
+        id: d.requestId,
+        source: 'schedule',
+        text: d.text,
+        directiveId: d.directiveId,
+        context: card?.request?.context,
+        origin: {
+          schedule: {
+            sourceId: slot.sourceId,
+            slotAt: slot.slotAt,
+            ...(slot.catchUp && { catchUp: true })
+          }
+        },
+        update: { headline: 'Starting now, as scheduled' },
+        turn: true
+      })
+    } catch (err) {
+      // Its directive went, say: the card stops waiting and says why.
+      if (card) {
+        this.store.upsertCard({
+          id: card.id,
+          kind: 'request',
+          runId: card.runId,
+          accessId: card.accessId,
+          createdAt: card.createdAt,
+          update: {
+            at: this.now(),
+            author: 'host',
+            headline: `Couldn't start: ${errorText(err)}`,
+            next: 'Reply to start it now, or ask Familiar to schedule it again.'
+          }
+        })
+        this.notify('cards')
+      }
+      throw err
+    }
+  }
+
+  /**
+   * Withdraw a request that hasn't started (a board trigger undone, §4.4): its
+   * queued turns end discarded and its card says why. False once any of its
+   * runs has started, which leaves it alone.
+   */
+  withdrawRequest(requestId: string, headline: string): boolean {
+    const card = this.store.getCard(requestId)
+    if (card?.kind !== 'request') return false
+    const runs = this.store.listRuns({ requestId })
+    if (runs.some((r) => r.state !== 'queued' || r.startedAt != null || this.active.has(r.id))) {
+      return false
+    }
     const at = this.now()
-    const why = input.why?.trim()
+    for (const run of runs) {
+      this.store.updateRun(run.id, {
+        state: 'interrupted',
+        finishedAt: at,
+        recovery: {
+          ...run.recovery,
+          stage: 'withdrawn',
+          stopReason: 'Withdrawn before it started',
+          resolution: 'discarded'
+        }
+      })
+    }
+    this.store.upsertCard({
+      id: card.id,
+      kind: 'request',
+      runId: card.runId,
+      accessId: card.accessId,
+      createdAt: card.createdAt,
+      update: { at, author: 'host', headline: `Withdrawn: ${headline}` }
+    })
+    this.notify('cards')
+    if (runs.length) {
+      this.notify('runs')
+      this.notify('status')
+    }
+    return true
+  }
+
+  /** The feed's Cancel on a scheduled request: it never starts, and its card says so. */
+  cancelScheduled(requestId: string): FamiliarCard {
+    const d = this.store.getDeferredForRequest(requestId)
+    const card = this.store.getCard(requestId)
+    if (!d || !card) throw new Error('That request isn’t scheduled.')
+    if (d.firedAt !== null) throw new Error('That request has started already.')
+    this.store.deleteDeferred(d.id)
+    const { card: next } = this.store.upsertCard({
+      id: card.id,
+      kind: 'request',
+      runId: card.runId,
+      accessId: card.accessId,
+      createdAt: card.createdAt,
+      update: { at: this.now(), author: 'host', headline: 'Cancelled: it won’t start' }
+    })
+    this.notify('cards')
+    this.deps.schedulesChanged?.()
+    return next
+  }
+
+  /** A loosen's pending proposal card, waiting for your Approve. */
+  private fileProposal(
+    work: RunScope,
+    proposal: FamiliarProposal,
+    author: 'supervisor' | 'host',
+    why: string | undefined,
+    runId: string | null
+  ): FamiliarCard {
+    const at = this.now()
+    const words = describeProposal(proposal.before, proposal.after)
+    const body = why?.trim()
     const { card } = this.store.upsertCard({
       id: `proposal:${this.mint()}`,
       kind: 'proposal',
@@ -6427,21 +7242,47 @@ export class RunEngine implements FamiliarToolBridge {
       createdAt: at,
       update: {
         at,
-        author: 'supervisor',
+        author,
         headline: `Proposed for ${oneLine(work.directive.name, 60)}: ${oneLine(words, 140)}`,
-        ...(why && { body: why }),
+        ...(body && { body }),
         next: 'Approve to apply it, or Reject to leave things as they are.'
       }
     })
-    this.auditProposal(proposal, a.run.id, card.id)
+    this.auditProposal(proposal, runId, card.id)
     this.notify('cards')
-    this.noteAction(a, {
-      tool: 'propose',
-      summary: `Proposed for ${work.directive.name}: ${words}. It waits for your Approve on its card.`
-    })
-    return (
-      `This loosens Familiar's limits, so it waits as proposal card ${card.id} for the ` +
-      "owner's Approve. Nothing changed yet. Say so in your closing message."
+    return card
+  }
+
+  /**
+   * An approval card's "Trust <server>…" (spec-familiar §6, amended
+   * 2026-10-30): a policy proposal trusting the MCP server an `unknown`
+   * approval's tool is on, filed for your Approve like any loosen. The
+   * approval itself stays pending.
+   */
+  proposeMcpTrust(approvalId: string, level: McpTrustLevel): FamiliarCard {
+    const approval = this.store.getApproval(approvalId)
+    if (!approval) throw new Error(`No Familiar approval ${approvalId}.`)
+    const server = approval.action === 'unknown' ? trustableMcpServer(approval.tool) : null
+    if (!server)
+      throw new Error(`${approval.tool} isn't on an MCP server a project access can trust.`)
+    const run = this.store.getRun(approval.runId)
+    if (!run) throw new Error(`The run behind approval ${approvalId} is gone.`)
+    const target: FamiliarProposal['target'] = { kind: 'policy', id: run.accessId }
+    const work = this.proposalTarget(target)
+    const { before, after } = proposalSides(target, { trust: { [server]: level } }, work)
+    const proposal: FamiliarProposal = {
+      target,
+      before,
+      after,
+      effect: classifyProposal(before, after),
+      status: 'pending'
+    }
+    return this.fileProposal(
+      work,
+      proposal,
+      'host',
+      `From the approval for ${approval.tool}.`,
+      run.id
     )
   }
 
@@ -6496,6 +7337,11 @@ export class RunEngine implements FamiliarToolBridge {
     // The brief and schedule land on the directive targeted; caps and tiers on the access.
     if (revision) reviseScope(this.store, work.access.id, revision, now, work.directive.id)
     if (status === 'paused') pauseAccesses(this.store, [work.access.id], now)
+    const deferred = proposal.after.deferred
+    if (deferred) {
+      this.checkDeferredAt(deferred.at, 'The time on this card')
+      this.createDeferred(work, { ...deferred, source: 'chat' })
+    }
     this.deps.accessesChanged?.()
   }
 
@@ -6585,7 +7431,6 @@ export class RunEngine implements FamiliarToolBridge {
     return chainLine({
       chain,
       workstream: ownership.workstream,
-      episode: this.episodeNumber(chain),
       steps: chain.steps.map((s) => ({ name: this.cardName(chain, s.taskId), outcome: s.outcome })),
       toCome: toCome.map((c) => c.ref ?? `"${oneLine(c.title, 60)}" (${c.taskId})`)
     })
@@ -6601,7 +7446,7 @@ export class RunEngine implements FamiliarToolBridge {
 
   /**
    * A chain the turn may act on, by its id or its workstream's tag (the
-   * latest episode): in the turn's scope, and not over.
+   * latest chain): in the turn's scope, and not over.
    */
   private targetChain(a: ActiveRun, ref: string): Chain {
     const tag = ref.trim().toLowerCase()

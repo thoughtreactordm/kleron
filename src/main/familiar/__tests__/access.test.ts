@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type {
   DirectiveInput,
   DirectiveSchedule,
-  ProjectAccessInput
+  ProjectAccessInput,
+  UpkeepJob,
+  Weekday
 } from '../../../shared/familiar/types'
 import {
   approveDirective,
@@ -15,7 +17,7 @@ import {
   saveProjectAccess,
   setDefaultDirective
 } from '../access'
-import { scopeStatus, scopeTiers, type FamiliarStore } from '../store'
+import { scopeStatus, scopeTiers, scopeTrustedMcp, type FamiliarStore } from '../store'
 import { openStore, seedAccess } from './storeHarness'
 
 function input(over: Partial<ProjectAccessInput> = {}): ProjectAccessInput {
@@ -61,7 +63,7 @@ describe('project access lifecycle (spec-familiar §7)', () => {
       kind: 'project',
       status: 'draft',
       approvedAt: null,
-      channels: ['desktop']
+      channels: ['desktop', 'push']
     })
     expect(store.getAccess('m1')).toEqual(m)
   })
@@ -108,6 +110,42 @@ describe('project access lifecycle (spec-familiar §7)', () => {
       approveAccess(store, 'm1', 6_000)
       expect(save({ id: 'm1', ...change })).toMatchObject({ status: 'draft', approvedAt: null })
     }
+  })
+
+  it('keeps trusted MCP servers sorted and once each, and re-approves a change (§6)', () => {
+    const { store, save } = setup()
+    const m = save({
+      trustedMcp: [
+        { server: ' nuxt-ui-remote ', level: 'read' },
+        { server: 'linear', level: 'all' },
+        { server: '', level: 'read' }
+      ]
+    })
+    expect(m.trustedMcp).toEqual([
+      { server: 'linear', level: 'all' },
+      { server: 'nuxt-ui-remote', level: 'read' }
+    ])
+    expect(store.getAccess('m1')!.trustedMcp).toEqual(m.trustedMcp)
+    approveAccess(store, m.id, 5)
+    // Omitted keeps the list, and the approval.
+    expect(save({ id: m.id }).status).toBe('active')
+    const changed = save({ id: m.id, trustedMcp: [{ server: 'linear', level: 'read' }] })
+    expect(changed.status).toBe('draft')
+    expect(() =>
+      save({
+        id: m.id,
+        trustedMcp: [
+          { server: 'Linear', level: 'read' },
+          { server: 'linear', level: 'all' }
+        ]
+      })
+    ).toThrow(/twice/)
+    expect(() => save({ id: m.id, trustedMcp: [{ server: 'kleron', level: 'all' }] })).toThrow(
+      /can't be trusted/
+    )
+    expect(() =>
+      save({ id: m.id, trustedMcp: [{ server: 'claude_ai_Gmail', level: 'all' }] })
+    ).toThrow(/connector/)
   })
 
   it('keeps an access’s checks in order, and re-approves a change to them (WS31-41)', () => {
@@ -183,7 +221,7 @@ describe('project access lifecycle (spec-familiar §7)', () => {
       offerCatchUp: false,
       jobs: [{ ...job, agent: sonnet }]
     }
-    expect(scheduleJobs(schedule).schedule?.jobs[0].agent).toEqual(sonnet)
+    expect((scheduleJobs(schedule).schedule?.jobs[0] as UpkeepJob).agent).toEqual(sonnet)
   })
 
   it('refuses an agent on an unverified brand, an unknown id or a bad effort, at save', () => {
@@ -205,7 +243,7 @@ describe('project access lifecycle (spec-familiar §7)', () => {
           weekdays: [5] as 5[],
           times: ['16:00'],
           enabled: true,
-          agent: { id: 'cursor:composer-2' }
+          agent: { id: 'openai:gpt-5.6' }
         }
       ]
     }
@@ -366,6 +404,28 @@ describe('directives (spec-familiar-sidekick SK5, SK6)', () => {
     })
   })
 
+  it("keeps a directive's trusted MCP servers inside the access's list (§6, SK6)", () => {
+    const { store, directive } = withAccess({
+      trustedMcp: [
+        { server: 'linear', level: 'all' },
+        { server: 'context7', level: 'read' }
+      ]
+    })
+    expect(() => directive({ trustedMcp: [{ server: 'github', level: 'read' }] })).toThrow(
+      /can't trust "github": the project access doesn't/
+    )
+    expect(() => directive({ trustedMcp: [{ server: 'context7', level: 'all' }] })).toThrow(
+      /past the project's read/
+    )
+    const narrow = directive({ trustedMcp: [{ server: 'linear', level: 'read' }] })
+    expect(scopeTrustedMcp(store.getScope('m1', narrow.id)!)).toEqual([
+      { server: 'linear', level: 'read' }
+    ])
+    // No list keeps the access's whole.
+    const whole = directive({ name: 'Whole' })
+    expect(scopeTrustedMcp(store.getScope('m1', whole.id)!)).toHaveLength(2)
+  })
+
   it("keeps a directive's budget inside the access's caps", () => {
     const { directive } = withAccess({
       allowance: { runsPerDay: 3, runTimeoutMinutes: 0, dailyCapUsd: 2 }
@@ -414,6 +474,47 @@ describe('directives (spec-familiar-sidekick SK5, SK6)', () => {
     expect(directive({ agent: { id: 'claude', effort: 'high' } }).status).toBe('draft')
   })
 
+  it('re-approves a request job only when it fires more, and checks its words (WS31-74)', () => {
+    const { store, directive } = withAccess()
+    const job = {
+      id: 'rj1',
+      kind: 'request' as const,
+      text: ' Check open PRs. ',
+      pins: [{ type: 'file' as const, title: 'prs.md', path: 'docs/prs.md' }],
+      weekdays: [5, 1] as Weekday[],
+      times: ['08:00'],
+      enabled: true
+    }
+    const schedule = {
+      timezone: 'UTC',
+      workingHours: null,
+      quietPeriods: [],
+      offerCatchUp: false,
+      jobs: [job]
+    }
+    const scheduled = directive({ schedule })
+    expect(scheduled.schedule!.jobs[0]).toEqual({
+      ...job,
+      text: 'Check open PRs.',
+      weekdays: [1, 5]
+    })
+    approveDirective(store, scheduled.id, 50)
+    const edit = (jobs: (typeof job)[]): ReturnType<typeof directive> =>
+      directive({ id: scheduled.id, name: 'Research', body: '', schedule: { ...schedule, jobs } })
+
+    // New words, fewer days, off, then gone: each only tightens, so it stays live.
+    expect(edit([{ ...job, text: 'Check PRs.' }])).toMatchObject({ status: 'live', approvedAt: 50 })
+    expect(edit([{ ...job, weekdays: [1] }])).toMatchObject({ status: 'live', approvedAt: 50 })
+    expect(edit([{ ...job, weekdays: [1], enabled: false }]).status).toBe('live')
+    expect(edit([]).status).toBe('live')
+    // Another time fires more: back for Approve.
+    expect(edit([{ ...job, times: ['08:00', '17:00'] }])).toMatchObject({
+      status: 'draft',
+      approvedAt: null
+    })
+    expect(() => edit([{ ...job, text: '  ' }])).toThrow(/needs words/)
+  })
+
   it("revises the targeted directive's brief and the access's caps", () => {
     const { store, directive } = withAccess()
     const research = directive({})
@@ -451,7 +552,6 @@ describe('directives (spec-familiar-sidekick SK5, SK6)', () => {
       directiveId: triage.id,
       projectRoot: '/repo',
       workstream: 'WS9',
-      runWindow: 'any',
       status: 'active',
       createdAt: 1
     })

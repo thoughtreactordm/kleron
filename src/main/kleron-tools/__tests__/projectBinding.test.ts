@@ -351,6 +351,7 @@ describe('tool profiles', () => {
       'kleron_familiar_run_budget',
       'kleron_familiar_run_control',
       'kleron_familiar_runs',
+      'kleron_familiar_schedule',
       'kleron_familiar_start',
       'kleron_familiar_steer'
     ]

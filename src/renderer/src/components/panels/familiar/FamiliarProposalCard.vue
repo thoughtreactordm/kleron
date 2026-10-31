@@ -11,12 +11,39 @@
   >
     <!-- What it changes: in view while it waits on you, under Details once decided -->
     <template #[changesSlot]>
-      <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-      <div
+      <FamiliarMarkdown
         v-if="why && changesSlot === 'details'"
-        class="chat-markdown text-sm text-default break-words"
-        v-html="renderMarkdownPlain(why)"
+        :text="why"
+        class="chat-markdown chat-markdown-compact break-words"
       />
+
+      <!-- A recurring request (spec-familiar-p3 P4): what each fire asks, and when -->
+      <div
+        v-if="proposal.after.job"
+        class="flex flex-col gap-1"
+      >
+        <FamiliarMarkdown
+          :text="proposal.after.job.text"
+          class="chat-markdown chat-markdown-compact break-words"
+        />
+        <p class="type-supporting text-muted">
+          {{ cadence }}
+        </p>
+      </div>
+
+      <!-- A chat agent's one-off request (spec-familiar-p3 P4): what it asks, and when it starts -->
+      <div
+        v-if="proposal.after.deferred"
+        class="flex flex-col gap-1"
+      >
+        <FamiliarMarkdown
+          :text="proposal.after.deferred.text"
+          class="chat-markdown chat-markdown-compact break-words"
+        />
+        <p class="type-supporting text-muted">
+          Starts {{ describeSlot(proposal.after.deferred.at) }} · {{ proposal.after.deferred.zone }}
+        </p>
+      </div>
 
       <!-- Value changes, in KleronSettingsWidget's row pattern -->
       <div
@@ -72,10 +99,9 @@
             :ui="COLLAPSE_BUTTON_UI"
           />
           <template #content>
-            <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-            <div
+            <FamiliarMarkdown
+              :text="proposal.before.instructions || '_None._'"
               class="chat-markdown max-h-64 overflow-auto rounded-md bg-elevated p-2 text-sm text-muted break-words"
-              v-html="renderMarkdownPlain(proposal.before.instructions || '_None._')"
             />
           </template>
         </UCollapsible>
@@ -94,10 +120,9 @@
       v-if="pending && why"
       #details
     >
-      <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-      <div
-        class="chat-markdown text-sm text-default break-words"
-        v-html="renderMarkdownPlain(why)"
+      <FamiliarMarkdown
+        :text="why"
+        class="chat-markdown chat-markdown-compact break-words"
       />
     </template>
 
@@ -132,29 +157,27 @@
  * Familiar asking for it: what it changes before and after, in view with
  * Approve / Reject while it waits and under Tell me more once decided. Value
  * changes use KleronSettingsWidget's row pattern; new instructions use
- * ChatPlanCard, whose Approve / Reject decide the whole proposal.
+ * ChatPlanCard, whose Approve / Reject decide the whole proposal; a new
+ * recurring request shows what it asks and when.
  */
 import { computed } from 'vue'
 import type { ActionClass, FamiliarFeedCard, FamiliarProposal } from '@shared/familiar/types'
 import { proposalRows } from '@shared/familiar/proposals'
+import { describeCadence, describeSlot } from '@shared/familiar/wallClock'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
-import { renderMarkdownPlain } from '@renderer/utils/markdown'
 import ChatPlanCard from '@renderer/components/chat/ChatPlanCard.vue'
 import FamiliarMessage from './FamiliarMessage.vue'
 import { proposalVoice } from './familiarVoice'
-import { ACTION_CLASS_META, plainPreview, REPLY_BUTTON } from './familiarFormat'
+import { ACTION_CLASS_META, COLLAPSE_BUTTON_UI, plainPreview, REPLY_BUTTON } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
+import FamiliarMarkdown from './FamiliarMarkdown.vue'
 
 const props = defineProps<{
   card: FamiliarFeedCard & { proposal: FamiliarProposal }
   /** First of a run of Familiar's messages. */
   lead?: boolean
 }>()
-
-const COLLAPSE_BUTTON_UI = {
-  trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform duration-200'
-}
 
 const PLAN_STATUS: Record<FamiliarProposal['status'], 'pending' | 'approved' | 'rejected'> = {
   pending: 'pending',
@@ -171,7 +194,8 @@ const proposal = computed(() => props.card.proposal)
 const pending = computed(() => proposal.value.status === 'pending')
 const latest = computed(() => props.card.updates[props.card.updates.length - 1])
 /** The supervisor's reason, from the update that proposed it. */
-const why = computed(() => props.card.updates.find((u) => u.author === 'supervisor')?.body)
+// The supervisor's why, or the host's (a chat agent's schedule, an MCP trust ask).
+const why = computed(() => props.card.updates.find((u) => u.author !== 'owner' && u.body)?.body)
 const busy = computed(() => actions.isBusy(props.card.id))
 const changesSlot = computed(() => (pending.value ? 'default' : 'details'))
 
@@ -194,7 +218,16 @@ const targetLabel = computed(() => {
     .filter((d) => d.accessId === props.card.accessId)
     .flatMap((d) => d.schedule?.jobs ?? [])
     .find((j) => j.id === target.id)
+  if (job?.kind === 'request') return `${access} · scheduled request`
   return `${access} · upkeep ${job?.templateId ?? target.id}`
+})
+
+/** A new recurring request's cadence, with its zone. */
+const cadence = computed(() => {
+  const { job, zone } = proposal.value.after
+  if (!job) return ''
+  const when = describeCadence(job.weekdays, job.times)
+  return zone ? `${when} · ${zone}` : when
 })
 
 function decide(decision: 'approve' | 'reject'): void {

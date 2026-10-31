@@ -4,7 +4,7 @@
 // then the default. Shared so the
 // PolicyGate and the FamiliarPanel's Policy tab read one table.
 
-import type { ActionClass, PolicyTier, TierOverrides } from './types'
+import type { ActionClass, McpTrust, McpTrustLevel, PolicyTier, TierOverrides } from './types'
 
 /** The global default tier per class (spec-familiar §6), in the spec's order. */
 export const DEFAULT_TIERS: Readonly<Record<ActionClass, PolicyTier>> = {
@@ -28,14 +28,23 @@ export const DEFAULT_TIERS: Readonly<Record<ActionClass, PolicyTier>> = {
   config: 'never',
   // No tool maps here today; unknown tools (payments included) already `ask`.
   money: 'never',
+  // Set by the trust list alone, so it is not overridable.
+  'mcp-trusted': 'auto-report',
   unknown: 'ask'
 }
 
 /** Classes no project access can loosen (§6: "hard-coded, not editable"). */
 export const HARD_NEVER: ReadonlySet<ActionClass> = new Set<ActionClass>(['money', 'config'])
 
-/** `unknown` stays `ask`: an access overrides named classes, not the fallback. */
-const NOT_OVERRIDABLE: ReadonlySet<ActionClass> = new Set<ActionClass>([...HARD_NEVER, 'unknown'])
+/**
+ * `unknown` stays `ask`: an access overrides named classes, not the fallback.
+ * `mcp-trusted` is the trust list's to set, not a tier's.
+ */
+const NOT_OVERRIDABLE: ReadonlySet<ActionClass> = new Set<ActionClass>([
+  ...HARD_NEVER,
+  'mcp-trusted',
+  'unknown'
+])
 
 /** Whether an access or directive may override this class's tier. */
 export function isOverridable(actionClass: ActionClass): boolean {
@@ -53,7 +62,8 @@ export const UPKEEP_RUN_TIERS: Readonly<TierOverrides> = {
   'open-pr': 'never',
   merge: 'never',
   comment: 'never',
-  send: 'never'
+  send: 'never',
+  'mcp-trusted': 'never'
 }
 
 /**
@@ -77,7 +87,8 @@ export const CHAIN_LAND_RUN_TIERS: Readonly<TierOverrides> = {
   draft: 'never',
   merge: 'never',
   comment: 'never',
-  send: 'never'
+  send: 'never',
+  'mcp-trusted': 'never'
 }
 
 /**
@@ -99,6 +110,7 @@ export const SUPERVISOR_RUN_TIERS: Readonly<TierOverrides> = {
   send: 'never',
   'spend-over': 'never',
   'card-done': 'never',
+  'mcp-trusted': 'never',
   unknown: 'never'
 }
 
@@ -170,4 +182,78 @@ const STRICTNESS: Readonly<Record<PolicyTier, number>> = {
 /** Whether tier `a` is stricter than tier `b`. */
 export function stricter(a: PolicyTier, b: PolicyTier): boolean {
   return STRICTNESS[a] > STRICTNESS[b]
+}
+
+// ── MCP trust (§6, amended 2026-10-30) ───────────────────────────────────────
+
+/** Verbs that make an otherwise unclassified MCP tool `read` (`get-component`, `list_issues`). */
+export const MCP_READ_VERBS = [
+  'get',
+  'list',
+  'search',
+  'read',
+  'fetch',
+  'query',
+  'describe',
+  'find',
+  'lookup',
+  'show',
+  'view'
+] as const
+
+const READ_VERB = new RegExp(`^(?:${MCP_READ_VERBS.join('|')})(?:[-_]|$)`, 'i')
+
+/** Whether an MCP tool's bare name starts with a read verb. */
+export function isMcpReadVerb(tool: string): boolean {
+  return READ_VERB.test(tool)
+}
+
+/** One key per server however a brand spells it: `nuxt-ui-remote`, `Nuxt UI Remote`. */
+export function mcpServerKey(server: string): string {
+  return server.toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+export const MCP_TRUST_RANK: Readonly<Record<McpTrustLevel | 'none', number>> = {
+  none: 0,
+  read: 1,
+  all: 2
+}
+
+/** The level `list` trusts `server` at, or `none`. */
+export function mcpTrustOf(
+  list: readonly McpTrust[] | undefined,
+  server: string
+): McpTrustLevel | 'none' {
+  const key = mcpServerKey(server)
+  return list?.find((t) => mcpServerKey(t.server) === key)?.level ?? 'none'
+}
+
+/**
+ * A run scope's trust list (SK6): the access's, narrowed by the directive's
+ * when it has one. A server the directive leaves out is dropped, and each
+ * kept one is at the lower of the two levels.
+ */
+export function narrowMcpTrust(
+  ceiling: readonly McpTrust[] = [],
+  directive?: readonly McpTrust[]
+): McpTrust[] {
+  if (!directive) return [...ceiling]
+  const out: McpTrust[] = []
+  for (const t of directive) {
+    const cap = mcpTrustOf(ceiling, t.server)
+    if (cap === 'none') continue
+    const level = MCP_TRUST_RANK[t.level] < MCP_TRUST_RANK[cap] ? t.level : cap
+    out.push({ server: t.server, level })
+  }
+  return out
+}
+
+/**
+ * The server an `mcp__<server>__<tool>` name could be trusted on, or null for
+ * a non-MCP tool, Kleron's own, or a claude.ai connector (its table rules).
+ */
+export function trustableMcpServer(tool: string): string | null {
+  const m = /^mcp__(.+?)__(.+)$/.exec(tool)
+  if (!m || /^kleron$/i.test(m[1]) || /^claude_ai_/i.test(m[1])) return null
+  return m[1]
 }

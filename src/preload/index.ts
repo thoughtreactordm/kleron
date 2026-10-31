@@ -720,6 +720,16 @@ const api = {
     ipcRenderer.invoke('familiar:proposals:decide', cardId, decision) as Promise<
       import('@shared/familiar/types').FamiliarCard
     >,
+  familiarCancelScheduled: (requestId: string) =>
+    ipcRenderer.invoke('familiar:requests:cancel-scheduled', requestId) as Promise<
+      import('@shared/familiar/types').FamiliarCard
+    >,
+  familiarTrustMcp: (approvalId: string, level: 'read' | 'all') =>
+    ipcRenderer.invoke('familiar:approvals:trustMcp', approvalId, level) as Promise<
+      import('@shared/familiar/types').FamiliarCard
+    >,
+  familiarMcpServers: (projectRoot: string | null, accessId?: string) =>
+    ipcRenderer.invoke('familiar:mcpServers', projectRoot, accessId) as Promise<string[]>,
   familiarApprove: (approvalId: string) =>
     ipcRenderer.invoke('familiar:approve', approvalId) as Promise<
       import('@shared/familiar/types').Approval
@@ -736,6 +746,7 @@ const api = {
     ipcRenderer.invoke('familiar:loginItem') as Promise<
       import('@shared/familiar/types').FamiliarLoginItem
     >,
+  familiarPushTest: () => ipcRenderer.invoke('familiar:pushTest') as Promise<void>,
   familiarRunEvents: (runId: string, query?: import('@shared/familiar/types').RunEventQuery) =>
     ipcRenderer.invoke('familiar:runEvents', runId, query) as Promise<
       import('@shared/familiar/types').RunEvent[]
@@ -769,6 +780,20 @@ const api = {
     ipcRenderer.invoke('familiar:catchUpRun', sourceId) as Promise<void>,
   familiarCatchUpSkip: (sourceId: string) =>
     ipcRenderer.invoke('familiar:catchUpSkip', sourceId) as Promise<void>,
+  familiarSchedules: () =>
+    ipcRenderer.invoke('familiar:schedules') as Promise<
+      import('../shared/familiar/types').FamiliarSchedule[]
+    >,
+  familiarSchedulePause: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:schedulePause', sourceId) as Promise<void>,
+  familiarScheduleResume: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:scheduleResume', sourceId) as Promise<void>,
+  familiarScheduleRunNow: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:scheduleRunNow', sourceId) as Promise<void>,
+  familiarScheduleDelete: (sourceId: string) =>
+    ipcRenderer.invoke('familiar:scheduleDelete', sourceId) as Promise<void>,
+  familiarScheduleMove: (requestId: string, at: number) =>
+    ipcRenderer.invoke('familiar:scheduleMove', requestId, at) as Promise<void>,
   familiarBriefs: (limit?: number) =>
     ipcRenderer.invoke('familiar:briefs', limit) as Promise<
       import('@shared/familiar/types').FamiliarBrief[]
@@ -813,8 +838,8 @@ const api = {
     ipcRenderer.invoke('familiar:chains:stop', chainId) as Promise<
       import('@shared/familiar/types').Chain
     >,
-  familiarRetryChainStep: (chainId: string, note?: string) =>
-    ipcRenderer.invoke('familiar:chains:retry', chainId, note) as Promise<
+  familiarRetryChainStep: (chainId: string, note?: string, discardChanges?: boolean) =>
+    ipcRenderer.invoke('familiar:chains:retry', chainId, note, discardChanges) as Promise<
       import('@shared/familiar/types').Run
     >,
   familiarSkipChainStep: (chainId: string) =>
@@ -1340,8 +1365,8 @@ const api = {
   kanbanIsInitialized: () => ipcRenderer.invoke('kanban:isInitialized') as Promise<boolean>,
   kanbanInit: () =>
     ipcRenderer.invoke('kanban:init') as Promise<import('../shared/kanban').KanbanBoard>,
-  kanbanGetBoard: () =>
-    ipcRenderer.invoke('kanban:getBoard') as Promise<
+  kanbanGetBoard: (root?: string) =>
+    ipcRenderer.invoke('kanban:getBoard', root) as Promise<
       import('../shared/kanban').KanbanBoardSnapshot | null
     >,
   kanbanListCards: (filter?: { status?: string }) =>

@@ -50,13 +50,14 @@
               :data-unread="entry.card.readAt == null || undefined"
             />
             <!-- Your ask and its thread, with the runs it started -->
+            <!-- A pinned brief stays unread until you mark it so -->
             <FamiliarRequestCard
               v-else-if="isRequestCard(entry.card)"
               :card="entry.card"
               :runs="entry.settled"
               :lead="entry.lead"
               :data-card-id="entry.card.id"
-              :data-unread="entry.card.readAt == null || undefined"
+              :data-unread="(entry.card.readAt == null && !entry.card.pinned) || undefined"
             />
             <FamiliarFeedCard
               v-else
@@ -88,7 +89,7 @@
                 v-for="delay in TYPING_DELAYS"
                 :key="delay"
                 :class="[
-                  'size-1 rounded-full bg-muted animate-bounce motion-reduce:animate-none',
+                  'size-1.5 rounded-full bg-(--ui-text-dimmed) animate-bounce motion-reduce:animate-none',
                   delay
                 ]"
               />
@@ -138,6 +139,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   chainRunIds,
+  isDigestCard,
   isSettledRun,
   isSupervisorRun,
   type FamiliarFeedCard as FeedCard,
@@ -145,6 +147,7 @@ import {
   type RunState
 } from '@shared/familiar/types'
 import { swallowTransient } from '@shared/errorStrategy'
+import { notifyError } from '@renderer/utils/notifyError'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
 import FamiliarApprovalCard from './FamiliarApprovalCard.vue'
@@ -205,7 +208,7 @@ const feed = computed<FeedEntry[]>(() => {
     familiar.cards.flatMap((c) => (c.kind === 'run' && c.runId ? [[c.runId, c] as const] : []))
   )
   const requests = new Set(familiar.cards.filter(isRequestCard).map((c) => c.id))
-  // A run card under the chain card whose episode took it, or the request that started it.
+  // A run card under the chain card whose chain took it, or the request that started it.
   const parentOf = new Map<string, string>()
   for (const card of familiar.cards) {
     if (card.kind === 'run' && card.runId && requests.has(card.run?.requestId ?? '')) {
@@ -437,9 +440,8 @@ watch(
   [thread, askCount, working],
   () => {
     newMarkerKey.value ??=
-      thread.value.find(
-        (t) => t.type === 'card' && t.card.readAt == null && t.card.kind !== 'digest'
-      )?.key ?? null
+      thread.value.find((t) => t.type === 'card' && t.card.readAt == null && !isDigestCard(t.card))
+        ?.key ?? null
     if (stickToBottom) scrollToBottom()
     observeUnread()
     void nextTick(updateHiddenAsks)
@@ -479,6 +481,27 @@ function observeUnread(): void {
     ?.querySelectorAll<HTMLElement>('[data-card-id][data-unread]')
     .forEach((el) => observer!.observe(el))
 }
+
+/** A chip asked for one card (`kleron://request/<id>`): scroll to it once it's in the list. */
+watch(
+  [() => familiar.revealCardId, listEl],
+  async ([id, el]) => {
+    if (!id || !el) return
+    await nextTick()
+    familiar.revealCardId = null
+    const card = el.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(id)}"]`)
+    if (card) {
+      stickToBottom = false
+      card.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      return
+    }
+    notifyError({
+      title: "Couldn't find that request",
+      description: "It isn't in the feed any more. Look for it in the Runs tab."
+    })
+  },
+  { immediate: true }
+)
 
 onMounted(() => {
   observer = new IntersectionObserver(onSeen, { threshold: [0.1, 0.5, 1] })

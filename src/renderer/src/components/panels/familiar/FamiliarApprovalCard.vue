@@ -76,6 +76,21 @@
           :disabled="familiarActions.isBusy(busyKey)"
           @click="familiarActions.deny(approval)"
         />
+        <UDropdownMenu
+          v-if="trustServer && actions.includes('approve')"
+          :items="trustItems"
+          :content="{ align: 'start' }"
+        >
+          <UButton
+            :label="`Trust ${trustServer}…`"
+            icon="i-lucide-shield-plus"
+            color="neutral"
+            variant="ghost"
+            trailing-icon="i-lucide-chevron-down"
+            v-bind="REPLY_BUTTON"
+            :disabled="familiarActions.isBusy(busyKey)"
+          />
+        </UDropdownMenu>
       </template>
     </FamiliarEmbed>
 
@@ -83,14 +98,17 @@
       v-if="approval"
       #details
     >
-      <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-      <div
-        class="chat-markdown text-sm"
-        v-html="renderMarkdownPlain(describeGrant(approval.grant))"
-      />
-      <div class="max-h-64 overflow-auto rounded-md bg-default/60 px-2 py-1.5">
-        <ToolResultJsonTree :value="approval.payload" />
-      </div>
+      <FamiliarDetailsSection label="The grant">
+        <FamiliarMarkdown
+          :text="describeGrant(approval.grant)"
+          class="chat-markdown chat-markdown-compact"
+        />
+      </FamiliarDetailsSection>
+      <FamiliarDetailsSection label="Payload">
+        <div class="max-h-64 overflow-auto rounded-md bg-default/60 px-2 py-1.5">
+          <ToolResultJsonTree :value="approval.payload" />
+        </div>
+      </FamiliarDetailsSection>
     </template>
 
     <template
@@ -115,20 +133,24 @@
 /**
  * An approval's action card (spec-familiar-summary S4) as Familiar asking:
  * "Can I …?", with an embed holding the agent's Why, the tool and Allow /
- * Deny; the grant in plain words and the payload open under Details. Once
+ * Deny; the grant in plain words and the payload open under Details. An
+ * unknown MCP tool also offers "Trust <server>…", a loosen proposal. Once
  * decided, one quiet line.
  * ChatPermissionPrompt can't be reused: it decides through the chat store.
  */
 import { computed } from 'vue'
-import type { FamiliarFeedCard, InboxAction } from '@shared/familiar/types'
+import type { DropdownMenuItem } from '@nuxt/ui'
+import type { FamiliarFeedCard, InboxAction, McpTrustLevel } from '@shared/familiar/types'
+import { trustableMcpServer } from '@shared/familiar/tiers'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
-import { renderMarkdownPlain } from '@renderer/utils/markdown'
 import ToolResultJsonTree from '@renderer/components/chat/ToolResultJsonTree.vue'
+import FamiliarDetailsSection from './FamiliarDetailsSection.vue'
 import FamiliarEmbed from './FamiliarEmbed.vue'
 import FamiliarMessage from './FamiliarMessage.vue'
 import { approvalVoice } from './familiarVoice'
-import { ACTION_CLASS_META, describeGrant, REPLY_BUTTON } from './familiarFormat'
+import { ACTION_CLASS_META, MCP_TRUST_META, describeGrant, REPLY_BUTTON } from './familiarFormat'
+import FamiliarMarkdown from './FamiliarMarkdown.vue'
 
 const props = defineProps<{
   card: FamiliarFeedCard
@@ -146,4 +168,21 @@ const voice = computed(() => approvalVoice(props.card, approval.value))
 const actions = computed<InboxAction[]>(() => props.card.item?.actions ?? [])
 const latest = computed(() => props.card.updates[props.card.updates.length - 1])
 const busyKey = computed(() => `approval:${approval.value?.id}`)
+
+/** An unknown MCP tool's server, which a loosen proposal can trust (§6, amended 2026-10-30). */
+const trustServer = computed(() =>
+  approval.value?.action === 'unknown' ? trustableMcpServer(approval.value.tool) : null
+)
+
+const trustItems = computed<DropdownMenuItem[]>(() =>
+  (['read', 'all'] as McpTrustLevel[]).map((level) => ({
+    label: `Trust for ${MCP_TRUST_META[level].label.toLowerCase()}`,
+    description: MCP_TRUST_META[level].description,
+    onSelect: () => {
+      if (approval.value && trustServer.value) {
+        void familiarActions.trustMcp(approval.value, trustServer.value, level)
+      }
+    }
+  }))
+)
 </script>

@@ -6,8 +6,9 @@
 // and result while Familiar is on (spec-familiar-sidekick §4.8). A supervisor turn (Tell Familiar…,
 // §4.5) gets the run tools instead: runs, steer, start (a one-off run for its
 // request, spec-familiar-sidekick §4.5), run_control, run_budget,
-// override, and propose, a lasting edit that tightens at once or waits for
-// Approve (S11), and the chain tools a Tell Familiar… turn steers a chain with
+// override, propose, a lasting edit that tightens at once or waits for
+// Approve (S11), schedule, a deferred or recurring request (spec-familiar-p3
+// §4.2), and the chain tools a Tell Familiar… turn steers a chain with
 // (spec-familiar-chains §4.8): chain_control, chain_skip_card,
 // chain_reprioritize and chain_note. A chain coordinator turn (spec-familiar-chains CH7) gets only
 // the chain tools: retry, skip, rescope, resolve and park, one decision a turn.
@@ -17,6 +18,7 @@ import { KANBAN_PRIORITY_RANK, type KanbanPriority } from '../../shared/kanban'
 import {
   CHAIN_CONTROL_ACTIONS,
   FAMILIAR_REQUEST_ACTIONS,
+  REQUEST_JOB_TEXT_MAX,
   RUN_CONTROL_ACTIONS,
   SIDEKICK_BRIEF_MAX,
   SIDEKICK_TITLE_MAX,
@@ -27,7 +29,12 @@ import {
 import { WHY_REQUIRED } from '../familiar/approvals'
 import type { ChainCoordinatorDecision } from '../../shared/familiar/types'
 import type { ProposalChange } from '../familiar/proposals'
-import { familiarToolBridge, type FamiliarToolBridge } from '../familiar/toolBridge'
+import {
+  familiarToolBridge,
+  type FamiliarToolBridge,
+  type SupervisorScheduleInput,
+  type SupervisorWhen
+} from '../familiar/toolBridge'
 import { slog, textResult, errMessage, defineTool, toolRoot } from './core'
 import {
   gateChatFamiliar,
@@ -231,6 +238,39 @@ const NO_FAMILIAR =
   'Familiar is not running, so nothing can be handed off. Tell the owner to turn it on in ' +
   'Settings → Familiar.'
 
+/** A file or board card a request is about (a hand-off's, a scheduled request's). */
+const HANDOFF_PIN = z.object({
+  kind: z.enum(['file', 'card']),
+  ref: z.string().min(1).max(500).describe('A workspace-relative path, or a card taskId'),
+  note: z.string().max(200).optional().describe('One line: why it matters')
+})
+
+const ZONE = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    "IANA zone of the times (e.g. Europe/Berlin); omit for the directive's, else this machine's"
+  )
+
+/** A scheduled request's `when` (spec-familiar-p3 §4.2): a local date and time, or weekdays and times. */
+const WHEN = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('once'),
+    at: z.string().describe('Local date and time it starts, YYYY-MM-DDTHH:MM (24-hour) in zone'),
+    zone: ZONE
+  }),
+  z.object({
+    kind: z.literal('recurring'),
+    weekdays: z
+      .array(z.number().int().min(0).max(6))
+      .min(1)
+      .describe('Days it fires, 0 = Sunday … 6 = Saturday; weekdays are 1–5'),
+    times: z.array(z.string()).min(1).describe('Wall times it fires, HH:MM 24-hour'),
+    zone: ZONE
+  })
+])
+
 export const familiarHandoff = defineTool({
   name: 'kleron_familiar_handoff',
   description:
@@ -239,7 +279,9 @@ export const familiarHandoff = defineTool({
     "the owner's Familiar feed, linked back to this chat, and returns its requestId at once. " +
     'Familiar works it under one of the project’s directives, so write a request that stands on its own. ' +
     'Fetch what it found later with kleron_familiar_result. It is not an approval ask and ' +
-    'grants nothing.',
+    'grants nothing. With when (once: "tomorrow at 9"; recurring: "every Monday at 8"), ' +
+    "nothing runs now and nothing is scheduled yet: it files a proposal in the owner's feed, " +
+    'and the schedule exists only once they approve it. Tell the user that.',
   inputSchema: {
     text: z
       .string()
@@ -252,28 +294,42 @@ export const familiarHandoff = defineTool({
       .optional()
       .describe("A directive's name or id to file it under; omit to let Familiar file it"),
     pins: z
-      .array(
-        z.object({
-          kind: z.enum(['file', 'card']),
-          ref: z.string().min(1).max(500).describe('A workspace-relative path, or a card taskId'),
-          note: z.string().max(200).optional().describe('One line: why it matters')
-        })
-      )
+      .array(HANDOFF_PIN)
       .max(12)
       .optional()
-      .describe('Files and board cards the request is about')
+      .describe('Files and board cards the request is about'),
+    when: WHEN.optional().describe(
+      "Run it later or on a cadence instead of now; it waits as a proposal for the owner's Approve"
+    )
   },
   gate: gateChatFamiliar,
-  async handler({ text, directive, pins }, ctx) {
+  async handler({ text, directive, pins, when }, ctx) {
     const bridge = familiarToolBridge()
     if (!bridge) return textResult(NO_FAMILIAR, true)
     try {
-      const { requestId } = bridge.chatHandoff(ctx.conversationId, {
+      const input = {
         text,
         ...(directive && { directive }),
         ...(pins && { pins }),
         projectRoot: toolRoot(ctx)
-      })
+      }
+      if (when) {
+        // The zod schema bounds weekdays to 0–6; the engine checks the times and the zone.
+        const proposal = bridge.chatSchedule(ctx.conversationId, {
+          ...input,
+          when: when as SupervisorWhen
+        })
+        slog('familiar-handoff', { proposalId: proposal.proposalId })
+        return textResult(
+          JSON.stringify({
+            ...proposal,
+            note:
+              "Nothing is scheduled yet: it waits as a proposal in the owner's Familiar feed " +
+              'until they approve it. Tell the user so.'
+          })
+        )
+      }
+      const { requestId } = bridge.chatHandoff(ctx.conversationId, input)
       slog('familiar-handoff', { requestId })
       return textResult(
         JSON.stringify({
@@ -519,7 +575,7 @@ export const familiarOverride = defineTool({
 const CHAIN_ID = z
   .string()
   .min(1)
-  .describe("The chain's id, or its workstream's tag (e.g. WS31) for its latest episode")
+  .describe("The chain's id, or its workstream's tag (e.g. WS31) for its latest chain")
 const CHAIN_CARD = z.string().min(1).describe("The card's workstream id (e.g. WS31-33) or its ULID")
 const PRIORITIES = Object.keys(KANBAN_PRIORITY_RANK) as [KanbanPriority, ...KanbanPriority[]]
 
@@ -528,7 +584,7 @@ export const familiarChainControl = defineTool({
   description:
     "Change a chain's lifecycle, as its Pause, Resume and Stop buttons do. pause: it finishes " +
     'the step it is on, then waits. resume: it picks its next card at once. stop: it ends the ' +
-    'episode and keeps its phase branch. Releasing the workstream is the owner’s button only.',
+    'chain and keeps its phase branch. Releasing the workstream is the owner’s button only.',
   inputSchema: {
     chainId: CHAIN_ID,
     action: z.enum(CHAIN_CONTROL_ACTIONS).describe('What to do')
@@ -542,7 +598,7 @@ export const familiarChainControl = defineTool({
 export const familiarChainSkipCard = defineTool({
   name: 'kleron_familiar_chain_skip_card',
   description:
-    "Leave a card out of a chain's episode: the card it parked on, or one it hasn't reached. " +
+    "Leave a card out of a chain before it lands: the card it parked on, or one it hasn't reached. " +
     'Refused while a card left in the chain depends on it, and for the card being worked now. ' +
     'The card stays on the board.',
   inputSchema: {
@@ -608,12 +664,13 @@ export const familiarPropose = defineTool({
   name: 'kleron_familiar_propose',
   description:
     'Make a lasting change to a directive, one of its upkeep jobs, or its project access’s ' +
-    'limits or policy tiers. Changes that tighten Familiar (a lower cap or limit, a stricter ' +
-    'tier, a paused access or job, a removed job, fewer weekdays or times) apply at once. ' +
+    'limits, policy tiers or trusted MCP servers. Changes that tighten Familiar (a lower cap ' +
+    'or limit, a stricter tier, less MCP trust, a paused access or job, a removed job, fewer ' +
+    'weekdays or times) apply at once. ' +
     "Anything that loosens, any edit to a directive's instructions, and any mix wait as a " +
     "proposal card for the owner's Approve. Give only the fields the target takes: " +
     'directive: instructions (its brief), and its access’s dailyCapUsd, runsPerDay, ' +
-    'runTimeoutMinutes, paused. upkeep: enabled, remove, weekdays, times. policy: tiers.',
+    'runTimeoutMinutes, paused. upkeep: enabled, remove, weekdays, times. policy: tiers, trust.',
   inputSchema: {
     target: z
       .object({
@@ -663,7 +720,14 @@ export const familiarPropose = defineTool({
         tiers: z
           .record(z.string(), z.enum(TIERS))
           .optional()
-          .describe('Policy: a tier per action class, e.g. { "push": "never" }')
+          .describe('Policy: a tier per action class, e.g. { "push": "never" }'),
+        trust: z
+          .record(z.string(), z.enum(['none', 'read', 'all']))
+          .optional()
+          .describe(
+            'Policy: a trust level per MCP server, e.g. { "nuxt-ui-remote": "read" }. read makes ' +
+              'all its tools reads, all lets any of its tools run with the owner told, none drops it'
+          )
       })
       .describe('The new values; leave out what stays'),
     why: z
@@ -682,6 +746,42 @@ export const familiarPropose = defineTool({
         change: change as ProposalChange,
         ...(why && { why })
       })
+    )
+  }
+})
+
+export const familiarSchedule = defineTool({
+  name: 'kleron_familiar_schedule',
+  description:
+    'Schedule a request for later or on a cadence, in wall-clock time: no cron. once: a ' +
+    'request that starts at a local date and time ("tonight at 11", "3pm tomorrow"); it is ' +
+    'scheduled at once and shows in the feed with a Cancel button. recurring: weekdays and ' +
+    'times ("every weekday at 8"); it spends without asking, so it waits as a proposal for ' +
+    "the owner's Approve. Each fire opens a request on text under the directive, with this " +
+    "request's context cards. Say the schedule back to the owner in your answer.",
+  inputSchema: {
+    text: z
+      .string()
+      .min(1)
+      .max(REQUEST_JOB_TEXT_MAX)
+      .describe('What each fire asks, standing on its own: the request its turn reads'),
+    when: WHEN.describe('When it fires'),
+    directiveId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("The directive id, from the snapshot; omit for this request's own"),
+    pins: z
+      .array(HANDOFF_PIN)
+      .max(12)
+      .optional()
+      .describe("Files and board cards each fire is about, beside this request's own")
+  },
+  gate: gateSupervisor,
+  async handler(args, ctx) {
+    // The zod schema bounds weekdays to 0–6; the engine checks the times and the zone.
+    return viaBridge((b) =>
+      b.supervisorSchedule(ctx.conversationId, args as SupervisorScheduleInput)
     )
   }
 })
@@ -730,7 +830,7 @@ export const familiarChainRetry = defineTool({
 export const familiarChainSkip = defineTool({
   name: 'kleron_familiar_chain_skip',
   description:
-    'Leave the failed card out of this episode and go on with the next one. Refused while a ' +
+    'Leave the failed card out of this chain and go on with the next one. Refused while a ' +
     'card left in the chain depends on it. The card stays on the board with its branch. Your ' +
     'one decision this turn.',
   inputSchema: {

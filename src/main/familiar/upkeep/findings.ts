@@ -10,6 +10,7 @@
 import type { KanbanCardCreate, KanbanCardUpdate, KanbanPriority } from '../../../shared/kanban'
 import type {
   Directive,
+  FamiliarCardUpdate,
   RunScope,
   UpkeepFinding,
   UpkeepSeverity
@@ -70,6 +71,10 @@ export interface RecordResult {
   filed: number
   /** Findings already open from an earlier run. */
   known: number
+  /** Findings new this run, or back after they were resolved. */
+  fresh: UpkeepFinding[]
+  /** The triage cards this run filed, and a grouped template's card it rewrote for new findings. */
+  cards: { taskId: string; title: string }[]
   /** Why cards couldn't be filed (no board yet); those findings retry on the next run. */
   errors: string[]
 }
@@ -100,22 +105,23 @@ export function recordFindings(
 ): RecordResult {
   const { work, template, now } = input
   const root = work.access.projectRoot
-  const result: RecordResult = { filed: 0, known: 0, errors: [] }
-  let fresh = 0
+  const result: RecordResult = { filed: 0, known: 0, fresh: [], cards: [], errors: [] }
   for (const finding of uniqueFindings(input.findings)) {
     const key = finding.key.trim()
     const prior = deps.store.getUpkeepFinding(work.access.id, template.id, key)
     const reopened = prior?.resolvedAt != null
     if (prior && !reopened) result.known++
-    else fresh++
+    else result.fresh.push(finding)
     let card = prior?.cardTaskId ?? null
     if (!template.grouped) {
       // A finding that came back gets a new card once its old one was closed or deleted.
       if (card && reopened && root && !safeIsOpen(deps.board, root, card)) card = null
       if (!card && root) {
         try {
-          card = deps.board.create(root, triageCard(template.title, work.directive, finding, key))
+          const content = triageCard(template.title, work.directive, finding, key)
+          card = deps.board.create(root, content)
           result.filed++
+          result.cards.push({ taskId: card, title: content.title })
         } catch (err) {
           result.errors.push(errorText(err))
         }
@@ -134,8 +140,10 @@ export function recordFindings(
     })
   }
   if (template.grouped) {
+    const fresh = result.fresh.length
     const group = syncGroupCard(deps, work, template, { fresh, changed: fresh > 0 })
     result.filed += group.filed
+    if (group.card && fresh > 0) result.cards.push(group.card)
     result.errors.push(...group.errors)
   }
   return result
@@ -176,17 +184,17 @@ function syncGroupCard(
   work: RunScope,
   template: FindingsTemplate,
   change: { fresh: number; changed: boolean }
-): { filed: number; errors: string[] } {
+): { filed: number; card: { taskId: string; title: string } | null; errors: string[] } {
   const root = work.access.projectRoot
   const open = deps.store.listOpenUpkeepFindings(work.access.id, template.id)
-  if (!root || !open.length) return { filed: 0, errors: [] }
+  if (!root || !open.length) return { filed: 0, card: null, errors: [] }
   let card =
     open
       .map((r) => r.cardTaskId)
       .find((id): id is string => !!id && safeIsOpen(deps.board, root, id)) ?? null
   let filed = 0
+  const content = groupCard(template.title, work.directive, open)
   try {
-    const content = groupCard(template.title, work.directive, open)
     if (card && change.changed) {
       const { title, body, triageKind, priority } = content
       deps.board.update(root, card, { title, body, triageKind, priority })
@@ -195,12 +203,13 @@ function syncGroupCard(
       filed = 1
     }
   } catch (err) {
-    return { filed, errors: [errorText(err)] }
+    return { filed, card: null, errors: [errorText(err)] }
   }
   for (const row of open) {
     if (card && row.cardTaskId !== card) deps.store.saveUpkeepFinding({ ...row, cardTaskId: card })
   }
-  return { filed, errors: [] }
+  // Titled by the template: resolving findings after this rewrites the card's count.
+  return { filed, card: card ? { taskId: card, title: template.title } : null, errors: [] }
 }
 
 function safeIsOpen(board: TriageBoard, root: string, taskId: string): boolean {
@@ -278,6 +287,45 @@ export function groupCard(
       list,
       fence
     ].join('\n')
+  }
+}
+
+// ── The scan's request (spec-familiar-p3 P2) ────────────────────────────────
+
+/**
+ * What a collect scan found, as its request's first update: the findings new
+ * or resolved this run, and the triage cards it filed as `card` attachments.
+ * Null when nothing is new or resolved, so the scan opens no request.
+ */
+export function scanUpdate(input: {
+  /** The job's label: `Dependencies · kleron`. */
+  label: string
+  fresh: Pick<UpkeepFinding, 'title' | 'severity'>[]
+  resolved: Pick<UpkeepFindingRow, 'title' | 'severity'>[]
+  cards: { taskId: string; title: string }[]
+  notes: string[]
+}): Omit<FamiliarCardUpdate, 'at' | 'author'> | null {
+  const { fresh, resolved, cards } = input
+  if (!fresh.length && !resolved.length) return null
+  const counts = [
+    fresh.length && `${fresh.length} new ${fresh.length === 1 ? 'finding' : 'findings'}`,
+    resolved.length && `${resolved.length} resolved`
+  ].filter(Boolean)
+  const line = (f: Pick<UpkeepFinding, 'title' | 'severity'>): string =>
+    `- ${plain(f.title)}${f.severity === 'high' ? ' **(high)**' : ''}`
+  const blocks: string[] = []
+  if (fresh.length) blocks.push(capped('**New**', fresh, line))
+  if (resolved.length) {
+    blocks.push(capped('**Resolved** (their cards are left as they are)', resolved, line))
+  }
+  if (input.notes.length) blocks.push(input.notes.join(' '))
+  return {
+    headline: `${input.label}: ${counts.join(', ')}`,
+    body: blocks.join('\n\n'),
+    ...(cards.length > 0 && {
+      next: 'Assign a card to Familiar when you want it fixed.',
+      attachments: cards.map((c) => ({ kind: 'card' as const, taskId: c.taskId, title: c.title }))
+    })
   }
 }
 

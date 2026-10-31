@@ -213,20 +213,9 @@
         class="flex flex-col gap-5"
       >
         <UFormField
-          label="Run window"
-          name="runWindow"
-          :description="windowHint"
-        >
-          <USelect
-            v-model="state.runWindow"
-            :items="RUN_WINDOW_ITEMS"
-            class="w-64"
-          />
-        </UFormField>
-        <UFormField
-          label="Chain cap"
+          label="Cap per landing"
           name="capUsd"
-          description="Optional. Paid spend this workstream may draw before it waits for you. The project access's daily cap and quota reserve apply as well."
+          description="Optional. This workstream may spend up to this much per landing (PR) before it waits for you. The project access's daily cap and quota reserve apply as well."
         >
           <UInput
             v-model="state.capUsd"
@@ -339,13 +328,7 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import type { FormError, FormErrorEvent } from '@nuxt/ui'
 import { errorMessage } from '@shared/errorStrategy'
-import {
-  CHAIN_RUN_WINDOWS,
-  type ChainPlan,
-  type ChainPlanCard,
-  type ChainRunWindow,
-  type WorkstreamOwnership
-} from '@shared/familiar/types'
+import type { ChainPlan, ChainPlanCard, WorkstreamOwnership } from '@shared/familiar/types'
 import StepperModal, {
   type StepperModalStep,
   type StepperModalStepState
@@ -353,7 +336,6 @@ import StepperModal, {
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { notifyError } from '@renderer/utils/notifyError'
-import { CHAIN_RUN_WINDOW_LABEL } from './familiarFormat'
 
 const props = defineProps<{
   /** Set by `useOverlay`. */
@@ -393,10 +375,10 @@ const STEPS: AssignStep[] = [
   {
     key: 'limits',
     label: 'Limits',
-    title: 'When it runs and what it spends',
-    description: 'Run window and cap',
+    title: 'What it spends',
+    description: 'Cap per landing',
     icon: 'i-lucide-gauge',
-    fields: ['runWindow', 'capUsd']
+    fields: ['capUsd']
   },
   {
     key: 'checks',
@@ -407,11 +389,6 @@ const STEPS: AssignStep[] = [
     fields: ['withoutChecks']
   }
 ]
-
-const RUN_WINDOW_ITEMS = CHAIN_RUN_WINDOWS.map((value) => ({
-  label: CHAIN_RUN_WINDOW_LABEL[value],
-  value
-}))
 
 /** Active project accesses on the board's project. */
 const accesses = computed(() => {
@@ -429,17 +406,11 @@ const state = reactive({
   accessId: accesses.value[0]?.id,
   labels: [] as string[],
   excludeLabels: [] as string[],
-  runWindow: 'any' as ChainRunWindow,
   capUsd: '',
   withoutChecks: false
 })
 
 const access = computed(() => accesses.value.find((a) => a.id === state.accessId))
-
-/** The access's default directive: a chain works under it, so its schedule sets the hours. */
-const defaultDirective = computed(() =>
-  familiar.directives.find((d) => d.accessId === state.accessId && d.isDefault)
-)
 
 const accessItems = computed(() => accesses.value.map((a) => ({ label: a.name, value: a.id })))
 
@@ -461,17 +432,6 @@ const labelOptions = computed(() => {
   const labels = new Set<string>()
   for (const c of kanban.allCards) for (const l of c.labels) labels.add(l)
   return [...labels].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
-})
-
-const windowHint = computed(() => {
-  if (state.runWindow === 'any') return 'When a step may start. A running step always finishes.'
-  const hours = defaultDirective.value?.schedule?.workingHours
-  if (access.value && !hours) {
-    return 'Its default directive has no working hours, so the chain waits until you set them in its schedule.'
-  }
-  return hours
-    ? `Working hours are ${hours.start}–${hours.end}, from the default directive's schedule.`
-    : ''
 })
 
 /** The cap as a number; empty means no cap. */
@@ -591,7 +551,6 @@ async function submit(): Promise<void> {
       accessId: state.accessId,
       workstream: state.workstream,
       filter: { labels: [...state.labels], excludeLabels: [...state.excludeLabels] },
-      runWindow: state.runWindow,
       ...(capValue.value !== undefined && { capUsd: capValue.value }),
       ...(state.withoutChecks && { withoutChecks: true })
     })

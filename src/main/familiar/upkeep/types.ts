@@ -6,7 +6,7 @@
 
 import type {
   RunScope,
-  ScheduledJob,
+  UpkeepJob,
   UpkeepFinding,
   UpkeepTemplateInfo
 } from '../../../shared/familiar/types'
@@ -21,7 +21,7 @@ export interface UpkeepContext {
   work: RunScope
   /** The project's main checkout. Read it; never write it. */
   projectRoot: string
-  job: ScheduledJob
+  job: UpkeepJob
   /** The job's options, with each template default filled in. */
   options: Record<string, number>
   /** When this job last fired before now, from `schedule_state`; null on its first run. */

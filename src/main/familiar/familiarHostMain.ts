@@ -18,6 +18,7 @@ import { getSecretsService } from '../services/secretsHost'
 import { settingsService } from '../services/SettingsService'
 import { broadcast, onBroadcast } from '../services/windowBroadcast'
 import { kanbanServiceFor } from '../services/KanbanService'
+import { KanbanWatcher } from '../services/KanbanWatcher'
 import { workstreamService } from '../services/WorkstreamService'
 import { isClaimedByOther } from '../services/ProjectClaimRegistry'
 import { getActiveRepoPath, getPmRoot } from '../services/projectState'
@@ -39,9 +40,19 @@ import {
   type FamiliarPower,
   type FamiliarSettings
 } from './FamiliarHost'
-import { findPullRequest, ghAuthStatus } from './github'
+import {
+  failedRunLog,
+  findPullRequest,
+  ghAuthStatus,
+  ghViewer,
+  listInboundItems,
+  listReleases,
+  listWorkflowRuns
+} from './github'
 import { createFamiliarNotifier } from './notifier'
+import { sendTestPush, type PushConfig } from './push'
 import { FamiliarStore } from './store'
+import { listProjectTags, readTagLog } from './tags'
 import { createFamiliarGit } from './worktree'
 
 const nodeRequire = createRequire(__filename)
@@ -97,7 +108,8 @@ const readSettings = (): FamiliarSettings => ({
   'familiar.linkPreviews.enabled': settingsService.get('familiar.linkPreviews.enabled'),
   'familiar.summary.hostFallback': settingsService.get('familiar.summary.hostFallback'),
   'familiar.summary.quietMinutes': settingsService.get('familiar.summary.quietMinutes'),
-  'familiar.filing.timeoutMs': settingsService.get('familiar.filing.timeoutMs')
+  'familiar.filing.timeoutMs': settingsService.get('familiar.filing.timeoutMs'),
+  'familiar.events.dailyCap': settingsService.get('familiar.events.dailyCap')
 })
 
 /** The delegate jobs the host's summaries run under: no chat owns them. */
@@ -165,9 +177,32 @@ const power: FamiliarPower = {
   }
 }
 
+/** The push relay's settings and secrets, read per push so an edit applies at once. */
+function readPushConfig(): PushConfig {
+  const secrets = getSecretsService()
+  return {
+    enabled: settingsService.get('familiar.push.enabled'),
+    server: secrets.get('familiar.push.server'),
+    topic: secrets.get('familiar.push.topic'),
+    token: secrets.get('familiar.push.token'),
+    events: {
+      approval: settingsService.get('familiar.push.approval'),
+      parked: settingsService.get('familiar.push.parked'),
+      finished: settingsService.get('familiar.push.finished'),
+      brief: settingsService.get('familiar.push.brief')
+    }
+  }
+}
+
 const notifier = createFamiliarNotifier({
-  enabled: () => readSettings()['familiar.desktopNotifications']
+  enabled: () => readSettings()['familiar.desktopNotifications'],
+  push: readPushConfig
 })
+
+/** Settings → Familiar → Send test: one push with the saved server and topic. */
+export function familiarPushTest(): Promise<void> {
+  return sendTestPush(readPushConfig(), settingsService.get('familiar.name').trim() || 'Familiar')
+}
 
 const controller = new FamiliarHostController(
   () =>
@@ -227,6 +262,18 @@ const controller = new FamiliarHostController(
         const found = await findPullRequest(root, branch)
         if (found.error) throw new Error(found.error)
         return found.pr
+      },
+      ci: { listRuns: listWorkflowRuns, failedLog: failedRunLog },
+      ghInbound: { listItems: listInboundItems, viewer: ghViewer },
+      release: { listTags: listProjectTags, listReleases, readTagLog },
+      watchBoard: (projectRoot, changed) => {
+        const watcher = new KanbanWatcher({ broadcast: false })
+        const off = watcher.onChanged(changed)
+        watcher.start(projectRoot)
+        return () => {
+          off()
+          watcher.stop()
+        }
       },
       alert: (notice) => notifier.alert(notice),
       settings: readSettings,

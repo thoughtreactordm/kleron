@@ -309,6 +309,24 @@ describe('KiroAcpSession', () => {
     expect(h.types('f')).toEqual(['agent:warning', 'agent:started'])
   })
 
+  it('opens a new session, quietly, when session/load restores nothing', async () => {
+    // Live Kiro (2.27) answers a load of an id it doesn't have with an empty session.
+    const fixture: FixtureEntry[] = [
+      ...loadFixture('basic-prompt'),
+      { dir: 'client', t: 0, msg: { jsonrpc: '2.0', id: 9001, method: 'session/load' } },
+      { dir: 'agent', t: 0, msg: { jsonrpc: '2.0', id: 9001, result: {} } }
+    ]
+    const h = (current = harness([{ fixture }]))
+    await h.session.start({ conversationId: 'e', cwd: '/tmp/e', resumeSessionId: 'sess_unknown' })
+    const methods = h.spawned[0].fake.received.map((r) => r.method)
+    expect(methods).toContain('session/load')
+    expect(methods).toContain('session/new')
+    expect(h.session.getSessionId('e')).toMatch(/^sess_/)
+    expect(h.session.getSessionId('e')).not.toBe('sess_unknown')
+    // There was no history to lose, so no warning; the new id is the signal.
+    expect(h.types('e')).toEqual(['agent:started'])
+  })
+
   it('cancels mid-turn and settles once as interrupted', async () => {
     const h = (current = harness([{ fixture: 'cancel' }]))
     await h.session.start({ conversationId: 'x', cwd: '/tmp/x' })

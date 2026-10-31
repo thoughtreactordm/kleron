@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_KANBAN_COLUMNS, type KanbanCard } from '../../../shared/kanban'
-import type { ChainStep, DirectiveSchedule } from '../../../shared/familiar/types'
-import { chainPlan, chainSelect, runWindowHold, type ChainSelectInput } from '../chainSelect'
+import type { ChainStep } from '../../../shared/familiar/types'
+import { chainPlan, chainSelect, type ChainSelectInput } from '../chainSelect'
 
 function card(n: number, over: Partial<KanbanCard> = {}): KanbanCard {
   return {
@@ -175,36 +175,6 @@ describe('chainSelect: stop points', () => {
   it('works around a cycle while other cards are eligible', () => {
     const cards = [card(1, { dependsOn: ['T2'] }), card(2, { dependsOn: ['T1'] }), card(3)]
     expect(drain(cards).worked).toEqual(['T3'])
-  })
-})
-
-describe('runWindowHold', () => {
-  const schedule: DirectiveSchedule = {
-    timezone: 'UTC',
-    workingHours: { start: '09:00', end: '17:00' },
-    quietPeriods: [],
-    offerCatchUp: false,
-    jobs: []
-  }
-  const at = (hhmm: string): number => Date.parse(`2026-10-28T${hhmm}:00Z`)
-
-  it('gates only on the side of working hours the ownership picked', () => {
-    expect(runWindowHold('any', null, at('03:00'))).toBeNull()
-    expect(runWindowHold('working-hours', schedule, at('10:00'))).toBeNull()
-    expect(runWindowHold('working-hours', schedule, at('18:00'))).toBe(
-      'Waiting for working hours (09:00–17:00)'
-    )
-    expect(runWindowHold('outside-working-hours', schedule, at('18:00'))).toBeNull()
-    expect(runWindowHold('outside-working-hours', schedule, at('16:59'))).toBe(
-      'Waiting for working hours to end at 17:00'
-    )
-  })
-
-  it('waits for working hours to be set when a window needs them', () => {
-    expect(runWindowHold('working-hours', null, at('10:00'))).toMatch(/directive has none/)
-    expect(
-      runWindowHold('outside-working-hours', { ...schedule, workingHours: null }, at('10:00'))
-    ).toMatch(/runs outside working hours/)
   })
 })
 

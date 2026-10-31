@@ -13,7 +13,8 @@ import type {
   RunControlAction,
   RunOverrides,
   RunState,
-  UpkeepFinding
+  UpkeepFinding,
+  Weekday
 } from '../../shared/familiar/types'
 import type { FamiliarRequestInput } from './approvals'
 import type { ReportedAttachment } from './attachments'
@@ -84,6 +85,11 @@ export interface FamiliarToolBridge {
     input: { target: FamiliarProposal['target']; change: ProposalChange; why?: string }
   ): string
   /**
+   * Schedule a request (`RunEngine.supervisorSchedule`, spec-familiar-p3 §4.2):
+   * `once` defers it at once, `recurring` files a proposal for your Approve.
+   */
+  supervisorSchedule(conversationId: string, input: SupervisorScheduleInput): string
+  /**
    * Act on a chain (spec-familiar-chains §4.8): pause, resume or stop it,
    * skip one of its cards, reprioritize its cards, or add a Chain note to one.
    */
@@ -104,6 +110,12 @@ export interface FamiliarToolBridge {
    * request can't be filed under.
    */
   chatHandoff(conversationId: string, input: ChatHandoffInput): { requestId: string }
+  /**
+   * A hand-off with a `when` (`kleron_familiar_handoff`, spec-familiar-p3 P4):
+   * `once` and `recurring` both file a proposal, and nothing is scheduled
+   * until the owner approves it. Throws like `chatHandoff`.
+   */
+  chatSchedule(conversationId: string, input: ChatScheduleInput): ChatScheduleResult
   /** A request this chat handed off, as it stands (`kleron_familiar_result`). Throws for any other. */
   chatResult(conversationId: string, requestId: string): ChatRequestResult
 }
@@ -117,6 +129,19 @@ export interface ChatHandoffInput {
   pins?: ChatHandoffPin[]
   /** The chat's PM root; null when no project is open. */
   projectRoot: string | null
+}
+
+/** A hand-off with a `when`: later or on a cadence. */
+export interface ChatScheduleInput extends ChatHandoffInput {
+  when: SupervisorWhen
+}
+
+/** The proposal a scheduled hand-off filed, and the schedule in words for the agent to say back. */
+export interface ChatScheduleResult {
+  proposalId: string
+  schedule: string
+  /** The directive it would run under. */
+  directive: string
 }
 
 export interface ChatHandoffPin {
@@ -142,6 +167,24 @@ export type SupervisorChainInput =
       cards: { taskId: string; priority: KanbanPriority }[]
     }
   | { chainId: string; action: 'note'; taskId: string; note: string }
+
+/** `kleron_familiar_schedule`'s input (spec-familiar-p3 §4.2). */
+export interface SupervisorScheduleInput {
+  text: string
+  when: SupervisorWhen
+  /** The directive it works under; unset is the request's own. */
+  directiveId?: string
+  /** Files and board cards each fire is about, beside the request's own context. */
+  pins?: ChatHandoffPin[]
+}
+
+/**
+ * `RequestWhen` as a model gives it: a deferred start as a local date and
+ * time (`2026-10-30T23:00`) in `zone`, since it can't count epoch ms.
+ */
+export type SupervisorWhen =
+  | { kind: 'once'; at: string; zone?: string }
+  | { kind: 'recurring'; weekdays: Weekday[]; times: string[]; zone?: string }
 
 /** `kleron_familiar_start`'s input (spec-familiar-sidekick §4.5). */
 export interface SidekickStartInput {

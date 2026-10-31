@@ -12,12 +12,14 @@ import {
   type ActionClass,
   type Chain,
   type ChainFailureKind,
-  type ChainRunWindow,
   type ChainStatus,
   type ClaudeBilling,
+  type EventSourceId,
   type FamiliarCard,
+  type FamiliarScheduleKind,
   type GitGrantAction,
   type GrantSpec,
+  type McpTrustLevel,
   type AccessAllowance,
   type Run,
   type RunBilling,
@@ -35,14 +37,29 @@ export type BadgeColor = 'neutral' | 'primary' | 'success' | 'info' | 'warning' 
 /** A reply to Familiar's ask, in a message's embed. Colour and variant say which reply it is. */
 export const REPLY_BUTTON = { size: 'sm' } as const
 
+/** One label / value row of a Details panel (FamiliarFacts). Mono for branches, paths and refs. */
+export interface FamiliarFact {
+  label: string
+  value: string
+  mono?: boolean
+}
+
+/** A disclosure's link button: its chevron turns as the content opens. */
+export const COLLAPSE_BUTTON_UI = {
+  trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform duration-200'
+} as const
+
 /**
  * What you asked on a request card, in full: its first owner update, or on a
  * card from before requests (a host line, "You told …") the turn's own text.
+ * A request Kleron opened (a schedule, spec-familiar-p3 P1) starts with its
+ * own line instead.
  */
 export function requestAskText(card: FamiliarCard & { run?: Run | null }): string {
   const first = card.updates[0]
   if (!first) return ''
   if (first.author === 'owner') return first.body ?? first.headline
+  if (card.request?.origin) return first.headline
   return card.run?.recovery?.supervise?.text ?? first.headline
 }
 
@@ -57,6 +74,9 @@ export function requestTranscript(
 ): string {
   const pins = card.request?.pins ?? []
   const lines = card.updates.map((u, index) => {
+    if (index === 0 && card.request?.origin) {
+      return `**Kleron:** ${[u.headline, u.body].filter(Boolean).join('\n\n')}`
+    }
     if (index === 0) {
       const who = card.request?.source === 'chat' ? 'Handed over from a chat' : 'You'
       return `**${who}:** ${requestAskText(card)}`
@@ -106,7 +126,10 @@ export const TIERS = Object.keys(TIER_META) as PolicyTier[]
 /** The §6 table's rows: what each class covers. */
 export const ACTION_CLASS_META: Readonly<Record<ActionClass, { label: string; examples: string }>> =
   {
-    read: { label: 'Read', examples: 'Files, git log and diff, tickets, PRs, connector reads' },
+    read: {
+      label: 'Read',
+      examples: 'Files, git log and diff, tickets, PRs, connector reads, MCP read verbs'
+    },
     'worktree-write': {
       label: 'Worktree write',
       examples: 'Edit and commit in the Familiar worktree'
@@ -140,8 +163,23 @@ export const ACTION_CLASS_META: Readonly<Record<ActionClass, { label: string; ex
     'card-done': { label: 'Card done', examples: 'Mark a card Done' },
     config: { label: 'Config', examples: 'Change settings, raise a permission mode, read secrets' },
     money: { label: 'Money', examples: 'Payments, purchases, transfers' },
+    'mcp-trusted': {
+      label: 'Trusted MCP',
+      examples: 'Any tool on an MCP server trusted for all tools'
+    },
     unknown: { label: 'Unknown tool', examples: 'A tool the classifier cannot name' }
   }
+
+/** The trusted MCP server levels (§6, amended 2026-10-30), one line each. */
+export const MCP_TRUST_META: Readonly<
+  Record<McpTrustLevel, { label: string; description: string }>
+> = {
+  read: { label: 'Reads', description: 'Every tool on it counts as a read and runs unasked.' },
+  all: {
+    label: 'All tools',
+    description: 'Every tool on it runs unasked, and you see it in the feed.'
+  }
+}
 
 const GIT_GRANT_VERB: Readonly<Record<GitGrantAction, string>> = {
   push: 'Push {target} to {remote}',
@@ -170,6 +208,43 @@ export const TRIGGER_LABEL: Readonly<Record<RunTrigger, string>> = {
   'ticket-event': 'Ticket event',
   resume: 'Resume',
   steer: 'Steer'
+}
+
+/** The Project access form's event source switches (spec-familiar-p3 §4.4), one line each. */
+export const EVENT_SOURCE_META: Readonly<
+  Record<EventSourceId, { label: string; description: string }>
+> = {
+  ci: {
+    label: 'CI failures',
+    description:
+      "A GitHub Actions run failing on a branch Familiar pushed or opened a PR for opens a request with the failed log's tail. A re-run that passes updates it. Needs gh signed in."
+  },
+  board: {
+    label: 'Board triggers',
+    description:
+      "A card that gains a label or enters a column a directive's Board triggers name opens a request under it, with the card pinned. Undo it before the request starts and it's withdrawn."
+  },
+  'gh-inbound': {
+    label: 'New issues and PRs',
+    description:
+      'A new issue or PR on the GitHub repo, from anyone but you, opens a triage request: a summary, suggested labels and cards. Anything posted to GitHub waits for your approval. Needs gh signed in.'
+  },
+  release: {
+    label: 'Releases and tags',
+    description:
+      'A new tag, or a GitHub release when gh is signed in, opens a request that drafts release notes from the commits since the previous tag as a markdown artifact. Publishing them to GitHub waits for your approval.'
+  }
+}
+
+/** The Schedules list's kind badges (spec-familiar-p3 §4.3). */
+export const SCHEDULE_KIND_META: Readonly<
+  Record<FamiliarScheduleKind, { label: string; icon: string }>
+> = {
+  brief: { label: 'Brief', icon: 'i-lucide-newspaper' },
+  catalog: { label: 'Catalog', icon: 'i-lucide-refresh-cw' },
+  upkeep: { label: 'Upkeep', icon: 'i-lucide-list-checks' },
+  request: { label: 'Recurring', icon: 'i-lucide-repeat' },
+  deferred: { label: 'Once', icon: 'i-lucide-calendar-clock' }
 }
 
 /** The Project access form's Claude billing choices (WS31-25), one line each. */
@@ -214,10 +289,16 @@ export const DIRECTIVE_STATUS_BADGE: Readonly<
   paused: { label: 'Paused', color: 'neutral', icon: 'i-lucide-circle-pause' }
 }
 
-export const CHAIN_STATUS_BADGE: Readonly<
-  Record<ChainStatus, { label: string; color: BadgeColor; icon: string }>
-> = {
-  running: { label: 'Running', color: 'primary', icon: 'i-lucide-loader-circle' },
+/** A status badge; `spin` marks a live loader icon. */
+export interface StatusBadge {
+  label: string
+  color: BadgeColor
+  icon: string
+  spin?: boolean
+}
+
+export const CHAIN_STATUS_BADGE: Readonly<Record<ChainStatus, StatusBadge>> = {
+  running: { label: 'Running', color: 'primary', icon: 'i-lucide-loader-circle', spin: true },
   waiting: { label: 'Waiting', color: 'neutral', icon: 'i-lucide-hourglass' },
   parked: { label: 'Parked', color: 'warning', icon: 'i-lucide-octagon-pause' },
   landing: { label: 'Landing', color: 'info', icon: 'i-lucide-git-merge' },
@@ -226,23 +307,18 @@ export const CHAIN_STATUS_BADGE: Readonly<
 }
 
 /** A chain's badge, with Paused over its status while you have it paused. */
-export function chainBadge(chain: Chain): { label: string; color: BadgeColor; icon: string } {
+export function chainBadge(chain: Chain): StatusBadge {
   if (chain.pausedAt && (chain.status === 'running' || chain.status === 'waiting')) {
     return { label: 'Paused', color: 'neutral', icon: 'i-lucide-circle-pause' }
   }
   return CHAIN_STATUS_BADGE[chain.status]
 }
 
-export const CHAIN_RUN_WINDOW_LABEL: Readonly<Record<ChainRunWindow, string>> = {
-  any: 'Any time',
-  'working-hours': 'In working hours',
-  'outside-working-hours': 'Outside working hours'
-}
-
 /** A failed chain step's kind, as its badge says it. */
 export const CHAIN_FAILURE_LABEL: Readonly<Record<ChainFailureKind, string>> = {
   checks: 'New check failures',
   run: 'Run stopped',
+  restart: 'Kleron restarted',
   blocked: 'Blocked',
   'no-commits': 'No commits',
   uncommitted: 'Uncommitted changes',
@@ -267,12 +343,6 @@ export function isSteerable(run: Run): boolean {
 export function chainSpend(chain: Chain, runs: readonly Run[]): number {
   const ids = new Set(chainRunIds(chain))
   return runs.reduce((sum, r) => (ids.has(r.id) ? sum + r.costUsd : sum), 0)
-}
-
-/** A chain's episode number within its ownership, from 1. `chains` is newest first. */
-export function episodeNumber(chain: Chain, chains: readonly Chain[]): number {
-  const mine = chains.filter((c) => c.ownershipId === chain.ownershipId)
-  return mine.length - mine.findIndex((c) => c.id === chain.id)
 }
 
 /** "3 runs/day · 10 min · $1.00/day · API credits", with 0 read as the default or no limit. */

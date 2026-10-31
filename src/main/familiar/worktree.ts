@@ -245,6 +245,15 @@ export function createFamiliarGit(): FamiliarGit {
       return file
     },
 
+    async resetChanges(worktree, branch) {
+      const git = createGit(worktree)
+      if ((await git.raw(['branch', '--show-current'])).trim() !== branch) {
+        throw new Error(`The Familiar worktree isn't on ${branch} anymore`)
+      }
+      await git.raw(['reset', '--hard'])
+      await git.raw(['clean', '-fd'])
+    },
+
     async discard(projectRoot, worktree, branch) {
       if (fs.existsSync(worktree)) {
         const git = createGit(worktree)

@@ -693,6 +693,8 @@ export class KiroAcpSession {
       }
 
       let sessionId: string | undefined
+      // Kiro answers `session/load` of an id it doesn't have with an empty session.
+      let loadedEmpty = false
       const resumeId = entry.sessionId
       // A one-shot fork never loads the original: that would continue it.
       if (entry.forkPending && resumeId) {
@@ -716,8 +718,12 @@ export class KiroAcpSession {
             link.conn.agent.request('session/load', { ...common, sessionId: resumeId })
           )
           this.recordConfig(entry, loaded?.configOptions)
-          sessionId = resumeId
           this.log('session-load', conversationId, { replayDropped: link.replayDropped })
+          // Nothing replayed means nothing restored: open a new session, so the
+          // id changes and a caller holding fallback context (a Familiar
+          // reply) sends it. There was no history to lose, so no warning.
+          if (link.replayDropped > 0) sessionId = resumeId
+          else loadedEmpty = true
         } catch (err) {
           if (link.down) throw err
           this.log('session-load-failed', conversationId, { error: errorMessage(err) })
@@ -748,7 +754,7 @@ export class KiroAcpSession {
             message:
               "Kiro couldn't fork the Familiar run's session, so this chat starts a new Kiro session without that context."
           })
-        } else if (resumeId) {
+        } else if (resumeId && !loadedEmpty) {
           this.emit(entry, {
             type: 'agent:warning',
             message:

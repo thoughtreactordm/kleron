@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildChatBody, flattenToolHistory, type ChatMessage } from '../request'
+import { buildChatBody, closeOpenToolCalls, flattenToolHistory, type ChatMessage } from '../request'
 
 const base = { model: 'm', messages: [{ role: 'user' as const, content: 'hi' }] }
 
@@ -68,5 +68,38 @@ describe('flattenToolHistory', () => {
       { role: 'user', content: '[read_file result]\nfile body' },
       { role: 'assistant', content: 'Done.' }
     ])
+  })
+})
+
+describe('closeOpenToolCalls', () => {
+  const call = (id: string): ChatMessage['tool_calls'] => [
+    { id, type: 'function', function: { name: 'run_shell', arguments: '{}' } }
+  ]
+
+  it('answers the calls an interrupted turn left open, and only those', () => {
+    const messages: ChatMessage[] = [
+      { role: 'user', content: 'go' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [...call('a')!, ...call('b')!]
+      },
+      { role: 'tool', tool_call_id: 'a', content: 'ok' }
+    ]
+    closeOpenToolCalls(messages)
+    expect(messages.slice(2)).toEqual([
+      { role: 'tool', tool_call_id: 'a', content: 'ok' },
+      { role: 'tool', tool_call_id: 'b', content: 'Interrupted before it finished.' }
+    ])
+  })
+
+  it('leaves a finished history alone', () => {
+    const messages: ChatMessage[] = [
+      { role: 'assistant', content: '', tool_calls: call('a') },
+      { role: 'tool', tool_call_id: 'a', content: 'ok' },
+      { role: 'assistant', content: 'done' }
+    ]
+    closeOpenToolCalls(messages)
+    expect(messages).toHaveLength(3)
   })
 })

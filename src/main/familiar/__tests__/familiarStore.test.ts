@@ -14,6 +14,7 @@ import {
 } from '../FamiliarHost'
 import {
   FAMILIAR_IPC,
+  briefRequestId,
   type Approval,
   type FamiliarNotice,
   type Run,
@@ -324,9 +325,17 @@ describe('FamiliarStore', () => {
   })
 
   it('lists briefs newest day first, and finds the one before a day', () => {
-    store.saveBrief({ day: '2026-10-24', markdown: 'a', sources: [], createdAt: 1 })
-    store.saveBrief({ day: '2026-10-26', markdown: 'c', sources: [], createdAt: 3 })
-    store.saveBrief({ day: '2026-10-25', markdown: 'b', sources: [], createdAt: 2 })
+    store.saveBrief({ day: '2026-10-24', narrative: '', markdown: 'a', sources: [], createdAt: 1 })
+    store.saveBrief({ day: '2026-10-26', narrative: '', markdown: 'c', sources: [], createdAt: 3 })
+    store.saveBrief({ day: '2026-10-25', narrative: '', markdown: 'b', sources: [], createdAt: 2 })
+    store.saveBrief({
+      day: '2026-10-25',
+      narrative: 'Prose',
+      markdown: 'b',
+      sources: [],
+      createdAt: 2
+    })
+    expect(store.getBrief('2026-10-25')).toMatchObject({ narrative: 'Prose', markdown: 'b' })
     expect(store.listBriefs().map((b) => b.day)).toEqual(['2026-10-26', '2026-10-25', '2026-10-24'])
     expect(store.listBriefs(1).map((b) => b.day)).toEqual(['2026-10-26'])
     expect(store.getBriefBefore('2026-10-26')?.day).toBe('2026-10-25')
@@ -350,8 +359,20 @@ describe('FamiliarStore', () => {
     store.insertRun(run({ id: 'r2', state: 'interrupted', createdAt: 15 }))
     store.insertRun(run({ id: 'r3', state: 'done', createdAt: 16 }))
     store.insertApproval(approval())
-    store.saveBrief({ day: '2026-10-25', markdown: '# Today', sources: [], createdAt: 30 })
-    store.saveBrief({ day: '2026-10-24', markdown: '# Yesterday', sources: [], createdAt: 5 })
+    store.saveBrief({
+      day: '2026-10-25',
+      narrative: '',
+      markdown: '# Today',
+      sources: [],
+      createdAt: 30
+    })
+    store.saveBrief({
+      day: '2026-10-24',
+      narrative: '',
+      markdown: '# Yesterday',
+      sources: [],
+      createdAt: 5
+    })
 
     const inbox = store.listInbox('2026-10-25')
     expect(inbox.map((i) => i.id)).toEqual(['brief:2026-10-25', 'approval:a1', 'run:r2'])
@@ -439,7 +460,8 @@ describe('FamiliarHostController', () => {
       'familiar.linkPreviews.enabled': false,
       'familiar.summary.hostFallback': false,
       'familiar.summary.quietMinutes': 15,
-      'familiar.filing.timeoutMs': 8000
+      'familiar.filing.timeoutMs': 8000,
+      'familiar.events.dailyCap': 10
     }
     opened = 0
     closed = 0
@@ -639,7 +661,8 @@ describe('FamiliarHost: the brief', () => {
       'familiar.linkPreviews.enabled': false,
       'familiar.summary.hostFallback': false,
       'familiar.summary.quietMinutes': 15,
-      'familiar.filing.timeoutMs': 8000
+      'familiar.filing.timeoutMs': 8000,
+      'familiar.events.dailyCap': 10
     }
     const h = new FamiliarHost({
       executors: {} as never,
@@ -666,7 +689,7 @@ describe('FamiliarHost: the brief', () => {
     return { host: h, sent, notices }
   }
 
-  it('sends each changed topic once per tick, with cards once for all its sources', async () => {
+  it('sends each changed topic once per tick, with cards and schedules once for their sources', async () => {
     const { host: h, sent } = host()
     await Promise.resolve()
     sent.length = 0
@@ -677,9 +700,95 @@ describe('FamiliarHost: the brief', () => {
     await Promise.resolve()
     expect(sent).toEqual([{ topic: 'runs' }, { topic: 'cards' }, { topic: 'inbox' }])
     h.notify('status')
+    h.notify('accesses')
     await Promise.resolve()
-    expect(sent.slice(3)).toEqual([{ topic: 'status' }])
+    expect(sent.slice(3)).toEqual([
+      { topic: 'status' },
+      { topic: 'schedules' },
+      { topic: 'accesses' }
+    ])
     h.dispose('quit')
+  })
+
+  it('lists every schedule source, pauses one, and deletes a recurring and a deferred request', () => {
+    const { host: h } = host()
+    const base = projectAccess()
+    seedAccess(
+      h.store,
+      projectAccess({
+        schedule: {
+          ...base.schedule!,
+          jobs: [
+            ...base.schedule!.jobs,
+            {
+              id: 'j2',
+              kind: 'request',
+              text: 'Check open PRs',
+              pins: [],
+              weekdays: [1],
+              times: ['10:00'],
+              enabled: true
+            }
+          ]
+        }
+      })
+    )
+    const directiveId = h.store.defaultDirective('m1')!.id
+    h.store.upsertCard({
+      id: 'request:d1',
+      kind: 'request',
+      runId: null,
+      accessId: 'm1',
+      request: { source: 'tell', filing: { by: 'explicit', directiveId }, pins: [] },
+      createdAt: 1,
+      update: { at: 1, author: 'owner', headline: 'Later.' }
+    })
+    const at = Date.now() + 60 * 60_000
+    h.store.insertDeferred({
+      id: 'd1',
+      requestId: 'request:d1',
+      accessId: 'm1',
+      directiveId,
+      text: 'Later.',
+      at,
+      firedAt: null,
+      createdAt: 1
+    })
+    h.start()
+    try {
+      const rows = h.schedules()
+      expect(Object.fromEntries(rows.map((r) => [r.kind, r.sourceId]))).toEqual({
+        brief: 'brief',
+        upkeep: 'access:m1:job:j1',
+        request: 'access:m1:job:j2',
+        deferred: 'access:m1:deferred:d1'
+      })
+      expect(rows.find((r) => r.kind === 'deferred')).toMatchObject({
+        nextAt: at,
+        owner: { kind: 'directive', accessId: 'm1', directiveId, requestId: 'request:d1' }
+      })
+      expect(rows.find((r) => r.kind === 'request')!.nextAt).toBeGreaterThan(Date.now())
+
+      h.pauseSchedule('brief')
+      expect(h.schedules().find((r) => r.kind === 'brief')!.paused).toBe(true)
+      h.resumeSchedule('brief')
+      expect(h.schedules().find((r) => r.kind === 'brief')!.paused).toBe(false)
+
+      expect(() => h.deleteSchedule('brief')).toThrow(/Settings → Familiar/)
+      expect(() => h.deleteSchedule('access:m1:job:j1')).toThrow(/Upkeep step/)
+      h.deleteSchedule('access:m1:job:j2')
+      expect(h.store.defaultDirective('m1')!.schedule!.jobs.map((j) => j.id)).toEqual(['j1'])
+      h.deleteSchedule('access:m1:deferred:d1')
+      expect(h.store.listPendingDeferred()).toEqual([])
+      expect(
+        h
+          .schedules()
+          .map((r) => r.kind)
+          .sort()
+      ).toEqual(['brief', 'upkeep'])
+    } finally {
+      h.dispose('quit')
+    }
   })
 
   it('writes the brief now, stores it and tells the panel, without a notice', async () => {
@@ -704,9 +813,66 @@ describe('FamiliarHost: the brief', () => {
         toast: true,
         title: 'Pip: brief ready',
         body: 'The brief for 2026-10-26 is in the Brief tab.',
-        itemId: 'brief:2026-10-26'
+        itemId: 'brief:2026-10-26',
+        push: 'brief',
+        waiting: { approvals: 0, parked: 0 }
       }
     ])
+    h.dispose('quit')
+  })
+
+  it("keeps a notice off push when its access's channels leave push out", () => {
+    const { host: h, notices } = host()
+    seedAccess(h.store, projectAccess({ id: 'mA', status: 'active', channels: ['desktop'] }))
+    seedAccess(
+      h.store,
+      projectAccess({
+        id: 'mB',
+        projectRoot: '/projB',
+        status: 'active',
+        channels: ['desktop', 'push']
+      })
+    )
+    const raise = (accessId: string): void =>
+      (h as unknown as { alert(n: FamiliarNotice): void }).alert({
+        kind: 'approval',
+        title: 'Pip needs your approval',
+        body: 'Push',
+        push: 'approval',
+        accessId
+      })
+    raise('mA')
+    raise('mB')
+    expect(notices[0]).not.toHaveProperty('push')
+    expect(notices[1]).toMatchObject({ push: 'approval', waiting: { approvals: 0, parked: 0 } })
+    h.dispose('quit')
+  })
+
+  it("opens the day's brief as a pinned request, and a rewrite lands on the same thread (P2)", async () => {
+    const { host: h } = host()
+    seedAccess(h.store, projectAccess({ status: 'active' }))
+    const origin = { schedule: { sourceId: 'brief', slotAt: 5, catchUp: true } }
+    const brief = await h.generateBrief('schedule', origin)
+    const id = briefRequestId('2026-10-26')
+    const [card] = h.cards()
+    expect(card).toMatchObject({
+      id,
+      kind: 'request',
+      pinned: true,
+      item: { kind: 'brief', brief: { day: '2026-10-26' } },
+      request: { source: 'schedule', origin, digest: { day: '2026-10-26' } }
+    })
+    expect(card.updates).toMatchObject([
+      { author: 'host', headline: 'Catch-up: Brief for 2026-10-26', body: brief.narrative.trim() }
+    ])
+    // No legacy digest card, and no model turn until you reply.
+    expect(h.store.getCard('brief:2026-10-26')).toBeNull()
+    expect(h.store.listRuns({ requestId: id })).toEqual([])
+
+    h.markCardRead(id)
+    expect(h.cards()[0].pinned).toBe(false)
+    await h.generateBrief('manual')
+    expect(h.store.getCard(id)!.updates).toHaveLength(2)
     h.dispose('quit')
   })
 

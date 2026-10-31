@@ -8,17 +8,20 @@
 import type { AgentBrand } from '../../shared/adapters/types'
 import type {
   ActionClass,
+  McpTrust,
   Approval,
   ApprovalStatus,
   CatchUpOffer,
   Chain,
   ChainCoordination,
   ChainLanding,
-  ChainRunWindow,
   ChainStatus,
   ChainStep,
   ChannelDelivery,
+  DeferredRequest,
   Directive,
+  EventSourceId,
+  FamiliarEvent,
   DirectiveStatus,
   FamiliarChainQuery,
   FamiliarOwnershipQuery,
@@ -59,7 +62,7 @@ import type {
   WorkstreamOwnership
 } from '../../shared/familiar/types'
 import { parseFamiliarAvatar } from '../../shared/familiar/avatar'
-import { DEFAULT_TIERS, stricter } from '../../shared/familiar/tiers'
+import { DEFAULT_TIERS, narrowMcpTrust, stricter } from '../../shared/familiar/tiers'
 
 import type { CatalogRefreshRecord } from './catalogRefresh/refresh'
 
@@ -116,6 +119,10 @@ function toAccess(r: Row): ProjectAccess {
     channels: parse(r.channels, ['desktop']),
     checks: parse(r.checks, []),
     ...(r.human_labels != null && { humanLabels: parse<string[]>(r.human_labels, []) }),
+    ...(r.trusted_mcp != null && { trustedMcp: parse<McpTrust[]>(r.trusted_mcp, []) }),
+    ...(r.event_sources != null && {
+      eventSources: parse<EventSourceId[]>(r.event_sources, [])
+    }),
     approvedAt: num(r.approved_at),
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at)
@@ -139,6 +146,7 @@ function toDirective(r: Row): Directive {
     ...(agent && { agent }),
     ...(r.routing_profile != null && { routingProfile: String(r.routing_profile) }),
     ...(tierOverrides && { tierOverrides }),
+    ...(r.trusted_mcp != null && { trustedMcp: parse<McpTrust[]>(r.trusted_mcp, []) }),
     ...(budget && { budget }),
     schedule: parse(r.schedule, null),
     approvedAt: num(r.approved_at),
@@ -168,6 +176,10 @@ export function scopeStatus({ access, directive }: RunScope): AccessStatus {
 /** A run scope's tiers: each class at the stricter of the access's and the directive's (SK6). */
 export const scopeTiers = ({ access, directive }: RunScope): TierOverrides =>
   tighterTiers(access.tierOverrides, directive.tierOverrides)
+
+/** A run scope's trusted MCP servers: the access's, narrowed by the directive's (SK6). */
+export const scopeTrustedMcp = ({ access, directive }: RunScope): McpTrust[] =>
+  narrowMcpTrust(access.trustedMcp, directive.trustedMcp)
 
 /** A run scope's agent: the directive's swap, else the access's. */
 export const scopeAgent = ({ access, directive }: RunScope): AgentChoice | null =>
@@ -259,7 +271,6 @@ function toOwnership(r: Row): WorkstreamOwnership {
     projectRoot: String(r.project_root),
     workstream: String(r.workstream),
     ...(filter && { filter }),
-    runWindow: r.run_window as ChainRunWindow,
     ...(r.cap_usd != null && { capUsd: Number(r.cap_usd) }),
     status: r.status as WorkstreamOwnership['status'],
     createdAt: Number(r.created_at)
@@ -310,6 +321,7 @@ function toCard(r: Row): FamiliarCard {
 function toBrief(r: Row): FamiliarBrief {
   return {
     day: String(r.day),
+    narrative: String(r.narrative ?? ''),
     markdown: String(r.markdown),
     sources: parse<unknown[]>(r.sources, []),
     createdAt: Number(r.created_at)
@@ -325,6 +337,8 @@ export interface ScheduleState {
   lastResult: string | null
   offerSlotAt: number | null
   offeredAt: number | null
+  /** Paused from the Schedules list (027_schedule_pause.sql). */
+  paused: boolean
 }
 
 const emptyScheduleState = (sourceId: string): ScheduleState => ({
@@ -334,7 +348,8 @@ const emptyScheduleState = (sourceId: string): ScheduleState => ({
   lastFiredAt: null,
   lastResult: null,
   offerSlotAt: null,
-  offeredAt: null
+  offeredAt: null,
+  paused: false
 })
 
 function toScheduleState(r: Row): ScheduleState {
@@ -345,7 +360,59 @@ function toScheduleState(r: Row): ScheduleState {
     lastFiredAt: num(r.last_fired_at),
     lastResult: str(r.last_result),
     offerSlotAt: num(r.offer_slot_at),
-    offeredAt: num(r.offered_at)
+    offeredAt: num(r.offered_at),
+    paused: Number(r.paused ?? 0) === 1
+  }
+}
+
+/** One event source's polling state for a project (`event_state`, 026_event_sources.sql). */
+export interface EventState {
+  source: EventSourceId
+  projectRoot: string
+  /** The source's own cursor; null before its first poll. */
+  cursor: unknown
+  etag: string | null
+  lastPolledAt: number | null
+  /** When it polls next; it backs off while idle. */
+  backoffUntil: number | null
+  /** Why it stopped polling (gh signed out); null while it polls. */
+  parked: string | null
+}
+
+/** One event a source saw (`event_seen`): its request, or the event itself while it waits. */
+export interface EventSeen {
+  source: EventSourceId
+  projectRoot: string
+  key: string
+  requestId: string | null
+  /** Held through a quiet period; null once it opened or folded into a request. */
+  event: FamiliarEvent | null
+  at: number
+  settledAt: number | null
+}
+
+function toEventSeen(r: Row): EventSeen {
+  return {
+    source: r.source as EventSourceId,
+    projectRoot: String(r.project_root),
+    key: String(r.key),
+    requestId: str(r.request_id),
+    event: parse<FamiliarEvent | null>(r.event, null),
+    at: Number(r.at),
+    settledAt: num(r.settled_at)
+  }
+}
+
+function toDeferred(r: Row): DeferredRequest {
+  return {
+    id: String(r.id),
+    requestId: String(r.request_id),
+    accessId: String(r.access_id),
+    directiveId: String(r.directive_id),
+    text: String(r.text),
+    at: Number(r.at),
+    firedAt: num(r.fired_at),
+    createdAt: Number(r.created_at)
   }
 }
 
@@ -429,7 +496,7 @@ const RUN_PATCH_COLUMNS: Record<keyof RunPatch, string> = {
 }
 
 /**
- * Chain fields an episode moves; `id`, `ownershipId` and `createdAt` never
+ * Chain fields a chain moves; `id`, `ownershipId` and `createdAt` never
  * change. Null clears `drift`, `waitReason`, `landing`, `landedAt` and `pausedAt`.
  */
 export type ChainPatch = Partial<
@@ -522,12 +589,12 @@ export class FamiliarStore {
       .prepare(
         `INSERT INTO project_access (
           id, name, kind, project_root, status, allowance, agent,
-          routing_profile, policy_overrides, channels, checks, human_labels,
-          approved_at, created_at, updated_at
+          routing_profile, policy_overrides, channels, checks, human_labels, trusted_mcp,
+          event_sources, approved_at, created_at, updated_at
         ) VALUES (
           @id, @name, @kind, @project_root, @status, @allowance, @agent,
-          @routing_profile, @policy_overrides, @channels, @checks, @human_labels,
-          @approved_at, @created_at, @updated_at
+          @routing_profile, @policy_overrides, @channels, @checks, @human_labels, @trusted_mcp,
+          @event_sources, @approved_at, @created_at, @updated_at
         )
         ON CONFLICT (id) DO UPDATE SET
           name = excluded.name, kind = excluded.kind, project_root = excluded.project_root,
@@ -535,6 +602,7 @@ export class FamiliarStore {
           routing_profile = excluded.routing_profile,
           policy_overrides = excluded.policy_overrides, channels = excluded.channels,
           checks = excluded.checks, human_labels = excluded.human_labels,
+          trusted_mcp = excluded.trusted_mcp, event_sources = excluded.event_sources,
           approved_at = excluded.approved_at, updated_at = excluded.updated_at`
       )
       .run({
@@ -550,6 +618,8 @@ export class FamiliarStore {
         channels: json(a.channels),
         checks: json(a.checks ?? []),
         human_labels: a.humanLabels ? json(a.humanLabels) : null,
+        trusted_mcp: a.trustedMcp?.length ? json(a.trustedMcp) : null,
+        event_sources: a.eventSources?.length ? json(a.eventSources) : null,
         approved_at: a.approvedAt,
         created_at: a.createdAt,
         updated_at: a.updatedAt
@@ -582,17 +652,19 @@ export class FamiliarStore {
       .prepare(
         `INSERT INTO directives (
           id, access_id, name, purpose, body, status, is_default, match, agent,
-          routing_profile, policy_overrides, budget, schedule, approved_at, created_at, updated_at
+          routing_profile, policy_overrides, trusted_mcp, budget, schedule, approved_at,
+          created_at, updated_at
         ) VALUES (
           @id, @access_id, @name, @purpose, @body, @status, @is_default, @match, @agent,
-          @routing_profile, @policy_overrides, @budget, @schedule, @approved_at, @created_at,
-          @updated_at
+          @routing_profile, @policy_overrides, @trusted_mcp, @budget, @schedule, @approved_at,
+          @created_at, @updated_at
         )
         ON CONFLICT (id) DO UPDATE SET
           name = excluded.name, purpose = excluded.purpose, body = excluded.body,
           status = excluded.status, is_default = excluded.is_default, match = excluded.match,
           agent = excluded.agent, routing_profile = excluded.routing_profile,
-          policy_overrides = excluded.policy_overrides, budget = excluded.budget,
+          policy_overrides = excluded.policy_overrides, trusted_mcp = excluded.trusted_mcp,
+          budget = excluded.budget,
           schedule = excluded.schedule, approved_at = excluded.approved_at,
           updated_at = excluded.updated_at`
       )
@@ -608,6 +680,7 @@ export class FamiliarStore {
         agent: d.agent ? json(d.agent) : null,
         routing_profile: d.routingProfile ?? null,
         policy_overrides: d.tierOverrides ? json(d.tierOverrides) : null,
+        trusted_mcp: d.trustedMcp ? json(d.trustedMcp) : null,
         budget: d.budget ? json(d.budget) : null,
         schedule: d.schedule ? json(d.schedule) : null,
         approved_at: d.approvedAt,
@@ -881,6 +954,24 @@ export class FamiliarStore {
     return rev
   }
 
+  /** MCP servers an access's runs called or asked to call a tool on (`mcp__<server>__…`). */
+  seenMcpServers(accessId: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT a.tool AS text FROM approvals a JOIN runs r ON r.id = a.run_id
+           WHERE r.access_id = @id AND a.tool LIKE 'mcp\\_\\_%' ESCAPE '\\'
+         UNION
+         SELECT e.event AS text FROM run_events e JOIN runs r ON r.id = e.run_id
+           WHERE r.access_id = @id AND e.event LIKE '%mcp\\_\\_%' ESCAPE '\\'`
+      )
+      .all({ id: accessId }) as { text: string }[]
+    const out = new Set<string>()
+    for (const { text } of rows) {
+      for (const m of text.matchAll(/mcp__([\w.-]+?)__\w/g)) out.add(m[1])
+    }
+    return [...out]
+  }
+
   /** A run's events oldest first, or only those written after `query.afterSeq`. */
   listRunEvents(runId: string, query: RunEventQuery = {}): RunEvent[] {
     const rows = this.db
@@ -1052,11 +1143,11 @@ export class FamiliarStore {
     this.db
       .prepare(
         `INSERT INTO ownerships (
-          id, access_id, directive_id, project_root, workstream, filter, run_window, cap_usd,
+          id, access_id, directive_id, project_root, workstream, filter, cap_usd,
           status, created_at
         ) VALUES (
-          @id, @access_id, @directive_id, @project_root, @workstream, @filter, @run_window,
-          @cap_usd, @status, @created_at
+          @id, @access_id, @directive_id, @project_root, @workstream, @filter, @cap_usd,
+          @status, @created_at
         )`
       )
       .run({
@@ -1066,7 +1157,6 @@ export class FamiliarStore {
         project_root: o.projectRoot,
         workstream: o.workstream,
         filter: o.filter ? json(o.filter) : null,
-        run_window: o.runWindow,
         cap_usd: o.capUsd ?? null,
         status: o.status,
         created_at: o.createdAt
@@ -1268,11 +1358,12 @@ export class FamiliarStore {
   saveBrief(brief: FamiliarBrief): void {
     this.db
       .prepare(
-        `INSERT INTO briefs (day, markdown, sources, created_at) VALUES (?, ?, ?, ?)
+        `INSERT INTO briefs (day, narrative, markdown, sources, created_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (day) DO UPDATE SET
-           markdown = excluded.markdown, sources = excluded.sources, created_at = excluded.created_at`
+           narrative = excluded.narrative, markdown = excluded.markdown,
+           sources = excluded.sources, created_at = excluded.created_at`
       )
-      .run(brief.day, brief.markdown, json(brief.sources), brief.createdAt)
+      .run(brief.day, brief.narrative, brief.markdown, json(brief.sources), brief.createdAt)
   }
 
   getBrief(day: string): FamiliarBrief | null {
@@ -1458,14 +1549,17 @@ export class FamiliarStore {
     this.db
       .prepare(
         `INSERT INTO schedule_state (
-          source_id, label, last_slot_at, last_fired_at, last_result, offer_slot_at, offered_at
+          source_id, label, last_slot_at, last_fired_at, last_result, offer_slot_at, offered_at,
+          paused
         ) VALUES (
-          @source_id, @label, @last_slot_at, @last_fired_at, @last_result, @offer_slot_at, @offered_at
+          @source_id, @label, @last_slot_at, @last_fired_at, @last_result, @offer_slot_at, @offered_at,
+          @paused
         )
         ON CONFLICT (source_id) DO UPDATE SET
           label = excluded.label, last_slot_at = excluded.last_slot_at,
           last_fired_at = excluded.last_fired_at, last_result = excluded.last_result,
-          offer_slot_at = excluded.offer_slot_at, offered_at = excluded.offered_at`
+          offer_slot_at = excluded.offer_slot_at, offered_at = excluded.offered_at,
+          paused = excluded.paused`
       )
       .run({
         source_id: sourceId,
@@ -1474,7 +1568,8 @@ export class FamiliarStore {
         last_fired_at: next.lastFiredAt,
         last_result: next.lastResult,
         offer_slot_at: next.offerSlotAt,
-        offered_at: next.offeredAt
+        offered_at: next.offeredAt,
+        paused: next.paused ? 1 : 0
       })
   }
 
@@ -1499,6 +1594,235 @@ export class FamiliarStore {
       slotAt: Number(r.offer_slot_at),
       offeredAt: Number(r.offered_at ?? r.offer_slot_at)
     }))
+  }
+
+  // ── deferred_requests ──────────────────────────────────────────────────────
+
+  insertDeferred(d: DeferredRequest): void {
+    this.db
+      .prepare(
+        `INSERT INTO deferred_requests (
+          id, request_id, access_id, directive_id, text, at, fired_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(d.id, d.requestId, d.accessId, d.directiveId, d.text, d.at, d.firedAt, d.createdAt)
+  }
+
+  getDeferred(id: string): DeferredRequest | null {
+    const r = this.db.prepare('SELECT * FROM deferred_requests WHERE id = ?').get(id) as
+      | Row
+      | undefined
+    return r ? toDeferred(r) : null
+  }
+
+  getDeferredForRequest(requestId: string): DeferredRequest | null {
+    const r = this.db
+      .prepare('SELECT * FROM deferred_requests WHERE request_id = ?')
+      .get(requestId) as Row | undefined
+    return r ? toDeferred(r) : null
+  }
+
+  /** Deferred requests still waiting for their start, soonest first. */
+  listPendingDeferred(): DeferredRequest[] {
+    const rows = this.db
+      .prepare('SELECT * FROM deferred_requests WHERE fired_at IS NULL ORDER BY at, id')
+      .all() as Row[]
+    return rows.map(toDeferred)
+  }
+
+  markDeferredFired(id: string, at: number): void {
+    this.db.prepare('UPDATE deferred_requests SET fired_at = ? WHERE id = ?').run(at, id)
+  }
+
+  deleteDeferred(id: string): void {
+    this.db.prepare('DELETE FROM deferred_requests WHERE id = ?').run(id)
+  }
+
+  /** Move a waiting deferred request to a new start. */
+  moveDeferred(id: string, at: number): void {
+    this.db.prepare('UPDATE deferred_requests SET at = ? WHERE id = ?').run(at, id)
+  }
+
+  /** The newest request card each schedule source opened, by source id (`origin.schedule`). */
+  latestScheduledRequests(): Map<string, string> {
+    const rows = this.db
+      .prepare(
+        `SELECT id, json_extract(request, '$.origin.schedule.sourceId') AS source
+         FROM familiar_cards
+         WHERE kind = 'request' AND json_valid(request)
+           AND json_extract(request, '$.origin.schedule.sourceId') IS NOT NULL
+         ORDER BY created_at DESC, id DESC`
+      )
+      .all() as Row[]
+    const out = new Map<string, string>()
+    for (const r of rows) {
+      const source = String(r.source)
+      if (!out.has(source)) out.set(source, String(r.id))
+    }
+    return out
+  }
+
+  // ── event_state, event_seen ────────────────────────────────────────────────
+
+  getEventState(source: EventSourceId, projectRoot: string): EventState | null {
+    const r = this.db
+      .prepare('SELECT * FROM event_state WHERE source = ? AND project_root = ?')
+      .get(source, projectRoot) as Row | undefined
+    if (!r) return null
+    return {
+      source,
+      projectRoot,
+      cursor: parse<unknown>(r.cursor, null),
+      etag: str(r.etag),
+      lastPolledAt: num(r.last_polled_at),
+      backoffUntil: num(r.backoff_until),
+      parked: str(r.parked)
+    }
+  }
+
+  /** Insert or update a source's row; fields left out keep their value. */
+  saveEventState(
+    source: EventSourceId,
+    projectRoot: string,
+    patch: Partial<Omit<EventState, 'source' | 'projectRoot'>>
+  ): void {
+    const next = {
+      cursor: null,
+      etag: null,
+      lastPolledAt: null,
+      backoffUntil: null,
+      parked: null,
+      ...this.getEventState(source, projectRoot),
+      ...patch
+    }
+    this.db
+      .prepare(
+        `INSERT INTO event_state (
+          source, project_root, cursor, etag, last_polled_at, backoff_until, parked
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (source, project_root) DO UPDATE SET
+          cursor = excluded.cursor, etag = excluded.etag,
+          last_polled_at = excluded.last_polled_at, backoff_until = excluded.backoff_until,
+          parked = excluded.parked`
+      )
+      .run(
+        source,
+        projectRoot,
+        next.cursor == null ? null : json(next.cursor),
+        next.etag,
+        next.lastPolledAt,
+        next.backoffUntil,
+        next.parked
+      )
+  }
+
+  getEventSeen(source: EventSourceId, projectRoot: string, key: string): EventSeen | null {
+    const r = this.db
+      .prepare('SELECT * FROM event_seen WHERE source = ? AND project_root = ? AND key = ?')
+      .get(source, projectRoot, key) as Row | undefined
+    return r ? toEventSeen(r) : null
+  }
+
+  /**
+   * Record an event once: false when its key was seen already. `event` holds
+   * it through a quiet period; `requestId` is the request it opened.
+   */
+  markEventSeen(
+    e: Pick<EventSeen, 'source' | 'projectRoot' | 'key' | 'at'> & {
+      requestId?: string | null
+      event?: FamiliarEvent | null
+    }
+  ): boolean {
+    const info = this.db
+      .prepare(
+        `INSERT INTO event_seen (source, project_root, key, request_id, event, at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (source, project_root, key) DO NOTHING`
+      )
+      .run(
+        e.source,
+        e.projectRoot,
+        e.key,
+        e.requestId ?? null,
+        e.event ? json(e.event) : null,
+        e.at
+      )
+    return Number(info.changes) > 0
+  }
+
+  /** Point held events at the request they opened or folded into, dropping what was held. */
+  setEventRequest(
+    source: EventSourceId,
+    projectRoot: string,
+    keys: string[],
+    requestId: string
+  ): void {
+    const stmt = this.db.prepare(
+      `UPDATE event_seen SET request_id = ?, event = NULL
+       WHERE source = ? AND project_root = ? AND key = ?`
+    )
+    for (const key of keys) stmt.run(requestId, source, projectRoot, key)
+  }
+
+  /** Events held through a quiet period, oldest first. */
+  listHeldEvents(source: EventSourceId, projectRoot: string): EventSeen[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM event_seen
+         WHERE source = ? AND project_root = ? AND request_id IS NULL AND event IS NOT NULL
+         ORDER BY at, key`
+      )
+      .all(source, projectRoot) as Row[]
+    return rows.map(toEventSeen)
+  }
+
+  /** Events whose key starts with `prefix` that opened a request and aren't settled yet. */
+  listUnsettledEvents(source: EventSourceId, projectRoot: string, prefix: string): EventSeen[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM event_seen
+         WHERE source = ? AND project_root = ? AND request_id IS NOT NULL
+           AND settled_at IS NULL AND substr(key, 1, length(?)) = ?
+         ORDER BY at, key`
+      )
+      .all(source, projectRoot, prefix, prefix) as Row[]
+    return rows.map(toEventSeen)
+  }
+
+  markEventSettled(source: EventSourceId, projectRoot: string, key: string, at: number): void {
+    this.db
+      .prepare(
+        'UPDATE event_seen SET settled_at = ? WHERE source = ? AND project_root = ? AND key = ?'
+      )
+      .run(at, source, projectRoot, key)
+  }
+
+  /** The distinct requests a source opened for a project since `since`, besides `except`. */
+  countEventRequests(
+    source: EventSourceId,
+    projectRoot: string,
+    since: number,
+    except: string
+  ): number {
+    const r = this.db
+      .prepare(
+        `SELECT COUNT(DISTINCT request_id) AS n FROM event_seen
+         WHERE source = ? AND project_root = ? AND at >= ?
+           AND request_id IS NOT NULL AND request_id != ?`
+      )
+      .get(source, projectRoot, since, except) as Row
+    return Number(r.n)
+  }
+
+  /** How many of a source's events point at `requestId` (the day's "N more" request). */
+  countEventsIn(source: EventSourceId, projectRoot: string, requestId: string): number {
+    const r = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM event_seen
+         WHERE source = ? AND project_root = ? AND request_id = ?`
+      )
+      .get(source, projectRoot, requestId) as Row
+    return Number(r.n)
   }
 
   // ── upkeep_findings ────────────────────────────────────────────────────────
@@ -1622,7 +1946,12 @@ export class FamiliarStore {
       const run = step?.outcome === 'failed' ? this.getRun(step.runIds.at(-1) ?? '') : null
       if (!step || !run) continue
       stepRuns.add(run.id)
-      const actions: InboxAction[] = ['retry', 'skip-card']
+      const actions: InboxAction[] = ['retry']
+      // Kleron stopped mid-step with uncommitted changes (D20): Retry keeps them, this drops them.
+      if (step.failure?.kind === 'restart' && run.recovery?.dirtyFiles?.length) {
+        actions.push('discard-retry')
+      }
+      actions.push('skip-card')
       if (run.recovery?.branch && !run.recovery.resolution) actions.push('continue')
       items.push({
         kind: 'chain',
@@ -1636,15 +1965,15 @@ export class FamiliarStore {
         actions: [...actions, 'stop-chain', 'open']
       })
     }
-    // An episode's landing (§4.6): parked on the base merge, the checks or a land run
+    // A chain's landing (§4.6): parked on the base merge, the checks or a land run
     // with no PR; or landed, the latest of its ownership, with its cards and the
-    // next-episode gate. The host adds the cards and drops one with nothing to say.
+    // next-landing gate. The host adds the cards and drops one with nothing to say.
     for (const chain of this.listChains({ statuses: ['parked', 'landed'] })) {
       const landing = chain.landing
       const ownership = this.getOwnership(chain.ownershipId)
       if (!landing || !ownership) continue
-      const episodes = this.listChains({ ownershipId: ownership.id })
-      if (chain.status === 'landed' && episodes[0]?.id !== chain.id) continue
+      const [latest] = this.listChains({ ownershipId: ownership.id, limit: 1 })
+      if (chain.status === 'landed' && latest?.id !== chain.id) continue
       if (chain.status === 'parked' && !landing.failure) continue
       const run = landing.runIds.at(-1)
       if (chain.status === 'parked' && run) stepRuns.add(run)
@@ -1654,7 +1983,6 @@ export class FamiliarStore {
         createdAt: chain.landedAt ?? chain.steps.at(-1)?.endedAt ?? chain.createdAt,
         chain,
         projectRoot: ownership.projectRoot,
-        episode: episodes.length - episodes.findIndex((c) => c.id === chain.id),
         cards: [],
         actions: [
           ...(chain.status === 'landed'

@@ -32,12 +32,6 @@
           <span class="type-item-title text-highlighted truncate min-w-0">
             {{ workstream?.name ?? ownership.workstream }}
           </span>
-          <span
-            v-if="chain"
-            class="type-supporting text-muted shrink-0"
-          >
-            Episode {{ episodeNumber(chain, familiar.chains) }}
-          </span>
           <UBadge
             v-if="chain"
             :label="chainBadge(chain).label"
@@ -45,6 +39,7 @@
             :color="chainBadge(chain).color"
             variant="subtle"
             size="sm"
+            :ui="{ leadingIcon: chainBadge(chain).spin ? 'animate-spin' : '' }"
           />
           <UBadge
             v-if="ownership.status === 'released'"
@@ -58,7 +53,7 @@
             v-if="chain"
             :text="
               ownership.capUsd
-                ? `Paid spend counts toward the $${ownership.capUsd.toFixed(2)} cap`
+                ? `Paid spend counts toward the $${ownership.capUsd.toFixed(2)} cap per landing (PR)`
                 : 'What its runs cost'
             "
           >
@@ -73,9 +68,6 @@
             <span class="font-mono">{{ chain.phaseBranch }} → {{ chain.base.branch }}</span> ·
           </template>
           {{ accessName(ownership.accessId) }}
-          <template v-if="ownership.runWindow !== 'any'">
-            · {{ CHAIN_RUN_WINDOW_LABEL[ownership.runWindow] }}
-          </template>
           <template v-if="filterLine(ownership)"> · {{ filterLine(ownership) }}</template>
         </p>
       </template>
@@ -108,7 +100,7 @@
           >
             <UIcon
               :name="STEP_META[row.kind].icon"
-              :class="['size-4 shrink-0', STEP_META[row.kind].color]"
+              :class="['size-4 shrink-0', STEP_META[row.kind].color, row.spin && 'animate-spin']"
             />
             <span
               v-if="row.ref"
@@ -204,7 +196,7 @@
 <script setup lang="ts">
 /**
  * The Runs tab's Chains section (spec-familiar-chains §4.8): each owned
- * workstream's latest episode, its steps (merged, current, failed, skipped),
+ * workstream's latest chain, its steps (merged, current, failed, skipped),
  * its coordinator turns under the failure each decided about, the cards still to come and the ones left for you, its spend, and Pause,
  * Resume, Stop and Release. Clicking a step opens its run; a card with no run
  * opens on the board. The plan is main's `chainSelect`, re-read on every
@@ -225,13 +217,7 @@ import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions
 import { formatCost } from '@renderer/components/agents/runFormat'
 import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
 import { notifyError } from '@renderer/utils/notifyError'
-import {
-  CHAIN_FAILURE_LABEL,
-  CHAIN_RUN_WINDOW_LABEL,
-  chainBadge,
-  chainSpend,
-  episodeNumber
-} from './familiarFormat'
+import { CHAIN_FAILURE_LABEL, chainBadge, chainSpend } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 
 const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-2 sm:p-2', footer: 'px-3 py-2 sm:px-3' }
@@ -239,7 +225,7 @@ const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-2 sm:p-2', footer: 'px-3
 /** A chain that still picks cards: Pause and Resume apply to it. */
 const LIVE: ChainStatus[] = ['running', 'waiting']
 
-/** Episodes whose steps are still being worked; the plan's pending cards follow their steps. */
+/** Chains whose steps are still being worked; the plan's pending cards follow their steps. */
 const WORKING: ChainStatus[] = ['running', 'waiting', 'parked']
 
 type StepKind =
@@ -274,6 +260,8 @@ interface StepRow {
   detail: string
   mono?: boolean
   runId?: string
+  /** The step's run is live: its loader spins. */
+  spin?: boolean
 }
 
 const familiar = useFamiliarStore()
@@ -285,7 +273,7 @@ const { accessName } = useFamiliarLabels()
 const isLive = (chain: Chain): boolean => LIVE.includes(chain.status)
 
 /**
- * Every active ownership, and a released one whose latest episode hasn't
+ * Every active ownership, and a released one whose latest chain hasn't
  * ended yet (it finishes the step it's on). Newest first.
  */
 const shown = computed(() =>
@@ -384,6 +372,7 @@ function rowsFor(ownership: WorkstreamOwnership, chain: Chain | null): StepRow[]
     return {
       ...base,
       kind: 'current',
+      spin: chain?.status === 'running' && !chain.pausedAt,
       detail: chain?.pausedAt ? 'Finishing, then paused' : 'Current'
     }
   })
@@ -392,7 +381,7 @@ function rowsFor(ownership: WorkstreamOwnership, chain: Chain | null): StepRow[]
     rows.push({
       key: 'landing',
       kind: 'landing',
-      title: landing.title || 'Land the episode',
+      title: landing.title || `Land ${chain.phaseBranch}`,
       detail: landing.pr
         ? `PR #${landing.pr.number}`
         : chain.status === 'landed'
@@ -419,7 +408,7 @@ function rowsFor(ownership: WorkstreamOwnership, chain: Chain | null): StepRow[]
     rows.splice(at < 0 ? rows.length : at + 1, 0, row)
   }
   if (!plan) return rows
-  // A landed or stopped episode is done; what's ready now waits for the next one.
+  // A landed or stopped chain is done; what's ready now waits for the next landing.
   if (!chain || WORKING.includes(chain.status)) {
     rows.push(...plan.order.map((c) => planRow(c, 'pending', 'Pending')))
     rows.push(...plan.blocked.map((c) => planRow(c, 'blocked', 'Blocked')))
@@ -432,16 +421,16 @@ function rowsFor(ownership: WorkstreamOwnership, chain: Chain | null): StepRow[]
 function statusLine(ownership: WorkstreamOwnership, chain: Chain | null): string {
   const plan = plans.value[ownership.id]
   if (!chain) {
-    if (plan?.waitReason) return `No episode yet. ${plan.waitReason}.`
+    if (plan?.waitReason) return `Nothing has started yet. ${plan.waitReason}.`
     return plan?.order.length
-      ? 'No episode yet. It starts with the first card on the next check.'
-      : 'No episode yet: no card is ready.'
+      ? 'Nothing has started yet. It starts with the first card on the next check.'
+      : 'Nothing has started yet: no card is ready.'
   }
   if (chain.pausedAt && isLive(chain)) return 'Paused. The step it is on finishes, then it waits.'
   if (chain.waitReason && chain.waitReason !== 'Stopped') return `${chain.waitReason}.`
   if (chain.status === 'landed' && plan?.order.length) {
     const n = plan.order.length
-    return `${n === 1 ? '1 card is' : `${n} cards are`} ready for the next episode.`
+    return `${n === 1 ? '1 card is' : `${n} cards are`} ready for the next landing.`
   }
   return ''
 }

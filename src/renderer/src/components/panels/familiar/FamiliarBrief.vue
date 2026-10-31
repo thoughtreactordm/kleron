@@ -56,11 +56,7 @@
           />
         </div>
       </template>
-      <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-      <div
-        class="chat-markdown text-sm leading-relaxed"
-        v-html="html"
-      />
+      <FamiliarBriefBody :brief="brief" />
     </UCard>
 
     <div
@@ -86,18 +82,19 @@
 
 <script setup lang="ts">
 /**
- * The Brief tab (spec-familiar D17, §5.10): today's brief, the ones before it,
- * Generate now, and Export, which writes the brief into a project you pick as
- * a markdown artifact. Nothing reaches a repo any other way.
+ * The Brief tab (spec-familiar D17, §5.10): today's brief (its narrative, then
+ * the Details), the ones before it, Generate now, and Export, which writes the
+ * brief into a project you pick as a markdown artifact. Nothing reaches a repo
+ * any other way.
  */
 import { computed, ref } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { errorMessage } from '@shared/errorStrategy'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
-import { renderMarkdownPlain } from '@renderer/utils/markdown'
 import { notifyError } from '@renderer/utils/notifyError'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
+import FamiliarBriefBody from './FamiliarBriefBody.vue'
 
 const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-3 sm:p-3' }
 
@@ -112,8 +109,6 @@ const brief = computed(
   () =>
     familiar.briefs.find((b) => b.day === familiar.selectedBriefDay) ?? familiar.briefs[0] ?? null
 )
-
-const html = computed(() => (brief.value ? renderMarkdownPlain(brief.value.markdown) : ''))
 
 const trimSlash = (p: string): string => p.replace(/[\\/]+$/, '')
 const baseName = (p: string): string => trimSlash(p).split(/[\\/]/).pop() || p

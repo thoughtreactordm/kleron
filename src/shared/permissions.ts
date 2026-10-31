@@ -118,17 +118,18 @@ export interface ToolGateVerdict {
  */
 export interface ToolGate {
   /**
-   * Decide one call. A second call with a `toolUseId` already decided returns
-   * the first verdict, so Cursor's paired hooks and Claude's `can_use_tool`
-   * backup never decide (or spend a grant) twice.
+   * Decide one call. A second call of the same tool with a `toolUseId` already
+   * decided returns the first verdict, so Cursor's paired hooks and Claude's
+   * `can_use_tool` backup never decide (or spend a grant) twice.
    */
   decide(call: ToolGateCall): ToolGateVerdict
   /**
    * Whether a gate decision covers a tool the run's stream reports as having
-   * run (its `agent:tool-result` call id). False means the hook never fired
-   * for it, which is fail-open: the run must be killed.
+   * run (its `agent:tool-result` call id, and the tool's name when the stream
+   * gives one). False means the hook never fired for it, which is fail-open:
+   * the run must be killed.
    */
-  covers(callId: string | undefined): boolean
+  covers(callId: string | undefined, tool?: string): boolean
 }
 
 /**

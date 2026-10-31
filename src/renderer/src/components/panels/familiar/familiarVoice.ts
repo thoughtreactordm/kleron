@@ -14,7 +14,7 @@ import type {
   Run
 } from '@shared/familiar/types'
 import { runAgentLabel } from '@shared/familiar/types'
-import { describeSlot } from '@shared/familiar/wallClock'
+import { describeCadence, describeSlot } from '@shared/familiar/wallClock'
 import { describeGrant, plainPreview } from './familiarFormat'
 
 export interface Voice {
@@ -38,6 +38,7 @@ export const SHOWN_ACTIONS: ReadonlySet<InboxAction> = new Set([
   'run-now',
   'skip',
   'retry',
+  'discard-retry',
   'skip-card',
   'stop-chain',
   'mark-done'
@@ -46,6 +47,7 @@ export const SHOWN_ACTIONS: ReadonlySet<InboxAction> = new Set([
 const CHAIN_FAILURE_PHRASE: Readonly<Record<ChainFailureKind, string>> = {
   checks: 'hit new check failures',
   run: 'stopped before it finished',
+  restart: 'was cut off when Kleron stopped',
   blocked: 'is blocked',
   'no-commits': 'finished without committing anything',
   uncommitted: 'left uncommitted changes',
@@ -89,7 +91,7 @@ export function approvalVoice(card: FamiliarFeedCard, approval: Approval | null)
   }
 }
 
-/** A run, a chain episode, a missed schedule, the brief or a Tell reply. */
+/** A run, a chain's landing, a missed schedule, the brief or a Tell reply. */
 export function cardVoice(card: FamiliarFeedCard, labels: VoiceLabels): Voice {
   const latest = card.updates[card.updates.length - 1]
   const ask = needsYou(card)
@@ -97,8 +99,11 @@ export function cardVoice(card: FamiliarFeedCard, labels: VoiceLabels): Voice {
   const note = authored ? plainPreview(latest.body) || undefined : undefined
   const item = card.item
 
-  if (card.kind === 'digest') {
-    const day = item?.kind === 'brief' ? item.brief.day : card.id.replace(/^brief:/, '')
+  // The brief's request speaks as the digest until a reply starts a turn on it.
+  if (card.kind === 'digest' || (card.request?.digest && !card.run)) {
+    const day =
+      card.request?.digest?.day ??
+      (item?.kind === 'brief' ? item.brief.day : card.id.replace(/^brief:/, ''))
     const today = new Date().toLocaleDateString('en-CA')
     return {
       text: day === today ? 'Your brief for today is ready.' : `Your brief for ${day} is ready.`,
@@ -115,6 +120,11 @@ export function cardVoice(card: FamiliarFeedCard, labels: VoiceLabels): Voice {
   }
 
   if (card.chain) return { ...chainVoice(card), ask, note }
+
+  // A deferred request waits for its start (spec-familiar-p3 §4.2).
+  if (card.scheduledAt != null) {
+    return { text: `I'll start this ${slotPhrase(card.scheduledAt)}.`, ask }
+  }
 
   const run = card.run
   if (!run) return { text: latest.headline, ask, note }
@@ -208,18 +218,25 @@ function steerVoice(card: FamiliarFeedCard, run: Run): Omit<Voice, 'ask'> {
 
 function chainVoice(card: FamiliarFeedCard): Pick<Voice, 'text'> {
   const feed = card.chain!
-  const { chain, workstream, episode, merged, total, current } = feed
+  const { chain, workstream, merged, total, current } = feed
   const ws = `**${workstream}**`
+  const branch = `\`${chain.phaseBranch}\``
   const step = current ? `${current.ref ?? current.title}` : 'the current card'
   const item = card.item
   if (item?.kind === 'chain' && item.step.failure) {
+    // Kleron stopped mid-step with uncommitted changes: keep them or drop them.
+    const dirty = item.actions.includes('discard-retry')
     const choices = [
-      item.actions.includes('retry') && 'retry it',
+      item.actions.includes('retry') && (dirty ? 'retry it with them' : 'retry it'),
+      dirty && 'discard them and retry',
       item.actions.includes('skip-card') && 'skip it',
       item.actions.includes('continue') && 'take it over in chat'
     ].filter(Boolean)
+    const phrase = dirty
+      ? 'had uncommitted changes when Kleron stopped'
+      : CHAIN_FAILURE_PHRASE[item.step.failure.kind]
     return {
-      text: `**${item.card?.ref ?? step}** ${CHAIN_FAILURE_PHRASE[item.step.failure.kind]}, so I parked ${ws}.${
+      text: `**${item.card?.ref ?? step}** ${phrase}, so I parked ${ws}.${
         choices.length ? ` Should I ${joinOr(choices as string[])}?` : ''
       }`
     }
@@ -228,7 +245,7 @@ function chainVoice(card: FamiliarFeedCard): Pick<Voice, 'text'> {
     const failure = chain.landing?.failure
     if (failure) {
       return {
-        text: `Landing episode ${episode} of ${ws} ${LANDING_FAILURE_PHRASE[failure.kind]}.${
+        text: `Landing ${branch} for ${ws} ${LANDING_FAILURE_PHRASE[failure.kind]}.${
           item.actions.includes('retry') ? ' Want me to try again?' : ''
         }`
       }
@@ -236,7 +253,7 @@ function chainVoice(card: FamiliarFeedCard): Pick<Voice, 'text'> {
     const pr = chain.landing?.pr ? ` in PR #${chain.landing.pr.number}` : ''
     const cards = item.cards.map((c) => c.ref).join(', ')
     return {
-      text: `Episode ${episode} of ${ws} landed${pr}.${
+      text: `${ws} landed ${branch}${pr}.${
         item.actions.includes('mark-done') && cards ? ` Should I mark ${cards} Done?` : ''
       }`
     }
@@ -257,10 +274,10 @@ function chainVoice(card: FamiliarFeedCard): Pick<Voice, 'text'> {
     case 'parked':
       return { text: `I parked ${ws} at ${at}.` }
     case 'landing':
-      return { text: `I'm landing episode ${episode} of ${ws}.` }
+      return { text: `I'm landing ${branch} for ${ws}.` }
     case 'landed':
       return {
-        text: `Episode ${episode} of ${ws} landed${chain.landing?.pr ? ` in PR #${chain.landing.pr.number}` : ''}.`
+        text: `${ws} landed ${branch}${chain.landing?.pr ? ` in PR #${chain.landing.pr.number}` : ''}.`
       }
     case 'stopped':
       return { text: `I stopped ${ws}.` }
@@ -272,6 +289,36 @@ export function proposalVoice(proposal: FamiliarProposal, target: string): strin
   const name = `**${target}**`
   const loosen = proposal.effect === 'loosen'
   const change = proposal.after.instructions !== undefined ? 'instructions' : 'limits'
+  const deferred = proposal.after.deferred
+  if (deferred) {
+    // A chat agent's one-off request for later (spec-familiar-p3 P4).
+    const when = slotPhrase(deferred.at)
+    switch (proposal.status) {
+      case 'pending':
+        return `A chat asked me to do this under ${name}, ${when}. OK?`
+      case 'applied':
+        return `I'll start it under ${name}, ${when}.`
+      case 'rejected':
+        return `Okay, I didn't schedule it under ${name}.`
+      default:
+        return `The chat's request for ${name} expired before you got to it.`
+    }
+  }
+  const job = proposal.after.job
+  if (job) {
+    // A recurring request (spec-familiar-p3 P4): its cadence, then what it asks.
+    const when = lowerFirst(describeCadence(job.weekdays, job.times))
+    switch (proposal.status) {
+      case 'pending':
+        return `I'd like to schedule this under ${name}, ${when}. OK?`
+      case 'applied':
+        return `I scheduled it under ${name}, ${when}.`
+      case 'rejected':
+        return `Okay, I didn't schedule it under ${name}.`
+      default:
+        return `My schedule for ${name} expired before you got to it.`
+    }
+  }
   switch (proposal.status) {
     case 'pending':
       return change === 'instructions'
@@ -286,6 +333,13 @@ export function proposalVoice(proposal: FamiliarProposal, target: string): strin
     default:
       return `My suggestion for ${name} expired before you got to it.`
   }
+}
+
+/** A slot after a verb: `at 23:00` today, `tomorrow 08:00`, `Tue 08:00`, `on 27 Oct 08:00`. */
+export function slotPhrase(at: number): string {
+  const slot = describeSlot(at)
+  if (/^\d{1,2}:\d{2}/.test(slot)) return `at ${slot}`
+  return /^\d/.test(slot) ? `on ${slot}` : slot
 }
 
 function lowerFirst(text: string): string {

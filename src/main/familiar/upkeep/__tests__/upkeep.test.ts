@@ -4,10 +4,11 @@ import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { KanbanCardCreate, TaskWorktreeBinding } from '../../../../shared/kanban'
-import type { RunJob, ScheduledJob, UpkeepFinding } from '../../../../shared/familiar/types'
+import type { RunJob, UpkeepFinding, UpkeepJob } from '../../../../shared/familiar/types'
 import { UPKEEP_RUN_TIERS, tierFor } from '../../../../shared/familiar/tiers'
 import { PolicyGate } from '../../policy/gate'
 import type { ScheduleSource } from '../../scheduler'
+import type { OpenRequestInput } from '../../RunEngine'
 import type { FamiliarStore } from '../../store'
 import { openStore, seedAccess, toScope, type AccessFixture } from '../../__tests__/storeHarness'
 import { UPKEEP_LABEL, recordFindings, resolveMissing, type TriageBoard } from '../findings'
@@ -51,7 +52,7 @@ function projectAccess(over: Partial<AccessFixture> = {}): AccessFixture {
   }
 }
 
-function job(over: Partial<ScheduledJob> = {}): ScheduledJob {
+function job(over: Partial<UpkeepJob> = {}): UpkeepJob {
   return {
     id: 'j1',
     kind: 'upkeep',
@@ -146,7 +147,12 @@ describe('upkeep findings', () => {
       findings: [finding('a', 'high'), finding('b'), finding('b')],
       now: 100
     })
-    expect(first).toEqual({ filed: 2, known: 0, errors: [] })
+    expect(first).toMatchObject({ filed: 2, known: 0, errors: [] })
+    expect(first.fresh.map((f) => f.key)).toEqual(['a', 'b'])
+    expect(first.cards).toEqual([
+      { taskId: 'card1', title: 'Title a' },
+      { taskId: 'card2', title: 'Title b' }
+    ])
     const cardA = [...board.cards.values()][0]
     expect(cardA).toMatchObject({ status: 'triage', triageKind: 'bug', labels: [UPKEEP_LABEL] })
     expect(cardA.body).toContain('Finding key: ```a```')
@@ -154,7 +160,7 @@ describe('upkeep findings', () => {
 
     // The second run sees `a` again and `b` no more.
     const second = recordFindings(deps, { ...input, findings: [finding('a', 'high')], now: 200 })
-    expect(second).toEqual({ filed: 0, known: 1, errors: [] })
+    expect(second).toEqual({ filed: 0, known: 1, fresh: [], cards: [], errors: [] })
     const resolved = resolveMissing(deps, {
       work: toScope(m),
       template: FAKE,
@@ -230,7 +236,12 @@ describe('upkeep findings', () => {
       return result
     }
 
-    expect(run(['a', 'b', 'c'], 1)).toEqual({ filed: 1, known: 0, errors: [] })
+    expect(run(['a', 'b', 'c'], 1)).toMatchObject({
+      filed: 1,
+      known: 0,
+      cards: [{ taskId: 'card1', title: 'Stale branches' }],
+      errors: []
+    })
     expect(board.cards.size).toBe(1)
     const card = (): KanbanCardCreate & { done?: boolean } => board.cards.get('card1')!
     expect(card().title).toBe('Stale branches: 3 findings')
@@ -238,8 +249,15 @@ describe('upkeep findings', () => {
     expect(store.getUpkeepFinding('mA', 'stale', 'c')?.cardTaskId).toBe('card1')
 
     // Same findings: nothing changes. One resolved and one new: the list is rewritten.
-    expect(run(['a', 'b', 'c'], 2)).toEqual({ filed: 0, known: 3, errors: [] })
-    run(['a', 'b', 'd'], 3)
+    expect(run(['a', 'b', 'c'], 2)).toEqual({
+      filed: 0,
+      known: 3,
+      fresh: [],
+      cards: [],
+      errors: []
+    })
+    // A new finding on the open card rewrites it, and the scan's request shows that card.
+    expect(run(['a', 'b', 'd'], 3).cards).toEqual([{ taskId: 'card1', title: 'Stale branches' }])
     expect(board.cards.size).toBe(1)
     expect(card().body).toContain('- Title a\n- Title b\n- Title d')
     expect(card().body).not.toContain('Title c')
@@ -262,6 +280,7 @@ describe('Upkeep jobs', () => {
     board: ReturnType<typeof fakeBoard>
     sources: Map<string, ScheduleSource>
     queued: { accessId: string; job: RunJob }[]
+    opened: OpenRequestInput[]
     upkeep: Upkeep
     tick: (ms: number) => number
   } {
@@ -269,6 +288,7 @@ describe('Upkeep jobs', () => {
     const board = fakeBoard()
     const sources = new Map<string, ScheduleSource>()
     const queued: { accessId: string; job: RunJob }[] = []
+    const opened: OpenRequestInput[] = []
     let id = 0
     let now = 1000
     const upkeep = new Upkeep({
@@ -285,6 +305,10 @@ describe('Upkeep jobs', () => {
         submitUpkeep: (input) => {
           queued.push(input)
           return {} as never
+        },
+        openRequest: (input) => {
+          opened.push(input)
+          return { requestId: `request:r${opened.length}`, run: null }
         }
       },
       board,
@@ -293,7 +317,7 @@ describe('Upkeep jobs', () => {
       mintId: () => `run${++id}`
     })
     closers.push(() => upkeep.dispose())
-    return { store, board, sources, queued, upkeep, tick: (ms: number) => (now += ms) }
+    return { store, board, sources, queued, opened, upkeep, tick: (ms: number) => (now += ms) }
   }
 
   const collectTemplate = (found: () => UpkeepFinding[]): UpkeepTemplate => ({
@@ -346,24 +370,53 @@ describe('Upkeep jobs', () => {
 
   it('runs a collect template as a schedule run, deduping cards across two runs', async () => {
     let found = [finding('a'), finding('b', 'high')]
-    const { store, board, sources, upkeep, tick } = rig([collectTemplate(() => found)])
+    const { store, board, sources, opened, upkeep, tick } = rig([collectTemplate(() => found)])
     upkeep.sync()
     const source = sources.get(upkeepSourceId('mA', 'j1'))!
+    const slot = new Date(Date.UTC(2026, 9, 26, 9))
 
-    await source.fire(new Date(), { catchUp: false })
+    await source.fire(slot, { catchUp: false })
     await upkeep.idle()
     const [run] = store.listRuns()
     expect(run).toMatchObject({ trigger: 'schedule', state: 'done', goalRef: null })
     expect(run.job).toMatchObject({ jobId: 'j1', templateId: 'fake', title: 'Fake check' })
     expect(run.summary).toBe('2 findings, 2 new cards, 0 resolved. fake-tool not installed')
     expect(board.cards.size).toBe(2)
+    // What it found opens a request under the job's directive, its cards attached (P2).
+    expect(opened).toHaveLength(1)
+    expect(opened[0]).toMatchObject({
+      source: 'schedule',
+      directiveId: 'dir_mA',
+      origin: { schedule: { sourceId: upkeepSourceId('mA', 'j1'), slotAt: slot.getTime() } },
+      update: {
+        headline: 'Fake check · Kleron: 2 new findings',
+        attachments: [
+          { kind: 'card', taskId: 'card1', title: 'Title a' },
+          { kind: 'card', taskId: 'card2', title: 'Title b' }
+        ]
+      }
+    })
+    expect(opened[0].update!.body).toContain('- Title b **(high)**')
+    expect(opened[0].update!.body).toContain('fake-tool not installed')
+    expect(run.requestId).toBe('request:r1')
 
     tick(DAY)
     found = [finding('a')]
-    await source.fire(new Date(), { catchUp: true })
+    await source.fire(slot, { catchUp: true })
     await upkeep.idle()
     expect(store.listRuns()[0].summary).toMatch(/^1 finding, 0 new cards, 1 resolved\./)
     expect(board.cards.size).toBe(2)
+    expect(opened[1]).toMatchObject({
+      origin: { schedule: { catchUp: true } },
+      update: { headline: 'Fake check · Kleron: 1 resolved' }
+    })
+    expect(opened[1].update!.attachments).toBeUndefined()
+
+    // Nothing new and nothing resolved: no request.
+    tick(DAY)
+    await source.fire(slot, { catchUp: false })
+    await upkeep.idle()
+    expect(opened).toHaveLength(2)
 
     // The brief says what came and went in its window.
     const sections = await upkeep
@@ -396,14 +449,19 @@ describe('Upkeep jobs', () => {
         jobs: [job(), job({ id: 'j2', templateId: 'agent' })]
       }
     })
-    const { store, sources, queued, upkeep } = rig([failing, agent], m)
+    const { store, sources, queued, opened, upkeep } = rig([failing, agent], m)
     upkeep.sync()
     await sources.get(upkeepSourceId('mA', 'j1'))!.fire(new Date(), { catchUp: false })
     await upkeep.idle()
-    expect(store.listRuns()[0]).toMatchObject({ state: 'failed' })
+    expect(store.listRuns()[0]).toMatchObject({ state: 'failed', requestId: 'request:r1' })
     expect(store.listRuns()[0].recovery?.stopReason).toBe('git exploded')
+    expect(opened[0].update).toMatchObject({
+      headline: "Fake check · Kleron couldn't run",
+      body: 'git exploded'
+    })
 
-    await sources.get(upkeepSourceId('mA', 'j2'))!.fire(new Date(), { catchUp: true })
+    const slot = new Date(Date.UTC(2026, 9, 26, 9))
+    await sources.get(upkeepSourceId('mA', 'j2'))!.fire(slot, { catchUp: true })
     expect(queued).toEqual([
       {
         accessId: 'mA',
@@ -414,6 +472,22 @@ describe('Upkeep jobs', () => {
           title: 'Agent check',
           catchUp: true,
           previousRunAt: null
+        },
+        // The agent's run nests under the request it opens.
+        request: {
+          source: 'schedule',
+          text: 'Run the Agent check upkeep check for the Kleron directive.',
+          origin: {
+            schedule: {
+              sourceId: upkeepSourceId('mA', 'j2'),
+              slotAt: slot.getTime(),
+              catchUp: true
+            }
+          },
+          update: {
+            headline: 'Checking Agent check · Kleron',
+            body: 'Its run reports below, and files what it finds as triage cards.'
+          }
         }
       }
     ])

@@ -2413,14 +2413,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'familiar.chain.maxCoordinatorTurns',
-    label: 'Coordinator Turns per Episode',
+    label: 'Coordinator Turns per Landing',
     valueType: 'number',
     default: 3,
     min: 0,
     max: 10,
     step: 1,
     description:
-      'How many short coordinator turns one episode may spend deciding what to do after a step fails twice or landing hits a conflict. After that the chain stops and waits for you in the inbox.',
+      'How many short coordinator turns one landing may spend deciding what to do after a step fails twice or landing hits a conflict. After that the chain stops and waits for you in the inbox.',
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2560,12 +2560,104 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of familiar.enabled
   },
   {
+    key: 'familiar.events.dailyCap',
+    label: 'Event Requests Per Day',
+    valueType: 'number',
+    default: 10,
+    min: 1,
+    max: 100,
+    step: 1,
+    description:
+      'Requests one event source (such as CI failures) may open per project access per day. Past it, the rest fold into one "N more" request.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled; each source is also off per access
+  },
+  {
     key: 'familiar.githubToken',
     label: 'GitHub Token',
     valueType: 'string',
     default: '',
     description:
       "Used by Familiar's own GitHub checks when `gh auth token` has none. Never given to the agent, which pushes with your own git and gh sign-in. Stored encrypted via the OS keyring when available.",
+    group: 'familiar',
+    secret: true,
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.enabled',
+    label: 'Push Notifications',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Send Familiar's notices to your phone through an ntfy-compatible push relay, whether or not the window is visible. Titles and counts only, never bodies or file names.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.approval',
+    label: 'Push: Approval Needed',
+    valueType: 'boolean',
+    default: true,
+    description: 'Push when Familiar needs your approval. Sent at high priority.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.parked',
+    label: 'Push: Run Parked or Failed',
+    valueType: 'boolean',
+    default: true,
+    description: 'Push when a run or a chain parks, or a run fails.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.finished',
+    label: 'Push: Request Finished',
+    valueType: 'boolean',
+    default: true,
+    description: 'Push when every run under a request has finished.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.brief',
+    label: 'Push: Brief Ready',
+    valueType: 'boolean',
+    default: true,
+    description: 'Push when the scheduled brief is written.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.server',
+    label: 'Push Server',
+    valueType: 'string',
+    default: '',
+    description:
+      'The push relay to publish to. Empty uses https://ntfy.sh. Stored encrypted via the OS keyring when available.',
+    group: 'familiar',
+    secret: true,
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.topic',
+    label: 'Push Topic',
+    valueType: 'string',
+    default: '',
+    description:
+      "The ntfy topic your phone subscribes to. Anyone who knows it can read it, so pick one that's hard to guess. Stored encrypted via the OS keyring when available.",
+    group: 'familiar',
+    secret: true,
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.push.token',
+    label: 'Push Access Token',
+    valueType: 'string',
+    default: '',
+    description:
+      'Optional bearer token for a relay that needs one. Stored encrypted via the OS keyring when available.',
     group: 'familiar',
     secret: true,
     tier: 'ungated' // sub-setting of familiar.enabled

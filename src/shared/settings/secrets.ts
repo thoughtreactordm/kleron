@@ -11,7 +11,10 @@ export const SECRET_SETTING_KEYS = [
   'typesafe.apiKey',
   'kimi.apiKey',
   'chat.giphyApiKey',
-  'familiar.githubToken'
+  'familiar.githubToken',
+  'familiar.push.server',
+  'familiar.push.topic',
+  'familiar.push.token'
 ] as const
 
 export type SecretSettingKey = (typeof SECRET_SETTING_KEYS)[number]

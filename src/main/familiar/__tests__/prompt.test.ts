@@ -220,3 +220,24 @@ describe('sidekick prompts (spec-familiar-sidekick §4.5)', () => {
     expect(free).toContain('## Delegates')
   })
 })
+
+describe('naming things (spec-familiar-sidekick §4.7)', () => {
+  it('tells runs and supervisor turns the forms the feed shows as chips', () => {
+    const identity = { name: 'Pip', role: 'keeps CI green' }
+    const prompts = [
+      buildRunPrompt(input()),
+      buildSidekickRunPrompt({
+        identity,
+        work,
+        goal: { title: 'Plan it', brief: 'Write a plan.', worktree: false },
+        notes: []
+      }),
+      buildSupervisorPrompt({ identity, text: 'What is running?', snapshot: '(nothing)' })
+    ]
+    for (const prompt of prompts) {
+      expect(prompt).toContain('## Naming things')
+      expect(prompt).toContain('[[doc-name]]')
+      expect(prompt).toContain('kleron://card/<id>')
+    }
+  })
+})

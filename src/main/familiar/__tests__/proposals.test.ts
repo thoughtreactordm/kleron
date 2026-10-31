@@ -102,6 +102,19 @@ describe('classifyProposal', () => {
     expect(effect(POLICY, { tiers: { 'worktree-write': 'ask', push: 'never' } })).toBe('tighten')
   })
 
+  it('policy: more MCP trust loosens, less tightens (§6, amended 2026-10-30)', () => {
+    const trusted = scope({ trustedMcp: [{ server: 'linear', level: 'all' }] })
+    const sides = (change: ProposalChange, work = trusted): FamiliarProposal['effect'] => {
+      const { before, after } = proposalSides(POLICY, change, work)
+      return classifyProposal(before, after)
+    }
+    expect(sides({ trust: { 'nuxt-ui-remote': 'read' } })).toBe('loosen')
+    expect(sides({ trust: { linear: 'read' } })).toBe('tighten')
+    expect(sides({ trust: { linear: 'none' } })).toBe('tighten')
+    expect(sides({ trust: { linear: 'none', context7: 'all' } })).toBe('loosen')
+    expect(() => sides({ trust: { linear: 'all' } })).toThrow(/changes nothing/)
+  })
+
   it('a mix of tighten and loosen counts as loosen', () => {
     expect(effect(DIRECTIVE, { dailyCapUsd: 1, runsPerDay: 10 })).toBe('loosen')
     expect(effect(DIRECTIVE, { dailyCapUsd: 1, instructions: 'Only docs.' })).toBe('loosen')
@@ -137,7 +150,7 @@ describe('proposalSides', () => {
   it('finds the directive a job belongs to', () => {
     const other = scope({ id: 'mB', schedule: null })
     expect(targetScope(UPKEEP, [other, scope()]).access.id).toBe('mA')
-    expect(() => targetScope({ kind: 'upkeep', id: 'gone' }, [other])).toThrow(/No upkeep job/)
+    expect(() => targetScope({ kind: 'upkeep', id: 'gone' }, [other])).toThrow(/No scheduled job/)
   })
 
   it('knows when the target has moved on since', () => {
@@ -156,6 +169,18 @@ describe('proposalRevision', () => {
     expect(proposalRevision(UPKEEP, m, { removed: true }).revision!.schedule!.jobs).toEqual([])
     expect(proposalRevision(POLICY, m, { tiers: { merge: 'never' } }).revision).toEqual({
       tierOverrides: { push: 'auto', merge: 'never' }
+    })
+    const trusted = scope({ trustedMcp: [{ server: 'linear', level: 'all' }] })
+    expect(
+      proposalRevision(POLICY, trusted, { trust: { Linear: 'read', context7: 'read' } }).revision
+    ).toEqual({
+      trustedMcp: [
+        { server: 'Linear', level: 'read' },
+        { server: 'context7', level: 'read' }
+      ]
+    })
+    expect(proposalRevision(POLICY, trusted, { trust: { linear: 'none' } }).revision).toEqual({
+      trustedMcp: []
     })
     expect(proposalRevision(DIRECTIVE, m, { status: 'paused' })).toEqual({
       revision: null,
@@ -180,5 +205,8 @@ describe('proposal words', () => {
     expect(
       describeProposal({ instructions: 'a', runsPerDay: 5 }, { instructions: 'b', runsPerDay: 1 })
     ).toBe('new instructions, Runs per day 5 → 1')
+    expect(describeProposal({ trust: { linear: 'none' } }, { trust: { linear: 'all' } })).toBe(
+      'linear MCP trust Not trusted → All tools'
+    )
   })
 })

@@ -35,6 +35,10 @@ export interface LocalAgentSession {
   stop(conversationId: string): void
   setPermissionMode?(conversationId: string, mode: ClaudePermissionMode): boolean
   respondToPermission?(conversationId: string, decision: PermissionDecision): boolean
+  /** The session couldn't resume the one asked for and started empty (Cursor). */
+  lostResume?(conversationId: string): boolean
+  /** Hand the turn in flight an instruction between tool calls; false when it can't (HTTP brands). */
+  steer?(conversationId: string, text: string): boolean
 }
 
 export type StreamEventListener = (events: StreamEvent[]) => void
@@ -286,8 +290,10 @@ export class LocalAgentExecutor implements Executor {
 
     const outputChunks: string[] = []
     const filesChanged = new Set<string>()
-    let tokensUsed = 0
-    let costUsd = 0
+    // Per-turn usage (Claude, Cursor, HTTP) adds up over a steered run's turns;
+    // a session total (Codex) is already the whole run.
+    const usage = { doneTokens: 0, doneCost: 0, turnTokens: 0, turnCost: 0, tokens: 0, cost: 0 }
+    let creditsUsed = 0
     let summary: string | undefined
     let turnError: string | undefined
     let terminalKind: ExecStatusKind | null = null
@@ -299,20 +305,26 @@ export class LocalAgentExecutor implements Executor {
       status.status = kind
       status.output = output
       status.summary = summary ?? (output ? output.slice(0, 240) : undefined)
+      const tokensUsed = Math.max(usage.tokens, usage.doneTokens + usage.turnTokens)
+      const costUsd = Math.max(usage.cost, usage.doneCost + usage.turnCost)
       if (tokensUsed > 0) status.tokensUsed = tokensUsed
       if (costUsd > 0) status.costUsd = costUsd
+      if (creditsUsed > 0) status.creditsUsed = creditsUsed
       if (filesChanged.size > 0) status.filesChanged = [...filesChanged]
       if (error || turnError) status.error = error || turnError
     }
 
     // Owner instructions for the next turn. They go in when a turn ends, never
-    // into a turn in flight (as chat's queue), so one turn:end is one turn.
-    // Before the prompt is sent there is no turn to interrupt: they go with it.
+    // into a turn in flight (as chat's queue), so one turn:end is one turn. A
+    // brand whose loop takes one between tool calls (HTTP) gets it in the turn
+    // itself, and the turn runs on with it. Before the prompt is sent there is
+    // no turn to interrupt: they go with it.
     const steers: string[] = []
     let prompted = false
     if (canSteerLive(agent.brand)) {
       job.steer = (text, interrupt) => {
         if (terminalKind) return false
+        if (!interrupt && prompted && this.sessions.steer?.(conversationId, text)) return true
         steers.push(text)
         if (interrupt && prompted) this.sessions.interrupt(conversationId)
         return true
@@ -352,11 +364,19 @@ export class LocalAgentExecutor implements Executor {
           const chunk = event.content ?? event.message
           if (chunk) outputChunks.push(chunk)
         } else if (event.type === 'agent:usage' || event.type === 'agent:cost-update') {
-          const inTok = event.turnInputTokens ?? event.inputTokens ?? 0
-          const outTok = event.turnOutputTokens ?? event.outputTokens ?? 0
-          if (inTok + outTok > 0) tokensUsed = inTok + outTok
-          const cost = event.turnCostUsd ?? event.costUsd
-          if (typeof cost === 'number' && cost > 0) costUsd = cost
+          const perTurn = event.turnInputTokens != null || event.turnOutputTokens != null
+          const inTok = (perTurn ? event.turnInputTokens : event.inputTokens) ?? 0
+          const outTok = (perTurn ? event.turnOutputTokens : event.outputTokens) ?? 0
+          if (inTok + outTok > 0) usage[perTurn ? 'turnTokens' : 'tokens'] = inTok + outTok
+          if (typeof event.turnCostUsd === 'number') {
+            if (event.turnCostUsd > 0) usage.turnCost = event.turnCostUsd
+          } else if (typeof event.costUsd === 'number' && event.costUsd > 0) {
+            usage.cost = event.costUsd
+          }
+          // Session-wide, and a dispatch is one session.
+          if (typeof event.creditsUsed === 'number' && event.creditsUsed > 0) {
+            creditsUsed = event.creditsUsed
+          }
         } else if (event.type === 'agent:file-edit') {
           const path = extractFilePath(event.toolInput)
           if (path) filesChanged.add(path)
@@ -375,7 +395,7 @@ export class LocalAgentExecutor implements Executor {
           // refused before it); a tool that ran ungated and succeeded always
           // shows up here.
           !event.isError &&
-          !toolGate.covers(event.callId)
+          !toolGate.covers(event.callId, event.toolName)
         ) {
           // The hook never fired for this tool (fail-open): kill, don't continue.
           const breach =
@@ -390,6 +410,9 @@ export class LocalAgentExecutor implements Executor {
           settle()
         } else if (event.type === 'turn:end') {
           if (event.message) summary = event.message
+          usage.doneTokens += usage.turnTokens
+          usage.doneCost += usage.turnCost
+          usage.turnTokens = usage.turnCost = 0
           if (billingConfirmed && steers.length) {
             // The run isn't over: the owner's instructions are its next turn.
             if (this.sessions.sendUser(conversationId, steers.splice(0).join('\n\n'))) continue
@@ -459,11 +482,18 @@ export class LocalAgentExecutor implements Executor {
       prompted = true
       // Steers that came in before the prompt go with it, in either session.
       const early = steers.splice(0)
+      // A brand that reports its session at start (Kiro) and couldn't load the
+      // old one, or one that knew it was gone (Cursor), is already in a new
+      // session: it needs the whole context.
+      const lost =
+        !!resume &&
+        ((!!status.sessionId && status.sessionId !== resume.sessionId) ||
+          !!this.sessions.lostResume?.(conversationId))
       let sent = this.sessions.sendUser(
         conversationId,
-        [withNote(execution.prompt), ...early].join('\n\n')
+        [withNote(lost ? resume.fallbackPrompt : execution.prompt), ...early].join('\n\n')
       )
-      if (!sent && resume) {
+      if (!sent && resume && !lost) {
         // The session didn't come back: a fresh one gets the context in its prompt.
         try {
           this.sessions.stop(conversationId)

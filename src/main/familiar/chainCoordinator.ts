@@ -10,7 +10,13 @@ import type {
   ChainLandingFailure,
   ChainStep
 } from '../../shared/familiar/types'
-import { FAILURE_WORDS, fenceCard, fenceUntrusted, markdownFence } from './prompt'
+import {
+  FAILURE_WORDS,
+  fenceCard,
+  fenceUntrusted,
+  markdownFence,
+  referencesSection
+} from './prompt'
 import { oneLine } from './supervisor'
 
 /** The failure output a coordinator reads, clipped further than the step keeps it. */
@@ -38,7 +44,7 @@ export interface CoordinatorPromptInput {
   phaseBranch: string
   base: string
   steps: CoordinatorStepLine[]
-  /** Coordinator turns used this episode, this one included, and the most it may have. */
+  /** Coordinator turns used this chain, this one included, and the most it may have. */
   turn: { used: number; max: number }
   /** The last few handoff notes, oldest first. */
   handoffs: { ref: string; body: string }[]
@@ -137,7 +143,7 @@ function landingSections(
   const files = e.failure.files?.length ? e.failure.files : []
   const failure = [
     `## What failed (data)`,
-    `Landing the episode failed: ${LANDING_WORDS[e.failure.kind]}.`,
+    `Landing the phase branch failed: ${LANDING_WORDS[e.failure.kind]}.`,
     '',
     fenced(e.failure.output)
   ].join('\n')
@@ -187,9 +193,10 @@ export function buildCoordinatorPrompt(input: CoordinatorPromptInput): string {
       `one by one, and ${what}. The host can't decide what happens next on its own, so you ` +
       'decide, with exactly one of the tools below. Nobody watches this session: the owner ' +
       `reads your decision on the chain. This is coordinator turn ${input.turn.used} of at ` +
-      `most ${input.turn.max} this episode.`,
+      `most ${input.turn.max} this chain.`,
     chainSection(input),
     ...(e.cause === 'step' ? stepSections(e) : landingSections(e, input)),
+    referencesSection(),
     [
       '## Rules',
       '- Call exactly one of your tools, once. Ending without one parks the chain for the owner.',

@@ -10,6 +10,7 @@ import {
   type FamiliarChainQuery,
   type FamiliarOwnershipQuery,
   type FamiliarRunQuery,
+  type McpTrustLevel,
   type RunEventQuery,
   type ProjectAccessInput,
   type SuperviseInput,
@@ -18,9 +19,11 @@ import {
 import { ARTIFACT_OPEN_CHANNEL } from '@shared/artifacts'
 import { KLERON_DIR } from '@shared/kanban'
 import { writeMarkdownArtifact } from '../familiar/attachments'
+import { briefDocument } from '../familiar/brief'
 import type { FamiliarHost } from '../familiar/FamiliarHost'
-import { familiarStatus, getFamiliarHost } from '../familiar/familiarHostMain'
+import { familiarPushTest, familiarStatus, getFamiliarHost } from '../familiar/familiarHostMain'
 import { familiarLoginItem } from '../familiar/uptime'
+import { knownMcpServers } from '../familiar/mcpServers'
 import {
   checkoutRunBranch,
   readRunDiff,
@@ -52,8 +55,20 @@ export function registerFamiliarHandlers(): void {
     (_e, cardId: string, decision: 'approve' | 'reject') =>
       runningHost('decide proposals').engine.decideProposal(cardId, decision)
   )
+  ipcMain.handle(FAMILIAR_IPC.cancelScheduled, (_e, requestId: string) =>
+    runningHost('cancel scheduled requests').engine.cancelScheduled(requestId)
+  )
   ipcMain.handle(FAMILIAR_IPC.refreshCatalog, () =>
     runningHost('refresh the model catalog').refreshCatalogNow()
+  )
+  ipcMain.handle(FAMILIAR_IPC.trustMcp, (_e, approvalId: string, level: McpTrustLevel) =>
+    runningHost('trust MCP servers').engine.proposeMcpTrust(approvalId, level)
+  )
+  ipcMain.handle(FAMILIAR_IPC.mcpServers, (_e, projectRoot: string | null, accessId?: string) =>
+    knownMcpServers(
+      projectRoot,
+      accessId ? (getFamiliarHost()?.store.seenMcpServers(accessId) ?? []) : []
+    )
   )
   ipcMain.handle(FAMILIAR_IPC.upkeepTemplates, () => getFamiliarHost()?.upkeepTemplates() ?? [])
   ipcMain.handle(FAMILIAR_IPC.approve, (_e, approvalId: string) =>
@@ -137,11 +152,28 @@ export function registerFamiliarHandlers(): void {
     runningHost('assign cards').engine.assign({ projectRoot: openProject(), taskId })
   )
   ipcMain.handle(FAMILIAR_IPC.loginItem, () => familiarLoginItem())
+  ipcMain.handle(FAMILIAR_IPC.pushTest, () => familiarPushTest())
   ipcMain.handle(FAMILIAR_IPC.catchUpRun, (_e, sourceId: string) =>
     runningHost('run catch-ups').runCatchUp(sourceId)
   )
   ipcMain.handle(FAMILIAR_IPC.catchUpSkip, (_e, sourceId: string) => {
     runningHost('skip catch-ups').skipCatchUp(sourceId)
+  })
+  ipcMain.handle(FAMILIAR_IPC.schedules, () => getFamiliarHost()?.schedules() ?? [])
+  ipcMain.handle(FAMILIAR_IPC.schedulePause, (_e, sourceId: string) => {
+    runningHost('pause schedules').pauseSchedule(sourceId)
+  })
+  ipcMain.handle(FAMILIAR_IPC.scheduleResume, (_e, sourceId: string) => {
+    runningHost('resume schedules').resumeSchedule(sourceId)
+  })
+  ipcMain.handle(FAMILIAR_IPC.scheduleRunNow, (_e, sourceId: string) =>
+    runningHost('run schedules now').runScheduleNow(sourceId)
+  )
+  ipcMain.handle(FAMILIAR_IPC.scheduleDelete, (_e, sourceId: string) => {
+    runningHost('delete schedules').deleteSchedule(sourceId)
+  })
+  ipcMain.handle(FAMILIAR_IPC.scheduleMove, (_e, requestId: string, at: number) => {
+    runningHost('move scheduled requests').moveSchedule(requestId, at)
   })
   ipcMain.handle(FAMILIAR_IPC.saveAvatar, (_e, avatar: FamiliarAvatar | null) =>
     runningHost('change its avatar').saveAvatar(avatar)
@@ -172,8 +204,14 @@ export function registerFamiliarHandlers(): void {
   ipcMain.handle(FAMILIAR_IPC.stopChain, (_e, chainId: string) =>
     runningHost('stop chains').engine.stopChain(chainId)
   )
-  ipcMain.handle(FAMILIAR_IPC.retryChainStep, (_e, chainId: string, note?: string) =>
-    runningHost('retry chain steps').engine.retryStep(chainId, note)
+  ipcMain.handle(
+    FAMILIAR_IPC.retryChainStep,
+    (_e, chainId: string, note?: string, discardChanges?: boolean) => {
+      const engine = runningHost('retry chain steps').engine
+      return discardChanges
+        ? engine.discardAndRetryStep(chainId, note)
+        : engine.retryStep(chainId, note)
+    }
   )
   ipcMain.handle(FAMILIAR_IPC.skipChainStep, (_e, chainId: string) =>
     runningHost('skip chain steps').engine.skipStep(chainId)
@@ -214,7 +252,7 @@ function exportBrief(day: string, projectRoot: string): BriefExportResult {
   const existing = new ArtifactStoreService(() => root)
     .list()
     .find((m) => m.type === 'markdown' && m.title === title)
-  const result = writeMarkdownArtifact(root, title, brief.markdown, existing?.id)
+  const result = writeMarkdownArtifact(root, title, briefDocument(brief), existing?.id)
   // The window shows artifacts of the open project only.
   if (root === getCurrentProjectPath()) {
     broadcast(ARTIFACT_OPEN_CHANNEL, {

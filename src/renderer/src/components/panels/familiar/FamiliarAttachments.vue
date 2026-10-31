@@ -141,7 +141,6 @@
  * or web video row shows its page's title and thumbnail.
  */
 import { computed, reactive, watch } from 'vue'
-import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import {
   attachmentKey,
   webVideoOf,
@@ -153,10 +152,14 @@ import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { setPillDragImage } from '@renderer/utils/dragImage'
 import { notifyError } from '@renderer/utils/notifyError'
 import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
-import { attachmentContextCard, attachmentTitle } from '@renderer/utils/familiarAttachmentCard'
+import {
+  attachmentContextCard,
+  attachmentTitle,
+  setContextCardDrag
+} from '@renderer/utils/familiarAttachmentCard'
+import { OBJECT_REF_ICONS } from '@renderer/utils/markdownObjectRef'
 import ChatArtifactCard from '@renderer/components/chat/ChatArtifactCard.vue'
 
 const props = defineProps<{ attachments: FamiliarAttachment[] }>()
@@ -165,12 +168,12 @@ type Kind = FamiliarAttachment['kind']
 type Of<K extends Kind> = Extract<FamiliarAttachment, { kind: K }>
 
 const ICONS: Readonly<Record<Kind, string>> = {
-  artifact: 'i-lucide-shapes',
+  artifact: OBJECT_REF_ICONS.artifact,
   image: 'i-lucide-image',
   link: 'i-lucide-link',
-  file: 'i-lucide-file',
-  card: 'i-lucide-square-kanban',
-  doc: 'i-lucide-book-open',
+  file: OBJECT_REF_ICONS.file,
+  card: OBJECT_REF_ICONS.card,
+  doc: OBJECT_REF_ICONS.doc,
   video: 'i-lucide-video'
 }
 const ROW_UI = { body: 'px-3 py-2 sm:px-3 sm:py-2' }
@@ -343,10 +346,6 @@ function onDragStart(e: DragEvent, attachment: FamiliarAttachment): void {
     : attachmentContextCard(attachment, {
         dataUri: attachment.kind === 'image' ? (media[attachment.path] ?? undefined) : undefined
       })
-  if (!card) return
-  e.dataTransfer.effectAllowed = 'copy'
-  e.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
-  e.dataTransfer.setData('text/plain', card.summary)
-  setPillDragImage(e.dataTransfer, card.title, { tone: 'neutral', offsetX: 0, offsetY: 0 })
+  if (card) setContextCardDrag(e.dataTransfer, card)
 }
 </script>

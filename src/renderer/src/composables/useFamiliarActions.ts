@@ -2,7 +2,7 @@
 // FamiliarPanel decisions (spec-familiar §5.10, D14): approve and deny an
 // approval, resume, discard or continue a stopped run in chat (Q6), retry or
 // skip the card a parked chain stopped on, or pause, resume or stop the chain
-// (CH7), retry a landing or mark a landed episode's cards Done
+// (CH7), retry a landing or mark a landing's cards Done
 // (spec-familiar-chains §4.6), assign or release a workstream (CH1), run or
 // skip a catch-up (Q2), approve, pause and resume a project access, approve,
 // make default or delete one of its directives (SK5), and steer a run
@@ -25,7 +25,9 @@ import {
   type Directive,
   type FamiliarCard,
   type FamiliarFeedCard,
+  type FamiliarSchedule,
   type InboxItem,
+  type McpTrustLevel,
   type ProjectAccess,
   type Run,
   type SuperviseInput,
@@ -53,13 +55,16 @@ import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
 import { notifyError } from '@renderer/utils/notifyError'
 
 type ChainInboxItem = Extract<InboxItem, { kind: 'chain' }>
-type EpisodeInboxItem = Extract<InboxItem, { kind: 'episode' }>
+type LandingInboxItem = Extract<InboxItem, { kind: 'episode' }>
 
 /** A chain and the busy key its buttons share: an inbox item's id, or `chain:<id>`. */
 type ChainTarget = { id: string; chain: Chain }
 
 /** The busy key the Chains section's buttons use; the inbox's chain item has the same id. */
 export const chainKey = (chain: Chain): string => `chain:${chain.id}`
+
+/** The busy key a Schedules list row's buttons share. */
+export const scheduleKey = (row: FamiliarSchedule): string => `schedule:${row.sourceId}`
 
 /** Keys of decisions in flight, shared by every tab that shows the same item. */
 const pending = ref(new Set<string>())
@@ -75,15 +80,15 @@ export function useFamiliarActions(): {
   refileRequest: (card: FamiliarCard, directiveId: string) => Promise<boolean>
   continueInChat: (run: Run) => Promise<void>
   continueRequestInChat: (card: FamiliarFeedCard) => Promise<void>
-  retryChainStep: (item: ChainInboxItem) => Promise<void>
+  retryChainStep: (item: ChainInboxItem, opts?: { discardChanges?: boolean }) => Promise<void>
   skipChainStep: (item: ChainInboxItem) => Promise<void>
   stopChain: (target: ChainTarget) => Promise<void>
   pauseChain: (chain: Chain) => Promise<void>
   resumeChain: (chain: Chain) => Promise<void>
   assignWorkstream: (workstream?: string) => Promise<void>
   releaseWorkstream: (ownership: WorkstreamOwnership) => Promise<void>
-  retryLanding: (item: EpisodeInboxItem) => Promise<void>
-  markEpisodeDone: (item: EpisodeInboxItem) => Promise<void>
+  retryLanding: (item: LandingInboxItem) => Promise<void>
+  markLandedDone: (item: LandingInboxItem) => Promise<void>
   runCatchUp: (offer: CatchUpOffer) => Promise<void>
   skipCatchUp: (offer: CatchUpOffer) => Promise<void>
   approveAccess: (access: ProjectAccess) => Promise<void>
@@ -93,6 +98,13 @@ export function useFamiliarActions(): {
   setDefaultDirective: (directive: Directive) => Promise<void>
   deleteDirective: (directive: Directive) => Promise<void>
   decideProposal: (card: FamiliarCard, decision: 'approve' | 'reject') => Promise<void>
+  cancelScheduled: (card: FamiliarCard) => Promise<void>
+  trustMcp: (approval: Approval, server: string, level: McpTrustLevel) => Promise<void>
+  pauseSchedule: (row: FamiliarSchedule) => Promise<void>
+  resumeSchedule: (row: FamiliarSchedule) => Promise<void>
+  runScheduleNow: (row: FamiliarSchedule) => Promise<void>
+  deleteSchedule: (row: FamiliarSchedule) => Promise<void>
+  moveSchedule: (row: FamiliarSchedule, at: number) => Promise<boolean>
 } {
   const familiar = useFamiliarStore()
   const labels = useFamiliarLabels()
@@ -152,19 +164,25 @@ export function useFamiliarActions(): {
   }
 
   /** One more attempt at the card a parked chain stopped on, with an optional note for it. */
-  async function retryChainStep(item: ChainInboxItem): Promise<void> {
+  async function retryChainStep(
+    item: ChainInboxItem,
+    opts: { discardChanges?: boolean } = {}
+  ): Promise<void> {
+    const discard = !!opts.discardChanges
     const note = await overlay
       .create(FamiliarChainRetryModal, {
         destroyOnClose: true,
-        props: { card: item.card?.ref ?? item.step.taskId }
+        props: { card: item.card?.ref ?? item.step.taskId, discard }
       })
       .open()
     if (typeof note !== 'string') return
     const ok = await act(
       item.id,
-      "Couldn't retry the card",
-      'Refresh the inbox; if the chain moved on, check it in the Runs tab.',
-      () => familiar.retryChainStep(item.chain.id, note)
+      discard ? "Couldn't discard the changes and retry" : "Couldn't retry the card",
+      discard
+        ? 'Check the Familiar worktree is still on the card branch, or Retry with the changes.'
+        : 'Refresh the inbox; if the chain moved on, check it in the Runs tab.',
+      () => familiar.retryChainStep(item.chain.id, note, discard)
     )
     if (ok) toast.add({ title: 'Retry queued', color: 'success', icon: 'i-lucide-rotate-ccw' })
   }
@@ -187,7 +205,7 @@ export function useFamiliarActions(): {
   }
 
   /** Land a chain that parked while landing again, once you've fixed what stopped it. */
-  async function retryLanding(item: EpisodeInboxItem): Promise<void> {
+  async function retryLanding(item: LandingInboxItem): Promise<void> {
     const ok = await act(
       item.id,
       "Couldn't retry the landing",
@@ -198,13 +216,13 @@ export function useFamiliarActions(): {
   }
 
   /**
-   * Move a landed episode's merged cards to Done (CH10). It's your action, made
+   * Move a landing's merged cards to Done (CH10). It's your action, made
    * through the board's own move; Familiar never marks a card Done.
    */
-  async function markEpisodeDone(item: EpisodeInboxItem): Promise<void> {
+  async function markLandedDone(item: LandingInboxItem): Promise<void> {
     const ok = await act(
       item.id,
-      "Couldn't mark the episode's cards Done",
+      "Couldn't mark the landed cards Done",
       'Move the rest on the board instead.',
       async () => {
         if (useAppStore().currentProject?.path !== item.projectRoot) {
@@ -268,7 +286,7 @@ export function useFamiliarActions(): {
 
   /**
    * Hand a workstream to Familiar (CH1): the form picks the directive, filter,
-   * run window and cap, with the order the chain will take. The palette opens
+   * cap per landing, with the order the chain will take. The palette opens
    * it with no workstream picked.
    */
   async function assignWorkstream(workstream?: string): Promise<void> {
@@ -681,9 +699,119 @@ export function useFamiliarActions(): {
     }
   }
 
+  async function cancelScheduled(card: FamiliarCard): Promise<void> {
+    const ok = await act(
+      card.id,
+      "Couldn't cancel the scheduled request",
+      'It may have started already. Refresh the feed, and stop its run if it has.',
+      () => familiar.cancelScheduled(card.id)
+    )
+    if (ok) toast.add({ title: 'Scheduled request cancelled', color: 'neutral' })
+  }
+
+  async function trustMcp(approval: Approval, server: string, level: McpTrustLevel): Promise<void> {
+    const ok = await act(
+      `approval:${approval.id}`,
+      `Couldn't propose trusting ${server}`,
+      'Nothing was changed. Add it under Trusted MCP servers in the project access instead.',
+      () => familiar.trustMcp(approval.id, level)
+    )
+    if (ok) {
+      toast.add({
+        title: 'Trust proposed',
+        description: `Approve the proposal in the feed to trust ${server}.`,
+        color: 'neutral'
+      })
+    }
+  }
+
+  // ── The Schedules list (spec-familiar-p3 §4.3) ──────────────────────────────
+
+  async function pauseSchedule(row: FamiliarSchedule): Promise<void> {
+    const ok = await act(
+      scheduleKey(row),
+      `Couldn't pause ${row.label}`,
+      'It keeps its schedule. Try again from the Schedules list.',
+      () => familiar.pauseSchedule(row.sourceId)
+    )
+    if (ok) {
+      toast.add({
+        title: `Paused ${row.label}`,
+        description: 'Its slots are skipped until you resume it.',
+        color: 'neutral',
+        icon: 'i-lucide-pause'
+      })
+    }
+  }
+
+  async function resumeSchedule(row: FamiliarSchedule): Promise<void> {
+    const ok = await act(
+      scheduleKey(row),
+      `Couldn't resume ${row.label}`,
+      'It stays paused. Try again from the Schedules list.',
+      () => familiar.resumeSchedule(row.sourceId)
+    )
+    if (ok) toast.add({ title: `Resumed ${row.label}`, color: 'success', icon: 'i-lucide-play' })
+  }
+
+  async function runScheduleNow(row: FamiliarSchedule): Promise<void> {
+    const ok = await act(
+      scheduleKey(row),
+      `Couldn't run ${row.label} now`,
+      'Its next slot still fires as scheduled. Check its directive and project access are active.',
+      () => familiar.runScheduleNow(row.sourceId)
+    )
+    if (ok) {
+      toast.add({
+        title: `Started ${row.label}`,
+        description: 'Its request shows in the feed.',
+        color: 'neutral',
+        icon: 'i-lucide-circle-play'
+      })
+    }
+  }
+
+  async function deleteSchedule(row: FamiliarSchedule): Promise<void> {
+    const ok = await act(
+      scheduleKey(row),
+      `Couldn't delete ${row.label}`,
+      row.kind === 'deferred'
+        ? 'It may have started already. Refresh the feed, and stop its run if it has.'
+        : "Nothing was changed. Remove it in the directive's Schedule step instead.",
+      () => familiar.deleteSchedule(row.sourceId)
+    )
+    if (ok) {
+      toast.add({
+        title:
+          row.kind === 'deferred' ? 'Scheduled request cancelled' : 'Recurring request removed',
+        color: 'neutral'
+      })
+    }
+  }
+
+  async function moveSchedule(row: FamiliarSchedule, at: number): Promise<boolean> {
+    const requestId = row.owner.kind === 'directive' ? row.owner.requestId : undefined
+    return act(
+      scheduleKey(row),
+      `Couldn't move ${row.label}`,
+      'It keeps its old start. Pick a time within the next 60 days.',
+      async () => {
+        if (!requestId) throw new Error('Only a scheduled request can move.')
+        await familiar.moveSchedule(requestId, at)
+      }
+    )
+  }
+
   return {
     isBusy,
+    pauseSchedule,
+    resumeSchedule,
+    runScheduleNow,
+    deleteSchedule,
+    moveSchedule,
     decideProposal,
+    cancelScheduled,
+    trustMcp,
     approve,
     deny,
     resumeRun,
@@ -701,7 +829,7 @@ export function useFamiliarActions(): {
     assignWorkstream,
     releaseWorkstream,
     retryLanding,
-    markEpisodeDone,
+    markLandedDone,
     runCatchUp,
     skipCatchUp,
     approveAccess,

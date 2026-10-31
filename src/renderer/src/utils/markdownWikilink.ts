@@ -54,7 +54,7 @@ export const WIKILINK_STATE_CLASS: Record<WikilinkStyle, string> = {
 // Anchored copy of the shared pattern for matching at the current inline cursor.
 const WIKILINK_AT = new RegExp('^' + WIKILINK_PATTERN)
 
-interface ParsedWikilink {
+export interface ParsedWikilink {
   target: string
   heading?: string
   alias?: string
@@ -79,7 +79,7 @@ export function parseWikilinkAt(src: string): ParsedWikilink | null {
 }
 
 /** Visible label for a wikilink (alias wins, else target + optional `#heading`). */
-function labelFor(link: ParsedWikilink): string {
+export function labelFor(link: ParsedWikilink): string {
   if (link.alias) return link.alias
   return link.heading ? `${link.target} › ${link.heading}` : link.target
 }

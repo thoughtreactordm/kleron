@@ -1,8 +1,18 @@
 <template>
-  <UModal :title="`Retry ${card}?`">
+  <UModal :title="discard ? `Discard changes and retry ${card}?` : `Retry ${card}?`">
     <template #body>
       <div class="space-y-3">
-        <p class="text-sm text-default">
+        <p
+          v-if="discard"
+          class="text-sm text-default"
+        >
+          The uncommitted changes in the Familiar worktree are reset first. The commits on the
+          card's branch stay. Then a fresh session works the card again.
+        </p>
+        <p
+          v-else
+          class="text-sm text-default"
+        >
           A fresh session works the card again on its branch, told why the last attempt failed.
         </p>
         <UFormField
@@ -28,8 +38,9 @@
           @click="emit('close', null)"
         />
         <UButton
-          label="Retry"
-          icon="i-lucide-rotate-ccw"
+          :label="discard ? 'Discard and retry' : 'Retry'"
+          :icon="discard ? 'i-lucide-eraser' : 'i-lucide-rotate-ccw'"
+          :color="discard ? 'error' : 'primary'"
           @click="emit('close', note.trim())"
         />
       </div>
@@ -38,11 +49,15 @@
 </template>
 
 <script setup lang="ts">
-/** Retry for the card a parked chain stopped on, opened through `useOverlay`; closes with the note. */
+/**
+ * Retry for the card a parked chain stopped on, opened through `useOverlay`;
+ * closes with the note. `discard` words it as Discard changes and retry (D20).
+ */
 import { ref } from 'vue'
 
 defineProps<{
   card: string
+  discard?: boolean
 }>()
 
 const emit = defineEmits<{

@@ -11,11 +11,13 @@ import type { SettingsSchema } from '../../shared/settings/types'
 import { ulid } from 'ulid'
 import {
   FAMILIAR_IPC,
+  briefRequestId,
   type FamiliarAvatar,
   type FamiliarBrief,
   type FamiliarCard,
   type FamiliarFeedCard,
   type FamiliarNotice,
+  type FamiliarSchedule,
   type FamiliarStatus,
   type FamiliarTopic,
   type InboxItem,
@@ -25,6 +27,7 @@ import {
   type LinkPreview,
   type ProjectAccess,
   type ProjectAccessInput,
+  type RequestOrigin,
   type Run,
   type RunScope,
   type UpkeepTemplateInfo
@@ -34,7 +37,13 @@ import { localDay } from '../../shared/familiar/wallClock'
 import { createAttachmentHooks, readMediaDataUri } from './attachments'
 import { createLinkPreviews } from './linkPreviews'
 import { FamiliarAuditLog } from './audit'
-import { BriefContributors, briefScheduleSource, produceBrief, type BriefSummarizer } from './brief'
+import {
+  BRIEF_SOURCE_ID,
+  BriefContributors,
+  briefScheduleSource,
+  produceBrief,
+  type BriefSummarizer
+} from './brief'
 import type { KanbanPriority } from '../../shared/kanban'
 import { syncCards } from './cards'
 import { chainBriefContributor } from './chainBrief'
@@ -42,9 +51,11 @@ import { eventsTopic, type EventsTopic } from './eventsTopic'
 import { HostSummaries } from './hostSummary'
 import type { CatalogSnapshot } from './catalogRefresh/diff'
 import {
+  CATALOG_SOURCE_ID,
   catalogBriefContributor,
   catalogScheduleSource,
   refreshCatalogs,
+  renderCatalogReport,
   usedChanges,
   type CatalogRefreshRecord,
   type ModelUsage
@@ -55,6 +66,7 @@ import {
   deleteDirective,
   pauseAccesses,
   resumeAccesses,
+  reviseScope,
   saveDirective,
   saveProjectAccess,
   setDefaultDirective
@@ -67,10 +79,16 @@ import type { TriageBoard } from './upkeep/findings'
 import { builtinUpkeepTemplates } from './upkeep/registry'
 import type { UpkeepTemplate } from './upkeep/types'
 import { Upkeep } from './upkeep/upkeep'
+import { ScheduledRequests } from './scheduledRequests'
+import { boardSourceKind } from './events/board'
+import { ciSourceKind, type CiDeps } from './events/ci'
+import { ghInboundSourceKind, type GhInboundDeps } from './events/ghInbound'
+import { releaseSourceKind, type ReleaseDeps } from './events/release'
+import { EventSources, type EventSourceKind } from './events/eventSources'
 
 /** How often queued runs are re-checked (a new day, a quota window reset). */
 const PUMP_INTERVAL_MS = 60_000
-/** Chain episodes the feed scans for cards, newest first; older ones keep the card they have. */
+/** Chains the feed scans for cards, newest first; older ones keep the card they have. */
 const CHAIN_CARD_SCAN = 30
 
 /** An open store and how to close it. */
@@ -102,6 +120,7 @@ export type FamiliarSettings = Pick<
   | 'familiar.summary.hostFallback'
   | 'familiar.summary.quietMinutes'
   | 'familiar.filing.timeoutMs'
+  | 'familiar.events.dailyCap'
 >
 
 /** The OS power seam (D10, §14.3), electron-bound in `familiarHostMain.ts`. */
@@ -154,6 +173,14 @@ export interface FamiliarHostDeps {
   runChecks?: RunEngineDeps['runChecks']
   /** The PR a chain's phase branch heads (`github.findPullRequest`, WS31-45). */
   findPullRequest?: RunEngineDeps['findPullRequest']
+  /** GitHub Actions reads for the `ci` event source (`github.ts`); without them it isn't offered. */
+  ci?: Pick<CiDeps, 'listRuns' | 'failedLog'>
+  /** Issue and PR reads for the `gh-inbound` event source (`github.ts`); without them it isn't offered. */
+  ghInbound?: Pick<GhInboundDeps, 'listItems' | 'viewer'>
+  /** Tag, release and commit reads for the `release` event source; without them it isn't offered. */
+  release?: Pick<ReleaseDeps, 'listTags' | 'listReleases' | 'readTagLog'>
+  /** Watches a project's `.kleron/` for the `board` event source; without it that source isn't offered. */
+  watchBoard?: (projectRoot: string, changed: () => void) => () => void
   /** Toast, OS notification or tray badge, by window state (D21). */
   alert?: (notice: FamiliarNotice) => void
   settings: () => FamiliarSettings
@@ -178,7 +205,15 @@ export interface FamiliarHostDeps {
 }
 
 /** Topics whose change can change a feed card, so they also invalidate `cards`. */
+/** A scheduled slot as a request's origin (P1). */
+export function scheduleOrigin(sourceId: string, slot: Date, catchUp: boolean): RequestOrigin {
+  return { schedule: { sourceId, slotAt: slot.getTime(), ...(catchUp && { catchUp }) } }
+}
+
 const CARD_SOURCES: ReadonlySet<FamiliarTopic> = new Set(['runs', 'inbox', 'briefs', 'chains'])
+
+/** Topics that can move a row of the Schedules list, so they also invalidate `schedules`. */
+const SCHEDULE_SOURCES: ReadonlySet<FamiliarTopic> = new Set(['status', 'accesses'])
 
 const NO_BOARD: TriageBoard = {
   create: () => {
@@ -210,6 +245,10 @@ export class FamiliarHost {
   readonly briefContributors = new BriefContributors()
   /** Upkeep jobs: one schedule source each, findings to triage cards (WS31-20). */
   readonly upkeep: Upkeep
+  /** Recurring and deferred requests: one schedule source each (spec-familiar-p3 §4.2). */
+  readonly requests: ScheduledRequests
+  /** Event sources each project access switched on, polled on the pump (spec-familiar-p3 §4.4). */
+  readonly eventSources: EventSources
   /** Cards and approval whys a cheap model writes when a run's agent stays quiet (S6). */
   readonly summaries: HostSummaries
   private readonly handle: FamiliarStoreHandle
@@ -265,7 +304,7 @@ export class FamiliarHost {
       },
       notify: (topic) => this.notify(topic),
       audit: this.audit,
-      ...(deps.alert && { alert: deps.alert }),
+      ...(deps.alert && { alert: (notice: FamiliarNotice) => this.alert(notice) }),
       ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
       ...(deps.route && { route: deps.route }),
       ...(deps.decide && { decide: deps.decide }),
@@ -285,6 +324,10 @@ export class FamiliarHost {
       ...(deps.activeRepos && { activeRepos: deps.activeRepos }),
       ...(deps.mediaDir && { attachments: createAttachmentHooks(deps.mediaDir) }),
       accessesChanged: () => this.syncAccesses(),
+      schedulesChanged: () => {
+        this.requests.sync()
+        this.notify('schedules')
+      },
       upkeep: {
         prompt: (input) => this.upkeep.prompt(input),
         report: (run, work, findings) => this.upkeep.report(run, work, findings),
@@ -314,6 +357,36 @@ export class FamiliarHost {
       notify: (topic) => this.notify(topic),
       mintId: ulid
     })
+    this.requests = new ScheduledRequests({
+      store: this.store,
+      scheduler: this.scheduler,
+      engine: this.engine
+    })
+    const kinds: EventSourceKind[] = []
+    if (deps.ci) kinds.push(ciSourceKind({ store: this.store, ...deps.ci }))
+    if (deps.ghInbound) kinds.push(ghInboundSourceKind(deps.ghInbound))
+    if (deps.release) kinds.push(releaseSourceKind(deps.release))
+    if (deps.watchBoard) {
+      kinds.push(
+        boardSourceKind({
+          store: this.store,
+          readBoard: deps.readBoard,
+          held: (root, accessId) => this.heldCards(root, accessId),
+          watch: deps.watchBoard
+        })
+      )
+    }
+    this.eventSources = new EventSources({
+      store: this.store,
+      engine: this.engine,
+      kinds,
+      settings: () => ({ dailyCap: deps.settings()['familiar.events.dailyCap'] }),
+      ...(deps.ghAuthStatus && { ghAuthStatus: deps.ghAuthStatus }),
+      alert: (notice) => {
+        if (!this.disposed) this.alert(notice)
+      },
+      name: () => this.displayName()
+    })
     this.summaries = new HostSummaries({
       store: this.store,
       ...(deps.summarize && { summarize: deps.summarize }),
@@ -329,6 +402,15 @@ export class FamiliarHost {
       notify: (topic) => this.notify(topic),
       ...(deps.today && { today: deps.today })
     })
+  }
+
+  /** Cards a chat or a Familiar run holds: bound to a conversation, or a live run's goal. */
+  private heldCards(root: string, accessId: string): Set<string> {
+    const held = new Set(this.deps.bindings.list(root).map((b) => b.taskId))
+    for (const r of this.store.listRuns({ accessId, states: ['queued', 'running'] })) {
+      if (r.goalRef) held.add(r.goalRef)
+    }
+    return held
   }
 
   get isDisposed(): boolean {
@@ -353,14 +435,15 @@ export class FamiliarHost {
             weekdays: s['familiar.brief.weekdays']
           }
         },
-        fire: () => {
-          this.generateBrief('schedule').catch((err) =>
-            console.error('[familiar] the scheduled brief failed:', err)
+        fire: (catchUp, slot) => {
+          this.generateBrief('schedule', scheduleOrigin(BRIEF_SOURCE_ID, slot, catchUp)).catch(
+            (err) => console.error('[familiar] the scheduled brief failed:', err)
           )
         }
       })
     )
     this.upkeep.sync()
+    this.requests.sync()
     this.offUpkeepBrief = this.briefContributors.register(this.upkeep.briefContributor())
     this.offChainBrief = this.briefContributors.register(
       chainBriefContributor({
@@ -375,10 +458,12 @@ export class FamiliarHost {
         this.scheduler.register(
           catalogScheduleSource({
             enabled: () => this.deps.settings()['familiar.catalogRefresh.enabled'],
-            fire: () => {
-              this.refreshCatalog().catch((err) =>
-                console.error('[familiar] the model catalog refresh failed:', err)
-              )
+            fire: (catchUp, slot) => {
+              this.refreshCatalog()
+                .then((record) =>
+                  this.openCatalogRequest(record, scheduleOrigin(CATALOG_SOURCE_ID, slot, catchUp))
+                )
+                .catch((err) => console.error('[familiar] the model catalog refresh failed:', err))
             }
           })
         ),
@@ -417,6 +502,8 @@ export class FamiliarHost {
       console.error('[familiar] approval expiry failed:', err)
     }
     this.summaries.check().catch((err) => console.error('[familiar] host summaries failed:', err))
+    // Polls run beside the tick: a slow gh call never holds up the queue.
+    this.eventSources.tick().catch((err) => console.error('[familiar] event sources failed:', err))
     await this.scheduler.tick()
     await this.engine.advanceChains()
     return this.engine.pump()
@@ -451,6 +538,29 @@ export class FamiliarHost {
     return parsed
   }
 
+  /**
+   * Hand a notice on (D21). A push notice about a project access whose
+   * `channels` leave out `push` stays off push (spec-familiar-p3 §4.5); one
+   * that goes carries what waits on you, for its count line.
+   */
+  private alert(notice: FamiliarNotice): void {
+    if (!this.deps.alert) return
+    if (!notice.push) return this.deps.alert(notice)
+    const access = notice.accessId ? this.store.getAccess(notice.accessId) : null
+    if (access && !access.channels.includes('push')) {
+      const { push: _push, ...rest } = notice
+      void _push
+      return this.deps.alert(rest)
+    }
+    this.deps.alert({
+      ...notice,
+      waiting: {
+        approvals: this.store.listApprovals({ status: 'pending' }).length,
+        parked: this.store.countRuns('parked')
+      }
+    })
+  }
+
   status(): FamiliarStatus {
     const s = this.deps.settings()
     return {
@@ -470,7 +580,7 @@ export class FamiliarHost {
   inbox(): InboxItem[] {
     return this.store.listInbox((this.deps.today ?? localDay)()).flatMap((item) => {
       if (item.kind === 'chain') return [this.engine.describeChainItem(item)]
-      if (item.kind === 'episode') return this.engine.describeEpisodeItem(item) ?? []
+      if (item.kind === 'episode') return this.engine.describeLandingItem(item) ?? []
       return [item]
     })
   }
@@ -479,7 +589,7 @@ export class FamiliarHost {
 
   /**
    * The feed's cards, brought up to date with today's inbox, live runs and
-   * recent chain episodes first, so the inbox and the feed never disagree.
+   * recent chains first, so the inbox and the feed never disagree.
    */
   cards(limit?: number): FamiliarFeedCard[] {
     const roots = new Map(this.store.listAccesses().map((a) => [a.id, a.projectRoot]))
@@ -525,19 +635,23 @@ export class FamiliarHost {
   // ── The brief (D4, D17, §5.10) ─────────────────────────────────────────────
 
   /**
-   * Write today's brief and store it, replacing an earlier one for the day. A
+   * Write today's brief and store it, replacing an earlier one for the day,
+   * then open the day's brief request (P2) or add the rewrite to it. A
    * scheduled brief raises the "brief ready" `report` notice; Generate now
    * doesn't, since you're already looking. A request while one is being
-   * written joins it.
+   * written joins it. `origin` is the scheduled slot it was written for.
    */
-  generateBrief(trigger: 'schedule' | 'manual'): Promise<FamiliarBrief> {
-    this.briefing ??= this.writeBrief(trigger).finally(() => {
+  generateBrief(trigger: 'schedule' | 'manual', origin?: RequestOrigin): Promise<FamiliarBrief> {
+    this.briefing ??= this.writeBrief(trigger, origin).finally(() => {
       this.briefing = null
     })
     return this.briefing
   }
 
-  private async writeBrief(trigger: 'schedule' | 'manual'): Promise<FamiliarBrief> {
+  private async writeBrief(
+    trigger: 'schedule' | 'manual',
+    origin: RequestOrigin = {}
+  ): Promise<FamiliarBrief> {
     const brief = await produceBrief(
       {
         store: this.store,
@@ -545,6 +659,7 @@ export class FamiliarHost {
         readCard: this.deps.readCard,
         ...(this.deps.summarize && { summarize: this.deps.summarize }),
         defaultCapUsd: () => this.deps.settings()['familiar.defaultDailyCapUsd'],
+        metered: (brand) => this.deps.usage.brands().includes(brand),
         displayName: () => this.displayName(),
         ...(this.deps.today && { today: this.deps.today })
       },
@@ -552,12 +667,14 @@ export class FamiliarHost {
     )
     if (this.disposed) throw new Error('Familiar stopped before the brief was written.')
     this.store.saveBrief(brief)
+    this.openBriefRequest(brief, trigger, origin)
     this.notify('briefs')
     this.notify('inbox')
     if (trigger === 'schedule') {
-      this.deps.alert?.({
+      this.alert({
         kind: 'report',
         toast: true,
+        push: 'brief',
         title: `${this.displayName()}: brief ready`,
         body: `The brief for ${brief.day} is in the Brief tab.`,
         itemId: `brief:${brief.day}`
@@ -579,12 +696,66 @@ export class FamiliarHost {
       read: () => catalog.read(),
       usage: () => catalog.usage(this.store.listScopes()),
       alert: (notice) => {
-        if (!this.disposed) this.deps.alert?.(notice)
+        if (!this.disposed) this.alert(notice)
       }
     }).finally(() => {
       this.refreshing = null
     })
     return this.refreshing
+  }
+
+  /**
+   * The brief's request (P2): its first update is the narrative, the feed pins
+   * it until read, and a reply asks about it in the same thread. With no
+   * access to file it under, the brief stays a plain digest card.
+   */
+  private openBriefRequest(
+    brief: FamiliarBrief,
+    trigger: 'schedule' | 'manual',
+    origin: RequestOrigin
+  ): void {
+    const narrative = brief.narrative.trim()
+    try {
+      this.engine.openRequest({
+        id: briefRequestId(brief.day),
+        source: trigger === 'schedule' ? 'schedule' : 'ui',
+        text: `Write the brief for ${brief.day}.`,
+        origin,
+        digest: { day: brief.day },
+        update: { headline: `Brief for ${brief.day}`, ...(narrative && { body: narrative }) }
+      })
+    } catch (err) {
+      console.warn('[familiar] the brief opened no request:', err)
+    }
+  }
+
+  /**
+   * A scheduled catalog refresh that found something opens a request with the
+   * diff (P2), under where an unscoped Tell goes. One that found nothing opens none.
+   */
+  private openCatalogRequest(record: CatalogRefreshRecord, origin: RequestOrigin): void {
+    const { changes, newGaps, errors } = record.report
+    const catalog = this.deps.catalog
+    if (this.disposed || !catalog || (!changes.length && !newGaps.length)) return
+    const usage = catalog.usage(this.store.listScopes())
+    const inUse = usedChanges(changes, usage).length
+    const count = changes.length + newGaps.length
+    try {
+      this.engine.openRequest({
+        source: 'schedule',
+        text: "Refresh Kleron's model catalogs and report what changed.",
+        origin,
+        update: {
+          headline:
+            `Model catalog: ${count} ${count === 1 ? 'change' : 'changes'}` +
+            (inUse ? `, ${inUse} in use` : ''),
+          body: renderCatalogReport(changes, newGaps, errors, usage),
+          ...(inUse > 0 && { next: 'Update the routing profiles or cards that use them.' })
+        }
+      })
+    } catch (err) {
+      console.warn('[familiar] the catalog refresh opened no request:', err)
+    }
   }
 
   /** The palette's Refresh model catalog now, summarised for its toast. */
@@ -611,6 +782,68 @@ export class FamiliarHost {
   /** The inbox's Skip on a catch-up offer. */
   skipCatchUp(sourceId: string): void {
     this.scheduler.skipCatchUp(sourceId)
+  }
+
+  // ── The Schedules list (spec-familiar-p3 P5, §4.3) ────────────────────────
+
+  /** Every schedule source, soonest first, with the newest request each one opened. */
+  schedules(): FamiliarSchedule[] {
+    const latest = this.store.latestScheduledRequests()
+    return this.scheduler.list((sourceId) => latest.get(sourceId) ?? null)
+  }
+
+  pauseSchedule(sourceId: string): void {
+    this.scheduler.pause(sourceId)
+  }
+
+  resumeSchedule(sourceId: string): void {
+    this.scheduler.resume(sourceId)
+  }
+
+  /** Fire a source now, outside its cadence, and start what it queued. */
+  async runScheduleNow(sourceId: string): Promise<void> {
+    await this.scheduler.runNow(sourceId)
+    void this.engine.pump()
+  }
+
+  /**
+   * Remove a recurring request from its directive's schedule (a tighten, so no
+   * approval), or cancel a deferred request. The brief, catalog refresh and
+   * upkeep checks are switched off where they're set up instead.
+   */
+  deleteSchedule(sourceId: string): void {
+    const row = this.schedules().find((s) => s.sourceId === sourceId)
+    if (!row) throw new Error('That schedule is gone. Reopen the Schedules list.')
+    const { owner } = row
+    if (row.kind === 'deferred' && owner.kind === 'directive' && owner.requestId) {
+      this.engine.cancelScheduled(owner.requestId)
+      return
+    }
+    if (row.kind !== 'request' || owner.kind !== 'directive' || !owner.jobId) {
+      throw new Error(
+        row.kind === 'upkeep'
+          ? "Upkeep checks are switched off in the directive's Upkeep step."
+          : `Switch the ${row.label.toLowerCase()} off in Settings → Familiar.`
+      )
+    }
+    const work = this.store.getScope(owner.accessId, owner.directiveId)
+    const schedule = work?.directive.schedule
+    if (!work || !schedule) throw new Error("That recurring request's directive is gone.")
+    const jobs = schedule.jobs.filter((j) => j.id !== owner.jobId)
+    this.accessesChanged(
+      reviseScope(
+        this.store,
+        owner.accessId,
+        { schedule: { ...schedule, jobs } },
+        Date.now(),
+        owner.directiveId
+      )
+    )
+  }
+
+  /** The Schedules list's Edit on a deferred request: a new start time. */
+  moveSchedule(requestId: string, at: number): void {
+    this.engine.moveScheduled(requestId, at)
   }
 
   // ── Project access and directives (§7) ────────────────────────────────────
@@ -667,6 +900,7 @@ export class FamiliarHost {
 
   private syncAccesses(): void {
     this.upkeep.sync()
+    this.requests.sync()
     this.notify('accesses')
     void this.engine.pump()
   }
@@ -681,6 +915,7 @@ export class FamiliarHost {
     const pending = (this.pendingTopics ??= new Set())
     pending.add(topic)
     if (CARD_SOURCES.has(topic)) pending.add('cards')
+    if (SCHEDULE_SOURCES.has(topic)) pending.add('schedules')
     if (!flush) return
     queueMicrotask(() => {
       this.pendingTopics = null
@@ -700,6 +935,8 @@ export class FamiliarHost {
     this.offChainBrief?.()
     for (const off of this.offCatalog) off()
     this.upkeep.dispose()
+    this.requests.dispose()
+    this.eventSources.dispose()
     this.store.onRunEvent = null
     this.events.dispose()
     this.scheduler.dispose(reason === 'disabled' ? 'off' : 'quit')

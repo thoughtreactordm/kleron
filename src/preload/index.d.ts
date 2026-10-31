@@ -397,11 +397,20 @@ declare global {
         cardId: string,
         decision: 'approve' | 'reject'
       ) => Promise<import('@shared/familiar/types').FamiliarCard>
+      familiarCancelScheduled: (
+        requestId: string
+      ) => Promise<import('@shared/familiar/types').FamiliarCard>
+      familiarTrustMcp: (
+        approvalId: string,
+        level: import('@shared/familiar/types').McpTrustLevel
+      ) => Promise<import('@shared/familiar/types').FamiliarCard>
+      familiarMcpServers: (projectRoot: string | null, accessId?: string) => Promise<string[]>
       familiarApprove: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarDeny: (approvalId: string) => Promise<import('@shared/familiar/types').Approval>
       familiarAssign: (taskId: string) => Promise<import('@shared/familiar/types').Run>
       familiarUnassign: (taskId: string) => Promise<void>
       familiarLoginItem: () => Promise<import('@shared/familiar/types').FamiliarLoginItem>
+      familiarPushTest: () => Promise<void>
       familiarRunEvents: (
         runId: string,
         query?: import('@shared/familiar/types').RunEventQuery
@@ -432,6 +441,12 @@ declare global {
       ) => Promise<import('@shared/familiar/types').LinkPreview | null>
       familiarCatchUpRun: (sourceId: string) => Promise<void>
       familiarCatchUpSkip: (sourceId: string) => Promise<void>
+      familiarSchedules: () => Promise<import('@shared/familiar/types').FamiliarSchedule[]>
+      familiarSchedulePause: (sourceId: string) => Promise<void>
+      familiarScheduleResume: (sourceId: string) => Promise<void>
+      familiarScheduleRunNow: (sourceId: string) => Promise<void>
+      familiarScheduleDelete: (sourceId: string) => Promise<void>
+      familiarScheduleMove: (requestId: string, at: number) => Promise<void>
       familiarBriefs: (limit?: number) => Promise<import('@shared/familiar/types').FamiliarBrief[]>
       familiarGenerateBrief: () => Promise<import('@shared/familiar/types').FamiliarBrief>
       familiarRefreshCatalog: () => Promise<import('@shared/familiar/types').CatalogRefreshSummary>
@@ -453,7 +468,8 @@ declare global {
       familiarStopChain: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
       familiarRetryChainStep: (
         chainId: string,
-        note?: string
+        note?: string,
+        discardChanges?: boolean
       ) => Promise<import('@shared/familiar/types').Run>
       familiarSkipChainStep: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
       familiarRetryLanding: (chainId: string) => Promise<import('@shared/familiar/types').Chain>
@@ -782,7 +798,9 @@ declare global {
       // Kanban store (0.9 — .kleron/ project data layer)
       kanbanIsInitialized: () => Promise<boolean>
       kanbanInit: () => Promise<import('../shared/kanban').KanbanBoard>
-      kanbanGetBoard: () => Promise<import('../shared/kanban').KanbanBoardSnapshot | null>
+      kanbanGetBoard: (
+        root?: string
+      ) => Promise<import('../shared/kanban').KanbanBoardSnapshot | null>
       kanbanListCards: (filter?: {
         status?: string
       }) => Promise<import('../shared/kanban').KanbanCard[]>

@@ -41,7 +41,7 @@
         <p class="type-supporting text-muted">
           {{
             editing && editing.status !== 'draft'
-              ? `Changing the project, allowance, agent, checks or tiers sends this access back for approval. Its directives' runs wait until you approve it again.`
+              ? `Changing the project, allowance, agent, checks or tiers, or switching on an event source, sends this access back for approval. Its directives' runs wait until you approve it again.`
               : `Saved as a draft with Sidekick as its default directive. ${familiar.name} works it only after you approve it.`
           }}
         </p>
@@ -74,6 +74,16 @@
             v-model="state.projectRoot"
             placeholder="/path/to/project"
             class="w-full font-mono"
+          />
+        </UFormField>
+
+        <UFormField
+          name="channels"
+          :description="`Approvals, parked runs, finished requests and the brief reach your phone while push is on in Settings → Familiar. Titles and counts only.${pushOn ? '' : ' Push is off there now.'}`"
+        >
+          <USwitch
+            v-model="state.push"
+            label="Push this project's notices"
           />
         </UFormField>
       </div>
@@ -261,28 +271,109 @@
         </UFormField>
       </div>
 
-      <UFormField
-        v-else
-        name="tierOverrides"
-        description="Loosen or tighten the global policy for this project. Its directives can only tighten these further. Money and config always stay Never."
+      <div
+        v-else-if="current.key === 'events'"
+        class="flex flex-col gap-5"
       >
-        <div class="mt-1 grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2">
-          <template
-            v-for="cls in OVERRIDABLE"
-            :key="cls"
-          >
-            <UTooltip :text="ACTION_CLASS_META[cls].examples">
-              <span class="truncate text-sm text-default">{{ ACTION_CLASS_META[cls].label }}</span>
-            </UTooltip>
-            <USelect
-              v-model="state.overrides[cls]"
-              :items="tierItems(cls)"
-              size="sm"
-              class="w-44"
+        <UFormField
+          name="eventSources"
+          :description="`Each source opens a request when it sees something, and ${familiar.name} diagnoses it in Ask mode. Event content comes from outside, so it files only into directives no broader than the default. All off until you switch them on; switching one on sends the access back for approval. At most ${eventsDailyCap} requests per source a day.`"
+        >
+          <div class="mt-1 flex flex-col gap-3">
+            <USwitch
+              v-for="item in EVENT_SOURCE_ITEMS"
+              :key="item.value"
+              :model-value="state.eventSources.includes(item.value)"
+              :label="item.label"
+              :description="item.description"
+              @update:model-value="(on: boolean) => toggleEventSource(item.value, on)"
             />
-          </template>
-        </div>
-      </UFormField>
+          </div>
+        </UFormField>
+      </div>
+
+      <div
+        v-else
+        class="flex flex-col gap-5"
+      >
+        <UFormField
+          name="tierOverrides"
+          description="Loosen or tighten the global policy for this project. Its directives can only tighten these further. Money and config always stay Never."
+        >
+          <div class="mt-1 grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2">
+            <template
+              v-for="cls in OVERRIDABLE"
+              :key="cls"
+            >
+              <UTooltip :text="ACTION_CLASS_META[cls].examples">
+                <span class="truncate text-sm text-default">{{
+                  ACTION_CLASS_META[cls].label
+                }}</span>
+              </UTooltip>
+              <USelect
+                v-model="state.overrides[cls]"
+                :items="tierItems(cls)"
+                size="sm"
+                class="w-44"
+              />
+            </template>
+          </div>
+        </UFormField>
+
+        <UFormField
+          label="Trusted MCP servers"
+          name="trustedMcp"
+          :description="`MCP tools whose names start with a read verb (${readVerbs}) never ask. Trust a server to cover the rest of its tools: Reads treats them all as reads, All tools runs them unasked and tells you in the feed. ${familiar.name}'s own tools and claude.ai connectors keep their own rules.`"
+        >
+          <div class="mt-1 flex flex-col gap-2">
+            <div
+              v-for="(trust, index) in state.trustedMcp"
+              :key="index"
+              class="flex items-center gap-1"
+            >
+              <USelectMenu
+                v-model="trust.server"
+                :items="serverItems"
+                create-item
+                placeholder="Pick or type a server"
+                :search-input="{ placeholder: 'Server name…' }"
+                aria-label="MCP server"
+                class="flex-1"
+                @create="(name: string) => (trust.server = name.trim())"
+              />
+              <USelect
+                v-model="trust.level"
+                :items="TRUST_ITEMS"
+                aria-label="Trust level"
+                class="w-32"
+              />
+              <UButton
+                icon="i-lucide-x"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                aria-label="Remove server"
+                @click="state.trustedMcp.splice(index, 1)"
+              />
+            </div>
+            <p
+              v-if="!state.trustedMcp.length"
+              class="text-sm text-muted"
+            >
+              No trusted servers. Other MCP tools ask for your approval.
+            </p>
+            <UButton
+              label="Add server"
+              icon="i-lucide-plus"
+              color="neutral"
+              variant="soft"
+              size="sm"
+              class="self-start"
+              @click="state.trustedMcp.push({ server: '', level: 'read' })"
+            />
+          </div>
+        </UFormField>
+      </div>
 
       <template #footer>
         <UButton
@@ -333,6 +424,8 @@ import type { FormError, FormErrorEvent } from '@nuxt/ui'
 import type {
   ActionClass,
   ClaudeBilling,
+  EventSourceId,
+  McpTrust,
   PolicyTier,
   ProjectAccess,
   ProjectAccessInput
@@ -340,11 +433,12 @@ import type {
 import { errorMessage } from '@shared/errorStrategy'
 import {
   DEFAULT_CLAUDE_BILLING,
+  EVENT_SOURCE_IDS,
   FAMILIAR_VERIFIED_BRANDS,
   claudeBillingOf
 } from '@shared/familiar/types'
 import { agentBrandLabel } from '@shared/agentBrands'
-import { DEFAULT_TIERS, isOverridable } from '@shared/familiar/tiers'
+import { DEFAULT_TIERS, MCP_READ_VERBS, isOverridable, mcpServerKey } from '@shared/familiar/tiers'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
@@ -353,7 +447,14 @@ import StepperModal, {
   type StepperModalStep,
   type StepperModalStepState
 } from '@renderer/components/shared/StepperModal.vue'
-import { ACTION_CLASS_META, CLAUDE_BILLING_META, TIER_META, TIERS } from './familiarFormat'
+import {
+  ACTION_CLASS_META,
+  CLAUDE_BILLING_META,
+  EVENT_SOURCE_META,
+  MCP_TRUST_META,
+  TIER_META,
+  TIERS
+} from './familiarFormat'
 import { DEFAULT_PROFILE, useRoutingProfiles } from './useRoutingProfiles'
 import { agentFields, fromAgentFields, useFamiliarAgents } from './useFamiliarAgents'
 
@@ -362,6 +463,17 @@ const INHERIT = 'default'
 type OverrideChoice = PolicyTier | typeof INHERIT
 
 const OVERRIDABLE = (Object.keys(DEFAULT_TIERS) as ActionClass[]).filter(isOverridable)
+
+/** The trust levels, reads first. */
+const TRUST_ITEMS = (['read', 'all'] as const).map((value) => ({
+  value,
+  ...MCP_TRUST_META[value]
+}))
+
+const readVerbs = MCP_READ_VERBS.join(', ')
+
+/** One switch per event source (spec-familiar-p3 §4.4), in the registry's order. */
+const EVENT_SOURCE_ITEMS = EVENT_SOURCE_IDS.map((value) => ({ value, ...EVENT_SOURCE_META[value] }))
 
 /** One line per Claude billing mode (WS31-25), the default first. */
 const BILLING_ITEMS = (['overflow', 'subscription', 'api'] as const).map((value) => ({
@@ -381,7 +493,7 @@ const STEPS: AccessStep[] = [
     title: 'Name and project',
     description: 'Where it works',
     icon: 'i-lucide-folder-git-2',
-    fields: ['name', 'projectRoot']
+    fields: ['name', 'projectRoot', 'channels']
   },
   {
     key: 'limits',
@@ -412,7 +524,15 @@ const STEPS: AccessStep[] = [
     title: 'Tier overrides',
     description: 'What it may do unasked',
     icon: 'i-lucide-shield-check',
-    fields: ['tierOverrides']
+    fields: ['tierOverrides', 'trustedMcp']
+  },
+  {
+    key: 'events',
+    label: 'Events',
+    title: 'Event sources',
+    description: 'What opens a request',
+    icon: 'i-lucide-radio-tower',
+    fields: ['eventSources']
   }
 ]
 
@@ -426,6 +546,8 @@ const verifiedBrandNames = FAMILIAR_VERIFIED_BRANDS.map(agentBrandLabel).join(',
 
 const settingTimeout = computed(() => `${settings.get('familiar.runTimeoutMinutes')} min`)
 const settingCap = computed(() => settings.get('familiar.defaultDailyCapUsd') as number)
+const eventsDailyCap = computed(() => settings.get('familiar.events.dailyCap') as number)
+const pushOn = computed(() => settings.get('familiar.push.enabled') as boolean)
 const settingCheckTimeout = computed(
   () => `${settings.get('familiar.chain.checkTimeoutMinutes')} min`
 )
@@ -452,8 +574,38 @@ const state = reactive({
   routingProfile: DEFAULT_PROFILE,
   overrides: {} as Record<ActionClass, OverrideChoice>,
   checks: [] as string[],
-  humanLabels: [] as string[]
+  humanLabels: [] as string[],
+  trustedMcp: [] as McpTrust[],
+  eventSources: [] as EventSourceId[],
+  push: true
 })
+
+function toggleEventSource(id: EventSourceId, on: boolean): void {
+  const rest = state.eventSources.filter((s) => s !== id)
+  state.eventSources = on ? EVENT_SOURCE_IDS.filter((s) => s === id || rest.includes(s)) : rest
+}
+
+/** Server names Kleron knows for the project (its configs and past runs), for the picker. */
+const knownServers = ref<string[]>([])
+
+const serverItems = computed(() => {
+  const names = [...knownServers.value, ...state.trustedMcp.map((t) => t.server)]
+  return [...new Set(names.filter(Boolean))].sort((a, b) => a.localeCompare(b))
+})
+
+watch(
+  () => (open.value ? state.projectRoot.trim() : null),
+  async (root) => {
+    if (root === null) return
+    try {
+      knownServers.value = await familiar.mcpServers(root || null, editing.value?.id)
+    } catch {
+      // Suggestions only: the picker still takes a typed name.
+      knownServers.value = []
+    }
+  },
+  { immediate: true }
+)
 
 /** You edited the checks, so a new access's project no longer refills them. */
 const checksTouched = ref(false)
@@ -520,6 +672,9 @@ watch(
         a?.projectRoot ?? workspace.folders.find((f) => f.id === workspace.pmRootId)?.path ?? '',
       checks: [...(a?.checks ?? [])],
       humanLabels: [...(a?.humanLabels ?? [])],
+      trustedMcp: (a?.trustedMcp ?? []).map((t) => ({ ...t })),
+      eventSources: [...(a?.eventSources ?? [])],
+      push: a ? a.channels.includes('push') : true,
       runsPerDay: a?.allowance.runsPerDay ?? 0,
       runTimeoutMinutes: a?.allowance.runTimeoutMinutes ?? 0,
       dailyCapUsd: a?.allowance.dailyCapUsd ?? 0,
@@ -577,6 +732,10 @@ function validate(s: Partial<typeof state>): FormError[] {
   const checks = (s.checks ?? []).map((c) => c.trim()).filter(Boolean)
   const repeated = checks.find((c, i) => checks.indexOf(c) !== i)
   if (repeated) errors.push({ name: 'checks', message: `"${repeated}" is in the list twice` })
+  const servers = (s.trustedMcp ?? []).map((t) => mcpServerKey(t.server)).filter(Boolean)
+  if (servers.some((k, i) => servers.indexOf(k) !== i)) {
+    errors.push({ name: 'trustedMcp', message: 'A server is in the list twice' })
+  }
   for (const key of ['runsPerDay', 'runTimeoutMinutes', 'dailyCapUsd'] as const) {
     const n = s[key]
     if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) {
@@ -604,7 +763,12 @@ async function submit(): Promise<void> {
       Object.entries(state.overrides).filter(([, tier]) => tier !== INHERIT)
     ),
     checks: state.checks.map((c) => c.trim()).filter(Boolean),
-    humanLabels: [...state.humanLabels]
+    humanLabels: [...state.humanLabels],
+    trustedMcp: state.trustedMcp
+      .map((t) => ({ server: t.server.trim(), level: t.level }))
+      .filter((t) => t.server),
+    eventSources: [...state.eventSources],
+    channels: state.push ? ['desktop', 'push'] : ['desktop']
   }
   saving.value = true
   try {

@@ -193,6 +193,8 @@
 
       <UFormField
         v-show="vis('familiar.brief.enabled')"
+        id="familiar-brief"
+        class="scroll-mt-4"
         :label="label('familiar.brief.enabled')"
         description="Write one page each morning on what Familiar did, what waits on you, and what it found. It lives in the Brief tab and never lands in a repo unless you export it. Off: missed briefs are skipped, not caught up."
       >
@@ -228,6 +230,8 @@
 
       <UFormField
         v-show="vis('familiar.catalogRefresh.enabled')"
+        id="familiar-catalog-refresh"
+        class="scroll-mt-4"
         :label="label('familiar.catalogRefresh.enabled')"
         description="Each Monday at 07:30, re-read the OpenRouter, Vercel AI Gateway, Ollama and Kiro model lists and put new, retired and repriced models in the brief. A notice says when a model your routing profiles, directives or cards use is retired or moves 20% or more in price. It never changes your settings: the fix stays yours. A missed refresh runs once when the machine is back."
       >
@@ -292,6 +296,22 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('familiar.events.dailyCap')"
+        :label="label('familiar.events.dailyCap')"
+        description='Event sources, such as CI failures on Familiar&apos;s PRs, are switched on per project access. Each may open this many requests a day per access; past it, the rest fold into one "N more" request for the day. Default: 10'
+      >
+        <UInput
+          :model-value="eventsDailyCap"
+          type="number"
+          :min="1"
+          :max="100"
+          :step="1"
+          class="w-32"
+          @update:model-value="setNumber('familiar.events.dailyCap', $event, 1, 100, true)"
+        />
+      </UFormField>
+
+      <UFormField
         v-show="vis('familiar.githubToken')"
         :label="label('familiar.githubToken')"
         description="Used by Familiar's own GitHub checks when `gh auth token` has none. It's never given to the agent: approved pushes and PRs use your own git and gh sign-in, and a run that may push is blocked until `gh auth status` passes. Never shown back after save."
@@ -342,7 +362,7 @@
         <UFormField
           v-show="vis('familiar.chain.maxCoordinatorTurns')"
           :label="label('familiar.chain.maxCoordinatorTurns')"
-          description="How many short coordinator turns one episode may spend deciding what to do after a step fails twice or landing hits a conflict. After that the chain stops and waits for you in the inbox. Default: 3"
+          description="How many short coordinator turns one landing may spend deciding what to do after a step fails twice or landing hits a conflict. After that the chain stops and waits for you in the inbox. Default: 3"
         >
           <UInput
             :model-value="maxCoordinatorTurns"
@@ -354,6 +374,87 @@
             @update:model-value="
               setNumber('familiar.chain.maxCoordinatorTurns', $event, 0, 10, true)
             "
+          />
+        </UFormField>
+      </div>
+    </div>
+
+    <!-- The ntfy push relay (spec-familiar-p3 P9) -->
+    <div v-show="anyVis(...PUSH_KEYS)">
+      <USeparator class="my-6" />
+      <p class="type-section-label text-muted mb-4">Push</p>
+      <div class="space-y-6">
+        <UFormField
+          v-show="vis('familiar.push.enabled')"
+          :label="label('familiar.push.enabled')"
+          description="Send Familiar's notices to your phone through ntfy or a relay that speaks its API, whether the window is open or not. Pushes carry a title and a count of what waits on you, never bodies, diffs or file names. Approving still happens in Kleron. A project access can opt out in its form."
+        >
+          <USwitch v-model="pushEnabled" />
+        </UFormField>
+
+        <UFormField
+          v-show="anyVis(...PUSH_EVENT_KEYS)"
+          label="Send"
+          description="Which notices push. Approvals arrive at high priority."
+        >
+          <div class="mt-1 flex flex-col gap-3">
+            <USwitch
+              v-for="item in PUSH_EVENT_ITEMS"
+              v-show="vis(item.key)"
+              :key="item.key"
+              :model-value="settingsStore.get(item.key) as boolean"
+              :label="item.label"
+              :disabled="!pushEnabled"
+              @update:model-value="(on: boolean) => save(item.key, on).catch(() => {})"
+            />
+          </div>
+        </UFormField>
+
+        <UFormField
+          v-show="vis('familiar.push.server')"
+          :label="label('familiar.push.server')"
+          description="The relay to publish to. Leave it empty for https://ntfy.sh, or give your own ntfy server's address. Never shown back after save."
+        >
+          <SecretInput
+            secret-key="familiar.push.server"
+            placeholder="https://ntfy.sh"
+          />
+        </UFormField>
+
+        <UFormField
+          v-show="vis('familiar.push.topic')"
+          :label="label('familiar.push.topic')"
+          description="The topic your phone's ntfy app subscribes to. On a public server anyone who knows it can read it, so pick one that's hard to guess. Never shown back after save."
+        >
+          <SecretInput
+            secret-key="familiar.push.topic"
+            placeholder="kleron-a-long-random-name"
+          />
+        </UFormField>
+
+        <UFormField
+          v-show="vis('familiar.push.token')"
+          :label="label('familiar.push.token')"
+          description="Only for a relay that needs one: sent as a bearer token. Never shown back after save."
+        >
+          <SecretInput
+            secret-key="familiar.push.token"
+            placeholder="Paste access token"
+          />
+        </UFormField>
+
+        <UFormField
+          v-show="!filter"
+          label="Test"
+          description="Send one push with the saved server and topic, even while push is off, to check your phone gets it."
+        >
+          <UButton
+            label="Send test"
+            icon="i-lucide-send"
+            color="neutral"
+            variant="subtle"
+            :loading="testing"
+            @click="sendTest"
           />
         </UFormField>
       </div>
@@ -452,6 +553,31 @@ type FamiliarNumberKey =
   | 'familiar.chain.maxCoordinatorTurns'
   | 'familiar.summary.quietMinutes'
   | 'familiar.filing.timeoutMs'
+  | 'familiar.events.dailyCap'
+
+type PushEventKey =
+  | 'familiar.push.approval'
+  | 'familiar.push.parked'
+  | 'familiar.push.finished'
+  | 'familiar.push.brief'
+
+const PUSH_EVENT_ITEMS: { key: PushEventKey; label: string }[] = [
+  { key: 'familiar.push.approval', label: 'Approval needed' },
+  { key: 'familiar.push.parked', label: 'Run parked or failed' },
+  { key: 'familiar.push.finished', label: 'Request finished' },
+  { key: 'familiar.push.brief', label: 'Brief ready' }
+]
+
+const PUSH_EVENT_KEYS = PUSH_EVENT_ITEMS.map((i) => i.key)
+
+/** The Push group's rows, so its heading hides with them under a search. */
+const PUSH_KEYS = [
+  'familiar.push.enabled',
+  ...PUSH_EVENT_KEYS,
+  'familiar.push.server',
+  'familiar.push.topic',
+  'familiar.push.token'
+]
 
 /** The Chains group's rows, so its heading hides with them under a search. */
 const CHAIN_KEYS = [
@@ -517,6 +643,8 @@ const quietMinutes = computed(() => settingsStore.get('familiar.summary.quietMin
 
 const filingTimeoutMs = computed(() => settingsStore.get('familiar.filing.timeoutMs') as number)
 
+const eventsDailyCap = computed(() => settingsStore.get('familiar.events.dailyCap') as number)
+
 const timelineLive = computed({
   get: () => settingsStore.get('familiar.timeline.liveDefault') as boolean,
   set: (on: boolean) => {
@@ -569,6 +697,38 @@ const linkPreviews = computed({
     save('familiar.linkPreviews.enabled', on).catch(() => {})
   }
 })
+
+// ── Push relay (spec-familiar-p3 P9) ─────────────────────────────────────────
+
+const pushEnabled = computed({
+  get: () => settingsStore.get('familiar.push.enabled') as boolean,
+  set: (on: boolean) => {
+    save('familiar.push.enabled', on).catch(() => {})
+  }
+})
+
+const testing = ref(false)
+
+async function sendTest(): Promise<void> {
+  testing.value = true
+  try {
+    await window.api.familiarPushTest()
+    useToast().add({
+      title: 'Test push sent',
+      description: 'It should reach your phone within a few seconds.',
+      icon: 'i-lucide-send',
+      color: 'success'
+    })
+  } catch (error) {
+    notifyError({
+      title: "Couldn't send the test push",
+      error,
+      description: 'Check the server and topic, and the token if your relay needs one.'
+    })
+  } finally {
+    testing.value = false
+  }
+}
 
 // ── Start at login (D10) ─────────────────────────────────────────────────────
 

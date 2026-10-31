@@ -26,8 +26,10 @@ import type {
   FamiliarAvatar,
   FamiliarBrief,
   FamiliarCard,
+  McpTrustLevel,
   FamiliarFeedCard,
   FamiliarStatus,
+  FamiliarSchedule,
   FamiliarTopic,
   InboxItem,
   ProjectAccess,
@@ -54,7 +56,7 @@ const RUN_LIMIT = 200
 /** Past briefs the Brief tab lists. */
 const BRIEF_LIMIT = 60
 
-/** Newest chain episodes kept, across every ownership. */
+/** Newest chains kept, across every ownership. */
 const CHAIN_LIMIT = 100
 
 /** Feed cards kept; main always adds whatever is still live. */
@@ -94,6 +96,8 @@ export type TellScope = SuperviseScope | { directiveId: string }
 export interface DirectiveEditor {
   accessId: string
   directive: Directive | null
+  /** The step it opens on; unset is Basics. */
+  step?: 'schedule' | 'upkeep'
 }
 
 export const useFamiliarStore = defineStore('familiar', () => {
@@ -120,8 +124,10 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const upkeepTemplates = ref<UpkeepTemplateInfo[]>([])
   /** Workstreams Familiar owns or owned, newest first. Read with `chains`. */
   const ownerships = ref<WorkstreamOwnership[]>([])
-  /** Chain episodes, newest first. */
+  /** Chains, newest first. */
   const chains = ref<Chain[]>([])
+  /** Every schedule source, soonest first (spec-familiar-p3 §4.3). */
+  const schedules = shallowRef<FamiliarSchedule[]>([])
   const workspace = useWorkspaceStore()
 
   // ── panel view state ─────────────────────────────────────────────────────────
@@ -138,6 +144,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const tellScope = ref<TellScope | null>(null)
   /** Set to focus the bar; the bar clears it once focused, so a later mount still sees it. */
   const tellFocusRequested = ref(false)
+  /** A feed card to scroll to; the Inbox clears it once shown, so a later mount still sees it. */
+  const revealCardId = ref<string | null>(null)
 
   let unsubscribe: (() => void) | null = null
 
@@ -224,13 +232,13 @@ export const useFamiliarStore = defineStore('familiar', () => {
         const next = await window.api.familiarCards(CARD_LIMIT)
         cards.value = keepUnchanged(cards.value, next, cardSignatures)
       } else if (topic === 'chains') {
-        const [owned, episodes] = await Promise.all([
+        const [owned, latest] = await Promise.all([
           window.api.familiarOwnerships(),
           window.api.familiarChains({ limit: CHAIN_LIMIT })
         ])
         ownerships.value = owned
-        chains.value = episodes
-      }
+        chains.value = latest
+      } else if (topic === 'schedules') schedules.value = await window.api.familiarSchedules()
     } catch {
       if (topic === 'accesses') {
         accesses.value = []
@@ -242,7 +250,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
       else if (topic === 'chains') {
         ownerships.value = []
         chains.value = []
-      }
+      } else if (topic === 'schedules') schedules.value = []
     }
   }
 
@@ -263,6 +271,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
       load('briefs'),
       load('cards'),
       load('chains'),
+      load('schedules'),
       loadTemplates()
     ]).then(() => undefined)
   }
@@ -288,6 +297,20 @@ export const useFamiliarStore = defineStore('familiar', () => {
     window.api.familiarRefileRequest(cardId, directiveId)
   const runCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpRun(sourceId)
   const skipCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpSkip(sourceId)
+  /** Stop a schedule firing until Resume; the slots it misses are skipped. */
+  const pauseSchedule = (sourceId: string): Promise<void> =>
+    window.api.familiarSchedulePause(sourceId)
+  const resumeSchedule = (sourceId: string): Promise<void> =>
+    window.api.familiarScheduleResume(sourceId)
+  /** Fire a schedule now, outside its cadence. */
+  const runScheduleNow = (sourceId: string): Promise<void> =>
+    window.api.familiarScheduleRunNow(sourceId)
+  /** Remove a recurring request, or cancel a deferred one. */
+  const deleteSchedule = (sourceId: string): Promise<void> =>
+    window.api.familiarScheduleDelete(sourceId)
+  /** Move a deferred request's start. */
+  const moveSchedule = (requestId: string, at: number): Promise<void> =>
+    window.api.familiarScheduleMove(requestId, at)
   /** Save the look (null resets it); the `status` topic carries it back to every avatar. */
   const saveAvatar = (avatar: FamiliarAvatar | null): Promise<FamiliarAvatar | null> =>
     window.api.familiarSaveAvatar(avatar)
@@ -297,6 +320,15 @@ export const useFamiliarStore = defineStore('familiar', () => {
   /** Approve (apply) or reject a pending proposal card. */
   const decideProposal = (cardId: string, decision: 'approve' | 'reject'): Promise<FamiliarCard> =>
     window.api.familiarDecideProposal(cardId, decision)
+  /** Cancel a scheduled (deferred) request before it starts. */
+  const cancelScheduled = (requestId: string): Promise<FamiliarCard> =>
+    window.api.familiarCancelScheduled(requestId)
+  /** File a pending proposal trusting the MCP server an approval's tool is on. */
+  const trustMcp = (approvalId: string, level: McpTrustLevel): Promise<FamiliarCard> =>
+    window.api.familiarTrustMcp(approvalId, level)
+  /** MCP server names Kleron knows for a project, for the trusted servers picker. */
+  const mcpServers = (projectRoot: string | null, accessId?: string): Promise<string[]> =>
+    window.api.familiarMcpServers(projectRoot, accessId)
   /** A run's timeline oldest first; `afterSeq` reads only what is newer. */
   const runEvents = (runId: string, query?: RunEventQuery): Promise<RunEvent[]> =>
     window.api.familiarRunEvents(runId, query)
@@ -346,6 +378,12 @@ export const useFamiliarStore = defineStore('familiar', () => {
     tab.value = 'runs'
   }
 
+  /** Show one request (or any feed card) in the Inbox, scrolled into view. */
+  function showRequest(cardId: string): void {
+    revealCardId.value = cardId
+    tab.value = 'inbox'
+  }
+
   /** Show the Inbox with the Tell Familiar… bar focused, pinned to `scope` when given. */
   function tellFamiliar(scope?: TellScope): void {
     if (scope) tellScope.value = scope
@@ -360,9 +398,13 @@ export const useFamiliarStore = defineStore('familiar', () => {
   }
 
   /** Open the directive form on the Directives tab: an edit, or a new one under `accessId`. */
-  function editDirective(accessId: string, directive: Directive | null = null): void {
+  function editDirective(
+    accessId: string,
+    directive: Directive | null = null,
+    step?: DirectiveEditor['step']
+  ): void {
     tab.value = 'directives'
-    directiveEditor.value = { accessId, directive }
+    directiveEditor.value = { accessId, directive, ...(step && { step }) }
   }
 
   /** Hand a card to Familiar. Main binds it and queues its run; rejects with why. */
@@ -378,9 +420,12 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const releaseWorkstream = (ownershipId: string): Promise<WorkstreamOwnership> =>
     window.api.familiarReleaseWorkstream(ownershipId)
 
-  /** One more attempt at the card a parked chain stopped on, with your note in its prompt. */
-  const retryChainStep = (chainId: string, note?: string): Promise<Run> =>
-    window.api.familiarRetryChainStep(chainId, note)
+  /**
+   * One more attempt at the card a parked chain stopped on, with your note in its prompt;
+   * `discardChanges` first resets what a restart left uncommitted.
+   */
+  const retryChainStep = (chainId: string, note?: string, discardChanges?: boolean): Promise<Run> =>
+    window.api.familiarRetryChainStep(chainId, note, discardChanges)
 
   /** Skip the card a parked chain stopped on; rejects while a chain card depends on it. */
   const skipChainStep = (chainId: string): Promise<Chain> =>
@@ -389,7 +434,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
   /** Land a chain that parked while landing again, from the base merge. */
   const retryLanding = (chainId: string): Promise<Chain> => window.api.familiarRetryLanding(chainId)
 
-  /** End a chain's episode, keeping its phase branch. */
+  /** End a chain, keeping its phase branch. */
   const stopChain = (chainId: string): Promise<Chain> => window.api.familiarStopChain(chainId)
 
   /** Pause a chain: the step it's on finishes, then it waits. */
@@ -441,6 +486,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     upkeepTemplates,
     ownerships,
     chains,
+    schedules,
     tab,
     selectedRunId,
     accessEditor,
@@ -476,9 +522,17 @@ export const useFamiliarStore = defineStore('familiar', () => {
     supervise,
     runCatchUp,
     skipCatchUp,
+    pauseSchedule,
+    resumeSchedule,
+    runScheduleNow,
+    deleteSchedule,
+    moveSchedule,
     saveAvatar,
     markCardRead,
     decideProposal,
+    cancelScheduled,
+    trustMcp,
+    mcpServers,
     runEvents,
     eventSeqs,
     runWorkspace,
@@ -498,6 +552,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
     exportBrief,
     showBrief,
     showRun,
+    showRequest,
+    revealCardId,
     tellScope,
     tellFocusRequested,
     tellFamiliar,

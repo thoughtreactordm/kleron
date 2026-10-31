@@ -168,3 +168,95 @@ export function describeSlot(at: number, now = Date.now()): string {
   }
   return `${when.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`
 }
+
+/** How `describeSpan` reads the clock; both default to this machine's. */
+export interface SpanFormat {
+  timeZone?: string
+  locale?: string
+}
+
+/**
+ * The span a brief covers, read from its end (spec-familiar §5.10): time-only
+ * on one calendar day (`9:00 AM – 3:00 PM`), `yesterday 9:00 AM – today 7:00
+ * AM` across one midnight, and a day on both ends past that (`Tue 28 Oct, 9:00
+ * AM – Thu 30 Oct, 7:00 AM`). Days are counted on the zone's wall clock, so a
+ * DST change never shifts one.
+ */
+export function describeSpan(since: number, until: number, format: SpanFormat = {}): string {
+  const timeZone = format.timeZone ?? systemTimeZone()
+  const clean = (s: string): string => s.replace(/\s+/g, ' ').trim()
+  const timeOf = new Intl.DateTimeFormat(format.locale, {
+    timeZone,
+    hour: 'numeric',
+    minute: '2-digit'
+  })
+  const dateOf = new Intl.DateTimeFormat(format.locale, {
+    timeZone,
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short'
+  })
+  const time = (at: number): string => clean(timeOf.format(at))
+  const date = (at: number): string => {
+    const p: Record<string, string> = {}
+    for (const part of dateOf.formatToParts(at)) p[part.type] = part.value
+    return `${p.weekday} ${p.day} ${p.month}`
+  }
+  const dayOf = (at: number): number => Math.floor(wallStamp(at, timeZone) / DAY)
+  const days = dayOf(until) - dayOf(since)
+  if (days === 0) return `${time(since)} – ${time(until)}`
+  if (days === 1) return `yesterday ${time(since)} – today ${time(until)}`
+  return `${date(since)}, ${time(since)} – ${date(until)}, ${time(until)}`
+}
+
+const WALL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})[T ]([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/
+
+/**
+ * A local date and time, `YYYY-MM-DDTHH:MM`, on the zone's clock, as an
+ * instant: how a deferred request's "tonight at 11" is given (P3). Null when
+ * it isn't one, or the zone is unknown.
+ */
+export function wallDateTimeToInstant(text: string, zone: string): number | null {
+  const m = WALL_DATE_TIME.exec(text.trim())
+  if (!m || !isTimeZone(zone)) return null
+  const [year, month, day, hour, minute] = m.slice(1, 6).map(Number)
+  const wall = Date.UTC(year, month - 1, day, hour, minute)
+  const back = new Date(wall)
+  if (back.getUTCMonth() !== month - 1 || back.getUTCDate() !== day) return null
+  return wallToInstant(wall, zone)
+}
+
+const DAY_WORDS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+
+/**
+ * A cadence in words, Monday first: `Every weekday at 08:00`, `Every day at
+ * 08:00 and 17:00`, `Every Mon, Thu at 09:30`.
+ */
+export function describeCadence(weekdays: readonly Weekday[], times: readonly string[]): string {
+  const days = [...new Set(weekdays)].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7))
+  const key = [...days].sort().join('')
+  const when =
+    key === '0123456'
+      ? 'Every day'
+      : key === '12345'
+        ? 'Every weekday'
+        : key === '06'
+          ? 'Every weekend'
+          : days.length
+            ? `Every ${days.map((d) => DAY_WORDS[d]).join(', ')}`
+            : 'Never'
+  const at = [...new Set(times)].sort()
+  if (!at.length) return when
+  const list = at.length === 1 ? at[0] : `${at.slice(0, -1).join(', ')} and ${at.at(-1)}`
+  return `${when} at ${list}`
+}
+
+/**
+ * The zone's clock at an instant, for a model working out a local date and
+ * time: `Thursday 2026-10-30 14:05 (Europe/Berlin)`.
+ */
+export function wallClockLine(at: number, zone: string): string {
+  const stamp = new Date(wallStamp(at, zone))
+  const weekday = stamp.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })
+  return `${weekday} ${stamp.toISOString().slice(0, 16).replace('T', ' ')} (${zone})`
+}

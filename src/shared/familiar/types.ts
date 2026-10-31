@@ -33,10 +33,25 @@ export type ActionClass =
   | 'card-done'
   | 'config'
   | 'money'
+  // A tool on an MCP server the access trusts at `all` (§6, amended 2026-10-30).
+  | 'mcp-trusted'
   | 'unknown'
 
 /** §6 tiers. `auto-report` is the spec's `auto + report`. */
 export type PolicyTier = 'auto' | 'auto-report' | 'ask' | 'never'
+
+/**
+ * How far an access trusts one MCP server (§6, amended 2026-10-30): `read`
+ * makes all of its tools `read`, `all` makes them `mcp-trusted` (auto +
+ * report). Never reaches Kleron's own tools or the claude.ai connector table.
+ */
+export type McpTrustLevel = 'read' | 'all'
+
+export interface McpTrust {
+  /** The server's name as the agent reports it (`nuxt-ui-remote`). */
+  server: string
+  level: McpTrustLevel
+}
 
 /** A per-class tier override. The hard-coded `never` set ignores it. */
 export type TierOverrides = Partial<Record<ActionClass, PolicyTier>>
@@ -124,7 +139,7 @@ export interface FamiliarAvatar {
 export type AccessKind = 'project' | 'personal'
 export type AccessStatus = 'draft' | 'active' | 'paused'
 
-/** Where a project access reports (D7, §5.8). Only `desktop` is on by default. */
+/** Where a project access reports (D7, §5.8). `desktop` always; `push` unless switched off (P9). */
 export type FamiliarChannel = 'desktop' | 'push' | 'email'
 
 /** A local wall-clock window, `HH:MM` 24h, in the schedule's zone. */
@@ -136,8 +151,11 @@ export interface WallTimeWindow {
 /** 0 = Sunday … 6 = Saturday, as `Date#getDay`. */
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
 
-/** One recurring job on a directive's schedule. WS31-20 edits and runs them. */
-export interface ScheduledJob {
+/** One recurring job on a directive's schedule: an upkeep check, or a request (spec-familiar-p3 §4.2). */
+export type ScheduledJob = UpkeepJob | RequestJob
+
+/** An upkeep template on a cadence. WS31-20 edits and runs them. */
+export interface UpkeepJob {
   id: string
   kind: 'upkeep'
   templateId: string
@@ -149,6 +167,85 @@ export interface ScheduledJob {
   options?: Record<string, number>
   /** Overrides the directive's agent for this job's runs (WS31-26). Collect templates ignore it. */
   agent?: AgentChoice
+}
+
+/**
+ * A recurring request (P3, P4): each slot opens a request on `text` under the
+ * directive, with the context cards it was asked with. Adding one is a loosen
+ * proposal; the scheduler fires it like an upkeep job.
+ */
+export interface RequestJob {
+  id: string
+  kind: 'request'
+  /** What each fire asks the supervisor, in words. */
+  text: string
+  /** The context cards it was scheduled with, as a snapshot. */
+  pins: RequestContextPin[]
+  weekdays: Weekday[]
+  times: string[]
+  enabled: boolean
+}
+
+/** The most a scheduled request's text holds. */
+export const REQUEST_JOB_TEXT_MAX = 2_000
+
+/**
+ * When a scheduled request fires (P3): once at an instant, or on a wall-clock
+ * cadence in an IANA zone. No cron syntax anywhere.
+ */
+export type RequestWhen =
+  | { kind: 'once'; at: number }
+  | { kind: 'recurring'; weekdays: Weekday[]; times: string[]; zone: string }
+
+/** Whether a job's fires are a subset of another's: every day and time it has, the other has too. */
+function firesWithin(
+  job: Pick<ScheduledJob, 'weekdays' | 'times' | 'enabled'>,
+  of: Pick<ScheduledJob, 'weekdays' | 'times' | 'enabled'>
+): boolean {
+  if (!job.enabled) return true
+  return (
+    of.enabled &&
+    job.weekdays.every((d) => of.weekdays.includes(d)) &&
+    job.times.every((t) => of.times.includes(t))
+  )
+}
+
+/**
+ * Whether a schedule edit spends more unasked (SK6, P4), so it needs your
+ * Approve again: a new job, more fires on one, a changed upkeep check, or a
+ * changed zone, hours or catch-up rule. A removed, disabled or narrower job
+ * only tightens, and a request job's new words or pins don't add fires.
+ */
+export function scheduleLoosens(
+  prior: DirectiveSchedule | null | undefined,
+  next: DirectiveSchedule | null | undefined
+): boolean {
+  if (!next?.jobs.length) return false
+  if (!prior) return true
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+  if (
+    prior.timezone !== next.timezone ||
+    !same(prior.workingHours, next.workingHours) ||
+    !same(prior.quietPeriods, next.quietPeriods) ||
+    prior.offerCatchUp !== next.offerCatchUp
+  ) {
+    return true
+  }
+  return next.jobs.some((job) => {
+    const was = prior.jobs.find((j) => j.id === job.id)
+    if (!was || was.kind !== job.kind) return job.enabled
+    if (
+      job.enabled &&
+      job.kind === 'upkeep' &&
+      was.kind === 'upkeep' &&
+      (job.templateId !== was.templateId ||
+        !same(job.options ?? {}, was.options ?? {}) ||
+        !same(job.agent ?? null, was.agent ?? null))
+    ) {
+      return true
+    }
+    return !firesWithin(job, was)
+  })
 }
 
 // ── Upkeep (D4, §12 P2) ──────────────────────────────────────────────────────
@@ -302,10 +399,21 @@ export interface RunRoute {
  * Brands an access, directive, job or resumed run may pick (WS31-26). A brand joins once
  * a live Familiar run on it has passed gate denials, the `kleron_familiar_*`
  * tools, findings, and cost and quota accounting; note the check on WS31-26.
- * Codex, Cursor, Kiro and the HTTP brands passed the WS31-1 gate probe only.
- * Antigravity never joins: no gate can hold its writes (D22).
+ * Kiro joined in WS31-81, Cursor in WS31-82, Ollama and OpenRouter in WS31-83
+ * (per brand; each run's model must still call tools and hold
+ * FAMILIAR_MIN_CONTEXT_TOKENS). Codex, Vercel AI Gateway and Kimi passed the
+ * WS31-1 gate probe only. Antigravity never joins: no gate can hold its writes (D22).
  */
-export const FAMILIAR_VERIFIED_BRANDS: readonly AgentBrand[] = ['claude']
+export const FAMILIAR_VERIFIED_BRANDS: readonly AgentBrand[] = [
+  'claude',
+  'kiro',
+  'cursor',
+  'ollama',
+  'openrouter'
+]
+
+/** A run reads a repo and holds a long turn: a model with a known smaller window can't. */
+export const FAMILIAR_MIN_CONTEXT_TOKENS = 64_000
 
 /** The brand part of a `<brand>:<model>` id; the whole id when it is a bare brand. */
 export function agentIdBrand(id: string): string {
@@ -363,6 +471,10 @@ export interface ProjectAccess {
   routingProfile: string | null
   /** The ceiling: no directive may loosen past these (SK6). */
   tierOverrides: TierOverrides
+  /** MCP servers whose tools need no approval; absent trusts none. */
+  trustedMcp?: McpTrust[]
+  /** Event sources switched on for this project (spec-familiar-p3 §4.4); absent is none, the default. */
+  eventSources?: EventSourceId[]
   channels: FamiliarChannel[]
   /**
    * Commands a chain runs in the worktree root to check each step
@@ -380,8 +492,8 @@ export interface ProjectAccess {
 /** A directive's state. `draft` waits for an approval it needs (SK6). */
 export type DirectiveStatus = 'live' | 'draft' | 'paused'
 
-/** Where a request came from (spec-familiar-sidekick §4.1). */
-export type RequestSource = 'tell' | 'ui' | 'chat' | 'schedule'
+/** Where a request came from (spec-familiar-sidekick §4.1, spec-familiar-p3 §4.4). */
+export type RequestSource = 'tell' | 'ui' | 'chat' | 'schedule' | 'event'
 
 /** Who filed a request, in the §4.4 order: the first that applies wins. */
 export type FilingBy = 'explicit' | 'supervisor' | 'rule' | 'jev' | 'default'
@@ -408,12 +520,15 @@ export interface RequestFiling {
 export const FILING_CONFIDENCE_MIN = 0.6
 
 /**
- * Whether a request carries content its owner didn't write (§4.4, open
- * question 4): a chat or UI hand-off, or pinned context such as a card body.
- * Such a request is auto-filed only into directives no broader than the default.
+ * Whether a request was opened by something other than its owner (§4.4, open
+ * question 4, resolved 2026-10-30): a chat agent's hand-off, or an event whose
+ * content came from outside (spec-familiar-p3 P7). Your own Tell and UI
+ * hand-offs are trusted whatever they pin; pinned content is still fenced as
+ * data in the prompt (D19). An untrusted request is auto-filed only into
+ * directives no broader than the default.
  */
-export function untrustedRequest(fields: Pick<RequestCardFields, 'source' | 'context'>): boolean {
-  return fields.source === 'chat' || fields.source === 'ui' || !!fields.context?.length
+export function untrustedRequest(fields: Pick<RequestCardFields, 'source'>): boolean {
+  return fields.source === 'chat' || fields.source === 'event'
 }
 
 /** One thing a request was pinned to when it was opened, as its chip read. */
@@ -434,6 +549,89 @@ export interface RequestContextPin {
   path?: string
 }
 
+/**
+ * What opened a request the owner didn't ask for in words (spec-familiar-p3
+ * §4.1, §5): a schedule's slot, which the scheduler fired or caught up, or an
+ * event a source saw.
+ */
+export interface RequestOrigin {
+  schedule?: { sourceId: string; slotAt: number; catchUp?: boolean }
+  event?: RequestEventOrigin
+}
+
+// ── Event sources (spec-familiar-p3 P6–P8, §4.4) ─────────────────────────────
+
+/** The event sources (spec-familiar-p3 §4.4). */
+export const EVENT_SOURCE_IDS = ['ci', 'board', 'gh-inbound', 'release'] as const
+
+export type EventSourceId = (typeof EVENT_SOURCE_IDS)[number]
+
+/** One thing an event source saw, as the host words it. */
+export interface FamiliarEvent {
+  source: EventSourceId
+  /** `check-failed`, `check-passed`, …: what a directive's `match.events` names. */
+  kind: string
+  /** Dedupe key, unique per source and project: a second poll that sees it again opens nothing. */
+  key: string
+  /** A short headline the host wrote, never the event's own text. */
+  title: string
+  url?: string
+  /** What the event says (a log tail, a title): untrusted, fenced in the prompt (D19). */
+  payload: string
+  /**
+   * Set on an event that settles earlier ones (a re-run that passed): the
+   * `key` prefix of the events it settles. Their requests get `title` as an
+   * update, and no request opens for it.
+   */
+  settles?: string
+  /** With `settles`: the requests it settles are withdrawn if they haven't started, not updated. */
+  withdraws?: boolean
+  /** The one directive whose rule it matched (a board trigger): filed there explicitly. */
+  directiveId?: string
+  /** Context cards its request is opened with (the board card it's about). */
+  context?: RequestContextPin[]
+  /** The board trigger it fired, for `match.board` when filing picks among several directives. */
+  board?: BoardTrigger
+}
+
+/** What a board event fired on (`match.board`): the label it gained or the column it entered. */
+export interface BoardTrigger {
+  label?: string
+  column?: string
+}
+
+/** A request's event origin: which event opened it, with its payload for the card's Details. */
+export interface RequestEventOrigin {
+  source: EventSourceId
+  kind: string
+  key: string
+  url?: string
+  /** The payload as fenced to the turn, clipped; shown behind Details. */
+  payload?: string
+  /** Several events folded into this one request (a quiet period, the daily cap). */
+  count?: number
+}
+
+/**
+ * A deferred request (P3): one the owner asked for at a later time, which
+ * waits as a `scheduled` request card until `at`, then opens its first turn.
+ */
+export interface DeferredRequest {
+  id: string
+  requestId: string
+  accessId: string
+  directiveId: string
+  text: string
+  at: number
+  firedAt: number | null
+  createdAt: number
+}
+
+/** A deferred request's scheduler source id; `Scheduler.nextByAccess` reads the access back out. */
+export function deferredSourceId(d: Pick<DeferredRequest, 'accessId' | 'id'>): string {
+  return `access:${d.accessId}:deferred:${d.id}`
+}
+
 /** What a `request` card holds beyond its thread (§4.1, §5). */
 export interface RequestCardFields {
   source: RequestSource
@@ -443,6 +641,20 @@ export interface RequestCardFields {
   context?: RequestContextPin[]
   /** Source `chat`: the chat whose agent handed it over (§4.8), for its "from" link. */
   conversationId?: string
+  /** Opened by the host (a schedule), not by your words; its first update is the host's. */
+  origin?: RequestOrigin
+  /** The brief's request: the feed pins it until it's read (P2). */
+  digest?: { day: string }
+}
+
+/** Whether a feed card is the brief's digest: the legacy `digest` card, or the brief's request. */
+export function isDigestCard(card: Pick<FamiliarCard, 'kind' | 'request'>): boolean {
+  return card.kind === 'digest' || !!card.request?.digest
+}
+
+/** The id of the brief's request for `day`: one per day, so a rewrite lands on the same thread. */
+export function briefRequestId(day: string): string {
+  return requestCardId(`brief-${day}`)
 }
 
 /** What `kleron_familiar_result` tells a chat agent about its hand-off (§4.8). */
@@ -463,6 +675,13 @@ export interface DirectiveMatch {
   labels?: string[]
   workstreams?: string[]
   sources?: RequestSource[]
+  /** Event kinds (`check-failed`) an event request must be (spec-familiar-p3 §4.4). */
+  events?: string[]
+  /**
+   * Board triggers (§4.4 `board`): a card that gains one of these labels or
+   * enters one of these columns (ids) opens a request here.
+   */
+  board?: { labels?: string[]; columns?: string[] }
 }
 
 /** A directive's own caps, charged alongside its access's (SK6). Unset is no cap of its own. */
@@ -496,6 +715,11 @@ export interface Directive {
   routingProfile?: string
   /** Tighten-only, checked against the access ceiling. */
   tierOverrides?: TierOverrides
+  /**
+   * Narrow-only: the access's trusted servers this directive keeps, each at
+   * or below the access's level. Absent keeps the access's list whole.
+   */
+  trustedMcp?: McpTrust[]
   budget?: DirectiveBudget
   /** Null until it is scheduled; scheduling needs approval. */
   schedule?: DirectiveSchedule | null
@@ -516,6 +740,21 @@ export function directiveNeedsApproval(
 }
 
 /**
+ * Whether saving `next` over `prior` sends a directive that asks (SK6) back for
+ * your Approve: a new one, a swapped agent, or a schedule that loosens.
+ */
+export function directiveChangedAsk(
+  prior: Pick<Directive, 'agent' | 'schedule'> | null,
+  next: Pick<Directive, 'agent'> & { schedule?: DirectiveSchedule | null }
+): boolean {
+  if (!prior) return true
+  return (
+    JSON.stringify(prior.agent ?? null) !== JSON.stringify(next.agent ?? null) ||
+    scheduleLoosens(prior.schedule, next.schedule)
+  )
+}
+
+/**
  * What a directive form saves. Omit `id` to create one under `accessId`; it is
  * live at once unless it schedules or swaps the agent (SK6). Omitted fields
  * keep the directive's on an edit; null clears them.
@@ -530,6 +769,8 @@ export interface DirectiveInput {
   agent?: AgentChoice | null
   routingProfile?: string | null
   tierOverrides?: TierOverrides
+  /** Null keeps the access's list whole. */
+  trustedMcp?: McpTrust[] | null
   budget?: DirectiveBudget | null
   schedule?: DirectiveSchedule | null
 }
@@ -564,6 +805,12 @@ export interface ProjectAccessInput {
   checks?: string[]
   /** Omitted keeps the access's human labels. */
   humanLabels?: string[]
+  /** Omitted keeps the access's trusted MCP servers. */
+  trustedMcp?: McpTrust[]
+  /** Omitted keeps the access's event sources. */
+  eventSources?: EventSourceId[]
+  /** Omitted keeps the access's channels. */
+  channels?: FamiliarChannel[]
 }
 
 /** A personal goal. Project goals are kanban cards, referenced by ULID. */
@@ -739,6 +986,14 @@ export function isSupervisorRun(run: Pick<Run, 'recovery'>): boolean {
   return !!run.recovery?.supervise
 }
 
+/** `RecoveryRecord.executor` of a run the host does itself: an upkeep `collect` check. */
+export const HOST_EXECUTOR = 'host'
+
+/** A run the host did itself; what it found goes on a request, not a card of its own (P2). */
+export function isHostRun(run: Pick<Run, 'recovery'>): boolean {
+  return run.recovery?.executor === HOST_EXECUTOR
+}
+
 /**
  * Whether a run is still the one to watch: a resume, discard or skip settles it
  * whatever state it stopped in, since a resumed run keeps that state for its history.
@@ -752,7 +1007,7 @@ export function coordinateOf(run: Pick<Run, 'recovery'>): ChainCoordinate | null
   return run.recovery?.supervise?.coordinate ?? null
 }
 
-/** Every run a chain episode took: its steps', its landing's and its coordinator turns'. */
+/** Every run a chain took: its steps', its landing's and its coordinator turns'. */
 export function chainRunIds(chain: Chain): string[] {
   return [
     ...chain.steps.flatMap((s) => s.runIds),
@@ -1045,15 +1300,6 @@ export interface FamiliarNote {
 
 // ── Chains (spec-familiar-chains §4.1, §5) ───────────────────────────────────
 
-/** When a chain may start its next step. */
-export type ChainRunWindow = 'any' | 'working-hours' | 'outside-working-hours'
-
-export const CHAIN_RUN_WINDOWS: readonly ChainRunWindow[] = [
-  'any',
-  'working-hours',
-  'outside-working-hours'
-]
-
 export type ChainStatus = 'running' | 'waiting' | 'parked' | 'landing' | 'landed' | 'stopped'
 
 /**
@@ -1071,7 +1317,7 @@ export interface WorkstreamOwnership {
   /** The workstream tag, e.g. `WS31`. */
   workstream: string
   filter?: { labels?: string[]; excludeLabels?: string[] }
-  runWindow: ChainRunWindow
+  /** Paid spend each landing (one chain, one PR) may reach before its steps hold. */
   capUsd?: number
   status: 'active' | 'released'
   createdAt: number
@@ -1084,8 +1330,6 @@ export interface WorkstreamOwnershipInput {
   directiveId?: string
   workstream: string
   filter?: WorkstreamOwnership['filter']
-  /** Defaults to `any`. */
-  runWindow?: ChainRunWindow
   capUsd?: number
   /** You confirmed "Run without checks": required when the access has none (CH6). */
   withoutChecks?: boolean
@@ -1135,12 +1379,14 @@ export interface StepChecks {
 /**
  * Why a chain step's run failed (spec-familiar-chains §4.7): the checks added
  * failures, the run stopped (`failed`, `interrupted`, `parked`), it called
- * `kleron_task_blocked`, it made no commits, it left uncommitted changes, or
- * its branch can't be merged (gone, or behind the phase branch).
+ * `kleron_task_blocked`, it made no commits, it left uncommitted changes, its
+ * branch can't be merged (gone, or behind the phase branch), or Kleron stopped
+ * mid-step (`restart`: a clean tree retries, a dirty one parks, D20).
  */
 export type ChainFailureKind =
   | 'checks'
   | 'run'
+  | 'restart'
   | 'blocked'
   | 'no-commits'
   | 'uncommitted'
@@ -1240,23 +1486,23 @@ export interface ChainLanding {
   pr?: { number: number; url: string }
 }
 
-/** One episode of an ownership: a phase branch cut from the base, landed as one PR. */
+/** One landing of an ownership: a phase branch cut from the base, landed as one PR. */
 export interface Chain {
   id: string
   ownershipId: string
   base: { branch: string; sha: string }
   /**
-   * The base branch's tip when it moved past `base.sha` mid-episode. Steps
+   * The base branch's tip when it moved past `base.sha` mid-chain. Steps
    * don't react to it; landing merges the base in (§4.6, open question 2).
    */
   drift?: { sha: string; seenAt: number }
-  /** `familiar/<workstream lowercased>-<n>`, cut from `base.sha` when the episode starts. */
+  /** `familiar/<workstream lowercased>-<n>`, cut from `base.sha` when the chain starts. */
   phaseBranch: string
   baseline: CheckBaseline | null
   status: ChainStatus
   waitReason?: string
   steps: ChainStep[]
-  /** Coordinator turns this episode has had (`familiar.chain.maxCoordinatorTurns` bounds them). */
+  /** Coordinator turns this chain has had (`familiar.chain.maxCoordinatorTurns` bounds them). */
   coordinatorTurns: number
   /** Its coordinator turns, oldest first (CH7): what each was called for and what it decided. */
   coordination?: ChainCoordination[]
@@ -1323,6 +1569,13 @@ export interface LedgerEntry {
 export interface FamiliarBrief {
   /** Local day, `YYYY-MM-DD`. */
   day: string
+  /**
+   * The account in prose (WS31-70): a model's, or template sentences when no
+   * model wrote one. Empty on a brief written before it, whose `markdown` is
+   * the whole page.
+   */
+  narrative: string
+  /** The Details: one deterministic section per access and contributor. */
   markdown: string
   sources: unknown[]
   createdAt: number
@@ -1331,7 +1584,7 @@ export interface FamiliarBrief {
 /**
  * What a brief was built from (`FamiliarBrief.sources`): the window it covers,
  * the accesses and runs it reports, the contributors that added a section, and
- * the summary call, when one ran.
+ * the narrative call, when a model wrote it.
  */
 export type BriefSource =
   | { kind: 'window'; since: number; until: number; trigger: 'schedule' | 'manual' }
@@ -1339,6 +1592,12 @@ export type BriefSource =
   | { kind: 'run'; id: string; state: RunState }
   | { kind: 'contributor'; id: string }
   | { kind: 'summary'; model: string; costUsd: number | null }
+
+/** When a brief's window starts, from its `window` source; null when it has none. */
+export function briefSince(brief: Pick<FamiliarBrief, 'sources'>): number | null {
+  const window = (brief.sources as BriefSource[]).find((s) => s?.kind === 'window')
+  return window?.kind === 'window' ? window.since : null
+}
 
 /** The weekday names `familiar.brief.weekdays` holds, indexed by `Weekday`. */
 export const BRIEF_WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
@@ -1367,6 +1626,8 @@ export type InboxAction =
   | 'run-now'
   | 'skip'
   | 'retry'
+  /** A chain step Kleron stopped with uncommitted changes: reset them, then retry. */
+  | 'discard-retry'
   | 'skip-card'
   | 'stop-chain'
   | 'mark-done'
@@ -1409,19 +1670,19 @@ export type InboxItem =
     }
   | {
       /**
-       * An episode's landing that needs you (§4.6): parked on a conflict, new
+       * A chain's landing that needs you (§4.6): parked on a conflict, new
        * check failures or a land run with no PR (Retry, Stop chain), or landed,
-       * with its cards to mark Done and the next-episode gate in `chain.waitReason`.
+       * with its cards to mark Done and the next-landing gate in `chain.waitReason`.
+       * The kind keeps its legacy name: stored card ids are `episode:<chainId>`.
+       * The UI names the landing by `chain.phaseBranch`.
        */
       kind: 'episode'
       id: string
       createdAt: number
       chain: Chain
-      /** The ownership's project, whose board the episode's cards are on. */
+      /** The ownership's project, whose board the landing's cards are on. */
       projectRoot: string
-      /** Its episode number within the ownership, from 1. */
-      episode: number
-      /** Merged cards the board doesn't have Done yet, for Mark episode cards Done. */
+      /** Merged cards the board doesn't have Done yet, for Mark landed cards Done. */
       cards: { taskId: string; ref: string; title: string }[]
       actions: InboxAction[]
     }
@@ -1432,12 +1693,12 @@ export type InboxItem =
 
 /**
  * `run`: one living card per run (S5). `action`: something waiting on you, an
- * approval nested under its run card, a catch-up offer or an episode's landing.
+ * approval nested under its run card, a catch-up offer or a chain's landing.
  * `digest`: the brief, pinned until read (S7). `request`: one owner ask as a
  * thread you can reply to (spec-familiar-sidekick SK2–SK4), the runs it
  * started nested under it; `steer` is the kind's legacy name, which migration
  * 019 renamed. `proposal` comes from a supervisor turn (S11). `chain`: one
- * living card per chain episode (spec-familiar-chains §4.8), its step runs
+ * living card per chain landing (spec-familiar-chains §4.8), its step runs
  * nested under it.
  */
 export type FamiliarCardKind =
@@ -1639,6 +1900,26 @@ export interface ProposalSide {
   weekdays?: Weekday[]
   times?: string[]
   tiers?: Partial<Record<ActionClass, PolicyTier>>
+  /** A policy's trust per MCP server; `none` is untrusted. */
+  trust?: Record<string, McpTrustLevel | 'none'>
+  /** A directive's new recurring request (P4), on `after` only: Approve adds it to the schedule. */
+  job?: RequestJob
+  /** The zone `job`'s times are in; a directive with no schedule yet gets one in it. */
+  zone?: string
+  /** A chat agent's one-off request for later (P4), on `after` only: Approve schedules it. */
+  deferred?: ProposedDeferred
+}
+
+/** A deferred request a chat agent asked for, waiting on a proposal card (P4, §4.2 "From chat"). */
+export interface ProposedDeferred {
+  text: string
+  /** When it starts, epoch ms. */
+  at: number
+  /** The zone the agent gave the time in, for the card's words. */
+  zone: string
+  pins: RequestContextPin[]
+  /** The chat that asked, so kleron_familiar_result can read the request once it exists. */
+  conversationId: string
 }
 
 /**
@@ -1689,22 +1970,22 @@ export interface FamiliarFeedCard extends FamiliarCard {
   run: Run | null
   /** Kind `request`: no run it started has begun yet, so it can be re-filed (§4.4). */
   refilable?: boolean
-  /** Kind `chain`: the episode as it is now, and its progress through the plan. */
+  /** Kind `request`, state `scheduled` (P3): when its deferred first turn starts; unset once it has. */
+  scheduledAt?: number
+  /** Kind `chain`: the landing as it is now, and its progress through the plan. */
   chain: FeedChain | null
 }
 
-/** A chain card's episode: the chain, and how far through its cards it is. */
+/** A chain card's landing: the chain, and how far through its cards it is. */
 export interface FeedChain {
   chain: Chain
   /** The ownership's workstream tag (`WS31`). */
   workstream: string
-  /** Its episode number within the ownership, from 1. */
-  episode: number
-  /** The ownership's cap on paid spend, when it has one. */
+  /** The ownership's cap on paid spend per landing, when it has one. */
   capUsd?: number
   /** Steps merged so far. */
   merged: number
-  /** Cards the episode takes: its steps, merged or not, and the plan's cards still to come. */
+  /** Cards the landing takes: its steps, merged or not, and the plan's cards still to come. */
   total: number
   /** The step being worked or parked on, as the board names it. */
   current: ChainPlanCard | null
@@ -1720,7 +2001,7 @@ export function requestCardId(id: string): string {
   return `request:${id}`
 }
 
-/** The id of a chain episode's living card; the inbox's parked-chain item has the same one. */
+/** The id of a chain landing's living card; the inbox's parked-chain item has the same one. */
 export function chainCardId(chainId: string): string {
   return `chain:${chainId}`
 }
@@ -1753,6 +2034,39 @@ export interface FamiliarNextRun {
   label: string
 }
 
+/** What a schedule source is (spec-familiar-p3 §4.3). */
+export type FamiliarScheduleKind = 'brief' | 'catalog' | 'upkeep' | 'request' | 'deferred'
+
+/** Who a source belongs to: the host's own (brief, catalog), or a directive's. */
+export type FamiliarScheduleOwner =
+  | { kind: 'host' }
+  | {
+      kind: 'directive'
+      accessId: string
+      directiveId: string
+      /** The job on the directive's schedule; unset for a deferred request. */
+      jobId?: string
+      /** A deferred request's card. */
+      requestId?: string
+    }
+
+/** One row of the Schedules list (`familiar:schedules`, P5, §4.3). */
+export interface FamiliarSchedule {
+  sourceId: string
+  label: string
+  kind: FamiliarScheduleKind
+  owner: FamiliarScheduleOwner
+  /** The next slot it would fire at, paused or not; null when it has none. */
+  nextAt: number | null
+  lastFiredAt: number | null
+  /** The newest request a fire opened. */
+  lastRequestId: string | null
+  /** Paused from this list: no slot fires until Resume. */
+  paused: boolean
+  /** False while its setting, job, directive or access is off, apart from `paused`. */
+  active: boolean
+}
+
 /** Whether Kleron starts at login, as the OS has it (D10). */
 export interface FamiliarLoginItem {
   enabled: boolean
@@ -1771,7 +2085,15 @@ export interface FamiliarRunQuery {
 }
 
 /** Which read a `changed` broadcast invalidates. */
-export type FamiliarTopic = 'status' | 'accesses' | 'runs' | 'inbox' | 'briefs' | 'chains' | 'cards'
+export type FamiliarTopic =
+  | 'status'
+  | 'accesses'
+  | 'runs'
+  | 'inbox'
+  | 'briefs'
+  | 'chains'
+  | 'cards'
+  | 'schedules'
 
 /**
  * A stale read, or new lines on one run's timeline (`events`, carrying its
@@ -1800,7 +2122,18 @@ export interface FamiliarNotice {
   itemId?: string
   /** A `report` that still toasts while the window is visible ("brief ready"). */
   toast?: boolean
+  /** The push event it is (spec-familiar-p3 §4.5); unset never goes to push. */
+  push?: FamiliarPushEvent
+  /** The project access it's about: its `channels` decide whether it goes to push. */
+  accessId?: string
+  /** What waits on you as it's raised, for the push's count line; the host sets it. */
+  waiting?: { approvals: number; parked: number }
 }
+
+/** What reaches your phone through the push relay, each with its own switch (spec-familiar-p3 P9). */
+export const FAMILIAR_PUSH_EVENTS = ['approval', 'parked', 'finished', 'brief'] as const
+
+export type FamiliarPushEvent = (typeof FAMILIAR_PUSH_EVENTS)[number]
 
 /** IPC channel names shared by main handlers, preload, and the renderer. */
 export const FAMILIAR_IPC = {
@@ -1889,10 +2222,24 @@ export const FAMILIAR_IPC = {
   unassign: 'familiar:unassign',
   /** invoke() → FamiliarLoginItem. */
   loginItem: 'familiar:loginItem',
+  /** invoke() → void: send a test push with the saved server and topic; throws why it failed. */
+  pushTest: 'familiar:pushTest',
   /** invoke(sourceId) → void: run a catch-up offer now (the inbox's Run now). */
   catchUpRun: 'familiar:catchUpRun',
   /** invoke(sourceId) → void: drop a catch-up offer (the inbox's Skip). */
   catchUpSkip: 'familiar:catchUpSkip',
+  /** invoke() → FamiliarSchedule[]: every schedule source, soonest first (spec-familiar-p3 §4.3). */
+  schedules: 'familiar:schedules',
+  /** invoke(sourceId) → void: stop a source firing until Resume; the slots it misses are skipped. */
+  schedulePause: 'familiar:schedulePause',
+  /** invoke(sourceId) → void: let a paused source fire again from its next slot. */
+  scheduleResume: 'familiar:scheduleResume',
+  /** invoke(sourceId) → void: fire a source now, outside its cadence. */
+  scheduleRunNow: 'familiar:scheduleRunNow',
+  /** invoke(sourceId) → void: remove a recurring request job, or cancel a deferred request. */
+  scheduleDelete: 'familiar:scheduleDelete',
+  /** invoke(requestId, at: number) → void: move a deferred request's start. */
+  scheduleMove: 'familiar:scheduleMove',
   /** invoke(avatar: FamiliarAvatar | null) → FamiliarAvatar | null: save the look (null resets it). */
   saveAvatar: 'familiar:saveAvatar',
   /** invoke(limit?: number) → FamiliarBrief[], newest day first: the Brief tab's history. */
@@ -1917,9 +2264,12 @@ export const FAMILIAR_IPC = {
   pauseChain: 'familiar:chains:pause',
   /** invoke(chainId) → Chain: resume a paused chain, which picks its next card. */
   resumeChain: 'familiar:chains:resume',
-  /** invoke(chainId) → Chain: end the episode, keeping its phase branch. */
+  /** invoke(chainId) → Chain: end the chain, keeping its phase branch. */
   stopChain: 'familiar:chains:stop',
-  /** invoke(chainId, note?) → Run: one more attempt at the step a chain parked on, with your note. */
+  /**
+   * invoke(chainId, note?, discardChanges?) → Run: one more attempt at the step a chain parked
+   * on, with your note; `discardChanges` first resets what a restart left uncommitted (D20).
+   */
   retryChainStep: 'familiar:chains:retry',
   /** invoke(chainId) → Chain: land a chain that parked while landing again, from the base merge. */
   retryLanding: 'familiar:chains:retryLanding',
@@ -1936,6 +2286,21 @@ export const FAMILIAR_IPC = {
    * pending proposal card; Approve applies it (spec-familiar-summary S11).
    */
   decideProposal: 'familiar:proposals:decide',
+  /**
+   * invoke(requestId) → FamiliarCard: cancel a scheduled (deferred) request
+   * before it starts (spec-familiar-p3 §4.2).
+   */
+  cancelScheduled: 'familiar:requests:cancel-scheduled',
+  /**
+   * invoke(approvalId, level: McpTrustLevel) → FamiliarCard: file a pending
+   * policy proposal trusting the MCP server an `unknown` approval's tool is on.
+   */
+  trustMcp: 'familiar:approvals:trustMcp',
+  /**
+   * invoke(projectRoot: string | null, accessId?) → string[]: MCP server names
+   * Kleron knows for a project, for the trusted servers picker.
+   */
+  mcpServers: 'familiar:mcpServers',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed',
   /** main → renderer push of one FamiliarNotice, toasted while the window is visible. */

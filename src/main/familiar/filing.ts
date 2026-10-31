@@ -6,6 +6,7 @@
 
 import type {
   ActionClass,
+  BoardTrigger,
   Directive,
   DirectiveMatch,
   ProjectAccess,
@@ -21,20 +22,29 @@ export interface FilingFacts {
   source: RequestSource
   labels?: string[]
   workstream?: string
+  /** An event request's kind (`check-failed`). */
+  event?: string
+  /** A board event's trigger, for `match.board`. */
+  board?: BoardTrigger
 }
 
 const norm = (s: string): string => s.trim().toLowerCase()
 
 /**
  * Whether a directive's match rules take the request: each rule it sets must
- * hold (a shared label, its workstream, its source). One that sets none
- * matches nothing, so the default never wins by rule.
+ * hold (a shared label, its workstream, its source, its event kind, its board
+ * trigger). One that sets none matches nothing, so the default never wins by rule.
  */
 export function matchesRules(match: DirectiveMatch | undefined, facts: FilingFacts): boolean {
   const labels = match?.labels?.filter((l) => l.trim()) ?? []
   const workstreams = match?.workstreams?.filter((w) => w.trim()) ?? []
   const sources = match?.sources ?? []
-  if (!labels.length && !workstreams.length && !sources.length) return false
+  const events = match?.events?.filter((e) => e.trim()) ?? []
+  const board = hasBoardRule(match)
+  if (!labels.length && !workstreams.length && !sources.length && !events.length && !board) {
+    return false
+  }
+  if (board && !boardMatches(match, facts.board)) return false
   if (labels.length) {
     const have = new Set((facts.labels ?? []).map(norm))
     if (!labels.some((l) => have.has(norm(l)))) return false
@@ -44,7 +54,29 @@ export function matchesRules(match: DirectiveMatch | undefined, facts: FilingFac
     if (!ws || !workstreams.some((w) => norm(w) === ws)) return false
   }
   if (sources.length && !sources.includes(facts.source)) return false
+  if (events.length) {
+    const kind = facts.event ? norm(facts.event) : ''
+    if (!kind || !events.some((e) => norm(e) === kind)) return false
+  }
   return true
+}
+
+/** Whether a directive sets a board trigger (`match.board`). */
+export function hasBoardRule(match: DirectiveMatch | undefined): boolean {
+  return !!(match?.board?.labels?.length || match?.board?.columns?.length)
+}
+
+/** Whether a board trigger is one a directive's `match.board` names: a label it gained, a column it entered. */
+export function boardMatches(
+  match: DirectiveMatch | undefined,
+  trigger: BoardTrigger | undefined
+): boolean {
+  if (!trigger) return false
+  const { label, column } = trigger
+  return (
+    (!!label && !!match?.board?.labels?.some((l) => norm(l) === norm(label))) ||
+    (!!column && !!match?.board?.columns?.includes(column))
+  )
 }
 
 /** The one candidate whose rules take the request; null on none or several (Jev decides then). */
@@ -61,6 +93,13 @@ export function ruleReason(match: DirectiveMatch | undefined, facts: FilingFacts
   if (label) parts.push(`label ${label}`)
   if (match?.workstreams?.length && facts.workstream) parts.push(`workstream ${facts.workstream}`)
   if (match?.sources?.length) parts.push(`source ${facts.source}`)
+  if (match?.events?.length && facts.event) parts.push(`event ${facts.event}`)
+  if (facts.board?.label && boardMatches(match, facts.board)) {
+    parts.push(`board label ${facts.board.label}`)
+  }
+  if (facts.board?.column && boardMatches(match, facts.board)) {
+    parts.push(`board column ${facts.board.column}`)
+  }
   return `Matched ${parts.join(', ')}`
 }
 

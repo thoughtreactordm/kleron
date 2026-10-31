@@ -71,6 +71,13 @@ export interface RunLoopArgs {
   visionInput?: boolean
   /** Guard against runaway tool loops. */
   maxIterations?: number
+  /**
+   * Owner instructions that came in during the turn (a steered Familiar run),
+   * or undefined when there are none. Checked before every provider call and
+   * once more when the model answers, so a steer lands between tool calls and
+   * an answer that arrives first gets another round instead of ending the turn.
+   */
+  takeSteer?(): string | undefined
 }
 
 const DEFAULT_MAX_ITERATIONS = 25
@@ -177,16 +184,19 @@ export async function runLoop(args: RunLoopArgs): Promise<LoopOutcome> {
   const maxIterations = args.maxIterations ?? DEFAULT_MAX_ITERATIONS
 
   for (let iteration = 0; iteration < maxIterations; iteration++) {
+    pushSteer(args)
     const { text, thinkingChars, toolCalls, usage } = await streamWithReroute(args)
     if (usage) emit.usage(usage)
 
     if (toolCalls.length === 0) {
       messages.push({ role: 'assistant', content: text })
-      return { stop: 'answered', finalThinkingChars: thinkingChars }
+      if (!pushSteer(args)) return { stop: 'answered', finalThinkingChars: thinkingChars }
+      continue
     }
 
     // The assistant turn that requested tools must carry the `tool_calls` so the
     // provider can correlate the `tool`-role replies we append next.
+    uniqueCallIds(messages, toolCalls)
     messages.push({ role: 'assistant', content: text, tool_calls: toolCalls })
     const imageSources: string[] = []
     const images: ToolResultImage[] = []
@@ -202,6 +212,36 @@ export async function runLoop(args: RunLoopArgs): Promise<LoopOutcome> {
   }
 
   return emitIterationLimit(emit, messages, maxIterations)
+}
+
+/**
+ * Give each call an id no earlier call in the history has. A provider that
+ * sends none (Ollama) gets `call_<index>` per response, so ids repeat across
+ * rounds, and a gated run's tool gate keys its verdicts by id: a repeat would
+ * hand a later call an earlier call's verdict.
+ */
+function uniqueCallIds(messages: ChatMessage[], calls: ToolCall[]): void {
+  const used = new Set(messages.flatMap((m) => m.tool_calls?.map((c) => c.id) ?? []))
+  for (const call of calls) {
+    let id = call.id
+    for (let n = 1; used.has(id); n++) id = `${call.id}_${n}`
+    call.id = id
+    used.add(id)
+  }
+}
+
+/**
+ * Put a pending owner instruction into the history as a user turn, or onto
+ * the user turn already last (a marker result or a tool image), so no two
+ * user turns sit side by side. Returns whether there was one.
+ */
+function pushSteer({ messages, takeSteer }: RunLoopArgs): boolean {
+  const steer = takeSteer?.()
+  if (!steer) return false
+  const last = messages.at(-1)
+  if (last?.role === 'user') last.content = `${last.content}\n\n${steer}`
+  else messages.push({ role: 'user', content: steer })
+  return true
 }
 
 /** Marks the loop's image turns so a later capture can supersede them. */
@@ -285,6 +325,7 @@ async function runMarkerLoop(args: RunLoopArgs): Promise<LoopOutcome> {
   const maxIterations = args.maxIterations ?? DEFAULT_MAX_ITERATIONS
 
   for (let iteration = 0; iteration < maxIterations; iteration++) {
+    pushSteer(args)
     const body = provider.buildBody({ model, messages, tools, temperature, numCtx })
     const directives: MarkerDirective[] = []
     const { text, thinkingChars, usage } = await streamOnce(
@@ -302,7 +343,8 @@ async function runMarkerLoop(args: RunLoopArgs): Promise<LoopOutcome> {
       // of the bespoke ⟦KLERON:…⟧ grammar — scan for those before giving up.
       const jsonFallback = scanNativeJsonToolCalls(text)
       if (jsonFallback.directives.length === 0) {
-        return { stop: 'answered', finalThinkingChars: thinkingChars }
+        if (!pushSteer(args)) return { stop: 'answered', finalThinkingChars: thinkingChars }
+        continue
       }
       directives.push(...jsonFallback.directives)
     }

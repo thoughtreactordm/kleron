@@ -3,6 +3,7 @@ import type {
   AgentChoice,
   Directive,
   DirectiveSchedule,
+  UpkeepJob,
   ProjectAccess,
   RunScope
 } from '../../../shared/familiar/types'
@@ -119,9 +120,22 @@ describe('resolveRunAgent (WS31-26)', () => {
   })
 
   it('refuses a directive, job or recorded agent outside the verified brands', () => {
-    expect(pick({ work: scope({ id: 'kiro:auto' }, null) })).toMatchObject({
+    expect(pick({ work: scope({ id: 'kimi:kimi-k2' }, null) })).toMatchObject({
       ok: false,
-      reason: expect.stringMatching(/^The directive’s agent: kiro hasn't passed/)
+      reason: expect.stringMatching(/^The directive’s agent: kimi hasn't passed/)
+    })
+    // Kiro, Cursor, Ollama and OpenRouter passed their live runs (WS31-81..83).
+    expect(pick({ work: scope({ id: 'ollama:qwen3:8b' }, null) })).toMatchObject({
+      ok: true,
+      agent: { id: 'ollama:qwen3:8b', brand: 'ollama' }
+    })
+    expect(pick({ work: scope({ id: 'kiro:auto' }, null) })).toMatchObject({
+      ok: true,
+      agent: { id: 'kiro:auto', brand: 'kiro' }
+    })
+    expect(pick({ work: scope({ id: 'cursor:auto' }, null) })).toMatchObject({
+      ok: true,
+      agent: { id: 'cursor:auto', brand: 'cursor' }
     })
     const resumed = {
       trigger: 'resume' as const,
@@ -175,7 +189,7 @@ describe('resolveRunAgent: route through the profile (WS31-27)', () => {
   it("routes a job set to route, falling back to the directive's fixed agent", () => {
     const routedJobs: DirectiveSchedule = {
       ...schedule,
-      jobs: [{ ...schedule.jobs[0], agent: { id: 'route' } }]
+      jobs: [{ ...(schedule.jobs[0] as UpkeepJob), agent: { id: 'route' } }]
     }
     const run = { trigger: 'schedule' as const, goalRef: null, recovery: null, job: job('j1') }
     expect(pick({ run, work: scope(OPUS, routedJobs) })).toEqual({

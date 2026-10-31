@@ -17,6 +17,9 @@ export class KanbanWatcher {
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
   private readonly listeners = new Set<() => void>()
 
+  /** `broadcast: false` for a main-only watch (Familiar's board events on another project). */
+  constructor(private readonly opts: { broadcast?: boolean } = {}) {}
+
   /** Subscribe to the main-process change event that accompanies the IPC broadcast. */
   onChanged(listener: () => void): () => void {
     this.listeners.add(listener)
@@ -51,7 +54,7 @@ export class KanbanWatcher {
     if (this.debounceTimer) clearTimeout(this.debounceTimer)
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null
-      broadcast(KANBAN_CHANGED_CHANNEL)
+      if (this.opts.broadcast !== false) broadcast(KANBAN_CHANGED_CHANNEL)
       for (const listener of this.listeners) {
         try {
           listener()

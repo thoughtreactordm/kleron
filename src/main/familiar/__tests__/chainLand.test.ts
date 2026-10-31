@@ -3,7 +3,6 @@ import { landBody, landSummary, landTitle, type LandPrInput } from '../chainLand
 
 const input: LandPrInput = {
   workstream: { tag: 'WS31', name: 'Familiar' },
-  episode: 2,
   base: '0-27-0/integration',
   phaseBranch: 'familiar/ws31-2',
   merged: [
@@ -31,10 +30,10 @@ const input: LandPrInput = {
 }
 
 describe('the land PR, built with no model (WS31-45)', () => {
-  it('writes the title, body and approval summary from the episode', () => {
-    expect(landTitle(input)).toBe('WS31 Familiar: episode 2')
+  it('names the landing by its phase branch in the title, body and approval summary', () => {
+    expect(landTitle(input)).toBe('WS31 Familiar: familiar/ws31-2')
     expect(landBody(input)).toMatchInlineSnapshot(`
-      "Episode 2 of **WS31 Familiar**: 2 cards, each merged into \`familiar/ws31-2\` once the host checks passed.
+      "**WS31 Familiar**: 2 cards, each merged into \`familiar/ws31-2\` once the host checks passed.
 
       ## Merged
 
@@ -59,11 +58,12 @@ describe('the land PR, built with no model (WS31-45)', () => {
       - \`npm run lint\`: passed
       - \`npm run typecheck\`: no new failures (exit 2, as on the base)
 
-      \`0-27-0/integration\` moved during the episode, so the host merged it in at \`9f00ba1\` and ran the checks again on the result.
+      \`0-27-0/integration\` moved during the chain, so the host merged it in at \`9f00ba1\` and ran the checks again on the result.
       "
     `)
+    expect(`${landTitle(input)}\n${landBody(input)}`).not.toMatch(/episode/i)
     expect(landSummary(input)).toBe(
-      'Land WS31 episode 2 into 0-27-0/integration: 2 merged (WS31-40, WS31-41), 1 skipped, ' +
+      'Land WS31 familiar/ws31-2 into 0-27-0/integration: 2 merged (WS31-40, WS31-41), 1 skipped, ' +
         'checks passed. Left for you: WS31-49.'
     )
   })
@@ -78,12 +78,12 @@ describe('the land PR, built with no model (WS31-45)', () => {
       checks: undefined,
       baseMerge: undefined
     }
-    expect(landTitle(bare)).toBe('WS7: episode 2')
+    expect(landTitle(bare)).toBe('WS7: familiar/ws31-2')
     const body = landBody(bare)
     expect(body).toContain('## Checks\nThe project access runs no host checks.')
-    expect(body).not.toMatch(/## Skipped|## Left for you|moved during the episode/)
+    expect(body).not.toMatch(/## Skipped|## Left for you|moved during the chain/)
     expect(landSummary(bare)).toBe(
-      'Land WS7 episode 2 into 0-27-0/integration: 2 merged (WS31-40, WS31-41), no host checks.'
+      'Land WS7 familiar/ws31-2 into 0-27-0/integration: 2 merged (WS31-40, WS31-41), no host checks.'
     )
   })
 })

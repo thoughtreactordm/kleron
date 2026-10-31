@@ -52,17 +52,21 @@ export function toPolicyCall(call: ToolGateCall, opts: FamiliarRunGateOptions): 
  * whether an approval was queued.
  */
 export function familiarToolGate(opts: FamiliarRunGateOptions): ToolGate {
-  return createToolGate((call) => {
-    const policyCall = toPolicyCall(call, opts)
-    const decision = opts.policy.decide(policyCall)
-    let reason = decision.reason
-    try {
-      reason = opts.onDecision?.(policyCall, decision, call.toolUseId) || reason
-    } catch (err) {
-      // A listener failure must not turn a deny into a crash, or an allow into a deny.
-      console.warn('[familiar-gate] onDecision failed', err)
-    }
-    const allow = decision.kind === 'allow' || decision.kind === 'allow-report'
-    return { allow, reason }
-  }, ledgerFor(opts.brand))
+  return createToolGate(
+    (call) => {
+      const policyCall = toPolicyCall(call, opts)
+      const decision = opts.policy.decide(policyCall)
+      let reason = decision.reason
+      try {
+        reason = opts.onDecision?.(policyCall, decision, call.toolUseId) || reason
+      } catch (err) {
+        // A listener failure must not turn a deny into a crash, or an allow into a deny.
+        console.warn('[familiar-gate] onDecision failed', err)
+      }
+      const allow = decision.kind === 'allow' || decision.kind === 'allow-report'
+      return { allow, reason }
+    },
+    ledgerFor(opts.brand),
+    opts.brand
+  )
 }

@@ -29,7 +29,13 @@ export const KIRO_ADAPTER: KleronAgentAdapter = {
     taskSource: 'mcp',
     usesMarkerFallback: false,
     // Used only when the live agent advertises `sessionCapabilities.fork`.
-    sessionFork: true
+    sessionFork: true,
+    // `session/load`; a load that fails opens a new session, which the
+    // executor spots by its id and answers with the fallback prompt.
+    sessionResume: true,
+    // ACP has no way into a `session/prompt` in flight, so a steer is the
+    // next prompt, and an interrupt is `session/cancel` first.
+    liveSteer: true
   },
   mcpInjection: NO_MCP_INJECTION,
   shellGate: IN_PROCESS_SHELL_GATE

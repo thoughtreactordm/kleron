@@ -729,7 +729,7 @@ export interface SettingsSchema {
   'familiar.chain.checkTimeoutMinutes': number
   /** Fresh retries a failed chain step gets before the chain parks (spec-familiar-chains CH7) */
   'familiar.chain.retries': number
-  /** Coordinator turns an episode may spend on failures before it parks (spec-familiar-chains §4.7) */
+  /** Coordinator turns a landing may spend on failures before it parks (spec-familiar-chains §4.7) */
   'familiar.chain.maxCoordinatorTurns': number
   /** OS notification and tray badge for approvals and blocked runs while the window is hidden */
   'familiar.desktopNotifications': boolean
@@ -755,8 +755,26 @@ export interface SettingsSchema {
   'familiar.summary.quietMinutes': number
   /** Milliseconds filing waits for Jev to pick a request's directive before the default takes it */
   'familiar.filing.timeoutMs': number
+  /** Requests one event source may open per project access per day; past it they fold into one "N more" request */
+  'familiar.events.dailyCap': number
   /** GitHub token for the host's own checks when `gh auth token` has none (secret) */
   'familiar.githubToken': string
+  /** Send Familiar's notices to an ntfy-compatible push relay: titles and counts only */
+  'familiar.push.enabled': boolean
+  /** Push when Familiar needs an approval */
+  'familiar.push.approval': boolean
+  /** Push when a run or chain parks, or a run fails */
+  'familiar.push.parked': boolean
+  /** Push when a request's runs have all finished */
+  'familiar.push.finished': boolean
+  /** Push when the scheduled brief is ready */
+  'familiar.push.brief': boolean
+  /** The push relay's server URL; empty is https://ntfy.sh (secret) */
+  'familiar.push.server': string
+  /** The ntfy topic to publish to (secret) */
+  'familiar.push.topic': string
+  /** Optional access token for the push relay (secret) */
+  'familiar.push.token': string
 }
 
 // ── Setting groups ─────────────────────────────────────────────────────────

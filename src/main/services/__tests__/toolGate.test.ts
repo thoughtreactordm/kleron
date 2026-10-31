@@ -213,6 +213,34 @@ describe('the ledger', () => {
     expect(gate.covers('call-b')).toBe(false)
   })
 
+  it("decides each tool under one id: Cursor's edit hooks as Read, then as Write", () => {
+    // Live on 2026.10.22: the Read's allow once came back for the Write.
+    const gate = createToolGate(
+      (call) =>
+        call.tool === 'Write'
+          ? { allow: false, reason: 'Not run: outside the worktree' }
+          : { allow: true, reason: 'Allowed (read).' },
+      'count',
+      'cursor'
+    )
+    const id = 'call-1\nfc_1_0'
+    const input = { file_path: '/main/WRITEME.txt' }
+    expect(gate.decide({ tool: 'Read', input, toolUseId: id }).allow).toBe(true)
+    expect(gate.decide({ tool: 'Write', input, toolUseId: id }).allow).toBe(false)
+    // Still one call for the ledger.
+    expect(gate.covers('call-1')).toBe(true)
+    expect(gate.covers('call-2')).toBe(false)
+  })
+
+  it("count: Cursor's getMcpTools schema lookup fires no hook and isn't counted", () => {
+    const gate = createToolGate(() => ({ allow: true, reason: 'ok' }), 'count', 'cursor')
+    expect(gate.covers('call-0', 'getMcpTools')).toBe(true)
+    expect(gate.covers('call-1', 'shell')).toBe(false)
+    // Only Cursor's: another brand's tool of that name still counts.
+    const codex = createToolGate(() => ({ allow: true, reason: 'ok' }), 'count', 'openai')
+    expect(codex.covers('item_0', 'getMcpTools')).toBe(false)
+  })
+
   it('none: an in-process gate has no hook to go missing', () => {
     expect(createToolGate(() => ({ allow: true, reason: '' }), 'none').covers(undefined)).toBe(true)
   })

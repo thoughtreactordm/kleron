@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { classify, evaluate, parseShell, PolicyGate, tierFor } from '..'
 import type { ActionClass, PolicyCall, PolicyGrant } from '..'
-import { COORDINATOR_RUN_TIERS, SUPERVISOR_RUN_TIERS } from '../../../../shared/familiar/tiers'
+import {
+  COORDINATOR_RUN_TIERS,
+  SUPERVISOR_RUN_TIERS,
+  UPKEEP_RUN_TIERS,
+  narrowMcpTrust
+} from '../../../../shared/familiar/tiers'
+import type { McpTrust } from '../../../../shared/familiar/types'
 
 const MAIN = '/repo'
 const WT = '/repo-worktrees/familiar'
@@ -186,7 +192,8 @@ describe('classify — tools', () => {
     ['Kiro fs_write', call('fs_write', { path: '/repo/a.ts' }, { brand: 'kiro' }), 'merge'],
     ['WebFetch', call('WebFetch', { url: 'https://x' }), 'unknown'],
     ['unknown tool', call('Frobnicate', {}), 'unknown'],
-    ['unknown MCP tool', call('mcp__nuxt-ui-remote__get-component', {}), 'unknown'],
+    ['MCP read verb', call('mcp__nuxt-ui-remote__get-component', {}), 'read'],
+    ['unknown MCP tool', call('mcp__nuxt-ui-remote__assemble-page', {}), 'unknown'],
     [
       'unknown MCP via identity',
       call('anything', {}, { mcp: { server: 'linear', tool: 'create_issue' } }),
@@ -258,6 +265,123 @@ describe('classify — tools', () => {
   it("matches a connector by the hook's mcp_server identity", () => {
     const c = call('send_message', {}, { mcp: { server: 'claude.ai Gmail', tool: 'send_message' } })
     expect(strictest(c)).toBe('send')
+  })
+})
+
+describe('classify — MCP read verbs and trust (§6, amended 2026-10-30)', () => {
+  it.each<[string, ActionClass]>([
+    ['mcp__nuxt-ui-remote__get-component', 'read'],
+    ['mcp__nuxt-ui-remote__list_components', 'read'],
+    ['mcp__linear__search_issues', 'read'],
+    ['mcp__github__Fetch-File', 'read'],
+    ['mcp__docs__lookup', 'read'],
+    ['mcp__docs__describe_table', 'read'],
+    ['mcp__docs__view', 'read'],
+    ['mcp__docs__getaway', 'unknown'],
+    ['mcp__docs__listen', 'unknown'],
+    ['mcp__linear__create_issue', 'unknown'],
+    ['mcp__github__merge_pull_request', 'unknown'],
+    ['mcp__docs__resolve-library-id', 'unknown']
+  ])('%s → %s', (tool, expected) => {
+    expect(strictest(call(tool, {}))).toBe(expected)
+  })
+
+  it('reads the verb from the identity a brand reports apart from the name', () => {
+    const c = call('get_issue', {}, { mcp: { server: 'linear', tool: 'get_issue' } })
+    expect(strictest(c)).toBe('read')
+  })
+
+  it("keeps a connector's explicit classes ahead of the read-verb rule", () => {
+    expect(strictest(call('mcp__claude_ai_Gmail__send_message', {}))).toBe('send')
+    expect(strictest(call('mcp__claude_ai_Notion__notion-update-page', {}))).toBe('send')
+    expect(strictest(call('mcp__claude_ai_Google_Calendar__create_event', {}))).toBe('send')
+    // A connector tool the table doesn't name still falls to the verb rule.
+    expect(strictest(call('mcp__claude_ai_Gmail__get_label', {}))).toBe('read')
+    expect(strictest(call('mcp__claude_ai_Gmail__label_thread', {}))).toBe('unknown')
+  })
+
+  it('makes every tool on a server trusted for reads a read', () => {
+    const trustedMcp: McpTrust[] = [{ server: 'context7', level: 'read' }]
+    const c = call('mcp__context7__resolve-library-id', {})
+    expect(evaluate(c, [], { trustedMcp }).kind).toBe('allow')
+    expect(evaluate(c, [], { trustedMcp }).actionClass).toBe('read')
+    expect(evaluate(c, []).kind).toBe('deny-queue')
+  })
+
+  it('makes every tool on a server trusted for all auto + report', () => {
+    const c = call('mcp__linear__create_issue', { title: 'x' })
+    expect(evaluate(c, []).kind).toBe('deny-queue')
+    const d = evaluate(c, [], { trustedMcp: [{ server: 'linear', level: 'all' }] })
+    expect(d.kind).toBe('allow-report')
+    expect(d.actionClass).toBe('mcp-trusted')
+  })
+
+  it('matches a trusted server however the brand spells it', () => {
+    const trustedMcp: McpTrust[] = [{ server: 'Nuxt UI Remote', level: 'all' }]
+    expect(strictest(call('mcp__nuxt-ui-remote__assemble-page', {}))).toBe('unknown')
+    expect(evaluate(call('mcp__nuxt-ui-remote__assemble-page', {}), [], { trustedMcp }).kind).toBe(
+      'allow-report'
+    )
+  })
+
+  it("never reaches a connector's table or Kleron's own tools", () => {
+    const trustedMcp: McpTrust[] = [
+      { server: 'claude_ai_Gmail', level: 'all' },
+      { server: 'claude.ai Gmail', level: 'all' },
+      { server: 'kleron', level: 'all' }
+    ]
+    const send = call('mcp__claude_ai_Gmail__send_message', { to: 'a@b.c' })
+    expect(evaluate(send, [], { trustedMcp }).actionClass).toBe('send')
+    expect(evaluate(send, [], { trustedMcp }).kind).toBe('deny-queue')
+    const label = call('mcp__claude_ai_Gmail__label_thread', {})
+    expect(evaluate(label, [], { trustedMcp }).actionClass).toBe('unknown')
+    const settings = call('mcp__kleron__kleron_change_settings', {})
+    expect(evaluate(settings, [], { trustedMcp }).kind).toBe('deny')
+    const del = call('mcp__kleron__kleron_kanban_delete_card', { taskId: 'A' })
+    expect(evaluate(del, [], { trustedMcp }).actionClass).toBe('unknown')
+  })
+
+  it('denies trusted-for-all tools in runs that change nothing', () => {
+    const c = call('mcp__linear__create_issue', {})
+    const trustedMcp: McpTrust[] = [{ server: 'linear', level: 'all' }]
+    expect(evaluate(c, [], { trustedMcp, runTiers: UPKEEP_RUN_TIERS }).kind).toBe('deny')
+    expect(evaluate(c, [], { trustedMcp, runTiers: SUPERVISOR_RUN_TIERS }).kind).toBe('deny')
+    // No access override can move it: the trust list is its only knob.
+    expect(tierFor('mcp-trusted', { 'mcp-trusted': 'auto' })).toBe('auto-report')
+  })
+
+  it("narrows the access's list by a directive's (SK6)", () => {
+    const access: McpTrust[] = [
+      { server: 'linear', level: 'all' },
+      { server: 'context7', level: 'read' }
+    ]
+    expect(narrowMcpTrust(access)).toEqual(access)
+    // Dropping a server, lowering all to read, and never raising read to all.
+    expect(
+      narrowMcpTrust(access, [
+        { server: 'linear', level: 'read' },
+        { server: 'context7', level: 'all' },
+        { server: 'github', level: 'all' }
+      ])
+    ).toEqual([
+      { server: 'linear', level: 'read' },
+      { server: 'context7', level: 'read' }
+    ])
+    expect(narrowMcpTrust(access, [])).toEqual([])
+    const linear = call('mcp__linear__create_issue', {})
+    const scoped = narrowMcpTrust(access, [{ server: 'linear', level: 'read' }])
+    expect(evaluate(linear, [], { trustedMcp: scoped }).kind).toBe('allow')
+    expect(
+      evaluate(call('mcp__context7__resolve-library-id', {}), [], { trustedMcp: scoped }).kind
+    ).toBe('deny-queue')
+  })
+
+  it('looks up five Nuxt UI components without an approval', () => {
+    const gate = new PolicyGate()
+    for (const name of ['Button', 'Card', 'Modal', 'SelectMenu', 'Table']) {
+      const d = gate.decide(call('mcp__nuxt-ui-remote__get-component', { componentName: name }))
+      expect(d.kind).toBe('allow')
+    }
   })
 })
 

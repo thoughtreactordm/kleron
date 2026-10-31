@@ -18,7 +18,6 @@ function ownership(over: Partial<WorkstreamOwnership> = {}): WorkstreamOwnership
     accessId: 'm1',
     projectRoot: '/repo',
     workstream: 'WS31',
-    runWindow: 'any',
     status: 'active',
     createdAt: 1,
     ...over
@@ -87,7 +86,7 @@ describe('chainBriefContributor', () => {
         })
       ]
     )
-    expect(md).toContain('### WS31 · episode 1')
+    expect(md).toContain('### WS31\n')
     expect(md).toContain('`familiar/ws31-1` → `main` · running')
     // T1 merged before the window opened.
     expect(md).not.toContain('WS31-39')
@@ -123,7 +122,7 @@ describe('chainBriefContributor', () => {
           landing: {
             baseSha: 'b',
             tip: 't',
-            title: 'WS31: episode 1',
+            title: 'WS31: familiar/ws31-1',
             body: '',
             summary: '',
             runIds: [],
@@ -135,18 +134,18 @@ describe('chainBriefContributor', () => {
     expect(landing).toContain('**Landing parked:** the base branch conflicts with it.')
   })
 
-  it('collects what waits on you: the next-episode merge and human-only cards', () => {
+  it('collects what waits on you: the next-landing merge and human-only cards', () => {
     const full = sections(
       [ownership()],
       [
         chain({
           status: 'landed',
-          waitReason: 'Merge or pull episode 1 into main to continue',
+          waitReason: 'Merge or pull familiar/ws31-1 into main to continue',
           steps: [step('T1', { outcome: 'merged', mergedSha: 'aaaaaaa', endedAt: 120 })],
           landing: {
             baseSha: 'b',
             tip: 't',
-            title: 'WS31: episode 1',
+            title: 'WS31: familiar/ws31-1',
             body: '',
             summary: '',
             runIds: ['land-1'],
@@ -164,12 +163,12 @@ describe('chainBriefContributor', () => {
     )
     expect(full).toContain('**Waiting on you**')
     expect(full).toContain(
-      '- [PR #7](https://github.com/o/r/pull/7): Merge or pull episode 1 into main to continue.'
+      '- [PR #7](https://github.com/o/r/pull/7): Merge or pull familiar/ws31-1 into main to continue.'
     )
     expect(full).toContain('- Only you can take: WS31-47 Acceptance')
   })
 
-  it('counts pending approvals on the episode runs only', () => {
+  it('counts pending approvals on the chain runs only', () => {
     const approvals = [
       { id: 'a1', runId: 'run-T3', summary: 'gh pr create', status: 'pending' },
       { id: 'a2', runId: 'elsewhere', summary: 'git push', status: 'pending' }
@@ -186,7 +185,7 @@ describe('chainBriefContributor', () => {
     expect(md).toContain('- 1 approval: gh pr create')
   })
 
-  it('asks a landed episode to mark its cards Done once the PR merges, with no gate to explain', () => {
+  it('asks a landed chain to mark its cards Done once the PR merges, with no gate to explain', () => {
     const md = sections(
       [ownership()],
       [
@@ -222,6 +221,6 @@ describe('chainBriefContributor', () => {
     )
     expect(released).toContain('Released.')
     expect(released).toContain('- WS31-40 Scheduler')
-    expect(sections([ownership()], [])).toContain('No episode has started yet')
+    expect(sections([ownership()], [])).toContain('No landing has started yet')
   })
 })

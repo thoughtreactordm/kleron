@@ -19,6 +19,7 @@
         :color="familiarRunBadge(selected).color"
         variant="subtle"
         size="sm"
+        :ui="{ leadingIcon: familiarRunBadge(selected).spin ? 'animate-spin' : '' }"
       />
       <span class="type-item-title text-highlighted truncate flex-1">
         {{ goalLabel(selected) }}
@@ -62,12 +63,12 @@
           </dd>
         </template>
       </dl>
-      <p
+      <FamiliarMarkdown
         v-if="selected.summary"
-        class="mt-3 text-sm text-default whitespace-pre-wrap break-words"
-      >
-        {{ selected.summary }}
-      </p>
+        :text="selected.summary"
+        :run-id="selected.id"
+        class="chat-markdown mt-3 text-sm text-default break-words"
+      />
     </UCard>
 
     <FamiliarRunBranch :run="selected" />
@@ -206,12 +207,13 @@
     </UCard>
   </div>
 
-  <!-- Owned workstreams first, then every run newest first, a chain's runs under it -->
+  <!-- Owned workstreams and schedules first, then every run newest first, a chain's runs under it -->
   <div
     v-else
     class="p-3 space-y-3"
   >
     <FamiliarChains />
+    <FamiliarSchedules />
 
     <PanelEmpty
       v-if="!familiar.runs.length"
@@ -251,18 +253,22 @@
         >
           <UIcon
             :name="familiarRunBadge(row.original).icon"
-            :class="['size-4', BADGE_COLOR_CLASS[familiarRunBadge(row.original).color]]"
+            :class="[
+              'size-4',
+              BADGE_COLOR_CLASS[familiarRunBadge(row.original).color],
+              familiarRunBadge(row.original).spin && 'animate-spin'
+            ]"
           />
         </UTooltip>
       </template>
       <template #goal-cell="{ row }">
         <template v-if="chainOfRow(row)">
-          <p class="truncate text-default">
+          <p class="flex min-w-0 items-center gap-1 text-default">
             <UIcon
               name="i-lucide-link"
-              class="size-3.5 align-[-2px] text-muted"
+              class="size-3.5 shrink-0 text-muted"
             />
-            {{ chainLabel(row) }}
+            <span class="truncate">{{ chainLabel(row) }}</span>
           </p>
           <p class="truncate type-supporting text-muted">
             {{ chainDetail(row) }}
@@ -326,14 +332,15 @@ import {
   activityToolParts,
   chainBadge,
   describeRunEvent,
-  episodeNumber,
   isSteerable,
   RUN_BILLING_LABEL,
   TRIGGER_LABEL
 } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 import FamiliarChains from './FamiliarChains.vue'
+import FamiliarSchedules from './FamiliarSchedules.vue'
 import FamiliarRunBranch from './FamiliarRunBranch.vue'
+import FamiliarMarkdown from './FamiliarMarkdown.vue'
 
 const CARD_UI = { header: 'px-3 py-2 sm:px-3', body: 'p-3 sm:p-3' }
 
@@ -591,11 +598,11 @@ function chainOfRow(row: Row<Run>): string | undefined {
   return row.getIsGrouped() ? row.original.recovery?.chain?.chainId : undefined
 }
 
-/** "WS31 · Episode 2", or just "Chain" for one older than the store keeps. */
+/** "WS31 · familiar/ws31-2", or just "Chain" for one older than the store keeps. */
 function chainLabel(row: Row<Run>): string {
   const chain = chainById.value.get(chainOfRow(row) ?? '')
   const tag = familiar.ownerships.find((o) => o.id === chain?.ownershipId)?.workstream
-  return chain && tag ? `${tag} · Episode ${episodeNumber(chain, familiar.chains)}` : 'Chain'
+  return chain && tag ? `${tag} · ${chain.phaseBranch}` : 'Chain'
 }
 
 function chainDetail(row: Row<Run>): string {

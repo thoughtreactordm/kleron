@@ -175,3 +175,53 @@ describe('AgentParser — Cursor file edits → inline diff slices (WS16-13)', (
     expect(events.find((e) => e.type === 'agent:tool-use')?.toolName).toBe('Read')
   })
 })
+
+// Shapes from a gated Familiar run on Cursor 2026.10.22 (WS31-82).
+const completed = (key: string, result: object): object => ({
+  type: 'tool_call',
+  subtype: 'completed',
+  call_id: `call-${key}`,
+  tool_call: { [key]: { args: {}, result }, toolCallId: `call-${key}` }
+})
+
+describe('AgentParser — Cursor tool results in a gated run (WS31-82)', () => {
+  it("marks a hook's deny and a failure as errors, and names the tool", () => {
+    const results = run([
+      completed('shellToolCall', { rejected: { command: 'git push', reason: 'Hook denied' } }),
+      completed('mcpToolCall', { permissionDenied: { error: 'blocked by a hook' } }),
+      completed('getMcpToolsToolCall', { error: 'namespace "kleron" not found' }),
+      completed('shellToolCall', { success: { command: 'echo ALIVE', exitCode: 0 } })
+    ]).filter((e) => e.type === 'agent:tool-result')
+    expect(results.map((e) => [e.toolName, e.isError])).toEqual([
+      ['shell', true],
+      ['mcp_tool', true],
+      ['getMcpTools', true],
+      ['shell', false]
+    ])
+  })
+
+  it('ends a turn whose process exited before its result (an interrupt)', () => {
+    const events: StreamEvent[] = []
+    const parser = new AgentParser(
+      'stream:conv1',
+      'Cursor',
+      (e: StreamEvent) => events.push(e),
+      () => {},
+      () => {},
+      'stream-session'
+    )
+    const init = { type: 'system', subtype: 'init', session_id: 's1', model: 'Composer' }
+    parser.feed(JSON.stringify(init) + '\n')
+    parser.completeStaleTurn()
+    parser.completeStaleTurn()
+    expect(events.filter((e) => e.type === 'turn:end').map((e) => e.message)).toEqual([
+      'Turn finished (process exit)'
+    ])
+    // A turn that got its result is already over.
+    events.length = 0
+    parser.feed(JSON.stringify(init) + '\n')
+    parser.feed(JSON.stringify({ type: 'result', subtype: 'success', duration_ms: 10 }) + '\n')
+    parser.completeStaleTurn()
+    expect(events.filter((e) => e.type === 'turn:end')).toHaveLength(1)
+  })
+})

@@ -43,10 +43,10 @@
           </UTooltip>
         </p>
 
-        <!-- eslint-disable-next-line vue/no-v-html -- markdown-it with html off -->
-        <div
+        <FamiliarMarkdown
+          :text="text"
+          :run-id="runId"
           :class="quiet ? 'text-sm text-muted' : 'type-voice'"
-          v-html="html"
         />
         <p
           v-if="note && !open"
@@ -64,23 +64,31 @@
           <slot name="actions" />
         </div>
 
-        <!-- The deep dive, opened from the toolbar or the link -->
-        <div
-          v-if="open && $slots.details"
-          class="mt-2 max-w-xl space-y-2 rounded-lg bg-elevated/50 px-3 py-2.5 text-sm"
-        >
-          <slot name="details" />
-        </div>
-        <UButton
+        <!-- The deep dive, opened from the toolbar or the link. One rhythm for
+             every card: FamiliarFacts / FamiliarDetailsSection labels, text-sm
+             text-default values, chat-markdown-compact bodies. -->
+        <UCollapsible
           v-if="$slots.details"
-          :label="open ? 'Hide details' : 'Details'"
-          color="neutral"
-          variant="link"
-          size="xs"
-          class="mt-0.5 p-0 text-dimmed hover:text-default"
-          :aria-expanded="open"
-          @click="open = !open"
-        />
+          v-model:open="open"
+          class="mt-0.5"
+        >
+          <UButton
+            :label="open ? 'Hide details' : 'Details'"
+            color="neutral"
+            variant="link"
+            size="xs"
+            trailing-icon="i-lucide-chevron-down"
+            class="group p-0 text-muted hover:text-default"
+            :ui="COLLAPSE_BUTTON_UI"
+          />
+          <template #content>
+            <div
+              class="mt-1.5 max-w-xl space-y-3 rounded-lg bg-elevated/50 px-3 py-2.5 text-sm text-default"
+            >
+              <slot name="details" />
+            </div>
+          </template>
+        </UCollapsible>
       </div>
     </div>
 
@@ -106,10 +114,10 @@
 import { computed } from 'vue'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
-import { renderMarkdownPlain } from '@renderer/utils/markdown'
-import { currentTheme } from '@renderer/utils/shiki'
 import FamiliarAvatar from './avatar/FamiliarAvatar.vue'
+import FamiliarMarkdown from './FamiliarMarkdown.vue'
 import { lookAccent } from './avatar/accent'
+import { COLLAPSE_BUTTON_UI } from './familiarFormat'
 import type { FamiliarExpression } from './avatar/kit'
 
 const props = withDefaults(
@@ -128,8 +136,10 @@ const props = withDefaults(
     lead?: boolean
     /** Already settled: said quietly. */
     quiet?: boolean
+    /** The run it's about, for the text's delegate job chips. */
+    runId?: string
   }>(),
-  { expression: 'idle', note: '' }
+  { expression: 'idle', note: '', runId: undefined }
 )
 
 const familiar = useFamiliarStore()
@@ -137,14 +147,6 @@ const entranceClass = useMountEntrance()
 /** Details open: the toolbar's Details button toggles it from the card. */
 const open = defineModel<boolean>('open', { default: false })
 const nameColor = computed(() => lookAccent(familiar.look))
-/**
- * Rendered once per text, not on every re-render. The theme is a dependency
- * so a switch re-highlights code blocks, as chat's `useMessageSegments` does.
- */
-const html = computed(() => {
-  void currentTheme.value
-  return renderMarkdownPlain(props.text)
-})
 
 const clockTime = computed(() =>
   new Date(props.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })

@@ -8,6 +8,7 @@
 import type {
   ActionClass,
   FamiliarProposal,
+  McpTrustLevel,
   PolicyTier,
   ProposalSide,
   ProposalTargetKind,
@@ -15,7 +16,14 @@ import type {
   ScheduledJob,
   Weekday
 } from '../../shared/familiar/types'
-import { DEFAULT_TIERS, isOverridable } from '../../shared/familiar/tiers'
+import {
+  DEFAULT_TIERS,
+  MCP_TRUST_RANK,
+  isOverridable,
+  mcpServerKey,
+  mcpTrustOf
+} from '../../shared/familiar/tiers'
+import { defaultDirectiveSchedule } from '../../shared/familiar/wallClock'
 import type { ScopeRevision } from './access'
 import { scopeStatus } from './store'
 
@@ -36,12 +44,14 @@ export interface ProposalChange {
   times?: string[]
   /** Policy: a tier per action class. */
   tiers?: Partial<Record<ActionClass, PolicyTier>>
+  /** Policy: a trust level per MCP server; `none` drops it from the list. */
+  trust?: Record<string, McpTrustLevel | 'none'>
 }
 
 const FIELDS: Record<ProposalTargetKind, readonly (keyof ProposalChange)[]> = {
   directive: ['instructions', 'dailyCapUsd', 'runsPerDay', 'runTimeoutMinutes', 'paused'],
   upkeep: ['enabled', 'remove', 'weekdays', 'times'],
-  policy: ['tiers']
+  policy: ['tiers', 'trust']
 }
 
 /** Strictness, least first: a tier further along tightens. */
@@ -58,7 +68,8 @@ type Target = FamiliarProposal['target']
 export function targetScope(target: Target, scopes: RunScope[]): RunScope {
   if (target.kind === 'upkeep') {
     const owner = scopes.find((s) => s.directive.schedule?.jobs.some((j) => j.id === target.id))
-    if (!owner) throw new Error(`No upkeep job ${target.id}. The directives list their jobs' ids.`)
+    if (!owner)
+      throw new Error(`No scheduled job ${target.id}. The directives list their jobs' ids.`)
     return owner
   }
   const work =
@@ -82,7 +93,7 @@ export function currentSide(
 ): ProposalSide {
   const side: ProposalSide = {}
   const job = target.kind === 'upkeep' ? jobOf(work, target.id) : undefined
-  if (target.kind === 'upkeep' && !job) throw new Error(`Upkeep job ${target.id} is gone.`)
+  if (target.kind === 'upkeep' && !job) throw new Error(`Scheduled job ${target.id} is gone.`)
   for (const key of keys) {
     switch (key) {
       case 'instructions':
@@ -114,6 +125,9 @@ export function currentSide(
         side.times = sortedUnique(job!.times)
         break
       case 'tiers':
+      case 'trust':
+      case 'job':
+      case 'zone':
         break
     }
   }
@@ -128,6 +142,11 @@ function currentTiers(work: RunScope, classes: ActionClass[]): ProposalSide['tie
   return Object.fromEntries(
     classes.map((cls) => [cls, work.access.tierOverrides[cls] ?? DEFAULT_TIERS[cls]])
   )
+}
+
+/** The access's own trust per server, as `trust` reads it (the ceiling, like `currentTiers`). */
+function currentTrust(work: RunScope, servers: string[]): ProposalSide['trust'] {
+  return Object.fromEntries(servers.map((s) => [s, mcpTrustOf(work.access.trustedMcp, s)]))
 }
 
 /**
@@ -181,6 +200,15 @@ export function proposalSides(
     }
     if (tiers.length) after.tiers = Object.fromEntries(tiers)
   }
+  if (change.trust) {
+    const trust = Object.entries(change.trust).map(([server, level]) => [server.trim(), level])
+    for (const [server, level] of trust) {
+      if (!server) throw new Error('Name the MCP server to trust.')
+      if (!(level in MCP_TRUST_RANK))
+        throw new Error(`Unknown trust level "${level}" for "${server}".`)
+    }
+    if (trust.length) after.trust = Object.fromEntries(trust)
+  }
 
   const before = currentSide(target, work, Object.keys(after) as (keyof ProposalSide)[])
   if (after.tiers) {
@@ -196,8 +224,21 @@ export function proposalSides(
       delete after.tiers
     }
   }
+  if (after.trust) {
+    before.trust = currentTrust(work, Object.keys(after.trust))
+    for (const server of Object.keys(after.trust)) {
+      if (before.trust![server] === after.trust[server]) {
+        delete before.trust![server]
+        delete after.trust[server]
+      }
+    }
+    if (!Object.keys(after.trust).length) {
+      delete before.trust
+      delete after.trust
+    }
+  }
   for (const key of Object.keys(after) as (keyof ProposalSide)[]) {
-    if (key !== 'tiers' && sameValue(before[key], after[key])) {
+    if (key !== 'tiers' && key !== 'trust' && sameValue(before[key], after[key])) {
       delete before[key]
       delete after[key]
     }
@@ -212,18 +253,23 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 /** Whether the target still reads as `before`, so applying `after` does what the card says. */
 export function isCurrent(target: Target, work: RunScope, before: ProposalSide): boolean {
-  const keys = (Object.keys(before) as (keyof ProposalSide)[]).filter((k) => k !== 'tiers')
+  const keys = (Object.keys(before) as (keyof ProposalSide)[]).filter(
+    (k) => k !== 'tiers' && k !== 'trust'
+  )
   const now = currentSide(target, work, keys)
   if (before.tiers) now.tiers = currentTiers(work, Object.keys(before.tiers) as ActionClass[])
+  if (before.trust) now.trust = currentTrust(work, Object.keys(before.trust))
   return sameValue(now, before)
 }
 
 const subset = <T>(xs: T[], of: T[]): boolean => xs.every((x) => of.includes(x))
 
 /**
- * Tighten or loosen (S11). Tighten: a lower cap or limit, a stricter tier, a
- * paused access, a paused or removed job, a narrower cadence. Instruction
- * text always loosens (spec open question 2), and so does a mix.
+ * Tighten or loosen (S11). Tighten: a lower cap or limit, a stricter tier,
+ * less MCP trust, a paused access, a paused or removed job, a narrower
+ * cadence. Instruction
+ * text and a new recurring request always loosen (spec open question 2, P4),
+ * and so does a mix.
  */
 export function classifyProposal(
   before: ProposalSide,
@@ -231,6 +277,8 @@ export function classifyProposal(
 ): FamiliarProposal['effect'] {
   const tightens: boolean[] = []
   if (after.instructions !== undefined) tightens.push(false)
+  // A new recurring request spends unasked (P4), and so does a chat agent's one-off.
+  if (after.job || after.deferred) tightens.push(false)
   for (const key of ['dailyCapUsd', 'runsPerDay', 'runTimeoutMinutes'] as const) {
     if (after[key] !== undefined) tightens.push(after[key] < (before[key] ?? Infinity))
   }
@@ -242,6 +290,9 @@ export function classifyProposal(
   for (const [cls, tier] of Object.entries(after.tiers ?? {}) as [ActionClass, PolicyTier][]) {
     const was = before.tiers?.[cls] ?? DEFAULT_TIERS[cls]
     tightens.push(TIER_RANK[tier] > TIER_RANK[was])
+  }
+  for (const [server, level] of Object.entries(after.trust ?? {})) {
+    tightens.push(MCP_TRUST_RANK[level] < MCP_TRUST_RANK[before.trust?.[server] ?? 'none'])
   }
   return tightens.length > 0 && tightens.every(Boolean) ? 'tighten' : 'loosen'
 }
@@ -261,7 +312,16 @@ export function proposalRevision(
   }
   if (Object.keys(allowance).length) revision.allowance = allowance
   const schedule = work.directive.schedule
-  if (target.kind === 'upkeep' && schedule) {
+  if (after.job) {
+    if (schedule && after.zone && schedule.timezone !== after.zone) {
+      throw new Error(
+        `"${work.directive.name}" now runs in ${schedule.timezone}, not ${after.zone}, so the ` +
+          'times on this card would be wrong. Reject it and ask Familiar again.'
+      )
+    }
+    const base = schedule ?? defaultDirectiveSchedule(after.zone)
+    revision.schedule = { ...base, jobs: [...base.jobs, after.job] }
+  } else if (target.kind === 'upkeep' && schedule) {
     const jobs = after.removed
       ? schedule.jobs.filter((j) => j.id !== target.id)
       : schedule.jobs.map((j) =>
@@ -277,6 +337,15 @@ export function proposalRevision(
     revision.schedule = { ...schedule, jobs }
   }
   if (after.tiers) revision.tierOverrides = { ...work.access.tierOverrides, ...after.tiers }
+  if (after.trust) {
+    const changed = new Set(Object.keys(after.trust).map(mcpServerKey))
+    revision.trustedMcp = [
+      ...(work.access.trustedMcp ?? []).filter((t) => !changed.has(mcpServerKey(t.server))),
+      ...Object.entries(after.trust).flatMap(([server, level]) =>
+        level === 'none' ? [] : [{ server, level }]
+      )
+    ]
+  }
   return {
     revision: Object.keys(revision).length ? revision : null,
     status: after.status ?? null

@@ -52,8 +52,7 @@ export interface SnapshotInput {
 export interface ChainLineInput {
   chain: Pick<Chain, 'id' | 'status' | 'pausedAt' | 'phaseBranch' | 'waitReason'>
   workstream: string
-  episode: number
-  /** The episode's steps so far, each as the board names its card. */
+  /** The chain's steps so far, each as the board names its card. */
   steps: { name: string; outcome: ChainStep['outcome'] }[]
   /** The cards still to come, in the order the chain takes them. */
   toCome: string[]
@@ -65,7 +64,7 @@ export function chainLine(input: ChainLineInput): string {
   const flags = [chain.status, ...(chain.pausedAt ? ['paused'] : [])]
   const steps = input.steps.map((s) => `${s.name} ${s.outcome}`)
   return [
-    `- chain ${chain.id} ${input.workstream} episode ${input.episode} [${flags.join(', ')}] on ${chain.phaseBranch}` +
+    `- chain ${chain.id} ${input.workstream} [${flags.join(', ')}] on ${chain.phaseBranch}` +
       (chain.waitReason ? ` · ${oneLine(chain.waitReason, 120)}` : ''),
     `  steps: ${steps.length ? steps.join(', ') : 'none yet'}`,
     `  to come: ${input.toCome.length ? input.toCome.join(', ') : 'none'}`
@@ -101,7 +100,7 @@ function directiveLine(d: Directive): string {
   const flags = [...(d.isDefault ? ['default'] : []), d.status]
   const jobs = (d.schedule?.jobs ?? []).map(
     (j) =>
-      `    - job ${j.id} ${j.templateId} (${j.enabled ? 'on' : 'off'}) days ${j.weekdays.join(',') || 'none'} at ${j.times.join(',') || 'none'}`
+      `    - job ${j.id} ${j.kind === 'upkeep' ? j.templateId : `request “${oneLine(j.text, 80)}”`} (${j.enabled ? 'on' : 'off'}) days ${j.weekdays.join(',') || 'none'} at ${j.times.join(',') || 'none'}`
   )
   return [
     `  - directive ${d.id} ${oneLine(d.name, 60)} (${flags.join(', ')})${d.purpose ? `: ${oneLine(d.purpose, 100)}` : ''}`,

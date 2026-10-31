@@ -14,13 +14,18 @@ export interface UsageTotals {
 }
 
 /**
- * Add `u` to `totals` (mutating) and return the usage fields for `agent:usage`.
- * Cost fields are present only once the provider has reported a charge, so
- * unpriced brands keep showing no cost rather than `$0.00`.
+ * Add `u` to `totals` and `turn` (mutating) and return the usage fields for
+ * `agent:usage`. The `turn*` fields are `turn`'s running totals: one user turn
+ * makes a provider call per tool round, and a consumer that keeps the latest
+ * `turn*` values (the executor's run cost) must see the whole turn, not its
+ * last call. Without `turn` they are this call alone. Cost fields are present
+ * only once the provider has reported a charge, so unpriced brands keep
+ * showing no cost rather than `$0.00`.
  */
 export function accumulateUsage(
   totals: UsageTotals,
-  u: TurnUsage
+  u: TurnUsage,
+  turn: UsageTotals = { inputTokens: 0, outputTokens: 0 }
 ): Pick<
   StreamEvent,
   | 'turnInputTokens'
@@ -30,15 +35,17 @@ export function accumulateUsage(
   | 'costUsd'
   | 'turnCostUsd'
 > {
-  totals.inputTokens += u.inputTokens ?? 0
-  totals.outputTokens += u.outputTokens ?? 0
-  if (u.costUsd !== undefined) totals.costUsd = (totals.costUsd ?? 0) + u.costUsd
+  for (const t of [totals, turn]) {
+    t.inputTokens += u.inputTokens ?? 0
+    t.outputTokens += u.outputTokens ?? 0
+    if (u.costUsd !== undefined) t.costUsd = (t.costUsd ?? 0) + u.costUsd
+  }
   return {
-    turnInputTokens: u.inputTokens,
-    turnOutputTokens: u.outputTokens,
+    turnInputTokens: turn.inputTokens,
+    turnOutputTokens: turn.outputTokens,
     inputTokens: totals.inputTokens,
     outputTokens: totals.outputTokens,
-    ...(u.costUsd !== undefined && { turnCostUsd: u.costUsd }),
+    ...(turn.costUsd !== undefined && { turnCostUsd: turn.costUsd }),
     ...(totals.costUsd !== undefined && { costUsd: totals.costUsd })
   }
 }

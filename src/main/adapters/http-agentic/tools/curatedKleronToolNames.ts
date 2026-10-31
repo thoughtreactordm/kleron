@@ -64,6 +64,7 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_familiar_run_budget',
   'kleron_familiar_override',
   'kleron_familiar_propose',
+  'kleron_familiar_schedule',
   'kleron_familiar_chain_control',
   'kleron_familiar_chain_skip_card',
   'kleron_familiar_chain_reprioritize',

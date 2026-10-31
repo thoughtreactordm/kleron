@@ -6,7 +6,13 @@
 // machine sleeps. The same tick decides the keep-awake hold. Electron-free.
 
 import { errorMessage } from '../../shared/errorStrategy'
-import type { FamiliarNextRun, FamiliarTopic } from '../../shared/familiar/types'
+import type {
+  FamiliarNextRun,
+  FamiliarSchedule,
+  FamiliarScheduleKind,
+  FamiliarScheduleOwner,
+  FamiliarTopic
+} from '../../shared/familiar/types'
 import type { FamiliarStore } from './store'
 
 export interface ScheduleSource {
@@ -14,6 +20,10 @@ export interface ScheduleSource {
   id: string
   /** For the tray and panel ("Brief", "Stale branches · kleron"). */
   label: string
+  /** What it is, for the Schedules list (spec-familiar-p3 §4.3). */
+  kind: FamiliarScheduleKind
+  /** Unset is the host's own (the brief, catalog refresh). */
+  owner?: FamiliarScheduleOwner
   /** The first slot strictly after `after`, already filtered by working hours and quiet periods. */
   nextDue(after: Date): Date | null
   /** Should be quick: queue the work and return. */
@@ -22,6 +32,8 @@ export interface ScheduleSource {
   offerCatchUp?: boolean
   /** False while the source's access or directive is paused; the slots it misses then are skipped. */
   active?(): boolean
+  /** Resume from the Schedules list: rebase a one-slot source, so a slot passed while paused still fires. */
+  onResume?(): void
 }
 
 /** Keep-awake inputs (D10, §5.9). */
@@ -42,8 +54,11 @@ export interface SchedulerDeps {
   >
   now?: () => number
   keepAwake?: SchedulerKeepAwake
-  /** The next run moved (`status`), or a catch-up offer came or went (`inbox`). */
-  onChange?: (topic: Extract<FamiliarTopic, 'status' | 'inbox'>) => void
+  /**
+   * The next run moved (`status`), a catch-up offer came or went (`inbox`), or
+   * a source fired or was paused (`schedules`).
+   */
+  onChange?: (topic: Extract<FamiliarTopic, 'status' | 'inbox' | 'schedules'>) => void
 }
 
 /**
@@ -65,6 +80,8 @@ const HOLD_REASON = 'Familiar is on: scheduled and running work'
 
 /** States whose missed slots are skipped, not caught up. */
 const SKIP_RESULTS = new Set(['off', 'paused'])
+
+const HOST_OWNER: FamiliarScheduleOwner = { kind: 'host' }
 
 interface Upcoming {
   sourceId: string
@@ -177,6 +194,69 @@ export class Scheduler {
     this.deps.onChange?.('inbox')
   }
 
+  // ── The Schedules list (spec-familiar-p3 P5, §4.3) ─────────────────────────
+
+  /** Every registered source, soonest next slot first; `lastRequest` reads each one's newest request. */
+  list(lastRequest: (sourceId: string) => string | null = () => null): FamiliarSchedule[] {
+    const now = this.now()
+    const rows = [...this.sources.values()].map((source): FamiliarSchedule => {
+      const state = this.deps.store.getScheduleState(source.id)
+      let nextAt: number | null = null
+      let active = true
+      try {
+        active = source.active?.() ?? true
+        nextAt = this.due(source, now)
+      } catch (err) {
+        console.error(`[familiar] schedule source ${source.id} failed its listing:`, err)
+      }
+      return {
+        sourceId: source.id,
+        label: source.label,
+        kind: source.kind,
+        owner: source.owner ?? HOST_OWNER,
+        nextAt,
+        lastFiredAt: state?.lastFiredAt ?? null,
+        lastRequestId: lastRequest(source.id),
+        paused: state?.paused ?? false,
+        active
+      }
+    })
+    return rows.sort((a, b) => (a.nextAt ?? Infinity) - (b.nextAt ?? Infinity))
+  }
+
+  /** Stop a source firing until `resume`; the slots it misses meanwhile are skipped, not caught up. */
+  pause(sourceId: string): void {
+    const source = this.sourceOrThrow(sourceId)
+    this.deps.store.saveScheduleState(sourceId, { label: source.label, paused: true })
+    this.changed()
+  }
+
+  /** Let a paused source fire again from its next slot. */
+  resume(sourceId: string): void {
+    const source = this.sourceOrThrow(sourceId)
+    this.deps.store.saveScheduleState(sourceId, { label: source.label, paused: false })
+    source.onResume?.()
+    this.changed()
+    void this.tick()
+  }
+
+  /** Fire a source now, outside its cadence; its slots stay as they were. Throws what the fire threw. */
+  async runNow(sourceId: string): Promise<void> {
+    const failed = await this.fire(this.sourceOrThrow(sourceId), this.now(), false)
+    if (failed) throw failed
+  }
+
+  private sourceOrThrow(sourceId: string): ScheduleSource {
+    const source = this.sources.get(sourceId)
+    if (!source) throw new Error('That schedule is gone. Reopen the Schedules list.')
+    return source
+  }
+
+  private changed(): void {
+    this.refreshUpcoming()
+    this.deps.onChange?.('schedules')
+  }
+
   /**
    * Stop: release the hold and drop every source. `off` (Familiar turned off)
    * marks each source so slots missed until it's back on are skipped; a quit
@@ -225,7 +305,7 @@ export class Scheduler {
       store.saveScheduleState(source.id, { label, lastSlotAt: now, lastResult: 'registered' })
       return null
     }
-    if (source.active && !source.active()) {
+    if (state.paused || (source.active && !source.active())) {
       store.saveScheduleState(source.id, { label, lastSlotAt: now, lastResult: 'paused' })
       return null
     }
@@ -288,6 +368,7 @@ export class Scheduler {
         lastFiredAt: this.now(),
         lastResult: failed ? `error: ${errorMessage(failed)}` : 'ok'
       })
+      this.deps.onChange?.('schedules')
     }
     return failed
   }
@@ -303,6 +384,7 @@ export class Scheduler {
     const list: Upcoming[] = []
     for (const source of this.sources.values()) {
       if (source.active && !source.active()) continue
+      if (this.deps.store.getScheduleState(source.id)?.paused) continue
       try {
         const at = this.due(source, now)
         if (at !== null) list.push({ sourceId: source.id, at, label: source.label })

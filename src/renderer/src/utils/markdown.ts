@@ -1,10 +1,12 @@
 import MarkdownIt from 'markdown-it'
 import { fromHighlighter } from '@shikijs/markdown-it'
 import taskLists from 'markdown-it-task-lists'
-import { fileRefPlugin } from './markdownFileRef'
+import { fileRefPlugin, type FileRefOptions } from './markdownFileRef'
+import { wikilinkPlugin } from './markdownWikilink'
+import { objectRefChip, objectRefPlugin, type ObjectRefEnv } from './markdownObjectRef'
 import { getHighlighter, currentTheme, MARKDOWN_HIGHLIGHT_OPTIONS } from './shiki'
 
-function createRenderer(breaks: boolean): MarkdownIt {
+function createRenderer(breaks: boolean, fileRefs: FileRefOptions = {}): MarkdownIt {
   return new MarkdownIt({
     html: false,
     linkify: true,
@@ -12,7 +14,7 @@ function createRenderer(breaks: boolean): MarkdownIt {
     breaks
   })
     .use(taskLists, { enabled: false, label: false })
-    .use(fileRefPlugin)
+    .use(fileRefPlugin, fileRefs)
 }
 
 const md = createRenderer(false)
@@ -30,7 +32,24 @@ const md = createRenderer(false)
  */
 const mdDocs = createRenderer(true)
 
-const renderers = [md, mdDocs]
+/**
+ * Familiar's renderer (spec-familiar-sidekick §4.7): the docs pipeline plus
+ * object-reference chips for files, `[[docs]]`, cards, artifacts, delegate
+ * jobs, runs, requests and tools. Its file refs are drawn as the same chip.
+ */
+const mdFamiliar: MarkdownIt = createRenderer(true, {
+  chip: (path, line, env) =>
+    objectRefChip(
+      mdFamiliar,
+      { kind: 'file', target: path, ...(line ? { line: parseInt(line, 10) } : {}) },
+      env,
+      { mono: true }
+    )
+})
+  .use(wikilinkPlugin)
+  .use(objectRefPlugin)
+
+const renderers = [md, mdDocs, mdFamiliar]
 
 function applyHighlighting(highlighter: Awaited<ReturnType<typeof getHighlighter>>): void {
   for (const renderer of renderers) {
@@ -83,6 +102,24 @@ export function renderMarkdownPlain(text: string): string {
   } catch (err) {
     console.error('[renderMarkdownPlain] markdown render failed, falling back to plaintext:', err)
     return `<p style="white-space: pre-wrap">${mdDocs.utils.escapeHtml(text)}</p>`
+  }
+}
+
+/**
+ * Familiar's text (feed, request threads, run summaries, the brief) with its
+ * object references as chips. `env` says which ids are real and which run
+ * the text belongs to; FamiliarMarkdown.vue handles the chips' clicks.
+ */
+export function renderFamiliarMarkdown(text: string, env: ObjectRefEnv = {}): string {
+  try {
+    // A fresh env per render: the link renderers keep depth counters on it.
+    return mdFamiliar.render(unwrapWholeFence(text), { ...env })
+  } catch (err) {
+    console.error(
+      '[renderFamiliarMarkdown] markdown render failed, falling back to plaintext:',
+      err
+    )
+    return `<p style="white-space: pre-wrap">${mdFamiliar.utils.escapeHtml(text)}</p>`
   }
 }
 
