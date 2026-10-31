@@ -54,7 +54,12 @@ function preflightGateHook(
   env: Record<string, string>
 ): Promise<void> {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, { shell: true, env: { ...process.env, ...env }, timeout: 15_000 })
+    // No gate URL, even one inherited from a gated parent: the hook must refuse.
+    const child = spawn(command, {
+      shell: true,
+      env: { ...process.env, ...env, [SHELL_GATE_URL_ENV]: '' },
+      timeout: 15_000
+    })
     let out = ''
     child.stdout?.on('data', (c: Buffer) => (out += c.toString('utf8')))
     child.on('error', reject)

@@ -34,21 +34,34 @@ export function ledgerFor(brand: AgentBrand): ToolGateLedger {
 }
 
 /**
+ * Tools a brand runs without firing any hook, which are not counted against
+ * the 'count' ledger. Cursor's `getMcpTools` only returns an MCP tool's schema
+ * before the model calls it (checked live on 2026.10.22).
+ */
+const HOOKLESS_TOOLS: Partial<Record<AgentBrand, ReadonlySet<string>>> = {
+  cursor: new Set(['getMcpTools'])
+}
+
+/**
  * Wrap a decide function in the run's ledger. A throw is a deny. A call whose
- * `toolUseId` was already decided gets the first verdict back without a second
- * decision, so paired hooks and the `can_use_tool` backup never spend a grant
- * twice.
+ * `toolUseId` was already decided for the same tool gets the first verdict back
+ * without a second decision, so paired hooks and the `can_use_tool` backup
+ * never spend a grant twice. Another tool under that id is decided on its own:
+ * Cursor's edit hooks first as `Read`, then as `Write`, with one id.
  */
 export function createToolGate(
   decide: (call: ToolGateCall) => ToolGateVerdict,
-  ledger: ToolGateLedger
+  ledger: ToolGateLedger,
+  brand?: AgentBrand
 ): ToolGate {
-  const byId = new Map<string, ToolGateVerdict>()
+  const byId = new Map<string, Map<string, ToolGateVerdict>>()
+  const hookless = (brand && HOOKLESS_TOOLS[brand]) || undefined
   let anonymous = 0
   let finished = 0
   return {
     decide(call) {
-      const prior = call.toolUseId ? byId.get(call.toolUseId) : undefined
+      const decided = call.toolUseId ? byId.get(call.toolUseId) : undefined
+      const prior = decided?.get(call.tool)
       if (prior) return prior
       let verdict: ToolGateVerdict
       try {
@@ -57,13 +70,15 @@ export function createToolGate(
         const reason = err instanceof Error ? err.message : String(err)
         verdict = { allow: false, reason: `Refused: Kleron's policy gate failed (${reason}).` }
       }
-      if (call.toolUseId) byId.set(call.toolUseId, verdict)
+      if (decided) decided.set(call.tool, verdict)
+      else if (call.toolUseId) byId.set(call.toolUseId, new Map([[call.tool, verdict]]))
       else anonymous++
       return verdict
     },
-    covers(callId) {
+    covers(callId, tool) {
       if (ledger === 'none') return true
       if (ledger === 'ids') return !!callId && byId.has(callId)
+      if (tool && hookless?.has(tool)) return true
       finished++
       return finished <= byId.size + anonymous
     }
