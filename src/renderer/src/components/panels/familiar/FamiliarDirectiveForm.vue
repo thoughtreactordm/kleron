@@ -129,6 +129,35 @@
             class="w-full"
           />
         </UFormField>
+
+        <UFormField
+          label="Board triggers"
+          name="matchBoard"
+          description="A card that gains one of these labels, or enters one of these columns, opens a request here with the card pinned. Needs the Board source on in the project access."
+        >
+          <div class="flex flex-col gap-2">
+            <USelectMenu
+              v-model="state.boardLabels"
+              :items="boardLabelItems"
+              multiple
+              create-item
+              placeholder="Labels"
+              icon="i-lucide-tag"
+              :search-input="{ placeholder: 'Add label…' }"
+              class="w-full"
+              @create="(label: string) => state.boardLabels.push(label.trim())"
+            />
+            <USelectMenu
+              v-model="state.boardColumns"
+              :items="boardColumnItems"
+              value-key="value"
+              multiple
+              placeholder="Columns"
+              icon="i-lucide-columns-3"
+              class="w-full"
+            />
+          </div>
+        </UFormField>
       </div>
 
       <div
@@ -574,7 +603,8 @@ import type {
   WallTimeWindow,
   Weekday
 } from '@shared/familiar/types'
-import { errorMessage } from '@shared/errorStrategy'
+import { errorMessage, swallowTransient } from '@shared/errorStrategy'
+import type { KanbanBoardSnapshot } from '@shared/kanban'
 import {
   REQUEST_JOB_TEXT_MAX,
   directiveChangedAsk,
@@ -627,7 +657,15 @@ const STEPS: DirectiveStep[] = [
     title: 'Name and filing',
     description: 'What it is for',
     icon: 'i-lucide-signpost',
-    fields: ['name', 'purpose', 'matchLabels', 'matchWorkstreams', 'matchSources', 'matchEvents']
+    fields: [
+      'name',
+      'purpose',
+      'matchLabels',
+      'matchWorkstreams',
+      'matchSources',
+      'matchEvents',
+      'matchBoard'
+    ]
   },
   {
     key: 'brief',
@@ -705,6 +743,39 @@ const access = computed(() =>
   familiar.accesses.find((a) => a.id === familiar.directiveEditor?.accessId)
 )
 
+/** The access's board, for the Board triggers pickers; null until read, or with no board. */
+const board = ref<KanbanBoardSnapshot | null>(null)
+
+watch(
+  () => familiar.directiveEditor && access.value?.projectRoot,
+  async (root) => {
+    board.value = null
+    if (!root) return
+    // Without it the pickers still take typed labels and keep the saved columns.
+    board.value = await window.api
+      .kanbanGetBoard(root)
+      .catch(swallowTransient(null, 'familiar directive form: board'))
+  },
+  { immediate: true }
+)
+
+/** The board's labels plus any saved ones it no longer has. */
+const boardLabelItems = computed(() =>
+  [...new Set([...(board.value?.cards.flatMap((c) => c.labels) ?? []), ...state.boardLabels])].sort(
+    (a, b) => a.localeCompare(b)
+  )
+)
+
+/** The board's columns, plus any saved column it no longer has. */
+const boardColumnItems = computed(() => {
+  const columns = board.value?.board.columns ?? []
+  const known = new Set(columns.map((c) => c.id))
+  return [
+    ...columns.map((c) => ({ label: c.title, value: c.id })),
+    ...state.boardColumns.filter((id) => !known.has(id)).map((id) => ({ label: id, value: id }))
+  ]
+})
+
 const open = computed({
   get: () => familiar.directiveEditor !== null,
   set: (value: boolean) => {
@@ -719,6 +790,8 @@ const state = reactive({
   matchWorkstreams: [] as string[],
   matchSources: [] as RequestSource[],
   matchEvents: [] as string[],
+  boardLabels: [] as string[],
+  boardColumns: [] as string[],
   goals: '',
   exclusions: '',
   acceptance: '',
@@ -948,6 +1021,8 @@ watch(
       matchWorkstreams: [...(d?.match?.workstreams ?? [])],
       matchSources: [...(d?.match?.sources ?? [])],
       matchEvents: [...(d?.match?.events ?? [])],
+      boardLabels: [...(d?.match?.board?.labels ?? [])],
+      boardColumns: [...(d?.match?.board?.columns ?? [])],
       ...parseDirectiveBody(d?.body ?? ''),
       agent: agentFields(d?.agent),
       routingProfile: d?.routingProfile || DEFAULT_PROFILE,
@@ -1047,7 +1122,13 @@ async function submit(): Promise<void> {
     ...(state.matchLabels.length && { labels: [...state.matchLabels] }),
     ...(state.matchWorkstreams.length && { workstreams: [...state.matchWorkstreams] }),
     ...(state.matchSources.length && { sources: [...state.matchSources] }),
-    ...(state.matchEvents.length && { events: [...state.matchEvents] })
+    ...(state.matchEvents.length && { events: [...state.matchEvents] }),
+    ...((state.boardLabels.length || state.boardColumns.length) && {
+      board: {
+        ...(state.boardLabels.length && { labels: [...state.boardLabels] }),
+        ...(state.boardColumns.length && { columns: [...state.boardColumns] })
+      }
+    })
   }
   const budget = {
     ...(state.budgetRuns > 0 && { runsPerDay: state.budgetRuns }),

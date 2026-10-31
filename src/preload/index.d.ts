@@ -797,7 +797,9 @@ declare global {
       // Kanban store (0.9 — .kleron/ project data layer)
       kanbanIsInitialized: () => Promise<boolean>
       kanbanInit: () => Promise<import('../shared/kanban').KanbanBoard>
-      kanbanGetBoard: () => Promise<import('../shared/kanban').KanbanBoardSnapshot | null>
+      kanbanGetBoard: (
+        root?: string
+      ) => Promise<import('../shared/kanban').KanbanBoardSnapshot | null>
       kanbanListCards: (filter?: {
         status?: string
       }) => Promise<import('../shared/kanban').KanbanCard[]>

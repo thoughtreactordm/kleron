@@ -1364,8 +1364,8 @@ const api = {
   kanbanIsInitialized: () => ipcRenderer.invoke('kanban:isInitialized') as Promise<boolean>,
   kanbanInit: () =>
     ipcRenderer.invoke('kanban:init') as Promise<import('../shared/kanban').KanbanBoard>,
-  kanbanGetBoard: () =>
-    ipcRenderer.invoke('kanban:getBoard') as Promise<
+  kanbanGetBoard: (root?: string) =>
+    ipcRenderer.invoke('kanban:getBoard', root) as Promise<
       import('../shared/kanban').KanbanBoardSnapshot | null
     >,
   kanbanListCards: (filter?: { status?: string }) =>

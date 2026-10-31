@@ -218,6 +218,11 @@ export const EVENT_SOURCE_META: Readonly<
     label: 'CI failures',
     description:
       "A GitHub Actions run failing on a branch Familiar pushed or opened a PR for opens a request with the failed log's tail. A re-run that passes updates it. Needs gh signed in."
+  },
+  board: {
+    label: 'Board triggers',
+    description:
+      "A card that gains a label or enters a column a directive's Board triggers name opens a request under it, with the card pinned. Undo it before the request starts and it's withdrawn."
   }
 }
 
