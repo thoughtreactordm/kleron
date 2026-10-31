@@ -228,6 +228,11 @@ export const EVENT_SOURCE_META: Readonly<
     label: 'New issues and PRs',
     description:
       'A new issue or PR on the GitHub repo, from anyone but you, opens a triage request: a summary, suggested labels and cards. Anything posted to GitHub waits for your approval. Needs gh signed in.'
+  },
+  release: {
+    label: 'Releases and tags',
+    description:
+      'A new tag, or a GitHub release when gh is signed in, opens a request that drafts release notes from the commits since the previous tag as a markdown artifact. Publishing them to GitHub waits for your approval.'
   }
 }
 
