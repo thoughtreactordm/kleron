@@ -76,6 +76,16 @@
             class="w-full font-mono"
           />
         </UFormField>
+
+        <UFormField
+          name="channels"
+          :description="`Approvals, parked runs, finished requests and the brief reach your phone while push is on in Settings → Familiar. Titles and counts only.${pushOn ? '' : ' Push is off there now.'}`"
+        >
+          <USwitch
+            v-model="state.push"
+            label="Push this project's notices"
+          />
+        </UFormField>
       </div>
 
       <div
@@ -483,7 +493,7 @@ const STEPS: AccessStep[] = [
     title: 'Name and project',
     description: 'Where it works',
     icon: 'i-lucide-folder-git-2',
-    fields: ['name', 'projectRoot']
+    fields: ['name', 'projectRoot', 'channels']
   },
   {
     key: 'limits',
@@ -537,6 +547,7 @@ const verifiedBrandNames = FAMILIAR_VERIFIED_BRANDS.map(agentBrandLabel).join(',
 const settingTimeout = computed(() => `${settings.get('familiar.runTimeoutMinutes')} min`)
 const settingCap = computed(() => settings.get('familiar.defaultDailyCapUsd') as number)
 const eventsDailyCap = computed(() => settings.get('familiar.events.dailyCap') as number)
+const pushOn = computed(() => settings.get('familiar.push.enabled') as boolean)
 const settingCheckTimeout = computed(
   () => `${settings.get('familiar.chain.checkTimeoutMinutes')} min`
 )
@@ -565,7 +576,8 @@ const state = reactive({
   checks: [] as string[],
   humanLabels: [] as string[],
   trustedMcp: [] as McpTrust[],
-  eventSources: [] as EventSourceId[]
+  eventSources: [] as EventSourceId[],
+  push: true
 })
 
 function toggleEventSource(id: EventSourceId, on: boolean): void {
@@ -662,6 +674,7 @@ watch(
       humanLabels: [...(a?.humanLabels ?? [])],
       trustedMcp: (a?.trustedMcp ?? []).map((t) => ({ ...t })),
       eventSources: [...(a?.eventSources ?? [])],
+      push: a ? a.channels.includes('push') : true,
       runsPerDay: a?.allowance.runsPerDay ?? 0,
       runTimeoutMinutes: a?.allowance.runTimeoutMinutes ?? 0,
       dailyCapUsd: a?.allowance.dailyCapUsd ?? 0,
@@ -754,7 +767,8 @@ async function submit(): Promise<void> {
     trustedMcp: state.trustedMcp
       .map((t) => ({ server: t.server.trim(), level: t.level }))
       .filter((t) => t.server),
-    eventSources: [...state.eventSources]
+    eventSources: [...state.eventSources],
+    channels: state.push ? ['desktop', 'push'] : ['desktop']
   }
   saving.value = true
   try {
