@@ -98,11 +98,12 @@ function setup(over: Partial<AccessFixture> = {}, start = '2026-10-30T12:00:00Z'
   const github: Setup['github'] = { runs: [workflowRun()], etag: '"e1"', calls: [], logs: [] }
   const gh = { ok: true }
   const cap = { dailyCap: 10 }
-  const engine: Pick<RunEngine, 'openRequest'> = {
+  const engine: Pick<RunEngine, 'openRequest' | 'withdrawRequest'> = {
     openRequest: (input) => {
       opened.push(input)
       return { requestId: input.id ?? `request:${opened.length}`, run: null }
-    }
+    },
+    withdrawRequest: () => false
   }
   const ciStore: CiDeps['store'] = {
     listApprovals: () => [pushGrant('familiar/ws31-3', now - MINUTE)],

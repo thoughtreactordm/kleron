@@ -493,10 +493,18 @@ function checkMatch(match: DirectiveMatch): DirectiveMatch {
   const labels = words(match.labels)
   const workstreams = words(match.workstreams)
   const events = words(match.events)
+  const boardLabels = words(match.board?.labels)
+  const boardColumns = words(match.board?.columns)
   return {
     ...(labels && { labels }),
     ...(workstreams && { workstreams }),
     ...(events && { events }),
+    ...((boardLabels || boardColumns) && {
+      board: {
+        ...(boardLabels && { labels: boardLabels }),
+        ...(boardColumns && { columns: boardColumns })
+      }
+    }),
     ...(sources?.length && { sources: [...new Set(sources)] })
   }
 }

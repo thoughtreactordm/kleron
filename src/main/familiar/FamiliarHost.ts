@@ -80,6 +80,7 @@ import { builtinUpkeepTemplates } from './upkeep/registry'
 import type { UpkeepTemplate } from './upkeep/types'
 import { Upkeep } from './upkeep/upkeep'
 import { ScheduledRequests } from './scheduledRequests'
+import { boardSourceKind } from './events/board'
 import { ciSourceKind, type CiDeps } from './events/ci'
 import { EventSources, type EventSourceKind } from './events/eventSources'
 
@@ -172,6 +173,8 @@ export interface FamiliarHostDeps {
   findPullRequest?: RunEngineDeps['findPullRequest']
   /** GitHub Actions reads for the `ci` event source (`github.ts`); without them it isn't offered. */
   ci?: Pick<CiDeps, 'listRuns' | 'failedLog'>
+  /** Watches a project's `.kleron/` for the `board` event source; without it that source isn't offered. */
+  watchBoard?: (projectRoot: string, changed: () => void) => () => void
   /** Toast, OS notification or tray badge, by window state (D21). */
   alert?: (notice: FamiliarNotice) => void
   settings: () => FamiliarSettings
@@ -353,9 +356,18 @@ export class FamiliarHost {
       scheduler: this.scheduler,
       engine: this.engine
     })
-    const kinds: EventSourceKind[] = deps.ci
-      ? [ciSourceKind({ store: this.store, ...deps.ci })]
-      : []
+    const kinds: EventSourceKind[] = []
+    if (deps.ci) kinds.push(ciSourceKind({ store: this.store, ...deps.ci }))
+    if (deps.watchBoard) {
+      kinds.push(
+        boardSourceKind({
+          store: this.store,
+          readBoard: deps.readBoard,
+          held: (root, accessId) => this.heldCards(root, accessId),
+          watch: deps.watchBoard
+        })
+      )
+    }
     this.eventSources = new EventSources({
       store: this.store,
       engine: this.engine,
@@ -382,6 +394,15 @@ export class FamiliarHost {
       notify: (topic) => this.notify(topic),
       ...(deps.today && { today: deps.today })
     })
+  }
+
+  /** Cards a chat or a Familiar run holds: bound to a conversation, or a live run's goal. */
+  private heldCards(root: string, accessId: string): Set<string> {
+    const held = new Set(this.deps.bindings.list(root).map((b) => b.taskId))
+    for (const r of this.store.listRuns({ accessId, states: ['queued', 'running'] })) {
+      if (r.goalRef) held.add(r.goalRef)
+    }
+    return held
   }
 
   get isDisposed(): boolean {

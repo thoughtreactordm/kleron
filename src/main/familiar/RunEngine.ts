@@ -92,6 +92,7 @@ import {
   type McpTrustLevel,
   type InboxItem,
   type KleronToolProfile,
+  type BoardTrigger,
   type Directive,
   type LedgerEntry,
   type ProjectAccess,
@@ -399,6 +400,8 @@ export interface OpenRequestInput {
    * its default, only into directives no broader than the default.
    */
   accessId?: string
+  /** A board event's trigger: filing reads it against `match.board` when no directive is given. */
+  board?: BoardTrigger
   /** The first turn's Ask / Run choice; an event's opens in Ask (P8). */
   mode?: SuperviseMode
   /** Untrusted data the first turn reads fenced beside its ask (an event's payload, D19). */
@@ -3377,8 +3380,11 @@ export class RunEngine implements FamiliarToolBridge {
       const work = directive && this.store.getScope(directive.accessId, directive.id)
       if (work) return { work, filing: prior }
     }
-    if (!input.accessId) {
-      const work = this.superviseScope(undefined, input.directiveId)
+    if (!input.accessId || input.directiveId) {
+      const work = this.superviseScope(
+        input.accessId ? { accessId: input.accessId } : undefined,
+        input.directiveId
+      )
       return { work, filing: { by: 'explicit', directiveId: work.directive.id } }
     }
     const scope = { accessId: input.accessId }
@@ -3387,7 +3393,8 @@ export class RunEngine implements FamiliarToolBridge {
       {
         scope,
         origin: input.source,
-        ...(input.origin.event && { event: input.origin.event.kind })
+        ...(input.origin.event && { event: input.origin.event.kind }),
+        ...(input.board && { board: input.board })
       },
       untrustedRequest({ source: input.source })
     )
@@ -3426,6 +3433,8 @@ export class RunEngine implements FamiliarToolBridge {
     input: Pick<SuperviseInput, 'scope' | 'directiveId' | 'origin' | 'labels' | 'workstream'> & {
       /** An event request's kind, for `match.events`. */
       event?: string
+      /** A board event's trigger, for `match.board`. */
+      board?: BoardTrigger
     },
     untrusted: boolean
   ): { work: RunScope; filing: RequestFiling; jev?: Directive[] } {
@@ -3449,7 +3458,8 @@ export class RunEngine implements FamiliarToolBridge {
       source: input.origin ?? 'tell',
       ...(input.labels?.length && { labels: input.labels }),
       ...(input.workstream && { workstream: input.workstream }),
-      ...(input.event && { event: input.event })
+      ...(input.event && { event: input.event }),
+      ...(input.board && { board: input.board })
     }
     const rule = ruleMatch(candidates, facts)
     if (rule) {
@@ -7063,6 +7073,47 @@ export class RunEngine implements FamiliarToolBridge {
       }
       throw err
     }
+  }
+
+  /**
+   * Withdraw a request that hasn't started (a board trigger undone, §4.4): its
+   * queued turns end discarded and its card says why. False once any of its
+   * runs has started, which leaves it alone.
+   */
+  withdrawRequest(requestId: string, headline: string): boolean {
+    const card = this.store.getCard(requestId)
+    if (card?.kind !== 'request') return false
+    const runs = this.store.listRuns({ requestId })
+    if (runs.some((r) => r.state !== 'queued' || r.startedAt != null || this.active.has(r.id))) {
+      return false
+    }
+    const at = this.now()
+    for (const run of runs) {
+      this.store.updateRun(run.id, {
+        state: 'interrupted',
+        finishedAt: at,
+        recovery: {
+          ...run.recovery,
+          stage: 'withdrawn',
+          stopReason: 'Withdrawn before it started',
+          resolution: 'discarded'
+        }
+      })
+    }
+    this.store.upsertCard({
+      id: card.id,
+      kind: 'request',
+      runId: card.runId,
+      accessId: card.accessId,
+      createdAt: card.createdAt,
+      update: { at, author: 'host', headline: `Withdrawn: ${headline}` }
+    })
+    this.notify('cards')
+    if (runs.length) {
+      this.notify('runs')
+      this.notify('status')
+    }
+    return true
   }
 
   /** The feed's Cancel on a scheduled request: it never starts, and its card says so. */

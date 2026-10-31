@@ -18,6 +18,7 @@ import { getSecretsService } from '../services/secretsHost'
 import { settingsService } from '../services/SettingsService'
 import { broadcast, onBroadcast } from '../services/windowBroadcast'
 import { kanbanServiceFor } from '../services/KanbanService'
+import { KanbanWatcher } from '../services/KanbanWatcher'
 import { workstreamService } from '../services/WorkstreamService'
 import { isClaimedByOther } from '../services/ProjectClaimRegistry'
 import { getActiveRepoPath, getPmRoot } from '../services/projectState'
@@ -230,6 +231,15 @@ const controller = new FamiliarHostController(
         return found.pr
       },
       ci: { listRuns: listWorkflowRuns, failedLog: failedRunLog },
+      watchBoard: (projectRoot, changed) => {
+        const watcher = new KanbanWatcher({ broadcast: false })
+        const off = watcher.onChanged(changed)
+        watcher.start(projectRoot)
+        return () => {
+          off()
+          watcher.stop()
+        }
+      },
       alert: (notice) => notifier.alert(notice),
       settings: readSettings,
       power,

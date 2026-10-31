@@ -550,8 +550,8 @@ export interface RequestOrigin {
 
 // ── Event sources (spec-familiar-p3 P6–P8, §4.4) ─────────────────────────────
 
-/** The event sources. Only `ci` is built so far; the rest are later P3 cards. */
-export const EVENT_SOURCE_IDS = ['ci'] as const
+/** The event sources built so far; `gh-inbound` and `release` are later P3 cards. */
+export const EVENT_SOURCE_IDS = ['ci', 'board'] as const
 
 export type EventSourceId = (typeof EVENT_SOURCE_IDS)[number]
 
@@ -573,6 +573,20 @@ export interface FamiliarEvent {
    * update, and no request opens for it.
    */
   settles?: string
+  /** With `settles`: the requests it settles are withdrawn if they haven't started, not updated. */
+  withdraws?: boolean
+  /** The one directive whose rule it matched (a board trigger): filed there explicitly. */
+  directiveId?: string
+  /** Context cards its request is opened with (the board card it's about). */
+  context?: RequestContextPin[]
+  /** The board trigger it fired, for `match.board` when filing picks among several directives. */
+  board?: BoardTrigger
+}
+
+/** What a board event fired on (`match.board`): the label it gained or the column it entered. */
+export interface BoardTrigger {
+  label?: string
+  column?: string
 }
 
 /** A request's event origin: which event opened it, with its payload for the card's Details. */
@@ -652,6 +666,11 @@ export interface DirectiveMatch {
   sources?: RequestSource[]
   /** Event kinds (`check-failed`) an event request must be (spec-familiar-p3 §4.4). */
   events?: string[]
+  /**
+   * Board triggers (§4.4 `board`): a card that gains one of these labels or
+   * enters one of these columns (ids) opens a request here.
+   */
+  board?: { labels?: string[]; columns?: string[] }
 }
 
 /** A directive's own caps, charged alongside its access's (SK6). Unset is no cap of its own. */

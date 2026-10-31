@@ -1,7 +1,8 @@
 // familiar/events/eventSources.ts — event sources (spec-familiar-p3 P6–P8,
 // §4.4), which replace the old Watchers design (spec-familiar §5.5). Each
 // source a project access switches on is polled on the host pump, backing off
-// while idle. An event it sees opens a request through `RunEngine.openRequest`
+// while idle; a source that can `watch` (the board) is polled only when it
+// says something changed. An event it sees opens a request through `RunEngine.openRequest`
 // with `source: 'event'`: a host-written headline, the event's own words fenced
 // as untrusted (D19), filed with the untrusted cap (P7), its turn in Ask (P8).
 //
@@ -71,6 +72,12 @@ export interface EventSourceKind {
   create(access: ProjectAccess & { projectRoot: string }): EventSource
   /** The first turn's ask for one event's request, in the host's words. */
   ask(event: FamiliarEvent): string
+  /**
+   * Push instead of poll: call `changed` when the project's data moves, and
+   * the source polls then (and once on subscribing), never on the pump.
+   * Returns the unsubscribe.
+   */
+  watch?(access: ProjectAccess & { projectRoot: string }, changed: () => void): () => void
 }
 
 export interface EventSourcesDeps {
@@ -89,7 +96,7 @@ export interface EventSourcesDeps {
     | 'countEventRequests'
     | 'countEventsIn'
   >
-  engine: Pick<RunEngine, 'openRequest'>
+  engine: Pick<RunEngine, 'openRequest' | 'withdrawRequest'>
   kinds: EventSourceKind[]
   settings: () => { dailyCap: number }
   ghAuthStatus?: (projectRoot: string) => Promise<GhAuthResult>
@@ -118,9 +125,16 @@ export function clipTail(text: string, max = EVENT_PAYLOAD_MAX_CHARS): string {
 const markdownLink = (title: string, url?: string): string =>
   url ? `[${title.replace(/[[\]]/g, '')}](${url})` : title
 
+/** A watched source's key: one subscription per kind and access. */
+const watchKey = (kind: EventSourceId, accessId: string): string => `${kind}:${accessId}`
+
 export class EventSources {
   private polling: Promise<void> | null = null
   private disposed = false
+  /** Live subscriptions of watched sources, by `watchKey`. */
+  private readonly watches = new Map<string, { root: string; off: () => void }>()
+  /** Watched sources that said something changed since their last poll. */
+  private readonly dirty = new Set<string>()
 
   constructor(private readonly deps: EventSourcesDeps) {}
 
@@ -136,17 +150,41 @@ export class EventSources {
     if (this.disposed) return Promise.resolve()
     this.polling ??= this.pollAll().finally(() => {
       this.polling = null
+      // A change that came in mid-poll is read now, not on the next pump.
+      if (this.dirty.size && !this.disposed) void this.tick()
     })
     return this.polling
   }
 
   dispose(): void {
     this.disposed = true
+    for (const w of this.watches.values()) w.off()
+    this.watches.clear()
+  }
+
+  /** Subscribe watched sources the accesses switched on, and drop the rest. True for a polled source. */
+  private syncWatch(access: Polled, kind: EventSourceKind, live: Set<string>): boolean {
+    if (!kind.watch) return true
+    const key = watchKey(kind.id, access.id)
+    live.add(key)
+    const had = this.watches.get(key)
+    if (had?.root === access.projectRoot) return this.dirty.delete(key)
+    had?.off()
+    const changed = (): void => {
+      if (this.disposed) return
+      this.dirty.add(key)
+      void this.tick()
+    }
+    this.watches.set(key, { root: access.projectRoot, off: kind.watch(access, changed) })
+    // A first read catches what changed while it wasn't watching.
+    this.dirty.delete(key)
+    return true
   }
 
   private async pollAll(): Promise<void> {
     const kinds = new Map(this.deps.kinds.map((k) => [k.id, k]))
     const auth = new Map<string, Promise<GhAuthResult>>()
+    const live = new Set<string>()
     for (const access of this.deps.store.listAccesses({ kind: 'project', status: 'active' })) {
       const root = access.projectRoot
       if (!root || !access.eventSources?.length) continue
@@ -154,6 +192,7 @@ export class EventSources {
       for (const id of access.eventSources) {
         const kind = kinds.get(id)
         if (!kind || this.disposed) continue
+        if (!this.syncWatch(polled, kind, live)) continue
         try {
           await this.pollOne(polled, kind, auth)
           this.flushHeld(polled, kind)
@@ -161,6 +200,13 @@ export class EventSources {
           console.warn(`[familiar] the ${kind.label} event source failed:`, err)
         }
       }
+    }
+    if (this.disposed) return
+    for (const [key, w] of this.watches) {
+      if (live.has(key)) continue
+      w.off()
+      this.watches.delete(key)
+      this.dirty.delete(key)
     }
   }
 
@@ -173,7 +219,7 @@ export class EventSources {
     const root = access.projectRoot
     const state = store.getEventState(kind.id, root)
     const now = this.now()
-    if (state?.backoffUntil != null && now < state.backoffUntil) return
+    if (!kind.watch && state?.backoffUntil != null && now < state.backoffUntil) return
     if (kind.github && this.deps.ghAuthStatus) {
       let check = auth.get(root)
       if (!check) auth.set(root, (check = this.deps.ghAuthStatus(root)))
@@ -282,6 +328,10 @@ export class EventSources {
       if (seen.requestId) requests.add(seen.requestId)
     }
     for (const requestId of requests) {
+      if (event.withdraws) {
+        this.withdrawOrWarn(requestId, event.title)
+        continue
+      }
       this.openOrWarn({
         id: requestId,
         source: 'event',
@@ -372,6 +422,9 @@ export class EventSources {
     return {
       source: 'event',
       accessId: access.id,
+      ...(event.directiveId && { directiveId: event.directiveId }),
+      ...(event.board && { board: event.board }),
+      ...(event.context?.length && { context: event.context }),
       text: kind.ask(event),
       mode: 'ask',
       turn: true,
@@ -441,6 +494,14 @@ export class EventSources {
     } catch (err) {
       console.warn('[familiar] an event opened no request:', err)
       return null
+    }
+  }
+
+  private withdrawOrWarn(requestId: string, headline: string): void {
+    try {
+      this.deps.engine.withdrawRequest(requestId, headline)
+    } catch (err) {
+      console.warn('[familiar] an event could not withdraw its request:', err)
     }
   }
 

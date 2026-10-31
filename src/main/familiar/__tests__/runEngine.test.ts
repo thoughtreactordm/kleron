@@ -7021,4 +7021,76 @@ describe('RunEngine: event requests (spec-familiar-p3 P7, P8)', () => {
     ])
     expect(h.store.listFilingLog(requestId)).toHaveLength(1)
   })
+
+  const labelled = {
+    source: 'event' as const,
+    accessId: 'mA',
+    text: 'Card WS31-77 labelled familiar: work it.',
+    mode: 'ask' as const,
+    turn: true,
+    payload: 'Title: Board triggers',
+    origin: {
+      event: {
+        source: 'board' as const,
+        kind: 'card-labelled',
+        key: 'card:01M66WQ7167QV1BAXJ9ZGXNG98:label:familiar:t1'
+      }
+    },
+    update: { headline: 'Card WS31-77 labelled familiar' }
+  }
+
+  it('files a board event explicitly to the one directive its rule names, past the untrusted cap', () => {
+    const h = harness()
+    const { fixer } = project(h)
+    h.engine.setDraining(true)
+    const { requestId, run } = h.engine.openRequest({ ...labelled, directiveId: fixer })
+    expect(h.store.getCard(requestId)!.request!.filing).toEqual({
+      by: 'explicit',
+      directiveId: fixer
+    })
+    expect(run!.recovery!.supervise).toMatchObject({ mode: 'ask', directiveId: fixer })
+  })
+
+  it('files a board event several directives name by their board rules, within the cap', () => {
+    const h = harness()
+    const { fixer, triage } = project(h)
+    for (const id of [fixer, triage]) {
+      h.store.saveDirective({
+        ...h.store.getDirective(id)!,
+        match: { board: { labels: ['familiar'] } }
+      })
+    }
+    h.engine.setDraining(true)
+    const { requestId } = h.engine.openRequest({ ...labelled, board: { label: 'familiar' } })
+    // Fixer is broader than the default, so only Triage's rule can take it.
+    expect(h.store.getCard(requestId)!.request!.filing).toEqual({
+      by: 'rule',
+      directiveId: triage,
+      reason: 'Matched board label familiar'
+    })
+  })
+
+  it('withdraws a request whose turn has not started, and leaves one that has', async () => {
+    const h = harness()
+    project(h)
+    h.engine.setDraining(true)
+    const { requestId, run } = h.engine.openRequest(labelled)
+    expect(h.engine.withdrawRequest(requestId, 'WS31-77 lost the label familiar')).toBe(true)
+    expect(h.store.getRun(run!.id)).toMatchObject({
+      state: 'interrupted',
+      recovery: { stage: 'withdrawn', resolution: 'discarded' }
+    })
+    expect(h.store.getCard(requestId)!.updates.at(-1)!.headline).toBe(
+      'Withdrawn: WS31-77 lost the label familiar'
+    )
+
+    h.engine.setDraining(false)
+    h.executor.script = () => ({ status: 'done', summary: 'On it.' })
+    const started = h.engine.openRequest({
+      ...labelled,
+      origin: { event: { ...labelled.origin.event, key: 'card:x:label:familiar:t2' } }
+    })
+    await h.engine.idle()
+    expect(h.engine.withdrawRequest(started.requestId, 'gone')).toBe(false)
+  })
 })
