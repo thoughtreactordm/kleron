@@ -23,6 +23,7 @@ export const CLAUDE_ADAPTER: KleronAgentAdapter = {
     taskSource: 'native-task-tools',
     usesMarkerFallback: false,
     sessionFork: true,
+    sessionResume: true,
     liveSteer: true
   },
   mcpInjection: {

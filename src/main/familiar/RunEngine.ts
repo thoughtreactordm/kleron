@@ -19,7 +19,7 @@
 import fs from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
-import { canForkSession, canSteerLive } from '../../shared/adapters'
+import { canForkSession, canResumeSession, canSteerLive } from '../../shared/adapters'
 import type { AgentBrand } from '../../shared/adapters/types'
 import {
   EXECUTOR_IDS,
@@ -5639,8 +5639,10 @@ export class RunEngine implements FamiliarToolBridge {
     // A first turn has no thread, unless the host opened the request and spoke first (P1).
     if (!follows) return full(before.length ? thread() : undefined)
     const fallback = full(thread())
-    // Only Claude's sessions are resumed here (FAMILIAR_VERIFIED_BRANDS).
-    if (!follows.cliSessionId || a.brand !== 'claude') return fallback
+    // A session resumes only on the brand that wrote it, and one that can (Claude, Kiro).
+    const followedId = this.store.getRun(follows.runId)?.recovery?.agentId
+    const sameBrand = !!followedId && resolveLocalAgent(followedId).brand === a.brand
+    if (!follows.cliSessionId || !sameBrand || !canResumeSession(a.brand)) return fallback
     a.resume = { sessionId: follows.cliSessionId, fallbackPrompt: fallback }
     return buildSupervisorReplyPrompt({
       text: supervise.text,
@@ -6336,13 +6338,14 @@ export class RunEngine implements FamiliarToolBridge {
 
   private addCost(a: ActiveRun, status: ExecStatus): void {
     const cost = status.costUsd ?? 0
-    const tokens = status.tokensUsed ?? 0
-    if (!cost && !tokens) return
+    // Quota in the brand's own unit: Kiro's credits, everyone else's tokens.
+    const drawn = status.creditsUsed ?? status.tokensUsed ?? 0
+    if (!cost && !drawn) return
     const current = this.store.getRun(a.run.id)?.costUsd ?? 0
     this.store.updateRun(a.run.id, { costUsd: current + cost })
-    // Dollars from an API key count against the cap; a subscription's tokens are quota.
+    // Dollars from an API key count against the cap; a subscription's draw is quota.
     const paid = PAID_HTTP_BRANDS.has(a.brand) || a.billing === 'api'
-    this.charge(a.work, paid ? { spendUsd: cost } : { quotaDraw: { [a.brand]: tokens } })
+    this.charge(a.work, paid ? { spendUsd: cost } : { quotaDraw: { [a.brand]: drawn } })
   }
 
   /**

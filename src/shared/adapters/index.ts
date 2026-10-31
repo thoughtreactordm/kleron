@@ -45,6 +45,11 @@ export function canForkSession(brand: AgentBrand | undefined): boolean {
   return !!brand && ADAPTERS[brand]?.capabilities.sessionFork === true
 }
 
+/** Whether a new process of this brand can continue a session by its id (see `sessionResume`). */
+export function canResumeSession(brand: AgentBrand | undefined): boolean {
+  return !!brand && ADAPTERS[brand]?.capabilities.sessionResume === true
+}
+
 /** Whether a running session of this brand can be steered with an owner instruction (see `liveSteer`). */
 export function canSteerLive(brand: AgentBrand | undefined): boolean {
   return !!brand && ADAPTERS[brand]?.capabilities.liveSteer === true

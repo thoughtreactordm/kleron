@@ -2206,6 +2206,20 @@ describe('RunEngine: the run picks its agent (WS31-26)', () => {
     })
   })
 
+  it('draws Kiro quota in its credits, checking Kiro usage first (WS31-81)', async () => {
+    const usage = { get: vi.fn().mockResolvedValue({ windows: [] }) }
+    const h = harness({ usage })
+    h.executor.script = () => ({ status: 'done', creditsUsed: 0.25 })
+    seedAccess(h.store, projectAccess('mA', '/projA', { agent: { id: 'kiro:auto' } }))
+    h.engine.submitGoal({ projectRoot: '/projA', taskId: '01A' })
+    await h.engine.idle()
+    expect(usage.get).toHaveBeenCalledWith('kiro')
+    expect(h.store.getLedger('mA', '2026-10-25')).toMatchObject({
+      spendUsd: 0,
+      quotaDraw: { kiro: 0.25 }
+    })
+  })
+
   it('keeps the agent and effort through a resume, whatever the access says now', async () => {
     const h = harness()
     seedAccess(h.store, projectAccess('mA', '/projA', { agent: SONNET }))
@@ -5403,6 +5417,29 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
         ['owner', 'Then raise it to 5s.'],
         ['supervisor', 'Raised it to 5s on the card.']
       ])
+    })
+
+    it('resumes a Kiro session, but never one another brand wrote (WS31-81)', async () => {
+      const h = harness({ personalRoot: PERSONAL_ROOT })
+      seedAccess(h.store, personal({ agent: { id: 'kiro:auto' } }))
+      answering(h, ['First answer.', 'Second answer.', 'Third answer.'])
+      const ask = h.engine.supervise({ text: 'What changed?' })
+      await h.engine.idle()
+      const cardId = requestCardId(ask.id)
+      const reply = h.engine.replyToRequest(cardId, 'Go on.')
+      await h.engine.idle()
+      expect(supervisorRequests(h)[1].resume?.sessionId).toBe('cli-1')
+
+      // The reply's session was written by Claude, say after the directive switched brands.
+      h.store.updateRun(reply.id, {
+        recovery: { ...h.store.getRun(reply.id)!.recovery, agentId: 'claude:opus' }
+      })
+      h.engine.replyToRequest(cardId, 'And then?')
+      await h.engine.idle()
+      const third = supervisorRequests(h)[2]
+      expect(third.agentId).toBe('kiro:auto')
+      expect(third.resume).toBeUndefined()
+      expect(third.prompt).toMatch(/<request-thread>[\s\S]*Owner: What changed\?/)
     })
 
     it('waits for the answer before a reply, and refuses a card that is not a request', async () => {

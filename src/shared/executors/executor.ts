@@ -187,6 +187,8 @@ export interface ExecStatus {
   output?: string
   summary?: string
   tokensUsed?: number
+  /** Metered usage for brands billed in credits, not tokens (Kiro), in the brand's unit. */
+  creditsUsed?: number
   costUsd?: number
   exitCode?: number
   filesChanged?: string[]

@@ -115,7 +115,11 @@ function fixture(): FamiliarStore {
   )
   store.insertRun(run({ id: 'wait1', state: 'waiting-approval', finishedAt: null }))
   store.insertApproval(approval({ id: 'a1', runId: 'wait1' }))
-  store.addToLedger('m1', '2026-10-26', { runs: 2, spendUsd: 0.25, quotaDraw: { claude: 12_300 } })
+  store.addToLedger('m1', '2026-10-26', {
+    runs: 2,
+    spendUsd: 0.25,
+    quotaDraw: { claude: 12_300, kiro: 0.257 }
+  })
   return store
 }
 
@@ -155,7 +159,9 @@ describe('produceBrief: the deterministic brief', () => {
     expect(md).not.toContain('Ancient')
     expect(md).toContain('**Approvals:** 1 pending, the oldest 3 h old.')
     expect(md).toContain('**In review**\n\n- Fix the tray badge')
-    expect(md).toContain('- 2026-10-26: 2 runs · subscription claude 12.3k · paid $0.25 of $1.00')
+    expect(md).toContain(
+      '- 2026-10-26: 2 runs · subscription claude 12.3k, kiro 0.26 credits · paid $0.25 of $1.00'
+    )
   })
 
   it('records what it was built from', async () => {

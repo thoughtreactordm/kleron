@@ -288,6 +288,7 @@ export class LocalAgentExecutor implements Executor {
     const filesChanged = new Set<string>()
     let tokensUsed = 0
     let costUsd = 0
+    let creditsUsed = 0
     let summary: string | undefined
     let turnError: string | undefined
     let terminalKind: ExecStatusKind | null = null
@@ -301,6 +302,7 @@ export class LocalAgentExecutor implements Executor {
       status.summary = summary ?? (output ? output.slice(0, 240) : undefined)
       if (tokensUsed > 0) status.tokensUsed = tokensUsed
       if (costUsd > 0) status.costUsd = costUsd
+      if (creditsUsed > 0) status.creditsUsed = creditsUsed
       if (filesChanged.size > 0) status.filesChanged = [...filesChanged]
       if (error || turnError) status.error = error || turnError
     }
@@ -357,6 +359,10 @@ export class LocalAgentExecutor implements Executor {
           if (inTok + outTok > 0) tokensUsed = inTok + outTok
           const cost = event.turnCostUsd ?? event.costUsd
           if (typeof cost === 'number' && cost > 0) costUsd = cost
+          // Session-wide, and a dispatch is one session.
+          if (typeof event.creditsUsed === 'number' && event.creditsUsed > 0) {
+            creditsUsed = event.creditsUsed
+          }
         } else if (event.type === 'agent:file-edit') {
           const path = extractFilePath(event.toolInput)
           if (path) filesChanged.add(path)
@@ -459,11 +465,14 @@ export class LocalAgentExecutor implements Executor {
       prompted = true
       // Steers that came in before the prompt go with it, in either session.
       const early = steers.splice(0)
+      // A brand that reports its session at start (Kiro) and couldn't load the
+      // old one is already in a new session: it needs the whole context.
+      const lost = !!resume && !!status.sessionId && status.sessionId !== resume.sessionId
       let sent = this.sessions.sendUser(
         conversationId,
-        [withNote(execution.prompt), ...early].join('\n\n')
+        [withNote(lost ? resume.fallbackPrompt : execution.prompt), ...early].join('\n\n')
       )
-      if (!sent && resume) {
+      if (!sent && resume && !lost) {
         // The session didn't come back: a fresh one gets the context in its prompt.
         try {
           this.sessions.stop(conversationId)

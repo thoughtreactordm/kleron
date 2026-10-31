@@ -427,7 +427,7 @@ function spendBlock(deps: BriefDeps, access: ProjectAccess, window: BriefWindow)
     const entry = deps.store.getLedger(access.id, day)
     const quota = Object.entries(entry.quotaDraw)
       .filter(([, n]) => (n ?? 0) > 0)
-      .map(([brand, n]) => `${brand} ${compact(n ?? 0)}`)
+      .map(([brand, n]) => `${brand} ${compact(n ?? 0)}${brand === 'kiro' ? ' credits' : ''}`)
     if (!entry.runs && !entry.spendUsd && !quota.length) continue
     const parts = [`${entry.runs} ${entry.runs === 1 ? 'run' : 'runs'}`]
     if (quota.length) parts.push(`subscription ${quota.join(', ')}`)
@@ -732,6 +732,8 @@ function usd(n: number): string {
 function compact(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`
+  // Kiro's credits are fractions; tokens are whole.
+  if (n < 10 && !Number.isInteger(n)) return String(Math.round(n * 100) / 100)
   return String(Math.round(n))
 }
 
