@@ -16,6 +16,7 @@ import {
   type ClaudeBilling,
   type EventSourceId,
   type FamiliarCard,
+  type FamiliarScheduleKind,
   type GitGrantAction,
   type GrantSpec,
   type McpTrustLevel,
@@ -218,6 +219,17 @@ export const EVENT_SOURCE_META: Readonly<
     description:
       "A GitHub Actions run failing on a branch Familiar pushed or opened a PR for opens a request with the failed log's tail. A re-run that passes updates it. Needs gh signed in."
   }
+}
+
+/** The Schedules list's kind badges (spec-familiar-p3 §4.3). */
+export const SCHEDULE_KIND_META: Readonly<
+  Record<FamiliarScheduleKind, { label: string; icon: string }>
+> = {
+  brief: { label: 'Brief', icon: 'i-lucide-newspaper' },
+  catalog: { label: 'Catalog', icon: 'i-lucide-refresh-cw' },
+  upkeep: { label: 'Upkeep', icon: 'i-lucide-list-checks' },
+  request: { label: 'Recurring', icon: 'i-lucide-repeat' },
+  deferred: { label: 'Once', icon: 'i-lucide-calendar-clock' }
 }
 
 /** The Project access form's Claude billing choices (WS31-25), one line each. */

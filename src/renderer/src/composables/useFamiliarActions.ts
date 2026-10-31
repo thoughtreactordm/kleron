@@ -25,6 +25,7 @@ import {
   type Directive,
   type FamiliarCard,
   type FamiliarFeedCard,
+  type FamiliarSchedule,
   type InboxItem,
   type McpTrustLevel,
   type ProjectAccess,
@@ -62,6 +63,9 @@ type ChainTarget = { id: string; chain: Chain }
 /** The busy key the Chains section's buttons use; the inbox's chain item has the same id. */
 export const chainKey = (chain: Chain): string => `chain:${chain.id}`
 
+/** The busy key a Schedules list row's buttons share. */
+export const scheduleKey = (row: FamiliarSchedule): string => `schedule:${row.sourceId}`
+
 /** Keys of decisions in flight, shared by every tab that shows the same item. */
 const pending = ref(new Set<string>())
 
@@ -96,6 +100,11 @@ export function useFamiliarActions(): {
   decideProposal: (card: FamiliarCard, decision: 'approve' | 'reject') => Promise<void>
   cancelScheduled: (card: FamiliarCard) => Promise<void>
   trustMcp: (approval: Approval, server: string, level: McpTrustLevel) => Promise<void>
+  pauseSchedule: (row: FamiliarSchedule) => Promise<void>
+  resumeSchedule: (row: FamiliarSchedule) => Promise<void>
+  runScheduleNow: (row: FamiliarSchedule) => Promise<void>
+  deleteSchedule: (row: FamiliarSchedule) => Promise<void>
+  moveSchedule: (row: FamiliarSchedule, at: number) => Promise<boolean>
 } {
   const familiar = useFamiliarStore()
   const labels = useFamiliarLabels()
@@ -716,8 +725,90 @@ export function useFamiliarActions(): {
     }
   }
 
+  // ── The Schedules list (spec-familiar-p3 §4.3) ──────────────────────────────
+
+  async function pauseSchedule(row: FamiliarSchedule): Promise<void> {
+    const ok = await act(
+      scheduleKey(row),
+      `Couldn't pause ${row.label}`,
+      'It keeps its schedule. Try again from the Schedules list.',
+      () => familiar.pauseSchedule(row.sourceId)
+    )
+    if (ok) {
+      toast.add({
+        title: `Paused ${row.label}`,
+        description: 'Its slots are skipped until you resume it.',
+        color: 'neutral',
+        icon: 'i-lucide-pause'
+      })
+    }
+  }
+
+  async function resumeSchedule(row: FamiliarSchedule): Promise<void> {
+    const ok = await act(
+      scheduleKey(row),
+      `Couldn't resume ${row.label}`,
+      'It stays paused. Try again from the Schedules list.',
+      () => familiar.resumeSchedule(row.sourceId)
+    )
+    if (ok) toast.add({ title: `Resumed ${row.label}`, color: 'success', icon: 'i-lucide-play' })
+  }
+
+  async function runScheduleNow(row: FamiliarSchedule): Promise<void> {
+    const ok = await act(
+      scheduleKey(row),
+      `Couldn't run ${row.label} now`,
+      'Its next slot still fires as scheduled. Check its directive and project access are active.',
+      () => familiar.runScheduleNow(row.sourceId)
+    )
+    if (ok) {
+      toast.add({
+        title: `Started ${row.label}`,
+        description: 'Its request shows in the feed.',
+        color: 'neutral',
+        icon: 'i-lucide-circle-play'
+      })
+    }
+  }
+
+  async function deleteSchedule(row: FamiliarSchedule): Promise<void> {
+    const ok = await act(
+      scheduleKey(row),
+      `Couldn't delete ${row.label}`,
+      row.kind === 'deferred'
+        ? 'It may have started already. Refresh the feed, and stop its run if it has.'
+        : "Nothing was changed. Remove it in the directive's Schedule step instead.",
+      () => familiar.deleteSchedule(row.sourceId)
+    )
+    if (ok) {
+      toast.add({
+        title:
+          row.kind === 'deferred' ? 'Scheduled request cancelled' : 'Recurring request removed',
+        color: 'neutral'
+      })
+    }
+  }
+
+  async function moveSchedule(row: FamiliarSchedule, at: number): Promise<boolean> {
+    const requestId = row.owner.kind === 'directive' ? row.owner.requestId : undefined
+    return act(
+      scheduleKey(row),
+      `Couldn't move ${row.label}`,
+      'It keeps its old start. Pick a time within the next 60 days.',
+      async () => {
+        if (!requestId) throw new Error('Only a scheduled request can move.')
+        await familiar.moveSchedule(requestId, at)
+      }
+    )
+  }
+
   return {
     isBusy,
+    pauseSchedule,
+    resumeSchedule,
+    runScheduleNow,
+    deleteSchedule,
+    moveSchedule,
     decideProposal,
     cancelScheduled,
     trustMcp,

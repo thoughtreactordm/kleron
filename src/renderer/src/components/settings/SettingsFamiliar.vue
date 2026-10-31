@@ -193,6 +193,8 @@
 
       <UFormField
         v-show="vis('familiar.brief.enabled')"
+        id="familiar-brief"
+        class="scroll-mt-4"
         :label="label('familiar.brief.enabled')"
         description="Write one page each morning on what Familiar did, what waits on you, and what it found. It lives in the Brief tab and never lands in a repo unless you export it. Off: missed briefs are skipped, not caught up."
       >
@@ -228,6 +230,8 @@
 
       <UFormField
         v-show="vis('familiar.catalogRefresh.enabled')"
+        id="familiar-catalog-refresh"
+        class="scroll-mt-4"
         :label="label('familiar.catalogRefresh.enabled')"
         description="Each Monday at 07:30, re-read the OpenRouter, Vercel AI Gateway, Ollama and Kiro model lists and put new, retired and repriced models in the brief. A notice says when a model your routing profiles, directives or cards use is retired or moves 20% or more in price. It never changes your settings: the fix stays yours. A missed refresh runs once when the machine is back."
       >

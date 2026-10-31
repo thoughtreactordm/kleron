@@ -207,12 +207,13 @@
     </UCard>
   </div>
 
-  <!-- Owned workstreams first, then every run newest first, a chain's runs under it -->
+  <!-- Owned workstreams and schedules first, then every run newest first, a chain's runs under it -->
   <div
     v-else
     class="p-3 space-y-3"
   >
     <FamiliarChains />
+    <FamiliarSchedules />
 
     <PanelEmpty
       v-if="!familiar.runs.length"
@@ -337,6 +338,7 @@ import {
 } from './familiarFormat'
 import { useFamiliarLabels } from './useFamiliarLabels'
 import FamiliarChains from './FamiliarChains.vue'
+import FamiliarSchedules from './FamiliarSchedules.vue'
 import FamiliarRunBranch from './FamiliarRunBranch.vue'
 import FamiliarMarkdown from './FamiliarMarkdown.vue'
 

@@ -29,6 +29,7 @@ import type {
   McpTrustLevel,
   FamiliarFeedCard,
   FamiliarStatus,
+  FamiliarSchedule,
   FamiliarTopic,
   InboxItem,
   ProjectAccess,
@@ -95,6 +96,8 @@ export type TellScope = SuperviseScope | { directiveId: string }
 export interface DirectiveEditor {
   accessId: string
   directive: Directive | null
+  /** The step it opens on; unset is Basics. */
+  step?: 'schedule' | 'upkeep'
 }
 
 export const useFamiliarStore = defineStore('familiar', () => {
@@ -123,6 +126,8 @@ export const useFamiliarStore = defineStore('familiar', () => {
   const ownerships = ref<WorkstreamOwnership[]>([])
   /** Chains, newest first. */
   const chains = ref<Chain[]>([])
+  /** Every schedule source, soonest first (spec-familiar-p3 §4.3). */
+  const schedules = shallowRef<FamiliarSchedule[]>([])
   const workspace = useWorkspaceStore()
 
   // ── panel view state ─────────────────────────────────────────────────────────
@@ -233,7 +238,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
         ])
         ownerships.value = owned
         chains.value = latest
-      }
+      } else if (topic === 'schedules') schedules.value = await window.api.familiarSchedules()
     } catch {
       if (topic === 'accesses') {
         accesses.value = []
@@ -245,7 +250,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
       else if (topic === 'chains') {
         ownerships.value = []
         chains.value = []
-      }
+      } else if (topic === 'schedules') schedules.value = []
     }
   }
 
@@ -266,6 +271,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
       load('briefs'),
       load('cards'),
       load('chains'),
+      load('schedules'),
       loadTemplates()
     ]).then(() => undefined)
   }
@@ -291,6 +297,20 @@ export const useFamiliarStore = defineStore('familiar', () => {
     window.api.familiarRefileRequest(cardId, directiveId)
   const runCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpRun(sourceId)
   const skipCatchUp = (sourceId: string): Promise<void> => window.api.familiarCatchUpSkip(sourceId)
+  /** Stop a schedule firing until Resume; the slots it misses are skipped. */
+  const pauseSchedule = (sourceId: string): Promise<void> =>
+    window.api.familiarSchedulePause(sourceId)
+  const resumeSchedule = (sourceId: string): Promise<void> =>
+    window.api.familiarScheduleResume(sourceId)
+  /** Fire a schedule now, outside its cadence. */
+  const runScheduleNow = (sourceId: string): Promise<void> =>
+    window.api.familiarScheduleRunNow(sourceId)
+  /** Remove a recurring request, or cancel a deferred one. */
+  const deleteSchedule = (sourceId: string): Promise<void> =>
+    window.api.familiarScheduleDelete(sourceId)
+  /** Move a deferred request's start. */
+  const moveSchedule = (requestId: string, at: number): Promise<void> =>
+    window.api.familiarScheduleMove(requestId, at)
   /** Save the look (null resets it); the `status` topic carries it back to every avatar. */
   const saveAvatar = (avatar: FamiliarAvatar | null): Promise<FamiliarAvatar | null> =>
     window.api.familiarSaveAvatar(avatar)
@@ -378,9 +398,13 @@ export const useFamiliarStore = defineStore('familiar', () => {
   }
 
   /** Open the directive form on the Directives tab: an edit, or a new one under `accessId`. */
-  function editDirective(accessId: string, directive: Directive | null = null): void {
+  function editDirective(
+    accessId: string,
+    directive: Directive | null = null,
+    step?: DirectiveEditor['step']
+  ): void {
     tab.value = 'directives'
-    directiveEditor.value = { accessId, directive }
+    directiveEditor.value = { accessId, directive, ...(step && { step }) }
   }
 
   /** Hand a card to Familiar. Main binds it and queues its run; rejects with why. */
@@ -462,6 +486,7 @@ export const useFamiliarStore = defineStore('familiar', () => {
     upkeepTemplates,
     ownerships,
     chains,
+    schedules,
     tab,
     selectedRunId,
     accessEditor,
@@ -497,6 +522,11 @@ export const useFamiliarStore = defineStore('familiar', () => {
     supervise,
     runCatchUp,
     skipCatchUp,
+    pauseSchedule,
+    resumeSchedule,
+    runScheduleNow,
+    deleteSchedule,
+    moveSchedule,
     saveAvatar,
     markCardRead,
     decideProposal,

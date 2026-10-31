@@ -224,6 +224,33 @@ describe('recurring and deferred requests (spec-familiar-p3 §4.2)', () => {
       'I scheduled it under **Research**, every weekday at 08:00.'
     )
   })
+
+  it("asks to schedule a chat agent's one-off request by its start", () => {
+    const at = new Date()
+    at.setHours(23, 0, 0, 0)
+    const time = at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+    const proposal = {
+      target: { kind: 'directive' as const, id: 'd1' },
+      before: {},
+      after: {
+        deferred: {
+          text: 'Re-run the audit.',
+          at: at.getTime(),
+          zone: 'UTC',
+          pins: [],
+          conversationId: 'c1'
+        }
+      },
+      effect: 'loosen' as const,
+      status: 'pending' as const
+    }
+    expect(proposalVoice(proposal, 'Research')).toBe(
+      `A chat asked me to do this under **Research**, at ${time}. OK?`
+    )
+    expect(proposalVoice({ ...proposal, status: 'applied' }, 'Research')).toBe(
+      `I'll start it under **Research**, at ${time}.`
+    )
+  })
 })
 
 describe('requestTranscript', () => {

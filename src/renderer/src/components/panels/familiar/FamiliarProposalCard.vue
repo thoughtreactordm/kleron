@@ -31,6 +31,20 @@
         </p>
       </div>
 
+      <!-- A chat agent's one-off request (spec-familiar-p3 P4): what it asks, and when it starts -->
+      <div
+        v-if="proposal.after.deferred"
+        class="flex flex-col gap-1"
+      >
+        <FamiliarMarkdown
+          :text="proposal.after.deferred.text"
+          class="chat-markdown chat-markdown-compact break-words"
+        />
+        <p class="type-supporting text-muted">
+          Starts {{ describeSlot(proposal.after.deferred.at) }} · {{ proposal.after.deferred.zone }}
+        </p>
+      </div>
+
       <!-- Value changes, in KleronSettingsWidget's row pattern -->
       <div
         v-if="rows.length"
@@ -149,7 +163,7 @@
 import { computed } from 'vue'
 import type { ActionClass, FamiliarFeedCard, FamiliarProposal } from '@shared/familiar/types'
 import { proposalRows } from '@shared/familiar/proposals'
-import { describeCadence } from '@shared/familiar/wallClock'
+import { describeCadence, describeSlot } from '@shared/familiar/wallClock'
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useFamiliarActions } from '@renderer/composables/useFamiliarActions'
 import ChatPlanCard from '@renderer/components/chat/ChatPlanCard.vue'
@@ -180,7 +194,8 @@ const proposal = computed(() => props.card.proposal)
 const pending = computed(() => proposal.value.status === 'pending')
 const latest = computed(() => props.card.updates[props.card.updates.length - 1])
 /** The supervisor's reason, from the update that proposed it. */
-const why = computed(() => props.card.updates.find((u) => u.author === 'supervisor')?.body)
+// The supervisor's why, or the host's (a chat agent's schedule, an MCP trust ask).
+const why = computed(() => props.card.updates.find((u) => u.author !== 'owner' && u.body)?.body)
 const busy = computed(() => actions.isBusy(props.card.id))
 const changesSlot = computed(() => (pending.value ? 'default' : 'details'))
 

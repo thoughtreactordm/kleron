@@ -2,7 +2,8 @@
 // Familiar palette commands (spec-familiar §5.10, WS31-13): open the inbox,
 // focus Tell Familiar… (spec-familiar-summary S8), hand the selection to
 // Familiar (spec-familiar-sidekick §4.2), write the brief now (WS31-19), pause or resume every project access, draft
-// a new directive, assign a workstream and show the chains (spec-familiar-chains §4.8).
+// a new directive, assign a workstream, show the chains (spec-familiar-chains §4.8)
+// and the schedules (spec-familiar-p3 §4.3).
 // "Run now…" and "Assign card…" pick a board card, so they live with the
 // board's commands (useKanbanCommands).
 // ---------------------------------------------------------------------------
@@ -80,6 +81,19 @@ export function openFamiliarBrief(): void {
 /** The Runs tab's list, where the Chains section sits on top. */
 export function openFamiliarChains(): void {
   if (openFamiliar('runs')) useFamiliarStore().selectedRunId = null
+}
+
+/** The Runs tab's list, scrolled to the Schedules section under Chains (spec-familiar-p3 §4.3). */
+export function openFamiliarSchedules(): void {
+  if (!openFamiliar('runs')) return
+  useFamiliarStore().selectedRunId = null
+  void nextTick(() =>
+    requestAnimationFrame(() =>
+      document
+        .getElementById('familiar-schedules')
+        ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    )
+  )
 }
 
 export function useFamiliarCommands(): void {
@@ -166,6 +180,7 @@ export function useFamiliarCommands(): void {
   })
 
   registerAction('familiar:show-chains', openFamiliarChains)
+  registerAction('familiar:show-schedules', openFamiliarSchedules)
 
   registerAction('familiar:change-avatar', () =>
     openSettingsAt({ section: 'familiar', anchor: 'familiar-avatar' })

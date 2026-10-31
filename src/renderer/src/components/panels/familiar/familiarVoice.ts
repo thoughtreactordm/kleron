@@ -289,6 +289,21 @@ export function proposalVoice(proposal: FamiliarProposal, target: string): strin
   const name = `**${target}**`
   const loosen = proposal.effect === 'loosen'
   const change = proposal.after.instructions !== undefined ? 'instructions' : 'limits'
+  const deferred = proposal.after.deferred
+  if (deferred) {
+    // A chat agent's one-off request for later (spec-familiar-p3 P4).
+    const when = slotPhrase(deferred.at)
+    switch (proposal.status) {
+      case 'pending':
+        return `A chat asked me to do this under ${name}, ${when}. OK?`
+      case 'applied':
+        return `I'll start it under ${name}, ${when}.`
+      case 'rejected':
+        return `Okay, I didn't schedule it under ${name}.`
+      default:
+        return `The chat's request for ${name} expired before you got to it.`
+    }
+  }
   const job = proposal.after.job
   if (job) {
     // A recurring request (spec-familiar-p3 P4): its cadence, then what it asks.

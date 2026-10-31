@@ -937,7 +937,10 @@ watch(
   (editor) => {
     if (!editor) return
     const d = editor.directive
-    stepIndex.value = 0
+    stepIndex.value = Math.max(
+      0,
+      STEPS.findIndex((step) => step.key === editor.step)
+    )
     Object.assign(state, {
       name: d?.name ?? '',
       purpose: d?.purpose ?? '',
