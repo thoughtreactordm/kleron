@@ -352,7 +352,8 @@ function pinOf(scope: TellScope): RequestPin {
 function superviseInput(prompt: string, scope: TellScope | null): SuperviseInput {
   if (!scope) return { text: prompt, origin: 'tell' }
   const pins = [pinOf(scope)]
-  if (!('directiveId' in scope)) return { text: prompt, scope, origin: 'tell', pins }
+  // tellScope is store state, so a reactive proxy: copy it, or IPC can't clone it.
+  if (!('directiveId' in scope)) return { text: prompt, scope: { ...scope }, origin: 'tell', pins }
   const accessId = familiar.directives.find((d) => d.id === scope.directiveId)?.accessId
   return {
     text: prompt,
