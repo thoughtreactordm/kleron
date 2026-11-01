@@ -1,7 +1,7 @@
 ---
 taskId: 01M6CP8E2X22BSRD2KN0881ZPH
 title: 'Discord adapter: gateway client, REST with rate limits, catch-up and status'
-status: backlog
+status: todo
 priority: medium
 labels:
   - familiar
@@ -12,9 +12,9 @@ workstreamId: WS32-3
 dependsOn:
   - 01M6CP86KXNPWDF4JTP7PPM16E
 effort: high
-order: 174
+order: 8
 created: '2026-11-01T23:14:04.506Z'
-updated: '2026-11-01T23:14:04.506Z'
+updated: '2026-11-01T23:47:57.977Z'
 ---
 Spec: [[spec-familiar-connectors]] C5, §3.4. Uses the transport WS32-1 locked.
 

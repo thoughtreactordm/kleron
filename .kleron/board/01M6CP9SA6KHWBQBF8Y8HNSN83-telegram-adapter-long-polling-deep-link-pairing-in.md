@@ -3,7 +3,7 @@ taskId: 01M6CP9SA6KHWBQBF8Y8HNSN83
 title: >-
   Telegram adapter: long polling, deep-link pairing, inline buttons and reply
   chains
-status: backlog
+status: todo
 priority: low
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS32-9
 dependsOn:
   - 01M6CP9JD7EHVR40QB7C50JPNP
 effort: medium
-order: 180
+order: 14
 created: '2026-11-01T23:14:48.771Z'
-updated: '2026-11-01T23:14:48.771Z'
+updated: '2026-11-01T23:47:58.706Z'
 ---
 Spec: [[spec-familiar-connectors]] §3.7. Phase 2: the second adapter on the same `ChatConnector` interface. If the interface needs to change, change it for both adapters rather than special-casing Telegram in the hub.
 
