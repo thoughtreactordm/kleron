@@ -684,6 +684,8 @@ const api = {
   usageActivity: (brand: import('@shared/adapters/types').AgentBrand) =>
     ipcRenderer.invoke('usage:activity', brand) as Promise<void>,
   usageProbeSignIn: () => ipcRenderer.invoke('usage:probeSignIn') as Promise<void>,
+  usageSetBackground: (brands: import('@shared/adapters/types').AgentBrand[]) =>
+    ipcRenderer.invoke('usage:background', brands) as Promise<void>,
   onUsageUpdate: (
     callback: (snapshot: import('@shared/providerUsage').ProviderUsageSnapshot) => void
   ) => {

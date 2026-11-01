@@ -944,6 +944,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'chat'
   },
   {
+    key: 'chat.hud.bottomBarUsage',
+    label: 'Plan Usage in Bottom Bar',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Show plan usage on the left of the bottom bar for every signed-in account: session and weekly limits for Claude, Codex and Antigravity, the monthly allotment for Kiro, and the credit balance or key limit for OpenRouter and Vercel AI Gateway. Checks every 30 minutes even when you are not chatting (Kiro every 4 hours, since each check runs its CLI).',
+    group: 'chat',
+    tier: { values: { lite: false } } // background polling and a busier bar are Nimble+ density
+  },
+  {
     key: 'chat.maxConversations',
     label: 'Max Conversations',
     valueType: 'number',

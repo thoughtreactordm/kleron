@@ -14,4 +14,7 @@ export function registerUsageHandlers(): void {
   ipcMain.handle(USAGE_IPC.activity, (_e, brand: AgentBrand) => {
     getProviderUsageService().recordActivity(brand)
   })
+  ipcMain.handle(USAGE_IPC.background, (_e, brands: AgentBrand[]) => {
+    getProviderUsageService().setBackgroundBrands(Array.isArray(brands) ? brands : [])
+  })
 }

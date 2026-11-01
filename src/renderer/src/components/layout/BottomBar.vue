@@ -2,8 +2,9 @@
   <div
     class="fixed bottom-0 inset-x-0 z-20 flex h-6 min-h-6 items-center gap-1 border-t border-default bg-elevated/50 px-3 text-xs text-muted"
   >
-    <!-- Left side retired in WS19-4: branch info + branch actions now live in
-         the top-bar Project Picker. -->
+    <!-- Left: always-visible plan usage per signed-in provider. (Branch info
+         moved to the top-bar Project Picker in WS19-4.) -->
+    <BottomBarPlanUsage />
     <div class="ml-auto" />
     <!-- Global attention: background conversations awaiting a permission or
          question. Reuses the run-card focus path — a single indicator, not a
@@ -87,6 +88,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { useProviderAccounts } from '@renderer/composables/useProviderAccounts'
 import { openSettingsAt } from '@renderer/composables/usePanelCommands'
 import WidgetHost from './WidgetHost.vue'
+import BottomBarPlanUsage from './BottomBarPlanUsage.vue'
 
 // Global attention indicator for background conversations needing input.
 const chatStore = useChatStore()

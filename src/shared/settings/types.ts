@@ -352,6 +352,8 @@ export interface SettingsSchema {
   'chat.freshMode': boolean
   /** Show the provider's plan windows (session / weekly / per-model quota / credits) in the chat HUD */
   'chat.hud.providerUsage': boolean
+  /** Show plan usage (windows or credit balance) per signed-in provider on the bottom bar, polled in the background */
+  'chat.hud.bottomBarUsage': boolean
   /** Maximum number of conversations to retain in the sidebar (oldest pruned first) */
   'chat.maxConversations': number
   /**

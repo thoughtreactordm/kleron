@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  compactCredit,
+  compactWindowLabel,
   formatCredit,
   formatMoney,
+  headlineWindows,
   sessionWindowFor,
   windowsAsOf,
   windowsForModel,
@@ -192,5 +195,58 @@ describe('formatCredit', () => {
     expect(
       formatCredit({ label: 'Credits', unit: 'credits', balance: null, unlimited: true }, 'en-US')
     ).toBe('unlimited')
+  })
+})
+
+describe('compactWindowLabel', () => {
+  it('tags windows by length, falling back to the label', () => {
+    expect(compactWindowLabel({ label: 'Session', windowMinutes: 5 * HOUR })).toBe('5h')
+    expect(compactWindowLabel({ label: 'Weekly', windowMinutes: WEEK })).toBe('7d')
+    expect(compactWindowLabel({ label: 'Gemini', windowMinutes: null })).toBe('Gemini')
+  })
+})
+
+describe('headlineWindows', () => {
+  const win = (id: string, minutes: number | null, pct: number): ProviderUsageWindow => ({
+    id,
+    label: id,
+    percentUsed: pct,
+    resetsAt: null,
+    windowMinutes: minutes
+  })
+
+  it('picks the session and the most pressured longer window', () => {
+    const session = win('five_hour', 5 * HOUR, 30)
+    const opus = win('seven_day_opus', WEEK, 70)
+    const { session: s, long } = headlineWindows([session, win('seven_day', WEEK, 20), opus])
+    expect(s).toBe(session)
+    expect(long).toBe(opus)
+  })
+
+  it('has no long window when every window is per-model', () => {
+    const { session, long } = headlineWindows([win('a', null, 10), win('b', null, 60)])
+    expect(session?.id).toBe('b')
+    expect(long).toBeNull()
+  })
+})
+
+describe('compactCredit', () => {
+  it('shows the balance left, coloured by how much of the total is gone', () => {
+    expect(
+      compactCredit({ label: 'Credits', unit: 'usd', balance: 2.5, total: 10 }, 'en-US')
+    ).toEqual({ text: '$2.50 left', percentUsed: 75 })
+  })
+
+  it('shows spend on a metered cap and compacts non-money units', () => {
+    expect(
+      compactCredit({ label: 'Extra', unit: 'usd', balance: null, spent: 12.5, total: 50 }, 'en-US')
+    ).toEqual({ text: '$12.50 spent', percentUsed: 25 })
+    expect(
+      compactCredit({ label: 'Plan credits', unit: 'credits', balance: 1234 }, 'en-US')
+    ).toEqual({ text: '1.2K credits left', percentUsed: null })
+  })
+
+  it('returns null when there is no balance to show', () => {
+    expect(compactCredit({ label: 'Credits', unit: 'usd', balance: null }, 'en-US')).toBeNull()
   })
 })

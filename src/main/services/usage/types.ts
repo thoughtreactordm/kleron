@@ -29,6 +29,12 @@ export interface ProviderUsageFetcher {
    * is costly or leaves state behind (Kiro spawns a CLI). Defaults to a minute.
    */
   activityMinGapMs?: number
+  /**
+   * Minimum gap between background refreshes (the bottom bar polls brands
+   * without chat activity). Defaults to the poll interval; costly fetchers ask
+   * for a longer one.
+   */
+  backgroundMinGapMs?: number
   fetch(ctx: UsageFetchContext): Promise<ProviderUsageSnapshot>
   /**
    * Cheap, local, network-free sign-in check (a credential file read), run at

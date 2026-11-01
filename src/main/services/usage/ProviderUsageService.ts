@@ -4,8 +4,11 @@
 // polls with the activity-aware cadence Nimbalyst settled on: nothing runs at
 // startup; the first turn on a brand wakes its poller (immediate fetch, then
 // every POLL_INTERVAL_MS); after IDLE_TIMEOUT_MS without activity the poller
-// sleeps again. Concurrent refreshes for a brand share one in-flight promise.
-// Every fresh snapshot is handed to `publish` (main pushes it on `usage:update`).
+// sleeps again. Brands in the background set (the bottom-bar readout) never
+// sleep: they keep polling without chat activity, no more often than the
+// fetcher's own background gap (Kiro spawns a CLI, so it checks rarely).
+// Concurrent refreshes for a brand share one in-flight promise. Every fresh
+// snapshot is handed to `publish` (main pushes it on `usage:update`).
 //
 // Pure by design: no Electron imports. providerUsageHost.ts wires the real
 // fetchers, secrets, and window broadcast.
@@ -45,6 +48,8 @@ export interface ProviderUsageServiceOptions {
 export class ProviderUsageService {
   private readonly fetchers = new Map<AgentBrand, ProviderUsageFetcher>()
   private readonly states = new Map<AgentBrand, BrandState>()
+  /** Brands whose pollers stay awake without activity (see setBackgroundBrands). */
+  private background = new Set<AgentBrand>()
   private readonly now: () => number
   private readonly ctxBase: Omit<UsageFetchContext, 'now' | 'log'>
   private readonly publish: (snapshot: ProviderUsageSnapshot) => void
@@ -164,12 +169,24 @@ export class ProviderUsageService {
     const state = this.state(brand)
     const now = this.now()
     state.lastActivityAt = now
-    if (!state.timer) {
-      state.timer = setInterval(() => this.pollTick(brand), POLL_INTERVAL_MS)
-      state.timer.unref?.()
-    }
+    this.wake(brand, state)
     const minGap = fetcher.activityMinGapMs ?? ACTIVITY_REFRESH_MIN_GAP_MS
     if (now - state.lastFetchAt >= minGap) void this.refresh(brand)
+  }
+
+  /**
+   * Keep these brands polling without chat activity, so the bottom bar always
+   * has current figures. Replaces the previous set; pass [] to turn it off
+   * (pollers then sleep on the normal idle rule). A brand fetches now unless
+   * one ran within its background gap.
+   */
+  setBackgroundBrands(brands: readonly AgentBrand[]): void {
+    this.background = new Set(brands.filter((b) => this.fetchers.has(b)))
+    for (const brand of this.background) {
+      const state = this.state(brand)
+      this.wake(brand, state)
+      if (this.now() - state.lastFetchAt >= this.backgroundGap(brand)) void this.refresh(brand)
+    }
   }
 
   /** Stop every poller (app quit / tests). */
@@ -180,15 +197,33 @@ export class ProviderUsageService {
     }
   }
 
+  /** Start the brand's poller if it is asleep. */
+  private wake(brand: AgentBrand, state: BrandState): void {
+    if (state.timer) return
+    state.timer = setInterval(() => this.pollTick(brand), POLL_INTERVAL_MS)
+    state.timer.unref?.()
+  }
+
   private pollTick(brand: AgentBrand): void {
     const state = this.state(brand)
-    if (this.now() - state.lastActivityAt > IDLE_TIMEOUT_MS) {
+    const now = this.now()
+    if (now - state.lastActivityAt <= IDLE_TIMEOUT_MS) {
+      void this.refresh(brand)
+      return
+    }
+    if (!this.background.has(brand)) {
       if (state.timer) clearInterval(state.timer)
       state.timer = null
       this.log(`${brand}: idle, poller sleeping`)
       return
     }
-    void this.refresh(brand)
+    // Idle but shown on the bottom bar: poll at the fetcher's background pace.
+    if (now - state.lastFetchAt >= this.backgroundGap(brand)) void this.refresh(brand)
+  }
+
+  /** Minimum gap between background fetches; the poll interval unless the fetcher asks for more. */
+  private backgroundGap(brand: AgentBrand): number {
+    return this.fetchers.get(brand)?.backgroundMinGapMs ?? POLL_INTERVAL_MS
   }
 
   private context(brand: AgentBrand): UsageFetchContext {

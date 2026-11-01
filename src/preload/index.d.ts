@@ -376,6 +376,7 @@ declare global {
       ) => Promise<import('@shared/providerUsage').ProviderUsageSnapshot>
       usageActivity: (brand: import('@shared/adapters/types').AgentBrand) => Promise<void>
       usageProbeSignIn: () => Promise<void>
+      usageSetBackground: (brands: import('@shared/adapters/types').AgentBrand[]) => Promise<void>
       onUsageUpdate: (
         callback: (snapshot: import('@shared/providerUsage').ProviderUsageSnapshot) => void
       ) => () => void

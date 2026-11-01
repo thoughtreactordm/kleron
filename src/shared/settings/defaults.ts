@@ -171,6 +171,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.giphyApiKey': '',
   'chat.freshMode': false,
   'chat.hud.providerUsage': true,
+  'chat.hud.bottomBarUsage': true,
   'chat.maxConversations': 50,
   'chat.messageWindowSize': 50,
   'chat.warnOnAgentSwitch': true,
