@@ -3,7 +3,7 @@ taskId: 01M6CP96MFPNMC89EP0THERFT6
 title: >-
   Inbound: Approve/Deny buttons, thread replies, Tells from the channel, and
   /status, /pause, /resume
-status: backlog
+status: todo
 priority: medium
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS32-6
 dependsOn:
   - 01M6CP8XX2WWWE9998DPVK0E90
 effort: high
-order: 177
+order: 11
 created: '2026-11-01T23:14:29.644Z'
-updated: '2026-11-01T23:14:29.644Z'
+updated: '2026-11-01T23:47:58.331Z'
 ---
 Spec: [[spec-familiar-connectors]] C8, C9, C10, §3.2 (inbound, echo), §4.
 

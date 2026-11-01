@@ -1,7 +1,7 @@
 ---
 taskId: 01M6CP7X5ETBT9G453HTQ9QR7P
 title: 'Probe: Discord Gateway and REST from Electron main with no dependency'
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -11,9 +11,9 @@ labels:
 workstream: WS32
 workstreamId: WS32-1
 effort: medium
-order: 49
+order: 0
 created: '2026-11-01T23:13:47.179Z'
-updated: '2026-11-01T23:13:47.179Z'
+updated: '2026-11-01T23:47:49.069Z'
 ---
 Spec: [[spec-familiar-connectors]] C5, §3.4, §7 (gateway client risk). Locks or overturns C5 before any runtime card.
 

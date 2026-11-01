@@ -1,7 +1,7 @@
 ---
 taskId: 01M6CP9Y8RG475KHNRBZBEV0SQ
 title: 'Phase 2 acceptance: Familiar over Telegram, live on a phone'
-status: backlog
+status: todo
 priority: low
 labels:
   - familiar
@@ -13,9 +13,9 @@ workstreamId: WS32-10
 dependsOn:
   - 01M6CP9SA6KHWBQBF8Y8HNSN83
 effort: low
-order: 181
+order: 15
 created: '2026-11-01T23:14:53.845Z'
-updated: '2026-11-01T23:14:53.845Z'
+updated: '2026-11-01T23:47:58.822Z'
 ---
 Spec: [[spec-familiar-connectors]] §3.7, §10. Human-verify pass on a phone with Telegram installed.
 

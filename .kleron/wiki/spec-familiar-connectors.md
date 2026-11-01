@@ -5,7 +5,7 @@ updated: '2026-11-01T22:51:21.277Z'
 ---
 # Spec: Familiar chat connectors (Discord, then Telegram)
 
-Workstream: **WS32 Familiar Chat Connectors**. Status: draft 2026-11-01, cards cut (WS32-1..10). Covers a generic two-way bridge between Familiar and a chat app the owner already has on their phone: Familiar's notices arrive as chat messages, approvals are answered with buttons, request threads are continued by replying, and new requests are opened by typing. Discord ships first, Telegram second.
+Workstream: **WS32 Familiar Chat Connectors**. Status: draft 2026-11-01, cards cut (WS32-1..10); WS32-1 probe done, C5 locked (§2.1). Covers a generic two-way bridge between Familiar and a chat app the owner already has on their phone: Familiar's notices arrive as chat messages, approvals are answered with buttons, request threads are continued by replying, and new requests are opened by typing. Discord ships first, Telegram second.
 
 ## 1. Premise
 
@@ -28,7 +28,7 @@ Alternatives considered:
 | C2 | First provider | **Discord**, because the owner uses it every day. **Telegram** follows on the same interface. |
 | C3 | Shape | **One generic `ChatConnector` interface, one adapter per provider**, behind a single `ConnectorHub` (§3.1). Familiar code talks to the hub only. |
 | C4 | Isolation | **Self-contained module `src/main/familiar/connectors/`**, started by `FamiliarHost` only when `familiar.connector.enabled` is on. Nothing outside Familiar imports it. Off by default. |
-| C5 | Transport | **Outbound only.** Discord: Gateway over the built-in `WebSocket` plus REST over `fetch` (Electron 39's main process runs Node 22.22, so both are global). **No `discord.js`.** Telegram: `getUpdates` long polling. Nothing listens on a port. |
+| C5 | Transport | **Outbound only.** Discord: Gateway over the built-in `WebSocket` plus REST over `fetch` (Electron 39's main process runs Node 22.22, so both are global). **No `discord.js`.** Telegram: `getUpdates` long polling. Nothing listens on a port. **Locked by the WS32-1 probe** (§2.1). |
 | C6 | Content | **Summaries by default.** Messages carry approval summary, why, impact and target (e.g. `push familiar/ws31-70 → origin`), question text, request headlines and the supervisor's readable update. Raw payloads, diffs, file contents and logs never leave the desktop. `familiar.connector.detail = 'counts'` drops back to the ntfy level. |
 | C7 | Supersedes | For the connector only, this relaxes P9 in [[spec-familiar-p3]] ("Approving still happens in Kleron") and the "titles and counts only" line in [[spec-familiar]] §9. **The ntfy relay keeps both.** |
 | C8 | Who may act | **One paired owner.** Pairing binds one provider user id and one channel. Every inbound event from anyone else, or from anywhere else, is dropped without a reply. |
@@ -36,6 +36,34 @@ Alternatives considered:
 | C10 | Requests | **A plain message in the Familiar channel is a Tell, and a reply in a request's thread is a request reply.** They call `RunEngine.supervise` and `RunEngine.replyToRequest`, the same as the window. New `RequestSource` value `'connector'`, so the feed can show "from Discord". |
 | C11 | Channels | **`FamiliarChannel` gains `'connector'`.** A project access's `channels` decides whether its notices go to the connector, exactly as it does for `'push'`. |
 | C12 | One state | **Desktop and phone stay consistent.** A decision made in either place edits the chat message to show the outcome and remove the buttons. The connector never caches Familiar state; it reads the store when it renders. |
+
+### 2.1 Probe findings (WS32-1, 2026-11-01)
+
+Run live against the owner's private server from Electron 39.8's main runtime (`ELECTRON_RUN_AS_NODE`, Node 22.22), using only the global `WebSocket` and `fetch`. Harness: `.claude/ws32-probe/probe.mjs` (gitignored). **C5 holds: no dependency is needed.**
+
+| Check | Result |
+|---|---|
+| Identify with `GUILDS \| GUILD_MESSAGES \| MESSAGE_CONTENT` | `READY` in 0.4 s. Heartbeat interval 41.25 s. |
+| Network-style drop (close `4000`) → resume on `resume_gateway_url` with `session_id` + `seq` | `RESUMED` in 1.1 s, nothing lost. |
+| Resume with a bogus session | `op 9` with `d: false`, then a fresh identify → `READY` in 5 s. |
+| Guild slash command (`PUT /applications/{app}/guilds/{guild}/commands`) | Available at once. `/probe` answered (callback type 4) in 1.3 s. |
+| Message with Approve/Deny buttons, `allowed_mentions: { parse: [], users: [owner] }` | Owner mentioned (`mentions` = owner), `mention_everyone: false`; the literal `@everyone` in the text pinged nobody. |
+| Thread from that message, reply with a button inside it | Works. **The thread id equals the starter message id**, so `connector_refs` can key a request's thread and its first message by one id. |
+| Button clicks (callback type 7, `UPDATE_MESSAGE`) | Acked in 472 ms and 681 ms, clicker identified as the owner through `member.user.id`. |
+| Owner messages in `#familiar` and in the thread | Full `content` received, so Message Content works with the portal toggle. |
+| Catch-up after downtime (`GET /channels/{id}/messages?after=`, threads via `GET /guilds/{guild}/threads/active`) | The message typed while nothing was connected came back. |
+
+Rate-limit buckets seen: send message 5 per 1 s per channel; start thread 50 per 300 s; register commands 2 per 30 s; interaction callback 5 per 0.2 s; read messages 5 per 1 s; `GET /gateway/bot` 2 per 5 s. All are far above Familiar's volume.
+
+Surprises that change the design:
+
+- **Interaction tokens travel in the URL** (`/interactions/{id}/{token}/callback`). They are short-lived credentials (15 minutes). REST logging and diagnostics must redact the path segment after the interaction id, not just the bot token. Added to §4.
+- **Phone pushes wait for desktop to go idle.** The owner mention reached the server correctly but only pinged the phone once desktop Discord was idle or closed (desktop: User Settings → Notifications → **Push Notification Inactive Timeout**). That's Discord's normal behaviour; the Settings help and the pairing reply should point at it.
+- **The bot must be installed into the server, not the user.** A first install added the app to the owner's account and the bot saw no guilds. The invite link must carry `scope=bot+applications.commands` and `integration_type=0`. Discord's response is empty, not an error, so pairing should say "the bot isn't in any server yet" when `GET /users/@me/guilds` is empty.
+- **A private `#familiar` needs an explicit overwrite** for the bot or its role. Without it the bot can't see the channel, and pairing must say so.
+- **Application id = bot user id** for this app, and `GET /oauth2/applications/@me` gives the owner's user id. Pairing could pre-fill the owner from it, but `/pair` stays the proof, since the app owner and the person using Familiar can differ.
+- **Ack slow work early.** Plain callbacks came back in 0.5 to 1.3 s. Anything that waits on `RunEngine` should send type 6 (`DEFERRED_UPDATE_MESSAGE`) or type 5 first and edit after, to stay well inside the 3 s window.
+- Invite permissions integer for the §3.5 set: `309237713920`.
 
 ## 3. Design
 
@@ -108,7 +136,7 @@ export interface ChatConnector {
 ### 3.5 Pairing (`pairing.ts`)
 
 1. In Settings → Familiar → Chat app, pick Discord and paste the bot token (stored in `SecretsService`).
-2. Kleron validates it (`GET /users/@me`), shows the bot's name, and offers an **Invite bot** link built from the application id with the scopes `bot applications.commands` and only the permissions it needs: View Channel, Send Messages, Send Messages in Threads, Create Public Threads, Read Message History.
+2. Kleron validates it (`GET /users/@me`), shows the bot's name, and offers an **Invite bot** link built from the application id with the scopes `bot applications.commands`, `integration_type=0` (a server install; a user install leaves the bot in no server), and only the permissions it needs: View Channel, Send Messages, Send Messages in Threads, Create Public Threads, Read Message History (`permissions=309237713920`). If `GET /users/@me/guilds` is empty, say the bot isn't in a server yet; if the chosen channel isn't visible, say to add the bot to its permissions.
 3. Kleron shows a 6-digit code valid for 10 minutes. In the channel you want Familiar to use, run `/pair code:123456`.
 4. The hub binds `{ guildId, channelId, ownerUserId }` in Familiar's store, replies "Paired with Kleron on *host*", and from then on ignores every other user, channel and guild.
 
@@ -140,7 +168,8 @@ At `counts` level, every row is the title plus the `waitingLine` count sentence,
 - **Escaping.** All text that came from outside (PR titles, ticket text, commit messages) is escaped for the provider's markdown and never parsed for mentions.
 - **Inbound text is owner-authored**, because it's authenticated by provider user id. It gets the same trust as a Tell, recorded as `source: 'connector'`. Attachments are ignored in v1.
 - **Account compromise.** Whoever controls the owner's Discord account can approve. Mitigations: per-event switches, `familiar.connector.allowApprove` (default on) to make the connector notify-only, and `/pause` from any device. See the open question on merge.
-- **Credentials.** Bot tokens live in `SecretsService` and are never logged or shown in diagnostics.
+- **Credentials.** Bot tokens live in `SecretsService` and are never logged or shown in diagnostics. Interaction tokens are part of the callback URL (§2.1), so the REST client logs routes with ids and tokens replaced (`/interactions/:id/:token/callback`), never raw paths.
+- **Phone pings.** Discord holds mobile pushes while desktop Discord is active. The pairing reply and Settings help point to desktop's Push Notification Inactive Timeout setting (§2.1).
 - **Third-party exposure.** Discord and Telegram bot chats are not end-to-end encrypted. Settings says so next to the detail level.
 
 ## 5. Settings, commands and UI surface
