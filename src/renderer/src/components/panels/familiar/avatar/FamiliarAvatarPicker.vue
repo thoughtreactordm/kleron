@@ -1,17 +1,28 @@
 <template>
   <div class="space-y-4">
     <div class="flex flex-wrap items-start gap-6">
-      <div class="flex flex-col items-center gap-2">
+      <!-- The preview, with the expression it's shown in right under it -->
+      <div
+        class="border-default bg-elevated/50 flex w-36 flex-col items-center gap-3 rounded-lg border p-3"
+      >
         <FamiliarAvatar
           :look="draft"
           :expression="preview"
           :size="96"
           :badge="false"
         />
-        <span class="type-micro text-dimmed">{{ EXPR[preview].hint }}</span>
+        <USelect
+          v-model="preview"
+          :items="expressionItems"
+          aria-label="Preview expression"
+          size="xs"
+          variant="subtle"
+          class="w-full"
+        />
       </div>
 
-      <div class="min-w-0 flex-1 space-y-3">
+      <div class="grid min-w-0 flex-1 grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3">
+        <span class="type-supporting text-muted">Animal</span>
         <div class="flex flex-wrap gap-1">
           <UTooltip
             v-for="id in FAMILIAR_SPECIES_IDS"
@@ -37,6 +48,7 @@
           </UTooltip>
         </div>
 
+        <span class="type-supporting text-muted">Fur</span>
         <div class="flex flex-wrap gap-0.5">
           <UTooltip
             v-for="color in FAMILIAR_FUR_COLORS"
@@ -61,51 +73,54 @@
           </UTooltip>
         </div>
 
+        <span class="type-supporting text-muted">Tone</span>
         <URadioGroup
           v-model="draft.tone"
           :items="toneItems"
           :disabled="!familiar.running"
+          aria-label="Fur tone"
           variant="table"
           orientation="horizontal"
           indicator="hidden"
-          size="sm"
+          size="xs"
+          class="justify-self-start"
         />
 
+        <div class="flex flex-col">
+          <span class="type-supporting text-muted">Accent</span>
+          <span class="type-micro text-dimmed">{{ accentSpec.label }}</span>
+        </div>
         <div class="flex flex-wrap gap-0.5">
           <UTooltip
-            v-for="eye in FAMILIAR_EYE_COLORS"
-            :key="eye"
-            :text="eyeTitle(eye)"
+            v-for="accent in FAMILIAR_EYE_COLORS"
+            :key="accent"
+            :text="accentTitle(accent)"
           >
             <UButton
-              :variant="draft.eye === eye ? 'soft' : 'ghost'"
-              :color="draft.eye === eye ? 'primary' : 'neutral'"
-              :aria-label="`${eyeTitle(eye)} eyes`"
-              :aria-pressed="draft.eye === eye"
+              :variant="draft.eye === accent ? 'soft' : 'ghost'"
+              :color="draft.eye === accent ? 'primary' : 'neutral'"
+              :aria-label="accentTitle(accent)"
+              :aria-pressed="draft.eye === accent"
               :disabled="!familiar.running"
               square
               size="sm"
-              @click="draft.eye = eye"
+              @click="draft.eye = accent"
             >
+              <UIcon
+                v-if="accent === 'ink' && !inkIsColour"
+                name="i-lucide-ban"
+                class="text-dimmed size-4"
+              />
               <span
+                v-else
                 class="size-4 rounded-full ring-1 ring-default"
-                :style="{ background: IRIS[eye] ?? INK_SWATCH }"
+                :style="{ background: accentFill(draft.species, accent) ?? INK_SWATCH }"
               />
             </UButton>
           </UTooltip>
         </div>
       </div>
     </div>
-
-    <URadioGroup
-      v-model="preview"
-      :items="expressionItems"
-      legend="Preview"
-      variant="table"
-      orientation="horizontal"
-      indicator="hidden"
-      size="xs"
-    />
 
     <div class="flex items-center gap-2">
       <UButton
@@ -114,13 +129,15 @@
         :disabled="!familiar.running || !dirty"
         @click="save"
       />
-      <UButton
-        label="Reset"
-        color="neutral"
-        variant="ghost"
-        :disabled="!familiar.running || isDefaults"
-        @click="reset"
-      />
+      <UTooltip :text="`Back to the ${SPECIES[draft.species].label.toLowerCase()}'s own colours`">
+        <UButton
+          label="Reset colours"
+          color="neutral"
+          variant="ghost"
+          :disabled="!familiar.running || isDefaults"
+          @click="reset"
+        />
+      </UTooltip>
       <span
         v-if="!familiar.running"
         class="type-supporting text-muted"
@@ -149,7 +166,7 @@ import {
 import { useFamiliarStore } from '@renderer/stores/familiar'
 import { notifyError } from '@renderer/utils/notifyError'
 import FamiliarAvatar from './FamiliarAvatar.vue'
-import { EXPR, IRIS, PAL, SPECIES, TONES, type FamiliarExpression } from './kit'
+import { accentFill, EXPR, PAL, SPECIES, TONES, type FamiliarExpression } from './kit'
 
 /** The solid-ink eye's swatch: the darkest stone, as ink reads on most fur. */
 const INK_SWATCH = PAL.stone[900]
@@ -177,11 +194,22 @@ const isDefaults = computed(() => same(draft.value, defaultsOf(draft.value.speci
 const toneItems = FAMILIAR_TONES.map((t) => ({ value: t, label: TONES[t].label }))
 const expressionItems = (Object.keys(EXPR) as FamiliarExpression[]).map((e) => ({
   value: e,
-  label: EXPR[e].label
+  label: EXPR[e].label,
+  description: EXPR[e].hint
 }))
 
 const title = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
-const eyeTitle = (eye: FamiliarEyeColor): string => (eye === 'ink' ? 'Ink' : title(eye))
+
+/** What the picked animal's accent paints: eyes for the cat and fox, another part for the rest. */
+const accentSpec = computed(() => SPECIES[draft.value.species].accent)
+/** Ink is a real colour on eyes and noses; on ears, a face or spots it means none. */
+const inkIsColour = computed(() => ['eyes', 'nose'].includes(accentSpec.value.part))
+
+function accentTitle(accent: FamiliarEyeColor): string {
+  const part = accentSpec.value.label.toLowerCase()
+  if (accent === 'ink') return inkIsColour.value ? `Ink ${part}` : `No ${part} colour`
+  return `${title(accent)} ${part}`
+}
 
 function defaultsOf(species: FamiliarSpeciesId): FamiliarLook {
   const { color, eye, tone = 'soft' } = SPECIES[species].colors

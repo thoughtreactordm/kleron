@@ -47,9 +47,12 @@
         :label="label('familiar.role')"
         description="One line on what your Familiar is for. It opens every run prompt, ahead of the directive's brief."
       >
-        <UInput
+        <UTextarea
           :model-value="familiarRole"
           placeholder="Keeps my side projects moving while I'm at work"
+          :rows="2"
+          :maxrows="6"
+          autoresize
           class="w-full"
           @change="setText('familiar.role', $event)"
         />
@@ -60,7 +63,7 @@
         v-show="!filter"
         id="familiar-avatar"
         label="Avatar"
-        description="What your Familiar looks like in its panel, the Summary feed and its name colour. Pick an animal, then its fur, tone and eyes."
+        description="What your Familiar looks like in its panel, the Summary feed and its name colour. Pick an animal, then its fur, tone and accent: the eyes on a cat or fox, another part on the rest. The menu under the preview shows it in each mood."
         class="scroll-mt-4"
       >
         <FamiliarAvatarPicker />
@@ -506,9 +509,12 @@
             name="role"
             required
           >
-            <UInput
+            <UTextarea
               v-model="setup.role"
               placeholder="Keeps my side projects moving while I'm at work"
+              :rows="2"
+              :maxrows="6"
+              autoresize
               class="w-full"
             />
           </UFormField>

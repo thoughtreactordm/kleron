@@ -126,10 +126,14 @@ export type FamiliarEyeColor = (typeof FAMILIAR_EYE_COLORS)[number]
 export const FAMILIAR_TONES = ['pastel', 'soft', 'rich'] as const
 export type FamiliarTone = (typeof FAMILIAR_TONES)[number]
 
-/** What Familiar looks like: an animal, its fur, how rich the fur is, and its eyes. */
+/** What Familiar looks like: an animal, its fur, how rich the fur is, and its accent. */
 export interface FamiliarAvatar {
   species: FamiliarSpeciesId
   color: FamiliarFurColor
+  /**
+   * The accent colour. Named `eye` because it began as eye colour and stored
+   * looks keep the key; each animal paints it on its own part (kit.ts `accent`).
+   */
   eye: FamiliarEyeColor
   tone: FamiliarTone
 }
