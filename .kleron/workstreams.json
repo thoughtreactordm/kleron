@@ -228,6 +228,17 @@
         "WS23",
         "WS30"
       ]
+    },
+    {
+      "tag": "WS32",
+      "name": "Familiar Chat Connectors",
+      "description": "A generic two-way bridge between Familiar and a chat app the owner already has on their phone. Familiar's notices arrive as chat messages, approvals are answered with Approve/Deny buttons, request threads are continued by replying, and new requests are opened by typing (a Tell). One `ChatConnector` interface with one adapter per provider behind a `ConnectorHub`, isolated in src/main/familiar/connectors/ and off by default. Discord ships first (a private server, a #familiar channel, one thread per request, built on Electron main's built-in WebSocket + fetch with no discord.js), then Telegram (getUpdates long polling, reply chains). Outbound only: nothing listens on a port. Summaries by default (approval summary/why/target, request headlines and updates; never payloads, diffs or files), with a counts-only fallback. One paired owner; buttons are bound to the approval id + payload-hash prefix and go through the existing RunEngine.approve/deny. Familiar only: chat-agent prompts and ask_user stay in the window (Kleron Remote later). Relaxes spec-familiar-p3 P9 for the connector only; ntfy push keeps titles and counts. Phase 1: Discord (WS32-1..8). Phase 2: Telegram (WS32-9..10). Spec: [[spec-familiar-connectors]].",
+      "color": "indigo",
+      "order": 31,
+      "cardCounter": 10,
+      "dependsOn": [
+        "WS31"
+      ]
     }
   ],
   "config": {
