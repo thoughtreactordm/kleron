@@ -3,7 +3,7 @@ taskId: 01M6CP86KXNPWDF4JTP7PPM16E
 title: >-
   Connector core: ChatConnector interface, ConnectorHub, thread map, channel and
   source values, settings
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -13,9 +13,9 @@ workstreamId: WS32-2
 dependsOn:
   - 01M6CP7X5ETBT9G453HTQ9QR7P
 effort: high
-order: 7
+order: 1
 created: '2026-11-01T23:13:56.858Z'
-updated: '2026-11-01T23:47:57.870Z'
+updated: '2026-11-02T00:03:02.141Z'
 ---
 Spec: [[spec-familiar-connectors]] C3, C4, C10, C11, §3.1, §3.2, §5.
 
