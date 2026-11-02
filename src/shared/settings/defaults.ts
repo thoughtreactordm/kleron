@@ -150,6 +150,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
     { x: number; y: number; width: number; height: number }
   >,
   'layout.allowEditorMode': true,
+  'layout.edgeAutoHide': false,
 
   // Panels — availability
   'panels.enabled.editor': true,

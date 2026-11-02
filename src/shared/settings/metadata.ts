@@ -873,6 +873,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'layout',
     tier: { min: 'nimble' }
   },
+  {
+    key: 'layout.edgeAutoHide',
+    label: 'Auto-hide Edge Panels',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Panels pinned to a window edge start collapsed and reveal on hover. Each edge can still be toggled from its tab menu.',
+    group: 'layout'
+  },
 
   // ── Panels — availability ────────────────────────────────────────────────
   panelEnabled('editor', 'Editor', 'nimble'),

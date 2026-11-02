@@ -325,6 +325,8 @@ export interface SettingsSchema {
   'layout.popoutBounds': Record<string, { x: number; y: number; width: number; height: number }>
   /** Offer Editor Mode (toggle, command, shortcut). Off pins the workspace to Chat Mode (WS24-3) */
   'layout.allowEditorMode': boolean
+  /** Whether a panel newly pinned to an edge group starts in auto-hide (hover to reveal) */
+  'layout.edgeAutoHide': boolean
 
   // Panels — availability (WS24-2). Off removes the panel everywhere it can be opened.
   'panels.enabled.editor': boolean
