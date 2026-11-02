@@ -67,7 +67,7 @@ export type FakeProtocolCtor = ReturnType<
 
 /** Create a fake AntigravityCascadeClient constructor. */
 export function createClientCtor(defaultSteps: unknown[] = []): FakeClientCtor {
-  return vi.fn(() => {
+  return vi.fn(function () {
     const inst: FakeClientInstance = {
       ensureCascade: vi
         .fn()
@@ -87,7 +87,7 @@ export function createClientCtor(defaultSteps: unknown[] = []): FakeClientCtor {
 
 /** Create a fake AntigravityCascadeProtocol constructor. */
 export function createProtocolCtor(): FakeProtocolCtor {
-  return vi.fn((opts: { interactionHandler?: CascadeInteractionHandler } = {}) => {
+  return vi.fn(function (opts: { interactionHandler?: CascadeInteractionHandler } = {}) {
     const nextGen = (): AsyncGenerator<CascadeProtocolEvent> => {
       const factory = nextRunEvents.shift()
       return factory ? factory() : defaultGen()

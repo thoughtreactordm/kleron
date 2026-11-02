@@ -2,7 +2,7 @@ import { execFileSync } from 'child_process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { AgentBrand } from '../../../shared/adapters/types'
 import type { ExecHandle, ExecStatus, ExecutionRequest, Executor } from '../../../shared/executors'
 import {
@@ -6337,7 +6337,7 @@ describe('RunEngine: filing a request (WS31-58, §4.4)', () => {
     return { side: side.id, research }
   }
 
-  function jev(choice: string, confidence: number): ReturnType<typeof vi.fn> {
+  function jev(choice: string, confidence: number): Mock {
     return vi.fn(async () => ({
       answers: { directive: { type: 'choice' as const, choice, confidence } },
       transport: 'vercel-gateway' as const,
