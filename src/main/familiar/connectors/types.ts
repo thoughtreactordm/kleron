@@ -120,6 +120,14 @@ export interface ConnectorRef {
   createdAt: number
 }
 
+/**
+ * What happened to a request in Kleron, noted in its thread (C12): you
+ * answered it in the window, or it was withdrawn before it started.
+ */
+export type RequestNote =
+  | { kind: 'replied'; text: string }
+  | { kind: 'withdrawn'; headline: string }
+
 /** The `familiar.connector.*` settings the hub reads, per call so an edit applies at once. */
 export interface ConnectorConfig {
   enabled: boolean
@@ -139,4 +147,9 @@ export interface ConnectorAdapterContext {
   /** Catch-up's floor: the newest message seen in a channel or thread, kept across restarts. */
   lastSeen(channelId: string): string | null
   markSeen(channelId: string, messageId: string): void
+  /**
+   * A fresh session finished catching up (§3.4): the hub re-posts approvals
+   * still pending from before it, since clicks made while away were lost (§7).
+   */
+  caughtUp(): void
 }

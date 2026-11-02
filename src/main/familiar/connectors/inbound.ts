@@ -9,7 +9,7 @@ import type { ApprovalVia, ProjectAccess, Run } from '../../../shared/familiar/t
 import { waitingLine } from '../push'
 import type { RunEngine } from '../RunEngine'
 import type { FamiliarStore } from '../store'
-import { approvalOutcome, escapeText, fit, parseApprovalAction } from './render'
+import { approvalOutcome, clock, escapeText, fit, parseApprovalAction } from './render'
 import {
   appName,
   type ConnectorBinding,
@@ -135,7 +135,7 @@ export function createInboundHandler(
       return
     }
     try {
-      if (threadKey) deps.engine().replyToRequest(threadKey, words)
+      if (threadKey) deps.engine().replyToRequest(threadKey, words, 'connector')
       else deps.engine().supervise({ text: words, origin: 'connector' })
     } catch (err) {
       await fail(err, threadKey)
@@ -240,11 +240,6 @@ export function createInboundHandler(
 /** A plain one-line answer from the hub, in `threadKey`'s thread when set. */
 function say(line: string, threadKey?: string): OutboundMessage {
   return { ...(threadKey && { threadKey }), title: escapeText(line), lines: [] }
-}
-
-/** `14:02`, local time. */
-function clock(at: number): string {
-  return new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 }
 
 function count(n: number, noun: string): string {

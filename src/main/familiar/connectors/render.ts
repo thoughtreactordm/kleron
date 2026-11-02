@@ -338,6 +338,11 @@ export function approvalOutcome(
   return fit(approvalMessage(approval, ctx, outcome))
 }
 
+/** `14:02`, local time: when an approval was decided, for its edited message. */
+export function clock(at: number): string {
+  return new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+}
+
 /** A request's thread: its key, and the plain headline a new thread is named after. */
 function thread(
   requestId: string | undefined,

@@ -72,6 +72,7 @@ interface Connected {
   events: InboundEvent[]
   floors: Map<string, string>
   threadMap: Map<string, string>
+  caughtUp: ReturnType<typeof vi.fn>
 }
 
 async function connected(
@@ -87,6 +88,7 @@ async function connected(
   const floors = new Map(Object.entries(over.floors ?? {}))
   const threadMap = new Map<string, string>()
   const binding = over.binding === undefined ? BINDING : over.binding
+  const caughtUp = vi.fn()
   const connector = new DiscordConnector({
     token: 'tok',
     rest: rest as unknown as DiscordRest,
@@ -100,7 +102,8 @@ async function connected(
       binding: () => binding,
       threadFor: (key) => threadMap.get(key) ?? null,
       lastSeen: (c) => floors.get(c) ?? null,
-      markSeen: (c, id) => void floors.set(c, id)
+      markSeen: (c, id) => void floors.set(c, id),
+      caughtUp
     }
   })
   const started = connector.start((e) => events.push(e))
@@ -120,7 +123,7 @@ async function connected(
   )
   await started
   await vi.advanceTimersByTimeAsync(0)
-  return { connector, rest, ws, events, floors, threadMap }
+  return { connector, rest, ws, events, floors, threadMap, caughtUp }
 }
 
 beforeEach(() => {
@@ -267,7 +270,7 @@ describe('DiscordConnector: messages', () => {
         ? [msg('900000000000000003', CHANNEL), msg('900000000000000002', CHANNEL, BOT)]
         : [msg('900000000000000009', THREAD)]
     )
-    const { connector, ws, events, floors } = await connected({
+    const { connector, ws, events, floors, caughtUp } = await connected({
       rest,
       floors: {
         [CHANNEL]: '900000000000000001',
@@ -287,6 +290,8 @@ describe('DiscordConnector: messages', () => {
       'm900000000000000009'
     ])
     expect(floors.get(CHANNEL)).toBe('900000000000000003')
+    // The hub hears once catch-up is through, so its re-post follows what was typed (§3.4).
+    expect(caughtUp).toHaveBeenCalledTimes(1)
 
     // The same message arriving live after catch-up isn't delivered twice.
     ws.push(0, msg('900000000000000003', CHANNEL), { s: 5, t: 'MESSAGE_CREATE' })
@@ -302,6 +307,12 @@ describe('DiscordConnector: messages', () => {
     expect(rest.listMessages).toHaveBeenCalledWith(CHANNEL, { limit: 1 })
     expect(events).toEqual([])
     expect(floors.get(CHANNEL)).toBe('910000000000000007')
+    await connector.stop()
+  })
+
+  it('has nothing to catch up on, and says nothing, before pairing', async () => {
+    const { connector, caughtUp } = await connected({ binding: null })
+    expect(caughtUp).not.toHaveBeenCalled()
     await connector.stop()
   })
 })
@@ -401,7 +412,13 @@ describe('DiscordConnector: sending', () => {
   it('refuses to start without a token', async () => {
     const connector = new DiscordConnector({
       token: ' ',
-      ctx: { binding: () => null, threadFor: () => null, lastSeen: () => null, markSeen: () => {} }
+      ctx: {
+        binding: () => null,
+        threadFor: () => null,
+        lastSeen: () => null,
+        markSeen: () => {},
+        caughtUp: () => {}
+      }
     })
     await expect(connector.start(() => {})).rejects.toThrow(/Add the Discord bot token/)
   })

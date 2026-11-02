@@ -3,6 +3,7 @@ import type { Approval, FamiliarCard, FamiliarNotice, Run } from '../../../share
 import { ConnectorHub, acceptsInbound, deliverConnector } from '../connectors/hub'
 import type {
   ChatConnector,
+  ConnectorAdapterContext,
   ConnectorBinding,
   ConnectorConfig,
   ConnectorProvider,
@@ -39,8 +40,11 @@ class FakeConnector implements ChatConnector {
     return { provider: this.provider, channelId: 'c1', messageId: `m${this.sent.length}` }
   }
   edits = 0
-  async edit(): Promise<void> {
+  edited: [MessageRef, OutboundMessage][] = []
+  ctx: ConnectorAdapterContext | null = null
+  async edit(ref: MessageRef, msg: OutboundMessage): Promise<void> {
     this.edits++
+    this.edited.push([ref, msg])
   }
   status(): ConnectorStatus {
     return { state: this.state }
@@ -90,8 +94,9 @@ function setup(
   const hub = new ConnectorHub({
     store,
     settings: () => config,
-    createAdapter: (provider) => {
+    createAdapter: (provider, ctx) => {
       const a = new FakeConnector(provider)
+      a.ctx = ctx
       adapters.push(a)
       return a
     },
@@ -399,6 +404,110 @@ describe('ConnectorHub: threads, deliveries and coalescing (§3.2, §3.3)', () =
     expect((await c)?.messageId).toBe('m3')
     expect(approvalRef?.messageId).toBe('m4')
     expect(adapters[0].sent[3].actions).toHaveLength(2)
+  })
+
+  it('edits every message sent for an approval decided in Kleron, buttons removed (C12)', async () => {
+    const { hub, adapters } = await seeded()
+    await hub.deliver(notice({ itemId: 'approval:a1' }))
+    await hub.deliver(notice({ itemId: 'approval:a1' }))
+    const decidedAt = new Date(2026, 10, 1, 14, 2).getTime()
+    await hub.approvalDecided({ ...approval, status: 'approved', decidedAt })
+    expect(adapters[0].edited.map(([ref]) => ref.messageId)).toEqual(['m1', 'm2'])
+    const [ref, msg] = adapters[0].edited[0]
+    expect(ref).toEqual({ provider: 'discord', channelId: 'c1', messageId: 'm1', threadId: 't-m1' })
+    expect(msg.actions).toBeUndefined()
+    expect(msg.lines.at(-1)).toBe('Approved in Kleron, 14:02.')
+
+    await hub.approvalDecided({ ...approval, status: 'denied', decidedAt }, 'connector')
+    expect(adapters[0].edited[2][1].lines.at(-1)).toBe('Denied from Discord, 14:02.')
+    await hub.approvalDecided({ ...approval, status: 'expired', decidedAt })
+    expect(adapters[0].edited[4][1].lines.at(-1)).toBe('Expired, 14:02.')
+  })
+
+  it('edits nothing for a pending approval, one never sent, or while disconnected', async () => {
+    const { hub, adapters } = await seeded()
+    await hub.approvalDecided({ ...approval, status: 'approved', decidedAt: 5 })
+    await hub.deliver(notice({ itemId: 'approval:a1' }))
+    await hub.approvalDecided(approval)
+    adapters[0].state = 'connecting'
+    await hub.approvalDecided({ ...approval, status: 'approved', decidedAt: 5 })
+    expect(adapters[0].edited).toEqual([])
+  })
+
+  it('logs, and never rejects, when an edit fails (a deleted message)', async () => {
+    const { hub, adapters } = await seeded()
+    await hub.deliver(notice({ itemId: 'approval:a1' }))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    adapters[0].edit = () => Promise.reject(new Error('Unknown Message'))
+    await expect(
+      hub.approvalDecided({ ...approval, status: 'approved', decidedAt: 5 })
+    ).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledWith('[familiar] connector edit of m1 failed:', 'Unknown Message')
+  })
+
+  it('re-posts an approval still pending after catch-up, and points the old message at it (§3.4, §7)', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000)
+    const { hub, store, adapters } = await seeded()
+    await hub.deliver(notice({ itemId: 'approval:a1' }))
+    vi.spyOn(store, 'listApprovals').mockReturnValue([approval])
+    vi.spyOn(store, 'countRuns').mockReturnValue(0)
+
+    // Kleron restarts: a fresh session catches up later.
+    vi.setSystemTime(60_000)
+    adapters[0].ctx!.caughtUp()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(adapters[0].sent).toHaveLength(2)
+    expect(adapters[0].sent[1]).toMatchObject({
+      threadKey: 'request:r1',
+      mentionOwner: true,
+      actions: [{ id: 'fa:a1:a:01234567' }, { id: 'fa:a1:d:01234567' }]
+    })
+    expect(store.latestConnectorRef('discord', 'approval', 'a1')?.messageId).toBe('m2')
+    expect(adapters[0].edited).toHaveLength(1)
+    const [old, moved] = adapters[0].edited[0]
+    expect(old.messageId).toBe('m1')
+    expect(moved.actions).toBeUndefined()
+    expect(moved.lines.at(-1)).toBe('Sent again below with fresh buttons.')
+
+    // The fresh message is newer than this catch-up: a second one leaves it alone.
+    adapters[0].ctx!.caughtUp()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(adapters[0].sent).toHaveLength(2)
+  })
+
+  it('re-posts nothing that never reached the chat app, or with approval messages off', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000)
+    const { hub, store, config, adapters } = await seeded()
+    vi.spyOn(store, 'listApprovals').mockReturnValue([approval])
+    vi.spyOn(store, 'countRuns').mockReturnValue(0)
+    adapters[0].ctx!.caughtUp()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(adapters[0].sent).toEqual([])
+
+    await hub.deliver(notice({ itemId: 'approval:a1' }))
+    config.events.approval = false
+    vi.setSystemTime(60_000)
+    adapters[0].ctx!.caughtUp()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(adapters[0].sent).toHaveLength(1)
+    expect(adapters[0].edited).toEqual([])
+  })
+
+  it("notes a reply or withdrawal made in Kleron in the request's thread, never opening one", async () => {
+    const { hub, config, adapters } = await seeded()
+    expect(await hub.noteRequest('request:r1', { kind: 'replied', text: 'try again' })).toBeNull()
+    await hub.deliver(parked)
+    await hub.noteRequest('request:r1', { kind: 'replied', text: 'try **again**' })
+    expect(adapters[0].sent[1]).toEqual({
+      threadKey: 'request:r1',
+      title: 'You replied in Kleron: try \\*\\*again\\*\\*',
+      lines: []
+    })
+    config.detail = 'counts'
+    await hub.noteRequest('request:r1', { kind: 'withdrawn', headline: 'Fix login' })
+    expect(adapters[0].sent[2]).toMatchObject({ title: 'Withdrawn in Kleron.' })
   })
 
   it('drops waiting notices on dispose', async () => {
