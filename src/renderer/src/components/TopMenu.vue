@@ -69,6 +69,17 @@
           </template>
         </div>
       </div>
+      <!-- macOS uses the native menu bar, so only the logo sits here, beside
+           the traffic lights (titlebar-inset clears them) -->
+      <span
+        v-else
+        class="flex items-center text-primary"
+      >
+        <Logo
+          width="24"
+          height="24"
+        />
+      </span>
     </template>
 
     <template

@@ -29,9 +29,10 @@ import { installAppZoom } from './appZoom'
 import { forwardEditContextMenu } from './editContextMenu'
 import { devRendererUrl } from './rendererUrl'
 import { guardedQuit, mayClose, resetCloseGuard } from './closeGuard'
-const icon = app.isPackaged
-  ? path.join(process.resourcesPath, 'icon.png')
-  : path.join(__dirname, '../../resources/icon.png')
+const resourcesDir = app.isPackaged
+  ? process.resourcesPath
+  : path.join(__dirname, '../../resources')
+const icon = path.join(resourcesDir, 'icon.png')
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -347,15 +348,12 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
 
 /**
  * macOS menu bar icon: a template image, so the system tints it for the bar.
- * Only its alpha counts, which turns the app icon into a silhouette.
+ * Only alpha counts, so it is the bare logo mark (rendered from Logo.vue's SVG),
+ * not the app icon, whose opaque tile would turn into a solid blob. Electron
+ * picks up the @2x sibling automatically.
  */
 function menuBarIcon(): NativeImage {
-  const source = nativeImage.createFromPath(icon)
-  const image = source.resize({ width: 18, height: 18, quality: 'best' })
-  image.addRepresentation({
-    scaleFactor: 2,
-    buffer: source.resize({ width: 36, height: 36, quality: 'best' }).toPNG()
-  })
+  const image = nativeImage.createFromPath(path.join(resourcesDir, 'trayTemplate.png'))
   image.setTemplateImage(true)
   return image
 }
