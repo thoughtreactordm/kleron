@@ -779,6 +779,26 @@ export interface SettingsSchema {
   'familiar.push.topic': string
   /** Optional access token for the push relay (secret) */
   'familiar.push.token': string
+  /** Talk to Familiar from a chat app: its notices go there, and you can answer back */
+  'familiar.connector.enabled': boolean
+  /** Which chat app the connector uses */
+  'familiar.connector.provider': 'discord' | 'telegram'
+  /** How much of a notice the chat app gets: short summaries, or titles and counts only */
+  'familiar.connector.detail': 'summaries' | 'counts'
+  /** Let the chat app's Approve and Deny buttons decide approvals */
+  'familiar.connector.allowApprove': boolean
+  /** Post to the chat app when Familiar needs an approval */
+  'familiar.connector.approval': boolean
+  /** Post to the chat app when a run or chain parks, or a run fails */
+  'familiar.connector.parked': boolean
+  /** Post to the chat app when a request's runs have all finished */
+  'familiar.connector.finished': boolean
+  /** Post to the chat app when the scheduled brief is ready */
+  'familiar.connector.brief': boolean
+  /** The Discord bot's token (secret) */
+  'familiar.connector.discord.token': string
+  /** The Telegram bot's token (secret) */
+  'familiar.connector.telegram.token': string
 }
 
 // ── Setting groups ─────────────────────────────────────────────────────────

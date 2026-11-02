@@ -378,5 +378,15 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.push.brief': true,
   'familiar.push.server': '',
   'familiar.push.topic': '',
-  'familiar.push.token': ''
+  'familiar.push.token': '',
+  'familiar.connector.enabled': false,
+  'familiar.connector.provider': 'discord',
+  'familiar.connector.detail': 'summaries',
+  'familiar.connector.allowApprove': true,
+  'familiar.connector.approval': true,
+  'familiar.connector.parked': true,
+  'familiar.connector.finished': true,
+  'familiar.connector.brief': true,
+  'familiar.connector.discord.token': '',
+  'familiar.connector.telegram.token': ''
 }

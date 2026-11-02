@@ -143,8 +143,11 @@ export interface FamiliarAvatar {
 export type AccessKind = 'project' | 'personal'
 export type AccessStatus = 'draft' | 'active' | 'paused'
 
-/** Where a project access reports (D7, §5.8). `desktop` always; `push` unless switched off (P9). */
-export type FamiliarChannel = 'desktop' | 'push' | 'email'
+/**
+ * Where a project access reports (D7, §5.8). `desktop` always; `push` (P9) and
+ * `connector`, the chat app (spec-familiar-connectors C11), unless switched off.
+ */
+export type FamiliarChannel = 'desktop' | 'push' | 'connector' | 'email'
 
 /** A local wall-clock window, `HH:MM` 24h, in the schedule's zone. */
 export interface WallTimeWindow {
@@ -496,8 +499,11 @@ export interface ProjectAccess {
 /** A directive's state. `draft` waits for an approval it needs (SK6). */
 export type DirectiveStatus = 'live' | 'draft' | 'paused'
 
-/** Where a request came from (spec-familiar-sidekick §4.1, spec-familiar-p3 §4.4). */
-export type RequestSource = 'tell' | 'ui' | 'chat' | 'schedule' | 'event'
+/**
+ * Where a request came from (spec-familiar-sidekick §4.1, spec-familiar-p3 §4.4).
+ * `connector` is a Tell sent from the chat app (spec-familiar-connectors C10).
+ */
+export type RequestSource = 'tell' | 'ui' | 'chat' | 'schedule' | 'event' | 'connector'
 
 /** Who filed a request, in the §4.4 order: the first that applies wins. */
 export type FilingBy = 'explicit' | 'supervisor' | 'rule' | 'jev' | 'default'
@@ -2129,19 +2135,36 @@ export interface FamiliarNotice {
   kind: 'approval' | 'blocked' | 'report'
   title: string
   body: string
-  /** The inbox item it points at (`approval:<id>`, `run:<id>`, `brief:<day>`). */
+  /**
+   * The row it points at: `approval:<id>`, `run:<id>`, a request's card id
+   * (`request:<id>`, a finished request), `chain:<id>` or `episode:<chainId>`
+   * (a parked chain), or `brief:<day>`. Each names its row, so the connector
+   * hub reads the approval, run, card or chain from the store by it.
+   */
   itemId?: string
   /** A `report` that still toasts while the window is visible ("brief ready"). */
   toast?: boolean
-  /** The push event it is (spec-familiar-p3 §4.5); unset never goes to push. */
+  /**
+   * The away event it is (spec-familiar-p3 §4.5); unset never leaves the
+   * desktop. Producers set it; the host drops it when the access's `channels`
+   * leave out `push`.
+   */
   push?: FamiliarPushEvent
-  /** The project access it's about: its `channels` decide whether it goes to push. */
+  /**
+   * The same event, for the chat app (spec-familiar-connectors C11). Only the
+   * host sets it, from `push`, when the access's `channels` include `connector`.
+   */
+  connector?: FamiliarPushEvent
+  /** The project access it's about: its `channels` decide whether it goes to push or the chat app. */
   accessId?: string
-  /** What waits on you as it's raised, for the push's count line; the host sets it. */
+  /** What waits on you as it's raised, for the count line; the host sets it. */
   waiting?: { approvals: number; parked: number }
 }
 
-/** What reaches your phone through the push relay, each with its own switch (spec-familiar-p3 P9). */
+/**
+ * What reaches your phone through the push relay or the chat app, each with
+ * its own switch per channel (spec-familiar-p3 P9, spec-familiar-connectors §5).
+ */
 export const FAMILIAR_PUSH_EVENTS = ['approval', 'parked', 'finished', 'brief'] as const
 
 export type FamiliarPushEvent = (typeof FAMILIAR_PUSH_EVENTS)[number]

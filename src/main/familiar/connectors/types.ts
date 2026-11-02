@@ -1,0 +1,118 @@
+// familiar/connectors/types.ts — the chat connector seam (spec-familiar-connectors
+// C3, §3.1). One `ChatConnector` per provider, behind the one `ConnectorHub`.
+// Adapters know nothing about Familiar: the hub renders notices into
+// `OutboundMessage`s and dispatches `InboundEvent`s. Nothing outside
+// `src/main/familiar/` imports this module (C4).
+
+import type { FamiliarPushEvent } from '../../../shared/familiar/types'
+import type { SettingsSchema } from '../../../shared/settings/types'
+
+export type ConnectorProvider = SettingsSchema['familiar.connector.provider']
+
+export interface OutboundMessage {
+  /** Groups messages: a request id opens or reuses a thread; undefined is the main channel. */
+  threadKey?: string
+  title: string
+  /** Already escaped by the hub for this provider. */
+  lines: string[]
+  /** At most 5 (Discord's row limit). */
+  actions?: ConnectorAction[]
+  /** Approvals and parked runs: forces a phone ping. */
+  mentionOwner?: boolean
+}
+
+export interface ConnectorAction {
+  /** Encoded by the hub, at most 64 bytes (Telegram's callback_data limit). */
+  id: string
+  label: string
+  style: 'primary' | 'danger' | 'secondary'
+}
+
+/**
+ * A sent message. `channelId` is always the bound channel, also for a message
+ * in a thread; `threadId` is the thread's own id.
+ */
+export interface MessageRef {
+  provider: ConnectorProvider
+  channelId: string
+  messageId: string
+  threadId?: string
+}
+
+/**
+ * Something that happened in the chat app. `channelId` is the channel the event
+ * came from, also for a reply in a thread (the thread's own id is `threadId`),
+ * so the hub's owner check (C8) is one comparison.
+ */
+export type InboundEvent =
+  | {
+      kind: 'action'
+      actionId: string
+      ref: MessageRef
+      userId: string
+      ack: (outcome: OutboundMessage) => Promise<void>
+    }
+  | { kind: 'text'; text: string; threadId?: string; userId: string; channelId: string }
+  | {
+      kind: 'command'
+      name: 'tell' | 'status' | 'pause' | 'resume' | 'pair'
+      args: Record<string, string>
+      userId: string
+      channelId: string
+      reply: (msg: OutboundMessage) => Promise<void>
+    }
+
+export interface ConnectorStatus {
+  state: 'off' | 'connecting' | 'connected' | 'error'
+  /** Why it's in `error`, for the Settings badge. */
+  message?: string
+}
+
+export interface ChatConnector {
+  readonly provider: ConnectorProvider
+  start(onInbound: (e: InboundEvent) => void): Promise<void>
+  stop(): Promise<void>
+  send(msg: OutboundMessage): Promise<MessageRef>
+  edit(ref: MessageRef, msg: OutboundMessage): Promise<void>
+  status(): ConnectorStatus
+}
+
+/** The pairing (C8): one owner in one channel; every other user and channel is ignored. */
+export interface ConnectorBinding {
+  provider: ConnectorProvider
+  /** Discord's server; a Telegram chat has none. */
+  guildId?: string
+  channelId: string
+  ownerUserId: string
+  pairedAt: number
+}
+
+/** What a thread-map row points at (§3.2). */
+export type ConnectorRefKind = 'approval' | 'request' | 'brief'
+
+/** One sent message in the thread map (`connector_refs`). */
+export interface ConnectorRef {
+  provider: ConnectorProvider
+  kind: ConnectorRefKind
+  /** The approval id, the request's card id, or the brief's day. */
+  itemId: string
+  channelId: string
+  messageId: string
+  threadId: string | null
+  createdAt: number
+}
+
+/** The `familiar.connector.*` settings the hub reads, per call so an edit applies at once. */
+export interface ConnectorConfig {
+  enabled: boolean
+  provider: ConnectorProvider
+  detail: SettingsSchema['familiar.connector.detail']
+  allowApprove: boolean
+  /** Each event's own switch. */
+  events: Record<FamiliarPushEvent, boolean>
+}
+
+/** What an adapter is built with: the binding it sends to, read when it sends. */
+export interface ConnectorAdapterContext {
+  binding(): ConnectorBinding | null
+}
