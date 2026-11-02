@@ -13,15 +13,22 @@ export default defineConfig(({ mode }) => {
   // packaged installer. Emit maps for dev only; production builds get none.
   const sourcemap = mode !== 'production'
 
+  // Pin syntax targets to the Electron we ship (45 → Node 24 / Chrome 156)
+  // instead of electron-vite's lookup table, which maps unknown majors to
+  // its newest known target. Bump these with the Electron version.
+  const nodeTarget = 'node24'
+  const chromeTarget = 'chrome156'
+
   return {
     main: {
       build: {
+        target: nodeTarget,
         // Main runs with `process.setSourceMapsEnabled(true)` (mainDiagnostics)
         // unconditionally — with no map file (and no `sourceMappingURL` comment,
         // which `sourcemap: false` also drops) that call is a harmless no-op in
         // production, and it still gives readable stack traces in dev.
         sourcemap,
-        rollupOptions: {
+        rolldownOptions: {
           external: ['node-pty', 'better-sqlite3', '@vue/compiler-sfc']
         }
       },
@@ -33,12 +40,16 @@ export default defineConfig(({ mode }) => {
     },
     preload: {
       build: {
+        target: nodeTarget,
         sourcemap,
         externalizeDeps: false
       }
     },
     renderer: {
       root: resolve('src/renderer'),
+      build: {
+        target: chromeTarget
+      },
       define: {
         __APP_VERSION__: JSON.stringify(version)
       },
