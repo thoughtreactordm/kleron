@@ -156,6 +156,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['inline', 'sideBySide']
   },
   {
+    key: 'editor.reviewExternalChanges',
+    label: 'Review Outside Changes',
+    valueType: 'boolean',
+    default: true,
+    description: 'Open a diff when an agent or another program changes a file open in the editor',
+    group: 'editor',
+    tier: 'ungated' // sub-setting of the Editor panel (panels.enabled.editor)
+  },
+  {
     key: 'editor.wordWrap',
     label: 'Word Wrap',
     valueType: 'string',

@@ -150,6 +150,8 @@ export interface SettingsSchema {
   'editor.syntaxPalette': string
   /** How new diff tabs render before the per-tab toggle is used */
   'editor.diffLayout': 'inline' | 'sideBySide'
+  /** Open a reviewable diff when something outside the editor rewrites an open file */
+  'editor.reviewExternalChanges': boolean
   /** How lines wrap in the editor */
   'editor.wordWrap': 'off' | 'on'
   /** Line number display mode */

@@ -425,3 +425,60 @@ describe('editor — diffing against an unsaved buffer (WS15-5)', () => {
     expect(code.getTab(tabId)!.isDirty).toBe(false)
   })
 })
+
+describe('editor — review an outside change in place', () => {
+  let code: ReturnType<typeof useCodeStore>
+
+  beforeEach(() => {
+    setupHarness()
+    code = useCodeStore()
+    code.ensureInstance(PRIMARY_EDITOR_INSTANCE_ID)
+  })
+
+  it('swaps the editor tab for a diff in the same slot', () => {
+    code.openFile('/a.ts', 'a', 'typescript')
+    const tabId = code.openFile('/b.ts', 'before', 'typescript')
+    code.openFile('/c.ts', 'c', 'typescript')
+
+    const diffId = code.reviewInPlace(tabId, 'before', 'after', 'after')!
+
+    const inst = code.getInstance(PRIMARY_EDITOR_INSTANCE_ID)!
+    // No editor copy of the file is left to save the stale text back.
+    expect(inst.tabs.map((t) => t.filepath)).toEqual(['/a.ts', '/c.ts'])
+    expect(code.getDiffTab(diffId)!.review).toEqual({ savedContent: 'after', slot: 1 })
+    expect(inst.activeTabId).toBe(diffId)
+    // Opening the file again lands on the review, not a second editor.
+    expect(code.openFile('/b.ts', 'after', 'typescript')).toBe(diffId)
+  })
+
+  it('swaps back on close, dirty only when the right side differs from disk', () => {
+    code.openFile('/a.ts', 'a', 'typescript')
+    const tabId = code.openFile('/b.ts', 'before', 'typescript')
+    const diffId = code.reviewInPlace(tabId, 'before', 'after', 'after')!
+    code.updateDiffModified(diffId, 'before') // reviewer reverted the change
+
+    code.closeDiffTab(diffId)
+
+    const inst = code.getInstance(PRIMARY_EDITOR_INSTANCE_ID)!
+    const restored = inst.tabs[1]
+    expect(restored.filepath).toBe('/b.ts')
+    expect(restored.content).toBe('before')
+    expect(restored.isDirty).toBe(true)
+    expect(inst.activeTabId).toBe(restored.id)
+    expect(code.findReviewDiff('/b.ts')).toBeNull()
+  })
+
+  it('keeps the restored tab clean after an apply moved disk to the right side', () => {
+    const tabId = code.openFile('/b.ts', 'mine', 'typescript')
+    code.markDirty(tabId, 'mine, edited')
+    const diffId = code.reviewInPlace(tabId, 'theirs', 'mine, edited', 'theirs')!
+    expect(code.getDiffTab(diffId)!.modifiedFromBuffer).toBe(true)
+
+    code.adoptExternalWrite('/b.ts', 'mine, edited') // DiffTab apply
+    code.closeDiffTab(diffId)
+
+    const restored = code.getInstance(PRIMARY_EDITOR_INSTANCE_ID)!.tabs[0]
+    expect(restored.content).toBe('mine, edited')
+    expect(restored.isDirty).toBe(false)
+  })
+})

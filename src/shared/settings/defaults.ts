@@ -52,6 +52,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'editor.fontSize': 14,
   'editor.syntaxPalette': 'ember',
   'editor.diffLayout': 'inline',
+  'editor.reviewExternalChanges': true,
   'editor.wordWrap': 'off',
   'editor.lineNumbers': 'on',
   'editor.tabSize': 2,

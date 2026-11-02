@@ -356,6 +356,20 @@ async function applyToFile(): Promise<void> {
     // saving the reverted changes straight back over this write.
     const { conflicted } = codeStore.adoptExternalWrite(target, content)
 
+    // Reviewing an outside change ends here: the editor tab comes back holding
+    // what was just written. Not staged — keeping or reverting someone else's
+    // edit is not a decision to stage it.
+    if (props.tab.review) {
+      codeStore.closeDiffTab(props.tab.id)
+      toast.add({
+        title: 'Applied to file',
+        description: props.tab.title,
+        color: 'success',
+        icon: 'i-lucide-check'
+      })
+      return
+    }
+
     let staged = false
     try {
       staged = await window.api.gitStageOwnedFile(target)
