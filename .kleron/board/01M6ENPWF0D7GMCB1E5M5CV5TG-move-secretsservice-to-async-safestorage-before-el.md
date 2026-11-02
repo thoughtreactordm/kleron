@@ -1,7 +1,7 @@
 ---
 taskId: 01M6ENPWF0D7GMCB1E5M5CV5TG
 title: Move SecretsService to async safeStorage before Electron 46
-status: todo
+status: done
 priority: medium
 labels:
   - electron
@@ -10,9 +10,9 @@ workstream: WS33
 workstreamId: WS33-9
 dependsOn:
   - 01M6EFMMZQEX2P2E8QVQGSCCRX
-order: 50
+order: 14
 created: '2026-11-02T17:42:58.268Z'
-updated: '2026-11-02T17:42:58.268Z'
+updated: '2026-11-02T21:37:12.320Z'
 ---
 ## Why
 

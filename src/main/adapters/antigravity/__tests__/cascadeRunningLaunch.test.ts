@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import {
   AntigravityCascadeProtocol,
   mapCascadeStepToEvents,
@@ -25,10 +25,10 @@ const terminalPlannerResponse: CascadeStep = {
 }
 
 function fakeClient(): {
-  getCascadeTrajectorySteps: ReturnType<typeof vi.fn>
-  sendUserCascadeMessage: ReturnType<typeof vi.fn>
-  cancelInvocation: ReturnType<typeof vi.fn>
-  handleUserInteraction: ReturnType<typeof vi.fn>
+  getCascadeTrajectorySteps: Mock
+  sendUserCascadeMessage: Mock
+  cancelInvocation: Mock
+  handleUserInteraction: Mock
 } {
   return {
     getCascadeTrajectorySteps: vi.fn(),

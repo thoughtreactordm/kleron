@@ -6,7 +6,7 @@
 // the trajectory identity a resumed leg has no echo of its own to harvest.
 // Kept beside `cascadeProtocol.test.ts` rather than inside it -- same fixtures,
 // but these all assert on failure modes rather than the happy path.
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import {
   AntigravityCascadeProtocol,
   mapCascadeStepToEvents,
@@ -15,10 +15,10 @@ import {
 import type { AntigravityCascadeClient, CascadeStep } from '../AntigravityCascadeClient'
 
 type FakeClient = {
-  getCascadeTrajectorySteps: ReturnType<typeof vi.fn>
-  sendUserCascadeMessage: ReturnType<typeof vi.fn>
-  cancelInvocation: ReturnType<typeof vi.fn>
-  handleUserInteraction: ReturnType<typeof vi.fn>
+  getCascadeTrajectorySteps: Mock
+  sendUserCascadeMessage: Mock
+  cancelInvocation: Mock
+  handleUserInteraction: Mock
 }
 
 function fakeClient(): FakeClient {

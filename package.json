@@ -1,6 +1,6 @@
 {
   "name": "Kleron",
-  "version": "0.27.0-beta16",
+  "version": "0.27.0-rc1",
   "description": "Agentic IDE for solo devs focusing on the human loop",
   "main": "./out/main/index.js",
   "workspaces": [
@@ -34,7 +34,7 @@
     "build:win": "npm run build && node scripts/fetch-piper.cjs --platform win32 --arch x64 && node scripts/fetch-whisper.cjs --platform win32 --arch x64 && electron-builder --win && npm run smoke:lsp",
     "build:mac": "npm run build && node scripts/fetch-piper.cjs --platform darwin --arch arm64 && node scripts/fetch-whisper.cjs --platform darwin --arch arm64 && electron-builder --mac && npm run smoke:lsp",
     "build:linux": "npm run build && node scripts/fetch-piper.cjs --platform linux --arch x64 && node scripts/fetch-whisper.cjs --platform linux --arch x64 && electron-builder --linux && npm run smoke:lsp",
-    "postinstall": "node node_modules/@electron/rebuild/lib/cli.js --only better-sqlite3",
+    "postinstall": "node node_modules/electron/install.js && node node_modules/@electron/rebuild/lib/cli.js --only better-sqlite3",
     "palettes": "node scripts/make-palettes.mjs"
   },
   "dependencies": {
@@ -52,7 +52,7 @@
     "@vue/compiler-sfc": "^3.5.30",
     "@vue/language-server": "^3.3.8",
     "@vue/typescript-plugin": "^3.3.8",
-    "better-sqlite3": "^12.9.0",
+    "better-sqlite3": "^13.0.3",
     "chokidar": "^5.0.0",
     "codemirror-json-schema": "^0.8.1",
     "dockview-core": "^6.6.1",
@@ -60,14 +60,14 @@
     "dompurify": "^3.4.17",
     "electron-store": "^11.0.2",
     "gray-matter": "^4.0.3",
-    "katex": "^0.16.47",
+    "katex": "^0.19.1",
     "markdown-it": "^14.3.3",
     "markdown-it-task-lists": "^2.1.1",
-    "mermaid": "^11.17.2",
+    "mermaid": "^12.2.0",
     "node-pty": "^1.1.0",
     "qrcode": "^1.5.4",
     "shiki": "^4.0.2",
-    "simple-git": "^3.33.0",
+    "simple-git": "^4.0.2",
     "smol-toml": "^1.9.1",
     "typescript": "^5.9.3",
     "typescript-language-server": "^5.3.0",
@@ -75,7 +75,10 @@
     "zod": "^4.6.7"
   },
   "overrides": {
-    "semver": "^7.7.4"
+    "semver": "^7.7.4",
+    "fontless": {
+      "esbuild": "^0.28.1"
+    }
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.20.3",
@@ -112,36 +115,36 @@
     "@nuxt/ui": "^4.11.3",
     "@playwright/test": "^1.59.1",
     "@replit/codemirror-indentation-markers": "^6.5.3",
-    "@types/better-sqlite3": "^7.6.13",
+    "@types/better-sqlite3": "^9.6.0",
     "@types/markdown-it": "^14.1.2",
     "@types/node": "^22.19.1",
     "@vitejs/plugin-vue": "^6.0.2",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-webgl": "^0.19.0",
     "@xterm/xterm": "^5.5.0",
-    "electron": "^39.2.6",
+    "electron": "45.2.1",
     "electron-builder": "^26.18.0",
-    "electron-vite": "^5.0.0",
+    "electron-vite": "^6.0.0",
     "eslint": "^9.39.1",
     "eslint-plugin-vue": "^10.6.2",
     "path-browserify": "^1.0.1",
     "pinia": "^3.0.4",
     "prettier": "^3.7.4",
     "tailwindcss": "^4.2.1",
-    "vite": "^7.3.7",
-    "vitest": "^3.2.4",
+    "vite": "^8.3.5",
+    "vite-node": "^6.0.0",
+    "vitest": "^4.1.12",
     "vue": "^3.5.44",
     "vue-eslint-parser": "^10.2.0",
     "vue-router": "^4.6.4",
     "vue-tsc": "^3.1.6"
   },
   "allowScripts": {
-    "better-sqlite3@12.9.0": true,
-    "electron@39.8.10": true,
+    "better-sqlite3@13.0.3": true,
     "electron-winstaller@5.4.0": true,
     "esbuild@0.25.12": true,
-    "esbuild@0.27.3": true,
     "esbuild@0.28.1": true,
+    "esbuild@0.28.2": true,
     "node-pty@1.1.0": true,
     "vue-demi@0.14.10": true
   }

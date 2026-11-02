@@ -54,7 +54,7 @@ const {
 
   const applyServerConfigMock = vi.fn()
 
-  const clientCtor = vi.fn(() => {
+  const clientCtor = vi.fn(function () {
     const inst: ClientInstance = {
       startCascade: vi.fn().mockResolvedValue({ cascadeId: 'cascade-1' }),
       cancelInvocation: vi.fn().mockResolvedValue(undefined),
@@ -64,7 +64,7 @@ const {
     return inst
   })
 
-  const protocolCtor = vi.fn((opts: ProtocolOpts) => {
+  const protocolCtor = vi.fn(function (opts: ProtocolOpts) {
     const inst: ProtocolInstance = {
       opts,
       run: vi.fn((params: CascadeTurnParams) => {

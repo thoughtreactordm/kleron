@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   SECRET_ENC_PREFIX,
   SECRET_PLAIN_PREFIX,
@@ -26,23 +26,36 @@ function memorySettings(
   }
 }
 
-function mockCrypto(available = true): SecretCrypto {
+function mockCrypto(available = true, opts: { reEncrypt?: boolean } = {}): SecretCrypto {
   return {
-    isAvailable: () => available,
-    encrypt: (plaintext) => Buffer.from(`ENC:${plaintext}`, 'utf8'),
-    decrypt: (ciphertext) => {
+    isAvailable: async () => available,
+    encrypt: async (plaintext) => Buffer.from(`ENC:${plaintext}`, 'utf8'),
+    decrypt: async (ciphertext) => {
       const raw = ciphertext.toString('utf8')
       if (!raw.startsWith('ENC:')) throw new Error('bad ciphertext')
-      return raw.slice(4)
+      return { plaintext: raw.slice(4), shouldReEncrypt: opts.reEncrypt ?? false }
     }
   }
 }
 
+function encrypted(plaintext: string): string {
+  return SECRET_ENC_PREFIX + Buffer.from(`ENC:${plaintext}`, 'utf8').toString('base64')
+}
+
+async function service(
+  settings: SecretSettingsStore,
+  crypto: SecretCrypto = mockCrypto(true)
+): Promise<SecretsService> {
+  const secrets = new SecretsService({ crypto, settings, strict: true })
+  await secrets.init()
+  return secrets
+}
+
 describe('SecretsService', () => {
-  it('round-trips through safeStorage-shaped encryption', () => {
+  it('round-trips through safeStorage-shaped encryption', async () => {
     const settings = memorySettings()
-    const secrets = new SecretsService({ crypto: mockCrypto(true), settings })
-    secrets.set('openrouter.apiKey', 'sk-or-test')
+    const secrets = await service(settings)
+    await secrets.set('openrouter.apiKey', 'sk-or-test')
     const stored = settings.data['openrouter.apiKey'] as string
     expect(stored.startsWith(SECRET_ENC_PREFIX)).toBe(true)
     expect(stored.includes('sk-or-test')).toBe(false)
@@ -51,10 +64,55 @@ describe('SecretsService', () => {
     expect(secrets.status().configured['openrouter.apiKey']).toBe(true)
   })
 
-  it('reports each provider key independently in status()', () => {
+  it('decrypts secrets already on disk during init()', async () => {
+    const settings = memorySettings({ 'anthropic.apiKey': encrypted('sk-ant-test') })
+    const secrets = await service(settings)
+    expect(secrets.get('anthropic.apiKey')).toBe('sk-ant-test')
+    expect(secrets.status().encryptionAvailable).toBe(true)
+  })
+
+  it('throws on a read before init() in strict mode', () => {
+    const secrets = new SecretsService({
+      crypto: mockCrypto(true),
+      settings: memorySettings(),
+      strict: true
+    })
+    expect(() => secrets.get('openrouter.apiKey')).toThrow(/before init/)
+  })
+
+  it('picks up a hand-edited ciphertext on refresh(), never serving the stale key', async () => {
+    const settings = memorySettings({ 'typesafe.apiKey': encrypted('old-key') })
+    const secrets = await service(settings)
+    settings.data['typesafe.apiKey'] = encrypted('new-key')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(secrets.get('typesafe.apiKey')).toBe('')
+    await secrets.refresh()
+    expect(secrets.get('typesafe.apiKey')).toBe('new-key')
+  })
+
+  it('re-encrypts when the OS key rotated', async () => {
+    const settings = memorySettings({ 'kimi.apiKey': encrypted('rotate-me') })
+    const crypto = mockCrypto(true, { reEncrypt: true })
+    const encrypt = vi.spyOn(crypto, 'encrypt')
+    const secrets = await service(settings, crypto)
+    expect(encrypt).toHaveBeenCalledWith('rotate-me')
+    expect(secrets.get('kimi.apiKey')).toBe('rotate-me')
+  })
+
+  it('a set() during an in-flight refresh() wins', async () => {
+    const settings = memorySettings({ 'openrouter.apiKey': encrypted('old') })
+    const secrets = await service(settings)
+    settings.data['openrouter.apiKey'] = encrypted('edited')
+    const refreshing = secrets.refresh()
+    await secrets.set('openrouter.apiKey', 'typed-in')
+    await refreshing
+    expect(secrets.get('openrouter.apiKey')).toBe('typed-in')
+  })
+
+  it('reports each provider key independently in status()', async () => {
     const settings = memorySettings()
-    const secrets = new SecretsService({ crypto: mockCrypto(true), settings })
-    secrets.set('vercelGateway.apiKey', 'vck-test')
+    const secrets = await service(settings)
+    await secrets.set('vercelGateway.apiKey', 'vck-test')
     expect(secrets.get('vercelGateway.apiKey')).toBe('vck-test')
     expect(secrets.status().configured).toMatchObject({
       'openrouter.apiKey': false,
@@ -64,61 +122,63 @@ describe('SecretsService', () => {
     })
   })
 
-  it('falls back to prefixed plaintext when encryption is unavailable', () => {
+  it('falls back to prefixed plaintext when encryption is unavailable', async () => {
     const settings = memorySettings({ 'secrets.allowPlaintextFallback': true })
-    const secrets = new SecretsService({ crypto: mockCrypto(false), settings })
-    secrets.set('kimi.apiKey', 'moonshot-key')
+    const secrets = await service(settings, mockCrypto(false))
+    await secrets.set('kimi.apiKey', 'moonshot-key')
     expect(settings.data['kimi.apiKey']).toBe(`${SECRET_PLAIN_PREFIX}moonshot-key`)
     expect(secrets.get('kimi.apiKey')).toBe('moonshot-key')
     expect(secrets.status().usingPlaintextFallback).toBe(true)
   })
 
-  it('refuses to persist when encryption is unavailable and fallback is off', () => {
+  it('refuses to persist when encryption is unavailable and fallback is off', async () => {
     const settings = memorySettings({ 'secrets.allowPlaintextFallback': false })
-    const secrets = new SecretsService({ crypto: mockCrypto(false), settings })
-    expect(() => secrets.set('openrouter.apiKey', 'sk-or-test')).toThrow(/plaintext fallback/)
+    const secrets = await service(settings, mockCrypto(false))
+    await expect(secrets.set('openrouter.apiKey', 'sk-or-test')).rejects.toThrow(
+      /plaintext fallback/
+    )
     expect(settings.data['openrouter.apiKey']).toBeUndefined()
   })
 
-  it('clears on empty set and reset', () => {
+  it('clears on empty set and reset', async () => {
     const settings = memorySettings()
-    const secrets = new SecretsService({ crypto: mockCrypto(true), settings })
-    secrets.set('openrouter.apiKey', 'sk-or-test')
-    secrets.set('openrouter.apiKey', '   ')
+    const secrets = await service(settings)
+    await secrets.set('openrouter.apiKey', 'sk-or-test')
+    await secrets.set('openrouter.apiKey', '   ')
     expect(secrets.isConfigured('openrouter.apiKey')).toBe(false)
     expect(secrets.get('openrouter.apiKey')).toBe('')
   })
 
-  it('reads legacy unprefixed plaintext from settings.json', () => {
+  it('reads legacy unprefixed plaintext from settings.json', async () => {
     const settings = memorySettings({ 'openrouter.apiKey': 'pasted-in-the-file' })
-    const secrets = new SecretsService({ crypto: mockCrypto(true), settings })
+    const secrets = await service(settings)
     expect(secrets.get('openrouter.apiKey')).toBe('pasted-in-the-file')
   })
 
-  it('encrypts plaintext and legacy secrets once a keyring is reachable', () => {
+  it('encrypts plaintext and legacy secrets once a keyring is reachable', async () => {
     const settings = memorySettings({
       'kimi.apiKey': `${SECRET_PLAIN_PREFIX}moonshot-key`,
       'openrouter.apiKey': 'pasted-in-the-file'
     })
-    const secrets = new SecretsService({ crypto: mockCrypto(true), settings })
-    secrets.set('typesafe.apiKey', 'already-encrypted')
-    const encrypted = settings.data['typesafe.apiKey']
+    const secrets = await service(settings)
+    await secrets.set('typesafe.apiKey', 'already-encrypted')
+    const encryptedKey = settings.data['typesafe.apiKey']
 
-    expect(secrets.encryptPlaintextSecrets()).toEqual(['openrouter.apiKey', 'kimi.apiKey'])
+    expect(await secrets.encryptPlaintextSecrets()).toEqual(['openrouter.apiKey', 'kimi.apiKey'])
     for (const key of ['kimi.apiKey', 'openrouter.apiKey'] as const) {
       expect((settings.data[key] as string).startsWith(SECRET_ENC_PREFIX)).toBe(true)
     }
     expect(secrets.get('kimi.apiKey')).toBe('moonshot-key')
     expect(secrets.get('openrouter.apiKey')).toBe('pasted-in-the-file')
-    expect(settings.data['typesafe.apiKey']).toBe(encrypted)
-    expect(secrets.encryptPlaintextSecrets()).toEqual([])
+    expect(settings.data['typesafe.apiKey']).toBe(encryptedKey)
+    expect(await secrets.encryptPlaintextSecrets()).toEqual([])
   })
 
-  it('leaves plaintext secrets alone while encryption is unavailable', () => {
+  it('leaves plaintext secrets alone while encryption is unavailable', async () => {
     const stored = `${SECRET_PLAIN_PREFIX}moonshot-key`
     const settings = memorySettings({ 'kimi.apiKey': stored })
-    const secrets = new SecretsService({ crypto: mockCrypto(false), settings })
-    expect(secrets.encryptPlaintextSecrets()).toEqual([])
+    const secrets = await service(settings, mockCrypto(false))
+    expect(await secrets.encryptPlaintextSecrets()).toEqual([])
     expect(settings.data['kimi.apiKey']).toBe(stored)
   })
 })

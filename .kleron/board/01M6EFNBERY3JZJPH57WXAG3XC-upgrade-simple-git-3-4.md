@@ -1,16 +1,16 @@
 ---
 taskId: 01M6EFNBERY3JZJPH57WXAG3XC
 title: Upgrade simple-git 3 → 4
-status: todo
+status: done
 priority: medium
 labels:
   - git
   - deps
 workstream: WS33
 workstreamId: WS33-5
-order: 4
+order: 8
 created: '2026-11-02T15:57:16.628Z'
-updated: '2026-11-02T17:26:15.231Z'
+updated: '2026-11-02T21:37:12.071Z'
 ---
 ## Why
 

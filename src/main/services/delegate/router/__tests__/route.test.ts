@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import type { DecisionAnswer, DecisionResult } from '../../../../../shared/decision/types'
 import {
   CLASS_FLOOR,
@@ -61,7 +61,7 @@ function answers(
 }
 
 function jev(a: Record<string, DecisionAnswer>): {
-  decide: ReturnType<typeof vi.fn>
+  decide: Mock
 } {
   const result: DecisionResult = {
     answers: a,
@@ -73,7 +73,7 @@ function jev(a: Record<string, DecisionAnswer>): {
   return { decide: vi.fn(async () => result) }
 }
 
-function failing(err: Error): { decide: ReturnType<typeof vi.fn> } {
+function failing(err: Error): { decide: Mock } {
   return {
     decide: vi.fn(async () => {
       throw err
@@ -98,7 +98,7 @@ function input(over: Partial<RouteInput> = {}): RouteInput {
 }
 
 function deps(
-  decisions: { decide: ReturnType<typeof vi.fn> },
+  decisions: { decide: Mock },
   opts: { runnable?: (id: string) => boolean; caps?: Record<string, ModelCapabilities> } = {}
 ): Parameters<typeof routeDelegate>[1] {
   return {

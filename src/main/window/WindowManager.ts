@@ -263,28 +263,9 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
     ptyRegistry.clear()
   })
 
-  // Allow microphone access for the app's own dictation (speech-to-text) plus
-  // sanitized clipboard writes; deny everything else by default. getUserMedia
-  // triggers both a request and a synchronous check, so both handlers must
-  // approve 'media' or it is blocked.
-  //
-  // 'clipboard-sanitized-write' is what Chromium checks for
-  // navigator.clipboard.writeText(). Denying it is what made copy buttons fail
-  // silently. It only enables the fallback tier in utils/clipboard.ts — the
-  // primary path is the main-process clipboard over IPC, which needs no
-  // permission at all. Clipboard *reads* deliberately stay denied: terminal
-  // paste goes through that same IPC bridge, so no web content needs to read
-  // the user's clipboard. Only the names in Electron's permission union are
-  // ever passed here ('microphone'/'audioCapture'/'clipboard-write' are not
-  // among them — 'media' covers the mic).
-  const isAllowedPermission = (permission: string): boolean =>
-    permission === 'media' || permission === 'clipboard-sanitized-write'
-  mainWindow.webContents.session.setPermissionRequestHandler((_wc, permission, callback) => {
-    callback(isAllowedPermission(permission))
-  })
-  mainWindow.webContents.session.setPermissionCheckHandler((_wc, permission) =>
-    isAllowedPermission(permission)
-  )
+  // Permission grants (mic for dictation, clipboard write for copy buttons) are
+  // installed once on the default session by webContentsPolicy.ts, scoped to
+  // this window and popouts on the renderer origin (WS33-8).
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
     try {
@@ -380,6 +361,15 @@ function menuBarIcon(): NativeImage {
 }
 
 /**
+ * Linux/Windows tray icon, downscaled from the full-size app icon. Electron 45's
+ * Linux StatusNotifier export hard-crashes the main process (SIGILL) on the
+ * 3757px source; trays draw at 16–32px, so 64px leaves HiDPI headroom.
+ */
+function trayIcon(): NativeImage {
+  return nativeImage.createFromPath(icon).resize({ width: 64, height: 64, quality: 'best' })
+}
+
+/**
  * Create, rebuild or remove the tray. Linux and Windows always have one; macOS
  * gets a menu bar item only while Familiar is on (§13 Q4), and keeps its Dock
  * icon. Call it again whenever Familiar's state changes.
@@ -393,7 +383,7 @@ export function refreshTray(): void {
     return
   }
   if (!tray || tray.isDestroyed()) {
-    tray = new Tray(isMac ? menuBarIcon() : icon)
+    tray = new Tray(isMac ? menuBarIcon() : trayIcon())
     traySignature = ''
     if (!isMac) tray.on('double-click', () => showMainWindow())
   }

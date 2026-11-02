@@ -1,7 +1,7 @@
 ---
 taskId: 01M6EFMMZQEX2P2E8QVQGSCCRX
 title: Upgrade Electron 39 → 45.2.1
-status: todo
+status: done
 priority: high
 labels:
   - electron
@@ -9,9 +9,9 @@ workstream: WS33
 workstreamId: WS33-2
 dependsOn:
   - 01M6EFMDADBZ8K0AGFEN0YWJV1
-order: 1
+order: 10
 created: '2026-11-02T15:56:53.619Z'
-updated: '2026-11-02T17:43:21.128Z'
+updated: '2026-11-02T21:37:12.162Z'
 ---
 ## Why
 

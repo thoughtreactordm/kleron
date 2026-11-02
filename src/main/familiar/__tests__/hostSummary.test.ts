@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { Approval, FamiliarCardUpdate, Run } from '../../../shared/familiar/types'
 import type { BriefSummarizer } from '../brief'
 import { syncCards } from '../cards'
@@ -86,7 +86,7 @@ describe('HostSummaries', () => {
   let now: number
   let settings: HostSummarySettings
   let summarize: ReturnType<typeof vi.fn<BriefSummarizer>>
-  let notify: ReturnType<typeof vi.fn>
+  let notify: Mock
   let summaries: HostSummaries
 
   beforeEach(() => {
