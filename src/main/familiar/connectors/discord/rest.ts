@@ -47,6 +47,7 @@ export interface DiscordMessage {
   content: string
   author: DiscordUser
   webhook_id?: string
+  attachments?: unknown[]
   /** The thread started from this message, when there is one. */
   thread?: { id: string }
 }

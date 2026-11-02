@@ -49,6 +49,7 @@ import type { KanbanPriority } from '../../shared/kanban'
 import { syncCards } from './cards'
 import { chainBriefContributor } from './chainBrief'
 import { ConnectorHub, type ConnectorHubDeps } from './connectors/hub'
+import { createInboundHandler } from './connectors/inbound'
 import { eventsTopic, type EventsTopic } from './eventsTopic'
 import { HostSummaries } from './hostSummary'
 import type { CatalogSnapshot } from './catalogRefresh/diff'
@@ -206,7 +207,7 @@ export interface FamiliarHostDeps {
     usage(scopes: RunScope[]): ModelUsage[]
   }
   /** The chat app (spec-familiar-connectors C4); without it Familiar has no connector. */
-  connector?: Omit<ConnectorHubDeps, 'store'>
+  connector?: Omit<ConnectorHubDeps, 'store' | 'inbound'>
 }
 
 /** Topics whose change can change a feed card, so they also invalidate `cards`. */
@@ -296,7 +297,17 @@ export class FamiliarHost {
           store: this.store,
           name: () => deps.settings()['familiar.name'],
           changed: () => this.notify('connector'),
-          ...deps.connector
+          ...deps.connector,
+          // Buttons, Tells, thread replies and commands, as the window makes them (C9, C10).
+          inbound: createInboundHandler({
+            store: this.store,
+            engine: () => this.engine,
+            pauseAccesses: () => this.pauseAccesses(),
+            resumeAccesses: () => this.resumeAccesses(),
+            settings: deps.connector.settings,
+            name: () => deps.settings()['familiar.name'],
+            post: (msg) => this.connectors?.post(msg) ?? Promise.resolve(null)
+          })
         })
       : null
     this.engine = new RunEngine({

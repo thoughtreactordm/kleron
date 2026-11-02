@@ -276,7 +276,8 @@ export class DiscordConnector implements ChatConnector {
       text: m.content,
       userId: m.author.id,
       channelId: parent ?? m.channel_id,
-      ...(parent && { threadId: m.channel_id })
+      ...(parent && { threadId: m.channel_id }),
+      ...(m.attachments?.length && { attachments: m.attachments.length })
     })
   }
 

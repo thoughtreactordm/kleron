@@ -1589,6 +1589,20 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     expect(other.h.store.getRun(other.run.id)!.recovery?.resolution).toBeUndefined()
   })
 
+  it("records via: 'connector' on a decision made from the chat app, and nothing on one from the window", async () => {
+    const { h, run, first, second } = await stoppedOnTwoAsks()
+    h.engine.deny(first.id, 'connector')
+    h.engine.deny(second.id)
+    const decisions = h.store
+      .listRunEvents(run.id)
+      .map((e) => e.event as { type?: string })
+      .filter((e) => e.type === 'familiar:approval')
+    expect(decisions).toEqual([
+      { type: 'familiar:approval', approvalId: first.id, decision: 'denied', via: 'connector' },
+      { type: 'familiar:approval', approvalId: second.id, decision: 'denied' }
+    ])
+  })
+
   it('denies and expires approvals: the run stays waiting-approval and its approvals leave the inbox', async () => {
     const h = harness()
     seedAccess(h.store, projectAccess('mA', '/projA'))

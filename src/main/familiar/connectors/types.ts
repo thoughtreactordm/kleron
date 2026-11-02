@@ -9,6 +9,11 @@ import type { SettingsSchema } from '../../../shared/settings/types'
 
 export type ConnectorProvider = SettingsSchema['familiar.connector.provider']
 
+/** The chat app's name, as the owner knows it. */
+export function appName(provider: ConnectorProvider): string {
+  return provider === 'discord' ? 'Discord' : 'Telegram'
+}
+
 export interface OutboundMessage {
   /** Groups messages: a request id opens or reuses a thread; undefined is the main channel. */
   threadKey?: string
@@ -55,7 +60,15 @@ export type InboundEvent =
       userId: string
       ack: (outcome: OutboundMessage) => Promise<void>
     }
-  | { kind: 'text'; text: string; threadId?: string; userId: string; channelId: string }
+  | {
+      kind: 'text'
+      text: string
+      threadId?: string
+      userId: string
+      channelId: string
+      /** How many files came with it; they aren't read (§4). */
+      attachments?: number
+    }
   | {
       kind: 'command'
       name: 'tell' | 'status' | 'pause' | 'resume' | 'pair'

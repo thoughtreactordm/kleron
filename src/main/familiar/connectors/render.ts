@@ -189,33 +189,8 @@ function summary(
     const approval = store.getApproval(itemId.slice('approval:'.length))
     if (!approval) return null
     const requestId = store.getRun(approval.runId)?.requestId
-    const verb = ACTION_VERBS[approval.action]
-    const lines = [
-      approval.grant.kind === 'git'
-        ? code(`${approval.grant.target} → ${approval.grant.remote}`)
-        : escapeText(approval.summary),
-      `Why: ${approval.why?.trim() ? escapeText(approval.why.trim()) : 'No reason given.'}`,
-      ...(approval.impact?.trim() ? [`Impact: ${escapeText(approval.impact.trim())}`] : [])
-    ]
-    let actions: ConnectorAction[] | undefined
-    if (approval.status !== 'pending') {
-      lines.push(`Already ${approval.status} in Kleron.`)
-    } else if (!config.allowApprove) {
-      lines.push('Approve in Kleron.')
-    } else {
-      actions = [
-        { id: approvalActionId(approval, true), label: 'Approve', style: 'primary' },
-        { id: approvalActionId(approval, false), label: 'Deny', style: 'danger' }
-      ]
-    }
     return {
-      message: {
-        ...thread(requestId, store),
-        title: escapeText(verb ? `${name} wants to ${verb}` : `${name} needs your approval`),
-        lines,
-        ...(actions && { actions }),
-        ...mention
-      },
+      message: { ...approvalMessage(approval, { store, config, name }), ...mention },
       waiting,
       refs: [
         ...(requestId ? [{ kind: 'request' as const, itemId: requestId }] : []),
@@ -305,6 +280,62 @@ function summary(
   }
 
   return null
+}
+
+/**
+ * An approval's message: what it wants, why, and the impact. Without an
+ * `outcome` it ends on the buttons, or on why there are none; with one (a
+ * decision or refusal from the chat app, C9) it ends on that line instead
+ * and has no buttons.
+ */
+function approvalMessage(
+  approval: Approval,
+  { store, config, name }: Parameters<typeof renderNotice>[2],
+  outcome?: string
+): OutboundMessage {
+  const verb = ACTION_VERBS[approval.action]
+  const lines = [
+    approval.grant.kind === 'git'
+      ? code(`${approval.grant.target} → ${approval.grant.remote}`)
+      : escapeText(approval.summary),
+    `Why: ${approval.why?.trim() ? escapeText(approval.why.trim()) : 'No reason given.'}`,
+    ...(approval.impact?.trim() ? [`Impact: ${escapeText(approval.impact.trim())}`] : [])
+  ]
+  let actions: ConnectorAction[] | undefined
+  if (outcome) {
+    lines.push(escapeText(outcome))
+  } else if (approval.status !== 'pending') {
+    lines.push(`Already ${approval.status} in Kleron.`)
+  } else if (!config.allowApprove) {
+    lines.push('Approve in Kleron.')
+  } else {
+    actions = [
+      { id: approvalActionId(approval, true), label: 'Approve', style: 'primary' },
+      { id: approvalActionId(approval, false), label: 'Deny', style: 'danger' }
+    ]
+  }
+  return {
+    ...thread(store.getRun(approval.runId)?.requestId, store),
+    title: escapeText(verb ? `${name} wants to ${verb}` : `${name} needs your approval`),
+    lines,
+    ...(actions && { actions })
+  }
+}
+
+/**
+ * An approval's message edited to end on `outcome` (decided, or why a click
+ * was refused), without buttons. At `counts` detail it stays the title and
+ * that line, so an edit shows no more than the message did.
+ */
+export function approvalOutcome(
+  approval: Approval,
+  outcome: string,
+  ctx: Parameters<typeof renderNotice>[2]
+): OutboundMessage {
+  if (ctx.config.detail === 'counts') {
+    return { title: escapeText(`${ctx.name} needs your approval`), lines: [escapeText(outcome)] }
+  }
+  return fit(approvalMessage(approval, ctx, outcome))
 }
 
 /** A request's thread: its key, and the plain headline a new thread is named after. */
