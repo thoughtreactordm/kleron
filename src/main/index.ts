@@ -67,7 +67,7 @@ import { initInsightsBridge } from './preview/InsightsBridge'
 import { initPreviewReadback } from './preview/previewReadback'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
-import { getSecretsService } from './services/secretsHost'
+import { getSecretsService, initSecretsService } from './services/secretsHost'
 import { linuxPasswordStoreOverride } from './services/linuxPasswordStore'
 import { closeAllChatDatabases } from './services/ChatDatabase'
 import { closeRouteLogDatabase, pruneRouteLog } from './services/delegate/routeLogDb'
@@ -172,7 +172,7 @@ const fileOps = new FileOpsService({
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.kleron.app')
 
@@ -223,8 +223,11 @@ app.whenReady().then(() => {
   installAppZoomSync(() => getPreviewSessionManager().reapplyBounds())
   registerSettingsHandlers(() => getMainWindow())
   registerSecretsHandlers()
+  // safeStorage is async-only from Electron 46: decrypt every secret into
+  // SecretsService's cache before anything below can read one.
+  await initSecretsService()
   // Keys saved as plaintext before a keyring was reachable move to ciphertext.
-  getSecretsService().encryptPlaintextSecrets()
+  void getSecretsService().encryptPlaintextSecrets()
   registerDecisionHandlers()
   registerGiphyHandlers()
   registerDelegatorHandlers()
