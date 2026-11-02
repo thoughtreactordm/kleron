@@ -239,6 +239,14 @@
       "dependsOn": [
         "WS31"
       ]
+    },
+    {
+      "tag": "WS33",
+      "name": "Dependency Security",
+      "description": "Follow-ups to the 2026-11-02 npm audit (PR #181, which took the audit from 67 findings with 6 critical / 17 high down to 43 with 4 critical / 2 high using non-breaking bumps only). What's left needs major upgrades or code changes. (1) Electron 39 is end-of-life (supported lines are 43/44/45) and carries open sandbox-inheritance, webview worker Node-integration and protocol-handler CORS advisories. That matters because Kleron loads untrusted content in Preview and Artifacts. Order: probe (pick the target, audit breaking changes 40→target, native modules) → upgrade → per-platform verification. (2) simple-git 3 → 4 (guard bypasses, no 3.x fix). (3) vitest 3 → 4 (tinypool/mocker, test runner only). (4) Our own MCP bridge reads request bodies with no size cap, so the SDK's new limit is bypassed. (5) Low-severity leftovers (katex, codemirror-json-schema/deepmerge, fontless esbuild pin). Goal: npm audit at 0 critical / 0 high on shipped code, and Electron on a supported major.",
+      "color": "red",
+      "order": 32,
+      "cardCounter": 7
     }
   ],
   "config": {
