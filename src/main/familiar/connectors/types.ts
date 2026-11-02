@@ -112,7 +112,13 @@ export interface ConnectorConfig {
   events: Record<FamiliarPushEvent, boolean>
 }
 
-/** What an adapter is built with: the binding it sends to, read when it sends. */
+/** What an adapter is built with: the hub's store, read when it's needed. */
 export interface ConnectorAdapterContext {
+  /** The pairing it sends to and catches up on. */
   binding(): ConnectorBinding | null
+  /** The thread a `threadKey` (a request's card id) already has in the thread map, or null. */
+  threadFor(threadKey: string): string | null
+  /** Catch-up's floor: the newest message seen in a channel or thread, kept across restarts. */
+  lastSeen(channelId: string): string | null
+  markSeen(channelId: string, messageId: string): void
 }

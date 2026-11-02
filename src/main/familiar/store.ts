@@ -686,6 +686,31 @@ export class FamiliarStore {
     return r ? toConnectorRef(r) : null
   }
 
+  /** Catch-up's floor in a channel or thread: the newest message id seen there. */
+  getConnectorCursor(provider: ConnectorProvider, channelId: string): string | null {
+    const r = this.db
+      .prepare('SELECT last_seen_id FROM connector_cursors WHERE provider = ? AND channel_id = ?')
+      .get(provider, channelId) as Row | undefined
+    return r ? String(r.last_seen_id) : null
+  }
+
+  /** Move a floor. The adapter only ever moves it forward; the store writes what it's given. */
+  setConnectorCursor(
+    provider: ConnectorProvider,
+    channelId: string,
+    messageId: string,
+    now = Date.now()
+  ): void {
+    this.db
+      .prepare(
+        `INSERT INTO connector_cursors (provider, channel_id, last_seen_id, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (provider, channel_id) DO UPDATE SET
+           last_seen_id = excluded.last_seen_id, updated_at = excluded.updated_at`
+      )
+      .run(provider, channelId, messageId, now)
+  }
+
   // ── project access (the `project_access` table) ───────────────────────────
 
   /** Insert or replace a project access by id. The legacy `body` and `schedule` columns stay as they are. */
