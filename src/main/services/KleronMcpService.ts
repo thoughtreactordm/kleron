@@ -48,6 +48,24 @@ const MCP_PATH_PREFIX = '/mcp/'
 const GATE_PATH_PREFIX = '/gate/'
 
 /**
+ * Upper bound on one request body to the bridge (MCP and gate paths). We pass
+ * the body to the SDK pre-parsed, which skips its own 4 MiB check, so this is
+ * the only limit. It guards against a runaway agent with a valid token
+ * OOM-ing main with a single request. 64 MiB matches `MAX_EVENT_CHARS` in
+ * StreamParserService: a tool call bigger than that couldn't get through the
+ * agent's own stream, so no real `kleron_create_artifact` / `kleron_wiki_*`
+ * payload is refused, with headroom for JSON escaping of large HTML.
+ */
+export const MAX_REQUEST_BODY_BYTES = 64 * 1024 * 1024
+
+/** Same wording as the SDK's `requestBodyTooLargeMessage`. */
+class RequestBodyTooLargeError extends Error {
+  constructor(readonly maxBytes: number) {
+    super(`Payload Too Large: Request body must not exceed ${maxBytes} bytes`)
+  }
+}
+
+/**
  * Answers one gate POST: the parsed JSON body in, the response body out.
  * `wire` is the hook dialect the script named (`GATE_WIRE_HEADER`), when it did.
  */
@@ -410,6 +428,22 @@ export class KleronMcpService {
       await mcp.connect(transport)
       await transport.handleRequest(req, res, body)
     } catch (err) {
+      if (err instanceof RequestBodyTooLargeError) {
+        slog('request-too-large', { path: req.url?.split('/')[1], maxBytes: err.maxBytes })
+        if (!res.headersSent) {
+          // Connection: close so Node drops the socket instead of draining
+          // the rest of an oversized upload to keep it alive.
+          res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' })
+          res.end(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              error: { code: -32000, message: err.message },
+              id: null
+            })
+          )
+        }
+        return
+      }
       slog('request-error', { error: String(err) })
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json' })
@@ -418,11 +452,38 @@ export class KleronMcpService {
     }
   }
 
+  /** Overridable so tests can exercise the cap without a 64 MiB upload. */
+  private maxRequestBodyBytes = MAX_REQUEST_BODY_BYTES
+
+  /**
+   * Buffer and parse a JSON body, refusing anything over `maxRequestBodyBytes`
+   * with a `RequestBodyTooLargeError`: up front on a declared Content-Length,
+   * else as soon as the running byte count passes the cap. Later chunks are
+   * dropped, never buffered.
+   */
   private readJsonBody(req: IncomingMessage): Promise<unknown> {
+    const maxBytes = this.maxRequestBodyBytes
     return new Promise((resolve, reject) => {
+      if (Number(req.headers['content-length']) > maxBytes) {
+        reject(new RequestBodyTooLargeError(maxBytes))
+        return
+      }
       const chunks: Buffer[] = []
-      req.on('data', (c: Buffer) => chunks.push(c))
+      let received = 0
+      let tooLarge = false
+      req.on('data', (c: Buffer) => {
+        if (tooLarge) return
+        received += c.length
+        if (received > maxBytes) {
+          tooLarge = true
+          chunks.length = 0
+          reject(new RequestBodyTooLargeError(maxBytes))
+          return
+        }
+        chunks.push(c)
+      })
       req.on('end', () => {
+        if (tooLarge) return
         if (!chunks.length) return resolve(undefined)
         try {
           resolve(JSON.parse(Buffer.concat(chunks).toString('utf-8')))
