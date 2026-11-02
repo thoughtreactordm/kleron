@@ -210,6 +210,21 @@ export class DiscordRest {
     return this.request('GET', '/gateway/bot')
   }
 
+  /** The bot's own user: checks the token. */
+  me(): Promise<DiscordUser> {
+    return this.request('GET', '/users/@me')
+  }
+
+  /** The bot's application: its id builds the invite link. */
+  application(): Promise<{ id: string; name?: string }> {
+    return this.request('GET', '/oauth2/applications/@me')
+  }
+
+  /** The servers the bot is in (the first 200, far more than a private server needs). */
+  guilds(): Promise<{ id: string; name?: string }[]> {
+    return this.request('GET', '/users/@me/guilds')
+  }
+
   createMessage(channelId: string, payload: object): Promise<DiscordMessage> {
     return this.request('POST', `/channels/${channelId}/messages`, payload)
   }

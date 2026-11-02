@@ -412,6 +412,12 @@ declare global {
       familiarUnassign: (taskId: string) => Promise<void>
       familiarLoginItem: () => Promise<import('@shared/familiar/types').FamiliarLoginItem>
       familiarPushTest: () => Promise<void>
+      familiarConnectorStatus: () => Promise<
+        import('@shared/familiar/types').FamiliarConnectorStatus
+      >
+      familiarConnectorPair: () => Promise<import('@shared/familiar/types').ConnectorPairCode>
+      familiarConnectorUnpair: () => Promise<void>
+      familiarConnectorTest: () => Promise<void>
       familiarRunEvents: (
         runId: string,
         query?: import('@shared/familiar/types').RunEventQuery

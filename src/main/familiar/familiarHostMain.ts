@@ -50,7 +50,9 @@ import {
   listWorkflowRuns
 } from './github'
 import { DiscordConnector } from './connectors/discord'
-import type { ConnectorConfig } from './connectors/types'
+import { discordPairing } from './connectors/pairing'
+import type { ConnectorConfig, ConnectorProvider } from './connectors/types'
+import type { SecretSettingKey } from '../../shared/settings/secrets'
 import { createFamiliarNotifier } from './notifier'
 import { sendTestPush, type PushConfig } from './push'
 import { FamiliarStore } from './store'
@@ -219,6 +221,18 @@ const notifier = createFamiliarNotifier({
   connector: () => controller.host?.connectors ?? null
 })
 
+/** The chat app's token secrets, by provider. */
+const CONNECTOR_TOKENS: Partial<Record<SecretSettingKey, ConnectorProvider>> = {
+  'familiar.connector.discord.token': 'discord',
+  'familiar.connector.telegram.token': 'telegram'
+}
+
+/** A secret was saved or cleared: a chat app token unpairs and reconnects (spec-familiar-connectors §3.5). */
+export function familiarSecretChanged(key: SecretSettingKey): void {
+  const provider = CONNECTOR_TOKENS[key]
+  if (provider) void controller.host?.connectors?.tokenChanged(provider)
+}
+
 /** Settings → Familiar → Send test: one push with the saved server and topic. */
 export function familiarPushTest(): Promise<void> {
   return sendTestPush(readPushConfig(), settingsService.get('familiar.name').trim() || 'Familiar')
@@ -303,6 +317,10 @@ const controller = new FamiliarHostController(
       // Inbound dispatch lands in WS32-6; Telegram in WS32-9.
       connector: {
         settings: readConnectorConfig,
+        platform: (provider) =>
+          provider === 'discord'
+            ? discordPairing(getSecretsService().get('familiar.connector.discord.token'))
+            : null,
         createAdapter: (provider, ctx) =>
           provider === 'discord'
             ? new DiscordConnector({

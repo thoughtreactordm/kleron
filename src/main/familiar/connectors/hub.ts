@@ -5,9 +5,22 @@
 // paired owner in the paired channel. Electron-free, so it tests with a fake
 // adapter.
 
-import type { FamiliarNotice, FamiliarPushEvent } from '../../../shared/familiar/types'
+import { hostname } from 'os'
+import type {
+  ConnectorPairCode,
+  FamiliarConnectorStatus,
+  FamiliarNotice,
+  FamiliarPushEvent
+} from '../../../shared/familiar/types'
 import { waitingLine } from '../push'
 import type { FamiliarStore } from '../store'
+import {
+  ConnectorPairing,
+  isTestAction,
+  testAnswer,
+  testMessage,
+  type PairingPlatform
+} from './pairing'
 import type {
   ChatConnector,
   ConnectorAdapterContext,
@@ -23,16 +36,30 @@ import type {
 export interface ConnectorHubDeps {
   store: Pick<
     FamiliarStore,
-    'getConnectorBinding' | 'latestConnectorRef' | 'getConnectorCursor' | 'setConnectorCursor'
+    | 'getConnectorBinding'
+    | 'saveConnectorBinding'
+    | 'deleteConnectorBinding'
+    | 'latestConnectorRef'
+    | 'getConnectorCursor'
+    | 'setConnectorCursor'
+    | 'clearConnectorCursors'
   >
   settings: () => ConnectorConfig
   /** A provider's adapter, or null when Kleron has none for it yet. */
   createAdapter: (provider: ConnectorProvider, ctx: ConnectorAdapterContext) => ChatConnector | null
+  /** A provider's side of pairing (§3.5), from its saved token; null without one. */
+  platform?: (provider: ConnectorProvider) => PairingPlatform | null
+  /** Familiar's name, for the test message. */
+  name?: () => string
+  /** This machine's name, for the pairing reply. Defaults to the OS hostname. */
+  host?: () => string
+  /** The pairing changed: Settings reads it again. */
+  changed?: () => void
   /**
-   * An inbound event that passed the owner check (C8). `binding` is null only
-   * for a `pair` command while the provider is unpaired.
+   * An inbound event that passed the owner check (C8), other than `/pair` and
+   * the test message's buttons, which the hub answers itself.
    */
-  inbound?: (event: InboundEvent, binding: ConnectorBinding | null) => void | Promise<void>
+  inbound?: (event: InboundEvent, binding: ConnectorBinding) => void | Promise<void>
 }
 
 /** Events that mention the owner, so the phone pings. */
@@ -64,8 +91,16 @@ export class ConnectorHub {
   /** Starts and stops run one at a time, in order. */
   private queue: Promise<void> = Promise.resolve()
   private disposed = false
+  private readonly pairing: ConnectorPairing
 
-  constructor(private readonly deps: ConnectorHubDeps) {}
+  constructor(private readonly deps: ConnectorHubDeps) {
+    this.pairing = new ConnectorPairing({
+      store: deps.store,
+      platform: (provider) => deps.platform?.(provider) ?? null,
+      host: deps.host ?? hostname,
+      changed: () => deps.changed?.()
+    })
+  }
 
   /**
    * Start, stop or swap the adapter to match the settings. Safe to call on
@@ -113,6 +148,74 @@ export class ConnectorHub {
     return adapter.send(renderNotice(notice, event))
   }
 
+  // ── Pairing and Settings (§3.5, §5) ─────────────────────────────────────────
+
+  /** What Settings → Familiar → Chat app shows: the connection, the bot and the pairing. */
+  async overview(): Promise<FamiliarConnectorStatus> {
+    const { provider } = this.deps.settings()
+    const binding = this.deps.store.getConnectorBinding(provider)
+    let bot: FamiliarConnectorStatus['bot'] = null
+    let tokenError: string | undefined
+    try {
+      const identity = await this.pairing.identity(provider)
+      if (identity) bot = { name: identity.name, inviteUrl: identity.inviteUrl }
+    } catch (err) {
+      tokenError = errorText(err)
+    }
+    return {
+      provider,
+      ...this.status(),
+      bot,
+      ...(tokenError && { tokenError }),
+      paired: binding && {
+        ...(binding.guildId && { guildId: binding.guildId }),
+        channelId: binding.channelId,
+        pairedAt: binding.pairedAt
+      },
+      pending: this.pairing.pending(provider)
+    }
+  }
+
+  /** Register `/pair` and mint a code. Throws why it can't, for Settings to show. */
+  pair(): Promise<ConnectorPairCode> {
+    const config = this.deps.settings()
+    if (!config.enabled) {
+      return Promise.reject(new Error('Turn on Chat app in Settings → Familiar first.'))
+    }
+    const status = this.status()
+    if (status.state !== 'connected') {
+      return Promise.reject(new Error(this.notConnected(config.provider, status)))
+    }
+    return this.pairing.start(config.provider)
+  }
+
+  /** Clear the pairing and the registered commands. */
+  unpair(): Promise<void> {
+    return this.pairing.unpair(this.deps.settings().provider)
+  }
+
+  /** Post the test message, whose Approve and Deny do nothing but come back. */
+  async sendTest(): Promise<void> {
+    const config = this.deps.settings()
+    const adapter = this.adapter
+    const status = this.status()
+    if (!config.enabled) throw new Error('Turn on Chat app in Settings → Familiar first.')
+    if (!adapter || status.state !== 'connected') {
+      throw new Error(this.notConnected(config.provider, status))
+    }
+    if (!this.deps.store.getConnectorBinding(adapter.provider)) {
+      throw new Error('Pair a channel first: press Pair, then run /pair in that channel.')
+    }
+    await adapter.send(testMessage(this.name()))
+  }
+
+  /** The token was saved or cleared: unpair (a new token is a new bot) and reconnect with it. */
+  tokenChanged(provider: ConnectorProvider): Promise<void> {
+    if (this.disposed) return Promise.resolve()
+    this.pairing.tokenChanged(provider)
+    return this.restart()
+  }
+
   /** Stop for good, with FamiliarHost. */
   dispose(): Promise<void> {
     this.disposed = true
@@ -123,13 +226,35 @@ export class ConnectorHub {
     if (this.disposed || this.adapter?.provider !== provider) return
     const binding = this.deps.store.getConnectorBinding(provider)
     if (!acceptsInbound(binding, event)) return
+    if (event.kind === 'command' && event.name === 'pair') {
+      return this.handle(event.kind, () => this.pairing.claim(provider, event))
+    }
+    if (event.kind === 'action' && isTestAction(event.actionId)) {
+      return this.handle(event.kind, () => event.ack(testAnswer(this.name(), event.actionId)))
+    }
+    if (binding) this.handle(event.kind, () => this.deps.inbound?.(event, binding))
+  }
+
+  /** Run an inbound handler in the background; a failure only logs. */
+  private handle(kind: string, work: () => unknown): void {
     try {
-      Promise.resolve(this.deps.inbound?.(event, binding)).catch((err) =>
-        console.warn(`[familiar] connector ${event.kind} failed:`, errorText(err))
+      Promise.resolve(work()).catch((err) =>
+        console.warn(`[familiar] connector ${kind} failed:`, errorText(err))
       )
     } catch (err) {
-      console.warn(`[familiar] connector ${event.kind} failed:`, errorText(err))
+      console.warn(`[familiar] connector ${kind} failed:`, errorText(err))
     }
+  }
+
+  private name(): string {
+    return this.deps.name?.().trim() || 'Familiar'
+  }
+
+  private notConnected(provider: ConnectorProvider, status: ConnectorStatus): string {
+    const app = provider === 'discord' ? 'Discord' : 'Telegram'
+    if (status.state === 'error' && status.message) return status.message
+    if (status.state === 'connecting') return `Still connecting to ${app}. Try again in a moment.`
+    return `${app} isn't connected. Save the bot token in Settings → Familiar → Chat app.`
   }
 
   private async startAdapter(provider: ConnectorProvider): Promise<void> {

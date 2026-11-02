@@ -59,6 +59,8 @@ export type InboundEvent =
       args: Record<string, string>
       userId: string
       channelId: string
+      /** Discord's server the command was run in; what `/pair` binds. */
+      guildId?: string
       reply: (msg: OutboundMessage) => Promise<void>
     }
 

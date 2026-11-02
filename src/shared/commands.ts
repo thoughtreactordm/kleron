@@ -235,6 +235,9 @@ export const COMMAND_SETTING_GATES: Readonly<
   'familiar:show-chains': 'familiar.enabled',
   'familiar:show-schedules': 'familiar.enabled',
   'familiar:change-avatar': 'familiar.enabled',
+  'familiar:connector-pair': 'familiar.enabled',
+  'familiar:connector-test': 'familiar.enabled',
+  'familiar:connector-unpair': 'familiar.enabled',
   'chat:toggle-fafo': 'chat.allowFafo',
   'chat:effort-increase': 'chat.showEffortPicker',
   'chat:effort-decrease': 'chat.showEffortPicker',
@@ -947,6 +950,25 @@ const FAMILIAR_SEEDS: CommandSeed[] = [
     label: 'Familiar: Change avatar…',
     category: 'Agent',
     icon: 'i-lucide-paw-print'
+  },
+  {
+    // spec-familiar-connectors §5: mint a /pair code and show it in Settings → Familiar → Chat app.
+    id: 'familiar:connector-pair',
+    label: 'Familiar: Pair chat app',
+    category: 'Agent',
+    icon: 'i-lucide-link'
+  },
+  {
+    id: 'familiar:connector-test',
+    label: 'Familiar: Send chat app test',
+    category: 'Agent',
+    icon: 'i-lucide-send'
+  },
+  {
+    id: 'familiar:connector-unpair',
+    label: 'Familiar: Unpair chat app',
+    category: 'Agent',
+    icon: 'i-lucide-unlink'
   }
 ]
 
