@@ -139,7 +139,7 @@
         </UCard>
       </div>
 
-      <div v-show="anyVis('typesafe.apiKey', 'chat.giphyApiKey')">
+      <div v-show="vis('typesafe.apiKey')">
         <p class="type-section-label text-muted mb-4">Other Services</p>
         <UCard>
           <div class="space-y-4">
@@ -150,14 +150,6 @@
                 For calling TypeSafe's Jev decision model directly (used by delegate routing).
                 Vercel AI Gateway and OpenRouter reuse their keys above. Never shown back after
                 save.
-              </p>
-            </div>
-            <div v-show="vis('chat.giphyApiKey')">
-              <label class="block type-item-title mb-1">{{ label('chat.giphyApiKey') }}</label>
-              <SecretInput secret-key="chat.giphyApiKey" />
-              <p class="text-xs text-muted mt-1">
-                Required for the gag GIF picker in chat. GIPHY search stays disabled until this is
-                set. Never shown back after save.
               </p>
             </div>
           </div>

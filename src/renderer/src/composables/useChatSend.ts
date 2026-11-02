@@ -115,7 +115,6 @@ export function useChatSend() {
       content: queued.agentPrompt,
       displayContent: queued.displayContent,
       timestamp: new Date().toISOString(),
-      gagGif: queued.gagGif,
       parts: queued.parts,
       baselineSha: msgBaselineSha ?? undefined,
       untrackedBaseline: msgUntrackedBaseline

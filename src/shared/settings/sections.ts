@@ -176,7 +176,7 @@ export const SETTINGS_SECTIONS = [
     category: 'Models & Providers',
     description:
       'API keys and endpoints for hosted model providers. Keys are stored encrypted via the OS keyring when available.',
-    keywords: 'api keys openrouter vercel gateway typesafe giphy secrets'
+    keywords: 'api keys openrouter vercel gateway typesafe secrets'
   },
 
   // ── Workspace ────────────────────────────────────────────────────────────

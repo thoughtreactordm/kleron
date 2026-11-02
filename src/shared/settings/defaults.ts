@@ -170,7 +170,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Chat
   'chat.defaultModel': 'claude-sonnet',
   'chat.defaultCwd': 'activeRepo',
-  'chat.giphyApiKey': '',
   'chat.freshMode': false,
   'chat.hud.providerUsage': true,
   'chat.hud.bottomBarUsage': true,

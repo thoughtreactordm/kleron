@@ -4,18 +4,6 @@ import type { ContextCardType } from '@shared/contextCards'
 
 export type ChatMessageRole = 'user' | 'agent' | 'system'
 
-export interface ChatGagGif {
-  id: string
-  provider: 'giphy'
-  query: string
-  title: string
-  sourceUrl?: string
-  previewUrl: string
-  gifUrl: string
-  width?: number
-  height?: number
-}
-
 /** A discrete block of content within an agent message. */
 export type ChatMessagePart =
   | { type: 'text'; text: string }
@@ -184,8 +172,6 @@ export interface ChatMessage {
   parts?: ChatMessagePart[]
   /** True while the agent is still streaming output. */
   streaming?: boolean
-  /** Optional transcript-only GIF chosen to visually represent a user message. */
-  gagGif?: ChatGagGif
   /** Git HEAD SHA at the moment this user message was submitted — scopes diff cards to this turn. */
   baselineSha?: string
   /** Files dirty before this turn — excluded from the agent diff. */

@@ -10,7 +10,6 @@ export const SECRET_SETTING_KEYS = [
   'vercelGateway.apiKey',
   'typesafe.apiKey',
   'kimi.apiKey',
-  'chat.giphyApiKey',
   'familiar.githubToken',
   'familiar.push.server',
   'familiar.push.topic',

@@ -934,16 +934,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['activeRepo', 'pmRoot']
   },
   {
-    key: 'chat.giphyApiKey',
-    label: 'GIPHY API Key',
-    valueType: 'string',
-    default: '',
-    description:
-      'GIPHY API key for the chat gag-GIF search. Stored encrypted via the OS keyring when available; never shown back in the UI.',
-    group: 'providers',
-    secret: true
-  },
-  {
     key: 'chat.freshMode',
     label: 'Default Fresh Mode',
     valueType: 'boolean',

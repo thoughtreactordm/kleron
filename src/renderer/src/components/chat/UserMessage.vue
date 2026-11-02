@@ -4,7 +4,7 @@
     role="user"
     :parts="[]"
     side="right"
-    :variant="msg.gagGif ? 'naked' : 'soft'"
+    variant="soft"
     :class="['chat-msg-root', entranceClass]"
   >
     <template #content>
@@ -12,7 +12,7 @@
       <div
         v-if="pinParts.length"
         class="flex flex-col items-end gap-1.5"
-        :class="{ 'mb-2': imageParts.length || userTextToRender || msg.gagGif }"
+        :class="{ 'mb-2': imageParts.length || userTextToRender }"
       >
         <template
           v-for="(card, i) in pinParts"
@@ -91,7 +91,7 @@
       <div
         v-if="imageParts.length"
         class="flex flex-wrap justify-end gap-2"
-        :class="{ 'mb-2': userTextToRender || msg.gagGif }"
+        :class="{ 'mb-2': userTextToRender }"
       >
         <img
           v-for="(img, i) in imageParts"
@@ -103,18 +103,9 @@
         />
       </div>
 
-      <img
-        v-if="msg.gagGif"
-        :src="msg.gagGif.previewUrl"
-        :alt="msg.gagGif.title"
-        class="max-w-[400px] rounded-[var(--ui-radius)] bg-muted object-cover"
-        :style="gagGifStyle"
-        loading="eager"
-      />
-
       <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
       <div
-        v-else-if="userTextToRender"
+        v-if="userTextToRender"
         class="chat-markdown text-base leading-relaxed"
         @click="onMarkdownClick"
         v-html="userHtml"
@@ -168,14 +159,4 @@ const userTextToRender = computed(() => {
 })
 
 const userHtml = computed(() => renderMarkdown(userTextToRender.value))
-
-const gagGifStyle = computed(() => {
-  const gif = props.msg.gagGif
-  if (!gif?.width || !gif.height) return { minWidth: '200px', minHeight: '150px' }
-  const width = Math.min(gif.width, 400)
-  return {
-    width: `${width}px`,
-    aspectRatio: `${gif.width} / ${gif.height}`
-  }
-})
 </script>

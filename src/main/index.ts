@@ -8,7 +8,6 @@ import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
 import { registerDecisionHandlers } from './ipc/decisionHandlers'
-import { registerGiphyHandlers } from './ipc/giphyHandlers'
 import { registerDelegatorHandlers } from './ipc/delegatorHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerUsageHandlers } from './ipc/usageHandlers'
@@ -229,7 +228,6 @@ app.whenReady().then(async () => {
   // Keys saved as plaintext before a keyring was reachable move to ciphertext.
   void getSecretsService().encryptPlaintextSecrets()
   registerDecisionHandlers()
-  registerGiphyHandlers()
   registerDelegatorHandlers()
   registerOllamaHandlers()
   registerUsageHandlers()

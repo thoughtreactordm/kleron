@@ -16,14 +16,7 @@ import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { AgentImageBlock } from '@shared/agentImages'
-import type {
-  AgentConfig,
-  AgentTask,
-  ChatGagGif,
-  ChatMessage,
-  ChatMessagePart,
-  EffortLevel
-} from '../types'
+import type { AgentConfig, AgentTask, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
 import { extractBinaryChoice } from '../utils/extractBinaryChoice'
 import { perfSpan } from '../utils/perfMarks'
 import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractSkillSuggestions'
@@ -95,7 +88,6 @@ export interface QueuedChatMessage {
   text: string
   /** Transcript-facing text (slash-command expansion, retry payloads, …). */
   displayContent: string
-  gagGif?: ChatGagGif
   /**
    * Inline image content blocks for vision-capable stream sessions (Claude).
    * Non-vision / non-Claude transports instead get a temp-file path baked into
@@ -306,8 +298,6 @@ export const useChatStore = defineStore('chat', () => {
     freshMode: boolean
     /** Unsent composer text. Survives panel unmount/remount for this conversation. */
     draft: string
-    /** Staged gag GIF attachment, if any. */
-    pendingGagGif: ChatGagGif | null
     /** Prior submitted prompts for up/down navigation in this conversation. */
     promptHistory: string[]
     /** -1 when not navigating; otherwise an index into `promptHistory`. */
@@ -419,7 +409,6 @@ export const useChatStore = defineStore('chat', () => {
       fafoMode: false,
       freshMode: settingsStore.get('chat.freshMode') as boolean,
       draft: '',
-      pendingGagGif: null,
       promptHistory: [],
       promptHistoryIndex: -1,
       promptHistoryDraft: '',
@@ -481,12 +470,6 @@ export const useChatStore = defineStore('chat', () => {
   }
   function setDraftFor(convId: string | null, text: string): void {
     ensureViewState(convId).draft = text
-  }
-  function pendingGagGifFor(convId: string | null): ChatGagGif | null {
-    return ensureViewState(convId).pendingGagGif
-  }
-  function setPendingGagGifFor(convId: string | null, gif: ChatGagGif | null): void {
-    ensureViewState(convId).pendingGagGif = gif
   }
   /** This conversation's composer pins; they live in its contextCards tray (SK10). */
   function pinnedCardsFor(convId: string | null): ContextCard[] {
@@ -2737,7 +2720,6 @@ export const useChatStore = defineStore('chat', () => {
     if (isExecutorSessionId(conversationId)) return
     const rawMsg = toRaw(msg)
     const rawParts = rawMsg.parts ? rawMsg.parts.map((p) => ({ ...toRaw(p) })) : undefined
-    const rawGif = rawMsg.gagGif ? { ...toRaw(rawMsg.gagGif) } : undefined
     const input: CreateMessageInput = {
       id: rawMsg.id,
       role: rawMsg.role,
@@ -2747,7 +2729,6 @@ export const useChatStore = defineStore('chat', () => {
       terminalId: rawMsg.terminalId ?? undefined,
       agentLabel: rawMsg.agentLabel ?? undefined,
       agentIcon: rawMsg.agentIcon ?? undefined,
-      gagGif: rawGif,
       sortOrder: resolveMessageIndex(conversationId, msg),
       parts: rawParts
     }
@@ -3448,8 +3429,6 @@ export const useChatStore = defineStore('chat', () => {
     resolveDefaultCwd,
     draftFor,
     setDraftFor,
-    pendingGagGifFor,
-    setPendingGagGifFor,
     pinnedCardsFor,
     ingestTaskCreate,
     ingestTaskUpdate,
@@ -3496,7 +3475,6 @@ function toRuntimeMessage(p: PersistedChatMessage): ChatMessage {
     terminalId: p.terminalId ?? undefined,
     agentLabel: p.agentLabel ?? undefined,
     agentIcon: p.agentIcon ?? undefined,
-    gagGif: p.gagGif ?? undefined,
     parts: p.parts.length ? p.parts : undefined
   }
 }

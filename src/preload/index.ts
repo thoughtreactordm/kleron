@@ -511,11 +511,6 @@ const api = {
     ipcRenderer.invoke('decision:test', transport) as Promise<
       import('../shared/decision/types').DecisionTestOutcome
     >,
-  // GIPHY search runs in main — its API key is a secret the renderer never sees.
-  giphySearch: (query: string) =>
-    ipcRenderer.invoke('giphy:search', query) as Promise<
-      { ok: true; data: unknown[] } | { ok: false; reason: 'no-key' }
-    >,
 
   // MCP library (configured servers available to agents)
   mcpLibraryList: () =>

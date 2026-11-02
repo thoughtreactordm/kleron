@@ -350,8 +350,6 @@ export interface SettingsSchema {
   'chat.defaultModel': string
   /** Working directory a new conversation pins at creation (the active repo, or the PM root) */
   'chat.defaultCwd': WorkingDirScope
-  /** Optional GIPHY API key for transcript-only gag GIF search */
-  'chat.giphyApiKey': string
   /** Default Fresh Mode for new conversations. Each chat's toggle is independent. */
   'chat.freshMode': boolean
   /** Show the provider's plan windows (session / weekly / per-model quota / credits) in the chat HUD */

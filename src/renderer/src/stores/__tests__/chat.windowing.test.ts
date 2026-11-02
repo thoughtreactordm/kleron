@@ -27,7 +27,6 @@ function persistedMsg(
     terminalId: null,
     agentLabel: null,
     agentIcon: null,
-    gagGif: null,
     sortOrder,
     parts: []
   }

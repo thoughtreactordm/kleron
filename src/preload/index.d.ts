@@ -285,9 +285,6 @@ declare global {
       decisionTest: (
         transport?: import('../shared/decision/types').DecisionTransportId
       ) => Promise<import('../shared/decision/types').DecisionTestOutcome>
-      giphySearch: (
-        query: string
-      ) => Promise<{ ok: true; data: unknown[] } | { ok: false; reason: 'no-key' }>
       // MCP library (configured servers available to agents)
       mcpLibraryList: () => Promise<import('../shared/mcpRegistry').McpLibraryResult>
       // Appearance IPC (WS-B-1)

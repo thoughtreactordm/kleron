@@ -244,37 +244,6 @@
             <code class="font-mono">--resume</code></span
           >
         </div>
-        <div
-          v-if="pendingGagGif"
-          class="mb-2 flex items-center gap-3 rounded-xl border border-default bg-elevated/70 p-2"
-        >
-          <img
-            :src="pendingGagGif.previewUrl"
-            :alt="pendingGagGif.title"
-            class="h-14 w-20 rounded-lg bg-muted object-cover"
-          />
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-              <UBadge
-                label="Gag GIF"
-                icon="i-lucide-clapperboard"
-                size="sm"
-                variant="soft"
-                color="neutral"
-              />
-              <span class="truncate type-item-title text-default">{{ pendingGagGif.query }}</span>
-            </div>
-            <p class="truncate text-xs text-muted">{{ pendingGagGif.title }}</p>
-          </div>
-          <UButton
-            icon="i-lucide-x"
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            aria-label="Remove selected GIF"
-            @click="clearPendingGagGif"
-          />
-        </div>
         <!-- Slash command typeahead -->
         <Transition
           enter-active-class="transition duration-100 ease-out"
@@ -540,12 +509,9 @@
           </template>
           <template #footer>
             <AgentSelectorBar
-              v-model:gag-gif-picker-open="gagGifPickerOpen"
-              :input="input"
               :streaming="convIsStreaming"
               :conversation-id="composerKey"
               @agent-change="onAgentChange"
-              @gag-gif-selected="onGagGifSelected"
               @clear-chat="clearChatThread"
             />
           </template>
@@ -599,7 +565,7 @@ import ChatWaitingBar from '@renderer/components/chat/ChatWaitingBar.vue'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import ChatChangesCard from '@renderer/components/chat/ChatChangesCard.vue'
-import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart } from '../../../types'
+import type { AgentConfig, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
 import { isCustomCardHint, resolveCardHint } from '@shared/contextCards'
 import { dataUriToImageBlock, type AgentImageBlock } from '@shared/agentImages'
@@ -803,19 +769,14 @@ const COMPOSER_MAX_ROWS = 12
 const COMPOSER_AUTORESIZE_MAX_CHARS = 4000
 const composerAutoresize = computed(() => input.value.length < COMPOSER_AUTORESIZE_MAX_CHARS)
 const projectFiles = ref<string[]>([])
-const gagGifPickerOpen = ref(false)
-const pendingGagGif = computed({
-  get: () => chatStore.pendingGagGifFor(effectiveConvId.value),
-  set: (v: ChatGagGif | null) => chatStore.setPendingGagGifFor(effectiveConvId.value, v)
-})
 const retryPayload = ref<{ content: string; displayContent: string } | null>(null)
 const sidebarWidth = ref(256)
 
 const convPinnedCards = computed(() => contextCardsStore.pinnedCardsFor(effectiveConvId.value))
 const convCardCount = computed(() => convPinnedCards.value.length)
 
-/** Empty composer is enough when pins (or a staged gag GIF) carry the prompt (WS10-5). */
-const canSubmitWithoutText = computed(() => convCardCount.value > 0 || !!pendingGagGif.value)
+/** Empty composer is enough when pins carry the prompt (WS10-5). */
+const canSubmitWithoutText = computed(() => convCardCount.value > 0)
 const canSubmit = computed(
   () =>
     !chatStore.isReplayingHistory &&
@@ -918,7 +879,7 @@ async function loadProjectFiles(): Promise<void> {
 
 /**
  * WS10-5: UChatPrompt silently no-ops submit when the textarea is empty.
- * Pin-only sends (and gag-gif-only) bypass that guard via the type=button
+ * Pin-only sends bypass that guard via the type=button
  * submit click and this Enter handler.
  */
 function onPromptKeydown(e: KeyboardEvent): void {
@@ -1625,23 +1586,11 @@ function onPanelKeydown(e: KeyboardEvent): void {
   onStopTurn()
 }
 
-function onGagGifSelected(gif: ChatGagGif): void {
-  pendingGagGif.value = gif
-  if (!input.value.trim()) {
-    input.value = gif.query
-  }
-}
-
-function clearPendingGagGif(): void {
-  pendingGagGif.value = null
-}
-
 async function clearChatThread(): Promise<void> {
   const oldId = effectiveConvId.value
   // Clear detaches to a fresh conversation and the worktree stays with the old
   // one, so unapplied changes get the leave prompt first (WS24-13).
   if (!(await confirmLeaveChat(oldId))) return
-  clearPendingGagGif()
 
   // An empty / fresh thread is already "cleared" — nothing to preserve and no
   // live session worth detaching from. Keep the cheap in-place reset (which also
@@ -1674,21 +1623,6 @@ async function clearChatThread(): Promise<void> {
   await layoutStore.swapConversationPanel(oldId, newId)
 }
 
-function buildGifContextBlock(gif: ChatGagGif): string {
-  const lines = [
-    '<gag_gif>',
-    `provider: ${gif.provider}`,
-    `query: ${gif.query}`,
-    `title: ${gif.title}`
-  ]
-  if (gif.sourceUrl) lines.push(`source_url: ${gif.sourceUrl}`)
-  lines.push(`gif_url: ${gif.gifUrl}`)
-  lines.push(`preview_url: ${gif.previewUrl}`)
-  if (gif.width && gif.height) lines.push(`dimensions: ${gif.width}x${gif.height}`)
-  lines.push('</gag_gif>')
-  return lines.join('\n')
-}
-
 function onSkillSuggestionRun(command: string): void {
   chatStore.setPreserveSkillSuggestions(true)
   input.value = command
@@ -1706,11 +1640,10 @@ function onContextCardAction(action: string, card: ContextCard): void {
 /**
  * Resolve the composer's current state into a sendable message.
  *
- * Everything context-dependent — pinned cards, the staged
- * GIF, a retry payload — is baked in HERE, at the moment the user hit Enter.
+ * Everything context-dependent — pinned cards, a retry payload — is baked in HERE, at the moment the user hit Enter.
  * That matters for queued messages: what the agent eventually receives is what
  * was on screen when it was typed, not whatever the context tray holds by the
- * time the queue drains. Consumes the composer (input, staged GIF, cards).
+ * time the queue drains. Consumes the composer (input, cards).
  */
 /** User-bubble / title label when sending with pins and no typed text. */
 function pinOnlyLabel(): string {
@@ -1723,7 +1656,6 @@ function pinOnlyLabel(): string {
 }
 
 async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
-  const selectedGagGif = pendingGagGif.value
   const retry = retryPayload.value
   retryPayload.value = null
   // Capture before auto-dismiss clears the tray (WS10-5 pin-only send).
@@ -1789,13 +1721,7 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   const convKey = effectiveConvId.value
   const contextPrefix = contextCardsStore.serialize(serializeOpts, convKey)
   const customHintPrefix = contextCardsStore.customHintPrefix(convKey)
-  const gifContext = selectedGagGif ? buildGifContextBlock(selectedGagGif) : ''
-  const promptBody = gifContext
-    ? typedText
-      ? `${gifContext}\n\n${typedText}`
-      : gifContext
-    : typedText
-  const basePrompt = retry ? retry.content : promptBody
+  const basePrompt = retry ? retry.content : typedText
   // Nothing typed and no custom hint: the pins' intents become the request, so
   // the turn ends on an ask rather than on pinned context. Ending on context has
   // had Opus 5.5 continue the turn in the user's voice and act on what it wrote.
@@ -1808,7 +1734,6 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     .join('\n\n')
 
   input.value = ''
-  pendingGagGif.value = null
   if (settingsStore.get('contextCards.autoDismissOnSend')) {
     contextCardsStore.clearAll(convKey)
   }
@@ -1821,7 +1746,6 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
       retry?.displayContent ??
       resolveDisplayContent(typedText) ??
       (pinsSpeakForThemselves ? '' : uiText),
-    gagGif: selectedGagGif ?? undefined,
     imageBlocks,
     parts: transcriptParts.length ? transcriptParts : undefined,
     queuedAt: new Date().toISOString()
@@ -1875,7 +1799,7 @@ async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
 async function onSubmit(): Promise<void> {
   if (chatStore.isReplayingHistory || !canSubmit.value) return
 
-  const text = input.value.trim() || pendingGagGif.value?.query || ''
+  const text = input.value.trim()
 
   if (text === '/clear') {
     void clearChatThread()
@@ -1883,7 +1807,7 @@ async function onSubmit(): Promise<void> {
     return
   }
 
-  // Empty typed text is allowed when pins (or a gag GIF query) carry the prompt.
+  // Empty typed text is allowed when pins carry the prompt.
   const queued = await composeQueued(text)
   followThread({ smooth: true })
 
