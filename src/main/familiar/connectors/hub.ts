@@ -9,10 +9,8 @@ import { hostname } from 'os'
 import type {
   ConnectorPairCode,
   FamiliarConnectorStatus,
-  FamiliarNotice,
-  FamiliarPushEvent
+  FamiliarNotice
 } from '../../../shared/familiar/types'
-import { waitingLine } from '../push'
 import type { FamiliarStore } from '../store'
 import {
   ConnectorPairing,
@@ -21,6 +19,7 @@ import {
   testMessage,
   type PairingPlatform
 } from './pairing'
+import { joinRendered, renderNotice, type RenderedNotice } from './render'
 import type {
   ChatConnector,
   ConnectorAdapterContext,
@@ -29,8 +28,7 @@ import type {
   ConnectorProvider,
   ConnectorStatus,
   InboundEvent,
-  MessageRef,
-  OutboundMessage
+  MessageRef
 } from './types'
 
 export interface ConnectorHubDeps {
@@ -43,6 +41,12 @@ export interface ConnectorHubDeps {
     | 'getConnectorCursor'
     | 'setConnectorCursor'
     | 'clearConnectorCursors'
+    | 'addConnectorRef'
+    | 'addDelivery'
+    | 'getApproval'
+    | 'getRun'
+    | 'getCard'
+    | 'getBrief'
   >
   settings: () => ConnectorConfig
   /** A provider's adapter, or null when Kleron has none for it yet. */
@@ -60,10 +64,23 @@ export interface ConnectorHubDeps {
    * the test message's buttons, which the hub answers itself.
    */
   inbound?: (event: InboundEvent, binding: ConnectorBinding) => void | Promise<void>
+  /** How long a target's notices wait to be joined; 0 sends each at once. Defaults to COALESCE_MS. */
+  coalesceMs?: number
+  now?: () => number
 }
 
-/** Events that mention the owner, so the phone pings. */
-const MENTIONS: ReadonlySet<FamiliarPushEvent> = new Set(['approval', 'parked'])
+/** How long notices for one target wait to be joined into one message (§3.2). */
+export const COALESCE_MS = 3000
+
+/** Notices waiting to go to one target as one message. */
+interface Pending {
+  timer: ReturnType<typeof setTimeout> | null
+  parts: {
+    rendered: RenderedNotice
+    done: (ref: MessageRef | null) => void
+    fail: (err: unknown) => void
+  }[]
+}
 
 /**
  * C8: the paired owner, in the paired channel. Unpaired, only a `pair` command
@@ -75,15 +92,6 @@ export function acceptsInbound(binding: ConnectorBinding | null, event: InboundE
   return event.userId === binding.ownerUserId && channelId === binding.channelId
 }
 
-/** A notice as a message: its title and what waits on you, like push. */
-export function renderNotice(notice: FamiliarNotice, event: FamiliarPushEvent): OutboundMessage {
-  return {
-    title: notice.title,
-    lines: [waitingLine(notice.waiting)],
-    ...(MENTIONS.has(event) && { mentionOwner: true })
-  }
-}
-
 export class ConnectorHub {
   private adapter: ChatConnector | null = null
   /** Why the wanted adapter isn't running; cleared when the wanted provider changes. */
@@ -92,6 +100,9 @@ export class ConnectorHub {
   private queue: Promise<void> = Promise.resolve()
   private disposed = false
   private readonly pairing: ConnectorPairing
+  /** Coalescing buffers, by target: a request's card id, or `''` for the main channel. */
+  private readonly pending = new Map<string, Pending>()
+  private sending: Promise<unknown> = Promise.resolve()
 
   constructor(private readonly deps: ConnectorHubDeps) {
     this.pairing = new ConnectorPairing({
@@ -135,7 +146,9 @@ export class ConnectorHub {
 
   /**
    * Send a notice, if it's a connector notice, its event's switch is on, and
-   * the adapter is connected and paired. Resolves to what was sent, or null.
+   * the adapter is connected and paired. Notices for one target within
+   * `coalesceMs` go as one message; one with buttons always goes alone.
+   * Resolves to what was sent, or null.
    */
   async deliver(notice: FamiliarNotice): Promise<MessageRef | null> {
     const event = notice.connector
@@ -145,7 +158,86 @@ export class ConnectorHub {
     if (!config.enabled || !config.events[event]) return null
     if (adapter.status().state !== 'connected') return null
     if (!this.deps.store.getConnectorBinding(adapter.provider)) return null
-    return adapter.send(renderNotice(notice, event))
+    const rendered = renderNotice(notice, event, {
+      store: this.deps.store,
+      config,
+      name: this.name()
+    })
+    const target = rendered.message.threadKey ?? ''
+    const wait = this.deps.coalesceMs ?? COALESCE_MS
+    if (rendered.message.actions?.length || wait <= 0) {
+      // Keep the order: what was waiting for this target goes first.
+      this.flush(target)
+      return this.send([rendered])
+    }
+    return new Promise((done, fail) => {
+      let pending = this.pending.get(target)
+      if (!pending) {
+        pending = { timer: null, parts: [] }
+        this.pending.set(target, pending)
+        pending.timer = setTimeout(() => this.flush(target), wait)
+      }
+      pending.parts.push({ rendered, done, fail })
+    })
+  }
+
+  /** Send a target's waiting notices now, as one message. */
+  private flush(target: string): void {
+    const pending = this.pending.get(target)
+    if (!pending) return
+    this.pending.delete(target)
+    if (pending.timer) clearTimeout(pending.timer)
+    this.send(pending.parts.map((p) => p.rendered)).then(
+      (ref) => pending.parts.forEach((p) => p.done(ref)),
+      (err) => pending.parts.forEach((p) => p.fail(err))
+    )
+  }
+
+  /**
+   * Send rendered notices as one message and record it: the request's thread
+   * in the thread map, and each approval's row and delivery (§3.2).
+   */
+  private send(parts: RenderedNotice[]): Promise<MessageRef | null> {
+    // One at a time: a request's first message must open its thread before the next looks for it.
+    const sent = this.sending.then(() => this.sendNow(parts))
+    this.sending = sent.catch(() => {})
+    return sent
+  }
+
+  private async sendNow(parts: RenderedNotice[]): Promise<MessageRef | null> {
+    const adapter = this.adapter
+    if (!adapter || this.disposed || adapter.status().state !== 'connected') return null
+    const { store } = this.deps
+    const now = this.deps.now ?? Date.now
+    const approvals = parts.flatMap((p) => (p.approvalId ? [p.approvalId] : []))
+    let ref: MessageRef
+    try {
+      ref = await adapter.send(joinRendered(parts))
+    } catch (err) {
+      for (const id of approvals) {
+        store.addDelivery(id, { channel: 'connector', at: now(), ok: false, error: errorText(err) })
+      }
+      throw err
+    }
+    if (this.disposed) return ref
+    const at = now()
+    const seen = new Set<string>()
+    for (const r of parts.flatMap((p) => p.refs)) {
+      const key = `${r.kind}:${r.itemId}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      store.addConnectorRef({
+        provider: ref.provider,
+        kind: r.kind,
+        itemId: r.itemId,
+        channelId: ref.channelId,
+        messageId: ref.messageId,
+        threadId: ref.threadId ?? null,
+        createdAt: at
+      })
+    }
+    for (const id of approvals) store.addDelivery(id, { channel: 'connector', at, ok: true })
+    return ref
   }
 
   // ── Pairing and Settings (§3.5, §5) ─────────────────────────────────────────
@@ -219,6 +311,12 @@ export class ConnectorHub {
   /** Stop for good, with FamiliarHost. */
   dispose(): Promise<void> {
     this.disposed = true
+    // The store closes with the host: waiting notices are dropped, not sent.
+    for (const pending of this.pending.values()) {
+      if (pending.timer) clearTimeout(pending.timer)
+      pending.parts.forEach((p) => p.done(null))
+    }
+    this.pending.clear()
     return this.enqueue(() => this.stopAdapter())
   }
 

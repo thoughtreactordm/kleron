@@ -12,6 +12,9 @@ export type ConnectorProvider = SettingsSchema['familiar.connector.provider']
 export interface OutboundMessage {
   /** Groups messages: a request id opens or reuses a thread; undefined is the main channel. */
   threadKey?: string
+  /** A new thread's name, as plain text (thread names don't render markdown); the title otherwise. */
+  threadName?: string
+  /** Already escaped by the hub for this provider. */
   title: string
   /** Already escaped by the hub for this provider. */
   lines: string[]
