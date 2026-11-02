@@ -11,6 +11,11 @@ import type { ContextCard } from '@shared/contextCards'
 import { currentTheme, resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { widgetThemeSnapshot } from '@renderer/theme/widgetTheme'
 import { notifyError } from '@renderer/utils/notifyError'
+// A cycle (usePanelCommands → layout store → this store), but a safe one: none
+// of the three touches the others at module load, only inside functions, and
+// usePanelCommands is in the main bundle anyway, so a dynamic import split
+// nothing and only drew Rollup's INEFFECTIVE_DYNAMIC_IMPORT warning.
+import { openSettingsAt } from '@renderer/composables/usePanelCommands'
 import { useSettingsStore } from './settings'
 import { useContextCardsStore } from './contextCards'
 
@@ -337,11 +342,7 @@ export const useWidgetStore = defineStore('widgets', () => {
           {
             label: 'Open Settings',
             icon: 'i-lucide-settings',
-            // Lazy: usePanelCommands → layout store → this store is a cycle.
-            onClick: () =>
-              void import('@renderer/composables/usePanelCommands').then((m) =>
-                m.openSettingsAt({ section: 'widgets' })
-              )
+            onClick: () => openSettingsAt({ section: 'widgets' })
           }
         ]
       })
