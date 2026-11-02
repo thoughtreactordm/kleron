@@ -106,6 +106,7 @@ import { installWindowThemeSync } from './window/windowTheme'
 import { installAppZoomSync } from './window/appZoom'
 import { registerPopoutHandlers, closeAllPopoutWindows } from './window/PopoutWindowManager'
 import { installMainDiagnostics, attachWindowDiagnostics } from './diagnostics/mainDiagnostics'
+import { installWebContentsPolicy } from './window/webContentsPolicy'
 import { registerDiagnosticsHandlers } from './ipc/diagnosticsHandlers'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 
@@ -174,6 +175,10 @@ const fileOps = new FileOpsService({
 app.whenReady().then(() => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.kleron.app')
+
+  // Default popup policy for every webContents and permission grants scoped to
+  // Kleron's own windows (WS33-8). Before any window or view is created.
+  installWebContentsPolicy()
 
   // Clean up screenshot temp files from previous sessions
   const screenshotDir = path.join(os.tmpdir(), 'kleron-screenshots')
