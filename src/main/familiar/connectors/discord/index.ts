@@ -82,6 +82,7 @@ interface DiscordInteraction {
   type: number
   application_id: string
   channel_id?: string
+  guild_id?: string
   member?: { user?: DiscordUser }
   user?: DiscordUser
   message?: DiscordMessage
@@ -321,6 +322,7 @@ export class DiscordConnector implements ChatConnector {
           args,
           userId,
           channelId: parent ?? channel,
+          ...(d.guild_id && { guildId: d.guild_id }),
           reply: (msg) =>
             answer({ ...render(msg, this.deps.ctx.binding(), false), flags: EPHEMERAL })
         })

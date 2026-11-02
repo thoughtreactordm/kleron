@@ -2111,6 +2111,8 @@ export type FamiliarTopic =
   | 'chains'
   | 'cards'
   | 'schedules'
+  /** The chat app's pairing (spec-familiar-connectors §3.5). */
+  | 'connector'
 
 /**
  * A stale read, or new lines on one run's timeline (`events`, carrying its
@@ -2168,6 +2170,26 @@ export interface FamiliarNotice {
 export const FAMILIAR_PUSH_EVENTS = ['approval', 'parked', 'finished', 'brief'] as const
 
 export type FamiliarPushEvent = (typeof FAMILIAR_PUSH_EVENTS)[number]
+
+/** A `/pair` code waiting to be typed in the chat app (spec-familiar-connectors §3.5). */
+export interface ConnectorPairCode {
+  code: string
+  expiresAt: number
+}
+
+/** Settings → Familiar → Chat app: the connection, the bot and the pairing (spec-familiar-connectors §5). */
+export interface FamiliarConnectorStatus {
+  provider: 'discord' | 'telegram'
+  state: 'off' | 'connecting' | 'connected' | 'error'
+  /** Why it's in `error`. */
+  message?: string
+  /** The bot the saved token belongs to; null without a token, or when it was refused. */
+  bot: { name: string; inviteUrl: string } | null
+  /** Why the token couldn't be checked. */
+  tokenError?: string
+  paired: { guildId?: string; channelId: string; pairedAt: number } | null
+  pending: ConnectorPairCode | null
+}
 
 /** IPC channel names shared by main handlers, preload, and the renderer. */
 export const FAMILIAR_IPC = {
@@ -2258,6 +2280,14 @@ export const FAMILIAR_IPC = {
   loginItem: 'familiar:loginItem',
   /** invoke() → void: send a test push with the saved server and topic; throws why it failed. */
   pushTest: 'familiar:pushTest',
+  /** invoke() → FamiliarConnectorStatus: the chat app's connection, bot and pairing. */
+  connectorStatus: 'familiar:connectorStatus',
+  /** invoke() → ConnectorPairCode: register `/pair` and mint a code; throws why it can't. */
+  connectorPair: 'familiar:connectorPair',
+  /** invoke() → void: clear the pairing and the registered commands. */
+  connectorUnpair: 'familiar:connectorUnpair',
+  /** invoke() → void: post a test message with no-op Approve and Deny; throws why it can't. */
+  connectorTest: 'familiar:connectorTest',
   /** invoke(sourceId) → void: run a catch-up offer now (the inbox's Run now). */
   catchUpRun: 'familiar:catchUpRun',
   /** invoke(sourceId) → void: drop a catch-up offer (the inbox's Skip). */

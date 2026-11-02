@@ -2692,8 +2692,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description:
       "Send Familiar's notices to a paired Discord or Telegram channel, and answer approvals, replies and Tells from there.",
-    // Surfaced by WS32-4 (Settings → Familiar → Chat app), once there is an adapter.
-    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2704,8 +2702,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'discord',
     description: 'Which chat app the connector talks to.',
     enum: ['discord', 'telegram'],
-    // Surfaced by WS32-4 (Settings → Familiar → Chat app), once there is an adapter.
-    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2717,8 +2713,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'How much of a notice reaches the chat app: short summaries, or titles and counts only like push.',
     enum: ['summaries', 'counts'],
-    // Surfaced by WS32-4 (Settings → Familiar → Chat app), once there is an adapter.
-    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2729,8 +2723,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Let Approve and Deny buttons in the chat app decide approvals. Off, they only link back to Kleron.',
-    // Surfaced by WS32-4 (Settings → Familiar → Chat app), once there is an adapter.
-    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2740,8 +2732,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description: 'Post when Familiar needs your approval, and mention you.',
-    // Surfaced by WS32-4 (Settings → Familiar → Chat app), once there is an adapter.
-    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2751,8 +2741,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description: 'Post when a run or a chain parks, or a run fails, and mention you.',
-    // Surfaced by WS32-4 (Settings → Familiar → Chat app), once there is an adapter.
-    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2762,8 +2750,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description: 'Post when every run under a request has finished.',
-    // Surfaced by WS32-4 (Settings → Familiar → Chat app), once there is an adapter.
-    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2773,8 +2759,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description: 'Post when the scheduled brief is written.',
-    // Surfaced by WS32-4 (Settings → Familiar → Chat app), once there is an adapter.
-    hidden: true,
     group: 'familiar',
     tier: 'ungated' // sub-setting of familiar.enabled
   },
@@ -2784,8 +2768,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description: "The Discord bot's token. Stored encrypted via the OS keyring when available.",
-    // Surfaced by WS32-4 (Settings → Familiar → Chat app), once there is an adapter.
-    hidden: true,
     group: 'familiar',
     secret: true,
     tier: 'ungated' // sub-setting of familiar.enabled
@@ -2796,7 +2778,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description: "The Telegram bot's token. Stored encrypted via the OS keyring when available.",
-    // Surfaced by WS32-4 (Settings → Familiar → Chat app), once there is an adapter.
+    // Surfaced with the Telegram adapter (WS32-9).
     hidden: true,
     group: 'familiar',
     secret: true,

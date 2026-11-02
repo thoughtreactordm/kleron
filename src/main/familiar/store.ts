@@ -694,6 +694,11 @@ export class FamiliarStore {
     return r ? String(r.last_seen_id) : null
   }
 
+  /** Drop a provider's floors, with its pairing: a new pairing doesn't replay what came before it. */
+  clearConnectorCursors(provider: ConnectorProvider): void {
+    this.db.prepare('DELETE FROM connector_cursors WHERE provider = ?').run(provider)
+  }
+
   /** Move a floor. The adapter only ever moves it forward; the store writes what it's given. */
   setConnectorCursor(
     provider: ConnectorProvider,

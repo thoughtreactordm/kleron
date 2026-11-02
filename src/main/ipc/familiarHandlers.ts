@@ -153,6 +153,10 @@ export function registerFamiliarHandlers(): void {
   )
   ipcMain.handle(FAMILIAR_IPC.loginItem, () => familiarLoginItem())
   ipcMain.handle(FAMILIAR_IPC.pushTest, () => familiarPushTest())
+  ipcMain.handle(FAMILIAR_IPC.connectorStatus, () => connectorHub().overview())
+  ipcMain.handle(FAMILIAR_IPC.connectorPair, () => connectorHub().pair())
+  ipcMain.handle(FAMILIAR_IPC.connectorUnpair, () => connectorHub().unpair())
+  ipcMain.handle(FAMILIAR_IPC.connectorTest, () => connectorHub().sendTest())
   ipcMain.handle(FAMILIAR_IPC.catchUpRun, (_e, sourceId: string) =>
     runningHost('run catch-ups').runCatchUp(sourceId)
   )
@@ -275,6 +279,13 @@ function runningHost(what: string): FamiliarHost {
   const host = getFamiliarHost()
   if (!host) throw new Error(`Familiar is off. Turn it on in Settings to ${what}.`)
   return host
+}
+
+/** The chat app's hub, while Familiar runs. */
+function connectorHub(): NonNullable<FamiliarHost['connectors']> {
+  const hub = runningHost('use the chat app').connectors
+  if (!hub) throw new Error('This build of Kleron has no chat app connector.')
+  return hub
 }
 
 /** A run and the project its branch lives in (its access's root, not the active repo). */

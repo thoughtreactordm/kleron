@@ -292,7 +292,12 @@ export class FamiliarHost {
     this.store.onRunEvent = (runId, seq) => this.events.push(runId, seq)
     this.audit = new FamiliarAuditLog(deps.auditFile)
     this.connectors = deps.connector
-      ? new ConnectorHub({ store: this.store, ...deps.connector })
+      ? new ConnectorHub({
+          store: this.store,
+          name: () => deps.settings()['familiar.name'],
+          changed: () => this.notify('connector'),
+          ...deps.connector
+        })
       : null
     this.engine = new RunEngine({
       store: this.store,
