@@ -259,7 +259,12 @@ export class DiscordConnector implements ChatConnector {
           console.warn('[familiar] discord command registration failed:', errorMessage(err))
         )
     }
-    if (binding) this.queue(() => this.catchUp(binding))
+    if (binding) {
+      this.queue(async () => {
+        await this.catchUp(binding)
+        if (!this.stopped) this.deps.ctx.caughtUp()
+      })
+    }
   }
 
   private async message(m: DiscordMessage): Promise<void> {

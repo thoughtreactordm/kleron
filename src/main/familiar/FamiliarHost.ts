@@ -12,6 +12,8 @@ import { ulid } from 'ulid'
 import {
   FAMILIAR_IPC,
   briefRequestId,
+  type Approval,
+  type ApprovalVia,
   type FamiliarAvatar,
   type FamiliarBrief,
   type FamiliarCard,
@@ -50,6 +52,7 @@ import { syncCards } from './cards'
 import { chainBriefContributor } from './chainBrief'
 import { ConnectorHub, type ConnectorHubDeps } from './connectors/hub'
 import { createInboundHandler } from './connectors/inbound'
+import type { RequestNote } from './connectors/types'
 import { eventsTopic, type EventsTopic } from './eventsTopic'
 import { HostSummaries } from './hostSummary'
 import type { CatalogSnapshot } from './catalogRefresh/diff'
@@ -349,6 +352,15 @@ export class FamiliarHost {
       ...(deps.scratchRoot && { scratchRoot: deps.scratchRoot }),
       ...(deps.activeRepos && { activeRepos: deps.activeRepos }),
       ...(deps.mediaDir && { attachments: createAttachmentHooks(deps.mediaDir) }),
+      ...(this.connectors && {
+        // Decisions and notes made in Kleron show in the chat app too (C12).
+        approvalDecided: (approval: Approval, via?: ApprovalVia) =>
+          void this.connectors?.approvalDecided(approval, via),
+        requestNote: (requestId: string, note: RequestNote) =>
+          void this.connectors
+            ?.noteRequest(requestId, note)
+            .catch((err) => console.warn('[familiar] connector note failed:', err))
+      }),
       accessesChanged: () => this.syncAccesses(),
       schedulesChanged: () => {
         this.requests.sync()

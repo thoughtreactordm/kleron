@@ -310,7 +310,11 @@ describe('connector inbound: Tells and thread replies (C10)', () => {
       createdAt: 1
     })
     await h.handle(text('Also run the e2e suite', { threadId: 't1' }))
-    expect(h.engine.replyToRequest).toHaveBeenCalledWith(CARD.id, 'Also run the e2e suite')
+    expect(h.engine.replyToRequest).toHaveBeenCalledWith(
+      CARD.id,
+      'Also run the e2e suite',
+      'connector'
+    )
     expect(h.engine.supervise).not.toHaveBeenCalled()
   })
 

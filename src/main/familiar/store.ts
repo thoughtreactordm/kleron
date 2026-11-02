@@ -670,6 +670,21 @@ export class FamiliarStore {
     return r ? toConnectorRef(r) : null
   }
 
+  /** Every message sent for an item, oldest first: what a decision edits (C12). */
+  listConnectorRefs(
+    provider: ConnectorProvider,
+    kind: ConnectorRefKind,
+    itemId: string
+  ): ConnectorRef[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM connector_refs WHERE provider = ? AND kind = ? AND item_id = ?
+         ORDER BY created_at, id`
+      )
+      .all(provider, kind, itemId) as Row[]
+    return rows.map(toConnectorRef)
+  }
+
   /** The row a thread, or a message's button, belongs to: what an inbound reply or action is about. */
   findConnectorRef(
     provider: ConnectorProvider,

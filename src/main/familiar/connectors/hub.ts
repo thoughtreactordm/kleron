@@ -7,6 +7,8 @@
 
 import { hostname } from 'os'
 import type {
+  Approval,
+  ApprovalVia,
   ConnectorPairCode,
   FamiliarConnectorStatus,
   FamiliarNotice
@@ -19,7 +21,15 @@ import {
   testMessage,
   type PairingPlatform
 } from './pairing'
-import { fit, joinRendered, renderNotice, type RenderedNotice } from './render'
+import {
+  approvalOutcome,
+  clock,
+  escapeText,
+  fit,
+  joinRendered,
+  renderNotice,
+  type RenderedNotice
+} from './render'
 import {
   appName,
   type ChatConnector,
@@ -27,10 +37,12 @@ import {
   type ConnectorBinding,
   type ConnectorConfig,
   type ConnectorProvider,
+  type ConnectorRef,
   type ConnectorStatus,
   type InboundEvent,
   type MessageRef,
-  type OutboundMessage
+  type OutboundMessage,
+  type RequestNote
 } from './types'
 
 export interface ConnectorHubDeps {
@@ -40,6 +52,9 @@ export interface ConnectorHubDeps {
     | 'saveConnectorBinding'
     | 'deleteConnectorBinding'
     | 'latestConnectorRef'
+    | 'listConnectorRefs'
+    | 'listApprovals'
+    | 'countRuns'
     | 'getConnectorCursor'
     | 'setConnectorCursor'
     | 'clearConnectorCursors'
@@ -160,11 +175,7 @@ export class ConnectorHub {
     if (!config.enabled || !config.events[event]) return null
     if (adapter.status().state !== 'connected') return null
     if (!this.deps.store.getConnectorBinding(adapter.provider)) return null
-    const rendered = renderNotice(notice, event, {
-      store: this.deps.store,
-      config,
-      name: this.name()
-    })
+    const rendered = renderNotice(notice, event, { ...this.renderContext(), config })
     const target = rendered.message.threadKey ?? ''
     const wait = this.deps.coalesceMs ?? COALESCE_MS
     if (rendered.message.actions?.length || wait <= 0) {
@@ -270,6 +281,121 @@ export class ConnectorHub {
     }
     for (const id of approvals) store.addDelivery(id, { channel: 'connector', at, ok: true })
     return ref
+  }
+
+  // ── Desktop reflection (C12, §3.2, §3.4) ────────────────────────────────────
+
+  /**
+   * An approval was decided, from anywhere, or expired: edit every message
+   * sent for it to say so, without buttons. Queued behind any send in flight,
+   * so a message still going out is found and edited too. Never rejects.
+   */
+  approvalDecided(approval: Approval, via?: ApprovalVia): Promise<void> {
+    if (approval.status === 'pending') return Promise.resolve()
+    return this.inOrder(async () => {
+      const adapter = this.connected()
+      if (!adapter) return null
+      const refs = this.deps.store.listConnectorRefs(adapter.provider, 'approval', approval.id)
+      if (!refs.length) return null
+      const at = clock(approval.decidedAt ?? this.now())
+      const where = via === 'connector' ? `from ${appName(adapter.provider)}` : 'in Kleron'
+      const line =
+        approval.status === 'expired'
+          ? `Expired, ${at}.`
+          : `${approval.status === 'approved' ? 'Approved' : 'Denied'} ${where}, ${at}.`
+      const msg = approvalOutcome(approval, line, this.renderContext())
+      for (const ref of refs) await this.edit(adapter, ref, msg)
+      return null
+    }).then(
+      () => {},
+      (err) => console.warn('[familiar] connector approval edit failed:', errorText(err))
+    )
+  }
+
+  /**
+   * A one-line note in a request's thread for what happened to it in Kleron
+   * (you answered it there, or it was withdrawn). Only into a thread the
+   * request already has: a note never opens one. At `counts` detail it
+   * carries no words from the desktop.
+   */
+  async noteRequest(requestId: string, note: RequestNote): Promise<MessageRef | null> {
+    const adapter = this.connected()
+    if (!adapter) return null
+    if (!this.deps.store.latestConnectorRef(adapter.provider, 'request', requestId)?.threadId) {
+      return null
+    }
+    const counts = this.deps.settings().detail === 'counts'
+    const line =
+      note.kind === 'replied'
+        ? counts
+          ? 'You replied in Kleron.'
+          : `You replied in Kleron: ${note.text}`
+        : counts
+          ? 'Withdrawn in Kleron.'
+          : `Withdrawn in Kleron: ${note.headline}`
+    return this.post({ threadKey: requestId, title: escapeText(line), lines: [] })
+  }
+
+  /**
+   * After a fresh session's catch-up (§3.4, §7): clicks made while Kleron was
+   * away were lost, so each approval still pending whose newest message went
+   * out before now is sent again with fresh buttons, and the old message is
+   * edited to point at the new one.
+   */
+  private async repost(provider: ConnectorProvider): Promise<void> {
+    const since = this.now()
+    const { store } = this.deps
+    const pending = store.listApprovals({ status: 'pending' })
+    for (const approval of pending) {
+      if (this.disposed || this.adapter?.provider !== provider) return
+      const last = store.latestConnectorRef(provider, 'approval', approval.id)
+      if (!last || last.createdAt >= since) continue
+      const ref = await this.deliver({
+        kind: 'approval',
+        title: `${this.name()} needs your approval`,
+        body: approval.summary,
+        itemId: `approval:${approval.id}`,
+        connector: 'approval',
+        waiting: { approvals: pending.length, parked: store.countRuns('parked') }
+      })
+      const adapter = this.connected()
+      if (!ref || !adapter) continue
+      const moved = approvalOutcome(
+        approval,
+        'Sent again below with fresh buttons.',
+        this.renderContext()
+      )
+      await this.inOrder(() => this.edit(adapter, last, moved).then(() => null))
+    }
+  }
+
+  /** Edit a message in the thread map; a deleted one only logs. */
+  private async edit(
+    adapter: ChatConnector,
+    ref: ConnectorRef,
+    msg: OutboundMessage
+  ): Promise<void> {
+    const { provider, channelId, messageId, threadId } = ref
+    try {
+      await adapter.edit({ provider, channelId, messageId, ...(threadId && { threadId }) }, msg)
+    } catch (err) {
+      console.warn(`[familiar] connector edit of ${ref.messageId} failed:`, errorText(err))
+    }
+  }
+
+  /** The adapter, when it's connected and paired; null otherwise. */
+  private connected(): ChatConnector | null {
+    const adapter = this.adapter
+    if (!adapter || this.disposed || adapter.status().state !== 'connected') return null
+    return this.deps.store.getConnectorBinding(adapter.provider) ? adapter : null
+  }
+
+  private renderContext(): Parameters<typeof renderNotice>[2] {
+    return { store: this.deps.store, config: this.deps.settings(), name: this.name() }
+  }
+
+  private now(): number {
+    return (this.deps.now ?? Date.now)()
   }
 
   // ── Pairing and Settings (§3.5, §5) ─────────────────────────────────────────
@@ -417,6 +543,9 @@ export class ConnectorHub {
         this.disposed ? null : store.getConnectorCursor(provider, channelId),
       markSeen: (channelId, messageId) => {
         if (!this.disposed) store.setConnectorCursor(provider, channelId, messageId)
+      },
+      caughtUp: () => {
+        if (!this.disposed) this.handle('re-post', () => this.repost(provider))
       }
     }
   }

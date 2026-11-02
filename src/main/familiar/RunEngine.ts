@@ -143,6 +143,7 @@ import {
   type FamiliarRequestInput
 } from './approvals'
 import type { AuditEntry, AuditResult } from './audit'
+import type { RequestNote } from './connectors/types'
 import type { FamiliarSettings } from './FamiliarHost'
 import type { GhAuthResult } from './github'
 import { PolicyGate, payloadHash } from './policy/gate'
@@ -478,6 +479,13 @@ export interface RunEngineDeps {
     commands: string[],
     options: { timeoutMs: number; signal: AbortSignal }
   ): Promise<CheckResult[]>
+  /**
+   * A pending approval settled, whatever decided it (the window, the chat
+   * app, an expiry): the chat app edits its message (spec-familiar-connectors C12).
+   */
+  approvalDecided?(approval: Approval, via?: ApprovalVia): void
+  /** You answered a request in the window, or it was withdrawn: the chat app notes it in its thread (C12). */
+  requestNote?(requestId: string, note: RequestNote): void
   /** Move a card to a board column (CH10); absent, chain steps leave the board alone. */
   moveCard?(projectRoot: string, taskId: string, status: string): void
   /** Rewrite a card's body (a coordinator's Chain note, CH7); absent, a rescope can't apply. */
@@ -3818,7 +3826,19 @@ export class RunEngine implements FamiliarToolBridge {
    * that can't come back gets the thread in its prompt instead. One turn at a
    * time: while one is still answering, the reply waits for it.
    */
-  replyToRequest(cardId: string, text: string): Run {
+  replyToRequest(
+    cardId: string,
+    text: string,
+    /** `connector` when it came from the chat app (C9), which already shows it. */
+    via?: ApprovalVia
+  ): Run {
+    const run = this.replyRun(cardId, text)
+    // From the window, the request's chat thread says so; from the chat app it would echo.
+    if (!via) this.deps.requestNote?.(cardId, { kind: 'replied', text: text.trim() })
+    return run
+  }
+
+  private replyRun(cardId: string, text: string): Run {
     const message = text.trim()
     if (!message) throw new Error('The reply is empty: say what Familiar should do next.')
     if (message.length > STEER_MAX_CHARS) {
@@ -4318,7 +4338,9 @@ export class RunEngine implements FamiliarToolBridge {
         this.deps.bindings.discarded(root, branch)
       }
       for (const approval of this.store.listApprovals({ runId, status: 'pending' })) {
-        this.store.decideApproval(approval.id, 'expired', this.now())
+        if (this.store.decideApproval(approval.id, 'expired', this.now())) {
+          this.reflectDecision(approval.id)
+        }
       }
       this.store.updateRun(runId, { recovery: { ...run.recovery, resolution: 'discarded' } })
     } finally {
@@ -4600,8 +4622,15 @@ export class RunEngine implements FamiliarToolBridge {
       { type: 'familiar:approval', approvalId: approval.id, decision: status, ...(via && { via }) },
       this.now()
     )
+    this.reflectDecision(approval.id, via)
     this.notify('inbox')
     this.notify('status')
+  }
+
+  /** Tell the chat app an approval was decided, so its message shows it (C12). */
+  private reflectDecision(approvalId: string, via?: ApprovalVia): void {
+    const decided = this.deps.approvalDecided && this.store.getApproval(approvalId)
+    if (decided) this.deps.approvalDecided!(decided, via)
   }
 
   /** A newly queued approval: tell the owner (D21). */
@@ -7233,6 +7262,7 @@ export class RunEngine implements FamiliarToolBridge {
       createdAt: card.createdAt,
       update: { at, author: 'host', headline: `Withdrawn: ${headline}` }
     })
+    this.deps.requestNote?.(requestId, { kind: 'withdrawn', headline })
     this.notify('cards')
     if (runs.length) {
       this.notify('runs')
