@@ -1,16 +1,16 @@
 ---
 taskId: 01M6EFNGMFR1AYJ7AWVCZYQBXY
 title: Upgrade vitest 3 → 4
-status: todo
+status: done
 priority: low
 labels:
   - test
   - deps
 workstream: WS33
 workstreamId: WS33-6
-order: 5
+order: 12
 created: '2026-11-02T15:57:21.931Z'
-updated: '2026-11-02T17:26:15.267Z'
+updated: '2026-11-02T21:37:12.242Z'
 ---
 ## Why
 

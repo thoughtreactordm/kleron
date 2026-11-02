@@ -1,16 +1,16 @@
 ---
 taskId: 01M6EFMDADBZ8K0AGFEN0YWJV1
 title: 'Electron upgrade probe: pick the target major and audit breaking changes'
-status: in-review
+status: done
 priority: high
 labels:
   - electron
   - probe
 workstream: WS33
 workstreamId: WS33-1
-order: 0
+order: 7
 created: '2026-11-02T15:56:45.768Z'
-updated: '2026-11-02T17:33:58.982Z'
+updated: '2026-11-02T21:37:12.012Z'
 ---
 ## Why
 

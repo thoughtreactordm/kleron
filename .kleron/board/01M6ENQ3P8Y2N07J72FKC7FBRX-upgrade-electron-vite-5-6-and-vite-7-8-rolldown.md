@@ -1,7 +1,7 @@
 ---
 taskId: 01M6ENQ3P8Y2N07J72FKC7FBRX
 title: Upgrade electron-vite 5 → 6 and Vite 7 → 8 (Rolldown)
-status: todo
+status: done
 priority: low
 labels:
   - tooling
@@ -10,9 +10,9 @@ workstream: WS33
 workstreamId: WS33-10
 dependsOn:
   - 01M6EFMMZQEX2P2E8QVQGSCCRX
-order: 51
+order: 15
 created: '2026-11-02T17:43:05.669Z'
-updated: '2026-11-02T17:43:05.669Z'
+updated: '2026-11-02T21:37:12.360Z'
 ---
 ## Why
 

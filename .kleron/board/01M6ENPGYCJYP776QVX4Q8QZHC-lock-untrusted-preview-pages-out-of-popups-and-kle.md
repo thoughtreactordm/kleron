@@ -1,7 +1,7 @@
 ---
 taskId: 01M6ENPGYCJYP776QVX4Q8QZHC
 title: Lock untrusted Preview pages out of popups and Kleron's permissions
-status: todo
+status: done
 priority: high
 labels:
   - electron
@@ -9,9 +9,9 @@ labels:
   - preview
 workstream: WS33
 workstreamId: WS33-8
-order: 49
+order: 13
 created: '2026-11-02T17:42:46.473Z'
-updated: '2026-11-02T17:42:46.473Z'
+updated: '2026-11-02T21:37:12.279Z'
 ---
 ## Why
 
