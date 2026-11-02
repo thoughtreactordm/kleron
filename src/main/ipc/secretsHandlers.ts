@@ -36,10 +36,10 @@ function refetchAccount(key: SecretSettingKey): void {
 export function registerSecretsHandlers(): void {
   ipcMain.handle('secrets:status', () => getSecretsService().status())
 
-  ipcMain.handle('secrets:set', (_event, key: string, plaintext: string) => {
+  ipcMain.handle('secrets:set', async (_event, key: string, plaintext: string) => {
     if (typeof plaintext !== 'string') throw new Error('plaintext must be a string')
     const secretKey = assertSecretKey(key)
-    getSecretsService().set(secretKey, plaintext)
+    await getSecretsService().set(secretKey, plaintext)
     invalidateAllCatalogs()
     pushStatus(secretKey)
   })
