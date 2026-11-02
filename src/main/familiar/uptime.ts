@@ -6,7 +6,6 @@
 import {
   app,
   dialog,
-  Notification,
   type MenuItemConstructorOptions,
   type MessageBoxOptions
 } from 'electron'
@@ -25,6 +24,7 @@ import {
 } from '../window/WindowManager'
 import type { FamiliarHost } from './FamiliarHost'
 import { getFamiliarHost, parkRunsOnQuit } from './familiarHostMain'
+import { showOsNotification } from './notifier'
 
 const DEV_LOGIN_NOTE =
   "Dev builds don't register a login item, so it can't point at a dev Electron. Launch with --hidden to try a login start."
@@ -88,7 +88,10 @@ export function familiarLoginItem(): FamiliarLoginItem {
 
 // ── Tray ─────────────────────────────────────────────────────────────────────
 
-/** A tray click has no window to toast in, so failures raise an OS notification. */
+/**
+ * A tray click has no window to toast in, so failures raise an OS notification,
+ * or a parentless error box when the OS won't show one (unsigned macOS builds).
+ */
 function trayAction(what: string, run: (host: FamiliarHost) => unknown): void {
   try {
     const host = getFamiliarHost()
@@ -96,9 +99,9 @@ function trayAction(what: string, run: (host: FamiliarHost) => unknown): void {
     run(host)
   } catch (err) {
     console.error(`[familiar] tray: couldn't ${what}:`, err)
-    if (Notification.isSupported()) {
-      new Notification({ title: `Couldn't ${what}`, body: errorMessage(err) }).show()
-    }
+    const title = `Couldn't ${what}`
+    const body = errorMessage(err)
+    showOsNotification({ title, body }, () => dialog.showErrorBox(title, body))
   }
 }
 
