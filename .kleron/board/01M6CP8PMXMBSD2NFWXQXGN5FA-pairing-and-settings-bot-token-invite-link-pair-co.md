@@ -3,7 +3,7 @@ taskId: 01M6CP8PMXMBSD2NFWXQXGN5FA
 title: >-
   Pairing and Settings: bot token, invite link, /pair code, status badge, test
   message, palette entries
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -15,9 +15,9 @@ workstreamId: WS32-4
 dependsOn:
   - 01M6CP8E2X22BSRD2KN0881ZPH
 effort: medium
-order: 3
+order: 60
 created: '2026-11-01T23:14:13.274Z'
-updated: '2026-11-02T00:36:30.264Z'
+updated: '2026-11-02T17:22:28.430Z'
 ---
 Spec: [[spec-familiar-connectors]] §3.3 (private server note), §3.5, §5.
 

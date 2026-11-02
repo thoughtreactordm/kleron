@@ -3,7 +3,7 @@ taskId: 01M6CP8XX2WWWE9998DPVK0E90
 title: >-
   Outbound: notices become Discord messages, one thread per request, at
   summaries or counts detail
-status: in-review
+status: done
 priority: medium
 labels:
   - familiar
@@ -14,9 +14,9 @@ workstreamId: WS32-5
 dependsOn:
   - 01M6CP8PMXMBSD2NFWXQXGN5FA
 effort: medium
-order: 0
+order: 61
 created: '2026-11-01T23:14:20.703Z'
-updated: '2026-11-02T01:36:16.000Z'
+updated: '2026-11-02T17:22:29.231Z'
 ---
 Spec: [[spec-familiar-connectors]] C6, §3.3, §3.6, §4 (escaping).
 

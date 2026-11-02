@@ -3,15 +3,15 @@ taskId: 01M6EFNNCY4EWGA3HC67NN145V
 title: >-
   Clear low-severity audit leftovers (katex, codemirror-json-schema, fontless
   esbuild)
-status: backlog
+status: todo
 priority: low
 labels:
   - deps
 workstream: WS33
 workstreamId: WS33-7
-order: 179
+order: 6
 created: '2026-11-02T15:57:26.810Z'
-updated: '2026-11-02T15:57:26.810Z'
+updated: '2026-11-02T17:26:15.301Z'
 ---
 ## Why
 

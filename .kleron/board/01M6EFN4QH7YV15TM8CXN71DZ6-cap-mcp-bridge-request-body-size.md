@@ -1,16 +1,16 @@
 ---
 taskId: 01M6EFN4QH7YV15TM8CXN71DZ6
 title: Cap MCP bridge request body size
-status: backlog
+status: todo
 priority: medium
 labels:
   - mcp
   - hardening
 workstream: WS33
 workstreamId: WS33-4
-order: 176
+order: 3
 created: '2026-11-02T15:57:09.742Z'
-updated: '2026-11-02T15:57:09.742Z'
+updated: '2026-11-02T17:26:15.200Z'
 ---
 ## Why
 
