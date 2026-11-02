@@ -10,8 +10,11 @@ import { render as discordRender } from '../connectors/discord'
 import {
   ACTION_ID_LIMIT,
   MESSAGE_LIMIT,
+  PROSE_LIMIT,
+  PROSE_TOTAL_LIMIT,
   approvalActionId,
   escapeText,
+  formatText,
   joinRendered,
   parseApprovalAction,
   renderNotice,
@@ -205,10 +208,10 @@ describe('renderNotice: summaries (§3.6)', () => {
       title: 'Done: Fix the flaky login test',
       lines: [
         'Fixed: a race in the mock clock',
-        'The fix is on familiar/ws31\\-70.',
         'Full answer in Kleron: artifact *Login test report*',
         'Nothing waits on you.'
-      ]
+      ],
+      prose: ['The fix is on familiar/ws31-70.']
     })
   })
 
@@ -216,11 +219,8 @@ describe('renderNotice: summaries (§3.6)', () => {
     const r = render('brief')
     expect(joinRendered([r])).toEqual({
       title: 'Brief for Sun 1 Nov',
-      lines: [
-        'Two runs finished overnight. One waits on you.',
-        'Full brief in Kleron.',
-        '1 approval waits on you.'
-      ]
+      lines: ['Full brief in Kleron.', '1 approval waits on you.'],
+      prose: ['Two runs finished overnight. One waits on you.']
     })
     expect(r.refs).toEqual([{ kind: 'brief', itemId: '2026-11-01' }])
   })
@@ -314,23 +314,53 @@ describe('escaping and clipping (§4)', () => {
     )
   })
 
-  it('clips a long brief to the message limit, keeping "Full brief in Kleron" and the count', () => {
+  it('formatText keeps markdown and code but makes links and mentions inert', () => {
+    expect(formatText('**Done** and *tidy*\n- one\n- two')).toBe('**Done** and *tidy*\n- one\n- two')
+    expect(formatText('see [the PR](https://evil.example/x) now')).toBe(
+      'see the PR (<https://evil.example/x>) now'
+    )
+    expect(formatText('[https://a.example](https://a.example)')).toBe('<https://a.example>')
+    expect(formatText('@everyone <@123> <#456> <https://ok.example>')).toBe(
+      '@\u200beveryone \\<@\u200b123> \\<#456> <https://ok.example>'
+    )
+    expect(formatText('`Array<@x>` and ```\n[a](b) <@1>\n```')).toBe(
+      '`Array<@x>` and ```\n[a](b) <@1>\n```'
+    )
+  })
+
+  it('a long brief goes in an embed, clipped to its limit, keeping the lines', () => {
     const brief = { ...BRIEF, narrative: 'All good. '.repeat(600) }
     const msg = joinRendered([render('brief', SUMMARIES, store({ brief }))])
-    const content = discordRender(
+    expect(msg.lines).toEqual(['Full brief in Kleron.', '1 approval waits on you.'])
+    expect(msg.prose?.[0].length).toBeLessThanOrEqual(PROSE_LIMIT)
+    expect(msg.prose?.[0].endsWith('…')).toBe(true)
+    const payload = discordRender(
       { ...msg, mentionOwner: true },
       { provider: 'discord', channelId: 'c1', ownerUserId: '12345678901234567890', pairedAt: 1 },
       false
-    ).content as string
-    expect(content.length).toBeLessThanOrEqual(MESSAGE_LIMIT)
-    expect(content.endsWith('Full brief in Kleron.\n1 approval waits on you.')).toBe(true)
-    expect(msg.lines[0].endsWith('…')).toBe(true)
+    )
+    expect((payload.content as string).length).toBeLessThanOrEqual(MESSAGE_LIMIT)
+    expect(payload.embeds).toEqual([{ description: msg.prose?.[0] }])
   })
 
-  it('never leaves half an escape at the cut', () => {
-    const brief = { ...BRIEF, narrative: '*'.repeat(3000) }
-    const line = joinRendered([render('brief', SUMMARIES, store({ brief }))]).lines[0]
-    expect(line).toMatch(/(\\\*)+…$/)
+  it('closes a code fence the clip cut open', () => {
+    const brief = { ...BRIEF, narrative: '```\n' + 'x'.repeat(5000) }
+    const block = joinRendered([render('brief', SUMMARIES, store({ brief }))]).prose?.[0] ?? ''
+    expect(block.length).toBeLessThanOrEqual(PROSE_LIMIT)
+    expect(block.endsWith('\n```')).toBe(true)
+  })
+
+  it('coalesced prose stays under the total embed limit', () => {
+    const brief = { ...BRIEF, narrative: 'y'.repeat(4000) }
+    const r = render('brief', SUMMARIES, store({ brief }))
+    const msg = joinRendered([r, r, r])
+    const total = (msg.prose ?? []).reduce((n, p) => n + p.length, 0)
+    expect(total).toBeLessThanOrEqual(PROSE_TOTAL_LIMIT)
+  })
+
+  it('an edit clears embeds as it clears buttons', () => {
+    expect(discordRender({ title: 't', lines: [] }, null, true).embeds).toEqual([])
+    expect(discordRender({ title: 't', lines: [] }, null, false).embeds).toBeUndefined()
   })
 })
 
@@ -364,10 +394,10 @@ describe('joinRendered: coalescing', () => {
       'Stage: checks. Typecheck failed twice',
       '**Done: Fix the flaky login test**',
       'Fixed: a race in the mock clock',
-      'The fix is on familiar/ws31\\-70.',
       'Full answer in Kleron: artifact *Login test report*',
       'Nothing waits on you.'
     ])
+    expect(msg.prose).toEqual(['The fix is on familiar/ws31-70.'])
     expect(msg.mentionOwner).toBe(true)
   })
 })

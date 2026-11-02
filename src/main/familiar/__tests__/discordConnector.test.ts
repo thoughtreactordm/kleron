@@ -170,6 +170,7 @@ describe('DiscordConnector: interactions', () => {
     expect(rest.editOriginal).toHaveBeenCalledWith(BOT, 'itok', {
       content: '**Approved**\nPushed.',
       allowed_mentions: { parse: [], users: [] },
+      embeds: [],
       components: []
     })
     await expect(ack({ title: 'again', lines: [] })).rejects.toThrow(/already answered/)

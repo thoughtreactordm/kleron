@@ -508,7 +508,8 @@ function clip(text: string, limit: number): string {
 }
 
 /**
- * An OutboundMessage as a Discord message. Lines arrive escaped by the hub.
+ * An OutboundMessage as a Discord message. Lines arrive escaped by the hub;
+ * prose arrives formatted and becomes embeds (4096 characters each, not 2000).
  * Only the owner can be mentioned, and only when asked; `@everyone` in the
  * text pings nobody (§2.1). An edit always sends `components`, so a decided
  * approval loses its buttons.
@@ -521,9 +522,14 @@ export function render(
   const owner = msg.mentionOwner && binding ? binding.ownerUserId : null
   const body = [`**${msg.title}**`, ...msg.lines].join('\n')
   const actions = (msg.actions ?? []).slice(0, 5)
+  const prose = msg.prose ?? []
   return {
     content: clip(owner ? `<@${owner}> ${body}` : body, MESSAGE_LIMIT),
     allowed_mentions: { parse: [], users: owner ? [owner] : [] },
+    // Prose arrives fitted by the hub; embeds render markdown and never ping.
+    ...((prose.length > 0 || editing) && {
+      embeds: prose.map((description) => ({ description }))
+    }),
     ...((actions.length || editing) && {
       components: actions.length
         ? [

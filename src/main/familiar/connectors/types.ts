@@ -23,6 +23,12 @@ export interface OutboundMessage {
   title: string
   /** Already escaped by the hub for this provider. */
   lines: string[]
+  /**
+   * Long-form text the Familiar wrote itself (a brief, a finished request's
+   * answer), already made safe by the hub's `formatText`: markdown kept, links
+   * and mentions inert. Discord shows each as an embed, after the lines.
+   */
+  prose?: string[]
   /** At most 5 (Discord's row limit). */
   actions?: ConnectorAction[]
   /** Approvals and parked runs: forces a phone ping. */
