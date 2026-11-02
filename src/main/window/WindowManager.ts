@@ -380,6 +380,15 @@ function menuBarIcon(): NativeImage {
 }
 
 /**
+ * Linux/Windows tray icon, downscaled from the full-size app icon. Electron 45's
+ * Linux StatusNotifier export hard-crashes the main process (SIGILL) on the
+ * 3757px source; trays draw at 16–32px, so 64px leaves HiDPI headroom.
+ */
+function trayIcon(): NativeImage {
+  return nativeImage.createFromPath(icon).resize({ width: 64, height: 64, quality: 'best' })
+}
+
+/**
  * Create, rebuild or remove the tray. Linux and Windows always have one; macOS
  * gets a menu bar item only while Familiar is on (§13 Q4), and keeps its Dock
  * icon. Call it again whenever Familiar's state changes.
@@ -393,7 +402,7 @@ export function refreshTray(): void {
     return
   }
   if (!tray || tray.isDestroyed()) {
-    tray = new Tray(isMac ? menuBarIcon() : icon)
+    tray = new Tray(isMac ? menuBarIcon() : trayIcon())
     traySignature = ''
     if (!isMac) tray.on('double-click', () => showMainWindow())
   }

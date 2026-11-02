@@ -8,12 +8,35 @@
 // relay (push.ts) whatever the window shows, since it's for when you're away.
 // One with a `connector` event goes to the chat app's hub the same way.
 
-import { BrowserWindow, Notification } from 'electron'
+import { BrowserWindow, Notification, type NotificationConstructorOptions } from 'electron'
 import { FAMILIAR_IPC, type FamiliarNotice } from '../../shared/familiar/types'
 import { broadcast } from '../services/windowBroadcast'
 import { deliverConnector, type ConnectorHub } from './connectors/hub'
 import { deliverPush, type PushConfig } from './push'
 import { getMainWindow, setTrayBadge, showMainWindow } from '../window/WindowManager'
+
+/**
+ * Raise an OS notification, or run `fallback` when the OS won't show one.
+ * Since Electron 44, unsigned macOS builds (ours) emit `failed` instead of
+ * showing, and Windows can too. The failure is logged; the console tee puts it
+ * in diagnostics.jsonl.
+ */
+export function showOsNotification(
+  options: NotificationConstructorOptions,
+  fallback: () => void
+): Notification | null {
+  if (!Notification.isSupported()) {
+    fallback()
+    return null
+  }
+  const n = new Notification(options)
+  n.on('failed', (_event, error) => {
+    console.warn(`[familiar] OS notification "${options.title}" failed:`, error)
+    fallback()
+  })
+  n.show()
+  return n
+}
 
 export interface FamiliarNotifier {
   alert(notice: FamiliarNotice): void
@@ -66,15 +89,24 @@ export function createFamiliarNotifier(opts: {
       }
       if (!opts.enabled()) return
       setTrayBadge(++unseen)
-      if (notice.kind === 'report' || !Notification.isSupported()) return
-      const n = new Notification({ title: notice.title, body: notice.body })
+      if (notice.kind === 'report') return
+      // No OS notification: queue the in-app toast instead. Toast timers pause
+      // while the window is unfocused, so it waits for the user alongside the
+      // tray badge. `failed` fires async, so `shown` already holds the
+      // notification by then.
+      let raised: Notification | null = null
+      raised = showOsNotification({ title: notice.title, body: notice.body }, () => {
+        if (raised) shown.delete(raised)
+        broadcast(FAMILIAR_IPC.notice, notice)
+      })
+      if (!raised) return
+      const n = raised
       shown.add(n)
       n.on('close', () => shown.delete(n))
       n.on('click', () => {
         shown.delete(n)
         showMainWindow()
       })
-      n.show()
     },
     dispose() {
       clear()

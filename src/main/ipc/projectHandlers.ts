@@ -8,7 +8,7 @@
 // handlers. Channel strings, validation order, and async teardown are unchanged.
 // =============================================================================
 
-import { ipcMain, dialog } from 'electron'
+import { app, ipcMain, dialog } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import {
@@ -58,6 +58,16 @@ import type { FileWatcherService } from '../services/FileWatcherService'
 
 /** `dialog:openFolder` options. Callers other than Open Project pass their own title. */
 type OpenFolderOptions = { title?: string; defaultPath?: string }
+
+/**
+ * Where folder/workspace pickers open when the caller gives no path. Electron
+ * 44+ defaults dialogs to Downloads, which is never where a project lives, so
+ * start from the last folder picked this session, then the PM root, then home.
+ */
+let lastPickedFolder: string | null = null
+function dialogDefaultPath(): string {
+  return lastPickedFolder ?? getPmRoot() ?? app.getPath('home')
+}
 
 export function registerProjectHandlers(fileWatcherService: FileWatcherService): void {
   ipcMain.handle('project:getStartupProject', () => getCurrentProjectPath())
@@ -309,9 +319,10 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     const result = await dialog.showOpenDialog({
       properties: ['openDirectory'],
       title: opts?.title ?? 'Open Project Folder',
-      defaultPath: opts?.defaultPath
+      defaultPath: opts?.defaultPath ?? dialogDefaultPath()
     })
     if (result.canceled || result.filePaths.length === 0) return null
+    lastPickedFolder = result.filePaths[0]
     // Return the picked path only. The actual open — claim, watchers, git,
     // chat-db scope — is committed through `project:setPath` when the renderer
     // calls `openProject`, so the claim gate can refuse an already-open project
@@ -336,6 +347,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   ipcMain.handle('dialog:openWorkspace', async () => {
     const result = await dialog.showOpenDialog({
       title: 'Open Workspace',
+      defaultPath: dialogDefaultPath(),
       properties: ['openFile'],
       filters: [{ name: 'Kleron Workspace', extensions: ['json'] }]
     })

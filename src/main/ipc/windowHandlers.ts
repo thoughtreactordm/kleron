@@ -53,20 +53,23 @@ export function registerWindowHandlers(): void {
     await shell.openExternal(parsed.toString())
   })
 
-  // clipboard.writeText() returns void, so read the value back and report
-  // whether the OS actually took it — a Wayland compositor can refuse a write
-  // from an unfocused surface without raising. Renderers show a "copied"
-  // affirmation off this boolean, so a silent failure must not read as success.
-  // Windows stores text as CRLF, so compare on normalized line endings.
-  ipcMain.handle('clipboard:writeText', (_event, text: string): boolean => {
-    clipboard.writeText(text)
+  // Electron 44+ made the clipboard async. A resolved writeText() still isn't
+  // proof the OS took the text — a Wayland compositor can refuse a write from
+  // an unfocused surface without raising — so read the value back and report
+  // that. Renderers show a "copied" affirmation off this boolean, so a silent
+  // failure must not read as success. Windows stores text as CRLF, so compare
+  // on normalized line endings.
+  ipcMain.handle('clipboard:writeText', async (_event, text: string): Promise<boolean> => {
+    try {
+      await clipboard.writeText(text)
+    } catch {
+      return false
+    }
     const normalize = (s: string): string => s.replace(/\r\n/g, '\n')
-    return normalize(clipboard.readText()) === normalize(text)
+    return normalize(await clipboard.readText()) === normalize(text)
   })
 
-  ipcMain.handle('clipboard:readText', () => {
-    return clipboard.readText()
-  })
+  ipcMain.handle('clipboard:readText', () => clipboard.readText())
 
   // Edit actions from the context menu (WS12-1) and the top Edit menu (WS12-2).
   // The renderer puts focus + selection back on the target element first, so
