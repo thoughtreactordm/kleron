@@ -193,7 +193,7 @@ export class DiscordConnector implements ChatConnector {
         const created = await this.rest.startThread(
           binding.channelId,
           starter.id,
-          clip(msg.title, THREAD_NAME_LIMIT)
+          clip(msg.threadName ?? msg.title, THREAD_NAME_LIMIT)
         )
         this.threads.set(msg.threadKey, created.id)
         this.parents.set(created.id, binding.channelId)

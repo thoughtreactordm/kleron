@@ -675,11 +675,14 @@ export class FamiliarStore {
     provider: ConnectorProvider,
     by: { threadId: string } | { messageId: string }
   ): ConnectorRef | null {
-    const [column, value] =
-      'threadId' in by ? ['thread_id', by.threadId] : ['message_id', by.messageId]
+    // Only a request opens a thread; an approval posted in it shares its thread id.
+    const [where, value] =
+      'threadId' in by
+        ? ["thread_id = ? AND kind = 'request'", by.threadId]
+        : ['message_id = ?', by.messageId]
     const r = this.db
       .prepare(
-        `SELECT * FROM connector_refs WHERE provider = ? AND ${column} = ?
+        `SELECT * FROM connector_refs WHERE provider = ? AND ${where}
          ORDER BY created_at DESC, id DESC LIMIT 1`
       )
       .get(provider, value) as Row | undefined

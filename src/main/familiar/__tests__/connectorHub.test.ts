@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { FamiliarNotice } from '../../../shared/familiar/types'
+import type { Approval, FamiliarCard, FamiliarNotice, Run } from '../../../shared/familiar/types'
 import { ConnectorHub, acceptsInbound, deliverConnector } from '../connectors/hub'
 import type {
   ChatConnector,
@@ -66,7 +66,10 @@ function freshStore(): FamiliarStore {
   return store
 }
 
-function setup(over: Partial<ConnectorConfig> = {}): {
+function setup(
+  over: Partial<ConnectorConfig> = {},
+  coalesceMs = 0
+): {
   hub: ConnectorHub
   store: FamiliarStore
   config: ConnectorConfig
@@ -92,7 +95,8 @@ function setup(over: Partial<ConnectorConfig> = {}): {
       adapters.push(a)
       return a
     },
-    inbound
+    inbound,
+    coalesceMs
   })
   return { hub, store, config, adapters, inbound }
 }
@@ -207,7 +211,7 @@ describe('ConnectorHub: outbound', () => {
         mentionOwner: true
       }
     ])
-    // Never the body: what reaches the chat app at this stage is push's title and counts.
+    // No approval row to read: the counts message, never the body.
     expect(JSON.stringify(adapters[0].sent)).not.toContain('wt/fix')
   })
 
@@ -245,6 +249,166 @@ describe('ConnectorHub: outbound', () => {
     await new Promise((r) => setTimeout(r, 0))
     expect(warn).toHaveBeenCalledWith('[familiar] connector "approval" failed:', 'HTTP 503')
     vi.restoreAllMocks()
+  })
+})
+
+describe('ConnectorHub: threads, deliveries and coalescing (§3.2, §3.3)', () => {
+  const approval = {
+    id: 'a1',
+    runId: 'run1',
+    action: 'push',
+    brand: 'claude',
+    tool: 'Bash',
+    summary: 'git push origin familiar/x',
+    why: 'Checks pass.',
+    grant: { kind: 'git', action: 'push', target: 'familiar/x', remote: 'origin' },
+    payload: {},
+    payloadHash: '0123456789abcdef',
+    status: 'pending',
+    createdAt: 1,
+    decidedAt: null,
+    deliveries: []
+  } as Approval
+  const card = {
+    id: 'request:r1',
+    kind: 'request',
+    runId: null,
+    accessId: null,
+    updates: [
+      { at: 1, author: 'owner', headline: 'Fix login' },
+      { at: 2, author: 'supervisor', headline: 'Fixed it' }
+    ],
+    readAt: null,
+    createdAt: 1,
+    updatedAt: 2
+  } as FamiliarCard
+
+  /** A hub over a real store whose approval, run and card rows are stubbed in. */
+  async function seeded(
+    coalesceMs = 0
+  ): Promise<ReturnType<typeof setup> & { deliveries: unknown[] }> {
+    const s = setup({}, coalesceMs)
+    s.store.saveConnectorBinding(BINDING)
+    vi.spyOn(s.store, 'getApproval').mockImplementation((id) => (id === 'a1' ? approval : null))
+    vi.spyOn(s.store, 'getRun').mockImplementation((id) =>
+      id === 'run1'
+        ? ({ id, requestId: 'request:r1', state: 'parked', recovery: null } as Run)
+        : null
+    )
+    vi.spyOn(s.store, 'getCard').mockImplementation((id) => (id === card.id ? card : null))
+    const deliveries: unknown[] = []
+    vi.spyOn(s.store, 'addDelivery').mockImplementation((id, d) => void deliveries.push([id, d]))
+    await s.hub.sync()
+    // A thread opens on the first message for a key, as the Discord adapter does.
+    const fake = s.adapters[0]
+    const threads = new Map<string, string>()
+    fake.send = async (msg) => {
+      fake.sent.push(msg)
+      const messageId = `m${fake.sent.length}`
+      if (!msg.threadKey) return { provider: 'discord', channelId: 'c1', messageId }
+      const threadId = threads.get(msg.threadKey) ?? `t-${messageId}`
+      threads.set(msg.threadKey, threadId)
+      return { provider: 'discord', channelId: 'c1', messageId, threadId }
+    }
+    return { ...s, deliveries }
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const parked = notice({
+    kind: 'blocked',
+    title: 'Pip is blocked',
+    body: 'Typecheck failed',
+    itemId: 'run:run1',
+    push: 'parked',
+    connector: 'parked',
+    waiting: { approvals: 0, parked: 1 }
+  })
+  const finished = notice({
+    kind: 'report',
+    title: 'Pip finished a request',
+    itemId: 'request:r1',
+    push: 'finished',
+    connector: 'finished',
+    waiting: { approvals: 0, parked: 0 }
+  })
+
+  it("posts a request's messages in one thread, recorded in the thread map, with the approval's delivery", async () => {
+    const { hub, store, adapters, deliveries } = await seeded()
+    const first = await hub.deliver(parked)
+    expect(first).toMatchObject({ messageId: 'm1', threadId: 't-m1' })
+    expect(adapters[0].sent[0]).toMatchObject({ threadKey: 'request:r1', threadName: 'Fix login' })
+    expect(store.latestConnectorRef('discord', 'request', 'request:r1')?.threadId).toBe('t-m1')
+
+    const ref = await hub.deliver(notice({ itemId: 'approval:a1' }))
+    expect(ref).toMatchObject({ messageId: 'm2', threadId: 't-m1' })
+    expect(adapters[0].sent[1]).toMatchObject({
+      title: 'Familiar wants to push',
+      mentionOwner: true,
+      actions: [{ id: 'fa:a1:a:01234567' }, { id: 'fa:a1:d:01234567' }]
+    })
+    expect(store.findConnectorRef('discord', { messageId: 'm2' })).toMatchObject({
+      kind: 'approval',
+      itemId: 'a1',
+      threadId: 't-m1'
+    })
+    // A reply in the thread still finds the request, not the approval posted in it.
+    expect(store.findConnectorRef('discord', { threadId: 't-m1' })?.itemId).toBe('request:r1')
+    expect(deliveries).toEqual([['a1', { channel: 'connector', at: expect.any(Number), ok: true }]])
+  })
+
+  it("records a failed approval send in the approval's deliveries", async () => {
+    const { hub, adapters, deliveries } = await seeded()
+    adapters[0].send = () => Promise.reject(new Error('HTTP 503'))
+    await expect(hub.deliver(notice({ itemId: 'approval:a1' }))).rejects.toThrow('HTTP 503')
+    expect(deliveries).toEqual([
+      ['a1', { channel: 'connector', at: expect.any(Number), ok: false, error: 'HTTP 503' }]
+    ])
+  })
+
+  it('joins notices for one target within the window, and sends an approval alone', async () => {
+    vi.useFakeTimers()
+    const { hub, adapters } = await seeded(3000)
+    const a = hub.deliver(parked)
+    const b = hub.deliver(finished)
+    const brief = hub.deliver(
+      notice({
+        kind: 'report',
+        title: 'Pip: brief ready',
+        itemId: 'brief:x',
+        push: 'brief',
+        connector: 'brief'
+      })
+    )
+    expect(adapters[0].sent).toEqual([])
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(await a).toEqual(await b)
+    expect(await brief).not.toEqual(await a)
+    expect(adapters[0].sent).toHaveLength(2)
+    expect(adapters[0].sent[0]).toMatchObject({
+      title: 'Run parked: Fix login',
+      lines: ['Typecheck failed', '**Done: Fix login**', 'Fixed it', 'Nothing waits on you.'],
+      mentionOwner: true
+    })
+
+    // An approval flushes what waits for its thread first, then goes on its own.
+    const c = hub.deliver(parked)
+    const approvalRef = await hub.deliver(notice({ itemId: 'approval:a1' }))
+    expect((await c)?.messageId).toBe('m3')
+    expect(approvalRef?.messageId).toBe('m4')
+    expect(adapters[0].sent[3].actions).toHaveLength(2)
+  })
+
+  it('drops waiting notices on dispose', async () => {
+    vi.useFakeTimers()
+    const { hub, adapters } = await seeded(3000)
+    const a = hub.deliver(parked)
+    await hub.dispose()
+    expect(await a).toBeNull()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(adapters[0].sent).toEqual([])
   })
 })
 

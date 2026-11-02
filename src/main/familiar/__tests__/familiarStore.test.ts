@@ -885,6 +885,7 @@ describe('FamiliarHost: the brief', () => {
       alert: (notice) => deliverConnector(notice, h!.connectors),
       connector: {
         settings: () => config,
+        coalesceMs: 0,
         createAdapter: (provider) => ({
           provider,
           start: async () => {},
