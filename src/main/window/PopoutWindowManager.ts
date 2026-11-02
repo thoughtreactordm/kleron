@@ -76,7 +76,7 @@ export function createPopoutWindow(
     frame: false,
     backgroundColor: chrome.background,
     titleBarStyle: 'hidden',
-    ...(process.platform !== 'darwin' && { titleBarOverlay: titleBarOverlayOptions(chrome) }),
+    titleBarOverlay: titleBarOverlayOptions(chrome),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: true,

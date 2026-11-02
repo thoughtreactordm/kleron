@@ -54,8 +54,9 @@ html:not(.dark) {
  * Keep header content clear of the native window controls. On Windows and
  * Linux the titleBarOverlay reports the free strip through the Window Controls
  * Overlay env vars, and Electron 45 follows the desktop's button layout on
- * Linux, so the controls may sit on either side. With no overlay (macOS) the
- * fallbacks make both insets zero.
+ * Linux, so the controls may sit on either side. macOS sets
+ * `titleBarOverlay: true` only to get these vars, and they drop to zero in
+ * fullscreen, when the traffic lights hide.
  */
 .titlebar-inset {
   padding-left: env(titlebar-area-x, 0px);

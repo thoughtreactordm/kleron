@@ -192,8 +192,7 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
     title: 'Kleron',
     backgroundColor: chrome.background,
     titleBarStyle: 'hidden',
-    // titleBarOverlay is Windows/Linux only — macOS uses traffic lights via titleBarStyle
-    ...(process.platform !== 'darwin' && { titleBarOverlay: titleBarOverlayOptions(chrome) }),
+    titleBarOverlay: titleBarOverlayOptions(chrome),
     autoHideMenuBar: true,
     ...(process.platform !== 'darwin' ? { icon } : {}),
     webPreferences: {
