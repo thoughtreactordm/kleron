@@ -72,6 +72,7 @@ import {
   type ActionClass,
   type Approval,
   type ApprovalStatus,
+  type ApprovalVia,
   type Chain,
   type ChainCoordinate,
   type ChainCoordination,
@@ -4460,7 +4461,7 @@ export class RunEngine implements FamiliarToolBridge {
    * else it asked for waits on you. The grant's id is the approval's, so the
    * audit line of the call it passes names the approval.
    */
-  approve(approvalId: string): Approval {
+  approve(approvalId: string, via?: ApprovalVia): Approval {
     const approval = this.pendingApproval(approvalId)
     const run = this.store.getRun(approval.runId)
     const live = this.active.get(approval.runId)
@@ -4472,7 +4473,7 @@ export class RunEngine implements FamiliarToolBridge {
           'Assign the card to Familiar again to retry.'
       )
     }
-    this.settle(approval, 'approved')
+    this.settle(approval, 'approved', via)
     const grant: PolicyGrant = { ...approval.grant, id: approval.id }
     if (live) {
       live.grants.set(grant.id, grant)
@@ -4497,9 +4498,9 @@ export class RunEngine implements FamiliarToolBridge {
    * `waiting-approval`, unless a stopped run waited only on this with others
    * approved; then it resumes with those.
    */
-  deny(approvalId: string): Approval {
+  deny(approvalId: string, via?: ApprovalVia): Approval {
     const approval = this.pendingApproval(approvalId)
-    this.settle(approval, 'denied')
+    this.settle(approval, 'denied', via)
     this.resumeWhenDecided(approval.runId)
     return this.store.getApproval(approvalId)!
   }
@@ -4588,11 +4589,15 @@ export class RunEngine implements FamiliarToolBridge {
     return approval
   }
 
-  private settle(approval: Approval, status: Exclude<ApprovalStatus, 'pending'>): void {
+  private settle(
+    approval: Approval,
+    status: Exclude<ApprovalStatus, 'pending'>,
+    via?: ApprovalVia
+  ): void {
     if (!this.store.decideApproval(approval.id, status, this.now())) return
     this.store.appendRunEvent(
       approval.runId,
-      { type: 'familiar:approval', approvalId: approval.id, decision: status },
+      { type: 'familiar:approval', approvalId: approval.id, decision: status, ...(via && { via }) },
       this.now()
     )
     this.notify('inbox')

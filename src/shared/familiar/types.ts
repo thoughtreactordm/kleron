@@ -1275,6 +1275,13 @@ export type RunEventBody = RunActivityEvent | RunSteerEvent
  */
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired'
 
+/**
+ * Where an approval was decided, when not in Kleron's window: `connector` is
+ * a button in the chat app (spec-familiar-connectors C9, §4). Recorded as
+ * `via` on the `familiar:approval` run event.
+ */
+export type ApprovalVia = 'connector'
+
 /** One notification sent for an approval (§5.8). */
 export interface ChannelDelivery {
   channel: FamiliarChannel

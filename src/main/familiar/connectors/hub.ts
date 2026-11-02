@@ -19,16 +19,18 @@ import {
   testMessage,
   type PairingPlatform
 } from './pairing'
-import { joinRendered, renderNotice, type RenderedNotice } from './render'
-import type {
-  ChatConnector,
-  ConnectorAdapterContext,
-  ConnectorBinding,
-  ConnectorConfig,
-  ConnectorProvider,
-  ConnectorStatus,
-  InboundEvent,
-  MessageRef
+import { fit, joinRendered, renderNotice, type RenderedNotice } from './render'
+import {
+  appName,
+  type ChatConnector,
+  type ConnectorAdapterContext,
+  type ConnectorBinding,
+  type ConnectorConfig,
+  type ConnectorProvider,
+  type ConnectorStatus,
+  type InboundEvent,
+  type MessageRef,
+  type OutboundMessage
 } from './types'
 
 export interface ConnectorHubDeps {
@@ -198,8 +200,38 @@ export class ConnectorHub {
    * in the thread map, and each approval's row and delivery (§3.2).
    */
   private send(parts: RenderedNotice[]): Promise<MessageRef | null> {
-    // One at a time: a request's first message must open its thread before the next looks for it.
-    const sent = this.sending.then(() => this.sendNow(parts))
+    return this.inOrder(() => this.sendNow(parts))
+  }
+
+  /**
+   * Answer the owner in the chat (an inbound refusal or error, §3.2): at once,
+   * not coalesced, in the request's thread when `threadKey` is a request.
+   * Resolves to what was sent, or null when the adapter isn't connected.
+   */
+  post(msg: OutboundMessage): Promise<MessageRef | null> {
+    return this.inOrder(async () => {
+      const adapter = this.adapter
+      if (!adapter || this.disposed || adapter.status().state !== 'connected') return null
+      const ref = await adapter.send(fit(msg))
+      if (msg.threadKey && ref.threadId && !this.disposed) {
+        // A deleted thread was started again: later replies in it still find the request.
+        this.deps.store.addConnectorRef({
+          provider: ref.provider,
+          kind: 'request',
+          itemId: msg.threadKey,
+          channelId: ref.channelId,
+          messageId: ref.messageId,
+          threadId: ref.threadId,
+          createdAt: (this.deps.now ?? Date.now)()
+        })
+      }
+      return ref
+    })
+  }
+
+  /** One send at a time: a request's first message must open its thread before the next looks for it. */
+  private inOrder(work: () => Promise<MessageRef | null>): Promise<MessageRef | null> {
+    const sent = this.sending.then(work)
     this.sending = sent.catch(() => {})
     return sent
   }
@@ -349,7 +381,7 @@ export class ConnectorHub {
   }
 
   private notConnected(provider: ConnectorProvider, status: ConnectorStatus): string {
-    const app = provider === 'discord' ? 'Discord' : 'Telegram'
+    const app = appName(provider)
     if (status.state === 'error' && status.message) return status.message
     if (status.state === 'connecting') return `Still connecting to ${app}. Try again in a moment.`
     return `${app} isn't connected. Save the bot token in Settings → Familiar → Chat app.`
