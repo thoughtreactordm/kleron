@@ -193,11 +193,17 @@ export function useThemeSync(): void {
     storageKey: null
   })
 
+  // Until main reports the Noctalia palette, a repaint would resolve the theme
+  // without it and briefly paint the un-tinted base theme over the cached vars
+  // index.html replayed. Hold repaints for that first round trip instead.
+  const noctaliaPending = ref(window.api.platform === 'linux')
+
   if (window.api.platform === 'linux') {
     let disposed = false
     let receivedUpdate = false
     let lastError = ''
     const update = (status: NoctaliaStatus): void => {
+      noctaliaPending.value = false
       noctaliaStatus.value = status
       if (status.state === 'error' && status.message !== lastError) {
         notifyError({ title: 'Noctalia theme sync failed', description: status.message })
@@ -214,6 +220,7 @@ export function useThemeSync(): void {
         if (!disposed && !receivedUpdate) update(status)
       })
       .catch((error) => {
+        noctaliaPending.value = false
         if (!disposed) notifyError({ title: 'Could not read Noctalia theme status', error })
       })
     onScopeDispose(() => {
@@ -225,6 +232,7 @@ export function useThemeSync(): void {
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 
   function repaint(): void {
+    if (noctaliaPending.value && settings.get('theme.colorSource') === 'noctalia') return
     currentTheme.value = selectTheme({
       themeId: settings.get('theme.name'),
       mode: resolvedColorMode.value,
@@ -289,6 +297,7 @@ export function useThemeSync(): void {
       settings.get('theme.name'),
       settings.get('theme.colorSource'),
       noctaliaStatus.value?.palette,
+      noctaliaPending.value,
       settings.get('theme.darkSurface'),
       settings.get('theme.overrides'),
       reducedMotion.value
