@@ -356,6 +356,17 @@ describe('FamiliarStore: connector binding and thread map', () => {
     expect(store.getConnectorBinding('telegram')).toEqual(telegram)
   })
 
+  it('keeps a catch-up floor per provider and channel', () => {
+    const store = freshStore()
+    expect(store.getConnectorCursor('discord', 'c1')).toBeNull()
+    store.setConnectorCursor('discord', 'c1', '900', 1)
+    store.setConnectorCursor('discord', 'c1', '901', 2)
+    store.setConnectorCursor('telegram', 'c1', '5', 2)
+    expect(store.getConnectorCursor('discord', 'c1')).toBe('901')
+    expect(store.getConnectorCursor('telegram', 'c1')).toBe('5')
+    expect(store.getConnectorCursor('discord', 'c2')).toBeNull()
+  })
+
   it('finds an item by its newest message, and a thread or message by its item', () => {
     const { db, store } = openStore()
     closers.push(() => db.close())

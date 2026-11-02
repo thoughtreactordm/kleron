@@ -49,6 +49,7 @@ import {
   listReleases,
   listWorkflowRuns
 } from './github'
+import { DiscordConnector } from './connectors/discord'
 import type { ConnectorConfig } from './connectors/types'
 import { createFamiliarNotifier } from './notifier'
 import { sendTestPush, type PushConfig } from './push'
@@ -299,8 +300,17 @@ const controller = new FamiliarHostController(
       power,
       summarize,
       catalog: { read: () => readCatalogs(), usage: modelUsage },
-      // No adapter yet: the Discord one lands in WS32-3, inbound dispatch in WS32-6.
-      connector: { settings: readConnectorConfig, createAdapter: () => null }
+      // Inbound dispatch lands in WS32-6; Telegram in WS32-9.
+      connector: {
+        settings: readConnectorConfig,
+        createAdapter: (provider, ctx) =>
+          provider === 'discord'
+            ? new DiscordConnector({
+                token: getSecretsService().get('familiar.connector.discord.token'),
+                ctx
+              })
+            : null
+      }
     }),
   readSettings,
   broadcast

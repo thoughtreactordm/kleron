@@ -21,7 +21,10 @@ import type {
 } from './types'
 
 export interface ConnectorHubDeps {
-  store: Pick<FamiliarStore, 'getConnectorBinding'>
+  store: Pick<
+    FamiliarStore,
+    'getConnectorBinding' | 'latestConnectorRef' | 'getConnectorCursor' | 'setConnectorCursor'
+  >
   settings: () => ConnectorConfig
   /** A provider's adapter, or null when Kleron has none for it yet. */
   createAdapter: (provider: ConnectorProvider, ctx: ConnectorAdapterContext) => ChatConnector | null
@@ -130,9 +133,7 @@ export class ConnectorHub {
   }
 
   private async startAdapter(provider: ConnectorProvider): Promise<void> {
-    const adapter = this.deps.createAdapter(provider, {
-      binding: () => this.deps.store.getConnectorBinding(provider)
-    })
+    const adapter = this.deps.createAdapter(provider, this.context(provider))
     if (!adapter) {
       this.failure = { provider, message: `Kleron has no ${provider} connector yet.` }
       return
@@ -145,6 +146,23 @@ export class ConnectorHub {
       this.failure = { provider, message: errorText(err) }
       console.warn(`[familiar] the ${provider} connector failed to start:`, errorText(err))
       await adapter.stop().catch(() => {})
+    }
+  }
+
+  /** The store, as an adapter sees it. Goes quiet once the hub is disposed (the store closes). */
+  private context(provider: ConnectorProvider): ConnectorAdapterContext {
+    const { store } = this.deps
+    return {
+      binding: () => (this.disposed ? null : store.getConnectorBinding(provider)),
+      threadFor: (key) =>
+        this.disposed
+          ? null
+          : (store.latestConnectorRef(provider, 'request', key)?.threadId ?? null),
+      lastSeen: (channelId) =>
+        this.disposed ? null : store.getConnectorCursor(provider, channelId),
+      markSeen: (channelId, messageId) => {
+        if (!this.disposed) store.setConnectorCursor(provider, channelId, messageId)
+      }
     }
   }
 
