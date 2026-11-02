@@ -577,7 +577,9 @@ const state = reactive({
   humanLabels: [] as string[],
   trustedMcp: [] as McpTrust[],
   eventSources: [] as EventSourceId[],
-  push: true
+  push: true,
+  /** No switch until WS32-4; kept so a save doesn't drop the chat app from `channels`. */
+  connector: true
 })
 
 function toggleEventSource(id: EventSourceId, on: boolean): void {
@@ -675,6 +677,7 @@ watch(
       trustedMcp: (a?.trustedMcp ?? []).map((t) => ({ ...t })),
       eventSources: [...(a?.eventSources ?? [])],
       push: a ? a.channels.includes('push') : true,
+      connector: a ? a.channels.includes('connector') : true,
       runsPerDay: a?.allowance.runsPerDay ?? 0,
       runTimeoutMinutes: a?.allowance.runTimeoutMinutes ?? 0,
       dailyCapUsd: a?.allowance.dailyCapUsd ?? 0,
@@ -768,7 +771,11 @@ async function submit(): Promise<void> {
       .map((t) => ({ server: t.server.trim(), level: t.level }))
       .filter((t) => t.server),
     eventSources: [...state.eventSources],
-    channels: state.push ? ['desktop', 'push'] : ['desktop']
+    channels: [
+      'desktop',
+      ...(state.push ? (['push'] as const) : []),
+      ...(state.connector ? (['connector'] as const) : [])
+    ]
   }
   saving.value = true
   try {

@@ -642,7 +642,8 @@ const SOURCE_ITEMS: { label: string; value: RequestSource }[] = [
   { label: 'Hand to Familiar…', value: 'ui' },
   { label: 'Chat hand-offs', value: 'chat' },
   { label: 'Schedules', value: 'schedule' },
-  { label: 'Events', value: 'event' }
+  { label: 'Events', value: 'event' },
+  { label: 'Chat app', value: 'connector' }
 ]
 
 interface DirectiveStep extends StepperModalStep {

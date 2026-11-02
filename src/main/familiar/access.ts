@@ -112,7 +112,7 @@ export function saveProjectAccess(
       id: clock.mintId(),
       kind: 'project',
       status: 'draft',
-      channels: ['desktop', 'push'],
+      channels: ['desktop', 'push', 'connector'],
       checks: [],
       approvedAt: null,
       createdAt: clock.now,
@@ -245,7 +245,14 @@ export function reviseScope(
 
 // ── Directives (SK5, SK6) ────────────────────────────────────────────────────
 
-const SOURCES: ReadonlySet<RequestSource> = new Set(['tell', 'ui', 'chat', 'schedule', 'event'])
+const SOURCES: ReadonlySet<RequestSource> = new Set([
+  'tell',
+  'ui',
+  'chat',
+  'schedule',
+  'event',
+  'connector'
+])
 
 const EVENT_SOURCES: ReadonlySet<string> = new Set(EVENT_SOURCE_IDS)
 
@@ -256,9 +263,12 @@ function checkEventSources(ids: EventSourceId[]): EventSourceId[] {
   return EVENT_SOURCE_IDS.filter((id) => ids.includes(id))
 }
 
-/** Desktop always; `push` is the only one you switch (email was dropped, spec-familiar-p3 P9). */
+/** Channels you switch per access; email was dropped (spec-familiar-p3 P9). */
+const SWITCHED_CHANNELS = ['push', 'connector'] as const
+
+/** Desktop always, then `push` and `connector` when kept (spec-familiar-connectors C11). */
 function checkChannels(channels: FamiliarChannel[]): FamiliarChannel[] {
-  return channels.includes('push') ? ['desktop', 'push'] : ['desktop']
+  return ['desktop', ...SWITCHED_CHANNELS.filter((c) => channels.includes(c))]
 }
 
 /**

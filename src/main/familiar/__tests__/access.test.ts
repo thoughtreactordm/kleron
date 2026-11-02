@@ -63,7 +63,7 @@ describe('project access lifecycle (spec-familiar §7)', () => {
       kind: 'project',
       status: 'draft',
       approvedAt: null,
-      channels: ['desktop', 'push']
+      channels: ['desktop', 'push', 'connector']
     })
     expect(store.getAccess('m1')).toEqual(m)
   })
@@ -273,6 +273,18 @@ describe('project access lifecycle (spec-familiar §7)', () => {
     seedAccess(store, { ...m, schedule, channels: ['desktop', 'push'] })
     expect(save({ id: 'm1', name: 'Edited' })).toMatchObject({ channels: ['desktop', 'push'] })
     expect(store.defaultDirective('m1')?.schedule).toEqual(schedule)
+  })
+
+  it('keeps desktop, and push and the chat app only when given, in that order (C11)', () => {
+    const { save } = setup()
+    save()
+    expect(save({ id: 'm1', channels: ['connector'] }).channels).toEqual(['desktop', 'connector'])
+    expect(save({ id: 'm1', channels: ['connector', 'email', 'push'] }).channels).toEqual([
+      'desktop',
+      'push',
+      'connector'
+    ])
+    expect(save({ id: 'm1', channels: [] }).channels).toEqual(['desktop'])
   })
 
   it("checks a directive's schedule, and keeps it when none is given", () => {

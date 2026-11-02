@@ -307,3 +307,25 @@ describe('024_brief_narrative migration', () => {
     })
   })
 })
+
+describe('029_connectors migration', () => {
+  it('sends every access to the chat app, once, keeping its other channels', () => {
+    const db = openDb()
+    migrate(db, '028_push_channel.sql')
+    db.exec(`
+      INSERT INTO project_access (id, name, kind, project_root, status, body, allowance,
+        channels, created_at, updated_at)
+      VALUES ('a1', 'Kleron', 'project', '/repo', 'active', '', '${ALLOWANCE}',
+        '["desktop","push"]', 1, 1),
+        ('a2', 'Quiet', 'project', '/quiet', 'active', '', '${ALLOWANCE}', '["desktop"]', 1, 1),
+        ('a3', 'Both', 'project', '/both', 'active', '', '${ALLOWANCE}',
+        '["desktop","connector"]', 1, 1);
+    `)
+    migrate(db)
+
+    const store = storeOf(db)
+    expect(store.getAccess('a1')?.channels).toEqual(['desktop', 'push', 'connector'])
+    expect(store.getAccess('a2')?.channels).toEqual(['desktop', 'connector'])
+    expect(store.getAccess('a3')?.channels).toEqual(['desktop', 'connector'])
+  })
+})

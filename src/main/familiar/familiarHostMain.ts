@@ -49,6 +49,7 @@ import {
   listReleases,
   listWorkflowRuns
 } from './github'
+import type { ConnectorConfig } from './connectors/types'
 import { createFamiliarNotifier } from './notifier'
 import { sendTestPush, type PushConfig } from './push'
 import { FamiliarStore } from './store'
@@ -195,9 +196,26 @@ function readPushConfig(): PushConfig {
   }
 }
 
+/** The chat app's settings, read per call so an edit applies at once. */
+function readConnectorConfig(): ConnectorConfig {
+  return {
+    enabled: settingsService.get('familiar.connector.enabled'),
+    provider: settingsService.get('familiar.connector.provider'),
+    detail: settingsService.get('familiar.connector.detail'),
+    allowApprove: settingsService.get('familiar.connector.allowApprove'),
+    events: {
+      approval: settingsService.get('familiar.connector.approval'),
+      parked: settingsService.get('familiar.connector.parked'),
+      finished: settingsService.get('familiar.connector.finished'),
+      brief: settingsService.get('familiar.connector.brief')
+    }
+  }
+}
+
 const notifier = createFamiliarNotifier({
   enabled: () => readSettings()['familiar.desktopNotifications'],
-  push: readPushConfig
+  push: readPushConfig,
+  connector: () => controller.host?.connectors ?? null
 })
 
 /** Settings → Familiar → Send test: one push with the saved server and topic. */
@@ -280,7 +298,9 @@ const controller = new FamiliarHostController(
       settings: readSettings,
       power,
       summarize,
-      catalog: { read: () => readCatalogs(), usage: modelUsage }
+      catalog: { read: () => readCatalogs(), usage: modelUsage },
+      // No adapter yet: the Discord one lands in WS32-3, inbound dispatch in WS32-6.
+      connector: { settings: readConnectorConfig, createAdapter: () => null }
     }),
   readSettings,
   broadcast

@@ -14,7 +14,9 @@ export const SECRET_SETTING_KEYS = [
   'familiar.githubToken',
   'familiar.push.server',
   'familiar.push.topic',
-  'familiar.push.token'
+  'familiar.push.token',
+  'familiar.connector.discord.token',
+  'familiar.connector.telegram.token'
 ] as const
 
 export type SecretSettingKey = (typeof SECRET_SETTING_KEYS)[number]
