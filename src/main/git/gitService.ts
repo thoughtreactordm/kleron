@@ -1,5 +1,5 @@
 import path from 'path'
-import simpleGit, { type SimpleGit } from 'simple-git'
+import { simpleGit, type SimpleGit } from 'simple-git'
 import { getActiveRepoPath, assertWithinWorkspace } from '../services/projectState'
 
 // Run every git command with line-ending normalization disabled and unicode-safe
