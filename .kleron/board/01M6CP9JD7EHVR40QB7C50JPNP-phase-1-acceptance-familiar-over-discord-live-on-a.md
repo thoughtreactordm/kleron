@@ -1,7 +1,7 @@
 ---
 taskId: 01M6CP9JD7EHVR40QB7C50JPNP
 title: 'Phase 1 acceptance: Familiar over Discord, live on a phone'
-status: todo
+status: in-progress
 priority: medium
 labels:
   - familiar
@@ -13,9 +13,9 @@ workstreamId: WS32-8
 dependsOn:
   - 01M6CP9CEYJ8CHYA507FRQB4P6
 effort: medium
-order: 13
+order: 0
 created: '2026-11-01T23:14:41.700Z'
-updated: '2026-11-01T23:47:58.601Z'
+updated: '2026-11-02T01:58:58.147Z'
 ---
 Spec: [[spec-familiar-connectors]] §10. Needs the owner's phone and their private Discord server, so it's a human-verify pass.
 
