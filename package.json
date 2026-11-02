@@ -60,10 +60,10 @@
     "dompurify": "^3.4.17",
     "electron-store": "^11.0.2",
     "gray-matter": "^4.0.3",
-    "katex": "^0.16.47",
+    "katex": "^0.19.1",
     "markdown-it": "^14.3.3",
     "markdown-it-task-lists": "^2.1.1",
-    "mermaid": "^11.17.2",
+    "mermaid": "^12.2.0",
     "node-pty": "^1.1.0",
     "qrcode": "^1.5.4",
     "shiki": "^4.0.2",
@@ -75,7 +75,10 @@
     "zod": "^4.6.7"
   },
   "overrides": {
-    "semver": "^7.7.4"
+    "semver": "^7.7.4",
+    "fontless": {
+      "esbuild": "^0.28.1"
+    }
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.20.3",
@@ -140,8 +143,8 @@
     "better-sqlite3@13.0.3": true,
     "electron-winstaller@5.4.0": true,
     "esbuild@0.25.12": true,
-    "esbuild@0.27.3": true,
     "esbuild@0.28.1": true,
+    "esbuild@0.28.2": true,
     "node-pty@1.1.0": true,
     "vue-demi@0.14.10": true
   }

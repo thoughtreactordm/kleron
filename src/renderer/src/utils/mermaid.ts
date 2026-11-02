@@ -23,6 +23,9 @@ export async function renderMermaid(source: string, idPrefix = 'mermaid'): Promi
     // report failures themselves.
     suppressErrorRendering: true,
     theme: isLightColorMode() ? 'default' : 'dark',
+    // Mermaid 12 changed the default layout and look; pin the v11 rendering.
+    layout: 'dagre',
+    look: 'classic',
     fontFamily: getComputedStyle(document.documentElement).fontFamily,
     // Labels default to HTML in a `<foreignObject>`, which the sanitizer
     // strips — leaving a diagram of unlabelled boxes. SVG `<text>` instead.
