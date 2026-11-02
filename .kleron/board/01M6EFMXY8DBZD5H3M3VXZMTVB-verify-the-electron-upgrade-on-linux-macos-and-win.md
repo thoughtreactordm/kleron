@@ -1,7 +1,7 @@
 ---
 taskId: 01M6EFMXY8DBZD5H3M3VXZMTVB
 title: 'Verify the Electron upgrade on Linux, macOS and Windows'
-status: todo
+status: in-progress
 priority: medium
 labels:
   - electron
@@ -14,9 +14,9 @@ workstreamDependsOn:
 dependsOn:
   - 01M6EFMMZQEX2P2E8QVQGSCCRX
   - 01M6ENPGYCJYP776QVX4Q8QZHC
-order: 2
+order: 0
 created: '2026-11-02T15:57:02.788Z'
-updated: '2026-11-02T17:43:31.098Z'
+updated: '2026-11-02T18:35:39.189Z'
 ---
 ## Why
 
