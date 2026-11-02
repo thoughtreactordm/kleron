@@ -5,7 +5,12 @@
 // replies, and `/status`, `/pause`, `/resume`. Nothing is swallowed: a refusal
 // or a RunEngine error goes back to the owner where they acted. Electron-free.
 
-import type { ApprovalVia, ProjectAccess, Run } from '../../../shared/familiar/types'
+import type {
+  ApprovalVia,
+  ProjectAccess,
+  Run,
+  SuperviseInput
+} from '../../../shared/familiar/types'
 import { waitingLine } from '../push'
 import type { RunEngine } from '../RunEngine'
 import type { FamiliarStore } from '../store'
@@ -27,6 +32,7 @@ export interface InboundDeps {
     | 'getBrief'
     | 'getAccess'
     | 'findConnectorRef'
+    | 'listAccesses'
     | 'listApprovals'
     | 'listRuns'
   >
@@ -135,8 +141,13 @@ export function createInboundHandler(
       return
     }
     try {
-      if (threadKey) deps.engine().replyToRequest(threadKey, words, 'connector')
-      else deps.engine().supervise({ text: words, origin: 'connector' })
+      if (threadKey) {
+        deps.engine().replyToRequest(threadKey, words, 'connector')
+      } else {
+        const target = tellTarget(undefined)
+        if (typeof target === 'string') return void (await deps.post(say(target)))
+        deps.engine().supervise({ text: words, origin: 'connector', ...target })
+      }
     } catch (err) {
       await fail(err, threadKey)
     }
@@ -146,8 +157,10 @@ export function createInboundHandler(
     switch (event.name) {
       case 'tell': {
         const words = (event.args.text ?? '').trim()
+        const target = tellTarget(event.args.project, true)
+        if (typeof target === 'string') return event.reply(say(target))
         try {
-          deps.engine().supervise({ text: words, origin: 'connector' })
+          deps.engine().supervise({ text: words, origin: 'connector', ...target })
         } catch (err) {
           return event.reply(say(errorText(err)))
         }
@@ -189,6 +202,56 @@ export function createInboundHandler(
         // The hub answers `/pair` itself.
         return
     }
+  }
+
+  /** The project accesses a Tell from the chat app can be pinned to. */
+  const pickable = (): ProjectAccess[] =>
+    deps.store.listAccesses({ kind: 'project', status: 'active' })
+
+  /**
+   * Where a Tell from the chat app goes: the `project` it names (by the id
+   * autocomplete fills in, or typed by name), else unscoped. Unscoped only
+   * works with a personal access or one active project (the engine's
+   * `superviseScope`), so with several it asks for one by name instead of the
+   * engine's `@` hint, which the chat app has no way to type. A string is
+   * the refusal to send back.
+   */
+  function tellTarget(
+    project: string | undefined,
+    viaCommand = false
+  ): Pick<SuperviseInput, 'scope' | 'pins'> | string {
+    const active = pickable()
+    const wanted = project?.trim()
+    const pickHint = viaCommand
+      ? `Run /tell again with project: ${or(active)}.`
+      : `Use /tell with project: ${or(active)}.`
+    if (!wanted) {
+      const personal = deps.store.listAccesses({ kind: 'personal' }).length > 0
+      return personal || active.length <= 1 ? {} : `Several projects could take this. ${pickHint}`
+    }
+    const lower = wanted.toLowerCase()
+    const access =
+      active.find((a) => a.id === wanted) ?? active.find((a) => a.name.toLowerCase() === lower)
+    if (!access) {
+      return active.length
+        ? `No active project is called ${wanted}. ${pickHint}`
+        : 'No active project access can take this. Approve one in Kleron first.'
+    }
+    return {
+      scope: { accessId: access.id },
+      pins: [{ kind: 'access', id: access.id, label: `@access ${access.name}` }]
+    }
+  }
+
+  /** Autocomplete for `/tell`'s `project`: active projects whose name has the typed text. */
+  async function suggest(event: Extract<InboundEvent, { kind: 'suggest' }>): Promise<void> {
+    if (event.option !== 'project') return event.respond([])
+    const query = event.query.trim().toLowerCase()
+    return event.respond(
+      pickable()
+        .filter((a) => a.name.toLowerCase().includes(query))
+        .map((a) => ({ name: a.name, value: a.id }))
+    )
   }
 
   /** `/status`: what waits on the owner, then what's running, from the store. */
@@ -233,6 +296,8 @@ export function createInboundHandler(
         return text(event, binding)
       case 'command':
         return command(event)
+      case 'suggest':
+        return suggest(event)
     }
   }
 }
@@ -251,6 +316,14 @@ function accesses(list: ProjectAccess[]): string {
   if (list.length > 3) return `${list.length} project accesses`
   const names = list.map((a) => a.name)
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+/** "Kleron or Oscine": every name, so the owner can type one. */
+function or(list: ProjectAccess[]): string {
+  const names = list.map((a) => a.name)
+  return names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`
 }
 
 function errorText(err: unknown): string {

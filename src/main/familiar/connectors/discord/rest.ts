@@ -62,7 +62,13 @@ export interface DiscordCommand {
   name: string
   description: string
   type: 1
-  options?: { type: 3; name: string; description: string; required?: boolean }[]
+  options?: {
+    type: 3
+    name: string
+    description: string
+    required?: boolean
+    autocomplete?: boolean
+  }[]
 }
 
 export interface RestDeps {

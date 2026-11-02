@@ -42,8 +42,16 @@ const CALLBACK = {
   message: 4,
   deferredMessage: 5,
   deferredUpdate: 6,
-  update: 7
+  update: 7,
+  autocomplete: 8
 } as const
+
+/** Interaction types: a slash command, a button click, an option being typed. */
+const INTERACTION = { command: 2, component: 3, autocomplete: 4 } as const
+
+/** Discord shows at most 25 autocomplete choices, each name and value 100 chars. */
+const MAX_CHOICES = 25
+const MAX_CHOICE_CHARS = 100
 
 /** Ephemeral: only the person who ran the command sees the answer. */
 const EPHEMERAL = 1 << 6
@@ -63,7 +71,15 @@ export const DISCORD_COMMANDS: DiscordCommand[] = [
     name: 'tell',
     description: 'Tell Familiar something to do',
     type: 1,
-    options: [{ type: 3, name: 'text', description: 'What to do', required: true }]
+    options: [
+      { type: 3, name: 'text', description: 'What to do', required: true },
+      {
+        type: 3,
+        name: 'project',
+        description: 'Which project takes it (needed when several are active)',
+        autocomplete: true
+      }
+    ]
   },
   { name: 'status', description: "What's waiting on you and what's running", type: 1 },
   { name: 'pause', description: 'Pause every project access', type: 1 },
@@ -89,7 +105,7 @@ interface DiscordInteraction {
   data?: {
     name?: string
     custom_id?: string
-    options?: { name: string; value: unknown }[]
+    options?: { name: string; value: unknown; focused?: boolean }[]
   }
 }
 
@@ -289,7 +305,35 @@ export class DiscordConnector implements ChatConnector {
   private interaction(d: DiscordInteraction): void {
     const userId = d.member?.user?.id ?? d.user?.id
     if (!userId || !d.channel_id) return
-    if (d.type === 3 && d.data?.custom_id && d.message) {
+    if (d.type === INTERACTION.autocomplete && d.data?.name === 'tell') {
+      // No deferral exists for these: an unanswered one just shows no choices.
+      const focused = d.data.options?.find((o) => o.focused)
+      if (!focused) return
+      const channel = d.channel_id
+      void this.parentOf(channel).then((parent) =>
+        this.emit({
+          kind: 'suggest',
+          name: 'tell',
+          option: focused.name,
+          query: String(focused.value ?? ''),
+          userId,
+          channelId: parent ?? channel,
+          respond: async (choices) => {
+            await this.rest.interactionCallback(d.id, d.token, {
+              type: CALLBACK.autocomplete,
+              data: {
+                choices: choices.slice(0, MAX_CHOICES).map((c) => ({
+                  name: c.name.slice(0, MAX_CHOICE_CHARS),
+                  value: c.value.slice(0, MAX_CHOICE_CHARS)
+                }))
+              }
+            })
+          }
+        })
+      )
+      return
+    }
+    if (d.type === INTERACTION.component && d.data?.custom_id && d.message) {
       const answer = this.answerer(d, CALLBACK.update, { type: CALLBACK.deferredUpdate })
       const message = d.message
       const channel = d.channel_id
@@ -312,7 +356,7 @@ export class DiscordConnector implements ChatConnector {
       return
     }
     const name = d.data?.name
-    if (d.type === 2 && isCommand(name)) {
+    if (d.type === INTERACTION.command && isCommand(name)) {
       const answer = this.answerer(d, CALLBACK.message, {
         type: CALLBACK.deferredMessage,
         data: { flags: EPHEMERAL }

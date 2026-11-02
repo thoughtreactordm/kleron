@@ -225,6 +225,39 @@ describe('DiscordConnector: interactions', () => {
     await connector.stop()
   })
 
+  it("answers /tell's project autocomplete with the hub's choices, capped at 25", async () => {
+    const { connector, rest, ws, events } = await connected()
+    ws.push(
+      0,
+      {
+        id: '600000000000000003',
+        token: 'atok',
+        type: 4,
+        application_id: BOT,
+        channel_id: CHANNEL,
+        member: { user: { id: OWNER } },
+        data: {
+          name: 'tell',
+          options: [
+            { name: 'text', value: 'fix CI' },
+            { name: 'project', value: 'kle', focused: true }
+          ]
+        }
+      },
+      { s: 2, t: 'INTERACTION_CREATE' }
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    const event = events[0] as Extract<InboundEvent, { kind: 'suggest' }>
+    expect(event).toMatchObject({ kind: 'suggest', option: 'project', query: 'kle' })
+    const many = Array.from({ length: 30 }, (_, i) => ({ name: `P${i}`, value: `id${i}` }))
+    await event.respond(many)
+    expect(rest.interactionCallback).toHaveBeenCalledWith('600000000000000003', 'atok', {
+      type: 8,
+      data: { choices: many.slice(0, 25) }
+    })
+    await connector.stop()
+  })
+
   it('registers the commands on the paired guild, and everywhere while unpaired', async () => {
     const paired = await connected()
     expect(paired.rest.putGuildCommands).toHaveBeenCalledWith(BOT, GUILD, DISCORD_COMMANDS)

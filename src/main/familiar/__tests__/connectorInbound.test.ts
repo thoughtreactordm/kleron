@@ -82,6 +82,7 @@ interface Harness {
   deps: InboundDeps
   config: ConnectorConfig
   approvals: Map<string, Approval>
+  accesses: ProjectAccess[]
   runs: Run[]
   refs: ConnectorRef[]
   posted: OutboundMessage[]
@@ -98,6 +99,8 @@ function harness(): Harness {
   const runs: Run[] = [run({ requestId: CARD.id })]
   const refs: ConnectorRef[] = []
   const posted: OutboundMessage[] = []
+  // Every access here is active; `kind` is all the fake filters on.
+  const accesses: ProjectAccess[] = [{ ...ACCESS, kind: 'project' } as ProjectAccess]
   const config: ConnectorConfig = {
     enabled: true,
     provider: 'discord',
@@ -125,6 +128,7 @@ function harness(): Harness {
       getCard: (id) => (id === CARD.id ? CARD : null),
       getBrief: () => null,
       getAccess: (id) => (id === ACCESS.id ? ACCESS : null),
+      listAccesses: (f = {}) => accesses.filter((a) => !f.kind || a.kind === f.kind),
       findConnectorRef: (_p, by) =>
         refs.find((r) => 'threadId' in by && r.threadId === by.threadId && r.kind === 'request') ??
         null,
@@ -147,6 +151,7 @@ function harness(): Harness {
     deps,
     config,
     approvals,
+    accesses,
     runs,
     refs,
     posted,
@@ -410,6 +415,78 @@ describe('connector inbound: commands', () => {
     const { event, replies } = command('tell', { text: ' ' })
     await h.handle(event)
     expect(replies).toEqual([{ title: 'Say what Familiar should do.', lines: [] }])
+  })
+
+  const OSCINE = { id: 'acc2', name: 'Oscine', kind: 'project' } as ProjectAccess
+
+  it('/tell with several projects and none picked asks for one by name', async () => {
+    const h = harness()
+    h.accesses.push(OSCINE)
+    const { event, replies } = command('tell', { text: 'Draft the release notes' })
+    await h.handle(event)
+    expect(h.engine.supervise).not.toHaveBeenCalled()
+    expect(replies[0].title).toBe(
+      'Several projects could take this. Run /tell again with project: Kleron or Oscine.'
+    )
+  })
+
+  it('/tell unpinned still goes through with a personal access', async () => {
+    const h = harness()
+    h.accesses.push(OSCINE, { id: 'p', name: 'Me', kind: 'personal' } as ProjectAccess)
+    await h.handle(command('tell', { text: 'Plan my week' }).event)
+    expect(h.engine.supervise).toHaveBeenCalledWith({ text: 'Plan my week', origin: 'connector' })
+  })
+
+  it.each([
+    ['the id autocomplete fills in', 'acc2'],
+    ['a typed name', ' oscine ']
+  ])('/tell project: pins the access from %s', async (_, project) => {
+    const h = harness()
+    h.accesses.push(OSCINE)
+    await h.handle(command('tell', { text: 'Tag the new albums', project }).event)
+    expect(h.engine.supervise).toHaveBeenCalledWith({
+      text: 'Tag the new albums',
+      origin: 'connector',
+      scope: { accessId: 'acc2' },
+      pins: [{ kind: 'access', id: 'acc2', label: '@access Oscine' }]
+    })
+  })
+
+  it('/tell project: an unknown name lists the ones there are', async () => {
+    const h = harness()
+    h.accesses.push(OSCINE)
+    const { event, replies } = command('tell', { text: 'x', project: 'Nope' })
+    await h.handle(event)
+    expect(h.engine.supervise).not.toHaveBeenCalled()
+    expect(replies[0].title).toBe(
+      'No active project is called Nope. Run /tell again with project: Kleron or Oscine.'
+    )
+  })
+
+  it('channel text with several projects points at /tell project', async () => {
+    const h = harness()
+    h.accesses.push(OSCINE)
+    await h.handle(text('Summarise this'))
+    expect(h.engine.supervise).not.toHaveBeenCalled()
+    expect(h.posted.at(-1)?.title).toBe(
+      'Several projects could take this. Use /tell with project: Kleron or Oscine.'
+    )
+  })
+
+  it("autocompletes /tell's project from the active projects", async () => {
+    const h = harness()
+    h.accesses.push(OSCINE, { id: 'p', name: 'Osc personal', kind: 'personal' } as ProjectAccess)
+    const respond = vi.fn(async () => {})
+    await h.handle({
+      kind: 'suggest',
+      name: 'tell',
+      option: 'project',
+      query: 'OSC',
+      userId: 'u1',
+      channelId: 'c1',
+      respond
+    })
+    expect(respond).toHaveBeenCalledWith([{ name: 'Oscine', value: 'acc2' }])
   })
 
   it("/status lists what waits on you and what's running", async () => {

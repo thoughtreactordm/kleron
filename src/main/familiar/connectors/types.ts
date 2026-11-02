@@ -85,6 +85,18 @@ export type InboundEvent =
       guildId?: string
       reply: (msg: OutboundMessage) => Promise<void>
     }
+  | {
+      /** The owner is typing a command option the chat app autocompletes (Discord). */
+      kind: 'suggest'
+      name: 'tell'
+      option: string
+      /** What's typed in the option so far. */
+      query: string
+      userId: string
+      channelId: string
+      /** At most 25 (Discord's limit); `value` is what the command then gets. */
+      respond: (choices: { name: string; value: string }[]) => Promise<void>
+    }
 
 export interface ConnectorStatus {
   state: 'off' | 'connecting' | 'connected' | 'error'
