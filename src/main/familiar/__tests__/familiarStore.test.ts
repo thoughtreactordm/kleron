@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RUN_ACTIVITY_CAP, type FamiliarStore } from '../store'
 import { migrate, openStore, seedAccess, type AccessFixture } from './storeHarness'
 import { FamiliarAuditLog } from '../audit'
+import { deliverConnector } from '../connectors/hub'
 import {
   FamiliarHost,
   FamiliarHostController,
@@ -817,13 +818,14 @@ describe('FamiliarHost: the brief', () => {
         body: 'The brief for 2026-10-26 is in the Brief tab.',
         itemId: 'brief:2026-10-26',
         push: 'brief',
+        connector: 'brief',
         waiting: { approvals: 0, parked: 0 }
       }
     ])
     h.dispose('quit')
   })
 
-  it("keeps a notice off push when its access's channels leave push out", () => {
+  it("keeps a notice off push and the chat app when its access's channels leave them out", () => {
     const { host: h, notices } = host()
     seedAccess(h.store, projectAccess({ id: 'mA', status: 'active', channels: ['desktop'] }))
     seedAccess(
@@ -835,18 +837,101 @@ describe('FamiliarHost: the brief', () => {
         channels: ['desktop', 'push']
       })
     )
-    const raise = (accessId: string): void =>
+    seedAccess(
+      h.store,
+      projectAccess({
+        id: 'mC',
+        projectRoot: '/projC',
+        status: 'active',
+        channels: ['desktop', 'connector']
+      })
+    )
+    const raise = (accessId: string, over: Partial<FamiliarNotice> = {}): void =>
       (h as unknown as { alert(n: FamiliarNotice): void }).alert({
         kind: 'approval',
         title: 'Pip needs your approval',
         body: 'Push',
         push: 'approval',
+        accessId,
+        ...over
+      })
+    raise('mA', { connector: 'approval' })
+    raise('mB')
+    raise('mC')
+    expect(notices[0]).not.toHaveProperty('push')
+    expect(notices[0]).not.toHaveProperty('connector')
+    expect(notices[0]).not.toHaveProperty('waiting')
+    expect(notices[1]).toMatchObject({ push: 'approval', waiting: { approvals: 0, parked: 0 } })
+    expect(notices[1]).not.toHaveProperty('connector')
+    expect(notices[2]).toMatchObject({
+      connector: 'approval',
+      waiting: { approvals: 0, parked: 0 }
+    })
+    expect(notices[2]).not.toHaveProperty('push')
+    h.dispose('quit')
+  })
+
+  it('sends an away notice to the chat app only when on, its event is on and the access keeps it', async () => {
+    const sent: string[] = []
+    const config = {
+      enabled: true,
+      provider: 'discord' as const,
+      detail: 'counts' as const,
+      allowApprove: true,
+      events: { approval: true, parked: false, finished: true, brief: true }
+    }
+    let h: FamiliarHost | null = null
+    const made = host({
+      alert: (notice) => deliverConnector(notice, h!.connectors),
+      connector: {
+        settings: () => config,
+        coalesceMs: 0,
+        createAdapter: (provider) => ({
+          provider,
+          start: async () => {},
+          stop: async () => {},
+          send: async (msg) => {
+            sent.push(msg.title)
+            return { provider, channelId: 'c1', messageId: String(sent.length) }
+          },
+          edit: async () => {},
+          status: () => ({ state: 'connected' })
+        })
+      }
+    })
+    h = made.host
+    seedAccess(h.store, projectAccess({ id: 'mA', status: 'active', channels: ['desktop'] }))
+    seedAccess(
+      h.store,
+      projectAccess({
+        id: 'mB',
+        projectRoot: '/projB',
+        status: 'active',
+        channels: ['desktop', 'connector']
+      })
+    )
+    h.store.saveConnectorBinding({
+      provider: 'discord',
+      channelId: 'c1',
+      ownerUserId: 'u1',
+      pairedAt: 1
+    })
+    await h.connectors!.sync()
+    const raise = (title: string, push: FamiliarNotice['push'], accessId: string): void =>
+      (h as unknown as { alert(n: FamiliarNotice): void }).alert({
+        kind: 'approval',
+        title,
+        body: '',
+        push,
         accessId
       })
-    raise('mA')
-    raise('mB')
-    expect(notices[0]).not.toHaveProperty('push')
-    expect(notices[1]).toMatchObject({ push: 'approval', waiting: { approvals: 0, parked: 0 } })
+    raise('kept off by the access', 'approval', 'mA')
+    raise('sent', 'approval', 'mB')
+    raise('event switched off', 'parked', 'mB')
+    config.enabled = false
+    raise('connector off', 'approval', 'mB')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(sent).toEqual(['sent'])
     h.dispose('quit')
   })
 

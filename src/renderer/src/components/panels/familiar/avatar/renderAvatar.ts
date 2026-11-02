@@ -4,6 +4,7 @@
  * `badge` defaults to true and `backdrop` to `none`.
  */
 import {
+  accentFill,
   BROWS,
   EYES,
   EXPR,
@@ -51,13 +52,19 @@ export function renderAvatar(o: AvatarOptions): string {
   const tiny = o.size <= 20
   // Dark fur: pale ink, dark mouth interior, forced rim outline.
   const dark = c.dark === true
-  const eyeKey = dark && o.eye === 'ink' ? 'amber' : o.eye
+  // The look's `eye` is its accent: an iris for eyed animals, another part's colour for the rest.
+  const accentPart = sp.accent.part
+  const eyeColor = accentPart === 'eyes' ? o.eye : 'ink'
+  const accent = accentPart === 'eyes' ? null : accentFill(o.species, o.eye)
+  const eyeKey = dark && eyeColor === 'ink' ? 'amber' : eyeColor
   const iris = IRIS[eyeKey]
   const ink = dark ? PALE_INK : c[900]
   const pupil = dark ? DARK_PUPIL : c[900]
   const nose = o.color === 'rose' || o.color === 'pink' ? c[700] : NOSE_PINK
   const mouthInk = dark ? DARK_MOUTH : ink
-  const vars = `--fur:${c[t.fur]};--shade:${c[t.shade]};--light:${c[100]};--line:${c[t.line]};--ink:${ink};--nose:${nose};--eye:${iris || ink};--pupil:${pupil};--mouth:${mouthInk}`
+  const vars =
+    `--fur:${c[t.fur]};--shade:${c[t.shade]};--light:${c[100]};--line:${c[t.line]};--ink:${ink};--nose:${nose};--eye:${iris || ink};--pupil:${pupil};--mouth:${mouthInk}` +
+    (accent ? `;--accent:${accent}` : '')
   const es = sp.eyeScale * (mini ? sp.miniEye || 1.5 : 1) * (e.eyeBoost || 1)
   // Prototype negates the two-decimal string, which coerces it back to a number.
   const delay = -Number((Math.random() * 5).toFixed(2))
@@ -97,10 +104,12 @@ export function renderAvatar(o: AvatarOptions): string {
   }
 
   const body =
-    `<g data-layer="base" class="">${sp.base}</g><g data-layer="detail">${sp.detail}</g><g data-layer="blush">${blush}</g>` +
+    `<g data-layer="base" class="">${sp.base}</g><g data-layer="detail">${sp.detail}</g>` +
+    (accent && sp.accent.svg ? `<g data-layer="accent">${sp.accent.svg}</g>` : '') +
+    `<g data-layer="blush">${blush}</g>` +
     `<g data-layer="face" class="${o.swap ? 'swap' : ''}"><g data-layer="eyes">${eyes}</g><g data-layer="brows">${brows}</g><g data-layer="mouth">${mouth}</g></g>` +
     `<g data-layer="extras">${extras}</g>`
-  const cls = `fam${o.outline ? ' outline' : ''}${dark ? ' rim' : ''}${iris ? ' iris' : ''}${mini ? ' mini' : ''}${badge ? ' badge' : ''}${tiny ? ' tiny' : ''}`
+  const cls = `fam${o.outline ? ' outline' : ''}${dark ? ' rim' : ''}${iris ? ' iris' : ''}${accent ? ` acc-${accentPart}` : ''}${mini ? ' mini' : ''}${badge ? ' badge' : ''}${tiny ? ' tiny' : ''}`
   const head = `width="${o.size}" height="${o.size}" style="${vars}" role="img" aria-label="${o.species}, ${e.label}"`
   if (!badge) return `<svg class="${cls}" viewBox="-4 -4 108 108" ${head}>${body}</svg>`
 

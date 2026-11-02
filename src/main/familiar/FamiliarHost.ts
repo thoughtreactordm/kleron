@@ -12,9 +12,12 @@ import { ulid } from 'ulid'
 import {
   FAMILIAR_IPC,
   briefRequestId,
+  type Approval,
+  type ApprovalVia,
   type FamiliarAvatar,
   type FamiliarBrief,
   type FamiliarCard,
+  type FamiliarChannel,
   type FamiliarFeedCard,
   type FamiliarNotice,
   type FamiliarSchedule,
@@ -47,6 +50,9 @@ import {
 import type { KanbanPriority } from '../../shared/kanban'
 import { syncCards } from './cards'
 import { chainBriefContributor } from './chainBrief'
+import { ConnectorHub, type ConnectorHubDeps } from './connectors/hub'
+import { createInboundHandler } from './connectors/inbound'
+import type { RequestNote } from './connectors/types'
 import { eventsTopic, type EventsTopic } from './eventsTopic'
 import { HostSummaries } from './hostSummary'
 import type { CatalogSnapshot } from './catalogRefresh/diff'
@@ -203,6 +209,8 @@ export interface FamiliarHostDeps {
     read(): Promise<CatalogSnapshot>
     usage(scopes: RunScope[]): ModelUsage[]
   }
+  /** The chat app (spec-familiar-connectors C4); without it Familiar has no connector. */
+  connector?: Omit<ConnectorHubDeps, 'store' | 'inbound'>
 }
 
 /** Topics whose change can change a feed card, so they also invalidate `cards`. */
@@ -252,6 +260,8 @@ export class FamiliarHost {
   readonly eventSources: EventSources
   /** Cards and approval whys a cheap model writes when a run's agent stays quiet (S6). */
   readonly summaries: HostSummaries
+  /** The chat app's adapter and pairing (spec-familiar-connectors C3); null without `deps.connector`. */
+  readonly connectors: ConnectorHub | null
   private readonly handle: FamiliarStoreHandle
   /** Each appended run event, coalesced per run into the `events` topic. */
   private readonly events: EventsTopic
@@ -285,6 +295,24 @@ export class FamiliarHost {
     )
     this.store.onRunEvent = (runId, seq) => this.events.push(runId, seq)
     this.audit = new FamiliarAuditLog(deps.auditFile)
+    this.connectors = deps.connector
+      ? new ConnectorHub({
+          store: this.store,
+          name: () => deps.settings()['familiar.name'],
+          changed: () => this.notify('connector'),
+          ...deps.connector,
+          // Buttons, Tells, thread replies and commands, as the window makes them (C9, C10).
+          inbound: createInboundHandler({
+            store: this.store,
+            engine: () => this.engine,
+            pauseAccesses: () => this.pauseAccesses(),
+            resumeAccesses: () => this.resumeAccesses(),
+            settings: deps.connector.settings,
+            name: () => deps.settings()['familiar.name'],
+            post: (msg) => this.connectors?.post(msg) ?? Promise.resolve(null)
+          })
+        })
+      : null
     this.engine = new RunEngine({
       store: this.store,
       executors: deps.executors,
@@ -324,6 +352,15 @@ export class FamiliarHost {
       ...(deps.scratchRoot && { scratchRoot: deps.scratchRoot }),
       ...(deps.activeRepos && { activeRepos: deps.activeRepos }),
       ...(deps.mediaDir && { attachments: createAttachmentHooks(deps.mediaDir) }),
+      ...(this.connectors && {
+        // Decisions and notes made in Kleron show in the chat app too (C12).
+        approvalDecided: (approval: Approval, via?: ApprovalVia) =>
+          void this.connectors?.approvalDecided(approval, via),
+        requestNote: (requestId: string, note: RequestNote) =>
+          void this.connectors
+            ?.noteRequest(requestId, note)
+            .catch((err) => console.warn('[familiar] connector note failed:', err))
+      }),
       accessesChanged: () => this.syncAccesses(),
       schedulesChanged: () => {
         this.requests.sync()
@@ -487,6 +524,7 @@ export class FamiliarHost {
           .then(() => this.engine.pump())
           .catch((err) => console.error('[familiar] wake re-check failed:', err))
       }) ?? null
+    void this.connectors?.sync()
     this.notify('status')
   }
 
@@ -510,11 +548,15 @@ export class FamiliarHost {
     return this.engine.pump()
   }
 
-  /** Follow a settings change: the name and role, the keep-awake switch and the brief's slot. */
+  /**
+   * Follow a settings change: the name and role, the keep-awake switch, the
+   * brief's slot, and the chat app's switch and provider.
+   */
   syncSettings(): void {
     this.syncIdentity()
     this.scheduler.syncKeepAwake()
     void this.scheduler.tick()
+    void this.connectors?.sync()
   }
 
   /** Mirror the settings' name and role into the store. */
@@ -540,21 +582,27 @@ export class FamiliarHost {
   }
 
   /**
-   * Hand a notice on (D21). A push notice about a project access whose
-   * `channels` leave out `push` stays off push (spec-familiar-p3 §4.5); one
-   * that goes carries what waits on you, for its count line.
+   * Hand a notice on (D21). An away notice (`push` set) goes to push and to
+   * the chat app as `connector`, each only when the project access's
+   * `channels` keep it (spec-familiar-p3 §4.5, spec-familiar-connectors C11).
+   * One that goes anywhere carries what waits on you, for its count line.
    */
   private alert(notice: FamiliarNotice): void {
     if (!this.deps.alert) return
-    if (!notice.push) return this.deps.alert(notice)
+    const { push: event, connector: _connector, ...rest } = notice
+    void _connector
+    if (!event) return this.deps.alert(rest)
     const access = notice.accessId ? this.store.getAccess(notice.accessId) : null
-    if (access && !access.channels.includes('push')) {
-      const { push: _push, ...rest } = notice
-      void _push
-      return this.deps.alert(rest)
+    const keeps = (channel: FamiliarChannel): boolean =>
+      !access || access.channels.includes(channel)
+    const away = {
+      ...(keeps('push') && { push: event }),
+      ...(keeps('connector') && { connector: event })
     }
+    if (!away.push && !away.connector) return this.deps.alert(rest)
     this.deps.alert({
-      ...notice,
+      ...rest,
+      ...away,
       waiting: {
         approvals: this.store.listApprovals({ status: 'pending' }).length,
         parked: this.store.countRuns('parked')
@@ -928,6 +976,7 @@ export class FamiliarHost {
   dispose(reason: FamiliarDisposeReason): void {
     if (this.disposed) return
     this.disposed = true
+    void this.connectors?.dispose()
     this.engine.stop()
     if (this.pumpTimer) clearInterval(this.pumpTimer)
     this.offWake?.()

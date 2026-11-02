@@ -49,6 +49,10 @@ import {
   listReleases,
   listWorkflowRuns
 } from './github'
+import { DiscordConnector } from './connectors/discord'
+import { discordPairing } from './connectors/pairing'
+import type { ConnectorConfig, ConnectorProvider } from './connectors/types'
+import type { SecretSettingKey } from '../../shared/settings/secrets'
 import { createFamiliarNotifier } from './notifier'
 import { sendTestPush, type PushConfig } from './push'
 import { FamiliarStore } from './store'
@@ -195,10 +199,39 @@ function readPushConfig(): PushConfig {
   }
 }
 
+/** The chat app's settings, read per call so an edit applies at once. */
+function readConnectorConfig(): ConnectorConfig {
+  return {
+    enabled: settingsService.get('familiar.connector.enabled'),
+    provider: settingsService.get('familiar.connector.provider'),
+    detail: settingsService.get('familiar.connector.detail'),
+    allowApprove: settingsService.get('familiar.connector.allowApprove'),
+    events: {
+      approval: settingsService.get('familiar.connector.approval'),
+      parked: settingsService.get('familiar.connector.parked'),
+      finished: settingsService.get('familiar.connector.finished'),
+      brief: settingsService.get('familiar.connector.brief')
+    }
+  }
+}
+
 const notifier = createFamiliarNotifier({
   enabled: () => readSettings()['familiar.desktopNotifications'],
-  push: readPushConfig
+  push: readPushConfig,
+  connector: () => controller.host?.connectors ?? null
 })
+
+/** The chat app's token secrets, by provider. */
+const CONNECTOR_TOKENS: Partial<Record<SecretSettingKey, ConnectorProvider>> = {
+  'familiar.connector.discord.token': 'discord',
+  'familiar.connector.telegram.token': 'telegram'
+}
+
+/** A secret was saved or cleared: a chat app token unpairs and reconnects (spec-familiar-connectors §3.5). */
+export function familiarSecretChanged(key: SecretSettingKey): void {
+  const provider = CONNECTOR_TOKENS[key]
+  if (provider) void controller.host?.connectors?.tokenChanged(provider)
+}
 
 /** Settings → Familiar → Send test: one push with the saved server and topic. */
 export function familiarPushTest(): Promise<void> {
@@ -280,7 +313,22 @@ const controller = new FamiliarHostController(
       settings: readSettings,
       power,
       summarize,
-      catalog: { read: () => readCatalogs(), usage: modelUsage }
+      catalog: { read: () => readCatalogs(), usage: modelUsage },
+      // Inbound dispatch lands in WS32-6; Telegram in WS32-9.
+      connector: {
+        settings: readConnectorConfig,
+        platform: (provider) =>
+          provider === 'discord'
+            ? discordPairing(getSecretsService().get('familiar.connector.discord.token'))
+            : null,
+        createAdapter: (provider, ctx) =>
+          provider === 'discord'
+            ? new DiscordConnector({
+                token: getSecretsService().get('familiar.connector.discord.token'),
+                ctx
+              })
+            : null
+      }
     }),
   readSettings,
   broadcast

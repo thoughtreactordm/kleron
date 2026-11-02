@@ -2684,5 +2684,104 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'familiar',
     secret: true,
     tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.connector.enabled',
+    label: 'Chat App',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Send Familiar's notices to a paired Discord or Telegram channel, and answer approvals, replies and Tells from there.",
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.connector.provider',
+    label: 'Chat App Provider',
+    valueType: 'string',
+    default: 'discord',
+    description: 'Which chat app the connector talks to.',
+    enum: ['discord', 'telegram'],
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.connector.detail',
+    label: 'Chat App Detail',
+    valueType: 'string',
+    default: 'summaries',
+    description:
+      'How much of a notice reaches the chat app: short summaries, or titles and counts only like push.',
+    enum: ['summaries', 'counts'],
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.connector.allowApprove',
+    label: 'Chat App: Allow Approve',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Let Approve and Deny buttons in the chat app decide approvals. Off, they only link back to Kleron.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.connector.approval',
+    label: 'Chat App: Approval Needed',
+    valueType: 'boolean',
+    default: true,
+    description: 'Post when Familiar needs your approval, and mention you.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.connector.parked',
+    label: 'Chat App: Run Parked or Failed',
+    valueType: 'boolean',
+    default: true,
+    description: 'Post when a run or a chain parks, or a run fails, and mention you.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.connector.finished',
+    label: 'Chat App: Request Finished',
+    valueType: 'boolean',
+    default: true,
+    description: 'Post when every run under a request has finished.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.connector.brief',
+    label: 'Chat App: Brief Ready',
+    valueType: 'boolean',
+    default: true,
+    description: 'Post when the scheduled brief is written.',
+    group: 'familiar',
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.connector.discord.token',
+    label: 'Discord Bot Token',
+    valueType: 'string',
+    default: '',
+    description: "The Discord bot's token. Stored encrypted via the OS keyring when available.",
+    group: 'familiar',
+    secret: true,
+    tier: 'ungated' // sub-setting of familiar.enabled
+  },
+  {
+    key: 'familiar.connector.telegram.token',
+    label: 'Telegram Bot Token',
+    valueType: 'string',
+    default: '',
+    description: "The Telegram bot's token. Stored encrypted via the OS keyring when available.",
+    // Surfaced with the Telegram adapter (WS32-9).
+    hidden: true,
+    group: 'familiar',
+    secret: true,
+    tier: 'ungated' // sub-setting of familiar.enabled
   }
 ] as const

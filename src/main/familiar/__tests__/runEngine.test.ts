@@ -1377,6 +1377,29 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     expect(raw).not.toContain('github.com')
   })
 
+  it('tells the chat app of each decision, with where it came from (C12)', async () => {
+    const approvalDecided = vi.fn()
+    const h = harness({ approvalDecided })
+    seedAccess(h.store, projectAccess('mA', '/projA'))
+    // Every turn pushes twice: a grant passes one, so the resume asks again.
+    h.executor.script = ({ req }) => {
+      req.toolGate!.decide({ tool: 'Bash', input: { command: push }, toolUseId: 't1' })
+      req.toolGate!.decide({ tool: 'Bash', input: { command: push }, toolUseId: 't2' })
+      return { status: 'done', summary: 'Asked to push.' }
+    }
+    const run = h.engine.submitGoal({ projectRoot: '/projA', taskId: '01CARD' })
+    await h.engine.idle()
+    const [first] = h.store.listApprovals({ runId: run.id })
+    h.engine.approve(first.id, 'connector')
+    await h.engine.idle()
+    const [second] = h.store.listApprovals({ status: 'pending' })
+    h.engine.deny(second.id)
+    expect(approvalDecided.mock.calls).toEqual([
+      [expect.objectContaining({ id: first.id, status: 'approved' }), 'connector'],
+      [expect.objectContaining({ id: second.id, status: 'denied' }), undefined]
+    ])
+  })
+
   it('hands a grant approved mid-run to the live gate', async () => {
     const h = harness()
     seedAccess(h.store, projectAccess('mA', '/projA'))
@@ -1587,6 +1610,20 @@ describe('RunEngine: approvals and one-shot grants (WS31-11)', () => {
     other.h.engine.deny(other.second.id)
     expect(other.h.store.getRun(other.run.id)!.state).toBe('waiting-approval')
     expect(other.h.store.getRun(other.run.id)!.recovery?.resolution).toBeUndefined()
+  })
+
+  it("records via: 'connector' on a decision made from the chat app, and nothing on one from the window", async () => {
+    const { h, run, first, second } = await stoppedOnTwoAsks()
+    h.engine.deny(first.id, 'connector')
+    h.engine.deny(second.id)
+    const decisions = h.store
+      .listRunEvents(run.id)
+      .map((e) => e.event as { type?: string })
+      .filter((e) => e.type === 'familiar:approval')
+    expect(decisions).toEqual([
+      { type: 'familiar:approval', approvalId: first.id, decision: 'denied', via: 'connector' },
+      { type: 'familiar:approval', approvalId: second.id, decision: 'denied' }
+    ])
   })
 
   it('denies and expires approvals: the run stays waiting-approval and its approvals leave the inbox', async () => {
@@ -5491,6 +5528,21 @@ describe('RunEngine: supervisor turns (Tell Familiar…)', () => {
         ['owner', 'Then raise it to 5s.'],
         ['supervisor', 'Raised it to 5s on the card.']
       ])
+    })
+
+    it("notes a reply made in the window in the request's chat thread, not one from the chat app (C12)", async () => {
+      const requestNote = vi.fn()
+      const h = harness({ personalRoot: PERSONAL_ROOT, requestNote })
+      seedAccess(h.store, personal())
+      answering(h, ['First answer.', 'Second answer.', 'Third answer.'])
+      const ask = h.engine.supervise({ text: 'What changed?' })
+      await h.engine.idle()
+      const cardId = requestCardId(ask.id)
+      h.engine.replyToRequest(cardId, '  Go on. ')
+      await h.engine.idle()
+      h.engine.replyToRequest(cardId, 'And then?', 'connector')
+      await h.engine.idle()
+      expect(requestNote.mock.calls).toEqual([[cardId, { kind: 'replied', text: 'Go on.' }]])
     })
 
     it('resumes a Kiro session, but never one another brand wrote (WS31-81)', async () => {

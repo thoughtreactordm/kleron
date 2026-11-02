@@ -749,6 +749,16 @@ const api = {
       import('@shared/familiar/types').FamiliarLoginItem
     >,
   familiarPushTest: () => ipcRenderer.invoke('familiar:pushTest') as Promise<void>,
+  familiarConnectorStatus: () =>
+    ipcRenderer.invoke('familiar:connectorStatus') as Promise<
+      import('@shared/familiar/types').FamiliarConnectorStatus
+    >,
+  familiarConnectorPair: () =>
+    ipcRenderer.invoke('familiar:connectorPair') as Promise<
+      import('@shared/familiar/types').ConnectorPairCode
+    >,
+  familiarConnectorUnpair: () => ipcRenderer.invoke('familiar:connectorUnpair') as Promise<void>,
+  familiarConnectorTest: () => ipcRenderer.invoke('familiar:connectorTest') as Promise<void>,
   familiarRunEvents: (runId: string, query?: import('@shared/familiar/types').RunEventQuery) =>
     ipcRenderer.invoke('familiar:runEvents', runId, query) as Promise<
       import('@shared/familiar/types').RunEvent[]

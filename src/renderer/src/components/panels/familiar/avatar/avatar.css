@@ -22,6 +22,13 @@ svg.fam .beak {
 svg.fam .ink-fill {
   fill: var(--ink);
 }
+/* The accent part of each animal (kit.ts FamiliarAccentSpec); eyes take it through --eye. */
+svg.fam .acc,
+svg.fam.acc-ears [data-layer='base'] .light,
+svg.fam.acc-face [data-layer='detail'] .light,
+svg.fam.acc-nose [data-layer='detail'] .ink-fill {
+  fill: var(--accent);
+}
 svg.fam .eye-fill {
   fill: var(--eye);
 }

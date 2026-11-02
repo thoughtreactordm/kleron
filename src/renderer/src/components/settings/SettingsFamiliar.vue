@@ -47,9 +47,12 @@
         :label="label('familiar.role')"
         description="One line on what your Familiar is for. It opens every run prompt, ahead of the directive's brief."
       >
-        <UInput
+        <UTextarea
           :model-value="familiarRole"
           placeholder="Keeps my side projects moving while I'm at work"
+          :rows="2"
+          :maxrows="6"
+          autoresize
           class="w-full"
           @change="setText('familiar.role', $event)"
         />
@@ -60,7 +63,7 @@
         v-show="!filter"
         id="familiar-avatar"
         label="Avatar"
-        description="What your Familiar looks like in its panel, the Summary feed and its name colour. Pick an animal, then its fur, tone and eyes."
+        description="What your Familiar looks like in its panel, the Summary feed and its name colour. Pick an animal, then its fur, tone and accent: the eyes on a cat or fox, another part on the rest. The menu under the preview shows it in each mood."
         class="scroll-mt-4"
       >
         <FamiliarAvatarPicker />
@@ -476,6 +479,205 @@
       </div>
     </div>
 
+    <!-- The chat app connector (spec-familiar-connectors §3.5, §5) -->
+    <div
+      v-show="anyVis(...CHAT_KEYS)"
+      :id="CHAT_APP_ANCHOR"
+      class="scroll-mt-4"
+    >
+      <USeparator class="my-6" />
+      <p class="type-section-label text-muted mb-4">Chat app</p>
+      <div class="space-y-6">
+        <UFormField
+          v-show="vis('familiar.connector.enabled')"
+          :label="label('familiar.connector.enabled')"
+          description="Post Familiar's notices to a private Discord channel, and answer approvals, replies and Tells from there. Once the test message's buttons work, you can turn Push off."
+        >
+          <USwitch v-model="chatEnabled" />
+        </UFormField>
+
+        <UFormField
+          v-show="vis('familiar.connector.provider')"
+          :label="label('familiar.connector.provider')"
+          description="Telegram comes in a later release."
+        >
+          <USelect
+            v-model="chatProvider"
+            :items="CHAT_PROVIDER_ITEMS"
+            class="w-48"
+          />
+        </UFormField>
+
+        <UFormField
+          v-show="vis('familiar.connector.discord.token') && chatProvider === 'discord'"
+          :label="label('familiar.connector.discord.token')"
+          description="From the Discord Developer Portal: New Application, then Bot → Reset Token. Turn on the Message Content intent on the same page. A new token unpairs. Never shown back after save."
+        >
+          <SecretInput
+            secret-key="familiar.connector.discord.token"
+            placeholder="Paste bot token"
+          />
+        </UFormField>
+
+        <UFormField
+          v-show="!filter"
+          label="Connection"
+          description="Invite the bot to a server only you are in: a new free one works (Create My Own → For me and my friends). Give it a #familiar channel."
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <UBadge
+              :label="chatBadge.label"
+              :color="chatBadge.color"
+              :icon="chatBadge.icon"
+              variant="subtle"
+            />
+            <span
+              v-if="chat?.bot"
+              class="text-sm text-muted"
+            >
+              as {{ chat.bot.name }}
+            </span>
+            <UButton
+              v-if="chat?.bot"
+              label="Invite bot"
+              icon="i-lucide-user-plus"
+              color="neutral"
+              variant="subtle"
+              size="sm"
+              @click="openInvite"
+            />
+          </div>
+          <p
+            v-if="chatProblem"
+            class="text-xs text-error mt-1"
+          >
+            {{ chatProblem }}
+          </p>
+        </UFormField>
+
+        <UFormField
+          v-show="!filter"
+          label="Pairing"
+          :description="
+            chat?.paired
+              ? 'Only you, in the paired channel, can act. Everyone and everywhere else is ignored.'
+              : 'Press Pair, then run the command it shows in the channel Familiar should use.'
+          "
+        >
+          <div
+            v-if="chat?.paired"
+            class="flex flex-wrap items-center gap-2"
+          >
+            <UBadge
+              label="Paired"
+              color="success"
+              variant="subtle"
+              icon="i-lucide-link"
+            />
+            <span class="text-sm text-muted">since {{ pairedSince }}</span>
+            <UButton
+              label="Send test"
+              icon="i-lucide-send"
+              color="neutral"
+              variant="subtle"
+              size="sm"
+              :loading="chatBusy === 'test'"
+              @click="chatTest"
+            />
+            <UButton
+              label="Unpair"
+              icon="i-lucide-unlink"
+              color="error"
+              variant="ghost"
+              size="sm"
+              :loading="chatBusy === 'unpair'"
+              @click="chatUnpair"
+            />
+          </div>
+          <div
+            v-else-if="chat?.pending"
+            class="space-y-2"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <UInput
+                :model-value="pairCommand"
+                readonly
+                class="w-64 font-mono"
+              />
+              <UButton
+                label="Copy"
+                icon="i-lucide-copy"
+                color="neutral"
+                variant="subtle"
+                size="sm"
+                @click="copyPairCommand"
+              />
+              <UButton
+                label="New code"
+                icon="i-lucide-refresh-cw"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                :loading="chatBusy === 'pair'"
+                @click="chatPair"
+              />
+            </div>
+            <p class="text-xs text-muted">
+              Run it in your Familiar channel. The code works once, for {{ pendingLeft }}.
+            </p>
+          </div>
+          <UButton
+            v-else
+            label="Pair"
+            icon="i-lucide-link"
+            color="neutral"
+            variant="subtle"
+            :loading="chatBusy === 'pair'"
+            :disabled="chat?.state !== 'connected'"
+            @click="chatPair"
+          />
+        </UFormField>
+
+        <UFormField
+          v-show="vis('familiar.connector.detail')"
+          :label="label('familiar.connector.detail')"
+          description="Summaries carry a short line per notice; Counts send titles and counts only, like Push. Discord and Telegram bot chats are not end-to-end encrypted: Discord can read what Familiar posts."
+        >
+          <USelect
+            v-model="chatDetail"
+            :items="CHAT_DETAIL_ITEMS"
+            class="w-48"
+          />
+        </UFormField>
+
+        <UFormField
+          v-show="vis('familiar.connector.allowApprove')"
+          :label="label('familiar.connector.allowApprove')"
+          description="Let Approve and Deny in the chat app decide approvals. Off, they only point back to Kleron."
+        >
+          <USwitch v-model="chatAllowApprove" />
+        </UFormField>
+
+        <UFormField
+          v-show="anyVis(...CHAT_EVENT_KEYS)"
+          label="Post"
+          description="Which notices reach the chat app. Approvals and parked runs mention you, so your phone pings."
+        >
+          <div class="mt-1 flex flex-col gap-3">
+            <USwitch
+              v-for="item in CHAT_EVENT_ITEMS"
+              v-show="vis(item.key)"
+              :key="item.key"
+              :model-value="settingsStore.get(item.key) as boolean"
+              :label="item.label"
+              :disabled="!chatEnabled"
+              @update:model-value="(on: boolean) => save(item.key, on).catch(() => {})"
+            />
+          </div>
+        </UFormField>
+      </div>
+    </div>
+
     <UModal
       v-model:open="setupOpen"
       title="Meet your Familiar"
@@ -506,9 +708,12 @@
             name="role"
             required
           >
-            <UInput
+            <UTextarea
               v-model="setup.role"
               placeholder="Keeps my side projects moving while I'm at work"
+              :rows="2"
+              :maxrows="6"
+              autoresize
               class="w-full"
             />
           </UFormField>
@@ -539,15 +744,24 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { FormError } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
+import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
+import {
+  CHAT_APP_ANCHOR,
+  pairChatApp,
+  reportPairingTimeout,
+  sendChatAppTest,
+  unpairChatApp
+} from '@renderer/composables/useFamiliarConnector'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
 import {
   BRIEF_WEEKDAYS,
   type BriefWeekday,
+  type FamiliarConnectorStatus,
   type FamiliarLoginItem,
   type FamiliarStatus
 } from '@shared/familiar/types'
@@ -594,6 +808,45 @@ const PUSH_KEYS = [
   'familiar.push.server',
   'familiar.push.topic',
   'familiar.push.token'
+]
+
+type ChatProvider = SettingsSchema['familiar.connector.provider']
+type ChatDetail = SettingsSchema['familiar.connector.detail']
+
+type ChatEventKey =
+  | 'familiar.connector.approval'
+  | 'familiar.connector.parked'
+  | 'familiar.connector.finished'
+  | 'familiar.connector.brief'
+
+const CHAT_EVENT_ITEMS: { key: ChatEventKey; label: string }[] = [
+  { key: 'familiar.connector.approval', label: 'Approval needed' },
+  { key: 'familiar.connector.parked', label: 'Run parked or failed' },
+  { key: 'familiar.connector.finished', label: 'Request finished' },
+  { key: 'familiar.connector.brief', label: 'Brief ready' }
+]
+
+const CHAT_EVENT_KEYS = CHAT_EVENT_ITEMS.map((i) => i.key)
+
+/** Telegram's adapter lands in WS32-9. */
+const CHAT_PROVIDER_ITEMS: { label: string; value: ChatProvider; disabled?: boolean }[] = [
+  { label: 'Discord', value: 'discord' },
+  { label: 'Telegram (soon)', value: 'telegram', disabled: true }
+]
+
+const CHAT_DETAIL_ITEMS: { label: string; value: ChatDetail }[] = [
+  { label: 'Summaries', value: 'summaries' },
+  { label: 'Counts only', value: 'counts' }
+]
+
+/** The Chat app group's rows, so its heading hides with them under a search. */
+const CHAT_KEYS = [
+  'familiar.connector.enabled',
+  'familiar.connector.provider',
+  'familiar.connector.discord.token',
+  'familiar.connector.detail',
+  'familiar.connector.allowApprove',
+  ...CHAT_EVENT_KEYS
 ]
 
 /** The Chains group's rows, so its heading hides with them under a search. */
@@ -750,6 +1003,159 @@ async function sendTest(): Promise<void> {
   }
 }
 
+// ── Chat app (spec-familiar-connectors §3.5, §5) ─────────────────────────────
+
+const chatEnabled = computed({
+  get: () => settingsStore.get('familiar.connector.enabled') as boolean,
+  set: (on: boolean) => {
+    save('familiar.connector.enabled', on)
+      .then(refreshChat)
+      .catch(() => {})
+  }
+})
+
+const chatProvider = computed({
+  get: () => settingsStore.get('familiar.connector.provider') as ChatProvider,
+  set: (provider: ChatProvider) => {
+    save('familiar.connector.provider', provider)
+      .then(refreshChat)
+      .catch(() => {})
+  }
+})
+
+const chatDetail = computed({
+  get: () => settingsStore.get('familiar.connector.detail') as ChatDetail,
+  set: (detail: ChatDetail) => {
+    save('familiar.connector.detail', detail).catch(() => {})
+  }
+})
+
+const chatAllowApprove = computed({
+  get: () => settingsStore.get('familiar.connector.allowApprove') as boolean,
+  set: (on: boolean) => {
+    save('familiar.connector.allowApprove', on).catch(() => {})
+  }
+})
+
+const chat = ref<FamiliarConnectorStatus | null>(null)
+const chatBusy = ref<'pair' | 'test' | 'unpair' | null>(null)
+const clock = ref(Date.now())
+
+const CHAT_BADGES: Record<
+  FamiliarConnectorStatus['state'],
+  { label: string; color: 'neutral' | 'warning' | 'success' | 'error'; icon: string }
+> = {
+  off: { label: 'Off', color: 'neutral', icon: 'i-lucide-circle-off' },
+  connecting: { label: 'Connecting', color: 'warning', icon: 'i-lucide-loader' },
+  connected: { label: 'Connected', color: 'success', icon: 'i-lucide-circle-check' },
+  error: { label: 'Error', color: 'error', icon: 'i-lucide-circle-alert' }
+}
+
+const chatBadge = computed(() => CHAT_BADGES[chat.value?.state ?? 'off'])
+
+const chatProblem = computed(
+  () => chat.value?.tokenError ?? (chat.value?.state === 'error' ? chat.value.message : undefined)
+)
+
+const pairCommand = computed(() => `/pair code:${chat.value?.pending?.code ?? ''}`)
+
+const pendingLeft = computed(() => {
+  const ms = Math.max(0, (chat.value?.pending?.expiresAt ?? 0) - clock.value)
+  const s = Math.ceil(ms / 1000)
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+})
+
+const pairedSince = computed(() =>
+  chat.value?.paired ? new Date(chat.value.paired.pairedAt).toLocaleString() : ''
+)
+
+/** Read the chat app's state. Quiet on failure: it's a poll, and Familiar may be off. */
+async function refreshChat(): Promise<void> {
+  if (!familiarEnabled.value) {
+    chat.value = null
+    return
+  }
+  const before = chat.value?.pending ?? null
+  try {
+    chat.value = await window.api.familiarConnectorStatus()
+  } catch {
+    chat.value = null
+    return
+  }
+  const after = chat.value
+  if (before && !after.pending && !after.paired && Date.now() >= before.expiresAt) {
+    reportPairingTimeout()
+  }
+}
+
+async function chatPair(): Promise<void> {
+  chatBusy.value = 'pair'
+  try {
+    if (await pairChatApp()) await refreshChat()
+  } finally {
+    chatBusy.value = null
+  }
+}
+
+async function chatTest(): Promise<void> {
+  chatBusy.value = 'test'
+  try {
+    await sendChatAppTest()
+  } finally {
+    chatBusy.value = null
+  }
+}
+
+async function chatUnpair(): Promise<void> {
+  chatBusy.value = 'unpair'
+  try {
+    if (await unpairChatApp()) await refreshChat()
+  } finally {
+    chatBusy.value = null
+  }
+}
+
+async function copyPairCommand(): Promise<void> {
+  if (!(await copyToClipboard(pairCommand.value))) {
+    notifyError({
+      title: "Couldn't copy the command",
+      description: 'The clipboard refused the write. Type it in Discord by hand.'
+    })
+  }
+}
+
+async function openInvite(): Promise<void> {
+  const url = chat.value?.bot?.inviteUrl
+  if (!url) return
+  try {
+    await window.api.openExternal(url)
+  } catch (error) {
+    notifyError({
+      title: "Couldn't open the invite link",
+      error,
+      description: 'Your browser did not open. Try again, or check the default browser setting.'
+    })
+  }
+}
+
+// A new token reconnects in main; read the state again once it's saved.
+const secrets = useSecretsStatus()
+watch(
+  () => secrets.value?.configured['familiar.connector.discord.token'],
+  () => void refreshChat()
+)
+
+// Connecting, and an open code, change without a broadcast: poll while either lasts.
+let chatTimer: ReturnType<typeof setInterval> | null = null
+let chatTicks = 0
+function tickChat(): void {
+  clock.value = Date.now()
+  const c = chat.value
+  if (!c || (c.state !== 'connecting' && !c.pending)) return
+  const expired = !!c.pending && clock.value >= c.pending.expiresAt
+  if (expired || ++chatTicks % 3 === 0) void refreshChat()
+}
+
 // ── Start at login (D10) ─────────────────────────────────────────────────────
 
 const loginItem = ref<FamiliarLoginItem | null>(null)
@@ -870,15 +1276,20 @@ let unsubscribe: (() => void) | null = null
 onMounted(() => {
   void refreshStatus()
   void refreshLoginItem()
+  void refreshChat()
+  chatTimer = setInterval(tickChat, 1000)
   // Turning Familiar on or off adds or removes the login item.
   unsubscribe = window.api.onFamiliarChanged((change) => {
+    if (change.topic === 'connector') return void refreshChat()
     if (change.topic !== 'status') return
     void refreshStatus()
     void refreshLoginItem()
+    void refreshChat()
   })
 })
 
 onBeforeUnmount(() => {
   unsubscribe?.()
+  if (chatTimer) clearInterval(chatTimer)
 })
 </script>

@@ -69,9 +69,27 @@ export interface FamiliarExpressionDef {
   zzz?: boolean
 }
 
-/** One animal: geometry in paint order, face anchors, and its default colours. */
+/** The part of an animal its accent colour paints. */
+export type FamiliarAccentPart = 'eyes' | 'ears' | 'nose' | 'face' | 'spots'
+
+/**
+ * Kleron's own addition to v7's animals: which part takes the accent colour
+ * (stored as the look's `eye`). `ink` paints nothing, leaving the part as drawn.
+ */
+export interface FamiliarAccentSpec {
+  part: FamiliarAccentPart
+  /** The picker's name for the part. */
+  label: string
+  /** The fur-ramp stop the accent is painted at. Eyes use their iris colour instead. */
+  stop?: FamiliarPaletteStop
+  /** Geometry drawn only while an accent is picked, over the detail layer. */
+  svg?: string
+}
+
+/** One animal: geometry in paint order, face anchors, its default colours, and its accent. */
 export interface FamiliarSpecies {
   label: string
+  accent: FamiliarAccentSpec
   colors: {
     color: FamiliarFurColor
     eye: FamiliarEyeColor
@@ -221,7 +239,17 @@ export const TONES: Readonly<Record<FamiliarTone, FamiliarToneSpec>> = {
   rich: { label: 'Rich', fur: 500, shade: 700, line: 900 }
 }
 
-/** Eye colours. `ink` is the solid-ink eye; the rest draw an iris and pupil. */
+/**
+ * The colour an animal's accent part is painted, or null for `ink`, which
+ * leaves it as drawn (a solid-ink eye or nose, plain ears, no spots).
+ */
+export function accentFill(species: FamiliarSpeciesId, accent: FamiliarEyeColor): string | null {
+  if (accent === 'ink') return null
+  const spec = SPECIES[species].accent
+  return spec.part === 'eyes' ? IRIS[accent] : PAL[accent][spec.stop ?? 400]
+}
+
+/** Accent colours, as eyes. `ink` is the solid-ink eye; the rest draw an iris and pupil. */
 export const IRIS: Readonly<Record<FamiliarEyeColor, string | null>> = {
   ink: null,
   amber: '#fbbf24', // raw-colour-ok: avatar prototype
@@ -337,6 +365,7 @@ export const EXPR: Readonly<Record<FamiliarExpression, FamiliarExpressionDef>> =
 export const SPECIES: Readonly<Record<FamiliarSpeciesId, FamiliarSpecies>> = {
   cat: {
     label: 'Cat',
+    accent: { part: 'eyes', label: 'Eyes' },
     colors: { color: 'midnight', eye: 'amber' },
     base: `<path class="fur sil" d="M19 48 L23 13 Q24 9 27.5 11.5 L49 31 Z"/><path class="light" d="M25 39 L27 20 L40 31 Z"/>
            <path class="fur sil" d="M81 48 L77 13 Q76 9 72.5 11.5 L51 31 Z"/><path class="light" d="M75 39 L73 20 L60 31 Z"/>
@@ -354,6 +383,7 @@ export const SPECIES: Readonly<Record<FamiliarSpeciesId, FamiliarSpecies>> = {
   },
   fox: {
     label: 'Fox',
+    accent: { part: 'eyes', label: 'Eyes' },
     colors: { color: 'orange', eye: 'ink' },
     base: `<path class="shade sil" d="M13 50 L18 9 Q19 5 22.5 7.5 L47 30 Z"/><path class="light" d="M20.5 39 L22.5 17 L37.5 30 Z"/>
            <path class="shade sil" d="M87 50 L82 9 Q81 5 77.5 7.5 L53 30 Z"/><path class="light" d="M79.5 39 L77.5 17 L62.5 30 Z"/>
@@ -371,7 +401,8 @@ export const SPECIES: Readonly<Record<FamiliarSpeciesId, FamiliarSpecies>> = {
   },
   rabbit: {
     label: 'Rabbit',
-    colors: { color: 'stone', eye: 'ink', tone: 'pastel' },
+    accent: { part: 'ears', label: 'Inner ears', stop: 300 },
+    colors: { color: 'stone', eye: 'rose', tone: 'pastel' },
     base: `<g transform="rotate(-12 38 36)"><ellipse class="fur sil" cx="38" cy="22" rx="9" ry="22"/><ellipse class="light" cx="38" cy="24" rx="4.5" ry="15"/></g>
            <g transform="rotate(12 62 36)"><ellipse class="fur sil" cx="62" cy="22" rx="9" ry="22"/><ellipse class="light" cx="62" cy="24" rx="4.5" ry="15"/></g>
            <ellipse class="fur sil" cx="50" cy="64" rx="35" ry="28"/>`,
@@ -388,6 +419,7 @@ export const SPECIES: Readonly<Record<FamiliarSpeciesId, FamiliarSpecies>> = {
   },
   bear: {
     label: 'Bear',
+    accent: { part: 'nose', label: 'Nose', stop: 500 },
     colors: { color: 'amber', eye: 'ink', tone: 'rich' },
     base: `<circle class="fur sil" cx="23" cy="31" r="12"/><circle class="light" cx="23" cy="31" r="6"/>
            <circle class="fur sil" cx="77" cy="31" r="12"/><circle class="light" cx="77" cy="31" r="6"/>
@@ -405,6 +437,7 @@ export const SPECIES: Readonly<Record<FamiliarSpeciesId, FamiliarSpecies>> = {
   },
   owl: {
     label: 'Owl',
+    accent: { part: 'face', label: 'Face', stop: 300 },
     colors: { color: 'stone', eye: 'ink' },
     base: `<path class="shade sil" d="M21 38 L15 10 Q15 6.5 18.5 8.5 L41 25 Z"/><path class="shade sil" d="M79 38 L85 10 Q85 6.5 81.5 8.5 L59 25 Z"/>
            <ellipse class="fur sil" cx="50" cy="56" rx="38" ry="36"/>`,
@@ -422,6 +455,14 @@ export const SPECIES: Readonly<Record<FamiliarSpeciesId, FamiliarSpecies>> = {
   },
   frog: {
     label: 'Frog',
+    accent: {
+      part: 'spots',
+      label: 'Spots',
+      stop: 400,
+      svg: `<circle class="acc" cx="50" cy="42" r="2.6"/>
+            <circle class="acc" cx="17" cy="70" r="2.4"/><circle class="acc" cx="23.5" cy="77" r="1.6"/>
+            <circle class="acc" cx="83" cy="70" r="2.4"/><circle class="acc" cx="76.5" cy="77" r="1.6"/>`
+    },
     colors: { color: 'emerald', eye: 'amber' },
     base: `<ellipse class="fur sil" cx="50" cy="61" rx="42" ry="28"/>
            <circle class="fur sil" cx="31" cy="35" r="15"/><circle class="fur sil" cx="69" cy="35" r="15"/>`,

@@ -12,6 +12,9 @@ src/renderer/out-*
 *.log*
 # TypeScript incremental build cache
 *.tsbuildinfo
+# Local secrets (bot tokens, API keys)
+.env.local
+.env.*.local
 # Auto-generated type declarations
 auto-imports.d.ts
 components.d.ts

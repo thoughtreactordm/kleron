@@ -17,6 +17,12 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useCommandRegistry } from './useCommandRegistry'
 import { useFamiliarActions } from './useFamiliarActions'
+import {
+  openChatAppSettings,
+  pairChatApp,
+  sendChatAppTest,
+  unpairChatApp
+} from './useFamiliarConnector'
 import { useHandToFamiliar } from './useHandToFamiliar'
 import { openSettingsAt } from './usePanelCommands'
 
@@ -185,6 +191,13 @@ export function useFamiliarCommands(): void {
   registerAction('familiar:change-avatar', () =>
     openSettingsAt({ section: 'familiar', anchor: 'familiar-avatar' })
   )
+
+  // spec-familiar-connectors §5: Pair shows its code in Settings → Familiar → Chat app.
+  registerAction('familiar:connector-pair', async () => {
+    if (await pairChatApp()) openChatAppSettings()
+  })
+  registerAction('familiar:connector-test', () => void sendChatAppTest())
+  registerAction('familiar:connector-unpair', () => void unpairChatApp())
 
   // §7: pausing stops new runs; a run already going finishes or parks.
   registerAction('familiar:pause-all', async () => {

@@ -98,9 +98,10 @@ describe('familiar avatar kit', () => {
     const geometry = Object.fromEntries(
       Object.entries(kit.SPECIES).map(([k, sp]) => {
         const rest: Partial<kit.FamiliarSpecies> = { ...sp }
-        // Kleron's own additions: v7 has no labels or default colours.
+        // Kleron's own additions: v7 has no labels, default colours or accents.
         delete rest.label
         delete rest.colors
+        delete rest.accent
         return [k, rest]
       })
     )
@@ -123,8 +124,10 @@ describe('familiar avatar kit', () => {
       for (const sp of species) {
         for (const expression of expressions) {
           for (const size of [96, 72, 32, 22, 16]) {
+            // The prototype only colours eyes, so animals with another accent part are matched unaccented.
             cases.push({
               ...kit.SPECIES[sp].colors,
+              eye: kit.SPECIES[sp].accent.part === 'eyes' ? kit.SPECIES[sp].colors.eye : 'ink',
               tone: kit.SPECIES[sp].colors.tone ?? 'soft',
               species: sp,
               expression,
@@ -224,5 +227,46 @@ describe('familiar avatar kit', () => {
     } finally {
       Math.random = random
     }
+  })
+
+  describe('accent', () => {
+    const look = (species: AvatarOptions['species'], eye: AvatarOptions['eye']): AvatarOptions => ({
+      species,
+      color: 'stone',
+      eye,
+      tone: 'soft',
+      expression: 'idle',
+      size: 96,
+      badge: false
+    })
+
+    it('colours the eyes of the cat and fox', () => {
+      for (const sp of ['cat', 'fox'] as const) {
+        const svg = renderAvatar(look(sp, 'sky'))
+        expect(svg).toContain(' iris')
+        expect(svg).toContain(`--eye:${kit.IRIS.sky}`)
+        expect(svg).not.toContain('--accent')
+      }
+    })
+
+    it('paints its own part on every other animal, leaving the eyes ink', () => {
+      const parts = { rabbit: 'ears', bear: 'nose', owl: 'face', frog: 'spots' } as const
+      for (const [sp, part] of Object.entries(parts) as [AvatarOptions['species'], string][]) {
+        const svg = renderAvatar(look(sp, 'violet'))
+        expect(svg, sp).toContain(` acc-${part}`)
+        expect(svg, sp).toContain(`--accent:${kit.accentFill(sp, 'violet')}`)
+        expect(svg, sp).not.toContain(' iris')
+      }
+    })
+
+    it('leaves the part as drawn on ink, and draws the frog spots only when picked', () => {
+      for (const sp of ['rabbit', 'bear', 'owl', 'frog'] as const) {
+        const svg = renderAvatar(look(sp, 'ink'))
+        expect(svg, sp).not.toContain('acc-')
+        expect(svg, sp).not.toContain('--accent')
+      }
+      expect(renderAvatar(look('frog', 'ink'))).not.toContain('data-layer="accent"')
+      expect(renderAvatar(look('frog', 'amber'))).toContain('data-layer="accent"')
+    })
   })
 })

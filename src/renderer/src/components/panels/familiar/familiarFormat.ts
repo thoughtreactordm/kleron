@@ -436,7 +436,7 @@ export function describeRunEvent(event: unknown): RunEventLine {
           .filter(Boolean)
           .join(' · ')
   } else if (type === 'familiar:approval') {
-    detail = `#${text(e.approvalId)} ${text(e.decision)}`
+    detail = `#${text(e.approvalId)} ${text(e.decision)}${e.via === 'connector' ? ' from the chat app' : ''}`
   } else {
     const tool = text(e.toolName)
     detail = tool

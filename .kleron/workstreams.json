@@ -228,6 +228,25 @@
         "WS23",
         "WS30"
       ]
+    },
+    {
+      "tag": "WS32",
+      "name": "Familiar Chat Connectors",
+      "description": "A generic two-way bridge between Familiar and a chat app the owner already has on their phone. Familiar's notices arrive as chat messages, approvals are answered with Approve/Deny buttons, request threads are continued by replying, and new requests are opened by typing (a Tell). One `ChatConnector` interface with one adapter per provider behind a `ConnectorHub`, isolated in src/main/familiar/connectors/ and off by default. Discord ships first (a private server, a #familiar channel, one thread per request, built on Electron main's built-in WebSocket + fetch with no discord.js), then Telegram (getUpdates long polling, reply chains). Outbound only: nothing listens on a port. Summaries by default (approval summary/why/target, request headlines and updates; never payloads, diffs or files), with a counts-only fallback. One paired owner; buttons are bound to the approval id + payload-hash prefix and go through the existing RunEngine.approve/deny. Familiar only: chat-agent prompts and ask_user stay in the window (Kleron Remote later). Relaxes spec-familiar-p3 P9 for the connector only; ntfy push keeps titles and counts. Phase 1: Discord (WS32-1..8). Phase 2: Telegram (WS32-9..10). Spec: [[spec-familiar-connectors]].",
+      "color": "indigo",
+      "order": 31,
+      "cardCounter": 10,
+      "dependsOn": [
+        "WS31"
+      ]
+    },
+    {
+      "tag": "WS33",
+      "name": "Dependency Security",
+      "description": "Follow-ups to the 2026-11-02 npm audit (PR #181, which took the audit from 67 findings with 6 critical / 17 high down to 43 with 4 critical / 2 high using non-breaking bumps only). What's left needs major upgrades or code changes. (1) Electron 39 is end-of-life (supported lines are 43/44/45) and carries open sandbox-inheritance, webview worker Node-integration and protocol-handler CORS advisories. That matters because Kleron loads untrusted content in Preview and Artifacts. Order: probe (pick the target, audit breaking changes 40→target, native modules) → upgrade → per-platform verification. (2) simple-git 3 → 4 (guard bypasses, no 3.x fix). (3) vitest 3 → 4 (tinypool/mocker, test runner only). (4) Our own MCP bridge reads request bodies with no size cap, so the SDK's new limit is bypassed. (5) Low-severity leftovers (katex, codemirror-json-schema/deepmerge, fontless esbuild pin). Goal: npm audit at 0 critical / 0 high on shipped code, and Electron on a supported major.",
+      "color": "red",
+      "order": 32,
+      "cardCounter": 7
     }
   ],
   "config": {
