@@ -51,6 +51,18 @@ html:not(.dark) {
 }
 
 /*
+ * Keep header content clear of the native window controls. On Windows and
+ * Linux the titleBarOverlay reports the free strip through the Window Controls
+ * Overlay env vars, and Electron 45 follows the desktop's button layout on
+ * Linux, so the controls may sit on either side. With no overlay (macOS) the
+ * fallbacks make both insets zero.
+ */
+.titlebar-inset {
+  padding-left: env(titlebar-area-x, 0px);
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+}
+
+/*
  * Application typography roles. Titles take the theme's heading font role;
  * content, editor and terminal typography remain independent.
  */
