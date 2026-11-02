@@ -3,7 +3,7 @@ taskId: 01M6CP9CEYJ8CHYA507FRQB4P6
 title: >-
   Desktop reflection: decisions made in Kleron update the phone, pending
   approvals re-post after reconnect
-status: todo
+status: in-review
 priority: medium
 labels:
   - familiar
@@ -16,7 +16,7 @@ dependsOn:
 effort: medium
 order: 12
 created: '2026-11-01T23:14:35.611Z'
-updated: '2026-11-01T23:47:58.452Z'
+updated: '2026-11-02T01:51:07.726Z'
 ---
 Spec: [[spec-familiar-connectors]] C12, §3.2 (desktop decisions, delivery records), §3.4 (offline catch-up), §7 (lost clicks).
 
