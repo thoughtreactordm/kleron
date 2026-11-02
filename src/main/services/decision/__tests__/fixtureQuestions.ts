@@ -1,4 +1,4 @@
-import { vi } from 'vitest'
+import { vi, type Mock } from 'vitest'
 import type { DecisionQuestion } from '../../../../shared/decision/types'
 
 /**
@@ -21,6 +21,6 @@ export function questionsFromWire(
   )
 }
 
-export function fetchReturning(status: number, body: unknown): ReturnType<typeof vi.fn> {
+export function fetchReturning(status: number, body: unknown): Mock {
   return vi.fn(async () => new Response(JSON.stringify(body), { status }))
 }

@@ -1,7 +1,7 @@
 import { EventEmitter } from 'events'
 import type { ChildProcess } from 'child_process'
 import { PassThrough } from 'stream'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type {
   SearchDoneEvent,
   SearchResultsEvent,
@@ -27,7 +27,7 @@ interface FakeChild extends EventEmitter {
   stderr: PassThrough
   killed: boolean
   exitCode: number | null
-  kill: ReturnType<typeof vi.fn>
+  kill: Mock
 }
 
 const baseOptions: SearchStartOptions = {
@@ -55,7 +55,7 @@ function createFake(): FakeChild {
   return fake
 }
 
-function createSender(id: number, send: ReturnType<typeof vi.fn>): Sender {
+function createSender(id: number, send: Mock): Sender {
   return {
     id,
     isDestroyed: () => false,
@@ -87,8 +87,8 @@ function afterMacrotask(): Promise<void> {
 
 describe('SearchService', () => {
   let children: FakeChild[]
-  let spawn: ReturnType<typeof vi.fn>
-  let send: ReturnType<typeof vi.fn>
+  let spawn: Mock
+  let send: Mock
   let sender: Sender
   let service: InstanceType<typeof SearchService>
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, type Mock } from 'vitest'
 import {
   createAntigravityUsageFetcher,
   humanizeTeamsTier,
@@ -22,7 +22,6 @@ function createFakeContext(overrides?: Partial<UsageFetchContext>): UsageFetchCo
   }
 }
 
-type Mock = ReturnType<typeof vi.fn>
 
 interface FakeServer {
   currentEndpoint: Mock
