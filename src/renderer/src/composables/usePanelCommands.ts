@@ -1,17 +1,14 @@
 import { PANEL_METADATA } from '@shared/panels'
-import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useInsightsFeedStore, type InsightsTab } from '@renderer/stores/insightsFeed'
 import { useSettingsStore } from '@renderer/stores/settings'
-import {
-  useSettingsNavigationStore,
-  type SettingsSectionId
-} from '@renderer/stores/settingsNavigation'
+import type { SettingsSectionId } from '@renderer/stores/settingsNavigation'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { useCommandRegistry } from './useCommandRegistry'
+import { openSettingsAt } from './openSettingsAt'
 import { useProjectPicker } from './useProjectPicker'
 import { useModeSwitch } from './useModeSwitch'
 import { CUSTOMIZED_QUERY } from './useSettingsSearch'
@@ -25,27 +22,6 @@ import {
   revealActiveInExplorer,
   runExplorerCommand
 } from './useExplorerState'
-
-/**
- * Open Settings at a section and/or search query, scrolled to `anchor` (an
- * element id in the section) when given. Settings live in the Dockview
- * panel when a project is open, but the panel can't mount on the welcome screen —
- * there, fall back to the right-side slideover. Until an experience mode is
- * picked, both route to the onboarding wizard.
- */
-export function openSettingsAt(target: {
-  section?: SettingsSectionId
-  query?: string
-  anchor?: string
-}): void {
-  if (!useOnboardingStore().requireMode()) return
-  const settingsNavigation = useSettingsNavigationStore()
-  if (target.section) settingsNavigation.requestSection(target.section)
-  if (target.query) settingsNavigation.requestQuery(target.query)
-  if (target.anchor) settingsNavigation.requestAnchor(target.anchor)
-  if (useAppStore().currentProject) useLayoutStore().ensurePanel('settings')
-  else settingsNavigation.open()
-}
 
 export function usePanelCommands(): void {
   const layoutStore = useLayoutStore()

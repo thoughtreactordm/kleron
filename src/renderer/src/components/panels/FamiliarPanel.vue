@@ -92,7 +92,7 @@
 import { computed } from 'vue'
 import type { TabsItem } from '@nuxt/ui'
 import { useFamiliarStore, type FamiliarTab } from '@renderer/stores/familiar'
-import { openSettingsAt } from '@renderer/composables/usePanelCommands'
+import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { useHandToFamiliar } from '@renderer/composables/useHandToFamiliar'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'

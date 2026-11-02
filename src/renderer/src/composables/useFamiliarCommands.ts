@@ -24,7 +24,7 @@ import {
   unpairChatApp
 } from './useFamiliarConnector'
 import { useHandToFamiliar } from './useHandToFamiliar'
-import { openSettingsAt } from './usePanelCommands'
+import { openSettingsAt } from './openSettingsAt'
 
 /** Show the FamiliarPanel on `tab`. False (and says why) when it can't open. */
 export function openFamiliar(tab: FamiliarTab): boolean {

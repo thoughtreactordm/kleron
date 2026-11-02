@@ -86,7 +86,7 @@ import { computed } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useProviderAccounts } from '@renderer/composables/useProviderAccounts'
-import { openSettingsAt } from '@renderer/composables/usePanelCommands'
+import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import WidgetHost from './WidgetHost.vue'
 import BottomBarPlanUsage from './BottomBarPlanUsage.vue'
 

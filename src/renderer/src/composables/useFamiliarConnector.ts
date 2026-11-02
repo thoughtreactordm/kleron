@@ -7,7 +7,7 @@
 
 import type { ConnectorPairCode } from '@shared/familiar/types'
 import { notifyError, type NotifyErrorAction } from '@renderer/utils/notifyError'
-import { openSettingsAt } from './usePanelCommands'
+import { openSettingsAt } from './openSettingsAt'
 
 /** The Chat app group's anchor in Settings → Familiar. */
 export const CHAT_APP_ANCHOR = 'familiar-chat-app'

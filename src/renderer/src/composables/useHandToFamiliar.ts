@@ -15,7 +15,7 @@ import { useFamiliarStore } from '@renderer/stores/familiar'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
-import { openSettingsAt } from './usePanelCommands'
+import { openSettingsAt } from './openSettingsAt'
 
 /** What a drop target binds: a highlight flag and the four drag handlers. */
 export interface HandDropTarget {

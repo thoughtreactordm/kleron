@@ -11,11 +11,9 @@ import type { ContextCard } from '@shared/contextCards'
 import { currentTheme, resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { widgetThemeSnapshot } from '@renderer/theme/widgetTheme'
 import { notifyError } from '@renderer/utils/notifyError'
-// A cycle (usePanelCommands → layout store → this store), but a safe one: none
-// of the three touches the others at module load, only inside functions, and
-// usePanelCommands is in the main bundle anyway, so a dynamic import split
-// nothing and only drew Rollup's INEFFECTIVE_DYNAMIC_IMPORT warning.
-import { openSettingsAt } from '@renderer/composables/usePanelCommands'
+// A cycle (openSettingsAt → layout store → this store), but a safe one: none of
+// them touches the others at module load, only inside functions.
+import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { useSettingsStore } from './settings'
 import { useContextCardsStore } from './contextCards'
 
